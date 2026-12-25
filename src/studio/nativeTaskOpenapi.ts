@@ -28,6 +28,7 @@ const way = { type: "string", enum: [...NATIVE_TASK_WAYS], description: "How the
 const wayBefore = { const: "ask-all", description: "Only beside way: plan. The chat asked before every step before it planned, so the work after the plan asks again." };
 const toolNames = { type: "array", items: { type: "string", pattern: "^[a-z][a-z0-9_.-]{0,127}$" },
   minItems: 1, maxItems: 64, uniqueItems: true, description: "Limit an interactive workspace task to these exact names within the signed toolsDigest. Omitting this list keeps the full signed scope." };
+const mcp = { type: "string", pattern: "^(user|project):[a-zA-Z0-9_-]{1,32}$" };
 const chatSettings = { type: "object", maxProperties: 64, additionalProperties: { description: "A yes or no, a number, words, a list of words, or words by name." } };
 const agent = { type: "string", minLength: 1, maxLength: 128, pattern: "^[a-z0-9][a-z0-9_-]*$" };
 const words = (most: number, about: string) => ({ type: "string", minLength: 1, maxLength: most,
@@ -175,6 +176,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     } },
     NativeTaskStart: { ...object({ clientRequestId: uuid, agentId: agent, provider, model: { ...string, minLength: 1, maxLength: 200 },
       tools, toolsDigest: digest, toolNames, validation: ref("NativeTaskValidationSelection"),
+      mcp: { type: "array", minItems: 1, maxItems: 16, uniqueItems: true, items: mcp, description: "Tool programs (MCP servers) for this chat, by name, such as user:notes. Only for the owner at this computer, with workspace tools and without detached. Each one needs a review in this folder. AMC writes name, fingerprint and tools of each into the signed record of the chat." },
       detached: { type: "boolean", const: true, description: "Preview. A local owner can queue one text prompt on an enabled, confined SQLite Studio. After a committed prompt, automatic recovery can only summarize with tools disabled." },
       acceptanceChecks: { ...ref("NativeTaskValidationSelection"), description: "For detached work with workspace tools. Choose these signed checks or validation, never both." },
       way, wayBefore, smallChanges: { type: "boolean", const: true, description: "Let small changes to files run without a question in this chat from the first message on. Only for a signed-in person who may say yes to such a change alone, once an owner allowed it for the folder (scope.smallChanges). It ends with the chat, with a stop, when the signed rules change, and after 8 hours." },
@@ -185,7 +187,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     }, ["clientRequestId", "agentId", "provider", "tools"]), oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }],
       anyOf: [{ properties: { tools: { enum: ["none", "workspace"] } } }, {
         properties: { tools: { const: "web" }, provider: { enum: ["anthropic", "openai-responses"] } }, required: ["model"],
-        not: { anyOf: ["toolsDigest", "toolNames", "validation", "acceptanceChecks", "detached"].map(key => ({ required: [key] })) }
+        not: { anyOf: ["toolsDigest", "toolNames", "mcp", "validation", "acceptanceChecks", "detached"].map(key => ({ required: [key] })) }
       }],
       description: "Supply exactly one of prompt or ordered input. Only workspace tools take the reviewed toolsDigest. Web allows hosted search only for signed-in people using a key. Real providers require an explicit model and an operator credential. Retry the identical request ID and body, including original attachment bytes, order and format; a conflicting reuse is refused. No input is automatically replayed." },
     NativeTaskTurn: { ...object({ clientRequestId: uuid, expectedRevision: revision, prompt, way, wayBefore,
@@ -255,6 +257,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         connection: { type: "string", enum: STUDIO_TRIAL_CONNECTIONS } }, undefined, ["connectionId", "checksDigest", "priceDigest", "practice", "repeatOf", "approvedPlan"]),
       clientRequestId: uuid, lastClientRequestId: uuid, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS }, model: nullableString, tools,
       toolsDigest: { ...digest, type: ["string", "null"] }, toolNames,
+      mcp: { type: "array", maxItems: 16, description: "The tool programs the chat began with. out: it did not start, and the chat goes on without it.",
+        items: object({ id: mcp, sha256: digest, must: bool, out: { type: "boolean", const: true }, tools: { type: "array", maxItems: 128, items: object({ name: string, as: string, kind: string }) } }, undefined, ["out"]) },
       completion: object({ status: { type: "string", enum: [...completionStatuses] },
         reason: { type: "string", enum: [...completionReasons] }, turn: { type: ["integer", "null"], minimum: 0 } }),
       validationSelection: { oneOf: [{ type: "null" }, ref("NativeTaskValidationSelection")] }, validation: ref("NativeTaskValidationResult"),
@@ -296,7 +300,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "setup", "asking", "failure", "leftOut", "hosts", "plans", "way", "wayBefore", "handed", "kept", "usage", "memory", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver", "wentByItself"]),
+    }, undefined, ["settings", "setup", "asking", "failure", "leftOut", "hosts", "plans", "way", "wayBefore", "handed", "kept", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver", "wentByItself"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

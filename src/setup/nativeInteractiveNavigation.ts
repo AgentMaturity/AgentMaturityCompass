@@ -18,11 +18,11 @@ export type NativeInteractiveSessionSummary = NativeSessionSummary & { readonly 
 /** The words of the list of chats in the console. What the plan or the question says is not among them. */
 export const WAITS = { plan: "has a plan for you", question: "asks you something" } as const;
 
-/** Every recorded session, newest first. The selector itself lives in src/session/latestSession.ts. */
+/** Every recorded session, newest first, without the one-line records that say yes to a tool program or switch it (src/mcp/nativeMcpAudit.ts). The selector itself lives in src/session/latestSession.ts. */
 export function listNativeInteractiveSessions(workspace: string, agentId: string, history = loadSessionEventHistory({ workspace })): NativeInteractiveSessionSummary[] {
   const heads = new Map(history.events.map(row => [row.session_id, row]));
   // A chat whose program is gone is open nowhere any more.
-  return summarizeNativeSessions(workspace, agentId, history).map(chat => chat.state === "active" && !answers(heads.get(chat.sessionId)!) ? { ...chat, state: "interrupted" } : chat);
+  return summarizeNativeSessions(workspace, agentId, history).filter(row => row.agentId !== "mcp-pin").map(chat => chat.state === "active" && !answers(heads.get(chat.sessionId)!) ? { ...chat, state: "interrupted" } : chat);
 }
 function answers(head: EvidenceEvent): boolean { try { assertSessionOwnerAvailable(head); return false; } catch { return true; } }
 

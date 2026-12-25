@@ -6,6 +6,7 @@ import { installed } from "../home/routes.js";
 import { timeLeft, watchRecord, waiting } from "./review.js";
 import { askAtOpen } from "./aiMore.js";
 import { wires } from "./art.js";
+import { keepMarks } from "./serverAdd.js";
 import { readPasses } from "./passes.js";
 import { ais, buckets, family, hooks, pick } from "./facts.js";
 
@@ -18,6 +19,8 @@ const parts = async jobs => Object.fromEntries(await Promise.all(Object.entries(
 
 function route(page, search) {
   const q = new URLSearchParams(search), what = q.get("what"), way = q.get("way");
+  if (page === "integrations" && q.get("view") === "servers") return { view: "servers", open: q.get("name") };
+  if (page === "integrations" && q.get("view") === "add-server") return { view: "add-server" };
   if (page === "integrations") return { view: q.has("open") ? "one" : ["ais","messages","passes"].includes(q.get("view")) ? q.get("view") : null, open: q.get("open") };
   if (what === "ai" && way === "codex") return { view: "agent", app: "codex" };
   return { view: ["agent", "ai", "tool", "bring"].includes(what) ? what : "wall", app: q.get("app") || "claude-code",
@@ -33,6 +36,10 @@ async function light({ me, view, open, remote }) {
   const away = remote || !localStudio(location);
   const here = !local && !away && me.userId !== "local-demo";
   const manage = full && owner && here;
+  if (["servers", "add-server"].includes(view)) {
+    const seen = await parts({ can: options(), ...(owner && here && { mcp: get("mcp/servers") }) });
+    return { remote: away, ...seen, direct: Boolean(seen.mcp), now: Date.now(), open };
+  }
   let statusError = "";
   const jobs = {
     ...(view !== "bring" && { can: options() }),
@@ -91,7 +98,7 @@ export const load = page => async ({ me }) => {
   return { ...start, ...await light(start), pro: document.documentElement.dataset.depth === "pro" };
 };
 
-const periodic = s => !["wall", "ai", "bring", "tool", "passes"].includes(s.view);
+const periodic = s => !["wall", "ai", "bring", "tool", "servers", "add-server", "passes"].includes(s.view);
 let busy = false;
 async function refresh(api, force = false) {
   const s = api.state, now = Date.now();
@@ -146,11 +153,11 @@ function mountReview(main, api, clean) {
     main.querySelector(".l-review")?.scrollIntoView({block:"start"});
     timer = setTimeout(tick,0);
   }
-  return () => { clearTimeout(timer); depth.disconnect(); clean?.(); };
+  return () => { clearTimeout(timer); depth.disconnect(); clean(); };
 }
 
 export function mount(main, api) {
-  const clean = wires(main), s = api.state;
+  const s = api.state, wired = wires(main), kept = keepMarks(main, api), clean = () => { wired?.(); kept(); };
   if (s.review && main.querySelector(".l-review")) return mountReview(main,api,clean);
   if (s.changing || (s.completed && !s.waitUntil)) return clean;
   askAtOpen(api);
@@ -179,7 +186,7 @@ export function mount(main, api) {
   return () => {
     clearAddress();
     window.removeEventListener("pagehide",clearAddress);
-    clean?.();
+    clean();
     change.disconnect();
     clearInterval(timer);
     document.removeEventListener("visibilitychange", visible);

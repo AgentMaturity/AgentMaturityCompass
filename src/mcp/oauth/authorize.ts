@@ -1,11 +1,14 @@
 /**
  * OAuth 2.1 client for MCP HTTP servers (spec 2026-07-28, basic/authorization).
- * Interactive authorization runs only from `amc agent-loop mcp-catalog --authorize`;
+ * Interactive authorization runs only while a person waits for it: `amc mcp add`, `review` and `login` in a terminal, or
+ * `amc agent-loop mcp-catalog --authorize`;
  * every other run uses a stored or refreshed grant or fails with AUTH_REQUIRED.
  * Tokens and codes are never logged, put in a URL or returned in a receipt.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
+import { AI_COMPANIES } from "../../llm/aiCompanies.js";
+import { nativeRouteDefaults } from "../../llm/nativeRouteDefaults.js";
 import { requestUrl } from "../../utils/controlHttpResponses.js";
 import {
   NATIVE_MCP_AUTHORIZE_HINT, NativeMcpOAuthRefused, discoverNativeMcpAuthorizationServer, discoverNativeMcpProtectedResource, isLoopbackHttp, nativeMcpOAuthNetwork, type NativeMcpOAuthNetwork,
@@ -80,16 +83,29 @@ async function tokenRequest(server: NativeMcpAuthorizationServer, form: Record<s
     scopes: nativeMcpScopes(token.scope) };
 }
 
+/** The last two parts of a host, which are the company's own name for all of these. */
+const siteOf = (host: string): string => host.toLowerCase().replace(/\.$/, "").split(".").slice(-2).join(".");
+/** The AI companies that AMC knows, by the sites of their AIs and their key pages, and two that only people visit. */
+const AI_SITES: ReadonlySet<string> = new Set(["claude.ai", "chatgpt.com",
+  ...AI_COMPANIES.flatMap(({ id, keyPage }) => [keyPage, nativeRouteDefaults(id)?.defaultBaseUrl ?? keyPage]).map(address => siteOf(new URL(address).hostname))]);
+
 /** client-registration §priority: pre-registered, then CIMD when advertised, then opt-in DCR. */
-async function clientIdFor(config: NativeMcpOAuthConfig, server: NativeMcpAuthorizationServer, redirectUri: string, network: NativeMcpOAuthNetwork, timeoutMs: number): Promise<string> {
+async function clientIdFor(config: NativeMcpOAuthConfig, server: NativeMcpAuthorizationServer, redirectUri: string, network: NativeMcpOAuthNetwork, timeoutMs: number,
+  mayRegister?: (host: string) => Promise<boolean>): Promise<string> {
   if (config.clientId) return config.clientId;
   if (config.clientIdMetadataUrl && server.clientIdMetadataDocumentSupported) return config.clientIdMetadataUrl;
-  if (!config.allowDynamicRegistration) {
+  if (!config.allowDynamicRegistration && !mayRegister) {
     return refuse("No usable MCP OAuth client: set auth.clientId, or auth.clientIdMetadataUrl for an authorization server that supports Client ID Metadata Documents. Dynamic client registration is off unless auth.allowDynamicRegistration is true.");
   }
-  if (!server.registrationEndpoint) return refuse("The MCP authorization server offers no dynamic client registration endpoint.");
+  if (!server.registrationEndpoint) return refuse("The MCP authorization server offers no dynamic client registration endpoint. It signs in only programs that it knows: ask the service for a client ID and give it with --client-id.");
+  const registration = nativeMcpOAuthUrl(server.registrationEndpoint, network.development);
+  // AMC never makes itself known to an AI company, also not after a yes.
+  if ([registration.hostname, new URL(server.issuer).hostname].some(host => AI_SITES.has(siteOf(host)))) {
+    return refuse("The sign-in of this service belongs to an AI company, and AMC does not make itself known there. If you have a client ID of the service, give it with --client-id.");
+  }
+  if (!config.allowDynamicRegistration && !(await mayRegister!(registration.host))) return refuse("AMC did not register with this service, so there is no sign-in. If you have a client ID of the service, give it with --client-id.");
   // client-registration §Dynamic Client Registration: a CLI is a native application.
-  const { status, body } = await nativeMcpOAuthFetch(nativeMcpOAuthUrl(server.registrationEndpoint, network.development), { method: "POST",
+  const { status, body } = await nativeMcpOAuthFetch(registration, { method: "POST",
     headers: { "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ client_name: "AMC governed MCP client", redirect_uris: [redirectUri], application_type: "native",
       grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }) }, timeoutMs, network);
@@ -101,16 +117,18 @@ async function clientIdFor(config: NativeMcpOAuthConfig, server: NativeMcpAuthor
   return registered.client_id;
 }
 
-/** Loopback redirect only (security-considerations §Communication Security); first callback wins. */
+/** Loopback redirect only (security-considerations §Communication Security); first callback wins. Its window waits for `tell`, so it never says more than what happened. */
 async function loopbackCallback(port: number, signal?: AbortSignal) {
   let settle!: (value: URLSearchParams | Error) => void;
   const outcome = new Promise<URLSearchParams | Error>(resolve => { settle = resolve; });
+  let person: ServerResponse | undefined;
   const server = createServer((request, response) => {
     const url = requestUrl(request, response);
     if (!url) return;
     if (request.method !== "GET" || url.pathname !== "/callback") { response.writeHead(404).end(); return; }
-    response.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" })
-      .end("AMC received the authorization response. Return to the terminal.");
+    response.writeHead(person ? 409 : 200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+    if (person) { response.end("This sign-in is over. Close this window and go back to AMC."); return; }
+    person = response;
     settle(url.searchParams);
   });
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", () => resolve()); })
@@ -122,6 +140,10 @@ async function loopbackCallback(port: number, signal?: AbortSignal) {
   return {
     redirectUri: `http://127.0.0.1:${typeof address === "object" && address ? address.port : port}/callback`,
     wait: async () => { const value = await outcome; if (value instanceof Error) throw value; return value; },
+    tell: async (text: string) => {
+      if (!person || person.destroyed) return;
+      await new Promise<void>(resolve => { person!.once("close", resolve).end(text, () => resolve()); });
+    },
     close: () => { clearTimeout(timer); signal?.removeEventListener("abort", abort); server.closeAllConnections(); server.close(); }
   };
 }
@@ -151,6 +173,8 @@ export async function authorizeNativeMcpOAuth(options: {
   /** Step-up: previously requested scopes plus the latest challenge. */
   readonly extraScopes?: readonly string[];
   readonly onAuthorizationUrl: (url: string) => void;
+  /** Asked with the receiving host before AMC tells it its name and return address, unless the config allows that already. Without it: no registration. */
+  readonly mayRegister?: (host: string) => Promise<boolean>;
   readonly signal?: AbortSignal;
   /** The operator's workspace: its residency registry and kill switch govern every OAuth request. */
   readonly workspace?: string;
@@ -162,7 +186,7 @@ export async function authorizeNativeMcpOAuth(options: {
   const scopes = union(config.scopes, challengeScopes ?? resource.scopesSupported, options.extraScopes);
   const callback = await loopbackCallback(config.redirectPort ?? 0, options.signal);
   try {
-    const clientId = await clientIdFor(config, server, callback.redirectUri, network, timeoutMs);
+    const clientId = await clientIdFor(config, server, callback.redirectUri, network, timeoutMs, options.mayRegister);
     const verifier = base64url(randomBytes(32));
     const state = base64url(randomBytes(16));
     const url = nativeMcpOAuthUrl(server.authorizationEndpoint, development);
@@ -177,7 +201,11 @@ export async function authorizeNativeMcpOAuth(options: {
       scopes: token.scopes ?? scopes, accessToken: token.accessToken,
       ...(token.refreshToken ? { refreshToken: token.refreshToken } : {}), ...(token.expiresAt ? { expiresAt: token.expiresAt } : {}) };
     await options.store.save(grant);
+    await callback.tell("Signed in. You can close this window and go back to AMC.");
     return nativeMcpOAuthReceipt(grant);
+  } catch (error) {
+    await callback.tell("That did not work. Close this window. AMC says why.");
+    throw error;
   } finally { callback.close(); }
 }
 

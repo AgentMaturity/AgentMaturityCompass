@@ -23,8 +23,6 @@ export interface ChatOwn {
   /** The lines at the start of a chat: which AI, which tools, what asks first. */
   readonly scope: () => readonly string[];
   readonly status: () => readonly string[];
-  /** The tool servers of the last answer. */
-  readonly servers: () => readonly string[];
   /** The first words of the messages that wait until the answer is there. */
   readonly waiting: () => readonly string[];
   /** The record of the answer that is being written, or of the last one. */

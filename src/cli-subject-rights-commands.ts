@@ -276,8 +276,13 @@ function registerLegacyRequestCommands(dsar: Command): void {
 function registerLegacyListCommands(dsar: Command, vault: Command): void {
   dsar.command("list").description("List persistent DSAR requests")
     .option("--json", "Output as JSON")
-    .action((opts: { json?: boolean }) => legacyAction(opts, async () =>
-      (await import("./vault/dsarCli.js")).listDsarForCli({ workspace: process.cwd() }), ({ requests, storePath, auditPath }) => {
+    .action((opts: { json?: boolean }) => legacyAction(opts, async () => {
+      const signed = (await import("./vault/dsarRequestList.js")).listSubjectRequests(process.cwd());
+      return { ...(await import("./vault/dsarCli.js")).listDsarForCli({ workspace: process.cwd() }), ...(signed.length > 0 && { signed }) };
+    }, ({ requests, storePath, auditPath, signed = [] }) => {
+      if (signed.length > 0) console.log(chalk.bold.green("\nSigned requests"));
+      for (const { id, kind, openedTs, next } of signed)
+        console.log(`  ${new Date(openedTs).toLocaleDateString("en-GB")}  ${(kind ?? "unreadable").padEnd(18)}  ${next === null ? `answered: ${id}` : `next: ${next}`}`);
       console.log(chalk.bold.green("\nDSAR requests"));
       if (requests.length === 0) {
         console.log(chalk.gray("  No DSAR requests found."));

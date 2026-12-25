@@ -478,6 +478,8 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       ...(composed ? { composedApproval: composed } : {}), ...(init.way === "plan" ? { planMode: true as const } : init.way === "read" ? { planMode: "read" as const } : {}),
       ...(init.steeringTaskId !== undefined && init.askUser !== true && init.toolNames?.includes("ask_user") ? { questionsEndAnswer: true as const } : {}),
       tools, maxSteps: steps, ...shellOptIn, commandLimits: init.commandLimits, ...trustOptIn, ...(compaction === undefined ? {} : { compaction }), ...toolScope,
+      // A chat with tool programs and without the folder changes no file here, so the checks of the folder stay out.
+      ...(mcp.length > 0 && toolNames?.length === 1 && toolNames[0] === "tool_search" ? { verifyOnStop: false as const } : {}),
       ...(validation === undefined ? {} : { validation }), ...lease,
       // `agent` exists by the time any session is composed; its connection carries the client request.
       ...(init.askUser === true ? { askUser: acpAskUserAnswerer({ workspace: params.workspace, request: (method, body, signal) => agent.connection.request(method, body, signal) }) } : {}),

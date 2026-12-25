@@ -8,18 +8,18 @@ import { now } from "./flow.js";
 import { menu, notReady } from "./menus.js";
 import { startWith } from "./start.js";
 
-/** `name`: in the menu. `short`: on the button. `under`: what stands below the field. */
+/** `name`: in the menu. `short`: on the button. `under`: what stands below the field, with what the AI may use. */
 const WAYS = [
   { way: "usual", icon: "person", name: "Ask as usual", text: "The AI asks you before it changes something.",
-    under: "It may use the folder of this workspace, and asks before it changes something." },
+    under: (may) => `It may use ${may}, and asks before it changes something.` },
   { way: "small", icon: "edit", name: "Small changes without a question", short: "Small changes", text: "The AI makes small changes to files without asking you. Everything else needs a yes as usual. It ends with the chat, when you stop an answer, or when the AI read something from the web.",
-    under: "It may use the folder of this workspace. Small changes run without a question." },
+    under: (may) => `It may use ${may}. Small changes to files run without a question.` },
   { way: "plan", icon: "list", name: "Plan first, change nothing", short: "Plan first", text: "The AI only reads, shows you a plan and stops.",
-    under: "It only reads in the folder of this workspace and shows you a plan." },
+    under: (may) => `It only reads in ${may} and shows you a plan.` },
   { way: "read", icon: "eye", name: "Only read", text: "The AI looks around and answers. It changes nothing.",
-    under: "It only reads in the folder of this workspace and changes nothing." },
+    under: (may) => `It only reads in ${may} and changes nothing.` },
   { way: "ask-all", icon: "lock", name: "Ask before everything", short: "Ask always", text: "The AI asks you before every step, also before it reads a file.", pro: true,
-    under: "It asks you before every step in the folder of this workspace, also before it reads." }
+    under: (may) => `It asks you before every step in ${may}, also before it reads.` }
 ];
 /** What the set-up of the chat says about asking: "plan", "untrusted" or nothing. */
 const asking = ({ setup, task }) => setup?.asking ?? task?.asking;
@@ -29,7 +29,11 @@ const wayOf = (view) => {
   const counts = signed === "plan" ? "read" : way !== "usual" ? way : signed === "untrusted" ? "ask-all" : smallRuns(view) ? "small" : way;
   return WAYS.find((one) => one.way === counts);
 };
-export const underField = (view) => `${wayOf(view).under} `;
+/** `may`: what the AI may use, in words. */
+export const underField = (view, may) => wayOf(view).under(may);
+/** Tool programs have a way too, also without a folder. */
+export const hasWay = ({ folder, mcp }) => Boolean(folder) || mcp?.names.length > 0;
+export const wayFor = (view) => (hasWay(view) ? view.way : undefined);
 
 /** The way that counts once a plan is done: whoever wanted a question before every step gets it, also when they chose it after the plan and from the usual start of a new chat. */
 export const afterPlan = (state) => [state.way, state.beforePlan, startWith(state, state.ai).way].find((way) => way === "ask-all");
@@ -71,7 +75,7 @@ export const wayMenuActs = {
   way(_, button, api) {
     const view = now(api.state), why = noWays(view), ways = view.can.scope.ways ?? [], counts = wayOf(view).way, signed = asking(view);
     const pro = document.documentElement.dataset.depth === "pro", each = signed === "untrusted";
-    const lines = WAYS.filter(({ way }) => way === counts || (each ? way !== "usual" && way !== "small" && way !== "ask-all" : way === "small" ? ways.includes("ask-all") : way !== "ask-all" || (pro && ways.includes(way))));
+    const lines = WAYS.filter(({ way }) => way === counts || (view.folder || way !== "small") && (each ? way !== "usual" && way !== "small" && way !== "ask-all" : way === "small" ? ways.includes("ask-all") : way !== "ask-all" || (pro && ways.includes(way))));
     return menu(api, button, "Way of working", html`${lines.map(({ way, icon, name, text }) => {
       const usual = way === "usual" || (each && way === "ask-all"), not = way === "small" && way !== counts && !smallRuns(view) ? noSmall(view) : "";
       return line(icon, name, { act: "use-way", val: usual ? "usual" : way, on: way === counts, off: Boolean(not) || !usual && way !== "small" && !canWork(view, way), text: not || text });

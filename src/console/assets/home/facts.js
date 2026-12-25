@@ -59,7 +59,7 @@ export function request(q) {
   const details = {
     memory: [`${name} wants to remember something`, `./memory?agent=${agent}`, "memory"],
     evidence: [`A request for evidence from ${name}`, "./auditRequests", "evidence"],
-    call: [aiRequest(q) ? q.summary || "Change the AIs allowed here" : callTitle(name, q.toolName), `./approvals?agent=${agent}&approval=${encodeURIComponent(q.id)}`, "toolbox"]
+    call: [aiRequest(q) ? q.summary || "Change the AIs allowed here" : callTitle(name, q.toolWords ?? q.toolName), `./approvals?agent=${agent}&approval=${encodeURIComponent(q.id)}`, "toolbox"]
   };
   const [title, to, icon] = q.projectId ? [`${name} needs a review`, planUrl(q), "file"]
     : details[q.kind] ?? [`A request from ${name}`, `./approvals?agent=${agent}&approval=${encodeURIComponent(q.id)}`, "approvals"];

@@ -66,7 +66,7 @@ const weightOf = ({ shown, copy }: Planned): number =>
   (copy?.kind === "skill" ? copy.files.reduce((sum, file) => sum + file.bytes.length, 0) : shown.text?.length ?? 0) + shown.lines.reduce((sum, line) => sum + (line.text?.length ?? 0), 0);
 
 /** Plans these things of one program, in the order in which AMC lists them. Throws when one of them is not there any more. */
-export async function planBring(workspace: string, from: ProgramId, ids: readonly string[], places: BringPlaces = bringPlaces()): Promise<BringPlan> {
+export async function planBring(workspace: string, from: ProgramId, ids: readonly string[], places: BringPlaces = bringPlaces(workspace)): Promise<BringPlan> {
   const { things: all, stays } = lookInto(from, places) ?? { things: [], stays: [] }, wanted = new Set(ids), chosen = all.filter(one => wanted.has(one.item.id));
   if (chosen.length !== wanted.size) throw changedMeanwhile("BRING_CHANGED");
   const home = realSkillPath(resolveAmcHome()), closed = homeRefusal(home), shelf = new HomeShelf(home), taken = toolNamesTaken(scopedMcpDirs(workspace));

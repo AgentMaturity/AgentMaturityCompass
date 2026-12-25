@@ -8,7 +8,9 @@ import { ico } from "../look/icons.js";
 import { goesTo, madeUp, modelOf, nameOf, PDF, pickName } from "./ais.js";
 import { ring } from "./memory.js";
 import { codex, scope } from "./programView.js";
-import { underField, wayPill } from "./ways.js";
+import { hasWay, underField, wayPill } from "./ways.js";
+import { nameOfServer } from "./serverNames.js";
+import { missing, theirNames } from "./servers.js";
 import { newRules } from "./whole.js";
 import { withoutPrivate } from "./private.js";
 import { readingLine } from "./menus.js";
@@ -72,8 +74,19 @@ const round = (busy, stopping, blocked) => (busy
   : html`<button class="c-send" id="nativeTaskSubmit"${blocked && html` title="Requires OPERATOR or OWNER and a ready chat"`} aria-label="Send"${blocked && html` disabled`}>${ico("send", 24)}</button>`);
 
 /** What stands under the field: where the next words go, and what the AI may use. */
-const line = (view) => (!view.ai ? "Write first. Then you choose which AI answers."
-  : `${view.setup ? `Set-up: ${view.setup.name}. ` : ""}${view.web ? "It may search the web. " : view.folder ? underField(view) : ""}${goesTo(view.ai)}`);
+function line(view) {
+  if (!view.ai) return "Write first. Then you choose which AI answers.";
+  const may = [view.folder && "the folder of this workspace", view.mcp && theirNames(view.mcp)].filter(Boolean).join(" and ");
+  return [view.setup && `Set-up: ${view.setup.name}.`, view.web ? "It may search the web." : may && underField(view, may), view.mcp && missing(view.mcp), goesTo(view.ai)].filter(Boolean).join(" ");
+}
+/** What it may use, on the button: a folder, the web, tool programs, or only this chat. */
+function allowedPill({ folder, web, mcp }) {
+  if (folder) return pill("may", "A folder", "What it may use: a folder", { icon: "folder" });
+  if (web) return pill("may", "The web", "What it may use: the web", { icon: "globe" });
+  if (!mcp?.names.length) return pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" });
+  const name = mcp.names.length === 1 ? nameOfServer(mcp.names[0]) : `${mcp.names.length} tool programs`;
+  return pill("may", name, `What it may use: this chat and ${name}`, { icon: "connections" });
+}
 
 /** A plan stands in front of the person and has no answer yet. */
 export const plansOpen = ({ task, declined }) => Boolean(task?.handed?.kind === "plan" && !task.handed.unconfirmed && !task.handed.answered && declined !== task.handed.turn);
@@ -103,11 +116,9 @@ export const bar = (view, big) => {
   ${queues && busyButtons(view)}
   <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${
     ico("plus", 22)}</button>
-    ${ai?.helperId ? html`<i></i>` : html`${folder ? pill("may", "A folder", "What it may use: a folder", { icon: "folder" })
-    : view.web ? pill("may", "The web", "What it may use: the web", { icon: "globe" })
-    : pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" })}
-    ${folder && wayPill(view)}
-    <button type="button" class="c-round${Object.keys(withoutPrivate(view.tune)).length > 0 ? " on" : ""}" data-act="tune" aria-label="How the AI works in this chat">${ico("sliders", 22)}</button><i></i>`}
+    ${ai?.helperId ? html`<i></i>` : html`${allowedPill(view)}
+    ${hasWay(view) && wayPill(view)}
+    <button type="button" class="c-round${Object.keys(withoutPrivate(view.tune)).length > 0 || !task && view.servers ? " on" : ""}" data-act="tune" aria-label="How the AI works in this chat">${ico("sliders", 22)}</button><i></i>`}
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? pickName(ai) : "Choose an AI", `Which AI answers: ${ai ? pickName(ai) : "none yet"}`, { cls: "who" })}${
     submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem && problem !== RESTS || badFiles)}</div>
   ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<div class="c-under"><p class="c-goes">${ai?.helperId

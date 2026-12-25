@@ -16,6 +16,7 @@ import { dot, isNew, toNews } from "./news.js";
 import { FILTERS, groupsOf, ORDERS } from "./order.js";
 import { isPrivate, newPrivate } from "./private.js";
 import { projectOf } from "./project.js";
+import { onlyPrograms } from "./servers.js";
 import { tidyable, tidyList } from "./tidy.js";
 import { alive, clock, dayOf } from "./turns.js";
 
@@ -57,7 +58,7 @@ function entry(task, state, more = "", below = 0) {
   task.taskId === state.open && html` aria-current="true"`}>${lines}</button>${more}</li>`;
 }
 
-const FITS = { waits: (task, { decisions }) => waitingLine(task, decisions) !== "", news: isNew, folder: (task) => task.tools === "workspace" && !onWeb(task) };
+const FITS = { waits: (task, { decisions }) => waitingLine(task, decisions) !== "", news: isNew, folder: (task) => task.tools === "workspace" && !onWeb(task) && !onlyPrograms(task) };
 export const orderNow = () => (Object.hasOwn(ORDERS, chosen("list.order") ?? "") ? chosen("list.order") : "days");
 const pin = (task, name, on) => html`<button type="button" class="c-pin" data-act="pin" data-val="${task.taskId}" aria-label="Pin ${name}" aria-pressed="${String(on)}">${ico("pin", 18)}</button>`;
 

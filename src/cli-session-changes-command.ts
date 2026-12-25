@@ -48,8 +48,9 @@ export function registerSessionCommitCommand(session: Command, readLine?: (promp
     .action(async (chat: string | undefined, opts: { readonly message?: string }) => {
       try {
         const { commitInTerminal } = await import("./setup/chat-commands/commit.js");
+        const { readTypedLine } = await import("./setup/codingAdoption.js");
         const say = (line: string): void => { console.log(escapeTerminalControls(line)); };
-        await commitInTerminal(opts.message ?? "", { workspace: process.cwd(), sessionId: chat ?? await newestChat(process.cwd()), say, log: say, question: readLine ?? (await import("./setup/codingAdoption.js")).readTypedLine });
+        await commitInTerminal(opts.message ?? "", { workspace: process.cwd(), sessionId: chat ?? await newestChat(process.cwd()), say, log: say, question: readLine ?? (prompt => readTypedLine(prompt)) });
       } catch (error) {
         console.error(chalk.red(escapeTerminalControls(error instanceof Error ? error.message : "No commit was made.")));
         process.exitCode = 1;

@@ -295,19 +295,24 @@ If the original already works and the copy still waits, you can see both.
 |---|---|---|
 | `skills` | `skills`, `~/.agents/skills` | A skill in AMC's home that waits for your review |
 | `commands` | `prompts` | A command in AMC's home that waits for your review |
-| Tool programs (MCP servers) for every project, from `~/.claude.json` | Not yet. They stand in `config.toml`, which AMC cannot read and does not open | A saved tool program that is not reviewed |
+| Tool programs (MCP servers) from `~/.claude.json`: the ones for every project and the ones of the open folder | Tool programs, after you press **Ask Codex for its tool programs** | A saved tool program that is off until you allow its tools. The ones of the open folder are saved for this folder only |
 | `CLAUDE.md`, `rules`, the notes in `projects/*/memory` | `AGENTS.md` or `AGENTS.override.md`, `memories` | Single lines. You choose which of them About you keeps |
 
 AMC leaves the other program's sign-in settings, automatic hooks, start rules, allow rules and chats behind.
 A skill can contain scripts or describe hooks in its text. AMC copies those files as data and runs none of them during import. The answers to
 "what is there", to a preview and to a copy say so each time, in `stays`. AMC leaves out what it recognizes as a key, so
-read each text and start command before you copy it. Sub-agents, plugins and the tool programs of a single project stay
-where they are too.
+read each text and start command before you copy it. Sub-agents, plugins and the tool programs of other folders stay
+where they are too. A file `.mcp.json` in the open folder is listed as **This folder**, once you trust that folder.
+
+AMC does not read Codex's `config.toml`. When you press the button, AMC starts your own Codex once with
+`codex mcp list --json`. Codex then asks each address on its list whether it wants a sign-in. AMC itself calls nobody.
+It keeps the names of the settings and drops their values.
 
 | Address | What it does |
 |---|---|
 | `GET /api/v1/bring` | Says what is there: names and sizes. |
 | `POST /api/v1/bring/preview` | Shows for each chosen thing the text that would come, what is different in AMC, what stays behind and why, what to know first, and which keys a tool program needs. One `digest` stands for all of it. |
+| `POST /api/v1/bring/codex` | Starts your own Codex once and asks for its tool programs. |
 | `POST /api/v1/bring/apply` | Takes the things and the digest of the preview. AMC reads everything again and copies it only when it is still what the preview showed. |
 | `POST /api/v1/bring/undo` | Takes back what one copy added. |
 | `POST /api/v1/bring/pasted` | Cuts up to 200,000 characters of pasted text into single lines. AMC keeps nothing of it and asks no AI. |
@@ -325,12 +330,9 @@ where they are too.
   stand in the start command or address itself, the tool program does not come: something shaped like a key, or a value behind
   a name such as `--token`, `API_KEY=`, `Authorization:` or `-u name:`. AMC cannot recognize a key that stands alone and looks
   like an ordinary word, so read the command in the preview.
-- **No chat can use a tool program yet** when it was brought. Add it once more at a terminal, with the start command and the
-  names from the preview. AMC then starts it, shows its tools and asks you:
-
-  ```sh
-  amc mcp add tickets --scope user --force --env-ref TICKETS_KEY=MCP_TICKETS_TICKETS_KEY_45A5C622 -- /usr/local/bin/tickets
-  ```
+- **No chat can use a tool program yet** when it was brought. Open it under **Connections**, **Tool programs** and press **Look at its
+  tools**, or type `amc mcp review tickets`. AMC then starts it, shows its tools and asks you. In a terminal,
+  `amc mcp bring` copies tool programs too ([NATIVE_MCP.md](NATIVE_MCP.md#bring-the-ones-you-have-already)).
 
 - **Nothing is replaced.** AMC keeps one skill or command of a name, and one tool program of a name. Every copy waits for
   you, also when you accepted the same version there before.

@@ -2670,6 +2670,17 @@ components:
             this list keeps the full signed scope.
         validation:
           $ref: "#/components/schemas/NativeTaskValidationSelection"
+        mcp:
+          type: array
+          minItems: 1
+          maxItems: 16
+          uniqueItems: true
+          items:
+            type: string
+            pattern: ^(user|project):[a-zA-Z0-9_-]{1,32}$
+          description: Tool programs (MCP servers) for this chat, by name, such as user:notes. Only for the owner at
+            this computer, with workspace tools and without detached. Each one needs a review in this folder. AMC
+            writes name, fingerprint and tools of each into the signed record of the chat.
         detached:
           type: boolean
           description: Preview. A local owner can queue one text prompt on an enabled, confined SQLite Studio. After a
@@ -2776,6 +2787,8 @@ components:
                   - toolsDigest
               - required:
                   - toolNames
+              - required:
+                  - mcp
               - required:
                   - validation
               - required:
@@ -3600,6 +3613,48 @@ components:
           uniqueItems: true
           description: Limit an interactive workspace task to these exact names within the signed toolsDigest. Omitting
             this list keeps the full signed scope.
+        mcp:
+          type: array
+          maxItems: 16
+          description: "The tool programs the chat began with. out: it did not start, and the chat goes on without it."
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - id
+              - sha256
+              - must
+              - tools
+            properties:
+              id:
+                type: string
+                pattern: ^(user|project):[a-zA-Z0-9_-]{1,32}$
+              sha256:
+                type: string
+                pattern: ^[a-f0-9]{64}$
+              must:
+                type: boolean
+              out:
+                type: boolean
+                enum:
+                  - true
+              tools:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  required:
+                    - name
+                    - as
+                    - kind
+                  properties:
+                    name:
+                      type: string
+                    as:
+                      type: string
+                    kind:
+                      type: string
         completion:
           type: object
           additionalProperties: false

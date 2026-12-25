@@ -4,7 +4,8 @@ import type { SkillFolderFile } from "../skills/skillTree.js";
 /** The forms that the steps of bringing things from another program hand to each other: find, plan, copy, take back. */
 export const PASTED_LIMIT = 200_000;
 export const PASTED_MESSAGE = `AMC takes up to ${PASTED_LIMIT.toLocaleString("en-US")} characters at once. Paste the answer in parts.`;
-export const PROGRAM_IDS = ["claude-code", "codex"] as const;
+/** `folder` is the open folder itself, with its file .mcp.json. */
+export const PROGRAM_IDS = ["claude-code", "codex", "folder"] as const;
 export type ProgramId = (typeof PROGRAM_IDS)[number];
 export type BringKind = "instructions" | "skill" | "command" | "tool" | "note";
 export interface BringItem {
@@ -15,8 +16,18 @@ export interface BringItem {
   /** In bytes. Null when AMC did not measure it: a tool program, a link, or a folder with more in it than AMC takes. */
   readonly size: number | null;
 }
-/** A thing, and where it stands: a folder and the path below it. `entry` is what the list says about a tool program. */
-export interface BringSource { readonly item: BringItem; readonly root: string; readonly rel: string; readonly entry?: unknown }
+/** A thing, and where it stands: a folder and the path below it. */
+export interface BringSource {
+  readonly item: BringItem; readonly root: string; readonly rel: string;
+  /** What the list says about a tool program. */
+  readonly entry?: unknown;
+  /** It belongs to the open folder, so its copy does too. */
+  readonly here?: true;
+  /** More that a person reads before they copy it. */
+  readonly notes?: readonly string[];
+  /** Its program takes `${NAME}` as it stands there and fills in nothing. */
+  readonly literal?: true;
+}
 /** Something that does not come along, and why. */
 export interface Stays { readonly what: string; readonly why: string }
 
@@ -57,7 +68,7 @@ export interface Shown {
 export type Copy =
   | { readonly kind: "skill"; readonly files: readonly SkillFolderFile[]; readonly digest: string }
   | { readonly kind: "command"; readonly bytes: Buffer; readonly digest: string }
-  | { readonly kind: "tool"; readonly config: NativeMcpConfiguration; readonly digest: string };
+  | { readonly kind: "tool"; readonly scope: "user" | "project"; readonly config: NativeMcpConfiguration; readonly digest: string };
 export interface Planned { readonly shown: Shown; readonly copy: Copy | null }
 
 const NOTHING: Omit<Shown, "comes" | "why"> = Object.freeze({ text: null, lines: [], files: [], changed: [], leftOut: [], warnings: [], needsKey: [] });

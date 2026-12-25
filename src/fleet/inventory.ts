@@ -6,7 +6,7 @@
  * registered are listed apart: an observed name is outside text and never becomes a registered agent on its own.
  */
 import { quietStatus, type QuietStatus } from "./quiet.js";
-import { agentActivity } from "../evidence/recordWords.js";
+import { agentActivity, NOT_AGENTS } from "../evidence/recordWords.js";
 import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
 import { watchedRunId } from "../evidence/workMarks.js";
 import { storeKey } from "../evidence/sessionAudit.js";
@@ -29,8 +29,6 @@ import { listAgents, loadAgentConfig, type AgentConfig } from "./registry.js";
 const HOOK_PROVIDERS = ["claude-code", "codex", "gemini-cli", "pi", "dsh"] as const;
 /** Registration fields that carry the version a runtime reported when its session registered with AMC. */
 const VERSION_KEYS: Readonly<Record<string, string>> = { claudeCodeVersion: "claude-code", piVersion: "pi", dshVersion: "dsh" };
-/** Ledger agent ids that name AMC itself or the whole workspace, not an agent. */
-const NOT_AGENTS = new Set(["system", "workspace", "unknown", "any"]);
 /** An observed id longer than this is shown cut short; it is outside text. */
 const OBSERVED_ID_MAX = 128;
 const COST_NOTE = "Cost is an estimate from the token counts AMC recorded and the model price list (or the cost the provider reported). "

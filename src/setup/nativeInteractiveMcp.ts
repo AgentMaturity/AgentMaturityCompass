@@ -17,22 +17,24 @@ type ReceiptMessage = z.infer<typeof receiptMessage>;
 
 /**
  * HP-20: the mounts' description findings as a context plugin for the session evidence, or none when nothing was
- * flagged, so a run without findings composes (and resumes) exactly as before.
+ * flagged, so a run without findings composes (and resumes) exactly as before. A chat whose servers may fail always has
+ * it (`always`): what it composes may not depend on which of them started.
  */
-export function mcpScanPlugins(mounts: readonly Pick<MountedNativeMcpServer, "untrustedFindings">[]): ContextPlugin[] {
-  return mounts.some(mount => mount.untrustedFindings.length > 0)
+export function mcpScanPlugins(mounts: readonly Pick<MountedNativeMcpServer, "untrustedFindings">[], always = false): ContextPlugin[] {
+  return always || mounts.some(mount => mount.untrustedFindings.length > 0)
     ? [{ name: "context:mcp-scan", order: 0, collect: async () => "", findings: () => mounts.flatMap(mount => mount.untrustedFindings) }] : [];
 }
 
 /** Presentation of an actual mount, never a second discovery or authorization path. */
 export function reportNativeInteractiveMcpMount(mount: Pick<MountedNativeMcpServer, "receipt" | "toolNames"> & Partial<Pick<MountedNativeMcpServer, "untrustedFindings">>,
-  progress: (text: string) => void): void {
+  progress: (text: string) => void, inChat = false, goesOn = false): void {
   const parsed = receiptMessage.safeParse({ type: RECEIPT, v: 1, receipt: mount.receipt, toolNames: mount.toolNames });
   if (!parsed.success) return;
   try {
-    progress(`Mounted reviewed MCP tools for this run: ${parsed.data.toolNames.join(", ")}. Signed allowlist, approval gate and budgets remain in force.`);
-    // HP-20: once per source, in words; the location is AMC's own tool name, never the server's text.
-    for (const found of mount.untrustedFindings ?? []) progress(`AMC's scan flagged the description of ${found.location}: ${describeUntrustedFindings(found.findings)}. `
+    // A chat named its programs when it began, and /mcp details shows the tools of the last answer.
+    if (!inChat) progress(`Mounted reviewed MCP tools for this run: ${parsed.data.toolNames.join(", ")}. Signed allowlist, approval gate and budgets remain in force.`);
+    // HP-20: once per source, in words; the location is AMC's own tool name, never the server's text. A chat says it with its first question.
+    for (const found of inChat && goesOn ? [] : mount.untrustedFindings ?? []) progress(`AMC's scan flagged the description of ${found.location}: ${describeUntrustedFindings(found.findings)}. `
       + "It was accepted when this catalog was reviewed with amc mcp add; its text reaches the model inside AMC's untrusted-data fence.");
   } catch { /* A lost presentation sink cannot change execution. */ }
   try {
@@ -61,7 +63,7 @@ export function createNativeInteractiveMcpView(): { accept(value: unknown): void
     settled() { closed = true; },
     render() {
       const lines = refused ? [`MCP mount receipt refused (${refused}): malformed, oversized or duplicate child receipt. That mount's state is unavailable.`] : [];
-      if (!mounts.size) return refused ? lines : ["No MCP mount receipt has been received from this child; mounted state is unavailable."];
+      if (!mounts.size) return refused ? lines : ["No MCP mount receipt has been received. After your next question it says here which programs started."];
       for (const { receipt, toolNames } of mounts.values()) {
         lines.push(
           `MCP mount receipt · server ${receipt.serverId} · state ${closed ? "closed (child settled)" : "active at mount"}. This view does not probe current connection health.`,

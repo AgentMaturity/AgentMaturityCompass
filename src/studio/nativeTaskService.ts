@@ -1,4 +1,5 @@
 import { endProgramChats } from "./programTasks.js";
+import { ONLY_WATCHED, serverNeeded, serversForChat, serversLeftOut } from "../mcp/chatServers.js";
 import { aiView, assertPersonal, endPlanChats, lastAiFailure, personalLaunch, runtimeEnd } from "./nativePlanChat.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { assertShortForm, placeShortForm } from "./nativeTaskShorten.js";
@@ -24,8 +25,6 @@ import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js
 import { CAREFUL_STEPS, MOST_STEPS, USUAL_STEPS } from "../agent/answerSteps.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
-import { eligibleStudioTools } from "../agent/nativeToolSelection.js";
-import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { verificationNotice } from "./nativeTaskVerdict.js";
 import { nativeTaskSealing } from "./nativeTaskSealing.js";
 import { loadTrustContext } from "../trust/trustContext.js";
@@ -158,8 +157,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "AMC already used this request for another chat. Load the page again.");
     }
   }
-  const shellOptIn = unconfinedShell ? "cli-flag" as const : undefined;
-  const { offeredTools, chatAi, toolsNow, assertToolPin } = nativeTaskTools(workspace, { shellOptIn, validationConfig, turnTimeoutMs: LIMITS.turnTimeoutMs });
+  const { shellOptIn, offeredTools, chatAi, toolsNow, assertToolPin } = nativeTaskTools({ workspace, amcHome, unconfinedShell, validationConfig, turnTimeoutMs: LIMITS.turnTimeoutMs });
   function persist(entry: Entry, patch: Partial<Pick<NativeTaskDescriptor, "sessionId" | "pendingTurn" | "closed" | "leaseId" | "retiringLeaseIds" | "lastFailure" | "continuedBy" | "settings" | "stopSteps" | "handed">>): void {
     descriptors.lock(() => {
       const current = descriptors.read(entry.descriptor.taskId);
@@ -175,8 +173,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       const { lastFailure, retiringLeaseIds, ...next } = { ...current, ...patch, updatedAt: Date.now() };
       const descriptor = { ...next, ...(lastFailure === undefined ? {} : { lastFailure }),
         ...(retiringLeaseIds?.length ? { retiringLeaseIds } : {}) };
-      descriptors.write(descriptor);
-      entry.descriptor = descriptor;
+      descriptors.write(descriptor); entry.descriptor = descriptor;
     });
   }
   const reads = nativeTaskReads(workspace), { refresh, earlier, settledRefresh, observedTrialClose } = reads;
@@ -187,13 +184,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (entry.client?.processClosed !== true || entry.preparation || entry.turn || entry.work || entry.finishing
       || ["starting", "verifying", "releasing"].includes(entry.state)) return;
     entry.exitedWriter = entry.writerAtDispatch?.pid === entry.client.closedProcessId ? entry.writerAtDispatch : undefined;
-    entry.client = undefined; entry.session = undefined;
-    entry.processCleanupConfirmed = true;
+    entry.client = undefined; entry.session = undefined; entry.processCleanupConfirmed = true;
     entry.state = entry.descriptor.closed ? "closed" : "failed";
     // A runtime the client stopped as unresponsive keeps that reason (kept on the descriptor for this revision).
     entry.error = entry.silence ?? keptFailureWords(entry.descriptor, workspace) ?? "The program behind this chat ended by itself. If an action was running, check whether it was finished. Your next message starts the program again.";
-    entry.projection = undefined; entry.projectionAt = 0;
-    entry.verification = "not-verified"; entry.verificationStoreHead = undefined;
+    entry.projection = undefined; entry.projectionAt = 0; entry.verification = "not-verified"; entry.verificationStoreHead = undefined;
     retireLease(entry); // P1-67: a runtime that exited also stops holding a live lease.
     // Keep the signed descriptor, pendingTurn and every submission untouched.
     // Only resume() may rebuild the fixed native approval/validation controller.
@@ -223,6 +218,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
     const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(p?.hosts.length ? { hosts: [...p.hosts] } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), ...(d.wentByItself ? { wentByItself: [...d.wentByItself] } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
       ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
+      ...(d.mcp ? { mcp: d.mcp.map(one => entry.client && entry.mcpOut?.includes(one.id) ? { ...one, out: true as const } : one) } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
@@ -269,7 +265,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
             : toolBlockers.length ? `Workspace tools are unavailable: ${toolBlockers.join("; ")}`
               : "Workspace tools require signed tools, firewall, budgets and a WRITE_HIGH approval policy with a nonzero reviewer quorum." },
       validation: inspectNativeTaskValidation(validationConfig, actor.demo),
-      boundary: "Provider access is not pre-tested. Stub records a canned local demonstration, not a model answer. Limits apply per native turn; existing signed budgets govern aggregate spending. No custom origins, commands, MCP mounts or grants can be supplied by the browser." };
+      boundary: "Provider access is not pre-tested. Stub records a canned local demonstration, not a model answer. Limits apply per native turn; existing signed budgets govern aggregate spending. The browser can name only tool programs that somebody here has reviewed. It cannot send commands, addresses or rights." };
   }
   /** Refuse a provider Studio does not offer, or one whose operator reference is unset; a local server is offered with none. */
   async function assertOffered(actor: NativeTaskActor, d: Pick<NativeTaskDescriptor, "provider" | "model" | "tools" | "detached">, trial?: TrialLaunch, reviewed = false): Promise<NativeTaskConfiguration> {
@@ -336,7 +332,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (input) assertNativeTaskInputCapability(entry.client.capabilities, input);
     // Once the writer is opening, wait for its handle. Closing its pipe here could seal a resumable chat.
     try { entry.session = resume ? await entry.client.resumeSession(d.sessionId!, { withoutHistory: true }) : typeof mode === "object" ? await entry.client.forkSession(mode.forkFrom, mode.whole) : await entry.client.newSession(); }
-    catch (error) { throw nativeUpdateStartupRefusal(error); }
+    catch (error) { throw serverNeeded(d.mcp, error) ?? nativeUpdateStartupRefusal(error); }
+    checkStart(entry);
+    entry.mcpOut = d.mcp && await serversLeftOut(entry.client, entry.session.sessionId, d.mcp);
     checkStart(entry);
     // Only the successful writer may replace the lease. Sign the outstanding IDs with its new
     // lease so a restart can finish revocation even if the revocation store is unavailable now.
@@ -491,6 +489,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       if (!trial && !input.detached && !descriptors.read(nativeTaskId(actor.principalId, input.clientRequestId))) assertMonth(workspace, browserPerson(actor.principalId), input.provider);
       if (input.detached) supervisor.assertAdmission(actor, input, !!trial, !!source?.scheduleId && !source.workflow?.permit);
       if (trial) validateTrial(actor, input, trial);
+      if (input.mcp && (!actor.pageChat || actor.demo || actor.thisComputer || trial || input.detached || input.tools !== "workspace")) throw new NativeTaskServiceError("MCP_WATCHED", 403, ONLY_WATCHED);
       const taskId = nativeTaskId(actor.principalId, input.clientRequestId), bodyHash = taskBodyHash(input);
       let preparedInput: PreparedNativeTaskInput | undefined;
       let admitted = false;
@@ -522,8 +521,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
             throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks need signed permission for each requested tool and an authenticated operator. Selecting a check creates no grant.");
           if (!pinned) throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Check them again before you start this chat.");
           if (!available.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
-          admittedNames = input.toolNames ? input.toolNames.filter(name => trial || shownInChat({ name })) : forChat;
+          admittedNames = input.toolNames ? [...new Set([...input.toolNames.filter(name => trial || shownInChat({ name })), ...(input.mcp ? ["tool_search"] : [])])] : forChat; // without the search the AI could not find a tool of a program
         }
+        const mcp = input.mcp && serversForChat(workspace, input.mcp, amcHome);
         assertNativeStorageAdmission(workspace); capacity(1, true);
         const tasks = descriptors.list();
         if (trial?.binding.approvedPlan && tasks.some(task => task.pendingTurn && !task.closed &&
@@ -537,7 +537,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
           ...mode, ...setup?.record,
-          ...(admittedNames ? { toolNames: admittedNames } : {}),
+          ...(admittedNames ? { toolNames: admittedNames } : {}), ...(mcp ? { mcp } : {}),
           ...chosen,
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}), ...(input.way ? { way: input.way } : {}), ...(input.way === "plan" && input.wayBefore ? { wayBefore: input.wayBefore } : {}),

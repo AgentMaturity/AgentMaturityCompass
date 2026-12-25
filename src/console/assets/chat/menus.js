@@ -11,6 +11,8 @@ import { field, keepDraft, write } from "./bar.js";
 import { again, lastQuestion, question } from "./ask.js";
 import { inMenu, now, openChat } from "./flow.js";
 import { canMove, modelsOf, setups, skills } from "./server.js";
+import { acts as offerActs, offerLines } from "./offers.js";
+import { programsLine } from "./servers.js";
 import { staying } from "./kept.js";
 import { fitPictures, readMedia } from "./pictures.js";
 import { blankLeft, ownQuestions, questionLines } from "./keptQuestions.js";
@@ -194,7 +196,7 @@ async function goOnWith(api, ai, next) {
 export async function plainChat(api, more, text) {
   await openChat(api, "new");
   if (api.state.open !== "new" || api.state.chat || api.state.sent || api.state.pending || api.state.signedOut) return false;
-  api.draw({ web: false, folder: null, work: false, way: undefined, without: false, settings: {}, tune: {}, notice: "", ...more });
+  api.draw({ web: false, folder: null, work: false, way: undefined, without: false, settings: {}, tune: {}, servers: null, notice: "", ...more });
   if (!text) return true;
   const typed = [text, field()?.value].filter(Boolean).join("\n\n");
   write(typed);
@@ -229,11 +231,12 @@ function may(_, button, api) {
   const ready = !can.demo && can.scope.ready && !(ai && noFolder(api.state, ai));
   const why = view.folder && chat ? "This chat works in a folder. Start a new chat for the web." : chat && access.service && !web ? "The web needs a chat of its own with this AI." : chat ? fixed(view) : "", locked = Boolean(why || view.pending || view.waits);
   menu(api, button, "What may it use in this chat?", html`
-    ${line("chat", "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
+    ${line("chat", view.mcp.names.length > 0 ? "No folder" : "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
       text: "The AI gets this chat. AMC opens no folder for it." })}
     ${line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
     ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder), off: Boolean(chat) || locked || !ready,
       text: ready ? "The AI reads the files of this workspace. It asks you before it changes one." : notReady(api.state) })}
+    ${programsLine(view)}
     ${why && html`<p class="c-why">${why}</p>`}${(chat || locked) && btn("Start a new chat", { act: "new-access" })}
     ${workingRules(api.state)}${(folder || view.work) && folderOptions(view)}`);
 }
@@ -288,10 +291,11 @@ async function add(_, button, api) {
   if (sign) {
     const slash = typed();
     if (!slash) return undefined; // the person wrote on, so this is a message that begins with the sign
-    menu(api, button, "What do you want to do?", html`${seekField(slash[1])}${everything(api.state, questions, cards)}`);
+    menu(api, button, "What do you want to do?", html`${seekField(slash[1])}${everything(api.state, questions, cards, offerLines(api))}`);
     document.querySelector("dialog [data-seek]")?.dispatchEvent(new Event("input", { bubbles: true }));
     return undefined;
   }
+  const theirs = offerLines(api);
   menu(api, button, "Add to your message", html`
     ${line("file", "A file", { act: "pick", val: "file", text: `Text, Word, Excel, PowerPoint or code, up to ${inKB(api.state.can.limits.maxPromptBytes)} of words` })}
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
@@ -301,7 +305,8 @@ async function add(_, button, api) {
     ${hasPictureKey(api.state) && line("picture", "Make a picture", { act: "picture", text: "OpenAI makes it with your key" })}
     ${audio(api.state) && line("file", "WAV audio", { act: "pick", val: "audio" })}
     ${questions.length > 0 && html`<h2 class="menu-head">Your questions</h2>${questionLines(questions)}`}
-    ${cards.length > 0 && html`<h2 class="menu-head">A skill</h2>${cards}`}`);
+    ${cards.length > 0 && html`<h2 class="menu-head">A skill</h2>${cards}`}
+    ${theirs.length > 0 && html`<h2 class="menu-head">From your tool programs</h2>${theirs}`}`);
   return undefined;
 }
 
@@ -410,7 +415,7 @@ function skill(name, _, api) {
 }
 
 export const acts = {
-  ...usualActs, ...webActs,
+  ...usualActs, ...webActs, ...offerActs,
   who, models, named, may, "folder-settings": may, "new-access": newAccess, use, add, pick, drop, skill,
   take: (index, _, api) => picked(api, offered[index]),
   "take-setup": async (name, _, api) => takeSetup(api, name),

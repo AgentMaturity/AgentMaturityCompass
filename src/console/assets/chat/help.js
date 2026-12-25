@@ -14,9 +14,9 @@ import { takesOver } from "./takeOver.js";
 import { moveList } from "./waiting.js";
 
 /** The question begins a new chat, with the same AI. */
-async function inNewChat(api, folder) {
+async function inNewChat(api, folder, servers = null) {
   const { text, files, lost } = question(api), { ai, way } = api.state;
-  if (!await plainChat(api, { ai, folder, work: Boolean(folder), way: folder ? way : undefined }, lost ? text : "")) return undefined;
+  if (!await plainChat(api, { ai, folder, work: Boolean(folder), way: folder || !servers ? way : undefined, servers }, lost ? text : "")) return undefined;
   return lost ? refuse(api, "Add the file again, then send your words. AMC does not keep files for a second try.") : ask(api, text, files);
 }
 
@@ -104,5 +104,5 @@ export const acts = {
   back,
   "ask-other": (_, __, api) => take(api, api.state.fail.other),
   "ask-new": (_, __, api) => inNewChat(api, now(api.state).folder ? api.state.can.scope.digest : null),
-  "ask-plain": (_, __, api) => inNewChat(api, null)
+  "ask-plain": (_, __, api) => inNewChat(api, null, [])
 };

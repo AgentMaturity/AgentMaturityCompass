@@ -1,9 +1,11 @@
 import { readdirSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { isCredentialRefName } from "../credentials/credentialRef.js";
 import { credentialField } from "../dataflow/detectors.js";
 import { scopedMcpText, type McpScopeDirs } from "../mcp/mcpScopes.js";
 import { nativeMcpHttpEndpoint, validateNativeMcpHeaderNames } from "../mcp/nativeMcpHttpTransport.js";
 import type { NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
+import { realSkillPath } from "../skills/skillTrustStore.js";
 import { secretRegions } from "../shield/redaction/redactSecrets.js";
 import { readContained } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -20,7 +22,9 @@ const SETTINGS_BYTES = 16 * 1024 * 1024;
 interface ToolServers {
   /** The ones for every project, by their name there. */
   readonly servers: ReadonlyMap<string, unknown>;
-  /** How many belong to one project only. */
+  /** The ones of the open folder alone. */
+  readonly here: ReadonlyMap<string, unknown>;
+  /** How many belong to one other project only. */
   readonly ofProjects: number;
 }
 
@@ -28,12 +32,14 @@ type Fields = Readonly<Record<string, unknown>>;
 const fieldsOf = (value: unknown): Fields => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Fields : {};
 
 /** Throws when the file is no readable JSON. What stood in it is never part of the error. */
-export function claudeToolServers(root: string, rel: string): ToolServers {
+export function claudeToolServers(root: string, rel: string, open?: string): ToolServers {
   let settings: Fields;
   try { settings = fieldsOf(JSON.parse(readContained(root, rel, SETTINGS_BYTES).toString("utf8"))); }
   catch { throw new Error("The list of tool programs could not be read."); }
   const listed = (holder: unknown): [string, unknown][] => Object.entries(fieldsOf(fieldsOf(holder).mcpServers));
-  return { servers: new Map(listed(settings)), ofProjects: Object.values(fieldsOf(settings.projects)).flatMap(listed).length };
+  const projects = Object.entries(fieldsOf(settings.projects)), isOpen = ([folder]: [string, unknown]): boolean => open !== undefined && isAbsolute(folder) && realSkillPath(folder) === open;
+  return { servers: new Map(listed(settings)), here: new Map(projects.filter(isOpen).flatMap(([, one]) => listed(one))),
+    ofProjects: projects.filter(one => !isOpen(one)).flatMap(([, one]) => listed(one)).length };
 }
 
 /** The names that AMC's tool programs have already, in this workspace or for every one, in lower case. */
@@ -46,7 +52,7 @@ export function toolNamesTaken(dirs: McpScopeDirs): Set<string> {
 export const toolId = (name: string): string | null =>
   name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").slice(0, 32).replace(/^[-_]+|[-_]+$/g, "") || null;
 
-const KEY_HERE = "There may be a key in its start command or address, so AMC leaves it there.";
+export const KEY_HERE = "There may be a key in its start command or address, so AMC leaves it there.";
 /** A long run of letters and digits together, as tokens are, or a UUID. The fingerprint of a container image is none. */
 const LONG_RUN = /(?<!sha256:|[A-Za-z0-9])(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{20,}|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i;
 /** In an address ten signs are enough, when letters and digits take turns in them. */
@@ -129,7 +135,7 @@ const isHeader = (name: string): boolean => { try { validateNativeMcpHeaderNames
 
 interface Way { readonly server: NativeMcpConfiguration["server"]; readonly text: string; readonly used: readonly string[]; readonly named: Named; readonly changed: readonly string[]; readonly warnings: readonly string[] }
 
-function byCommand(id: string, entry: Fields): Way | string {
+function byCommand(id: string, entry: Fields, literal: boolean): Way | string {
   const { command, args = [] } = entry;
   if (typeof command !== "string" || command.trim() === "" || !Array.isArray(args) || !args.every((one): one is string => typeof one === "string")) return "AMC cannot read its start command.";
   const words = [command, ...args], named = namesIn(id, entry.env, isCredentialRefName);
@@ -137,16 +143,16 @@ function byCommand(id: string, entry: Fields): Way | string {
   if (words.some(word => UNSEEN.test(word))) return "Its start command holds signs that nobody can see.";
   if (mayHoldKey(words)) return KEY_HERE;
   // The names alone: what stands there when nothing is filled in can be anything.
-  const gaps = [...new Set(words.flatMap(word => [...word.matchAll(/\$\{([\w.]+)/g)].map(([, name]) => `\${${name}}`)))];
+  const gaps = literal ? [] : [...new Set(words.flatMap(word => [...word.matchAll(/\$\{([\w.]+)/g)].map(([, name]) => `\${${name}}`)))];
   return { server: { id, command, ...(args.length === 0 ? {} : { args }), ...(named.needsKey.length === 0 ? {} : { envRefs: named.refs }) }, named, used: ["command", "args", "env"], changed: [],
     text: words.map(word => /^[\w@%+=:,./~-]+$/.test(word) ? word : JSON.stringify(word)).join(" "), warnings: [
       ...(FETCHES.test(command.split(/[\\/]/).at(-1)!) ? ["It can fetch its program from the internet when it starts."] : []),
       ...(gaps.length === 0 ? [] : [`Claude Code fills in ${gaps.join(", ")}. AMC does not.`])] };
 }
 
-function byAddress(id: string, entry: Fields): Way | string {
+function byAddress(id: string, entry: Fields, literal: boolean): Way | string {
   if (typeof entry.url !== "string") return NO_ADDRESS;
-  if (entry.url.includes("${")) return "Claude Code fills in a part of its address. AMC does not.";
+  if (!literal && entry.url.includes("${")) return "Claude Code fills in a part of its address. AMC does not.";
   let url: URL;
   try { url = new URL(entry.url); } catch { return NO_ADDRESS; }
   if (mayHoldKey([entry.url]) || url.username !== "" || url.password !== "") return KEY_HERE;
@@ -162,24 +168,24 @@ function byAddress(id: string, entry: Fields): Way | string {
 }
 
 /** Which way a tool program is reached, by the name that Claude Code has for it. */
-function wayOf(id: string, entry: Fields): Way | string {
+function wayOf(id: string, entry: Fields, literal: boolean): Way | string {
   switch (entry.type ?? (entry.command === undefined && entry.url !== undefined ? "http" : "stdio")) {
-    case "stdio": return byCommand(id, entry);
-    case "http": case "streamable-http": return byAddress(id, entry);
+    case "stdio": return byCommand(id, entry, literal);
+    case "http": case "streamable-http": return byAddress(id, entry, literal);
     case "sse": return OLDER;
     default: return "AMC does not know how it is reached.";
   }
 }
 
 /** What a copy of one tool program would be. It is saved as not reviewed: no chat uses it, and AMC does not start it, before a person looked at it. */
-export function planTool({ item: { name }, entry }: BringSource, id: string | null, taken: ReadonlySet<string>): Planned {
+export function planTool({ item: { name }, entry, here, notes = [], literal }: BringSource, id: string | null, taken: ReadonlySet<string>): Planned {
   if (id === null) return staysBehind("AMC cannot make a name from this one.");
   if (taken.has(id)) return staysBehind("AMC already has a tool program with this name. Nothing is replaced.");
-  const fields = fieldsOf(entry), way = wayOf(id, fields);
+  const fields = fieldsOf(entry), way = wayOf(id, fields, literal === true);
   if (typeof way === "string") return staysBehind(way);
   const config: NativeMcpConfiguration = { schemaVersion: 1, server: way.server };
   const more = Object.keys(fields).filter(key => key !== "type" && !way.used.includes(key));
-  return comesAlong({ kind: "tool", config, digest: sha256Hex(scopedMcpText(config)) }, { text: way.text, needsKey: way.named.needsKey, warnings: way.warnings,
-    changed: [...(id === name ? [] : [`Its name in AMC is ${id}.`]), ...way.changed],
+  return comesAlong({ kind: "tool", scope: here ? "project" : "user", config, digest: sha256Hex(scopedMcpText(config)) }, { text: way.text, needsKey: way.named.needsKey, warnings: way.warnings,
+    changed: [...(id === name ? [] : [`Its name in AMC is ${id}.`]), ...(here ? ["AMC saves it for this folder only."] : []), ...way.changed, ...notes],
     leftOut: [...way.named.leftOut, ...more.map(key => Object.hasOwn(LEFT, key) ? LEFT[key]! : { what: `Its setting ${cleanLabel(key)}`, why: "AMC has no such setting." })] });
 }
