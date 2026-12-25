@@ -10,6 +10,8 @@ export type LiveTextPreviewEvent = {
   readonly headerEventId: string;
   readonly trust: "provisional";
 } & ({ readonly kind: "text"; readonly text: string }
+  /** The AI began to think. Only for the terminal chat, and never with a word of what it thinks: that comes from the record. */
+  | { readonly kind: "thinking" }
   /** `failed`: the request failed or was stopped, so another request's text may take the place of this text. */
   | { readonly kind: "end"; readonly truncated: boolean; readonly mismatch?: true; readonly failed?: true });
 
@@ -51,7 +53,11 @@ export class LiveTextPreview {
 
   push(chunk: StreamChunk): void {
     if (this.stopped || !this.input.notify) return;
-    if (chunk.type === "block-start") { this.ordinals.set(chunk.index, this.ordinals.size); return; }
+    if (chunk.type === "block-start") {
+      this.ordinals.set(chunk.index, this.ordinals.size);
+      if (chunk.blockKind === "thinking" && process.env[LIVE_FRAME_ENV] === "1") this.notify({ kind: "thinking" });
+      return;
+    }
     if (chunk.type === "text-delta" && !this.truncated) {
       const ordinal = this.ordinals.get(chunk.index);
       if (ordinal === undefined) return;
@@ -178,7 +184,7 @@ export class LiveTextPreview {
 
   private clean(text: string): string { return text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ""); }
 
-  private notify(event: { kind: "text"; text: string } | { kind: "end"; truncated: boolean; mismatch?: true; failed?: true }): void {
+  private notify(event: { kind: "text"; text: string } | { kind: "thinking" } | { kind: "end"; truncated: boolean; mismatch?: true; failed?: true }): void {
     try { this.input.notify?.({ ...event, sessionId: this.input.sessionId, headerEventId: this.input.headerEventId, trust: "provisional" }); }
     catch { /* A failed presentation sink cannot change execution or its signed outcome. */ }
   }

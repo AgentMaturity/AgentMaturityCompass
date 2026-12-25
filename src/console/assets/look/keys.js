@@ -31,10 +31,18 @@ function waiting() {
 
 /* ---- the shortcuts ---- */
 
+/** The control of an act that has no button on the page. */
+function made(act) {
+  const button = document.createElement("button");
+  button.dataset.act = act;
+  return button;
+}
+
 /**
  * keys: "mod" is Cmd on a Mac and Ctrl elsewhere, "other" is the one of the two that is left, "alt" is Option on a Mac.
  * mac: other keys on a Mac. app: the menu of the Mac app has this action, with these keys, so the page leaves it alone.
  * The person can put other keys over these (ownKeys.js).
+ * field: only while the person writes a message.
  * on: the page with its control, and `control` finds it there. to: a page to open. act: an act of the frame.
  */
 export const KEYS = [
@@ -47,6 +55,10 @@ export const KEYS = [
   { id: "copy-answer", title: "Copy the last answer", keys: ["mod+shift+c"], on: "chat",
     control: () => [...document.querySelectorAll('.c-foot [data-act="copy"]')].at(-1), words: "clipboard" },
   { id: "choose-ai", title: "Choose the AI", keys: ["mod+alt+i"], mac: ["mod+shift+i"], on: "chat", control: one('.c-bar [data-act="who"]'), words: "model switch change" },
+  { id: "choose-thinking", title: "Choose how hard the AI thinks", keys: ["mod+alt+e"], mac: ["mod+shift+e"], on: "chat", control: one('.c-bar [data-act="tune"]'), words: "effort level reasoning settings" },
+  { id: "next-way", title: "Next way of working, while you write", keys: ["shift+tab"], on: "chat", field: true, words: "plan read only mode ask",
+    control: () => document.querySelector('.c-bar [data-act="way"]:enabled') && made("next-way") },
+  { id: "find-words", title: "Find words in this chat", get keys() { return macApp() ? ["mod+f"] : []; }, on: "chat", control: () => document.querySelector(".c-turns") && made("find-words"), words: "search text" },
   { id: "next-chat", title: "Next chat", keys: ["mod+shift+."], on: "chat", control: beside(1), words: "down" },
   { id: "chat-before", title: "Chat before", keys: ["mod+shift+,"], on: "chat", control: beside(-1), words: "previous up" },
   { id: "waiting-chat", title: "Next chat that waits for you", keys: ["mod+alt+a"], on: "chat", control: waiting, words: "approval request unread" },
@@ -80,9 +92,7 @@ const atRest = () => [document.body, document.getElementById("main"), document.g
 /** The control that this entry presses now. An act of the frame has none on the page, so it gets one. */
 function controlFor({ act, on, control }) {
   if (act) {
-    const made = document.createElement("button");
-    made.dataset.act = act;
-    return made;
+    return made(act);
   }
   const found = on === page() ? control() : undefined;
   return found?.disabled ? undefined : found;
@@ -104,7 +114,7 @@ export function pressed(event) {
     if (!escape) event.preventDefault(); // one box at a time, and Esc closes it
     return null;
   }
-  if (escape && !atRest()) return null;
+  if (escape && !atRest() || entry.field && document.activeElement?.id !== "c-in") return null;
   const control = controlFor(entry), to = wayOf(entry), field = escape && page() === entry.on && document.getElementById("c-in");
   if (!control && !to) {
     if (field && document.activeElement !== field) {
@@ -144,8 +154,8 @@ export function sends(event, text, how = "enter") {
 
 /* ---- in words ---- */
 
-const NAMES = { mod: APPLE ? "Cmd" : "Ctrl", other: APPLE ? "Ctrl" : "Windows", alt: APPLE ? "Option" : "Alt", shift: "Shift", escape: "Esc" };
-const SPOKEN = { mod: APPLE ? "Meta" : "Control", other: APPLE ? "Control" : "Meta", alt: "Alt", shift: "Shift", escape: "Escape" };
+const NAMES = { mod: APPLE ? "Cmd" : "Ctrl", other: APPLE ? "Ctrl" : "Windows", alt: APPLE ? "Option" : "Alt", shift: "Shift", escape: "Esc", tab: "Tab" };
+const SPOKEN = { mod: APPLE ? "Meta" : "Control", other: APPLE ? "Control" : "Meta", alt: "Alt", shift: "Shift", escape: "Escape", tab: "Tab" };
 const named = (keys, names) => keys.split("+").map((key) => names[key] ?? key.toUpperCase());
 /** The keys to show, or "" when the action has none. */
 const shownKeys = (entry) => ownKeys()[entry.id] || (macApp() && entry.app) || keysOf(entry)[0] || "";

@@ -3,7 +3,7 @@ import { isCovered } from "../look/coverRule.js";
 import { liveSlot } from "../look/parts/liveSlot.js";
 import { liveAddress, read } from "./server.js";
 
-const LOOK_AGAIN = 4000, HIDDEN = 30000, SOON = 250; // milliseconds between two readings of the chat
+const FIRST_LOOK = 1200, LOOK_AGAIN = 4000, HIDDEN = 30000, SOON = 250; // milliseconds between two readings of the chat
 const WRITING = new Set(["starting", "running", "cancel-requested", "releasing", "verifying"]);
 export const writing = (task) => task?.queue ? task.queue.teardown === null : WRITING.has(task?.state);
 
@@ -21,7 +21,7 @@ export const writing = (task) => task?.queue ? task.queue.teardown === null : WR
  * @returns {{ stop: () => void, look: () => Promise<void> }} look: read the chat now
  */
 export function follow(id, on, revision = 1) {
-  let reading = false, ended = false, soon = false, timer, disconnect, repeat = false, polling = false;
+  let reading = false, ended = false, soon = false, looked = false, timer, disconnect, repeat = false, polling = false;
   const close = () => { disconnect?.(); disconnect = null; };
   const stop = () => {
     ended = true;
@@ -31,7 +31,7 @@ export function follow(id, on, revision = 1) {
   };
   const schedule = () => {
     clearTimeout(timer);
-    if (!ended) timer = setTimeout(look, document.hidden ? HIDDEN : soon ? SOON : LOOK_AGAIN);
+    if (!ended) timer = setTimeout(look, document.hidden ? HIDDEN : soon ? SOON : looked ? LOOK_AGAIN : FIRST_LOOK);
   };
   const open = () => {
     if (ended || document.hidden || polling || disconnect) return;
@@ -49,7 +49,7 @@ export function follow(id, on, revision = 1) {
   async function look() {
     if (ended) return;
     if (reading) { repeat = true; return; }
-    reading = true;
+    reading = looked = true;
     clearTimeout(timer);
     try {
       const chat = await read(id, 0, on.have?.());

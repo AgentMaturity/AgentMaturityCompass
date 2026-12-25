@@ -84,7 +84,7 @@ const FAILS = {
     ["Ask without a summary", { act: "ask-bare" }]],
   refusal: ({ ai }) => [`${nameOf(ai)} stopped this answer because of its own rules.`,
     `${KEPT} Ask in other words, or let another AI answer.`, CHANGE],
-  overlong: ({ ai }) => [`This chat is too long for ${nameOf(ai)}.`, `${KEPT} A new chat has room for them. This one stays as it is.`, NEW],
+  overlong: ({ ai, short }) => [`This chat is too long for ${nameOf(ai)}.`, `${KEPT} ${short ? "Shorten the chat, or ask in a new one." : "A new chat has room for them. This one stays as it is."}`, NEW],
   empty: ({ ai }) => [`${nameOf(ai)} gave an empty answer.`, KEPT, AGAIN],
   full: () => ["This chat is full.", `${KEPT} A new chat has room for them. This one stays as it is.`, NEW],
   closed: () => ["This chat cannot go on.", `${KEPT} A new chat can take them. What was said here stays.`, NEW],
@@ -229,12 +229,12 @@ export const whatHappened = (kind, ai) => (FAILS[kind] ?? FAILS.unknown)({ ai })
  *  @param {unknown} [more] what stands at the end of the card (later.js) */
 export function failCard(fail, more = "") {
   const [title, text, help] = (FAILS[fail.kind] ?? FAILS.unknown)(fail);
-  const next = fail.kind !== "aiRules" && fail.next;
+  const next = fail.kind !== "aiRules" && fail.next, shorter = fail.kind === "overlong" && fail.short && btn("Shorten now", { act: "shorten", quiet: Boolean(next) });
   if (next && fail.goes) return html`<p class="c-note" role="status">${ico("retry", 18)}<span>${takingOver(fail)}</span></p>`;
   if (next) return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2>
     <div class="actions">${btn("Ask " + next.name + " instead" + (next.online ? ", online" : ""), { act: "ask-next", go: true })}
-      ${btn(CHOOSE[0], { act: "who", quiet: true })}</div><p>${next.sentence}</p>
+      ${btn(CHOOSE[0], { act: "who", quiet: true })}${shorter}</div><p>${next.sentence}</p>
       ${fail.kind === "away" && fail.through && html`<p>AMC asked ${companyOf(fail.ai)} through the proxy ${fail.through}.</p>`}${more}</div></div>`;
   return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2><p>${text}</p>
-    <div class="actions">${btn(help[0], { ...help[1], go: true })}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${["choice", "untrusted"].includes(fail.kind) && btn(...AGAIN)}</div>${more}</div></div>`;
+    <div class="actions">${btn(help[0], { ...help[1], go: true })}${shorter}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${["choice", "untrusted"].includes(fail.kind) && btn(...AGAIN)}</div>${more}</div></div>`;
 }

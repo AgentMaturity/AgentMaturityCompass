@@ -68,16 +68,16 @@ async function byTheAi(chat: ChatCommandView, sessionId: string, keep: string): 
   if (filled < LITTLE) { say("There is not much to shorten yet."); return; }
   assertMonth(workspace, terminalPerson(workspace), provider);
   let copy;
-  try { copy = chatCopyFor(workspace, sessionId, { provider, tools }); }
+  try { copy = chatCopyFor(workspace, sessionId, { provider, tools, written: true }); }
   catch { error(`AMC cannot write the short form of this chat yet: the chat cannot be copied. ${byHand}`); return; }
   // An earlier short form stays: the person may have changed it.
   let path = join(DRAFTS, `${sessionId}.md`), out = {};
   for (let n = 2; existsSync(join(workspace, path)); n += 1) { path = join(DRAFTS, `${sessionId}-${n}.md`); out = { out: path }; }
   const all = switches(), of = (flag: string, name: string) => all.includes(flag) ? { [name]: all[all.indexOf(flag) + 1]! } : {};
   const route = { ...of("--provider", "provider"), ...of("--model", "model"), ...of("--base-url", "baseUrl"), ...of("--credential", "credential"), ...of("--credentials-home", "credentialsHome"), ...of("--credentials-file", "credentialsFile") };
-  say(`This asks ${provider === "stub" ? "the stand-in AI" : escapeTerminalControls(model ?? provider)} one question, in a copy of the chat. It can take a minute.`);
+  say(`This asks ${provider === "stub" ? "the stand-in AI" : escapeTerminalControls(model ?? provider)} one question, in a copy of the chat. ${copy === "written" ? "It reads what you both wrote, not the steps with tools. " : ""}It can take a minute.`);
   // The chat starts the run itself, not through `session note-draft`, so that Ctrl-C reaches the program that asks the AI.
-  const { args, input } = handoffDraftRun(sessionId, route, { keep, words: copy === "words" });
+  const { args, input } = handoffDraftRun(sessionId, route, { keep, words: copy === "written" ? copy : copy === "words" });
   const ran = await amc(args, input);
   if (ran.cancelRequested) { say(NOTHING); return; }
   try { writeHandoffDraft(workspace, sessionId, { ...out, route, log: () => {} }, () => ({ status: ran.code, stdout: ran.stdout, stderr: "" })); }

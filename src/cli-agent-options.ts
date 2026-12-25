@@ -40,7 +40,7 @@ import { isActionClass } from "./governor/actionCatalog.js";
 import { agentKeys, hostOf, keyAtOwnAddress, ownPlace } from "./llm/workspaceAis.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import type { ActionClass } from "./types.js";
-import { liveWords, startLiveSteps } from "./cli-agent-live-steps.js";
+import { liveThinking, liveWords, startLiveSteps } from "./cli-agent-live-steps.js";
 import { LIVE_FRAME, LIVE_FRAME_ENV, type LiveTextPreviewEvent } from "./llm/adapter/liveTextPreview.js";
 import { LIVE_TEXT_MISMATCH_WORDS } from "./session/liveTextCommitRule.js";
 import type { ComposedTurnHandle } from "./kernel/agentLoopRunner.js";
@@ -747,6 +747,7 @@ export function liveTextPreviewPrinter(): (event: LiveTextPreviewEvent) => void 
   let previewRequest: string | null = null;
   const frame = process.env[LIVE_FRAME_ENV] === "1" ? LIVE_FRAME : "";
   return event => {
+    if (event.kind === "thinking") { liveThinking(); return; }
     if (event.kind === "text") {
       if (previewRequest !== event.headerEventId) {
         liveWords(true);

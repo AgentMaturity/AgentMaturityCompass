@@ -6,7 +6,7 @@ import { programOptions } from "../settings/chatSettings.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { isPrivate } from "../studio/nativeTaskPrivate.js";
 import { loadChatSettings, type ChatSettings } from "./nativeChatInput.js";
-import type { NativeChatOptions } from "./nativeInteractiveSession.js";
+import type { NativeChatOptions } from "./nativeChatOptions.js";
 
 export const BROWSER_COPY = "This chat was begun in the browser. It goes on here in a copy. The chat in the browser stays as it is.";
 

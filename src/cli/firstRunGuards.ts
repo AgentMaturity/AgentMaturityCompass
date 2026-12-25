@@ -1,6 +1,7 @@
 /**
  * Small first-run guards and lines for bare `amc`, `amc score` and `amc doctor`, kept out of cli.ts (under a line cap).
  */
+import { success } from "../cliFormat.js";
 import chalk from "chalk";
 import { agentExists, normalizeAgentId } from "../fleet/paths.js";
 import { listAgents } from "../fleet/registry.js";
@@ -76,6 +77,6 @@ export async function scoreStep(workspace: string): Promise<{ cmd: string; desc:
 /** `amc guide --go` without a terminal and with no agent instruction file: nothing is written unless one is named (CLI-18). */
 export function printNoAgentInstructionFile(): void {
   console.log(chalk.yellow("  No agent instruction file was found here (AGENTS.md, CLAUDE.md and the like), so nothing was written."));
-  console.log(chalk.gray("  To create AGENTS.md with these guardrails:"), chalk.hex("#4AEF79")("amc guide --go --apply AGENTS.md"));
+  console.log(chalk.gray("  To create AGENTS.md with these guardrails:"), success("amc guide --go --apply AGENTS.md"));
   console.log("");
 }

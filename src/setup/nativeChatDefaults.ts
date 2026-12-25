@@ -20,7 +20,7 @@ import { CHAT_ABOUT_YOU_ENV, chatAboutYouEnv } from "../you/aboutYouChat.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import { OWN_WAY } from "../you/ownWay.js";
 import { loadChatSettings } from "./nativeChatInput.js";
-import type { NativeChatOptions } from "./nativeInteractiveSession.js";
+import type { NativeChatOptions } from "./nativeChatOptions.js";
 
 /** How an AI answers in a chat, beside its level of thinking. */
 export interface AnswerFlags extends FineFlags {

@@ -36,7 +36,7 @@ import { opendirSync, lstatSync, realpathSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { getAgentPaths } from "../fleet/paths.js";
 import { sha256Hex } from "../utils/hash.js";
-import { costsOf, thinkingRows, thoughtsOf } from "./chatReads.js";
+import { costsOf, thinkingRows, thinkingTimes, thoughtsOf } from "./chatReads.js";
 
 /** Bound the existing signed inbox reader before it loads request files. Returns when the newest of them was written, or 0. */
 function assertInboxBound(workspace: string, agentId: string): number {
@@ -190,7 +190,7 @@ export function readNativeTimeline(workspace: string, sessionId: string, agentId
   // From all rows, before the list below is cut. A price is an extra: without it the check of the effects still has to work.
   let costs: ReturnType<typeof costsOf> | undefined;
   try { costs = costsOf(history.events, sessionId); } catch { /* no price is shown */ }
-  const thinking = thinkingRows(history.events), asked = answer === undefined ? undefined : thinking.get(answer);
+  const thinking = thinkingRows(history.events), times = thinkingTimes(history.events, thinking), asked = answer === undefined ? undefined : thinking.get(answer);
   for (const [index, row] of history.events.entries()) {
     if (!timelineTypes.has(row.event_type)) continue;
     const type = row.event_type;
@@ -207,7 +207,7 @@ export function readNativeTimeline(workspace: string, sessionId: string, agentId
       } else pending.add(id);
     }
     const cost = costs?.answers.get(row.id);
-    events.push({ index, type, ts: row.ts, eventHash: row.event_hash, ...(cost && { cost }), ...(thinking.get(row.event_hash)?.length && { thinking: true }) });
+    events.push({ index, type, ts: row.ts, eventHash: row.event_hash, ...(cost && { cost }), ...(thinking.get(row.event_hash)?.length && { thinking: true }), ...(times.has(row.event_hash) && { thought: times.get(row.event_hash) }) });
   }
   return { eventCount: history.events.length, headEventHash: history.headEventHash,
     events: events.slice(-256), truncated: events.length > 256, review: pending.size ? "check-effects" : "none-flagged",

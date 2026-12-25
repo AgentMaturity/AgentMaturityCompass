@@ -19,7 +19,7 @@ import { extractEnvelope } from "./sessionTypes.js";
 
 export interface DraftRoute { readonly provider?: string; readonly model?: string; readonly baseUrl?: string; readonly credential?: string; readonly credentialsHome?: string; readonly credentialsFile?: string }
 /** `words`: the fork copies only the words of the parent (./forkWords.ts). */
-interface DraftWay { readonly keep?: string; readonly words?: boolean }
+interface DraftWay { readonly keep?: string; readonly words?: boolean | "written" }
 type RunCommand = (args: readonly string[], input: string) => Pick<SpawnSyncReturns<string>, "status" | "stdout" | "stderr">;
 
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9-]{0,127}$/;
@@ -72,7 +72,7 @@ function draftTurnText(workspace: string, forkSessionId: string): string {
 export function handoffDraftRun(parentSessionId: string, route: DraftRoute, how: DraftWay = {}): { readonly args: readonly string[]; readonly input: string } {
   const flags = [["--provider", route.provider], ["--model", route.model], ["--base-url", route.baseUrl], ["--credential", route.credential],
     ["--credentials-home", route.credentialsHome], ["--credentials-file", route.credentialsFile]].flatMap(([flag, value]) => value === undefined ? [] : [flag!, value]);
-  return { input: handoffDraftPrompt(how.keep), args: ["agent-loop", "run", "--fork-from", parentSessionId, ...(how.words === true ? ["--fork-words"] : []), "--tools", "none", "--json", ...flags, "--", "-"] };
+  return { input: handoffDraftPrompt(how.keep), args: ["agent-loop", "run", "--fork-from", parentSessionId, ...(how.words === undefined || how.words === false ? [] : how.words === "written" ? ["--fork-words", "--leave-steps"] : ["--fork-words"]), "--tools", "none", "--json", ...flags, "--", "-"] };
 }
 
 /** One ordinary turn in a new fork of the parent, through the run command; throws with the run's own refusal. */

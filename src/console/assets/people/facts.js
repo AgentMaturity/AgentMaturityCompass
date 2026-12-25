@@ -1,3 +1,5 @@
+import { day } from "../look/dates.js";
+
 export function population(users, count) {
   const n = users ? users.filter(p => p.status === "ACTIVE").length : count;
   if (!Number.isInteger(n)) return "AMC cannot say how many people can sign in.";
@@ -8,11 +10,8 @@ export function population(users, count) {
 
 export const lasting = hours => hours === 24 ? "1 day" : hours === 1 ? "1 hour" : `${hours} hours`;
 
-/** "Friday, 8 January", with the year when it is another one. */
-export function dayWords(ts) {
-  const day = new Date(ts), year = day.getFullYear() !== new Date().getFullYear() && { year: "numeric" };
-  return `${day.toLocaleDateString("en-GB", { weekday: "long" })}, ${day.toLocaleDateString("en-GB", { day: "numeric", month: "long", ...year })}`;
-}
+/** "Friday 8 January" in the order that the person chose, with the year when it is another one. */
+export const dayWords = (ts) => day(ts, { name: true, year: new Date(ts).getFullYear() !== new Date().getFullYear() });
 /** The value of a date field, and back to the last moment of that day on this computer. NaN: no day. */
 export const fieldDay = ts => new Date(ts).toLocaleDateString("sv-SE");
 export const endOfDay = day => new Date(`${day}T23:59:59.999`).getTime();

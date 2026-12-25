@@ -61,6 +61,11 @@ import { dock, dockActs, followDock } from "./chat/surfaces/dock.js";
 import { arrive, makeActs } from "./chat/a4/make.js";
 import { planActs as agentPlanActs } from "./chat/a4/plan.js";
 import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
+import { findActs, findAgain, findField, startFind } from "./chat/findHere.js";
+import { endLine } from "./chat/aiFacts.js";
+import { isCovered } from "./look/coverRule.js";
+import { asideActs } from "./chat/aside.js";
+import { nameTab } from "./look/notices.js";
 import { forgetThoughts, readThoughts } from "./chat/workSeen.js";
 import { notice as noticeWish, rememberActs } from "./chat/remember.js";
 import { keepChoices, keptChoices } from "./chat/kept.js";
@@ -166,7 +171,7 @@ const usualNote = (text, damaged) => text && html`<p class="small" role="status"
 
 const fresh = (view, me, state) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}${dock()}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
-  ${opening(state)}${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${usualNote(whyNot(view.can, view.ai), view.can.start?.damaged)}${kinds(view)}${keepMyWork(me)}
+  ${opening(state)}${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${endLine(view)}${usualNote(whyNot(view.can, view.ai), view.can.start?.damaged)}${kinds(view)}${keepMyWork(me)}
   ${view.chats.length === 0 && !view.work && (view.can.owner || me?.thisComputer) && html`<p class="small"><a class="link" href="./settings#start">Set AMC up in four steps</a></p>`}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
@@ -176,7 +181,7 @@ const fresh = (view, me, state) => view.role ? html`${view.chats.length > 0 && t
 const menuButton = (work, { helperId }) => html`<button type="button" class="c-round" data-act="chat-menu" aria-label="${helperId ? "Save this chat or put it away" : work ? "More for this chat" : "Name, save or remove this chat"}">${
   ico("more", 22)}</button>`;
 const titleOf = view => view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you);
-const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}${titleOf(view)}</h1>${!view.readOnly && view.task && menuButton(view.work, view.task)}${projectLink(view)}</header>
+const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}${titleOf(view)}</h1>${!view.readOnly && view.task && menuButton(view.work, view.task)}${projectLink(view)}</header>${findField(view)}
   <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${promise(view)}${!view.stale && talk({ ...view, card: planCard(view) || questionCard(view) || keptNote(view) })}${!view.pending && record(view)}</div>
   ${readingButtons()}<div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
@@ -240,6 +245,8 @@ function mount(main, api) {
   void readFolderNote(api);
   noteNews(api);
   reading(api);
+  findAgain();
+  nameTab(!isCovered() && (state.chat || state.sent) ? titleOf(now(state)) : "Chat");
   bringQuestion(state);
   followMade(api);
   followCard(api);
@@ -266,6 +273,7 @@ function mount(main, api) {
   watchOthers(api, signal);
   hearFind(api, () => api.show(listBox(api.state), { label: "Your chats", look: "menu c-pop" }), signal);
   startReading(signal);
+  startFind(signal);
   dropFiles(main, { ready: () => Boolean(field()) && !api.state.readOnly && !document.getElementById("pop").open,
     take: (files) => { void takeFiles(api, files); }, refuse: (why) => api.toast(why, { stay: true }) }, signal);
   addEventListener("amc-session-ended", () => {
@@ -393,7 +401,7 @@ const acts = {
   practice(answer, _, api) { if (api.state.example) api.draw({ agreed: answer }); },
   ...recordActs,
   ...markActs,
-  ...finderActs,
+  ...finderActs, ...findActs, ...asideActs,
   ...admissionActs,
   ...setupActs,
   ...answerActs, ...toldActs,
@@ -441,7 +449,8 @@ const acts = {
     if (!api.state.ai && field().value.trim()) return firstSend(api);
     if (!now(api.state).busy && form?.dataset?.act !== "idea") noticeWish(api, field().value);
     if (api.state.ai?.helperId) return ask(api, field().value, api.state.files);
-    void ask(api, field().value, api.state.files);
+    const { change } = api.state;
+    void ask(api, field().value, api.state.files, change ? change.n - 1 : undefined, false, false, Boolean(change));
     return undefined;
   },
   idea(text, button, api) {

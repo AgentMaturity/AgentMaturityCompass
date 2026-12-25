@@ -14,6 +14,7 @@
  * - Workspace existence check
  */
 
+import { title } from "../cliFormat.js";
 import { createInterface, type Interface as ReadlineInterface } from "node:readline";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -29,7 +30,7 @@ import {
   renderNoWorkspace, renderDidYouMean, renderTimer
 } from "./replRenderer.js";
 
-const PROMPT = chalk.hex("#4AEF79").bold("> ");
+const PROMPT = title("> ");
 const QUIT_COMMANDS = new Set(["exit", "quit", "q", ".exit", ".quit", "bye", "goodbye"]);
 const CLEAR_COMMANDS = new Set(["clear", "cls"]);
 const PRELOAD_TIMEOUT_MS = 5000;

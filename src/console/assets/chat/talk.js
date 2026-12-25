@@ -16,11 +16,11 @@ import { ico, needle } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { keepWrap, words } from "../look/words.js";
 import { lastWords } from "./aloud.js";
-import { answeredBy } from "./aiFacts.js";
+import { answeredBy, endLine } from "./aiFacts.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer, PDF } from "./ais.js";
 import { beginning } from "./earlier.js";
 import { shortened } from "./memory.js";
-import { takesPlace } from "./shorten.js";
+import { canShorten, takesPlace } from "./shorten.js";
 import { longLine, nearLine } from "./near.js";
 import { stopLine, stopWords } from "./stopAt.js";
 import { failCard } from "./fails.js";
@@ -178,7 +178,7 @@ function answer(turn, index, now, last) {
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}
-    ${longLine(task, turn)}${last && nearLine(now.near)}${last && usedLine(used, WAYS[task.settings?.["chat.style"]])}${turn.say && !plan && foot(turn, index, now, last)}${index === 0 && folderNote(now)}${last && everyTime(ask)}${takesPlace(turn, last, now)}${last && now.telling && now.telling === task.taskId && shallTell}</div>`;
+    ${longLine(task, turn)}${last && nearLine(now.near)}${last && endLine(now)}${last && usedLine(used, WAYS[task.settings?.["chat.style"]])}${turn.say && !plan && foot(turn, index, now, last)}${index === 0 && folderNote(now)}${last && everyTime(ask)}${takesPlace(turn, last, now)}${last && now.telling && now.telling === task.taskId && shallTell}</div>`;
 }
 
 const paper = (name, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${name}">
@@ -226,7 +226,7 @@ function turnOf(turn, index, now) {
       btn("Go on with Codex", { act: "resume-helper" })}</p>`}${
     last && now.task?.helperId && now.task.state === "closed" && html`<p class="c-cut">This chat is closed. ${
       btn("Start a new chat", { act: "new-helper" })}</p>`}${
-    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard(now.fail, later(now))}${last && now.card}</li>`;
+    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard({ ...now.fail, short: canShorten(now, now.task) }, later(now))}${last && now.card}</li>`;
 }
 
 /**

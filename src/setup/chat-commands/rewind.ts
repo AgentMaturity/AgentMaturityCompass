@@ -64,7 +64,7 @@ export const rewind: ChatCommand = {
     for (const { path, status } of results) if (status === "failed") chat.error(`${path} stays as it is, because it changed at that moment.`);
     if (done.length > 0) chat.say(`Put back: ${done.map(({ path }) => path).join(", ")}.`);
     if (both) {
-      chat.change({ copy: true, written: true });
+      chat.change({ copy: "written" });
       chat.say(`Your next question goes on in a copy of this chat that ends before answer ${answer}. /fork cancel stays in this chat.`);
     } else if (done.length > 0) {
       chat.say(`The AI does not know this yet. Tell it with your next question: I put these files back to the state before ${answer === null ? "this chat" : `your answer ${answer}`}.`);

@@ -55,6 +55,7 @@ async function run(script: StreamChunk[] | (() => AsyncIterable<StreamChunk>), r
   let harness: LoopHarness | undefined;
   harness = loopHarness({ scripts: [script], ...(retries ? {} : { retry: { mode: "normal" as const, maxRetries: 0, backoff: { initialDelayMs: 1, maxDelayMs: 1 } } }), onLiveText: event => {
     if (event.kind === "end") { ends.push(event); return; }
+    if (event.kind === "thinking") return;
     // Read the writer's committed rows at the very moment the text is displayed.
     shown.push({ text: event.text, committedAtDisplay: commitsOf(harness!.events()) });
   } });

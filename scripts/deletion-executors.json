@@ -2568,6 +2568,15 @@
       "reason": "restoreMove removes a file created after the recorded snapshot when that snapshot had no copy. The signed before-state and identity checks do not by themselves authorize deletion under a hold."
     },
     {
+      "siteId": "src/setup/nativeChatClipboard.ts:rmSync:526067f4c584025b:1",
+      "path": "src/setup/nativeChatClipboard.ts",
+      "line": 31,
+      "call": "rmSync",
+      "source": "if (folder !== null) try { rmSync(folder, { recursive: true, force: true }); } catch { /* only this person can read it, and the system clears its temporary folder */ }",
+      "status": "non-data-exempt",
+      "reason": "Removes only AMC's own copies of clipboard pictures, in the private temporary folder that this chat made. The clipboard and the files of the person stay."
+    },
+    {
       "siteId": "src/setup/nativeChatEditor.ts:rmSync:526067f4c584025b:1",
       "path": "src/setup/nativeChatEditor.ts",
       "line": 46,

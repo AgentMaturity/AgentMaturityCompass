@@ -111,7 +111,7 @@ const recorded = (one, has) => isFixed(one) ? one : over(one, has[one.id]) ? { .
 const shown = ({ tune = {} }, rows) => rows.map((one) => one.id in tune && !isFixed(one) ? { ...one, value: tune[one.id], from: "chat", note: "" } : one);
 
 /** Whether AMC cannot go on with this chat in a copy that has other settings. */
-export const keepsSettings = (view) => view.canCopyChat === false || !view.task || !canMove(view.task) || led(view.task) || along(view, view.task) === "written";
+export const keepsSettings = (view) => view.canCopyChat === false || !view.task || !canMove(view.task) || led(view.task);
 /** Why this chat keeps the settings that it started with, or "". `web`: the web goes on or off only in a chat of words.
  *  @param {boolean} [web] */
 export function fixed(view, web) {
@@ -127,7 +127,7 @@ function content(view, rows) {
   const fine = all.filter(isFine), used = document.querySelector("#c-tune details")?.open || fine.some(({ id, value }) => value !== null || id in (view.tune ?? {}));
   return html`${about}<ul class="s-rows">${all.filter((one) => !isFine(one)).map((one) => row(one, "tune"))}</ul>
     ${fine.length > 0 && html`<details class="c-work pro"${used && html` open`}><summary>Fine values</summary><ul class="s-rows">${fine.map((one) => row(one, "tune"))}</ul></details>`}${programs(view)}
-    <div class="c-tuned"><p>${view.setup && `This chat starts with the set-up “${view.setup.name}”. `}${view.task ? "A change counts from your next message." : "A change counts for this chat."}</p>
+    <div class="c-tuned"><p>${view.task && along(view, view.task) === "written" && "The words of this chat go on in a new one with your choice. The steps and pictures stay here, and so do the files as they are. "}${view.setup && `This chat starts with the set-up “${view.setup.name}”. `}${view.task ? "A change counts from your next message." : "A change counts for this chat."}</p>
     ${tuned && btn("Use for all new chats", { act: "tune-keep" })}${view.tune?.["chat.effort"] && view.ai?.model && btn(`Always with ${nameOf(view.ai)}`, { act: "tune-always" })}<a href="./settings#chat">All settings</a></div>`;
 }
 

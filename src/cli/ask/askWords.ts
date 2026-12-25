@@ -7,7 +7,7 @@ export class AskRefusal extends Error {}
 
 /** The command that a sentence shows, with the AI in its place. */
 export const ASK_WITH = (ai: string): string => `amc ask --ai ${ai} "Your question"`;
-export const NO_AI = (shown = ASK_WITH): string => `AMC does not know which AI to ask. Name one, for example: ${shown("ollama/llama3.2")}. Or open AMC, go to Connections and put the AI that you use most in first place.`;
+export const NO_AI = (shown = ASK_WITH): string => `AMC does not know which AI to ask. See the ones you can use with: amc models list. Then name one, for example: ${shown("ollama/llama3.2")}. Or open AMC, go to Connections and put the AI that you use most in first place.`;
 export const NO_MODEL = (ai: string, shown = ASK_WITH): string => `Name the model as well, for example: ${shown(`${ai}/<model>`)}.`;
 export const UNKNOWN_AI = (ai: string, known: readonly string[]): string => `AMC does not know the AI company "${ai}". Before the slash it knows: ${known.join(", ")}.`;
 export const NO_KEY = (name: string, ref: string): string => `AMC has no key for ${name} yet. Add it once at a terminal: amc credentials set ${ref}. For a script, put it into the environment as ${ref}.`;

@@ -8,7 +8,7 @@ const HOW = "Change one with /keys search ctrl+f, and put it back with /keys sea
 
 export const keys: ChatCommand = {
   name: "keys",
-  also: ["keybindings", "hotkeys", "vim", "terminal-setup"],
+  also: ["keybindings", "hotkeys", "terminal-setup"],
   group: "see",
   pro: true,
   words: "[words]",
@@ -21,7 +21,8 @@ export const keys: ChatCommand = {
       changeSettings(person, values, { workspace });
     };
     if (name === "") {
-      for (const id of Object.keys(CHAT_KEYS) as ChatKeyId[]) log(`  ${id.padEnd(8)}${inWords(keysFor(id, now)).padEnd(8)}${CHAT_KEYS[id].title}`);
+      log(`  ${"".padEnd(8)}${"Shift+Tab".padEnd(10)}The next way of working`);
+      for (const id of Object.keys(CHAT_KEYS) as ChatKeyId[]) log(`  ${id.padEnd(8)}${inWords(keysFor(id, now)).padEnd(10)}${CHAT_KEYS[id].title}`);
       say(HOW);
       say(now.vim ? "Vim keys are on. /keys normal switches them off." : "/keys vim switches vim keys on.");
       return;
@@ -39,4 +40,13 @@ export const keys: ChatCommand = {
     keep({ "terminal.keys": next === CHAT_KEYS[name].first ? others : { ...others, [name]: next } });
     say(`${CHAT_KEYS[name].title}: ${inWords(next)}.`);
   }
+};
+
+/** People who know it from other programs type only this, and mean the switch. */
+export const vim: ChatCommand = {
+  name: "vim",
+  group: "see",
+  pro: true,
+  description: "Switch vim keys on or off",
+  async run(words, view) { await keys.run(words === "" ? readChatKeys(view.workspace).vim ? "normal" : "vim" : words === "on" ? "vim" : words === "off" ? "normal" : words, view); }
 };

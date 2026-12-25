@@ -8,7 +8,7 @@ const words = {
   WEB_REFUSED: "The AI company did not accept this web request. Check the key and the company's search settings, or choose Only this chat.",
   AI_CANNOT: "This model did not accept the request. If it has a picture or a PDF, leave it out, or choose another model.",
   NO_CONTACT: "AMC did not get the whole answer from the AI. If some words arrived, they are not a finished answer. Send it again.",
-  CHAT_TOO_LONG: "This chat is too long for this model. Start a new chat or choose another AI.",
+  CHAT_TOO_LONG: "This chat is too long for this model. Shorten it with Shorten now or /compact, choose another AI, or start a new chat.",
   AI_REFUSED: "The AI stopped this answer because of its own rules. Ask in other words or choose another AI.",
   KEY_REFUSED: "The AI company did not accept this key. Check the key in Connections.",
   QUOTA: "This AI has no allowance left right now. Choose another AI.",

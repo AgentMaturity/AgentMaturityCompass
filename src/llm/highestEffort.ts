@@ -76,6 +76,13 @@ function levelIn(params: Params): Effort | "tokens" | null {
   return tokens === undefined ? null : "tokens";
 }
 
+/** Whether this request lets the AI think before it answers. Null: neither the request nor its catalog says it. */
+export function asksToThink(params: Params, known: boolean | null): boolean | null {
+  const level = levelIn(params), type = inside(params, "thinking", "type");
+  if (level !== null) return level !== "off";
+  return type === "adaptive" || type === "enabled" || inside(params, "generationConfig", "thinkingConfig", "includeThoughts") === true ? true : known;
+}
+
 const isRecord = (value: unknown): value is Params => typeof value === "object" && value !== null && !Array.isArray(value);
 /** `more` over `params`, also inside the parts that both have. */
 const together = (params: Params, more: Params): Record<string, unknown> => ({ ...params,

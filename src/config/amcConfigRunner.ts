@@ -124,19 +124,19 @@ export async function runFromConfig(options: ConfigRunOptions): Promise<ConfigRu
   // Dry run: just show the plan
   if (options.dryRun) {
     console.log(chalk.yellow("─── DRY RUN ───"));
-    console.log(chalk.white(`Would evaluate ${agents.length} agent(s):`));
+    console.log(chalk.reset(`Would evaluate ${agents.length} agent(s):`));
     for (const agent of agents) {
-      console.log(chalk.white(`  • ${agent.id} (${agent.runtime}, risk=${agent.riskTier})`));
+      console.log(chalk.reset(`  • ${agent.id} (${agent.runtime}, risk=${agent.riskTier})`));
     }
 
     const packIds = resolveAssurancePackIds(config);
     if (packIds.length > 0) {
       const label = packIds.includes("__ALL__") ? "ALL available packs" : packIds.join(", ");
-      console.log(chalk.white(`\nAssurance packs: ${label}`));
+      console.log(chalk.reset(`\nAssurance packs: ${label}`));
     }
 
     if (config.thresholds) {
-      console.log(chalk.white(`\nThresholds: integrity≥${config.thresholds.minIntegrityIndex}, level≥${config.thresholds.minOverallLevel}`));
+      console.log(chalk.reset(`\nThresholds: integrity≥${config.thresholds.minIntegrityIndex}, level≥${config.thresholds.minOverallLevel}`));
     }
 
     return {
@@ -210,7 +210,7 @@ export async function runFromConfig(options: ConfigRunOptions): Promise<ConfigRu
 
   // Step 5: Final summary
   console.log(chalk.cyan("\n─── Summary ───"));
-  console.log(chalk.white(`Agents evaluated: ${results.length}`));
+  console.log(chalk.reset(`Agents evaluated: ${results.length}`));
   console.log(
     overallPassed
       ? chalk.green("✓ All agents passed thresholds")
