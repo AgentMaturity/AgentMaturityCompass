@@ -4,6 +4,7 @@ import { assertNoDuplicateJsonKeys } from "./utils/json.js";
 import "./storage/nativeGuard.js";
 import { beforeCommandUpdate } from "./setup/updateNotice.js";
 import { questionHasCome } from "./setup/nativeChatNextRun.js";
+import { signaturesFor } from "./ledger/signaturesAhead.js";
 import { registerEvalOnlineCommands } from "./cli-eval-online-commands.js";
 import { withWorkspaceScope } from "./enforce/evidenceEmitter.js";
 import { randomUUID } from "node:crypto";
@@ -2202,6 +2203,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) { unlockWithRememberedPassphrase(commandRoot); await confirmRememberedUnlock(commandRoot, path); }
   // A signing command asks an interactive operator for the passphrase rather than refusing (agents and pipes keep the refusal).
   if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) await askToUnlockForSigning(commandRoot, path);
+  await signaturesFor(path, commandRoot); // before a command reads all records, all cores work out the signatures; the check itself runs as always
 });
 installClaimLabelHooks(program);
 
