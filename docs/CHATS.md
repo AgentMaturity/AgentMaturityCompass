@@ -37,6 +37,12 @@ The project names are your own marks. The signed record does not hold them.
 
 You can ask a question and open another chat while the AI writes. When the answer is there, the chat gets a dot in the list, and **1 new answer** above the list opens it. The dot goes when you have the answer in front of you. To read an answer later, choose **Mark as unread** in the menu of the chat. With **Pro**, **Show** has **Only new answers**. Chats of the terminal and of helpers get no dot.
 
+## See where the work stands
+
+When you open a chat after more than three hours, a line above the message box says where it stands: when you asked last and what, how many files changed, how many steps of the AI's list are left, and what waits for you. AMC reads this in the record and asks no AI. A short chat without files, steps or open questions gets no such line.
+
+Type `/recap` to see it at any time, on the page and in the terminal. **Ask the AI for more**, or `/recap more` in the terminal, sends a question to the AI.
+
 ## Hide the list, or give it another width
 
 The small arrow beside **New chat** hides the list, so the chat has the window for itself. **Chats** above the chat brings it back. AMC keeps that. In **Settings**, under **Chat**, you can also make the list narrow or wide. In the terminal: `amc settings set list.hidden on` and `amc settings set list.width wide`. In a small window the list always opens with **Chats**.

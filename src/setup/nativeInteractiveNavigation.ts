@@ -12,6 +12,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { escapeTerminalControls, oneLineText } from "../utils/terminalEscape.js";
 import { renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 import { chatsOf, seesEveryChat, sentWords } from "./nativeChatHistory.js";
+import { whereItStands } from "./whereItStands.js";
 
 /** Derived navigation only: selection never claims a writer or grants execution. */
 export type NativeInteractiveSessionSummary = NativeSessionSummary & { readonly waits?: "plan" | "question" | undefined };
@@ -94,7 +95,7 @@ export function renderChatRow({ chat, name, ai }: NativeChatRow, now = Date.now(
     ...(chat.state === "active" ? ["open in another window"] : chat.state === "sealed" ? ["closed"] : chat.state === "interrupted" ? ["broke off"] : [])].join(" · "));
 }
 
-/** The last question of a chat and the last answer to it, for the screen. Empty when AMC cannot read or show them. */
+/** The last question of a chat, after some hours with where the work stands, and the last answer to it, for the screen. Empty when AMC cannot read or show them. */
 export function lastWords(workspace: string, sessionId: string, columns: number | null): string[] {
   if (!seesEveryChat(workspace)) return [];
   const events = loadSessionEventHistory({ workspace, sessionId }).events, byId = new Map(events.map(event => [event.id, event]));
@@ -102,7 +103,8 @@ export function lastWords(workspace: string, sessionId: string, columns: number 
   const said = foldSurfaceEntries(events).filter(entry => entry.role === "assistant" && entry.part.kind === "text").at(-1);
   const row = said === undefined ? undefined : byId.get(said.sourceEventId), words = row === undefined ? null : readEventPayload(workspace, row);
   const answer = words?.status === "ok" && sha256Hex(words.bytes) === said!.part.sha256 ? words.bytes.toString("utf8") : null;
-  return [...(question === null ? [] : wrapLine(`You asked: ${oneLineText(question, 300)}`, columns)), ...(answer === null ? [] : renderMarkdown(answer, columns))];
+  const stands = whereItStands(workspace, sessionId);
+  return [...(question === null ? [] : wrapLine(stands?.away ? stands.line : `You asked: ${oneLineText(question, 300)}`, columns)), ...(answer === null ? [] : renderMarkdown(answer, columns))];
 }
 
 export function renderNativeInteractiveSession(row: NativeInteractiveSessionSummary): string {
