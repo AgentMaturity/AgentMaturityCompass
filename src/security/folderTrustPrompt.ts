@@ -41,7 +41,7 @@ export function folderGatedContent(workspace: string): { readonly lines: readonl
   const found: FolderItem[] = [], texts: string[] = [];
   let complete = true;
   const list = (read: () => void): void => { try { read(); } catch { complete = false; } };
-  list(() => { for (const file of loadInstructionFiles({ workspace, workspaceOnly: true }).included) { found.push({ kind: "instructions", name: file.candidate.displayPath }); texts.push(file.sha256); } });
+  list(() => { for (const file of loadInstructionFiles({ workspace, workspaceOnly: true }).included.filter(one => !one.candidate.displayPath.startsWith("../"))) { found.push({ kind: "instructions", name: file.candidate.displayPath }); texts.push(file.sha256); } });
   list(() => { for (const { name, paths } of ruleFiles(workspace).files) if (paths !== null) { found.push({ kind: "instructions", name: `${name}, once the agent opens a file like ${paths.join(", ")}` }); texts.push(sha256Hex(readContainedOrNull(workspace, name, MAX_FILE_BYTES) ?? "")); } });
   list(() => { for (const skill of governedSkillCatalog(workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true })).skills.filter(one => (one.governance.scope === "amc" && one.governance.tier !== "builtin") || one.governance.scope === "claude-project")) { found.push({ kind: skill.kind, name: skill.name }); texts.push(skill.digest); } });
   list(() => {

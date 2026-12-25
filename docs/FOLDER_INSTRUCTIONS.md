@@ -58,7 +58,16 @@ Without `paths:` it counts from the start. With it, an AI gets the rule after it
 - At most 32 rule files count. AMC follows no link in these folders.
 - When AMC cannot read the head of a rule file, the rule does not count, and the list says why. It never counts for all files instead.
 
-AMC does not read files in folders above the one you opened.
+## Files above this folder
+
+When you open one part of a large Git repository, the files with these names at the top of the repository, and in the folders between, can count too. They come from outside the folder that you trusted, so each one is off until an owner reads it and switches it on.
+
+- **On the page:** under "From above this folder". Press the file to read it, then use the switch.
+- **In the terminal:** `amc instructions` lists them with their full path, and `amc instructions on ../AGENTS.md` switches one on.
+
+The files of the folder itself win over them, and a nearer folder wins over the top. AMC keeps the checksum of the text that you agreed to. When the text changes, the file is off until somebody reads it again. When the signature of the list is not good, none of them count.
+
+AMC never looks above the folder that holds `.git`, never in your home folder, and follows no link there. An `@name` line in such a file brings nothing along. Rule files count in the folder itself only.
 
 ## Leave a file out
 
@@ -99,4 +108,4 @@ When a file of the folder does not count, the page says it once, under the first
 
 ## For programs
 
-`GET /api/v1/instructions` reads the list. `GET /api/v1/instructions/file?name=AGENTS.md` reads one file. `PUT /api/v1/instructions/file` saves one, and `POST /api/v1/instructions/lines` adds a line to `AGENTS.local.md`. `PUT /api/v1/instructions/counts` leaves a file out or takes it back. A file is asked for by its name in the list, never by a path of the computer.
+`GET /api/v1/instructions` reads the list. `GET /api/v1/instructions/file?name=AGENTS.md` reads one file. `PUT /api/v1/instructions/file` saves one, and `POST /api/v1/instructions/lines` adds a line to `AGENTS.local.md`. `PUT /api/v1/instructions/counts` leaves a file out or takes it back; for a file above the folder it also takes `sha256`, the checksum of the text that was read. A file is asked for by its name in the list, never by a path of the computer.

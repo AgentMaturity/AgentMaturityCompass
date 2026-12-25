@@ -158,7 +158,7 @@ function drafts(piece: Piece, at: Row, since: number, step: number): readonly Dr
   if (piece.name === WORKSPACE_INSTRUCTIONS_CONTEXT) {
     const { amc, files, length } = filesIn(piece.text), rest = piece.text.slice(length).trimStart();
     return [...(amc === "" ? [] : [draft(["rules", "How to read the files of this folder", "AMC"], amc)]),
-      ...files.map(file => draft(["file", file.name, file.takenInBy === null ? "A file of this folder" : `A file of this folder, brought along by ${file.takenInBy}`], file.text)),
+      ...files.map(file => draft(["file", file.name, file.name.startsWith("../") ? "A file above this folder, in the same repository" : file.takenInBy === null ? "A file of this folder" : `A file of this folder, brought along by ${file.takenInBy}`], file.text)),
       ...(rest === "" ? [] : [draft(known(piece.name), rest)])];
   }
   if (piece.name === ABOUT_YOU_CONTEXT) return piece.text.split("\n\n").map(text => {

@@ -27,9 +27,9 @@ const ofOrganisation = ({ list: { organisation } }) => organisation && html`<sec
   <pre class="f-text" tabindex="0" dir="auto" aria-label="The text of your organisation">${organisation}</pre></section>`;
 
 /** What the numbers say together, as the two sentences of the headline. */
-function headline({ list: { files, trusted } }) {
-  const counts = files.filter(({ state }) => state === "counts").length, out = files.filter(isOut).length;
-  if (files.length === 0) return ["This folder tells the AI nothing yet.", ""];
+function headline({ list: { above: higher, files, trusted } }) {
+  const taken = higher.filter(({ state }) => state === "counts").length, counts = files.filter(({ state }) => state === "counts").length + taken, out = files.filter(isOut).length;
+  if (files.length + taken === 0) return ["This folder tells the AI nothing yet.", ""];
   if (!trusted) return ["This folder has instructions.", "They do not count yet."];
   return [counts === 1 ? "One file tells the AI how to work here." : `${counts || "No"} files tell the AI how to work here.`,
     out && (out === 1 ? "One does not count." : `${out} do not count.`)];
@@ -52,6 +52,23 @@ function row(one, s) {
     ${one.takesIn.length > 0 && html`<ul>${one.takesIn.map(taken => inside(taken, s))}</ul>`}</li>`;
 }
 
+/** Files above this folder in the same repository: off until an owner read one and switched it on. */
+function above(s) {
+  const { list } = s;
+  if (list.above.length === 0) return "";
+  const can = (one) => s.owner && !s.readOnly && ["counts", "off", "new", "changed"].includes(one.state);
+  return html`<section class="f-above"><h2>From above this folder</h2>
+    <p class="soft">This folder is a part of a larger repository. These files lie above it. Read one, then switch it on when it should count here too. The files of this folder win over it.</p>
+    <ol class="f-list">${list.above.map(one => { const on = one.state === "counts"; return html`<li class="${!on && "is-out"}"><button type="button" class="f-row" data-act="f-open" data-val="${one.name}"
+      aria-current="${String(s.file?.name === one.name)}"${(!s.owner || !one.sha256) && html` disabled`}>${ico(one.state === "changed" ? "alert" : "file")}
+      <span><strong>${one.name.slice(one.name.lastIndexOf("../") + 3)}</strong><small>${`In ${one.folder}. ${one.why ?? `${kb(one.bytes)}.`}`}</small></span>
+      ${!can(one) && html`<em class="chip ${!on && "wait"}">${on ? list.trusted ? "Counts" : "Waits" : "Off"}</em>`}</button>
+      ${can(one) && html`<button type="button" class="s-sw" role="switch" id="f-on-${one.name}" data-act="f-switch" data-val="${one.name}" data-sum="${one.sha256}"
+        aria-checked="${String(on)}" aria-label="${one.name} counts"><i></i>${!on ? "Off" : list.trusted ? "Counts" : "Will count"}</button>`}
+      ${one.notes.map(note => html`<p class="f-note">${ico("alert", 18)}<span>${note}</span></p>`)}
+      ${one.sha256 && html`<p class="f-sum mono tiny pro">SHA-256 ${one.sha256}</p>`}</li>`; })}</ol></section>`;
+}
+
 const first = (s) => s.owner && !s.readOnly && s.list.first.length > 0 && html`<section class="f-first"><h2>${s.list.files.length ? "Write one more" : "Write the first one"}</h2>
   <ul>${s.list.first.map(name => html`<li><button type="button" class="f-row" data-act="f-open" data-val="${name}">${ico("plus")}
     <span><strong>${name}</strong><small>${FOR[name]}</small></span></button></li>`)}${s.list.first.includes("AGENTS.md") && html`<li><button type="button" class="f-row" data-act="f-ai">${ico("chat")}
@@ -62,12 +79,12 @@ const field = (name, part, label, text, rows) => html`<label class="sr" for="f-$
   <textarea class="f-text mono" id="f-${part}-${name}" name="${part}" rows="${rows}" spellcheck="false">${"\n"}${text}</textarea>`;
 
 function paper(s) {
-  const { file, list, readOnly } = s;
+  const { file, list, readOnly } = s, outside = file?.name.startsWith("../");
   if (!file) return html`<section class="pane f-paper f-none"><p>${s.owner ? list.files.length > 0 ? "Choose a file to read it here." : "Choose a name on the left and write what an AI should know here." : "Only an owner opens and changes these files, at the computer where AMC runs."}</p></section>`;
   const write = file.changeable && !readOnly, behind = file.after.trim() !== "";
   const amc = file.amc && html`<figure class="f-amc"><figcaption>${ico("lock", 16)}<span>AMC wrote this part. Run <code>amc guide</code> to change it.</span></figcaption><pre class="mono">${file.amc}</pre></figure>`;
   return html`<section class="pane f-paper" data-lamp><h2 tabindex="-1" id="f-name">${file.name}</h2>
-    <p class="soft">${!file.changeable ? "You can read this file here. Change it in the folder itself." : file.sha256 === null
+    <p class="soft">${outside ? "It lies above this folder. Change it there." : !file.changeable ? "You can read this file here. Change it in the folder itself." : file.sha256 === null
       ? `This file does not exist yet. ${FOR[file.name]}` : FOR[file.name] ?? "Every AI that works in this folder reads it."}</p>
     ${write ? html`<form data-act="f-save">${field(file.name, "before", `The words of ${file.name}`, file.before, behind || file.amc ? 12 : 22)}${amc}
       ${behind && field(file.name, "after", "The words behind the part of AMC", file.after, 8)}
@@ -90,11 +107,11 @@ function render(s) {
   const { list } = s;
   return html`${notice({ readOnly: s.readOnly })}${lede(...headline(s), list.files.length > 0 ? "An AI that works here reads these files before your question. When two of them disagree, the lower one wins."
       : "An AI that works here reads such a file before your question, for example how to test and what to leave alone.")}
-    ${!list.trusted && list.files.length > 0 && html`<section class="pane f-trust"><h2>Decide about this folder</h2>
+    ${!list.trusted && [...list.files, ...list.above].length > 0 && html`<section class="pane f-trust"><h2>Decide about this folder</h2>
       <p>${list.why} Read the files first. An owner who agrees with them trusts the folder on the page Folders.</p>${s.owner && !s.readOnly && btn("Open Folders", { to: toFolders(), go: true })}</section>`}
     ${list.switchesBroken && html`<p class="f-broken" role="alert">${ico("alert", 20)}<span>Files were left out here, but the signature of that list is not good. So every file counts.</span></p>`}
     ${ofOrganisation(s)}
-    <div class="f-desk"><div>${list.files.length > 0 && html`<h2 class="sr">The files</h2><ol class="f-list">${list.files.map(one => row(one, s))}</ol>`}${first(s)}</div>
+    <div class="f-desk"><div>${list.files.length > 0 && html`<h2 class="sr">The files</h2><ol class="f-list">${list.files.map(one => row(one, s))}</ol>`}${above(s)}${first(s)}</div>
       ${paper(s)}</div>${forPro(s)}`;
 }
 
@@ -139,10 +156,11 @@ const acts = {
         : one?.state === "counts" ? "Saved. It counts from the next step on, in open chats too." : `Saved. ${one?.why ?? ""}` });
     },
     "f-switch": async (name, button, api) => {
-      const counts = button.getAttribute("aria-checked") !== "true", list = await change(api, "instructions/counts", { name, counts }, "PUT");
+      const counts = button.getAttribute("aria-checked") !== "true", { sum } = button.dataset;
+      const list = await change(api, "instructions/counts", { name, counts, ...(sum && { sha256: sum }) }, "PUT");
       if (!api.me) return;
       api.draw({ list, result: "" });
-      api.toast(counts ? `${name} counts again, from the next step on.` : `${name} is left out. No AI gets it from the next step on.`);
+      api.toast(counts ? list.trusted ? `${name} counts from the next step on.` : `${name} counts once this folder is trusted.` : `${name} is left out. No AI gets it from the next step on.`);
     }
   }),
   "f-open": async (name, _, api) => {

@@ -13,10 +13,16 @@ const file = full({
   takesIn: { ...list(full({ name: text, bytes: integer, sha256: text })), description: "Files that it brings along with an @name line." },
   notes: { ...stringList, description: "What a person should look at although the file counts." }
 });
+const above = full({
+  name: { ...text, description: "Seen from this folder, for example ../AGENTS.md." }, folder: { ...text, description: "The name of the folder in which it lies." },
+  state: { ...text, enum: ["counts", "off", "new", "changed", "no-room", "too-long", "unreadable"] }, why: orNull("Why it does not count, in words. Null when it counts."),
+  bytes: integer, sha256: orNull("Of the text as it is now. Null when AMC cannot read it."), notes: { ...stringList, description: "What a person should look at before they switch it on." }
+});
 const view = {
   organisation: orNull("The words that the organisation gives every AI on this computer, before these files. Nobody can change them here."),
   trusted: { ...flag, description: "Whether a person trusted this folder on this computer. Until then no AI gets one of these files." }, why: orNull("Why the files do not count yet."),
   switchesBroken: { ...flag, description: "Files were left out, and the signature of that list is not good. So every file counts." },
+  above: { ...list(above), description: "Files above this folder, up to the top of its Git repository. Each is off until an owner switches it on, and off again when its text changes." },
   files: { ...list(file), description: "Weakest first, as an AI gets them." }, findings: { ...stringList, description: "What amc harness audit says about these files together." },
   searched: stringList, limits: full({ fileBytes: integer, allBytes: integer }), first: { ...stringList, description: "Files that do not exist yet and can be written here." }
 };
@@ -40,6 +46,6 @@ export function instructionsOperations(): Paths {
       body: only({ text }), data: full({ ...view, file: opened }), responses: { ...refused, "409": { description: "The file would be too long, or the line holds what looks like a key." } } },
     { method: "PUT", path: "/instructions/counts", sessionOnly: true, nativeIntent: true, summary: "Leave one instruction file out, or let it count again",
       description: "The choice holds for everybody in this folder, from the next step on. AMC signs the list of files that are left out. Without a good signature every file counts.",
-      body: only({ name, counts: flag }), data: full(view), responses: { ...refused, "409": { description: "AMC's own rules stand in this file, or it only leads to another one." } } }
+      body: { ...only({ name, counts: flag, sha256: { type: "string", pattern: "^[a-f0-9]{64}$", description: "For a file above this folder: the checksum of the text that the person read." } }), required: ["name", "counts"] }, data: full(view), responses: { ...refused, "409": { description: "AMC's own rules stand in this file, it only leads to another one, or its text changed since the person read it." } } }
   ]);
 }

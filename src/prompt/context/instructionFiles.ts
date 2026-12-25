@@ -60,6 +60,7 @@ import {
 } from "./instructionPrecedence.js";
 import { MAX_INSTRUCTION_DIRECTORIES, MAX_INSTRUCTION_DIRECTORY_DEPTH, MAX_INSTRUCTION_TOUCH_PATHS } from "./touchedInstructions.js";
 import { resolveInstructionImports, type LoadedImport } from "./instructionImports.js";
+import { aboveFiles } from "./aboveFiles.js";
 import { holdsAmcPart, leftOutFiles } from "./instructionSwitches.js";
 import { ruleFiles } from "./ruleFiles.js";
 
@@ -315,6 +316,10 @@ export function loadInstructionFiles(options: InstructionLoadOptions): Instructi
   const { candidates, problems } = native ? withRules(root, options, discovery.candidates) : { candidates: discovery.candidates, problems: [] };
   omitted.push(...problems);
   const switchedOff = native ? leftOutFiles(root).names : new Set<string>(), leftOut: string[] = [];
+
+  // Weakest of all: what an owner took in from above this folder. The first ones to go when there is no room.
+  if (native) loaded.push(...aboveFiles(root).filter(({ state }) => state === "counts").map(({ name, fileName, content, bytes, sha256 }) => ({
+    candidate: { scope: "project" as const, fileName, absolutePath: resolve(root, name), displayPath: name, precedence: -1 }, content, bytes, sha256: sha256!, imports: [] })));
 
   for (const candidate of candidates) {
     options.signal?.throwIfAborted();
