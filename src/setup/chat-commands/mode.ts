@@ -100,7 +100,7 @@ export const mode: ChatCommand = {
     if (taken === undefined) { error(`Type /mode ${MODES.map(one => one.word).join(", /mode ")}, or /mode alone for the list.`); return; }
     if (taken === null || taken.word === now) { say("Nothing was changed."); return; }
     const why = await take(taken, view, mayLeaveSteps(view));
-    if (why !== null) { if (why === "") say("Nothing was changed."); else error(why); return; }
+    if (why !== null) { if (why === "") say(wayNow(view) === now ? "Nothing was changed." : "The rest stays as it is."); else error(why); return; }
     if (taken.word !== "small") say(`${taken.name}: this counts from your next question on. The signed rules of this folder stay as they are.`);
   }
 };
