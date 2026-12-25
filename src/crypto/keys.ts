@@ -148,7 +148,8 @@ export function ensureSigningKeys(workspace: string): void {
  * A role's private key (key modules only), or, given a local purpose, that purpose's key exactly as getSigningKey
  * resolves it, so a fail-early probe can check the very key its later signer uses.
  */
-export function getPrivateKeyPem(workspace: string, kind: "monitor" | "auditor" | "lease" | "session" | LocalPurpose): string {
+export function getPrivateKeyPem(workspace: string, kind: "monitor" | "auditor" | "lease" | "session" | "verifier" | LocalPurpose): string {
+  if (kind === "verifier") throw new Error("A reply verifier keeps its one-use private key in its own process.");
   if (isLocalPurpose(kind)) {
     // The probe form must fail closed: never an ephemeral no-sign key where the caller is about to need a real signer.
     if (process.env.AMC_NO_SIGN === "1") throw new Error(`no-sign mode holds no ${kind} signing key`);
@@ -158,7 +159,8 @@ export function getPrivateKeyPem(workspace: string, kind: "monitor" | "auditor" 
 }
 
 /** The role's current public key; refused while a key change is pending (P1-08 key set). */
-export function getPublicKeyPem(workspace: string, kind: "monitor" | "auditor" | "lease" | "session"): string {
+export function getPublicKeyPem(workspace: string, kind: "monitor" | "auditor" | "lease" | "session" | "verifier"): string {
+  if (kind === "verifier") throw new Error("Read a verifier key from its signed reservation.");
   assertNoPendingKeyset(workspace);
   const p = publicPath(workspace, kind);
   if (!pathExists(p)) {

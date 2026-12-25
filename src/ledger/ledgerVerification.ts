@@ -41,16 +41,21 @@ import { resolveSessionOrphanDispositions, VERIFIED_WITH_QUARANTINE, type Quaran
 import { oneLineText } from "../utils/terminalEscape.js";
 import { selectSqliteSealPrefix } from "../session/sqliteSessionSealVerification.js";
 import { combinedSealDowngradeStatus, recordSessionSealStatus, type SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
-import { captureHeadMarks, inspectSqliteHeadAnchor, inspectStoreHead, workspaceHeadAnchor, type AnchoredStoreVerifier, type HeadAnchorReport, type SqliteHeadView, type StoreHeadView } from "../session/ledgerHeadAnchor.js";
+import { captureHeadMarks, headScope, inspectSqliteHeadAnchor, inspectStoreHead, workspaceHeadAnchor, type AnchoredStoreVerifier, type HeadAnchorReport, type SqliteHeadView, type StoreHeadView } from "../session/ledgerHeadAnchor.js";
 import type { EvidenceEvent } from "../types.js";
 import { admitKey, type IssuerAdmission } from "../trust/admission.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { legacyLedgerRowKeys, operationalLedgerProblems } from "../keys/operationalLedgerReader.js";
+import { failsWithoutKey, workspaceMoved, type WorkspaceMovedError } from "../keys/keyRevocations.js";
 import { boundProviderKey } from "../keys/keyset.js";
 import { getPurposeKeyHistory } from "../keys/signingKeys.js";
 import { receiptLedgerProblems } from "../keys/receiptSqlAuthority.js";
 import { GATEWAY_SESSION_STALE_AFTER_MS, type LiveLegacySession } from "./sessionLiveness.js";
 import { verifyEvents, verifySessions, type AuditCollector, type LiveScope, type SessionLifecycle } from "./ledgerEventChecks.js";
+import {
+  checkpointComparisonErrors, checkpointsWithoutLedger, checkpointWorkspaceIdMismatch, compareLedgerWithCheckpoints, readCheckpointFilesForComparison, type CheckpointComparison
+} from "./sealRefusals.js";
+import { evidenceEndSentence, publicAnchorStatus } from "../transparency/anchors/anchorStatus.js";
 
 /**
  * Default heartbeat window for the OPEN vs INTERRUPTED verdict on an unsealed,
@@ -79,9 +84,15 @@ export interface VerifyResult extends Partial<QuarantineVerification>, Partial<S
   /**
    * Configuration and governance signatures: targets, fleet, action policy,
    * gateway config. A failure here means a config is unsigned or was edited,
-   * not that recorded evidence was altered.
+   * not that recorded evidence was altered. In a moved folder (`movedFrom`)
+   * no key works: the first error says that, and each setting that differs from
+   * the fingerprint in its .sig file has its own error after it.
    */
   governance: { ok: boolean; errors: string[] };
+  /** The workspace name the folder's own signed key list gives, when the path gives another one: it was moved or renamed. */
+  movedFrom?: string;
+  /** The move is the only finding: `recordsHoldInMovedFolder`, and no signed setting differs from the fingerprint in its .sig file. */
+  onlyMoved?: true;
   /**
    * What the verdict above actually rests on.
    *
@@ -142,6 +153,11 @@ export interface VerifyResult extends Partial<QuarantineVerification>, Partial<S
   firstAudit?: string;
   /** With options.headAnchor: whether the store still holds the head this machine recorded (ledgerHeadAnchor.ts). */
   headAnchor?: HeadAnchorReport;
+  /**
+   * Sentences about the signed ledger checkpoints that a verify command prints. Absent in a workspace with no checkpoint.
+   * A session log kept outside the SQLite ledger is named here as not compared, so it never reads as checked.
+   */
+  checkpointNotes?: string[];
 }
 
 /** P0-09 step 9: what a ledger verdict says when no pinned monitor key anchors it. */
@@ -197,6 +213,13 @@ export interface LedgerVerifyOptions {
   isolateSessionOrphans?: boolean;
   /** Verify commands only: compare with this machine's head mark; a store that no longer holds it fails. Readers and writers never set it. */
   headAnchor?: boolean;
+  /**
+   * False switches off the comparison of the ledger with its own signed checkpoints (sealRefusals.ts), which otherwise
+   * fails a ledger that contradicts them. Only for a caller that verifies an exported copy made without checkpoint
+   * files, that runs the comparison itself, or that is a writer's preflight (recording must go on after an incident).
+   * A continuation scope compares only when this is true: a reader of that scope gives a verdict, a writer does not.
+   */
+  checkpointComparison?: boolean;
 }
 
 
@@ -338,19 +361,21 @@ function verifyTargets(workspace: string, errors: string[]): void {
   }
 }
 
-function verifyFleetAndAgents(workspace: string, errors: string[]): void {
+function verifySettings(workspace: string, errors: string[], moved: boolean): void {
+  const failed = (checked: { valid: boolean; signatureExists: boolean; reason: string | null }): boolean =>
+    !checked.valid && (!moved || failsWithoutKey(checked));
   const fleetSig = verifyFleetConfigSignature(workspace);
-  if (fleetSig.signatureExists && !fleetSig.valid) {
+  if (fleetSig.signatureExists && failed(fleetSig)) {
     errors.push(`Fleet config signature invalid: ${fleetSig.reason ?? "unknown reason"}`);
   }
 
   const actionPolicySig = verifyActionPolicySignature(workspace);
-  if (actionPolicySig.signatureExists && !actionPolicySig.valid) {
+  if (actionPolicySig.signatureExists && failed(actionPolicySig)) {
     errors.push(`Action policy signature invalid: ${actionPolicySig.reason ?? "unknown reason"}`);
   }
 
   const toolsSig = verifyToolsConfigSignature(workspace);
-  if (toolsSig.signatureExists && !toolsSig.valid) {
+  if (toolsSig.signatureExists && failed(toolsSig)) {
     errors.push(`Tools config signature invalid: ${toolsSig.reason ?? "unknown reason"}`);
   }
 
@@ -360,17 +385,28 @@ function verifyFleetAndAgents(workspace: string, errors: string[]): void {
       continue;
     }
     const sig = verifyAgentConfigSignature(workspace, agent.id);
-    if (!sig.valid) {
+    if (failed(sig)) {
       errors.push(`Agent config signature invalid for ${agent.id}: ${sig.reason ?? "unknown reason"}`);
     }
 
     for (const row of listWorkOrders({ workspace, agentId: agent.id })) {
       const verify = verifyWorkOrder({ workspace, agentId: agent.id, workOrderId: row.workOrderId });
-      if (!verify.valid) {
+      if (failed(verify)) {
         errors.push(`Work order signature invalid for ${agent.id}/${row.workOrderId}: ${verify.reason ?? "unknown reason"}`);
       }
     }
   }
+
+  const gatewaySig = verifyGatewayConfigSignature(workspace);
+  if (gatewaySig.signatureExists && failed(gatewaySig)) {
+    errors.push(`Gateway config signature invalid: ${gatewaySig.reason ?? "unknown reason"}`);
+  }
+}
+
+/** The folder was moved and no record failed its check: the chain's only error, if any, is that its signed checkpoints name the old place. */
+export function recordsHoldInMovedFolder(result: { movedFrom?: string; chain: { errors: readonly string[] } }): boolean {
+  const { movedFrom } = result;
+  return movedFrom !== undefined && result.chain.errors.every(error => error === checkpointWorkspaceIdMismatch(movedFrom));
 }
 
 /**
@@ -394,18 +430,33 @@ export function verifyLedgerIntegrity(
   return verifyLedger(workspacePath, options);
 }
 
+/** Verify the bytes and keys in staging against the history of their final path, before publication. */
+export function verifyLedgerForRestore(stage: string, destination: string, options: Pick<LedgerVerifyOptions, "now" | "trust">): VerifyResult {
+  return verifyLedger(stage, { ...options, headAnchor: true }, undefined, destination);
+}
+
 /**
  * Verifies the store at another path this machine anchored the same evidence at (ledgerHeadAnchor.ts anchoredElsewhere),
  * pinned to the identity recorded for that path and under the caller's trust. Each path is verified once per verifier,
  * so one command pays for one full verification of each original it compares with, never one per check.
  */
-export function anchoredStoreVerifier(trust?: TrustContext): AnchoredStoreVerifier {
+export function anchoredStoreVerifier(trust?: TrustContext, asOf?: number): AnchoredStoreVerifier {
   const seen = new Map<string, boolean>();
   return (path, identity) => {
     const key = `${identity}\0${path}`;
     let verified = seen.get(key);
     if (verified === undefined) {
-      try { verified = verifyLedger(path, { expectedMonitorFingerprint: identity, ...(trust ? { trust } : {}) }).ok; } catch { verified = false; }
+      // The head record's own check of a store at another path, used by writers' preflights too: no checkpoint comparison.
+      // The record names a folder's real place. A workspace made through a link has the link's name, so there the name
+      // alone differs (`onlyMoved`): its rows, seals and key verified, and it is still this store.
+      // A restore judges its open sessions at the backup's time, and at the present: it may have gone on since.
+      try {
+        verified = [...new Set([asOf, undefined])].some(now => {
+          const read = verifyLedger(path, { expectedMonitorFingerprint: identity, checkpointComparison: false,
+            ...(now === undefined ? {} : { now }), ...(trust ? { trust } : {}) });
+          return read.ok || read.onlyMoved === true;
+        });
+      } catch { verified = false; }
       seen.set(key, verified);
     }
     return verified;
@@ -432,11 +483,12 @@ export function verifyNativeSessionStart(workspacePath: string, options: LedgerV
   return { chain, sessions };
 }
 
-function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, continuation?: LiveScope): VerifyResult {
+function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, continuation?: LiveScope, destination = workspacePath): VerifyResult {
   let ledger: Ledger | null = null;
   const chainErrors: string[] = [];
   const payloadsNotEvaluated: string[] = [];
   const governanceErrors: string[] = [];
+  let moved: WorkspaceMovedError | null = null;
   const staleAfterMs = options.sessionStaleAfterMs ?? SESSION_STALE_AFTER_MS;
   const liveness = { now: options.now ?? Date.now(), legacyStaleAfterMs: options.legacyStaleAfterMs ?? GATEWAY_SESSION_STALE_AFTER_MS };
   let sessionLifecycle: SessionLifecycle = { open: [], released: [], interrupted: [], closed: [], liveLegacy: [] };
@@ -444,6 +496,10 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
   let auditsRead = false;
   let alternateSealStatus: SessionSealDowngradeStatus | undefined;
   let marker: ReturnType<typeof readSessionStoreMarker> = null;
+  // A continuation or start preflight verifies a prefix for a writer and compares checkpoints only when a reader asks.
+  const compareCheckpoints = options.checkpointComparison ?? continuation === undefined;
+  const checkpointNotes: string[] = [];
+  let checkpoints: CheckpointComparison | undefined;
   // An explicit monitor pin wins over the environment. Normalize both to lowercase hex.
   const expectedFingerprint =
     (options.expectedMonitorFingerprint ?? process.env["AMC_EXPECTED_MONITOR_FINGERPRINT"])?.trim().toLowerCase() || null;
@@ -469,7 +525,9 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     }
   }
   // Head marks, keyed by the identity the store authenticates under, are read before any store and drive the comparison.
-  const marks = options.headAnchor === true ? captureHeadMarks(workspacePath, monitorFingerprint, anchoredStoreVerifier(options.trust)) : undefined;
+  // During a restore both copies use the same signed instant for open sessions. All head marks are current.
+  const marks = options.headAnchor === true ? captureHeadMarks(destination, monitorFingerprint,
+    anchoredStoreVerifier(options.trust, destination === workspacePath ? undefined : options.now), workspacePath) : undefined;
   const anchorSeen: { sqlite?: SqliteHeadView; jsonl?: StoreHeadView } = {};
   // Verify alternate stores separately; the SQLite operations table cannot vouch for their session rows.
   try {
@@ -490,6 +548,8 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     if (ledger) {
       const scope = jsonlBackend ? undefined : continuation && options.isolateSessionOrphans ? "continuation" : options.sessionQuarantine ? "workspace" : undefined;
       const selected = ledger;
+      // Read before the snapshot's first read, so a checkpoint written meanwhile is not read as removed rows.
+      const checkpointFiles = compareCheckpoints ? readCheckpointFilesForComparison(workspacePath, options.trust) : undefined;
       const verifySnapshot = () => {
         chainErrors.push(...operationalLedgerProblems(workspacePath, selected, options.trust));
         chainErrors.push(...receiptLedgerProblems(selected, options.trust));
@@ -499,22 +559,26 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
         sessionLifecycle = verifySessions({ workspace: workspacePath, events: selected.getAllEvents(), sessions: selected.getAllSessions() }, chainErrors, staleAfterMs, liveness, continuation, scope);
         verifyRuns(selected, workspacePath, chainErrors);
         verifyOutcomeEvents(selected, workspacePath, chainErrors);
-        if (marks) anchorSeen.sqlite = inspectSqliteHeadAnchor(workspacePath, monitorFingerprint, marks, selected.db);
+        if (checkpointFiles) checkpoints = compareLedgerWithCheckpoints(workspacePath, selected.db, options.trust, checkpointFiles);
+        if (checkpoints) chainErrors.push(...checkpointComparisonErrors(checkpoints));
+        if (marks) anchorSeen.sqlite = inspectSqliteHeadAnchor(workspacePath, monitorFingerprint, marks, selected.db, headScope(destination));
         options.onVerifiedLedger?.(selected);
       };
       if (selected.db.inTransaction) verifySnapshot(); else selected.db.transaction(verifySnapshot)();
+    }
+    if (compareCheckpoints && jsonlBackend && !ledger) chainErrors.push(...checkpointsWithoutLedger(workspacePath));
+    if (compareCheckpoints && jsonlBackend && ledger && checkpointsWithoutLedger(workspacePath).length > 0) {
+      checkpointNotes.push(`Signed ledger checkpoints commit to the SQLite evidence ledger only; the ${marker === "postgres" ? "PostgreSQL session store" : "JSONL session log"} was not compared with them.`);
     }
     if (alternate.findings.length) sessionLifecycle.orphans = alternate.findings;
     if (jsonlBackend) sessionLifecycle.rollbackChecked = alternate.rollbackChecked;
     if (alternate.warnings.length) sessionLifecycle.orphanWarnings = alternate.warnings;
     if (ledger || jsonlBackend) {
+      moved = workspaceMoved(workspacePath);
+      if (moved) governanceErrors.push(moved.message);
       try {
-        verifyTargets(workspacePath, governanceErrors);
-        verifyFleetAndAgents(workspacePath, governanceErrors);
-        const gatewaySig = verifyGatewayConfigSignature(workspacePath);
-        if (gatewaySig.signatureExists && !gatewaySig.valid) {
-          governanceErrors.push(`Gateway config signature invalid: ${gatewaySig.reason ?? "unknown reason"}`);
-        }
+        if (!moved) verifyTargets(workspacePath, governanceErrors); // a target profile carries a signature and no fingerprint
+        verifySettings(workspacePath, governanceErrors, moved !== null);
       } catch (error) {
         governanceErrors.push(`Governance verification could not complete: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -526,6 +590,12 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
   }
 
   const headAnchor = marks ? workspaceHeadAnchor(marker, marks, anchorSeen) : undefined;
+  // A verify command on a machine with no head record says how far the end is proven, for a ledger that agrees with its
+  // checkpoints; where the head record was checked its wording stays alone. The anchor is read after the handle closed.
+  const newest = checkpoints?.unverifiable === undefined && checkpoints?.problems.length === 0 ? checkpoints.newest : undefined;
+  if (headAnchor?.report.checked === false && options.trust && newest?.head) {
+    checkpointNotes.push(evidenceEndSentence(publicAnchorStatus(workspacePath, options.trust), { sequence: newest.sequence, position: newest.head.position, total: newest.head.total }));
+  }
   chainErrors.push(...headAnchor?.problems ?? []);
   const { rollbackChecked, sealStatus: sqliteSealStatus, ...sessions } = sessionLifecycle;
   const sealStatus = combinedSealDowngradeStatus(sqliteSealStatus, alternateSealStatus)
@@ -535,6 +605,9 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
   const subject = quarantined.find(finding => finding.sessionId === options.targetSessionId);
   if (subject) chainErrors.push(`Session ${oneLineText(subject.sessionId)} is quarantined because ${subject.reason}.`);
   const errors = [...chainErrors, ...governanceErrors];
+  const chain = { ok: chainErrors.length === 0, errors: chainErrors };
+  const movedFrom = moved?.movedFrom;
+  const onlyMoved = governanceErrors.length === 1 && recordsHoldInMovedFolder({ movedFrom, chain });
   const monitorAdmission = options.trust
     ? admitKey({ publicKeyPem: monitorPem, purpose: "ledger-row", signature: "ledger monitor key", context: options.trust })
     : undefined;
@@ -544,8 +617,9 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     ...(quarantined.length ? { quarantinedSessions: quarantined.map(finding => finding.sessionId), rollbackChecked: rollbackChecked === true } : {}),
     ...(errors.length === 0 && payloadsNotEvaluated.length === 0 && quarantined.length ? { status: VERIFIED_WITH_QUARANTINE } : {}),
     errors,
-    chain: { ok: chainErrors.length === 0, errors: chainErrors },
+    chain,
     governance: { ok: governanceErrors.length === 0, errors: governanceErrors },
+    ...(movedFrom === undefined ? {} : { movedFrom, ...(onlyMoved ? { onlyMoved } : {}) }),
     trustRoot: {
       anchored: monitorAdmission
         ? monitorAdmission.status === "admitted" && monitorAdmission.source !== "workspace-self"
@@ -557,6 +631,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     sessions,
     ...(payloadsNotEvaluated.length ? { payloadsNotEvaluated } : {}),
     ...(headAnchor ? { headAnchor: headAnchor.report } : {}),
+    ...(checkpointNotes.length ? { checkpointNotes } : {}),
     ...(auditsRead && audits ? { audits: audits.found, ...(audits.first ? { firstAudit: audits.first } : {}) } : {})
   };
 }

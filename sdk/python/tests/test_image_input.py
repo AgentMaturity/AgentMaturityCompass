@@ -257,7 +257,7 @@ def test_public_python_to_real_native_signed_image_lifecycle_and_cold_bytes(tmp_
                 assert {"type": "image_url", "image_url": {
                     "url": "data:image/png;base64," + PNG64, "detail": "auto"}} in parts
                 assert body["stream"] is True and body["stream_options"] == {"include_usage": True}
-                assert body["max_tokens"] == 64 and "input" not in body
+                assert body["max_completion_tokens"] == 64 and "max_tokens" not in body and "input" not in body
         cold = subprocess.run([node, "--import", loader, str(COLD), str(root), session_id],
                               env={**os.environ, **env}, capture_output=True, text=True, timeout=30, check=True)
         derived = json.loads(cold.stdout)

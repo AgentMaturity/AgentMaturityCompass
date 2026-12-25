@@ -111,7 +111,7 @@ describe("credentials service on the composed tree", () => {
   it("re-resolves per call, so a write applies without re-registering the service", async () => {
     const ctx = new Context();
     const home = newHome({});
-    const fiber = ctx.plugin(credentialsServices, { homeDir: home, env: {}, watch: false });
+    const fiber = ctx.plugin(credentialsServices, { homeDir: home, env: { AMC_VAULT_PASSPHRASE: "kernel-store-disposable" }, watch: false });
     await fiber.await();
     await settle();
 

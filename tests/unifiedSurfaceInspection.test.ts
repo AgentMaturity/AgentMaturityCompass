@@ -65,6 +65,19 @@ describe("unified run surface inspection", { timeout: 120_000 }, () => {
     expect(enforce?.issues.join(" ")).toMatch(/signature|integrity|invalid/i);
   });
 
+  test("names next steps that run as written when a signed rule file was changed", async () => {
+    const root = workspace();
+    initComplianceMaps(root);
+    const nextSteps = async () => (await unifiedRun({ workspace: root, agentId: "default", window: "14d" })).topFixes.map((fix) => fix.command);
+    // Watch has a grade, and with it a next step, once two runs have left their records.
+    await nextSteps();
+    await nextSteps();
+    writeFileSync(actionPolicyPath(root), "\n# changed\n", { flag: "a" });
+
+    // `doctor` names the file that does not check and how to repair it.
+    expect(await nextSteps()).toEqual(expect.arrayContaining(["amc doctor", "amc connect --agent default --mode supervise"]));
+  });
+
   test("Comply is not evaluated without control-bound evidence, nor with it until applicability is decided", async () => {
     const root = workspace();
     initComplianceMaps(root);
@@ -264,6 +277,7 @@ describe("unified run surface inspection", { timeout: 120_000 }, () => {
 
     expect(passport).toMatchObject({ status: "failed", skipped: false, score: 0, grade: "F" });
     expect(report.surfaceCoverage.failed).toContain("Passport");
+    expect(report.topFixes.map((fix) => fix.command)).toContain("amc passport create --scope agent --id default --out .amc/passport/exports/default.amcpass");
     expect(report.overallGrade).toBe("F");
     expect(report.overallScore).toBeLessThan(60);
     expect(report.lifecycleArtifactPath).toBeTruthy();

@@ -408,7 +408,7 @@ amc compliance matrix --frameworks GDPR,EU_AI_ACT --out .amc/reports/cross-frame
 
 # GDPR is a built-in framework, selected per report — there is no policy-pack
 # command to install or activate.
-amc compliance report --framework GDPR --output gdpr-report.json
+amc compliance report --framework GDPR --out gdpr-report.json
 ```
 
 ---

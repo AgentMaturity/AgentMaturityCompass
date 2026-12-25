@@ -6,16 +6,21 @@
  * the same, so sealing records the operator's word (SR-I1). Exit codes: 0 verified, nothing to do, or the repair done and
  * verified; 1 verification failed and nothing changed; 2 refused.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import chalk from "chalk";
 import { holdVerdict, withLegalHoldLock } from "./residency/legalHoldRegistry.js";
 import { prepareFileSignatureWithAuditor } from "./org/orgSigner.js";
 import { KEY_PROVIDER_ERRORS, KeyProviderError } from "./keys/provider.js";
 import {
-  prepareVerifyRepairAsync, archivedStores, planVerifyRepair, QUARANTINE_DIR, RepairRefused, RepairPublicationError, sealPlannedSessions,
-  type HoldState, type RepairPlan
+  prepareVerifyRepairAsync, archivedRecordCounts, planVerifyRepair, QUARANTINE_DIR, repairArchiveNote, RepairRefused, RepairPublicationError, sealPlannedSessions,
+  type HoldState, type RepairPlan, type RepairReceipt
 } from "./ledger/verifyRepair.js";
+import { witnessLedgerRestart } from "./transparency/configWitness.js";
+import { sha256Hex } from "./utils/hash.js";
 import { isVaultLockedError, VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
+import { oneLineText } from "./utils/terminalEscape.js";
 
 /** All workspace data kinds and sessions; registry uncertainty remains unknown. */
 function workspaceLegalHolds(workspace: string): HoldState {
@@ -32,13 +37,8 @@ function workspaceLegalHolds(workspace: string): HoldState {
 
 /** Prints the archived-store note after any verdict; the note is never optional. */
 export function printArchivedStoreNote(workspace: string): void {
-  const { receipts, interrupted } = archivedStores(workspace);
-  if (receipts.length > 0) {
-    console.log(chalk.yellow(`Note: ${receipts.length} archived evidence store(s) failed verification; latest receipt: ${receipts.at(-1)}`));
-  }
-  for (const dir of interrupted) {
-    console.log(chalk.yellow(`Warning: ${dir} holds a repair plan but no receipt; a repair was interrupted. repair-plan.json lists its files.`));
-  }
+  const note = repairArchiveNote(workspace);
+  if (note) console.log(chalk.yellow(note));
 }
 
 /** CLI-03: payloads the vault keeps closed cannot be judged, so no plan that moves or seals evidence is offered. */
@@ -46,6 +46,24 @@ function printNotEvaluated(plan: RepairPlan): void {
   console.log(chalk.yellow(`Not evaluated: ${plan.payloadsNotEvaluated} record payload(s) cannot be opened here because the vault is locked`
     + " (or the key provider is unreachable). Nothing here says they were altered."));
   console.log(`No repair is proposed while they cannot be checked. Next: ${VAULT_UNLOCK_PATHS}, then run amc verify --repair again.`);
+}
+
+/** One sentence when the archive carries signed checkpoints or public log anchors; nothing for a workspace that has none. */
+function ledgerRecordsSentence(files: RepairPlan["files"], verb: "move" | "moved"): string | null {
+  const { checkpoints, anchors } = archivedRecordCounts(files);
+  return checkpoints + anchors === 0 ? null
+    : `${checkpoints} signed ledger checkpoint(s) and ${anchors} public log anchor(s) ${verb} with the ledger they describe; the next checkpoint starts a new chain at 1.`;
+}
+
+const MISSING_AFTER_CHECKPOINT = "  AMC cannot tell whether any records are missing after the last point you can verify."
+  + " Verify a copy at the original path with the original monitor key.";
+
+/** What the checkpoints of a moved folder show, and no more: they say nothing about rows after the newest one. */
+function printMovedCheckpoints(movedFrom: string): void {
+  const id = oneLineText(movedFrom, 64);
+  console.log(chalk.yellow(`  The signed checkpoints verify under workspace ID ${id}. The newest checkpoint matches the event hash and row count at that point.`
+    + ` This folder's path names another ID. Check the original location ending in workspaces/${id}.`));
+  console.log(chalk.yellow(MISSING_AFTER_CHECKPOINT));
 }
 
 function printPlan(plan: RepairPlan): void {
@@ -68,6 +86,13 @@ function printPlan(plan: RepairPlan): void {
     printNotEvaluated(plan);
     return;
   }
+  if (plan.movedFrom !== undefined) {
+    if (plan.checkpointsMovedFrom !== undefined) printMovedCheckpoints(plan.checkpointsMovedFrom);
+    console.log(plan.onlyMoved
+      ? "Nothing here can be repaired or archived: the move is the only finding. Put the folder back, then run amc verify there. It checks who signed the settings, too. That is not possible at this path."
+      : "Nothing here can be repaired or archived. No record failed its check, but a signed setting did. Put the folder back first, then look at that setting there.");
+    return;
+  }
   if (plan.action === "none") {
     console.log(plan.chainOk
       ? "The evidence chain verified; only configuration signatures failed. Re-sign those configs; the evidence needs no repair."
@@ -76,9 +101,29 @@ function printPlan(plan: RepairPlan): void {
   }
   const total = plan.files.reduce((sum, file) => sum + file.bytes, 0);
   console.log("Recovery plan: archive the evidence store. --apply would move these files:");
-  for (const file of plan.files) console.log(`  ${file.path} (${file.bytes} bytes)`);
+  for (const file of plan.files) console.log(`  ${oneLineText(file.path, 1024)} (${file.bytes} bytes)`);
+  for (const path of plan.byHand ?? []) {
+    console.log(chalk.yellow(`  ${oneLineText(path, 1024)} cannot be moved safely. Inspect this entry before --apply.`));
+  }
   console.log(`  ${plan.files.length} file(s), ${total} bytes, to ${QUARANTINE_DIR}/<id>/ with a signed receipt. .amc/reports and every other file stay in place.`);
+  const records = ledgerRecordsSentence(plan.files, "move");
+  if (records) console.log(`  ${records}`);
+  if (plan.errorCounts.checkpoint_contradiction) {
+    const movedFrom = onlyCheckpointAndGovernance(plan) ? plan.checkpointsMovedFrom : undefined;
+    if (movedFrom !== undefined) printMovedCheckpoints(movedFrom);
+    else console.log(chalk.yellow(MISSING_AFTER_CHECKPOINT));
+    console.log(chalk.yellow("  Keep both copies while investigating. Archiving ends the current checkpoint chain."));
+    if (movedFrom !== undefined) return;
+    console.log(chalk.yellow("  If this folder was moved or copied from a path that ends in workspaces/<id>, verify it there first."
+      + " If a backup holds the missing rows, restore them instead. Archive only when recovery is impossible."));
+  }
   console.log(chalk.gray("  A ledger with holes cannot verify, so the whole store moves. Every original byte stays in the quarantine folder."));
+}
+
+/** Show workspace-specific advice only if the ledger verifies and no other chain error competes with it. */
+function onlyCheckpointAndGovernance(plan: RepairPlan): boolean {
+  return Object.keys(plan.errorCounts).every(kind => kind === "checkpoint_contradiction" || kind === "governance")
+    && plan.errorCounts.checkpoint_contradiction === 1;
 }
 
 async function confirmTyped(word: "archive" | "seal", question: string, yes: boolean): Promise<boolean> {
@@ -115,6 +160,18 @@ async function applySeal(workspace: string, plan: RepairPlan, yes: boolean, expe
   return after.verified ? 0 : 1;
 }
 
+/** The archive is complete by now, so a failure here is said and never undoes it. */
+function startNextLedger(workspace: string, receipt: RepairReceipt): void {
+  try {
+    witnessLedgerRestart(workspace, receipt.id, sha256Hex(readFileSync(join(workspace, QUARANTINE_DIR, receipt.id, "repair-receipt.json"))));
+    console.log("AMC started a new evidence ledger. Its first record and the transparency log both name this archive.");
+    console.log('This machine still remembers where the archived evidence ended. To accept the new ledger, run amc session accept-head --reason "<why>" yourself in a terminal. Then run amc verify all.');
+  } catch (error) {
+    console.log(chalk.yellow(`The archive is complete, but AMC could not start the new evidence ledger with a record of it (${oneLineText(error instanceof Error ? error.message : String(error), 512)}).`
+      + " Until that record exists, amc verify all reports that the evidence ledger and the transparency log disagree."));
+  }
+}
+
 async function applyPlan(workspace: string, plan: RepairPlan, yes: boolean): Promise<number> {
   if (!await confirmTyped("archive", "move these files into quarantine", yes)) {
     console.log(chalk.red("Refused: --apply needs a typed confirmation on a terminal, or --yes. Nothing has been changed."));
@@ -127,8 +184,11 @@ async function applyPlan(workspace: string, plan: RepairPlan, yes: boolean): Pro
     });
     const { receipt } = withLegalHoldLock(workspace, () => prepared.apply());
     console.log(chalk.green(`Archived ${receipt.moved.length} file(s) to ${QUARANTINE_DIR}/${receipt.id}/`));
+    const records = ledgerRecordsSentence(plan.files, "moved");
+    if (records) console.log(records);
     console.log(`Receipt: ${QUARANTINE_DIR}/${receipt.id}/repair-receipt.json (signed as REPAIR_RECEIPT)`);
-    console.log(chalk.gray("To restore: move each file back to the path its receipt names, then run amc verify."));
+    if (receipt.moved.some((row) => row.from === ".amc/evidence.sqlite")) startNextLedger(workspace, receipt);
+    console.log(chalk.gray("To go back: stop AMC, move the new .amc/evidence.sqlite files aside, move each archived file back to the path its receipt names, then run amc verify."));
     return 0;
   } catch (error) {
     const message = error instanceof RepairPublicationError ? error.message

@@ -1,3 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { beginEnrollment } from "../src/auth/ownerFactor.js";
+import { authenticatorCode } from "../src/auth/totp.js";
+import { listVerifiedUsers } from "../src/auth/authApi.js";
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,6 +44,39 @@ function sessionRecords(workspace: string): Array<{ revoked: boolean; userId: st
 async function* chunks(...values: Array<Buffer | string>) { yield* values; }
 
 describe("native approval login preserves existing authenticated authority", () => {
+  it("a vaultless MCP process can verify a scoped owner session until recovery", async () => {
+    const f = fixture(), user = listVerifiedUsers(f.workspace).users.find(record => record.username === "administrator")!;
+    const account = { kind: "workspace" as const, root: f.workspace, username: user.username, userId: user.userId };
+    const setup = beginEnrollment(account);
+    expect(setup.confirm(authenticatorCode(setup.view.manualKey, Date.now() - 30000))).toBeTruthy();
+    await loginNativeApprovals({ ...f, username: user.username, a4CommentOnly: true }, async () => "admin-fixture-password",
+      async () => authenticatorCode(setup.view.manualKey, Date.now()));
+    const verify = () => spawnSync(process.execPath, ["--input-type=module", "--eval", `
+      import { readNativeApprovalSession } from "./dist/setup/nativeApprovalIdentity.js";
+      import { vaultStatus } from "./dist/vault/vault.js";
+      const [workspace, file] = process.argv.slice(1);
+      try {
+        const { payload } = readNativeApprovalSession(workspace, file, "a4_comment");
+        process.exitCode = !vaultStatus(workspace).unlocked && payload.scope === "a4_comment" ? 0 : 2;
+      } catch { process.exitCode = 1; }
+    `, f.workspace, f.tokenFile], { env: { AMC_VAULT_REMEMBER: "0", HOME: f.workspace } }).status;
+    expect(verify()).toBe(0);
+    beginEnrollment(account, setup.view.recoveryCodes[0]);
+    expect(verify()).toBe(1);
+  }, 30000);
+
+  it("requires a fresh owner code before it creates an approval credential", async () => {
+    const f = fixture(), opts = { ...f, username: "administrator" };
+    const password = async () => "admin-fixture-password";
+    await expect(loginNativeApprovals(opts, password)).rejects.toThrow(/authenticator/i);
+    expect(existsSync(f.tokenFile)).toBe(false);
+    const code = fixtureLogin(f.workspace, opts.username).oneTimeCode!;
+    const receipt = await loginNativeApprovals(opts, password, async () => code);
+    expect(receipt.roles).toContain("OWNER");
+    const token = readFileSync(f.tokenFile, "utf8").trim();
+    expect(verifyTrackedSessionToken({ workspace: f.workspace, token }).payload?.authentication).toBe("totp");
+  });
+
   it("creates a private tracked local session usable by the real approval helper, without returning its token", async () => {
     const f = fixture();
     const receipt = await loginNativeApprovals({ ...f, username: "reviewer" }, async () => password);

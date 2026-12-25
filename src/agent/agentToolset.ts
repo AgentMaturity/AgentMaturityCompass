@@ -1,16 +1,17 @@
+import { callActionClass } from "../tools/builtin/applyPatchParse.js";
 import { publishNativeConnectorEvidence } from "../integrations/connectorPublication.js";
 import { composeNativeBackground } from "./nativeBackground.js";
-import type { NativeTerminalHostOptions } from "../terminal/nativeTerminal.js";
+import { UnverifiableToolEvidence } from "./unverifiableToolEvidence.js";
+export { UnverifiableToolEvidence };
 import { runCodeTool } from "../codemode/runCodeTool.js";
-import { ruleTargetLog } from "../rules/ruleTargetLog.js";
 import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { createNativeSandboxBash } from "../sandbox/nativeSandboxBinding.js";
-import type { ExplicitShellOptIn, NativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { bashDescription, bashTool } from "../tools/builtin/bashTool.js";
 import type { ShellProcessCleanup } from "../exec/processTypes.js";
 import { applyPatchTool } from "../tools/builtin/applyPatchTool.js";
 import { fsTools } from "../tools/builtin/fsTools.js";
 import { lsTool } from "../tools/builtin/lsTool.js";
+import { unreadEdit } from "../tools/builtin/fileApproval.js";
 import { ReadBeforeEditLedger } from "../tools/builtin/readBeforeEdit.js";
 import { searchTools } from "../tools/builtin/searchTools.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -21,20 +22,22 @@ import { sessionSpillReadTool } from "../tools/builtin/sessionSpillReadTool.js";
 import { sessionSpillQueryTools } from "../tools/builtin/sessionSpillQueryTools.js";
 import { webFetchTool } from "../tools/builtin/webFetchTool.js";
 import { acpDelegatePermissionTool, acpDelegateTool } from "../tools/builtin/acpDelegateTool.js";
-import { webSearchTool, type WebSearchProvider } from "../tools/builtin/webSearchTool.js";
-import { askUserTool, type AskUserAnswerer } from "../tools/builtin/askUserTool.js";
+import { searchForAgents } from "../tools/webSearchService.js";
+import { webSearchTool } from "../tools/builtin/webSearchTool.js";
+import { askUserTool } from "../tools/builtin/askUserTool.js";
+import { lookTool } from "../surfaces/lookTool.js";
 import { todoTool } from "../tools/builtin/todoTool.js";
 import { goalTool } from "../autonomy/goalTool.js";
+import { memorySearchTool } from "../learning/nativeMemory.js";
+import { folderTools } from "../tools/builtin/folderReadTool.js";
 import { planTool } from "../tools/builtin/planTool.js";
 import { fileCheckpoints, type FileCheckpointWriter } from "../tools/builtin/fileCheckpoint.js";
 import { fullCaptures, type FullCaptureWriter } from "../tools/builtin/fullCapture.js";
 import { planExitTool } from "../tools/builtin/planExitTool.js";
-import { workspaceSkillRoots } from "../skills/skillTurn.js";
+import { applySkillToolRestriction, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { composeToolsetSkills } from "./toolsetSkills.js";
-import type { SkillSessionGuard } from "../skills/skillSessionGuard.js";
-import type { GovernedSkill } from "../skills/skillTiers.js";
 import type { NativeReceiptRecorder } from "../tools/builtin/nativeToolBreadth/nativeReceipt.js";
-import type { ToolExecution, FileBoundary } from "../tools/toolTypes.js";
+import type { ToolExecution } from "../tools/toolTypes.js";
 import {
   budgetGuard,
   governedToolArguments,
@@ -44,10 +47,10 @@ import {
   toolhubAllowlistGuard, writeContentGuard
 } from "../tools/guards/policyGuards.js";
 import { actionPolicyGuard, actionPolicyMode, executeOnApprovalClasses, simulationNotice } from "../tools/guards/actionPolicyGuard.js";
-import { approvalModeGatedClasses, approvalModeNarrowing, type ApprovalMode } from "../approvals/approvalModes.js";
-import { redactionCountsFor, secretRedactionFilter } from "../shield/redaction/toolOutputRedaction.js";
+import { approvalModeGatedClasses, approvalModeNarrowing } from "../approvals/approvalModes.js";
+import { chatOutputFilter, hiddenInOutput } from "../shield/redaction/ownWords.js";
 import { compiledApprovalClasses, compiledPolicyFacts, compiledPolicyGuard, compiledPolicyShows, planRequiresAgentLease } from "../tools/guards/compiledPolicyGuard.js";
-import { managedApprovalFor, managedFloorGuard } from "../tools/guards/managedFloorGuard.js";
+import { agentRulesGuard, managedApprovalFor, managedFloorGuard } from "../tools/guards/managedFloorGuard.js";
 import { managedFloorEvidence, managedUnconfinedShellRefusal } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { DEFAULT_AUTHORIZE_CLASSES, ToolPipeline } from "../tools/toolPipeline.js";
@@ -67,12 +70,17 @@ import { delegateTool, type SubagentCapability } from "./delegateTool.js";
 import { workflowTool } from "../workflow/workflowTool.js";
 import { delegateContinueTool, openDelegates } from "./delegateContinuations.js";
 import { pipelineToolSeam } from "./pipelineToolSeam.js";
-import type { AgentToolSeam } from "./toolSeam.js";
-import { managedSkippedWorkspaceHooks, workspaceNativeHooks, type NativeHookRuntime } from "../extensions/nativeHookRuntime.js";
+import { managedSkippedWorkspaceHooks, workspaceNativeHooks } from "../extensions/nativeHookRuntime.js";
 import { hookedSubagentCapability, permissionHookDenial } from "./commandHookEvents.js";
-import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools, type NativeToolCapability } from "./nativeToolCapabilities.js";
+import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools, toolsClosedWith } from "./nativeToolCapabilities.js";
+import { listFits } from "../toolhub/listFits.js";
+import { toolNamesSchema } from "./nativeToolSelection.js";
+import { commandsOff } from "../rules/commandsWanted.js";
 import { checkToolsetReadiness, type ToolsetReadiness } from "./toolsetReadiness.js";
 export { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "./toolsetReadiness.js";
+import { ruleTargetLog } from "../rules/ruleTargetLog.js"; import { chatCare } from "../enforce/ownChatInput.js";
+import type { AgentToolset, AgentToolsetOptions } from "./agentToolsetTypes.js";
+export type { AgentToolset, AgentToolsetOptions } from "./agentToolsetTypes.js";
 
 /**
  * Everything Phase 4 built, composed for one agent (P4 wiring).
@@ -92,163 +100,10 @@ function composeNarrowing(policy: ReturnType<typeof actionPolicyMode>, mode: Ret
   };
 }
 
-export interface AgentToolsetOptions {
-  /** Explicit interactive authority; an argv-bound bash approval cannot supply this grant. */
-  readonly nativeTerminal?: NativeTerminalHostOptions;
-  /** Composed with the workspace's trusted `.amc/hooks.json` command hooks (SH-EXT-01) inside this function. */
-  readonly extensionHooks?: NativeHookRuntime;
-  readonly workspace: string;
-  /** HP-36 third review: passed to the pipeline as the file tools' boundary (an eval attempt's folder). */
-  readonly fileBoundary?: FileBoundary;
-  readonly agentId: string;
-  /** Immutable reviewed tool scope, enforced on the execution guard's exact signed snapshot. */
-  readonly expectedToolsDigest?: string;
-  /** Reviewed implementations mounted by this caller after composition; never inferred from arbitrary policy names. */
-  readonly additionalCapabilities?: readonly NativeToolCapability[];
-  /** `code` collapses every direct call onto `run_code`. */
-  readonly mode?: "native" | "code";
-  /** Values scrubbed from tool output, e.g. a live lease. */
-  readonly scrubValues?: readonly string[];
-  /**
-   * A signed lease the composer minted for this runtime (P1-67: a Studio native task). Under a compiled plan whose
-   * `identity-binding` requires a lease (L0-IDN-01) every call binds it; otherwise it is unused. Scrubbed from output.
-   */
-  readonly leaseToken?: string;
-  /** Explicit operator acceptance of an unconfined macOS shell (P0-06); ignored on Linux and refused elsewhere. */
-  readonly unconfinedShell?: ExplicitShellOptIn;
-  /** Set only for a delegated child: the parent's decision (null when unknown), which the child can never widen. */
-  readonly parentShell?: NativeShellReadiness | null;
-  /**
-   * The operator's approval mode (SH-SANDBOX-04). Only `plan` changes the toolset: every EXECUTE outside READ_ONLY
-   * enters as SIMULATE, composed with the signed Action Policy's own narrowing (never wider than either). A delegated
-   * child is composed under its parent's mode.
-   */
-  readonly approvalMode?: ApprovalMode;
-  /** HP-25: a delegated child's definition names the only skills its `skill.load` offers. */
-  readonly skillAllow?: readonly string[];
-  /**
-   * Enables the `delegate` tool (P6.1a).
-   *
-   * Absent means an agent that cannot delegate, which is the default: delegation
-   * is a capability a caller grants, not one every toolset has. It carries the
-   * caller's `DelegationIdentity` because depth cannot be read from `agentId` —
-   * every run in a chain shares `governedAs` by design.
-   */
-  readonly subagents?: SubagentCapability;
-  /**
-   * Set only for a delegated child: its run id, its place in the chain and its scope, recorded in every authorization
-   * record (P1-02) and rechecked there. A call outside `allowedActionClasses` is denied `scope_widened`.
-   */
-  readonly delegation?: {
-    readonly runAs: string;
-    readonly depth: number;
-    /** The signed delegation packet that authorized this child. */
-    readonly parentExecutionId: string | null;
-    readonly allowedActionClasses?: readonly ActionClass[];
-  };
-  /** Human answerer for `ask_user` (P1-43). Absent: every ask_user call refuses. */
-  readonly askUser?: AskUserAnswerer;
-  /** Current goal progress supplied by the owning scheduled run. Absent means unavailable. */
-  readonly getGoal?: () => unknown;
-  /** Search provider for `web_search` (P1-43). Absent: every web_search call is denied; there is no default. */
-  readonly webSearchProvider?: WebSearchProvider;
-  /** Skill roots `skill.load` advertises and loads from. Defaults to the workspace's own `.amc/skills`. */
-  readonly skillRoots?: readonly string[];
-  /** Plan mode (SH-LOOP-04): narrow the registry to READ_ONLY before any call. The names withheld are `planModeWithheld`. */
-  readonly planMode?: boolean;
-  /** Session the evidence rows belong to. Defaults to a per-agent bucket. */
-  /**
-   * The session tool evidence belongs to. REQUIRED, and deliberately so.
-   *
-   * This used to default to `toolset-${agentId}`, a session nothing ever
-   * created -- so any run that actually called a tool wrote rows referencing a
-   * session with no row of its own, and `verifyLedgerIntegrity` reported
-   * "references missing session". The default looked reasonable at every call
-   * site and was wrong at all of them, which is why there is no longer one: a
-   * caller that cannot name the session its tools are running for does not know
-   * what it is recording.
-   */
-  readonly sessionId: string;
-  /**
-   * The live session writer, when the caller has one.
-   *
-   * Supplied, tool evidence joins the session SPINE and the session stays
-   * anchorable. It is required for an owned native session: the raw ledger
-   * correctly refuses unfenced writes to that session. Without a native
-   * session, legacy callers can still record through the raw ledger; those
-   * rows do not establish an anchorable native session.
-   *
-   * Optional rather than required because a toolset is legitimately built
-   * without a session in tests and in the code-mode confinement probes, and a
-   * required parameter there would be a session invented to satisfy a signature.
-   */
-  readonly recorder?: {
-    recordProjectedEvidence(row: {
-      readonly eventType: "audit" | "metric" | "stdout";
-      readonly payload: string;
-      readonly meta: Record<string, unknown>;
-    }): unknown;
-    /** Throws when the writer can no longer append (e.g. closed); checked before every tool body (P1-78). */
-    assertWritable?(): void;
-    /** HP-06: keeps a file's prior bytes as an encrypted spill object; absent, the file tools keep none. */
-    retainFileCheckpoint?: FileCheckpointWriter["retainFileCheckpoint"];
-    readEvents?: FileCheckpointWriter["readEvents"];
-    retainOversizeInput?: FullCaptureWriter["retainOversizeInput"]; // HL-20: bash keeps a call's whole output past the cap; absent, none
-  };
-}
-
-const UNVERIFIABLE_STATES = {
-  missing: "is not in the ledger and no session writer was passed",
-  sealed: "is already sealed in the ledger and no session writer was passed",
-  writer_unusable: "has a session writer that can no longer append",
-  write_failed: "lost a row: a write failed after a tool body ran, so this toolset refuses every later call"
-} as const;
-
-/**
- * Evidence this toolset cannot write verifiably (P1-78), so the call is refused before its body: a writer-less toolset
- * whose session the ledger does not hold open, a writer that can no longer append, or, after any failed write, every
- * later call (an in-flight effect whose row was lost cannot be undone, so the toolset fails instead of continuing).
- * Pass the session writer, or start the session in the ledger before the toolset records into it and seal it after.
- */
-export class UnverifiableToolEvidence extends Error {
-  readonly code = "UNVERIFIABLE_TOOL_EVIDENCE";
-  constructor(readonly sessionId: string, readonly state: keyof typeof UNVERIFIABLE_STATES, cause?: unknown) {
-    super(`UNVERIFIABLE_TOOL_EVIDENCE: session ${sessionId} ${UNVERIFIABLE_STATES[state]}`
-      + `${cause === undefined ? "" : ` (${cause instanceof Error ? cause.message : String(cause)})`}`, cause === undefined ? undefined : { cause });
-    this.name = "UnverifiableToolEvidence";
-  }
-}
-
-export interface AgentToolset {
-  readonly seam: AgentToolSeam;
-  readonly registry: ToolRegistry;
-  readonly pipeline: ToolPipeline;
-  readonly readiness: ToolsetReadiness;
-  /** The tool names plan mode withheld at construction, or null when the toolset is not in plan mode. */
-  readonly planModeWithheld: readonly string[] | null;
-  /**
-   * Release the evidence handle this toolset holds.
-   *
-   * Explicit rather than implicit: the recorder keeps one ledger open for the
-   * run, and a caller that forgot to close would leak a SQLite handle per
-   * agent. Safe to call more than once.
-   */
-  hasOwnedWork(): boolean;
-  shutdown(): Promise<boolean>;
-  close(): void | Promise<void>;
-  /**
-   * Define the delegation tools over a capability composed after construction (the CLI root gets its capability from
-   * the kernel once the session exists). A child toolset passes `subagents` instead; both define the same tools.
-   */
-  grantSubagents(capability: SubagentCapability): void;
-  /** Writes one audit row to this session's evidence; throws when it cannot. MCP stdio restarts record through it. */
-  readonly recordAudit?: (receipt: Record<string, unknown>) => string | null;
-  /** HP-29: the session's skill guard; every load path checks a skill against it at use. */
-  readonly skillGuard?: SkillSessionGuard;
-  /** HP-29: record a person's `/name` load (written with the next model request). */
-  recordSkillLoad?(skill: GovernedSkill): void;
-  /** The composed `ask_user` answerer and the current session; absent when no human is reachable. MCP elicitation asks through it. */
-  readonly humanQuestion?: { readonly answerer: AskUserAnswerer; sessionId(): string };
+export function matchesToolSelection(workspace: string, snapshot: VerifiedToolsConfigSnapshot, digest: string | undefined, names: readonly string[]): boolean {
+  if (!digest || !listFits(workspace, digest, snapshot)) return false;
+  const available = new Set(selectSupportedNativeTools(snapshot).map(tool => tool.name));
+  return names.length > 0 && names.every(name => available.has(name));
 }
 
 export function agentToolset(options: AgentToolsetOptions): AgentToolset {
@@ -264,9 +119,12 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // and src/agent/delegationIdentity.ts. Passing `runAs` reads more natural and
   // is the escape; tests/subagentSpawn.test.ts turns red if it happens.
   const { workspace, agentId } = options;
+  const toolNames = options.toolNames === undefined ? undefined : toolNamesSchema.parse(options.toolNames);
+  if (toolNames && !matchesToolSelection(workspace, loadVerifiedToolsConfigSnapshot(workspace), options.expectedToolsDigest, toolNames))
+    throw new Error("Choose tools from the reviewed signed workspace policy before starting this task.");
   // The workspace's trusted command hooks ride every toolset built here: root, delegated child and ACP/SDK session alike.
   // HP-28: each command-hook run leaves a row in this session (recordAudit is declared below and read only when a hook runs).
-  const extensionHooks = workspaceNativeHooks(workspace, () => options.sessionId, options.extensionHooks, { record: row => recordAudit(row), delegated: options.delegation !== undefined });
+  const extensionHooks = workspaceNativeHooks(workspace, () => options.sessionId, options.extensionHooks, { record: row => recordAudit(row), recordClosed: row => recorder?.recordProjectedEvidence(row), delegated: options.delegation !== undefined });
   // HP-22: a floor that turns the folder's hooks off says so once, on the terminal and in the session's first receipt pass.
   const hooksSkipped = managedSkippedWorkspaceHooks(workspace);
   if (hooksSkipped !== null) process.stderr.write(`${hooksSkipped}\n`);
@@ -294,14 +152,14 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const leaseToken = planRequiresAgentLease(compiled) ? options.leaseToken : undefined;
   const scrubValues = [...(options.scrubValues ?? []), ...(options.leaseToken ? [options.leaseToken] : [])];
   let ledgerHandle: ReturnType<typeof openLedger> | null = null;
-  // Opened on the first journaled call (P1-03), which also recovers what crashed runs left. One that cannot open
-  // denies that call `journal_unavailable` and is tried again on the next.
+  // Opened on the first journaled call (P1-03), which also recovers what crashed runs left. One that cannot open denies that call `journal_unavailable` and is tried again on the next.
   let journal: ActionJournal | null = null;
-  const readiness = checkToolsetReadiness(workspace, { additionalCapabilities: [
+  const readiness = checkToolsetReadiness(workspace, { ...(toolNames ? { toolNames } : {}), additionalCapabilities: [
     ...(options.additionalCapabilities ?? []), ...(options.subagents ? NATIVE_DELEGATION_CAPABILITIES : [])
   ], ...(options.unconfinedShell === undefined ? {} : { unconfinedShell: options.unconfinedShell }),
   ...(options.parentShell === undefined ? {} : { parentShell: options.parentShell }) });
   const registry = new ToolRegistry();
+  if (toolNames) registry.restrict({ allow: new Set([...toolNames, ...(options.chosenBesideList ?? []).filter(name => (options.additionalCapabilities ?? []).some(one => one.name === name))]) }); // for the registry's lifetime: late registrations must obey it too
   let pipeline!: ToolPipeline;
   const background = composeNativeBackground({ workspace, sessionId: () => options.sessionId,
     pipeline: () => pipeline, confinedShell: () => readiness.shell.decision === "confined",
@@ -309,8 +167,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const nativeIdentities = new Map([...NATIVE_BUILTIN_CAPABILITIES, ...NATIVE_DELEGATION_CAPABILITIES]
     .map(capability => [capability.name, capability]));
 
-  const ledger = new ReadBeforeEditLedger();
-  const recorder = options.recorder;
+  const ledger = new ReadBeforeEditLedger(), recorder = options.recorder, care = chatCare(workspace, () => recorder?.readEvents?.() ?? null);
   let stepScope: { turn: number; step: number; signal: AbortSignal;
     offer?: { canonicalNames: ReadonlySet<string>; wireNames: ReadonlySet<string>; digest: string } } | undefined;
   const stepEvidence = (owner: { sessionId: string; turn: number; step: number; callId: string }, toolName: string, offered: boolean) => {
@@ -325,6 +182,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // file-tool write marks (a write under a skill root marks that skill for a person's review first).
   const skills = composeToolsetSkills({ workspace, sessionId: () => options.sessionId, skillRoots: options.skillRoots ?? workspaceSkillRoots(workspace),
     delegated: options.delegation !== undefined, record: (execution, receipt) => recordNative(execution, receipt), touched: { workspace, paths: () => ledger.touchedPaths() },
+    narrow: skill => applySkillToolRestriction(registry, { ok: true, prompt: "", contextPlugins: [], loaded: skill, disallowedTools: skill.disallowedTools ?? [] }, agentId),
     ...(options.skillAllow === undefined ? {} : { allow: options.skillAllow }), events: () => options.recorder?.readEvents?.() ?? [] });
   // HP-35: the skill roots, offered skills and shell decision the harness record names, and its per-step re-check.
   const harness = composeToolsetHarness({ workspace, sessionId: () => options.sessionId, skillRoots: options.skillRoots ?? workspaceSkillRoots(workspace),
@@ -338,7 +196,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const admittedCatalog = (scope: string, snapshot = loadVerifiedToolsConfigSnapshot(workspace), strict = true) => {
     if (scope !== agentId) throw new ToolLoadoutError("UNAUTHORIZED");
     if (!snapshot.signatureValid || !snapshot.config || (options.expectedToolsDigest !== undefined
-      && snapshot.digestSha256 !== options.expectedToolsDigest)) {
+      && !listFits(workspace, options.expectedToolsDigest, snapshot))) {
       registry.synchronizeLoadout(scope, `unavailable:${options.sessionId}`);
       if (strict) throw new ToolLoadoutError("CATALOG_UNAVAILABLE");
       return [];
@@ -443,7 +301,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const shellCleanup = new Map<ShellProcessCleanup, ReturnType<typeof cleanupCall>>();
   const activeShells = new Map<ToolExecution, Promise<unknown>>();
   const onShellRun = (execution: ToolExecution, result: Promise<unknown>): void => {
-    if (background.ownsShell(execution)) return;
+    if (background.beganShell(execution)) return;
     activeShells.set(execution, result);
     const settled = (): void => { activeShells.delete(execution); };
     void result.then(settled, settled);
@@ -488,7 +346,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const fullCapture = fullCaptures({ workspace, sessionId: () => options.sessionId, skip: execution => background.ownsShell(execution), writer: () => recorder?.retainOversizeInput === undefined ? null : recorder as FullCaptureWriter });
   if (shell.decision === "confined") registry.define(createNativeSandboxBash({
     workspace,
-    scrubValues, fullCapture,
+    scrubValues, fullCapture, hasJobs: background.offered, limits: options.commandLimits, closesSites: care.closesSites,
     onRun: onShellRun,
     // The per-call refusal stays: availability at composition is a prerequisite, not proof.
     onOutput: (execution, _stream, text) => background.outputShell(execution, text),
@@ -516,7 +374,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   }));
   if (shell.decision === "unconfined-opt-in") {
     process.stderr.write(`${shell.reason}\n`);
-    const unconfined = bashTool({ scrubValues, recordCleanup, onRun: onShellRun, fullCapture });
+    const unconfined = bashTool({ scrubValues, recordCleanup, onRun: onShellRun, fullCapture, limits: options.commandLimits });
     registry.define({ ...unconfined, body: execution => {
       // HP-22: a floor installed or changed mid-session takes the unconfined shell away at the next call.
       const floor = managedUnconfinedShellRefusal(loadManagedState());
@@ -544,8 +402,9 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const currentSessionId = (): string => options.sessionId;
   for (const tool of [sessionSpillReadTool({ workspace, agentId, sessionId: currentSessionId }), ...sessionSpillQueryTools({ workspace, agentId, sessionId: currentSessionId })]) registry.define(tool);
   registry.define(webFetchTool({ record: recordNative }));
-  registry.define(webSearchTool({ record: recordNative, ...(options.webSearchProvider ? { provider: options.webSearchProvider } : {}) }));
-  registry.define(askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { answerer: options.askUser } : {}) }));
+  const webSearchProvider = options.webSearchProvider ?? searchForAgents(workspace);
+  registry.define(webSearchTool({ record: recordNative, ...(webSearchProvider ? { provider: webSearchProvider } : {}) }));
+  registry.define(options.questions && recorder ? options.questions(row => recorder.recordProjectedEvidence(row)) : askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { needs: [...(commandsOff(workspace) ? ["command"] as const : []), "page"] as const } : {}), ...(options.askUser ? { answerer: options.askUser } : {}) }));
   registry.define(todoTool({ sessionId: currentSessionId, record: recordNative }));
   registry.define(planTool({ sessionId: currentSessionId, record: recordNative }));
   // HP-26: denied until the signed tools policy lists them; the agent's requests are sub-calls through this pipeline.
@@ -553,12 +412,13 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.define(acpDelegatePermissionTool());
   registry.define(skills.tool);
   registry.define(goalTool(options.getGoal));
+  for (const tool of [memorySearchTool(workspace, agentId), lookTool(workspace, agentId), ...folderTools(workspace, agentId)]) registry.define(tool);
   for (const tool of background.tools) registry.define(tool);
   // Kept-open delegates (SH-ORCH-05) belong to this toolset: shutdown releases them before the session is sealed.
   // `keepOpen` is admitted only while the model is offered `delegate_continue`, by the checks `schemas()` applies.
   const delegates = openDelegates(() => {
     const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
-    return (options.expectedToolsDigest === undefined || snapshot.digestSha256 === options.expectedToolsDigest)
+    return (options.expectedToolsDigest === undefined || listFits(workspace, options.expectedToolsDigest, snapshot))
       && (!compiled || compiledPolicyShows(compiled, "delegate_continue"))
       && selectSupportedNativeTools(snapshot, NATIVE_DELEGATION_CAPABILITIES).some(tool => tool.name === "delegate_continue")
       && registry.visible(agentId).get("delegate_continue")?.actionClass === nativeIdentities.get("delegate_continue")?.actionClass;
@@ -603,6 +463,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   });
   // HP-22: after compiled-policy, so its receipt (which names the floor) exists before the floor denies anything.
   registry.guard("managed-floor", managedFloorGuard(toolsThisPass));
+  registry.guard("agent-rules", agentRulesGuard);
   registry.guard("prompt-injection", promptInjectionGuard());
   registry.guard("runtime-firewall", runtimeFirewallGuard(workspace));
   // CLI binds the native writer after constructing the toolset; forks can
@@ -612,11 +473,9 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // budgets guard, so an exhausted budget is named by it; its SIMULATE downgrade is applied at entry (narrowMode).
   registry.guard("action-policy", actionPolicyGuard(workspace));
   if (extensionHooks) registry.guard("native-extensions", extensionHooks.guard);
-  // web_search's destination is its composed provider's declared origin, never
-  // a url the model passes; both host checks read that. Unconfigured, it names
-  // no url and network-egress denies it.
+  // Both host checks read the declared origin of the search provider, never a url the model passes. Without one, network-egress denies it.
   const governedArguments = (execution: ToolExecution): Readonly<Record<string, unknown>> =>
-    execution.name === "web_search" ? { ...execution.arguments, url: options.webSearchProvider?.origin } : governedToolArguments(execution);
+    execution.name === "web_search" ? { ...execution.arguments, url: webSearchProvider?.origin } : governedToolArguments(execution);
   registry.guard("network-egress", networkEgressGuard(workspace, governedArguments, toolsThisPass));
   registry.guard("tool-allowlist", toolhubAllowlistGuard(workspace, execution => registry.visible(execution.agentId).get(execution.name),
     options.expectedToolsDigest, governedArguments, toolsThisPass));
@@ -625,33 +484,37 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     const identity = nativeIdentities.get(execution.name);
     if (!identity) return undefined; // Late reviewed extensions retain their own mount and policy guards.
     const selected = selectSupportedNativeTools(toolsThisPass(), NATIVE_DELEGATION_CAPABILITIES);
-    return execution.actionClass === identity.actionClass && selected.some(tool => tool.name === execution.name)
+    return execution.actionClass === callActionClass(execution.name, identity.actionClass, execution.arguments) && selected.some(tool => tool.name === execution.name)
       ? undefined : "native tool is absent or its signed action class/context does not match the implementation";
   });
 
   const facts = compiled ? compiledPolicyFacts(compiled) : null;
   pipeline = new ToolPipeline({
-    // HP-22: a call the organisation floor denies never reaches a hook, so no hook sees its arguments.
+    // A call that the organisation floor (HP-22) or the agent's own rules deny never reaches a hook, so no hook sees its arguments.
     prepareGuards: extensionHooks === undefined ? undefined
-      : execution => managedFloorGuard(() => loadVerifiedToolsConfigSnapshot(workspace))(execution) === undefined ? extensionHooks.prepare(execution) : Promise.resolve(),
-    ...(extensionHooks?.permissionRequest === undefined ? {} : { beforeAsk: (execution: ToolExecution, gated: boolean) => permissionHookDenial(extensionHooks, execution, gated),
+      : execution => (managedFloorGuard(() => loadVerifiedToolsConfigSnapshot(workspace))(execution) ?? agentRulesGuard(execution)) === undefined ? extensionHooks.prepare(execution) : Promise.resolve(),
+    beforeAsk: async (execution, gated) => {
+      const reason = unreadEdit(execution, ledger);
+      if (reason) return { stage: "guard", guardLabel: "read-before-edit", reason };
+      return extensionHooks?.permissionRequest ? permissionHookDenial(extensionHooks, execution, gated) : null;
+    },
+    ...(extensionHooks?.permissionRequest === undefined ? {} : {
       permissionHooksFor: (toolName: string) => extensionHooks.handles?.("PermissionRequest", toolName) === true }),
     registry,
     workspace,
     ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }),
     ...(options.mode ? { mode: options.mode } : {}),
     journal: () => (journal ??= openActionJournal(workspace)),
-    // SH-SANDBOX-06: every tool's output (and a thrown body's message) has its secrets replaced before the outcome exists.
-    // H-3: a call that asked for EXECUTE and ran as SIMULATE says so, and why, in its own output.
-    filters: [secretRedactionFilter, simulationNotice(workspace, options.approvalMode === undefined ? null : `approval mode ${options.approvalMode} runs it as SIMULATE`)],
+    // Redact secrets and the person's own words, and tell callers when policy downgraded execution to simulation.
+    filters: [chatOutputFilter, simulationNotice(workspace, options.approvalMode === undefined ? null : `approval mode ${options.approvalMode} runs it as SIMULATE`)],
     narrowMode: composeNarrowing(actionPolicyMode(workspace), options.approvalMode === undefined ? null : approvalModeNarrowing(options.approvalMode)),
     // Under a compiled policy every call is bound to a record, and its approval classes need a signed approval.
     ...(compiled ? { authorizeClasses: new Set<string>(ACTION_CLASSES), boundApprovalRequiredFor: compiledApprovalClasses(compiled) }
-      // A class the signed Action Policy runs on a person's approval is bound to a record, so that approval is rechecked
-      // against the exact call and consumed before the body (the guard reads it from the record).
-      : { authorizeClasses: new Set<string>([...DEFAULT_AUTHORIZE_CLASSES, ...executeOnApprovalClasses(workspace)]) }),
+      // All detached calls and every approval-bound class require a journal entry.
+      : { authorizeClasses: () => new Set<string>([...(options.journalAllCalls ? ACTION_CLASSES : DEFAULT_AUTHORIZE_CLASSES), ...executeOnApprovalClasses(workspace),
+        ...(options.approvalMode !== undefined && ["default", "untrusted", "refuse"].includes(options.approvalMode) ? ["WRITE_LOW"] : [])]) }),
     // Read per call: the CLI binds its session writer after composing.
-    managedApproval: managedApprovalFor(workspace),
+    managedApproval: managedApprovalFor(workspace), asksAgain: care.asksAgain,
     authorizationContext: () => {
       let evidenceRefs: string[] = [];
       try {
@@ -695,7 +558,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       if (outcome.denied?.stage === "guard") publishNativeConnectorEvidence(workspace, execution.agentId, "GUARD_DENIED", committed,
         { actionClass: execution.actionClass, status: "DENIED" });
       // Counts by type only, never the text; written through the same latching path as the call's own rows.
-      const redacted = redactionCountsFor(execution);
+      const redacted = hiddenInOutput(execution);
       if (redacted !== null) {
         recordAudit({ schemaVersion: "2026-11-07", auditType: "TOOL_OUTPUT_REDACTED", tool: execution.name, actionClass: execution.actionClass,
           counts: redacted, sessionId: options.sessionId, agentId: execution.agentId, callId: execution.callId, rootCallId: execution.rootCallId, token: execution.token });
@@ -716,8 +579,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
 
   // HP-08: plan_exit exists only in a plan-mode turn; it records the plan and ends the turn, and changes no mode.
   if (options.planMode === true && recorder !== undefined) registry.define(planExitTool((row) => recorder.recordProjectedEvidence(row)));
-  const planModeWithheld = options.planMode === true ? applyPlanMode(registry) : null;
-  const seam = pipelineToolSeam({ registry, pipeline, agentId });
+  const planModeWithheld = options.planMode ? applyPlanMode(registry) : null;
+  const seam = pipelineToolSeam({ registry, pipeline, agentId, answered: background.answered });
   const closeHandles = (): void => { ledgerHandle?.close(); ledgerHandle = null; journal?.close(); journal = null; };
   const hasOwnedWork = (): boolean => activeShells.size > 0 || shellCleanup.size > 0 || background.hasOwnedWork() || delegates.hasOwnedWork();
   // HP-29 review M4: the skill close check runs after delegates and background work have stopped.
@@ -729,7 +592,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       return shellConfirmed && done.every(Boolean);
     });
   return {
-    seam: { ...seam, extensionHooks, shutdown, hasOwnedWork, harness,
+    seam: { ...seam, extensionHooks, shutdown, hasOwnedWork, harness, withhold: closed => { registry.restrict({ deny: new Set(toolsClosedWith(closed)) }); },
       prepareStep: async context => {
         const dispose = await seam.prepareStep!(context);
         const scope = { turn: context.turn, step: context.step, signal: context.signal };
@@ -758,7 +621,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       // signed policy from exposing unreviewed schemas to that earlier request.
       // Refuse before model preparation rather than silently switching to no tools.
       if (options.expectedToolsDigest !== undefined && (!snapshot.signatureValid || !snapshot.config
-        || snapshot.digestSha256 !== options.expectedToolsDigest)) {
+        || !listFits(workspace, options.expectedToolsDigest, snapshot))) {
         throw new Error("The signed workspace tool policy changed or cannot be verified. Review the current scope and start a new pinned native session before another model request.");
       }
       const selected = new Set(selectSupportedNativeTools(snapshot, NATIVE_DELEGATION_CAPABILITIES).map(tool => tool.name));
@@ -776,11 +639,12 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     } },
     registry,
     pipeline,
+    background: background.person,
     readiness,
     planModeWithheld,
     recordAudit,
     get skillGuard() { return skills.guard; },
-    recordSkillLoad: skills.recordSkillLoad,
+    recordSkillLoad: (skill, now, nameAlone) => { skills.recordSkillLoad(skill, nameAlone); if (now !== undefined) skills.writeWaiting(row => recordAudit(row)); },
     ...(options.askUser ? { humanQuestion: { answerer: options.askUser, sessionId: currentSessionId } } : {}),
     hasOwnedWork,
     shutdown,

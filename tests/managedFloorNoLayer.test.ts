@@ -8,9 +8,10 @@
  * build must reproduce it exactly. The organisation folder does not exist on a test machine, so the real loader is used.
  *
  * Receipts (review L9): with no floor, each workspace's effective-policy receipt must equal the base receipt plus exactly
- * two things, `managedFloor: null` and the `managed-floor` guard label right after `compiled-policy`.
+ * three things: `managedFloor: null`, the `managed-floor` guard label right after `compiled-policy`, and after it the
+ * `agent-rules` label of the stricter rules of one agent (none is saved here, so that guard decides nothing).
  * `tests/fixtures/managed/no-layer-receipts.json` holds the base receipts. It was written by this file after HP-22 with
- * those two additions taken out (AMC_RECORD_MANAGED_RECEIPTS=1), because the receipt builder and the guard list differ
+ * the additions of HP-22 taken out (AMC_RECORD_MANAGED_RECEIPTS=1), because the receipt builder and the guard list differed
  * from base by exactly those two (git diff f5677e4a7 -- src/policy/effectivePolicyReceipt.ts src/agent/agentToolset.ts).
  */
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -32,6 +33,7 @@ import type { SettledStream } from "../src/llm/adapter/streamRecorder.js";
 import { workspaceTrustVerdict } from "../src/security/workspaceTrust.js";
 import type { SessionService } from "../src/session/sessionService.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
+import { starterToolsText } from "../src/setup/startingRules.js";
 import { governedCallDenial } from "../src/tools/guards/governedCallDecision.js";
 import { signToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import type { EvidenceEvent } from "../src/types.js";
@@ -53,9 +55,16 @@ function makeWorkspace(kind: (typeof KINDS)[number]): string {
   roots.push(root);
   initWorkspace({ workspacePath: root, agentId: "default" });
   if (kind === "coding" || kind === "regulated") applyStarterProfile(root, kind, OWNER);
+  // Use the recorded coding and regulated lists. Only coding offered spill reads.
+  const recordedList = (webHosts: readonly string[]): void => {
+    writeFileSync(join(root, ".amc", "tools.yaml"), starterToolsText({ webHosts, spillRead: kind !== "regulated", before: true }));
+    signToolsConfig(root);
+  };
+  if (kind === "coding" || kind === "regulated") recordedList([]);
   if (kind === "loose") {
     // A workspace that signs its own permissive tools policy: a shell with network egress and the web tools.
     applyStarterProfile(root, "coding", OWNER, ["example.com"]);
+    recordedList(["example.com"]);
     const path = join(root, ".amc", "tools.yaml");
     const doc = YAML.parse(readFileSync(path, "utf8")) as { tools: { allowedTools: { name: string; nativeSandbox?: Record<string, unknown> }[] } };
     const tools = doc.tools.allowedTools.map(tool => tool.name === "bash"
@@ -155,13 +164,13 @@ function receiptOf(root: string): Record<string, unknown> {
 }
 
 describe("no organisation floor: decisions identical to base f5677e4a7", () => {
-  it("writes the base receipt plus managedFloor: null and the managed-floor label, nothing else", () => {
+  it("writes the base receipt plus managedFloor: null, the managed-floor label and the agent-rules label, nothing else", () => {
     const strip = (receipt: Record<string, unknown>) => {
       const { managedFloor, ...rest } = receipt;
       expect(managedFloor).toBeNull();
       const labels = rest.guardLabels as string[];
-      expect(labels.slice(0, 2)).toEqual(["compiled-policy", "managed-floor"]);
-      return { ...rest, guardLabels: labels.filter(label => label !== "managed-floor") };
+      expect(labels.slice(0, 3)).toEqual(["compiled-policy", "managed-floor", "agent-rules"]);
+      return { ...rest, guardLabels: labels.filter(label => label !== "managed-floor" && label !== "agent-rules") };
     };
     const now = Object.fromEntries(KINDS.map(kind => [kind, strip(receiptOf(workspaces.get(kind)!))]));
     if (process.env.AMC_RECORD_MANAGED_RECEIPTS === "1") writeFileSync(RECEIPTS, `${JSON.stringify(now, null, 1)}\n`);
@@ -177,6 +186,33 @@ describe("no organisation floor: decisions identical to base f5677e4a7", () => {
         trust: verdict.state === "trusted" ? `${verdict.state}/${verdict.reason}` : verdict.state };
     }
     if (process.env.AMC_RECORD_MANAGED_BASELINE === "1") writeFileSync(BASELINE, `${JSON.stringify(corpus, null, 1)}\n`);
-    expect(corpus).toEqual(JSON.parse(readFileSync(BASELINE, "utf8")) as unknown);
+    // For tools outside these historical lists, pin each class and mode to the recorded unlisted-tool decision.
+    const recorded = JSON.parse(readFileSync(BASELINE, "utf8")) as {
+      gate: Record<string, boolean> } & Record<typeof KINDS[number], { governed: Record<string, string | null> }>;
+    for (const tool of ["memory_search", "amc_look", "folder_read"]) {
+      for (const [key, value] of Object.entries(recorded.gate)) {
+        if (key.includes("|not.declared|")) recorded.gate[key.replace("|not.declared|", "|" + tool + "|")] = value;
+      }
+      for (const kind of KINDS) for (const [key, reason] of Object.entries(recorded[kind].governed)) {
+        if (key.startsWith("not.declared|")) {
+          expect(reason).not.toBeNull();
+          recorded[kind].governed[key.replace("not.declared", tool)] = reason!.replace("not.declared", tool);
+        }
+      }
+    }
+    // One question for a start in the background: job_start does not ask where the bash inside it asks. A rule that wants a
+    // person's yes then waits for that bash, so a later guard names why job_start is refused in these workspaces.
+    for (const key of Object.keys(recorded.gate)) {
+      if (key.includes("|job_start|") && recorded.gate[key.replace("|job_start|", "|bash|")] === true) recorded.gate[key] = false;
+    }
+    for (const kind of ["coding", "loose"] as const) for (const actionClass of ["WRITE_LOW", "WRITE_HIGH"]) {
+      const { governed } = recorded[kind];
+      governed[`job_start|${actionClass}|EXECUTE`] = governed[`job_start|${actionClass}|SIMULATE`]!;
+    }
+    // Refuse gates the same calls as default and denies them without a question.
+    for (const [key, value] of Object.entries(recorded.gate)) {
+      if (key.startsWith("mode-default|")) recorded.gate[key.replace("mode-default|", "mode-refuse|")] = value;
+    }
+    expect(corpus).toEqual(recorded);
   }, 180_000);
 });

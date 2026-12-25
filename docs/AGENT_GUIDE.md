@@ -96,7 +96,7 @@ Preview what `--apply` would write without touching any files.
 
 ## Framework Auto-Detection (`--auto-detect`)
 
-AMC scans your project files to detect the framework:
+AMC looks for project file hints to select a guide. A match does not verify a package or its controls.
 
 | Source | Frameworks Detected |
 |--------|-------------------|
@@ -143,7 +143,7 @@ Guardrails are wrapped in markers:
 <!-- AMC-GUARDRAILS-END -->
 ```
 
-Re-running `--apply` replaces only the content between markers. Everything else in your config file is preserved.
+Re-running `--apply` replaces only the content between markers. Everything else in your config file is preserved. When one of the two markers is missing, AMC changes nothing and names the file and the missing marker.
 
 ## Output Formats
 
@@ -157,7 +157,7 @@ Markdown for agents. Each gap includes:
 - What AMC is evaluating (from the prompt template)
 - What the agent must do (observable signals)
 - Evidence the agent must produce (types, counts, sessions)
-- Per-question verification commands (`amc explain <id>`, `amc score formal-spec --question <id>`)
+- A verification command for each question (`amc explain <id>`)
 
 ### Guardrails (`--guardrails`)
 
@@ -173,11 +173,7 @@ Machine-readable output with full guide structure, severity fields, and CI schem
 
 ## Framework-Specific Tailoring
 
-Each of 10 frameworks gets native code snippets:
-
-- **Python frameworks** (LangChain, CrewAI, AutoGen, LlamaIndex, OpenAI): Python setup code
-- **C# frameworks** (Semantic Kernel): C# setup code
-- **Markdown-config agents** (Claude Code, Gemini, Cursor, Kiro): Markdown instruction blocks
+`amc guide --frameworks` lists the project templates that AMC recognizes. The Python templates link to [tested model calls](agent-framework-compatibility.md#try-one-local-model). AutoGen and Semantic Kernel templates are historical. Text instructions are advisory. Check tool restrictions separately on the installed version.
 
 ## CLI Reference
 

@@ -96,6 +96,13 @@ function secretMember(key: string, words: string, rest: string): boolean {
   if (SECRET_MEMBER.test(key)) return rest.length > 0;
   return rest.length >= 8 && (SECRET_MEMBER_NAME.test(words) || ENV_SECRET.test(key)) && !PAGE_TOKEN_NAME.test(words);
 }
+/** Durable reports protect even short and structured values. Normalize separators
+ * after the cursor check so DB_PWD and DBPWD get the same treatment. */
+const REPORT_CREDENTIAL = /(?:passwords?|passwd|passphrase|secrets?|secretkey|privatekey|accesskey|apikeys?|token|pwd|authorization|cookies?|credentials?)$/;
+export function credentialField(key: string): boolean {
+  const name = foldName(decodedName(key)), words = memberWords(name).replace(/^_+|_+$/g, "");
+  return !PAGE_TOKEN_NAME.test(words) && REPORT_CREDENTIAL.test(words.replaceAll("_", ""));
+}
 // A keyword-bound detection starts in the member name and reaches the value within a few dozen characters (`keyedSpan`).
 const KEYED_CONTEXT_CHARS = 256;
 /**

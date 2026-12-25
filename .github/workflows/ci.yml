@@ -40,8 +40,8 @@ jobs:
               core.setFailed("Missing changeset file. Add one with `npm run changeset` or apply `skip-changeset` label.");
             }
 
-  # The instrumented suite outgrew one runner (it hit the 45-minute step limit on 2026-11-03, and one of six
-  # shards hit it again on 2026-12-01), so it runs in eight
+  # The instrumented suite outgrew one runner (it hit the 45-minute step limit on 2026-11-03, one of six
+  # shards hit it again on 2026-12-01, and two of eight on 2026-12-24), so it runs in twelve
   # shards per Node version. Each shard writes a blob report; build-test merges them and enforces coverage once.
   test-shard:
     runs-on: ubuntu-latest
@@ -50,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         node-version: ["22", "24"]
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       # Keep both matrix entries so existing required check names still report on PRs.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -128,11 +128,11 @@ jobs:
         run: |
           set -o pipefail # a failing test run must fail the step, also in a shell that does not set it
           mkdir -p tmp/ci-coverage tmp/vitest-blobs
-          npm run test:coverage -- --exclude 'tests/performance/**' --shard=${{ matrix.shard }}/8 --reporter=default --reporter=blob --reporter=hanging-process --outputFile.blob=tmp/vitest-blobs/blob-${{ matrix.shard }}.json 2>&1 | tee tmp/ci-coverage/tests-shard-${{ matrix.shard }}.log | cut -c1-4096
+          npm run test:coverage -- --exclude 'tests/performance/**' --shard=${{ matrix.shard }}/12 --reporter=default --reporter=blob --reporter=hanging-process --outputFile.blob=tmp/vitest-blobs/blob-${{ matrix.shard }}.json 2>&1 | tee tmp/ci-coverage/tests-shard-${{ matrix.shard }}.log | cut -c1-4096
 
       # Tests must use temp workspaces; a write to a tracked or untracked path fails here.
       - name: Tests left the checkout clean
-        if: github.event_name != 'pull_request' || matrix.node-version == '22'
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || matrix.node-version == '22') }}
         run: git status --porcelain=v1 --untracked-files=all > /tmp/after-tests.txt; if [ -s /tmp/after-tests.txt ]; then cat /tmp/after-tests.txt; exit 1; fi
 
       - name: Upload shard report
@@ -317,12 +317,16 @@ jobs:
       # and incident-readiness regressions could merge and ship unchecked.
       # Coverage thresholds were pinned at 0, so the gate could never fail and
       # whole subsystems could lose their tests silently. Now enforced.
-      # The eight test-shard reports together supply test outcomes and global/per-file coverage; a missing
-      # shard or a failed test fails this step.
-      - name: Full suite and coverage thresholds
+      # The twelve test-shard reports together supply test outcomes and global/per-file coverage; a missing
+      # shard or a failed test fails this step. Thresholds are off here and checked in their own step; the
+      # summary is written even when a test fails. The coverage, near-timeout, performance and clean-tree
+      # checks below still run after a failed test; the repository checks below also run.
+      - name: Merge shard reports (all tests must pass)
         if: github.event_name != 'pull_request' || matrix.node-version == '22'
         timeout-minutes: 20
         shell: bash
+        env:
+          AMC_COVERAGE_THRESHOLDS: "off"
         # The full output goes to the log artifact; the runner log gets lines cut at
         # 4,096 bytes. A test once teed a 5 MiB single-line answer to stdout, and a
         # line that long stalls the Actions runner until the job times out with no
@@ -330,22 +334,33 @@ jobs:
         run: |
           set -o pipefail # as in the shard step
           mkdir -p tmp/ci-coverage
-          test "$(ls tmp/shards/vitest-blobs/blob-*.json | wc -l)" -eq 8
-          npx vitest run --merge-reports tmp/shards/vitest-blobs --coverage --reporter=default --reporter=json --outputFile.json=tmp/ci-coverage/tests.json 2>&1 | tee tmp/ci-coverage/tests.log | cut -c1-4096
+          test "$(ls tmp/shards/vitest-blobs/blob-*.json | wc -l)" -eq 12
+          npx vitest run --merge-reports tmp/shards/vitest-blobs --coverage --coverage.reportOnFailure --reporter=default --reporter=json --outputFile.json=tmp/ci-coverage/tests.json --reporter=./scripts/lib/near-timeout-reporter.ts 2>&1 | tee tmp/ci-coverage/tests.log | cut -c1-4096
+
+      - name: Coverage thresholds
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || matrix.node-version == '22') }}
+        run: npm run check:coverage-totals
+
+      # Report only: lists tests that used 80 percent or more of their time limit and never fails.
+      - name: Tests near their time limit
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || matrix.node-version == '22') }}
+        run: npm run report:near-timeout
 
       # Throughput floors hold for uninstrumented code with the CPU to itself. Under
       # coverage, with every worker busy, the 500 ev/s control-plane floor measured
       # 477-496 ev/s on hosted runners, so the performance files run here instead.
       - name: Performance floors (no coverage, one file at a time)
+        if: ${{ !cancelled() }}
         run: npx vitest run tests/performance --no-file-parallelism
 
       # Tests must use temp workspaces; a write to a tracked or untracked path
       # (for example .amc/keys/*) fails here. Ignored dist/, tmp/ and coverage/ do not show.
       - name: Tests left the checkout clean
+        if: ${{ !cancelled() }}
         run: git status --porcelain=v1 --untracked-files=all > /tmp/after-tests.txt; if [ -s /tmp/after-tests.txt ]; then cat /tmp/after-tests.txt; exit 1; fi
 
       - name: Per-file coverage floors
-        if: github.event_name != 'pull_request' || matrix.node-version == '22'
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || matrix.node-version == '22') }}
         run: npm run check:coverage
 
       - name: Upload coverage diagnostics
@@ -359,38 +374,48 @@ jobs:
           if-no-files-found: ignore
 
       - name: Docs drift
+        if: ${{ !cancelled() }}
         run: npm run check:docs-drift
 
       - name: Incident readiness
+        if: ${{ !cancelled() }}
         run: npm run check:incident-readiness
 
       - name: Compliance artifact freshness
+        if: ${{ !cancelled() }}
         run: npm run check:compliance-freshness
 
       - name: Evidence path check
+        if: ${{ !cancelled() }}
         run: npm run check:evidence-paths
 
       - name: API reference drift
+        if: ${{ !cancelled() }}
         run: npm run check:api-ref
 
       # P1-40: the public API snapshot of agent-maturity-compass/sdk/native (docs/sdk/TYPESCRIPT_SDK.md).
       - name: SDK API snapshot
+        if: ${{ !cancelled() }}
         run: npm run check:sdk-api
 
       - name: Changelog page drift
+        if: ${{ !cancelled() }}
         run: npm run check:changelog-page
 
       # P1-38: docs/providers/CAPABILITY_MATRIX.md is the rendering of its test evidence.
       - name: Capability matrix drift
+        if: ${{ !cancelled() }}
         run: npm run check:capability-matrix
 
       - name: Vendored kernel integrity
+        if: ${{ !cancelled() }}
         run: |
           npm run check:vendor-links
           npm run check:vendor-rescope
           npm run check:third-party-notices
 
       - name: Release smoke checks
+        if: ${{ !cancelled() }}
         run: |
           npm pack --ignore-scripts --json > /tmp/amc-pack.json
           TGZ=$(node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync("/tmp/amc-pack.json","utf8"));process.stdout.write(j[0].filename)')
@@ -535,6 +560,22 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" -m pip install build pytest
           "$RUNNER_TEMP/venv/bin/python" -m build --wheel --outdir "$RUNNER_TEMP/dist-py" sdk/python
           "$RUNNER_TEMP/venv/bin/python" -m pip install "$RUNNER_TEMP"/dist-py/*.whl
+      - name: Check the Python SDK exported by the built CLI in a separate environment
+        run: |
+          node dist/amc.js python-sdk --out "$RUNNER_TEMP/amc-python"
+          cd "$RUNNER_TEMP"
+          python -m venv export-check
+          venv/bin/python -m build --wheel --outdir export-wheel amc-python
+          export-check/bin/python -m pip install --no-deps export-wheel/*.whl
+          export-check/bin/python -I -c "from amc_sdk import AmcAgent; from amc_client import AMCClient; from amc_middleware import AMCFastAPIMiddleware"
+          python -m venv frameworks
+          frameworks/bin/python -m pip install './amc-python[all]'
+      - name: Verify installed model requests, reporting, and adapter privacy
+        env:
+          AMC_INSTALLED_BRIDGE_PYTHON: ${{ runner.temp }}/export-check/bin/python
+          AMC_SDK_FRAMEWORKS_PYTHON: ${{ runner.temp }}/frameworks/bin/python
+        run: pnpm exec vitest run tests/providerPlaneAdmission.test.ts -t 'installed Python'
+
       - name: pytest sdk/python/tests against the installed wheel and the built CLI
         working-directory: ${{ runner.temp }}
         env:

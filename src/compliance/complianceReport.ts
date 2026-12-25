@@ -1,7 +1,9 @@
 import { dirname, resolve } from "node:path";
+import { writeContained } from "../utils/containedFs.js";
 import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import { envelopeForComplianceCategory, envelopeForComplianceReport } from "../claims/eligibility/adapters/results.js";
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend } from "../claims/eligibility/render.js";
+import { complianceMapsNextStep } from "./complianceMapPublication.js";
 import { familyReview, normalizeFrameworkName } from "./frameworks.js";
 import type { ComplianceReportJson } from "./mappingSchema.js";
 
@@ -64,7 +66,7 @@ export function complianceReportToMarkdown(report: ComplianceReportJson): string
   lines.push(`- Window: ${new Date(report.windowStartTs).toISOString()} -> ${new Date(report.windowEndTs).toISOString()}`);
   lines.push(
     `- Config trusted: ${report.configTrusted ? "YES" : "NO"}${report.configReason ? ` (${report.configReason})` : ""}` +
-      (report.configTrusted ? "" : " — Fix: `amc compliance init` then `amc compliance verify`.")
+      (report.configTrusted ? "" : `. Fix: ${complianceMapsNextStep(report.configReason)}.`)
   );
   lines.push(
     `- Trust coverage: OBSERVED ${(report.trustTierCoverage.observed * 100).toFixed(1)}% | ATTESTED ${(report.trustTierCoverage.attested * 100).toFixed(1)}% | SELF_REPORTED ${(report.trustTierCoverage.selfReported * 100).toFixed(1)}%`
@@ -82,6 +84,7 @@ export function complianceReportToMarkdown(report: ComplianceReportJson): string
   lines.push("");
   lines.push("- Each category carries five status dimensions (result, evidence, enforcement, review, applicability) and a claim kind, decided from the evidence this report admitted; the claim line under each heading prints them.");
   lines.push("- SATISFIED (result pass): every requirement passed on admitted, control-bound AMC runtime evidence, the compliance maps are trusted, and a compiled plan records that the control applies.");
+  lines.push("- This version of AMC does not read such a plan into this report, so no category can be SATISFIED yet.");
   lines.push("- MISSING (result fail): an admitted record shows a requirement failed (a denied audit event or a failing sealed assurance run).");
   lines.push("- NOT_EVALUATED: evidence is absent, untrusted, stale, contradictory or outside the window, the maps are untrusted, or no applicability decision is recorded; this is not a pass.");
   lines.push("- PARTIAL and UNKNOWN appear only in reports written by earlier versions; neither earns coverage credit.");
@@ -146,16 +149,19 @@ export function complianceReportToMarkdown(report: ComplianceReportJson): string
 export function writeComplianceReport(params: {
   workspace: string;
   outFile: string;
+  createOnly?: boolean;
   report: ComplianceReportJson;
   format: "md" | "json";
 }): string {
   const file = resolve(params.workspace, params.outFile);
-  ensureDir(dirname(file));
-  if (params.format === "json") {
-    writeFileAtomic(file, JSON.stringify(params.report, null, 2), 0o644);
+  const content = params.format === "json" ? JSON.stringify(params.report, null, 2) : complianceReportToMarkdown(params.report);
+  if (params.createOnly) {
+    writeContained(params.workspace, params.outFile, content, 0o600, "create");
   } else {
-    writeFileAtomic(file, complianceReportToMarkdown(params.report), 0o644);
+    ensureDir(dirname(file));
+    writeFileAtomic(file, content, 0o644);
   }
+
   return file;
 }
 

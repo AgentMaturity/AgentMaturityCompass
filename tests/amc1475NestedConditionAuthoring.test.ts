@@ -119,6 +119,7 @@ function run(levels: Record<string, number>): DiagnosticReport {
     runId: "run_stub",
     integrityIndex: 0.95,
     trustLabel: "HIGH TRUST",
+    evidenceTrustCoverage: { observed: 1, attested: 0, selfReported: 0 },
     questionScores: Object.entries(levels).map(([questionId, finalLevel]) => ({ questionId, finalLevel })),
   } as DiagnosticReport;
 }
@@ -929,7 +930,7 @@ describe("AMC-1475 bounded nested Action Policy evidence logic", () => {
     expect(evidenceLogicUi).toContain("read-only in Studio");
     expect(evidenceLogicUi).not.toContain("window.confirm");
     expect(readFileSync("src/console/pages/policypacks.html", "utf8"))
-      .toContain("app.js?v=20261126a");
+      .toContain('src="./assets/app.js"');
   });
 
   test("publishes adoption, source, no-copy, and release artifacts", () => {

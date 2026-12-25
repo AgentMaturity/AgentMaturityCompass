@@ -1,3 +1,4 @@
+import { markdownTableText } from "../utils/markdownTableText.js";
 import { catalogCrosswalkEntries } from "../catalog/crosswalks.js";
 import type { LoadedCatalog } from "../catalog/loader.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -278,7 +279,7 @@ export function renderControlCrosswalkAuditExport(receipt: ControlCrosswalkRecei
       row.owner || "MISSING",
       `Exception: ${row.exceptionState}`,
       `Evidence chain ${row.evidenceChainHash}`,
-    ].map((value) => value.replace(/\|/g, "\\|")).join(" | ").replace(/^/, "| ").concat(" |"));
+    ].map(markdownTableText).join(" | ").replace(/^/, "| ").concat(" |"));
   }
   if (receipt.failClosedReasons.length > 0) {
     lines.push("");

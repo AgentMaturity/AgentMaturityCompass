@@ -620,7 +620,7 @@ function writeSyntheticDiagnostic(input: {
     `- Run: ${input.report.runId}`,
     `- Agent: ${input.report.agentId}`,
     `- Status: ${input.report.status}`,
-    `- Integrity index: ${input.report.integrityIndex}`,
+    "- Integrity index: not measured",
     `- Evidence coverage: ${input.report.evidenceCoverage}`,
     "",
     "## Gate Scores",

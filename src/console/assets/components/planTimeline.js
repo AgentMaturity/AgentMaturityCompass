@@ -22,7 +22,7 @@ export function renderPlanTimeline(container, plan) {
     .map(
       (phase) => `
       <section class="card">
-        <h4>${esc(phase.phaseId)} - ${esc(phase.goal || "")}</h4>
+        <h3 class="tool-subhead">${esc(phase.phaseId)} - ${esc(phase.goal || "")}</h3>
         <div class="grid">
           ${(phase.actions || []).map((action) => renderActionCard(action)).join("")}
         </div>

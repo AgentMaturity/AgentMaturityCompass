@@ -4,8 +4,7 @@ import { verifyJwtIdToken, validateOidcUrl } from "./jwtVerify.js";
 import type { IdentityConfig, IdentityProvider } from "../identityConfig.js";
 import { resolveIdentitySecretRef } from "../identityConfig.js";
 import { evaluateRoleMapping } from "../roleMapping.js";
-import { applyMembershipRolesFromSource, appendHostAudit, upsertIdentityUser } from "../../workspaces/hostDb.js";
-import { createIdentitySession, revokeIdentitySession } from "../sessionStore.js";
+import { appendHostAudit, completeFederatedSignIn } from "../../workspaces/hostDb.js";
 import { consumePendingOidcLogin, savePendingOidcLogin } from "../pendingLoginStore.js";
 
 type OidcProvider = Extract<IdentityProvider, { type: "OIDC" }>;
@@ -109,6 +108,11 @@ export async function completeOidcCallback(params: {
     if (emailVerified !== true) {
       throw new Error("OIDC email not verified");
     }
+    if (!meetsRequiredLevel(provider, claims)) {
+      // An auditor can see level refusals; the row holds a fixed reason code and nothing from the token.
+      appendHostAudit(params.hostDir, "OIDC_LOGIN_REFUSED", null, { providerId: provider.id, reason: "AUTHENTICATION_LEVEL_INSUFFICIENT" });
+      throw new Error("OIDC authentication level insufficient");
+    }
 
     const grants = evaluateRoleMapping(params.config, {
       providerId: provider.id,
@@ -116,59 +120,35 @@ export async function completeOidcCallback(params: {
       email,
       groups
     });
-    const user = upsertIdentityUser({
-      hostDir: params.hostDir,
-      username: email,
-      email,
-      displayName: name,
-      authType: "OIDC",
-      providerId: provider.id,
-      subject,
-      isHostAdmin: grants.hostAdmin
+    return completeFederatedSignIn({
+      hostDir: params.hostDir, email, displayName: name, authType: "OIDC", providerId: provider.id, subject, grants,
+      ttlMinutes: params.config.identity.session.ttlMinutes,
+      priorSessionIds: [pending.priorSessionId, params.currentSessionId],
+      acr: typeof claims.acr === "string" ? claims.acr : null,
+      amr: authenticationMethods(claims.amr),
     });
-    for (const workspaceGrant of grants.workspaceGrants) {
-      applyMembershipRolesFromSource({
-        hostDir: params.hostDir,
-        userId: user.userId,
-        workspaceId: workspaceGrant.workspaceId,
-        roles: workspaceGrant.roles,
-        sourceType: "SSO_GROUP",
-        sourceId: workspaceGrant.sourceId
-      });
-    }
-    const session = createIdentitySession({
-      hostDir: params.hostDir,
-      userId: user.userId,
-      authType: "OIDC",
-      providerId: provider.id,
-      ttlMinutes: params.config.identity.session.ttlMinutes
-    });
-    const priorSessionIds = Array.from(
-      new Set(
-        [pending.priorSessionId, params.currentSessionId ?? null].filter(
-          (id): id is string => typeof id === "string" && id.length > 0 && id !== session.payload.sessionId
-        )
-      )
-    );
-    for (const priorSessionId of priorSessionIds) {
-      revokeIdentitySession(params.hostDir, priorSessionId);
-    }
-    appendHostAudit(params.hostDir, "OIDC_LOGIN_COMPLETED", user.username, {
-      providerId: provider.id,
-      workspaceGrantCount: grants.workspaceGrants.length,
-      revokedPriorSessionCount: priorSessionIds.length
-    });
-    return {
-      token: session.token,
-      sessionId: session.payload.sessionId,
-      userId: user.userId,
-      username: user.username,
-      revokedPriorSessionIds: priorSessionIds
-    };
+
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (["OIDC state mismatch", "OIDC state expired", "OIDC nonce mismatch", "OIDC signature invalid", "OIDC id_token missing email",
-      "OIDC email not verified", "OIDC id_token missing subject", "OIDC id_token verification failed"].includes(message)) throw new Error(message);
+      "OIDC email not verified", "OIDC id_token missing subject", "OIDC id_token verification failed",
+      "OIDC authentication level insufficient"].includes(message)) throw new Error(message);
     throw new Error("OIDC login failed");
   }
+}
+
+function authenticationMethods(value: unknown): string[] | null {
+  return Array.isArray(value) && value.every(item => typeof item === "string") ? value : null;
+}
+
+/**
+ * The provider enforces the factor; AMC checks the provider's statement of it in the verified ID token. A missing or
+ * malformed claim is a refusal: `acr` must equal the required value and `amr` must be a list holding every required one.
+ */
+function meetsRequiredLevel(provider: OidcProvider, claims: Record<string, unknown>): boolean {
+  const { requiredAcr, requiredAmr } = provider.oidc;
+  if (requiredAcr !== undefined && claims.acr !== requiredAcr) return false;
+  if (requiredAmr === undefined) return true;
+  const amr = authenticationMethods(claims.amr);
+  return amr !== null && requiredAmr.every(value => amr.includes(value));
 }

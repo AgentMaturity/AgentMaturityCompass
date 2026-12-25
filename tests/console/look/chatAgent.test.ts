@@ -1,0 +1,65 @@
+/** A chat with an agent that has a job of its own, and a chat that is finished. */
+import { chromium, type Browser } from "@playwright/test";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { nameOfChat } from "../../../src/console/assets/chat/list.js";
+import { startTitle } from "../../../src/console/assets/chat/setup.js";
+import { agentLabel } from "../../../src/console/assets/chat/taskAddress.js";
+import { withChat, clinic } from "./clinic.js";
+import { picture } from "./standIn.js";
+
+const AGENTS = [{ agentId: "default", agentName: "Default Agent" },
+  { agentId: "reminder-writer-a4", agentName: "Reminder writer", primaryTask: "Write a short reminder about a visit" }];
+
+test("an agent is asked by its name, and its test in Setup is not called a chat", () => {
+  expect(startTitle({ agent: "default", agents: AGENTS }, "Meera")).toBe("What do you need, Meera?");
+  expect(startTitle({ agent: "reminder-writer-a4", agents: AGENTS }, "Meera")).toBe("What should Reminder writer do?");
+  expect(startTitle({ agent: "reminder-writer-a4" }, "Meera")).toBe("What should reminder-writer-a4 do?");
+  const chat = (title: string) => nameOfChat({ title, taskId: "t", provider: "stub", model: null }, {});
+  expect(chat("You are Reminder writer, an agent being assembled in AMC.")).toBe("Reminder writer: its test in Setup");
+  expect(chat("You are kind, please help me")).toBe("You are kind, please help me");
+  expect(agentLabel("default", AGENTS, "Plan my week")).toBe("");
+  expect(agentLabel("reminder-writer-a4", AGENTS, "Plan my week")).toBe("Reminder writer · ");
+  expect(agentLabel("reminder-writer-a4", AGENTS, "Reminder writer: its test in Setup")).toBe("");
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("in the browser", () => {
+  let browser: Browser;
+  beforeAll(async () => { browser = await chromium.launch(); });
+  afterAll(async () => { await browser.close(); });
+
+  test("its name, its job and two questions about it stand on the first page", () => withChat(browser, async ({ page }) => {
+    await page.getByRole("heading", { level: 1, name: "What should Reminder writer do?" }).waitFor();
+    const ideas = page.getByRole("group", { name: "Ideas to start with" }).getByRole("button");
+    expect(await ideas.allInnerTexts()).toEqual(["Write a short reminder about a visit", "What is your job?", "What must you never do?"]);
+    await picture(page, "chat-agent-1440-dark");
+  }, { chats: clinic({ agent: "reminder-writer-a4" }), at: "?agent=reminder-writer-a4&chat=new", answers: { instead: path =>
+    path === "/api/v1/fleet/inventory" && { status: 200, body: { ok: true, data: { agents: AGENTS, unregistered: [], lastSeenKnown: true } } } } }));
+
+  test("a chat with a folder that rests goes on when the person sends", () => {
+    const chats = clinic({ folder: true }), { view } = chats.add(["What is in this folder?", "Two files."],
+      { provider: "ollama", model: "qwen3:4b", tools: "workspace", toolsDigest: "f".repeat(64) });
+    return withChat(browser, async ({ page }) => {
+      await page.locator("#c-in").fill("Read the first one.");
+      await page.getByText("This chat rests. When you send, AMC checks its record first.").waitFor();
+      await picture(page, "chat-rests-1440-dark");
+      await page.locator(".c-send").click();
+      await page.locator("#main").getByText("This is a made-up answer.").first().waitFor();
+      expect(chats.sent.filter(({ path }) => path.includes(view.taskId)).map(({ path }) => path.split("/").at(-1))).toEqual(["resume", "turn"]);
+      expect(await page.getByText("This chat rests.").count()).toBe(0);
+      expect(await page.locator("#c-in").inputValue()).toBe("");
+    }, { chats, at: `?chat=${view.taskId}` });
+  });
+
+  test("a finished chat says so and leads to a new one", () => {
+    const chats = clinic(), { view } = chats.add(["Write a short reminder.", "Please come on Monday at 9."], { state: "closed" });
+    return withChat(browser, async ({ page, console: at }) => {
+      await page.goto(`${at}/chat?chat=${view.taskId}`);
+      await page.getByText("This chat is finished. What was said stays here.").waitFor();
+      expect(await page.locator("#c-in").count()).toBe(0);
+      expect(await page.locator("#main").getByRole("button", { name: "Shorter" }).count()).toBe(0);
+      await picture(page, "chat-finished-1440-dark");
+      await page.locator(".c-over").getByRole("button", { name: "New chat", exact: true }).click();
+      await page.getByRole("heading", { level: 1, name: /^What do you need/ }).waitFor();
+    }, { chats, at: "?chat=new" });
+  });
+});

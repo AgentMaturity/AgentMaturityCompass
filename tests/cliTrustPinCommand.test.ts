@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * pin, and that a failed pin is reported and sets a failing exit code (the pin itself is tested in its own module).
  */
 const pin = vi.hoisted(() => ({
-  status: vi.fn(() => ({ fingerprint: "ab".repeat(32), source: ".amc/keys/monitor.pub", how: "not pinned", pinned: false })),
+  status: vi.fn(() => ({ fingerprint: "ab".repeat(32), source: ".amc/keys/monitor.pub", how: "not pinned (not-pinned)", pinned: false,
+    admission: "not-pinned" as string | null, detail: "key ab is not pinned for ledger-row" as string | null })),
   pinMonitorKey: vi.fn(),
   prompt: vi.fn()
 }));
@@ -18,8 +19,9 @@ vi.mock("../src/trust/monitorPin.js", async (importOriginal) => ({
 }));
 vi.mock("inquirer", () => ({ default: { prompt: pin.prompt } }));
 
-const { offerMonitorPin, registerTrustPinCommand } = await import("../src/cli-trust-pin-command.js");
-const { PIN_MONITOR_VOUCHING } = await import("../src/trust/monitorPin.js");
+const { offerMonitorPin, pinPromptAllowed, registerTrustPinCommand } = await import("../src/cli-trust-pin-command.js");
+const { MONITOR_PIN_CHECK_LIST, PIN_MONITOR_VOUCHING } = await import("../src/trust/monitorPin.js");
+const { monitorPinStep } = await import("../src/ledger/ledgerIssuanceVerdict.js");
 const { promptPassphrase } = await import("../src/vault/vaultCli.js");
 
 const pinned = { fingerprint: "cd".repeat(32), listPath: "/home/trust/list.json", listId: "list-1", sequence: 3, alreadyPinned: false, createdRootKey: null };
@@ -32,6 +34,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => { err.push(args.join(" ")); });
   pin.pinMonitorKey.mockReset();
   pin.prompt.mockReset();
+  pin.status.mockClear();
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -47,7 +50,7 @@ async function run(...args: string[]): Promise<void> {
 describe("amc trust pin-monitor", () => {
   it("with --status only shows the fingerprint, its source and whether it is pinned", async () => {
     await run("--status");
-    expect(out).toEqual([`Monitor key fingerprint: ${"ab".repeat(32)}`, "Read from: .amc/keys/monitor.pub", "Status: not pinned"]);
+    expect(out).toEqual([`Monitor key fingerprint: ${"ab".repeat(32)}`, "Read from: .amc/keys/monitor.pub", "Status: not pinned (not-pinned)"]);
     expect(pin.status).toHaveBeenCalledWith(process.cwd());
     expect(pin.pinMonitorKey).not.toHaveBeenCalled();
   });
@@ -79,15 +82,124 @@ describe("amc trust pin-monitor", () => {
     await run();
     expect(err.at(-1)).toBe("plain refusal");
   });
+
+  it("without a terminal, the refusal names the unattended route and the fingerprint to compare", async () => {
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true });
+    pin.pinMonitorKey.mockRejectedValue(new Error("amc trust pin-monitor must be run at an interactive terminal. Refused because stdin is not a terminal."));
+    try {
+      await run();
+    } finally {
+      if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else delete (process.stdin as { isTTY?: boolean }).isTTY;
+    }
+    expect(err).toEqual(["amc trust pin-monitor must be run at an interactive terminal. Refused because stdin is not a terminal."]);
+    expect(out.at(-1)).toBe(monitorPinStep("ab".repeat(32)));
+    expect(out.at(-1)).toContain("AMC_EXPECTED_MONITOR_FINGERPRINT");
+    expect(out.at(-1)).toContain("ab".repeat(32));
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("without a terminal, a key the trust list refuses is reported without the unattended route", async () => {
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true });
+    pin.status.mockReturnValueOnce({ fingerprint: "ab".repeat(32), source: ".amc/keys/monitor.pub", how: "not pinned (revoked)", pinned: false,
+      admission: "revoked", detail: "trust list amc-home revoked this key" });
+    pin.pinMonitorKey.mockRejectedValue(new Error("amc trust pin-monitor must be run at an interactive terminal. Refused because stdin is not a terminal."));
+    try {
+      await run();
+    } finally {
+      if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else delete (process.stdin as { isTTY?: boolean }).isTTY;
+    }
+    expect(out).toContain("Status: not pinned (revoked)");
+    expect(out.some((line) => line.includes("AMC_EXPECTED_MONITOR_FINGERPRINT"))).toBe(false);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("without a terminal, a ledger that does not verify is reported without the unattended route", async () => {
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true });
+    pin.pinMonitorKey.mockRejectedValue(new Error("the evidence ledger does not verify under this monitor key, so it is not pinned: row 1"));
+    try {
+      await run();
+    } finally {
+      if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else delete (process.stdin as { isTTY?: boolean }).isTTY;
+    }
+    expect(err).toEqual(["the evidence ledger does not verify under this monitor key, so it is not pinned: row 1"]);
+    expect(out.some((line) => line.includes("AMC_EXPECTED_MONITOR_FINGERPRINT"))).toBe(false);
+    expect(process.exitCode).toBe(1);
+  });
 });
 
-describe("offerMonitorPin at the end of amc init", () => {
-  const line = "Verified artefacts (audit packets, binders, proofs, bundles, certificates) need this workspace's monitor key pinned once: run amc trust pin-monitor at a terminal.";
+describe("pinPromptAllowed: the one rule for when amc init and amc up ask about the pin", () => {
+  it("asks only a person at a terminal who typed the vault passphrase in this command", () => {
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    try {
+      Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+      expect(pinPromptAllowed(true)).toBe(true);
+      expect(pinPromptAllowed(false)).toBe(false);
+      Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true });
+      expect(pinPromptAllowed(true)).toBe(false);
+    } finally {
+      if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else delete (process.stdin as { isTTY?: boolean }).isTTY;
+    }
+  });
+});
 
-  it("prints the one command to run when nobody can answer a prompt", async () => {
+describe("offerMonitorPin at the end of amc init and amc up", () => {
+  const line = "Verified artefacts (audit packets, binders, proofs, bundles, certificates) need this workspace's monitor key pinned once. "
+    + monitorPinStep("ab".repeat(32));
+
+  it("prints both routes and the fingerprint when nobody can answer a prompt", async () => {
     await offerMonitorPin("/ws", false);
     expect(out).toEqual([line]);
+    expect(line).toContain("amc trust pin-monitor");
+    expect(line).toContain("AMC_EXPECTED_MONITOR_FINGERPRINT");
     expect(pin.prompt).not.toHaveBeenCalled();
+  });
+
+  it("does nothing and prints nothing when the workspace is already pinned", async () => {
+    pin.status.mockReturnValueOnce({ fingerprint: "ab".repeat(32), source: ".amc/keys/monitor.pub", how: "pinned (operator)", pinned: true, admission: "admitted", detail: null })
+      .mockReturnValueOnce({ fingerprint: "ab".repeat(32), source: ".amc/keys/monitor.pub", how: "pinned (operator)", pinned: true, admission: "admitted", detail: null });
+    await offerMonitorPin("/ws", true);
+    await offerMonitorPin("/ws", false);
+    expect(out).toEqual([]);
+    expect(pin.prompt).not.toHaveBeenCalled();
+    expect(pin.pinMonitorKey).not.toHaveBeenCalled();
+  });
+
+  it("still prints both routes, without a fingerprint, when the key cannot be read, and never throws", async () => {
+    pin.status.mockImplementationOnce(() => { throw new Error("no monitor key"); });
+    await offerMonitorPin("/ws", true);
+    expect(out).toEqual(["Verified artefacts (audit packets, binders, proofs, bundles, certificates) need this workspace's monitor key pinned once. "
+      + monitorPinStep(null)]);
+    expect(pin.prompt).not.toHaveBeenCalled();
+  });
+
+  it("names a trust list that cannot be loaded, in red, and neither offers nor prints the pin step", async () => {
+    const how = "the operator trust context could not be loaded: TRUST_LIST_SIGNATURE_INVALID: the AMC home trust list does not verify";
+    const unloaded = { fingerprint: "ab".repeat(32), source: ".amc/keys/monitor.pub", how, pinned: false, admission: null, detail: null };
+    pin.status.mockReturnValueOnce(unloaded).mockReturnValueOnce(unloaded);
+    await offerMonitorPin("/ws", true);
+    await offerMonitorPin("/ws", false);
+    expect(err).toEqual([`Monitor key pin not checked: ${how}`, `Monitor key pin not checked: ${how}`]);
+    expect(out).toEqual([]);
+    expect(pin.prompt).not.toHaveBeenCalled();
+    expect(pin.pinMonitorKey).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["revoked", "trust list amc-home revoked this key at 2026-01-01T00:00:00.000Z (superseded)"],
+    ["distrusted", "key ab is distrusted (key-compromise, operator): leaked"]
+  ])("names a key the trust list refuses as %s, in red with the reason, and neither offers nor prints the pin step", async (admission, detail) => {
+    pin.status.mockReturnValueOnce({ fingerprint: "ab".repeat(32), source: ".amc/keys/monitor.pub", how: `not pinned (${admission})`, pinned: false, admission, detail });
+    pin.prompt.mockResolvedValue({ pin: false });
+    await offerMonitorPin("/ws", true);
+    expect(err).toHaveLength(1);
+    expect(err[0]).toContain(`Monitor key not admitted (${admission}): ${detail}`);
+    expect(err[0]).toContain(MONITOR_PIN_CHECK_LIST);
+    expect(out).toEqual([]);
+    expect(pin.prompt).not.toHaveBeenCalled();
+    expect(pin.pinMonitorKey).not.toHaveBeenCalled();
   });
 
   it("prints the command when the operator declines", async () => {

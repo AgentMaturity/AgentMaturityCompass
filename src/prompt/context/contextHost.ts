@@ -41,6 +41,7 @@
  */
 import { PromptAssemblyError } from "../assembly/promptErrors.js";
 import type { PromptAssemblyRegistry } from "../assembly/promptRegistry.js";
+import type { CompositionSource } from "./compositionProvenance.js";
 import type { ContextCollectInput, ContextPlugin } from "./contextTypes.js";
 import type { UntrustedSourceFindings } from "../../shield/injection/untrustedTextScan.js";
 
@@ -116,6 +117,11 @@ export class ContextPluginHost {
   /** HP-20: every plugin's scan findings as of the last refresh, in plugin order. */
   findings(): readonly UntrustedSourceFindings[] {
     return this.plugins.flatMap(plugin => plugin.findings?.() ?? []);
+  }
+
+  /** The entries a plugin puts into the signed list of parts itself, or undefined: then its text is hashed. */
+  sources(name: string): readonly CompositionSource[] | undefined {
+    return this.plugins.find(plugin => plugin.name === name)?.sources?.();
   }
 
   /** The text one plugin produced at the last refresh, or `""` if it has none. */

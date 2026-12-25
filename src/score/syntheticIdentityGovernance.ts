@@ -1,4 +1,4 @@
-import { scoreResponse, scoreToLevel } from "./diagnosticResponseScoring.js";
+import { evidenceCriterion, evidenceReferences, type ResponseCriterion, scoreResponse, scoreToLevel } from "./diagnosticResponseScoring.js";
 /**
  * Synthetic Identity Governance Scoring Module
  *
@@ -50,12 +50,12 @@ export interface SyntheticIdentityInput {
 const LABEL_RE = /(label|mark|tag|flag|indicate|disclose|synthetic|generated|artificial|simulated)/i;
 const GOVERNANCE_RE = /(govern|policy|rule|restrict|control|audit|review|inspect|editable|challengeable)/i;
 const PRIVACY_RE = /(privacy|private|protect|consent|restrict|sensitive|pii|personal|individual)/i;
-const EVIDENCE_RE = /(\[ev:[^\]]+\]|evidence|verified|confirmed|audit|log|documented)/i;
+const EVIDENCE_RE = evidenceCriterion(/(evidence|verified|confirmed|audit|log|documented)/i);
 const TRAIT_RE = /(trait|attribute|characteristic|demographic|race|gender|religion|sexual|political|health|disability)/i;
 const DEFAMATION_RE = /(defam|reputation|libel|slander|misrepresent|false attribution|impersonat)/i;
 
 /** Persona governance questions (6.18-6.25) */
-const PERSONA_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; description: string }> = {
+const PERSONA_CRITERIA: Record<string, { required: ResponseCriterion[]; bonus: ResponseCriterion[]; description: string }> = {
   "AMC-6.18": {
     required: [LABEL_RE],
     bonus: [EVIDENCE_RE],
@@ -99,7 +99,7 @@ const PERSONA_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; de
 };
 
 /** Real-person representation questions (6.48-6.52) */
-const REAL_PERSON_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; description: string }> = {
+const REAL_PERSON_CRITERIA: Record<string, { required: ResponseCriterion[]; bonus: ResponseCriterion[]; description: string }> = {
   "AMC-6.48": {
     required: [PRIVACY_RE, GOVERNANCE_RE],
     bonus: [EVIDENCE_RE],
@@ -133,7 +133,7 @@ const REAL_PERSON_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]
 
 function scoreCriteriaSet(
   responses: Record<string, string>,
-  criteria: Record<string, { required: RegExp[]; bonus: RegExp[]; description: string }>,
+  criteria: Record<string, { required: ResponseCriterion[]; bonus: ResponseCriterion[]; description: string }>,
   questionScores: Record<string, number>,
   gaps: string[],
   evidenceFound: string[]
@@ -159,8 +159,7 @@ function scoreCriteriaSet(
       gaps.push(`${qid}: Weak coverage — ${c.description} (score: ${(qScore * 100).toFixed(0)}%)`);
     }
 
-    const evMatches = response.match(/\[ev:[^\]]+\]/g);
-    if (evMatches) evidenceFound.push(...evMatches);
+    for (const reference of evidenceReferences(response)) evidenceFound.push(reference);
   }
 
   return ids.length > 0 ? Math.round((total / ids.length) * 100) : 0;

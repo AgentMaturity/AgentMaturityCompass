@@ -1,0 +1,595 @@
+/* The plan of an agent (make/plan.js) and its way to live work (make/release.js). The paper lies on the page, and the
+   one question about it stands on glass beside it. make.css comes first. */
+
+.m-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  align-items: center;
+  margin-top: 18px;
+}
+
+.m-parts .m-four {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 0 -14px;
+  padding: 0;
+  list-style: none;
+}
+
+.m-parts a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 22px;
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.m-parts a:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.m-parts a[aria-current] {
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--edge);
+}
+
+.m-parts b {
+  color: var(--ink-3);
+  font-weight: 600;
+}
+
+.m-plan {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 400px);
+  align-items: start;
+  margin-top: 26px;
+}
+
+.m-sheet {
+  padding: 36px 92px 26px 40px;
+}
+
+.m-sheet header {
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--line);
+}
+
+.m-sheet h2 {
+  font-size: clamp(24px, calc(2.3vw / var(--z)), 32px);
+  overflow-wrap: anywhere;
+}
+
+.m-sheet header p,
+.m-says h3 {
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.m-says {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 18px;
+  padding: 22px 0 24px;
+}
+
+.m-says + .m-says {
+  border-top: 1px solid var(--line);
+}
+
+.m-says h3 {
+  margin: 4px 0 6px;
+  font-weight: 500;
+}
+
+.m-says p,
+.m-says dd {
+  overflow-wrap: anywhere;
+}
+
+.m-says p {
+  font-size: 19px;
+  line-height: 1.95;
+}
+
+.m-says i {
+  color: var(--ink-2);
+  font-style: normal;
+}
+
+.m-sheet .paper-foot {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  margin-top: 10px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.m-logo {
+  color: rgb(10 14 11);
+}
+
+.m-logo-2 {
+  fill: rgb(24 132 62);
+}
+
+.m-rows {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+
+.m-rows dt {
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.m-rows dd {
+  margin: 0 0 14px;
+  font-size: 17px;
+  white-space: pre-line;
+}
+
+/* The words that a person can check. Green: looked at or known. Yellow and dashed: AMC does not know it. */
+.m-hot {
+  display: inline;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 8px;
+  background: rgb(185 245 202);
+  color: rgb(9 30 15);
+  font: inherit;
+  line-height: 1.5;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.m-hot .ico {
+  margin-left: 5px;
+  vertical-align: -2px;
+}
+
+.m-hot.m-gap {
+  outline: 1.5px dashed rgb(122 80 0);
+  outline-offset: -1px;
+  background: rgb(255 227 171);
+  color: rgb(66 42 0);
+}
+
+.m-hot.m-ok {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px rgb(24 132 62);
+}
+
+.m-hot[aria-current=true] {
+  outline: 2px solid rgb(9 30 15);
+  outline-offset: 1px;
+}
+
+.m-hot:focus-visible {
+  outline: 3px solid rgb(9 30 15);
+  outline-offset: 3px;
+}
+
+.m-wire {
+  position: absolute;
+  z-index: 1;
+  top: var(--y);
+  left: var(--x);
+  width: var(--w);
+  height: var(--h);
+  border: solid rgb(24 132 62);
+  border-width: 0 2px 2px 0;
+  border-radius: 0 0 14px;
+  pointer-events: none;
+}
+
+.m-wire::before {
+  content: "";
+  position: absolute;
+  bottom: -6px;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgb(24 132 62);
+}
+
+.m-q {
+  position: relative;
+  z-index: 2;
+  padding: 26px 28px 24px;
+  overflow-wrap: anywhere;
+}
+
+.m-plan > .m-q {
+  width: calc(100% + 40px);
+  margin: 64px 0 0 -40px;
+}
+
+.m-q h2 {
+  font-size: 26px;
+}
+
+.m-q h2:focus {
+  outline: 0;
+}
+
+.m-q h2:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 5px;
+}
+
+.m-q > * + * {
+  margin-top: 14px;
+}
+
+.m-q .a4-now {
+  color: var(--ink-2);
+  font-size: 16px;
+}
+
+.m-q .actions {
+  margin-top: 20px;
+}
+
+.m-q blockquote {
+  margin: 14px 0 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--wait);
+}
+
+.m-q blockquote footer {
+  margin-top: 4px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.m-q .a4-people > ul {
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.m-q .a4-people li {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--edge);
+}
+
+.m-q .a4-people strong {
+  display: block;
+}
+
+.m-q .a4-invite [type="checkbox"] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.m-q .a4-invite [data-a4-action="invite-member"] {
+  margin: 10px 0 14px;
+}
+
+.m-origin {
+  margin: 16px 0 0;
+  color: var(--ink-2);
+}
+
+.m-msg {
+  padding: 14px 16px;
+  border-radius: var(--r-ctl);
+  background: var(--hover);
+  font-size: 15px;
+}
+
+.m-tools {
+  margin-top: 40px;
+}
+
+.m-pro h2 {
+  margin-top: 44px;
+}
+
+.m-table {
+  overflow-x: auto;
+  margin: 14px 0;
+}
+
+.m-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14.5px;
+}
+
+.m-table :is(th, td) {
+  padding: 10px 14px 10px 0;
+  border-bottom: 1px solid var(--line-2);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.m-table th {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+/* ---- the way to live work: three platforms that rise to the upper right, and a gate before two of them ---- */
+
+.m-where {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.m-where .ico {
+  flex: none;
+}
+
+.m-live {
+  display: grid;
+  grid-template-columns: minmax(0, 380px) minmax(0, 1fr);
+  gap: clamp(20px, 3vw, 48px);
+  align-items: end;
+  margin: 26px 0 18px;
+}
+
+.m-way {
+  display: grid;
+  grid-template-columns: 1.7fr 1fr 1.7fr 1fr 1.7fr;
+  align-items: end;
+  margin: 0;
+  padding: 0 0 0;
+  list-style: none;
+}
+
+.m-way li {
+  position: relative;
+  min-width: 0;
+  text-align: center;
+}
+
+.m-way li:nth-child(2) { margin-bottom: 35px; }
+.m-way li:nth-child(3) { margin-bottom: 70px; }
+.m-way li:nth-child(4) { margin-bottom: 105px; }
+.m-way li:nth-child(5) { margin-bottom: 140px; }
+
+.m-place h2 {
+  font-size: 20px;
+}
+
+.m-place p,
+.m-door p {
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.m-place p {
+  max-width: 18ch;
+  margin-inline: auto;
+}
+
+.m-slab {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+/* The agent stands on the place that it has reached. */
+.m-here {
+  position: absolute;
+  top: 22px;
+  left: 50%;
+  max-width: 78%;
+  padding: 5px 13px;
+  overflow: hidden;
+  transform: translateX(-50%);
+  border-radius: 20px;
+  background: rgb(9 24 15 / .84);
+  color: rgb(255 255 255);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-face {
+  fill: color-mix(in srgb, var(--solid) 40%, transparent);
+}
+
+.m-face rect {
+  stroke: var(--edge);
+  stroke-width: 2;
+  stroke-dasharray: 8 8;
+  vector-effect: non-scaling-stroke;
+}
+
+.m-side {
+  fill: rgb(52 62 56);
+}
+
+.m-slab.on .m-face {
+  fill: rgb(46 178 92);
+}
+
+.m-slab.on .m-face rect {
+  stroke: rgb(150 240 180);
+  stroke-dasharray: none;
+}
+
+.m-needle {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  margin-left: -36px;
+  fill: var(--ink);
+}
+
+.m-needle path:last-child {
+  fill: var(--lume);
+}
+
+.m-place.on ~ .m-place .m-needle,
+.m-place .m-needle {
+  transform: translateY(6px) rotate(38deg);
+}
+
+/* The way between two places, dotted, and rising with them. */
+.m-door::before,
+.m-door::after {
+  content: "";
+  position: absolute;
+  top: 66px;
+  right: calc(50% + 46px);
+  width: 42%;
+  border-top: 3px dotted color-mix(in srgb, var(--ink) 62%, transparent);
+  transform: rotate(-9deg);
+}
+
+.m-door::after {
+  top: 52px;
+  right: auto;
+  left: calc(50% + 46px);
+}
+
+.m-door svg {
+  width: 72px;
+  height: auto;
+}
+
+.m-frame,
+.m-leaf {
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 2.5;
+  stroke-dasharray: 6 6;
+}
+
+.m-leaf {
+  fill: color-mix(in srgb, var(--wait) 14%, transparent);
+  stroke: none;
+}
+
+.m-door.open :is(.m-frame, .m-leaf) {
+  stroke: var(--mark-2);
+  stroke-dasharray: none;
+}
+
+.m-door.open .m-leaf {
+  fill: color-mix(in srgb, var(--mark-2) 24%, transparent);
+}
+
+.m-faces {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.m-yes {
+  display: inline-flex;
+  padding: 3px;
+  border: 2px dashed var(--wait);
+  border-radius: 50%;
+}
+
+.m-yes.on {
+  border: 2px solid var(--mark-2);
+}
+
+.m-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 48px;
+  margin-top: 56px;
+}
+
+.m-facts dl {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 12px 20px;
+  margin: 18px 0 0;
+}
+
+.m-facts dt {
+  color: var(--ink-2);
+}
+
+.m-facts dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1180px) {
+  .m-sheet {
+    padding: 28px 72px 22px 28px;
+  }
+
+  .m-live {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1000px) {
+  .m-plan,
+  .m-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .m-sheet {
+    padding: 26px 24px 20px;
+  }
+
+  .m-plan > .m-q {
+    width: auto;
+    margin: -14px 14px 0;
+  }
+
+  .m-wire {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  /* The platforms go up, one above the other: Live is on top. */
+  .m-way {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .m-way li:nth-child(n) {
+    max-width: 320px;
+    margin-bottom: 0;
+  }
+
+  .m-place .m-needle {
+    transform: none;
+  }
+
+  .m-door::before,
+  .m-door::after {
+    display: none;
+  }
+}

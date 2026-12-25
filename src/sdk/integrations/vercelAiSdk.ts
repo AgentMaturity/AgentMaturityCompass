@@ -1,3 +1,4 @@
+import { bridgeFetchResponse } from "../bridgeResponse.js";
 import type { AMCClient } from "../amcClient.js";
 import { AMCSDKError } from "../errors.js";
 
@@ -43,14 +44,6 @@ export function createVercelAIFetchBridge(amc: AMCClient, provider: BridgeProvid
           return amc.localChat(payload);
       }
     })();
-    return new Response(JSON.stringify(out.body), {
-      status: out.status,
-      headers: {
-        "content-type": "application/json",
-        "x-amc-bridge-request-id": out.requestId ?? "",
-        "x-amc-correlation-id": out.correlationId ?? "",
-        "x-amc-receipt": out.receipt ?? ""
-      }
-    });
+    return bridgeFetchResponse(out);
   };
 }

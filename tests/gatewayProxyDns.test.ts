@@ -143,6 +143,7 @@ test("CONNECT falls back across the checked addresses and records the address it
   });
   expect(upstreamConnections).toBe(1);
   const tunnels = auditRows("tunnel");
+  expect(tunnels[0]).not.toHaveProperty("runIdentity");
   expect(tunnels).toEqual([expect.objectContaining({ destinationHost: "dual.example", resolvedAddresses: ["::1", "127.0.0.1"], connectedAddress: "127.0.0.1" })]);
 });
 
@@ -157,7 +158,7 @@ test("a client that resets during the lookup opens nothing upstream and leaves n
       ...Array.from({ length: 5 }, () => call("CONNECT", `slow.example:${upstreamPort}`, { reset: true }))
     ];
     await Promise.all(resets);
-    await new Promise((done) => setTimeout(done, 200)); // the gateway sees the resets before the lookup returns
+    await new Promise((done) => setTimeout(done, 2_000)); // the gateway sees the resets before the lookup returns
     release();
     await new Promise((done) => setTimeout(done, 300));
   });

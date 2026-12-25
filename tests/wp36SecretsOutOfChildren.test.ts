@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { ToolRegistry } from "../src/tools/toolRegistry.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
 import { bashTool } from "../src/tools/builtin/bashTool.js";
-import { runtimeChildEnv, stripAmcSecrets, stripProviderKeys } from "../src/utils/providerKeys.js";
+import { bridgedCliChildEnv, isAmcSecretEnv, runtimeChildEnv, stripAmcSecrets, stripProviderKeys } from "../src/utils/providerKeys.js";
 import { initWorkspace } from "../src/workspace.js";
 import { adaptersConfigureCli } from "../src/adapters/adapterCli.js";
 import { runAdapterCommand } from "../src/adapters/adapterRunner.js";
@@ -72,7 +72,8 @@ describe("DXB-14: the unconfined shell gets an allow-listed environment", () => 
     const result = await pipeline.execute({ name: "bash", agentId: "alice", arguments: { command: "env" }, requestedMode: "EXECUTE" });
     expect(result.exitCode, JSON.stringify(result.denied)).toBe(0);
     const amcVariables = result.output.split("\n").filter(line => line.startsWith("AMC_"));
-    expect(amcVariables).toEqual([`AMC_CONTROL_CHECKPOINT_DIR=${checkpointRoot}`]);
+    // Each shell prints its variables in its own order.
+    expect(amcVariables.sort()).toEqual([`AMC_CONTROL_CHECKPOINT_DIR=${checkpointRoot}`, "AMC_STARTED_BY_AI=1"]);
     expect(result.output).not.toContain("GH_TOKEN");
   });
 
@@ -115,11 +116,28 @@ describe("DXB-14: the unconfined shell gets an allow-listed environment", () => 
 });
 
 describe("secrets the WP36 name pattern missed (secsweep 2026-10-31)", () => {
+  test("only the trusted runtime child keeps the operator credential vault mount", () => {
+    const parent = { AMC_CREDENTIALS_PASSPHRASE_FILE: "/run/secrets/credentials", PATH: "/bin" };
+    for (const child of [stripProviderKeys(parent), stripAmcSecrets(parent), bridgedCliChildEnv(parent)])
+      expect(child.AMC_CREDENTIALS_PASSPHRASE_FILE).toBeUndefined();
+    expect(runtimeChildEnv(parent, true)).toMatchObject(parent);
+  });
   test("the Postgres URL file and the privacy hash salt reach no launched agent; the AMC runtime child keeps them", () => {
     const parent = { AMC_POSTGRES_URL_FILE: "/run/secrets/pg-url", AMC_PRIVACY_HASH_SALT: "wp36-salt-value", PATH: "/bin" };
     expect(Object.keys(stripProviderKeys(parent))).toEqual(["PATH"]);
     expect(Object.keys(stripAmcSecrets(parent))).toEqual(["PATH"]);
     expect(runtimeChildEnv(parent)).toMatchObject({ AMC_POSTGRES_URL_FILE: "/run/secrets/pg-url", AMC_PRIVACY_HASH_SALT: "wp36-salt-value" });
+  });
+
+  test("the PKCS#11 PIN reaches no launched agent or bridged child; the AMC runtime child, which signs, keeps it", () => {
+    const pins = { AMC_PKCS11_PIN: "wp36-pin-value", AMC_PKCS11_PIN_FILE: "/run/secrets/hsm-pin" };
+    const parent = { ...pins, AMC_PKCS11_MODULE: "/usr/lib/softhsm.so", AMC_PKCS11_PROTECTION: "hsm", PATH: "/bin" };
+    for (const name of Object.keys(pins)) expect(isAmcSecretEnv(name), name).toBe(true);
+    for (const name of ["AMC_PKCS11_MODULE", "AMC_PKCS11_PROTECTION", "AMC_PKCS11_PINNED_SLOT"]) expect(isAmcSecretEnv(name), name).toBe(false);
+    expect(Object.keys(stripProviderKeys(parent)).sort()).toEqual(["AMC_PKCS11_MODULE", "AMC_PKCS11_PROTECTION", "PATH"]);
+    expect(Object.keys(stripAmcSecrets(parent)).sort()).toEqual(["AMC_PKCS11_MODULE", "AMC_PKCS11_PROTECTION", "PATH"]);
+    expect(runtimeChildEnv(parent, false)).toMatchObject(pins);
+    expect(Object.keys(bridgedCliChildEnv(parent)).filter(name => name in pins)).toEqual([]);
   });
 });
 
@@ -258,7 +276,7 @@ describe("every secret-looking AMC_* variable the source reads stays out of mode
     return [...names].filter((name) => looksSecret.test(name) && !notEnv.test(name)).sort();
   };
   // The SDK child is the AMC runtime: it signs with the vault and reads the credential store (documented exemption).
-  const RUNTIME_CHILD_EXEMPT = ["AMC_CREDENTIALS_FILE", "AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE"];
+  const RUNTIME_CHILD_EXEMPT = ["AMC_CREDENTIALS_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE"];
 
   test("the scan finds AMC's secrets, and wrapped agents keep only the agent-facing AMC_TOKEN", () => {
     const names = sourceNames();

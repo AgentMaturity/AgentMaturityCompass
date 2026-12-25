@@ -17,14 +17,15 @@ import { buildStepEndMeta, buildTurnEndMeta } from "./turnLifecycleMeta.js";
 import { buildApprovalRow } from "./approvalEventMeta.js";
 import { buildLoopEventRow } from "./loopEventMeta.js";
 import { buildSessionOpenMeta } from "./sessionOpenMeta.js";
-import { assertNativeImageBytes, snapshotNativeImages } from "../attachments/nativeImageInput.js";
+import { assertNativeFileBytes, snapshotNativeImages } from "../attachments/nativeImageInput.js";
 import { stripNativeImageMetadata } from "../attachments/imageMetadataStrip.js";
 import { assertNativeAudioBytes, snapshotNativeAudio, NATIVE_AUDIO_INPUT_FORMAT } from "../attachments/nativeAudioInput.js";
 import { snapshotRecordedGeminiPart } from "./geminiPartMeta.js";
+import { readOpenAIItem } from "./openaiItemMeta.js";
 import { anthropicThinkingRowMeta } from "./anthropicThinkingMeta.js";
 import type { LoopEventRecord } from "./loopEventMeta.js";
 import { SessionSpillPolicy } from "./spill/spillPolicy.js";
-import { attachmentPayloadRoute } from "./sessionPayloadCap.js";
+import { attachmentPayloadRoute, queuedInputPayloadRoute } from "./sessionPayloadCap.js";
 import { SPILL_COMMITMENT_EVENT_TYPE, spillCommitmentMeta, spillCommitmentNameSeed, type SpillCommitmentSubject } from "./spill/spillInput.js";
 import { SessionSpillStore } from "./spill/spillStore.js";
 import { SPILL_META_KEY, type SpillPolicyConfig, type SpillRef } from "./spill/spillTypes.js";
@@ -141,6 +142,7 @@ export class SessionService extends SessionEventWriter {
     assertStorageAdmission(this.workspace);
     const sessionId = params.sessionId ?? randomUUID();
     this.sessionIdValue = sessionId;
+    this.agentIdValue = params.agentId;
     this.runtime = params.runtime ?? "amc";
     this.spill = new SessionSpillPolicy(new SessionSpillStore(this.workspace, sessionId), this.spillConfig);
 
@@ -314,6 +316,7 @@ export class SessionService extends SessionEventWriter {
       projectionCutoffEventId: params.projectionCutoffEventId,
       projectionDigest: params.projectionDigest,
       sourceEventIds: [...params.sourceEventIds],
+      ...(params.leftOutMessages === undefined ? {} : { leftOutMessages: params.leftOutMessages }),
       requestDigest, ...pinnedHeaderMetadata(params), ...(params.historyRule === 2 ? { historyRule: 2 as const } : {}) // last: rule 1 keeps its shape
     };
     const ref = this.appendSessionEvent({
@@ -400,15 +403,17 @@ export class SessionService extends SessionEventWriter {
         || !Number.isSafeInteger(provenance.sourceContentIndex) || provenance.sourceContentIndex < 0)) {
       throw new Error("Ordered text provenance requires its source inbox, format and nonnegative content index.");
     }
+    const bytes = Buffer.from(text, "utf8"), route = queuedInputPayloadRoute(this.workspace, "A message", bytes.byteLength);
+    const retained = route.spill ? this.retainOversizeInput("A message", bytes, route.cap, { subject: "user/message" }) : null;
     return this.recordContent({
       eventType: "user/message",
-      content: text,
+      content: retained?.descriptor ?? text,
       slot: "user",
       role: "user",
       kind: "text",
       buildMeta: () => ({ ...(provenance === undefined ? {} : { sourceInputEventId: provenance.sourceInputEventId,
         sourceInputFormat: provenance.sourceInputFormat, sourceContentIndex: provenance.sourceContentIndex }),
-      ...(sourceSteeringMessageId === undefined ? {} : { sourceSteeringMessageId }) }),
+      ...(sourceSteeringMessageId === undefined ? {} : { sourceSteeringMessageId }), ...(retained && { [SPILL_META_KEY]: retained.ref }) }),
       turn: this.currentTurn,
       step: this.currentStep
     });
@@ -416,6 +421,7 @@ export class SessionService extends SessionEventWriter {
 
   recordAssistantBlock(block: AssistantBlockInput): SessionEventRef {
     const gemini = block.gemini === undefined ? undefined : snapshotRecordedGeminiPart(block.gemini, block.blockKind, block.content);
+    const openai = block.openai && readOpenAIItem(block.openai, block.blockKind, block.content.length === 0);
     const anthropic = anthropicThinkingRowMeta(block); // HP-53
     const turn = this.currentTurn;
     const step = this.currentStep;
@@ -431,7 +437,7 @@ export class SessionService extends SessionEventWriter {
         blockIndex: block.blockIndex,
         blockKind: block.blockKind,
         stopReason: block.stopReason,
-        ...(gemini === undefined ? {} : { gemini }), ...anthropic
+        ...(gemini === undefined ? {} : { gemini }), ...anthropic, ...(openai ? { openai } : {})
       }),
       turn,
       step
@@ -482,7 +488,7 @@ export class SessionService extends SessionEventWriter {
     const what = `Attachment ${JSON.stringify(params.filename)}`;
     const route = attachmentPayloadRoute(this.workspace, what, params.kind, bytes.byteLength);
     if (params.kind === "image") {
-      assertNativeImageBytes(bytes, params.mimeType);
+      assertNativeFileBytes(bytes, params.mimeType);
       snapshotNativeImages([{ filename: params.filename, bytes, mediaType: params.mimeType }]);
     }
     if (params.kind === "audio") {
@@ -775,13 +781,11 @@ export class SessionService extends SessionEventWriter {
       turn: null,
       step: null,
       id: closeId
-    });
-
-    // sealSession is NOT idempotent — the contract makes a second seal throw on
-    // every backend — so it runs exactly once, guarded by `closed`. The sealed
-    // final hash then equals this close event's hash (it is the last event), so
-    // the seal and the close event cross-check.
-    this.store.sealSession(sessionId);
+      // sealSession is NOT idempotent — the contract makes a second seal throw on
+      // every backend — so it runs exactly once, guarded by `closed`. The sealed
+      // final hash then equals this close event's hash (it is the last event), so
+      // the seal and the close event cross-check.
+    }, () => this.store.sealSession(sessionId));
     this.closed = true;
     this.store.close();
     return ref;

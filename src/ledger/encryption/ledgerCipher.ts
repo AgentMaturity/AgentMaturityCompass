@@ -14,9 +14,10 @@ import type { EvidenceEvent } from "../../types.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalMetadataForHash } from "../eventHash.js";
 import { dataKeySync } from "./dataKeys.js";
+import { knownRight, rememberRight, rowMark, rowMetadata } from "./sameRow.js";
 
 const LEDGER_CIPHER_PREFIX = "amcenc:v1:";
-const PROTECTED_META_FIELD = "__amcProtectedMetaV1";
+export const PROTECTED_META_FIELD = "__amcProtectedMetaV1";
 const QUERY_META_FIELDS = new Set([
   "acceptedEventId", "agentId", "agent_id", "auditType", "breakGlassId", "decision", "planId", "questionId",
   "ranArm", "receipt_id", "severity", "source", "subjectId", "trustTier", "versionDigest"
@@ -93,8 +94,9 @@ export const inlinePayloadAad = (eventId: string): LedgerAad => ({ table: "evide
 
 const metadataAad = (rowId: string): LedgerAad => ({ table: "evidence_events", rowId, column: "meta_json" });
 
-function metadataObject(json: string): Record<string, unknown> {
-  const value = JSON.parse(json) as unknown;
+function metadataObject(json: string): Record<string, unknown> { return assertObject(JSON.parse(json)); }
+
+function assertObject(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid evidence metadata");
   return value as Record<string, unknown>;
 }
@@ -145,16 +147,25 @@ export class MalformedStoredMetadata extends Error {
   }
 }
 
-export function evidenceWithOpenedMetadata(workspace: string, row: EvidenceEvent, localReadOnly = false): EvidenceEvent {
+/** Rows as they were read whose metadata was parsed already and is not encrypted. */
+const clearRows = new WeakMap<object, string>();
+
+export function openedMetadataJson(workspace: string, row: Pick<EvidenceEvent, "id" | "meta_json">, localReadOnly = false): string {
+  if (clearRows.get(row) === row.meta_json) return row.meta_json;
   let sealed: boolean;
   try {
-    sealed = hasSealedMetadata(row.meta_json);
+    sealed = Object.hasOwn(assertObject(rowMetadata(row)), PROTECTED_META_FIELD);
   } catch (cause) {
     throw new MalformedStoredMetadata(cause);
   }
-  return sealed
-    ? { ...row, meta_json: openSealedMetadata(workspace, row.id, row.meta_json, localReadOnly) }
-    : row;
+  if (sealed) return openSealedMetadata(workspace, row.id, row.meta_json, localReadOnly);
+  clearRows.set(row, row.meta_json);
+  return row.meta_json;
+}
+
+export function evidenceWithOpenedMetadata(workspace: string, row: EvidenceEvent, localReadOnly = false): EvidenceEvent {
+  const metadata = openedMetadataJson(workspace, row, localReadOnly);
+  return metadata === row.meta_json ? row : { ...row, meta_json: metadata };
 }
 
 /** Keep malformed outer bytes for the verifier to reject with its per-event diagnostic. Authentication errors propagate. */
@@ -192,8 +203,21 @@ export function recomputeEventHash(workspace: string | null, event: EvidenceEven
     id: event.id, ts: event.ts, sessionId: event.session_id, runtime: event.runtime, eventType: event.event_type,
     payloadPath: event.canonical_payload_path ?? event.payload_path, payloadInline, metaJson
   })}${event.payload_sha256}`);
+  const mark = rowMark(event);
+  const known = knownRight(mark);
+  if (known !== undefined) {
+    if (known) clearRows.set(event, event.meta_json);
+    return event.event_hash;
+  }
   const stored = hashWith(inline ?? null);
-  if (stored === event.event_hash) return stored;
+  // Only a row that needs no key is remembered. A row that a key has to open first is calculated each time.
+  if (stored === event.event_hash) {
+    let clear = false;
+    try { clear = !hasSealedMetadata(event.meta_json); } catch { /* The reader of the metadata refuses it. */ }
+    if (clear) clearRows.set(event, event.meta_json);
+    rememberRight(mark, clear);
+    return stored;
+  }
   try {
     const sealedMeta = hasSealedMetadata(event.meta_json);
     if (!sealedMeta && !isEncryptedField(inline)) return stored;

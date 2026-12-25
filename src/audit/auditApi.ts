@@ -1,3 +1,9 @@
+import { checkShareStatus, recordShare, ShareRefusal } from "./caseShare.js";
+import { readDraft } from "./caseDraft.js";
+import type { ReviewBinding } from "./externalShare.js";
+import { loadApprovalConsumed } from "../approvals/approvalChainStore.js";
+import { visibleApprovalName } from "../utils/terminalEscape.js";
+import { FULL_REPORT_EXPORT } from "./disclosureTools.js";
 import { captureAuditOutputAliases } from "./binderOutputAliases.js";
 import { fulfillAuditEvidenceRequestAsync } from "./evidenceRequestFulfillment.js";
 import { captureAuditPolicyMapPublication, AuditPolicyMapPublicationError, verifyAuditMapSelection } from "./auditPolicyMapPublication.js";
@@ -6,21 +12,25 @@ import { appendTransparencyEntryAttemptAsync, captureWorkspaceLogAuthority } fro
 import { TransparencyMerkleLagError } from "../transparency/merkleIndexState.js";
 import { KeyProviderError } from "../keys/provider.js";
 import { KeyRevokedError } from "../keys/keyRevocations.js";
-import { captureOrgFiles, orgPairBytes, assertOrgPairsCurrent } from "../org/preparedOrgPairs.js";
-import { captureAuditApiAuthority, captureBinderEvidenceRequest, AuditBinderExecutionError } from "./binderRequestBoundary.js";
+import { assertOrgPairsCurrent, captureOrgFiles } from "../org/preparedOrgPairs.js";
+import { AuditSelectionError, captureStudioDestination, parseScope, requireSeparateFulfillment } from "./auditSelection.js";
+import { workspaceSelfTrust } from "../trust/trustContext.js";
+import { captureAuditApiAuthority, AuditBinderExecutionError } from "./binderRequestBoundary.js";
 import { AuditBinderPublicationError, type AuditPublicationOptions } from "./binderPublication.js";
 import { randomUUID } from "node:crypto";
-import { join, relative, resolve } from "node:path";
-import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { resolve } from "node:path";
+import YAML from "yaml";
 import { z } from "zod";
-import { createApprovalForIntent, consumeApprovedExecution, verifyApprovalForExecution } from "../approvals/approvalEngine.js";
+import { disclosureApprovals } from "./evidenceReview.js";
+import { captureApprovedExecutionConsumptionEntry, createApprovalForIntent } from "../approvals/approvalEngine.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
-import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { savePendingExport, removePendingExport, capturePendingExport } from "./externalShare.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { auditMapSchema, type AuditMapFile } from "./auditMapSchema.js";
 import { auditPolicySchema, defaultAuditPolicy, type AuditPolicy } from "./auditPolicySchema.js";
 import {
+  auditMapActivePath, auditMapBuiltinPath,
   initAuditMaps, prepareAuditMapActiveAsync, loadAuditMapsAttemptAsync,
   loadAuditMapActive,
   loadAuditMapBuiltin,
@@ -29,21 +39,25 @@ import {
   verifyAuditMapBuiltinSignature
 } from "./auditMapStore.js";
 import {
-  auditBindersExportsDir,
+  auditPolicyPath,
   initAuditPolicy, prepareAuditPolicyAsync, loadAuditPolicyAttemptAsync,
   loadAuditPolicy,
   saveAuditPolicy,
   verifyAuditPolicySignature
 } from "./auditPolicyStore.js";
 import {
-  createAuditBinderArtifact,
-  defaultAuditExportPath, defaultAuditPublicationPath,
-  listExportedAuditBinders
+  createAuditBinderArtifact, createAuditBinderArtifactAttempt, type AuditBinderCreateResult,
+  defaultAuditPublicationPath,
+  binderInventory
 } from "./binderArtifact.js";
 import { verifyAuditBinderFile, verifyAuditWorkspace } from "./binderVerifier.js";
 import { unreadableAuditResult, verifyIndustryPackAuditFile } from "../domains/industryPackAudit.js";
-import { isWithin, safeIdSchema } from "../utils/pathSafety.js";
+import { inCheckPass } from "../utils/checkPass.js";
+import { safeIdSchema } from "../utils/pathSafety.js";
+import { assertStartingFile } from "../utils/startingFile.js";
+import { readExportedBinderBytes } from "./binderExportReader.js";
 import { loadBinderCache } from "./binderStore.js";
+import { UnverifiedRecordError } from "../utils/unverifiedRecordError.js";
 import {
   createAuditEvidenceRequest, createAuditEvidenceRequestAsync,
   listAuditEvidenceRequests,
@@ -55,55 +69,17 @@ import { evidenceRequestItemSchema } from "./evidenceRequestSchema.js";
 import { auditSchedulerRunNow, auditSchedulerSetEnabled, auditSchedulerSetEnabledAsync, auditSchedulerStatus } from "./auditScheduler.js";
 import type { TrustContext } from "../trust/trustContext.js";
 
-const pendingExportSchema = z.object({
-  v: z.literal(1),
-  requestId: z.string().min(1),
-  approvalRequestId: z.string().min(1),
-  intentId: z.string().min(1),
-  agentId: z.string().min(1),
-  scopeType: z.enum(["WORKSPACE", "NODE", "AGENT"]),
-  scopeId: z.string().min(1),
-  outFile: z.string().min(1),
-  evidenceRequestId: z.string().min(1).nullable().optional(),
-  createdTs: z.number().int()
-});
 
-function pendingExportDir(workspace: string): string {
-  return join(workspace, ".amc", "audit", "binders", "pending");
+
+/** `amc audit init` starts three files together, so it asks about all three before it writes the first. */
+function assertAuditStart(workspace: string): void {
+  const map = YAML.stringify(defaultAuditMapBuiltin());
+  assertStartingFile(workspace, auditPolicyPath(workspace), YAML.stringify(defaultAuditPolicy()), "amc audit policy apply --file .amc/audit/policy.yaml");
+  assertStartingFile(workspace, auditMapBuiltinPath(workspace), map);
+  assertStartingFile(workspace, auditMapActivePath(workspace), map, "amc audit map apply --file .amc/audit/maps/active.yaml");
 }
-
-function pendingExportPath(workspace: string, approvalRequestId: string): string {
-  return join(pendingExportDir(workspace), `${approvalRequestId}.json`);
-}
-
-function savePendingExport(workspace: string, pending: z.infer<typeof pendingExportSchema>): string {
-  ensureDir(pendingExportDir(workspace));
-  const path = pendingExportPath(workspace, pending.approvalRequestId);
-  writeFileAtomic(path, JSON.stringify(pendingExportSchema.parse(pending), null, 2), 0o600);
-  return path;
-}
-
-function removePendingExport(workspace: string, approvalRequestId: string): void {
-  const path = pendingExportPath(workspace, approvalRequestId);
-  if (pathExists(path)) {
-    rmSync(path, { force: true });
-  }
-}
-
-function parseScope(params: {
-  scopeType?: string | null;
-  scopeId?: string | null;
-}): { scopeType: "WORKSPACE" | "NODE" | "AGENT"; scopeId: string } {
-  const scopeTypeRaw = String(params.scopeType ?? "WORKSPACE").toUpperCase();
-  const scopeType = scopeTypeRaw === "NODE" || scopeTypeRaw === "AGENT" ? scopeTypeRaw : "WORKSPACE";
-  const scopeId = scopeType === "WORKSPACE" ? "workspace" : ((params.scopeId ?? "").trim() || "default");
-  return {
-    scopeType,
-    scopeId
-  };
-}
-
 export function auditInitForApi(workspace: string) {
+  assertAuditStart(workspace);
   const policy = initAuditPolicy(workspace);
   const maps = initAuditMaps(workspace);
   return {
@@ -245,6 +221,21 @@ export function auditReadinessGate(workspace: string): {
   };
 }
 
+function preparationFailure(cause: unknown): never {
+  if (cause instanceof AuditSelectionError || cause instanceof AuditBinderPublicationError ||
+      cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
+  throw new AuditBinderPublicationError("api-prepare", [], [], cause);
+}
+
+function prepareBinder(params: Parameters<typeof auditBinderExportForApi>[0], options: AuditPublicationOptions) {
+  const input = { ...params };
+  const publication = { ...options };
+  requireSeparateFulfillment(input.requestId);
+  const scope = parseScope(input);
+  const beforePublish = captureAuditApiAuthority(input.workspace, publication);
+  return { workspace: input.workspace, scope, publication: { ...publication, beforePublish }, outFile: input.outFile };
+}
+
 export async function auditBinderCreateForApi(params: {
   workspace: string;
   scopeType?: string | null;
@@ -252,26 +243,18 @@ export async function auditBinderCreateForApi(params: {
   requestId?: string | null;
 }, options: AuditPublicationOptions = {}) {
   try {
-  params = { ...params }; options = { ...options };
-  const scope = parseScope(params);
-  const original = captureAuditApiAuthority(params.workspace, options), selected = captureBinderEvidenceRequest(params.workspace, params.requestId);
-  const request = selected.request, beforePublish = () => { original(); selected.assertCurrent(); };
-  const out = await auditSchedulerRunNow({
-    workspace: params.workspace,
-    scopeType: scope.scopeType,
-    scopeId: scope.scopeId,
-    request
-  }, { beforePublish, assertInputsCurrent: options.assertInputsCurrent, assertPreparationInputsCurrent: options.assertPreparationInputsCurrent,
-    assertOutputsSafe: paths => { options.assertOutputsSafe?.(paths); selected.assertOutputsSafe(paths); } });
-  return {
-    binder: out.binder,
-    cache: out.cache,
-    scheduler: out.scheduler,
-    transparencyHash: out.transparencyHash
-  };
-  } catch (cause) { if (cause instanceof AuditBinderPublicationError || cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
-    throw new AuditBinderPublicationError("api-prepare", [], [], cause); }
+    const { workspace, scope, publication } = prepareBinder(params, options);
+    const out = await auditSchedulerRunNow({ workspace, ...scope }, publication);
 
+    return {
+      binder: out.binder,
+      cache: out.cache,
+      scheduler: out.scheduler,
+      transparencyHash: out.transparencyHash
+    };
+  } catch (cause) {
+    return preparationFailure(cause);
+  }
 }
 
 export async function auditBinderExportForApi(params: {
@@ -282,48 +265,43 @@ export async function auditBinderExportForApi(params: {
   requestId?: string | null;
 }, options: AuditPublicationOptions = {}) {
   try {
-  params = { ...params }; options = { ...options };
-  const original = captureAuditApiAuthority(params.workspace, options), scope = parseScope(params);
-  const outFile = params.outFile?.trim() || defaultAuditPublicationPath({
-    workspace: params.workspace,
-    scopeType: scope.scopeType,
-    scopeId: scope.scopeId
-  });
-  const selected = captureBinderEvidenceRequest(params.workspace, params.requestId), request = selected.request;
-  const beforePublish = () => { original(); selected.assertCurrent(); };
-  return await createAuditBinderArtifact({
-    workspace: params.workspace,
-    scopeType: scope.scopeType,
-    scopeId: scope.scopeId,
-    outFile: resolve(params.workspace, outFile),
-    request
-  }, { beforePublish, assertInputsCurrent: options.assertInputsCurrent, assertPreparationInputsCurrent: options.assertPreparationInputsCurrent,
-    assertOutputsSafe: paths => { options.assertOutputsSafe?.(paths); selected.assertOutputsSafe(paths); } });
-  } catch (cause) { if (cause instanceof AuditBinderPublicationError || cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
-    throw new AuditBinderPublicationError("api-prepare", [], [], cause); }
-
+    const { workspace, scope, publication, outFile: requested } = prepareBinder(params, options);
+    const outFile = requested?.trim() || defaultAuditPublicationPath({ workspace, ...scope });
+    return await createAuditBinderArtifact({ workspace, ...scope, outFile: resolve(workspace, outFile) }, publication);
+  } catch (cause) {
+    return preparationFailure(cause);
+  }
 }
 
 export function auditBinderExportRequestForApi(params: {
   workspace: string;
   agentId: string;
-  /** Who raises the approval request (P1-78): the authenticated principal, or the CLI's self-reported OS user. */
+  review?: ReviewBinding;
+  /** The signed-in owner who requested the external report. */
   initiator: string;
   scopeType?: string | null;
   scopeId?: string | null;
   outFile?: string | null;
   requestId?: string | null;
-}): {
+}, options: Pick<AuditPublicationOptions, "studioExport"> = {}): {
   requestId: string;
   approvalRequestId: string;
   intentId: string;
 } {
+  requireSeparateFulfillment(params.requestId);
   const scope = parseScope(params);
-  const outFile = params.outFile?.trim() || defaultAuditExportPath({
+  const outFile = params.outFile?.trim() || defaultAuditPublicationPath({
     workspace: params.workspace,
     scopeType: scope.scopeType,
     scopeId: scope.scopeId
   });
+  const target = resolve(params.workspace, outFile);
+  if (!visibleApprovalName(target) || !visibleApprovalName(scope.scopeId))
+    throw new AuditSelectionError("Choose a report location and scope with visible characters on one line.");
+  if (options.studioExport) captureStudioDestination(params.workspace, scope.scopeType, scope.scopeId, target)();
+  const files = captureOrgFiles([target, target + ".sha256"], options.studioExport ? params.workspace : undefined);
+  if (files.members.some(item => item.bytes !== null))
+    throw new AuditSelectionError("That export or its receipt already exists. Choose a new file name.", 409);
   const requestId = `auditexp_${randomUUID().replace(/-/g, "")}`;
   const intentId = `audit-export-${requestId}`;
   const approval = createApprovalForIntent({
@@ -331,17 +309,19 @@ export function auditBinderExportRequestForApi(params: {
     initiator: params.initiator,
     agentId: params.agentId,
     intentId,
-    toolName: "audit.binder.export",
+    toolName: FULL_REPORT_EXPORT,
+    quorumFloor: { requiredApprovals: 2, requireDistinctUsers: true },
     actionClass: "SECURITY",
     requestedMode: "EXECUTE",
     effectiveMode: "EXECUTE",
     riskTier: "high",
     intentPayload: {
+      ...(params.review ? {v:2,review:params.review} : {}),
       requestId,
       scopeType: scope.scopeType,
       scopeId: scope.scopeId,
       outFile: resolve(params.workspace, outFile),
-      evidenceRequestId: params.requestId ?? null
+      evidenceRequestId: null
     },
     leaseConstraints: {
       scopes: [],
@@ -350,7 +330,7 @@ export function auditBinderExportRequestForApi(params: {
     }
   });
   savePendingExport(params.workspace, {
-    v: 1,
+    ...(params.review ? {v:2 as const,review:params.review} : {v:1 as const}),
     requestId,
     approvalRequestId: approval.approval.approvalRequestId,
     intentId,
@@ -358,7 +338,7 @@ export function auditBinderExportRequestForApi(params: {
     scopeType: scope.scopeType,
     scopeId: scope.scopeId,
     outFile: resolve(params.workspace, outFile),
-    evidenceRequestId: params.requestId ?? null,
+    evidenceRequestId: null,
     createdTs: Date.now()
   });
   return {
@@ -375,81 +355,65 @@ export async function auditBinderExportExecuteForApi(params: {
   try {
   params = { ...params }; options = { ...options };
   const workspace = params.workspace, approvalRequestId = params.approvalRequestId, original = captureAuditApiAuthority(workspace, options);
-  const path = pendingExportPath(workspace, approvalRequestId), before = captureOrgFiles([path]), bytes = orgPairBytes(before, path);
-  if (bytes === null) throw new Error("pending audit export is missing");
-  const pending = pendingExportSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);
-  if (pending.approvalRequestId !== approvalRequestId) throw new Error("audit export approval identity differs");
-  const selected = captureBinderEvidenceRequest(workspace, pending.evidenceRequestId);
-  const expectedIntentHash = sha256Hex(canonicalize({ requestId: pending.requestId, scopeType: pending.scopeType, scopeId: pending.scopeId,
-    outFile: resolve(workspace, pending.outFile), evidenceRequestId: pending.evidenceRequestId ?? null }));
+  if (loadApprovalConsumed({workspace,agentId:"default",approvalRequestId})) throw new ShareRefusal("SHARE_USED");
+  const { pending, path, before, expectedIntentHash } = capturePendingExport(workspace, approvalRequestId);
+  requireSeparateFulfillment(pending.evidenceRequestId);
+  parseScope(pending);
+  checkShareStatus(workspace,approvalRequestId,pending.agentId);
+  const snapshot = pending.review ? readDraft(workspace,pending.review,true) : null;
+
   const approval = { workspace, approvalId: pending.approvalRequestId, expectedAgentId: pending.agentId, expectedIntentId: pending.intentId,
-    expectedIntentHash, expectedToolName: "audit.binder.export", expectedActionClass: "SECURITY" as const };
-  const beforePublish = () => { original(); selected.assertCurrent(); assertOrgPairsCurrent(before);
-    const verified = verifyApprovalForExecution(approval); if (!verified.ok) throw new Error("audit export approval is not executable");
-    original(); selected.assertCurrent(); assertOrgPairsCurrent(before);
-  };
-  beforePublish(); let created: Awaited<ReturnType<typeof createAuditBinderArtifact>> | null = null, consumed: boolean | null = null, removed = false;
+    expectedIntentHash, expectedToolName: FULL_REPORT_EXPORT, expectedActionClass: "SECURITY" as const };
+  let assertPrepared: (() => void) | undefined;
+  const originalInputs = inCheckPass(() => { original(); snapshot?.check(); assertOrgPairsCurrent(before); });
+  const grant = captureApprovedExecutionConsumptionEntry(workspace).selectGrant({ ...approval, executionId: pending.requestId }, {
+    beforePublish() { originalInputs(); assertPrepared?.(); },
+    assertOutputsSafe: options.assertOutputsSafe
+  });
+  disclosureApprovals(grant.request, grant.decisions);
+  const beforePublish = inCheckPass(() => { originalInputs(); grant.assertCurrent(); originalInputs(); });
+  beforePublish(); let created: AuditBinderCreateResult | null = null, consumed: boolean | null = null, removed = false;
   try {
-    created = await createAuditBinderArtifact({ workspace, scopeType: pending.scopeType, scopeId: pending.scopeId,
-      outFile: pending.outFile, request: selected.request }, { beforePublish, assertInputsCurrent: options.assertInputsCurrent,
-        assertPreparationInputsCurrent: options.assertPreparationInputsCurrent, assertOutputsSafe: paths => {
-          options.assertOutputsSafe?.(paths); selected.assertOutputsSafe(paths); captureAuditOutputAliases(paths, [path])();
+    const attempt = await createAuditBinderArtifactAttempt({ workspace, scopeType: pending.scopeType, scopeId: pending.scopeId,
+      ...(snapshot ? {review:snapshot.draft,nowTs:snapshot.draft.binder.generatedTs} : {}),
+      outFile: pending.outFile }, { ...options, beforePublish,
+        async reserveExternalShare(check) {
+          check();
+          assertPrepared = check;
+          try {
+            const result = await grant.consume();
+            consumed = result.consumed && !result.replay;
+            if (!consumed) throw new Error("audit export approval was not consumed by this execution");
+            grant.assertCommittedCurrent();
+          } finally { assertPrepared = undefined; }
+        },
+        assertOutputsSafe: paths => {
+          options.assertOutputsSafe?.(paths); grant.assertOutputsSafe(paths); captureAuditOutputAliases(paths, [path])();
         } });
-    beforePublish();
-    const consumption = consumeApprovedExecution({ workspace, approvalId: pending.approvalRequestId, expectedAgentId: pending.agentId, executionId: pending.requestId });
-    consumed = consumption.consumed && !consumption.replay;
-    if (!consumed) throw new Error("audit export approval was not consumed by this execution");
-    original(); selected.assertCurrent(); assertOrgPairsCurrent(before); removePendingExport(workspace, pending.approvalRequestId); removed = true;
+    created = attempt.result;
+    beforePublish(); grant.assertCommittedCurrent();
+
+    original(); assertOrgPairsCurrent(before); removePendingExport(workspace, pending.approvalRequestId); removed = true;
+    if (pending.review) await recordShare(workspace,created,pending.review,approvalRequestId,expectedIntentHash,pending.requestId,
+      () => { options.beforePublish?.(); attempt.assertLogCurrent(); });
     return created;
   } catch (cause) { if (created === null && (cause instanceof KeyProviderError || cause instanceof KeyRevokedError)) throw cause;
     throw new AuditBinderExecutionError("approved-export", created === null ? null : { outFile: created.outFile, sha256: created.sha256 }, consumed, removed, cause); }
-  } catch (cause) { if (cause instanceof AuditBinderPublicationError || cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
-    throw new AuditBinderPublicationError("api-prepare", [], [], cause); }
+  } catch (cause) {
+    if (cause instanceof ShareRefusal) throw cause;
+    return preparationFailure(cause);
+  }
 
 }
 
 export function auditBindersForApi(workspace: string) {
-  return {
-    exports: listExportedAuditBinders(workspace),
-    cache: {
-      workspace: loadBinderCache({
-        workspace,
-        scopeType: "WORKSPACE",
-        scopeId: "workspace"
-      })
-    }
-  };
-}
-
-/**
- * The bytes of `file` when it is a regular, singly linked file whose real path lies under the workspace's own
- * `.amc/audit/binders/exports/` with no symbolic link on the way there (P0-55), read through one descriptor that is
- * re-checked against that path after opening; else null. A FIFO, device, hard link or swapped path reads nothing.
- */
-function readExportedBinderBytes(workspace: string, file: string): Buffer | null {
+  const inventory = binderInventory(workspace);
   try {
-    const root = join(realpathSync(workspace), ".amc", "audit", "binders", "exports");
-    if (realpathSync(auditBindersExportsDir(workspace)) !== root) return null;
-    // The real path must be the requested path re-rooted at the real exports dir: no link anywhere below exports.
-    const unlinked = join(root, relative(resolve(auditBindersExportsDir(workspace)), file));
-    const inside = () => {
-      const real = realpathSync(file);
-      return real === unlinked && isWithin(root, real) ? real : null;
-    };
-    const real = inside();
-    if (real === null) return null;
-    const fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    try {
-      const opened = fstatSync(fd);
-      const again = inside();
-      const now = again === null ? null : statSync(again);
-      if (!opened.isFile() || opened.nlink !== 1 || now === null || now.dev !== opened.dev || now.ino !== opened.ino) return null;
-      return readFileSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-  } catch {
-    return null;
+    const copy = loadBinderCache({ workspace, scopeType: "WORKSPACE", scopeId: "workspace" });
+    return { ...inventory, cache: { workspace: copy, status: copy ? "VERIFIED" as const : "MISSING" as const } };
+  } catch (error) {
+    if (!(error instanceof UnverifiedRecordError) || error.code !== "BINDER_UNVERIFIED") throw error;
+    return { ...inventory, cache: { workspace: null, status: "HELD" as const } };
   }
 }
 
@@ -458,11 +422,25 @@ function readExportedBinderBytes(workspace: string, file: string): Buffer | null
  * read under that directory's real path are verified (P0-55). A file reached through a link, or not a regular file,
  * reads as the same generic UNREADABLE as a missing one. A request never names a public key.
  */
-export function auditBinderVerifyForApi(params: { file: string; workspace: string; trust: TrustContext }) {
+type VerificationResponse = ReturnType<typeof auditBinderVerifyFile> & {
+  ownKey?: boolean; keyNotice?: string; code?: string; parts?: string[]; types?: string[]; error?: string
+};
+export function auditBinderVerifyForApi(params: { file: string; workspace: string; trust: TrustContext }): VerificationResponse {
   const file = resolve(params.file);
   const bytes = readExportedBinderBytes(params.workspace, file);
-  if (bytes === null) return unreadableAuditResult(file, params.trust);
-  return auditBinderVerifyFile({ file, bytes, workspace: params.workspace, trust: params.trust });
+  if (bytes === null) return { ...unreadableAuditResult(file, params.trust), ownKey:false };
+  const result = auditBinderVerifyFile({ file, bytes, workspace:params.workspace, trust:params.trust });
+  const seal = result.report.issuerAdmission.signatures.find(item => item.signature === "binder.sig");
+  let ownKey = false;
+  if (result.report.integrity.status === "pass" && seal?.keyId) {
+    try {
+      ownKey = workspaceSelfTrust(params.workspace).explicitPins.some(pin =>
+        pin.keyId === seal.keyId && pin.purposes.includes("artifact-seal"));
+    } catch { /* A missing key history cannot establish ownership. */ }
+  }
+  return { ...result, ownKey,
+    ...(ownKey && seal?.status === "not-pinned" ? { keyNotice: "This workspace sealed the file. The key is absent from your trusted list." } : {}),
+    ...("privateText" in result ? result.privateText : {}) };
 }
 
 /** `amc audit binder verify`: the operator names any file, and may pin a key. */
@@ -487,6 +465,7 @@ export function auditRequestCreateForApi(params: {
   scopeId?: string | null;
   requestedItems: Array<string | z.infer<typeof evidenceRequestItemSchema>>;
   requesterUserId: string;
+  expectedMapSha256?: string;
 }) {
   const scope = parseScope(params);
   return createAuditEvidenceRequest({
@@ -494,12 +473,13 @@ export function auditRequestCreateForApi(params: {
     scopeType: scope.scopeType,
     scopeId: scope.scopeId,
     requestedItems: params.requestedItems,
+    expectedMapSha256: params.expectedMapSha256,
     requesterUserId: params.requesterUserId
   });
 }
 
-export function auditRequestListForApi(workspace: string) {
-  return listAuditEvidenceRequests(workspace);
+export function auditRequestListForApi(workspace: string, reviewer?: string) {
+  return listAuditEvidenceRequests(workspace, reviewer);
 }
 
 export function auditRequestApproveForApi(params: {
@@ -508,9 +488,10 @@ export function auditRequestApproveForApi(params: {
   agentId?: string;
   actorUserId: string;
   actorUsername: string;
+  expectedEvidenceDigestSha256?: string;
   actorRoles: Array<"OWNER" | "AUDITOR" | "APPROVER" | "OPERATOR" | "VIEWER" | "AGENT">;
   reason: string;
-  actorAuthentication: "authenticated" | "self-asserted";
+  actorAuthentication: "authenticated" | "self-asserted" | "admin-token";
 }) {
   return requestAuditEvidenceApproval({
     workspace: params.workspace,
@@ -520,7 +501,8 @@ export function auditRequestApproveForApi(params: {
     actorUsername: params.actorUsername,
     actorRoles: params.actorRoles,
     reason: params.reason,
-    actorAuthentication: params.actorAuthentication
+    actorAuthentication: params.actorAuthentication,
+    expectedEvidenceDigestSha256: params.expectedEvidenceDigestSha256
   });
 }
 
@@ -537,8 +519,7 @@ export async function auditRequestFulfillForApi(params: {
   outFile?: string | null;
 }, options: AuditPublicationOptions = {}) {
   try { return await fulfillAuditEvidenceRequestAsync({ ...params }, { ...options }); }
-  catch (cause) { if (cause instanceof AuditBinderPublicationError || cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
-    throw new AuditBinderPublicationError("api-prepare", [], [], cause); }
+  catch (cause) { return preparationFailure(cause); }
 }
 
 export function auditSchedulerStatusForApi(workspace: string) {
@@ -551,16 +532,16 @@ export async function auditSchedulerRunNowForApi(params: {
   scopeId?: string | null;
 }, options: AuditPublicationOptions = {}) {
   try {
-  params = { ...params }; options = { ...options };
-  const scope = parseScope(params);
-  return await auditSchedulerRunNow({
-    workspace: params.workspace,
-    scopeType: scope.scopeType,
-    scopeId: scope.scopeId
-  }, options);
-  } catch (cause) { if (cause instanceof AuditBinderPublicationError || cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
-    throw new AuditBinderPublicationError("api-prepare", [], [], cause); }
-
+    params = { ...params }; options = { ...options };
+    const scope = parseScope(params);
+    return await auditSchedulerRunNow({
+      workspace: params.workspace,
+      scopeType: scope.scopeType,
+      scopeId: scope.scopeId
+    }, options);
+  } catch (cause) {
+    return preparationFailure(cause);
+  }
 }
 
 export function auditSchedulerEnableForApi(params: {
@@ -572,14 +553,15 @@ export function auditSchedulerEnableForApi(params: {
 
 export async function auditSchedulerEnableForApiAsync(params: Parameters<typeof auditSchedulerEnableForApi>[0], options: AuditPublicationOptions = {}) {
   try {
-  return await auditSchedulerSetEnabledAsync(params, options);
-  } catch (cause) { if (cause instanceof AuditBinderPublicationError || cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
-    throw new AuditBinderPublicationError("api-prepare", [], [], cause); }
-
+    return await auditSchedulerSetEnabledAsync(params, options);
+  } catch (cause) {
+    return preparationFailure(cause);
+  }
 }
 
 /** Explicit initialization prepares all three real recipes before replacing any member. */
 export async function auditInitForApiAsync(workspace: string, options: AuditPublicationOptions = {}) {
+  assertAuditStart(workspace);
   const policy = defaultAuditPolicy(), map = defaultAuditMapBuiltin();
   const prepared = await captureAuditPolicyMapPublication(workspace, { policy, builtin: map, active: map }, options).prepare();
   const saved = prepared.publish(); prepared.assertCurrent();
@@ -598,7 +580,7 @@ export async function auditMapListForApiAsync(workspace: string, options: AuditP
 export async function auditMapShowForApiAsync(params: Parameters<typeof auditMapShowForApi>[0], options: AuditPublicationOptions = {}) {
   const input = { ...params }, id = input.id ?? "active", selected = await loadAuditMapsAttemptAsync(input.workspace, id, options);
   selected.assertCurrent(); const signatures = { builtin: verifyAuditMapSelection(input.workspace, "builtin"), active: verifyAuditMapSelection(input.workspace, "active") };
-  selected.assertCurrent(); return { map: selected.map, signatures };
+  selected.assertCurrent(); return { map: selected.map, mapSha256: sha256Hex(canonicalize(selected.map)), signatures };
 }
 export async function auditPolicyApplyForApiAsync(params: Parameters<typeof auditPolicyApplyForApi>[0], options: AuditPublicationOptions = {}) {
   const input = structuredClone(params), caller = { ...options }, parsed = auditPolicySchema.parse(input.policy);
@@ -636,7 +618,7 @@ export async function auditMapApplyForApiAsync(params: Parameters<typeof auditMa
 export function auditRequestCreateForApiAsync(params: Parameters<typeof auditRequestCreateForApi>[0], options: AuditPublicationOptions = {}) {
   const input = structuredClone(params), scope = parseScope(input);
   return createAuditEvidenceRequestAsync({ workspace: resolve(input.workspace), scopeType: scope.scopeType, scopeId: scope.scopeId,
-    requestedItems: input.requestedItems, requesterUserId: input.requesterUserId }, { ...options });
+    requestedItems: input.requestedItems, expectedMapSha256: input.expectedMapSha256, requesterUserId: input.requesterUserId }, { ...options });
 }
 export function auditRequestRejectForApiAsync(params: Parameters<typeof auditRequestRejectForApi>[0], options: AuditPublicationOptions = {}) {
   const requestId = safeIdSchema.parse(params.requestId); return rejectAuditEvidenceRequestAsync({ ...params, requestId, workspace: resolve(params.workspace) }, { ...options });

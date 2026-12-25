@@ -25,20 +25,23 @@ export const AMC_RUNTIME_SOURCES: ReadonlySet<string> = new Set([
   "builtin", "catalog-only", "cli", "compliance", "correlation", "decision", "defaults", "derived", "detector",
   "diagnostic-eval-replay-corpus-boundary", "env", "eoc", "eval-replay-corpus", "eval.run.layer", "eval.run.question",
   "events", "failed-evaluation", "file", "filesystem", "firewall", "fleet", "forecast", "gateway", "hook", "hook_control",
-  "host", "identity", "incident-regression", "inference-strategy-comparison", "judge-calibration", "ledger", "leases",
+  "host", "host-router", "identity", "incident-regression", "inference-strategy-comparison", "judge-calibration", "ledger", "leases",
   "linked-recorded-request-outcomes", "live-score-behavior-drift", "local", "model", "native", "none", "ops", "ops.blobs",
   "override-near-miss-analytics", "parent-loop", "plugin", "plugins", "policy", "project-env", "provider-drift-benchmark",
   "redteam", "registry", "release", "replay-benchmark-corpus", "reports", "request-failure", "retention.auto",
   "risk-cost-latency-slo", "roles", "sdk", "settings", "shield.exploit_confirmation", "stdin_pipe", "studio",
   "studio-audit", "support-observation", "toolhub", "tools", "trace", "transform", "transparency", "trust", "trust-list",
-  "trust-list-history", "turn-error", "turn-events", "undeclared-runner", "users", "validators"
+  "trust-list-history", "turn-error", "turn-events", "undeclared-runner", "users", "validators", "wire"
 ]);
 
 /** Every `meta.source` that is known not to be AMC runtime evidence. */
 export const PRODUCER_BY_SOURCE: Readonly<Record<string, Exclude<EvidenceProducer, "amc-runtime">>> = Object.freeze({
   "dogfood-maturity": "synthetic",
+  // Checked-work summaries separate the built-in sample. A row carrying the same label is never live evidence.
+  sample: "synthetic",
   // P2-27 seeded fixture captures remain synthetic even if a claim flag is absent or mislabelled.
   "assurance.executed": "synthetic",
+  livekit: "import",
   eval_import: "import",
   import: "import",
   watch: "import",
@@ -54,6 +57,7 @@ export const PRODUCER_BY_SOURCE: Readonly<Record<string, Exclude<EvidenceProduce
   "operator-review-timing": "manual",
   "feedback.ingest": "manual",
   webhook: "external-report",
+  "bridge-report": "external-report",
   // A4 Forge rows are human statements recorded by AMC, never runtime observations (P1-56).
   "a4-store": "manual",
   // Self-report-shaped labels used elsewhere (A4 answer provenance, quick-score self answers, a policy default). None is
@@ -82,8 +86,24 @@ export function eventMeta(event: Pick<EvidenceEvent, "meta_json">): Record<strin
   return meta;
 }
 
-export function evidenceProducer(event: Pick<EvidenceEvent, "meta_json">): EvidenceProducer {
-  return producerOfMeta(eventMeta(event));
+type ProducerRow = Pick<EvidenceEvent, "meta_json"> & { runtime?: string; event_type?: string };
+const reportedProcessTypes = new Set(["agent_process_started", "agent_stdout", "agent_stderr", "agent_process_exited"]);
+const reportFields = new Set(["trustTier", "agentId", "amcKeyDelegation", "provider", "runId", "correlationId"]);
+
+/** Older bridge reports lacked a source. The /evidence writer used a process start with
+ * only a tier and an agent ID. Telemetry also wrote the three correlation fields.
+ * A supervised adapter row carries its own adapterId. Preserve every signed byte. */
+export function evidenceProducer(event: ProducerRow): EvidenceProducer {
+  const meta = eventMeta(event);
+  if (event.runtime === "any" && event.event_type && reportedProcessTypes.has(event.event_type)
+      && meta.source === undefined && meta.trustTier === "OBSERVED" && typeof meta.agentId === "string") {
+    // The protected projection omits adapterId and correlation fields. Without
+    // the opened metadata or a source, either writer could have produced it.
+    if (Object.hasOwn(meta, "__amcProtectedMetaV1")) return "unknown-source";
+    if ((event.event_type === "agent_process_started" || ("provider" in meta && "runId" in meta && "correlationId" in meta))
+        && Object.keys(meta).every(field => reportFields.has(field))) return "external-report";
+  }
+  return producerOfMeta(meta);
 }
 
 /** evidenceProducer for meta already parsed (the ledger write guard, parsed diagnostic events). */
@@ -189,7 +209,7 @@ function hasAttestationShape(value: unknown): value is ThirdPartyAttestation {
   return !!record && typeof record === "object" && ["keyId", "sigB64", "digestSha256"].every((field) => typeof record[field] === "string");
 }
 
-type ReadRow = Pick<EvidenceEvent, "meta_json"> & { payload_sha256?: string; session_id?: string; ts?: number };
+type ReadRow = ProducerRow & { payload_sha256?: string; session_id?: string; ts?: number };
 
 /** P0-55: how far an attested event's own time may lie after the row that copies it (the incident-clock skew bound). */
 const ATTESTED_FUTURE_SKEW_MS = 5 * 60 * 1000;
@@ -223,7 +243,7 @@ function boundEntry(attestation: ThirdPartyAttestation, meta: Record<string, unk
  */
 export function effectiveTrustTier(event: ReadRow, reader: ReaderTrust | (() => ReaderTrust)): TrustTier | null {
   const meta = eventMeta(event);
-  const producer = producerOfMeta(meta);
+  const producer = evidenceProducer(event);
   if (producer === "synthetic") return null;
   const declared = typeof meta.trustTier === "string" && TIERS.includes(meta.trustTier) ? meta.trustTier as TrustTier : "SELF_REPORTED";
   if (declared === "ATTESTED") {
@@ -268,6 +288,6 @@ export function countAttestedOnce<T extends ReadRow & Pick<EvidenceEvent, "ts">>
  * Event id to provenance tier for bundle and certificate readers, which only ask whether a row is OBSERVED. No trust
  * list loads, so ATTESTED rows read SELF_REPORTED, as do synthetic rows.
  */
-export function trustTierByEventId(rows: ReadonlyArray<Pick<EvidenceEvent, "id" | "meta_json">>): Map<string, string> {
+export function trustTierByEventId(rows: ReadonlyArray<Pick<EvidenceEvent, "id" | "runtime" | "event_type" | "meta_json">>): Map<string, string> {
   return new Map(rows.map((row) => [row.id, effectiveTrustTier(row, { trustList: null }) ?? "SELF_REPORTED"]));
 }

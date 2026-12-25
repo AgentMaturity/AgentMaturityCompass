@@ -23,16 +23,21 @@ export interface TarArchiveInspection {
 const MONTH = /^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-function tarCommand(args: string[], label: string, input?: Buffer): string {
-  const output = spawnSync("tar", args, {
-    input,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  if (output.status !== 0) {
-    throw new Error(`${label}: ${(`${output.stdout ?? ""}${output.stderr ?? ""}`).trim()}`);
+function runTar(args: string[], label: string, input?: Buffer, maxBuffer = 16 * 1024 * 1024): Buffer {
+  // A blocked archive pipe also blocks JS timers. Let the child runner enforce the deadline.
+  const output = spawnSync("tar", args, { input, maxBuffer, timeout: 60_000, killSignal: "SIGKILL" });
+  if (output.error || output.status !== 0) {
+    const code = (output.error as NodeJS.ErrnoException | undefined)?.code;
+    const detail = code === "ETIMEDOUT" ? "archive tool timed out after 60 seconds" :
+      output.stderr?.toString("utf8").trim() || code || output.signal || `exit ${output.status}`;
+    // Standard output can contain the private contents of the archive.
+    throw new Error(`${label}: ${detail}`, { cause: output.error ?? output.signal ?? undefined });
   }
-  return String(output.stdout ?? "");
+  return output.stdout;
+}
+
+export function createTarGzipArchive(sourceDir: string, outFile: string): void {
+  runTar(["-czf", outFile, "-C", sourceDir, "."], "failed to create tarball");
 }
 
 export function assertSafeTarMemberPath(input: {
@@ -114,7 +119,7 @@ function inspectArchive(file: string, compressedBytes: number, input: { label: s
     throw new Error(`${input.label} compressed size exceeds the ${input.limits.maxCompressedBytes}-byte limit`);
   }
 
-  const members = tarCommand(["-tzf", file], `failed to list ${input.label}`, bytes)
+  const members = runTar(["-tzf", file], `failed to list ${input.label}`, bytes).toString("utf8")
     .split(/\r?\n/)
     .filter((entry) => entry.length > 0);
   if (members.length === 0 || members.length > input.limits.maxEntries) {
@@ -130,7 +135,7 @@ function inspectArchive(file: string, compressedBytes: number, input: { label: s
     throw new Error(`${input.label} contains duplicate member paths`);
   }
 
-  const rows = tarCommand(["-tvzf", file], `failed to inspect ${input.label}`, bytes)
+  const rows = runTar(["-tvzf", file], `failed to inspect ${input.label}`, bytes).toString("utf8")
     .split(/\r?\n/)
     .filter((entry) => entry.length > 0);
   if (rows.length !== members.length) {
@@ -166,11 +171,11 @@ export function readTarGzipFiles(bytes: Buffer, label: string, limits: TarArchiv
       if (regular.has(parent)) throw new Error(`${label} contains a file used as a directory`);
     }
   }
-  const output = spawnSync("tar", ["-xOzf", "-"], { input: bytes, maxBuffer: Math.max(totalBytes, 16 * 1024) });
-  if (output.status !== 0 || output.stdout.length !== totalBytes) throw new Error(`failed to read ${label} contents`);
+  const contents = runTar(["-xOzf", "-"], `failed to read ${label} contents`, bytes, Math.max(totalBytes, 16 * 1024));
+  if (contents.length !== totalBytes) throw new Error(`failed to read ${label} contents`);
   let offset = 0;
   return new Map(entries.filter(entry => entry.type === "-").map(entry => {
-    const content = output.stdout.subarray(offset, offset + entry.size);
+    const content = contents.subarray(offset, offset + entry.size);
     offset += entry.size;
     return [entry.path, { bytes: content, mode: entry.mode }];
   }));
@@ -216,7 +221,7 @@ export function extractValidatedTarGzipArchive(input: {
 }): TarArchiveInspection {
   const inspection = inspectTarGzipArchive(input);
   const destination = resolve(input.destination);
-  tarCommand(
+  runTar(
     ["--no-same-owner", "--no-same-permissions", "-xzf", resolve(input.file), "-C", destination],
     `failed to extract ${input.label}`,
   );

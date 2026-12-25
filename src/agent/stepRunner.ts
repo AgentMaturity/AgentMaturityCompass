@@ -32,6 +32,7 @@
  * `request/failure` rows, where the provider reported it, rather than summed
  * here into a number no single request corresponds to.
  */
+import type { ToolPicture } from "../tools/toolTypes.js";
 import type { LlmCallSpec, PreparedCall } from "../llm/adapter/llmRuntime.js";
 import type { PinnedRoute } from "../llm/adapter/adapterRegistry.js";
 import { droppedBlocks, type StreamAssembly } from "../llm/blockAssembler.js";
@@ -89,6 +90,8 @@ export interface StepRunnerInit {
   readonly retryRuntime: LoopRetryRuntime;
   /** Where a tool's `additionalContext` goes — the driver's inbox. */
   readonly acceptContext: (text: string) => void;
+  /** Where a tool's pictures go (./toolPictures.ts). */
+  readonly acceptPicture?: ((picture: ToolPicture) => void) | undefined;
   /** Live-only mirror of what the step is doing. Never load-bearing for the log. */
   readonly notify: (notification: LoopNotification) => void;
   /** The driver's per-turn guards over model-requested calls; validation checks never pass through them. */
@@ -194,8 +197,9 @@ export async function runStep(
       // cut-off call is never a silent end of turn (PXA-01). The notice lands on
       // the next-step lane, so the turn continues (within maxStepsPerTurn) and
       // the model can reissue complete calls; the turn still ends `max_tokens`.
+      // The guards count the answers cut in a row: the last one gets no notice, so the turn ends there.
       const notice = truncationNotice(assembly);
-      if (notice !== null) init.acceptContext(notice);
+      if (notice !== null && init.guards?.mayTryCutAgain() !== false) init.acceptContext(notice);
       return { ending: { reason: "max_tokens" }, stopReason, usage };
     }
 
@@ -218,11 +222,16 @@ export async function runStep(
       // parent token to carry here and none is guessed.
       parentToken: null,
       acceptContext: init.acceptContext,
+      acceptPicture: init.acceptPicture,
       calls,
       ...(init.guards === undefined ? {} : { guards: init.guards }),
       ...(init.beforeChanges === undefined ? {} : { beforeChanges: () => init.beforeChanges!(turn, step, signal) })
     });
     init.guards?.endStep();
+    if (outcome.halted) return {
+      ending: { reason: "error", error: new Error("Task stopped. Review the tool result and its approval before proceeding.") },
+      stopReason, usage
+    };
 
     // A cancelled tool run leaves the step's ending to the turn machine: the abort
     // it observed is the same signal the turn is about to see.

@@ -216,13 +216,22 @@ describe("R4-05 FedRAMP Cloud Integration", () => {
     expect(FEDRAMP_MODERATE_FAMILIES).toHaveLength(5);
   });
 
-  test("all controls have implemented status", () => {
+  test("IA-2 stays planned pending deployment checks for all sign-in paths", () => {
     for (const family of FEDRAMP_MODERATE_FAMILIES) {
       for (const ctrl of family.controls) {
-        expect(ctrl.status).toBe("implemented");
+        expect(ctrl.status).toBe(ctrl.controlId === "IA-2" ? "planned" : "implemented");
         expect(ctrl.evidence).toBeTruthy();
       }
     }
+    const ia2 = FEDRAMP_MODERATE_FAMILIES.flatMap((family) => family.controls).find((ctrl) => ctrl.controlId === "IA-2");
+    expect(ia2?.evidence).toContain("authenticator code for password-based OWNER");
+    expect(ia2?.evidence).toContain("every relevant account and access path");
+    expect(ia2?.evidence).not.toContain("no second factor of its own");
+    expect(ia2?.evidence).toContain("provider that enforces a second factor");
+    expect(ia2?.evidence).toContain("with local password sign-in turned off (identity.localAuth.passwordLoginEnabled: false)");
+    expect(ia2?.evidence).toContain("disable alternate sign-in paths, including compact sign-in");
+    expect(ia2?.evidence).not.toMatch(/does not yet cover|workaround is not complete|still accepts|\/w\/<id>\/login/);
+    expect(ia2?.evidence).not.toMatch(/MFA support/);
   });
 
   test("covers AC, AU, CM, IA, SC families", () => {

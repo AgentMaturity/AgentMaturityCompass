@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { URL } from "node:url";
 import { issueLeaseToken } from "../leases/leaseSigner.js";
 import { extractLeaseCarrier, type LeaseCarrier } from "../leases/leaseCarriers.js";
+import { recordRefusedLease } from "../leases/leaseRefusalAudit.js";
 import { readRevokedLeaseIds } from "../leases/leaseStore.js";
 import { verifyLeaseToken } from "../leases/leaseVerifier.js";
 import type { LeasePayload, LeaseScope } from "../leases/leaseSchema.js";
@@ -184,8 +185,12 @@ export function verifyBridgeLease(params: {
   headers: Record<string, string | string[] | undefined>;
   expectedAgentId?: string;
   routePath?: string;
+  requestMethod?: string;
   model?: string | null;
+  requestBody?: Buffer;
   requiredScope?: LeaseScope;
+  /** The caller writes its own row for a refusal, or only looks at the token. */
+  recordRefusal?: false;
 }): BridgeLeaseAuthResult {
   const carrier = extractLeaseCarrier({
     headers: params.headers,
@@ -219,11 +224,18 @@ export function verifyBridgeLease(params: {
     expectedAgentId: params.expectedAgentId,
     requiredScope: params.requiredScope ?? "gateway:llm",
     routePath: params.routePath,
+    requestMethod: params.requestMethod,
     model: params.model,
+    ...(params.requestBody && params.routePath ? { textRequest: {
+      target: params.routePath + params.requestUrl.search,
+      contentType: typeof params.headers["content-type"] === "string" ? params.headers["content-type"] : "",
+      contentEncoding: params.headers["content-encoding"]?.toString(), body: params.requestBody
+    } } : {}),
     revokedLeaseIds
   });
   if (!verification.ok || !verification.payload) {
     const error = verification.error ?? "lease verification failed";
+    if (params.recordRefusal !== false) recordRefusedLease({ workspace: params.workspace, source: "bridge", token: carrier.leaseToken, reason: error, path: params.requestUrl.pathname });
     const status = error.includes("scope denied") ||
       error.includes("route denied") ||
       error.includes("model denied") ||

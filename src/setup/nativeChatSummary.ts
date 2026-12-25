@@ -1,9 +1,9 @@
 import chalk from "chalk";
-import { renderNativeRunUsage } from "../agent/nativeRunUsage.js";
-import { renderNativeRunDiagnostics } from "../agent/nativeFailureGuidance.js";
-import { renderNativeCost } from "../budgets/nativeCostProjection.js";
+import { sessionDetailLines } from "./nativeChatFailure.js";
+import { toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import type { NativeChatChildSummary } from "./nativeChatResult.js";
 import type { ChatContextReading } from "./nativeChatDisplay.js";
+import { describeTurnCheck, needsCheckWarning } from "../agent/turnVerification.js";
 
 /** The few numbers chat shows under a reply, read defensively from the child's serialized usage projection. */
 export interface ChatUsageTotals {
@@ -41,49 +41,63 @@ export function chatUsageTotals(usage: unknown): ChatUsageTotals {
 }
 
 /** Tokens and cost so far, in one phrase. Cost is a catalog estimate unless the provider reported it, so it says so. */
-function renderChatUsage(totals: ChatUsageTotals): string {
-  if (totals.standIn) return "stand-in model: no tokens used, no cost";
+function renderChatUsage(totals: ChatUsageTotals, free = false): string {
+  if (totals.standIn) return "no AI used, no cost";
   if (totals.requests === 0) return "no model requests yet";
-  const counted = totals.inputTokens === null && totals.outputTokens === null ? "tokens not reported by the provider"
+  const counted = totals.inputTokens === null && totals.outputTokens === null ? "AI did not report token use"
     : `${tokens(totals.inputTokens ?? 0)} tokens in, ${tokens(totals.outputTokens ?? 0)} out`;
-  const cost = totals.costUsd === null ? "cost unknown" : `cost about $${totals.costUsd.toFixed(totals.costUsd < 0.01 ? 4 : 2)}${totals.costComplete ? "" : " or more"} (estimated)`;
+  const cost = totals.costUsd === null ? free ? "no cost" : "cost unknown" : `cost about $${totals.costUsd.toFixed(totals.costUsd < 0.01 ? 4 : 2)}${totals.costComplete ? "" : " or more"} (estimated)`;
   return `${counted} · ${cost}`;
+}
+
+/** The same phrase for the usage of an answer's summary. `free`: the AI runs on this computer. */
+export const usageInWords = (usage: unknown, free = false): string => renderChatUsage(chatUsageTotals(usage), free);
+
+/** /status lines about the workspace tools, from this process's own readiness check. */
+export function toolsetNotes(readiness: ToolsetReadiness): string[] {
+  const confinement = toolsetConfinementNotice(readiness);
+  return [`Tool writes are scoped to: ${readiness.writeScope.length > 0 ? readiness.writeScope.join(", ") : "(nothing)"}.`,
+    `Action policy: ${readiness.actionPolicy}.`, ...(confinement === null ? [] : [confinement])];
 }
 
 function renderContext(reading: ChatContextReading | null): string | null {
   if (reading === null || reading.promptTokens === null || reading.windowTokens === null || reading.windowTokens <= 0) return null;
-  return `context ${Math.round(reading.promptTokens / reading.windowTokens * 100)}% of ${tokens(reading.windowTokens)} (estimated)`;
+  const full = Math.round(reading.promptTokens / reading.windowTokens * 100);
+  // AMC shortens by itself at 80 percent at the latest, so the hint comes earlier.
+  return `context ${full}% of ${tokens(reading.windowTokens)} (estimated)${full >= 60 ? " · /compact makes it shorter" : ""}`;
 }
 
 /** The dim line under each reply: recorded or not, the turn's ending, session usage so far, and context fill. */
 export function renderTurnFooter(input: { readonly recorded: boolean; readonly turn: number | undefined; readonly ending: string | undefined;
-  readonly usage: unknown; readonly context: ChatContextReading | null }): string {
+  readonly usage: unknown; readonly context: ChatContextReading | null; readonly free?: boolean;
+  /** It changed something and nobody set up a check. /status has the whole sentence. */ readonly unchecked?: boolean }): string {
   const parts = [input.recorded ? "reply recorded" : "no reply recorded",
-    `turn ${input.turn ?? "?"} ${input.ending === "blocked" ? "ended by AMC before its next step (blocked)" : input.ending ?? "has no recorded ending"}`, renderChatUsage(chatUsageTotals(input.usage)), renderContext(input.context)];
-  return chalk.dim(`── ${parts.filter(part => part !== null).join(" · ")}`);
+    `turn ${input.turn ?? "?"} ${input.ending === "blocked" ? "ended by AMC before its next step (blocked)" : input.ending ?? "has no recorded ending"}`, input.unchecked === true ? "changes not checked" : null, usageInWords(input.usage, input.free), renderContext(input.context)];
+  return chalk.dim(`${parts.filter(part => part !== null).join(" · ")}`);
 }
 
-/** At most six lines on leaving chat; the details are in /status. */
+/** On leaving a chat with Pro (starterStatus.ts has the short form): at most six lines, the last one says what the AI did when it used tools; the details are in /status. */
 export function renderExitSummary(input: { readonly sessionId: string; readonly summary: NativeChatChildSummary | null;
-  readonly resume: string; readonly verify: string }): string[] {
+  readonly receipt?: string | null; readonly resume: string; readonly verify: string }): string[] {
   const ending = input.summary?.endings.at(-1);
   const turns = input.summary?.endings.length ?? 0;
   return [
-    `Session ${input.sessionId} · ${turns} turn${turns === 1 ? "" : "s"}${ending === undefined ? "" : ` · last turn ${ending.reason}`}`,
+    `Chat ${input.sessionId} · ${turns} turn${turns === 1 ? "" : "s"}${ending === undefined ? "" : ` · last turn ${ending.reason === "blocked" ? "ended by AMC before its next step" : ending.reason}`}`,
     `Usage: ${renderChatUsage(chatUsageTotals(input.summary?.usage))}`,
-    `Resume in this workspace: ${input.resume}`,
+    `Continue in this folder: ${input.resume}`,
     `Check the record: ${input.verify}`,
-    "Details: type /status during a chat, or run amc session show <session id>."
+    input.receipt ?? "Details: type /status during a chat, or run amc session show <session id>."
   ];
 }
 
-/** /cost: the session's usage and the cost projection behind the footer. */
-export function renderCostLines(summary: NativeChatChildSummary | null): string[] {
-  if (summary === null) return ["No task has run in this chat yet, so there is no usage to show."];
+/** /cost: the tokens and the cost of the chat. /status has the parts of the estimate. */
+export function renderCostLines(summary: NativeChatChildSummary | null, free = false): string[] {
+  if (summary === null) return ["No answer came since you opened this chat, so there is nothing to count yet. After the next answer /cost counts the whole chat."];
   const totals = chatUsageTotals(summary.usage);
-  if (totals.standIn || totals.requests === 0) return [`This session: ${renderChatUsage(totals)}.`];
-  return [`This session: ${renderChatUsage(totals)}.`, renderNativeCost(record(summary.usage)?.cost),
-    "Estimates use the model price list AMC ships with; your provider's bill is what counts."];
+  if (totals.standIn || totals.requests === 0) return [`This chat: ${renderChatUsage(totals)}.`];
+  if (free && totals.costUsd === null) return [`This chat: ${renderChatUsage(totals, free)}. This AI runs on this computer.`];
+  return [`This chat: ${renderChatUsage(totals)}.`, ...(totals.costUsd === null ? ["AMC has no price for this AI, or the AI did not report its tokens."] : totals.costComplete ? [] : ["For some answers AMC knows no price, so the cost can be higher."]),
+    "Estimates use the model price list AMC ships with; the AI company’s bill is what counts."];
 }
 
 /** /status: everything the exit summary and the per-turn lines leave out. */
@@ -93,11 +107,8 @@ export function renderStatusLines(input: { readonly scope: readonly string[]; re
   const lines = [...input.scope];
   if (input.shell !== null) lines.push(input.shell);
   lines.push(...input.notes);
-  if (input.summary !== null) {
-    lines.push(renderNativeRunUsage(input.summary.usage, { requestWindow: "latest" }), renderNativeRunDiagnostics(input.summary.diagnostics),
-      `Public task validation: ${input.summary.validation?.status ?? "unavailable"}. Passing the selected checks does not show the work is correct.`);
-  }
-  if (input.resume !== null) lines.push(`Resume in this workspace: ${input.resume}`);
+  if (input.summary !== null) lines.push(...sessionDetailLines(input.summary), ...(input.summary.turnChecks ?? []).filter(needsCheckWarning).slice(-1).map(describeTurnCheck));
+  if (input.resume !== null) lines.push(`Continue in this folder: ${input.resume}`);
   if (input.verify !== null) lines.push(`Check the record: ${input.verify}`);
   return lines;
 }

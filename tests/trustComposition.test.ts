@@ -1,8 +1,8 @@
 import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { buildAgentConfig, initFleet, scaffoldAgent } from "../src/fleet/registry.js";
 import {
@@ -25,6 +25,8 @@ const roots: string[] = [];
 function newWorkspace(): string {
   const dir = mkdtempSync(join(tmpdir(), "amc-trust-comp-test-"));
   roots.push(dir);
+  // A new fixture cannot inherit the recorder pin of a different workspace.
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
   pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
@@ -100,6 +102,7 @@ function makeMockReport(agentId: string, integrityIndex: number, overallAvg: num
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (roots.length > 0) {
     const dir = roots.pop();
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -123,10 +126,15 @@ describe("Trust Composition Config", () => {
     expect(loaded.defaultInheritanceMode).toBe("strict");
   });
 
-  test("load auto-initializes if missing", () => {
+  test("reading the delegations writes no file, and the first one that is added does", () => {
     const ws = newWorkspace();
-    const loaded = loadTrustCompositionConfig(ws);
-    expect(loaded.schemaVersion).toBe(1);
+    const file = join(ws, ".amc", "trust-composition.yaml");
+    expect(loadTrustCompositionConfig(ws)).toEqual({ schemaVersion: 1, defaultInheritanceMode: "strict", defaultWeight: 1, blastRadiusThreshold: 0.3, edges: [] });
+    expect(listDelegationEdges(ws)).toEqual([]);
+    expect(existsSync(file)).toBe(false);
+    addDelegationEdge(ws, { fromAgentId: "lead", toAgentId: "helper", purpose: "letters" });
+    expect(existsSync(file)).toBe(true);
+    expect(listDelegationEdges(ws)).toMatchObject([{ fromAgentId: "lead", toAgentId: "helper" }]);
   });
 });
 

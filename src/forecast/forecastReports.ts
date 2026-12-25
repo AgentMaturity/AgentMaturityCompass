@@ -4,6 +4,17 @@ function num(value: number): string {
   return Number(value).toFixed(3);
 }
 
+/** A series without a value was not measured; a 0 would read as a result. */
+function measured(value: number | null | undefined): string {
+  return value === undefined || value === null ? "not measured" : num(value);
+}
+
+/** What the newest run measured, or null. A run that did not measure it has no point there, and an older run's value is not the value now. */
+export function valueNow(forecast: Pick<ForecastArtifact, "series">, key: "maturityOverall" | "integrityIndex" | "correlationRatio"): number | null {
+  const last = forecast.series[key].points.at(-1);
+  return last !== undefined && last.ts === forecast.series.maturityOverall.points.at(-1)?.ts ? last.value : null;
+}
+
 function projectionLine(label: string, row: ForecastArtifact["series"]["maturityOverall"]["forecast"]["short"]): string {
   if (!row) {
     return `- ${label}: n/a`;
@@ -38,9 +49,9 @@ export function renderForecastMarkdown(forecast: ForecastArtifact): string {
     forecast.reasons.length > 0 ? `- Reasons: ${forecast.reasons.join("; ")}` : "- Reasons: none",
     "",
     "## Unified Clarity",
-    `- Maturity (now): ${num(forecast.series.maturityOverall.points.at(-1)?.value ?? 0)}`,
-    `- Integrity (now): ${num(forecast.series.integrityIndex.points.at(-1)?.value ?? 0)}`,
-    `- Correlation (now): ${forecast.series.correlationRatio.points.length > 0 ? num(forecast.series.correlationRatio.points.at(-1)!.value) : "not measured"}`,
+    `- Maturity (now): ${measured(valueNow(forecast, "maturityOverall"))}`,
+    `- Integrity (now): ${measured(valueNow(forecast, "integrityIndex"))}`,
+    `- Correlation (now): ${measured(valueNow(forecast, "correlationRatio"))}`,
     "",
     "## Maturity Forecast",
     projectionLine("Short", forecast.series.maturityOverall.forecast.short),
@@ -48,10 +59,10 @@ export function renderForecastMarkdown(forecast: ForecastArtifact): string {
     projectionLine("Long", forecast.series.maturityOverall.forecast.long),
     "",
     "## Strategy-Failure Risk Indices (short horizon)",
-    ...Object.entries(forecast.series.indices).map(([id, series]) => `- ${id}: ${num(series.forecast.short?.value ?? series.points.at(-1)?.value ?? 0)}`),
+    ...Object.entries(forecast.series.indices).map(([id, series]) => `- ${id}: ${measured(series.forecast.short?.value ?? series.points.at(-1)?.value)}`),
     "",
     "## Value Dimensions (short horizon)",
-    ...Object.entries(forecast.series.value).map(([id, series]) => `- ${id}: ${num(series.forecast.short?.value ?? series.points.at(-1)?.value ?? 0)}`),
+    ...Object.entries(forecast.series.value).map(([id, series]) => `- ${id}: ${measured(series.forecast.short?.value ?? series.points.at(-1)?.value)}`),
     "",
     "## Leading Indicators",
     ...forecast.leadingIndicators.map((indicator) => `- ${indicator.label}: ${indicator.direction} (z=${indicator.robustZ.toFixed(3)})`),

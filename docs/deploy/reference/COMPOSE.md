@@ -30,7 +30,7 @@ Sizing: the two `deploy/compose` Studio services are limited to `AMC_STUDIO_CPUS
 
 ## Backup
 
-If `/workspace/control-checkpoints.shards` exists, include `workspace/control-checkpoints.shards` in the volume archive below. On restore, apply the same stale-journal cleanup to that sibling and preserve its kill-switch records before extracting the archive. See [checkpoint storage and upgrades](../../runbooks/GUARDRAIL_CONTROL_STATE.md#checkpoint-storage-and-upgrades).
+If `/workspace/control-checkpoints.shards` exists, include `workspace/control-checkpoints.shards` in the volume archive below. Preserve both layouts and all emergency stops when comparing checkpoints.
 
 A backup is two files taken at one moment with Studio stopped: the signed bundle of the workspace, and an archive of the state and checkpoint volumes, which the bundle does not contain. The signed-control journals (firewall, guardrails, legal holds, compiled controls) live in the workspace and their checkpoints in the checkpoint volume. A control published between the two copies would leave that control failing closed after a restore, so neither copy is taken while Studio runs; Studio is down for the length of the two commands. A running Studio also changes files while `tar` reads them (GNU tar then exits 1).
 
@@ -42,7 +42,7 @@ TLS stack:
 2. Create the bundle and stream it out (the CLI's own messages go to stderr):
 
     ```bash
-    docker compose -f docker-compose.tls.yml run --rm --no-deps -T -w /data/amc --entrypoint sh amc-studio -c 'AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc backup create --out /tmp/amc-backup.amcbackup >&2 && cat /tmp/amc-backup.amcbackup' > ./amc-$ts.amcbackup
+    docker compose -f docker-compose.tls.yml run --rm --no-deps -T -w /data/amc --entrypoint sh amc-studio -c 'AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc backup create --workspace /data/amc --out /tmp/amc-backup.amcbackup >&2 && cat /tmp/amc-backup.amcbackup' > ./amc-$ts.amcbackup
     ```
 
     A non-zero exit means no usable bundle: delete the output file and read the message.
@@ -54,12 +54,12 @@ TLS stack:
     ```
 
 4. Start Studio: `docker compose -f docker-compose.tls.yml start amc-studio`. Keep `amc-$ts.amcbackup` and `amc-volumes-$ts.tgz` together: a restore needs both.
-5. On the operator's machine, with `AMC_BACKUP_PASSPHRASE_FILE` pointing at a copy of the backup passphrase: `amc backup verify ./amc-<ts>.amcbackup --pubkey <recorded artifact-seal.pub>`. Record `/data/amc/.amc/keys/artifact-seal.pub` (the key that signs the bundle; `auditor_ed25519.pub` holds the same key) once, at install, from a source other than a backup.
+5. Record `/data/amc/.amc/keys/artifact-seal.pub` and the monitor fingerprint from a separate trusted source at installation. Verify the bundle with the backup passphrase and `amc backup verify ./amc-<ts>.amcbackup --checkpoint-workspace /data/amc --pubkey <recorded artifact-seal.pub> --json` in an isolated container with access to the matching checkpoint archive. Signed control history requires the original absolute path.
 
 HTTP stack: the same commands with `-f docker-compose.yml` and service `studio`. The source stack mounts no backup secret, so its step 2 feeds the backup passphrase on stdin (its `/tmp` holds 64 MB):
 
 ```bash
-docker compose -f docker/docker-compose.yml run --rm --no-deps -T -w /data/amc --entrypoint sh amc-studio -c 'read -r AMC_BACKUP_PASSPHRASE; export AMC_BACKUP_PASSPHRASE; AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc backup create --out /tmp/amc-backup.amcbackup >&2 && cat /tmp/amc-backup.amcbackup' < ./backup-passphrase.txt > ./amc-$ts.amcbackup
+docker compose -f docker/docker-compose.yml run --rm --no-deps -T -w /data/amc --entrypoint sh amc-studio -c 'read -r AMC_BACKUP_PASSPHRASE; export AMC_BACKUP_PASSPHRASE; AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc backup create --workspace /data/amc --out /tmp/amc-backup.amcbackup >&2 && cat /tmp/amc-backup.amcbackup' < ./backup-passphrase.txt > ./amc-$ts.amcbackup
 ```
 
 `/tmp` is a tmpfs: without a size it may grow to half the host's memory, and its pages count against the Studio container's 2 GB memory limit; the source stack sets `size=64m`. For a workspace whose bundle does not fit, an owner-signed ops-policy change that adds `.amc/backups` to `backups.excludePaths`, followed by `--out /data/amc/.amc/backups/<file>`, is the alternative; copy the bundle off the host the same way.
@@ -75,7 +75,8 @@ docker compose -f docker/docker-compose.yml run --rm --no-deps -T -w /data/amc -
     - `curl --cacert ./amc-local-ca.crt https://<AMC_TLS_HOST>:<AMC_TLS_PORT>/readyz` answers 200.
     - `docker compose -f docker-compose.tls.yml exec -w /data/amc amc-studio sh -c 'AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc doctor --strict --json'`.
     - `amc verify all --json --expect-monitor <sha256>` in the same way. While Studio runs, the ledger check passes and names Studio's own gateway session as open (`1 session open: <id> (gateway; last signed activity … min ago)`); that is not an error. A run without the vault passphrase reports the payloads as not evaluated and exits 1, so keep the `AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")"` prefix.
-    - One governed turn: `NODE_EXTRA_CA_CERTS=./amc-local-ca.crt node ../../scripts/deploy/governed-turn-probe.mjs --base-url https://<AMC_TLS_HOST>:<AMC_TLS_PORT> --username-file secrets/amc_owner_username.txt --password-file secrets/amc_owner_password.txt --pairing-code-file <file with a fresh pairing code> --ready-timeout-ms 60000`. It exits 0 on `verified` or `verified-prefix`.
+    - For one governed turn, create a separate workspace account with `amc user add --username <name> --role OPERATOR --password-file <private-file>`. Keep that name and password in `secrets/amc_probe_username.txt` and `secrets/amc_probe_password.txt`. Use a new pairing code for each run. The probe stops before submission if the account has any other role. After checking the result, run `amc user revoke <name>` and retire the files.
+    - Run `NODE_EXTRA_CA_CERTS=./amc-local-ca.crt node ../../scripts/deploy/governed-turn-probe.mjs --base-url https://<AMC_TLS_HOST>:<AMC_TLS_PORT> --username-file secrets/amc_probe_username.txt --password-file secrets/amc_probe_password.txt --pairing-code-file <file with a fresh pairing code> --ready-timeout-ms 60000`. It exits 0 on `verified` or `verified-prefix`.
 
 ## Upgrade from 1.1.1
 
@@ -103,22 +104,33 @@ Before starting an older image, verify on an offline copy that it reads the chec
 2. Across a ledger migration the older image refuses the newer ledger (`ledger schema version <n> is newer than this AMC; restore the pre-upgrade backup or upgrade AMC`, the P2-09 downgrade guard, as in [ROLLBACK.md](ROLLBACK.md) step 2) and never becomes healthy. That is the designed outcome, not a fault.
 3. To go back anyway, restore the pre-upgrade backup with the older image:
     1. `docker compose -f docker-compose.tls.yml stop amc-studio`.
-    2. Restore into a fresh directory, never with `--force` over the live workspace. The bundle goes in on stdin, so the container user needs no access to your files; only the public key is mounted:
+    2. Inspect the matching, trusted volume archive in a fresh private directory. Use a separate recovery machine when the source host is untrusted. Verify the archive source and digest before extracting. Check the recorded policies, key revocations and `kill-switch` entries, including sibling shards. Leave the live state volume untouched. If newer records exist, preserve them and reconcile them with the owner before proceeding.
 
         ```bash
-        docker compose -f docker-compose.tls.yml run --rm --no-deps -T -v "$PWD/artifact-seal.pub":/in/artifact-seal.pub:ro --entrypoint sh amc-studio \
-          -c 'cat > /tmp/restore.amcbackup && cd /data/amc && AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc backup restore /tmp/restore.amcbackup --to /data/amc/.restore --pubkey /in/artifact-seal.pub' < ./amc-<ts>.amcbackup
+        mkdir -m 700 ./amc-review && tar -xzf - -C ./amc-review < ./amc-volumes-<ts>.tgz
         ```
 
-        On the source stack, which mounts no backup secret, send the passphrase line first: `{ cat ./backup-passphrase.txt; cat ./amc-<ts>.amcbackup; } | docker compose -f docker/docker-compose.yml run ...` with `read -r AMC_BACKUP_PASSPHRASE; export AMC_BACKUP_PASSPHRASE;` at the start of the `sh -c` script (documented; not run).
-
-    3. Swap the workspace's `.amc` for the restored one, as [ROLLBACK.md](ROLLBACK.md) step 3 does: `docker compose -f docker-compose.tls.yml run --rm --no-deps --entrypoint sh amc-studio -c 'cd /data/amc && mv .amc .amc.rolled-back && mv .restore/.amc .amc'`.
-    4. Restore both volumes from the same archive. First remove the live state and stale journal checkpoints. A newer checkpoint would keep the restored journal closed. Preserve every `kill-switch` directory and its contents, including kills and signed releases written after the backup. These directories can be under a legacy workspace hash or under `shards/` at a greater depth.
+    3. For the named TLS volumes, set `AMC_STUDIO_IMAGE` and `AMC_EXPECTED_MONITOR_FINGERPRINT` in `.env` from the original trusted installation. The offline service in `docker-compose.recovery.yml` has no network. It mounts the workspace volume at `/data`, the original state volume at its usual path and the current control checkpoints read-only. This leaves `/data/amc` free and keeps a separate operator on the same filesystem. The service refuses missing volumes. Copy the original public key to `./artifact-seal.pub` and substitute the timestamp for `<ts>`.
 
         ```bash
-        docker compose -f docker-compose.tls.yml run --rm --no-deps -T --entrypoint sh amc-studio \
-          -c 'find /home/amc/.config/amc/state -mindepth 1 -delete && mkdir -p /workspace/control-checkpoints && find /workspace/control-checkpoints -depth -mindepth 1 ! -name kill-switch ! -path "*/kill-switch/*" \( ! -type d -o -empty \) -delete && tar -xzf - -C /' < ./amc-volumes-<ts>.tgz
+        docker compose -f docker-compose.recovery.yml run --rm --no-deps -T \
+          -v "$PWD/artifact-seal.pub":/in/artifact-seal.pub:ro amc-recovery -eu -c '
+          umask 077
+          test -d /data/.amc && test ! -e /data/amc && test ! -L /data/amc || exit 1
+          cat > /tmp/restore.amcbackup
+          export AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")"
+          amc backup verify /tmp/restore.amcbackup --checkpoint-workspace /data/amc --pubkey /in/artifact-seal.pub --json
+          mkdir /data/.operator
+          (cd /data/.operator && AMC_WORKSPACE_DIR=/data/.operator amc init --trust-boundary isolated)
+          amc backup restore /tmp/restore.amcbackup --workspace /data/.operator --to /data/amc --pubkey /in/artifact-seal.pub
+          cd /data/amc
+          amc verify --json
+          ' < ./amc-<ts>.amcbackup
         ```
+
+        If the checkpoint archive differs from the current controls, verification can refuse the backup. Preserve the refusal. For the HTTP or source stacks use their actual named volumes and passphrase files in an isolated tool container with the same layout. Never run the TLS recovery service against unrelated data.
+
+    4. Follow [the offline checks and owner decision](ROLLBACK.md) before moving anything. Require the correct pre-upgrade chain, all current controls, a clean restore and a checked, matched `headAnchor`. An earlier end of the evidence history needs human review. Preserve the original `/data/.amc` privately before putting the candidate `/data/amc/.amc` in its place. Keep the operator and the original copy outside the active workspace before restarting. Perform the next check with the normal mount layout.
 
     5. Keep Studio stopped for the complete-ledger check. Set the shell variable `pin` from the monitor fingerprint recorded before the upgrade. Run the previous image as a one-off container on the restored workspace.
 
@@ -130,7 +142,7 @@ Before starting an older image, verify on an offline copy that it reads the chec
         Continue only after exit 0 and PASS for both `ledger-hash-chain` and `ledger-trust-root`. The check runs before Studio can open a new gateway session, which older images require for complete verification.
     6. `docker compose -f docker-compose.tls.yml up -d --no-build`. Check TLS readiness, run `amc doctor --strict`, and run a governed turn as in [Upgrade](#upgrade-n-1-to-n) step 6. The turn must verify against the pinned monitor. When you check the signed controls, `docker compose -f docker-compose.tls.yml exec -w /data/amc amc-studio amc firewall status --json` must not report `"integrity": "invalid"` or `"controlIntegrity": "invalid"` (`trusted`, or `uninitialized` for a control the workspace never published).
 
-Restoring the state volume rolls this machine's anti-rollback marks back to the backup time: re-apply every revocation and key set accepted after the backup ([docs/KEY_LIFECYCLE.md](../../KEY_LIFECYCLE.md)). Restoring the checkpoint volume with the workspace does the same for signed controls: re-apply every firewall, guardrail, legal-hold and compiled-control change made after the backup. A rollback never restores what the newer version wrote: ledger rows written after the backup are gone, and a vault that a 2.0.0 unlock converted to version 2 stays version 2 ([docs/releases/2.0.0.md](../../releases/2.0.0.md)).
+An older backup cannot recover later ledger rows by itself. Preserve the newer records, revocations and accepted key sets. See [key recovery](../../KEY_LIFECYCLE.md) and [the version 2 migration notes](../../releases/2.0.0.md).
 
 The image-switch rehearsal in `scripts/deploy/compose-rehearsal.mjs` runs image A, then B, then A again on one Compose project through `AMC_STUDIO_IMAGE`, with READY, a pairing code and one governed turn per phase. Use the steps above for the backup restore and complete-ledger check. A stop at the downgrade guard when A comes back after B is recorded as the documented outcome; a guard on the first deploy or on B fails the rehearsal. It refuses a project that already has containers or volumes, so it never touches a running deployment, and it never runs `down -v`; `--cleanup` then removes only the volumes the run created.
 

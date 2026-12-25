@@ -119,6 +119,25 @@ describe("public complete persisted session history", () => {
     record("jsonl"); unlinkSync(join(workspace, ".amc/jsonl", name));
     expect(() => loadSessionEventHistory({ workspace })).toThrow("MISSING");
   });
+  test.each(["lands", "fails"] as const)("no reader meets a chat that ended without its seal (the seal %s)", outcome => {
+    const store = openSessionEventStore(workspace, "sqlite"), seal = store.sealSession.bind(store);
+    const session = new SessionService(workspace, store, { maxInlineBytes: 1024, previewHeadBytes: 32, previewTailBytes: 16 });
+    const types = () => loadSessionEventHistory({ workspace }).events.map(row => row.event_type);
+    try {
+      session.open({ sessionId: "closing-chat", agentId: "default", harnessVersion: "synthetic-history-fixture",
+        compositionDigest: sha256Hex("fixture composition"), policyDigest: sha256Hex("fixture policy") });
+      const open = types();
+      const spy = vi.spyOn(store, "sealSession").mockImplementation(id => {
+        expect(types()).toEqual(open); // another chat reads in this moment
+        if (outcome === "fails") throw new Error("the disk is full");
+        return seal(id);
+      });
+      const close = () => session.close({ reason: "completed" });
+      if (outcome === "fails") { expect(close).toThrow("the disk is full"); expect(types()).toEqual(open); spy.mockRestore(); } // and can be closed later
+      close();
+      expect(loadSessionEventHistory({ workspace, requireSealed: true }).events.map(row => row.event_type)).toEqual([...open, "session/close"]);
+    } finally { session.disposeWithoutClosing(); }
+  });
   test("missing session, empty JSONL and an unrelated workspace never verify as empty history", () => {
     record("jsonl"); expect(() => loadSessionEventHistory({ workspace, sessionId: "absent" })).toThrow("MISSING");
     expect(() => loadSessionEventHistory({ workspace: join(workspace, "not-created") })).toThrow("MISSING");

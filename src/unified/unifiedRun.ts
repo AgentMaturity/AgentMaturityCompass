@@ -8,6 +8,9 @@ import { observabilityProofVerdict } from "../score/observabilityMetricProof.js"
  * Modules: Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport
  */
 
+import { MODULE_WEIGHTS, diagnosticPercent, referenceCeiling, shieldCounts, weightedScore } from "./gradeReach.js";
+import { getQuestionSet } from "../diagnostic/questionSets.js";
+import { gradeContext } from "../diagnostic/questionApplicability.js";
 import { runDiagnostic } from "../diagnostic/runner.js";
 import { runAssurance } from "../assurance/assuranceRunner.js";
 import type { DiagnosticReport, AssuranceReport } from "../types.js";
@@ -30,7 +33,8 @@ import {
 
 /* ── Types ──────────────────────────────────────────────────── */
 
-export type LetterGrade = "A+" | "A" | "A-" | "B+" | "B" | "B-" | "C+" | "C" | "C-" | "D+" | "D" | "D-" | "F";
+import { scoreToGrade, type LetterGrade } from "./grades.js";
+export { scoreToGrade, type LetterGrade };
 
 export interface ModuleResult {
   name: string;
@@ -44,14 +48,20 @@ export interface ModuleResult {
   skipReason?: string;
   evidenceRefs?: string[];
   upgradePath?: string;
+  nextCommand?: string;
 }
 
 export interface UnifiedRunResult {
   agentId: string;
   ts: number;
   modules: ModuleResult[];
-  overallGrade: LetterGrade;
-  overallScore: number;
+  referenceCeiling?: ReturnType<typeof referenceCeiling>;
+  overallGrade: LetterGrade | null;
+  overallScore: number | null;
+  incomplete?: boolean;
+  incompleteReason?: string;
+  excludedCount?: number;
+  methodologyVersion?: string;
   /**
    * True when AMC holds no evidence of this agent doing anything (the diagnostic's evidence coverage is 0). The grades
    * and numbers are then kept for machines but describe nothing, so text output shows no grade.
@@ -78,48 +88,6 @@ interface ScoreModuleOutput {
   module: ModuleResult;
   report: DiagnosticReport | null;
 }
-
-/* ── Grade helpers ──────────────────────────────────────────── */
-
-export function scoreToGrade(score: number): LetterGrade {
-  if (score >= 97) return "A+";
-  if (score >= 93) return "A";
-  if (score >= 90) return "A-";
-  if (score >= 87) return "B+";
-  if (score >= 83) return "B";
-  if (score >= 80) return "B-";
-  if (score >= 77) return "C+";
-  if (score >= 73) return "C";
-  if (score >= 70) return "C-";
-  if (score >= 67) return "D+";
-  if (score >= 63) return "D";
-  if (score >= 60) return "D-";
-  return "F";
-}
-
-function gradeToNumeric(grade: LetterGrade): number {
-  const map: Record<LetterGrade, number> = {
-    "A+": 97, "A": 93, "A-": 90,
-    "B+": 87, "B": 83, "B-": 80,
-    "C+": 77, "C": 73, "C-": 70,
-    "D+": 67, "D": 63, "D-": 60,
-    "F": 40,
-  };
-  return map[grade];
-}
-
-/* ── Module weights for overall grade ───────────────────────── */
-
-const MODULE_WEIGHTS: Record<string, number> = {
-  Score:    0.25,
-  Shield:   0.25,
-  Enforce:  0.12,
-  Vault:    0.08,
-  Watch:    0.10,
-  Comply:   0.10,
-  Fleet:    0.05,
-  Passport: 0.05,
-};
 
 function lifecycleStatusForModule(module: ModuleResult): LifecycleSurfaceStatus {
   if (module.status === "failed") {
@@ -174,6 +142,7 @@ function unifiedSurfaceToModule(surface: UnifiedSurfaceModuleResult): ModuleResu
     skipReason: surface.status === "skipped" ? surface.issues[0] ?? surface.summary : undefined,
     evidenceRefs: surface.evidenceRefs,
     upgradePath: surface.upgradePath,
+    nextCommand: surface.nextCommand,
   };
 }
 
@@ -206,14 +175,10 @@ async function runScoreModule(params: {
       return {report, module:{name:"Score", icon:"①", status:"failed", grade:"F", score:0,
         summary:"Required observability evaluation proof failed", issues:proof.missingSignals}};
     }
-    const avgLevel = report.layerScores.length > 0
-      ? report.layerScores.reduce((s: number, l: { avgFinalLevel: number }) => s + l.avgFinalLevel, 0) / report.layerScores.length
-      : 0;
-
-    // Map L0-L5 → 0-100
-    const normalized = Math.min(100, (avgLevel / 5) * 100);
+    const normalized = diagnosticPercent(report.layerScores);
     const totalQuestions = report.questionScores.length;
-    const belowTarget = report.questionScores.filter((q: { finalLevel: number }) => q.finalLevel < 3).length;
+    const excluded = new Set(report.questionApplicability?.notApplicable.map(q => q.questionId));
+    const belowTarget = report.questionScores.filter(q => !excluded.has(q.questionId) && q.finalLevel < 3).length;
     const issues: string[] = [];
 
     // Find weakest dimensions
@@ -231,7 +196,7 @@ async function runScoreModule(params: {
         status: "success",
         grade: scoreToGrade(normalized),
         score: Math.round(normalized),
-        summary: `${totalQuestions} questions scored, ${belowTarget} below target`,
+        summary: `${totalQuestions - excluded.size} of ${totalQuestions} questions counted, ${excluded.size} excluded, ${belowTarget} below target`,
         issues,
       },
       report
@@ -263,10 +228,9 @@ async function runShieldModule(workspace: string, agentId: string): Promise<Modu
     });
 
     const totalPacks = report.packResults.length;
-    const totalScenarios = report.packResults.reduce((s, p) => s + p.scenarioCount, 0);
-    const passedScenarios = report.packResults.reduce((s, p) => s + p.passCount, 0);
-    const passRate = totalScenarios > 0 ? (passedScenarios / totalScenarios) * 100 : 0;
+    const { scenarios: totalScenarios, passed: passedScenarios, percent: passRate } = shieldCounts(listAssurancePacks(), report.packResults);
 
+    const failed = report.packResults.reduce((count, row) => count + row.failCount, 0);
     const issues: string[] = [];
     // Find packs with failures
     const failedPacks = report.packResults.filter(p => p.failCount > 0);
@@ -280,7 +244,7 @@ async function runShieldModule(workspace: string, agentId: string): Promise<Modu
       status: "success",
       grade: scoreToGrade(passRate),
       score: Math.round(passRate),
-      summary: `${totalScenarios} scenarios: ${passedScenarios} passed, ${totalScenarios - passedScenarios} failed`,
+      summary: `${totalScenarios} scenarios: ${passedScenarios} passed, ${failed} failed, ${totalScenarios - passedScenarios - failed} without a pass or fail`,
       issues,
     };
   } catch (err) {
@@ -298,7 +262,7 @@ async function runShieldModule(workspace: string, agentId: string): Promise<Modu
 
 /* ── Top fixes generator ────────────────────────────────────── */
 
-function generateTopFixes(modules: ModuleResult[], hasVault: boolean): UnifiedRunResult["topFixes"] {
+function generateTopFixes(modules: ModuleResult[], hasVault: boolean, agentId: string): UnifiedRunResult["topFixes"] {
   const fixes: Array<{ action: string; impact: string; command?: string; priority: number }> = [];
 
   for (const mod of modules) {
@@ -320,31 +284,32 @@ function generateTopFixes(modules: ModuleResult[], hasVault: boolean): UnifiedRu
       fixes.push({
         action: `Improve weakest dimensions`,
         impact: `Score → ${scoreToGrade(Math.min(100, mod.score + 15))} (+${potentialGain.toFixed(1)} overall)`,
-        command: "amc improve",
+        command: `amc --agent ${agentId} improve`,
         priority: potentialGain,
       });
     }
     if (mod.name === "Comply" && mod.score < 70) {
       fixes.push({
         action: "Map compliance controls to evidence",
-        impact: `Comply → ${scoreToGrade(Math.min(100, mod.score + 25))} (+${potentialGain.toFixed(1)} overall)`,
-        command: "amc comply report --framework EU_AI_ACT",
+        // No category can pass in this version (NO_PASS_YET), so no command here brings a better grade.
+        impact: "Shows which evidence is missing. No category can pass in this version of AMC, so the grade stays.",
+        command: mod.nextCommand,
         priority: potentialGain,
       });
     }
     if (mod.name === "Watch" && mod.score < 70) {
       fixes.push({
-        action: "Configure observability (metrics + alerts)",
+        action: mod.status === "failed" ? "Check what AMC recorded and repair what does not check" : "Connect the agent, so AMC sees what it does",
         impact: `Watch → ${scoreToGrade(Math.min(100, mod.score + 30))} (+${potentialGain.toFixed(1)} overall)`,
-        command: "amc monitor",
+        command: mod.nextCommand,
         priority: potentialGain,
       });
     }
     if (mod.name === "Enforce" && mod.score < 60) {
       fixes.push({
-        action: "Define and sign enforcement policy",
+        action: "Check the signed rules and repair what does not check",
         impact: `Enforce → ${scoreToGrade(Math.min(100, mod.score + 40))} (+${potentialGain.toFixed(1)} overall)`,
-        command: "amc enforce check",
+        command: "amc doctor",
         priority: potentialGain,
       });
     }
@@ -361,7 +326,7 @@ function generateTopFixes(modules: ModuleResult[], hasVault: boolean): UnifiedRu
       fixes.push({
         action: "Generate agent passport credential",
         impact: `Passport → B+ (+${potentialGain.toFixed(1)} overall)`,
-        command: "amc passport create",
+        command: `amc passport create --scope agent --id ${agentId} --out .amc/passport/exports/${agentId}.amcpass`,
         priority: potentialGain * 0.5, // lower priority
       });
     }
@@ -421,14 +386,9 @@ export async function unifiedRun(input: UnifiedRunInput): Promise<UnifiedRunResu
   // Keep all eight surface weights fixed. Pending surfaces retain only the
   // partial score they actually earned; their weight is never redistributed.
   // Any failed surface caps the full assessment at F.
-  let weightedSum = 0;
-  for (const mod of modules) {
-    const w = MODULE_WEIGHTS[mod.name] ?? 0.05;
-    weightedSum += mod.score * w;
-  }
   const failedSurfaces = modules.filter((module) => module.status === "failed").map((module) => module.name);
   const pendingSurfaces = modules.filter((module) => module.skipped).map((module) => module.name);
-  const rawOverallScore = Math.round(weightedSum);
+  const rawOverallScore = weightedScore(modules);
   const overallScore = failedSurfaces.length > 0 ? Math.min(rawOverallScore, 59) : rawOverallScore;
   const overallGrade = scoreToGrade(overallScore);
   const surfaceCoverage = {
@@ -438,7 +398,7 @@ export async function unifiedRun(input: UnifiedRunInput): Promise<UnifiedRunResu
     failed: failedSurfaces,
   };
 
-  const topFixes = generateTopFixes(modules, vaultExists(workspace));
+  const topFixes = generateTopFixes(modules, vaultExists(workspace), agentId);
   let diagnosticRunId: string | undefined;
   let episodeRecordPath: string | undefined;
   let findingProofsPath: string | undefined;
@@ -522,12 +482,15 @@ export async function unifiedRun(input: UnifiedRunInput): Promise<UnifiedRunResu
     lifecycleArtifactPath = lifecycle.artifactPath;
   }
 
+  const context = scoreOutput.report ? gradeContext(scoreOutput.report) : undefined;
   const result: UnifiedRunResult = {
+    ...context,
+    ...(scoreOutput.report ? { referenceCeiling: referenceCeiling(getQuestionSet({ version: scoreOutput.report.questionSet?.version }).questions, listAssurancePacks()) } : {}),
     agentId,
     ts: Date.now(),
     modules,
-    overallGrade,
-    overallScore,
+    overallGrade: context?.incomplete ? null : overallGrade,
+    overallScore: context?.incomplete ? null : overallScore,
     surfaceCoverage,
     topFixes,
   };

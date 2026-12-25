@@ -152,9 +152,9 @@ describe("P0-16 check-no-fabrication guard", () => {
   });
 
   test("R4: dashboard html is scanned line by line", () => {
-    const result = run(tree({ "src/dashboard/templates/index.html": "<p>ok</p>\n<span>L5 Certified</span>\n" }));
+    const result = run(tree({ "src/dashboard/archive/templates/index.html": "<p>ok</p>\n<span>L5 Certified</span>\n" }));
     expect(result.status).toBe(1);
-    expect(result.output).toContain("src/dashboard/templates/index.html:2 R4");
+    expect(result.output).toContain("src/dashboard/archive/templates/index.html:2 R4");
   });
 
   test("R4: an entry with a phrase exempts only literals that contain that phrase (P1-42 review)", () => {

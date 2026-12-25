@@ -69,13 +69,15 @@ async function ins1(ctx) {
   criteria.push(criterion("the chart renders no Secret (created out of band)", !/^kind:\s*Secret\s*$/m.test(manifest)));
   const pin = pinMonitor(ctx);
   ctx.state.monitor = pin;
+  if (pin) ctx.state.studioReadyAt = performance.now(); // After the pin rollout, not the replaced pod.
   criteria.push(criterion("monitor key pinned (trust on first use, read through the cluster API)", pin !== null, pin?.fingerprint ?? null));
-  const turn = governedTurn(ctx);
+  const turn = await governedTurn(ctx);
   ctx.state.receipts = [turn.taskId].filter(Boolean);
   criteria.push(criterion("helm test passes (governed turn verified)", turn.ok, turn));
   // After the turn, so Studio's own rows are among those checked.
   const keyed = keyedState(ctx);
-  criteria.push(criterion("KeyProvider and ledger encryption on", keyed.on && manifest.includes(`ledger-encryption.sh /data/amc ${KEYED_PROVIDER} `),
+  criteria.push(criterion("KeyProvider and ledger encryption on", keyed.on &&
+    manifest.includes('AMC_WORKSPACE_DIR: "/data/amc"') && manifest.includes(`ledger-encryption.sh "\${AMC_WORKSPACE_DIR:?}" ${KEYED_PROVIDER} `),
     { provider: KEYED_PROVIDER, ...keyed.state }));
   const report = pin ? await deployVerify(ctx, "INS-1", pin.pem) : { pass: false, error: "no pinned monitor key" };
   criteria.push(criterion("deploy-verify.mjs: all five checks PASS with the pinned key", report.pass === true,

@@ -1,9 +1,10 @@
 import { manageObjective, readObjective } from "./autonomy/objectiveStore.js";
+import { listVerifiedUsers } from "./auth/authApi.js";
 import { createHash } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import type { Command } from "commander";
 import { assertScheduleOwner, closeInterruptedClaim, manageScheduleAsync as manageSchedule, scheduleStatus, parseScheduleDefinition, readSchedules } from "./autonomy/scheduleStore.js";
-import { resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { assertNativeScheduleAdmission, startNativeScheduleService } from "./autonomy/scheduleService.js";
 import { approvalGateFor, integerOption, paramsFor, routeFor, type AgentLoopCliIo, type RunOptions } from "./cli-agent-options.js";
 import { STUB_PROVIDER_ID, STUB_PROVIDER_MODEL, stubProviderTransport } from "./agent/stubProvider.js";
@@ -45,15 +46,36 @@ export function registerNativeScheduleCommands(program: Command, io: AgentLoopCl
     io.error(error instanceof Error ? error.message : "Native schedule operation failed; no successful closure is claimed.");
     io.fail();
   };
-  // D-12: never qualified (AMC-1548), so hidden from help and the inventory; the commands still parse.
-  const group = program.command("native-schedule", { hidden: true })
-    .description("Experimental, not qualified: manage signed native goals and explicitly own one due pass or a foreground polling lifecycle");
+  const group = program.command("native-schedule")
+    .description("Manage signed schedules. Enable each explicitly and run due goals or watch in the foreground.");
+  group.command("trigger-key <id>").description("Create one private, short-lived event permission for a signed Studio workflow")
+    .requiredOption("--expect-digest <digest>", "reviewed signed schedule digest from list")
+    .requiredOption("--out <file>", "new private file outside the workspace for the event sender")
+    .action(async (id: string, options: { expectDigest: string; out: string }) => {
+      try {
+        const root = realpathSync(workspace()), file = resolve(options.out);
+        const toParent = relative(root, realpathSync(dirname(file)));
+        if (!isAbsolute(toParent) && toParent !== ".." && !toParent.startsWith(".." + sep))
+          throw new Error("Save the permission outside this workspace where only the event sender can read it.");
+        const { issueWorkflowPermit } = await import("./autonomy/workflowPermit.js");
+        const { token, ...receipt } = issueWorkflowPermit(root, id, options.expectDigest);
+        writeFileSync(file, token + "\n", { flag: "wx", mode: 0o600 });
+        report(receipt);
+      } catch (error) { failed(error); }
+    });
   group.command("list").description("Read signed configuration, its digest and operational due/in-flight status without running jobs")
     .action(() => {
       try {
         const status = scheduleStatus(workspace(), now());
         const tools = loadVerifiedToolsConfigSnapshot(workspace());
-        report({ ...status, objectives: status.schedules.filter(schedule => schedule.objective !== undefined)
+        let eligibleOwners: Array<{ userId: string; username: string }> = [];
+        try {
+          assertScheduleOwner(workspace());
+          eligibleOwners = listVerifiedUsers(workspace()).users
+            .filter(row => row.status === "ACTIVE" && row.roles.includes("OWNER") && !row.roles.includes("AGENT"))
+            .map(({ userId, username }) => ({ userId, username }));
+        } catch { /* Unsigned, missing and agent-mode inventories cannot supply an unattended owner. */ }
+        report({ ...status, eligibleOwners, objectives: status.schedules.filter(schedule => schedule.objective !== undefined)
           .map(schedule => ({ scheduleId: schedule.id, record: readObjective(workspace(), schedule.id) })), toolsPolicy: { digestSha256: tools.digestSha256,
           signatureValid: tools.signatureValid, schemaValid: tools.config !== null, reason: tools.reason } });
       } catch (error) { failed(error); }
@@ -156,7 +178,7 @@ export function registerNativeScheduleCommands(program: Command, io: AgentLoopCl
         const pollMs = integerOption(io, "--poll-ms", opts.pollMs, 30000);
         if (maxTokens === null || maxSteps === null || pollMs === null) return;
         if (maxTokens < 1 || maxSteps < 1) throw new Error("Scheduled rounds require positive --max-tokens and --max-steps.");
-        const requestParams = paramsFor(opts.provider, maxTokens, opts);
+        const requestParams = paramsFor(opts.provider, maxTokens, { ...opts, workspace: root });
         const admission = { workspace: root, expectedSchedulesDigest: opts.expectDigest,
           expectedToolsDigest: opts.expectToolsDigest, approvalClass: gate.actionClass };
         assertNativeScheduleAdmission(admission);

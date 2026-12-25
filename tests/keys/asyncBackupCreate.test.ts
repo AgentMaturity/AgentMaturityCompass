@@ -1,12 +1,13 @@
 // Proposed destination: tests/keys/asyncBackupCreate.test.ts. Root alone applies/builds/runs.
 import { sign, verify } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import YAML from "yaml";
 import { afterEach, expect, test, vi } from "vitest";
+import { withControlFileLockAsync } from "../../src/lifecycle/controlFileLock.js";
 import { initWorkspace } from "../../src/workspace.js";
 import { createBackup, createBackupAsync, verifyBackup } from "../../src/ops/backup/backupEngine.js";
 import { backupCreateCliAsync } from "../../src/ops/backup/backupCli.js";
@@ -27,6 +28,8 @@ import { rebuildTransparencyMerkle } from "../../src/transparency/merkleIndexSto
 import { TransparencyMerkleLagError } from "../../src/transparency/merkleIndexState.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { ownedAsyncWorkspaceLogNotary } from "../helpers/ownedAsyncWorkspaceLogNotary.js";
+import * as auditEvents from "../../src/ops/audit.js";
+import * as signing from "../../src/crypto/signing/signer.js";
 import * as files from "../../src/utils/fs.js";
 import { transparencyLogPath, transparencySealPath, transparencySealSigPath, verifyTransparencyLog } from "../../src/transparency/logChain.js";
 import { enableNotaryTrust, loadTrustConfig, resolveNotaryAuthSecret, trustConfigPath, trustConfigSigPath, trustConfigSchema, verifyTrustConfigSignature, type TrustConfig } from "../../src/trust/trustConfig.js";
@@ -234,11 +237,203 @@ test.each(["settles", "output changes", "control changes", "keeps changing"] as 
     expect(JSON.parse(appended[0]!)).toMatchObject({ type: "BACKUP_CREATED" });
   } else {
     await expect(pending).rejects.toThrow(scenario === "output changes" ? "backup output changed while preparing" : "backup inputs changed while preparing");
+    if (scenario === "control changes") await expect(pending).rejects.toThrow(/workspace configuration/i);
+    if (scenario === "keeps changing") await expect(pending).rejects.toThrow(/Studio kept writing/i);
     if (scenario === "output changes") expect(readFileSync(output)).toEqual(competing);
     else expect(existsSync(output)).toBe(false);
     expect(boundary.calls).toHaveLength(scenario === "keeps changing" ? 4 : 1);
     expect(readFileSync(transparencyLogPath(f.workspace))).toEqual(originalLog);
   }
+});
+
+test("a Studio backup keeps durable records and leaves both process locks with the live writer", async () => {
+  const f = fixture();
+  const root = join(f.workspace, ".amc");
+  const native = join(root, "studio-native-tasks");
+  mkdirSync(native, { recursive: true });
+  const policy = loadOpsPolicy(f.workspace);
+  policy.opsPolicy.backups.includePaths = [".amc"];
+  writeFileAtomic(opsPolicyPath(f.workspace), YAML.stringify(policy), 0o644);
+  signOpsPolicy(f.workspace);
+  const descriptor = "b".repeat(64) + ".json";
+  writeFileAtomic(join(native, descriptor), "task", 0o600);
+  writeFileAtomic(join(root, "unrelated", ".admission.lock"), "keep", 0o600);
+  writeFileAtomic(join(root, ".blob-index-locks", "notes.txt"), "keep", 0o600);
+  await withControlFileLockAsync({ root, name: "blob-index", operation: () =>
+    withControlFileLockAsync({ root: native, name: "admission", operation: async () => {
+      await backupCreateCliAsync(f.workspace, f.params.outFile);
+      expect(existsSync(join(root, ".blob-index.lock"))).toBe(true);
+      expect(existsSync(join(native, ".admission.lock"))).toBe(true);
+      const { extracted } = inspect(f, join(f.workspace, f.params.outFile));
+      const copy = join(extracted, ".amc");
+      expect(readFileSync(join(copy, "studio-native-tasks", descriptor), "utf8")).toBe("task");
+      expect(readFileSync(join(copy, "unrelated", ".admission.lock"), "utf8")).toBe("keep");
+      expect(readdirSync(join(copy, ".blob-index-locks"))).toEqual(["notes.txt"]);
+      expect(existsSync(join(copy, ".blob-index.lock"))).toBe(false);
+      expect(existsSync(join(copy, "studio-native-tasks", ".admission.lock"))).toBe(false);
+      expect(existsSync(join(copy, "studio-native-tasks", ".admission-locks"))).toBe(false);
+    } })
+  });
+});
+
+test("a Studio backup leaves pairing, device and sign-in locks on the original host", async () => {
+  const f = fixture();
+  const studio = join(f.workspace, ".amc", "studio");
+  const locks = [
+    { root: studio, name: "pairing-codes" },
+    { root: studio, name: "agent-tokens" },
+    { root: studio, name: "console-snapshot" },
+    { root: studio, name: "bootstrap-token" },
+    { root: join(studio, "operator-factors"), name: "operator" },
+    { root: join(studio, "operator-links"), name: "d".repeat(64) },
+  ];
+  const policy = loadOpsPolicy(f.workspace);
+  policy.opsPolicy.backups.includePaths = [".amc"];
+  writeFileAtomic(opsPolicyPath(f.workspace), YAML.stringify(policy), 0o644);
+  signOpsPolicy(f.workspace);
+  writeFileAtomic(join(studio, "pairing.codes.json"), "paired", 0o600);
+  writeFileAtomic(join(studio, ".pairing-codes-locks", "not-a-token.json"), "keep", 0o600);
+  writeFileAtomic(join(studio, "operator-links", ".customer.lock"), "keep", 0o600);
+  const hold = async (index: number): Promise<void> => {
+    const lock = locks[index];
+    if (lock) return withControlFileLockAsync({ ...lock, operation: () => hold(index + 1) });
+    await backupCreateCliAsync(f.workspace, f.params.outFile);
+    const { extracted } = inspect(f, join(f.workspace, f.params.outFile));
+    const copy = join(extracted, ".amc", "studio");
+    expect(readFileSync(join(copy, "pairing.codes.json"), "utf8")).toBe("paired");
+    expect(readFileSync(join(copy, "operator-links", ".customer.lock"), "utf8")).toBe("keep");
+    for (const { root, name } of locks) {
+      const dir = root === studio ? copy : join(copy, basename(root));
+      expect(existsSync(join(root, `.${name}.lock`))).toBe(true);
+      expect(existsSync(join(dir, `.${name}.lock`)), name).toBe(false);
+      if (name === "pairing-codes") expect(readdirSync(join(dir, ".pairing-codes-locks"))).toEqual(["not-a-token.json"]);
+      else expect(existsSync(join(dir, `.${name}-locks`)), name).toBe(false);
+    }
+  };
+  await hold(0);
+});
+
+function teamFixture(directory: string, extraExclusions: string[] = []) {
+  const f = fixture(), policy = loadOpsPolicy(f.workspace);
+  const team = join(f.workspace, "backup-source", "team");
+  initWorkspace({ workspacePath: team, trustBoundaryMode: "isolated" });
+  policy.opsPolicy.backups.excludePaths = ["backup-source/team/.amc/", ...extraExclusions];
+  writeFileAtomic(opsPolicyPath(f.workspace), YAML.stringify(policy), 0o644);
+  signOpsPolicy(f.workspace);
+  writeFileAtomic(join(team, directory, "receipt.json"), "selected", 0o600);
+  return { f, team };
+}
+
+test.each(["a4-projects", "a4-releases"])("an excluded ledger still governs selected nested %s", async directory => {
+  const { f, team } = teamFixture(directory);
+  try {
+
+    const result = await backupCreateCliAsync(f.workspace, f.params.outFile);
+    const { manifest, extracted } = inspect(f, result.outFile);
+    expect(existsSync(join(extracted, "backup-source", "team", ".amc"))).toBe(false);
+    expect(manifest.sourceWorkspaces).toContainEqual(expect.objectContaining({ path: realpathSync(team) }));
+  } finally { lockVault(team); }
+});
+
+test("an unselected team ledger cannot change ownership during archive signing", async () => {
+  const { f, team } = teamFixture("a4-projects", ["backup-source/team/parked/"]);
+  try {
+
+    boundary.afterSign = async () => { renameSync(join(team, ".amc"), join(team, "parked")); };
+    await expect(backupCreateCliAsync(f.workspace, f.params.outFile)).rejects.toThrow("backup inputs changed");
+    expect(existsSync(join(f.workspace, f.params.outFile))).toBe(false);
+  } finally { lockVault(team); }
+});
+
+test("a selected in-workspace directory alias cannot hide the owner of a nested project", async () => {
+  const f = fixture({ aliasedWorkspace: true });
+  const team = join(f.workspace, "team");
+  initWorkspace({ workspacePath: team, trustBoundaryMode: "isolated" });
+  try {
+    const project = join(team, "a4-projects");
+    writeFileAtomic(join(project, "receipt.json"), "team", 0o600);
+    symlinkSync(project, join(f.workspace, "backup-source", "alias"), "junction");
+    const policy = loadOpsPolicy(f.workspace);
+    policy.opsPolicy.backups.includePaths = ["backup-source/alias"];
+    writeFileAtomic(opsPolicyPath(f.workspace), YAML.stringify(policy), 0o644);
+    signOpsPolicy(f.workspace);
+    await expect(backupCreateCliAsync(f.workspace, f.params.outFile)).rejects.toThrow(/alias|physical workspace/i);
+    expect(existsSync(join(f.workspace, f.params.outFile))).toBe(false);
+    expect(boundary.calls).toHaveLength(0);
+  } finally { lockVault(team); }
+});
+
+test("overlapping backup selections produce one verifiable project file", async () => {
+  const f = fixture(), policy = loadOpsPolicy(f.workspace);
+  policy.opsPolicy.backups.includePaths = ["backup-source", "./backup-source/a4-projects/"];
+  writeFileAtomic(opsPolicyPath(f.workspace), YAML.stringify(policy), 0o644);
+  signOpsPolicy(f.workspace);
+  writeFileAtomic(join(f.workspace, "backup-source", "a4-projects", "receipt.json"), "one", 0o600);
+  const result = await backupCreateCliAsync(f.workspace, f.params.outFile);
+  const { manifest } = inspect(f, result.outFile);
+  expect(manifest.files.map((r: { path: string }) => r.path)).toEqual(["backup-source/a4-projects/receipt.json", "backup-source/owned.txt"]);
+});
+
+test("a live Enforce writer leaves no lock in the restored workspace or an agent's snapshot folder", async () => {
+  const f = fixture();
+  const team = join(f.workspace, "backup-source", "team");
+  initWorkspace({ workspacePath: team, trustBoundaryMode: "isolated" });
+  try {
+    const paths = [".amc/enforce/resources", ".amc/agents/alpha/enforce/resources"];
+    for (const path of paths) writeFileAtomic(join(team, path, ".lifecycle-locks", "record.json"), "neighbor", 0o600);
+    await withControlFileLockAsync({ root: join(team, paths[0]!), name: "lifecycle", operation: () =>
+      withControlFileLockAsync({ root: join(team, paths[1]!), name: "lifecycle", operation: async () => {
+        const result = await backupCreateCliAsync(f.workspace, f.params.outFile);
+        const { extracted } = inspect(f, result.outFile);
+        for (const path of paths) {
+          const copy = join(extracted, "backup-source", "team", path);
+          expect(existsSync(join(team, path, ".lifecycle.lock"))).toBe(true);
+          expect(existsSync(join(copy, ".lifecycle.lock"))).toBe(false);
+          expect(readdirSync(join(copy, ".lifecycle-locks"))).toEqual(["record.json"]);
+        }
+      } }) });
+  } finally { lockVault(team); }
+});
+
+test("a nested workspace leaves its live writer with the source and keeps neighboring files", async () => {
+  const f = fixture();
+  const team = join(f.workspace, "backup-source", "team");
+  initWorkspace({ workspacePath: team, trustBoundaryMode: "isolated" });
+  const root = join(team, ".amc");
+  try {
+    writeFileAtomic(join(team, "customer.amc", ".blob-index.lock"), "keep", 0o600);
+    writeFileAtomic(join(root, ".blob-index-locks", "notes.txt"), "keep", 0o600);
+    const projectRoot = join(team, "a4-projects");
+    writeFileAtomic(join(projectRoot, ".a4-vault-locks", "receipt.json"), "keep", 0o600);
+    writeFileAtomic(join(f.workspace, "backup-source", "other", "a4-projects", ".a4-vault.lock"), "business", 0o600);
+    await withControlFileLockAsync({ root, name: "blob-index", operation: async () =>
+      withControlFileLockAsync({ root: projectRoot, name: "a4-vault", operation: async () => {
+      await backupCreateCliAsync(f.workspace, f.params.outFile);
+      const { extracted, manifest } = inspect(f, join(f.workspace, f.params.outFile));
+      expect(manifest.sourceWorkspaces).toContainEqual(expect.objectContaining({ path: realpathSync(team) }));
+      const copy = join(extracted, "backup-source", "team");
+      expect(readFileSync(join(copy, "customer.amc", ".blob-index.lock"), "utf8")).toBe("keep");
+      expect(existsSync(join(root, ".blob-index.lock"))).toBe(true);
+      expect(existsSync(join(copy, ".amc", ".blob-index.lock"))).toBe(false);
+      expect(readdirSync(join(copy, ".amc", ".blob-index-locks"))).toEqual(["notes.txt"]);
+      expect(existsSync(join(projectRoot, ".a4-vault.lock"))).toBe(true);
+      expect(existsSync(join(copy, "a4-projects", ".a4-vault.lock"))).toBe(false);
+      expect(readdirSync(join(copy, "a4-projects", ".a4-vault-locks"))).toEqual(["receipt.json"]);
+      expect(readFileSync(join(extracted, "backup-source", "other", "a4-projects", ".a4-vault.lock"), "utf8")).toBe("business");
+    } }) });
+  } finally { lockVault(team); }
+});
+
+test("identifies an additional file without including its name or contents", async () => {
+  const f = fixture();
+  boundary.afterSign = async () => {
+    writeFileAtomic(join(f.workspace, "backup-source", "private-name.txt"), "private contents", 0o600);
+  };
+  const pending = backupCreateCliAsync(f.workspace, f.params.outFile);
+  await expect(pending).rejects.toThrow(/a selected file was added/i);
+  await expect(pending).rejects.not.toThrow(/private|backup-source/);
+  expect(existsSync(join(f.workspace, f.params.outFile))).toBe(false);
+  expect(boundary.calls).toHaveLength(1);
 });
 
 test.skipIf(process.platform === "win32")("a new normalized path collision cannot be retried as a Studio write", async () => {
@@ -259,7 +454,40 @@ test.skipIf(process.platform === "win32")("a new normalized path collision canno
   expect(boundary.calls).toHaveLength(1);
 });
 
-test("a replacement SQLite file cannot be adopted by a Studio backup retry", async () => {
+test.each(["sign", "replace"])("a changed SQLite source stops backup immediately before %s", async point => {
+  const f = fixture();
+  const source = join(f.workspace, "backup-source", "report.sqlite");
+  const replace = () => writeFileAtomic(source, readFileSync(source), 0o600);
+  writeFileAtomic(source, readFileSync(join(f.workspace, ".amc", "evidence.sqlite")), 0o600);
+  if (point === "sign") {
+    const sign = vi.spyOn(signing, "signDigestWithPolicy");
+    const write = files.writeFileAtomic;
+    vi.spyOn(files, "writeFileAtomic").mockImplementation((path, bytes, mode) => {
+      write(path, bytes, mode);
+      if (basename(path) === "manifest.json") replace();
+    });
+    expect(() => createBackup(f.params)).toThrow("backup SQLite source changed");
+    expect(sign.mock.calls.some(([args]) => args.kind === "BACKUP_MANIFEST")).toBe(false);
+    return;
+  }
+  const original = await createBackupAsync(f.params);
+  const before = readFileSync(original.outFile);
+  const append = auditEvents.appendOpsAuditEvent;
+  let swapped = false;
+  vi.spyOn(auditEvents, "appendOpsAuditEvent").mockImplementation(params => {
+    const result = append(params);
+    if (!swapped && params.auditType === "DELETION_ALLOWED" && params.payload?.executor === "backup.replace") {
+      swapped = true;
+      replace();
+    }
+    return result;
+  });
+  await expect(createBackupAsync(f.params)).rejects.toThrow("backup SQLite source changed");
+  expect(swapped).toBe(true);
+  expect(readFileSync(original.outFile)).toEqual(before);
+});
+
+test.each([true, false])("backup refuses a replacement SQLite file during signing (concurrent Studio update %s)", async studio => {
   const f = fixture();
   const dir = join(f.workspace, ".amc", "studio-native-tasks");
   mkdirSync(dir);
@@ -271,7 +499,7 @@ test("a replacement SQLite file cannot be adopted by a Studio backup retry", asy
   signOpsPolicy(f.workspace);
   const database = join(f.workspace, ".amc", "evidence.sqlite");
   boundary.afterSign = async () => {
-    writeFileAtomic(source, "changed", 0o600);
+    if (studio) writeFileAtomic(source, "changed", 0o600);
     const before = file(database)!;
     writeFileAtomic(database, before.bytes, before.mode);
   };

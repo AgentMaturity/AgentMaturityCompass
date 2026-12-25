@@ -1,25 +1,9 @@
-"""
-AutoGen Conversational Agents with AMC Integration
-
-Demonstrates AutoGen multi-agent conversation routed through the
-AMC Gateway for evidence collection and maturity scoring.
-
-AutoGen uses OPENAI_BASE_URL and OPENAI_API_KEY from the environment
-via its OpenAI-compatible config, so AMC integration is transparent.
-"""
+"""Historical AutoGen illustration. See the Microsoft Agent Framework example for a current model call."""
 
 import os
 from autogen import ConversableAgent, UserProxyAgent
 
-# ─── AMC Integration ───────────────────────────────────────────────
-# AMC wraps LLM calls by setting OPENAI_BASE_URL / OPENAI_API_KEY.
-# AutoGen's OAI client reads these from the config_list.
-gateway_url = os.environ.get("AMC_GATEWAY_URL") or os.environ.get("OPENAI_BASE_URL")
-if gateway_url:
-    print(f"[AMC] Routing LLM calls through gateway: {gateway_url}")
-# ────────────────────────────────────────────────────────────────────
-
-# Build the LLM config — picks up AMC gateway env vars automatically
+# Legacy client options are unqualified. See README.md before using this file.
 llm_config = {
     "config_list": [
         {

@@ -64,6 +64,7 @@ function packItem(pack: WebsitePack, index: number): string {
                 <h4>Risks to plan for</h4>
                 ${list(pack.risks)}
                 <p><code>amc domain pack describe --pack ${esc(pack.id)}</code></p>
+                <p><a class="btn btn-outline" href="index.html?pack=${esc(pack.id)}#check-example">Try this example</a></p>
               </div>
             </article>`;
 }
@@ -86,39 +87,6 @@ function otherCard(station: WebsiteStation): string {
           </a>`;
 }
 
-const NAV = `  <nav class="nav" aria-label="Main">
-    <div class="nav-inner">
-      <a href="./" class="nav-brand" aria-label="AMC home">amc<span class="accent">_</span></a>
-      <ul class="nav-links">
-        <li><a href="./#start">get started</a></li>
-        <li><a href="a4.html">a4 forge</a></li>
-        <li><a href="./#domains">industry packs</a></li>
-        <li><a href="docs/index.html">docs</a></li>
-      </ul>
-      <div class="nav-right"><a href="https://github.com/AgentMaturity/AgentMaturityCompass" class="nav-cta" target="_blank" rel="noopener">github →</a><button class="nav-hamburger" aria-label="Menu" aria-controls="navMobile" aria-expanded="false"><span></span><span></span><span></span></button></div>
-    </div>
-  </nav>
-  <div class="nav-mobile" id="navMobile">
-    <a href="./#start">get started</a>
-    <a href="./#install">install</a>
-    <a href="a4.html">a4 forge (preview)</a>
-    <a href="./#domains">industry packs</a>
-    <a href="docs/index.html">docs</a>
-    <a href="https://github.com/AgentMaturity/AgentMaturityCompass">github</a>
-  </div>`;
-
-const FOOTER = `  <footer class="footer">
-    <div class="footer-inner">
-      <div class="footer-top">
-        <div><div class="footer-brand">amc<span class="accent">_</span></div><p class="footer-tagline">Build, run and check AI agents for regulated work.<br>Evidence over claims.</p></div>
-        <div class="footer-col"><h2>Industry Packs</h2><a href="station-environment.html">Environment</a><a href="station-health.html">Health</a><a href="station-wealth.html">Wealth</a><a href="station-education.html">Education</a><a href="station-mobility.html">Mobility</a><a href="station-technology.html">Technology</a><a href="station-governance.html">Governance</a></div>
-        <div class="footer-col"><h2>Product</h2><a href="./#install">Get AMC</a><a href="a4.html">A4 Forge</a><a href="methodology.html">How the score works</a><a href="compliance.html">Frameworks</a><a href="docs/index.html">Documentation</a><a href="playground.html">Playground</a></div>
-        <div class="footer-col"><h2>Code</h2><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">Source</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass/releases" target="_blank" rel="noopener">GitHub Releases</a><a href="accessibility.html">Accessibility</a></div>
-      </div>
-      <div class="footer-bottom"><span class="footer-copy">© 2026 Agent Maturity Compass. MIT License.</span><span class="footer-copy">Evidence over claims.</span></div>
-    </div>
-  </footer>`;
-
 const CTA_LINES = [
   ["4%", "5s", "0s"], ["12%", "8s", "1.8s"], ["20%", "6.5s", "0.6s"], ["28%", "7s", "2.2s"], ["36%", "5.5s", "0.3s"], ["44%", "9s", "1.5s"],
   ["52%", "6s", "0.9s"], ["60%", "7.5s", "2s"], ["68%", "5s", "0.4s"], ["76%", "8.5s", "1.2s"], ["84%", "6s", "1.8s"], ["92%", "7s", "0.7s"]
@@ -126,22 +94,8 @@ const CTA_LINES = [
   .map(([left, dur, delay]) => `      <div class="gradient-cta-line" style="left:${left};--dur:${dur};--delay:${delay}"></div>`)
   .join("\n");
 
-// The page's own behaviour: reveal on scroll (GSAP, pinned with SRI) and the pack accordion.
-const PAGE_SCRIPT = `  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" integrity="sha384-HOvlOYPIs/zjoIkWUGXkVmXsjr8GuZLV+Q+rcPwmJOVZVpvTSXQChiN4t9Euv9Vc" crossorigin="anonymous" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js" integrity="sha384-P8VzCVnT9NBUkMrpcIZrJbA7EBjJvh/fJS6PmP+4nLIM284DtsImIv8D0fFjIkeh" crossorigin="anonymous" defer></script>
-  <script>
+const PAGE_SCRIPT = `  <script>
     document.addEventListener('DOMContentLoaded', function() {
-      document.querySelectorAll('.gs').forEach(function(el) { el.style.opacity = '1'; el.style.transform = 'translateY(0)'; });
-      if (typeof gsap !== 'undefined' && typeof ScrollTrigger !== 'undefined') {
-        gsap.registerPlugin(ScrollTrigger);
-        var nav = document.querySelector('.nav');
-        if (nav) { ScrollTrigger.create({start:'top -60', onUpdate:function(self){ nav.classList.toggle('scrolled', self.progress > 0); }}); }
-        var blocks = document.querySelector('.station-hero-blocks');
-        var hero = document.querySelector('.station-hero');
-        if (blocks && hero) {
-          ScrollTrigger.create({ trigger: hero, start: 'top top', end: 'bottom top', scrub: 0.5, onUpdate: function(self) { blocks.style.opacity = self.progress; } });
-        }
-      }
       document.querySelectorAll('.skill-q').forEach(function(btn) {
         btn.addEventListener('click', function() {
           var item = btn.closest('.skill-item');
@@ -155,13 +109,14 @@ const PAGE_SCRIPT = `  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dis
   </script>`;
 
 /** One station's page. `stations` is every station, for the station switcher and the "other industries" list. */
-export function renderStationPage(station: WebsiteStation, stations: WebsiteStation[]): string {
+export function renderStationPage(station: WebsiteStation, stations: WebsiteStation[], shell: { head: string; top: string; foot: string }): string {
   const sector = SECTOR[station.id];
   if (!sector) throw new Error(`no page words for station ${station.id}: add it to SECTOR in scripts/website-station-pages.mts`);
   const count = `${station.packs.length} packs · ${questionsOf(station)} experimental, self-reported questions`;
   const title = `Build an AI agent for ${sector.h1}`;
   const others = stations.filter((other) => other.id !== station.id && other.packs.length > 0);
   const switchable = stations.filter((other) => ICON[other.id]);
+  const { head, top, foot } = shell;
   return `<!DOCTYPE html>
 <!-- Generated by scripts/gen-website-packs.mts from the pack registry. Do not edit by hand: change
      scripts/website-station-pages.mts and run npm run gen-website-packs. -->
@@ -185,10 +140,12 @@ export function renderStationPage(station: WebsiteStation, stations: WebsiteStat
   <link rel="stylesheet" href="style.css?v=14">
   <link rel="stylesheet" href="station.css?v=2">
   <link rel="stylesheet" href="anatomy.css?v=2">
+${head}
+<link rel="stylesheet" href="look/reading.css">
 </head>
-<body>
+<body class="o-world reading">
   <a href="#main-content" class="skip-link">Skip to content</a>
-${NAV}
+${top}
 
   <main id="main-content" tabindex="-1">
   <section class="station-hero station-hero-plain">
@@ -235,8 +192,8 @@ ${station.packs.map(packItem).join("\n")}
       <h2 class="gs">Build the first one<span class="accent blink-cursor">_</span></h2>
       <div class="station-two-col gs">
         <ol class="station-steps">
-          <li>Install the current source build (see <a href="./#install">install</a>). The published 1.1.1 release does not have A4 Forge, and it still locks the packs behind the earlier licence gate.</li>
-          <li>Type <code>amc</code> in a terminal and choose <strong>Build an agent for my industry</strong>. AMC opens the Compass Console in your browser, at the form that starts a project. Sign in if it asks.</li>
+          <li>Install the current source build (see <a href="get.html">install</a>). The published 1.1.1 release does not have A4 Forge, and it still locks the packs behind the earlier licence gate.</li>
+          <li>Type <code>amc</code> in a project folder and choose <strong>Give an agent a job</strong>. AMC opens the project form in your browser. Sign in if it asks.</li>
           <li>For the industry, pick ${esc(station.name)} and the pack closest to the work.</li>
           <li>Under <strong>Who approves each step?</strong> choose <strong>A second person</strong>. As the workspace owner, use <strong>Add a person</strong>: it creates their account and shows their first password once.</li>
           <li>Name the project and press <strong>Start building</strong>. Correct the draft, answer the questions, and ask for approval when the page says so.</li>
@@ -286,13 +243,13 @@ ${CTA_LINES}
     <div class="container" style="position:relative;z-index:1;text-align:center">
       <h2 class="gs">Pick a pack. <strong>Build the<br>first one<span class="accent blink-cursor">_</span></strong></h2>
       <div style="margin-top:2rem">
-        <a href="./#install" class="btn btn-primary btn-xl">get amc →</a>
+        <a href="get.html" class="btn btn-primary btn-xl">get amc →</a>
       </div>
     </div>
   </section>
   </main>
 
-${FOOTER}
+${foot}
 
 ${PAGE_SCRIPT}
   <script src="script.js?v=14"></script>

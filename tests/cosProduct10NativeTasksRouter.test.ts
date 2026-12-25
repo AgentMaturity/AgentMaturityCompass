@@ -17,7 +17,7 @@ const proof = nativeCsrfTokenForSession({ nonce: "p10-tracked-session-nonce" });
 const requestId = "0ebd57dd-e8c0-48d0-99af-b888d5141001", taskId = "task-p10-route";
 const human: StudioApiAuthContext = { isAdmin: false, agentId: null, username: "p10-display-name", userId: "p10-stable-user",
   roles: new Set(["OPERATOR"]), nativeCsrfToken: proof, sessionAuthSource: "LOCAL_USER" };
-const view: NativeTaskView = { taskId, sessionId: "route-unit-session", agentId: "default", revision: 1,
+const view: NativeTaskView = { taskId, sessionId: "route-unit-session", agentId: "default", title: "A chat", revision: 1,
   clientRequestId: requestId, lastClientRequestId: requestId, provider: "gemini-audio", model: "fixture-model", tools: "none", toolsDigest: null,
   maxSteps: 2, maxTokens: 64, state: "idle", archived: false, createdAt: 1, updatedAt: 2, turnEndReason: null, error: null,
   validationSelection: null, validationOutputs: [], validation: { status: "not-requested", turn: null, configSha256: null, checks: [] },
@@ -27,20 +27,24 @@ const configuration: NativeTaskConfiguration = { schemaVersion: "2026-09-08", ag
   providers: [{ id: "gemini-audio", local: false, model: "required", credential: { ref: "GEMINI_API_KEY", configured: false, source: null }, input: nativeTaskInputCapabilities("gemini-audio") }],
   validation: { ready: false, configSha256: null, checks: [], message: "No operator checks configured." },
   scope: { ready: false, digest: null, approvalRequired: true, tools: [], message: "Review signed tools first." },
-  limits: { maxActive: 4, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 120000, idleTimeoutMs: 900000, lifetimeMs: 3600000,
+  limits: { maxActive: 4, maxMessages: 100, maxSteps: 256, steps: 64, maxTokens: 1024, turnTimeoutMs: 120000, idleTimeoutMs: 900000, lifetimeMs: 3600000,
     maxEvents: 512, maxEventBytes: 2097152, maxPromptBytes: 16384 }, boundary: "No model contacted in routing fixture." };
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 function fakeService() {
   return {
     configuration: vi.fn<NativeTaskService["configuration"]>(async () => configuration), list: vi.fn<NativeTaskService["list"]>(() => [view]),
+    openKeyStore: vi.fn<NativeTaskService["openKeyStore"]>(), describeKeys: vi.fn<NativeTaskService["describeKeys"]>(),
     start: vi.fn<NativeTaskService["start"]>(async () => view), turn: vi.fn<NativeTaskService["turn"]>(async () => view),
     steer: vi.fn<NativeTaskService["steer"]>(async () => ({ status: "not-consumed", turn: null, reason: "No live turn." })),
     poll: vi.fn<NativeTaskService["poll"]>(() => ({ task: view, events: [], truncated: false })),
+    live: vi.fn<NativeTaskService["live"]>(() => ({ read: () => [], release: () => {} })),
     cancel: vi.fn<NativeTaskService["cancel"]>(() => view), release: vi.fn<NativeTaskService["release"]>(async () => view),
     resume: vi.fn<NativeTaskService["resume"]>(async () => view), verify: vi.fn<NativeTaskService["verify"]>(async () => view),
-    archive: vi.fn<NativeTaskService["archive"]>(() => view), fork: vi.fn<NativeTaskService["fork"]>(async () => view),
-    close: vi.fn<NativeTaskService["close"]>(async () => {})
+    archive: vi.fn<NativeTaskService["archive"]>(() => view), title: vi.fn<NativeTaskService["title"]>(() => ({ ...view, title: "Garden" })), fork: vi.fn<NativeTaskService["fork"]>(async () => view),
+    fromTerminal: vi.fn<NativeTaskService["fromTerminal"]>(async () => view), stopHelper: vi.fn<NativeTaskService["stopHelper"]>(), close: vi.fn<NativeTaskService["close"]>(async () => {}),
+    background: vi.fn<NativeTaskService["background"]>(async () => null),
+    goPast: vi.fn<NativeTaskService["goPast"]>(async () => view), shorten: vi.fn<NativeTaskService["shorten"]>(async () => view)
   } satisfies NativeTaskService;
 }
 async function fixture(auth: StudioApiAuthContext | null = human) {
@@ -79,14 +83,84 @@ const start = () => ({ clientRequestId: requestId, agentId: "default", provider:
     { type: "text", text: "" }, { type: "image", mimeType: "image/png", data: IMAGE_PNG_BASE64 }, { type: "text", text: " after  " }] } });
 
 describe("P10 native media HTTP admission", () => {
+  test("the timeline requires the task owner, refuses extra selectors and never returns unauthenticated history", async () => {
+    const f = await fixture();
+    const path = `/api/v1/native-tasks/${taskId}/timeline?agentId=default`;
+    expect((await fetch(f.origin + path + "&sessionId=other")).status).toBe(400);
+    expect(f.service.poll).not.toHaveBeenCalled();
+    const reply = await fetch(f.origin + path);
+    expect(reply.status).toBe(409);
+    expect(f.service.poll).toHaveBeenCalledWith({ principalId: "session:LOCAL_USER:p10-stable-user", agentId: "default", demo: false }, taskId);
+    f.service.poll.mockReturnValueOnce({ task: { ...view, sessionId: null }, events: [], truncated: false });
+    const waiting = await fetch(f.origin + path);
+    expect(waiting.status).toBe(200);
+    expect(await waiting.json()).toMatchObject({ data: { taskId, eventCount: 0, events: [], review: "not-started" } });
+    const anonymous = await fixture(null);
+    expect([401, 403]).toContain((await fetch(anonymous.origin + path)).status);
+    expect(anonymous.service.poll).not.toHaveBeenCalled();
+  });
+
   test("strict create/turn routes carry exact ordered input and the authenticated principal", async () => {
     const f = await fixture(), body = start();
     expect((await f.post("/api/v1/native-tasks", body)).status).toBe(202);
-    expect(f.service.start).toHaveBeenCalledWith({ principalId: "session:LOCAL_USER:p10-stable-user", agentId: "default", demo: false }, body);
+    expect(f.service.start).toHaveBeenCalledWith({ principalId: "session:LOCAL_USER:p10-stable-user", agentId: "default", demo: false, pageChat: true }, body);
     const turn = { clientRequestId: requestId, expectedRevision: 1, input: body.input };
     expect((await f.post(`/api/v1/native-tasks/${taskId}/turn?agentId=default`, turn)).status).toBe(202);
     expect(f.service.turn).toHaveBeenCalledWith(expect.anything(), taskId, turn);
     expect(f.service.turn.mock.calls[0]![2].input?.parts).toEqual(body.input.parts);
+  });
+
+  test("a message has 12 MB of room, every other request keeps 1 MB, and nobody without a sign-in sends either", async () => {
+    const f = await fixture(), data = "A".repeat(3 * 1024 * 1024), turn = `/api/v1/native-tasks/${taskId}/turn?agentId=default`;
+    const words = { clientRequestId: requestId, expectedRevision: 1, prompt: "a".repeat(200_000) };
+    expect((await f.post(turn, words)).status).toBe(202);
+    expect(f.service.turn).toHaveBeenLastCalledWith(expect.anything(), taskId, words);
+    const long = await f.post(turn, { ...words, prompt: "a".repeat(340 * 1024) });
+    expect([long.status, await long.json()]).toEqual([413, { ok: false, code: "NATIVE_INPUT_TOO_LARGE",
+      error: "This message has 340 KB of words. Up to 256 KB fit. Send the rest in a second message." }]);
+    // Three megabytes are read here and refused for what they are, not for their size.
+    const other = await f.post(turn, { ...words, padding: data });
+    expect([other.status, await other.text()]).toEqual([400, expect.stringContaining("AMC did not understand this request")]);
+    expect((await f.post("/api/v1/native-tasks", { padding: data })).status).toBe(400);
+    expect((await f.post(turn, { padding: data.repeat(5) })).status).toBe(413);
+    for (const action of ["steer", "fork", "title", "release"]) expect((await f.post(`/api/v1/native-tasks/${taskId}/${action}`, { padding: data })).status, action).toBe(413);
+    expect(f.service.turn).toHaveBeenCalledTimes(1);
+    const anonymous = await fixture(null);
+    expect([401, 403]).toContain((await anonymous.post(turn, words)).status);
+    expect(anonymous.service.turn).not.toHaveBeenCalled();
+  });
+
+  test("only somebody who signed in on this computer can start a private chat", async () => {
+    const body = { clientRequestId: requestId, agentId: "default", provider: "anthropic", model: "fixture-model", tools: "none", prompt: "The secret garden", settings: { "chat.private": true } };
+    const away = await fixture({ ...human, sessionAuthSource: "WORKSPACE_ROUTER" }), refused = await away.post("/api/v1/native-tasks", body);
+    expect([refused.status, await refused.json()]).toEqual([403, expect.objectContaining({ code: "CHAT_PRIVATE", error: "Sign in on this computer to start a private chat. Only there AMC can end it." })]);
+    expect(away.service.start).not.toHaveBeenCalled();
+    const here = await fixture();
+    expect((await here.post("/api/v1/native-tasks", body)).status).toBe(202);
+    expect(here.service.start).toHaveBeenCalledOnce();
+  });
+
+  test("a chat gets its name from its own person, with the checks of every other change", async () => {
+    const f = await fixture(), path = `/api/v1/native-tasks/${taskId}/title`;
+    const named = await f.post(`${path}?agentId=default`, { title: "Garden" });
+    expect(named.status).toBe(200);
+    expect(await named.json()).toMatchObject({ ok: true, data: { taskId, title: "Garden" } });
+    expect(f.service.title).toHaveBeenCalledExactlyOnceWith({ principalId: "session:LOCAL_USER:p10-stable-user", agentId: "default", demo: false }, taskId, { title: "Garden" });
+    expect((await f.post(path, { title: "Garden" }, { [NATIVE_CSRF_HEADER]: undefined })).status).toBe(403);
+    expect((await f.post(path, { title: "Garden" }, { origin: "https://attacker.invalid" })).status).toBe(403);
+    expect((await fetch(f.origin + path)).status).toBe(405);
+    expect(f.service.title).toHaveBeenCalledTimes(1);
+  });
+
+  test("a stale permission action cannot be mistaken for a normal release or a resume", async () => {
+    const f = await fixture();
+    const cleanup = { expectedRevision: 1, intent: "end-permission" };
+    expect((await f.post(`/api/v1/native-tasks/${taskId}/release`, cleanup)).status).toBe(200);
+    expect(f.service.release).toHaveBeenCalledWith(expect.anything(), taskId, 1, "end-permission");
+    expect((await f.post(`/api/v1/native-tasks/${taskId}/release`, { ...cleanup, intent: "other" })).status).toBe(400);
+    expect((await f.post(`/api/v1/native-tasks/${taskId}/resume`, cleanup)).status).toBe(400);
+    expect(f.service.resume).not.toHaveBeenCalled();
+    expect(f.service.release).toHaveBeenCalledTimes(1);
   });
 
   test("structured media retains existing intent, cookie proof and origin requirements", async () => {
@@ -139,7 +213,8 @@ describe("P10 native media HTTP admission", () => {
     for (const headers of [{ [NATIVE_INTENT_HEADER]: undefined }, { [NATIVE_CSRF_HEADER]: undefined }, { origin: "https://attacker.invalid" }]) {
       expect((await f.post(path, fork, headers)).status).toBe(403);
     }
-    for (const body of [{ ...fork, sessionId: "another-parent" }, { ...fork, principalId: "forged" }, { expectedRevision: 1 }, { ...fork, clientRequestId: "not-a-uuid" }]) {
+    for (const body of [{ ...fork, sessionId: "another-parent" }, { ...fork, principalId: "forged" }, { expectedRevision: 1 }, { ...fork, clientRequestId: "not-a-uuid" },
+      { ...fork, upTo: 1 }, { ...fork, provider: "openai", model: "a-model" }, { ...fork, words: true, provider: "nobody" }]) {
       expect((await f.post(path, body)).status).toBe(400);
     }
     expect(f.service.fork).not.toHaveBeenCalled();
@@ -148,6 +223,17 @@ describe("P10 native media HTTP admission", () => {
     f.readOnly();
     expect((await f.post(path, { ...fork, clientRequestId: "0ebd57dd-e8c0-48d0-99af-b888d5141002" })).status).toBe(403);
     expect(f.service.fork).toHaveBeenCalledTimes(1);
+  });
+
+  test("a chat that goes on with another AI needs the right to use that AI, not the old one", async () => {
+    const f = await fixture({ ...human, userId: "local-demo", roles: new Set(["VIEWER"]) }), path = `/api/v1/native-tasks/${taskId}/fork?agentId=default`;
+    f.service.poll.mockReturnValue({ task: { ...view, provider: "stub", model: null }, events: [], truncated: false });
+    const words = { clientRequestId: requestId, expectedRevision: 1, words: true };
+    const refused = await f.post(path, { ...words, provider: "openai", model: "a-model" });
+    expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([403, "NATIVE_DEMO_EXECUTION_DENIED"]);
+    expect(f.service.fork).not.toHaveBeenCalled();
+    expect((await f.post(path, words)).status).toBe(202);
+    expect(f.service.fork).toHaveBeenCalledWith(expect.objectContaining({ demo: true }), taskId, words);
   });
 
   test("follow-ups cannot mutate validation, model or authority, and require an exact revision", async () => {
@@ -183,7 +269,7 @@ describe("P10 native media HTTP admission", () => {
     const f = await fixture(), response = await fetch(`${f.origin}/api/v1/native-tasks/options?agentId=default`);
     expect(response.status).toBe(200); expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toMatchObject({ data: { nativeCsrfToken: proof, providers: [{
-      input: { formats: ["text", "amc-image-input@2", "amc-audio-input@1"], modelSupport: "not-probed", maxPromptFrameBytes: 262144 }
+      input: { formats: ["text", "amc-image-input@2", "amc-audio-input@1"], modelSupport: "not-probed", maxPromptFrameBytes: 12_582_912 }
     }] } });
     const schemas = nativeTaskSchemas();
     expect(schemas.NativeTaskStart).toMatchObject({ properties: { input: { $ref: "#/components/schemas/NativeTaskStructuredInput" } } });

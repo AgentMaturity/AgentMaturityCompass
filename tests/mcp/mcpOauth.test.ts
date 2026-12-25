@@ -133,35 +133,33 @@ async function owned(label: string, body: (fixture: Fixture) => Promise<void>): 
     f.endpoint = new URL(f.origin + "/mcp/v1"); f.issuer = f.origin + "/issuer/path";
     await body(f);
   } catch (error) { bodyFailed = true; bodyError = error; }
-  finally {
-    try {
-      if (http.listening) await new Promise<void>((resolve, reject) => http.close(error => error ? reject(error) : resolve()));
-      // A close promise may be registered while a previously recorded request drains.
-      for (let seen = 0; seen < closures.length;) { const pending = closures.slice(seen); seen = closures.length; await Promise.all(pending); }
-    } catch (error) { cleanupErrors.push(error); }
-    if (started && (!closed || http.listening || sockets.size)) cleanupErrors.push(new Error("Owned OAuth server did not close completely"));
-    for (const row of requests) if (!row.requestEnded || !row.requestComplete || !row.requestClosed || !row.responseFinished || !row.responseClosed) {
-      cleanupErrors.push(new Error("Owned OAuth server HTTP lifecycle incomplete"));
-    }
-    for (const row of clients) if (!row.requestClosed || !row.responseEnded || !row.responseComplete || !row.responseClosed || !row.socketClosed || row.socketHadError) {
-      cleanupErrors.push(new Error("Owned OAuth driver HTTP lifecycle incomplete"));
-    }
-    for (const row of socketFacts) if (!row.closed || row.hadError) cleanupErrors.push(new Error("Owned OAuth server socket lifecycle incomplete"));
-    if (errors.length) cleanupErrors.push(new Error("Owned OAuth fixture recorded HTTP errors"));
-    const evidence = join(root, "public-evidence.json");
-    const record = { schema: "amc-p139-oauth-first/1", label, synthetic: true, checkout: CHECKOUT,
-      retainedRoot: root, observations: f.public, requests, clients, sockets: socketFacts,
-      lifecycle: { started, closed, listening: http.listening, openSockets: sockets.size }, errors,
-      bodyFailed, bodyError: bodyFailed ? fact("body", bodyError) : null,
-      cleanupErrors: cleanupErrors.map(error => fact("cleanup", error)), environmentMutated: false,
-      productionCallbackServerCloseObserved: false, childProcessCreated: false, signalsSent: false };
-    try {
-      const encoded = JSON.stringify(record, null, 2);
-      if (secrets.some(secret => encoded.includes(secret))) throw new Error("Private OAuth value would enter public evidence");
-      writeFileSync(evidence, encoded + "\n", { flag: "wx", mode: 0o600 });
-      console.log("AMC_P139_OAUTH_PUBLIC_EVIDENCE " + evidence);
-    } catch (error) { cleanupErrors.push(error); console.log("AMC_P139_OAUTH_RETAINED_ROOT " + root); }
+  try {
+    if (http.listening) await new Promise<void>((resolve, reject) => http.close(error => error ? reject(error) : resolve()));
+    // A close promise may be registered while a previously recorded request drains.
+    for (let seen = 0; seen < closures.length;) { const pending = closures.slice(seen); seen = closures.length; await Promise.all(pending); }
+  } catch (error) { cleanupErrors.push(error); }
+  if (started && (!closed || http.listening || sockets.size)) cleanupErrors.push(new Error("Owned OAuth server did not close completely"));
+  for (const row of requests) if (!row.requestEnded || !row.requestComplete || !row.requestClosed || !row.responseFinished || !row.responseClosed) {
+    cleanupErrors.push(new Error("Owned OAuth server HTTP lifecycle incomplete"));
   }
+  for (const row of clients) if (!row.requestClosed || !row.responseEnded || !row.responseComplete || !row.responseClosed || !row.socketClosed || row.socketHadError) {
+    cleanupErrors.push(new Error("Owned OAuth driver HTTP lifecycle incomplete"));
+  }
+  for (const row of socketFacts) if (!row.closed || row.hadError) cleanupErrors.push(new Error("Owned OAuth server socket lifecycle incomplete"));
+  if (errors.length) cleanupErrors.push(new Error("Owned OAuth fixture recorded HTTP errors"));
+  const evidence = join(root, "public-evidence.json");
+  const record = { schema: "amc-p139-oauth-first/1", label, synthetic: true, checkout: CHECKOUT,
+    retainedRoot: root, observations: f.public, requests, clients, sockets: socketFacts,
+    lifecycle: { started, closed, listening: http.listening, openSockets: sockets.size }, errors,
+    bodyFailed, bodyError: bodyFailed ? fact("body", bodyError) : null,
+    cleanupErrors: cleanupErrors.map(error => fact("cleanup", error)), environmentMutated: false,
+    productionCallbackServerCloseObserved: false, childProcessCreated: false, signalsSent: false };
+  try {
+    const encoded = JSON.stringify(record, null, 2);
+    if (secrets.some(secret => encoded.includes(secret))) throw new Error("Private OAuth value would enter public evidence");
+    writeFileSync(evidence, encoded + "\n", { flag: "wx", mode: 0o600 });
+    console.log("AMC_P139_OAUTH_PUBLIC_EVIDENCE " + evidence);
+  } catch (error) { cleanupErrors.push(error); console.log("AMC_P139_OAUTH_RETAINED_ROOT " + root); }
   if (cleanupErrors.length) throw new AggregateError(bodyFailed ? [bodyError, ...cleanupErrors] : cleanupErrors, "owned OAuth cleanup failed");
   if (bodyFailed) throw bodyError;
 }
@@ -316,7 +314,7 @@ describe("P1-39 first local OAuth qualification", () => {
       const home = join(f.root, "credentials"); mkdirSync(home, { mode: 0o700 });
       const credentialsFile = join(home, ".credentials.yaml");
       const store = new NativeMcpOAuthTokenStore({ homeDir: home, path: credentialsFile, projectDir: null,
-        userEnvPath: join(f.root, "unused-env"), includeDotenv: false, env: {} });
+        userEnvPath: join(f.root, "unused-env"), includeDotenv: false, env: { AMC_VAULT_PASSPHRASE: process.env.AMC_VAULT_PASSPHRASE } });
       let receipt: Awaited<ReturnType<typeof authorizeNativeMcpOAuth>> | null = null;
       try {
         receipt = await authorizeNativeMcpOAuth({ endpoint: f.endpoint, config: { kind: "oauth2", clientId: "synthetic-client" }, store,
@@ -361,7 +359,7 @@ function storeAt(f: Fixture, leaf: string): { store: NativeMcpOAuthTokenStore; h
   const home = join(f.root, leaf); mkdirSync(home, { mode: 0o700 });
   const file = join(home, ".credentials.yaml");
   return { home, file, store: new NativeMcpOAuthTokenStore({ homeDir: home, path: file, projectDir: null,
-    userEnvPath: join(f.root, "unused-env"), includeDotenv: false, env: {} }) };
+    userEnvPath: join(f.root, "unused-env"), includeDotenv: false, env: { AMC_VAULT_PASSPHRASE: process.env.AMC_VAULT_PASSPHRASE } }) };
 }
 function installInteractive(f: Fixture): InteractiveState {
   const state: InteractiveState = { expectedClientId: "synthetic-client", metadataClientId: false, confidential: false,
@@ -435,6 +433,30 @@ async function interactiveAttempt(f: Fixture, config: NativeMcpOAuthConfig, stor
 }
 
 describe("P1-39 OAuth registration and redirect qualification", () => {
+  test("answers 400 to a return address that it cannot read, and still takes the real one", async () => {
+    await owned("unreadable-return-address", async f => {
+      installInteractive(f);
+      const controller = new AbortController(), drivers: Promise<void>[] = [], errors: unknown[] = [], statuses: number[] = [];
+      const follow = authorizationDriver(f, controller, drivers, errors);
+      const ask = (port: string, path: string) => new Promise<void>((resolve, reject) => {
+        const req = request({ host: "127.0.0.1", port, path, agent: false, timeout: TIMEOUT }, res => {
+          statuses.push(res.statusCode ?? 0); res.resume(); res.once("end", resolve);
+        });
+        req.once("timeout", () => req.destroy(new Error("The return page did not answer"))).once("error", reject).end();
+      });
+      const receipt = await authorizeNativeMcpOAuth({ endpoint: f.endpoint, config: { kind: "oauth2", clientId: "synthetic-client" },
+        store: storeAt(f, "unreadable-return").store, timeoutMs: TIMEOUT, signal: controller.signal, onAuthorizationUrl: value => {
+          const { port } = new URL(new URL(value).searchParams.get("redirect_uri")!);
+          drivers.push((async () => { for (const path of ["//", "//[", "http://["]) await ask(port, path); follow(value); })()
+            .catch(error => { errors.push(error); controller.abort(); }));
+        } });
+      await Promise.all(drivers);
+      expect(errors).toEqual([]);
+      expect(statuses).toEqual([400, 400, 400]);
+      expect(receipt.scopes).toEqual(["read"]);
+    });
+  });
+
   test("honors client priority and explicit dynamic registration opt-in", async () => {
     await owned("registration-priority-opt-in", async f => {
       const state = installInteractive(f), rows: Record<string, unknown>[] = [];

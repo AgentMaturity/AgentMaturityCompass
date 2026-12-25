@@ -1,9 +1,11 @@
+import { policyParser } from "../config/policyParser.js";
 import { readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import YAML from "yaml";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { actionPolicySchema, type ActionPolicy } from "./actionPolicySchema.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../mode/mode.js";
@@ -269,14 +271,25 @@ export function signActionPolicy(workspace: string, explicitPath?: string): stri
   return completeActionPolicyPlan(plan, signActionPolicyDigest(workspace, plan.digest)).publish().signaturePath;
 }
 
+/** A caller that hands in a policy decided what the file holds. Without one, this is a start, and the owner's file stays. */
+function startingActionPolicy(workspace: string, policy: ActionPolicy | undefined, onlyIfMissing = false): Buffer {
+  const bytes = Buffer.from(YAML.stringify(actionPolicySchema.parse(policy ?? defaultActionPolicy())), "utf8");
+  if (policy === undefined && !onlyIfMissing) {
+    assertActionPolicyWriterReady(workspace); // a change that did not finish comes first
+    assertStartingFile(workspace, actionPolicyPath(workspace), bytes, "amc fix-signatures");
+  }
+  return bytes;
+}
+
 export function initActionPolicy(workspace: string, policy?: ActionPolicy): { policyPath: string; signaturePath: string } {
   assertOwnerMode(workspace, "policy action init"); ensureDir(join(workspace, ".amc"));
-  const bytes = Buffer.from(YAML.stringify(actionPolicySchema.parse(policy ?? defaultActionPolicy())), "utf8");
+  const bytes = startingActionPolicy(workspace, policy);
   const plan = captureActionPolicyPlan(workspace, bytes, { beforePublish() { assertOwnerMode(workspace, "policy action init"); } });
   return completeActionPolicyPlan(plan, signActionPolicyDigest(workspace, plan.digest)).publish();
 }
 
-export function verifyActionPolicySignature(workspace: string, explicitPath?: string): {
+export function verifyActionPolicySignature(workspace: string, explicitPath?: string,
+  onVerified?: (bytes: Buffer, digest: string) => void): {
   valid: boolean;
   signatureExists: boolean;
   reason: string | null;
@@ -293,12 +306,14 @@ export function verifyActionPolicySignature(workspace: string, explicitPath?: st
   }
   try {
     const sig = JSON.parse(readUtf8(sigPath)) as ActionPolicySignature;
-    const digest = sha256Hex(readFileSync(path));
+    const bytes = readFileSync(path);
+    const digest = sha256Hex(bytes);
     if (digest !== sig.digestSha256) {
       return { valid: false, signatureExists: true, reason: "digest mismatch", path, sigPath };
     }
     assertKeysetComplete(workspace);
     const valid = verifyCurrentPurposeCredentialSignature(workspace, "config-signature", Buffer.from(digest, "hex"), Buffer.from(sig.signature, "base64"));
+    if (valid) onVerified?.(bytes, digest);
     return {
       valid,
       signatureExists: true,
@@ -315,6 +330,18 @@ export function verifyActionPolicySignature(workspace: string, explicitPath?: st
       sigPath
     };
   }
+}
+
+
+const parseActionPolicy = policyParser(actionPolicySchema);
+
+/** Never reopen the policy after verification. The digest and decision must cover the same bytes. */
+export function verifiedActionPolicy(workspace: string): { digest: string; policy: ActionPolicy } | null {
+  let snapshot: { digest: string; policy: ActionPolicy } | null = null;
+  const checked = verifyActionPolicySignature(workspace, undefined, (bytes, digest) => {
+    snapshot = { digest, policy: parseActionPolicy(workspace, bytes) };
+  });
+  return checked.valid ? snapshot : null;
 }
 
 
@@ -418,7 +445,7 @@ export async function prepareActionPolicyPair(workspace: string, replacement?: U
 /** Maintained initializer: retain the actual existing mode key at entry, before Sign and final publication. */
 export async function initActionPolicyAsync(workspace: string, policy?: ActionPolicy, opts: Omit<ActionPolicyPairOptions, "explicitPath"> = {}): Promise<{ policyPath: string; signaturePath: string }> {
   assertOwnerMode(workspace, "policy action init");
-  const bytes = Buffer.from(YAML.stringify(actionPolicySchema.parse(policy ?? defaultActionPolicy())), "utf8");
+  const bytes = startingActionPolicy(workspace, policy, opts.onlyIfMissing);
   const caller = opts.beforePublish, assertInputsCurrent = opts.assertInputsCurrent, onlyIfMissing = opts.onlyIfMissing;
   const prepared = await prepareActionPolicyPair(workspace, bytes, { onlyIfMissing, assertInputsCurrent,
     beforePublish() { caller?.(); assertOwnerMode(workspace, "policy action init"); } });

@@ -1,16 +1,19 @@
+import { policyParser } from "../config/policyParser.js";
 import { nativeSandboxPermitMatches, type NativeSandboxValidationPermit } from "../sandbox/nativeSandboxBinding.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
 import { readFileSync, realpathSync } from "node:fs";
+import { pathPatterns } from "./pathPatterns.js";
 import { protectedPathReason } from "./protectedPaths.js";
 import {
   BINARY_ARGUMENTS,
   COMMAND_ARGUMENTS,
   PATH_ARGUMENTS,
   URL_ARGUMENTS,
-  argumentStrings
+  checkedArgumentStrings
 } from "./toolArgumentRoles.js";
 import { dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
 import YAML from "yaml";
+import { commandArgumentError, commandInputs, commitWords } from "./commandArguments.js";
 import { ZodError } from "zod";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { controlNoteFields } from "../governor/controlNote.js";
@@ -24,6 +27,7 @@ import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import { defaultToolsConfig, nativeBash, toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "./toolsSchema.js";
 import { commandRulesCoverCommand, commandRuleWords, findDeniedCommand, readShellCommand, type CommandRule } from "../enforce/shellCommandJudge.js";
@@ -50,15 +54,6 @@ export interface VerifiedToolsConfigSnapshot {
   reason: string | null;
   digestSha256: string | null;
   config: ToolsConfig | null;
-}
-
-function globToRegex(glob: string, flags = ""): RegExp {
-  const escaped = glob
-    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-    .replace(/\*\*/g, "::GLOBSTAR::")
-    .replace(/\*/g, "[^/]*")
-    .replace(/::GLOBSTAR::/g, ".*");
-  return new RegExp(`^${escaped}$`, flags);
 }
 
 export function toolsConfigPath(workspace: string): string {
@@ -106,8 +101,10 @@ const equalToolsBytes = (a: Buffer | null, b: Buffer | null) => a === null ? b =
 function captureToolsConfigPlan(workspace: string, replacement?: Uint8Array, options: ToolsConfigPairOptions = {}) {
   const file = options.explicitPath ? resolve(workspace, options.explicitPath) : toolsConfigPath(workspace);
   const copy = replacement === undefined ? undefined : Buffer.from(replacement), onlyIfMissing = options.onlyIfMissing === true;
-  const beforePublish = options.beforePublish, assertInputsCurrent = options.assertInputsCurrent;
-  beforePublish?.();
+  const assertInputsCurrent = options.assertInputsCurrent;
+  // Every way to a signed list of tools comes through here, so each of them is the owner's.
+  const beforePublish = (): void => { options.beforePublish?.(); assertOwnerMode(workspace, "tools sign"); };
+  beforePublish();
   const previous = withToolsConfigLock(file, () => readToolsConfigPair(file));
   if (onlyIfMissing && previous.config !== null) throw new Error("tools config appeared while initializing; retry");
   const bytes = copy ?? previous.config;
@@ -115,7 +112,7 @@ function captureToolsConfigPlan(workspace: string, replacement?: Uint8Array, opt
   refuseInvalidDenyPatterns(toolsConfigSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown));
   const original = captureConfigSignatureAuthority(workspace, "tools config"); // No key initialization under the tools lock.
   const digest = sha256Hex(bytes);
-  const beforeSign = () => { beforePublish?.(); assertInputsCurrent?.(); original.assertCurrent(); assertOrgPairsCurrent(previous.before); };
+  const beforeSign = () => { beforePublish(); assertInputsCurrent?.(); original.assertCurrent(); assertOrgPairsCurrent(previous.before); };
   beforeSign(); return { workspace, file, bytes, digest, replacement: copy !== undefined, previous, original, beforePublish, assertInputsCurrent, beforeSign };
 }
 function completeToolsConfigPlan(plan: ReturnType<typeof captureToolsConfigPlan>, signature: string, checkedCurrent?: () => void) {
@@ -127,11 +124,11 @@ function completeToolsConfigPlan(plan: ReturnType<typeof captureToolsConfigPlan>
       throw new Error("prepared tools signature does not match its original config authority");
   };
   assertSignatureCurrent();
-  const assertCurrent = () => { plan.beforePublish?.(); assertSignatureCurrent(); assertOrgPairsCurrent(published ?? plan.previous.before); };
+  const assertCurrent = () => { plan.beforePublish(); assertSignatureCurrent(); assertOrgPairsCurrent(published ?? plan.previous.before); };
   const publishObserved = (recorded: (path: string) => void) => {
     let expected = plan.previous.before;
     const signatureBytes = Buffer.from(toolsSignatureBytes(digest, signature));
-    const guard = () => { plan.beforePublish?.(); plan.assertInputsCurrent?.(); assertSignatureCurrent(); assertOrgPairsCurrent(expected); };
+    const guard = () => { plan.beforePublish(); plan.assertInputsCurrent?.(); assertSignatureCurrent(); assertOrgPairsCurrent(expected); };
     const committed: string[] = []; let attemptedPath = plan.replacement ? file : sigPath;
     try {
       for (const member of plan.replacement ? [{ path: file, bytes }, { path: sigPath, bytes: signatureBytes }] : [{ path: sigPath, bytes: signatureBytes }]) {
@@ -149,7 +146,7 @@ function completeToolsConfigPlan(plan: ReturnType<typeof captureToolsConfigPlan>
   return { bytes: Buffer.from(bytes), digestSha256: digest, assertCurrent, publish(recorded?: (path: string) => void) {
     if (recorded !== undefined) return withToolsConfigLock(file, () => publishObserved(recorded));
     return withToolsConfigLock(file, () => {
-      plan.beforePublish?.(); plan.assertInputsCurrent?.(); assertSignatureCurrent();
+      plan.beforePublish(); plan.assertInputsCurrent?.(); assertSignatureCurrent();
       const signatureBytes = Buffer.from(toolsSignatureBytes(digest, signature));
       assertOrgPairsCurrent(plan.previous.before);
       const committed: string[] = []; let attemptedPath = plan.replacement ? file : sigPath;
@@ -213,7 +210,7 @@ function verifyToolsConfigBytes(workspace: string, explicitPath?: string, contai
     };
   }
   try {
-    const pair = contained ? captureOrgFiles([path, sigPath], workspace) : null;
+    const pair = contained || !explicitPath ? captureOrgFiles([path, sigPath], workspace) : null;
     const bytes = pair ? orgPairBytes(pair, path) : readFileSync(path);
     const signature = pair ? orgPairBytes(pair, sigPath)?.toString("utf8") : readUtf8(sigPath);
     if (bytes === null || signature === undefined) throw new Error("tools config pair changed while it was read");
@@ -307,6 +304,8 @@ export function toolsSchemaIssue(error: unknown): string | null {
   return null;
 }
 
+const parseTools = policyParser(toolsConfigSchema);
+
 export function loadVerifiedToolsConfigSnapshot(workspace: string, explicitPath?: string,
   options?: { readonly contained?: boolean }): VerifiedToolsConfigSnapshot {
   const verification = verifyToolsConfigBytes(workspace, explicitPath, options?.contained);
@@ -325,7 +324,7 @@ export function loadVerifiedToolsConfigSnapshot(workspace: string, explicitPath?
       signatureExists: true,
       reason: null,
       digestSha256: verification.digestSha256,
-      config: toolsConfigSchema.parse(YAML.parse(verification.bytes.toString("utf8")) as unknown)
+      config: parseTools(workspace, verification.bytes)
     };
   } catch (error) {
     const issue = toolsSchemaIssue(error);
@@ -339,15 +338,22 @@ export function loadVerifiedToolsConfigSnapshot(workspace: string, explicitPath?
   }
 }
 
+/** A caller that hands in a list decided what the file holds. Without one, this is a start, and the owner's file stays. */
+function startingTools(workspace: string, config: ToolsConfig | undefined, onlyIfMissing = false): Buffer {
+  const bytes = Buffer.from(YAML.stringify(toolsConfigSchema.parse(config ?? defaultToolsConfig())), "utf8");
+  if (config === undefined && !onlyIfMissing) assertStartingFile(workspace, toolsConfigPath(workspace), bytes, "amc tools sign");
+  return bytes;
+}
+
 export function initToolsConfig(workspace: string, config?: ToolsConfig): { configPath: string; sigPath: string } {
   assertOwnerMode(workspace, "tools init");
-  const bytes = Buffer.from(YAML.stringify(toolsConfigSchema.parse(config ?? defaultToolsConfig())), "utf8");
+  const bytes = startingTools(workspace, config);
   const plan = captureToolsConfigPlan(workspace, bytes, { beforePublish() { assertOwnerMode(workspace, "tools init"); } });
   return completeToolsConfigPlan(plan, signHexDigest(plan.digest, getSigningKey(workspace, "config-signature"))).publish();
 }
 export async function initToolsConfigAsync(workspace: string, config?: ToolsConfig, opts: Omit<ToolsConfigPairOptions, "explicitPath"> = {}): Promise<{ configPath: string; sigPath: string }> {
   assertOwnerMode(workspace, "tools init");
-  const bytes = Buffer.from(YAML.stringify(toolsConfigSchema.parse(config ?? defaultToolsConfig())), "utf8"), configPath = toolsConfigPath(workspace);
+  const bytes = startingTools(workspace, config, opts.onlyIfMissing), configPath = toolsConfigPath(workspace);
   const caller = opts.beforePublish, assertInputsCurrent = opts.assertInputsCurrent, onlyIfMissing = opts.onlyIfMissing === true;
   const sigPath = await publishToolsConfigAsync(workspace, configPath, bytes, onlyIfMissing, {
     beforePublish() { caller?.(); assertOwnerMode(workspace, "tools init"); }, assertInputsCurrent });
@@ -360,10 +366,6 @@ export function listAllowedTools(workspace: string): ToolDefinition[] {
 
 export function findToolDefinition(config: ToolsConfig, toolName: string): ToolDefinition | null {
   return config.tools.allowedTools.find((tool) => tool.name === toolName) ?? null;
-}
-
-function normalizePattern(pattern: string): string {
-  return pattern.replaceAll("\\", "/");
 }
 
 /**
@@ -399,16 +401,7 @@ function locationRefusal(workspace: string, resolvedPath: string, allow: string[
 
   const relativePath = relative(workspace, resolvedPath);
   const rel = relativePath ? normalize(relativePath).replace(/\\/g, "/") : "";
-  const relWithDot = rel ? (rel.startsWith(".") ? rel : `./${rel}`) : "./";
-
-  if (allow.length > 0 && !allow.some((pattern) => globToRegex(normalizePattern(pattern)).test(relWithDot))) {
-    return `path '${relWithDot}' not in allowlist`;
-  }
-  // Case-insensitive, so a deny holds against `.AMC` on a case-insensitive volume; it can only deny more.
-  if (deny.length > 0 && deny.some((pattern) => globToRegex(normalizePattern(pattern), "i").test(relWithDot))) {
-    return `path '${relWithDot}' blocked by denylist`;
-  }
-  return null;
+  return pathPatterns(allow, deny)(rel);
 }
 
 export function hostAllowedForTool(tool: ToolDefinition, hostname: string): boolean {
@@ -456,15 +449,18 @@ function argvAllowed(tool: ToolDefinition, argv: string[]): CommandVerdict {
  * listed, must cover every command found. Known inline-code argv can match an exact rule and still need approval.
  * Unknown argv cannot satisfy a command list.
  */
-function nativeShellPlanVerdict(tool: ToolDefinition, command: string): CommandVerdict {
+function nativeShellPlanVerdict(tool: ToolDefinition, command: unknown): CommandVerdict {
+  const denies = tool.deny?.argvRegexDenylist ?? [], rules = shellCommandRules(tool);
+  if (denies.length === 0 && rules === null) return { ok: true };
+  // The reader below reads only a string, so a command of any other shape would pass these checks unread.
+  if (typeof command !== "string") return { ok: false, reason: "command must be a string", kind: "required" };
   const reading = readShellCommand(command);
-  for (const source of tool.deny?.argvRegexDenylist ?? []) {
+  for (const source of denies) {
     let pattern: RegExp;
     try { pattern = new RegExp(source, "i"); } catch { continue; } // refused above, by argvAllowed
     const hit = findDeniedCommand(pattern, reading);
     if (hit) return { ok: false, reason: `a command in this line is blocked by deny pattern: ${source}; ${agentText(hit.judged)}`, kind: "deny", pattern: source };
   }
-  const rules = shellCommandRules(tool);
   if (rules === null) return { ok: true };
   if (reading.plan.status === "invalid") {
     return { ok: false, reason: `AMC could not read this shell command (${reading.unread}), so it cannot check it against the allowed commands in the signed tools config`, kind: "allowed" };
@@ -498,17 +494,11 @@ function shellCommandRules(tool: ToolDefinition): CommandRule[] | null {
  *   ../etc       "./"+globstar  none            denied  (outside the workspace)
  *   .git/hooks   "./"+globstar  none            denied  (leading dot never matches)
  *   src          "./"+globstar  none            allowed
- *   ../etc       bare globstar  a .git pattern  ALLOWED (an escape!)
- *   .git/hooks   bare globstar  a .git pattern  ALLOWED (the deny never fires)
  *
- * So there is deliberately NO deny list here. An earlier version carried
- * patterns for `.amc` and `.git`, and neither ever fired: `.amc` is refused
- * unconditionally inside `pathAllowedByPatterns`, and a `.git` pattern of the
- * globstar-slash form needs a segment before `.git` that a workspace-relative
- * path does not have. A deny list that cannot fire is the same
- * dead-config-reading-as-policy this rewrite exists to remove — worse here,
- * because widening the allow pattern to a bare globstar to "make the deny
- * work" would have opened an escape.
+ * So there is deliberately NO deny list here: the allow pattern already keeps
+ * out what one would name, and `.amc` is refused unconditionally inside
+ * `pathAllowedByPatterns`. A bare globstar reads `../etc` as a match too, so
+ * this pattern is not widened to one.
  */
 const CWD_ALLOW_PATTERNS = ["./**"];
 
@@ -531,7 +521,17 @@ export function validateToolRequest(input: {
   tool: ToolDefinition;
   args: Record<string, unknown>;
   nativeSandboxPermit?: NativeSandboxValidationPermit;
+  commandIntent?: boolean;
 }): { ok: boolean; reason?: string } {
+  const result = checkToolRequest(input);
+  if (result.ok) return { ok: true };
+  // An intent is visible outside the executor. Never quote arguments, paths or configured patterns.
+  return { ok: false, reason: input.commandIntent ? (result.publicReason ?? "The command is outside the signed tool rules") : result.reason };
+}
+
+function checkToolRequest(input: Parameters<typeof validateToolRequest>[0]): {
+  ok: boolean; reason?: string; publicReason?: string;
+} {
   if (input.tool.nativeSandbox && !nativeSandboxPermitMatches(input.nativeSandboxPermit, input.workspace, input.tool, input.args)) {
     return { ok: false, reason: "nativeSandbox requires the bound native confined shell (Bubblewrap on Linux, Seatbelt on macOS); this caller cannot enforce it" };
   }
@@ -539,6 +539,10 @@ export function validateToolRequest(input: {
   // applied a hardcoded glob list to `git.*` alone — protection three tools
   // happened to get because of how they were named.
   const cwdValue = input.args.cwd;
+  // Only a string is checked below, so any other present value is refused rather than left for a caller to coerce.
+  if (cwdValue !== undefined && cwdValue !== null && typeof cwdValue !== "string") {
+    return { ok: false, reason: "working directory must be a string" };
+  }
   if (typeof cwdValue === "string" && cwdValue.length > 0) {
     const cwdResult = pathAllowedByPatterns(
       input.workspace,
@@ -547,14 +551,15 @@ export function validateToolRequest(input: {
       []
     );
     if (!cwdResult.ok) {
-      return { ok: false, reason: `working directory not allowed: ${cwdResult.reason ?? cwdValue}` };
+      return { ok: false, publicReason: "working directory not allowed", reason: `working directory not allowed: ${cwdResult.reason ?? cwdValue}` };
     }
   }
 
   const allowPaths = input.tool.allow?.paths ?? [];
   const denyPaths = input.tool.deny?.paths ?? [];
   if (allowPaths.length > 0 || denyPaths.length > 0) {
-    const paths = argumentStrings(input.args, PATH_ARGUMENTS);
+    const paths = checkedArgumentStrings(input.args, PATH_ARGUMENTS);
+    if (!Array.isArray(paths)) return { ok: false, reason: paths.reason };
     if (paths.length === 0) {
       return { ok: false, reason: "path is required" };
     }
@@ -573,7 +578,8 @@ export function validateToolRequest(input: {
 
   const hostAllowlist = input.tool.allow?.hostAllowlist ?? [];
   if (hostAllowlist.length > 0 || input.tool.denyByDefault === true) {
-    const urls = argumentStrings(input.args, URL_ARGUMENTS);
+    const urls = checkedArgumentStrings(input.args, URL_ARGUMENTS);
+    if (!Array.isArray(urls)) return { ok: false, reason: urls.reason };
     if (urls.length === 0) {
       return { ok: false, reason: "url is required" };
     }
@@ -591,13 +597,16 @@ export function validateToolRequest(input: {
   }
 
   const verdict = commandVerdict(input.tool, input.args);
-  return verdict.ok ? { ok: true } : { ok: false, reason: verdict.reason };
+  if (!verdict.ok) return { ok: false, reason: verdict.reason, ...(verdict.kind === "binary" ? { publicReason: "binary not allowed" } : {}) };
+  const reason = commandArgumentError(input.tool.name, input.args);
+  return reason ? { ok: false, reason } : { ok: true };
 }
 
 /**
  * Why the command checks refuse a call, as a kind a report can count (HL-01): `required` (the call names no binary or
- * command), `binary` (outside `binariesAllowlist`), `deny` (a deny pattern, named), `invalid` (a deny pattern that is not
- * a regular expression refuses every call), `allowed` (outside `allow.commands`, or a line AMC cannot read).
+ * command as text: none at all, or one of another shape), `binary` (outside `binariesAllowlist`), `deny` (a deny pattern,
+ * named), `invalid` (a deny pattern that is not a regular expression refuses every call), `allowed` (outside
+ * `allow.commands`, or a line AMC cannot read).
  */
 export type CommandVerdict = { readonly ok: true }
   | { readonly ok: false; readonly reason: string; readonly kind: "required" | "binary" | "deny" | "invalid" | "allowed"; readonly pattern?: string };
@@ -606,7 +615,8 @@ export type CommandVerdict = { readonly ok: true }
 export function commandVerdict(tool: ToolDefinition, args: Record<string, unknown>): CommandVerdict {
   const binaries = tool.allow?.binariesAllowlist ?? [];
   if (binaries.length > 0) {
-    const named = argumentStrings(args, BINARY_ARGUMENTS);
+    const named = checkedArgumentStrings(args, BINARY_ARGUMENTS);
+    if (!Array.isArray(named)) return { ok: false, reason: named.reason, kind: "required" };
     if (named.length === 0) {
       return { ok: false, reason: "binary is required", kind: "required" };
     }
@@ -622,15 +632,35 @@ export function commandVerdict(tool: ToolDefinition, args: Record<string, unknow
     // Every string the call carries under a command-ish role, joined. A deny
     // pattern cares what the process is being asked to do, not whether the
     // caller spelled it as `argv: [...]` or `command: "..."`.
-    const commandText = argumentStrings(args, COMMAND_ARGUMENTS);
+    const commit = tool.name === "git.commit" ? commandInputs["git.commit"].safeParse(args) : undefined;
+    const commandText = commit?.success && commit.data.message !== undefined
+      ? commitWords(commit.data, [])
+      : checkedArgumentStrings(args, COMMAND_ARGUMENTS);
+    if (!Array.isArray(commandText)) return { ok: false, reason: commandText.reason, kind: "required" };
     if (commandText.length === 0) {
       return { ok: false, reason: "a command is required", kind: "required" };
     }
     const argvCheck = argvAllowed(tool, commandText);
     if (!argvCheck.ok) return argvCheck;
+    // Preserve existing denials and also check the text in execution order.
+    // The generic roles drop empty words and collect argv before the binary.
+    if (tool.name === "git.push" || tool.name === "git.commit" || tool.name === "git.status") {
+      const git = commandInputs[tool.name].safeParse(args);
+      if (git.success && git.data.args?.some(word => word === "")) {
+        const exact = argvAllowed(tool, git.data.args);
+        if (!exact.ok) return exact;
+      }
+    }
+    if (tool.name === "process.spawn") {
+      const spawn = commandInputs["process.spawn"].safeParse(args);
+      if (spawn.success) {
+        const exact = argvAllowed(tool, [spawn.data.binary, ...spawn.data.argv]);
+        if (!exact.ok) return exact;
+      }
+    }
   }
 
   const command = args.command;
-  if (nativeBash(tool) && typeof command === "string") return nativeShellPlanVerdict(tool, command);
-  return { ok: true };
+  if (!nativeBash(tool) || command === undefined || command === null) return { ok: true };
+  return nativeShellPlanVerdict(tool, command);
 }

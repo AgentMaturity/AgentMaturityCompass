@@ -1,10 +1,11 @@
+import { houseChanged } from "../org/houseEvents.js";
 import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, renameSync, rmSync, type Stats } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
-import { buildSkillCatalog } from "../skills/skillCatalog.js";
-import { skillTreeDigest } from "../skills/skillTree.js";
-import { markSkills } from "../skills/skillTrustStore.js";
+import { buildSkillCatalog, judgeSkillFile } from "../skills/skillCatalog.js";
+import { readSkillFolder, skillTreeDigest } from "../skills/skillTree.js";
+import { markSkills, readSkillTrust, realSkillPath } from "../skills/skillTrustStore.js";
 import { ensureContainedDir, readContainedOrNull, writeContained } from "../utils/containedFs.js";
 
 const lstatOrNull = (path: string): Stats | null => lstatSync(path, { throwIfNoEntry: false }) ?? null;
@@ -52,42 +53,78 @@ export function copyTree(from: string, home: string, toRel: string): void {
 }
 
 type SkillLine = ConfigImportReport["skills"][number];
-const SKILL_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
+
+/** What stops AMC's home from taking any copy, in words; null when nothing does. */
+export function homeRefusal(home: string): string | null {
+  for (const inner of ["skills", "state"]) {
+    const stat = lstatOrNull(join(home, inner));
+    if (stat !== null && !stat.isDirectory()) return `${join(home, inner)} is a link or not a folder`;
+  }
+  return readSkillTrust({ amcHome: home }) === "corrupt" ? "AMC's record of the skills you reviewed cannot be read" : null;
+}
+
+/** What stops this folder from becoming a skill a person can review, in words; null when nothing does. It only reads. */
+function folderRefusal(from: string, name: string): string | null {
+  if (lstatOrNull(join(from, "SKILL.md"))?.isFile() !== true) return "it has no SKILL.md";
+  const read = readSkillFolder(from);
+  if ("problem" in read) return read.problem;
+  const text = read.files.find(file => file.path === "SKILL.md");
+  if (text === undefined) return "it has no SKILL.md";
+  const judged = judgeSkillFile(name, "skill", join(from, "SKILL.md"), text.bytes);
+  return "reason" in judged ? judged.reason : null;
+}
 
 /**
- * Review L5: each skill is copied into a fresh folder under `<AMC home>/state`, checked there as a skill, and renamed
- * into `<AMC home>/skills/<name>` only when all of it copied; anything else leaves no partial copy. A linked or broken
- * skill is refused and reported on its own; the others go on.
+ * Review L5: a skill is written into a fresh folder under `<AMC home>/state` (`fill` gets its path in the home), and
+ * renamed into `<AMC home>/skills/<name>` only when all of it is there; anything else leaves no partial copy.
  */
-function copyOne(from: string, name: string, home: string): SkillLine {
-  const to = join(home, "skills", name);
-  const tempRel = `state/import-${randomBytes(6).toString("hex")}`, temp = join(home, tempRel);
+export function placeSkill<T>(home: string, name: string, fill: (rel: string) => T): T {
+  const to = join(home, "skills", name), tempRel = `state/import-${randomBytes(6).toString("hex")}`, temp = join(home, tempRel);
   try {
-    markSkills([to], { origin: "imported", from }); // marked first, so a skill that reaches its place is never unmarked
-    copyTree(from, home, `${tempRel}/${name}`);
-    const parsed = buildSkillCatalog([temp], undefined, { commands: false });
-    if (parsed.skills.length !== 1) throw new Error(parsed.problems[0]?.reason ?? "not a readable skill");
+    const filled = fill(`${tempRel}/${name}`);
     ensureContainedDir(home, "skills");
     if (lstatOrNull(to) !== null) throw new Error("a skill of that name appeared in AMC's home meanwhile");
     renameSync(join(temp, name), to);
-    return { name, from, to, action: "copied", treeSha256: skillTreeDigest({ directory: to, digest: parsed.skills[0]!.digest, sourcePath: join(to, "SKILL.md") }) };
-  } catch (error) {
-    return { name, from, to, action: "refused", reason: error instanceof Error ? error.message : String(error) };
+    houseChanged(home, "SKILLS_CHANGED");
+    return filled;
   } finally {
     rmSync(temp, { recursive: true, force: true }); // only this import's own temporary folder
   }
 }
 
+/** One skill, checked as a skill before it reaches its place. A linked or broken one is refused and reported on its own; the others go on. */
+function copyOne(from: string, name: string, home: string): SkillLine {
+  const to = join(home, "skills", name);
+  try {
+    markSkills([to], { origin: "imported", from }); // marked first, so a skill that reaches its place is never unmarked
+    const digest = placeSkill(home, name, rel => {
+      copyTree(from, home, rel);
+      const parsed = buildSkillCatalog([join(home, dirname(rel))], undefined, { commands: false });
+      if (parsed.skills.length !== 1) throw new Error(parsed.problems[0]?.reason ?? "not a readable skill");
+      return parsed.skills[0]!.digest;
+    });
+    return { name, from, to, action: "copied", treeSha256: skillTreeDigest({ directory: to, digest, sourcePath: join(to, "SKILL.md") }) };
+  } catch (error) {
+    return { name, from, to, action: "refused", reason: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** One skill folder. The report and the copy refuse the same things for the same reasons: both ask here first. */
+export function importSkillFolder(path: string, write: boolean): SkillLine {
+  // Both homes by their real path, so one reached through a link works too. A link at the skill itself or inside it is refused.
+  const from = join(realSkillPath(dirname(path)), basename(path));
+  const home = realSkillPath(resolveAmcHome()), name = basename(from), to = join(home, "skills", name);
+  if (lstatOrNull(from)?.isDirectory() !== true) return { name, from, to: "", action: "refused", reason: "a link or not a folder" };
+  if (lstatOrNull(to) !== null) return { name, from, to, action: "exists", reason: "a skill of that name is already in AMC's home; nothing was replaced" };
+  const reason = homeRefusal(home) ?? folderRefusal(from, name);
+  if (reason !== null) return { name, from, to: "", action: "refused", reason };
+  return write ? copyOne(from, name, home) : { name, from, to, action: "would-copy" };
+}
+
 function importSkills(source: string, write: boolean): ConfigImportReport["skills"] {
-  const home = resolveAmcHome(), root = join(source, "skills");
+  const root = join(source, "skills");
   if (lstatOrNull(root)?.isDirectory() !== true) return lstatOrNull(root) === null ? [] : [{ name: "skills", from: root, to: "", action: "refused", reason: "the skills folder is a link or not a folder" }];
-  return readdirSync(root).sort().map((name): SkillLine => {
-    const from = join(root, name), to = join(home, "skills", name), stat = lstatOrNull(from);
-    if (stat === null || stat.isSymbolicLink() || !stat.isDirectory()) return { name, from, to: "", action: "refused", reason: "a link or not a folder" };
-    if (!SKILL_NAME.test(name) || lstatOrNull(join(from, "SKILL.md"))?.isFile() !== true) return { name, from, to: "", action: "refused", reason: "no SKILL.md, or not a skill name" };
-    if (lstatOrNull(to) !== null) return { name, from, to, action: "exists", reason: "a skill of that name is already in AMC's home; nothing was replaced" };
-    return write ? copyOne(from, name, home) : { name, from, to, action: "would-copy" };
-  });
+  return readdirSync(root).sort().map(name => importSkillFolder(join(root, name), write));
 }
 
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").slice(0, 256) : [];
@@ -107,6 +144,7 @@ function readSettings(source: string): { settings: ConfigImportReport["settings"
     const allow = strings(permissions.allow);
     if (allow.length > 0) settings.push({ file, finding: `${allow.length} allow rule(s) reported and NOT applied: AMC never loosens its policy from another tool's settings` });
     deny.push(...strings(permissions.deny));
+    if (strings(permissions.deny).length + strings(permissions.ask).length > 0) settings.push({ file, finding: `deny and ask rules can come along, each after your yes: amc rules bring ${join(source, file)}` });
     for (const key of ["hooks", "mcpServers", "env", "model", "apiKeyHelper"]) {
       if (parsed[key] !== undefined) settings.push({ file, finding: `${key}: no equivalent applied (set it up in AMC directly if you want it)` });
     }

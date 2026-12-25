@@ -1,0 +1,14 @@
+.switch-dialog { width: min(620px, calc(94vw / var(--z))); }
+.switch-dialog .pop-in { width: 100%; }
+.switch-on, .switch-paper { overflow-wrap: anywhere; }
+.switch-on .pill, .switch-on summary, .switch-choice { min-height: 44px; }
+.switch-on .pill[aria-pressed=true] { border-color: var(--ink); background: var(--ink); color: var(--ground); }
+.switch-on .pills, .switch-on details, .switch-row, .switch-on .m-field { margin-top: 12px; }
+.switch-on .m-field, .switch-row { display: block; }
+.switch-row { padding-block: 8px; border-bottom: 1px solid var(--line-2); }
+.switch-choice { display: flex; gap: 12px; align-items: center; cursor: pointer; }
+.switch-choice input { width: 20px; height: 20px; flex: none; accent-color: var(--ink); }
+.switch-paper { padding: 18px; margin-block: 16px; }
+.switch-paper ul { padding-inline-start: 20px; }
+.switch-paper li { margin-block: 6px; }
+.switch-on .actions { flex-wrap: wrap; }

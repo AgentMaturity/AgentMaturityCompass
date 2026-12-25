@@ -25,7 +25,8 @@ import { actionPolicySchema, DEFAULT_RUN_INTEGRITY_AT_LEAST, type ActionPolicy }
 import { controlNoteFields } from "../../governor/controlNote.js";
 import { withControlFileLock } from "../../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../../mode/mode.js";
-import { loadOpsPolicy, opsPolicyPath, opsPolicySchema, signOpsPolicy, verifyOpsPolicySignature } from "../../ops/policy.js";
+import { loadOpsPolicy, opsPolicyPath, opsPolicySchema, signOpsPolicy, verifyOpsPolicySignature, type OpsPolicy } from "../../ops/policy.js";
+import { commandListWeakenings, withoutCommandLists } from "../../rules/commandLists.js";
 import {
   defaultRuntimeFirewallPolicy,
   loadRuntimeFirewallPolicy,
@@ -38,6 +39,7 @@ import { toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "../../
 import { pathExists, writeFileAtomic } from "../../utils/fs.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
+import { DEFAULT_MAX_PROCESSES } from "../../sandbox/processCap.js";
 import { visitProfileFacts } from "./operatingProfileConsistency.js";
 import { OPERATING_PROFILE_DIR } from "./operatingProfileEmit.js";
 import { loadSignedOperatingProfile } from "./operatingProfileSignature.js";
@@ -92,7 +94,7 @@ export type Rule =
   | { kind: "floor"; absent: number }
   | { kind: "ceiling"; absent: number }
   | { kind: "trueIsWeaker" | "falseIsWeaker" | "addedIsWeaker" | "removedIsWeaker" }
-  | { kind: "order"; weakestFirst: readonly string[] };
+  | { kind: "order"; weakestFirst: readonly string[]; /** Without it a missing value counts as the strictest. */ absentIsWeakest?: true };
 export type Rules = ReadonlyArray<readonly [RegExp, Rule]>;
 
 const FLOOR: Rule = { kind: "floor", absent: -Infinity }; // a minimum; lower or removed is weaker
@@ -112,7 +114,7 @@ const APPROVAL_RULES: Rules = [
   [/^defaults\.simulateAlwaysAllowed$/, TRUE_WEAKER],
   [/\.requiredApprovals$/, FLOOR],
   [/\.requireDistinctUsers$/, FALSE_WEAKER],
-  [/\.rolesAllowed$/, ADDED_WEAKER],
+  [/\.(rolesAllowed|ownYesFor)$/, ADDED_WEAKER],
   [/\.ttlMinutes$/, CEILING],
   ...ASSURANCE_RULES
 ];
@@ -126,8 +128,18 @@ const TOOLS_RULES: Rules = [
   [/^allowedTools\[[^\]]+\]$/, ADDED_WEAKER],
   [/\]\.allow\.\w+$/, ADDED_WEAKER],
   [/\]\.deny\.\w+$/, REMOVED_WEAKER],
+  [/\]\.nativeSandbox\.hiddenNames$/, REMOVED_WEAKER],
+  [/\]\.nativeSandbox\.egress(\.allowHosts)?$/, ADDED_WEAKER],
+  [/\]\.nativeSandbox\.localServers(\.reach)?$/, ADDED_WEAKER],
+  [/\]\.folders$/, ADDED_WEAKER],
+  [/\]\.questions\.skip$/, ADDED_WEAKER],
+  [/\]\.questions\.always$/, REMOVED_WEAKER],
   [/\]\.maxBytes$/, CEILING],
   [/\]\.(requireExecTicket|denyByDefault)$/, FALSE_WEAKER],
+  [/\]\.nativeSandbox\.(homeReading|times|sitesAfterWeb)$/, REMOVED_WEAKER],
+  [/\]\.nativeSandbox\.afterWeb$/, ADDED_WEAKER],
+  [/\]\.nativeSandbox\.times\.\w+$/, CEILING],
+  [/\]\.nativeSandbox\.maxProcesses$/, { kind: "ceiling", absent: DEFAULT_MAX_PROCESSES }],
   [/^contentGuard$/, REMOVED_WEAKER], // HL-06: a profile that drops the write-content guard weakens; one that adds it does not
   // HL-09: dropping checks, the watch block or a watch entry weakens (an edited check reads as one dropped); adding does not.
   [/^afterEdits(\.checks|\.watch(\.(paths|tests))?)?$/, REMOVED_WEAKER],
@@ -145,11 +157,18 @@ const ACTION_RULES: Rules = [
 ];
 const OPS_RULES: Rules = [
   [/^retention\.(prunePayloadsAfterDays|keepArchiveSegmentsDays)$/, FLOOR],
+  [/^retention\.privateChats$/, TRUE_WEAKER], // it only closes private chats, so false is the stricter value
   [/^retention\.pruneGuardEventsAfterDays$/, { kind: "floor", absent: Infinity }], // absent: never pruned
-  [/^(encryption\.(blobEncryptionEnabled|reencryptOnRotate)|backups\.requireEncryptedBackups)$/, FALSE_WEAKER],
+  [/^(onlyAis|encryption\.(blobEncryptionEnabled|reencryptOnRotate)|backups\.requireEncryptedBackups)$/, FALSE_WEAKER],
   [/^(encryption\.keyRotationDays|backups\.maxBackupAgeDaysWarning)$/, CEILING],
+  [/^startSettings$/, { kind: "ignore" }], // a suggestion for the look and the habits of a person, never a control
   [/^backups\.excludePaths$/, ADDED_WEAKER],
-  [/^backups\.includePaths$/, REMOVED_WEAKER]
+  [/^backups\.includePaths$/, REMOVED_WEAKER],
+  // Tidying up deletes what is older or bigger.
+  [/^maintenance\.(rotateLogsDays|maxLogFileMb|pruneConsoleSnapshotsDays|pruneTransformSnapshotsDays)$/, FLOOR],
+  [/^ais\.highestThinking$/, { kind: "order", weakestFirst: ["any", "xhigh", "high", "medium", "low"], absentIsWeakest: true }],
+  [/^ais\.fastWay$/, { kind: "order", weakestFirst: ["true", "false"], absentIsWeakest: true }],
+  [/^ais$/, REMOVED_WEAKER]
 ];
 const FIREWALL_RULES: Rules = [
   [/^(updatedAt|schemaVersion)$/, { kind: "ignore" }],
@@ -196,7 +215,7 @@ export function weakenings(config: string, rules: Rules, before: unknown, after:
     case "falseIsWeaker":
       return before === true && after !== true ? weaker : [];
     case "order": {
-      const rank = (value: unknown): number => (value === undefined ? rule.weakestFirst.length - 1 : rule.weakestFirst.indexOf(String(value)));
+      const rank = (value: unknown): number => (value === undefined ? rule.absentIsWeakest ? 0 : rule.weakestFirst.length - 1 : rule.weakestFirst.indexOf(String(value)));
       return rank(after) < rank(before) ? weaker : [];
     }
     case "addedIsWeaker":
@@ -236,7 +255,7 @@ const toolKey = (tool: ToolDefinition): string => (tool.context?.kind === "mcp" 
  */
 const withoutNotes = <T extends object>(control: T): T =>
   Object.fromEntries(Object.entries(control).filter(([field]) => !(field in controlNoteFields))) as T;
-const keyedTools = (config: ToolsConfig) => ({ ...config.tools, allowedTools: keyed(config.tools.allowedTools.map(withoutNotes), toolKey) });
+const keyedTools = (config: ToolsConfig) => ({ ...config.tools, allowedTools: keyed(config.tools.allowedTools.map((tool) => withoutCommandLists(withoutNotes(tool))), toolKey) });
 const keyedActions = (policy: ActionPolicy) => ({ ...policy, actions: keyed(policy.actions.map(withoutNotes), (rule) => rule.actionClass) });
 
 /** Effective rule per action class (a missing class falls back to the default rule), plus every removed rule. */
@@ -251,6 +270,15 @@ function approvalWeakenings(current: ApprovalPolicy, next: ApprovalPolicy): stri
   return [...removed, ...weakenings("approvalPolicy", APPROVAL_RULES, effective(current), effective(next))];
 }
 
+/** What one signed config loses from one version to the next, by the rules that activation applies. */
+export const configWeakenings = {
+  approvalPolicy: approvalWeakenings,
+  firewall: (before: RuntimeFirewallPolicy, after: RuntimeFirewallPolicy): string[] => weakenings("firewall", FIREWALL_RULES, before, after),
+  tools: (before: ToolsConfig, after: ToolsConfig): string[] => [...weakenings("tools", TOOLS_RULES, keyedTools(before), keyedTools(after)), ...commandListWeakenings(before, after)],
+  actionPolicy: (before: ActionPolicy, after: ActionPolicy): string[] => weakenings("actionPolicy", ACTION_RULES, keyedActions(before), keyedActions(after)),
+  opsPolicy: (before: OpsPolicy, after: OpsPolicy): string[] => weakenings("opsPolicy", OPS_RULES, before.opsPolicy, after.opsPolicy)
+} as const;
+
 /**
  * Every weakening from one set of proposed signed-config fragments to another, by the rules activation applies to the
  * live configs (P1-10 compares a new control plan's fragments with the previous plan's). Agents compared by id.
@@ -259,19 +287,19 @@ export function fragmentWeakenings(before: OperatingProfile["proposedSignedConfi
   const parse = (f: OperatingProfile["proposedSignedConfigs"]) => ({
     approval: approvalPolicySchema.parse(f.approvalPolicy),
     budgets: budgetsSchema.parse(f.budgets).budgets.perAgent,
-    tools: keyedTools(toolsConfigSchema.parse(f.tools)),
-    action: keyedActions(actionPolicySchema.parse(f.actionPolicy)),
-    ops: opsPolicySchema.parse(f.opsPolicy).opsPolicy,
+    tools: toolsConfigSchema.parse(f.tools),
+    action: actionPolicySchema.parse(f.actionPolicy),
+    ops: opsPolicySchema.parse(f.opsPolicy),
     firewall: firewallFragmentSchema.parse(f.firewall)
   });
   const [a, b] = [parse(before), parse(after)];
   const agents = [...new Set([...Object.keys(a.budgets), ...Object.keys(b.budgets)])].sort();
   return [
-    ...approvalWeakenings(a.approval, b.approval),
+    ...configWeakenings.approvalPolicy(a.approval, b.approval),
     ...agents.flatMap((id) => weakenings(`budgets[${id}]`, BUDGET_RULES, a.budgets[id], b.budgets[id])),
-    ...weakenings("tools", TOOLS_RULES, a.tools, b.tools),
-    ...weakenings("actionPolicy", ACTION_RULES, a.action, b.action),
-    ...weakenings("opsPolicy", OPS_RULES, a.ops, b.ops),
+    ...configWeakenings.tools(a.tools, b.tools),
+    ...configWeakenings.actionPolicy(a.action, b.action),
+    ...configWeakenings.opsPolicy(a.ops, b.ops),
     ...weakenings("firewall", FIREWALL_RULES, a.firewall, b.firewall)
   ];
 }
@@ -340,11 +368,11 @@ function planActivation(workspace: string, profile: OperatingProfile, agentId: s
   // An agent with no entry in a signed budgets file has no limits, so any entry narrows it.
   const currentAgentBudget = currentBudgets?.budgets.perAgent[agentId];
   const widenings = [
-    ...approvalWeakenings(currentApproval, approval),
+    ...configWeakenings.approvalPolicy(currentApproval, approval),
     ...(currentBudgets ? (currentAgentBudget ? weakenings("budgets", BUDGET_RULES, currentAgentBudget, agentBudget) : []) : [failsClosed("budgets")]),
-    ...(currentTools ? weakenings("tools", TOOLS_RULES, keyedTools(currentTools), keyedTools(tools)) : [failsClosed("tools")]),
-    ...(currentAction ? weakenings("actionPolicy", ACTION_RULES, keyedActions(currentAction), keyedActions(action)) : [failsClosed("actionPolicy")]),
-    ...weakenings("opsPolicy", OPS_RULES, currentOps.opsPolicy, ops.opsPolicy),
+    ...(currentTools ? configWeakenings.tools(currentTools, tools) : [failsClosed("tools")]),
+    ...(currentAction ? configWeakenings.actionPolicy(currentAction, action) : [failsClosed("actionPolicy")]),
+    ...configWeakenings.opsPolicy(currentOps, ops),
     ...(currentFirewallPolicy ? weakenings("firewall", FIREWALL_RULES, currentFirewallPolicy, firewall) : [failsClosed("firewall")])
   ];
 
@@ -367,7 +395,7 @@ function planActivation(workspace: string, profile: OperatingProfile, agentId: s
       config: "firewall",
       path: runtimeFirewallPolicyPath(workspace),
       bytes: null,
-      write: () => writeRuntimeFirewallPolicy({ workspace, mode: firewall.mode, failClosedOnMissingPolicy: firewall.failClosedOnMissingPolicy }).signaturePath
+      write: () => writeRuntimeFirewallPolicy({ workspace, usualLevels: true, mode: firewall.mode, failClosedOnMissingPolicy: firewall.failClosedOnMissingPolicy }).signaturePath
     }
   ];
   return { planned, widenings, notesDropped: notesDropped(currentTools, currentAction) };

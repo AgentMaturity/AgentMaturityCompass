@@ -11,10 +11,14 @@
  * short names (event, source, trigger, model, tool name) are kept only when they are plain tokens of at most 40
  * characters. The agent is always the lease's own; rows are SELF_REPORTED and set no trust tier, label or decision.
  */
+import { SESSION_HOOK_ROUTE } from "./leasedHookPaths.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { codexSessionSha256 } from "../adapters/codex/codexIdentity.js";
 import { CLAUDE_OBSERVE_SESSION_HOOKS, claudeSessionSha256 } from "../adapters/hookProviders/claudeCode.js";
 import { openLedger } from "../ledger/ledger.js";
+import { leaseRunIdentity, type LeaseRunIdentity } from "../leases/leaseRunIdentity.js";
+import type { LeaseCarrier } from "../leases/leaseCarriers.js";
+import type { LeasePayload } from "../leases/leaseSchema.js";
 import { isLoopback, readCapped } from "../standards/acs/acsGuardianHttp.js";
 import { writeControlJson } from "../utils/controlHttpResponses.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -73,7 +77,7 @@ function readSession(provider: SessionProvider, rawInput: string): { read: Json;
  * Record one session hook report as the provider's own word, under the lease's agent. Signed and verified as written,
  * through the same latch and intake caps as tool observations (leasedObservation.ts): over a cap it throws 429, latched 503.
  */
-export function recordSessionEvent(input: { workspace: string; agentId: string; provider: SessionProvider; rawInput: string; leaseId: string | null; now?: number }):
+export function recordSessionEvent(input: { workspace: string; agentId: string; provider: SessionProvider; rawInput: string; leaseId: string | null; runIdentity?: LeaseRunIdentity; now?: number }):
   { eventId: string; event: string } {
   const now = input.now ?? Date.now();
   const { read, sessionId } = readSession(input.provider, input.rawInput);
@@ -83,7 +87,8 @@ export function recordSessionEvent(input: { workspace: string; agentId: string; 
     const ledger = openLedger(input.workspace);
     try {
       const { eventId } = appendVerified(ledger, { id: observationId(input.provider === "codex" ? "cxsess" : "ccsess", [input.agentId, undefined], now), now, body,
-        meta: { auditType: "HOOK_SESSION_EVENT", sessionEventSchemaVersion: 1, trustTier: "SELF_REPORTED", contentTier: "SELF_REPORTED", ...body, leaseId: input.leaseId },
+        meta: { auditType: "HOOK_SESSION_EVENT", sessionEventSchemaVersion: 1, trustTier: "SELF_REPORTED", contentTier: "SELF_REPORTED", ...body, leaseId: input.leaseId,
+          ...(input.runIdentity ? { runIdentity: input.runIdentity } : {}) },
         receipt: { kind: "work_accepted", providerId: `hook-session:${input.provider}` } });
       return { eventId, event: String(read.event) };
     } finally {
@@ -92,8 +97,14 @@ export function recordSessionEvent(input: { workspace: string; agentId: string; 
   });
 }
 
-const SESSION_HOOK_ROUTE = "/hooks/session/v1";
-export const SESSION_HOOK_PATH = `/bridge${SESSION_HOOK_ROUTE}`;
+/** Bind every HTTP session observation to the same lease used for admission and rate limits. */
+export function recordLeasedSessionEvent(workspace: string, provider: SessionProvider, rawInput: string,
+  lease: LeasePayload, carrier: LeaseCarrier | null | undefined) {
+  return recordSessionEvent({ workspace, agentId: lease.agentId, provider, rawInput, leaseId: lease.leaseId,
+    runIdentity: leaseRunIdentity(workspace, lease, carrier ?? null) });
+}
+
+export { SESSION_HOOK_PATH } from "./leasedHookPaths.js";
 const refuse = (res: ServerResponse, status: number, error: string): true => {
   writeControlJson(res, status, { ok: false, error });
   return true;
@@ -106,7 +117,8 @@ export async function handleSessionHookHttp(options: { workspace: string; req: I
   if (!isLoopback(req.socket.remoteAddress)) return refuse(res, 403, "the session observation route accepts loopback requests only");
   const auth = verifyBridgeLease({ workspace, requestUrl: options.url, headers: req.headers, routePath: SESSION_HOOK_ROUTE, requiredScope: "hook:observe" });
   if (!auth.ok || !auth.payload) return refuse(res, 401, "unauthorized");
-  const provider = req.headers["x-amc-hook-provider"] === "codex" ? "codex" : "claude-code";
+  const provider = req.headers["x-amc-hook-provider"] ?? "claude-code";
+  if (provider !== "codex" && provider !== "claude-code") return refuse(res, 400, "unsupported session provider");
   try {
     const limit = consumeObservedHookRateLimit({ workspace, leaseId: auth.payload.leaseId, authenticatedAgentId: auth.payload.agentId,
       maxRequestsPerMinute: auth.payload.maxRequestsPerMinute, routePath: SESSION_HOOK_ROUTE });
@@ -116,7 +128,7 @@ export async function handleSessionHookHttp(options: { workspace: string; req: I
     }
     const rawInput = await readCapped(req, MAX_SESSION_EVENT_BYTES);
     if (rawInput === null) return refuse(res, 413, "session hook payload exceeds 256 KiB");
-    const recorded = recordSessionEvent({ workspace, agentId: auth.payload.agentId, provider, rawInput, leaseId: auth.payload.leaseId });
+    const recorded = recordLeasedSessionEvent(workspace, provider, rawInput, auth.payload, auth.leaseCarrier);
     writeControlJson(res, 201, { ok: true, observed: true, claim: "self-reported", ...recorded });
   } catch (error) {
     if (error instanceof HookControlError) return refuse(res, error.statusCode, error.message);

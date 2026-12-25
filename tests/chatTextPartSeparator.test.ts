@@ -47,7 +47,7 @@ describe("chat encoders separate a user message's text parts (smoke M-1)", () =>
 
   test("new sessions pin the separating versions, and every version stays registered for replay", () => {
     expect(openaiAdapter.encoderVersion).toBe(6);
-    expect(deepseekAdapter.encoderVersion).toBe(2);
+    expect(deepseekAdapter.encoderVersion).toBe(3);
     for (const [id, version] of [["openai-chat", 4], ["openai-chat", 5], ["openai-chat", 6], ["openai-chat", 7],
       ["deepseek-chat", 1], ["deepseek-chat", 2]] as const) {
       expect(DEFAULT_REQUEST_ENCODERS.get(id, version)?.version).toBe(version);

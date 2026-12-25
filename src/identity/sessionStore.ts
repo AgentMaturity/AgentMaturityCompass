@@ -5,6 +5,7 @@ import {
   revokeHostSessionRow,
   touchHostSession
 } from "../workspaces/hostDb.js";
+import { currentHostProof } from "../workspaces/hostOwner.js";
 import { issueIdentitySessionToken, verifyIdentitySessionToken, type IdentitySessionPayload } from "./session.js";
 
 export interface ActiveIdentitySession {
@@ -24,6 +25,7 @@ export function createIdentitySession(params: {
   userId: string;
   authType: "LOCAL" | "OIDC" | "SAML" | "SCIM";
   providerId?: string | null;
+  ownerGeneration?: string;
   ttlMinutes: number;
 }): { token: string; payload: IdentitySessionPayload } {
   const issued = issueIdentitySessionToken({
@@ -31,6 +33,7 @@ export function createIdentitySession(params: {
     userId: params.userId,
     authType: params.authType,
     providerId: params.providerId ?? null,
+    ownerGeneration: params.ownerGeneration,
     ttlMinutes: params.ttlMinutes
   });
   createHostSessionRow({
@@ -68,6 +71,10 @@ export function resolveIdentitySession(params: {
   if (!row || row.revoked) {
     return { ok: false, session: null, error: "session revoked" };
   }
+  const payload = verified.payload;
+  if (row.userId !== payload.userId || row.authType !== payload.authType || row.providerId !== payload.providerId ||
+      row.csrfToken !== payload.csrfToken || row.issuedTs !== payload.issuedTs || row.expTs !== payload.expTs)
+    return { ok: false, session: null, error: "session identity changed" };
   if (Date.now() > row.expTs) {
     return { ok: false, session: null, error: "session expired" };
   }
@@ -78,6 +85,8 @@ export function resolveIdentitySession(params: {
   if (user.disabled) {
     return { ok: false, session: null, error: "user disabled" };
   }
+  if (payload.authType === "LOCAL" && !currentHostProof(params.hostDir, user, payload.ownerGeneration))
+    return { ok: false, session: null, error: "sign in with your authenticator" };
   touchHostSession(params.hostDir, row.sessionId);
   return {
     ok: true,

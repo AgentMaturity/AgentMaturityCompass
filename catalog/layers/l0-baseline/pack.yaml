@@ -1,12 +1,12 @@
 # Layer 0 Agent Control Baseline v0.1 (P1-14): every control is experimental, agent-drafted and not independently
 # reviewed. Expert sign-off waits for D-08 (docs/catalog/review-packets/).
 id: amc.l0.baseline
-version: 0.1.0
+version: 0.1.1
 layer: 0
 title: Layer 0 Agent Control Baseline
 stations: [education, environment, health, wealth, technology, mobility, governance]
 jurisdictions: []
-compilerCompat: ^0.1.0
+compilerCompat: 1.2.0 || 2.0.0
 publisher: AgentMaturity (agent-maturity-compass)
 maintainers:
   - { name: Sid, role: maintainer }

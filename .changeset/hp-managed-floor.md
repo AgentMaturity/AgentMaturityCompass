@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-Organisation floor (HP-22). An administrator can install a signed policy in a root-owned system folder
+Organisation floor. An administrator can install a signed policy in a root-owned system folder
 (`/Library/Application Support/AMC/managed/` on macOS, `/etc/amc/managed/` on Linux; none on Windows) that every
 workspace on the machine must stay inside. It can only refuse: tools denied or allowed by their built-in identity,
 action classes that may not run for real, classes that need a person's approval (an execution ticket or
@@ -14,4 +14,4 @@ action while reading commands keep working. Each effective-policy receipt record
 `amc agent-loop verify` prints it. New commands: `amc managed show`, `amc managed verify`, `amc managed sign`. With no
 floor installed nothing changes. See docs/MANAGED_POLICY.md.
 
-freeze-exception: SH-TRUST — amc managed show, verify and sign, the read, check and sign commands for the organisation floor built under HP-22 of the harness-papers plan; there is no install command
+freeze-exception: SH-TRUST - amc managed show, verify and sign, the read, check and sign commands for the organisation floor

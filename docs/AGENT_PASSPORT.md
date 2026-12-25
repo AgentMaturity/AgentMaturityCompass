@@ -1,13 +1,13 @@
 # Agent Passport
 
-Agent Passport (`.amcpass`) is a signed, privacy-safe summary of an agent's or workspace's latest AMC results that you can hand to someone else. They can check it offline, with AMC (`amc passport verify`) or without it (the standalone verifier `amc-verify`, docs/STANDALONE_VERIFIER.md), against a key they pinned themselves.
+An Agent Passport (`.amcpass`) summarizes the latest results for an agent or workspace. Treat the file as private. It can include internal model names, tool names, identifiers and configuration paths. Review it before sharing. For a smaller public summary, see [Signed A2A discovery](A2A_DISCOVERY.md). They can check it offline, with AMC (`amc passport verify`) or without it (the standalone verifier `amc-verify`, docs/STANDALONE_VERIFIER.md), against a key they pinned themselves.
 
 Every passport is **self-issued**: the workspace signs it, with its own key and its own clock, about its own agent. The signature shows who wrote it and that it is unchanged, not that its figures are true. Nobody outside the workspace checked them.
 
 It is designed for continuous recurrence and unified clarity:
 - generated from current signed AMC checkpoints
 - anchored to transparency and Merkle proof bindings
-- safe for ecosystem comparison without sharing prompts, logs, or PII
+- designed for comparison without attaching raw transcripts or logs
 
 ## What It Is
 
@@ -42,7 +42,7 @@ The status is the issuing workspace's own check, made when the passport was crea
 
 Reasons are deterministic template IDs (no free-form claims).
 
-A trust signal that nothing measured is `null`, never 0: `trust.integrityIndex` without a trusted run, `trust.correlationRatio` when the run's window carried no receipted trace, and `trust.evidenceCoverage` when neither a run nor a signed forecast measured the evidence mix (a forecast built from no runs measured none). A gate with a minimum above 0 then adds `GATE_FAIL_INTEGRITY_NOT_MEASURED` or `GATE_FAIL_CORRELATION_NOT_MEASURED` instead of a low-value reason.
+A trust signal that nothing measured is `null`, never 0: `trust.integrityIndex` without a trusted run or when that run accepted no evidence, `trust.correlationRatio` when the run's window carried no receipted trace, and `trust.evidenceCoverage` when neither a run nor a signed forecast measured the evidence mix (a run that accepted no evidence measured none, and neither did a forecast built only from such runs). A gate with a minimum above 0 then adds `GATE_FAIL_INTEGRITY_NOT_MEASURED` or `GATE_FAIL_CORRELATION_NOT_MEASURED` instead of a low-value reason.
 
 ## Who issued it, when, and on what evidence
 
@@ -76,7 +76,7 @@ On this machine, `amc passport verify` reads the signed list; a list that does n
 amc passport init
 amc passport verify-policy
 amc passport policy print
-amc passport policy apply --file .amc/passport/policy.yaml --reason "policy update"
+amc passport policy apply --file .amc/passport/policy.yaml
 
 amc passport create --scope agent --id <agentId> --out ./agent.amcpass
 amc passport verify ./agent.amcpass --pubkey <recorded-auditor.pub>

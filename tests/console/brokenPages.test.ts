@@ -6,13 +6,15 @@
  */
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { roleGateNoteText } from "../../src/console/assets/api.js";
 import { renderScoreGauge } from "../../src/console/assets/components/scoreGauge.js";
 import { loginCardHtml } from "../../src/console/assets/loginView.js";
 import { plainCodeHtml } from "../../src/console/assets/plainError.js";
 import * as dailyView from "../../src/console/assets/dailyView.js";
 import { emptyState, moreInfo } from "../../src/console/assets/pageKit.js";
+import { awaitingEvidence, notYetScoredReason, confirmedAssessment } from "../../src/console/assets/firstScore.js";
+import { liveRunCounts, liveRunEmptyHtml, liveRunNoteHtml, sessionsCountPath } from "../../src/console/assets/liveRunCounts.js";
 
 const app = readFileSync("src/console/assets/app.js", "utf8");
 const bodyOf = (source: string, signature: string): string => {
@@ -72,15 +74,15 @@ describe("one run state across Agent, Drift and Work Orders", () => {
   });
 
   test("Agent shows neither the file's own status nor its seal sentence when Studio's seal check fails", async () => {
-    const root = { innerHTML: "" };
+    const root = { innerHTML: "", querySelector: () => null };
     let bars = 0;
     const report = { status: "VALID", integrityIndex: 0.99, trustLabel: "HIGH TRUST", evidenceCoverage: 0.9,
       layerScores: [{ avgFinalLevel: 3.25 }, { avgFinalLevel: 2.75 }],
       evidenceReadiness: { status: "READY", claimEligible: true, claimBoundary: "The artifact seal is valid, but no accepted evidence supports the score." } };
     const latestRun = { runId: "run-1", ts: 0, status: "VALID", trustLabel: "HIGH TRUST", claimEligible: true, sealVerified: false };
-    const agent = vm.createContext({ ...dailyView, emptyState, moreInfo, htmlEscape: escape, plainCodeHtml, root, currentAgent: () => "default", card: (t: string, b: string) => `<h3>${t}</h3>${b}`,
-      apiGet: async (path: string) => path.endsWith("/status") ? { latestRun } : report, renderBars: () => { bars += 1; }, bindFullScore: () => {}, document: { getElementById: () => null } });
-    vm.runInContext([bodyOf(app, "function shortId(value"), bodyOf(app, "function formatTime(value)"), bodyOf(app, "const UNTRUSTED_SEAL_LABEL"),
+    const agent = vm.createContext({ ...dailyView, emptyState, moreInfo, awaitingEvidence, notYetScoredReason, confirmedAssessment, htmlEscape: escape, plainCodeHtml, root, currentAgent: () => "default", card: (t: string, b: string) => `<h3>${t}</h3>${b}`,
+      apiGet: async (path: string) => path.endsWith("/status") ? { latestRun } : report, renderBars: () => { bars += 1; }, bindFullScore: () => {}, agentStrip: null, refreshUnifiedBanner: async () => {}, document: { getElementById: () => null } });
+    vm.runInContext([bodyOf(app, "function apiPayload(envelope)"), bodyOf(app, "function shortId(value"), bodyOf(app, "function formatTime(value)"), bodyOf(app, "const UNTRUSTED_SEAL_LABEL"),
       bodyOf(app, "function runStateSummary(agentId, latestRun)"), bodyOf(app, "function runStateWarning(latestRun)"), bodyOf(app, "async function renderAgent()")].join("\n"), agent);
     await (agent.renderAgent as () => Promise<void>)();
     expect(root.innerHTML).toContain('Artifact status: <strong><span class="code-word" title="Code: INVALID">Does not check out</span></strong>');
@@ -118,6 +120,67 @@ describe("Outcomes with nothing tracked", () => {
 });
 
 describe("Assurance", () => {
+  test("a run detail distinguishes an ungraded check, a failed measurement and mismatched evidence", async () => {
+    const { renderAssuranceRunPage } = await import("../../src/console/assets/assuranceRun.js");
+    const root = { innerHTML: "" };
+    const run = { runId: "selected", scope: { type: "AGENT", id: "demo" },
+      score: { status: "INSUFFICIENT_EVIDENCE", pass: false, riskAssuranceScore: 0 } };
+    const report = { agentId: "demo", assuranceRunId: run.runId };
+    const render = () => renderAssuranceRunPage({ root, card: (title: string, html: string) => title + html,
+      apiGet: async () => ({ run, report, findings: { findings: [] }, traceRefs: { refs: [] } }) });
+    vi.stubGlobal("window", { location: { href: "http://localhost/assurance?runId=selected" } });
+    try {
+      await render();
+      expect(root.innerHTML).toContain("Not evaluated");
+      expect(root.innerHTML).not.toMatch(/>false<|No findings\.|0\.0\/100|Findings \(0\)/);
+      run.score.status = "FAIL";
+      await render();
+      expect(root.innerHTML).toContain("0.0/100");
+      expect(root.innerHTML).toContain("Did not pass");
+      report.agentId = "other";
+      await render();
+      expect(root.innerHTML).toContain("could not verify");
+      expect(root.innerHTML).not.toMatch(/0\.0\/100|Did not pass/);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  test("missing evidence cannot appear as a zero or enable a certificate for another report", async () => {
+    const { renderAssurancePage } = await import("../../src/console/assets/assurance.js");
+    const root = { innerHTML: "" };
+    const run = { runId: "latest", scope: { type: "AGENT", id: "demo" }, status: "INSUFFICIENT_EVIDENCE", score: 0 };
+    const detail = { run: { scope: run.scope, runId: run.runId, score: { status: run.status, riskAssuranceScore: 0 } },
+      report: { agentId: "demo", assuranceRunId: run.runId } };
+    const cert = { runId: run.runId, certId: "checked-certificate", status: "PASS" };
+    const fixtures: Record<string, unknown> = {
+      "/assurance/runs": { agentId: "demo", runs: [run] },
+      "/assurance/runs/latest": detail, "/assurance/cert/latest": { latest: { cert, verify: { ok: true } } }
+    };
+    vi.stubGlobal("document", { getElementById: () => null });
+    const render = () => renderAssurancePage({ root, card: (title: string, html: string) => title + html,
+      apiGet: async (path: string) => fixtures[path] ?? {} });
+    try {
+      await render();
+      expect(root.innerHTML).toContain("Not evaluated");
+      expect(root.innerHTML).not.toContain("0.0/100");
+      expect(root.innerHTML).not.toContain("No findings for this run");
+      expect(root.innerHTML).toMatch(/id="assuranceIssueCert"[^>]*disabled/);
+      expect(root.innerHTML).not.toContain(cert.certId);
+      run.status = detail.run.score.status = "FAIL";
+      cert.status = "FAIL";
+      await render();
+      expect(root.innerHTML).toContain("0.0/100");
+      expect(root.innerHTML).toContain(cert.certId);
+      cert.runId = "another";
+      await render();
+      expect(root.innerHTML).not.toContain(cert.certId);
+      detail.report.agentId = "another";
+      await render();
+      expect(root.innerHTML).toContain("could not verify");
+      expect(root.innerHTML).not.toContain("0.0/100");
+      expect(root.innerHTML).toMatch(/id="assuranceIssueCert"[^>]*disabled/);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   test("an ERROR run is shown as an error, never as a score", () => {
     const html = renderScoreGauge({ label: "Risk Assurance Score", score: 67.6, status: "ERROR" });
     expect(html).toContain("status-bad");
@@ -136,11 +199,33 @@ describe("Assurance", () => {
 });
 
 describe("the view-only line", () => {
+  test("the Mac demo points to the workspace command it can actually open", () => {
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 AMCStudio/1" });
+    try {
+      expect(roleGateNoteText({ userId: "local-demo", roles: ["VIEWER"] })).toMatch(/Studio.*Open My Workspace/);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   test("names amc up for the demo and the roles otherwise", () => {
     expect(roleGateNoteText({ userId: "local-demo", roles: ["VIEWER"] }))
       .toBe("View-only demo. To use this, start your own workspace: run amc up in a terminal.");
     expect(roleGateNoteText({ userId: "u1", roles: ["VIEWER", "AUDITOR"] }))
-      .toBe("Your role (VIEWER, AUDITOR) cannot use the greyed-out controls on this page.");
+      .toBe("You are signed in as a viewer and an auditor. The grey buttons need someone with a different role.");
+    expect(roleGateNoteText({ userId: "u2", roles: ["AUDITOR"] }))
+      .toBe("You are signed in as an auditor. The grey buttons need someone with a different role.");
+  });
+
+  test("local demo can submit a constrained native task while an ordinary operator control stays disabled", () => {
+    const source = readFileSync("src/console/assets/api.js", "utf8");
+    const controls = ["nativeTaskSubmit", "promptBuildNow"].map(id => ({ id, disabled: false, dataset: { roles: "OPERATOR" } }));
+    const scope = { querySelectorAll: () => controls };
+    const state = { me: { userId: "local-demo", roles: ["VIEWER"] } };
+    const gates = vm.runInNewContext("(" + bodyOf(source, "export function applyRoleGates(").replace("export ", "") + ")", { state });
+    gates(scope);
+    expect(controls.map(control => control.disabled)).toEqual([false, true]);
+    state.me.userId = "viewer";
+    gates(scope);
+    expect(controls[0]!.disabled).toBe(true);
   });
 
   test("applyRoleGates inserts it once, outside #app, only when it disabled a control", () => {
@@ -192,6 +277,7 @@ describe("Live runs", () => {
       renderRuntimeRunRows: () => "",
       renderAgentSessionsInto: () => {},
       toolRatesHtml: () => "",
+      liveRunCounts, liveRunEmptyHtml, liveRunNoteHtml, sessionsCountPath,
       plainCodeHtml: () => "",
       showResult: () => {},
       formatTime: () => "",
@@ -265,11 +351,14 @@ describe("load failures and untrusted text (2026-11-14 source audit)", () => {
   test("Evidence counts sections that failed to load, Transparency does not call a failed request a failed check", () => {
     expect(app).toContain("const missed = (empty) => () => { missedSections += 1; return empty; };");
     expect(app).toMatch(/\$\{missedSections\} section\(s\) could not load/);
-    expect(app).toContain('merkleVerify ? (merkleVerify.ok ? "OK" : "FAILED") : "could not load');
+    expect(app).toContain('merkleVerify ? plainCodeHtml(merkleVerify.ok ? "PASS" : "FAILED") : "could not load');
   });
 
   test("the agent id from the URL and Ops server text are escaped; removing old records asks first", () => {
-    expect(app).toContain("Issue lease for ${htmlEscape(currentAgent())}");
+    const leases = app.slice(app.indexOf('if (page === "leases") {'));
+    expect(leases).toContain("const agent = currentAgent()");
+    expect(leases).toContain("Temporary access for ${htmlEscape(agent)}");
+    expect(leases).toContain("Grant access to ${htmlEscape(agent)}");
     const ops = readFileSync("src/console/assets/ops.js", "utf8");
     expect(ops).not.toMatch(/\+ String\(error\) \+/);
     expect(ops).not.toMatch(/"<pre>" \+ JSON\.stringify/);
@@ -296,5 +385,62 @@ describe("Tools page on a phone", () => {
     for (const label of ["Tool", "Action class", "Exec ticket", "Identity"]) expect(app).toContain(`<td data-label="${label}">`);
     expect(css).toMatch(/@media \(max-width: 480px\) \{\s*\.stack-table thead \{ display: none; \}/);
     expect(css).toContain(".stack-table td::before { content: attr(data-label);");
+  });
+});
+
+describe("drift results in Studio", () => {
+  const run = { agentId: "health-a", triggered: false, ruleId: null, reasons: [] as string[], previousRunId: "one", currentRunId: "two", incidentId: null };
+
+  test("show a limited comparison only for an evaluated pair from this agent", async () => {
+    const { driftResult } = await import("../../src/console/assets/driftView.js");
+    const clean = driftResult("health-a", { ...run, comparison: "COMPARED" });
+    expect(clean).toContain("No drift rule fired");
+    expect(clean).toContain("configured rules");
+    for (const unreadable of [null, run, { ...run, agentId: "other" }, { ...run, previousRunId: "two" }, { ...run, reasons: undefined },
+      { ...run, triggered: "false" }, { ...run, reasons: ["unknown outcome"] }, { ...run, reasons: ["alerts config invalid: missing"] },
+      { ...run, reasons: ["INSUFFICIENT_EVIDENCE: report missing"] }]) {
+      const text = driftResult("health-a", unreadable);
+      expect(text).toContain("No comparison");
+      expect(text).not.toContain("No drift rule fired");
+    }
+  });
+
+  test("a stable comparison code decides guidance even after the reason text changes", async () => {
+    const { driftResult } = await import("../../src/console/assets/driftView.js");
+    const render = (comparison: string, reasons: string[] = []) => driftResult("health-a", { ...run, comparison, reasons });
+    expect(render("HISTORY_REQUIRED", ["Get another score."])).toContain("Two full scores are needed");
+    expect(render("RULES_UNAVAILABLE")).toContain("alert rules");
+    expect(render("EVIDENCE_UNAVAILABLE")).toContain("AMC could not verify enough evidence");
+    expect(render("COMPARED")).toContain("No drift rule fired");
+    const paused = driftResult("health-a", { ...run, comparison: "COMPARED", activeFreeze: true });
+    expect(paused).toContain("An execution pause is active");
+    expect(paused).toContain("No drift rule fired");
+    for (const value of ["TRIGGERED", "unrecognized", "EVIDENCE_UNAVAILABLE", "RULES_UNAVAILABLE"])
+      expect(render(value)).not.toContain("No drift rule fired");
+    for (const confirmation of ["unconfirmed", undefined]) {
+      const out = driftResult("health-a", { ...run, comparison: "TRIGGERED", confirmation, ruleId: "sample",
+        incidentId: "example", triggered: true, reasons: ["unavailable inputs"] });
+      expect(out).toContain("unconfirmed");
+    }
+  });
+
+  test("name the next step for empty history, uncertain results and alerts", async () => {
+    const { driftResult } = await import("../../src/console/assets/driftView.js");
+    const few = driftResult("health-a", { ...run, previousRunId: null, reasons: ["not enough runs for drift comparison"] });
+    expect(few).toContain("Two full scores are needed");
+    expect(few).toContain('href="./agent?agent=health-a"');
+    const held = driftResult("health-a", { ...run, previousRunId: null, reasons: ["not enough runs for drift comparison"] }, "/w/lab/console/drift");
+    expect(held).toContain("from a terminal in the workspace folder");
+    expect(held).not.toContain("Run the full score");
+    const flagged = driftResult("health-a", { ...run, ruleId: "<risk>", triggered: true, incidentId: "event-a", reasons: [
+      "unconfirmed: comparison needs more history", "overall drop 3 >= 1"] });
+    expect(flagged).toContain("A drift rule fired");
+    expect(flagged).toContain("unconfirmed");
+    expect(flagged).toContain("event-a");
+    expect(flagged).toContain("overall drop 3");
+    expect(flagged).not.toContain("<risk>");
+    const excluded = driftResult("health-a", { ...run, reasons: ["UNVERIFIED: other agent excluded from drift"] });
+    expect(excluded).toContain("excluded");
+    expect(excluded).not.toContain("No drift rule fired");
   });
 });

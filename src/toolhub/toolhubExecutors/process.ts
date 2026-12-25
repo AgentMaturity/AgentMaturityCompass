@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { NON_INTERACTIVE_ENV, commandEnv } from "../../utils/providerKeys.js";
+import { NON_INTERACTIVE_ENV, STARTED_BY_AI, commandEnv } from "../../utils/providerKeys.js";
 
 /** The bash tool's default. ponytail: spawnSync kills only the direct child; a grandchild holding the pipe can outlast it (async runProcess with reapOnExit if that bites). */
 export const TOOLHUB_SPAWN_TIMEOUT_MS = 120_000;
@@ -33,6 +33,7 @@ export function executeProcessSpawn(params: {
 }): SpawnResult {
   if (params.simulate) return simulatedSpawn(`${params.binary} ${params.argv.join(" ")}`);
   // The shell's allow-list: a binary AMC allows is not handed AMC's secrets or tokens it has never heard of.
-  const env = { ...commandEnv(process.env), ...NON_INTERACTIVE_ENV, ...(params.env ?? {}) };
+  // The AI that asks for the binary can add to its environment, but it cannot take its own mark away.
+  const env = { ...commandEnv(process.env), ...NON_INTERACTIVE_ENV, ...(params.env ?? {}), [STARTED_BY_AI]: "1" };
   return boundedSpawn(params.binary, params.argv, params.cwd, env, params.timeoutMs);
 }

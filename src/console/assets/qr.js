@@ -24,10 +24,10 @@ export function renderQrLike(container, text) {
   bg.setAttribute("y", "0");
   bg.setAttribute("width", String(size));
   bg.setAttribute("height", String(size));
-  bg.setAttribute("fill", "#fff");
+  bg.setAttribute("fill", "white");
   svg.appendChild(bg);
 
-  const square = (x, y, w, fill = "#000") => {
+  const square = (x, y, w, fill = "black") => {
     const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
     rect.setAttribute("x", String(x));
     rect.setAttribute("y", String(y));
@@ -39,7 +39,7 @@ export function renderQrLike(container, text) {
 
   const finder = (x, y) => {
     square(x, y, 7);
-    square(x + 1, y + 1, 5, "#fff");
+    square(x + 1, y + 1, 5, "white");
     square(x + 2, y + 2, 3);
   };
 

@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { loadBlobMetadata, loadBlobPlaintext } from "../storage/blobs/blobStore.js";
+import { loadBlobMetadata, loadBlobPlaintext, storedPayloadExists } from "../storage/blobs/blobStore.js";
 import { loadCurrentBlobKey, readBlobKeyMaterial, VaultLockedError, verifyBlobCurrentKeySignature } from "../storage/blobs/blobKeys.js";
 import type { RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import type { EvidenceEvent } from "../types.js";
@@ -69,12 +69,12 @@ export function verifyEvidencePayload(
   const payloadPath = event.payload_pruned === 1
     ? event.canonical_payload_path ?? event.payload_path ?? null
     : event.payload_path ?? event.canonical_payload_path ?? null;
-  if (event.payload_pruned === 1 && (!payloadPath || !pathExists(join(workspace, payloadPath)))) return;
+  if (event.payload_pruned === 1 && (!payloadPath || !storedPayloadExists(workspace, payloadPath))) return;
   if (!payloadPath) {
     if (event.payload_sha256 !== sha256Hex(Buffer.alloc(0))) errors.push(`Event ${event.id} payload hash mismatch`);
     return;
   }
-  if (!pathExists(join(workspace, payloadPath))) {
+  if (!storedPayloadExists(workspace, payloadPath)) {
     errors.push(`Missing blob file for event ${event.id}`);
     return;
   }
@@ -186,7 +186,8 @@ function verifyArchivedEventRetentionProof(
   return original;
 }
 
-function verifyEventRetentionState(
+/** Only what the signed archive says about this row, without opening its payload. */
+export function verifyEventRetentionState(
   event: EvidenceEvent,
   workspace: string,
   errors: string[],

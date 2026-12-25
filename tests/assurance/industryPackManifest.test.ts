@@ -8,6 +8,19 @@ import {
 } from "../../src/assurance/packs/industryPackManifest.js";
 import { listDomainMetadata } from "../../src/domains/domainRegistry.js";
 
+test("records the ISO edition review separately from the open assessment of requirements", () => {
+  const anchors = INDUSTRY_PACK_MANIFEST.flatMap(row => row.regulations)
+    .filter(row => row.instrument.startsWith("ISO"));
+  expect(anchors.map(item => item.instrument)).toEqual(expect.arrayContaining([
+    expect.stringContaining("26262:2018"), expect.stringContaining("21448:2022"),
+    expect.stringContaining("27001:2022"), expect.stringContaining("42005:2025")
+  ]));
+  for (const anchor of anchors) {
+    expect(anchor).toMatchObject({ retrievedAt: "2026-12-17", status: "unverified" });
+    expect(anchor.note).toMatch(/requirements|clause/);
+  }
+});
+
 /**
  * The industry pack source files, named independently of the manifest so that
  * dropping a pack from the manifest is caught rather than silently agreed with.

@@ -1,6 +1,6 @@
 // Agent evolution (HP-37, HP-38): the evolve runs of this workspace and one run in full. Read-only: a run is started with
 // amc evolve run, and an improved persona lands only through version approval (amc evolve propose, then Approvals).
-import { fill, visible, words, bars, bootPage, card, commandLine, el, empty, note, pct, pill, rawRecord, readApi, short, steps, table, when } from "./hpKit.js";
+import { fill, visible, words, bars, bootPage, card, commandLine, count, el, empty, note, pct, pill, rawRecord, readApi, short, steps, table, when } from "./hpKit.js";
 
 const VERDICTS = {
   IMPROVED: ["Improved", "ok"], NOT_IMPROVED: ["Not improved", "none"], INCONCLUSIVE: ["Inconclusive", "wait"], ABSTAIN: ["No verdict", "none"],
@@ -15,7 +15,7 @@ const verdictOf = (run) => (run.verdict ? VERDICTS[run.verdict] ?? [words(run.ve
 const approvalPill = (status) => pill(...(APPROVAL[status] ?? [words(status ?? "unknown"), "none"]));
 
 function proposalsCard(proposals) {
-  if (proposals.length === 0) return card("Waiting for version approval", note("No improved persona has been proposed for landing. An owner proposes one with amc evolve propose."));
+  if (proposals.length === 0) return card("Waiting for version approval", commandLine("No new version has been proposed yet. An owner can propose one in a terminal.", "amc evolve propose"));
   return card("Waiting for version approval", table(proposals.map((proposal) => [
     el("a", { href: `./evolve?loop=${encodeURIComponent(proposal.loopId)}`, text: proposal.loopId }),
     proposal.agentId, proposal.derivedPreset?.id ?? "none",
@@ -28,7 +28,7 @@ async function renderList(app) {
   const data = await readApi("/api/v1/console/evolve/runs");
   const runs = Array.isArray(data.runs) ? data.runs : [];
   if (runs.length === 0) {
-    fill(app, card("Runs", empty("No evolution runs in this workspace yet.", START)), proposalsCard(data.proposals ?? []));
+    fill(app, card("Runs", empty("Run a comparison to see proposed improvements and test results here.", START)), proposalsCard(data.proposals ?? []));
     return;
   }
   const counts = new Map();
@@ -42,7 +42,7 @@ async function renderList(app) {
       return [run.createdAt ? when(run.createdAt) : "not finished", el("a", { href: `./evolve?loop=${encodeURIComponent(run.loopId)}`, text: run.loopId }),
         pill(label, tone), run.agentId ?? "unknown", run.model ? `${run.providerId} ${run.model}` : "unknown", pill(receipt, receiptTone)];
     }), { head: ["When", "Run", "Verdict", "Agent", "Model", "Receipt"] }),
-      data.total > runs.length ? note(`${data.total - runs.length} older run(s) are not shown.`) : null),
+      data.total > runs.length ? note(`${count(data.total - runs.length, "older run is", "older runs are")} not shown.`) : null),
     proposalsCard(data.proposals ?? []));
 }
 

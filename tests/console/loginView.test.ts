@@ -6,12 +6,23 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { loginCardHtml, loginFailureText } from "../../src/console/assets/loginView.js";
+import { codesAdvice } from "../../src/console/assets/ownerCheck.js";
 
 const local = loginCardHtml({ demoMode: false, hostMode: false });
 const formOf = (html: string) => html.slice(html.indexOf("<form"), html.indexOf("</form>") + "</form>".length);
 const outsideForm = (html: string) => html.replace(formOf(html), "");
 
 describe("loginCardHtml", () => {
+  test("expired desktop setup offers restart and no command, token or account form", () => {
+    const expired = loginCardHtml({ setup: "desktop-restart" });
+    expect(expired).toMatch(/close.*reopen.*AMC/i);
+    expect(expired).not.toMatch(/<form|adminToken|amc user|amc up/i);
+    const creating = loginCardHtml({ setup: "creating" });
+    expect(creating).toContain("Creating your account");
+    expect(creating).not.toMatch(/<form|expired|adminToken|amc user|amc up/i);
+    expect(loginCardHtml({ setup: "terminal-code" })).not.toMatch(/see the terminal command/i);
+  });
+
   test("local mode names amc user add first and amc user init with its replace warning", () => {
     expect(local).toContain("amc user add --username");
     expect(local).toContain("amc user init --username");
@@ -94,6 +105,48 @@ describe("loginCardHtml", () => {
     expect(local).not.toContain("Admin token fallback");
   });
 
+  describe("Forgot your password?", () => {
+    const title = "<summary>Forgot your password?</summary>";
+    const block = (html: string) => { const from = html.indexOf(title); return html.slice(from, html.indexOf("</details>", from)); };
+
+    test("under the form, closed, three plain ways: an owner, a spare code on this computer, neither", () => {
+      expect(local.indexOf(title)).toBeGreaterThan(local.indexOf("</form>"));
+      const ways = block(local), at = ["Ask an owner of this workspace.", "You are an owner and have a spare code.", "Neither."].map((way) => ways.indexOf(way));
+      expect(at.every((place, index) => place > (at[index - 1] ?? 0))).toBe(true);
+      expect(ways).toContain("one of the eight recovery codes you saved when you linked your phone");
+      expect(ways).toContain("vault passphrase");
+      // A new owner without a phone cannot sign in, so both commands stand there.
+      expect(ways.indexOf("amc user protect &lt;new name&gt;")).toBeGreaterThan(ways.indexOf("amc user add --username &lt;new name&gt; --role OWNER"));
+      expect(ways).toContain("no way back into this workspace");
+      expect(ways).toContain("Keychain Access");
+      expect(ways).not.toMatch(/guarantee|please|!/i);
+    });
+
+    test("every command on it is one that the CLI has", () => {
+      const inventory = readFileSync("docs/CLI_COMMAND_INVENTORY.md", "utf8").split("\n");
+      const commands = [...block(local).matchAll(/<code>(amc [^<]+)<\/code>/g)].map((match) => match[1]!);
+      expect(commands.length).toBeGreaterThanOrEqual(3);
+      for (const command of commands) {
+        const name = command.split(/ (?:--|&lt;)/)[0]!, row = inventory.find((line) => line.startsWith(`| \`${name}`));
+        expect(row, name).toBeDefined();
+      }
+    });
+
+    test("a shared host sends the person to its administrator and names no command of this way; demo and first setup have none", () => {
+      const host = block(loginCardHtml({ hostMode: true }));
+      expect(host).toContain("Ask the host administrator for a new login");
+      expect(host).not.toContain("amc user");
+      for (const options of [{ demoMode: true }, { setup: "terminal-code" }, { setup: "command" }, { setup: "creating" }, { setup: "desktop-restart" }])
+        expect(loginCardHtml(options)).not.toContain(title);
+    });
+
+    test("the codes screen says what a code opens, and only where that way exists", () => {
+      expect(codesAdvice(false)).toContain("It links a new phone, or it sets a new password in a terminal on the computer that keeps this workspace. "
+        + "Somebody with this list and that computer can take over your account.");
+      expect(codesAdvice(true)).toBe("Each code works once. Keep the list separate from your password.");
+    });
+  });
+
   test("demo mode keeps the demo banner and names neither command", () => {
     const demo = loginCardHtml({ demoMode: true, hostMode: false });
     expect(demo).toContain("Local demo mode creates a no-login session");
@@ -121,8 +174,10 @@ describe("loginFailureText", () => {
     const text = loginFailureText("invalid credentials");
     expect(text).toContain("the user name or password is wrong");
     expect(text).toContain("or this account cannot sign in (ask the workspace owner)");
-    expect(text).toContain("amc user password <your user name>");
+    expect(text).toContain('If you forgot the password, open "Forgot your password?" on this page.');
     expect(text).not.toContain("invalid credentials");
+    // The demo and the first setup have no such place on the page.
+    expect(loginFailureText("invalid credentials", false)).not.toContain("Forgot");
   });
 
   test.each(["users config signature invalid; login blocked", "pairing required before login"])("other errors stay verbatim: %s", (message) => {
@@ -138,7 +193,7 @@ describe("app.js wires the form", () => {
     expect(app).toContain('from "./loginView.js"');
     expect(auth).toContain("loginCardHtml(");
     expect(auth).toMatch(/getElementById\("loginForm"\)\?\.addEventListener\("submit", async \(event\) => \{\s*event\.preventDefault\(\);/);
-    expect(auth).toContain("loginFailureText(errText(error))");
+    expect(auth).toContain('loginFailureText(errText(error), !!document.getElementById("loginForgot"))');
     expect(auth).not.toMatch(/getElementById\("loginBtn"\)\?\.addEventListener/);
   });
 

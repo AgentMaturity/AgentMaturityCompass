@@ -3,6 +3,9 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { activateKillSwitch } from "../../src/runtime/killSwitch.js";
+import { createIncidentStore } from "../../src/incidents/incidentStore.js";
+import { autoDetectAndAssemble } from "../../src/incidents/autoAssembly.js";
 import { saveAssuranceWaiver } from "../../src/assurance/assurancePolicyStore.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { blockerKindsOfControl, buildBlockerInbox, DEFAULT_INBOX_SOURCES, type BlockerItem } from "../../src/operator/blockerInbox.js";
@@ -44,6 +47,25 @@ describe("P1-11 dimensions as blocker kinds", () => {
 });
 
 describe("workspace sources", () => {
+  test("a resolved report leaves the inbox and its trigger can open a fresh report", async () => {
+    const stop = await activateKillSwitch({ workspace, issuedBy: "owner", reason: "review", incidentId: null,
+      mode: "stop_all", scope: { kind: "workspace", id: "workspace" } });
+    const clocks = () => buildBlockerInbox({ workspace, nowTs: Date.now(), sources: { incidentClocks: DEFAULT_INBOX_SOURCES.incidentClocks! } });
+    const ledger = openLedger(workspace);
+    try {
+      const store = createIncidentStore(ledger.db);
+      const report = store.getOpenIncidents("workspace")[0]!;
+      expect(clocks().items.map(row => row.id)).toContain("clocks:" + report.incidentId);
+      const event = ledger.getAllEvents().find(row => JSON.parse(row.meta_json).killId === stop.killId)!;
+      const detect = () => autoDetectAndAssemble(ledger.db, "workspace", [event], () => "fixture");
+      expect(detect()).toHaveLength(0);
+      store.insertIncidentTransition({ incidentId: report.incidentId, fromState: "OPEN", toState: "RESOLVED",
+        transitionId: "fixture", ts: Date.now(), reason: "done", signature: "fixture" });
+      expect(clocks().items).toEqual([]);
+      expect(store.getOpenIncidents("workspace")).toEqual([]);
+      expect(detect().map(row => row.triggerId)).toEqual([report.triggerId]);
+    } finally { ledger.close(); }
+  });
   test("an expiring assurance waiver inside the window; one outside it is not listed", () => {
     waiver(NOW + 3 * DAY, "w-soon");
     waiver(NOW + 40 * DAY, "w-later", NOW - 2 * DAY);
@@ -78,7 +100,7 @@ describe("never all clear by default", () => {
   test("an empty ledger yields a not_evaluated item, not an empty inbox", () => {
     vi.stubEnv("AMC_A4_PREVIEW", "1");
     const inbox = buildBlockerInbox({ workspace, nowTs: NOW });
-    expect(inbox.sources).toEqual({ a4: "ok", assuranceWaivers: "ok", actionReceipts: "ok", incidentClocks: "ok" });
+    expect(inbox.sources).toEqual({ a4: "ok", assuranceWaivers: "ok", actionReceipts: "ok", incidentClocks: "ok", checks: "ok" });
     expect(inbox.items.length).toBeGreaterThan(0);
     expect(inbox.items).toContainEqual(expect.objectContaining({ id: "a4:none", kind: "not_evaluated", severity: "mandatory" }));
   });

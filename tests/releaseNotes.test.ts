@@ -36,15 +36,16 @@ describe("release notes generator (P0-34)", () => {
   });
 
   test("renders breaking and other changes into the marked blocks and keeps the hand-written text", () => {
-    const root = fixture({ fix: ["patch", "Fix the thing.\n\nMore detail."], feat: ["minor", "Add a thing."],
+    const root = fixture({ fix: ["patch", "Fix the thing.\n\nMore detail."], feat: ["minor", "Add a thing.\n\nfreeze-exception: SH-UI - Explain the command."],
       drop: ["major", "Breaking: `amc x` no longer takes `--y`. Use `--z`."] }, NOTES("- Use `--z`. (`drop`)"));
     const { after, problems } = generateReleaseNotes(root, "2.0.0");
     expect(problems).toEqual([]);
     expect(after).toContain("- Use `--z`. (`drop`)");
     expect(after).toContain("<!-- release-notes:breaking -->\nThis release consumes 3 changesets: 1 breaking (major), 1 minor and 1 patch.\n\n"
-      + "- `amc x` no longer takes `--y`. Use `--z`. (`drop`)\n<!-- /release-notes:breaking -->");
-    expect(after).toContain("### New and changed behaviour\n\n- Add a thing. (`feat`)\n\n### Fixes\n\n- Fix the thing. (`fix`)\n");
+      + "- `amc x` no longer takes `--y`. Use `--z`. <!-- (`drop`) -->\n<!-- /release-notes:breaking -->");
+    expect(after).toContain("### New and changed behaviour\n\n- Add a thing. <!-- (`feat`) -->\n\n### Fixes\n\n- Fix the thing. <!-- (`fix`) -->\n");
     expect(after).not.toContain("\nold\n");
+    expect(readChangesets(root).map(c => c.body).join("\n")).not.toContain("freeze-exception:");
     expect(applyBlocks(after, renderBlocks(readChangesets(root)))).toBe(after);
   });
 
@@ -54,6 +55,19 @@ describe("release notes generator (P0-34)", () => {
     expect(generateReleaseNotes(root, "2.0.0").problems).toEqual([
       "breaking changeset `keep` is not cited in the Migration section",
       expect.stringMatching(/banned claim word "certified"/)
+    ]);
+  });
+
+  test("does not hide a declared breaking change in a minor or patch list", () => {
+    const root = fixture({
+      auth: ["minor", "Changes login. This is a breaking change for old scripts."],
+      net: ["patch", "Changes a default.\n\nBreaking change: update the host list."],
+      bullet: ["minor", "- Breaking: change an existing default."],
+      preface: ["patch", "Breaking: remove a flag."],
+      docs: ["minor", "This is not a breaking change."]
+    }, NOTES(""));
+    expect(generateReleaseNotes(root, "2.0.0").problems).toEqual([
+      expect.stringMatching(/auth.*major/), expect.stringMatching(/bullet.*major/), expect.stringMatching(/net.*major/), expect.stringMatching(/preface.*major/)
     ]);
   });
 
@@ -80,7 +94,7 @@ describe("release notes generator (P0-34)", () => {
     expect(notes.problems).toEqual([]);
     expect(notes.after).toMatch(/^# AMC 1\.2\.0\n/);
     expect(notes.after).toContain("1.2.0 is a minor release from the weekly release train");
-    expect(notes.after).toContain("### New and changed behaviour\n\n- Add a. (`a`)\n\n### Fixes\n\n- Fix b. (`b`)\n");
+    expect(notes.after).toContain("### New and changed behaviour\n\n- Add a. <!-- (`a`) -->\n\n### Fixes\n\n- Fix b. <!-- (`b`) -->\n");
     expect(notes.after).toContain("amc release verify amc-1.2.0.amcrelease --pubkey amc-release-signing.pub");
     expect(findBannedWords(notes.after)).toEqual([]);
     expect(applyBlocks(notes.after, renderBlocks(readChangesets(root)))).toBe(notes.after);

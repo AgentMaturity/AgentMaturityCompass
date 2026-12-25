@@ -202,6 +202,9 @@ function expectLeaseNamesOwner(sessionId: string, ownerId: string): void {
   const lease = minted.mock.results[0]!.value as ReturnType<typeof issueLeaseToken>;
   expect(lease.payload.principal).toEqual({ userId: ownerId });
   expect(lease.payload.scopes).toEqual(["toolhub:execute"]);
+  const open = readNativeSessionEvents(workspace, sessionId).find(row => row.event_type === "session/open")!;
+  expect(JSON.parse(open.meta_json).runIdentity).toMatchObject({ acting: { agentId: "default" },
+    triggering: { identityProvider: "LOCAL_USER", subject: ownerId }, credential: { leaseId: lease.payload.leaseId } });
   const { allowed, denied, records } = governed(sessionId);
   expect(denied, "no governed call was denied").toEqual([]);
   expect(allowed, "the fs.read call ran").toBeGreaterThan(0);
@@ -267,6 +270,9 @@ describe("CLI and ACP native runs under an activated identity-binding plan (P1-7
     writeFileSync(file, issued.token + "\n", { mode: 0o600 });
     minted.mockClear();
     const summary = await cliRun(["--lease-file", file]);
+    const open = readNativeSessionEvents(workspace, summary.sessionId).find(row => row.event_type === "session/open")!;
+    expect(JSON.parse(open.meta_json).runIdentity).toMatchObject({
+      triggering: { subject: ownerId }, credential: { leaseId: issued.payload.leaseId } });
     const { allowed, denied, records } = governed(summary.sessionId);
     expect(denied, "no governed call was denied").toEqual([]);
     expect(allowed, "the fs.read call ran").toBeGreaterThan(0);
@@ -386,13 +392,17 @@ describe("ACP _amc/session/fork, the lineage fork every SDK's fork verb reaches,
     } finally { await handle.close(); }
   }
 
-  it("mints the child's own lease, naming the OS user's users.yaml user, and binds it to the child's calls", { timeout: 150_000 }, async () => {
+  it("mints the child's own lease, naming the OS user's users.yaml user, and binds it to the child's calls", { timeout: 2 * LOADED_MS }, async () => {
     const ownerId = activatePlan(OS_USER);
     const { fork, childId } = await lineageRun("real");
     expect(fork.error).toBeUndefined();
     expect(minted, "the parent's lease, then the child's own").toHaveBeenCalledTimes(2);
     const childLease = minted.mock.results[1]!.value as ReturnType<typeof issueLeaseToken>;
     expect(childLease.payload.principal).toEqual({ userId: ownerId });
+    expect(JSON.parse(readNativeSessionEvents(workspace, childId!)[0]!.meta_json).runIdentity).toMatchObject({
+      acting: { agentId: "default" }, credential: { leaseId: childLease.payload.leaseId },
+      triggering: { subject: ownerId }
+    });
     const { allowed, denied, records } = governed(childId!);
     expect(denied).toEqual([]);
     expect(allowed).toBeGreaterThan(0);
@@ -429,7 +439,7 @@ describe("in-process delegated children under an activated identity-binding plan
       const childSessionId = randomUUID();
       const outcome = await spawnSubagent({ workspace, parent: rootIdentity("default"), session: recorder, runner,
         request: { runAs: inherit ? "child" : "bare", goal: READ, delegationScope: ["READ_ONLY"] }, mintSessionId: () => childSessionId });
-      return { outcome, ...governed(childSessionId) };
+      return { outcome, childSessionId, ...governed(childSessionId) };
     };
 
     const child = await spawn(true);
@@ -438,6 +448,13 @@ describe("in-process delegated children under an activated identity-binding plan
     expect(minted, "the child's own delegated lease").toHaveBeenCalledTimes(2);
     const childLease = minted.mock.results[1]!.value.payload;
     expect(childLease).toMatchObject({ v: 2, ancestorLeaseIds: [leaseId], executeActionClasses: ["READ_ONLY"] });
+    const childOpening = JSON.parse(readNativeSessionEvents(workspace, child.childSessionId)[0]!.meta_json);
+    expect(childOpening.runIdentity).toMatchObject({ acting: { agentId: "default", runAs: "child" },
+      triggering: { subject: ownerId }, credential: { leaseId: childLease.leaseId, delegationChainDigest: childLease.delegationChainDigest } });
+    const { sessionRunFacts } = await import("../src/attest/runFacts.js");
+    const childFacts = sessionRunFacts(workspace, readNativeSessionEvents(workspace, child.childSessionId));
+    expect(childFacts.delegateSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.stringify(childFacts)).not.toContain(ownerId);
     expect(child.denied, "no child call was denied").toEqual([]);
     expect(child.allowed, "the child's fs.read ran").toBeGreaterThan(0);
     expect(child.records.length).toBeGreaterThan(0);
@@ -515,6 +532,21 @@ describe("a native-schedule pass under an activated identity-binding plan (P1-79
 });
 
 describe("in-process openAgentSession and resumeAgentSession under an activated identity-binding plan (P1-79)", () => {
+  it.each([false, true])("refuses an SDK identity stamp before opening or minting, with a plan %s", async (plan) => {
+    if (plan) activatePlan(OS_USER);
+    const before = ledgerState();
+    const init = agentSessionInit([textStep("unreachable")]);
+    let opened: ReturnType<typeof openAgentSession> | undefined;
+    try {
+      expect(() => {
+        opened = openAgentSession({ ...init, rowStamp: { agentId: init.agentId,
+          runIdentity: { schema: "amc.run-identity/v1", acting: { agentId: "default" }, credential: { type: "lease", version: 2 } } } });
+      }).toThrow(/stamp/i);
+      expect(ledgerState()).toEqual(before);
+      expect(minted).not.toHaveBeenCalled();
+    } finally { await opened?.close(); }
+  });
+
   it("a caller that passes no lease gets the run's lease for the OS user's users.yaml user, bound to every call", async () => {
     const ownerId = activatePlan(OS_USER);
     const session = openAgentSession(agentSessionInit([toolStep("session_read", "fs.read", READ_ARGS), textStep("done")]));

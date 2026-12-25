@@ -221,7 +221,7 @@ D-14/D-10's two experts, independent human/legal sign-offs, a partner per domain
 | C78 | compliance command and comply alias | `src/cli.ts` | `program.command("compliance").alias("comply")` |
 | C79 | Compliance report writer | `src/compliance/complianceReport.ts` | `export function writeComplianceReport` |
 | C80 | Not-legal-advice line | `src/compliance/complianceReport.ts` | `This appendix is not legal advice.` |
-| C81 | Binder create command | `src/cli.ts` | `Create deterministic signed .amcaudit artifact` |
+| C81 | Binder create command | `src/cli.ts` | `Save a signed .amcaudit report and its separate AMC2 check code` |
 | C82 | Binder create implementation | `src/audit/auditCli.ts` | `export function auditBinderCreateCli` |
 | C83 | Binder signing | `src/audit/binderSigner.ts` | `export function signBinderJson` |
 | C84 | Export formats | `src/audit/enterpriseAuditExport.ts` | `export type EnterpriseAuditExportFormat` |

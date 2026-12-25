@@ -1,10 +1,13 @@
 /**
  * Detector wiring from the ledger append path (P2-26 slice A). After an audit row commits, the ledger hands it here:
  * autoDetectAndAssemble decides whether it opens an incident (deduplicated by trigger id among open incidents), the
- * incident is stored, and startIncidentClocks records which clocks apply. Nothing here appends evidence, so a detected
- * incident never re-enters the append path.
+ * incident is stored, and startIncidentClocks records which clocks apply. Only failures append a separate audit.
  */
+import { recordSecurityEvent } from "../ops/metrics/metricsRegistry.js";
 import type Database from "better-sqlite3";
+import type { Ledger } from "../ledger/ledger.js";
+import { appendOpsAuditOnLedger } from "../ops/audit.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import type { EvidenceEvent } from "../types.js";
 import { autoDetectAndAssemble, isDetectedAuditType } from "./autoAssembly.js";
 import { startIncidentClocks } from "./clockRuntime.js";
@@ -34,19 +37,31 @@ function runIncidentDetectors(input: DetectorInput): Incident[] {
   return incidents;
 }
 
-/**
- * The ledger's post-commit hook. A detector failure never fails the append that triggered it, and is never silent: it
- * raises a process warning naming the event.
- */
+export const DETECTOR_FAILURE = "INCIDENT_DETECTOR_FAILED";
+
+/** Keep the original append successful even if both detection and failure reporting fail. */
 export function runLedgerDetectors(
-  workspace: string, db: Database.Database, agentId: string,
+  ledger: Ledger, agentId: string,
   event: { eventId: string; eventType: string; meta: Record<string, unknown>; ts: number }, sign: (digestHex: string) => string
 ): void {
   if (event.eventType !== "audit" || !isDetectedAuditType(event.meta.auditType)) return;
+  const { workspace, db } = ledger;
   try {
     runIncidentDetectors({ workspace, db, agentId, sign,
       event: { id: event.eventId, ts: event.ts, event_type: "audit", meta_json: JSON.stringify(event.meta) } });
-  } catch (error) {
-    process.emitWarning(`incident detectors failed for evidence ${event.eventId}: ${error instanceof Error ? error.message : String(error)}`, "AmcIncidentDetectorWarning");
+  } catch {
+    recordSecurityEvent("detector_failure");
+    // Never export exception text. A failed audit must not leave a partial session or undo the triggering row.
+    let result: string;
+    try {
+      const failure = db.transaction(() => appendOpsAuditOnLedger(ledger, {
+        auditType: DETECTOR_FAILURE, agentId, subjectId: event.eventId, severity: "HIGH",
+        payload: { triggerEventId: event.eventId }
+      })).immediate();
+      result = `Recorded failure audit ${failure.eventId}`;
+    } catch {
+      result = "AMC could not record the failure audit";
+    }
+    process.emitWarning(`Incident detectors failed for evidence ${oneLineText(event.eventId)}. ${result}.`, "AmcIncidentDetectorWarning");
   }
 }

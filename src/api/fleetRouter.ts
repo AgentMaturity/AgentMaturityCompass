@@ -3,11 +3,15 @@
  * Full parity with: amc fleet *, amc agent *, amc freeze *
  */
 
+import { z } from 'zod';
+import { requestContextOf } from "./requestContext.js";
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { reasonHint, stopReason } from './stopInput.js';
 import { KeyProviderError } from '../keys/provider.js';
-import { bodyJson, apiSuccess, apiError, pathParam, queryParam } from './apiHelpers.js';
-import { answerFreezeLiftError } from './driftRouter.js';
+import { bodyJson, apiRequestError, apiSuccess, apiError, pathParam, queryParam } from './apiHelpers.js';
+import { answerFreezeLiftError, answerFreezeUnavailable, liftStopsForRoute, readFreezeLift } from './driftRouter.js';
 import { buildFleetHealthDashboard } from '../fleet/governance.js';
+import { StartingFileKeptError, UnreadableFileError } from '../utils/readWholeFile.js';
 
 export async function handleFleetRoute(
   pathname: string,
@@ -22,8 +26,12 @@ export async function handleFleetRoute(
 
   // GET /api/v1/fleet/health
   if (pathname === '/api/v1/fleet/health' && method === 'GET') {
-    const health = buildFleetHealthDashboard({ workspace });
-    apiSuccess(res, health);
+    try {
+      apiSuccess(res, buildFleetHealthDashboard({ workspace }));
+    } catch (error) {
+      if (!(error instanceof UnreadableFileError)) throw error;
+      apiError(res, 409, error.message, 'RESOURCE_UNREADABLE');
+    }
     return true;
   }
 
@@ -39,33 +47,17 @@ export async function handleFleetRoute(
     return true;
   }
 
-  // POST /api/v1/fleet/agents — add agent (simplified: uses buildAgentConfig with defaults)
+  // POST /api/v1/fleet/agents: add an agent. Only the name is needed.
   if (pathname === '/api/v1/fleet/agents' && method === 'POST') {
     try {
-      const body = await bodyJson<{
-        agentId: string; agentName?: string; role?: string; domain?: string;
-        templateId?: string; baseUrl?: string; routePrefix?: string;
-        riskTier?: string;
-      }>(req);
-      if (!body.agentId) { apiError(res, 400, 'agentId required'); return true; }
-      const { buildAgentConfig, scaffoldAgent } = await import('../fleet/registry.js');
-      const config = buildAgentConfig({
-        agentId: body.agentId,
-        agentName: body.agentName ?? body.agentId,
-        role: body.role ?? 'assistant',
-        domain: body.domain ?? 'general',
-        primaryTasks: [],
-        stakeholders: [],
-        riskTier: (body.riskTier ?? 'low') as 'low' | 'med' | 'high' | 'critical',
-        templateId: body.templateId ?? 'generic',
-        baseUrl: body.baseUrl ?? '',
-        routePrefix: body.routePrefix ?? '/openai',
-        auth: { type: 'none' },
-      });
-      const result = scaffoldAgent(workspace, config);
-      apiSuccess(res, { created: true, ...result }, 201);
+      const { addNewAgent, newAgentSchema } = await import('../fleet/fleetActions.js');
+      const asked = newAgentSchema.safeParse(await bodyJson<unknown>(req));
+      if (!asked.success) { apiError(res, 400, asked.error.issues[0]!.message, 'BAD_INPUT'); return true; }
+      const added = addNewAgent(workspace, asked.data);
+      if (added === null) apiError(res, 409, 'An agent with this name is there already. Choose another name.', 'AGENT_EXISTS');
+      else apiSuccess(res, { created: true, ...added }, 201);
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Could not add agent');
+      apiRequestError(res, err, 'Could not add agent', 500);
     }
     return true;
   }
@@ -234,7 +226,7 @@ export async function handleFleetRoute(
       const result = initFleet(workspace, cfg);
       apiSuccess(res, { initialized: true, ...result });
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Fleet init failed');
+      apiError(res, err instanceof StartingFileKeptError ? 409 : 500, err instanceof Error ? err.message : 'Fleet init failed');
     }
     return true;
   }
@@ -247,7 +239,19 @@ export async function handleFleetRoute(
       const { fleetInventoryCsv } = await import('../fleet/inventoryRender.js');
       const { fleetWindowMs } = await import('../fleet/fleetActions.js');
       const window = queryParam(req.url ?? '', 'window');
-      const inventory = await buildFleetInventory(workspace, window === undefined ? {} : { costWindowMs: fleetWindowMs(window) });
+      const params = new URL(req.url ?? pathname, 'http://localhost').searchParams;
+      const light = z.literal('1').optional().safeParse(params.get('light') ?? undefined);
+      if (!light.success || (light.data && (params.getAll('light').length !== 1 || params.has('format') || params.has('include')))) {
+        apiError(res, 400, 'Use light=1 without a spreadsheet option.', 'INVALID_INVENTORY_QUERY');
+        return true;
+      }
+      const inventory = await buildFleetInventory(workspace, { light: !!light.data, costWindowMs: window === undefined ? undefined : fleetWindowMs(window) });
+      if (light.data) {
+        const { costByOwner, costWindow, costNote, costProblem, agents, unregistered, ...summary } = inventory;
+        const omitCost = ({ cost, ...row }: typeof agents[number]) => row;
+        apiSuccess(res, { ...summary, agents: agents.map(omitCost), unregistered: unregistered.map(omitCost) });
+        return true;
+      }
       const format = queryParam(req.url ?? '', 'format');
       if (format === 'csv') {
         res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="amc-fleet-inventory.csv"' });
@@ -267,13 +271,15 @@ export async function handleFleetRoute(
     try {
       if (!principal) { apiError(res, 403, 'A freeze must name the person who asks for it; sign in and try again.'); return true; }
       const body = await bodyJson<{ agentId?: unknown; reason?: unknown }>(req);
-      if (typeof body.agentId !== 'string' || typeof body.reason !== 'string' || !body.agentId.trim() || !body.reason.trim()) {
+      if (typeof body?.agentId !== 'string' || typeof body.reason !== 'string' || !body.agentId.trim() || !body.reason.trim()) {
         apiError(res, 400, 'Say which agent to freeze and why: agentId and reason are both needed.'); return true;
       }
+      if (!stopReason.safeParse(body.reason).success) { apiError(res, 400, reasonHint, 'FREEZE_REASON_REQUIRED'); return true; }
       const { freezeAgentNow, FREEZE_SCOPE_NOTE } = await import('../fleet/fleetActions.js');
       const guard = () => { if (revalidateAuthority !== undefined && !revalidateAuthority()) refused(); };
       guard();
-      const incident = await freezeAgentNow({ workspace, agentId: body.agentId, reason: body.reason, frozenBy: principal, via: 'studio' }, guard);
+      const incident = await freezeAgentNow({ workspace, agentId: body.agentId, reason: body.reason, frozenBy: principal, via: 'studio',
+        onPublished: () => requestContextOf(res)?.emitOrgEvent?.("FREEZE_APPLIED") }, guard);
       apiSuccess(res, {
         frozen: true, agentId: incident.agentId, incidentId: incident.incidentId, actionClasses: incident.freeze.actionClasses,
         frozenBy: principal, auditEventId: incident.auditEventId, scope: FREEZE_SCOPE_NOTE,
@@ -281,7 +287,7 @@ export async function handleFleetRoute(
       }, 201);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Freeze failed';
-      if (!res.headersSent) apiError(res, err instanceof KeyProviderError ? err.status : /not registered|Say why|agent mode/.test(message) ? 400 : 500,
+      if (!res.headersSent) apiError(res, err instanceof KeyProviderError ? err.status : /not registered|Say why/.test(message) ? 400 : 500,
         err instanceof KeyProviderError ? err.code : message);
     }
     return true;
@@ -294,8 +300,8 @@ export async function handleFleetRoute(
       const { activeFreezeStatus } = await import('../drift/freezeEngine.js');
       const status = activeFreezeStatus(workspace, agentId);
       apiSuccess(res, { agentId, ...status });
-    } catch (err) {
-      apiSuccess(res, { ok: true, active: false, agentId: queryParam(req.url ?? '', 'agentId') ?? 'default' });
+    } catch {
+      answerFreezeUnavailable(res);
     }
     return true;
   }
@@ -303,16 +309,10 @@ export async function handleFleetRoute(
   // POST /api/v1/fleet/freeze/lift — lift execution freeze
   if (pathname === '/api/v1/fleet/freeze/lift' && method === 'POST') {
     try {
-      const body = await bodyJson<{ agentId: string; incidentId: string; reason: string }>(req);
-      if (!body.agentId || !body.incidentId || !body.reason) {
-        apiError(res, 400, 'Required: agentId, incidentId, reason'); return true;
-      }
-      const freeze = await import('../drift/freezeEngine.js');
-      const input = { workspace, agentId: body.agentId, incidentId: body.incidentId, reason: body.reason };
-      const guard = () => { if (!revalidateAuthority?.()) { if (!res.headersSent) apiError(res, 403, 'Current authority no longer permits this operation'); throw new Error('Current authority no longer permits this operation'); } };
-      if (revalidateAuthority !== undefined) guard();
-      if (revalidateAuthority === undefined) freeze.liftFreeze(input); else await freeze.liftFreezeForAuthority(input, guard);
-      apiSuccess(res, { lifted: true, agentId: body.agentId });
+      const body = await readFreezeLift(req, res);
+      if (!body) return true;
+      const { liftedIds } = await liftStopsForRoute(workspace, body, res, revalidateAuthority, principal);
+      apiSuccess(res, { lifted: true, agentId: body.agentId, liftedIds });
     } catch (err) {
       answerFreezeLiftError(res, err, revalidateAuthority !== undefined);
     }

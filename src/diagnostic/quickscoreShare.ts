@@ -8,6 +8,7 @@
  */
 
 import type { RapidQuickscoreResult } from "./rapidQuickscore.js";
+import { selfReportedLevel } from "./selfReportedLevel.js";
 import { generateBadge } from "../badge/badgeCli.js";
 
 export interface ShareableScoreSummary {
@@ -21,10 +22,11 @@ export interface ShareableScoreSummary {
  */
 export function generateShareableSummary(result: RapidQuickscoreResult, agentName?: string): ShareableScoreSummary {
   const name = agentName ?? "My Agent";
-  const badge = generateBadge({ level: levelNumber(result.preliminaryLevel) });
+  const level = selfReportedLevel(result.percentage);
+  const badge = generateBadge({ level: levelNumber(level), label: "AMC self-reported" });
 
   const dimensionLines = result.questionScores.map(
-    (q) => `| ${q.layerName} | ${q.title} | L${q.level} |`
+    (q) => `| ${q.layerName} | ${q.title} | ${q.level}/5 |`
   );
 
   const markdown = [
@@ -32,9 +34,9 @@ export function generateShareableSummary(result: RapidQuickscoreResult, agentNam
     "",
     badge,
     "",
-    `**Overall: ${result.preliminaryLevel}** (${result.percentage}% — ${result.totalScore}/${result.maxScore})`,
+    `**Self-reported ${level}** (${result.percentage}% — ${result.totalScore}/${result.maxScore})`,
     "",
-    "| Dimension | Question | Level |",
+    "| Dimension | Question | Answer |",
     "|-----------|----------|-------|",
     ...dimensionLines,
     "",
@@ -42,8 +44,8 @@ export function generateShareableSummary(result: RapidQuickscoreResult, agentNam
   ].join("\n");
 
   const plainText = [
-    `${name} — AMC Maturity: ${result.preliminaryLevel} (${result.percentage}%)`,
-    ...result.questionScores.map((q) => `  ${q.layerName}: L${q.level}`),
+    `${name} — AMC self-reported ${level} (${result.percentage}%)`,
+    ...result.questionScores.map((q) => `  ${q.layerName}: ${q.level}/5`),
     `Scored with AMC (github.com/AgentMaturity/AgentMaturityCompass)`,
   ].join("\n");
 
@@ -62,13 +64,13 @@ function levelNumber(level: string): number {
  */
 export function formatPostQuickscoreFlow(result: RapidQuickscoreResult): string {
   const lines: string[] = [];
-  const currentLevel = result.preliminaryLevel;
-  const nextLevel = nextLevelLabel(currentLevel);
+  const currentLevel = selfReportedLevel(result.percentage);
+  const nextLevel = currentLevel === "L0" ? "L1" : "L2";
 
-  lines.push(`Your agent scored ${currentLevel}.`);
+  lines.push(`Your answers are self-reported ${currentLevel}.`);
 
   if (result.recommendations.length === 0) {
-    lines.push("No immediate improvements needed — you're at the top tier.");
+    lines.push("Use recorded evidence to check whether the agent meets higher levels.");
     return lines.join("\n");
   }
 
@@ -86,15 +88,4 @@ export function formatPostQuickscoreFlow(result: RapidQuickscoreResult): string 
   lines.push(`Run \`amc quickscore --share\` to generate a shareable summary.`);
 
   return lines.join("\n");
-}
-
-function nextLevelLabel(current: string): string {
-  const map: Record<string, string> = {
-    "L1": "L2",
-    "L2": "L3",
-    "L3": "L4",
-    "L4": "L5",
-    "L5": "L5",
-  };
-  return map[current] ?? "L3";
 }

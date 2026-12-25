@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
@@ -18,6 +19,7 @@ import { addUserAsync, initUsersConfig } from "../src/auth/authApi.js";
 import { userAddCliAsync, userPasswordCliAsync, userRevokeCliAsync, userRoleSetCliAsync } from "../src/auth/authCli.js";
 import { verifyHumanActionLog } from "../src/auth/humanLog.js";
 import { recordUserChange } from "../src/auth/userAudit.js";
+import { writeStudioAuditEvent } from "../src/studio/studioAudit.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 
@@ -55,6 +57,15 @@ describe("account changes in the human action log", () => {
     expect(userChanges(workspace).at(-1)!.payload).toMatchObject({ action: "add", username: "member", actor: { kind: "cli", osUser: `uid:${process.getuid!()}` } });
   });
 
+  test("two records in the same millisecond both stand", () => {
+    const workspace = workspaceWithOwner(), now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    const ids = ["first", "second"].map((username) => writeStudioAuditEvent({ workspace, auditType: "USER_CHANGE", payload: { action: "add", username } }).eventId);
+    expect(new Set(ids).size).toBe(2);
+    expect(userChanges(workspace).map((entry) => entry.username)).toEqual(["first", "second"]);
+    expect(verifyHumanActionLog(workspace).ok).toBe(true);
+  });
+
   test("recordUserChange writes one HUMAN_USER_CHANGE entry and nothing secret", async () => {
     const workspace = workspaceWithOwner();
     const user = await addUserAsync({ workspace, username: "viewer", password: "viewer-audit-pass-123", roles: ["VIEWER"] });
@@ -70,7 +81,8 @@ describe("account changes in the human action log", () => {
     const workspace = workspaceWithOwner();
     await userAddCliAsync({ workspace, username: "member", roles: ["VIEWER"], password: "member-audit-pass-123" });
     await userRoleSetCliAsync({ workspace, username: "member", roles: ["AUDITOR"] });
-    await userPasswordCliAsync({ workspace, username: "member", password: "member-audit-pass-456" });
+    const code = fixtureLogin(workspace).oneTimeCode!;
+    await userPasswordCliAsync({ workspace, username: "member", password: "member-audit-pass-456" }, { username: "owner", currentPassword: "owner-audit-pass-123", readCode: async () => code });
     await userRevokeCliAsync({ workspace, username: "member" });
     const changes = userChanges(workspace);
     expect(changes.map((entry) => entry.payload.action)).toEqual(["add", "roles", "password", "revoke"]);

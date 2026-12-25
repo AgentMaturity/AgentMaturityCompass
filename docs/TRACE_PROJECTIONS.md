@@ -1,6 +1,35 @@
-# Local project trace projections
+# Project trace projections
 
-An owner can give an application a direct v1 observation lease with two signed route entries. The first permits POST delivery on `/hooks/otlp/v1/traces`. The second, `/hooks/otlp/projects/support/projection-v1`, binds the lease to the `support` project's strict field policy. The receiver matches the first against the request and interprets the second as a literal enrollment marker. Project names use 1–63 lowercase letters, digits and hyphens, beginning with a letter or digit. One lease can name one project. Existing ordinary leases continue to use their original receipt format.
+Begin with a [local export](OBSERVABILITY_ONBOARDING.md). A [private HTTPS proxy](OTLP_REMOTE_TRACES.md) can receive traces for one workspace when the owner enables it.
+
+An owner can give an application a direct v1 observation lease with two signed route entries. The first permits POST delivery on `/hooks/otlp/v1/traces`. The second, `/hooks/otlp/projects/support/projection-v1-operations`, binds the lease to the `support` project's strict field policy. The receiver matches the first against the request and interprets the second as a literal enrollment marker. Project names use 1–63 lowercase letters, digits and hyphens, beginning with a letter or digit. One lease can name one project. Existing ordinary leases continue to use their original receipt format.
+
+### How a span gets its label
+
+New leases issued by `amc observe otel-setup lease-file` include `-operations` on the profile, before the optional region. A declared OpenInference kind takes precedence. If that field is absent, AMC reads one `gen_ai.operation.name`. It recognizes `invoke_agent`, `execute_tool`, `chat`, `generate_content`, `text_completion`, `embeddings` and the `chain` value seen from LangSmith. A duplicate or unknown field at the chosen level leaves the kind unknown. The structured retrieval option keeps its own document check. See [OpenTelemetry’s operation values](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/registry/attributes/gen-ai.md) and the [local SDK check](OTEL_SDK_QUALIFICATION.md#direct-python-exports).
+
+The receipt keeps the resulting kind within the existing field policy. Neither a span name nor a prompt is used to fill this field. An agent action reported as a chain remains a chain. A signed receipt proves what AMC recorded. The operation itself remains self-reported.
+
+Upgrade the receiver before issuing new leases. An older receiver refuses the new marker. Existing leases without the suffix keep their earlier meaning and can retry without changing the receipt ID. Stored events keep their original labels.
+
+### Follow a conversation across uploads
+
+**Receiver session** identifies one sealed upload. It can include spans from many conversations. **Reported conversation digest** is an optional way to group spans from the same application conversation across uploads and credential renewals.
+
+Owners can choose to link conversations when issuing a new project credential.
+
+```sh
+amc observe otel-setup lease-file --agent support-bot --project support \
+  --link-sessions --synthetic --out "$HOME/support-check.lease"
+```
+
+Start with fictional activity. Keep the credential private and out of the repository. A source span or its resource can supply one consistent string using `session.id`, `gen_ai.conversation.id`, `conversation.id` or `langsmith.metadata.thread_id`. The identifier must have a non-space character and fit in 1,024 UTF-8 bytes. Repeating a key within one attribute list, supplying conflicting values or using a non-string ID rejects the whole enrolled upload. With no declared ID, the span stays unlinked. AMC does not infer a conversation from a title, prompt or parent. [OpenTelemetry's session field](https://opentelemetry.io/docs/specs/semconv/registry/attributes/session/) and [GenAI conversation field](https://opentelemetry.io/docs/specs/semconv/registry/attributes/gen-ai/) depend on the producer.
+
+Open a span in Studio's trace investigation and choose **Show this conversation**. Only linked spans in the same project and agent appear. The CLI accepts `--conversation <digest>` for `amc trace spans` and saved views. For SDK list and export calls use `conversationDigest`. The API query parameter is `conversation`. Supply only the digest shown on a linked receipt. A query can appear in browser or service logs.
+
+AMC uses HMAC-SHA-256 and a private workspace key. Its input separates the policy, workspace ID, project, agent, region and synthetic traffic. The signed lease pins a fingerprint of the key. The retained projection contains `sourceSession.digest` and `sourceSession.policySha256`. A conversation identifier is never needed to verify the original receiver seal. If the key is lost or changed, old linking credentials stop working. Issue a new credential and expect a new group. Protect `.amc/trace-session-link.key` and any backup containing it as confidential. A restored copy with the same key and scope can recompute the same groups.
+
+Treat the digest as linkable data. Review retention, access and [sensitive-data handling](https://opentelemetry.io/docs/security/handling-sensitive-data/) before enabling it. A producer can copy or misreport an ID. Grouping cannot prove who participated or that the actions occurred. Leases issued without `--link-sessions` keep the previous field set.
 
 ### Region-bound trace enrollment
 
@@ -13,7 +42,7 @@ amc observe otel-setup probe --agent support-bot --project support --region eu-w
 
 The issuer signs the region inside the project enrollment marker. A regional receiver admits only matching project trace credentials. It rejects ordinary telemetry leases, unbound project leases and mismatches before reading the request body. Removing the receiver setting restores ordinary and unbound telemetry admission. A region-bound lease requires an explicitly configured receiver. Request headers and resource attributes do not set routing authority. Each new regional receipt includes the admitted routing region in signed event metadata. Pass `--region` to `otel-setup verify` to select it. Existing evidence retains its original identity. This check attests agreement between the lease and the receiver’s configured route. Physical data location, backups and downstream copies require independent evidence.
 
-Use the project's OTLP onboarding command to issue the scoped lease and send the fixture; copy the project and agent from that enrollment. An enrolled application sends OTLP/HTTP JSON to Studio on loopback. Nested fields are subject to the existing request size, depth and observation limits. Each span needs a nonzero 32-hex-digit trace ID and nonzero 16-hex-digit span ID. Omit the parent ID on a root. A malformed identifier rejects the complete request. This profile admits traces exclusively.
+Use the project's OTLP onboarding command to issue the scoped lease and send the fixture; copy the project and agent from that enrollment. An enrolled application sends OTLP/HTTP JSON or protobuf to Studio on loopback; an enrollment that reads structured retrieval ranks or error categories accepts JSON only. Nested fields are subject to the existing request size, depth and observation limits. Each span needs a nonzero 32-hex-digit trace ID and nonzero 16-hex-digit span ID. Omit the parent ID on a root. A malformed identifier rejects the complete request. This profile admits traces exclusively.
 
 The operator can search the local workspace, then reopen a result by its four scope and identity fields.
 
@@ -26,7 +55,7 @@ The list returns JSON. Use `--trace`, `--lease`, `--kind`, `--status`, `--from` 
 
 The retained signed event contains normalized IDs, original parent, semantic and transport kinds, bounded reported times and token counts, workspace, agent, project, lease, traffic class and the policy digest. Unknown usage remains null and reported zero remains zero. The source event is self-reported. A signed synthetic claim on the lease marks demo traffic. Ordinary enrolled traffic has an unclassified origin. The raw source, attribute keys, names, prompts, outputs, model parameters, document bodies, tool arguments and arbitrary free text are omitted before the strict writer runs. The returned event hash and payload digest identify the signed minimized observation. The session ID identifies its seal.
 
-The read service reopens the stored event, checks its bytes, signature, seal, policy and scope and omits archived or pruned observations. The same content retried under one lease resolves to the same event. A changed permitted field creates a new event. Distinct leases carry distinct origins, including after credential rotation. Tree links use the same lease, trace and watermark. Multiple candidate parents, detected cycles and an unresolvable parent have explicit display states. An original parent ID survives a missing parent; on a later query the display link can resolve when the parent has arrived.
+The read service reopens the stored event, checks its bytes, signature, seal, policy and scope and omits archived or pruned observations. The same content retried under one lease resolves to the same event. A changed permitted field creates a new event. Distinct leases carry distinct origins, including after credential rotation. Tree links use the same lease, trace and watermark. A parent with different conversation linkage stays unavailable. Multiple candidate parents, detected cycles and an unresolvable parent have explicit display states. An original parent ID survives a missing parent; on a later query the display link can resolve when the parent has arrived.
 
 These commands run with the local workspace operator's filesystem authority. The project selector constrains results; a user with direct access to the database already has workspace-level access. Studio checks authorization for the requested agent and project on every read. Region-specific storage admission follows the workspace's existing residency profile. Enroll only eligible projects in that workspace. Stop future submissions by revoking their ingress lease. Existing signed observations retain their normal verification and retention lifecycle. There is no second content-bearing index to purge or rebuild.
 
@@ -57,7 +86,7 @@ HTML output is a self-contained page on standard output. If you choose to save i
 
 ## Studio and TypeScript
 
-In Studio, open **Investigate project traces** from an agent's sessions or navigate to `/trace-investigation`. Enter the agent and project, then select a span or its verified parent. The link retains its scope. Every HTTP read checks the tracked human session. Workspace owners can open any scoped source. Viewers, operators and auditors need a signed grant for the precise agent and project. Anonymous, bootstrap admin, agent credentials and demo sessions cannot borrow a human role. Local workspace CLI access uses the filesystem authority described above. This page is capped at a workspace ledger of 5,000 events for the pilot.
+In Studio, open **Investigate project traces** from an agent's sessions or navigate to `/trace-investigation`. Enter the agent and project, then select a span or its verified parent. **From** and **Until** take a date and a time in the time zone of the computer that runs AMC, and the page names that zone. A link that carries epoch milliseconds keeps working. The link retains its scope. Every HTTP read checks the tracked human session. Workspace owners can open any scoped source. Viewers, operators and auditors need a signed grant for the precise agent and project. Anonymous, bootstrap admin, agent credentials and demo sessions cannot borrow a human role. Local workspace CLI access uses the filesystem authority described above. This page is capped at a workspace ledger of 5,000 events for the pilot.
 
 The TypeScript reader calls the same data service as Studio. Studio requires a current authorized human session. Browser callers use their same-origin cookie. A Node caller can supply the tracked session cookie through `sessionCookie`.
 

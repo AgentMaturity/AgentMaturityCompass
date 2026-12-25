@@ -6,6 +6,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bodyJson, apiSuccess, apiError } from './apiHelpers.js';
 
+/** A refused image or network is the caller's mistake; every other failure stays a server error. */
+function sandboxErrorStatus(err: unknown): number {
+  return err instanceof Error && err.name === 'SandboxArgumentError' ? 400 : 500;
+}
+
 export async function handleSandboxRoute(
   pathname: string,
   method: string,
@@ -48,7 +53,7 @@ export async function handleSandboxRoute(
         dockerArgs: result.dockerArgs
       });
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Sandbox run failed');
+      apiError(res, sandboxErrorStatus(err), err instanceof Error ? err.message : 'Sandbox run failed');
     }
     return true;
   }
@@ -82,7 +87,7 @@ export async function handleSandboxRoute(
       });
       apiSuccess(res, { dockerArgs });
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Docker args preview failed');
+      apiError(res, sandboxErrorStatus(err), err instanceof Error ? err.message : 'Docker args preview failed');
     }
     return true;
   }

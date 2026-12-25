@@ -12,6 +12,7 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { acceptUnknownUsageAsync, budgetUsageSnapshot, requestTokenCeiling, budgetsPath, evaluateBudgetStatus, loadBudgetsConfig, signBudgetsConfig, verifyBudgetsConfigSignature } from "../src/budgets/budgets.js";
 import { measuredUsage, NATIVE_BUDGET_RESERVATION } from "../src/budgets/nativeBudgetUsage.js";
 import { nativeUnknownUsageNotice } from "../src/budgets/nativeBudgetAdmission.js";
+import { recordedAiFailure } from "../src/llm/aiFailures.js";
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../src/llm/adapter/llmRuntime.js";
 import { anthropicAdapter } from "../src/llm/providers/anthropicAdapter.js";
@@ -48,9 +49,9 @@ function session(agentId = "default", backend?: "sqlite" | "jsonl") {
   value.startTurn({ trigger: "user" }); value.recordUserMessage("Read a fixture"); value.startStep();
   return { value, spec: { providerId: "fixture", model: "fixture", params: { max_tokens: 20, stream: true }, systemPromptEventId: prompt.eventId, tools: null } };
 }
-function runtime(value: SessionService, upstream: ReturnType<typeof stubUpstream>, adapter: LlmAdapter = anthropicAdapter) {
+function runtime(value: SessionService, upstream: ReturnType<typeof stubUpstream>, adapter: LlmAdapter = anthropicAdapter, providerId = "fixture") {
   const registry = new AdapterRegistry();
-  registry.register({ providerId: "fixture", models: ["fixture"], adapter, baseUrl: "https://fixture.invalid", credentialRef: null });
+  registry.register({ providerId, models: ["fixture"], adapter, baseUrl: "https://fixture.invalid", credentialRef: null });
   return new LlmRuntime({ session: value, registry, credentials, transport: upstream.transport });
 }
 /** A request whose body names no output limit: AMC cannot bound its usage, so unknown usage from it still blocks. */
@@ -208,6 +209,44 @@ describe("AMC-1534 native budget admissions and signed accounting", () => {
     limits(config => { config.budgets.perAgent.default!.daily.maxLlmTokens = ceiling + 15; });
     await expect(drain(runtime(value, upstream).stream(spec))).rejects.toThrow(`native model token budget exhausted: ${ceiling + 15} of ${ceiling + 15} tokens counted today`);
     expect(upstream.sent).toHaveLength(1);
+  });
+
+  test.each(["chatgpt", "helper-codex"])("a stopped answer from %s, which takes no length from AMC, does not refuse the next question", async providerId => {
+    const { value, spec } = session(); const free = { ...unbounded(spec), providerId };
+    const cut = runtime(value, refusingUpstream(new Error("the person pressed Stop")), anthropicAdapter, providerId);
+    await expect(drain(cut.stream(free))).rejects.toThrow();
+    const [assumed] = ceilings() as number[];
+    expect(assumed).toBeGreaterThan(50_000);
+    expect(budgetUsageSnapshot(workspace, "default").daily).toMatchObject({ llmTokens: assumed, unknownLlmTokenRequests: 1,
+      blockingUnknownLlmTokenRequests: 0, llmTokenUsageComplete: false });
+    const upstream = stubUpstream([response]);
+    await drain(runtime(value, upstream, anthropicAdapter, providerId).stream(free));
+    expect(upstream.sent).toHaveLength(1);
+    // The size is assumed, so the day's limit still ends a row of stopped answers.
+    limits(config => { config.budgets.perAgent.default!.daily.maxLlmTokens = assumed + 15; });
+    await expect(drain(runtime(value, upstream, anthropicAdapter, providerId).stream(free))).rejects.toThrow("native model token budget exhausted");
+    expect(upstream.sent).toHaveLength(1);
+  });
+
+  test("a person reads which limit refused a question", async () => {
+    const why = async (edit: Parameters<typeof limits>[0], question = (spec: ReturnType<typeof session>["spec"]) => spec) => {
+      limits(edit);
+      const { value, spec } = session();
+      await expect(drain(runtime(value, stubUpstream([response])).stream(question(spec)))).rejects.toThrow();
+      const { failure } = JSON.parse(value.readEvents().find(row => row.event_type === "request/failure")!.meta_json);
+      return recordedAiFailure(false, failure.code, failure.message);
+    };
+    const first = session();
+    await drain(runtime(first.value, stubUpstream([response])).stream(first.spec));
+    const agent = (config: ReturnType<typeof loadBudgetsConfig>) => config.budgets.perAgent.default!;
+    expect(await why(config => { agent(config).daily.maxLlmRequests = 1; })).toBe("DAY_LIMIT");
+    expect(await why(config => { agent(config).daily.maxLlmRequests = 500; agent(config).perMinute.maxLlmTokens = 15; })).toBe("MINUTE_LIMIT");
+    expect(await why(config => { agent(config).perMinute.maxLlmTokens = 200_000; agent(config).daily.maxLlmTokens = 15; })).toBe("DAY_LIMIT");
+    expect(await why(config => { agent(config).daily.maxLlmTokens = 5_000_000; agent(config).daily.maxCostUsd = 5; })).toBe("NO_PRICE");
+    limits(config => { agent(config).daily.maxCostUsd = null; });
+    const cut = session();
+    await expect(drain(runtime(cut.value, refusingUpstream(new Error("socket failed"))).stream(unbounded(cut.spec)))).rejects.toThrow();
+    expect(await why(() => {})).toBe("SIZE_UNKNOWN");
   });
 
   test("H-01: budgets status reports the unknown-usage block, and the signed acceptance lets the person continue", async () => {

@@ -12,6 +12,7 @@ import { setMode } from "../src/mode/mode.js";
 import * as correlators from "../src/observability/sessionCorrelator.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../src/session/sessionService.js";
+import { inTwoCommits } from "./helpers/sessionOrphanCliFixtures.js";
 import { SESSION_GENESIS } from "../src/session/sessionTypes.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
@@ -164,6 +165,7 @@ function withoutSeal() {
   try {
     writer.open({ sessionId: CLOSING_SESSION, agentId: "default", harnessVersion: "test",
       compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") });
+    inTwoCommits(store);
     vi.spyOn(store, "sealSession").mockImplementationOnce(() => { throw interruption; });
     expect(() => writer.close({ reason: "completed" })).toThrow(interruption);
   } finally { writer.disposeWithoutClosing(); }

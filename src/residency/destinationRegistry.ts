@@ -5,11 +5,15 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
 import { parseDeploymentProfile } from "../catalog/compiler/compile.js";
+import { captureConfigSignatureAuthority, withConfigSignaturePairLock } from "../config/configSignaturePair.js";
+import { readContainedOrNull, writeContained } from "../utils/containedFs.js";
 import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { prepareProfileVersion, readPreparedProfile } from "./profileVersions.js";
+import type { DeploymentProfile } from "../catalog/compiler/types.js";
 import { EGRESS_CHANNELS, type DestinationRegistrySnapshot, type DestinationRegistryV1 } from "./types.js";
 
 const MAX_REGISTRY_BYTES = 1_048_576;
@@ -65,18 +69,38 @@ function freeze<T>(value: T): T {
 function parse(bytes: Buffer): DestinationRegistryV1 {
   return freeze(destinationRegistrySchema.parse(YAML.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes), { maxAliasCount: 0, uniqueKeys: true })));
 }
-/** Loads no duplicate facts: the strict, normalized profile must match the active plan's exact profile digest. */
-/** The deployment profile the signed registry names, only when its canonical digest is the one the active plan pins (P2-26 reads its facts). */
-export function loadPinnedDeploymentProfile(workspace: string, registry: DestinationRegistryV1, expectedSha256: string) {
-  if (!registry.profile || !/^[a-f0-9]{64}$/.test(expectedSha256)) throw new Error("profile_unverifiable");
+function originalProfile(workspace: string, registry: DestinationRegistryV1) {
+  if (!registry.profile) throw new Error("profile_unverifiable");
   try {
     const root = realpathSync(resolve(workspace)), path = realpathSync(resolve(root, registry.profile.path)), within = relative(root, path);
     if (within === ".." || within.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) || isAbsolute(within)) throw new Error();
     const bytes = readBounded(path, MAX_REGISTRY_BYTES);
     const profile = parseDeploymentProfile(YAML.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes), { maxAliasCount: 0, uniqueKeys: true }));
-    if (sha256Hex(canonicalize(profile)) !== expectedSha256) throw new Error();
-    return profile;
+    return { profile, digest: sha256Hex(canonicalize(profile)) };
   } catch { throw new Error("profile_unverifiable"); }
+}
+
+/** A staged revision is usable only for an exact plan pin and the unchanged signed settings and original profile. */
+export function loadPinnedDeploymentProfile(workspace: string, registry: DestinationRegistryV1, expectedSha256: string) {
+  if (!/^[a-f0-9]{64}$/.test(expectedSha256)) throw new Error("profile_unverifiable");
+  const base = originalProfile(workspace, registry);
+  if (base.digest === expectedSha256) return base.profile;
+  try { return readPreparedProfile(workspace, registry, base.digest, expectedSha256); }
+  catch { throw new Error("profile_unverifiable"); }
+}
+
+export function prepareStorageProfile(workspace: string, snapshot: Extract<DestinationRegistrySnapshot, { state: "verified" }>,
+  profile: DeploymentProfile, assertCurrent: () => void) {
+  const { registry, digestSha256 } = snapshot;
+  const base = originalProfile(workspace, registry);
+  const check = () => {
+    assertCurrent();
+    const live = loadDestinationRegistrySnapshot(workspace);
+    if (live.state !== "verified" || live.digestSha256 !== digestSha256 || originalProfile(workspace, registry).digest !== base.digest) {
+      throw new Error("The original storage settings changed during review");
+    }
+  };
+  prepareProfileVersion(workspace, registry, base.digest, profile, check);
 }
 export function loadPinnedResidencyProfile(workspace: string, registry: DestinationRegistryV1, expectedSha256: string) {
   const profile = loadPinnedDeploymentProfile(workspace, registry, expectedSha256);
@@ -114,4 +138,78 @@ export function initDestinationRegistry(workspace: string, registry: Destination
   const parsed = destinationRegistrySchema.parse(registry), path = destinationRegistryPath(workspace), bytes = YAML.stringify(parsed);
   if (Buffer.byteLength(bytes) > MAX_REGISTRY_BYTES) throw new Error("registry_unreadable");
   writeFileAtomic(path, bytes, 0o600); return { path, sigPath: signDestinationRegistry(workspace) };
+}
+
+/**
+ * First-use local setup only. Publish private files without replacing an
+ * operator's registry, profile or signature, including a concurrent creation.
+ * The signature covers the prepared bytes, never bytes re-read from a path.
+ */
+export function createLocalRegistry(workspace: string, registry: DestinationRegistryV1, profile: Uint8Array,
+  assertCurrent: () => void): void {
+  assertOwnerMode(workspace, "residency init");
+  const parsed = destinationRegistrySchema.parse(registry);
+  if (!parsed.profile || !/^\.amc\/residency\/a4-[0-9a-f]{64}\.json$/.test(parsed.profile.path) ||
+    profile.byteLength > MAX_REGISTRY_BYTES) throw new Error("Invalid local deployment profile");
+  const bytes = Buffer.from(YAML.stringify(parsed));
+  if (bytes.length > MAX_REGISTRY_BYTES) throw new Error("Registry too large");
+  const digestSha256 = sha256Hex(bytes);
+  const authority = captureConfigSignatureAuthority(workspace, assertCurrent);
+  const signature = signHexDigest(digestSha256, getSigningKey(workspace, "config-signature"));
+  const seal = JSON.stringify({ digestSha256, signature, signedTs: Date.now(), signer: "auditor" });
+  const location = parsed.profile.path;
+  withConfigSignaturePairLock(workspace, () => {
+    authority.assertCurrent();
+    if (loadDestinationRegistrySnapshot(workspace).state !== "missing") throw new Error("Registry already present");
+    const existing = readContainedOrNull(workspace, location, MAX_REGISTRY_BYTES);
+    if (existing === null) writeContained(workspace, location, Buffer.from(profile), 0o600, "create");
+    else if (!existing.equals(profile)) throw new Error("Profile changed");
+    authority.assertCurrent();
+    writeContained(workspace, ".amc/residency/destinations.yaml", bytes, 0o600, "create");
+    writeContained(workspace, ".amc/residency/destinations.yaml.sig", seal, 0o600, "create");
+    const published = loadDestinationRegistrySnapshot(workspace);
+    if (published.state !== "verified" || published.digestSha256 !== digestSha256) throw new Error("Local registry could not be verified");
+  });
+}
+
+/** Sign only the prepared replacement. A concurrent owner cannot replace the settings the person reviewed. */
+export function replaceAiRegistry(workspace: string, expected: string, registry: DestinationRegistryV1,
+  active: string | null, current: () => void, record: (digest: string) => void): void {
+  assertOwnerMode(workspace, "residency init");
+  const before = loadDestinationRegistrySnapshot(workspace);
+  if (before.state !== "verified" || before.digestSha256 !== expected) throw new Error("Registry changed");
+  const next = destinationRegistrySchema.parse(registry);
+  const base = originalProfile(workspace, before.registry);
+  const check = () => {
+    current();
+    const live = loadDestinationRegistrySnapshot(workspace);
+    if (live.state !== "verified" || live.digestSha256 !== expected || originalProfile(workspace, live.registry).digest !== base.digest)
+      throw new Error("Registry changed");
+  };
+  // A revision is signed for one registry. Carry forward only the exact already-active profile.
+  if (active && active !== base.digest) {
+    const profile = loadPinnedDeploymentProfile(workspace, before.registry, active);
+    prepareProfileVersion(workspace, next, base.digest, profile, check);
+  }
+  const bytes = Buffer.from(YAML.stringify(next));
+  if (bytes.length > MAX_REGISTRY_BYTES) throw new Error("Registry too large");
+  const digestSha256 = sha256Hex(bytes);
+  const authority = captureConfigSignatureAuthority(workspace, current);
+  const signature = signHexDigest(digestSha256, getSigningKey(workspace, "config-signature"));
+  const seal = JSON.stringify({ digestSha256, signature, signedTs: Date.now(), signer: "auditor" });
+  withConfigSignaturePairLock(workspace, () => {
+    const verify = (digest: string) => {
+      const live = loadDestinationRegistrySnapshot(workspace);
+      if (live.state !== "verified" || live.digestSha256 !== digest) throw new Error("Registry changed");
+    };
+    authority.assertCurrent();
+    check();
+    record(digestSha256);
+    authority.assertCurrent();
+    check();
+    writeContained(workspace, ".amc/residency/destinations.yaml", bytes, 0o600);
+    writeContained(workspace, ".amc/residency/destinations.yaml.sig", seal, 0o600);
+    verify(digestSha256);
+    if (active) loadPinnedDeploymentProfile(workspace, next, active);
+  });
 }

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSkillCatalog, resolveSkillCommand } from "../src/skills/skillCatalog.js";
 import { parseSkillFrontmatter } from "../src/skills/skillFrontmatter.js";
 import { renderSkillBody, tokenizeSkillArguments } from "../src/skills/skillArguments.js";
@@ -16,6 +16,7 @@ import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidato
 import { registerAgentCommands } from "../src/cli-agent-commands.js";
 import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
+vi.mock("../src/skills/ready/texts.js", () => ({ READY_TASKS: [] })); // the tasks that come with AMC: tests/readyTasks.test.ts
 
 /** SH-EXT-05: command files, YAML frontmatter fields, $ARGUMENTS and disallowed-tools. */
 const directories: string[] = [];
@@ -45,8 +46,32 @@ describe("frontmatter", () => {
   it("reports a list that cannot be read instead of restricting nothing", () => {
     expect(parseSkillFrontmatter("name: a\ndescription: b\ndisallowed-tools: { bash: true }")).toEqual({ reason: "disallowed-tools must be a list or a string" });
     expect(parseSkillFrontmatter("name: a\ndescription: b\ndisallowed-tools:\n  - 'has space'")).toEqual({ reason: "disallowed-tools contains an item that is not a tool name" });
+    for (const written of ["Disallowed-Tools: bash", "dis\u200ballowed-tools: bash", "'DISALLOWED-TOOLS': [bash]", "\u200b\"disallowed-tools\": bash.run", "description: a: b\n\"disallowed-tools: bash.run",
+      "disallowed_tools: bash", "disallowedTools: bash", "Disallowed Tools: bash", "\uff44isallowed-tools: bash"])
+      expect(parseSkillFrontmatter(`name: a\n${written}`), written).toEqual({ reason: "it has a setting that looks like disallowed-tools but is written in another way" });
+    expect(parseSkillFrontmatter("name: a\ndis\u0430llowed-tools: bash"), "a Cyrillic letter that looks like an a").toEqual({ reason: "a field name mixes two alphabets" });
+    expect(parseSkillFrontmatter("name: a\n\u0432\u0435\u0440\u0441\u0438\u044f: 2\npath: x\nTools: bash")).toEqual({ fields: { name: "a" } });
+    expect(parseSkillFrontmatter("name: a\nOwner: front desk\n'disallowed-tools': bash")).toEqual({ fields: { name: "a", disallowedTools: ["bash"] } });
+    expect(parseSkillFrontmatter("name: a\ndescription: Deploy: ships it\n\"disallowed-tools\": bash"), "a quoted name in a block YAML cannot read")
+      .toEqual({ fields: { name: "a", description: "Deploy: ships it", disallowedTools: ["bash"] } });
     expect(parseSkillFrontmatter("name: a\nname: b")).toMatchObject({ reason: expect.stringContaining("not valid YAML") });
     expect(parseSkillFrontmatter("- a\n- b")).toEqual({ reason: "frontmatter must be a YAML mapping" });
+  });
+  it("reads the tools that a skill of Claude Code closes by the names of AMC, and closes the whole tool for a pattern", () => {
+    const closed = (written: string) => parseSkillFrontmatter(`name: a\ndisallowed-tools: ${written}`);
+    expect(closed("Write, Edit")).toEqual({ fields: { name: "a", disallowedTools: ["fs.write", "apply_patch", "fs.edit"] } });
+    expect(closed("Bash(git push:*, rm *) fs.read")).toEqual({ fields: { name: "a", disallowedTools: ["bash", "fs.read"], closesWholeTools: true } });
+    expect(closed("[NotebookEdit]"), "AMC has no such tool, so there is nothing to close").toEqual({ fields: { name: "a", disallowedTools: [] } });
+    for (const broken of ["Bash(rm (x)", "(rm)", "Bash(rm *)x"]) expect(closed(broken), broken).toEqual({ reason: "disallowed-tools contains an item that is not a tool name" });
+  });
+  it("reads allowed-tools in every form other programs write, brackets included, and only reports it", () => {
+    const tools = (written: string) => (parseSkillFrontmatter(`name: a\ndescription: b\nallowed-tools${written}`) as { fields: { allowedTools?: readonly string[] } }).fields?.allowedTools;
+    expect(tools(": Bash(git:*) Bash(jq:*) Read"), "the open standard's own example").toEqual(["Bash(git:*)", "Bash(jq:*)", "Read"]);
+    expect(tools(": Bash(git diff:*), Bash(echo a, b:*), Read")).toEqual(["Bash(git diff:*)", "Bash(echo a, b:*)", "Read"]);
+    expect(tools(": [Bash(git add:*), 'Bash(npm run test:*)', mcp__github__get_issue]")).toEqual(["Bash(git add:*)", "Bash(npm run test:*)", "mcp__github__get_issue"]);
+    expect(tools(":\n  - Bash(git diff:*)\n  - Read")).toEqual(["Bash(git diff:*)", "Read"]);
+    expect(tools(":\n  - Bash(git log: --oneline)\n  - Bash(node -e \"f(x)\")"), "text YAML would read as a mapping").toEqual(["Bash(git log: --oneline)", "Bash(node -e \"f(x)\")"]);
+    expect(parseSkillFrontmatter("name: a\nallowed-tools:\n  bash: true")).toEqual({ reason: "allowed-tools must be a list or a string" });
   });
   it("still reads the line-parser descriptions skills were written with when YAML cannot (skeptic: regression)", () => {
     expect(parseSkillFrontmatter("name: deploy\ndescription: Deploy: ships the app to prod")).toEqual({ fields: { name: "deploy", description: "Deploy: ships the app to prod" } });
@@ -72,6 +97,43 @@ describe("command files", () => {
     expect(resolveSkillCommand(catalog, "/ops:deploy staging now")).toMatchObject({ kind: "skill", rest: "staging now" });
     expect(resolveSkillCommand(catalog, "/ops:deplo")).toMatchObject({ kind: "unknown-skill", name: "ops:deplo" });
     expect(resolveSkillCommand(catalog, "/usr/bin/thing")).toEqual({ kind: "message" });
+  });
+  it("reads a command file with no frontmatter as all text, and never a damaged block as if it said nothing", () => {
+    const root = workspace(), command = (name: string, text: string) => writeFileSync(join(root, ".amc", "commands", `${name}.md`), text);
+    command("optimize", "\n## Look for slow code\nName the three slowest places in $ARGUMENTS.\n");
+    command("unopened", "disallowed-tools: bash\n---\nBody.\n");
+    command("unclosed", "---\ndisallowed-tools: bash\nBody.\n");
+    command("blank-first", "\n---\ndisallowed-tools: bash\n---\nBody.\n");
+    command("byte-mark", "\ufeff---\ndisallowed-tools: bash\n---\nBody.\n");
+    command("empty", "\n");
+    const catalog = buildSkillCatalog([join(root, ".amc", "skills")]);
+    expect(catalog.skills.map(skill => [skill.name, skill.description, skill.body])).toEqual([["optimize", "Look for slow code", "\n## Look for slow code\nName the three slowest places in $ARGUMENTS.\n"]]);
+    expect(catalog.problems.map(problem => [problem.name, problem.reason])).toEqual([
+      ["blank-first", "no --- frontmatter block at the top of the file"], ["byte-mark", "no --- frontmatter block at the top of the file"],
+      ["empty", "it has no description and no text"],
+      ["unclosed", "no --- frontmatter block at the top of the file"], ["unopened", "no --- frontmatter block at the top of the file"]]);
+  });
+  it("refuses a command whose limits AMC would not read, however they are hidden, and still reads what is only text", () => {
+    const root = workspace(), command = (name: string, text: string) => writeFileSync(join(root, ".amc", "commands", `${name}.md`), text);
+    const damaged = {
+      "after-comment": "<!-- used by the front desk -->\n---\ndisallowed-tools: bash.run\n---\nWrite the letter.\n",
+      "after-comments": "\n<!-- one -->\n<!--\ntwo\n-->\r\n---\r\ndescription: x\r\n---\r\nWrite the letter.\r\n",
+      "capitals": "Disallowed-Tools: bash.run\nWrite the letter.\n",
+      "hidden-first": "\u200b---\ndescription: x\n---\nWrite the letter.\n",
+      "hidden-inside": "dis\u200ballowed-tools: bash.run\nWrite the letter.\n",
+      "in-open-comment": "<!--\n---\ndisable-model-invocation: true\n---\nWrite the letter.\n",
+      "quoted": "\"disallowed-tools\": bash.run\nWrite the letter.\n",
+      "quoted-once": "'user-invocable' : false\nWrite the letter.\n",
+      "under-text": "Write the letter.\n\u2060 paths: letters/**\n"
+    };
+    const text = {
+      "arguments": "Arguments: $ARGUMENTS\nWrite the letter.\n", "described": "description: letters\nWrite the letter.\n", "only-text": "Write the letter.\n",
+      "ruled": "Write the letter.\n\n---\n\nThen stop.\n", "with-comment": "<!-- used by the front desk -->\nWrite the letter.\nPaths to look in: letters\n"
+    };
+    for (const [name, body] of Object.entries({ ...damaged, ...text })) command(name, body);
+    const catalog = buildSkillCatalog([join(root, ".amc", "skills")]);
+    expect(catalog.problems.map(problem => [problem.name, problem.reason])).toEqual(Object.keys(damaged).map(name => [name, "no --- frontmatter block at the top of the file"]));
+    expect(catalog.skills.map(skill => [skill.name, skill.body])).toEqual(Object.entries(text));
   });
   it("refuses a frontmatter name that disagrees with the file, a collision with a skill in the same layer, and a bad name", () => {
     const root = workspace();
@@ -154,8 +216,10 @@ describe("$ARGUMENTS", () => {
     const text = renderSkillContext(prepared.loaded!, rendering);
     expect(text).toContain(`placeholders were resolved (no operator argument was inserted); the rendered text below has sha256 ${rendering.renderedSha256}.`);
     expect(text).not.toContain("Operator-supplied arguments");
-    // A bare /paths leaves the body as written, so the frame names only the file's digest.
-    expect(renderSkillContext(prepared.loaded!, renderSkillBody(prepared.loaded!.body, { rest: "", workspace: root }))).not.toContain("rendered text");
+    // The paths are filled without a word after the name too, by both programs' names, and $1 stays as written.
+    const body = "Read ${CLAUDE_SKILL_DIR}/notes.md in ${CLAUDE_PROJECT_DIR}, then ${AMC_WORKSPACE} $1.";
+    for (const [rest, last] of [["", "$1"], ["go on", "on"]] as const)
+      expect(renderSkillBody(body, { rest, skillDirectory: "/s", workspace: "/ws" }).text).toBe(`Read /s/notes.md in /ws, then /ws ${last}.`);
   });
   it("refuses a model-only skill on /name", () => {
     const root = workspace();
@@ -165,7 +229,7 @@ describe("$ARGUMENTS", () => {
 });
 
 describe("disallowed-tools", () => {
-  it("narrows a real registry and refuses a name that is not registered; allowed-tools never widens", () => {
+  it("narrows a real registry and refuses a name that is not registered; allowed-tools never widens", async () => {
     const root = workspace();
     skillDir(root, "readonly", "name: readonly\ndescription: no writes\ndisallowed-tools: [fs.write]\nallowed-tools: [bash, fs.write]", "Read only.");
     const turn = prepareSkillTurn({ workspace: root, prompt: "/readonly go" });
@@ -175,6 +239,7 @@ describe("disallowed-tools", () => {
     for (const name of ["fs.read", "fs.write"]) registry.define(tool(name));
     expect(applySkillToolRestriction(registry, turn, "default")).toBeUndefined();
     expect([...registry.visible("default").keys()]).toEqual(["fs.read"]);
+    expect(applySkillToolRestriction(registry, turn, "default"), "a second /readonly in the same chat").toBeUndefined();
     // S8, in the run path's real order: the kernel defines `delegate` AFTER the skill restricted the registry. A delegated
     // child would compose its own toolset without the skill, so the name is denied before it exists.
     for (const name of ["delegate", "workflow"]) registry.define(tool(name));
@@ -183,11 +248,19 @@ describe("disallowed-tools", () => {
     skillDir(root, "nocode", "name: nocode\ndescription: x\ndisallowed-tools: [run_code]", "Body.");
     expect(applySkillToolRestriction(registry, prepareSkillTurn({ workspace: root, prompt: "/nocode" }), "default")).toContain("disallows run_code, the Code Mode transport");
     // Any other restriction failure is a refusal too, never a throw that skips the caller's close-the-toolset path.
-    const throwing = { visible: () => new Map([["fs.write", {}]]), restrict: () => { throw new Error("boom"); } };
+    const throwing = { defines: () => true, restrict: () => { throw new Error("boom"); } };
     expect(applySkillToolRestriction(throwing, turn, "default")).toContain("could not be applied (boom)");
-    skillDir(root, "typo", "name: typo\ndescription: x\ndisallowed-tools: [Write]", "Body.");
+    // A grant another program wrote gives nothing: the toolset stays as it was, and the model is not told of it.
+    skillDir(root, "asks", "name: asks\ndescription: x\nallowed-tools: Bash(git:*) bash fs.write", "Body.");
+    const asks = prepareSkillTurn({ workspace: root, prompt: "/asks go" });
+    if (!asks.ok) throw new Error(asks.reason);
+    expect(asks.loaded?.allowedTools).toEqual(["Bash(git:*)", "bash", "fs.write"]);
+    expect(applySkillToolRestriction(registry, asks, "default")).toBeUndefined();
+    expect([...registry.visible("default").keys()]).toEqual(["fs.read"]);
+    expect(await asks.contextPlugins[0]!.collect({ turn: 1, step: 1 } as never)).not.toMatch(/Bash\(git|fs\.write/);
+    skillDir(root, "typo", "name: typo\ndescription: x\ndisallowed-tools: [Wirte]", "Body.");
     const wrong = prepareSkillTurn({ workspace: root, prompt: "/typo" });
-    expect(applySkillToolRestriction(registry, wrong, "default")).toContain("not registered for this run: Write");
+    expect(applySkillToolRestriction(registry, wrong, "default")).toContain("not registered for this run: Wirte");
     expect([...registry.visible("default").keys()]).toEqual(["fs.read"]);
   });
 });

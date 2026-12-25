@@ -42,7 +42,8 @@ describe("a new workspace's .amc/.gitignore", () => {
     const root = repoWithWorkspace();
     for (const path of [".amc/local-vault-passphrase", ".amc/studio/admin.token", ".amc/studio/state.json", ".amc/studio/sessions/s.json",
       ".amc/studio-demo-host/demo-vault-passphrase", ".amc/blobs/unvaulted.key", ".amc/license.key", ".amc/hooks/claude-code.lease",
-      ".amc/auth/api-keys.json", ".amc/evidence.sqlite-shm", ".amc/.keyset-locks/x.lock"]) {
+      ".amc/auth/api-keys.json", ".amc/evidence.sqlite-shm", ".amc/.keyset-locks/x.lock",
+      ".amc/unsigned/evidence.sqlite", ".amc/unsigned/evidence.sqlite-wal"]) {
       expect(ignored(root, path), path).toBe(true);
     }
     for (const path of [".amc/.gitignore", ".amc/vault.amcvault", ".amc/trust.yaml", ".amc/trust.yaml.sig", ".amc/keys/monitor_ed25519.pub",

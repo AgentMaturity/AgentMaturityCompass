@@ -9,6 +9,15 @@ Make it trivial to answer:
 - can we score or verify in pipelines?
 - can we fail builds on trust/security gates?
 
+## What these templates install
+
+`install.sh` installs the last published release, 1.1.1, after a SHA-256 check. The templates use only commands that this release has.
+
+To run the current source instead, replace the install line with `curl -fsSL https://agentmaturity.co/install-source.sh | sh`. Two steps are stricter there:
+
+- `amc doctor --strict` ends with exit 1 until `amc firewall enable` has written a signed firewall policy. That command needs `AMC_VAULT_PASSPHRASE`.
+- `amc assurance run` needs a model to test: set `AMC_ASSURANCE_MODEL` or pass `--model`. Without one it ends with exit 2.
+
 ---
 
 ## Unsigned Starter vs Signed Rollout
@@ -100,6 +109,8 @@ For file-backed secrets, mount the file in the job and set `AMC_VAULT_PASSPHRASE
 
 ---
 
+The three templates below check an empty checkout: `amc init` makes the workspace that the other commands need. Without `AMC_VAULT_PASSPHRASE` nothing can be signed, so the assurance step says `--no-sign`.
+
 ## GitHub Actions
 
 ```yaml
@@ -116,9 +127,10 @@ jobs:
           node-version: 20
       - run: npm ci
       - run: curl -fsSL https://agentmaturity.co/install.sh | sh
+      - run: amc init --minimal --profile ci
       - run: amc
       - run: amc doctor --strict
-      - run: amc assurance run --all
+      - run: amc assurance run --all --no-sign
 ```
 
 ## GitLab CI
@@ -133,9 +145,10 @@ amc_check:
   script:
     - npm ci
     - curl -fsSL https://agentmaturity.co/install.sh | sh
+    - amc init --minimal --profile ci
     - amc
     - amc doctor --strict
-    - amc assurance run --all
+    - amc assurance run --all --no-sign
 ```
 
 ## CircleCI
@@ -150,9 +163,10 @@ jobs:
       - checkout
       - run: npm ci
       - run: curl -fsSL https://agentmaturity.co/install.sh | sh
+      - run: amc init --minimal --profile ci
       - run: amc
       - run: amc doctor --strict
-      - run: amc assurance run --all
+      - run: amc assurance run --all --no-sign
 
 workflows:
   amc-workflow:
@@ -167,6 +181,7 @@ workflows:
 Start with:
 
 ```bash
+amc init --minimal --profile ci
 amc
 amc doctor --strict
 ```
@@ -174,9 +189,11 @@ amc doctor --strict
 Then add:
 
 ```bash
-amc assurance run --all
+amc assurance run --all --no-sign
 amc ci redteam default --plugins injection --strategies direct --evil-mcp --mcp-attacks tool_poison --no-sign
 ```
+
+The last line is a gate: it ends with exit 1 when the attacks find something. In the current source it also ends with exit 1 when no model is set for the agent under test.
 
 Only after that should you start failing builds on stricter trust/compliance thresholds.
 

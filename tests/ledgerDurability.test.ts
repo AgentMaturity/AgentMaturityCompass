@@ -1,26 +1,18 @@
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { closeAllSqlitePools } from "../src/storage/sqlitePool.js";
 import YAML from "yaml";
 
-/**
- * Power-loss durability is opt-in.
- *
- * synchronous=FULL is process/OS-crash durable but, on macOS/APFS, its fsync()
- * does not flush the drive write cache; only PRAGMA fullfsync=1 (F_FULLFSYNC)
- * does, at ~96x the per-commit cost. So the default is the fast, crash-durable
- * setting, and a deployment that needs true power-loss durability turns it on
- * — via amc.config.yaml security.durability or the AMC_LEDGER_FULLFSYNC env.
- *
- * These assert the pragma actually flips, because a config knob that does not
- * reach the database is worse than none: it promises a durability the storage
- * is not delivering.
- */
+/** Check the actual connection, including platform defaults and explicit operator settings. */
 const PASS = "ledger-durability-passphrase";
+
+// The test runs of this repository turn the full flush off to stay fast (vitest.config.ts). Here it is the subject.
+beforeEach(() => { vi.stubEnv("AMC_LEDGER_FULLFSYNC", undefined); });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 function withWorkspace<T>(fn: (workspace: string) => T): T {
   const prior = process.env["AMC_VAULT_PASSPHRASE"];
@@ -58,10 +50,10 @@ function fullfsyncOf(workspace: string): number {
   }
 }
 
-describe("ledger power-loss durability is opt-in", () => {
-  it("defaults to fullfsync OFF — the fast, crash-durable setting", () => {
+describe("ledger power-loss durability", () => {
+  it("flushes the drive on macOS before publishing a head by default", () => {
     withWorkspace((workspace) => {
-      expect(fullfsyncOf(workspace)).toBe(0);
+      expect(fullfsyncOf(workspace)).toBe(process.platform === "darwin" ? 1 : 0);
     });
   });
 

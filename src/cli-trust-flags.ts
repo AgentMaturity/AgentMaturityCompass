@@ -98,11 +98,11 @@ function untrusted(reasons: readonly string[], overrides: readonly string[]): vo
  * artifact that did not verify vouches for nothing, so its claim then reads untrusted evidence and no pass.
  */
 export function finishVerify(label: string, report: VerifierReportV1,
-  opts: { json?: boolean; result?: object; details?: string[]; claim?: ClaimEnvelope; passedHeadline?: string; incomplete?: string }): void {
+  opts: { json?: boolean; result?: object; details?: string[]; claim?: ClaimEnvelope; passedHeadline?: string; incomplete?: string; signatureInvalid?: boolean }): void {
   // HP-44: a check the operator asked for that could not be made (TSA revocation data stale or too old) is exit 3, never a pass.
   const code = verdictExitCode(report) === 0 && opts.incomplete ? 3 : verdictExitCode(report);
   const reasons = untrustedReasons(report);
-  const claim = opts.claim && code !== 0 ? envelopeForFailedVerification(opts.claim, code === 1) : opts.claim;
+  const claim = opts.claim && code !== 0 ? envelopeForFailedVerification(opts.claim, code === 1 && opts.signatureInvalid !== false) : opts.claim;
   if (opts.json) {
     const result = opts.result ?? report;
     console.log(JSON.stringify(claim ? withClaimFields(result, claim) : result, null, 2));
@@ -223,15 +223,19 @@ function copyNote(anchor: Pick<HeadAnchorReport, "copyOf" | "copyEndsAt" | "reco
   return `This evidence is a copy of the store anchored at ${where} on this machine; this copy ${relation}. Removal of its newest evidence is not checked here.`;
 }
 
-export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked" | "status" | "otherPaths" | "copyOf" | "copyEndsAt" | "recordedAt" | "anchorLost"> }): string[] {
+export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { checkpointNotes?: readonly string[]; movedFrom?: string;
+  headAnchor?: Pick<HeadAnchorReport, "checked" | "status" | "otherPaths" | "copyOf" | "copyEndsAt" | "recordedAt" | "anchorLost"> }): string[] {
   const elsewhere = out.headAnchor?.otherPaths?.length
     ? [`This machine also anchored this evidence at another path (${out.headAnchor.otherPaths.map(path => oneLineText(path, 512)).join(", ")}); that record was checked too.`] : [];
   const lost = out.headAnchor?.anchorLost?.length
     ? [`The store at ${out.headAnchor.anchorLost.map(path => oneLineText(path, 512)).join(", ")} no longer holds the evidence this machine recorded there (it does not verify, or is shorter than its record), so this store is not read as a copy of it.`] : [];
   const head = [...elsewhere, ...lost, ...(out.headAnchor?.status === "identity-changed" ? [HEAD_ANCHOR_IDENTITY_CHANGED_NOTE]
-    : out.headAnchor?.status === "reanchor-needed" ? [HEAD_ANCHOR_REANCHOR_NOTE]
+    // A folder whose keys name another path cannot be made to live here, so that way is not offered beside the way back.
+    : out.headAnchor?.status === "reanchor-needed" ? out.movedFrom === undefined ? [HEAD_ANCHOR_REANCHOR_NOTE] : []
     : out.headAnchor?.status === "copy" ? [copyNote(out.headAnchor)]
-    : out.headAnchor?.checked === false ? [HEAD_ANCHOR_UNCHECKED_NOTE] : [])];
+    : out.headAnchor?.checked === false ? [HEAD_ANCHOR_UNCHECKED_NOTE] : []),
+    // What the signed checkpoints and the public log anchor say about the end; fixed text and escaped names only.
+    ...(out.checkpointNotes ?? [])];
   if (out.sealDowngradeChecked === undefined || out.legacySeals === undefined) return head;
   const seals = out.legacySeals === 1 ? "seal" : "seals";
   const check = out.sealDowngradeChecked ? "the local checkpoint covers seals at or after its position"
@@ -239,9 +243,19 @@ export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> &
   return [`Found ${out.legacySeals} legacy ${seals}, and ${check}.`, ...head];
 }
 
-export function workspaceVerificationHeadline(out: { status: string; rollbackChecked?: boolean; headAnchor?: Pick<HeadAnchorReport, "checked" | "status"> }
-  & Partial<SessionSealDowngradeStatus>): string {
+export function workspaceVerificationHeadline(out: { status: string; movedFrom?: string; rollbackChecked?: boolean; headAnchor?: Pick<HeadAnchorReport, "checked" | "status">;
+  checkpointNotes?: readonly string[]; repairArchiveNote?: string } & Partial<SessionSealDowngradeStatus>): string {
   const headline = out.status === VERIFIED_WITH_QUARANTINE ? "Workspace verified with quarantined sessions." : `status: ${out.status}`;
-  const notes = [out.rollbackChecked === false ? QUARANTINE_ROLLBACK_UNCHECKED : "", ...sealVerificationNotes(out)];
+  const notes = [out.rollbackChecked === false ? QUARANTINE_ROLLBACK_UNCHECKED : "", ...sealVerificationNotes(out), out.repairArchiveNote ?? ""];
   return [headline, ...notes.filter(Boolean)].join("\n");
+}
+
+/** `amc evidence verify` text keeps its shape (headline, ids, statuses); the end sentence and the archive note are in its JSON. */
+export function evidenceVerifyHeadline(out: Parameters<typeof workspaceVerificationHeadline>[0]): string {
+  return workspaceVerificationHeadline({ ...out, checkpointNotes: out.checkpointNotes?.filter(note => !note.startsWith("Evidence end:")), repairArchiveNote: undefined });
+}
+
+/** A check's details for `amc verify all` text, without a note the headline above them already printed. */
+export function detailsBelowHeadline(out: { checkpointNotes?: readonly string[] }, check: { details: readonly string[] }): string[] {
+  return check.details.filter(detail => !(out.checkpointNotes ?? []).includes(detail));
 }

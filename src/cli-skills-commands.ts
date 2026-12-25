@@ -1,20 +1,30 @@
+import { registerSkillCarryCommands } from "./cli-skills-carry.js";
+import { houseChanged } from "./org/houseEvents.js";
 import { lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { writeContained } from "./utils/containedFs.js";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import type { Command } from "commander";
 import { resolveAmcHome } from "./credentials/credentialsPaths.js";
 import { describeUntrustedFindings } from "./shield/injection/untrustedTextScan.js";
+import { acceptBatch, checkBatch } from "./skills/skillBatch.js";
+import { listSkillsForPage } from "./skills/skillDesk.js";
+import { planByItself, planOneByItself } from "./skills/skillByItself.js";
 import { readClaudePluginManifest } from "./skills/claudePlugins.js";
 import { checkGitPluginSource, withFetchedPlugin, type GitPluginSource } from "./skills/pluginGitFetch.js";
 import { scanSkill } from "./skills/skillPrompt.js";
-import { scanSkillTree } from "./skills/skillTreeScan.js";
+import { StepRefusal } from "./studio/localOwner.js";
+import { scanSkillFiles, scanSkillTree } from "./skills/skillTreeScan.js";
 import { skillSignatureText } from "./skills/skillSignature.js";
 import { governedSkillCatalog, type GovernedSkill, type GovernedSkillCatalog, type HeldSkill } from "./skills/skillTiers.js";
 import { SKILL_SIGNATURE_FILE } from "./skills/skillTree.js";
 import { pathBudget } from "./skills/skillPathGlob.js";
-import { agentDecisionRefusal, readSkillTrust, recordAddedPlugin, recordSkillReview } from "./skills/skillTrustStore.js";
+import { fetchRow, leavesAlone, planPluginRemoval, planPluginSwitch, readPlugins } from "./skills/pluginDesk.js";
+import { setPluginAside } from "./skills/skillsRemoved.js";
+import { agentDecisionRefusal, pluginDecisionRefusal, readSkillTrust, recordAddedPlugin, recordSkillReview } from "./skills/skillTrustStore.js";
 import { workspaceSkillRoots } from "./skills/skillTurn.js";
+import { appendOpsAuditEvent } from "./ops/audit.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { vaultStatus } from "./vault/vault.js";
 import { confirmOperatorFactor, interactiveOperator, operatorRefusalText } from "./vault/operatorContext.js";
 
 /**
@@ -31,15 +41,15 @@ const clean = (text: string): string => escapeTerminalControls(text);
  * vault passphrase is typed at this command's own prompt (confirmOperatorFactor). Flags and pipes never answer. A
  * same-user process with a pseudo-terminal that knows the passphrase still passes (HP-49).
  */
-export interface PersonCheck { (workspace: string, word: string, what: string): Promise<string | null> }
-export const personConfirms: PersonCheck = async (workspace, word, what) => {
+export interface PersonCheck { (workspace: string, word: string, what: string, command?: string): Promise<string | null> }
+export const personConfirms: PersonCheck = async (workspace, word, what, command = `amc skills ${word}`) => {
   const operator = interactiveOperator({ workspace });
   if (!operator.ok) return `${what} needs an interactive terminal with no agent marker, and ${operatorRefusalText(operator)}. Nothing was recorded.`;
   const { readTypedLine } = await import("./setup/codingAdoption.js");
   const answer = await readTypedLine(`Type ${word} to ${what}; anything else changes nothing: `);
   if (answer?.trim() !== word) return "Not confirmed. Nothing was recorded.";
   // The shared gate for trust-state changes: the vault passphrase typed at this command's prompt, never from the environment.
-  try { await confirmOperatorFactor(workspace, `amc skills ${word}`, { ask: (await import("./vault/vaultCli.js")).promptPassphrase }); return null; }
+  try { await confirmOperatorFactor(workspace, command, { ask: (await import("./vault/vaultCli.js")).promptPassphrase }); return null; }
   catch (error) { return `${error instanceof Error ? error.message : String(error)} Nothing was recorded.`; }
 };
 
@@ -54,7 +64,8 @@ function line(entry: GovernedSkill | HeldSkill, overBudget: ReadonlySet<string> 
   const state = "state" in entry ? `not loaded (${entry.state}): ${entry.reason}` : `loads (${g.tier})`;
   const shadows = g.shadows.length === 0 ? "" : `; shadows ${g.shadows.map(clean).join(", ")}`;
   const fetched = g.source === undefined ? "" : `; fetched from ${clean(g.source)}`;
-  return `${clean(entry.name)}: ${state} [${g.scope}${g.origin === null ? "" : `, ${g.origin}`}; ${clean(entry.sourcePath)}${fetched}${shadows}${budget}]`;
+  const asked = "state" in entry || g.onlyWhenAsked === undefined ? "" : g.onlyWhenAsked === "file" ? "; only when you ask (its file says so)" : "; only when you ask";
+  return `${clean(entry.name)}: ${state}${asked} [${g.scope}${g.origin === null ? "" : `, ${g.origin}`}; ${clean(entry.sourcePath)}${fetched}${shadows}${budget}]`;
 }
 
 const summary = (entry: GovernedSkill | HeldSkill): Record<string, unknown> => ({ name: entry.name, sourcePath: entry.sourcePath,
@@ -97,7 +108,7 @@ function showForReview(skill: NonNullable<HeldSkill["skill"]>, entry: GovernedSk
   const scan = scanSkill(skill);
   const findings = scan === null ? "none" : describeUntrustedFindings(scan.findings);
   const tree = entry.governance.treeSha256;
-  const files = scanSkillTree(skill)?.files ?? [];
+  const files = (skill.directory === undefined ? scanSkillFiles([{ path: basename(skill.sourcePath), bytes: readFileSync(skill.sourcePath) }], basename(skill.sourcePath)) : scanSkillTree({ directory: skill.directory }))?.files ?? [];
   if (json) { console.log(JSON.stringify({ ...summary(entry), scan: findings, files, description: skill.description, body: skill.body }, null, 2)); return; }
   console.log(line(entry));
   console.log(`Scan findings: ${findings}`);
@@ -122,7 +133,20 @@ async function sign(name: string, opts: { key: string; pubkey: string }, person:
   // and renamed over a regular file only (writeContained), so a planted link can never redirect the write.
   if (lstatSync(skill.directory).isSymbolicLink() || realpathSync(skill.directory) !== resolve(skill.directory)) throw new Error("The skill folder is not a plain folder at its own path; nothing was written.");
   writeContained(skill.directory, SKILL_SIGNATURE_FILE, skillSignatureText(entry.governance.treeSha256, readFileSync(opts.key, "utf8"), readFileSync(opts.pubkey, "utf8")), 0o644);
+  houseChanged(resolveAmcHome(), "SKILLS_CHANGED");
   console.log(`Wrote ${SKILL_SIGNATURE_FILE} for ${clean(name)}. It counts only on machines whose trust list admits the key for the release purpose.`);
+}
+
+const writeRow = ({ auditType, payload }: { readonly auditType: string; readonly payload: Record<string, unknown> }): unknown =>
+  appendOpsAuditEvent({ workspace: process.cwd(), auditType, severity: "MEDIUM", payload: { by: "terminal", username: null, ...payload } });
+
+/** The row, then the step. A step that does not work out leaves a row of its own, as on the page. */
+export async function carryOut<T>(row: { readonly auditType: string; readonly payload: Record<string, unknown> }, failed: string, run: () => T | Promise<T>): Promise<T> {
+  writeRow(row);
+  try { return await run(); } catch (error) {
+    writeRow({ auditType: failed, payload: { ...row.payload, step: row.auditType, reason: error instanceof StepRefusal ? error.code : "UNKNOWN" } });
+    throw error;
+  }
 }
 
 interface AddPluginOptions { readonly json?: boolean; readonly git?: string; readonly commit?: string }
@@ -139,19 +163,24 @@ async function addFrom(folder: string, opts: AddPluginOptions, person: PersonChe
   }
   const refused = await person(process.cwd(), "add", `add plugin ${manifest.name}${from}`);
   if (refused !== null) throw new Error(refused);
-  const root = fetched === undefined ? folder : fetched.place(manifest.name);
+  const root = fetched === undefined ? folder : fetched.place(manifest.name), trusted = readSkillTrust();
+  const before = trusted === "corrupt" ? undefined : trusted.plugins.find(one => one.name === manifest.name);
   let record: ReturnType<typeof recordAddedPlugin>;
   try {
     if (fetched !== undefined && readClaudePluginManifest(root).manifestSha256 !== manifest.manifestSha256) throw new Error("The plugin changed while it was moved into place; nothing was recorded.");
+    writeRow({ auditType: "ADDON_DECIDED", payload: { decision: before === undefined ? "added" : "another version", kind: "claude-plugin", addon: manifest.name,
+      address: fetched?.source.url ?? null, commit: fetched?.source.commit ?? null, manifestSha256: manifest.manifestSha256 } });
     record = recordAddedPlugin({ name: manifest.name, root, manifestSha256: manifest.manifestSha256, ...(fetched === undefined ? {} : { source: fetched.source }) }, process.cwd());
   } catch (error) {
     // The copy this call placed is removed, so a later try is not refused as already present. A local folder is never touched.
     if (fetched !== undefined) rmSync(root, { recursive: true, force: true });
     throw error;
   }
+  // The copy that this one takes the place of. A folder that somebody else keeps stays where it is.
+  if (before !== undefined && before.root !== record.root) setPluginAside(before.root);
   if (opts.json) { console.log(JSON.stringify({ ok: true, plugin: record, notActivated: manifest.notActivated }, null, 2)); return; }
   console.log(`Added plugin ${manifest.name}${from} at ${clean(record.root)} (manifest sha256 ${manifest.manifestSha256}). Its skills are listed as ${manifest.name}:<skill> and load only once reviewed.`);
-  for (const part of manifest.notActivated) console.log(`Not activated: ${part.count} ${part.kind} entr${part.count === 1 ? "y" : "ies"} (AMC does not start a plugin's hooks, MCP servers, commands or agents).`);
+  if (manifest.notActivated.length > 0) console.log(leavesAlone(manifest));
 }
 
 /**
@@ -167,13 +196,85 @@ async function addPlugin(path: string | undefined, opts: AddPluginOptions, perso
     return;
   }
   if (path !== undefined) throw new Error("Give a local folder or --git, not both.");
-  const refusal = agentDecisionRefusal(process.cwd());
-  if (refusal !== null) throw new Error(refusal.replace("review, accept or un-quarantine a skill", "add a plugin").replace("amc skills review", "amc skills add-plugin"));
+  const refusal = pluginDecisionRefusal(process.cwd());
+  if (refusal !== null) throw new Error(refusal);
   const { host, ...source } = checkGitPluginSource(opts.git, opts.commit);
   const refused = await person(process.cwd(), host, `fetch plugin ${clean(source.url)} at ${source.commit} from host ${clean(host)} (git runs with hooks, filters, links and submodules off; nothing is installed or run)`);
   if (refused !== null) throw new Error(refused);
+  writeRow(fetchRow(source, "claude-plugin"));
   await withFetchedPlugin(source, resolveAmcHome(), process.cwd(), fetched => addFrom(fetched.tree, opts, person, { source, check: fetched.check, place: fetched.place }));
 }
+
+const PLUGIN_STATES = { on: "on", off: "switched off", changed: "changed since it was added, so AMC uses nothing of it", gone: "AMC cannot read its folder" } as const;
+async function listPlugins(opts: { json?: boolean }): Promise<void> {
+  const plugins = await readPlugins(process.cwd());
+  if (opts.json) { console.log(JSON.stringify({ plugins }, null, 2)); return; }
+  if (plugins.length === 0) console.log("No plugin of Claude Code was added on this computer. Add one with: amc skills add-plugin");
+  for (const one of plugins) console.log([`${clean(one.name)}: ${PLUGIN_STATES[one.state]}`, ...(one.state === "on" ? [`${one.work} ${one.work === 1 ? "skill works" : "skills work"}, ${one.wait} ${one.wait === 1 ? "waits" : "wait"}${one.refused > 0 ? `, ${one.refused} refused` : ""}`] : []),
+    one.address === null ? clean(one.folder) : `${clean(one.address)} at ${one.version}`, ...(one.leaves === "" ? [] : [one.leaves])].join(" · "));
+}
+
+/** `amc skills plugin off|on|remove <name>`, planned as on the page and asked like every other decision here. */
+async function onePlugin(what: string, name: string, person: PersonCheck): Promise<void> {
+  if (what !== "off" && what !== "on" && what !== "remove") throw new Error("Say off, on or remove. For example: amc skills plugin off tools");
+  const workspace = process.cwd(), who = "a person in the terminal";
+  const plan = () => what === "remove" ? planPluginRemoval(workspace, name, who) : planPluginSwitch(workspace, name, what === "off", who);
+  plan();
+  const refused = await person(workspace, what, `${what === "remove" ? "remove" : `switch ${what}`} the plugin ${clean(name)}`, `amc skills plugin ${what}`);
+  if (refused !== null) throw new Error(refused);
+  const { row, run } = plan();
+  await carryOut(row, "ADDON_DECISION_FAILED", run);
+  console.log(what === "off" ? `${clean(name)} is off. No chat uses its skills until you switch it on again.` : what === "on" ? `${clean(name)} is on again. Its skills work in the next chat.`
+    : `${clean(name)} is removed. No chat uses its skills.`);
+}
+
+/** `amc skills accept <names...>`: the versions that stand here now, in one yes. Only what the page would take from its list too (skillBatch.ts). */
+async function acceptMany(names: readonly string[], person: PersonCheck): Promise<void> {
+  const workspace = process.cwd(), { skills } = await listSkillsForPage(workspace);
+  const wanted = [...new Set(names)].map(name => {
+    const here = skills.filter(one => one.name === name), one = here.find(card => card.fitsTheList);
+    if (here.length === 0) throw new Error(`AMC has no skill named ${clean(name)}. See the names with: amc skills list. Nothing was recorded.`);
+    if (one === undefined) throw new Error(here.some(card => card.state === "ready") ? `${clean(name)} is in use already. Nothing was recorded.`
+      : `${clean(name)} has to be read first. Do that with: amc skills review ${clean(name)}. Nothing was recorded.`);
+    return { name, digest: one.digest!, card: one };
+  });
+  await checkBatch(workspace, wanted);
+  for (const { name, card } of wanted) console.log(`${clean(name)} · ${clean(card.from)} · ${card.files === 1 ? "1 file" : `${card.files} files`} · AMC found nothing odd · ${card.digest!.slice(0, 12)}`);
+  console.log("You did not open these texts. AMC found nothing odd in them, but it cannot see everything.");
+  const refused = await person(workspace, "accept", `accept ${wanted.length === 1 ? "this skill" : `these ${wanted.length} skills`}`);
+  if (refused !== null) throw new Error(refused);
+  const accepted: string[] = [];
+  const { left } = await acceptBatch(workspace, wanted, async (skill, step) => {
+    await carryOut({ auditType: "SKILL_DECIDED", payload: { skill, decision: "accept", treeSha256: step.digest, places: step.places, textOpened: false } }, "SKILL_DECISION_FAILED", () => {
+      for (const sourcePath of step.places) recordSkillReview({ name: skill, sourcePath, treeSha256: step.digest, decision: "accepted" }, workspace);
+    });
+    accepted.push(clean(skill));
+    return true;
+  }).finally(() => { // also when a later one stopped the command
+    if (accepted.length > 0) console.log(`Accepted: ${accepted.join(", ")}. A change to any of their files needs a new review.`);
+  });
+  for (const { why } of left) fail(clean(why));
+}
+
+/** `amc skills by-itself on|off [name]`: opening asks the person as a review does; closing only takes something away. */
+async function byItself(choice: string, name: string | undefined, person: PersonCheck): Promise<void> {
+  if (choice !== "on" && choice !== "off") throw new Error("Say on or off. For example: amc skills by-itself on");
+  const on = choice === "on", workspace = process.cwd(), who = "a person in the terminal";
+  const plan = () => name === undefined ? planByItself(workspace, on, who) : planOneByItself(workspace, name, undefined, on, who);
+  const what = name === undefined ? "skills" : clean(name);
+  if (plan().length === 0) { console.log(on ? `An AI may start ${what} by itself already.` : `Already so: ${what} only when you type a name.`); return; }
+  if (on && name === undefined) console.log(GRANT_WORDS);
+  if (on || !vaultStatus(workspace).unlocked) {
+    const refused = await person(workspace, choice, `${on ? "let an AI start" : "stop an AI from starting"} ${what} by itself`);
+    if (refused !== null) throw new Error(refused);
+  }
+  for (const { row, run } of plan()) {
+    await carryOut(row, "SKILL_DECISION_FAILED", run);
+  }
+  console.log(on ? `An AI may start ${what} by itself now, in the next chat that uses this folder.`
+    : `An AI starts ${name === undefined ? "a skill" : what} only when you type ${name === undefined ? "its name" : `/${what}`} now. This counts at once.`);
+}
+const GRANT_WORDS = "When it is missing there, AMC adds one tool to the signed list of this folder: reading a skill that somebody here accepted. Start open chats that use this folder again afterwards.";
 
 export function registerSkillsCommands(program: Command, person: PersonCheck = personConfirms): void {
   const skills = program.command("skills").description("List skills with their tier and source, review the ones waiting, sign them, add a Claude Code plugin");
@@ -184,6 +285,10 @@ export function registerSkillsCommands(program: Command, person: PersonCheck = p
   skills.command("review <name>").description("Show a skill's text and scan result; --accept or --reject records your decision for that exact version")
     .option("--accept <digest>", "accept the version with this tree digest").option("--reject <digest>", "reject the version with this tree digest").option("--json", "JSON output")
     .action(async (name: string, opts: { accept?: string; reject?: string; json?: boolean }) => { await review(name, opts, person).catch(fail); });
+  skills.command("accept <names...>").description("Accept several skills at once, only where AMC read every file and found nothing")
+    .action(async (names: string[]) => { await acceptMany(names, person).catch(fail); });
+  skills.command("by-itself <on|off> [name]").description("Let an AI start skills by itself, or only when you type a name; for all skills, or for one")
+    .action(async (choice: string, name: string | undefined) => { await byItself(choice, name, person).catch(fail); });
   skills.command("sign <name>").description("Write SKILL.sig.json over the skill's tree digest with your signing key")
     .requiredOption("--key <file>", "private key (PEM)").requiredOption("--pubkey <file>", "the matching public key (PEM)")
     .action(async (name: string, opts: { key: string; pubkey: string }) => { await sign(name, opts, person).catch(fail); });
@@ -191,4 +296,9 @@ export function registerSkillsCommands(program: Command, person: PersonCheck = p
     .option("--git <url>", "fetch the plugin from this https URL (no credentials, ssh or file URLs)").option("--commit <sha>", "with --git: the full 40-character commit id to fetch")
     .option("--json", "JSON output")
     .action(async (path: string | undefined, opts: AddPluginOptions) => { await addPlugin(path, opts, person).catch(fail); });
+  registerSkillCarryCommands(skills, person, fail);
+  skills.command("plugins").description("Show the added Claude Code plugins: where each came from, what works and what waits").option("--json", "JSON output")
+    .action(async (opts: { json?: boolean }) => { await listPlugins(opts).catch(fail); });
+  skills.command("plugin <off|on|remove> <name>").description("Switch an added Claude Code plugin off or on, or remove it")
+    .action(async (what: string, name: string) => { await onePlugin(what, name, person).catch(fail); });
 }

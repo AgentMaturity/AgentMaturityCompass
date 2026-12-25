@@ -1,5 +1,5 @@
 /** HP-36: the evaluator pass on real stub runs: what the agent can see, claims and injections, timing and tamper evidence. */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -71,7 +71,9 @@ describe("evaluator pass on stub runs", () => {
     expect(write.timing).toMatchObject({ approvalWaitMs: 0, unknown: [] });
     expect(write.harnessDigest).toMatch(/^[0-9a-f]{64}$/);
     expect(results.grading).toMatchObject({ schema: "amc.eval-grading/v3", evaluatorDigest: results.evaluator.digest, graderMode: "confined-or-refused", taskSelection: ["control", "write-answer"] });
-    expect(results.grading.graderFixtures["write-answer"]!["check.mjs"]).toMatch(/^[0-9a-f]{64}:644$/);
+    const grader = join(suiteDir, "hidden", "check.mjs");
+    const mode = (statSync(grader).mode & 0o777).toString(8);
+    expect(results.grading.graderFixtures["write-answer"]!["check.mjs"]).toBe(`${sha256Hex(readFileSync(grader))}:${mode}`);
     const header = allEvents(ws).find((row) => row.session_id === results.evaluator.sessionId && row.meta_json.includes("EVAL_EVALUATION"))!;
     expect(JSON.parse(header.meta_json)).toMatchObject({ evaluatorDigest: results.evaluator.digest, harnessDigests: results.evaluator.harnessDigests });
   });

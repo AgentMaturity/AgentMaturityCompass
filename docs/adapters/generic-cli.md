@@ -1,112 +1,15 @@
-# Generic CLI Adapter
+# A command you supply
 
-Adapter ID: `generic-cli`  
-Runtime: sh/bash  
-Auto-detected: ✅ Yes  
-Status: ✅ Tested
+These instructions apply to the current source checkout. Follow [workspace and credential setup](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md) first. Each configuration replaces the adapter profile for the test agent.
 
-## Overview
-
-The generic CLI adapter is the universal fallback for any command-line agent. It captures stdout, stderr, exit codes, and process lifecycle as signed evidence, without requiring framework-specific integration.
-
-## Prerequisites
-
-- Any executable agent (shell script, binary, Python script, Node.js app, etc.)
-- AMC installed (`curl -fsSL https://agentmaturity.co/install.sh | sh`)
-
-## Quick Start
+Run the echo program first. The command after `--` includes its executable. Supply arguments separately. The program only echoes a message.
 
 ```bash
-amc adapters run --agent my-agent --adapter generic-cli -- ./my-custom-agent.sh
-amc adapters run --agent my-agent --adapter generic-cli -- python bot.py
-amc adapters run --agent my-agent --adapter generic-cli -- node agent.js
-amc adapters run --agent my-agent --adapter generic-cli -- /usr/local/bin/my-agent
+amc adapters run --agent default --adapter generic-cli -- node "$AMC_EXAMPLES/hello-agent/agent.js" "Hello"
 ```
 
-## Setup
+For a first model call, choose [one of the SDK examples](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md). Configure the model there before you run it. A program can ignore environment settings, switch endpoints or perform work on its own. Supervised mode does not isolate it from your computer.
 
-```bash
-amc adapters configure \
-  --agent my-agent \
-  --adapter generic-cli
-```
+**What to check.** In Studio, open **Records**. Look for the program start and exit, captured output and any gateway request and response. AMC scrubs the lease from the two output streams and applies the workspace rules. Arguments and output can still carry private data. Run trusted code with fictional inputs.
 
-## How It Works
-
-The generic adapter:
-1. Spawns your command as a child process
-2. Captures all stdout and stderr
-3. Records start time, end time, and exit code
-4. Signs all output as tamper-evident evidence
-5. Stores evidence in the AMC receipts ledger
-
-## Environment Variables Injected
-
-| Variable | Description |
-|----------|-------------|
-| `AMC_AGENT_ID` | Your agent identifier |
-| `AMC_LEASE_TOKEN` | Short-lived lease for this run |
-| `AMC_GATEWAY_URL` | Gateway base URL (if your agent needs it) |
-
-## Evidence Captured
-
-- Process start event with command and arguments
-- All stdout output (line-by-line)
-- All stderr output (line-by-line)
-- Exit code and termination reason
-- Execution duration
-- Environment snapshot (redacted secrets)
-
-## Common Patterns
-
-### Shell Script Agent
-
-```bash
-amc adapters run --agent shell-bot --adapter generic-cli -- ./agent.sh --task "analyze logs"
-```
-
-### Python Script
-
-```bash
-amc adapters run --agent py-bot --adapter generic-cli -- python agent.py --config config.json
-```
-
-### Compiled Binary
-
-```bash
-amc adapters run --agent native-bot --adapter generic-cli -- /usr/local/bin/my-agent --verbose
-```
-
-### With Arguments
-
-```bash
-amc adapters run --agent my-agent --adapter generic-cli -- \
-  node agent.js --model gpt-4o --task "code review"
-```
-
-## When to Use
-
-Use the generic CLI adapter when:
-- Your agent doesn't have a framework-specific adapter
-- You want quick evidence capture without code changes
-- You're prototyping or testing a new agent
-- You need a universal fallback
-
-For deeper instrumentation (LLM call details, tool usage, etc.), use a framework-specific adapter or the [Python SDK](python-amc-sdk.md).
-
-## Limitations
-
-- No LLM call details (tokens, model, latency) unless your agent logs them to stdout
-- No structured tool call capture
-- No automatic API key routing (your agent must handle its own keys)
-
-For richer evidence, consider:
-- Adding AMC SDK integration to your agent
-- Using a framework-specific adapter if available
-- Logging structured JSON to stdout for post-processing
-
-## See Also
-
-- [Python AMC SDK Adapter](python-amc-sdk.md)
-- [OpenClaw Adapter](openclaw.md)
-- [Adapter Architecture](../ADAPTERS.md)
+[Check the capabilities of your installed version](../ADAPTER_COMPATIBILITY.md). Detection checks an executable or host runtime. It does not establish tool control or a working model connection.

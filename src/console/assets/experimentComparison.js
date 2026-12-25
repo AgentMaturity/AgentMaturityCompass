@@ -98,7 +98,7 @@ function executionTable(execution) {
     <td>${esc(row.resources?.receiptState ?? missing)}</td><td>${sessions.length ? sessions.map(esc).join(", ") : missing}</td></tr>`;
   }).join("");
   const heldOut = Array.isArray(execution.caseIds) ? ` · ${execution.caseIds.length} selected cases` : "";
-  return `<section><h5>Recorded executions</h5><p>${attempts.length} recorded · Split ${esc(
+  return `<section><h4 class="tool-detail">Recorded executions</h4><p>${attempts.length} recorded · Split ${esc(
     execution.evaluatedSplit ?? missing
   )}${heldOut} ·
     Executor ${esc(execution.executor?.identity ?? missing)} · Judge ${esc(execution.judge?.identity ?? missing)}</p>
@@ -147,7 +147,7 @@ export function experimentComparisonHtml(report) {
       <td>${number(row.baselineCost)}</td><td>${number(row.candidateCost)}</td><td>${delta}${reasons}</td><td>${recorded ? attemptLinks(indexedAttempts.get(row.caseId)) : "Execution history unavailable"}</td></tr>`;
     })
     .join("");
-  return `<section><h4>Case comparison · ${esc(report.runId ?? missing)}</h4>
+  return `<section><h3 class="tool-subhead">Case comparison · ${esc(report.runId ?? missing)}</h3>
     <p>Baseline <strong>${esc(report.baselineConfigId ?? missing)}</strong> · Candidate <strong>${esc(
     report.candidateConfigId ?? missing
   )}</strong></p>
@@ -175,7 +175,7 @@ export function experimentComparisonHtml(report) {
 
 export function experimentGateHtml(result, policyPath) {
   const reasons = Array.isArray(result?.reasons) ? result.reasons : [];
-  return `<section><h4>Policy gate · ${esc(result?.status ?? missing)}</h4>
+  return `<section><h3 class="tool-subhead">Policy gate · ${esc(result?.status ?? missing)}</h3>
     <p>Run ${esc(result?.report?.runId ?? missing)} · ${esc(result?.decision ?? missing)} · Policy ${esc(
     policyPath
   )}</p>

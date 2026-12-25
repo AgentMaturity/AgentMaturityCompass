@@ -8,6 +8,7 @@ import { assertSecondSessionWriter, SessionStoreSingleWriterError } from "../per
 import { amcVersion } from "../version.js";
 import { createAcpConnection, type AcpConnection, type AcpSink } from "./acpConnection.js";
 import { readAcpId, type AcpId } from "./acpEnvelope.js";
+import { clientServerNames, clientServersSentence } from "./acpClientServers.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
 import { acpProtocolVersion, checkAcpShape, checkInitializedAcpShape } from "./acpSchema.js";
 import { ACP_STOP_REASONS, acpStopReasonFor, stopReasonIsLossy } from "./acpStopReason.js";
@@ -19,15 +20,19 @@ import { NATIVE_ORDERED_INPUT_FORMAT } from "../attachments/nativeOrderedInput.j
 import { NATIVE_AUDIO_INPUT_FORMAT } from "../attachments/nativeAudioInput.js";
 import { acpSupportsAudioInput, audioPrompt } from "./acpAudioInput.js";
 import { ACP_AVAILABLE_COMMANDS_CONTRACT, ACP_RUNTIME_META_KEY, ACP_THOUGHT_UPDATES_CONTRACT, acpPromptInputFormat, acpPromptClientRequestId, assertAcpPromptFields, nativeAcpCapabilities, type AcpAgentSession, type AcpApprovalRaisedHook, type AcpAvailableCommand, type AcpForkSessionFactory } from "./acpRuntimeContracts.js";
-import { prepareAcpHistory, assertAcpForkLineage } from "./acpHistoryContinuity.js";
+import { acpForkWords, acpWithoutHistory, prepareAcpHistory, assertAcpForkLineage } from "./acpHistoryContinuity.js";
 import { readAcpSessionUpdatePage } from "./acpSessionUpdatePage.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { projectAcpTurnState, type AcpCommittedTurn } from "./acpSessionPageState.js";
 import { executionStatusFor } from "../execution/executionStatus.js";
 import { projectNativeMcpStatus } from "../mcp/nativeMcpStatus.js";
 import type { TurnEndReason } from "../session/sessionTypes.js";
+import { backgroundCommands } from "./acpBackground.js";
+import { stopHelper } from "./acpHelperStop.js";
 import type { SteeringOwner, SteeringResult } from "../agent/steering.js";
 import { negotiatedPersonWaitBeatMs, personWaitBeacon } from "./acpPersonWait.js";
+import { LIVE_TEXT_FORMAT } from "./acpLiveText.js";
+import { putAside, type KeptChats } from "./acpSessionList.js";
 
 /**
  * An ACP agent, over one connection (plan P7.1a).
@@ -43,15 +48,15 @@ import { negotiatedPersonWaitBeatMs, personWaitBeacon } from "./acpPersonWait.js
  * unsupported, so declaring less is conformant and declaring falsely is not.
  * `loadSession` is advertised only when a verified resume factory is supplied.
  * Explicit `_amc/session/release` leaves a signed ownership handoff; ordinary
- * process shutdown seals sessions. A sealed session cannot be resumed.
+ * process shutdown seals sessions, or puts them aside with `--keep-chats`
+ * (./acpSessionList.ts). A sealed session cannot be resumed.
  *
  * THE ONE KNOWING NON-CONFORMANCE. Stdio MCP is the single baseline an ACP agent
  * cannot decline by omission -- `McpCapabilities` gates only `http` and `sse`.
  * Client-supplied server commands cannot replace the process-bound reviewed MCP
- * configuration. `session/new` therefore REFUSES a non-empty `mcpServers` with an
- * error naming the deviation. Accepting the array and never connecting the
- * servers is the dishonest form, and it is also the easier one to write by
- * accident.
+ * configuration. Editors send their servers with every chat, so a chat starts
+ * without them and says so in three places: the signed record, `_meta` of the
+ * answer, and one sentence in the chat (src/acp/acpClientServers.ts).
  *
  * AUTHORITY IS BOUND AT SPAWN, NOT PER MESSAGE. `src/wire/` requires a lease on
  * every message on the principle that a connection is not a credential. A real
@@ -64,9 +69,9 @@ import { negotiatedPersonWaitBeatMs, personWaitBeacon } from "./acpPersonWait.js
 
 export type { AcpApprovalRaisedHook } from "./acpRuntimeContracts.js";
 
-function orphanNoticeMetadata(session: AgentSession) {
-  const { orphanSessions } = session;
-  return orphanSessions === undefined ? {} : { _meta: { [ACP_RUNTIME_META_KEY]: { orphanSessions } } };
+function startNotices({ orphanSessions }: AgentSession, leftOut: readonly string[]) {
+  const notices = { ...(orphanSessions === undefined ? {} : { orphanSessions }), ...(leftOut.length === 0 ? {} : { serversLeftOut: leftOut }) };
+  return Object.keys(notices).length === 0 ? {} : { _meta: { [ACP_RUNTIME_META_KEY]: notices } };
 }
 
 /** What the launcher fixes, and a client cannot change. */
@@ -88,6 +93,8 @@ export interface AcpAgentInit {
   /** The slash commands a client may offer (skills only); announced after session/new, load and fork when negotiated. */
   readonly availableCommands?: () => readonly AcpAvailableCommand[];
   readonly resumeSessionFactory?: AcpAgentInit["sessionFactory"];
+  /** `--keep-chats`: chats end put aside, and `session/list` names them. Absent, they end sealed. */
+  readonly keptChats?: KeptChats;
   /** Must inherit authenticated context; a lineage-only factory is not a fork. */
   readonly forkSessionFactory?: AcpForkSessionFactory;
   /** `_amc/session/fork` (P2-13): a child whose signed open row names the verified parent; no inherited model context. */
@@ -102,8 +109,10 @@ export interface AcpAgentInit {
   /** Bound by the stdio launcher. RPC requests cannot provide either value. */
   readonly steeringOwner?: SteeringOwner;
   readonly steeringSessionAllowed?: (sessionId: string) => boolean;
+  readonly trialGuard?: import("./acpTrial.js").TrialGuard;
   readonly onUnusable?: () => void;
   readonly log?: (message: string) => void;
+  readonly inputBytes?: number;
 }
 
 interface PromptSlot {
@@ -134,6 +143,8 @@ interface Registered {
 
 export interface AcpAgent {
   readonly connection: AcpConnection;
+  /** Whether the client asked for the words of an answer while it is written (src/acp/acpLiveText.ts). */
+  readonly liveText: boolean;
   close(): Promise<void>;
 }
 
@@ -148,7 +159,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
   const cleanupPending = new Set<AgentSession>();
   let initialized = false;
   let currentPlanUpdates = false;
-  let steeringPromptIds = false;
+  let steeringPromptIds = false, liveText = false;
   /** The client's person-wait heartbeat (amc-person-wait-v1), or null when it did not opt in: then no notice is sent. */
   let personWaitBeatMs: number | null = null;
   // Generic ACP clients get the standard set; a client that identifies itself as an AMC SDK/Studio gets each only when it opted in.
@@ -161,8 +172,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
   const loading = new Set<string>();
 
   const connection = createAcpConnection({
-    write: init.write,
-    log,
+    write: init.write, log, ...(init.inputBytes === undefined ? {} : { inputBytes: init.inputBytes }),
     onUnusable: () => {
       if (init.onUnusable) init.onUnusable();
       else void close().catch(() => log("ACP shutdown could not seal all sessions"));
@@ -180,6 +190,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
 
   return {
     connection,
+    get liveText() { return liveText; },
     close
   };
 
@@ -199,7 +210,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       }
       if (tasks.size) await Promise.allSettled([...tasks]);
       for (const session of new Set([...sessions.values()].map(entry => entry.session).concat([...cleanupPending]))) {
-        try { await session.close(); } catch (error) { errors.push(error); }
+        try { await (init.keptChats ? putAside(session) : session.close()); } catch (error) { errors.push(error); }
       }
       sessions.clear();
       cleanupPending.clear();
@@ -220,6 +231,9 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       throw new AcpFailure(ACP_ERROR.notInitialized, `${method} was called before initialize`);
     }
 
+    if (init.trialGuard && ["session/load", "session/fork", "_amc/session/fork", "_amc/session/steer"].includes(method)) {
+      throw new AcpFailure(ACP_ERROR.invalidParams, "Review a new example to start another session.");
+    }
     switch (method) {
       case "authenticate": return authenticate(params);
       case "session/new": return newSession(params, signal);
@@ -227,14 +241,17 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       case "session/fork": return forkSession(params, signal);
       case "_amc/session/fork": return forkSession(params, signal, true);
       case "_amc/session/release": return releaseSession(params);
+      case "session/list": if (init.keptChats) { await require_("ListSessionsRequest", params); return init.keptChats(params as Parameters<KeptChats>[0]); } break;
+      case "session/close": if (init.keptChats) return releaseSession(params, putAside); break;
       case "_amc/session/events": return sessionEvents(params);
       case "_amc/session/withdraw": return withdrawSubmission(params);
       case "_amc/session/steer": return steerTurn(params);
+      case "_amc/session/background": return backgroundCommands(params, entryFor(params), init);
+      case "_amc/session/stop-helper": return stopHelper(params, entryFor(params), init);
       case "_amc/session/mcp": return mcpStatus(params);
       case "session/prompt": return prompt(params, signal, id);
-      default:
-        throw new AcpFailure(ACP_ERROR.methodNotFound, `${method} is not implemented by this agent`);
     }
+    throw new AcpFailure(ACP_ERROR.methodNotFound, `${method} is not implemented by this agent`);
   }
 
   function sessionEvents(params: unknown): unknown {
@@ -327,6 +344,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       const amcClient = extension !== null && typeof extension === "object" && !Array.isArray(extension) ? extension as Record<string, unknown> : null;
       currentPlanUpdates = amcClient?.currentPlanUpdates === "amc-current-plan-v1";
       steeringPromptIds = amcClient?.steerPromptId === true;
+      liveText = amcClient?.liveText === LIVE_TEXT_FORMAT;
       personWaitBeatMs = negotiatedPersonWaitBeatMs(amcClient);
       thoughtUpdates = amcClient === null || amcClient.thoughtUpdates === ACP_THOUGHT_UPDATES_CONTRACT;
       availableCommands = init.availableCommands !== undefined && (amcClient === null || amcClient.availableCommands === ACP_AVAILABLE_COMMANDS_CONTRACT);
@@ -342,8 +360,8 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       // Empty: this agent authenticates nothing, because the workspace was
       // decided by whoever spawned the process.
       authMethods: [],
-      agentCapabilities: nativeAcpCapabilities({ route: init.promptRoute, orderedImageInput, audioInput,
-        loadSession: init.resumeSessionFactory !== undefined, forkSession: init.forkSessionFactory !== undefined,
+      agentCapabilities: nativeAcpCapabilities({ route: init.promptRoute, ...(init.inputBytes === undefined ? {} : { inputBytes: init.inputBytes }), orderedImageInput, audioInput,
+        loadSession: init.resumeSessionFactory !== undefined, forkSession: init.forkSessionFactory !== undefined, keptChats: init.keptChats !== undefined,
         lineageFork: init.lineageForkFactory !== undefined, nativeExecution: init.nativeExecution,
         steerTurn: init.steeringOwner !== undefined, personWaits: init.nativeExecution !== undefined,
         availableCommands: init.availableCommands !== undefined, permissionRequests: init.onApprovalRaised !== undefined })
@@ -364,6 +382,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
     if (closing || signal.aborted) throw new AcpFailure(ACP_ERROR.internal, "session creation was cancelled or the agent is shutting down");
     admitAnotherWriter("A second ACP session");
     const sessionId = randomUUID();
+    init.trialGuard?.open(sessionId);
     const session = await init.sessionFactory({ sessionId, workspace: init.workspace, agentId: init.agentId, signal: AbortSignal.any([signal, shutdown.signal]), approvalRaised });
     if (closing || signal.aborted || session.sessionId !== sessionId || sessionIdentityReserved(sessionId)) {
       if (!sessionIdentityReserved(session.sessionId)) {
@@ -372,8 +391,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       throw new AcpFailure(ACP_ERROR.internal, "session creation was cancelled or returned an incompatible identity");
     }
     sessions.set(sessionId, { session, projected: 0, projectedHash: null, updateBytes: 0, projectionFailed: false, running: false, releasing: false });
-    announceCommands(sessionId);
-    return { sessionId, ...orphanNoticeMetadata(session) };
+    return { sessionId, ...startNotices(session, announce(sessionId, request.mcpServers)) };
   }
 
   /** Up front, before any factory runs: JSONL admits one session writer per workspace (P0-58). */
@@ -391,15 +409,6 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
     if (!sameWorkspace || (request.additionalDirectories?.length ?? 0) > 0) {
       throw new AcpFailure(ACP_ERROR.invalidParams, "the workspace is fixed when the agent process is started; additional roots are unsupported");
     }
-    if ((request.mcpServers?.length ?? 0) > 0) {
-      // Refused, not ignored. See the module note on the one non-conformance.
-      throw new AcpFailure(
-        ACP_ERROR.invalidParams,
-        "client-selected MCP commands are not authorized by this process; "
-        + "use the reviewed startup --mcp-config with signed grants and start the session with mcpServers: []"
-      );
-    }
-
   }
 
   async function loadSession(params: unknown, signal: AbortSignal): Promise<unknown> {
@@ -427,15 +436,14 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
           || sessions.has(request.sessionId)
           || [...sessions.values()].some(entry => entry.session === session)) throw new Error("resume factory returned an incompatible or cancelled session");
       const rows = session.readStoredEvents?.() ?? session.readEvents();
-      const history = prepareAcpHistory({ workspace: init.workspace, session, rows, route: init.promptRoute, orderedImageInput, audioInput });
+      const history = prepareAcpHistory({ workspace: init.workspace, session, rows, route: init.promptRoute, orderedImageInput, audioInput, withoutHistory: acpWithoutHistory(params) });
       const entry: Registered = { session, projected: rows.length, projectedHash: history.head, updateBytes: 0, projectionFailed: false, running: false, releasing: false };
       loadedEntry = entry;
       sessions.set(request.sessionId, entry);
       // ACP loading replays historical updates before its response. These are
       // history, not output attributed to a newly submitted prompt.
       for (const update of history.updates) sendUpdate(entry, request.sessionId, update);
-      announceCommands(request.sessionId);
-      return orphanNoticeMetadata(session);
+      return startNotices(session, announce(request.sessionId, request.mcpServers));
     } catch (error) {
       if (loadedEntry && sessions.get(request.sessionId) === loadedEntry) sessions.delete(request.sessionId);
       try {
@@ -453,14 +461,14 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
     } finally { loading.delete(request.sessionId); }
   }
 
-  async function releaseSession(params: unknown): Promise<unknown> {
+  async function releaseSession(params: unknown, leave = async (session: AgentSession): Promise<void> => { await session.release?.(); }): Promise<unknown> {
     const entry = entryFor(params);
     if (!entry || entry.running || entry.releasing || entry.forking || entry.projectionFailed || !entry.session.release) throw new AcpFailure(ACP_ERROR.invalidParams, "only an idle, owned, releasable session can be handed off");
     // Claim the idle slot while asynchronous MCP cleanup and release settle.
     entry.releasing = true;
     try { await require_("CancelNotification", params); }
     catch (error) { entry.releasing = false; throw error; }
-    try { await entry.session.release(); }
+    try { await leave(entry.session); }
     catch (error) { entry.projectionFailed = true; throw error; }
     sessions.delete(entry.session.sessionId);
     return {};
@@ -483,7 +491,8 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       if (closing || signal.aborted || loading.has(request.sessionId)
           || [...cleanupPending].some(session => session.sessionId === request.sessionId)) throw new AcpFailure(ACP_ERROR.invalidParams, "fork was cancelled or its source is still loading or awaiting cleanup");
       admitAnotherWriter("An ACP session fork");
-      child = await factory({ parentSessionId: request.sessionId, workspace: init.workspace,
+      const words = lineageOnly ? acpForkWords(params) : undefined;
+      child = await factory({ parentSessionId: request.sessionId, workspace: init.workspace, ...(words === undefined ? {} : { words }),
         agentId: init.agentId, signal: AbortSignal.any([signal, shutdown.signal]), approvalRaised });
       if (closing || signal.aborted || child.sessionId === request.sessionId || sessionIdentityReserved(child.sessionId)) {
         throw new AcpFailure(ACP_ERROR.internal, "fork returned an incompatible, already owned or cancelled session");
@@ -494,15 +503,14 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       // by this route. This does not substitute a rendered transcript for context.
       if (!lineageOnly) prepareAcpHistory({ workspace: init.workspace, session: { sessionId: request.sessionId,
         promptParts: child.promptParts, promptAudioParts: child.promptAudioParts }, rows: lineage.rows,
-        route: init.promptRoute, orderedImageInput, audioInput });
+        route: init.promptRoute, orderedImageInput, audioInput, withoutHistory: true });
       const history = prepareAcpHistory({ workspace: init.workspace, session: child, rows,
-        route: init.promptRoute, orderedImageInput, audioInput });
+        route: init.promptRoute, orderedImageInput, audioInput, withoutHistory: true });
       sessions.set(child.sessionId, { session: child, projected: rows.length, projectedHash: history.head,
         updateBytes: 0, projectionFailed: false, running: false, releasing: false });
-      announceCommands(child.sessionId);
       return { sessionId: child.sessionId, _meta: { [ACP_RUNTIME_META_KEY]: { parentSession: lineage.parent,
-        ...(child.orphanSessions === undefined ? {} : { orphanSessions: child.orphanSessions }),
-        ...(lineageOnly ? { forkContext: "lineage-only" } : {}) } } };
+        ...startNotices(child, announce(child.sessionId, request.mcpServers))._meta?.[ACP_RUNTIME_META_KEY],
+        ...(lineageOnly ? { forkContext: words === undefined ? "lineage-only" : "words" } : {}) } } };
     } catch (error) {
       // Never close a parent or another registered writer returned by a bad factory.
       if (child && !sessionIdentityReserved(child.sessionId) && child.sessionId !== (params as { sessionId?: unknown } | null)?.sessionId) {
@@ -562,6 +570,12 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       const legacy = parts === undefined && audioParts === undefined ? flattenPrompt(request.prompt, imageInput) : undefined;
 
       if (closing || signal.aborted || slot.cancelled) return { stopReason: "cancelled" };
+      if (init.trialGuard) {
+        if (!legacy || legacy.images.length || request.prompt.length !== 1 || request.prompt[0]?.type !== "text") {
+          throw new AcpFailure(ACP_ERROR.invalidParams, "Only one reviewed text example is allowed.");
+        }
+        init.trialGuard.prompt(request.sessionId, legacy.text);
+      }
       // Retire pre-prompt history under an authenticated baseline; it cannot become this prompt's completion pin.
       flush(entry, request.sessionId, false);
       const promptFrom = entry.projected;
@@ -603,7 +617,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
         const execution = executionOf(request.sessionId, "cancelled");
         const committedTurn = entry.committedTurn && entry.committedTurn.seq >= promptFrom ? entry.committedTurn : null;
         return { stopReason: "cancelled", ...(init.nativeExecution?.taskValidation || execution || committedTurn ? {
-          _meta: { "dev.agentmaturity.amc": { ...(init.nativeExecution?.taskValidation ? { validation: projectNativeValidation(init.workspace, entry.session.readEvents()) } : {}),
+          _meta: { "dev.agentmaturity.amc": { ...(init.nativeExecution?.taskValidation ? { validation: projectNativeValidation(init.workspace, entry.session.readStoredEvents?.() ?? entry.session.readEvents()) } : {}),
             ...(committedTurn ? { committedTurn } : {}), ...execution } }
         } : {}) };
       }
@@ -687,14 +701,18 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
    * client cannot own an update for a session it has not been told about). A failure poisons the session like any
    * other undeliverable committed update.
    */
-  function announceCommands(sessionId: string): void {
-    if (!availableCommands) return;
-    setImmediate(() => {
+  function announce(sessionId: string, servers: readonly unknown[] | undefined): readonly string[] {
+    const leftOut = clientServerNames(servers);
+    if (leftOut.length > 0) sessions.get(sessionId)?.session.noteServersLeftOut?.(leftOut);
+    if (availableCommands || leftOut.length > 0) setImmediate(() => {
       const entry = sessions.get(sessionId);
       if (closing || !entry || entry.projectionFailed) return;
-      try { sendUpdate(entry, sessionId, { sessionUpdate: "available_commands_update", availableCommands: init.availableCommands!() }); }
-      catch (error) { entry.projectionFailed = true; log(`available commands could not be announced: ${error instanceof Error ? error.message : String(error)}`); }
+      try {
+        if (availableCommands) sendUpdate(entry, sessionId, { sessionUpdate: "available_commands_update", availableCommands: init.availableCommands!() });
+        if (leftOut.length > 0) sendUpdate(entry, sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${clientServersSentence(leftOut, servers?.length)}\n\n` } });
+      } catch (error) { entry.projectionFailed = true; log(`the start of the chat could not be announced: ${error instanceof Error ? error.message : String(error)}`); }
     });
+    return leftOut;
   }
 
   function entryFor(params: unknown): Registered | undefined {

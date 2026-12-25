@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { runDiagnostic } from "../src/diagnostic/runner.js";
+import { agentAssessmentStatus } from "../src/studio/agentAssessment.js";
 import { lockVault } from "../src/vault/vault.js";
 import { sha256Hex } from "../src/utils/hash.js";
 
@@ -49,5 +50,14 @@ describe("score after a recorded run that no question accepts", () => {
     expect(recorded.evidenceReadiness?.label).toBe("Recorded activity, no accepted evidence");
     expect(recorded.evidenceReadiness?.nextStep).toContain("recorded but not scored");
     expect(recorded.evidenceReadiness?.claimEligible).toBe(false);
+    // Show a concrete gap from this very report, without turning recorded output into progress.
+    const { latest, comparison } = agentAssessmentStatus(workspace, recorded.agentId);
+    expect(comparison).toMatchObject({ kind: "withheld", previousRunId: empty.runId, previousMatched: 0 });
+    expect(comparison).not.toHaveProperty("previousLevel");
+    const first = recorded.questionExplainability!.rows[0]!;
+    expect(latest).toMatchObject({ level: null, activity: { events: 1, sessions: 1 },
+      coverage: { matched: 0, total: recorded.questionSet!.questionCount,
+        gap: { id: first.questionId, title: first.title, hint: first.repairHint } } });
+    expect(JSON.stringify(latest?.coverage)).not.toContain(sessionId);
   }, 120_000);
 });

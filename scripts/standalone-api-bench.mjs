@@ -17,7 +17,7 @@ const cases = {
       agentId: "bench-agent", responses: { "SO-01": 3, "SK-02": 4, "RS-01": 2, "LA-01": 3, "CA-01": 4 },
     }),
   },
-  badge: { path: "/api/badge/bench-agent", method: "GET", body: "" },
+  badge: { path: "/api/badge/bench-agent", method: "GET", body: "", expectedStatus: 404 },
 };
 const routes = values.route ?? Object.keys(cases);
 const concurrency = (values.concurrency ?? ["10", "50"]).map(Number);
@@ -73,7 +73,7 @@ async function measure(apiCase, clients, duration) {
         const result = await send(apiCase, agent, localAddress);
         total++;
         statusCounts[result.status] = (statusCounts[result.status] ?? 0) + 1;
-        if (result.status !== 200) continue;
+        if (result.status !== (apiCase.expectedStatus ?? 200)) continue;
         responseBytes += result.bytes;
         hist.record(result.ns);
       }
@@ -96,7 +96,14 @@ for (const route of routes) {
   const probeAgent = new Agent({ keepAlive: true });
   try {
     const probe = await send(apiCase, probeAgent, apiCase.body ? localClientAddress() : undefined);
-    if (probe.status !== 200) throw new Error(`${apiCase.method} ${apiCase.path}: probe returned ${probe.status}`);
+    if (probe.status !== (apiCase.expectedStatus ?? 200)) throw new Error(`${apiCase.method} ${apiCase.path}: probe returned ${probe.status}`);
+    if (route === "badge") {
+      // A missing route can also return 404. Confirm the API's refusal before counting it.
+      const response = await fetch(`http://127.0.0.1:${port}${apiCase.path}`, { redirect: "error", signal: AbortSignal.timeout(5000) });
+      if (response.status !== 404 || !/no published evidence-backed score/i.test((await response.json()).error)) {
+        throw new Error("The badge route must explain why a score is unavailable");
+      }
+    }
   } finally {
     probeAgent.destroy();
   }

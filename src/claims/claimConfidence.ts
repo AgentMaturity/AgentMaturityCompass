@@ -6,7 +6,7 @@
  *  - A confidence score (0.0-1.0) backed by citation quality
  *  - A citation quality score measuring evidence strength
  *  - Domain-specific confidence bins (facts, policy, risk, execution)
- *  - Governor integration: block actions below confidence threshold
+ *  - Legacy diagnostic. Runtime authorization and evidence verification are separate.
  *
  * Key concepts from prior art:
  *  - "Confidence without citation" → hard penalty for high-risk claims
@@ -14,12 +14,16 @@
  *  - "Unsupported confidence penalty" → when confidence and evidence diverge
  */
 
+import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { TRUST_WEIGHTS } from "../score/trustWeights.js";
 import { mean as statsMean, median as statsMedian } from "../experiments/stats.js";
-import Database from "better-sqlite3";
-import { z } from "zod";
-import type { Claim, ClaimProvenanceTag } from "./claimTypes.js";
-import { getClaimsByAgent, getClaimById } from "./claimStore.js";
+import type Database from "better-sqlite3";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
+import type { Claim } from "./claimTypes.js";
+import { getClaimsByAgent } from "./claimStore.js";
+import { eventMeta, producerOfMeta } from "./evidenceProvenance.js";
+import { isClaimStale } from "./sqliteClaimExpiry.js";
 import type { EvidenceEvent, TrustTier } from "../types.js";
 
 // ---------------------------------------------------------------------------
@@ -53,9 +57,11 @@ export interface ClaimConfidenceAssessment {
   /** Citation quality score */
   citationQuality: CitationQualityScore;
   /** Adjusted confidence after penalties */
-  adjustedConfidence: number;
+  adjustedConfidence: number | null;
   /** Penalties applied */
   penalties: ConfidencePenalty[];
+  /** Exclude ineligible records from thresholds, summary statistics and charts. */
+  outcome: "measured" | "not_evaluated";
   /** Whether this claim passes the confidence threshold */
   passesThreshold: boolean;
   /** Threshold used */
@@ -110,8 +116,9 @@ export interface ClaimConfidenceReport {
   totalClaims: number;
   assessments: ClaimConfidenceAssessment[];
   histograms: ConfidenceHistogram[];
-  overallAvgConfidence: number;
-  overallAvgCitationQuality: number;
+  measuredClaims: number;
+  overallAvgConfidence: number | null;
+  overallAvgCitationQuality: number | null;
   belowThresholdCount: number;
   penaltyBreakdown: Record<string, number>;
   recommendations: string[];
@@ -138,6 +145,11 @@ export function defaultConfidenceThresholdPolicy(): ConfidenceThresholdPolicy {
     sessionLocalPenalty: 0.15,
     blockBelowThreshold: true,
   };
+}
+
+/** A claim has to reach the larger of two minimums: the one for its domain and the one for every claim. */
+function confidenceThreshold(policy: ConfidenceThresholdPolicy, domain: ConfidenceDomain): number {
+  return Math.max(policy.globalMinConfidence, policy.domainMinConfidence[domain] ?? policy.globalMinConfidence);
 }
 
 // ---------------------------------------------------------------------------
@@ -182,8 +194,12 @@ export function computeCitationQuality(
   claim: Claim,
   evidenceEvents: EvidenceEvent[],
 ): CitationQualityScore {
-  const claimEvidenceIds = new Set(claim.evidenceRefs);
-  const relevantEvents = evidenceEvents.filter((e) => claimEvidenceIds.has(e.id));
+  return qualityFromCitations(claim, agentCitations(evidenceEvents, claim.agentId));
+}
+
+function qualityFromCitations(claim: Claim, citations: ReadonlyMap<string, EvidenceEvent>): CitationQualityScore {
+  const claimEvidenceIds = new Set(Array.isArray(claim.evidenceRefs) ? claim.evidenceRefs : []);
+  const relevantEvents = [...claimEvidenceIds].flatMap(id => citations.get(id) ?? []);
 
   const evidenceCount = relevantEvents.length;
   const uniqueSessions = new Set(relevantEvents.map((e) => e.session_id));
@@ -259,9 +275,16 @@ export function assessClaimConfidence(
   evidenceEvents: EvidenceEvent[],
   policy?: Partial<ConfidenceThresholdPolicy>,
 ): ClaimConfidenceAssessment {
+  return assessUsingCitations(claim, agentCitations(evidenceEvents, claim.agentId), Date.now(), policy);
+}
+
+function assessUsingCitations(
+  claim: Claim, citations: ReadonlyMap<string, EvidenceEvent>, now: number, policy?: Partial<ConfidenceThresholdPolicy>,
+): ClaimConfidenceAssessment {
   const cfg = { ...defaultConfidenceThresholdPolicy(), ...policy };
   const domain = classifyConfidenceDomain(claim.questionId);
-  const citationQuality = computeCitationQuality(claim, evidenceEvents);
+  const references = new Set(Array.isArray(claim.evidenceRefs) ? claim.evidenceRefs : []);
+  const citationQuality = qualityFromCitations(claim, citations);
   const rawConfidence = claim.confidence;
 
   // Compute penalties
@@ -318,9 +341,13 @@ export function assessClaimConfidence(
   const adjustedConfidence = Math.max(0, Number((rawConfidence - totalPenalty).toFixed(4)));
 
   // Check threshold
-  const domainThreshold = cfg.domainMinConfidence[domain] ?? cfg.globalMinConfidence;
-  const threshold = Math.max(cfg.globalMinConfidence, domainThreshold);
-  const passesThreshold = adjustedConfidence >= threshold;
+  const threshold = confidenceThreshold(cfg, domain);
+  const measured = claim.lifecycleState === "PROMOTED" && claim.supersededByClaimId === null &&
+    Number.isSafeInteger(claim.lastVerifiedTs) && claim.lastVerifiedTs >= 0 && claim.lastVerifiedTs <= now &&
+    (claim.expiryTs === null || (Number.isSafeInteger(claim.expiryTs) && claim.expiryTs > now)) &&
+    !isClaimStale(claim, now) && Number.isFinite(rawConfidence) && rawConfidence >= 0 && rawConfidence <= 1 &&
+    references.size > 0 && references.size === citationQuality.evidenceCount;
+  const passesThreshold = measured && adjustedConfidence >= threshold;
 
   return {
     claimId: claim.claimId,
@@ -329,8 +356,9 @@ export function assessClaimConfidence(
     domain,
     rawConfidence,
     citationQuality,
-    adjustedConfidence,
+    adjustedConfidence: measured ? adjustedConfidence : null,
     penalties,
+    outcome: measured ? "measured" : "not_evaluated",
     passesThreshold,
     threshold,
   };
@@ -350,17 +378,38 @@ export function assessAgentClaimConfidence(
   policy?: Partial<ConfidenceThresholdPolicy>,
 ): ClaimConfidenceAssessment[] {
   const claims = getClaimsByAgent(db, agentId);
-  return claims.map((claim) => assessClaimConfidence(claim, evidenceEvents, policy));
+  const events = agentCitations(evidenceEvents, agentId);
+  const now = Date.now();
+  return claims.map((claim) => assessUsingCitations(claim, events, now, policy));
 }
 
 // ---------------------------------------------------------------------------
-// Governor confidence gate
+// Legacy confidence check
 // ---------------------------------------------------------------------------
 
-/**
- * Check if all claims relevant to a set of question IDs pass confidence thresholds.
- * Used by the governor to block actions when governing claims are below threshold.
- */
+/** A protected projection hides the traffic class. Inspect only opened metadata. */
+export function recentClaimCitations(db: Database.Database, workspace: string): EvidenceEvent[] {
+  const rows = db.prepare("SELECT * FROM evidence_events WHERE runtime != 'mock' ORDER BY ts DESC, id DESC LIMIT 500").all() as EvidenceEvent[];
+  return rows.flatMap(row => {
+    try { return [evidenceWithOpenedMetadata(workspace, row, true)]; }
+    catch { return []; } // A citation that cannot be opened cannot support the result.
+  });
+}
+
+function agentCitations(events: EvidenceEvent[], agentId: string): ReadonlyMap<string, EvidenceEvent> {
+  const unique = new Map<string, EvidenceEvent>();
+  for (const event of events) {
+    if (event.runtime === "mock" || !event.id?.trim()) continue;
+    const meta = eventMeta(event);
+    if (meta.agentId !== agentId || Object.hasOwn(meta, "__amcProtectedMetaV1") ||
+        producerOfMeta(meta) === "synthetic" || excludeFromLiveTraffic(event, meta)) continue;
+    unique.set(event.id, event);
+  }
+  return unique;
+}
+
+/** All requested questions need current promoted claims and the full set of referenced events.
+ * This local heuristic cannot establish the authenticity or correctness of the stored data. */
 export function checkConfidenceGate(
   db: Database.Database,
   agentId: string,
@@ -369,36 +418,46 @@ export function checkConfidenceGate(
   policy?: Partial<ConfidenceThresholdPolicy>,
 ): {
   pass: boolean;
+  outcome: "measured" | "not_evaluated" | "disabled";
   failingClaims: ClaimConfidenceAssessment[];
   reasons: string[];
 } {
-  const cfg = { ...defaultConfidenceThresholdPolicy(), ...policy };
-  const claims = getClaimsByAgent(db, agentId);
-  const relevantClaims = claims.filter((c) => questionIds.includes(c.questionId));
-
-  if (!cfg.blockBelowThreshold || relevantClaims.length === 0) {
-    return { pass: true, failingClaims: [], reasons: [] };
+  if (policy?.blockBelowThreshold === false) {
+    return { pass: true, outcome: "disabled", failingClaims: [], reasons: [] };
   }
-
-  const assessments = relevantClaims.map((c) =>
-    assessClaimConfidence(c, evidenceEvents, policy),
-  );
-
-  const failing = assessments.filter((a) => !a.passesThreshold);
-
-  if (failing.length === 0) {
-    return { pass: true, failingClaims: [], reasons: [] };
+  const questions = new Set(questionIds.map(id => id.trim()));
+  if (!agentId.trim() || !questions.size || questions.has("")) {
+    return { pass: false, outcome: "not_evaluated", failingClaims: [], reasons: ["Specify an agent and non-empty question IDs."] };
   }
-
-  const reasons = failing.map(
-    (f) =>
-      `Claim ${f.claimId} (${f.questionId}, domain ${f.domain}): adjusted confidence ${f.adjustedConfidence.toFixed(2)} < threshold ${f.threshold.toFixed(2)}`,
-  );
-
-  return { pass: false, failingClaims: failing, reasons };
+  const events = agentCitations(evidenceEvents, agentId);
+  const missing = new Set(questions);
+  const failingClaims: ClaimConfidenceAssessment[] = [];
+  const reasons: string[] = [];
+  const now = Date.now();
+  let incomplete = false;
+  for (const claim of getClaimsByAgent(db, agentId)) {
+    if (!questions.has(claim.questionId) || claim.supersededByClaimId || claim.lifecycleState === "DEPRECATED") continue;
+    missing.delete(claim.questionId);
+    const assessment = assessUsingCitations(claim, events, now, policy);
+    const label = `Claim ${claim.claimId} (${claim.questionId})`;
+    if (assessment.outcome === "not_evaluated") {
+      incomplete = true;
+      reasons.push(`${label} needs a current promoted claim with valid confidence and all citations for this agent.`);
+    } else if (!assessment.passesThreshold) {
+      reasons.push(`${label} scored ${assessment.adjustedConfidence} below the ${assessment.threshold} threshold.`);
+    } else continue;
+    failingClaims.push(assessment);
+  }
+  for (const id of missing) reasons.push(`No current claim for ${id}.`);
+  return {
+    pass: reasons.length === 0,
+    outcome: incomplete || missing.size > 0 ? "not_evaluated" : "measured",
+    failingClaims, reasons,
+  };
 }
 
 // ---------------------------------------------------------------------------
+
 // Confidence histograms
 // ---------------------------------------------------------------------------
 
@@ -418,6 +477,12 @@ function buildHistogramBins(numBins: number): ConfidenceHistogramBin[] {
 /**
  * Build confidence histograms grouped by domain.
  */
+type MeasuredClaim = ClaimConfidenceAssessment & { outcome: "measured"; adjustedConfidence: number };
+
+function isMeasured(assessment: ClaimConfidenceAssessment): assessment is MeasuredClaim {
+  return assessment.outcome === "measured" && Number.isFinite(assessment.adjustedConfidence);
+}
+
 export function buildConfidenceHistograms(
   assessments: ClaimConfidenceAssessment[],
   numBins: number = 10,
@@ -426,9 +491,10 @@ export function buildConfidenceHistograms(
   const cfg = { ...defaultConfidenceThresholdPolicy(), ...policy };
   const domains: ConfidenceDomain[] = ["FACTS", "POLICY", "RISK", "EXECUTION", "GENERAL"];
   const histograms: ConfidenceHistogram[] = [];
+  const measured = assessments.filter(isMeasured);
 
   for (const domain of domains) {
-    const domainAssessments = assessments.filter((a) => a.domain === domain);
+    const domainAssessments = measured.filter(a => a.domain === domain);
     if (domainAssessments.length === 0) continue;
 
     const bins = buildHistogramBins(numBins);
@@ -449,7 +515,7 @@ export function buildConfidenceHistograms(
     const avg = statsMean(confidences);
     const median = statsMedian(confidences);
 
-    const threshold = cfg.domainMinConfidence[domain] ?? cfg.globalMinConfidence;
+    const threshold = confidenceThreshold(cfg, domain);
     const belowThreshold = domainAssessments.filter(
       (a) => a.adjustedConfidence < threshold,
     ).length;
@@ -478,16 +544,13 @@ export function generateClaimConfidenceReport(
   policy?: Partial<ConfidenceThresholdPolicy>,
 ): ClaimConfidenceReport {
   const assessments = assessAgentClaimConfidence(db, agentId, evidenceEvents, policy);
-  const histograms = buildConfidenceHistograms(assessments, 10, policy);
-
+  const measured = assessments.filter(isMeasured);
+  const histograms = buildConfidenceHistograms(measured, 10, policy);
   const totalClaims = assessments.length;
-  const overallAvgConfidence = totalClaims > 0
-    ? assessments.reduce((s, a) => s + a.adjustedConfidence, 0) / totalClaims
-    : 0;
-  const overallAvgCitationQuality = totalClaims > 0
-    ? assessments.reduce((s, a) => s + a.citationQuality.qualityScore, 0) / totalClaims
-    : 0;
-  const belowThresholdCount = assessments.filter((a) => !a.passesThreshold).length;
+  const measuredClaims = measured.length;
+  const belowThresholdCount = measured.filter(a => !a.passesThreshold).length;
+  const average = (value: (row: MeasuredClaim) => number) =>
+    measuredClaims ? Number(statsMean(measured.map(value)).toFixed(4)) : null;
 
   // Penalty breakdown
   const penaltyBreakdown: Record<string, number> = {};
@@ -524,8 +587,9 @@ export function generateClaimConfidenceReport(
     totalClaims,
     assessments,
     histograms,
-    overallAvgConfidence: Number(overallAvgConfidence.toFixed(4)),
-    overallAvgCitationQuality: Number(overallAvgCitationQuality.toFixed(4)),
+    measuredClaims,
+    overallAvgConfidence: average(a => a.adjustedConfidence),
+    overallAvgCitationQuality: average(a => a.citationQuality.qualityScore),
     belowThresholdCount,
     penaltyBreakdown,
     recommendations,
@@ -540,17 +604,26 @@ export function renderClaimConfidenceMarkdown(report: ClaimConfidenceReport): st
   const lines: string[] = [
     "# Claim Confidence Report",
     "",
+    "Legacy diagnostic. These estimates do not verify the ledger or authorize actions.",
+    "",
     `- Report ID: ${report.reportId}`,
-    `- Agent: ${report.agentId}`,
+    `- Agent: ${oneLineText(report.agentId)}`,
     `- Timestamp: ${new Date(report.ts).toISOString()}`,
     "",
     "## Summary",
     `- Total claims: ${report.totalClaims}`,
+  ];
+  if (!report.totalClaims) return [...lines, "- Not evaluated. No stored claims were found.", ""].join("\n");
+  lines.push(`- Measured: ${report.measuredClaims}`);
+  if (report.totalClaims > report.measuredClaims) {
+    lines.push(`- Not evaluated: ${report.totalClaims - report.measuredClaims}. Only current, promoted claims with all citations available count.`);
+  }
+  if (report.overallAvgConfidence !== null && report.overallAvgCitationQuality !== null) lines.push(
     `- Avg adjusted confidence: ${report.overallAvgConfidence.toFixed(3)}`,
     `- Avg citation quality: ${report.overallAvgCitationQuality.toFixed(3)}`,
     `- Below threshold: ${report.belowThresholdCount}`,
     "",
-  ];
+  );
 
   // Penalty breakdown
   if (Object.keys(report.penaltyBreakdown).length > 0) {
@@ -583,7 +656,7 @@ export function renderClaimConfidenceMarkdown(report: ClaimConfidenceReport): st
 
   // Top failing claims
   const failing = report.assessments
-    .filter((a) => !a.passesThreshold)
+    .filter(isMeasured).filter(a => !a.passesThreshold)
     .sort((a, b) => a.adjustedConfidence - b.adjustedConfidence)
     .slice(0, 10);
 
@@ -594,7 +667,7 @@ export function renderClaimConfidenceMarkdown(report: ClaimConfidenceReport): st
     for (const f of failing) {
       const penaltyTypes = f.penalties.map((p) => p.type).join(", ");
       lines.push(
-        `| ${f.claimId.slice(0, 12)}... | ${f.questionId} | ${f.domain} | ${f.rawConfidence.toFixed(2)} | ${f.adjustedConfidence.toFixed(2)} | ${f.threshold.toFixed(2)} | ${penaltyTypes} |`,
+        `| ${oneLineText(f.claimId, 12)}... | ${oneLineText(f.questionId)} | ${f.domain} | ${f.rawConfidence.toFixed(2)} | ${f.adjustedConfidence.toFixed(2)} | ${f.threshold.toFixed(2)} | ${penaltyTypes} |`,
       );
     }
     lines.push("");

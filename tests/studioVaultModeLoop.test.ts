@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { createServer, request as httpRequest } from "node:http";
 import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -11,7 +12,7 @@ import { runStudioForeground, studioStatus } from "../src/studio/studioSuperviso
 import { readStudioState } from "../src/studio/studioState.js";
 import { defaultGatewayConfig, initGatewayConfig } from "../src/gateway/config.js";
 import { buildConnectInstructions } from "../src/studio/connectWizard.js";
-import { assertOwnerMode, setMode } from "../src/mode/mode.js";
+import { assertCommandAllowed, setMode } from "../src/mode/mode.js";
 import { loopSchedule } from "../src/loop/loop.js";
 import { runDiagnostic } from "../src/diagnostic/runner.js";
 import { createUnifiedClaritySnapshot } from "../src/snapshot/snapshot.js";
@@ -175,11 +176,11 @@ describe("studio + vault + mode + loop", () => {
       const login = await fetch(`http://127.0.0.1:${port}/auth/login`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ username: "owner", password: "owner-pass-1234" }),
+        body: JSON.stringify({ username: "owner", password: "owner-pass-1234", ...fixtureLogin(workspace) }),
       });
       expect(login.status).toBe(200);
       const cookie = login.headers.get("set-cookie")?.split(";", 1)[0];
-      expect(cookie).toMatch(/^amc_session=/);
+      expect(cookie).toMatch(/^amc_session(?:_[0-9a-f]{10})?=/);
 
       const status = await fetch(`http://127.0.0.1:${port}/agents/default/status`, {
         headers: { cookie: cookie! },
@@ -212,7 +213,7 @@ describe("studio + vault + mode + loop", () => {
   test("agent mode blocks owner-only commands", () => {
     const workspace = newWorkspace();
     setMode(workspace, "agent");
-    expect(() => assertOwnerMode(workspace, "target set")).toThrow("blocked in agent mode");
+    expect(() => assertCommandAllowed(workspace, "target set")).toThrow("blocked in agent mode");
     for (const command of [
       "firewall enable",
       "firewall disable",
@@ -224,9 +225,9 @@ describe("studio + vault + mode + loop", () => {
       "domain apply --activate-profile",
       "catalog compile"
     ]) {
-      expect(() => assertOwnerMode(workspace, command), command).toThrow("blocked in agent mode");
+      expect(() => assertCommandAllowed(workspace, command), command).toThrow("blocked in agent mode");
     }
-    expect(() => assertOwnerMode(workspace, "run")).not.toThrow();
+    expect(() => assertCommandAllowed(workspace, "run")).not.toThrow();
   });
 
   test("loop schedule prints deterministic cron output", () => {

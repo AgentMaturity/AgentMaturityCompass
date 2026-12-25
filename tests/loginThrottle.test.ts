@@ -1,4 +1,9 @@
 import { describe, expect, test } from "vitest";
+import { chmodSync, linkSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { createLoginThrottle, createSigningThrottle } from "../src/studio/loginThrottle.js";
 
 // LIVE-RUNTIME-04 (D-R5): the hard refusal is per (username, address); per username only a delay, never a refusal.
@@ -8,6 +13,68 @@ function clock(start = 1_000_000): { now: () => number; advance: (ms: number) =>
 }
 
 describe("login throttle", () => {
+  test.each([false, true])("a full counter store preserves active limits and recovers after expiry (persistent=%s)", persistent => {
+    const time = clock();
+    const directory = persistent ? mkdtempSync(join(tmpdir(), "amc-login-capacity-")) : undefined;
+    const open = () => createLoginThrottle({ directory, now: time.now, windowMs: 2000, maxPairFailures: 1, capacity: 2 });
+    let throttle = open();
+    throttle.fail("alice", "192.0.2.1", true);
+    time.advance(500);
+    throttle.fail("bob", "192.0.2.2", true);
+    // A failure may arrive after another request has occupied the last slot.
+    throttle.fail("pat", "192.0.2.3", true);
+    if (persistent) throttle = open();
+    expect(throttle.check("alice", "192.0.2.1")).toMatchObject({ allowed: false, firstRefusal: true });
+    expect(throttle.check("pat", "192.0.2.3")).toMatchObject({ allowed: false, firstRefusal: false, retryAfterSeconds: 2 });
+    time.advance(1501);
+    expect(throttle.check("pat", "192.0.2.3").allowed).toBe(true);
+    expect(throttle.check("bob", "192.0.2.2").allowed).toBe(false);
+  });
+  test("persistent counters expire, keep the first-refusal marker, and store no raw user or address", () => {
+    const directory = mkdtempSync(join(tmpdir(), "amc-failure-windows-"));
+    const time = clock();
+    const open = () => createLoginThrottle({ directory, now: time.now, maxPairFailures: 2, windowMs: 5000 });
+    const name = "private-sample-person", ip = "192.0.2.121";
+    open().fail(name, ip, true);
+    open().fail(name.toUpperCase(), ip, true);
+    expect(open().check(name, ip)).toMatchObject({ allowed: false, firstRefusal: true, retryAfterSeconds: 5 });
+    time.advance(3000);
+    expect(open().check(name, ip)).toMatchObject({ allowed: false, firstRefusal: false, retryAfterSeconds: 2 });
+    const file = join(directory, "login-windows.sqlite");
+    if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
+    for (const item of [name, ip]) expect(readFileSync(file).includes(item)).toBe(false);
+    time.advance(2001);
+    expect(open().check(name, ip)).toEqual({ allowed: true, delayMs: 0 });
+    open().fail(name, ip, true);
+    open().succeed(name, ip);
+    open().fail(name, ip, true);
+    expect(open().check(name, ip).allowed).toBe(true);
+  });
+  test("two processes count failures in the same window without lost updates", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "amc-failure-processes-"));
+    const source = new URL("../src/studio/loginThrottle.ts", import.meta.url).href;
+    const code = `import { createLoginThrottle } from ${JSON.stringify(source)};
+      const window = createLoginThrottle({ directory: process.argv[1] });
+      for (let i = 0; i < 5; i++) window.fail("operator", "192.0.2.5", true);`;
+    const write = () => promisify(execFile)(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code, directory]);
+    await Promise.all([write(), write()]);
+    expect(createLoginThrottle({ directory }).check("operator", "192.0.2.5").allowed).toBe(false);
+  }, 30_000);
+  test("a damaged, linked or overexposed counter file refuses admission without clearing it", () => {
+    const directory = mkdtempSync(join(tmpdir(), "amc-failure-damage-"));
+    const file = join(directory, "login-windows.sqlite");
+    const check = () => createLoginThrottle({ directory }).check("person", "192.0.2.121");
+    writeFileSync(file, "invalid counter file", { mode: 0o600 });
+    expect(check).toThrow();
+    if (process.platform !== "win32") {
+      chmodSync(file, 0o644);
+      expect(check).toThrow(/private/);
+      chmodSync(file, 0o600);
+    }
+    linkSync(file, join(directory, "elsewhere"));
+    expect(check).toThrow(/link/);
+    expect(readFileSync(file, "utf8")).toBe("invalid counter file");
+  });
   test("10 failures from one address refuse that pair with a Retry-After that counts down the window", () => {
     const time = clock();
     const throttle = createLoginThrottle({ now: time.now });

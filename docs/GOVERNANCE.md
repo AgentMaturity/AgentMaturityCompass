@@ -239,8 +239,8 @@ amc oversight assess my-agent-id
 # Check agent classification and governance urgency
 amc classify agent my-agent-id
 
-# List evidence claim expiry status
-amc claims list my-agent-id
+# Verify the recorded evidence
+amc evidence verify --json
 
 # Score orchestration DAG governance
 amc dag score

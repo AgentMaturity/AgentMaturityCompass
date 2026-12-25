@@ -3,10 +3,18 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import YAML from "yaml";
+import { amcVersion } from "../dist/version.js";
+import { resolveListenPolicy } from "../dist/studio/listenPolicy.js";
 import { nativeTaskEndpoints, nativeTaskSchemas } from "../dist/studio/nativeTaskOpenapi.js";
 import { projectTraceEndpoints, projectTraceSchemas } from "../dist/studio/projectTraceOpenapi.js";
 import { experimentRunEndpoints } from "../dist/studio/trialCoordinationOpenapi.js";
 import { a4Endpoints, a4Schemas } from "../dist/studio/a4Openapi.js";
+import { scoreOperations } from "../dist/studio/scoreOpenapi.js";
+import { diagnosticOperations } from "../dist/studio/assessmentOpenapi.js";
+import { STUDIO_RESULT_ROUTES } from "../dist/studio/studioClaimOutput.js";
+import { profileOperations } from "../dist/studio/profileOpenapi.js";
+import { assuranceRunOperations, firstApprovalOperations } from "../dist/studio/workflowOpenapi.js";
+import { sourceOperations } from "../dist/studio/sourceOpenapi.js";
 import { API_RESULT_ROUTES, withClaimResponses } from "../dist/api/resultRouteRegistry.js";
 
 function schema30(value) {
@@ -53,7 +61,7 @@ function schema30(value) {
   return result;
 }
 
-const authNames = { adminToken: "amcAdminToken", sessionCookie: "amcSessionCookie" };
+const authNames = { adminToken: "amcAdminToken", sessionCookie: "amcSessionCookie", workflowLease: "amcWorkflowLease" };
 const publicPaths = (endpoints) => Object.fromEntries(Object.entries(endpoints).map(([path, methods]) => [
   path.replace(/^\/api\//, "/"),
   Object.fromEntries(Object.entries(methods).map(([method, operation]) => [method, {
@@ -86,7 +94,16 @@ function publishBlock(source, kind, value, indent, insert, label = "NATIVE TASK"
 
 const path = fileURLToPath(new URL("../website/openapi.yaml", import.meta.url));
 const original = readFileSync(path, "utf8");
-const document = YAML.parse(original);
+const { apiPort } = resolveListenPolicy({ env: {}, hostMode: false });
+if (amcVersion === "unknown" || original.match(/^  version: .+$/gm)?.length !== 1) throw new Error("Missing API package version");
+const versioned = original
+  .replace(/^  version: .+$/m, () => `  version: ${amcVersion}`)
+  .replace(/^( +- url:\s+(["']?)http:\/\/(?:localhost|127\.0\.0\.1):)\d+(?=(?:\/api)?\2[ \t]*(?:#.*)?$)/gm,
+    (_, prefix) => prefix + apiPort);
+const document = YAML.parse(versioned);
+if (document.info.version !== amcVersion || document.servers[0].url !== `http://localhost:${apiPort}/api`) {
+  throw new Error("Review the public API header and Studio server configuration");
+}
 if (document.openapi !== "3.0.3") throw new Error("Review the native publisher for the new public OpenAPI version");
 const insertSchemas = (source, block) => {
   if (!source.includes("\ntags:\n")) throw new Error("Missing public schema insertion boundary");
@@ -96,7 +113,7 @@ const appendPaths = (source, block) => {
   if (Object.keys(document).at(-1) !== "paths") throw new Error("Public paths must be the final section");
   return source.trimEnd() + "\n" + block;
 };
-let output = publishBlock(original, "SCHEMAS", schema30(nativeTaskSchemas()), 4, insertSchemas);
+let output = publishBlock(versioned, "SCHEMAS", schema30(nativeTaskSchemas()), 4, insertSchemas);
 output = publishBlock(output, "PATHS", paths, 2, appendPaths);
 output = publishBlock(output, "SCHEMAS", schema30(a4Schemas()), 4, insertSchemas, "A4");
 output = publishBlock(output, "PATHS", a4Paths, 2, appendPaths, "A4");
@@ -110,6 +127,25 @@ const experimentServers = document.servers.map(server => {
 const experimentPaths = publicPaths(experimentRunEndpoints());
 for (const item of Object.values(experimentPaths)) item.servers = experimentServers;
 output = publishBlock(output, "PATHS", experimentPaths, 2, appendPaths, "EXPERIMENT RUN");
+const diagnostics = publicPaths(withClaimResponses(diagnosticOperations(), STUDIO_RESULT_ROUTES, false));
+for (const item of Object.values(diagnostics)) item.servers = experimentServers;
+output = publishBlock(output, "PATHS", diagnostics, 2, appendPaths, "DIAGNOSTIC");
+
+// Keep the score paths in their original sections and retain the public report envelope.
+const scores = publicPaths(withClaimResponses(scoreOperations(), API_RESULT_ROUTES, true));
+for (const [route, methods] of Object.entries(scores)) {
+  for (const operation of Object.values(methods)) {
+    const schema = operation.responses["200"]?.content?.["application/json"]?.schema;
+    if (schema?.allOf?.[0]?.properties?.data?.$ref === "#/components/schemas/DiagnosticReport") {
+      schema.allOf[0] = { $ref: "#/components/schemas/DiagnosticReportResponse" };
+    }
+  }
+  const start = output.indexOf(`\n  ${route}:\n`);
+  const end = output.indexOf("\n\n", start + 1);
+  if (start < 0 || end < 0) throw new Error("Missing public path boundary for " + route);
+  const block = YAML.stringify({ [route]: methods }, { lineWidth: 110 }).trimEnd().split("\n").map(line => "  " + line).join("\n");
+  output = output.slice(0, start + 1) + block + output.slice(end);
+}
 // P0-23: every registered result route is in the public document. Routes the hand-written part does not describe are
 // published as claim-labelled stubs; this block's own earlier output does not count as described.
 const RESULT_LABEL = "RESULT ROUTE", resultBegin = `  # BEGIN GENERATED ${RESULT_LABEL} PATHS\n`;
@@ -121,6 +157,9 @@ const described = new Set(Object.keys(document.paths).filter(key => !Object.hasO
 const missingResultRoutes = API_RESULT_ROUTES.filter(route => !described.has(shapeOf(route.path)));
 const resultPaths = Object.fromEntries(Object.entries(withClaimResponses({}, missingResultRoutes, true, true))
   .map(([path, methods]) => [path.replace(/^\/api\//, "/"), schema30(methods)]));
+// Keep the signed observation inputs and read-only history together in both documents.
+Object.assign(resultPaths, publicPaths(withClaimResponses({ ...sourceOperations(), ...profileOperations(), ...assuranceRunOperations() }, API_RESULT_ROUTES, true)));
+Object.assign(resultPaths, publicPaths(firstApprovalOperations()));
 output = publishBlock(output, "PATHS", resultPaths, 2, appendPaths, RESULT_LABEL);
 const proofHeaders = paths["/v1/native-tasks"].post.parameters.filter(parameter => parameter.in === "header");
 for (const action of ["decide", "cancel"]) {

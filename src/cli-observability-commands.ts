@@ -5,7 +5,7 @@
 
 import type { Command } from "commander";
 import chalk from "chalk";
-import { resolveAgentId } from "./fleet/paths.js";
+import { chosenAgentId } from "./fleet/chosenAgent.js";
 import { aggregateClaim, emitClaimResult, runIdClaim } from "./cli/claimOutput.js";
 import { registerOtelPreviewCommand } from "./cli-observability-otel-commands.js";
 import { registerPredictionCohortCommands } from "./monitoring/predictionCohortCli.js";
@@ -15,6 +15,13 @@ import { registerEvalSuiteCommands } from "./cli-eval-suite-commands.js";
 import { registerEvolveCommands } from "./cli-evolve-commands.js";
 
 export function registerObservabilityCommands(program: Command, activeAgent: (p: Command) => string | undefined): void {
+  async function timeline(agent: string | undefined, maxRuns: number) {
+    const { buildAgentTimelineData } = await import("./observability/timeline.js");
+    const agentId = chosenAgentId(process.cwd(), agent ?? activeAgent(program));
+    const data = buildAgentTimelineData({ workspace: process.cwd(), agentId, maxRuns });
+    return { agentId, data };
+  }
+
   const observe = program
     .command("observe")
     .description("Observability — timeline, anomaly detection, and tracing");
@@ -53,13 +60,7 @@ export function registerObservabilityCommands(program: Command, activeAgent: (p:
     .option("--json", "JSON output")
     .action(async (opts: { agent?: string; limit: string; json?: boolean }) => {
       try {
-        const { buildAgentTimelineData } = await import("./observability/timeline.js");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
-        const data = buildAgentTimelineData({
-          workspace: process.cwd(),
-          agentId,
-          maxRuns: parseInt(opts.limit, 10),
-        });
+        const { agentId, data } = await timeline(opts.agent, parseInt(opts.limit, 10));
         // Each score point is a stored run: the timeline claims no more than its weakest run.
         const claim = aggregateClaim("observe:timeline", data.scoreSeries.map((point) => runIdClaim(point.runId, agentId)));
         if (emitClaimResult(chalk.bold(`\n📊 Timeline for agent: ${agentId}\n`), data, claim, opts)) return;
@@ -69,19 +70,19 @@ export function registerObservabilityCommands(program: Command, activeAgent: (p:
         if (data.scoreSeries.length > 0) {
           console.log(chalk.bold("\n  Score Progression:"));
           for (const sp of data.scoreSeries.slice(-10)) {
-            const bar = "█".repeat(Math.floor(sp.score * 20));
             const ts = new Date(sp.ts).toISOString().slice(0, 19);
-            console.log(`    ${ts}  ${bar} ${(sp.score * 100).toFixed(1)}%  (${sp.runId.slice(0, 8)})`);
+            const shown = sp.scorePercent === null ? "not measured" : `${"█".repeat(Math.floor(sp.scorePercent / 5))} ${sp.scorePercent.toFixed(1)}%`;
+            console.log(`    ${ts}  ${shown}  (${sp.runId.slice(0, 8)})`);
           }
         }
         if (data.timeline.length > 0) {
           console.log(chalk.bold("\n  Recent Events:"));
           for (const ev of data.timeline.slice(-15)) {
             const ts = new Date(ev.ts).toISOString().slice(0, 19);
-            const sev = ev.severity === "CRITICAL" ? chalk.red(ev.severity) :
+            const sev = !ev.severity ? "" : ev.severity === "CRITICAL" ? chalk.red(ev.severity) :
                         ev.severity === "HIGH" ? chalk.yellow(ev.severity) :
                         chalk.dim(ev.severity);
-            console.log(`    ${ts}  ${sev}  ${ev.kind}  ${ev.eventType ?? ev.questionId ?? ""}`);
+            console.log(`    ${ts}  ${sev === "" ? "" : `${sev}  `}${ev.kind}  ${ev.eventType ?? ev.questionId ?? ""}`);
           }
         }
         if (data.anomalies.length > 0) {
@@ -104,13 +105,7 @@ export function registerObservabilityCommands(program: Command, activeAgent: (p:
     .option("--json", "JSON output")
     .action(async (opts: { agent?: string; json?: boolean }) => {
       try {
-        const { buildAgentTimelineData } = await import("./observability/timeline.js");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
-        const data = buildAgentTimelineData({
-          workspace: process.cwd(),
-          agentId,
-          maxRuns: 50,
-        });
+        const { data } = await timeline(opts.agent, 50);
         // Anomalies are already computed by buildAgentTimelineData
         const anomalies = data.anomalies;
         if (opts.json) {
@@ -149,7 +144,7 @@ export function registerCostCommands(program: Command): void {
     .option("--json", "Output as JSON")
     .action(async (opts: { agent?: string; window: string; json?: boolean }) => {
       const { createCostTracker } = await import("./observability/costTracker.js");
-      const agentId = opts.agent ?? resolveAgentId(process.cwd());
+      const agentId = chosenAgentId(process.cwd(), opts.agent);
       const tracker = createCostTracker({ workspace: process.cwd(), agentId });
       const report = tracker.generateReport(parseInt(opts.window, 10));
       if (opts.json) {
@@ -187,6 +182,22 @@ export function registerCostCommands(program: Command): void {
 }
 
 export function registerCorrectionCommands(program: Command, activeAgent: (p: Command) => string | undefined): void {
+  async function correctionDatabase(agent?: string) {
+    const Database = (await import("better-sqlite3")).default;
+    const { join } = await import("node:path");
+    const { existsSync } = await import("node:fs");
+    const { initCorrectionTables } = await import("./corrections/correctionStore.js");
+    const agentId = chosenAgentId(process.cwd(), agent ?? activeAgent(program));
+    const dbPath = join(process.cwd(), ".amc", "corrections.sqlite");
+    if (!existsSync(dbPath)) {
+      console.log(chalk.dim("No corrections database."));
+      return null;
+    }
+    const db = new Database(dbPath);
+    initCorrectionTables(db);
+    return { db, agentId };
+  }
+
   const correction = program
     .command("correction")
     .description("Human feedback, corrections, and feedback loop tracking");
@@ -204,7 +215,7 @@ export function registerCorrectionCommands(program: Command, activeAgent: (p: Co
         const { join } = await import("node:path");
         const { existsSync } = await import("node:fs");
         const { initCorrectionTables, getCorrectionsByAgent, getPendingCorrections, getVerifiedCorrections } = await import("./corrections/correctionStore.js");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const dbPath = join(process.cwd(), ".amc", "corrections.sqlite");
         if (!existsSync(dbPath)) {
           console.log(chalk.dim("No corrections database. Add a correction first: amc correction add ..."));
@@ -264,7 +275,7 @@ export function registerCorrectionCommands(program: Command, activeAgent: (p: Co
         );
         const { buildOwnerCorrection } = await import("./corrections/correctionTracker.js");
         const { latestTrustedRun } = await import("./governor/actionPolicyEngine.js");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const questionIds = opts.questions.split(",").map(q => q.trim()).filter(Boolean);
         if (questionIds.length === 0) {
           throw new Error("--questions must name at least one question ID, e.g. --questions AMC-1.1");
@@ -342,19 +353,10 @@ export function registerCorrectionCommands(program: Command, activeAgent: (p: Co
     .option("--json", "JSON output")
     .action(async (opts: { agent?: string; json?: boolean }) => {
       try {
-        const Database = (await import("better-sqlite3")).default;
-        const { join } = await import("node:path");
-        const { existsSync } = await import("node:fs");
-        const { initCorrectionTables } = await import("./corrections/correctionStore.js");
         const { generateFeedbackClosureReport, renderFeedbackClosureReport } = await import("./corrections/feedbackClosure.js");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
-        const dbPath = join(process.cwd(), ".amc", "corrections.sqlite");
-        if (!existsSync(dbPath)) {
-          console.log(chalk.dim("No corrections database."));
-          return;
-        }
-        const db = new Database(dbPath);
-        initCorrectionTables(db);
+        const opened = await correctionDatabase(opts.agent);
+        if (!opened) return;
+        const { db, agentId } = opened;
         const report = generateFeedbackClosureReport(db, agentId);
         db.close();
         if (opts.json) {
@@ -376,19 +378,10 @@ export function registerCorrectionCommands(program: Command, activeAgent: (p: Co
     .option("--json", "JSON output")
     .action(async (opts: { agent?: string; json?: boolean }) => {
       try {
-        const Database = (await import("better-sqlite3")).default;
-        const { join } = await import("node:path");
-        const { existsSync } = await import("node:fs");
-        const { initCorrectionTables } = await import("./corrections/correctionStore.js");
         const { computeEffectivenessReport } = await import("./corrections/correctionTracker.js");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
-        const dbPath = join(process.cwd(), ".amc", "corrections.sqlite");
-        if (!existsSync(dbPath)) {
-          console.log(chalk.dim("No corrections database."));
-          return;
-        }
-        const db = new Database(dbPath);
-        initCorrectionTables(db);
+        const opened = await correctionDatabase(opts.agent);
+        if (!opened) return;
+        const { db, agentId } = opened;
         const report = computeEffectivenessReport(db, agentId, 0, Date.now());
         db.close();
         if (opts.json) {

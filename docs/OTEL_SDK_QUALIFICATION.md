@@ -2,6 +2,8 @@
 
 The 3 December 2026 local run reported that TypeScript, Go and Java exported synthetic spans to Collector core 0.143.0 over both OTLP/gRPC and OTLP/HTTP protobuf. The collector sent OTLP/HTTP JSON to AMC Studio on loopback. The run reported ten client exports and six distinct signed receipts, verified with the workspace monitor fingerprint captured before sending. The identifiers below document that run; they are not a stored signed receipt bundle or a CI qualification result.
 
+The older run below used a Collector. A [separate local check](#direct-python-exports) exercised direct OTLP/HTTP Protobuf with three Python integrations.
+
 | Client and runtime on macOS ARM64 | Trace implementation | Exports per transport | Receipts per transport |
 |---|---|---:|---:|
 | TypeScript, Node.js 22.23.0 | API 1.9.0, Node trace SDK 2.2.0, gRPC and protobuf exporters 0.208.0 | 2 | 1 |
@@ -67,3 +69,47 @@ Workspace `default`, project `multilang`, agent `sdk-qualification`. All rows us
 | Java HTTP/protobuf | `otlp_proj_4d47bb250737eea67c56f2bfa4f65f413644be3869ceb8b11212b99528a3e64f_618137113bf14a1423c1fc2384b87238a7e00cf34883aad5e7160e952424f38c_ffd109016934277319e1733a2c9e9df7313169bcc2f32e6dd3500028e654de02` | `72e01fe1d50112792e71231280e5f1589a85a26b60c8f39a0092928dbf109cda` |
 
 </details>
+
+## Direct Python exports
+
+On 15 December 2026, AMC revision `37bf59991` on macOS arm64 accepted three HTTP Protobuf POST requests using Python 3.12.14 and OpenTelemetry’s Python HTTP exporter 1.46.1. Each process used a separate ten-minute synthetic project lease. Each got HTTP 200. The eight SDK span IDs, trace IDs and parent relationships matched the stored projections. The reader verified each receipt against the monitor fingerprint captured before sending. All eight records remained self-reported.
+
+| Client | Local exercise | Labels stored in AMC |
+| --- | --- | --- |
+| Strands Agents 1.69.0 | The [Strands exporter](https://strandsagents.com/docs/api/python/strands.telemetry.config/) sent an agent span with a tool child. | One agent, one tool |
+| LangGraph 1.3.3 | A one-node graph called a local counting tool. LangSmith 0.16.12 exported to OpenTelemetry. | Two chains, one tool |
+| OpenAI Agents 0.27.0 | A synthetic agent and function span ran under a trace with LangSmith’s OpenAI Agents processor. | Two chains, one tool |
+
+All three used the stock OpenTelemetry exporter. Only the Strands exercise used the framework’s own OTLP setup method. The OpenAI Agents SDK normally sends traces to OpenAI. The test [replaced the tracing processors](https://openai.github.io/openai-agents-python/tracing/) before opening a trace. The two chain labels are what the processor reported. They do not establish an agent invocation. No cloud provider was called or billed in these exercises. They test transport and verification, without testing actual task quality.
+
+### Private network check
+
+On 15 December 2026 the same three fixtures sent eight spans through an HTTPS proxy on loopback. The proxy used a fixed test client address. The receiver ran the compiled code from `62d04e41b`. Every export negotiated TLS 1.3 and returned 200. A separate Linux arm64 exercise used three containers on an internal network for a sender, an HTTPS proxy and a single-workspace Studio API. The receiver used local image `43e124914` (image ID `sha256:b4a34f43b79db0f2a7aa85718d02bc700be284faa25af520813b1026610a033a`). Fourteen changed compiled files from `62d04e41b` were mounted read-only. The client sent a synthetic JSON tool span. Direct HTTP received 403. A lease-bearing request through the proxy received 403 with the option off. With the option on, a request missing its lease received 401. Two copies of the leased request each received 200 and left one signed self-reported span. The receipt was checked against the monitor key captured before delivery.
+
+See [remote trace setup](OTLP_REMOTE_TRACES.md) for the boundary conditions. Production proxy configuration, real provider calls and the published image remain unverified by these fixtures.
+
+### Repeat the conversation check
+
+Use Node 22 and Python 3.12 in a disposable test account. Install the pinned clients before isolating the network. The runner uses the macOS sandbox for the Python process. On Linux, launch it inside a network namespace with only loopback. No model credential is required.
+
+```sh
+pnpm run build
+work="$(mktemp -d)"
+python3.12 -m venv "$work/client"
+"$work/client/bin/python" -m pip install -r qualification/otel-agent-sdks/requirements.txt
+node scripts/qualify-otel-agent-sdks.mjs "$work/client/bin/python"
+```
+
+The script prints the path to a private report. It starts a disposable local Studio, issues a synthetic lease for each project and compares the SDK records with receipts using a monitor key captured before delivery. Expect two Strands spans, three LangGraph spans and three OpenAI Agents spans. Each project should have one group and the three groups should differ, even with the same fictional ID. Keep the report private.
+
+The [fixture](../qualification/otel-agent-sdks/record.py) supplies a single test session in each short-lived process. Strands receives `session.id` via the OpenTelemetry resource. LangGraph names a `thread_id` and OpenAI Agents names a `group_id`. In the tested versions LangSmith emits both in `langsmith.metadata.thread_id`. Setting `OTEL_RESOURCE_ATTRIBUTES` alone left both LangSmith paths unlinked. In a multi-user application give each conversation its own span metadata. A process-wide session value could group unrelated users together.
+
+### Repeat the direct check
+
+Use a disposable workspace and made-up data. For the client under test, set up a new signed project lease using the [onboarding guide](OBSERVABILITY_ONBOARDING.md). Add `--synthetic` to `amc observe otel-setup lease-file`. Pass the file only to the test process. Restrict its network access to the local Studio instance. Keep the token out of logs and command arguments.
+
+1. In a fresh process, set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to the full local Studio URL ending in `/v1/traces`, and `OTEL_EXPORTER_OTLP_PROTOCOL` to `http/protobuf`. Set `OTEL_EXPORTER_OTLP_HEADERS` in memory to `x-amc-lease=` followed by the stripped contents of the lease file.
+2. With Strands, call `StrandsTelemetry().setup_otlp_exporter()` before creating the tracer. Open an agent span, a tool child and then close both. With LangSmith, use `Client(tracing_mode="otel")` and `LANGSMITH_TRACING_MODE=otel` before enabling tracing. Confirm the OpenTelemetry exporter initialized. Pass that client to `LangChainTracer` for the graph, or to `OpenAIAgentsTracingProcessor` as the sole processor in `set_trace_processors` for the OpenAI SDK. Never add a second hosted exporter as part of this check.
+3. Record only the trace ID, span ID, parent ID and operation locally with a span processor. Flush the framework and tracer provider before exit. Use the verification command above for each span, then compare the project trace with the source identifiers. Check the synthetic label and the self-reported evidence level separately.
+
+This measured the package versions shown above. Review the exporter configuration before every upgrade. The [OpenTelemetry wire specification](https://opentelemetry.io/docs/specs/otlp/) distinguishes binary Protobuf from JSON and gRPC.

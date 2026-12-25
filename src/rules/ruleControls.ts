@@ -53,10 +53,10 @@ const BOTH: readonly Judged[] = ["command", "host"];
  * functions do not (src/codemode/codeModeRunner.ts), so the printed report says a Code Mode run is not checked.
  */
 export const CANNOT: Readonly<Record<string, readonly Judged[]>> = {
-  "fs.read": BOTH, "fs.write": BOTH, "fs.edit": BOTH, apply_patch: BOTH, grep: BOTH, glob: BOTH, ls: BOTH,
+  "fs.read": BOTH, folder_read: BOTH, "fs.write": BOTH, "fs.edit": BOTH, apply_patch: BOTH, grep: BOTH, glob: BOTH, ls: BOTH,
   web_fetch: ["command"], web_search: ["command"], "http.fetch": ["command"], "git.status": BOTH,
   "session.spill_read": BOTH, "session.spill_inspect": BOTH, "session.spill_query": BOTH, "skill.load": BOTH,
-  tool_search: BOTH, ask_user: BOTH, todo: BOTH, plan: BOTH, plan_exit: BOTH, get_goal: BOTH, job_list: BOTH, job_output: BOTH,
+  tool_search: BOTH, ask_user: BOTH, todo: BOTH, plan: BOTH, plan_exit: BOTH, get_goal: BOTH, amc_look: BOTH, job_list: BOTH, job_output: BOTH,
   job_kill: BOTH, terminal_open: BOTH, terminal_list: BOTH, terminal_read: BOTH, terminal_resize: BOTH, terminal_signal: BOTH,
   terminal_close: BOTH, acp_delegate_permission: BOTH
 };
@@ -107,8 +107,8 @@ function commandToolVerdict(tool: ToolDefinition, command: string): Verdict | nu
   const verdict = commandVerdict(tool, args);
   if (!verdict.ok && verdict.kind === "required" && nativeBash(tool)) return { refuses: false, detail: BINARIES_GAP, blanket: false, gap: BINARIES_GAP };
   if (verdict.ok || verdict.kind === "required") return allows(`${tool.name} allows this command`);
-  // ToolHub matches a deny pattern on command, argv, args and binary joined, and the process.spawn, git.push and git.commit
-  // executors each ignore some of them: an anchored pattern is passed by a call that adds an ignored argument (HL-77).
+  // The structured tools reject conflicting inputs. A pattern over joined
+  // strings still does not prove refusal across equivalent argument forms.
   // Only the native bash entry, whose shell reader also judges the command line itself, counts by its deny patterns.
   // The binaries allowlist of process.spawn holds.
   if (verdict.kind === "deny" && !nativeBash(tool)) return allows(`${tool.name} deny patterns are not counted in this version`);

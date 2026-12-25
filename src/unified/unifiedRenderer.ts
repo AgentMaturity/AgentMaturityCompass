@@ -4,6 +4,8 @@
 
 import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
+import { referenceCeilingLine } from "./gradeReach.js";
+import { GRADE_MINIMUM } from "./grades.js";
 import type { UnifiedRunResult, LetterGrade, ModuleResult } from "./unifiedRun.js";
 
 /* ── Color helpers (ANSI) ───────────────────────────────────── */
@@ -40,8 +42,13 @@ function dots(label: string, totalWidth: number): string {
 
 /* ── Main renderer ──────────────────────────────────────────── */
 
+function gradeDetails(result: UnifiedRunResult) {
+  return result.methodologyVersion ? ` · ${result.excludedCount ?? 0} excluded · ${result.methodologyVersion}` : "";
+}
+
 export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: boolean; firstRun?: boolean; claimLine?: string }): string {
   const lines: string[] = [];
+  const ungraded = result.incomplete || result.nothingToAssess;
   const W = 56; // content width
 
   // Header
@@ -68,7 +75,7 @@ export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: bool
     const nameLabel = `  ${mod.icon} ${BOLD}${WHITE}${mod.name}${RESET}`;
     const gradeLabel = mod.skipped
       ? `${DIM}—   (${mod.skipReason})${RESET}`
-      : result.nothingToAssess
+      : ungraded
         ? `${DIM}—   (not graded yet)${RESET}`
         : `${gradeColor(mod.grade)}${BOLD}${mod.grade}${RESET}`;
 
@@ -78,7 +85,7 @@ export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: bool
 
     // Show issues (max 2 per module)
     for (const issue of mod.issues.slice(0, 2)) {
-      const icon = !result.nothingToAssess && (mod.grade === "F" || mod.grade.startsWith("D")) ? "🔴" : "🟡";
+      const icon = !ungraded && (mod.grade === "F" || mod.grade.startsWith("D")) ? "🔴" : "🟡";
       lines.push(`    ${icon} ${issue}`);
     }
     if (mod.issues.length > 2) {
@@ -89,14 +96,16 @@ export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: bool
 
   // Overall grade
   lines.push(`  ${"─".repeat(W)}`);
-  if (result.nothingToAssess) {
+  if (result.incomplete || result.overallGrade === null) {
+    lines.push(`  ${BOLD}${result.incompleteReason ?? "Grade incomplete."}${RESET}${gradeDetails(result)}`);
+  } else if (result.nothingToAssess) {
     // The same rule as bare amc's empty score: with nothing to assess there is no grade to show.
-    lines.push(`  ${BOLD}${WHITE}Overall Grade:${RESET}  none yet`);
+    lines.push(`  ${BOLD}${WHITE}Overall Grade:${RESET}  none yet${gradeDetails(result)}`);
     lines.push(`  ${DIM}AMC has not seen your agent do anything yet, so there is nothing to grade.${RESET}`);
-    lines.push(`  ${DIM}Let it watch your agent work (run amc and pick from the menu), then run this again.${RESET}`);
+    lines.push(`  ${DIM}Let it watch your agent work (type amc menu and choose), then run this again.${RESET}`);
   } else {
     const overallColor = gradeColor(result.overallGrade);
-    lines.push(`  ${BOLD}${WHITE}Overall Grade:${RESET}  ${overallColor}${BOLD}${result.overallGrade}${RESET}  ${DIM}(${result.overallScore}/100)${RESET}`);
+    lines.push(`  ${BOLD}${WHITE}Overall Grade:${RESET}  ${overallColor}${BOLD}${result.overallGrade}${RESET}  ${DIM}(${result.overallScore}/100)${gradeDetails(result)}${RESET}`);
   }
   lines.push(`  ${BOLD}${WHITE}Surface coverage:${RESET} ${result.surfaceCoverage.evaluated}/${result.surfaceCoverage.total} evaluated${result.surfaceCoverage.pending.length > 0 ? `; ${result.surfaceCoverage.pending.length} pending` : ""}${result.surfaceCoverage.failed.length > 0 ? `; ${RED}${result.surfaceCoverage.failed.length} failed${RESET}` : ""}`);
   lines.push(`  ${"─".repeat(W)}`);
@@ -104,14 +113,14 @@ export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: bool
 
   // Top fixes
   if (result.topFixes.length > 0) {
-    lines.push(result.nothingToAssess
+    lines.push(ungraded
       ? `  ${BOLD}${WHITE}Things to set up${RESET}${DIM}:${RESET}`
       : `  ${BOLD}${WHITE}Top fixes${RESET} ${DIM}(biggest grade impact):${RESET}`);
     for (let i = 0; i < result.topFixes.length; i++) {
       const fix = result.topFixes[i]!;
       lines.push(`  ${WHITE}${i + 1}.${RESET} ${fix.action}`);
       // The impact names a grade ("Score → F (+22.5 overall)"), which says nothing while there is nothing to grade.
-      if (!result.nothingToAssess) lines.push(`     ${DIM}${fix.impact}${RESET}`);
+      if (!ungraded) lines.push(`     ${DIM}${fix.impact}${RESET}`);
       if (fix.command) {
         lines.push(`     ${GREEN}${fix.command}${RESET}`);
       }
@@ -135,11 +144,17 @@ export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: bool
   if (opts?.firstRun) {
     lines.push("");
     lines.push(`  ${BOLD}${WHITE}What to do next${RESET}`);
-    lines.push(`  ${GREEN}1.${RESET} Open the Compass Console shown above and sign in (first time: amc user init --username <you>).`);
-    lines.push(`  ${GREEN}2.${RESET} Let AMC watch your agent work: ${WHITE}amc connect --status${RESET}`);
+    // Existing non-terminal startup transcripts are consumed by scripts.
+    const interactive = process.stdin.isTTY && process.stdout.isTTY && !process.argv.includes("--json");
+    lines.push(interactive
+      ? `  ${GREEN}1.${RESET} Open the link AMC printed. For a first account, type amc account.`
+      : `  ${GREEN}1.${RESET} Open the address above and sign in (first time: amc user init --username <you>).`);
+    lines.push(interactive
+      ? `  ${GREEN}2.${RESET} See what AMC has recorded: ${WHITE}amc connect --status${RESET}`
+      : `  ${GREEN}2.${RESET} Let AMC watch your agent work: ${WHITE}amc connect --status${RESET}`);
     lines.push(`  ${GREEN}3.${RESET} Re-run the score anytime: ${WHITE}amc run${RESET}`);
   } else {
-    lines.push(`  ${DIM}CI gate:${RESET}    ${WHITE}amc run --fail-below B${RESET}`);
+    lines.push(`  ${DIM}CI gate:${RESET}    ${WHITE}amc run --score-only --fail-below regression${RESET}`);
     lines.push(`  ${DIM}Badge:${RESET}      ${WHITE}amc badge${RESET}`);
     lines.push(`  ${DIM}Improve:${RESET}    ${WHITE}amc mechanic plan${RESET}`);
   }
@@ -155,7 +170,7 @@ export function renderCIAnnotations(result: UnifiedRunResult): string {
   const lines: string[] = [];
 
   for (const mod of result.modules) {
-    if (mod.skipped || result.nothingToAssess) continue;
+    if (mod.skipped || result.incomplete || result.nothingToAssess) continue;
     for (const issue of mod.issues) {
       if (mod.grade === "F" || mod.grade.startsWith("D")) {
         lines.push(`::error title=AMC ${mod.name}::${issue}`);
@@ -169,8 +184,25 @@ export function renderCIAnnotations(result: UnifiedRunResult): string {
     lines.push(`::error title=AMC Failed Surfaces::${result.surfaceCoverage.failed.join(", ")}`);
   }
   lines.push(`::notice title=AMC Surface Coverage::${result.surfaceCoverage.evaluated}/${result.surfaceCoverage.total} evaluated; ${result.surfaceCoverage.pending.length} pending`);
-  lines.push(result.nothingToAssess
-    ? "::notice title=AMC Overall Grade::none yet (AMC has not seen this agent do anything, so there is nothing to grade)"
-    : `::notice title=AMC Overall Grade::${result.overallGrade} (${result.overallScore}/100)`);
+  const grade = result.incomplete ? result.incompleteReason ?? "Grade incomplete."
+    : result.nothingToAssess ? "none yet (AMC has not seen this agent do anything, so there is nothing to grade)"
+    : `${result.overallGrade} (${result.overallScore}/100)`;
+  lines.push(`::notice title=AMC Overall Grade::${grade}${gradeDetails(result)}`);
+  const ceiling = result.referenceCeiling;
+  if (ceiling) lines.push(referenceCeilingLine(ceiling, true));
   return lines.join("\n");
+}
+
+/** Keep JSON output parseable, including when a CI gate is not met. */
+export function checkUnifiedGrade(result: UnifiedRunResult, threshold: string, json: boolean) {
+  const minimum = Object.hasOwn(GRADE_MINIMUM, threshold) ? GRADE_MINIMUM[threshold as LetterGrade] : undefined;
+  const met = !result.incomplete && minimum !== undefined && result.overallScore !== null &&
+    (result.nothingToAssess ? minimum === 0 : result.overallScore >= minimum);
+  const message = minimum === undefined ? "Unknown minimum grade."
+    : result.incomplete || result.overallScore === null ? `Grade incomplete. The minimum ${threshold} is not met.`
+    : result.nothingToAssess ? (met ? `Nothing to grade yet. --fail-below ${threshold} sets no minimum`
+        : `There is nothing to grade yet, so --fail-below ${threshold} is not met`)
+    : `Grade ${result.overallGrade} ${met ? "meets" : "is below"} --fail-below ${threshold}`;
+  if (!json) console.log(`\n  ${met ? "✓" : "✗"} ${message}\n`);
+  if (!met) process.exitCode = 1;
 }

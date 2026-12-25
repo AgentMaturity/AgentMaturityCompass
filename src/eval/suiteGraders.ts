@@ -4,7 +4,8 @@
  * no enforced backend means the grader is REFUSED (status `error`), never run unconfined by default. A grader error is
  * neither a pass nor a fail.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { closeSync, constants, fchmodSync, mkdirSync, mkdtempSync, openSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { sha256Hex } from "../utils/hash.js";
 import { homedir, tmpdir } from "node:os";
 import { runInNewContext } from "node:vm";
@@ -96,12 +97,26 @@ function inside(root: string, candidate: string): boolean {
   return relative(root, candidate) !== "" && isWithin(root, candidate);
 }
 
+// Only called for fresh, owner-only grading and validation directories. A process umask can
+// narrow create modes and a replacement would inherit the older file's mode. Set the mode
+// on the same descriptor after writing. Never copy setuid, setgid or sticky bits.
+function writeGradingFile(target: string, bytes: Buffer, mode: number): void {
+  mkdirSync(dirname(target), { recursive: true });
+  // Overlay even a read-only starter without opening its old inode for writing.
+  const staged = join(dirname(target), "." + randomUUID() + ".tmp");
+  const fd = openSync(staged, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
+  try {
+    writeFileSync(fd, bytes);
+    fchmodSync(fd, mode & 0o777);
+  } finally { closeSync(fd); }
+  renameSync(staged, target);
+}
+
 /** Writes snapshot files under `dir` with their modes (also `amc eval suite validate`'s scratch folder). */
 export function writeSnapshot(dir: string, files: readonly FixtureFile[]): void {
   for (const file of files) {
     const target = join(dir, ...file.relativePath.split("/"));
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, file.bytes, { mode: file.mode });
+    writeGradingFile(target, file.bytes, file.mode);
   }
 }
 
@@ -121,8 +136,7 @@ function stageOutputs(dir: string, input: CommandGradingInput): Omit<StagedGradi
     const read = readAttemptFile(input.attemptDir, output, MAX_STAGED_OUTPUT_BYTES, input.attemptRoot);
     if (read.kind === "absent") { missingOutputs.push(output); continue; }
     if (read.kind === "error") { refusedOutputs.push(`${output} (${read.reason})`); continue; }
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, read.bytes, { mode: read.mode });
+    writeGradingFile(target, read.bytes, read.mode);
     copiedOutputs.push(output);
     digests.push(`${output}\0${read.sha256}`);
   }
@@ -149,13 +163,18 @@ export function stageGradingDir(input: CommandGradingInput): StagedGrading {
  * generic Seatbelt profile does for a read deny-list or process cap) is graded by its exit status and recorded
  * `confined: false`, `backend: "none"`.
  */
-async function runGrader(command: readonly string[], cwd: string, policy: SandboxPolicy, input: CommandGradingInput): Promise<{ outcome: SandboxOutcome; unconfinedByOptIn: boolean }> {
+export async function runGrader(command: readonly string[], cwd: string, policy: SandboxPolicy, input: Pick<CommandGradingInput, "allowUnconfined" | "runner">): Promise<{ outcome: SandboxOutcome; unconfinedByOptIn: boolean }> {
   const runner = input.runner ?? new SandboxRunner({ allowUnconfined: input.allowUnconfined });
   let outcome = await runner.run(command, cwd, policy);
   if (!input.allowUnconfined) return { outcome, unconfinedByOptIn: false };
   // The selected backend refused the policy and launched nothing: the opt-in says run it anyway, unconfined and said so.
   if (outcome.failure?.kind === "unavailable" && outcome.backend !== "none") outcome = await new SandboxRunner({ backends: [], allowUnconfined: true }).run(command, cwd, policy);
   return { outcome, unconfinedByOptIn: outcome.backend === "none" && outcome.failure?.kind === "unavailable" };
+}
+
+/** The folders a confined grader or pack test may not read: the operator's cloud and SSH credentials and the workspace's `.amc`. */
+export function secretReadDeny(workspace: string, home = homedir()): string[] {
+  return [join(home, ".ssh"), join(home, ".aws"), join(home, ".config", "gcloud"), join(workspace, ".amc")];
 }
 
 function graderNotConfined(grader: Extract<EvalGrader, { type: "script" | "tests" }>, outcome: SandboxOutcome, allowUnconfined: boolean): GraderResult {
@@ -175,7 +194,7 @@ export async function gradeCommand(grader: Extract<EvalGrader, { type: "script" 
     const home = homedir();
     const { outcome, unconfinedByOptIn } = await runGrader(grader.command, staged.dir, {
       writableRoots: [staged.dir], timeoutMs: grader.timeoutMs, network: "deny", maxProcesses: 64,
-      readDeny: [join(home, ".ssh"), join(home, ".aws"), join(home, ".config", "gcloud"), join(input.workspace, ".amc"), input.attemptDir]
+      readDeny: [...secretReadDeny(input.workspace, home), input.attemptDir]
     }, input);
     const note = `${staged.copiedOutputs.length} output(s) copied${staged.missingOutputs.length ? `, missing: ${staged.missingOutputs.join(", ")}` : ""}${unconfinedByOptIn ? "; ran UNCONFINED by --unsafe-unconfined-graders" : ""}`;
     if (outcome.failure !== null && !unconfinedByOptIn) return graderNotConfined(grader, outcome, input.allowUnconfined);

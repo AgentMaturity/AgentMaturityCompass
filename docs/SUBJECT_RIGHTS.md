@@ -2,6 +2,8 @@
 
 Run session search and the signed request commands yourself from a terminal in an AMC workspace in owner mode. They help your organisation locate evidence and record its response. Your organisation decides what the request requires and handles any work outside the workspace.
 
+**The list.** With **Pro**, the settings page shows the signed requests under **Records and copies**, **Requests from people**: what each person asked for, when it came in, the day one month later, and the next command. `amc vault dsar list` shows the same in a terminal, above the requests without a signed record. A signed request names nobody: AMC keeps only a fingerprint of the name. The month is the usual time in the EU. Check which time counts for you.
+
 ## Find references in sessions
 
 Run `amc session search - --json` and enter the text at the private prompt. You can also use `amc session search <query>`. Other processes can see command arguments, and the shell may save them in its history.
@@ -71,7 +73,7 @@ Do not delete a primary blob file by hand to answer a request. The next full led
 
 ## Follow up outside this workflow
 
-Review workspace file contents and names, standalone checkpoints, memory stores (including reasoning memory held for review; see [REVIEWED_MEMORY.md](REVIEWED_MEMORY.md#subject-requests)), audit descriptions, receipts and other stores outside the search coverage. Inventory local exports and backups, and review any restore before it returns old data to use. Coordinate with anyone who received copies. Follow up on retention at model providers, MCP servers, terminal log collectors and other systems that received data.
+Review workspace file contents and names, standalone checkpoints, the names that people gave their chats in Studio (sealed in `.amc/studio-native-tasks/`), memory stores (including reasoning memory held for review; see [REVIEWED_MEMORY.md](REVIEWED_MEMORY.md#subject-requests)), the lines people told AMC about themselves (one file for each person in the AMC home folder, outside every workspace; see [ABOUT_YOU.md](ABOUT_YOU.md)), audit descriptions, receipts and other stores outside the search coverage. Inventory local exports and backups, and review any restore before it returns old data to use. Coordinate with anyone who received copies. Follow up on retention at model providers, MCP servers, terminal log collectors and other systems that received data.
 
 Existing `vault dsar submit`, `status`, `list`, `complete` and `vault dsar-status` commands track older requests. They run without a terminal for people and owner scripts, including CI. They now refuse callers with known agent markers or workspaces in agent mode because their output can include plaintext identifiers. Use the signed workflow above for new requests.
 

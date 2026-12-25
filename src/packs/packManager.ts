@@ -5,13 +5,13 @@
  * for the AMC community assurance pack registry system.
  */
 
-import { join, resolve } from "node:path";
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { execSync } from "node:child_process";
 import semver from "semver";
 import { ensureDir, pathExists, readUtf8, writeUtf8 } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { containedPath, isWithin, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import type {
   PackManifest,
   PackRegistryConfig,
@@ -155,24 +155,14 @@ export class PackManager {
       );
     }
 
-    // Remove pack directory
-    const packPath = join(this.packDir, name);
-    if (pathExists(packPath)) {
-      execSync(`rm -rf "${packPath}"`);
+    // Every folder is resolved and checked before the first removal: a lockfile name is data, never a path to trust.
+    const removed = [name, ...(options.removeDependents ? dependents : [])];
+    const paths = removed.map((pack) => this.packFolder(pack));
+    for (const packPath of paths) {
+      rmSync(packPath, { recursive: true, force: true });
     }
-
-    // Update lockfile
-    delete lockfile.packages[name];
-    
-    // Remove dependents if requested
-    if (options.removeDependents) {
-      for (const dependent of dependents) {
-        delete lockfile.packages[dependent];
-        const dependentPath = join(this.packDir, dependent);
-        if (pathExists(dependentPath)) {
-          execSync(`rm -rf "${dependentPath}"`);
-        }
-      }
+    for (const pack of removed) {
+      delete lockfile.packages[pack];
     }
 
     this.saveLockfile(lockfile);
@@ -281,7 +271,7 @@ export class PackManager {
     for (const [name, pkg] of Object.entries(lockfile.packages)) {
       // Match name or check manifest for description/keywords
       const nameMatch = name.toLowerCase().includes(lowerQuery);
-      const manifestPath = join(this.packDir, name, "pack.json");
+      const manifestPath = join(this.packFolder(name), "pack.json");
       let manifest: any = {};
       if (pathExists(manifestPath)) {
         try { manifest = JSON.parse(readUtf8(manifestPath)); } catch { /* skip */ }
@@ -319,6 +309,15 @@ export class PackManager {
 
   /* ── Private methods ─────────────────────────────────────────── */
 
+  /** A pack's folder, refused unless it lies inside the packs folder, also by physical path (a linked folder on the way). */
+  private packFolder(pack: string): string {
+    const full = containedPath(this.packDir, "the packs folder", pack);
+    if (!isWithin(realpathSync(this.packDir), physicalPathWithMissingSuffix(dirname(full)))) {
+      throw new Error(`path escapes the packs folder: ${JSON.stringify(pack)}`);
+    }
+    return full;
+  }
+
   private loadLockfile(): PackLockfile {
     if (!pathExists(this.lockfilePath)) {
       return {
@@ -352,7 +351,7 @@ export class PackManager {
       return lockfile.packages[name].version;
     }
     // Check local pack manifest
-    const manifestPath = join(this.packDir, name, "pack.json");
+    const manifestPath = join(this.packFolder(name), "pack.json");
     if (pathExists(manifestPath)) {
       try {
         const manifest = JSON.parse(readUtf8(manifestPath));
@@ -366,7 +365,7 @@ export class PackManager {
   private async fetchPackInfo(name: string, version: string): Promise<any> {
     const registryUrl = this.getRegistryUrl();
     // Check local pack directory for real manifest data
-    const localManifest = join(this.packDir, name, "pack.json");
+    const localManifest = join(this.packFolder(name), "pack.json");
     if (pathExists(localManifest)) {
       try {
         const manifest = JSON.parse(readUtf8(localManifest));
@@ -390,7 +389,7 @@ export class PackManager {
 
   /** Compute SHA-512 integrity hash from pack directory contents */
   private computePackIntegrity(name: string): string {
-    const packPath = join(this.packDir, name);
+    const packPath = this.packFolder(name);
     if (!pathExists(packPath)) return "";
     try {
       const hash = createHash("sha512");
@@ -457,7 +456,7 @@ export class PackManager {
   }
 
   private async installPackage(name: string, info: any): Promise<PackInstallRecord> {
-    const packPath = join(this.packDir, name);
+    const packPath = this.packFolder(name);
     ensureDir(packPath);
     
     // Write pack manifest to disk so it's available locally

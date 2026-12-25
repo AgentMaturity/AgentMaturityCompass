@@ -31,6 +31,7 @@
  * scanned for `{{variable}}` references.
  */
 import type { UntrustedSourceFindings } from "../../shield/injection/untrustedTextScan.js";
+import type { CompositionSource } from "./compositionProvenance.js";
 
 /** What the loop tells a plugin about the boundary it is contributing to. */
 export interface ContextCollectInput {
@@ -49,6 +50,8 @@ export interface ContextCollectInput {
   readonly signal?: AbortSignal;
   /** Workspace paths named by committed filesystem calls, attributed to their signed call rows. */
   readonly touchedPaths?: readonly TouchedInstructionPath[];
+  /** The files that the AI has read or changed in this session, from the workspace on. */
+  readonly touchedFiles?: readonly string[];
 }
 
 export interface TouchedInstructionPath {
@@ -79,6 +82,8 @@ export interface ContextPlugin {
   collect(input: ContextCollectInput): Promise<string>;
   /** HP-20: what AMC's scan found in the outside text this plugin carries (or withheld), as of its last collect. */
   findings?(): readonly UntrustedSourceFindings[];
+  /** What the signed list of parts names for the text of the last collect, in place of a checksum of that text. */
+  sources?(): readonly CompositionSource[];
 }
 
 /**

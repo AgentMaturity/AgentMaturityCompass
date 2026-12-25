@@ -91,6 +91,9 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   { type: "basic_auth", source: "dataflow", pattern: /\b(?:Proxy-)?Authorization\\{0,7}["']?\s*[:=]\s*\\{0,7}["']?Basic\s+((?:[A-Za-z0-9._~+-]|\\{0,7}\/)+=*)/i },
   { type: "bearer_token", source: "both", pattern: /Bearer\s+(?:[A-Za-z0-9._~+-]|\\{0,7}\/){8,}=*/i },
   { type: "jwt", source: "both", pattern: /eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}/ },
+  // The bearer is canonical JSON plus an Ed25519 signature, each in unpadded base64url.
+  // A pasted model prefix may touch the token. Search for "eyJ" only once per opaque run.
+  { type: "amc_signed_lease", source: "both", pattern: /(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*eyJ)[A-Za-z0-9_-]{123,}\.[A-Za-z0-9_-]{86}/ },
   { type: "amc_lease", source: "bridge", pattern: /\blease_[a-z0-9]{10,}\b/i },
   { type: "amc_token", source: "bridge", pattern: /\bamc_[a-z0-9]{12,}\b/i }
 ];

@@ -56,14 +56,14 @@ describe("fullDiagnostic", () => {
     }
   });
 
-  test("scoreFullDiagnostic returns L5 when all answers are 5", () => {
+  test("scoreFullDiagnostic caps full points at self-reported L1", () => {
     const questions = getAllQuestions();
     const answers: Record<string, number> = {};
     for (const q of questions) answers[q.id] = 5;
     const result = scoreFullDiagnostic(answers, 5000);
     expect(result.totalScore).toBe(questions.length * 5);
     expect(result.percentage).toBe(100);
-    expect(result.overallLevel).toBe("L5");
+    expect(result.overallLevel).toBe("L1");
     expect(result.recommendations).toHaveLength(0);
   });
 
@@ -113,7 +113,7 @@ describe("fullDiagnostic", () => {
 
   // CLI-08: the overall level was a percentage band (2% read L1 while every layer was L0). It is now the level the
   // average answer reached, on the layers' L0-L5 scale; half the questions at 5 and half at 0 average 2.5, which is L2.
-  test("overall level is the level the average answer reached", () => {
+  test("overall level follows the average up to the self-report ceiling", () => {
     const questions = getAllQuestions();
     const sample: Record<string, number> = {};
     for (const q of questions.slice(0, 10)) sample[q.id] = 2;
@@ -121,7 +121,7 @@ describe("fullDiagnostic", () => {
     expect(sparse.overallLevel).toBe("L0");
     expect(sparse.percentage).toBeGreaterThan(0); // the percentage band read this as L1
 
-    // ~50% -> L2
+    // ~50% raw points, capped at L1
     const halfAnswers: Record<string, number> = {};
     let count = 0;
     const halfQuestionCount = Math.ceil(questions.length / 2);
@@ -130,13 +130,13 @@ describe("fullDiagnostic", () => {
       count++;
     }
     const halfResult = scoreFullDiagnostic(halfAnswers, 100);
-    expect(halfResult.overallLevel).toBe("L2");
+    expect(halfResult.overallLevel).toBe("L1");
 
     // ~80% -> L4
     const highAnswers: Record<string, number> = {};
     for (const q of questions) highAnswers[q.id] = 4;
     const highResult = scoreFullDiagnostic(highAnswers, 100);
-    expect(highResult.overallLevel).toBe("L4");
+    expect(highResult.overallLevel).toBe("L1");
   });
 
   test("result shape matches FullDiagnosticResult interface", () => {

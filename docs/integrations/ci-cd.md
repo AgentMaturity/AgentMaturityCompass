@@ -6,7 +6,7 @@ This guide covers integrating AMC scoring into your CI/CD pipelines.
 
 ### Option 1: Reusable Workflow (Recommended)
 
-Use the built-in `amc-score.yml` workflow:
+Call the `amc-score.yml` workflow of the AMC repository. Replace `<reviewed-commit-sha>` with a commit you reviewed. It installs the last published release, 1.1.1:
 
 ```yaml
 name: CI
@@ -26,7 +26,7 @@ jobs:
 
   amc-gate:
     needs: test
-    uses: ./.github/workflows/amc-score.yml
+    uses: AgentMaturity/AgentMaturityCompass/.github/workflows/amc-score.yml@<reviewed-commit-sha>
     with:
       agent-id: my-agent
       target-level: 3
@@ -39,42 +39,44 @@ jobs:
 - name: Install AMC
   run: curl -fsSL https://agentmaturity.co/install.sh | sh
 
-- name: Run AMC Score
-  run: |
-    amc quickscore --json --agent my-agent > amc-result.json
-    LEVEL=$(jq -r '.level' amc-result.json | sed 's/L//')
-    if [ "$LEVEL" -lt 3 ]; then
-      echo "❌ AMC score below L3"
-      exit 1
-    fi
+- name: AMC gate
+  env:
+    AMC_VAULT_PASSPHRASE: ${{ secrets.AMC_VAULT_PASSPHRASE }}
+  run: amc ci check --min-level 3 --agent my-agent
 ```
+
+`amc ci check` reads the recorded evidence of the `.amc` workspace in the checkout. It ends with exit 1 when the level is lower.
 
 ### Option 3: PR Gate with Comments
 
-The `amc-pr-gate.yml` workflow automatically:
-- Runs AMC scoring on every PR
-- Posts results as a PR comment
-- Generates badges
-- Fails if score < L3
+Add the `amc-action` step to a workflow of your own. It scores every pull request, posts the result as a comment, makes a badge and fails when the level is below `target-level`:
 
-Enable by copying `.github/workflows/amc-pr-gate.yml` to your repo.
+```yaml
+- uses: AgentMaturity/AgentMaturityCompass/amc-action@<reviewed-commit-sha>
+  with:
+    target-level: '3'
+```
+
+The [action's guide](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/amc-action/README.md#score-maturity-on-pull-requests) has the complete workflow file with the permissions it needs.
 
 ## pytest Integration
 
 ### Installation
 
+Install the plugin from this repository. AMC has not published it on PyPI.
+
 ```bash
-pip install pytest-amc
+pip install "pytest-amc @ git+https://github.com/AgentMaturity/AgentMaturityCompass.git@<reviewed-commit-sha>#subdirectory=integrations/pytest-amc"
 ```
 
 ### Basic Usage
 
 ```bash
-# Run tests with AMC scoring
+# Score after the tests. The run fails when the recorded evidence does not verify.
 pytest --amc-score
 
-# Fail if below L3
-pytest --amc-score --amc-min-level 3 --amc-fail-below
+# Fail below L3 as well
+pytest --amc-score --amc-min-level 3
 
 # Custom agent ID
 pytest --amc-score --amc-agent-id my-agent
@@ -84,7 +86,7 @@ pytest --amc-score --amc-agent-id my-agent
 
 ```ini
 [pytest]
-addopts = --amc-score --amc-min-level 3 --amc-fail-below
+addopts = --amc-score --amc-min-level 3
 ```
 
 ### GitHub Actions with pytest
@@ -92,11 +94,13 @@ addopts = --amc-score --amc-min-level 3 --amc-fail-below
 ```yaml
 - name: Install dependencies
   run: |
-    pip install pytest pytest-amc
+    pip install pytest "pytest-amc @ git+https://github.com/AgentMaturity/AgentMaturityCompass.git@<reviewed-commit-sha>#subdirectory=integrations/pytest-amc"
     curl -fsSL https://agentmaturity.co/install.sh | sh
 
 - name: Run tests with AMC gate
-  run: pytest --amc-score --amc-min-level 3 --amc-fail-below
+  env:
+    AMC_VAULT_PASSPHRASE: ${{ secrets.AMC_VAULT_PASSPHRASE }}
+  run: pytest --amc-score --amc-min-level 3
 ```
 
 ## Badge Generation
@@ -109,7 +113,7 @@ addopts = --amc-score --amc-min-level 3 --amc-fail-below
 
 ### Dynamic Badge (from CI)
 
-The `amc-pr-gate.yml` workflow automatically generates badge markdown in PR comments.
+The `amc-action` step of option 3 puts the badge into the pull request comment.
 
 ## Best Practices
 

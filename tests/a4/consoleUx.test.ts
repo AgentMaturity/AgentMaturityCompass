@@ -77,23 +77,37 @@ describe("Home's build card", () => {
     expect(route({ stage: "adapt", step: "proposed", practiceActive: true })).toContain("is-wait");
   });
 
+  test("the owner can return directly to an active Aspire draft from Home without opening another person's input", () => {
+    const draft = { projectId: "a4p_demo", name: "Desk", stage: "aspire", step: "answers", revisionNo: 1,
+      createdByKey: "LOCAL_USER:mina" };
+    const show = (row: Record<string, unknown>, owner = "LOCAL_USER:mina") =>
+      start.homeCardHtml({ projects: [{ ...draft, ...row }], owner } as never);
+    expect(show({})).toContain('href="./a4?try=1&amp;project=a4p_demo">Try this draft</a>');
+    expect(show({})).toContain('href="./a4Project?project=a4p_demo">Continue</a>');
+    for (const hidden of [{ hold: true }, { stage: "assemble" }, { revisionNo: 0 }, { createdByKey: "LOCAL_USER:jo" }])
+      expect(show(hidden)).not.toContain("Try this draft");
+    expect(show({}, "")).not.toContain("Try this draft");
+  });
+
   test("the demo workspace says it cannot hold projects instead of offering the form", () => {
     const html = start.homeCardHtml({ demo: true });
     expect(html).toContain("cannot hold agent projects");
+    expect(html).toContain("compare assessments");
     expect(html).not.toContain("<form");
   });
 
-  test("home.html carries the card before the rest of Home, and a4.js fills it", () => {
+  test("Home opens the project form from the first-day shelf", () => {
     const home = readFileSync("src/console/pages/home.html", "utf8");
-    expect(home.indexOf('id="a4HomeCard"')).toBeLessThan(home.indexOf('id="app"'));
-    expect(readFileSync("src/console/assets/a4.js", "utf8")).toContain("start.homeCardHtml({ projects, waiting, industryHtml");
+    expect(home).toContain('src="./assets/home.js"');
+    expect(readFileSync("src/console/assets/home/view.js", "utf8")).toContain('id="homeBuildTile" href="./a4?new=1"');
   });
 });
 
 describe("A4 start page", () => {
   test("Build an agent: the four steps in human words with the A4 names small, the approver notice, terminal commands folded", () => {
     const html = start.renderIntro({ creating: true, canAdd: true });
-    expect(html).toContain("<h2>Build an agent</h2>");
+    expect(html).toContain("<h2>Four parts, one after the other</h2>");
+    expect(html).toContain("Other people say yes before anything goes live.");
     for (const [plain, name] of [["1. Say what it is for", "Aspire"], ["2. Build it", "Assemble"], ["3. Fit it to your rules", "Adapt"], ["4. Release it", "Activate"]]) {
       expect(html).toContain(`<strong>${plain}</strong><small class="muted">${name}</small>`);
     }

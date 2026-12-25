@@ -1,8 +1,12 @@
+import { withUpdateNotice } from "../setup/updateNotice.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import Database from "better-sqlite3";
-import { dirname, join, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { ensureSigningKeys } from "../crypto/keys.js";
+import { assertNoRestore, withWriterAdmission } from "../lifecycle/restoreLock.js";
 import { getOrCreateSqlitePool, type SqliteConnectionLease } from "../storage/sqlitePool.js";
+import { containedExists } from "../utils/containedFs.js";
 import { ensureDir } from "../utils/fs.js";
 import { ledgerFullFsync, ledgerSynchronousMode } from "./ledgerDurability.js";
 import { reconcileLegacyMigrationState, runMigrations } from "./ledgerSchema.js";
@@ -34,9 +38,19 @@ export function withReadOnlyLedgerSnapshot<T>(workspace: string, dbPath: string 
 }
 
 /** Owns connection setup so evidence readers cannot accidentally initialize writers. */
+export type LedgerOpenOptions = { readonly?: boolean; store?: LedgerStore; existingOnly?: boolean };
+
+function configureWriter(db: Database.Database, workspace: string): void {
+  db.pragma("journal_mode = WAL");
+  db.pragma("foreign_keys = ON");
+  db.pragma("busy_timeout = 5000");
+  db.pragma(`synchronous = ${ledgerSynchronousMode()}`);
+  db.pragma(`fullfsync = ${ledgerFullFsync(workspace) ? 1 : 0}`);
+}
+
 export function openLedgerConnection(
   workspace: string,
-  options: { readonly?: boolean; unsignedSignatures: boolean; store?: LedgerStore }
+  options: LedgerOpenOptions & { unsignedSignatures: boolean }
 ): { db: Database.Database; lease: SqliteConnectionLease | null } {
   if (options.store === "unsigned" && process.env.AMC_NO_SIGN !== "1") {
     throw new Error("The unsigned evidence store is only for AMC_NO_SIGN=1 runs; signed evidence belongs in .amc/evidence.sqlite.");
@@ -47,18 +61,39 @@ export function openLedgerConnection(
     throw new Error("The source workspace permits only reads of its verified SQLite snapshot.");
   }
   const dbPath = selected?.dbPath ?? join(workspace, options.store === "unsigned" ? UNSIGNED_EVIDENCE_STORE : ".amc/evidence.sqlite");
+  if (options.existingOnly) {
+    if (options.store !== undefined || selected || options.unsignedSignatures) throw new Error("Expected an existing signed ledger");
+    if (!containedExists(workspace, ".amc/evidence.sqlite")) throw new Error("Missing evidence ledger. Restore the original before retrying.");
+    for (const suffix of ["-wal", "-shm", "-journal"]) containedExists(workspace, ".amc/evidence.sqlite" + suffix);
+  }
   if (options.readonly) {
     // Public-only exports must never initialize a vault, replace trust anchors,
     // migrate evidence, or create an empty ledger. SQLite may still create WAL
     // coordination sidecars. Immutable mode would risk omitting live WAL evidence.
+    if (!existsSync(dbPath)) throw new Error(`This folder has no record: ${relative(workspace, dbPath)} is not there. If somebody moved it, put it back and try again.`);
     return {
       db: new Database(dbPath, { readonly: true, fileMustExist: true }),
       lease: null
     };
   }
 
+  assertNoRestore(workspace);
   assertStorageAdmission(workspace);
+  const open = () => openWriter(workspace, dbPath, options);
+  return withWriterAdmission(workspace, () => options.store || options.existingOnly ? open() : withUpdateNotice(workspace, false, open));
+}
+
+function openWriter(workspace: string, dbPath: string, options: LedgerOpenOptions & { unsignedSignatures: boolean }) {
   if (pinProtectedLedger(workspace) && options.unsignedSignatures) throw new Error("protected ledger requires signed evidence");
+  // A receipt arriving asynchronously must not initialize a store or reuse a pooled handle to a moved file.
+  if (options.existingOnly) {
+    const db = new Database(dbPath, { fileMustExist: true });
+    try {
+      configureWriter(db, workspace);
+      assertNoRestore(workspace);
+      return { db, lease: null };
+    } catch (error) { db.close(); throw error; }
+  }
   ensureDir(dirname(dbPath));
   for (const directory of ["blobs", "targets", "runs"]) {
     ensureDir(join(workspace, ".amc", directory));
@@ -69,18 +104,12 @@ export function openLedgerConnection(
     key: `ledger:${resolve(workspace)}:${dbPath}`,
     dbPath,
     maxSize: ledgerPoolSize(),
-    configureConnection: (db) => {
-      db.pragma("journal_mode = WAL");
-      db.pragma("foreign_keys = ON");
-      db.pragma("busy_timeout = 5000");
-      db.pragma(`synchronous = ${ledgerSynchronousMode()}`);
-      // Power-loss durability is explicitly opted in; see ledgerFullFsync.
-      db.pragma(`fullfsync = ${ledgerFullFsync(workspace) ? 1 : 0}`);
-    },
+    configureConnection: db => configureWriter(db, workspace),
     initialize: (db) => runMigrations(db)
   });
   const lease = pool.acquire();
   try {
+    assertNoRestore(workspace);
     reconcileLegacyMigrationState(lease.db);
     return { db: lease.db, lease };
   } catch (error) {

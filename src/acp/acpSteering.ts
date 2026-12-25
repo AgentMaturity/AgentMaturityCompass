@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { bindTrialWorker, type AcpReviewedTask, type TrialGuard } from "./acpTrial.js";
 import { closeSync, readSync } from "node:fs";
 import type { SteeringOwner } from "../agent/steering.js";
 import { NativeTaskDescriptors } from "../studio/nativeTaskDescriptors.js";
@@ -26,10 +27,13 @@ export function takeNativeTaskSteeringId(): string | undefined {
   return taskId;
 }
 
-export function bindAcpSteering(input: { readonly workspace: string; readonly agentId: string; readonly sdk?: boolean; readonly taskId?: string }): {
+export function bindAcpSteering(input: { readonly workspace: string; readonly agentId: string; readonly sdk?: boolean;
+    readonly taskId?: string; readonly review?: AcpReviewedTask }): {
+  readonly trialGuard?: TrialGuard;
   readonly steeringOwner?: SteeringOwner;
   readonly steeringSessionAllowed?: (sessionId: string) => boolean;
 } {
+  if (input.review && (!input.taskId || agentMarker() !== null)) throw new Error("Only Studio may launch a reviewed example.");
   if (agentMarker() !== null) return {};
   if (!input.taskId) {
     // Even an SDK launch annotation changes only the surface name. This exclusive
@@ -38,6 +42,10 @@ export function bindAcpSteering(input: { readonly workspace: string; readonly ag
   }
   const descriptors = new NativeTaskDescriptors(input.workspace), taskId = input.taskId;
   const original = descriptors.read(taskId);
+  if (original?.trial || input.review) {
+    if (!input.review || !original?.trial || original.agentId !== input.agentId) throw new Error("The reviewed task did not match this worker.");
+    return { trialGuard: bindTrialWorker(input.workspace, descriptors, original, input.review) };
+  }
   if (!original || original.agentId !== input.agentId || original.closed) throw new Error("The native task steering owner did not authenticate.");
   // Reserve the digest prefix so a literal principal cannot impersonate an encoded reference.
   const prefix = "sha256:";

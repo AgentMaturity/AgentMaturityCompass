@@ -5,9 +5,11 @@
 // declared-versus-enforced table (slice B). Read from the newest Adapt revision and the readiness Studio returns. Renderers
 // are pure: every server string goes through esc(), statuses, reason codes and the catalog's notice are printed as Studio
 // returned them, and no card names a maturity level or a percentage.
+import { planStep } from "./a4PlanStep.js";
 import { effectDecideButtons, engineDecision, rememberDecided } from "./a4Approvals.js";
 import { registerStageAction, registerStageCard } from "./a4Cards.js";
 import * as view from "./a4View.js";
+import { declaredStorageHtml, firstStorageHtml, registerFirstStorage } from "./a4LocalStorage.js";
 import { code as smallCode, itemLine, itemWithRecord, record, say, when } from "./a4Plain.js";
 
 const { esc } = view;
@@ -84,29 +86,40 @@ function renderBlockers(ctx) {
 const decideButtons = (ctx, approvalRequestId, digest) => effectDecideButtons(ctx, "adapt", approvalRequestId, digest);
 
 /** The plan's signing and activation: the effect gate, its engine request, the lockout notice and the lifecycle-bridge rows. */
-/**
- * The storage-admission hold. Before a plan is active and with no destination registry that verifies: activating this plan
- * will hold every new session. Once a plan is active and its registry does not match (Studio's residencyHeld): the hold is on now.
- */
+/** An incomplete registry blocks new reviews. A later mismatch pauses sessions on the active plan. */
 export function registryHoldHtml(ctx) {
   const active = typeof ctx.project.residencyHeld === "string";
+  if (!active && ctx.project.planStorage?.status === "PROFILE_REQUIRED") return firstStorageHtml(ctx);
   if (!active && (!ctx.project.destinationRegistry || ctx.project.destinationRegistry === "verified")) return "";
-  return `<p class="status-bad">${active ? "The workspace's active plan is holding every new session in it, for every agent (Build included), because no signed "
-    + "destination registry matches it. It holds them" : "This workspace has no signed destination registry that verifies, so activating this plan will hold every "
-    + "new session in it, for every agent,"} until an owner writes and signs one that matches the plan:
-      <code>amc residency profile --out .amc/residency/profile.yaml</code>, then <code>amc residency init --file &lt;registry.yaml&gt;</code>
-      (<code>amc residency status</code> says what is missing).</p>`;
+  const why = active ? "The workspace's active plan is holding every new session in it, for every agent (Build included). The signed storage settings do not match the plan."
+    : "Set up evidence storage before opening the plan review. The rule applies to every agent in this workspace.";
+  return `<p class="status-bad">${why}</p>${active ? "" : firstStorageHtml(ctx)}
+    <details><summary>Set up a managed destination</summary><p>An owner can check the current rules with <code>amc residency status</code>.
+      For an active plan, export its profile with <code>amc residency profile --out .amc/residency/profile.yaml</code>.
+      Check the location and permissions, then sign the reviewed settings with <code>amc residency init --file &lt;registry.yaml&gt;</code>.</p></details>`;
 }
 
 function renderActivation(ctx) {
   const item = itemOf(ctx, "plan_review_opened");
   const [request] = coded(item, "APPROVAL_REQUEST");
   const completion = ctx.readiness?.gates?.completion;
-  const openable = completion?.status === "QUORUM_MET" ? ctx.allowed.openEffect : view.held("The final approval does not have enough approvals yet");
+  const storage = ctx.project.planStorage;
+  const step = planStep(ctx);
+  if (step.reopen) return `<p class="status-bad">${step.drifted ? "A policy or resource changed after the failed activation." : "The project changed after the failed activation."}</p>
+    <p>Earlier votes cannot apply this version. Reopen Adapt to update the plan. You will need new approvals before returning to Activate.</p>
+    <label>Reason for reopening Adapt<textarea name="reopen-reason" rows="2" maxlength="1000"></textarea></label>
+    ${view.actionButton("Reopen Adapt", "reopen-adapt", ctx.allowed.reopen)}`;
+  const currentRequest = request && step.current && step.status === "PENDING";
+  const openable = step.drifted ? view.held("Review the changed settings in Adapt") :
+    step.held ? view.held("Check evidence storage first") : step.wrongLink ? view.held("Open the current request") :
+    step.denied ? view.held("A reviewer declined. Revise the plan first.") :
+    step.current && !step.needsReview ? view.held("The current request is already open.") :
+    step.retry || completion?.status === "QUORUM_MET" ? ctx.allowed.openEffect : view.held("The final approval needs enough votes first");
+
   // The second request in one line; how activation and its lockout work, word for word as before, one click away.
-  return `<p>Activating the plan is a second request: an owner opens it, then the project's approvers approve it here.</p>
+  return `<p>An owner opens a separate review to apply these rules across the workspace. Project approvers check the plan and its storage settings.</p>
     <details class="more-info" data-a4-open="activation:how"><summary>How activation works</summary><div class="more-info-body"><p class="muted">Build signs the plan (a local audit trail under this workspace's keys). Activation is a second, separately decided plan review
-    that an owner opens once the completion gate has its quorum; project approvers decide it here (two distinct people when regulated), and completing
+    that an owner opens once the completion gate has its quorum; project approvers decide it here (at least two separate accounts when regulated), and completing
     the stage activates the plan for the whole workspace. A regulated project activates at completion; any other completes with the plan signed and
     not activated unless an owner opens it before completing (once the gate is consumed without it, it can no longer be opened there). Once a plan is
     active the project is regulated, and a workspace has one active plan for every agent: a plan weaker than the active one (another agent's) is
@@ -118,17 +131,23 @@ function renderActivation(ctx) {
       sessions, ACP sessions and in-process sessions with workspace tools mint their own, naming the active <code>users.yaml</code> user whose
       username is the OS account, which their delegated children inherit; a run whose OS account is not one is refused
       <code>PRINCIPAL_UNRESOLVED</code> before its session opens or a child starts. Tasks started before activation carry none and are denied.
-      A non-regulated project therefore completes with the plan signed and not activated.</p></div></details>
+      On a standard project, the owner can choose to finish with only the signed plan.</p></div></details>
     ${["plan_signed", "plan_activated", "plan_review_opened", "adapt.plan.nativeSessionsAllowed"].map((id) => status(ctx, id)).join("")}
+    ${step.wrongLink ? '<p class="status-bad">This link is for an earlier request. Open the current request in the inbox.</p>' : ""}
+    ${step.denied ? '<p class="status-bad">A reviewer declined this plan. Check the reason and revise the project.</p>' : ""}
     ${registryHoldHtml(ctx)}
+    ${step.drifted ? '<p class="status-bad">A policy or resource changed. Check the new settings and get a fresh review in Adapt.</p>' : declaredStorageHtml(storage)}
     <div class="row wrap">${view.actionButton(request ? "Re-open the plan review" : "Open the plan review", "open-effect", openable,
-      `data-gate="${esc(completion?.gateId ?? "")}"`)}</div>
-    ${request ? `<p class="muted">Engine request <code>${esc(request[0])}</code></p><label>Decision reason <textarea name="engine-reason" rows="2" maxlength="1000"></textarea></label>
+      `data-gate="${esc(step.retry ?? completion?.gateId ?? "")}"`)}
+      ${step.canRetry ? view.actionButton("Retry activation", "retry-activation",
+        ctx.allowed.openEffect, `data-gate="${esc(step.retry)}" data-completion-pin="${esc(view.completionPin(ctx, { gateId: step.retry }))}"`, step.id) : ""}</div>
+    ${currentRequest ? `<details class="a4-record" data-a4-open="activation:request"><summary>Review request ID</summary><code>${esc(request[0])}</code></details><label>Decision reason <textarea name="engine-reason" rows="2" maxlength="1000"></textarea></label>
       <div class="row wrap">${decideButtons(ctx, request[0], request[1])}</div>` : ""}
     ${status(ctx, "effects.failed")}
-    <h4>Lifecycle bridge (testing → staging)</h4>${table(["Control", "Status"], coded(itemOf(ctx, "lifecycle_bridge"), "BRIDGE")
+    <details class="a4-record" data-a4-open="activation:checks"><summary>Checks before staging</summary>
+      <h4>Lifecycle bridge (testing → staging)</h4>${table(["Control", "Status"], coded(itemOf(ctx, "lifecycle_bridge"), "BRIDGE")
       .map(([control, state]) => [`<code>${esc(control)}</code>`, `<code>${esc(state)}</code>`]), "Not evaluated.")}
-    ${status(ctx, "lifecycle_bridge")}`;
+    ${status(ctx, "lifecycle_bridge")}</details>`;
 }
 
 /** The conformance statement: counts and the five dimensions per control, never a percentage; owner-settled ones stay unresolved. */
@@ -226,7 +245,7 @@ function renderDataHandling(ctx) {
   // Propose records whether redaction was confirmed for the declared classes ("enforced at redaction"). Only what is true today
   // is said: a field AMC does not enforce says so, with no promise about later versions.
   const enforcedWords = { none: "not enforced by AMC", advisory: "advice only: AMC does not enforce it" };
-  const rows = declared === null ? [] : [["Data classes", declared.dataClasses, declared.dataClassesEnforcement ?? "none"], ["Residency", declared.residency, "none"],
+  const rows = declared === null ? [] : [["Data classes", declared.dataClasses?.length === 0 ? "None named by the owner" : declared.dataClasses, declared.dataClassesEnforcement ?? "none"], ["Residency", declared.residency, "none"],
     ["Retention", declared.retention, "none"], ["Processors", declared.processors, "none"],
     ["Memory policy", buildOf(ctx)?.memoryPolicy?.policy?.retentionTag, "advisory"]]
     .map(([field, value, enforced]) => [esc(field), esc(shown(value)), `${esc(enforcedWords[enforced] ?? enforced)} ${smallCode(enforced)}`]);
@@ -238,6 +257,7 @@ const stepCard = (step, note) => (ctx) => `<p class="muted">${esc(note)}</p><lab
   <div class="row wrap">${view.actionButton(step === "build" ? "Build" : "Review", step, view.stepOffer(ctx.allowed[step], ctx, step))}</div>`;
 
 export function register() {
+  registerFirstStorage();
   registerStageCard("adapt", "conversation", renderConversation, "Conversation");
   registerStageCard("adapt", "applicability", renderApplicability, "Applicability");
   registerStageCard("adapt", "plan-diff", renderPlanDiff, "Plan diff");
@@ -252,6 +272,21 @@ export function register() {
   registerStageCard("adapt", "activation", renderActivation, "Plan activation");
   registerStageCard("adapt", "conformance", renderConformance, "Conformance statement");
   registerStageAction("adapt", "probe", ({ headBinding, projectPath }) => ({ label: "Run the context probe", path: projectPath("/stages/adapt/probe"), body: headBinding() }));
+  registerStageAction("adapt", "reopen-adapt", ({ value, headBinding, projectPath }) => {
+    const reason = value("reopen-reason");
+    if (!reason) throw new Error("Explain why the plan needs another review. Nothing was sent.");
+    return { label: "Reopen Adapt", path: projectPath("/reopen"), body: { ...headBinding(), toStage: "adapt", reason },
+      clears: ["activation:reopen-reason"] };
+  });
+  registerStageAction("adapt", "retry-activation", ({ button, headBinding, projectPath, state }) => {
+    const step = planStep(state);
+    const gateId = step.retry;
+    if (!step.canRetry || state.project.hold || gateId !== button.dataset.gate ||
+      button.dataset.completionPin !== view.completionPin(state, { gateId })) {
+      throw new Error("The project changed. Check the current plan review before trying again. Nothing was sent.");
+    }
+    return { label: "Retry activation", path: projectPath("/stages/adapt/complete"), body: { gateId, ...headBinding() } };
+  });
   registerStageAction("adapt", "open-effect", ({ button, headBinding, projectPath }) => {
     if (!button.dataset.gate) throw new Error("No approved completion gate is shown. Refresh first. Nothing was sent.");
     return { label: "Open the plan review", path: projectPath(`/stages/adapt/effects/${EFFECT}/open`), body: { gateId: button.dataset.gate, ...headBinding() } };

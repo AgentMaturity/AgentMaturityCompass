@@ -1,8 +1,6 @@
 {{- if and .Values.metrics.enabled .Values.metrics.prometheusRule.enabled }}
 {{- $job := include "amc.fullname" . }}
-# Alert rules (P2-06). Thresholds are proposals for Sid to confirm. Alerts for ledger verification failures, open
-# outcome_unknown receipts, the last good backup's age and KeyProvider errors need metrics AMC does not export yet;
-# docs/deploy/reference/MONITORING.md lists them as follow-ups instead of alerting on a proxy.
+# Engineering thresholds for the single-workspace deployment.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -40,4 +38,48 @@ spec:
           annotations:
             summary: AMC gateway failures above the proposed rate
             runbook: docs/runbooks/amc-service-down.md
+        {{- if .Values.metrics.prometheusRule.recoveryJobs }}
+        - alert: AMCVerificationFailed
+          expr: amc_last_verification_success{job="{{ $job }}",namespace="{{ .Release.Namespace }}"} != 1 or time() - amc_last_verification_timestamp_seconds{job="{{ $job }}",namespace="{{ .Release.Namespace }}"} > 3600
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Ledger verification failed, is missing or is over one hour old
+            runbook: docs/deploy/reference/MONITORING.md#ledger-verification
+        {{- end }}
+        - alert: AMCUnknownOutcome
+          expr: amc_open_outcome_unknown{job="{{ $job }}",namespace="{{ .Release.Namespace }}"} != 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Action outcomes are unresolved or unreadable
+            runbook: docs/deploy/reference/MONITORING.md#unknown-outcomes
+        {{- if .Values.metrics.prometheusRule.recoveryJobs }}
+        - alert: AMCBackupOverdue
+          expr: amc_last_good_backup_age_seconds{job="{{ $job }}",namespace="{{ .Release.Namespace }}"} < 0 or amc_last_good_backup_age_seconds{job="{{ $job }}",namespace="{{ .Release.Namespace }}"} > 3600
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: No verified backup from the last hour
+            runbook: docs/deploy/reference/BACKUP_RESTORE.md
+        {{- end }}
+        - alert: AMCKeyProviderErrors
+          expr: increase(amc_key_provider_errors_total{job="{{ $job }}",namespace="{{ .Release.Namespace }}"}[5m]) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Key provider calls failed
+            runbook: docs/deploy/reference/KEY_PROVIDER_OUTAGE.md
+        - alert: AMCSecurityEvent
+          expr: increase(amc_security_events_total{job="{{ $job }}",namespace="{{ .Release.Namespace }}"}[5m]) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Studio recorded a security event
+            runbook: docs/deploy/reference/MONITORING.md#security-events
 {{- end }}

@@ -187,7 +187,7 @@ describe("MCP and dashboard", () => {
     expect(data.industryPacks.find((row) => row.id === pack.id)).toMatchObject({
       locked: false, description: pack.description, regulatoryBasis: pack.regulatoryBasis
     });
-    const component = readFileSync("src/dashboard/templates/components/domains.js", "utf8");
+    const component = readFileSync("src/dashboard/archive/templates/components/domains.js", "utf8");
     expect(component).toContain("industryPacksAccess");
     expect(component).not.toMatch(/9\.99|Subscribe|planned commercial tier|Locked: how to get access/);
   }, 120_000);

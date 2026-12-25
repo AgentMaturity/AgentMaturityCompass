@@ -68,7 +68,8 @@ describe("code words shown as values read as words, with the code kept on the ti
     expect(plainCode("OWNER")).toBe("Owner");
     // statusPill shows PENDING for surfaces and setup steps too, so it must not speak of approvals.
     expect(plainCode("PENDING")).toBe("Waiting");
-    for (const text of ["AMC", "UNTRUSTED", "toString", "sha256:abc", "Hello world", ""]) expect(plainCode(text)).toBe(text);
+    expect(plainCode("UNTRUSTED")).toBe("Cannot be relied on");
+    for (const text of ["AMC", "toString", "sha256:abc", "Hello world", ""]) expect(plainCode(text)).toBe(text);
     expect(plainCodeHtml("HOOK_NOT_INSTALLED")).toBe('<span class="code-word" title="Code: HOOK_NOT_INSTALLED">Hook not installed</span>');
     expect(plainCodeHtml("<b>x</b>")).toBe("&lt;b&gt;x&lt;/b&gt;");
   });
@@ -117,7 +118,7 @@ describe("code words shown as values read as words, with the code kept on the ti
     expect(box.innerHTML).toContain('Scope: <span class="code-word">Workspace</span></div>');
     const { renderIndicatorList } = await import("../../src/console/assets/components/indicatorList.js");
     renderIndicatorList(box, [{ label: "Freeze events", direction: "STABLE", explanationTemplateId: "IND_FREEZE_EVENTS_V1" }]);
-    expect(box.innerHTML).toContain('<span class="code-word" title="Code: STABLE">Steady</span> (z=');
+    expect(box.innerHTML.replace(/\s+/g, " ")).toContain('<span class="code-word" title="Code: STABLE">Steady</span> <small class="code-note">z=0.00, mag=0.000</small>');
     expect(box.innerHTML).toContain("<strong>Freeze events</strong>");
     expect(box.innerHTML).toContain('<small class="code-note">IND_FREEZE_EVENTS_V1</small>');
     expect(box.innerHTML).not.toContain('<div class="muted">IND_');
@@ -131,7 +132,7 @@ describe("code words shown as values read as words, with the code kept on the ti
     const { renderEtaCard } = await import("../../src/console/assets/components/etaCard.js");
     const eta = { innerHTML: "" };
     renderEtaCard(eta, { status: "UNKNOWN", reasons: ["insufficient completion history"] });
-    expect(eta.innerHTML).toContain("<strong>ETA:</strong> Not known (insufficient completion history)");
+    expect(eta.innerHTML).toContain("Not known yet. AMC needs more completed runs to estimate a date.");
     const { renderValueTile } = await import("../../src/console/assets/components/valueTile.js");
     expect(renderValueTile({ label: "Functional", status: "UNKNOWN" })).toContain('<div class="tile-value">No number yet</div>');
     const operator = readFileSync("src/console/assets/operator.js", "utf8");
@@ -157,6 +158,7 @@ describe("C-10: errors in plain words", () => {
   test("class names, codes and server phrases become sentences with a next step", () => {
     expect(plainErrorText(new Error("ConsoleApiError: registryId required"))).toBe("registryId required");
     expect(plainErrorText({ message: "internal server error" })).toMatch(/^AMC Studio hit a problem it did not expect/);
+    expect(plainErrorText({ message: "internal server error" })).not.toContain("nothing was changed");
     expect(plainErrorText({ message: "requires role: AUDITOR" })).toBe("This needs the auditor role. A workspace owner can give it to you on the Users page.");
     expect(plainErrorText({ message: "missing or invalid token" })).toBe("You are signed out. Sign in again to go on.");
     expect(plainErrorText({ message: "Error: action p1-approval_policy_apply requires approval request before execution" })).toMatch(/needs an approval first/);
@@ -175,7 +177,7 @@ describe("C-09: records read as rows, escaped", () => {
   test("rows escape outside text, shorten workspace paths, show times as dates and keep the record closed", () => {
     const html = recordRows({ lastCertStatus: "<img src=x onerror=alert(1)>", dbPath: "/private/tmp/w/.amc/evidence.sqlite", createdTs: 1794772410081, nested: { a: 1 } });
     expect(html).not.toContain("<img");
-    expect(html).toContain("Last cert status");
+    expect(html).toContain("Last certificate status");
     expect(html).toContain(".amc/evidence.sqlite");
     expect(html).not.toContain("/private/tmp");
     expect(html).not.toContain("1794772410081</td>");
@@ -295,8 +297,8 @@ describe("Open Standard before any schema exists", () => {
 
   test("a bundle whose schema files were removed still says the check failed", async () => {
     const html = await render({ ok: false, errors: ["schema missing: a.json"], meta: { schemas: [{ name: "a.json" }] } });
-    expect(html).toContain("The schema bundle does not check out");
-    expect(html).not.toContain("No schemas yet");
+    expect(html).toContain("AMC could not verify the file rules");
+    expect(html).not.toContain("No rules yet");
   });
 
   test("it names the next step instead of a failed bundle check or raw ok=false", async () => {
@@ -314,7 +316,7 @@ describe("Open Standard before any schema exists", () => {
     } finally {
       [g.document, g.window] = saved;
     }
-    expect(root.innerHTML).toContain("No schemas yet: press Generate schemas to write them.");
+    expect(root.innerHTML).toContain("No rules yet. An owner can choose Create file rules to get started.");
     expect(root.innerHTML).not.toMatch(/NOT VERIFIED|ok=|meta\.json/);
   });
 });

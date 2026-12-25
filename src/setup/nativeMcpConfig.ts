@@ -40,6 +40,8 @@ interface StdioConfiguration {
   readonly timeoutMs?: number;
   /** Upper bound for one tools/call while server progress renews timeoutMs; pinned by the config digest. */
   readonly maxTotalMs?: number;
+  /** Are its tools in each question from the start, or searched for? Without it a chat decides by their number. */
+  readonly loading?: "always" | "when-needed";
   /** Exact protocol version; without it AMC probes server/discover and falls back to initialize. */
   readonly protocolVersion?: string;
   readonly sampling?: boolean;
@@ -53,6 +55,7 @@ interface HttpConfiguration {
   readonly headerRefs?: Readonly<Record<string, string>>;
   readonly timeoutMs?: number;
   readonly maxTotalMs?: number;
+  readonly loading?: "always" | "when-needed";
   readonly notificationLifetimeMs?: number;
   readonly protocolVersion?: string;
   readonly sampling?: boolean;
@@ -77,7 +80,8 @@ export interface LoadedNativeMcpConfiguration {
 export type NativeMcpRefusalCode = "mcp-config-invalid" | "mcp-config-tampered" | "mcp-config-unpaired" | "mcp-config-duplicate"
   | "mcp-config-unreviewed" | "mcp-grant-class-mismatch" | "mcp-credential-unavailable" | "mcp-oauth-refused";
 export class NativeMcpConfigError extends Error {
-  constructor(message: string, readonly code: NativeMcpRefusalCode = "mcp-config-invalid") { super(message); }
+  /** `wantsSignIn`: a person can put it right by signing in to the service. */
+  constructor(message: string, readonly code: NativeMcpRefusalCode = "mcp-config-invalid", readonly wantsSignIn = false) { super(message); }
 }
 const refuse = (message: string, code?: NativeMcpRefusalCode): never => { throw new NativeMcpConfigError(message, code); };
 function object(value: unknown): value is Record<string, unknown> {
@@ -147,12 +151,15 @@ export function loadNativeMcpConfiguration(path: string, expectedSha256?: string
     || server.maxTotalMs < ((server.timeoutMs as number | undefined) ?? 30_000) || server.maxTotalMs > NATIVE_MCP_MAX_TOTAL_LIMIT_MS)) {
     return refuse("MCP server maxTotalMs must be an integer from timeoutMs (default 30000) through 3600000.");
   }
+  if (server.loading !== undefined && server.loading !== "always" && server.loading !== "when-needed") {
+    return refuse("MCP server loading must be always or when-needed.");
+  }
   if (server.protocolVersion !== undefined && !isNativeMcpProtocolVersion(server.protocolVersion)) {
     return refuse("MCP server protocolVersion must be 2026-07-28 or a protocol version the installed MCP SDK supports.");
   }
   const http = server.transport === "streamable-http";
   if (http) {
-    if (!onlyKeys(server, ["transport", "id", "url", "origin", "headerRefs", "timeoutMs", "maxTotalMs", "notificationLifetimeMs", "protocolVersion", "auth", "sampling"]) || typeof server.url !== "string" || typeof server.origin !== "string") {
+    if (!onlyKeys(server, ["transport", "id", "url", "origin", "headerRefs", "timeoutMs", "maxTotalMs", "loading", "notificationLifetimeMs", "protocolVersion", "auth", "sampling"]) || typeof server.url !== "string" || typeof server.origin !== "string") {
       return refuse("MCP HTTP requires explicit url and origin. Use headerRefs; literal headers and stdio fields are refused.");
     }
     try { nativeMcpHttpEndpoint(server.url, server.origin); }
@@ -164,7 +171,7 @@ export function loadNativeMcpConfiguration(path: string, expectedSha256?: string
     }
     if (server.auth !== undefined) validateOAuthConfiguration(server.auth, server.headerRefs);
   } else {
-    if ((server.transport !== undefined && server.transport !== "stdio") || !onlyKeys(server, ["transport", "id", "command", "args", "envRefs", "timeoutMs", "maxTotalMs", "protocolVersion", "sampling"])
+    if ((server.transport !== undefined && server.transport !== "stdio") || !onlyKeys(server, ["transport", "id", "command", "args", "envRefs", "timeoutMs", "maxTotalMs", "loading", "protocolVersion", "sampling"])
       || typeof server.command !== "string" || !server.command.trim() || /[\x00-\x1f\x7f]/.test(server.command)) {
       return refuse("MCP server requires an id and executable. Use envRefs for credential references; literal env and unsupported server fields are refused.");
     }
@@ -258,7 +265,7 @@ export function nativeMcpSamplingAllowed(loaded: LoadedNativeMcpConfiguration, w
     const bytes = configurationBytes.get(loaded);
     if (!bytes || createHash("sha256").update(bytes).digest("hex") !== loaded.sha256) return false;
     if (!readNativeMcpConfigurationBytes(loaded.path, true).equals(bytes)) return false;
-    const signature = readNativeMcpConfigurationBytes(`${path}.sig`, true);
+    const signature = readMcpSignature(workspace, path);
     return verifyAuditorSignatureBytes(workspace, "BUNDLE", bytes, signature).valid;
   } catch { return false; }
 }
@@ -285,10 +292,27 @@ function validateOAuthConfiguration(auth: unknown, headerRefs: unknown): void {
     || oauth.redirectPort < 1024 || oauth.redirectPort > 65_535)) refuse("MCP OAuth redirectPort must be an integer from 1024 through 65535.");
 }
 
+/**
+ * Where the signed yes of one folder stands. A file of a project has one yes, beside it. Every other file, above all a
+ * server that is saved only for one person, has one for each folder, named after the folder's own scope.
+ */
+export function mcpSignaturePath(workspace: string, path: string): string {
+  return projectRootForMcpConfig(path) === null ? `${path}.${workspaceScope(workspace)}.sig` : `${path}.sig`;
+}
+/** The one signature that AMC wrote before counts as long as this folder has none of its own. */
+function readMcpSignature(workspace: string, path: string): Buffer {
+  const own = mcpSignaturePath(workspace, path), only = `${path}.sig`;
+  try { return readNativeMcpConfigurationBytes(own, true); }
+  catch (error) {
+    if (own === only || (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return readNativeMcpConfigurationBytes(only, true);
+  }
+}
+
 /** The sidecar is checked against the bounded bytes already parsed into this exact configuration. */
 export function nativeMcpConfigSignatureStatus(workspace: string, loaded: LoadedNativeMcpConfiguration): boolean | null {
   let signature: Buffer;
-  try { signature = readNativeMcpConfigurationBytes(`${loaded.path}.sig`, true); }
+  try { signature = readMcpSignature(workspace, loaded.path); }
   catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : false; }
   const bytes = configurationBytes.get(loaded);
   return bytes !== undefined && sha256Hex(bytes) === loaded.sha256 && verifyAuditorSignatureBytes(workspace, "BUNDLE", bytes, signature).valid;
@@ -357,6 +381,21 @@ export function recordAcceptedMcpBinding(workspace: string, loaded: LoadedNative
     && nativeMcpConfigSignatureStatus(workspace, loaded) === true) recordMcpBindingSeen(loaded);
 }
 
+/**
+ * Has nobody in this folder said yes to this server yet? Only the words of a refusal depend on it, never the refusal: without
+ * a valid signature of this folder nothing starts. Any entry for the server, with or without a digest, is an earlier yes. So
+ * is a file without a pin that this machine knows with one: that is an older copy, and it stays one.
+ */
+export function mcpNotYetAllowedHere(loaded: LoadedNativeMcpConfiguration, snapshot: VerifiedToolsConfigSnapshot, signature: boolean | null): boolean {
+  if (signature === true || nativeMcpGrantBindingStatus(loaded, snapshot) !== null) return false;
+  const { server, grants, pin } = loaded.config, names = new Set(grants?.map(grant => nativeMcpToolName(server.id, grant.name)));
+  if (snapshot.config?.tools.allowedTools.some(tool => names.has(tool.name) || (tool.context?.kind === "mcp" && tool.context.server.id === server.id))) return false;
+  return pin !== undefined || mcpBindingRollbackStatus(loaded, null) !== "refused";
+}
+/** Is it a file in one of the two places that `amc mcp review <name>` knows? Any other file keeps the general sentences. */
+const savedByName = (path: string): boolean => basename(dirname(path)) === "mcp";
+export const mcpNotYetWords = (id: string): string => `${id} is not allowed in this folder yet. Look at its tools first: amc mcp review ${id}`;
+
 /** "refused" when this machine saw a bound review and this one is unbound; null when no mark exists here. */
 export function mcpBindingRollbackStatus(loaded: LoadedNativeMcpConfiguration, binding: boolean | null): "checked" | "refused" | null {
   let seen: boolean;
@@ -384,6 +423,9 @@ function assertMcpConfigReview(loaded: LoadedNativeMcpConfiguration, workspace: 
   const signature = nativeMcpConfigSignatureStatus(workspace, loaded);
   const aliases = loaded.config.grants?.some(grant => grant.alias !== undefined) === true;
   if (signature !== true && (aliases || binding === true || loaded.config.pin !== undefined || signature === false)) {
+    if (savedByName(loaded.path) && mcpNotYetAllowedHere(loaded, snapshot, signature)) {
+      return refuse(mcpNotYetWords(loaded.config.server.id), "mcp-config-unreviewed");
+    }
     const refusal = aliases ? "MCP aliases require a valid BUNDLE signature over the exact config bytes in <config>.sig."
       : "The MCP config needs a valid BUNDLE signature over the exact config bytes. Review the server again.";
     return refuse(signature === false && !aliases ? message("config-signature-invalid", refusal) : refusal, "mcp-config-unreviewed");
@@ -404,6 +446,8 @@ export function requireReviewedNativeMcpGrants(loaded: LoadedNativeMcpConfigurat
   readonly capabilities: readonly NativeToolCapability[];
 } {
   const { expectedCatalogDigest, grants } = loaded.config;
+  // A copy that nobody has looked at yet, for example.
+  if ((!expectedCatalogDigest || !grants?.length) && savedByName(loaded.path)) return refuse(mcpNotYetWords(loaded.config.server.id), "mcp-config-unreviewed");
   if (!expectedCatalogDigest || !grants?.length) return refuse("Discover and review the MCP catalog, then add its expectedCatalogDigest and explicit grants before running tools.", "mcp-config-unreviewed");
   const snapshot = loadVerifiedToolsConfigSnapshot(workspace, undefined, { contained: true });
   assertMcpConfigReview(loaded, workspace, snapshot);
@@ -494,14 +538,14 @@ async function resolveNativeMcpServerValues(config: NativeMcpConfiguration, opti
   if (server.transport === "streamable-http" && source.transport === "streamable-http" && source.auth) {
     try {
       const resolveToken = (signal?: AbortSignal) => resolveNativeMcpOAuth({ endpoint: nativeMcpHttpEndpoint(server.url, server.origin),
-        config: source.auth!, store: oauthStore(options), timeoutMs: source.timeoutMs ?? 30_000, workspace: options.workspace,
+        config: source.auth!, store: nativeMcpSignIns(options), timeoutMs: source.timeoutMs ?? 30_000, workspace: options.workspace,
         ...(signal ? { signal } : {}) });
       const { accessToken, receipt } = await resolveToken();
       // PXA-19: the transport renews a near-expiry bearer per request through the same issuer/resource-bound resolver.
       return { ...server, headers: { Authorization: `Bearer ${accessToken}` }, auth: receipt, renewAuth: resolveToken };
     } catch (error) {
       if (isEgressRefusal(error)) throw error; // a typed preflight refusal, never an OAuth failure
-      return refuse(oauthFailure(error), "mcp-oauth-refused");
+      throw new NativeMcpConfigError(oauthFailure(error), "mcp-oauth-refused", error instanceof NativeMcpOAuthRefused && error.code === "AUTH_REQUIRED");
     }
   }
   if (references === undefined || Object.keys(references).length === 0) return server;
@@ -523,7 +567,8 @@ async function resolveNativeMcpServerValues(config: NativeMcpConfiguration, opti
   } finally { await store?.close(); }
 }
 
-function oauthStore(options: { readonly workspace: string; readonly credentialsHome?: string; readonly credentialsFile?: string }): NativeMcpOAuthTokenStore {
+/** The sign-ins of this person's tool services. */
+export function nativeMcpSignIns(options: { readonly workspace: string; readonly credentialsHome?: string; readonly credentialsFile?: string }): NativeMcpOAuthTokenStore {
   return new NativeMcpOAuthTokenStore({ projectDir: options.workspace, projectEnvAdmitted,
     ...(options.credentialsHome === undefined ? {} : { homeDir: options.credentialsHome }),
     ...(options.credentialsFile === undefined ? {} : { path: options.credentialsFile }) });
@@ -535,7 +580,7 @@ function oauthFailure(error: unknown): string {
 }
 
 /**
- * `amc agent-loop mcp-catalog --authorize`: the only interactive OAuth path.
+ * The only interactive OAuth path: `amc mcp add`, `review` and `login`, and `amc agent-loop mcp-catalog --authorize`.
  * It prints the authorization URL (never opens a browser), stores the grant,
  * then reads the catalog with it, stepping up scopes at most twice.
  */
@@ -544,6 +589,9 @@ export async function authorizeNativeMcpCatalog(config: NativeMcpConfiguration, 
   readonly credentialsHome?: string;
   readonly credentialsFile?: string;
   readonly onAuthorizationUrl: (url: string) => void;
+  readonly mayRegister?: (host: string) => Promise<boolean>;
+  /** Told after each sign-in that went through, before the server is asked anything. */
+  readonly onSignedIn?: (receipt: NativeMcpOAuthReceipt) => void;
   readonly signal?: AbortSignal;
 }): Promise<{ readonly server: NativeMcpServer; readonly catalog: NativeMcpCatalog }> {
   const loaded = loadedConfigurations.get(config);
@@ -552,16 +600,17 @@ export async function authorizeNativeMcpCatalog(config: NativeMcpConfiguration, 
   if (source.transport !== "streamable-http" || !source.auth) return refuse("--authorize requires a streamable-http server with auth.kind \"oauth2\".");
   const { auth, timeoutMs = 30_000 } = source;
   const endpoint = nativeMcpHttpEndpoint(source.url, source.origin);
-  const store = oauthStore(options);
+  const store = nativeMcpSignIns(options);
   let receipt: NativeMcpOAuthReceipt | undefined;
   const authorize = async (extraScopes?: readonly string[]) => {
     try {
       receipt = await authorizeNativeMcpOAuth({ endpoint, config: auth, store, timeoutMs, onAuthorizationUrl: options.onAuthorizationUrl,
-        workspace: options.workspace, ...(extraScopes ? { extraScopes } : {}), ...(options.signal ? { signal: options.signal } : {}) });
+        workspace: options.workspace, ...(options.mayRegister ? { mayRegister: options.mayRegister } : {}), ...(extraScopes ? { extraScopes } : {}), ...(options.signal ? { signal: options.signal } : {}) });
     } catch (error) {
       if (isEgressRefusal(error)) throw error;
       refuse(oauthFailure(error));
     }
+    if (receipt) options.onSignedIn?.(receipt);
   };
   await authorize();
   let server: NativeMcpServer | undefined;

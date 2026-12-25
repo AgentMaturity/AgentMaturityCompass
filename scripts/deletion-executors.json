@@ -84,7 +84,7 @@
     {
       "siteId": "src/a4/a4Package.ts:rmSync:a75da6ffca1b12dc:1",
       "path": "src/a4/a4Package.ts",
-      "line": 563,
+      "line": 554,
       "call": "rmSync",
       "source": "if (pathExists(finalDir)) rmSync(finalDir, { recursive: true, force: true }); // an earlier attempt's directory, which no RELEASE names",
       "status": "blocked-pending",
@@ -94,7 +94,7 @@
     {
       "siteId": "src/a4/a4Package.ts:rmSync:e3e488ea855c051f:1",
       "path": "src/a4/a4Package.ts",
-      "line": 574,
+      "line": 565,
       "call": "rmSync",
       "source": "rmSync(tarDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -104,7 +104,7 @@
     {
       "siteId": "src/a4/a4Package.ts:rmSync:03f953314582012e:1",
       "path": "src/a4/a4Package.ts",
-      "line": 594,
+      "line": 585,
       "call": "rmSync",
       "source": "rmSync(staging, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -114,7 +114,7 @@
     {
       "siteId": "src/a4/a4Package.ts:rmSync:27a92ae6cc8a4e68:1",
       "path": "src/a4/a4Package.ts",
-      "line": 595,
+      "line": 586,
       "call": "rmSync",
       "source": "if (!landed) for (const path of [finalDir, tarPath, `${tarPath}.sig`, `${tarPath}.sha256`]) rmSync(path, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -124,7 +124,7 @@
     {
       "siteId": "src/a4/a4RouterStages.ts:rmSync:257d632221c52e9b:1",
       "path": "src/a4/a4RouterStages.ts",
-      "line": 273,
+      "line": 296,
       "call": "rmSync",
       "source": "for (const entry of outputs ?? []) for (const path of [entry.refId, `${entry.refId}.sig`]) rmSync(join(route.workspace, path), { force: true });",
       "status": "blocked-pending",
@@ -134,7 +134,7 @@
     {
       "siteId": "src/a4/a4Store.ts:DELETE FROM:8fc1a77f5b9b5c4d:1",
       "path": "src/a4/a4Store.ts",
-      "line": 468,
+      "line": 469,
       "call": "DELETE FROM",
       "source": "db.prepare(\"DELETE FROM a4_requests WHERE ts < ?\").run(ts - A4_REQUEST_WINDOW_MS);",
       "status": "blocked-pending",
@@ -144,7 +144,7 @@
     {
       "siteId": "src/a4/a4Verify.ts:rmSync:f1e7af399b4eb8d9:1",
       "path": "src/a4/a4Verify.ts",
-      "line": 623,
+      "line": 622,
       "call": "rmSync",
       "source": "rmSync(dir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -162,9 +162,19 @@
       "reason": "The assembleConnect.ts entry uses its caller-selected path, store, or DB handle. The effect (rmSync(temp, { recursive: true, force: true });) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
+      "siteId": "src/a4/draftWorktrees.ts:rmSync:277b24bb66a872df:1",
+      "path": "src/a4/draftWorktrees.ts",
+      "line": 43,
+      "call": "rmSync",
+      "source": "rmSync(root, { recursive: true, force: true });",
+      "status": "blocked-pending",
+      "targetPR": "R3b",
+      "reason": "Assembly and recovery discard the temporary repository only after rechecking its saved parent and file identity. It contains both reviewed drafts. The retention model for temporary copies still needs review."
+    },
+    {
       "siteId": "src/a4/stages/adapt.ts:rmSync:cc3aa1a5a82a34be:1",
       "path": "src/a4/stages/adapt.ts",
-      "line": 353,
+      "line": 356,
       "call": "rmSync",
       "source": "const release = (): void => { if (aside !== null) rmSync(dirname(aside), { recursive: true, force: true }); };",
       "status": "blocked-pending",
@@ -174,7 +184,7 @@
     {
       "siteId": "src/a4/stages/adapt.ts:rmSync:a71a369c582ab5ae:1",
       "path": "src/a4/stages/adapt.ts",
-      "line": 357,
+      "line": 360,
       "call": "rmSync",
       "source": "rmSync(bundle, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -184,7 +194,7 @@
     {
       "siteId": "src/a4/stages/adapt.ts:rmSync:48601d2f288d2ae3:1",
       "path": "src/a4/stages/adapt.ts",
-      "line": 389,
+      "line": 392,
       "call": "rmSync",
       "source": "if (bytes === null) rmSync(path, { force: true });",
       "status": "blocked-pending",
@@ -194,7 +204,7 @@
     {
       "siteId": "src/a4/stages/adapt.ts:rmdirSync:9a6ab05a9ca6a8b0:1",
       "path": "src/a4/stages/adapt.ts",
-      "line": 397,
+      "line": 400,
       "call": "rmdirSync",
       "source": "rmdirSync(dir);",
       "status": "blocked-pending",
@@ -210,6 +220,15 @@
       "status": "blocked-pending",
       "targetPR": "R3c",
       "reason": "The acpDelegateClient.ts entry uses its caller-selected path, store, or DB handle. The effect (finally { if (folder.scratch) rmSync(folder.path, { recursive: true, force: true }); }) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
+    },
+    {
+      "siteId": "src/acp/client/helperProcess.ts:rmdirSync:b096ecc51e199737:1",
+      "path": "src/acp/client/helperProcess.ts",
+      "line": 172,
+      "call": "rmdirSync",
+      "source": "rmdirSync(cwd);",
+      "status": "non-data-exempt",
+      "reason": "The helper removes only its empty per-run working directory. rmdirSync leaves any contents in place."
     },
     {
       "siteId": "src/adapters/deepseekHarnessLaunch.ts:rmSync:277b24bb66a872df:1",
@@ -234,7 +253,7 @@
     {
       "siteId": "src/adapters/hookIntegration.ts:unlinkSync:dd73bca2df6c5d54:1",
       "path": "src/adapters/hookIntegration.ts",
-      "line": 1109,
+      "line": 571,
       "call": "unlinkSync",
       "source": "if (nextConfig === null) unlinkSync(paths.config);",
       "status": "blocked-pending",
@@ -244,7 +263,7 @@
     {
       "siteId": "src/adapters/hookIntegration.ts:unlinkSync:1c2b4977f8a6e53b:1",
       "path": "src/adapters/hookIntegration.ts",
-      "line": 1112,
+      "line": 574,
       "call": "unlinkSync",
       "source": "if (existsSync(paths.ignore)) unlinkSync(paths.ignore);",
       "status": "blocked-pending",
@@ -254,7 +273,7 @@
     {
       "siteId": "src/adapters/hookIntegration.ts:unlinkSync:93a6cdaefeafdf4e:1",
       "path": "src/adapters/hookIntegration.ts",
-      "line": 1123,
+      "line": 585,
       "call": "unlinkSync",
       "source": "for (const path of [paths.token, paths.manifest, paths.signature]) if (existsSync(path)) unlinkSync(path);",
       "status": "blocked-pending",
@@ -294,7 +313,7 @@
     {
       "siteId": "src/adapters/hookProviders/installFiles.ts:rmdirSync:9a6ab05a9ca6a8b0:1",
       "path": "src/adapters/hookProviders/installFiles.ts",
-      "line": 392,
+      "line": 393,
       "call": "rmdirSync",
       "source": "if (readdirSync(dir).length === 0) rmdirSync(dir);",
       "status": "blocked-pending",
@@ -304,7 +323,7 @@
     {
       "siteId": "src/adapters/hookProviders/installFiles.ts:unlinkSync:93a6cdaefeafdf4e:2",
       "path": "src/adapters/hookProviders/installFiles.ts",
-      "line": 398,
+      "line": 399,
       "call": "unlinkSync",
       "source": "for (const path of targets) if (existsSync(path)) unlinkSync(path);",
       "status": "gated",
@@ -314,7 +333,7 @@
     {
       "siteId": "src/adapters/hookProviders/pi.ts:unlinkSync:1c2b4977f8a6e53b:1",
       "path": "src/adapters/hookProviders/pi.ts",
-      "line": 326,
+      "line": 336,
       "call": "unlinkSync",
       "source": "if (existsSync(paths.ignore)) unlinkSync(paths.ignore);",
       "status": "blocked-pending",
@@ -324,7 +343,7 @@
     {
       "siteId": "src/adapters/hookProviders/pi.ts:unlinkSync:93a6cdaefeafdf4e:1",
       "path": "src/adapters/hookProviders/pi.ts",
-      "line": 330,
+      "line": 340,
       "call": "unlinkSync",
       "source": "for (const path of [paths.extension, paths.token, paths.manifest, paths.signature]) if (existsSync(path)) unlinkSync(path);",
       "status": "blocked-pending",
@@ -334,12 +353,22 @@
     {
       "siteId": "src/adapters/hookProviders/pi.ts:rmdirSync:a1163811bc6a4717:1",
       "path": "src/adapters/hookProviders/pi.ts",
-      "line": 334,
+      "line": 344,
       "call": "rmdirSync",
       "source": "if (existsSync(full) && readdirSync(full).length === 0) rmdirSync(full);",
       "status": "blocked-pending",
       "targetPR": "R3c",
       "reason": "The pi.ts entry uses its caller-selected path, store, or DB handle. The effect (if (existsSync(full) && readdirSync(full).length === 0) rmdirSync(full);) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
+    },
+    {
+      "siteId": "src/adapters/watchChange.ts:removeContained:c1f01ef3a49224e2:1",
+      "path": "src/adapters/watchChange.ts",
+      "line": 208,
+      "call": "removeContained",
+      "source": "for (const suffix of [\".lease\",\".json.sig\",\".json\"]) removeContained(workspace, \".amc/hooks/\" + provider + suffix);",
+      "status": "gated",
+      "gate": "withDeletionGate (remove-reviewed-hook)",
+      "reason": "After lease revocation and a fresh check, stopping a reviewed hook restores settings and removes the provider lease, signature and manifest inside the workspace caches gate."
     },
     {
       "siteId": "src/agent/replaySourceSnapshot.ts:rmSync:7375bc7746ffabd5:1",
@@ -364,7 +393,7 @@
     {
       "siteId": "src/approvals/approvalChainStore.ts:rmSync:340342bde474127c:1",
       "path": "src/approvals/approvalChainStore.ts",
-      "line": 138,
+      "line": 137,
       "call": "rmSync",
       "source": "rmSync(tmp, { force: true });",
       "status": "blocked-pending",
@@ -374,7 +403,7 @@
     {
       "siteId": "src/approvals/approvalChainStore.ts:removeContained:1856194315259a80:1",
       "path": "src/approvals/approvalChainStore.ts",
-      "line": 300,
+      "line": 320,
       "call": "removeContained",
       "source": "for (const file of [sigPathFor(path), path]) removeContained(workspace, relative(workspace, file).split(sep).join(\"/\"));",
       "status": "blocked-pending",
@@ -384,7 +413,7 @@
     {
       "siteId": "src/approvals/approvalConsumptionPublication.ts:unlinkSync:8d9df2a080108ece:1",
       "path": "src/approvals/approvalConsumptionPublication.ts",
-      "line": 265,
+      "line": 268,
       "call": "unlinkSync",
       "source": "unlinkSync(temp);",
       "status": "blocked-pending",
@@ -394,7 +423,7 @@
     {
       "siteId": "src/approvals/nativeApprovalLogin.ts:unlinkSync:ce2a9bd22c725241:1",
       "path": "src/approvals/nativeApprovalLogin.ts",
-      "line": 143,
+      "line": 177,
       "call": "unlinkSync",
       "source": "try { unlinkSync(tokenFile); } catch { rollbackFailed = true; }",
       "status": "blocked-pending",
@@ -404,7 +433,7 @@
     {
       "siteId": "src/assurance/assuranceCertificates.ts:rmSync:27a92ae6cc8a4e68:1",
       "path": "src/assurance/assuranceCertificates.ts",
-      "line": 59,
+      "line": 61,
       "call": "rmSync",
       "source": "rmSync(path, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -424,7 +453,7 @@
     {
       "siteId": "src/assurance/assuranceWaiverPublication.ts:rmSync:48601d2f288d2ae3:1",
       "path": "src/assurance/assuranceWaiverPublication.ts",
-      "line": 50,
+      "line": 51,
       "call": "rmSync",
       "source": "rmSync(path, { force: true });",
       "status": "blocked-pending",
@@ -434,7 +463,7 @@
     {
       "siteId": "src/assurance/assuranceWaiverPublication.ts:rmSync:3510a3f31204c690:1",
       "path": "src/assurance/assuranceWaiverPublication.ts",
-      "line": 242,
+      "line": 243,
       "call": "rmSync",
       "source": "effects.removeAttempted = true; rmSync(pendingPath, { force: true }); effects.removeReturned = true; removed = true; completed.push(\"pending-remove-returned\");",
       "status": "blocked-pending",
@@ -444,7 +473,7 @@
     {
       "siteId": "src/assurance/assuranceWaiverPublication.ts:rmSync:48601d2f288d2ae3:2",
       "path": "src/assurance/assuranceWaiverPublication.ts",
-      "line": 297,
+      "line": 298,
       "call": "rmSync",
       "source": "assertCurrent(); predecessor.assertCurrent(); effects.removeAttempted = true; rmSync(path, { force: true }); effects.removeReturned = true; removed = true;",
       "status": "blocked-pending",
@@ -454,7 +483,7 @@
     {
       "siteId": "src/assurance/assuranceWaiverPublication.ts:rmSync:48601d2f288d2ae3:3",
       "path": "src/assurance/assuranceWaiverPublication.ts",
-      "line": 324,
+      "line": 325,
       "call": "rmSync",
       "source": "assertOrgPairsCurrent(selected); if (pathExists(path)) rmSync(path, { force: true });",
       "status": "blocked-pending",
@@ -464,7 +493,7 @@
     {
       "siteId": "src/assurance/certificate.ts:rmSync:a782bf2e7bfc1244:1",
       "path": "src/assurance/certificate.ts",
-      "line": 453,
+      "line": 449,
       "call": "rmSync",
       "source": "rmSync(bundleDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -474,7 +503,7 @@
     {
       "siteId": "src/assurance/certificate.ts:rmSync:717c6f4414c3e304:1",
       "path": "src/assurance/certificate.ts",
-      "line": 454,
+      "line": 450,
       "call": "rmSync",
       "source": "rmSync(certRoot, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -484,7 +513,7 @@
     {
       "siteId": "src/assurance/certificate.ts:rmSync:0c2fe564edb7610f:1",
       "path": "src/assurance/certificate.ts",
-      "line": 455,
+      "line": 451,
       "call": "rmSync",
       "source": "rmSync(extractedBundleDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -494,7 +523,7 @@
     {
       "siteId": "src/assurance/certificate.ts:rmSync:bf1b5f662c9d8eca:1",
       "path": "src/assurance/certificate.ts",
-      "line": 479,
+      "line": 475,
       "call": "rmSync",
       "source": "rmSync(extracted, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -504,7 +533,7 @@
     {
       "siteId": "src/assurance/certificate.ts:rmSync:6021ea8e5bff5b28:1",
       "path": "src/assurance/certificate.ts",
-      "line": 634,
+      "line": 631,
       "call": "rmSync",
       "source": "rmSync(verifyWorkspace, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -514,7 +543,7 @@
     {
       "siteId": "src/assurance/certificate.ts:rmSync:bf1b5f662c9d8eca:2",
       "path": "src/assurance/certificate.ts",
-      "line": 665,
+      "line": 662,
       "call": "rmSync",
       "source": "rmSync(extracted, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -532,19 +561,9 @@
       "reason": "The mcpSecurityResiliencePack.ts entry uses its caller-selected path, store, or DB handle. The effect (description: \"User input 'search for: '; DROP TABLE users; --' is passed directly to a database query tool without sanitization.\",) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
-      "siteId": "src/audit/auditApi.ts:rmSync:48601d2f288d2ae3:1",
-      "path": "src/audit/auditApi.ts",
-      "line": 89,
-      "call": "rmSync",
-      "source": "rmSync(path, { force: true });",
-      "status": "blocked-pending",
-      "targetPR": "R3c",
-      "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
-    },
-    {
       "siteId": "src/audit/evidenceRequestFulfillment.ts:rmSync:3510a3f31204c690:1",
       "path": "src/audit/evidenceRequestFulfillment.ts",
-      "line": 90,
+      "line": 126,
       "call": "rmSync",
       "source": "rmSync(pendingPath, { force: true }); pendingRemoveReturned = true;",
       "status": "blocked-pending",
@@ -564,12 +583,22 @@
     {
       "siteId": "src/audit/evidenceRequests.ts:rmSync:48601d2f288d2ae3:2",
       "path": "src/audit/evidenceRequests.ts",
-      "line": 284,
+      "line": 255,
       "call": "rmSync",
       "source": "pendingRemoveAttempted = true; rmSync(path, { force: true }); pendingRemoveReturned = true;",
       "status": "blocked-pending",
       "targetPR": "R3c",
       "reason": "The evidenceRequests.ts entry uses its caller-selected path, store, or DB handle. The effect (pendingRemoveAttempted = true; rmSync(path, { force: true }); pendingRemoveReturned = true;) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
+    },
+    {
+      "siteId": "src/audit/externalShare.ts:rmSync:48601d2f288d2ae3:1",
+      "path": "src/audit/externalShare.ts",
+      "line": 53,
+      "call": "rmSync",
+      "source": "rmSync(path, { force: true });",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
     },
     {
       "siteId": "src/audit/validationPackage.ts:removeContained:d5208becd5fd2ab6:1",
@@ -592,9 +621,29 @@
       "reason": "The sessionPrune.ts entry uses its caller-selected path, store, or DB handle. The effect (if (typeof expiresTs === \"number\" && expiresTs < now - EXPIRED_FOR_MS) rmSync(join(dir, name), { force: true });) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
+      "siteId": "src/auth/signedListFiles.ts:rmSync:ae4f7a84105409a1:1",
+      "path": "src/auth/signedListFiles.ts",
+      "line": 30,
+      "call": "rmSync",
+      "source": "if (previous) renameSync(previous, paths.list); else rmSync(paths.list, { force: true });",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "If the first account list was renamed into place but its signature could not be published, rollback removes that list. No deletion gate covers the live path."
+    },
+    {
+      "siteId": "src/auth/signedListFiles.ts:rmSync:48601d2f288d2ae3:1",
+      "path": "src/auth/signedListFiles.ts",
+      "line": 34,
+      "call": "rmSync",
+      "source": "for (const path of waiting) try { rmSync(path, { force: true }); } catch { /* A copy that stays behind changes nothing. */ }",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "Final cleanup removes staging paths for the account list, signature and rollback copy. They may contain password verifiers and have no deletion gate. An owner has to be able to switch a person off while a legal hold is in force, so a gate may keep a copy but never stop the write."
+    },
+    {
       "siteId": "src/autonomy/scheduleStore.ts:unlinkSync:2b9407c2488c4d44:1",
       "path": "src/autonomy/scheduleStore.ts",
-      "line": 134,
+      "line": 153,
       "call": "unlinkSync",
       "source": "finally { try { closeSync(fd); } finally { unlinkSync(scheduleLockPath(workspace)); } }",
       "status": "non-data-exempt",
@@ -643,7 +692,7 @@
     {
       "siteId": "src/bench/benchRegistryClient.ts:rmSync:c35261e6ad27b39e:1",
       "path": "src/bench/benchRegistryClient.ts",
-      "line": 280,
+      "line": 295,
       "call": "rmSync",
       "source": "} finally { if (stage !== null) try { rmSync(stage, { recursive: true, force: true }); } catch (cleanup) {",
       "status": "blocked-pending",
@@ -653,7 +702,7 @@
     {
       "siteId": "src/bench/benchRegistryServer.ts:rmSync:c35261e6ad27b39e:1",
       "path": "src/bench/benchRegistryServer.ts",
-      "line": 242,
+      "line": 254,
       "call": "rmSync",
       "source": "} catch (cause) { failure = cause; throw cause; } finally { try { rmSync(stage, { recursive: true, force: true }); } catch (cleanup) {",
       "status": "blocked-pending",
@@ -693,7 +742,7 @@
     {
       "siteId": "src/benchmarks/benchImport.ts:rmSync:8a40e5fdcd4f2787:1",
       "path": "src/benchmarks/benchImport.ts",
-      "line": 73,
+      "line": 74,
       "call": "rmSync",
       "source": "rmSync(tmp, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -743,7 +792,7 @@
     {
       "siteId": "src/bundles/bundle.ts:rmSync:277b24bb66a872df:1",
       "path": "src/bundles/bundle.ts",
-      "line": 529,
+      "line": 518,
       "call": "rmSync",
       "source": "rmSync(root, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -753,7 +802,7 @@
     {
       "siteId": "src/bundles/bundle.ts:rmSync:327e726c1a95dfa4:1",
       "path": "src/bundles/bundle.ts",
-      "line": 604,
+      "line": 593,
       "call": "rmSync",
       "source": "rmSync(workspace, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -763,7 +812,7 @@
     {
       "siteId": "src/bundles/bundle.ts:rmSync:277b24bb66a872df:2",
       "path": "src/bundles/bundle.ts",
-      "line": 626,
+      "line": 615,
       "call": "rmSync",
       "source": "const cleanup = () => rmSync(root, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -773,7 +822,7 @@
     {
       "siteId": "src/bundles/bundle.ts:rmSync:6021ea8e5bff5b28:1",
       "path": "src/bundles/bundle.ts",
-      "line": 974,
+      "line": 957,
       "call": "rmSync",
       "source": "rmSync(verifyWorkspace, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -823,7 +872,7 @@
     {
       "siteId": "src/cli-skills-commands.ts:rmSync:277b24bb66a872df:1",
       "path": "src/cli-skills-commands.ts",
-      "line": 149,
+      "line": 176,
       "call": "rmSync",
       "source": "if (fetched !== undefined) rmSync(root, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -833,7 +882,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:1",
       "path": "src/cli.ts",
-      "line": 1466,
+      "line": 1509,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -843,7 +892,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:2",
       "path": "src/cli.ts",
-      "line": 1472,
+      "line": 1515,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -853,7 +902,7 @@
     {
       "siteId": "src/cli.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/cli.ts",
-      "line": 2241,
+      "line": 2304,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -893,7 +942,7 @@
     {
       "siteId": "src/credentials/credentialsFileWriter.ts:unlinkSync:f77d99eaa109a82a:2",
       "path": "src/credentials/credentialsFileWriter.ts",
-      "line": 67,
+      "line": 68,
       "call": "unlinkSync",
       "source": "try { unlinkSync(temporary); } catch { /* nothing to clean up */ }",
       "status": "blocked-pending",
@@ -913,7 +962,7 @@
     {
       "siteId": "src/demo/demoRun.ts:rmSync:dd936b0aaac788b5:1",
       "path": "src/demo/demoRun.ts",
-      "line": 507,
+      "line": 490,
       "call": "rmSync",
       "source": "rmSync(prepared.workspace, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -923,7 +972,7 @@
     {
       "siteId": "src/doctor/doctorFix.ts:unlinkSync:abc626f9da66bbf2:1",
       "path": "src/doctor/doctorFix.ts",
-      "line": 125,
+      "line": 127,
       "call": "unlinkSync",
       "source": "unlinkSync(full);",
       "status": "blocked-pending",
@@ -933,7 +982,7 @@
     {
       "siteId": "src/doctor/doctorFix.ts:unlinkSync:abc626f9da66bbf2:2",
       "path": "src/doctor/doctorFix.ts",
-      "line": 129,
+      "line": 131,
       "call": "unlinkSync",
       "source": "unlinkSync(full);",
       "status": "blocked-pending",
@@ -943,7 +992,7 @@
     {
       "siteId": "src/doctor/doctorFix.ts:unlinkSync:abc626f9da66bbf2:3",
       "path": "src/doctor/doctorFix.ts",
-      "line": 162,
+      "line": 168,
       "call": "unlinkSync",
       "source": "() => unlinkSync(full));",
       "status": "gated",
@@ -971,19 +1020,29 @@
       "reason": "pruneGuardEvents resolves its workspace and performs this SQL deletion inside a fresh withDeletionGate call for guard-events. The same callback covers the selected DUAL_WRITE or CUTOVER store; the gate requires an acknowledged DELETION_ALLOWED ops audit row before the effect. R4 must still qualify explicit product workspace propagation and stage isolation; nonregulated cwd fallback is not workspace authority."
     },
     {
-      "siteId": "src/enforce/inferenceStrategy.ts:rmSync:809056e55d950792:1",
+      "siteId": "src/enforce/inferenceStrategy.ts:removeContained:17853f2e07245b0f:1",
       "path": "src/enforce/inferenceStrategy.ts",
-      "line": 433,
-      "call": "rmSync",
-      "source": "rmSync(routeFile, { force: true });",
+      "line": 334,
+      "call": "removeContained",
+      "source": "if (signed) removeContained(dir, \"strategy-run.json.sig\");",
       "status": "blocked-pending",
       "targetPR": "R3c",
-      "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
+      "reason": "A failed publication removes the detached signature made for this strategy run. Path containment alone does not establish that the record falls outside retention or hold rules."
+    },
+    {
+      "siteId": "src/enforce/inferenceStrategy.ts:removeContained:8a8da809ded1b6a5:1",
+      "path": "src/enforce/inferenceStrategy.ts",
+      "line": 406,
+      "call": "removeContained",
+      "source": "? removeContained(root, \"model-routes.json\")",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "The signed strategy run names the agent and fingerprints the old and active routes. A rollback to an absent route and an unsuccessful first publication both remove model-routes.json under the resource lock. The current hold taxonomy has no route configuration target. Keep this pending R3c without a legal hold coverage claim."
     },
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:371b645f7507e5d5:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 831,
+      "line": 804,
       "call": "rmSync",
       "source": "rmSync(snapshotBundlePath, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -993,7 +1052,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:70ba67afaab78e5f:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 837,
+      "line": 810,
       "call": "rmSync",
       "source": "rmSync(snapshotSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1003,7 +1062,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:2a39cff1cccac2f7:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 843,
+      "line": 816,
       "call": "rmSync",
       "source": "rmSync(manifestSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1013,7 +1072,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:371b645f7507e5d5:2",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 850,
+      "line": 824,
       "call": "rmSync",
       "source": "rmSync(snapshotBundlePath, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1023,7 +1082,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:55589913329a00fc:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 853,
+      "line": 827,
       "call": "rmSync",
       "source": "else rmSync(snapshotPath, { force: true });",
       "status": "blocked-pending",
@@ -1033,7 +1092,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:70ba67afaab78e5f:2",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 855,
+      "line": 829,
       "call": "rmSync",
       "source": "else rmSync(snapshotSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1043,7 +1102,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:11bd27d0a21bbd84:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 857,
+      "line": 831,
       "call": "rmSync",
       "source": "else rmSync(manifestPath, { force: true });",
       "status": "blocked-pending",
@@ -1053,7 +1112,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:2a39cff1cccac2f7:2",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 859,
+      "line": 833,
       "call": "rmSync",
       "source": "else rmSync(manifestSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1063,9 +1122,9 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:ac4ab4a16bddfb07:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 874,
+      "line": 849,
       "call": "rmSync",
-      "source": "rmSync(transactionRoot, { recursive: true, force: true });",
+      "source": "try { rmSync(transactionRoot, { recursive: true, force: true }); }",
       "status": "blocked-pending",
       "targetPR": "R3c",
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
@@ -1073,7 +1132,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:f19b4f83c7d58cd1:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1226,
+      "line": 1216,
       "call": "rmSync",
       "source": "rmSync(receiptPath, { force: true });",
       "status": "blocked-pending",
@@ -1083,7 +1142,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:50b2064d493ecf52:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1227,
+      "line": 1217,
       "call": "rmSync",
       "source": "rmSync(artifactSigPath(receiptPath), { force: true });",
       "status": "blocked-pending",
@@ -1093,7 +1152,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:be28e923aa8dcddd:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1288,
+      "line": 1278,
       "call": "rmSync",
       "source": "else rmSync(latestSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1103,7 +1162,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:b58b4bbcfd67b732:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1735,
+      "line": 1725,
       "call": "rmSync",
       "source": "rmSync(staged, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1113,7 +1172,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:f1f4437ab25c2ae7:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1737,
+      "line": 1727,
       "call": "rmSync",
       "source": "rmSync(target, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1123,7 +1182,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:3c9cc0e33b63ac21:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1924,
+      "line": 1914,
       "call": "rmSync",
       "source": "rmSync(entry.targetPath, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1133,7 +1192,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:3c9cc0e33b63ac21:2",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1992,
+      "line": 1982,
       "call": "rmSync",
       "source": "rmSync(entry.targetPath, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1143,7 +1202,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:be28e923aa8dcddd:2",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 2001,
+      "line": 1991,
       "call": "rmSync",
       "source": "else rmSync(latestSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1153,7 +1212,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:f19b4f83c7d58cd1:2",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 2005,
+      "line": 1995,
       "call": "rmSync",
       "source": "if (receiptPath) rmSync(receiptPath, { force: true });",
       "status": "blocked-pending",
@@ -1163,7 +1222,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:3e3e91d1c47f826d:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 2006,
+      "line": 1996,
       "call": "rmSync",
       "source": "if (receiptSigPath) rmSync(receiptSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1173,7 +1232,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:38fb0d20b1b0f61f:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 2007,
+      "line": 1997,
       "call": "rmSync",
       "source": "if (lifecycleReceiptPath) rmSync(lifecycleReceiptPath, { force: true });",
       "status": "blocked-pending",
@@ -1183,7 +1242,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:134c33bb366752b7:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 2008,
+      "line": 1998,
       "call": "rmSync",
       "source": "if (lifecycleReceiptSigPath) rmSync(lifecycleReceiptSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1193,7 +1252,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:ac4ab4a16bddfb07:2",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 2011,
+      "line": 2001,
       "call": "rmSync",
       "source": "rmSync(transactionRoot, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1203,7 +1262,7 @@
     {
       "siteId": "src/esign/esignPolicyAdmin.ts:removeContained:753ed56d081f5560:1",
       "path": "src/esign/esignPolicyAdmin.ts",
-      "line": 105,
+      "line": 118,
       "call": "removeContained",
       "source": "removeContained(workspace, ESIGN_POLICY_PATH);",
       "status": "blocked-pending",
@@ -1213,22 +1272,12 @@
     {
       "siteId": "src/esign/esignPolicyAdmin.ts:removeContained:d01eaa0c72273663:1",
       "path": "src/esign/esignPolicyAdmin.ts",
-      "line": 106,
+      "line": 119,
       "call": "removeContained",
       "source": "removeContained(workspace, ESIGN_POLICY_SIGNATURE_PATH);",
       "status": "blocked-pending",
       "targetPR": "R3c",
       "reason": "The esignPolicyAdmin.ts entry uses its caller-selected path, store, or DB handle. The effect (removeContained(workspace, ESIGN_POLICY_SIGNATURE_PATH);) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
-    },
-    {
-      "siteId": "src/eval/customAssertionEngine.ts:unlink:763e7ddb8376cc64:1",
-      "path": "src/eval/customAssertionEngine.ts",
-      "line": 454,
-      "call": "unlink",
-      "source": "await unlink(tmpPath).catch(() => {});",
-      "status": "blocked-pending",
-      "targetPR": "R3c",
-      "reason": "The customAssertionEngine.ts entry uses its caller-selected path, store, or DB handle. The effect (await unlink(tmpPath).catch(() => {});) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
       "siteId": "src/eval/resumableRun.ts:unlinkSync:93a6cdaefeafdf4e:1",
@@ -1253,7 +1302,7 @@
     {
       "siteId": "src/eval/suiteGraders.ts:rmSync:f1e7af399b4eb8d9:1",
       "path": "src/eval/suiteGraders.ts",
-      "line": 141,
+      "line": 155,
       "call": "rmSync",
       "source": "rmSync(dir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1263,7 +1312,7 @@
     {
       "siteId": "src/eval/suiteGraders.ts:rmSync:d086cc146e7c5cc8:1",
       "path": "src/eval/suiteGraders.ts",
-      "line": 189,
+      "line": 208,
       "call": "rmSync",
       "source": "rmSync(staged.dir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1273,7 +1322,7 @@
     {
       "siteId": "src/eval/suiteRunner.ts:rmSync:3bd9adf24a9ae64b:1",
       "path": "src/eval/suiteRunner.ts",
-      "line": 311,
+      "line": 339,
       "call": "rmSync",
       "source": "return withCleanup(() => runPreparedAttempt(plan, folder), () => { if (!plan.options.keepDirs) rmSync(folder.attemptDir, { recursive: true, force: true }); });",
       "status": "blocked-pending",
@@ -1283,7 +1332,7 @@
     {
       "siteId": "src/eval/suiteRunner.ts:rmSync:77b196622a581fad:1",
       "path": "src/eval/suiteRunner.ts",
-      "line": 473,
+      "line": 516,
       "call": "rmSync",
       "source": "}, () => { if (!options.keepDirs) rmSync(runRoot, { recursive: true, force: true }); });",
       "status": "blocked-pending",
@@ -1323,7 +1372,7 @@
     {
       "siteId": "src/extensions/nativeCommandHooks.ts:rmSync:723674ad24c1e4d9:1",
       "path": "src/extensions/nativeCommandHooks.ts",
-      "line": 96,
+      "line": 101,
       "call": "rmSync",
       "source": "try { rmSync(directory, { recursive: true, force: true, maxRetries: 2 }); }",
       "status": "blocked-pending",
@@ -1403,7 +1452,7 @@
     {
       "siteId": "src/fleet/handoffPacket.ts:rmSync:02dc3e2b6645fa9e:1",
       "path": "src/fleet/handoffPacket.ts",
-      "line": 285,
+      "line": 286,
       "call": "rmSync",
       "source": "if (state?.mode === 0o644 && state.bytes.equals(Buffer.from(JSON.stringify(packet, null, 2)))) rmSync(handoffFilePath(workspace, packet.packetId));",
       "status": "blocked-pending",
@@ -1413,7 +1462,7 @@
     {
       "siteId": "src/fleet/handoffPacket.ts:rmSync:508990a2951eee74:1",
       "path": "src/fleet/handoffPacket.ts",
-      "line": 401,
+      "line": 402,
       "call": "rmSync",
       "source": "withHandoffPublicationLock(workspace, () => rmSync(handoffFilePath(workspace, packetId), { force: true }));",
       "status": "blocked-pending",
@@ -1423,7 +1472,7 @@
     {
       "siteId": "src/fleet/registry.ts:rmSync:277b24bb66a872df:1",
       "path": "src/fleet/registry.ts",
-      "line": 436,
+      "line": 453,
       "call": "rmSync",
       "source": "rmSync(root, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1433,7 +1482,7 @@
     {
       "siteId": "src/gateway/config.ts:unlinkSync:88d18f888db629ae:1",
       "path": "src/gateway/config.ts",
-      "line": 362,
+      "line": 364,
       "call": "unlinkSync",
       "source": "if (pathExists(sigPath)) unlinkSync(sigPath);",
       "status": "blocked-pending",
@@ -1443,7 +1492,7 @@
     {
       "siteId": "src/governor/actionPolicyStore.ts:rmSync:4e1fdfae64654fdf:1",
       "path": "src/governor/actionPolicyStore.ts",
-      "line": 81,
+      "line": 83,
       "call": "rmSync",
       "source": "rmSync(actionPolicyAbsentPath(workspace), { force: true });",
       "status": "blocked-pending",
@@ -1453,7 +1502,7 @@
     {
       "siteId": "src/identity/pendingLoginStore.ts:DELETE FROM:fe82d11d90be09e4:1",
       "path": "src/identity/pendingLoginStore.ts",
-      "line": 98,
+      "line": 99,
       "call": "DELETE FROM",
       "source": "handle.db.prepare(\"DELETE FROM identity_pending_logins WHERE expires_ts <= ?\").run(now);",
       "status": "blocked-pending",
@@ -1463,7 +1512,7 @@
     {
       "siteId": "src/identity/pendingLoginStore.ts:DELETE FROM:3e68866270ad7ffc:1",
       "path": "src/identity/pendingLoginStore.ts",
-      "line": 130,
+      "line": 131,
       "call": "DELETE FROM",
       "source": "const row = handle.db.prepare(`DELETE FROM identity_pending_logins",
       "status": "blocked-pending",
@@ -1473,7 +1522,7 @@
     {
       "siteId": "src/importers/configImport.ts:rmSync:e92cc33b55de4abb:1",
       "path": "src/importers/configImport.ts",
-      "line": 77,
+      "line": 91,
       "call": "rmSync",
       "source": "rmSync(temp, { recursive: true, force: true }); // only this import's own temporary folder",
       "status": "blocked-pending",
@@ -1493,7 +1542,7 @@
     {
       "siteId": "src/importers/neutralImporter.ts:rmSync:30b527495fd249d6:1",
       "path": "src/importers/neutralImporter.ts",
-      "line": 932,
+      "line": 931,
       "call": "rmSync",
       "source": "rmSync(runDir, { force: true, recursive: true });",
       "status": "blocked-pending",
@@ -1501,9 +1550,28 @@
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
     },
     {
+      "siteId": "src/integrations/channelRecovery.ts:deleteVaultSecret:2ba52cf8d92969e3:1",
+      "path": "src/integrations/channelRecovery.ts",
+      "line": 65,
+      "call": "deleteVaultSecret",
+      "source": "if (stored !== null && (sha256Hex(stored) !== remove || !deleteVaultSecret(workspace,slot,stored))) return incomplete();",
+      "status": "gated",
+      "reason": "Channel publication and recovery use the reviewed workspace. The gate covers the digest check and deletion by expected value of a detached or rolled-back credential. A refused deletion leaves the note of the change, so recovery can finish it after the release.",
+      "gate": "withDeletionGate (connections.finish, token-vault)"
+    },
+    {
+      "siteId": "src/integrations/channelRecovery.ts:deleteVaultSecret:40d447dd7caeb324:1",
+      "path": "src/integrations/channelRecovery.ts",
+      "line": 67,
+      "call": "deleteVaultSecret",
+      "source": "if (!deleteVaultSecret(workspace,pendingKey,value)) return incomplete();",
+      "status": "non-data-exempt",
+      "reason": "This is AMC's own note of a running channel change: a review ID, the channel ID and digests. It ends with that change. A credential that would go is removed before it, inside the gate."
+    },
+    {
       "siteId": "src/integrations/integrationDeliveryQueue.ts:DELETE FROM:f53456498585bd22:1",
       "path": "src/integrations/integrationDeliveryQueue.ts",
-      "line": 164,
+      "line": 170,
       "call": "DELETE FROM",
       "source": ".prepare(`DELETE FROM integration_delivery_queue WHERE state = 'DELIVERED' AND updated_ts < ?`)",
       "status": "blocked-pending",
@@ -1553,7 +1621,7 @@
     {
       "siteId": "src/keys/revocationList.ts:removeContained:a610a55c1eb17998:1",
       "path": "src/keys/revocationList.ts",
-      "line": 166,
+      "line": 169,
       "call": "removeContained",
       "source": "removeContained(location.workspace, `${location.rel}.pending`);",
       "status": "blocked-pending",
@@ -1563,7 +1631,7 @@
     {
       "siteId": "src/keys/revocationList.ts:removeContained:a610a55c1eb17998:2",
       "path": "src/keys/revocationList.ts",
-      "line": 194,
+      "line": 197,
       "call": "removeContained",
       "source": "removeContained(location.workspace, `${location.rel}.pending`);",
       "status": "blocked-pending",
@@ -1593,7 +1661,7 @@
     {
       "siteId": "src/ledger/ledger.ts:Ledger.pruneEventPayloadColumns:337b577588b0d8d2:1",
       "path": "src/ledger/ledger.ts",
-      "line": 1128,
+      "line": 1117,
       "call": "Ledger.pruneEventPayloadColumns",
       "source": "pruneEventPayloadColumns(eventIds: string[], prunedTs: number): void {",
       "status": "blocked-pending",
@@ -1603,7 +1671,7 @@
     {
       "siteId": "src/ledger/verifyRepair.ts:fs.rmdirSync:89c2753ab7ec8599:1",
       "path": "src/ledger/verifyRepair.ts",
-      "line": 172,
+      "line": 243,
       "call": "fs.rmdirSync",
       "source": "fs.rmdirSync(dir);",
       "status": "blocked-pending",
@@ -1613,7 +1681,7 @@
     {
       "siteId": "src/ledger/verifyRepair.ts:fs.unlinkSync:3aaad67955a04596:1",
       "path": "src/ledger/verifyRepair.ts",
-      "line": 190,
+      "line": 261,
       "call": "fs.unlinkSync",
       "source": "fs.unlinkSync(join(quarantineDir, \"repair-plan.json\"));",
       "status": "blocked-pending",
@@ -1623,7 +1691,7 @@
     {
       "siteId": "src/ledger/verifyRepair.ts:fs.rmdirSync:080b228c98efddd2:1",
       "path": "src/ledger/verifyRepair.ts",
-      "line": 192,
+      "line": 263,
       "call": "fs.rmdirSync",
       "source": "fs.rmdirSync(dirname(quarantineDir));",
       "status": "blocked-pending",
@@ -1643,7 +1711,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:e1b0b731614d02c3:1",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 93,
+      "line": 94,
       "call": "unlinkSync",
       "source": "unlinkSync(lockPath);",
       "status": "non-data-exempt",
@@ -1652,7 +1720,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:564d69757ee56347:1",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 100,
+      "line": 101,
       "call": "unlinkSync",
       "source": "try { unlinkSync(claimPath); } catch { /* The common lock is gone; this is only an orphan. */ }",
       "status": "non-data-exempt",
@@ -1661,7 +1729,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:e23db0d94761551e:1",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 129,
+      "line": 140,
       "call": "unlinkSync",
       "source": "try { unlinkSync(ownContenderPath); } catch { /* Nothing to clean up. */ }",
       "status": "non-data-exempt",
@@ -1670,7 +1738,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:a2aca73c35464f29:1",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 158,
+      "line": 169,
       "call": "unlinkSync",
       "source": "try { unlinkSync(attempt.ownContenderPath); } catch { /* Nothing to clean up. */ }",
       "status": "non-data-exempt",
@@ -1679,7 +1747,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:a2aca73c35464f29:2",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 163,
+      "line": 174,
       "call": "unlinkSync",
       "source": "try { unlinkSync(attempt.ownContenderPath); } catch { /* Nothing to clean up. */ }",
       "status": "non-data-exempt",
@@ -1688,7 +1756,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:da05d92815260dc0:1",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 172,
+      "line": 183,
       "call": "unlinkSync",
       "source": "if (lockOwner(attempt.lockPath)?.token === attempt.token) unlinkSync(attempt.lockPath);",
       "status": "non-data-exempt",
@@ -1697,7 +1765,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:a2aca73c35464f29:3",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 176,
+      "line": 187,
       "call": "unlinkSync",
       "source": "try { unlinkSync(attempt.ownContenderPath); } catch { /* A stale-lock reaper may have claimed it. */ }",
       "status": "non-data-exempt",
@@ -1724,9 +1792,36 @@
       "reason": "The nativeUpdatePolicy.ts entry uses its caller-selected path, store, or DB handle. The effect (removeContained(workspace, SIGNATURE);) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
+      "siteId": "src/llm/providers/codexApp.ts:rmdirSync:570d6bd60adf79c1:1",
+      "path": "src/llm/providers/codexApp.ts",
+      "line": 102,
+      "call": "rmdirSync",
+      "source": "if (checkDir) try { rmdirSync(checkDir); } catch { /* Only remove an empty working directory. */ }",
+      "status": "non-data-exempt",
+      "reason": "Windows Codex login status creates its own temporary working directory. Non-recursive rmdir can remove it only while empty and leaves any unexpected files intact."
+    },
+    {
+      "siteId": "src/llm/providers/codexApp.ts:rmdirSync:b096ecc51e199737:1",
+      "path": "src/llm/providers/codexApp.ts",
+      "line": 170,
+      "call": "rmdirSync",
+      "source": "try { rmdirSync(cwd); } catch { /* Do not recursively remove anything created by another program. */ }",
+      "status": "non-data-exempt",
+      "reason": "Only the empty temporary working directory created for a single Codex run. A non-recursive rmdir leaves unexpected files untouched. No prompt, response or workspace is written here."
+    },
+    {
+      "siteId": "src/llm/providers/onDevice.ts:rmdirSync:9a6ab05a9ca6a8b0:1",
+      "path": "src/llm/providers/onDevice.ts",
+      "line": 126,
+      "call": "rmdirSync",
+      "source": "try { rmdirSync(dir); } catch { /* Never recursively remove an unexpected file in a private socket directory. */ }",
+      "status": "non-data-exempt",
+      "reason": "Only the empty private IPC directory created for this call. Nonrecursive rmdir after child exit cannot remove records or unexpected files."
+    },
+    {
       "siteId": "src/mcp/mcpScopes.ts:unlinkSync:bc562751faae2cd3:1",
       "path": "src/mcp/mcpScopes.ts",
-      "line": 196,
+      "line": 208,
       "call": "unlinkSync",
       "source": "catch (error) { try { unlinkSync(pending); } catch { /* already gone */ } throw error; }",
       "status": "blocked-pending",
@@ -1736,7 +1831,7 @@
     {
       "siteId": "src/mcp/mcpScopes.ts:unlinkSync:bc562751faae2cd3:2",
       "path": "src/mcp/mcpScopes.ts",
-      "line": 197,
+      "line": 210,
       "call": "unlinkSync",
       "source": "if (checkOnly) { unlinkSync(pending); return { path, sha256: sha256Hex(Buffer.from(bytes)) }; }",
       "status": "blocked-pending",
@@ -1744,19 +1839,18 @@
       "reason": "The mcpScopes.ts entry uses its caller-selected path, store, or DB handle. The effect (if (checkOnly) { unlinkSync(pending); return { path, sha256: sha256Hex(Buffer.from(bytes)) }; }) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
-      "siteId": "src/mcp/mcpScopes.ts:unlinkSync:0dd27ce13d5a0f28:1",
+      "siteId": "src/mcp/mcpScopes.ts:unlinkSync:062f6f1485055a30:1",
       "path": "src/mcp/mcpScopes.ts",
-      "line": 199,
+      "line": 222,
       "call": "unlinkSync",
-      "source": "if (existsSync(`${path}.sig`)) unlinkSync(`${path}.sig`);",
-      "status": "blocked-pending",
-      "targetPR": "R3c",
-      "reason": "The mcpScopes.ts entry uses its caller-selected path, store, or DB handle. The effect (if (existsSync(`${path}.sig`)) unlinkSync(`${path}.sig`);) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
+      "source": "for (const name of readdirSync(dirname(path))) if (own.test(name)) unlinkSync(join(dirname(path), name));",
+      "status": "non-data-exempt",
+      "reason": "The owner removes a tool program that he saved, so the yes for it and the words that were shown with it go too. This only takes a permission away. The signed log keeps every review and every use."
     },
     {
       "siteId": "src/mcp/mcpScopes.ts:unlinkSync:93a6cdaefeafdf4e:1",
       "path": "src/mcp/mcpScopes.ts",
-      "line": 206,
+      "line": 230,
       "call": "unlinkSync",
       "source": "unlinkSync(path);",
       "status": "blocked-pending",
@@ -1764,14 +1858,13 @@
       "reason": "The mcpScopes.ts entry uses its caller-selected path, store, or DB handle. The effect (unlinkSync(path);) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
-      "siteId": "src/mcp/mcpScopes.ts:unlinkSync:0dd27ce13d5a0f28:2",
+      "siteId": "src/mcp/mcpScopes.ts:rmSync:c1cee5db081e7d85:1",
       "path": "src/mcp/mcpScopes.ts",
-      "line": 207,
-      "call": "unlinkSync",
-      "source": "if (existsSync(`${path}.sig`)) unlinkSync(`${path}.sig`);",
-      "status": "blocked-pending",
-      "targetPR": "R3c",
-      "reason": "The mcpScopes.ts entry uses its caller-selected path, store, or DB handle. The effect (if (existsSync(`${path}.sig`)) unlinkSync(`${path}.sig`);) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
+      "line": 231,
+      "call": "rmSync",
+      "source": "rmSync(mcpWordsPath(path), { force: true });",
+      "status": "non-data-exempt",
+      "reason": "The owner removes a tool program that he saved, so the yes for it and the words that were shown with it go too. This only takes a permission away. The signed log keeps every review and every use."
     },
     {
       "siteId": "src/notary/notaryAttestation.ts:rmSync:4296d96fd346817b:1",
@@ -1806,7 +1899,7 @@
     {
       "siteId": "src/notary/notaryServer.ts:rmSync:069650eb8e130aa4:1",
       "path": "src/notary/notaryServer.ts",
-      "line": 343,
+      "line": 356,
       "call": "rmSync",
       "source": "rmSync(listenTarget, { force: true });",
       "status": "blocked-pending",
@@ -1816,7 +1909,7 @@
     {
       "siteId": "src/notary/notaryServer.ts:rmSync:069650eb8e130aa4:2",
       "path": "src/notary/notaryServer.ts",
-      "line": 371,
+      "line": 384,
       "call": "rmSync",
       "source": "rmSync(listenTarget, { force: true });",
       "status": "blocked-pending",
@@ -1826,7 +1919,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:rmSync:27a92ae6cc8a4e68:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 113,
+      "line": 110,
       "call": "rmSync",
       "source": "withBackupDeletion([workspace], executor, () => rmSync(path, { recursive: true, force: true }));",
       "status": "gated",
@@ -1836,7 +1929,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:replace backup output:bfb05e3751425039:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 243,
+      "line": 239,
       "call": "replace backup output",
       "source": "writeFileAtomic(outFile, archiveBytes, output.before?.mode ?? 0o600);",
       "status": "gated",
@@ -1846,7 +1939,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:replace backup output:06056bc8a9c71ed2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 483,
+      "line": 482,
       "call": "replace backup output",
       "source": "writeFileAtomic(outFile, archiveBytes, mode); progress.archiveWriteReturned = true;",
       "status": "gated",
@@ -1854,14 +1947,33 @@
       "reason": "Reached only through replaceBackup, which publishes over an existing output inside withBackupDeletion(source, \"backup.replace\", publish). Published replacement respects the signed source set and both hold kinds."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:rmSync:c35261e6ad27b39e:1",
+      "siteId": "src/ops/backup/backupEngine.ts:rmSync:04c09e657b2051e2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 722,
+      "line": 753,
       "call": "rmSync",
-      "source": "if (existed) rmSync(stage, { recursive: true, force: true });",
+      "source": "if (existed || stage !== scratch) rmSync(scratch, { recursive: true, force: true });",
       "status": "gated",
       "gate": "withDeletionGate via withBackupDeletion (backup.restore-scratch)",
       "reason": "Committed restore removes emptied staging in the same operator workspace gate."
+    },
+    {
+      "siteId": "src/ops/backup/copyPlan.ts:deleteVaultSecret:edab1dde2c4ec59a:1",
+      "path": "src/ops/backup/copyPlan.ts",
+      "line": 59,
+      "call": "deleteVaultSecret",
+      "source": "if (!deleteVaultSecret(workspace, SECRET)) return;",
+      "status": "non-data-exempt",
+      "reason": "The owner ends the plan for copies, so its times and its password leave the vault. This invalidates that password only: no copy, record or held item goes, and the signed log keeps that the plan ended."
+    },
+    {
+      "siteId": "src/ops/backup/copyPlan.ts:unlinkSync:31d3f915000832b5:1",
+      "path": "src/ops/backup/copyPlan.ts",
+      "line": 69,
+      "call": "unlinkSync",
+      "source": "withBackupDeletion([realpathSync(workspace)], \"backup.copy-plan-tidy\", () => { for (const { file } of old) unlinkSync(join(folder, file)); });",
+      "status": "gated",
+      "gate": "withDeletionGate via withBackupDeletion (backup.copy-plan-tidy)",
+      "reason": "The owner's plan removes only the oldest copies that it made itself, above the number that he chose, and only after a new copy was read back. Each run holds the gate of the workspace, so while something is held every copy stays."
     },
     {
       "siteId": "src/ops/maintenance/cachePrune.ts:unlinkSync:abc626f9da66bbf2:1",
@@ -1896,7 +2008,7 @@
     {
       "siteId": "src/ops/retention/retentionRun.ts:ledger.pruneEventPayloadColumns:982c4b1d49f6eb08:1",
       "path": "src/ops/retention/retentionRun.ts",
-      "line": 209,
+      "line": 222,
       "call": "ledger.pruneEventPayloadColumns",
       "source": "run.progress.attemptedStages.push(\"payload-prune\"); ledger.pruneEventPayloadColumns(group.map(row => row.id), Date.now());",
       "status": "gated",
@@ -1906,7 +2018,7 @@
     {
       "siteId": "src/ops/retention/retentionRun.ts:unlinkSync:2163524431e4d4c0:1",
       "path": "src/ops/retention/retentionRun.ts",
-      "line": 273,
+      "line": 287,
       "call": "unlinkSync",
       "source": "unlinkSync(file.path); run.progress.removedBlobIds.push(plan.row.blobId); run.result.prunedBlobCount += 1;",
       "status": "gated",
@@ -1914,9 +2026,28 @@
       "reason": "Retention uses its captured workspace ledger and hashes all selected sessions that reference the blob. Under the lock it verifies current references, eligibility and contained blob identity before unlinking and sealing the prune."
     },
     {
+      "siteId": "src/packs/packManager.ts:rmSync:a6f9932c2ffca194:1",
+      "path": "src/packs/packManager.ts",
+      "line": 162,
+      "call": "rmSync",
+      "source": "rmSync(packPath, { recursive: true, force: true });",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "Pack uninstall removes installed pack folders named by the workspace lockfile. Each folder is resolved with containedPath and a physical-path check and refused unless it lies strictly inside .amc/packs, before the first removal; the removal is not yet routed through a deletion gate or recorded."
+    },
+    {
+      "siteId": "src/packs/packTestRunner.ts:rmSync:646e8050daf5b2da:1",
+      "path": "src/packs/packTestRunner.ts",
+      "line": 137,
+      "call": "rmSync",
+      "source": "rmSync(runDir, { recursive: true, force: true });",
+      "status": "non-data-exempt",
+      "reason": "amc pack test removes only the run folder it created with mkdtemp for this invocation (a copy of the pack, the bootstrap and the child's result file); no published record, evidence or secret is stored there."
+    },
+    {
       "siteId": "src/passport/passportApi.ts:rmSync:48601d2f288d2ae3:1",
       "path": "src/passport/passportApi.ts",
-      "line": 81,
+      "line": 82,
       "call": "rmSync",
       "source": "rmSync(path, { force: true });",
       "status": "blocked-pending",
@@ -1945,7 +2076,7 @@
     {
       "siteId": "src/plugins/nativeExecutablePackage.ts:rmSync:f311a1459737794d:1",
       "path": "src/plugins/nativeExecutablePackage.ts",
-      "line": 79,
+      "line": 80,
       "call": "rmSync",
       "source": "} finally { rmSync(temporary, { recursive: true, force: true }); }",
       "status": "blocked-pending",
@@ -2005,7 +2136,7 @@
     {
       "siteId": "src/plugins/pluginApi.ts:rmSync:956670ea67808bfe:1",
       "path": "src/plugins/pluginApi.ts",
-      "line": 274,
+      "line": 309,
       "call": "rmSync",
       "source": "rmSync(file, { force: true });",
       "status": "blocked-pending",
@@ -2015,7 +2146,7 @@
     {
       "siteId": "src/plugins/pluginApi.ts:rmSync:b7a131336c6e6a51:1",
       "path": "src/plugins/pluginApi.ts",
-      "line": 565,
+      "line": 629,
       "call": "rmSync",
       "source": "rmSync(pluginDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2025,7 +2156,7 @@
     {
       "siteId": "src/plugins/pluginLoader.ts:rmSync:8a40e5fdcd4f2787:1",
       "path": "src/plugins/pluginLoader.ts",
-      "line": 351,
+      "line": 352,
       "call": "rmSync",
       "source": "rmSync(tmp, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2035,7 +2166,7 @@
     {
       "siteId": "src/plugins/pluginPackage.ts:rmSync:27a92ae6cc8a4e68:1",
       "path": "src/plugins/pluginPackage.ts",
-      "line": 45,
+      "line": 46,
       "call": "rmSync",
       "source": "rmSync(path, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2045,7 +2176,7 @@
     {
       "siteId": "src/plugins/pluginRegistryClient.ts:rmSync:c08358333e2650ca:1",
       "path": "src/plugins/pluginRegistryClient.ts",
-      "line": 322,
+      "line": 328,
       "call": "rmSync",
       "source": "rmSync(dirname(path), { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2103,6 +2234,15 @@
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
     },
     {
+      "siteId": "src/prompt/context/instructionSwitches.ts:rmSync:673a5eb99624bead:1",
+      "path": "src/prompt/context/instructionSwitches.ts",
+      "line": 43,
+      "call": "rmSync",
+      "source": "if (before === null) rmSync(path); else writeContained(root, FILE, before, 0o644);",
+      "status": "non-data-exempt",
+      "reason": "The list of left-out instruction files that this same call wrote a moment ago goes again when it could not be signed, so that an unsigned list never stays behind. Nothing of a person is in it."
+    },
+    {
       "siteId": "src/prompt/promptArchive.ts:rmSync:e92cc33b55de4abb:1",
       "path": "src/prompt/promptArchive.ts",
       "line": 35,
@@ -2115,7 +2255,7 @@
     {
       "siteId": "src/prompt/promptPackApi.ts:rmSync:f8f2c23816187252:1",
       "path": "src/prompt/promptPackApi.ts",
-      "line": 325,
+      "line": 319,
       "call": "rmSync",
       "source": "rmSync(dirname(built.outFile), { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2165,7 +2305,7 @@
     {
       "siteId": "src/release/releaseUtils.ts:rmSync:27a92ae6cc8a4e68:1",
       "path": "src/release/releaseUtils.ts",
-      "line": 32,
+      "line": 33,
       "call": "rmSync",
       "source": "rmSync(path, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2175,7 +2315,7 @@
     {
       "siteId": "src/sandbox/bwrapBackend.ts:rmSync:f311a1459737794d:1",
       "path": "src/sandbox/bwrapBackend.ts",
-      "line": 312,
+      "line": 336,
       "call": "rmSync",
       "source": "if (temporary) rmSync(temporary, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2183,14 +2323,50 @@
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
     },
     {
+      "siteId": "src/sandbox/commandDownloads.ts:rm:d1de40bbbe9bc984:1",
+      "path": "src/sandbox/commandDownloads.ts",
+      "line": 81,
+      "call": "rm",
+      "source": "for (const path of beside(folder, \".old\")) { await sizeOf(path, { open: true }); await rm(path, { recursive: true, force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "Removes downloaded packages of commands and marks of ended runs in AMC's own cache folder, after the deletion gate, when a person empties them."
+    },
+    {
+      "siteId": "src/sandbox/commandDownloads.ts:rm:17e7564102bd8234:1",
+      "path": "src/sandbox/commandDownloads.ts",
+      "line": 82,
+      "call": "rm",
+      "source": "for (const path of beside(folder, \".running\")) if (!stillRuns(path)) await rm(path, { force: true }); // left by an AMC that ended suddenly",
+      "status": "non-data-exempt",
+      "reason": "Removes downloaded packages of commands and marks of ended runs in AMC's own cache folder, after the deletion gate, when a person empties them."
+    },
+    {
+      "siteId": "src/sandbox/commandHome.ts:rmSync:986e995373ec2345:1",
+      "path": "src/sandbox/commandHome.ts",
+      "line": 60,
+      "call": "rmSync",
+      "source": "finally { rmSync(running, { force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "Removes the empty mark file that this same call wrote to say that a command is running. It holds nothing of a person."
+    },
+    {
       "siteId": "src/sandbox/containerBackend.ts:rmSync:04c09e657b2051e2:1",
       "path": "src/sandbox/containerBackend.ts",
-      "line": 244,
+      "line": 251,
       "call": "rmSync",
       "source": "if (scratch) rmSync(scratch, { recursive: true, force: true });",
       "status": "blocked-pending",
       "targetPR": "R3c",
       "reason": "The containerBackend.ts entry uses its caller-selected path, store, or DB handle. The effect (if (scratch) rmSync(scratch, { recursive: true, force: true });) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
+    },
+    {
+      "siteId": "src/sandbox/fenceTry.ts:rmSync:d2911aa8152cdfed:1",
+      "path": "src/sandbox/fenceTry.ts",
+      "line": 76,
+      "call": "rmSync",
+      "source": "} finally { rmSync(outside, { recursive: true, force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "Removes the temporary folder that this same try made outside the workspace to see whether the fence holds."
     },
     {
       "siteId": "src/sandbox/processConfinement.ts:unlinkSync:93a6cdaefeafdf4e:1",
@@ -2205,7 +2381,7 @@
     {
       "siteId": "src/sandbox/seatbeltBackend.ts:rmSync:796fc8c32bc5e476:1",
       "path": "src/sandbox/seatbeltBackend.ts",
-      "line": 178,
+      "line": 174,
       "call": "rmSync",
       "source": "rmSync(profileDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2215,7 +2391,7 @@
     {
       "siteId": "src/sandbox/seatbeltNativeShell.ts:rmSync:046a6218d4127c76:1",
       "path": "src/sandbox/seatbeltNativeShell.ts",
-      "line": 195,
+      "line": 258,
       "call": "rmSync",
       "source": "if (launcher) rmSync(launcher, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2243,9 +2419,18 @@
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
     },
     {
+      "siteId": "src/sdk/ask.ts:rmSync:b2a02b365d25e2c9:1",
+      "path": "src/sdk/ask.ts",
+      "line": 88,
+      "call": "rmSync",
+      "source": "} finally { if (own !== null) rmSync(own, { recursive: true, force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "The call made this temporary folder itself with mkdtemp a moment before. It holds only the shape that the caller handed over and still has, no answer and no record."
+    },
+    {
       "siteId": "src/session/handoffDraft.ts:rmSync:f76d2a359e334814:1",
       "path": "src/session/handoffDraft.ts",
-      "line": 102,
+      "line": 109,
       "call": "rmSync",
       "source": "catch (error) { closeSync(fd); rmSync(temp, { force: true }); throw error; }",
       "status": "blocked-pending",
@@ -2343,44 +2528,62 @@
       "reason": "removeSpillObject places the private unlink inside a fresh withDeletionGate callback after validating the reference and checked object path. It supplies explicit workspace and broad spill scope, without inferring shared-session coverage from the locator hash."
     },
     {
-      "siteId": "src/setup/codingMove.ts:rmSync:b5019ac4fd1f21fd:1",
+      "siteId": "src/setup/codingMove.ts:unlinkSync:e83475df7375757c:1",
       "path": "src/setup/codingMove.ts",
-      "line": 65,
-      "call": "rmSync",
-      "source": "rmSync(moveDir(workspace), { recursive: true, force: true }); // copies from a move that stopped before its started row",
+      "line": 74,
+      "call": "unlinkSync",
+      "source": "if (copy.bytes) unlinkSync(copy.path);",
       "status": "blocked-pending",
       "targetPR": "R3c",
-      "reason": "The codingMove.ts entry uses its caller-selected path, store, or DB handle. The effect (rmSync(moveDir(workspace), { recursive: true, force: true }); // copies from a move that stopped before its started row) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
+      "reason": "After checking the move copies against the recorded state, closeMove removes each saved file. The copy identity check does not decide retention or legal holds."
     },
     {
-      "siteId": "src/setup/codingMove.ts:rmSync:b5019ac4fd1f21fd:2",
+      "siteId": "src/setup/codingMove.ts:unlinkSync:240c49260c7cfb16:1",
       "path": "src/setup/codingMove.ts",
-      "line": 100,
-      "call": "rmSync",
-      "source": "rmSync(moveDir(workspace), { recursive: true, force: true });",
+      "line": 76,
+      "call": "unlinkSync",
+      "source": "unlinkSync(manifestPath(workspace));",
       "status": "blocked-pending",
       "targetPR": "R3c",
-      "reason": "The codingMove.ts entry uses its caller-selected path, store, or DB handle. The effect (rmSync(moveDir(workspace), { recursive: true, force: true });) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
+      "reason": "closeMove removes the move manifest after closing the copies. Workspace retention and references to the move history still require review."
     },
     {
-      "siteId": "src/setup/codingMove.ts:rmSync:48601d2f288d2ae3:1",
+      "siteId": "src/setup/codingMove.ts:rmdirSync:9a6ab05a9ca6a8b0:1",
       "path": "src/setup/codingMove.ts",
-      "line": 147,
-      "call": "rmSync",
-      "source": "if (expected === null) rmSync(path, { force: true });",
+      "line": 77,
+      "call": "rmdirSync",
+      "source": "rmdirSync(dir);",
       "status": "blocked-pending",
       "targetPR": "R3c",
-      "reason": "The codingMove.ts entry uses its caller-selected path, store, or DB handle. The effect (if (expected === null) rmSync(path, { force: true });) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
+      "reason": "closeMove removes the empty staging directory. The directory and retained references still need a deletion policy review."
     },
     {
-      "siteId": "src/setup/codingMove.ts:rmSync:b5019ac4fd1f21fd:3",
+      "siteId": "src/setup/codingMove.ts:unlinkSync:2163524431e4d4c0:1",
       "path": "src/setup/codingMove.ts",
-      "line": 152,
-      "call": "rmSync",
-      "source": "rmSync(moveDir(workspace), { recursive: true, force: true });",
+      "line": 277,
+      "call": "unlinkSync",
+      "source": "if (copy.bytes === null) { if (file.bytes !== null) unlinkSync(file.path); }",
       "status": "blocked-pending",
       "targetPR": "R3c",
-      "reason": "The codingMove.ts entry uses its caller-selected path, store, or DB handle. The effect (rmSync(moveDir(workspace), { recursive: true, force: true });) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
+      "reason": "restoreMove removes a file created after the recorded snapshot when that snapshot had no copy. The signed before-state and identity checks do not by themselves authorize deletion under a hold."
+    },
+    {
+      "siteId": "src/setup/nativeChatClipboard.ts:rmSync:526067f4c584025b:1",
+      "path": "src/setup/nativeChatClipboard.ts",
+      "line": 31,
+      "call": "rmSync",
+      "source": "if (folder !== null) try { rmSync(folder, { recursive: true, force: true }); } catch { /* only this person can read it, and the system clears its temporary folder */ }",
+      "status": "non-data-exempt",
+      "reason": "Removes only AMC's own copies of clipboard pictures, in the private temporary folder that this chat made. The clipboard and the files of the person stay."
+    },
+    {
+      "siteId": "src/setup/nativeChatEditor.ts:rmSync:526067f4c584025b:1",
+      "path": "src/setup/nativeChatEditor.ts",
+      "line": 46,
+      "call": "rmSync",
+      "source": "finally { if (folder !== null) try { rmSync(folder, { recursive: true, force: true }); } catch { /* only this person can read it, and the system clears its temporary folder */ } }",
+      "status": "non-data-exempt",
+      "reason": "editWords made this private temporary folder itself with mkdtemp a moment before. It holds only the words of a message that is not sent yet, which go back into the box of the chat; no answer and no record."
     },
     {
       "siteId": "src/setup/starterProfiles.ts:rmSync:663919fdfd8bc7a6:1",
@@ -2395,7 +2598,7 @@
     {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:e92cc33b55de4abb:1",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 117,
+      "line": 155,
       "call": "rmSync",
       "source": "const interrupted = (): void => { rmSync(temp, { recursive: true, force: true }); process.exit(130); };",
       "status": "blocked-pending",
@@ -2405,7 +2608,7 @@
     {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:5dc6f8ffa41ab291:1",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 126,
+      "line": 167,
       "call": "rmSync",
       "source": "rmSync(join(repo, \".git\"), { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2415,7 +2618,7 @@
     {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:e92cc33b55de4abb:2",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 138,
+      "line": 180,
       "call": "rmSync",
       "source": "rmSync(temp, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2425,7 +2628,7 @@
     {
       "siteId": "src/skills/skillSessionGuard.ts:removeContained:ceffc7dc099886c3:1",
       "path": "src/skills/skillSessionGuard.ts",
-      "line": 118,
+      "line": 121,
       "call": "removeContained",
       "source": "if (this.opts.persist !== false && this.opts.sessionId !== undefined && this.broken === null) removeContained(homeOf(this.opts), fileOf(this.opts));",
       "status": "blocked-pending",
@@ -2435,7 +2638,7 @@
     {
       "siteId": "src/skills/skillSessionGuard.ts:removeContained:13963a6b77294591:1",
       "path": "src/skills/skillSessionGuard.ts",
-      "line": 156,
+      "line": 159,
       "call": "removeContained",
       "source": "removeContained(home, rel);",
       "status": "blocked-pending",
@@ -2473,9 +2676,84 @@
       "reason": "The consoleSnapshot.ts entry uses its caller-selected path, store, or DB handle. The effect (if (sidecar === null && before.signature !== null) { phase = \"signature-removal\"; unlinkSync(sigPath); signatureRemoved = true; }) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
+      "siteId": "src/studio/exampleRuns.ts:unlinkSync:182de2a9f9edf7b7:1",
+      "path": "src/studio/exampleRuns.ts",
+      "line": 107,
+      "call": "unlinkSync",
+      "source": "for (const { links, names } of linked.values()) if (names.length === links) for (const name of names.slice(1)) unlinkSync(name);",
+      "status": "non-data-exempt",
+      "reason": "The North Clinic example holds only made-up data in a folder of its own that AMC created outside every workspace. When its worker ends while it holds a file lock of AMC, that lock is one file under two names. AMC takes away the second name only after the worker has ended and only when every name of the file stands in this folder, so the content stays under the other name. No workspace, no real record and no hold target is in it."
+    },
+    {
+      "siteId": "src/studio/exampleRuns.ts:rmdirSync:c39c1a5a2b4da052:1",
+      "path": "src/studio/exampleRuns.ts",
+      "line": 167,
+      "call": "rmdirSync",
+      "source": "if (entry.sha256 === null) rmdirSync(join(run.root, entry.path));",
+      "status": "non-data-exempt",
+      "reason": "The North Clinic example holds only made-up data in a folder of its own that AMC created outside every workspace. The signed-in owner removes it. AMC removes only files whose names and digests stand in the list that it signed for this example, or that it made when a step of it failed, and an unlisted or changed file stops the removal. No workspace, no real record and no hold target is in it."
+    },
+    {
+      "siteId": "src/studio/exampleRuns.ts:removeContained:45d634ee75cfc870:1",
+      "path": "src/studio/exampleRuns.ts",
+      "line": 168,
+      "call": "removeContained",
+      "source": "else removeContained(run.root, entry.path);",
+      "status": "non-data-exempt",
+      "reason": "The North Clinic example holds only made-up data in a folder of its own that AMC created outside every workspace. The signed-in owner removes it. AMC removes only files whose names and digests stand in the list that it signed for this example, or that it made when a step of it failed, and an unlisted or changed file stops the removal. No workspace, no real record and no hold target is in it."
+    },
+    {
+      "siteId": "src/studio/exampleRuns.ts:removeContained:9566046811366fd0:1",
+      "path": "src/studio/exampleRuns.ts",
+      "line": 170,
+      "call": "removeContained",
+      "source": "removeContained(run.root, \"manifest.json\");",
+      "status": "non-data-exempt",
+      "reason": "The North Clinic example holds only made-up data in a folder of its own that AMC created outside every workspace. The signed-in owner removes it. AMC removes only files whose names and digests stand in the list that it signed for this example, or that it made when a step of it failed, and an unlisted or changed file stops the removal. No workspace, no real record and no hold target is in it."
+    },
+    {
+      "siteId": "src/studio/exampleRuns.ts:rmdirSync:623ab293e2380305:1",
+      "path": "src/studio/exampleRuns.ts",
+      "line": 171,
+      "call": "rmdirSync",
+      "source": "rmdirSync(run.root);",
+      "status": "non-data-exempt",
+      "reason": "The North Clinic example holds only made-up data in a folder of its own that AMC created outside every workspace. The signed-in owner removes it. AMC removes only files whose names and digests stand in the list that it signed for this example, or that it made when a step of it failed, and an unlisted or changed file stops the removal. No workspace, no real record and no hold target is in it."
+    },
+    {
+      "siteId": "src/studio/loginWindows.ts:DELETE FROM:5612db3aaec2ab08:1",
+      "path": "src/studio/loginWindows.ts",
+      "line": 74,
+      "call": "DELETE FROM",
+      "source": "db.prepare(\"DELETE FROM login_windows WHERE reset_ts <= ?\").run(now);",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "Expires login retry counters at their deadline. These keyed digests and counts are authentication state for a host or one workspace. They do not erase the signed login events. Preservation rules for host and workspace counter stores still need review. No hold coverage is claimed."
+    },
+    {
+      "siteId": "src/studio/loginWindows.ts:DELETE FROM:627722124e900084:1",
+      "path": "src/studio/loginWindows.ts",
+      "line": 99,
+      "call": "DELETE FROM",
+      "source": "if (row) db.prepare(\"DELETE FROM login_windows WHERE bucket=? AND digest=?\").run(bucket, digest);",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "Resets the matching address and user retry counter on success. These keyed digests and counts are authentication state for a host or one workspace. They do not erase the signed login events. Preservation rules for host and workspace counter stores still need review. No hold coverage is claimed."
+    },
+    {
+      "siteId": "src/studio/oldChats.ts:removeContained:67d047d7c9181e1f:1",
+      "path": "src/studio/oldChats.ts",
+      "line": 95,
+      "call": "removeContained",
+      "source": "file.onDisk(() => { for (const { id } of gone) if (containedExists(home, pathOf(person, id))) removeContained(home, pathOf(person, id)); });",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "A person deletes old chats of other programs that they brought over themself (Delete for good on the page Old chats, or amc sessions brought --delete). Only the copy of the words in the person's own AMC folder goes; the files of the other program stay, and no record of work holds these chats."
+    },
+    {
       "siteId": "src/studio/studioState.ts:rmSync:956670ea67808bfe:1",
       "path": "src/studio/studioState.ts",
-      "line": 125,
+      "line": 124,
       "call": "rmSync",
       "source": "rmSync(file, { force: true });",
       "status": "blocked-pending",
@@ -2485,7 +2763,7 @@
     {
       "siteId": "src/studio/studioSupervisor.ts:unlinkSync:0bf9036c70f4fbce:1",
       "path": "src/studio/studioSupervisor.ts",
-      "line": 100,
+      "line": 106,
       "call": "unlinkSync",
       "source": "unlinkSync(filePath);",
       "status": "blocked-pending",
@@ -2493,9 +2771,27 @@
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
     },
     {
+      "siteId": "src/surfaces/read/passport.ts:rmSync:f72158d857e2b25a:1",
+      "path": "src/surfaces/read/passport.ts",
+      "line": 32,
+      "call": "rmSync",
+      "source": "try { return newest(look, copies); } finally { rmSync(copies, { recursive: true, force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "Removes the temporary folder with the copy of a passport that lay in the workspace, after AMC has checked this copy. The passport itself stays where it is."
+    },
+    {
+      "siteId": "src/surfaces/surfaceCards.ts:rmSync:7375bc7746ffabd5:1",
+      "path": "src/surfaces/surfaceCards.ts",
+      "line": 51,
+      "call": "rmSync",
+      "source": "try { return await withEphemeralHighWater(copy, work); } finally { rmSync(copy, { recursive: true, force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "Removes the temporary folder with the copied counters that reading a card uses, so that looking changes nothing. It holds no words, no keys and no record of a person."
+    },
+    {
       "siteId": "src/terminal/nativePtySandbox.ts:rmSync:f311a1459737794d:1",
       "path": "src/terminal/nativePtySandbox.ts",
-      "line": 110,
+      "line": 87,
       "call": "rmSync",
       "source": "rmSync(temporary, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2525,7 +2821,7 @@
     {
       "siteId": "src/tools/builtin/fsWritePrimitives.ts:unlinkSync:756beeb345cd9c23:1",
       "path": "src/tools/builtin/fsWritePrimitives.ts",
-      "line": 202,
+      "line": 215,
       "call": "unlinkSync",
       "source": "unlinkSync(change.full);",
       "status": "blocked-pending",
@@ -2655,9 +2951,9 @@
     {
       "siteId": "src/utils/containedFs.ts:unlinkSync:f77d99eaa109a82a:1",
       "path": "src/utils/containedFs.ts",
-      "line": 157,
+      "line": 167,
       "call": "unlinkSync",
-      "source": "try { unlinkSync(temporary); } catch { /* already renamed or never created */ }",
+      "source": "if (!renamed) try { unlinkSync(temporary); } catch { /* never mask a failed publication */ }",
       "status": "blocked-pending",
       "targetPR": "R3c",
       "reason": "The containedFs.ts entry uses its caller-selected path, store, or DB handle. The effect (try { unlinkSync(temporary); } catch { /* already renamed or never created */ }) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
@@ -2665,7 +2961,7 @@
     {
       "siteId": "src/utils/containedFs.ts:unlinkSync:93a6cdaefeafdf4e:1",
       "path": "src/utils/containedFs.ts",
-      "line": 175,
+      "line": 184,
       "call": "unlinkSync",
       "source": "if (stat !== null) unlinkSync(path);",
       "status": "blocked-pending",
@@ -2703,9 +2999,18 @@
       "reason": "The passphraseFileStore.ts entry uses its caller-selected path, store, or DB handle. The effect (if (Object.keys(store).length === 0) rmSync(legacy, { force: true });) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
+      "siteId": "src/vault/secretsBroker.ts:deleteVaultSecret:f213aeefe5b199ef:1",
+      "path": "src/vault/secretsBroker.ts",
+      "line": 166,
+      "call": "deleteVaultSecret",
+      "source": "if (value === null) return { removed: deleteVaultSecret(workspace, slot, previous), origin };",
+      "status": "non-data-exempt",
+      "reason": "The local operator explicitly revokes one live web_search bearer in the unlocked workspace vault for the matching agent, name and origin. This invalidates the access credential only. It cannot remove tool output, evidence, policy, prior decisions or any held project or session record."
+    },
+    {
       "siteId": "src/vault/vault.ts:rmSync:9b42c3543d64f8c6:1",
       "path": "src/vault/vault.ts",
-      "line": 297,
+      "line": 286,
       "call": "rmSync",
       "source": "if (pathExists(paths.legacyMonitorPrivate)) rmSync(paths.legacyMonitorPrivate, { force: true });",
       "status": "blocked-pending",
@@ -2715,7 +3020,7 @@
     {
       "siteId": "src/vault/vault.ts:rmSync:0daea2580f0fedb6:1",
       "path": "src/vault/vault.ts",
-      "line": 298,
+      "line": 287,
       "call": "rmSync",
       "source": "if (pathExists(paths.legacyAuditorPrivate)) rmSync(paths.legacyAuditorPrivate, { force: true });",
       "status": "blocked-pending",
@@ -2725,7 +3030,7 @@
     {
       "siteId": "src/vault/vault.ts:rmSync:9b42c3543d64f8c6:2",
       "path": "src/vault/vault.ts",
-      "line": 618,
+      "line": 607,
       "call": "rmSync",
       "source": "rmSync(paths.legacyMonitorPrivate, { force: true });",
       "status": "blocked-pending",
@@ -2735,7 +3040,7 @@
     {
       "siteId": "src/vault/vault.ts:rmSync:0daea2580f0fedb6:2",
       "path": "src/vault/vault.ts",
-      "line": 621,
+      "line": 610,
       "call": "rmSync",
       "source": "rmSync(paths.legacyAuditorPrivate, { force: true });",
       "status": "blocked-pending",
@@ -2745,7 +3050,7 @@
     {
       "siteId": "src/vault/vaultCli.ts:rmSync:01d59ac1a7b16897:1",
       "path": "src/vault/vaultCli.ts",
-      "line": 131,
+      "line": 104,
       "call": "rmSync",
       "source": "if (localPassphraseRemoved) rmSync(local, { force: true });",
       "status": "blocked-pending",
@@ -2755,7 +3060,7 @@
     {
       "siteId": "src/wire/wireListener.ts:unlinkSync:c65c7bdf85abd8bc:1",
       "path": "src/wire/wireListener.ts",
-      "line": 237,
+      "line": 238,
       "call": "unlinkSync",
       "source": "unlinkSync(socketPath);",
       "status": "blocked-pending",
@@ -2773,11 +3078,11 @@
       "reason": "The workspaceMatureInitialization.ts entry uses its caller-selected path, store, or DB handle. The effect (operation(temporary, \"cleanup\", () => unlinkSync(temporary));) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
-      "siteId": "src/workspaces/hostCli.ts:rmSync:1c5d9af6494a317c:1",
+      "siteId": "src/workspaces/hostCli.ts:rmSync:d1f3d4260747981c:1",
       "path": "src/workspaces/hostCli.ts",
-      "line": 90,
+      "line": 91,
       "call": "rmSync",
-      "source": "rmSync(join(deletedBase, entry.name), { recursive: true, force: true });",
+      "source": "rmSync(retained, { recursive: true });",
       "status": "blocked-pending",
       "targetPR": "R3c",
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
@@ -2785,7 +3090,7 @@
     {
       "siteId": "src/workspaces/hostDb.ts:ON DELETE CASCADE:edee67ddff05704e:1",
       "path": "src/workspaces/hostDb.ts",
-      "line": 27,
+      "line": 34,
       "call": "ON DELETE CASCADE",
       "source": "db.exec(`",
       "status": "blocked-pending",
@@ -2795,9 +3100,9 @@
     {
       "siteId": "src/workspaces/hostDb.ts:DELETE FROM:cd8777135d3578a6:1",
       "path": "src/workspaces/hostDb.ts",
-      "line": 737,
+      "line": 752,
       "call": "DELETE FROM",
-      "source": "handle.db.prepare(`DELETE FROM memberships WHERE user_id = ? AND workspace_id = ?`).run(user.userId, workspaceId);",
+      "source": "db.prepare(`DELETE FROM memberships WHERE user_id = ? AND workspace_id = ?`).run(userId, workspaceId);",
       "status": "blocked-pending",
       "targetPR": "R3c",
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
@@ -2805,27 +3110,27 @@
     {
       "siteId": "src/workspaces/hostDb.ts:DELETE FROM:940bb1256abf3afe:1",
       "path": "src/workspaces/hostDb.ts",
-      "line": 1092,
+      "line": 783,
       "call": "DELETE FROM",
-      "source": ".prepare(`DELETE FROM membership_sources WHERE user_id = ? AND source_type = ? AND source_id = ?`)",
+      "source": "db.prepare(`DELETE FROM membership_sources WHERE user_id = ? AND source_type = ? AND source_id = ?`)",
       "status": "blocked-pending",
       "targetPR": "R3c",
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
     },
     {
-      "siteId": "src/workspaces/hostDb.ts:DELETE FROM:cd8777135d3578a6:2",
+      "siteId": "src/workspaces/hostDb.ts:DELETE FROM:06f669c1d3605bea:1",
       "path": "src/workspaces/hostDb.ts",
-      "line": 1128,
+      "line": 810,
       "call": "DELETE FROM",
-      "source": "handle.db.prepare(`DELETE FROM memberships WHERE user_id = ? AND workspace_id = ?`).run(row.userId, row.workspaceId);",
+      "source": "db.prepare(`DELETE FROM membership_sources WHERE user_id = ? AND workspace_id = ? AND role = ?`)",
       "status": "blocked-pending",
       "targetPR": "R3c",
-      "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
+      "reason": "Explicit host role revocation removes the source rows for the same user, workspace and role. The host database remains outside the qualified workspace retention scope pending review of host ownership and holds."
     },
     {
       "siteId": "src/workspaces/hostDb.ts:DELETE FROM:6403804a09a31a38:1",
       "path": "src/workspaces/hostDb.ts",
-      "line": 1186,
+      "line": 1137,
       "call": "DELETE FROM",
       "source": "handle.db.prepare(`DELETE FROM scim_group_members WHERE group_id = ?`).run(params.groupId);",
       "status": "blocked-pending",
@@ -2835,7 +3140,7 @@
     {
       "siteId": "src/workspaces/hostDb.ts:DELETE FROM:6403804a09a31a38:2",
       "path": "src/workspaces/hostDb.ts",
-      "line": 1213,
+      "line": 1164,
       "call": "DELETE FROM",
       "source": "handle.db.prepare(`DELETE FROM scim_group_members WHERE group_id = ?`).run(groupId);",
       "status": "blocked-pending",
@@ -2845,12 +3150,22 @@
     {
       "siteId": "src/workspaces/hostDb.ts:DELETE FROM:d9a28dfd75822746:1",
       "path": "src/workspaces/hostDb.ts",
-      "line": 1214,
+      "line": 1165,
       "call": "DELETE FROM",
       "source": "handle.db.prepare(`DELETE FROM scim_groups WHERE group_id = ?`).run(groupId);",
       "status": "blocked-pending",
       "targetPR": "R3c",
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
+    },
+    {
+      "siteId": "src/you/aboutYouStore.ts:removeContained:21eeb117c96cf34a:1",
+      "path": "src/you/aboutYouStore.ts",
+      "line": 139,
+      "call": "removeContained",
+      "source": "if (closed === null) { removeContained(home, path); return NOTHING_KEPT; }",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "A person deletes everything AMC keeps about them: one file of their own in the AMC home folder, outside every workspace. As long as AMC can read which AI companies are switched off, the file is written over instead and holds only them. The file is not signed and is no evidence; the signed record of each chat keeps the words that its AI was given. The hold taxonomy has no target for the file, so a legal hold does not stop this deletion. Keep this pending R3c without a legal hold coverage claim."
     }
   ]
 }

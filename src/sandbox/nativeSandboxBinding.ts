@@ -2,15 +2,15 @@ import { statSync } from "node:fs";
 import { insideWorkspace } from "../tools/builtin/fsTools.js";
 import type { ToolDefinition as SignedToolDefinition } from "../toolhub/toolsSchema.js";
 import { selectedToolDefinitionFor } from "../tools/toolPipeline.js";
-import { bashTool, type BashToolDeps } from "../tools/builtin/bashTool.js";
+import { bashTool, outputBytes, type BashToolDeps } from "../tools/builtin/bashTool.js";
 import type { ToolDefinition, ToolExecution } from "../tools/toolTypes.js";
-import { bwrapBackend } from "./bwrapBackend.js";
-import { sessionEgressNarrowing } from "./egress/sessionEgress.js";
-import { quoteEntries } from "./egress/shellEgressProxy.js";
+import { withCommandHome } from "./commandHome.js";
+import { sessionEgressNarrowing, watchedNetwork } from "./egress/sessionEgress.js";
+import { allowInSignedRules } from "./egress/shellEgressProxy.js";
+import { shellFence } from "./fencedRun.js";
 import { runRemoteShell } from "./remoteExecution.js";
 import { SandboxRunner } from "./sandboxRunner.js";
 import type { SandboxOutcome, ShellEgressRow } from "./sandboxTypes.js";
-import { seatbeltNativeShell } from "./seatbeltNativeShell.js";
 
 declare const permitBrand: unique symbol;
 /** Opaque in-process evidence of the exact confined definition, never a caller flag. */
@@ -77,18 +77,22 @@ export function createNativeSandboxBash(options: {
   readonly scrubValues?: readonly string[];
   readonly onRun?: BashToolDeps["onRun"];
   readonly fullCapture?: BashToolDeps["fullCapture"];
+  readonly hasJobs?: BashToolDeps["hasJobs"];
+  readonly limits?: BashToolDeps["limits"];
   readonly record: (execution: ToolExecution, outcome: SandboxOutcome) => void;
+  /** Whether the web sites are closed for this chat now (src/enforce/ownChatInput.ts). */
+  readonly closesSites?: () => boolean;
   /** Records each egress proxy decision; without it a signed egress allowlist refuses the call. */
   readonly recordEgress?: (execution: ToolExecution, row: ShellEgressRow) => void;
 }): ToolDefinition {
   const { workspace, record, recordEgress } = options;
   const scrubValues = Object.freeze([...(options.scrubValues ?? [])]);
   const admissions = new WeakMap<ToolExecution, NativeSandboxValidationPermit>();
-  const tool: ToolDefinition = Object.freeze(bashTool({ scrubValues, onRun: options.onRun, fullCapture: options.fullCapture, runConfined: async (execution, command, timeoutMs, cwd, capture) => {
+  const tool: ToolDefinition = Object.freeze(bashTool({ scrubValues, onRun: options.onRun, fullCapture: options.fullCapture, hasJobs: options.hasJobs, limits: options.limits, runConfined: async (execution, command, timeoutMs, cwd, capture) => {
     const permit = admissions.get(execution);
     admissions.delete(execution);
     const admission = permit && permits.get(permit);
-    let outcome: SandboxOutcome;
+    let outcome: SandboxOutcome, dispatched = false;
     try {
       if (!admission || selectedToolDefinitionFor(execution) !== tool || executionJson(execution) !== admission.executionJson || execution.signal !== admission.signal ||
           !nativeSandboxPermitMatches(permit, workspace, admission.tool, execution.arguments)) {
@@ -101,14 +105,14 @@ export function createNativeSandboxBash(options: {
       const verdict = validateToolRequest({ workspace, tool: admission.tool, args: execution.arguments,
         nativeSandboxPermit: permit });
       if (!verdict.ok) throw new Error(`Native shell policy refused: ${verdict.reason ?? "unknown reason"}`);
-      const { nativeShellSandboxPolicy } = await import("./nativeSandboxPolicy.js");
+      const { nativeShellSandboxPolicy } = await import("./nativeSandboxPolicy.js"), { commitNames } = await import("./commitName.js");
       if (executionJson(execution) !== admission.executionJson || execution.signal !== admission.signal) throw new Error("Native shell execution changed after admission.");
       if (execution.signal?.aborted) throw new Error("Native shell was cancelled before dispatch.");
       const policy = { ...nativeShellSandboxPolicy(workspace, timeoutMs, execution.signal, scrubValues, admission.policySha256),
-        egressScope: { workspace, agentId: execution.agentId },
+        egressScope: { workspace, agentId: execution.agentId }, outputBytes: outputBytes(options.limits),
         // A rule may have narrowed this session's list; it can only remove hosts (sessionEgress.ts).
-        egressNarrowing: sessionEgressNarrowing(execution.ownerStep?.sessionId),
-        egressHowToAllow: (entries: readonly string[]) => `add ${quoteEntries(entries)} under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign`,
+        egressNarrowing: [...(options.closesSites?.() === true ? [[]] : []), ...sessionEgressNarrowing(execution.ownerStep?.sessionId)],
+        egressHowToAllow: allowInSignedRules,
         // A background job's buffer and the call's full capture (HL-20) both receive the same scrubbed text.
         ...(options.onOutput || capture ? { onOutput: (stream: "stdout" | "stderr", text: string) => { options.onOutput?.(execution, stream, text); capture?.(stream, text); } } : {}),
         ...(recordEgress ? { onEgress: (row: ShellEgressRow) => recordEgress(execution, row) } : {}) };
@@ -118,18 +122,19 @@ export function createNativeSandboxBash(options: {
       }
       // HP-17: the signed policy alone may send the admitted command to a remote execution backend instead.
       const remote = admission.tool.nativeSandbox?.remote;
+      dispatched = true;
       if (remote !== undefined) outcome = await runRemoteShell(remote, { script: command, workspace, cwd, policy });
       else {
-        const backend = process.platform === "darwin" ? seatbeltNativeShell() : bwrapBackend();
         // Backends use their cwd as the mount root. Keep that root and change only the command's directory.
         // Exit on a failed cd before any part of the original shell script can run.
         const script = execution.arguments.workdir === undefined ? command : `cd '${cwd.replaceAll("'", "'\\''")}' || exit\n${command}`;
-        outcome = await new SandboxRunner({ backends: [backend] }).run(["/bin/sh", "-c", script], workspace, policy);
+        outcome = await withCommandHome(workspace, policy.readDeny ?? [], extra => new SandboxRunner({ backends: [shellFence()] }).run(["/bin/sh", "-c", script], workspace, { ...policy, ...(policy.onEgress ? watchedNetwork(policy) : {}), ...extra,
+          toolNames: { ...extra.toolNames, ...commitNames(workspace) } }));
       }
     } catch (error) {
       outcome = { confined: false, backend: "none", failure: { kind: "runner-failure",
         reason: error instanceof Error ? error.message : "The native shell policy or launcher did not finish; execution and confinement are unconfirmed." },
-        exitCode: null, timedOut: false, cancelled: execution.signal?.aborted ?? false, stdout: "", stderr: "", writableRoots: [], treeExitProven: false };
+        exitCode: null, timedOut: false, cancelled: execution.signal?.aborted ?? false, stdout: "", stderr: "", writableRoots: [], treeExitProven: false, ...(dispatched ? {} : { notStarted: true as const }) };
     } finally {
       if (permit) permits.delete(permit);
     }

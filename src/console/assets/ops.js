@@ -1,12 +1,15 @@
+import { stamp } from "./home/facts.js";
 // The Maintenance (Ops) page. It uses the console's shared shell and request helper (api.js), so it has the menu, the
 // signed-out and AMC-stopped notices, and plain error words like every other page (C-07). Records read as rows; the raw
 // record is under "Show the record"; host paths read as .amc/...
-import { apiGet, apiPost, applyRoleGates, showSignIn, whoami } from "./api.js";
+import { apiGet, apiPost, applyRoleGates } from "./api.js";
+import { startTool } from "./look/tool.js";
 import { confirmPress, esc, recordRows } from "./pageKit.js";
 import { plainErrorText } from "./plainError.js";
 
 const fill = (id, html) => {
   const el = document.getElementById(id);
+  if (!el) return; // The frame clears private content when a visit ends.
   el.removeAttribute("aria-busy");
   el.innerHTML = html;
 };
@@ -29,7 +32,7 @@ function refresh() {
     section("maintenance", "/ops/maintenance/stats"),
     section("backup", "/ops/backup/status", (backup) => backup?.warning
       ? `<p class="status-bad"><strong>${backup.lastBackupTs ? `The last backup is older than ${esc(backup.warningThresholdDays ?? 7)} days.` : "No backup has been made yet."}</strong>
-        Make one with <code>amc backup create</code> in the workspace folder.</p>` : "<p>Backup is recent enough.</p>")
+        An owner makes one under <a href="./settings#records">Settings</a>. In a terminal: <code>amc backup create</code></p>` : "<p>Backup is recent enough.</p>")
   ]);
 }
 
@@ -38,7 +41,7 @@ function action(id, path, body, done, confirmWhat = null) {
     if (confirmWhat && !confirmPress(event.currentTarget, confirmWhat)) return;
     try {
       const out = await apiPost(path, body);
-      fill("out", `<p class="status-ok">${esc(done)} (${esc(new Date().toLocaleTimeString())})</p>${recordRows(out)}`);
+      fill("out", `<p class="status-ok">${esc(done)} (${esc(stamp(Date.now()))})</p>${recordRows(out)}`);
       await refresh();
     } catch (error) {
       fill("out", problem(error));
@@ -47,12 +50,6 @@ function action(id, path, body, done, confirmWhat = null) {
 }
 
 async function main() {
-  const me = await whoami().catch(() => null);
-  if (!me) {
-    showSignIn(document.getElementById("status"));
-    for (const id of ["ready", "retention", "maintenance", "backup"]) fill(id, '<p class="muted">Sign in to see this.</p>');
-    return;
-  }
   applyRoleGates(document);
   action("retention-dry", "/ops/retention/run", { dryRun: true }, "Dry run finished: nothing was removed. What would go is listed below.");
   action("retention-run", "/ops/retention/run", { dryRun: false }, "Old records were archived and removed as the retention rules say.",
@@ -62,4 +59,4 @@ async function main() {
   await refresh();
 }
 
-void main();
+void startTool(main);

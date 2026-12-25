@@ -10,6 +10,8 @@ export interface NativeToolCapability {
   readonly polls?: true;
   /** Its result is only what it read from the workspace, so a different result means the workspace changed: the turn guards start its repeat count again (HL-28). */
   readonly readsWorkspace?: true;
+  /** It gives work to somebody else (a helper, a run of helpers, an outside agent), who does not know what a skill closed here: closed with any tool a skill closes (`toolsClosedWith`). */
+  readonly handsWorkOn?: true;
 }
 
 export const NATIVE_BUILTIN_CAPABILITIES: readonly NativeToolCapability[] = Object.freeze([
@@ -21,7 +23,11 @@ export const NATIVE_BUILTIN_CAPABILITIES: readonly NativeToolCapability[] = Obje
   { name: "ls", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "glob", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "grep", actionClass: "READ_ONLY", readsWorkspace: true },
+  // Reads in a folder outside the workspace that an owner opened for one agent. Defined only for that agent.
+  { name: "folder_read", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "tool_search", actionClass: "READ_ONLY" },
+  { name: "amc_look", actionClass: "READ_ONLY", readsWorkspace: true },
+  { name: "memory_search", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "session.spill_read", actionClass: "READ_ONLY" },
   // HL-21: describe and query retained output, under session.spill_read's gates.
   { name: "session.spill_inspect", actionClass: "READ_ONLY" },
@@ -53,8 +59,8 @@ export const NATIVE_BUILTIN_CAPABILITIES: readonly NativeToolCapability[] = Obje
   { name: "terminal_resize", actionClass: "WRITE_HIGH" },
   { name: "terminal_close", actionClass: "WRITE_HIGH" },
   // HP-26: an external ACP agent; each of its permission requests is put to a person as acp_delegate_permission.
-  { name: "acp_delegate", actionClass: "DATA_EXPORT" },
-  { name: "acp_delegate_permission", actionClass: "WRITE_HIGH" }
+  { name: "acp_delegate", actionClass: "DATA_EXPORT", handsWorkOn: true },
+  { name: "acp_delegate_permission", actionClass: "WRITE_HIGH", handsWorkOn: true }
 ].map(capability => Object.freeze(capability as NativeToolCapability)));
 
 /** Whether a built-in tool is polling-shaped (the turn guards do not count its repeats). */
@@ -69,11 +75,25 @@ export function readsWorkspaceNativeTool(name: string): boolean {
 
 /** These become executable only when a caller also supplies the delegation capability. */
 export const NATIVE_DELEGATION_CAPABILITIES: readonly NativeToolCapability[] = Object.freeze([
-  Object.freeze({ name: "delegate", actionClass: "READ_ONLY" as const }),
-  Object.freeze({ name: "workflow", actionClass: "READ_ONLY" as const }),
+  Object.freeze({ name: "delegate", actionClass: "READ_ONLY" as const, handsWorkOn: true as const }),
+  Object.freeze({ name: "workflow", actionClass: "READ_ONLY" as const, handsWorkOn: true as const }),
   // SH-ORCH-05: no weaker than `delegate`; each continuation is one more governed turn of a child `delegate` admitted.
-  Object.freeze({ name: "delegate_continue", actionClass: "READ_ONLY" as const })
+  Object.freeze({ name: "delegate_continue", actionClass: "READ_ONLY" as const, handsWorkOn: true as const })
 ]);
+
+/** A terminal takes the shell's commands under another name. A background job needs no line here: it runs through `bash`. */
+const SHELL_TERMINALS = ["terminal_open", "terminal_send"] as const;
+
+/**
+ * What a skill with these `disallowed-tools` closes: them, and the ways around them (S8). Work that is handed on reaches
+ * somebody who still has them: a helper composes its own toolset without the skill, an outside agent brings its own
+ * programs. The one list for `/name`, `skill.load`, the record and the page.
+ */
+export function toolsClosedWith(names: readonly string[]): readonly string[] {
+  if (names.length === 0) return [];
+  const handsOn = [...NATIVE_BUILTIN_CAPABILITIES, ...NATIVE_DELEGATION_CAPABILITIES].filter(capability => capability.handsWorkOn === true);
+  return [...new Set([...names, ...handsOn.map(capability => capability.name), ...(names.includes("bash") ? SHELL_TERMINALS : [])])];
+}
 
 function nativeToolMatchesCapability(tool: ToolDefinition, capability: NativeToolCapability): boolean {
   if (tool.name !== capability.name || tool.actionClass !== capability.actionClass) return false;

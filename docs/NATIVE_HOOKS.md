@@ -22,7 +22,7 @@ AMC's native loop runs operator-configured command hooks from `<workspace>/.amc/
 - For `PreToolUse`, `PostToolUse` and `PermissionRequest` the matcher is compared with the tool name. For the other events it is compared with: the source (`startup` or `resume`) for `SessionStart`, the reason (`shutdown`) for `SessionEnd`, the trigger (`automatic` or `overflow`) for `PreCompact` and `PostCompact`, the agent definition's name (empty for a child without one) for `SubagentStart` and `SubagentStop`, and `permission_prompt` for `Notification`. `UserPromptSubmit` and `Stop` ignore the matcher.
 - Matchers are exact AMC tool names (`fs.write`, `bash`, `skill.load`, `mcp_<server>_<hash>`), `|`-separated lists, or a trailing `*` prefix glob. Regular expressions are refused at load, so there is no pattern-matching surface. A Claude name such as `Write` loads but matches nothing; `hooks inspect` lists the built-in tools each matcher reaches and warns when a deny-capable matcher reaches none.
 - `timeout` is in seconds, 1 to 60 (default 10). At most 32 handlers, 64 KiB per file.
-- A handler can carry four optional notes: `why` (the reason it exists, 1 to 500 characters), `source` (where it came from, such as `AGENTS.md:14` or an incident, 1 to 200), `removeWhen` (when it can be removed, 1 to 200) and `reviewBy` (a `YYYY-MM-DD` day by which a person should look at it again). They change nothing a hook does. `hooks inspect` shows them, and `amc doctor` warns when a `reviewBy` date has passed in a file this machine trusts. Any other key is refused. Adding or editing a note changes the file's bytes, so accept the new trust value with `amc native-extension hooks trust --sha256 <value>`. An AMC build from before these notes refuses a file that uses them, and its deny-capable hooks then refuse every call, so add notes only after every machine that reads the file runs a build that knows them.
+- A handler can carry four optional notes: `why` (the reason it exists, 1 to 500 characters), `source` (where it came from, such as `AGENTS.md:14` or an incident, 1 to 200), `removeWhen` (when it can be removed, 1 to 200) and `reviewBy` (a `YYYY-MM-DD` day by which a person should look at it again). They change nothing a hook does. `hooks inspect` shows them, and `amc doctor` warns when a `reviewBy` date has passed in a file this machine trusts. Any other key is refused, except the word for a switch (see "Switch a hook off"). Adding or editing a note changes the file's bytes, so accept the new trust value with `amc native-extension hooks trust --sha256 <value>`. An AMC build from before these notes refuses a file that uses them, and its deny-capable hooks then refuse every call, so add notes only after every machine that reads the file runs a build that knows them.
 
 ## Trust: the file runs only after you accept its trust value on this machine
 
@@ -37,7 +37,50 @@ The command must use one of two forms:
 
 The trust value binds the hooks.json digest to the digest of every regular file under `.amc/hooks/`, including local imports. When the tree is empty the trust value is the hooks.json digest. Symlinks, hard links, special files and files over 4 MiB are refused. The tree may hold at most 256 files.
 
-**Review before you accept.** `hooks inspect` shows the handlers, each bound file and its digest, and the trust value. Before each spawn, AMC checks the bound tree again. If a file changed, the refusal names it and gives the new value to review and accept. The acceptance record under `$AMC_HOME/state/hooks-trusted/` helps new processes name a changed file. The trust value determines acceptance.
+**Review before you accept.** `hooks inspect` shows the handlers, each bound file and its digest, and the trust value. Before each spawn, AMC checks the bound tree again. If a file changed, the refusal names it and gives the new value to review and accept. The acceptance record under `$AMC_HOME/state/hooks-trusted/` helps new processes name a changed file. The trust value determines acceptance. In a folder that AMC set up, `hooks trust` and `hooks untrust` first write the signed row `HOOKS_DECIDED`. At a terminal AMC asks for the key when the vault is closed. When it stays closed, nothing changes.
+
+**On a page.** Open **Hooks** in the console, under **All tools**. Only an owner who signed in at this computer sees it. It says each hook as a sentence, such as "Before the AI writes a file, AMC runs guard.js. It may refuse.", and shows every bound file whole. After a change it shows the lines that are different.
+
+- **New hook** makes one without a file by hand. See "Make a hook by a form".
+- **Trust it** accepts exactly the version on the page. **Stop trusting it** takes the acceptance back; while the file is there, AMC then refuses every action of an AI in this folder. Both ask for your password and leave a signed row, `HOOKS_DECIDED`, with the fingerprint and the file names.
+- **Try it** runs one accepted hook with a made-up action and shows its answer, its time and what it wrote to its error output. The program really runs, with your rights. The row `HOOK_TRIED` is written before it starts.
+- A hook that listens to a name that no tool of AMC has says so on its card, in `/hooks` and after a try, with AMC's own name where Claude Code's stands. It does not count as one that works.
+- A sign that nobody can see, or that turns the direction of a line, stands in a program as its number, such as `[U+202E]`. When the files change while the page is open, the page says so on top.
+- Hooks that your organisation requires stand below with a lock. The page also says when nothing runs because nobody trusted the folder, or because your organisation switched the hooks of folders off.
+
+**In a chat on the page.** When a hook stops a step, the step says "A hook stopped it" and shows the words of the hook.
+
+**In the terminal chat.** `/hooks` says whether the hooks of the folder run, each hook as a sentence, and when a change counts. It decides nothing. **Read again** on the page reads the folder anew.
+
+**Make a hook by a form.** Press **New hook**. Two hooks are ready:
+
+- **Put each changed file in order** runs a program of yours on every file that an AI wrote with `fs.write`, `fs.edit` or `apply_patch`. AMC offers `gofmt`, `ruff`, `shfmt`, `clang-format` and `prettier` when it finds them on this computer, outside the folder. Nothing in the folder can make one of these load code: an AI could write such a file, and it would then run with your rights. Prettier takes the plain settings of your project (`.prettierrc`, its JSON and YAML forms, `package.json`, and `.editorconfig`). AMC reads them once, checks them and hands them over itself. An addition (plugin) that they name stays out. When they are a program, or say something for one folder only (`src/**`), the hook leaves the file as it is and says why. ESLint is missing because its settings are a program, and Black because its settings can move the store that it loads as Python objects.
+- **Keep the AI away from certain files** refuses an action that names one of your files or folders, such as `.env`, `*.pem` or `letters/private`. A name without a slash counts in every folder, one with a slash from the folder of the chat on. Upper and lower case count as the same. The names may hold the letters A to Z, digits, spaces and `. _ - @ + *`. For `bash`, `job_start` and the terminal tools the hook looks for the name in the command. It does not see what a command, a program or a search in a whole folder reaches without naming it.
+
+With **Pro** you can also make one of your own: the moment, the tools, the seconds, and a script for `sh`, Node.js or Python, or the whole path of a program outside the folder. AMC refuses a program that stands in the folder, and it warns that a program could take its settings from there.
+
+Before you type your password, the page shows exactly what AMC will write. After it, AMC writes the script, then `.amc/hooks.json`, and accepts exactly that version. The row is `HOOKS_DECIDED` with `madeBy: "form"`, the fingerprints and the file names. When something changed since you looked, nothing is written. A hooks file that somebody changed by hand has to be looked at first. When the folder has hooks that run and the new one brings a script, the chats that are open refuse every action until they start again, because AMC compares all files under `.amc/hooks/` before each step.
+
+**Take over hooks from Claude Code and Codex.** The button **Take over hooks** reads `~/.claude/settings.json`, `.claude/settings.json` and `.claude/settings.local.json` in the folder, and `hooks.json` of Codex in `~/.codex` and in the folder. It does not open `config.toml` of Codex. Each hook gets one of three words: it fits, it fits with a change, or it does not fit, with the reason. You tick the ones you want, read the exact files, and type your password. Then AMC copies the script into `.amc/hooks/`, puts the line into a small `sh` file beside it, writes `.amc/hooks.json` and trusts exactly this version. The files of the other program stay as they are, and nothing runs while AMC looks. The signed row is `HOOKS_IMPORTED`.
+
+- The line runs in the folder, as it does there, with `CLAUDE_PROJECT_DIR` set. Tools get their names in AMC: `Edit` becomes `fs.edit|apply_patch`, `Bash` becomes `bash|job_start`, and `mcp__github__.*` becomes `mcp_github_*`.
+- Such a hook has `"speaks": "claude-code"` or `"speaks": "codex"` in the file. It then gets the names that it knows (`Bash`, `file_path`, `old_string`) beside those of AMC, and AMC's own name of the tool in `amc_tool_name`. A hook of Claude Code runs once for each file of a patch, as `Edit` or `Write`, and one refusal refuses the whole patch. A hook of Codex gets every change of a file as `apply_patch`, with the patch in `command`. An AMC build from before this word refuses the file, and with it every action in the folder.
+- These do not fit: a hook that asks a web address or an AI or runs in the background, a pattern for tools such as `Edit.*`, a script that reads `transcript_path` or needs files beside it, a file with a key in it, and a line that AMC cannot read to the end.
+- A hook that starts a program out of the folder does not fit either, such as `npx prettier` or anything in `node_modules`: an AI could change that program, and it would run with your rights. The ready hook for changed files does the same with a program that stands outside. AMC sees what stands in the line and in the script. What a script starts in a roundabout way it cannot see, so read it before you say yes.
+- AMC refuses an action when a hook ends with a mistake, and when it answers with `updatedInput` or `additionalContext`.
+- **Take it back** sets the copies aside in `.amc/hooks-aside/` and restores the hooks file from before, as long as nobody changed the hooks since. The signed row is `HOOKS_IMPORT_UNDONE`.
+
+**Switch a hook off.** Each hook has a switch on the page, and **All hooks off for now** stands below them. In a terminal, `amc native-extension hooks off PreToolUse:1` switches one off and `hooks on PreToolUse:1` switches it on again. `hooks inspect` shows the event and the number; without a name both count for all hooks of the folder. Each way needs a person and leaves a signed row, `HOOKS_SWITCHED`, with the trust value before and after. AMC writes `"off": true` at the hook, or `"allOff": true` at the top of the file, and accepts the new version for you. The words stand in the file only while something is off.
+
+- Only a file that this machine trusts can be switched. Somebody who writes the word by hand gets a file that nobody trusts, and AMC refuses calls until a person accepts it.
+- A hook keeps its number, its text and its notes while it is off. It needs no program then, so you can also switch off one whose program is gone.
+- When a change counts: in the next chat. A chat on the page takes it when it goes on after a rest of 15 minutes, a chat in the terminal with the next question. A hook on `UserPromptSubmit` is read anew for every question, so it counts at once.
+- An AMC build from before the switch refuses a file with one of these words, and with it every action in the folder.
+- A hook that your organisation requires cannot be switched off here.
+
+For the comparison, AMC keeps a copy of the accepted texts in `$AMC_HOME/state/hooks-trusted/`, readable for your user only: up to 256 KiB for a file and 1 MiB in all. It leaves out files that usually hold keys and files with a key in them. The copy decides nothing. For a version that you accepted before AMC kept texts, the page names the changed files.
+
+`hooks trust` and `hooks untrust` refuse an AI agent's process, and so does the page. Its routes are `GET /api/v1/hooks`, `POST /api/v1/hooks/decision`, `POST /api/v1/hooks/switch`, `POST /api/v1/hooks/try`, `GET /api/v1/hooks/form`, `POST /api/v1/hooks/form` (shows what a form makes and writes nothing), `POST /api/v1/hooks/add`, `GET /api/v1/hooks/import` and `POST /api/v1/hooks/import/undo`.
 
 Each hook starts in a private temporary directory. For an interpreter, AMC verifies and copies the accepted bytes into that directory before starting the process. The input's `cwd` and `AMC_WORKSPACE` still identify the actual workspace. The child `PATH` contains only absolute directories outside the workspace. Hooks run with your rights. External executables and code a hook explicitly loads outside the copied tree are the operator's responsibility.
 ```text
@@ -69,7 +112,7 @@ The command exits 0 when every case passed, 1 when a case failed or reached no h
 JSON on stdin, with Claude Code's field names: `hook_event_name`, `session_id` (null before a session exists), `cwd`, and per event:
 
 - `PreToolUse`: `tool_name`, `tool_use_id`, `action_class`, `requested_mode`, `pre_approval` (true on the run before a person is asked, false on the run before the call runs), `tool_input` (the exact frozen arguments, so the guard decides on the bytes that run; not redacted), `tool_input_sha256`, `tool_input_bytes`. Arguments over 32 KiB are not sent: the call is denied unless the handler declares `"acceptTruncatedInput": true`, in which case it sees `tool_input: null` and `tool_input_truncated: true`.
-- `PostToolUse`: `tool_name`, `tool_use_id`, `turn`, `step`, `tool_response: { ok, output_sha256, output_bytes }`. The result text never crosses.
+- `PostToolUse`: `tool_name`, `tool_use_id`, `turn`, `step`, `tool_input` (as the call ran, up to 32 KiB; `null` with `tool_input_truncated: true` above that), `tool_response: { ok, output_sha256, output_bytes }`. The result text never crosses, and the input goes into no new record.
 - `UserPromptSubmit`: `prompt` (the line exactly as you typed it, `/deploy prod` included; for a multi-part prompt in a shared session, every text part joined by newlines; capped at 32 KiB with the same truncation rule), `prompt_sha256`, `prompt_bytes`, and `skill` (the resolved skill or command name, or null), so a hook can deny a command by name. The rendered skill text and media parts are not sent; `--audio-input` and `--steer` text on `agent-loop run` are not submitted to this hook.
 - `Stop`: `turn`.
 - `PermissionRequest`: the same tool fields as `PreToolUse` (the frozen arguments that will run, after any automatic type correction AMC recorded for the call), and `would_ask` (true when a person is about to be asked anyway).
@@ -80,7 +123,14 @@ JSON on stdin, with Claude Code's field names: `hook_event_name`, `session_id` (
 
 This widens the closed view executable-extension hooks get (metadata only) for `tool_input` and `prompt`. Both go to a local process you configured and accepted by digest.
 
-The process environment is `PATH`, `HOME`, `AMC_HOOK_EVENT` and `AMC_WORKSPACE`: no provider keys, no lease, no credentials.
+The process environment is `PATH`, `HOME`, `AMC_HOOK_EVENT`, `AMC_WORKSPACE`, `AMC_STARTED_BY_AI=1` and, for a call about files, `AMC_HOOK_FILES`: no provider keys, no lease, no credentials. With the last one an `amc` command in the hook does not count as typed by a person ([VAULT.md](VAULT.md)).
+
+For a call about files there is also `AMC_HOOK_FILES`: full paths, one on each line, because `sh` cannot read JSON.
+
+- Before the call (`PreToolUse`, `PermissionRequest`): every file that the call names, at the place that the tool would open, also one that is not there yet and both ends of a move. It is set for `fs.write`, `fs.edit` and `apply_patch`, and for `fs.read`, `ls`, `glob` and `grep` when they name a path. When it cannot hold a name, because of a line break or because there are too many (100 KB), AMC refuses the call. When the variable is missing, the call names no file or names one that AMC cannot place, such as one outside the folder.
+- After the call (`PostToolUse`): only what `fs.write`, `fs.edit` or `apply_patch` wrote. AMC looks again right before each hook and hands on usual files inside the folder, no links and no files with a second name. The row counts the ones it left out (`filesLeftOut`). After a call that failed, a dry run or another tool it is empty.
+
+A hook after a call may change these files, for example to format them. AMC then writes a signed row, `NATIVE_HOOK_CHANGED_FILES`. The paths and the fingerprints stand only in its encrypted part. Going back in the chat ([AGENT_LOOP_CONTINUITY.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/AGENT_LOOP_CONTINUITY.md)) takes such a file along, and leaves one alone that somebody else changed afterwards. The next change of the file by the AI is refused once, until it has read the file again.
 
 Answers, on a deny-capable event:
 
@@ -141,5 +191,5 @@ Each hook example has its script, a `hooks.json` fragment, a cases file for `amc
 - No `allow`, `updatedInput`, `additionalContext` or HTTP hooks: D55. `ask` only on `PermissionRequest`.
 - `PreCompact` cannot stop compaction, and `SessionStart` cannot add context: both are observe only here.
 - No `~/.amc/hooks.json` user file yet: home config is an unreviewed input unless the operator opts in, and the opt-in is not wired for hooks.
-- A `PostToolUse` handler sees the result digest, not its text; a hook that needs text reads the signed session with `amc` itself.
+- A `PostToolUse` handler sees the input of the call and the result digest, not the result's text; a hook that needs text reads the signed session with `amc` itself.
 - Hooks in plugin bundles are not loaded (deferred: they would run publisher code unconfined).

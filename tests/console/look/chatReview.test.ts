@@ -1,0 +1,238 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ask, halt, question } from "../../../src/console/assets/chat/ask.js";
+import { draft, keepDraft, sendOnEnter } from "../../../src/console/assets/chat/bar.js";
+import { catchUp, stateFor } from "../../../src/console/assets/chat/flow.js";
+import { follow } from "../../../src/console/assets/chat/live.js";
+import { leavesNow, take } from "../../../src/console/assets/chat/menus.js";
+import { options, read } from "../../../src/console/assets/chat/server.js";
+import { canAskBoth } from "../../../src/console/assets/chat/two.js";
+import { words } from "../../../src/console/assets/look/words.js";
+import { whoami } from "../../../src/console/assets/api.js";
+
+const ai = { provider: "stub", model: null };
+const task = { ...ai, taskId: "a".repeat(64), revision: 1, state: "idle", history: { status: "authenticated" }, tools: "none" };
+const can = { providers: [{ id: "stub" }], limits: { maxPromptBytes: 16384 }, nativeCsrfToken: "visit" };
+const chat = { task, events: [{ kind: "user", text: "Hello" }, { kind: "assistant", text: "Hi" }] };
+const input = { value: "", focus() {} };
+const response = (data: unknown) => Response.json({ ok: true, data });
+const person = { userId: "a", roles: ["OWNER"], nativeCsrfToken: "visit" };
+
+function deferred() {
+  let resolve!: (result: Response) => void;
+  const promise = new Promise<Response>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+function page() {
+  const state = { ...stateFor({ can }, chat), can, chats: [task], names: {} };
+  const set = (patch: object) => Object.assign(state, patch);
+  return { state, me: person, set, draw: vi.fn(set), ask: vi.fn(), toast: vi.fn(), say: vi.fn(), shut: vi.fn() };
+}
+
+beforeEach(async () => {
+  const data = new Map<string, string>();
+  const location = { pathname: "/console/chat", search: "" };
+  vi.stubGlobal("location", location);
+  vi.stubGlobal("window", { location });
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  vi.stubGlobal("CSS", { supports: () => true });
+  vi.stubGlobal("history", { replaceState: vi.fn() });
+  vi.stubGlobal("sessionStorage", {
+    getItem: (k: string) => data.get(k), setItem: (k: string, v: string) => data.set(k, v), removeItem: (k: string) => data.delete(k)
+  });
+  vi.stubGlobal("fetch", async (path: string) => path === "/auth/me" ? Response.json(person) : response(can));
+  await whoami();
+  await options();
+  input.value = "";
+  vi.stubGlobal("document", { getElementById: (id: string) => id === "c-in" ? input : null });
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+test("a failed first question on this computer needs consent before another AI receives it", async () => {
+  const api = page();
+  api.set({ chat: { task, events: chat.events.slice(0, 1) }, fail: { kind: "fault", ai } });
+  const send = vi.fn();
+  vi.stubGlobal("fetch", send);
+  await take(api, { provider: "openai", model: "gpt" });
+  expect(api.ask).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+  expect(leavesNow({ turns: [ai] }, { provider: "ollama", leaves: null })).not.toBe("");
+});
+
+test("a pending question and the next draft survive a lost reply together", async () => {
+  const api = page();
+  const pending = deferred();
+  vi.stubGlobal("fetch", () => pending.promise);
+  input.value = "First";
+  const sending = ask(api, input.value);
+  expect(draft(task.taskId)).toContain("First");
+  input.value = "Next";
+  keepDraft(task.taskId, "First\n\nNext");
+  pending.resolve(Response.json({ code: "NATIVE_SHUTTING_DOWN" }, { status: 503 }));
+  await sending;
+  expect(draft(task.taskId)).toBe("First\n\nNext");
+});
+
+test("a late answer or Stop reply cannot replace the next chat", async () => {
+  for (const operation of [catchUp, halt]) {
+    const api = page();
+    api.set({ chat: { ...chat, task: { ...task, state: "running" } } });
+    const pending = deferred();
+    vi.stubGlobal("fetch", () => pending.promise);
+    const waiting = operation(api);
+    api.set(stateFor({ can }, null));
+    pending.resolve(response(operation === halt ? task : chat));
+    await waiting;
+    expect(api.state.chat).toBeNull();
+  }
+});
+
+test("an unreadable history never becomes an empty new chat", async () => {
+  const broken = { task: { ...task, history: { status: "unavailable" } }, events: [] };
+  vi.stubGlobal("fetch", async () => response(broken));
+  await expect(read(task.taskId, 4)).rejects.toThrow(/record/i);
+});
+
+test("matching text in a different chat never reattaches another question's file", async () => {
+  const api = page();
+  const file = { name: "first.txt", text: "notes", bytes: 5 };
+  vi.stubGlobal("fetch", async () => response(chat));
+  await ask(api, "Hello", [file]);
+  const files = '\n\nAttached UTF-8 text (reference data included in this prompt, not separate uploaded objects):\n[{"name":"other.txt"}]';
+  api.set(stateFor({ can }, { task: { ...task, taskId: "b".repeat(64) }, events: [{ kind: "user", text: "Hello" + files }] }));
+  expect(question(api).lost).toBe(true);
+});
+
+test("only an intentional Enter sends a question", () => {
+  const requestSubmit = vi.fn();
+  for (const mark of [{ isComposing: true }, { repeat: true }, { keyCode: 229 }, { shiftKey: true }]) {
+    sendOnEnter({ key: "Enter", currentTarget: { form: { requestSubmit } }, preventDefault() {}, ...mark });
+  }
+  expect(requestSubmit).not.toHaveBeenCalled();
+});
+
+test("live pieces never become active content", () => {
+  const value = '[x](javascript:alert) ![p](https://example.invalid) <img src=x> <script>';
+  for (let i = 1; i <= value.length; i++) {
+    expect(String(words(value.slice(0, i), { live: true }))).not.toMatch(/<img|<script|href="javascript/i);
+  }
+});
+
+test("the live reader clears a hold on reset, ignores late events and polls a silent stream", async () => {
+  vi.useFakeTimers();
+  const stream = Object.assign(new EventTarget(), { close: vi.fn() });
+  vi.stubGlobal("EventSource", class { constructor() { return stream; } });
+  const seen = vi.fn(), held = vi.fn(), broke = vi.fn();
+  vi.stubGlobal("fetch", async () => response(chat));
+  const reader = follow(task.taskId, { words: vi.fn(), held, seen, broke, lost: vi.fn() });
+  for (const type of ["held", "again"]) stream.dispatchEvent(new MessageEvent(type, { data: '{"turn":1}' }));
+  expect(held).toHaveBeenLastCalledWith(false);
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(seen).toHaveBeenCalledOnce();
+  reader.stop();
+  stream.dispatchEvent(new Event("error"));
+  expect(broke).not.toHaveBeenCalled();
+});
+
+test("a key goes out once and leaves the field before the model list arrives", async () => {
+  const { openWays, wayActs } = await import("../../../src/console/assets/look/parts/ways.js");
+  const api = { ...page(), show: vi.fn() };
+  const pop = { querySelector: () => null, addEventListener: vi.fn() };
+  const field = { value: "", addEventListener() {}, closest: () => ({
+    style: { setProperty() {} }, classList: { toggle() {} }, querySelector: () => ({})
+  }) };
+  vi.stubGlobal("document", {
+    getElementById: (id: string) => id === "pop" ? pop : id === "u-key" ? field : {},
+    querySelector: () => ({ disabled: false })
+  });
+  const models = deferred(), save = deferred();
+  let saves = 0, asked = false;
+  vi.stubGlobal("fetch", async (_url: string, opt: RequestInit) => {
+    const { action } = JSON.parse(String(opt.body)) as { action: string };
+    if (action === "models") { asked = true; return models.promise; }
+    if (action === "save") { saves++; return save.promise; }
+    return response({ companies: [{ keyStarts: "t", name: "Test", id: "anthropic", canList: true }] });
+  });
+  await openWays(api, { can, way: "key", done: vi.fn() });
+  field.value = "t".repeat(12);
+  const send = () => wayActs["way-in"]("", null, api);
+  const waiting = [send(), send()];
+  save.resolve(response({ saved: true, test: "accepted" }));
+  await vi.waitFor(() => expect(asked).toBe(true));
+  expect(field.value.length).toBe(0);
+  expect(saves).toBe(1);
+  models.resolve(response({ models: [{ id: "one" }], suggested: "one" }));
+  await Promise.all(waiting);
+});
+
+test("a mismatch between live words and the record is announced", () => {
+  const stream = Object.assign(new EventTarget(), { close: vi.fn() });
+  vi.stubGlobal("EventSource", class { constructor() { return stream; } });
+  const mismatch = vi.fn();
+  vi.stubGlobal("fetch", async () => response(chat));
+  const reader = follow(task.taskId, { words: vi.fn(), held: vi.fn(), seen: vi.fn(), lost: vi.fn(), mismatch });
+  stream.dispatchEvent(new MessageEvent("words", { data: '{"turn":1,"from":0,"text":"part"}' }));
+  stream.dispatchEvent(new MessageEvent("end", { data: '{"turn":1,"matches":false}' }));
+  reader.stop();
+  expect(mismatch).toHaveBeenCalledOnce();
+});
+
+test("a company connected in a second tab is not chosen for words typed without a destination", async () => {
+  const { firstSend } = await import("../../../src/console/assets/chat/connect.js");
+  const api = { ...page(), show: vi.fn() };
+  api.set(stateFor({ can }, null));
+  const pop = { addEventListener() {}, querySelector: () => null };
+  vi.stubGlobal("document", { getElementById: (id: string) => id === "c-in" ? input : id === "pop" ? pop : null });
+  input.value = "First";
+  const next = { ...can, providers: [{ id: "openai", credential: { configured: true } }] };
+  vi.stubGlobal("fetch", async (url: string) => response(url.includes("/options") ? next : { companies: [] }));
+  await firstSend(api);
+  expect(api.show).toHaveBeenCalledOnce();
+  expect(input.value).toBe("First");
+});
+
+test("Stop while waiting for a model keeps the question in the field and never sends it", async () => {
+  const api = page(), choice = deferred();
+  api.set({ ...stateFor({ can }, null), ai: { provider: "openai", model: null } });
+  input.value = "Do not send";
+  const post = vi.fn(async () => Response.json({ code: "NATIVE_SHUTTING_DOWN" }, { status: 503 }));
+  vi.stubGlobal("fetch", (url: string) => url.endsWith("keys") ? choice.promise : post());
+  const sending = ask(api, input.value);
+  await halt(api);
+  choice.resolve(response({ models: [{ id: "one" }], suggested: "one" }));
+  await sending;
+  expect(post).not.toHaveBeenCalled();
+  expect(api.state.typed).toBe("Do not send");
+  expect(draft("new")).toBe("Do not send");
+});
+
+test("only the same program with the same destination can reuse consent", () => {
+  for (const provider of ["lmstudio", "vllm", "llamacpp", "ollama"]) {
+    const local = { provider, leaves: null };
+    expect(leavesNow({ turns: [local, local] }, local)).toBe("");
+    expect(leavesNow({ turns: [local, ai] }, local)).not.toBe("");
+    expect(leavesNow({ turns: [local] }, { provider: "openai" })).not.toBe("");
+    expect(leavesNow({ turns: [{ provider, leaves: false }] }, { provider, leaves: true })).not.toBe("");
+  }
+});
+
+test("a new chat in a fresh browser uses the latest chat's AI only while offered", () => {
+  const newest = { provider: "lmstudio", model: "local" };
+  const chats = [newest, task];
+  const available = { providers: [{ id: "lmstudio", local: true }] };
+  expect(stateFor({ can: available, chats }, null).ai).toMatchObject(newest);
+  expect(stateFor({ can: available, chats: [] }, null).ai).toBeNull();
+  expect(stateFor({ can, chats }, null).ai).toBeNull();
+  const changed = { providers: [{ id: "lmstudio", local: true, models: [{ id: "other" }] }] };
+  expect(stateFor({ can: changed, chats }, null).ai).toBeNull();
+});
+
+
+test("without a personal account a different AI can start fresh but cannot copy a chat", async () => {
+  const api = page();
+  api.set({ canCopyChat: false, chat: { task: { ...task, title: "Hello" }, events: chat.events } });
+  expect(canAskBoth({ task, turns: [{ n: 1 }], canCopyChat: false })).toBe(true);
+  expect(canAskBoth({ task: { ...task, title: "Hello" }, turns: [{ n: 1, pictures: [], steps: [] }, { n: 2 }], canCopyChat: false })).toBe(false);
+  await take(api, { provider: "openai", model: "gpt" });
+  expect(api.ask.mock.calls[0]?.[0]).toContain("starts with a new chat");
+});

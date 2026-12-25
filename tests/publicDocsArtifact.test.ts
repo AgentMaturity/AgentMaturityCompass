@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, w
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { runInNewContext } from "node:vm";
 import { afterAll, describe, expect, test } from "vitest";
 import { pnpmIntegrityFor } from "./helpers/pnpmLock.js";
 
@@ -61,14 +62,66 @@ afterAll(() => {
 }, 120_000);
 
 describe("public Docs Pages artifact", () => {
+  test("all guides have one menu entry and body search works before opening a guide", async () => {
+    const output = buildArtifact();
+    const requests: string[] = [];
+    const fetch = async (url: string) => {
+      requests.push(url);
+      return new Response(readFileSync(join(output, "docs", url)));
+    };
+    const api = runInNewContext(docsScript + `
+      ({ menu: PUBLIC_CATEGORIES.flatMap(c => c.docs), warm: preloadSearchIndex,
+        matches: term => searchIndex.filter(row => row.content.includes(term)).map(row => row.doc),
+        opened: () => Object.keys(docCache) })`, { fetch, crypto: globalThis.crypto, TextDecoder });
+    expect([...api.menu].sort()).toEqual(publicDocs);
+    await api.warm();
+    expect([...api.matches("revocation list signature")]).toContain("CONSOLE");
+    expect([...api.matches("watch tool calls")]).toContain("CONNECT");
+    expect(api.opened()).toHaveLength(0);
+    expect(requests).toEqual(["./content-manifest.json", "./content/search.json"]);
+    writeFileSync(join(output, "docs/content/search.json"), "{}");
+    await expect(runInNewContext(docsScript + "\npreloadSearchIndex()", { fetch, crypto: globalThis.crypto, TextDecoder })).rejects.toThrow(/integrity/);
+  }, 120000);
+
+  test("points source records to this build's revision, or names the file for an unversioned preview", () => {
+    const render = runInNewContext(docsScript + `
+      ((revision, href) => {
+        sourceRevision = revision;
+        const link = { href, dataset: {}, textContent: "Source", getAttribute: () => href,
+          replaceWith(...parts) { this.parts = parts.map(value => value.textContent || value); },
+          removeAttribute(name) { delete this[name]; }, setAttribute(name, value) { this[name] = value; } };
+        rewriteRenderedGuideLinks({ querySelectorAll: () => [link] }, "adapters/pi");
+        return link;
+      })`, { URL, document: { createElement: () => ({}) } });
+    const base = "https://github.com/AgentMaturity/AgentMaturityCompass/";
+    expect(render(revision, "./manifests/pi.json#schema").href)
+      .toBe(base + "blob/" + revision + "/docs/adapters/manifests/pi.json#schema");
+    expect(render(revision, "./manifests").href).toBe(base + "tree/" + revision + "/docs/adapters/manifests");
+    expect(render(revision, base + "blob/main/examples/frameworks/README.md#case").href)
+      .toBe(base + "blob/" + revision + "/examples/frameworks/README.md#case");
+    expect(render(revision, base + "blob/previous/examples/frameworks/README.md").href)
+      .toBe(base + "blob/previous/examples/frameworks/README.md");
+    expect(render(null, "./manifests/pi.json").parts.join("")).toBe("Source (local source file docs/adapters/manifests/pi.json)");
+    expect(render(revision, "./manifests/internal.json").href).toBeUndefined();
+    expect(render(revision, "./manifests/pi.json?other=1").href).toBeUndefined();
+  });
+
   test("uses only same-origin runtime inputs and a lockfile-pinned renderer", () => {
     const html = readFileSync(resolve(root, "website/docs/index.html"), "utf8");
     const script = readFileSync(resolve(root, "website/docs/docs.js"), "utf8");
     const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
 
 
+    expect(html).toContain('href="read/INDEX.html">AMC documentation</a>');
+    expect(html).toContain('href="read/RUNTIME_SDK.html">Runtime SDK</a>');
+    expect(html).toContain('href="read/START_HERE.html">Start with AMC</a>');
+    expect(html).toContain('href="read/FIRST_FIVE_MINUTES.html">Your first five minutes with AMC</a>');
+    expect([...html.matchAll(/<summary><h3>([^<]+) <span class="sidebar-count">/g)].map(m => m[1]))
+      .toEqual(["Start", "Chat", "Work in a folder", "Connect AIs and tools", "Give rules", "Build an agent", "Show an auditor", "Run AMC for a firm", "Everything else"]);
+    expect([...html.matchAll(/<a id="[^"]+" data-doc="([^"]+)"/g)].map(m => m[1]).sort()).toEqual(publicDocs);
+    expect(html).not.toMatch(/>\w+\.md — |<summary><h3>\d\d /);
     expect(html).toContain('src="vendor/marked.min.js"');
-    expect(html).toContain('src="docs.js?v=16"');
+    expect(html).toContain('src="docs.js?v=17"');
     expect(html).not.toContain("cdn.jsdelivr.net");
     expect(script).toContain("./content/");
     expect(script).toContain("./content-manifest.json");
@@ -137,6 +190,14 @@ describe("public Docs Pages artifact", () => {
     expect(existsSync(resolve(root, "website/docs/content"))).toBe(false);
     expect(existsSync(resolve(root, "website/docs/vendor"))).toBe(false);
 
+    const checked = spawnSync(process.execPath, ["scripts/check-website.mjs", first], { cwd: root, encoding: "utf8" });
+    expect(checked.status, checked.stderr).toBe(0);
+    expect(existsSync(resolve(first, "look/later.md"))).toBe(false);
+    const sitemap = readFileSync(resolve(first, "sitemap.xml"), "utf8");
+    for (const id of publicDocs) {
+      expect(sitemap).toContain("/docs/read/" + id + ".html</loc>");
+      expect(existsSync(resolve(first, "docs/read/" + id + ".html"))).toBe(true);
+    }
     const builtHtml = readFileSync(resolve(first, "docs/index.html"), "utf8");
     const builtScript = readFileSync(resolve(first, "docs/docs.js"), "utf8");
     expect(builtHtml).not.toContain("cdn.jsdelivr.net");
@@ -237,7 +298,7 @@ describe("public Docs Pages artifact", () => {
 
   test("keeps manifest-bound Docs assets network-first through the root service worker", () => {
     const worker = readFileSync(resolve(root, "website/sw.js"), "utf8");
-    expect(worker).toContain("const CACHE_NAME = 'amc-v12'");
+    expect(worker).toContain("const CACHE_NAME = 'amc-v13'");
     expect(worker).toContain("url.pathname === '/docs/content-manifest.json'");
     expect(worker).toContain("url.pathname.startsWith('/docs/content/')");
     expect(worker).toContain("url.pathname.startsWith('/docs/vendor/')");

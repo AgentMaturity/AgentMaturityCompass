@@ -1,0 +1,39 @@
+name: Studio accessibility
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  studio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm run build
+      - name: Install the development package and verify the first recorded action
+        run: node scripts/first-run-check.mjs
+      - name: Check local feedback, retries and offline score verification
+        run: >-
+          pnpm exec vitest run --maxWorkers=1 tests/a4/draftReview.test.ts
+          tests/verifier/browserBundle.test.ts tests/verifier/levelReplay.test.ts
+        env:
+          AMC_DRAFT_REVIEW_TEST: "1"
+          AMC_DRAFT_REVIEW_BROWSER: "1"
+          AMC_PUBLIC_TASK_BROWSER: "1"
+      - run: >-
+          pnpm exec vitest run --maxWorkers=1
+          tests/console/consoleAccessibility.test.ts tests/console/studioNavigation.test.ts
+          tests/selfReportSurfaces.test.ts tests/firstOwnerSetup.test.ts tests/ownerNotices.test.ts
+          tests/nativeQueueWords.test.ts tests/a4/trialBrowser.test.ts
+          tests/a4/adaptCatalogTerms.test.ts
+        env:
+          AMC_PUBLIC_TASK_BROWSER: "1"
+          AMC_REPEAT_BROWSER: "1"

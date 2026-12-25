@@ -246,7 +246,7 @@ describe("actual users config authoring under owner-bound config-signature", () 
     expect(answers.pop()).toEqual({ status: 409, body: { error: "KEY_REVOKED: the config-signature key was revoked", code: "KEY_REVOKED" } });
     expect(auth.respondUsersMutationError(request, new Error(secret), send)).toBe(false);
     expect(auth.respondUsersMutationError({ method: "POST", url: "/unrelated" }, new KeyProviderError("KEY_PROVIDER_UNAVAILABLE", "aws-kms", secret), send)).toBe(false);
-    for (const url of ["/users/add", "/users/revoke", "/users/roles?owned=true"]) {
+    for (const url of ["/users/add", "/users/revoke", "/users/roles?owned=true", "/users/password", "/users/notices/read"]) {
       expect(auth.respondUsersMutationError({ method: "POST", url }, new KeyProviderError("KEY_PROVIDER_UNAVAILABLE", "aws-kms", secret), send), url).toBe(true);
       expect(answers.pop()).toEqual({ status: 503, body: { error: "KEY_PROVIDER_UNAVAILABLE: user mutation signing refused", code: "KEY_PROVIDER_UNAVAILABLE" } });
     }

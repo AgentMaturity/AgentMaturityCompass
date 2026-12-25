@@ -53,7 +53,7 @@ export interface AdaptPermissionsFacts {
 /** The profile's station: the primary station, else the first carried station; null when neither is a station. */
 export function profileStation(answers: readonly A4Answer[]): Station | null {
   const primary = factTerm(factAnswer(answers, "primaryStation")?.value);
-  const station = primary ?? factList(factAnswer(answers, "stations")?.value)?.[0] ?? null;
+  const station = primary ?? factList(factAnswer(answers, "stations")?.value, "stations")?.[0] ?? null;
   return station !== null && isStation(station) ? station : null;
 }
 

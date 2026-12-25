@@ -7,8 +7,9 @@
  * settle rebuild in llmRuntime → (5) fails on the loop/retry reason; default maxProviderDelayMs below maxDelayMs → (1) fails.
  */
 import { rmSync } from "node:fs";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { acpRouteFor, type AcpStdioInit } from "../src/acp/acpStdioMain.js";
+import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
 import { decideRetry } from "../src/agent/requestRetry.js";
 import { nativeRouteFor } from "../src/cli-agent-options.js";
 import { classifyResponseFailure } from "../src/llm/adapter/responseFailure.js";
@@ -25,6 +26,32 @@ describe("SH-PROVIDERS-04 provider-driven retry delays", () => {
   const open: LoopHarness[] = [];
   afterEach(() => {
     for (const harness of open.splice(0)) { try { harness.finish(); } catch { /* closed */ } rmSync(harness.dir, { recursive: true, force: true }); }
+  });
+
+  test("Studio chats use the route wait and make a second request after silence", async () => {
+    const chat = { workspace: "/unused", agentId: "default", systemPrompt: "Hello", steeringTaskId: "a".repeat(64), model: "fixture" };
+    const company = acpRouteFor({ ...chat, providerId: "openai" });
+    expect(company).toMatchObject({ studioChat: true, connectTimeoutMs: 300_000, firstByteTimeoutMs: 300_000, streamIdleTimeoutMs: 300_000 });
+    const local = acpRouteFor({ ...chat, providerId: "lmstudio" });
+    expect(local).toMatchObject({ studioChat: true, connectTimeoutMs: 900_000, firstByteTimeoutMs: 900_000, streamIdleTimeoutMs: 900_000 });
+    expect(acpRouteFor({ ...chat, providerId: "lmstudio", steeringTaskId: undefined })).not.toHaveProperty("studioChat");
+    const registry = new AdapterRegistry();
+    if ("error" in local) throw new Error(local.error);
+    registry.register(local);
+    const { studioChat } = registry.pin({ providerId: "lmstudio", model: "fixture" });
+    const register = AdapterRegistry.prototype.register;
+    const spy = vi.spyOn(AdapterRegistry.prototype, "register").mockImplementation(function(this: AdapterRegistry, config) {
+      return register.call(this, { ...config, ...(studioChat ? { studioChat } : {}) });
+    });
+    try {
+      const silent = loopHarness({ scripts: [textStep("never")], retryRuntime: recordingRetryRuntime(),
+        transport: async () => { throw new LlmError("model stream first-byte timeout after 300000ms", "TIMEOUT"); } });
+      open.push(silent);
+      silent.driver.followup("hello");
+      await silent.driver.whenIdle();
+      silent.finish();
+      expect(silent.events().filter(e => e.event_type === "request/header")).toHaveLength(2);
+    } finally { spy.mockRestore(); }
   });
 
   test("(1) the provider ceiling defaults to 60 s, never below the local ceiling, and is validated", () => {

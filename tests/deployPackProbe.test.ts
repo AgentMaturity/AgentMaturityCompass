@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { governedTurnProbe } from "../scripts/deploy/governed-turn-probe.mjs";
 import { read, root } from "./helpers/deployPackFixtures.js";
 
@@ -37,24 +37,29 @@ afterEach(async () => {
 });
 
 const ok = () => ({ status: 200, body: { status: "OK" } });
+const newTask = () => ({ taskId: "task-00000001", sessionId: "session-probe", revision: 1,
+  agentId: "default", provider: "stub", tools: "none", maxSteps: 1, maxTokens: 64,
+  clientRequestId: "", lastClientRequestId: "" });
+const scope = { scope: "complete-ledger", unfinalizedSessions: [] };
 const csrf = "a".repeat(64);
 const authRoutes: Record<string, Handler> = {
   "/healthz": ok, "/readyz": ok,
   "/auth/login": () => ({ status: 200, body: { ok: true }, headers: { "set-cookie": "amc_session=s1; HttpOnly" } }),
-  "/auth/me": () => ({ status: 200, body: { nativeCsrfToken: csrf } })
+  "/auth/me": () => ({ status: 200, body: { nativeCsrfToken: csrf, roles: ["OPERATOR"] } })
 };
 const options: Handler = () => ({ status: 200, body: { ok: true, data: { agentId: "default", executionBlocked: false, providers: [{ id: "stub" }] } } });
 
-function governedServer(verification: string, seen: string[] = []): Record<string, Handler> {
+function governedServer(verification: string, seen: string[] = [], submitted = newTask()): Record<string, Handler> {
   return {
     ...authRoutes,
     "/api/v1/native-tasks/options": options,
     "/api/v1/native-tasks": (req, body) => {
       seen.push(`${req.headers["x-amc-native-intent"]}|${req.headers["x-amc-native-csrf"]}|${req.headers.cookie}|${body.provider}|${body.tools}`);
-      return { status: 202, body: { ok: true, data: { taskId: "task-00000001" } } };
+      submitted.clientRequestId = submitted.lastClientRequestId = body.clientRequestId;
+      return { status: 202, body: { ok: true, data: { ...submitted } } };
     },
-    "/api/v1/native-tasks/task-00000001": () => ({ status: 200, body: { ok: true, data: { task: { state: "idle", revision: 1 } } } }),
-    "/api/v1/native-tasks/task-00000001/verify": (_req, body) => ({ status: 200, body: { ok: true, data: { state: "closed", revision: body.expectedRevision, verification,
+    "/api/v1/native-tasks/task-00000001": () => ({ status: 200, body: { ok: true, data: { task: { ...submitted, state: "idle" } } } }),
+    "/api/v1/native-tasks/task-00000001/verify": (_req, body) => ({ status: 200, body: { ok: true, data: { ...submitted, state: "closed", revision: body.expectedRevision, verification,
       verificationScope: verification === "anchored-prefix" ? { scope: "verified-prefix", unfinalizedSessions: ["gw-1"] }
         : verification === "externally-anchored" ? { scope: "complete-ledger", unfinalizedSessions: [] } : null } } })
   };
@@ -87,7 +92,107 @@ describe("governed-turn probe", () => {
     expect(result.status).toBe("verified");
     expect(result.steps.map((s: { id: string; status: string }) => `${s.id}=${s.status}`)).toEqual(
       ["healthz", "readyz", "login", "csrf", "options", "submit", "turn", "verify"].map((id) => `${id}=passed`));
+    expect(result).toMatchObject({ sessionId: "session-probe", taskId: "task-00000001" });
     expect(seen).toEqual([`task-workspace-v1|${csrf}|amc_session=s1|stub|none`]);
+  });
+
+  it.each([
+    ["advancing ledger", "verified", 2],
+    ["kept moving", "failed", 3],
+    ["different session", "failed", 1],
+    ["different revision", "failed", 1],
+    ["first revision changed", "failed", 1],
+    ["other failure", "failed", 1],
+    ["signature and advancement", "failed", 1],
+    ["refresh unavailable", "failed", 1]
+  ] as const)("refreshes only the same closed turn after a stale verification (%s)", async (mode, status, count) => {
+    const seen: string[] = [], revisions: number[] = [];
+    const submitted = newTask();
+    const routes = governedServer("externally-anchored", seen, submitted);
+    const path = "/api/v1/native-tasks/task-00000001";
+    const stale = "Recorded history changed during verification. Refresh and explicitly verify the current snapshot; the earlier verdict is not current.";
+    const error = mode === "signature and advancement" ? "Bad signature. " + stale : mode === "other failure" ? "Bad signature." : stale;
+    const closed = () => ({ ...submitted, revision: mode === "first revision changed" ? 2 : 1, state: "closed", verification: "failed", error });
+    const poll = routes[path]!;
+    routes[path] = (req, body) => {
+      if (!revisions.length) return poll(req, body);
+      if (mode === "refresh unavailable") return { status: 503 };
+      const task = { ...closed(), sessionId: mode === "different session" ? "elsewhere" : submitted.sessionId,
+        revision: mode === "different revision" ? 4 : closed().revision };
+      return { status: 200, body: { ok: true, data: { task } } };
+    };
+    routes[path + "/verify"] = (_req, body) => {
+      revisions.push(body.expectedRevision);
+      const data = revisions.length > 1 && mode !== "kept moving" ? { ...closed(), error: null, verification: "externally-anchored", verificationScope: scope } : closed();
+      return { status: 200, body: { ok: true, data } };
+    };
+    const result = await governedTurnProbe({ baseUrl: await stub(routes), username: "u", password: "p", timeoutMs: 5_000, pollMs: 5 });
+    expect(result.status).toBe(status);
+    expect(seen).toHaveLength(1);
+    expect(revisions).toEqual([1, 1, 1].slice(0, count));
+    if (count > 1) expect(result.verificationAttempts).toBe(count);
+  });
+
+  it.each([
+    { clientRequestId: "earlier-client" }, { lastClientRequestId: "next-client" }, { revision: 2 }, { agentId: "other-agent" },
+    { provider: "other" }, { tools: "all" }, { maxSteps: 2 }, { maxTokens: 512 }
+  ])("refuses an unrelated 202 even if the rest of the server agrees with it %j", async change => {
+    const task = newTask(), routes = governedServer("externally-anchored", [], task);
+    const path = "/api/v1/native-tasks", start = routes[path]!;
+    routes[path] = (req, body) => {
+      const reply = start(req, body);
+      Object.assign(task, change);
+      return { status: reply.status, body: { ok: true, data: task } };
+    };
+    const result = await governedTurnProbe({ baseUrl: await stub(routes), username: "u", password: "p", timeoutMs: 5000 });
+    expect(result.status).toBe("failed");
+    expect(result.failedStep).toBe("submit");
+    expect(result.verificationAttempts).toBe(0);
+  });
+
+  it("does not submit against a different agent", async () => {
+    const seen: string[] = [];
+    const baseUrl = await stub(governedServer("externally-anchored", seen));
+    const result = await governedTurnProbe({ baseUrl, username: "u", password: "p", agentId: "requested", timeoutMs: 5000 });
+    expect(result.failedStep).toBe("options");
+    expect(seen).toHaveLength(0);
+  });
+
+  it.each([
+    { clientRequestId: "earlier-client" }, { lastClientRequestId: "next-client" }, { agentId: "another-agent" },
+    { provider: "other" }, { tools: "all" }, { maxSteps: 2 }, { maxTokens: 512 },
+    { taskId: "other" }, { sessionId: "other" }, { revision: 2 }, { state: "released" },
+    { verificationScope: null }, { verificationScope: { scope: "complete-ledger", unfinalizedSessions: ["gw-1"] } },
+    { verification: "anchored-prefix", verificationScope: { scope: "verified-prefix", unfinalizedSessions: [] } },
+    { verification: "anchored-prefix", verificationScope: { scope: "verified-prefix", unfinalizedSessions: ["session-probe"] } }
+  ])("refuses a changed task or inconsistent verification scope on the first response %j", async change => {
+    const path = "/api/v1/native-tasks/task-00000001/verify";
+    const routes = governedServer("externally-anchored"), verify = routes[path]!;
+    routes[path] = (req, body) => {
+      const reply = verify(req, body);
+      Object.assign((reply.body as { data: object }).data, change);
+      return reply;
+    };
+    const result = await governedTurnProbe({ baseUrl: await stub(routes), username: "u", password: "p", timeoutMs: 5000 });
+    expect(result.status).toBe("failed");
+    expect(result.failedStep).toBe("verify");
+  });
+
+  it("cannot pass a verification returned after the deadline", async () => {
+    const baseUrl = await stub(governedServer("externally-anchored"));
+    let offset = 0;
+    const now = Date.now;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + offset);
+    try {
+      const fetchImpl: typeof fetch = async (url, init) => {
+        const reply = await fetch(url, init);
+        if (String(url).includes("/verify?")) offset = 6_000;
+        return reply;
+      };
+      const result = await governedTurnProbe({ baseUrl, username: "u", password: "p", fetchImpl, timeoutMs: 5000 });
+      expect(result.status).toBe("failed");
+      expect(result.failedStep).toBe("verify");
+    } finally { clock.mockRestore(); }
   });
 
   it("reports an anchored verified prefix as its own status, never as verified, and records what it covers", async () => {
@@ -145,6 +250,17 @@ describe("governed-turn probe", () => {
     expect(JSON.parse(cli.stdout).status).toBe("verified");
   });
 
+  it("requires only the operator role and never submits a task with an owner session", async () => {
+    for (const roles of [["OWNER"], ["OPERATOR", "OWNER"], ["VIEWER"], []]) {
+      const seen: string[] = [];
+      const base = await stub({ ...governedServer("externally-anchored", seen),
+        "/auth/me": () => ({ status: 200, body: { nativeCsrfToken: csrf, roles } }) });
+      const result = await governedTurnProbe({ baseUrl: base, username: "u", password: "p", timeoutMs: 5000, pollMs: 10 });
+      expect(result.status).toBe("failed");
+      expect(seen).toEqual([]);
+    }
+  });
+
   it("fails when Studio's verification verdict is not a verified scope", async () => {
     // "workspace-key-consistency" is unanchored: since P0-51 an unpinned key never verifies.
     for (const verdict of ["failed", "not-verified", "workspace-key-consistency"]) {
@@ -158,6 +274,8 @@ describe("governed-turn probe", () => {
   it("the Helm test pod ships a byte-identical copy and the compose verify profile mounts the script and is admitted", () => {
     expect(read("deploy/helm/amc/files/governed-turn-probe.mjs")).toBe(read("scripts/deploy/governed-turn-probe.mjs"));
     const hook = read("deploy/helm/amc/templates/tests/governed-turn.yaml");
+    expect(hook).not.toMatch(/owner(?:Username|Password)Secret|amc_owner_/);
+    expect(hook).toContain("amc_probe_password");
     expect(hook.match(/helm\.sh\/hook: test/g)).toHaveLength(2);
     expect(hook).toContain('.Files.Get "files/governed-turn-probe.mjs"');
     expect(hook).toContain('command: ["node", "/probe/governed-turn-probe.mjs"]');
@@ -167,6 +285,9 @@ describe("governed-turn probe", () => {
     expect(read("deploy/helm/amc/templates/networkpolicy.yaml")).toContain("app.kubernetes.io/component: governed-turn-test");
     const compose = read("docker/docker-compose.yml");
     expect(compose).toMatch(/amc-verify:\n\s+profiles: \["verify"\]/);
+    const profile = compose.split("  amc-verify:")[1]!.split("\nvolumes:")[0]!;
+    expect(profile).not.toContain("amc_owner_");
+    expect(profile).toContain("amc_probe_password");
     expect(compose).toContain("../scripts/deploy/governed-turn-probe.mjs:/probe/governed-turn-probe.mjs:ro");
     // Studio admits native requests only from hosts in AMC_CORS_ALLOWED_ORIGINS plus the bind host.
     const verifyBaseUrl = /amc-verify:[\s\S]*?- --base-url\n\s+- (\S+)\n/.exec(compose)?.[1];

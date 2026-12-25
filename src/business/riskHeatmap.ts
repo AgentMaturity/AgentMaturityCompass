@@ -1,3 +1,4 @@
+import { markdownTableText } from "../utils/markdownTableText.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -454,7 +455,7 @@ export function buildRiskHeatmap(input: RiskHeatmapInput): RiskHeatmapResult {
 }
 
 function escapeMarkdown(value: string): string {
-  return value.replace(/\|/g, "\\|");
+  return markdownTableText(value);
 }
 
 function describeBand(band: RiskHeatmapBand, currency?: string): string {

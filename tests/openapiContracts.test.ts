@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
+import { Ajv } from "ajv";
 
 import {
   generateFullOpenApiSpec,
@@ -13,6 +14,60 @@ import {
 } from "../src/studio/openapi.js";
 
 describe("full OpenAPI contract", () => {
+  test("allowed AIs require sign-in and the owner mutation headers", () => {
+    const path = generateFullOpenApiSpec().paths["/api/v1/policy/allowed-ais"]!;
+    for (const method of [path.get, path.post]) expect(method).toMatchObject({ security: [{ sessionCookie: [] }] });
+    for (const name of ["x-amc-native-intent", "x-amc-native-csrf", "Origin"])
+      expect(path.post).toMatchObject({ parameters: expect.arrayContaining([expect.objectContaining({ name, required: true })]) });
+  });
+  test("personal program chats take only a local session and require native mutation headers", () => {
+    const { paths } = generateFullOpenApiSpec();
+    const programs = Object.entries(paths).filter(([path]) => path.startsWith("/api/v1/program-chats"));
+    expect(programs).toHaveLength(11);
+    for (const [,methods] of programs) {
+      for (const operation of Object.values(methods)) expect(operation).toMatchObject({security:[{sessionCookie:[]}]});
+      if (methods.post) for (const name of ["x-amc-native-intent","x-amc-native-csrf","Origin"])
+        expect(methods.post).toMatchObject({ parameters:expect.arrayContaining([expect.objectContaining({name,in:"header",required:true})]) });
+    }
+  });
+  test("only signed-in people can review and download complete case files", () => {
+    const { paths } = generateFullOpenApiSpec();
+    for (const [path, verb, roles] of [
+      ["/audit/binder/preview", "post", ["OWNER"]],
+      ["/audit/binder/export", "post", ["OWNER"]],
+      ["/audit/binder/reviews/{approvalRequestId}", "get", ["APPROVER", "AUDITOR", "OWNER"]],
+      ["/audit/binders/{binderId}/file", "get", ["AUDITOR", "OWNER"]]
+    ] as const) {
+      expect(paths[path]?.[verb]).toMatchObject({ "x-amc-roles": roles, security: [{ sessionCookie: [] }] });
+    }
+    expect(paths["/audit/binders/{binderId}/file"]?.get).toHaveProperty(
+      ["responses", "200", "content", "application/gzip", "schema", "format"], "binary");
+    expect(paths["/audit/binders/{binderId}/verify"]?.get).toHaveProperty(
+      ["responses", "422", "content", "application/json", "schema", "properties", "ownKey", "type"], "boolean");
+  });
+
+  test("all OpenAPI documents use the package version and local Studio server port", async () => {
+    const { generateBridgeOpenApiSpec } = await import("../src/setup/integrationScaffold.js");
+    const { resolveListenPolicy } = await import("../src/studio/listenPolicy.js");
+    const { apiPort } = resolveListenPolicy({ env: {}, hostMode: false });
+    const version = JSON.parse(readFileSync("package.json", "utf8")).version;
+    const source = readFileSync("website/openapi.yaml", "utf8");
+    const published = YAML.parse(source);
+    expect([generateBridgeOpenApiSpec(), generateFullOpenApiSpec(), published].map(doc => doc.info.version))
+      .toEqual([version, version, version]);
+    expect(published.servers[0].url).toBe("http://localhost:" + apiPort + "/api");
+    const ports: number[] = [];
+    JSON.stringify(published, (key, value) => {
+      if (key === "servers" && Array.isArray(value)) for (const { url } of value) {
+        const local = /^http:\/\/(?:localhost|127\.0\.0\.1):(\d+)/.exec(url);
+        if (local) ports.push(Number(local[1]));
+      }
+      return value;
+    });
+    expect(ports.length).toBeGreaterThan(1);
+    expect(new Set(ports)).toEqual(new Set([apiPort]));
+  });
+
   // Nothing else runs the publisher, so a broken marker pair left the document stale for days.
   test("website/openapi.yaml is exactly what the native and A4 publisher writes from the build", () => {
     const run = spawnSync(process.execPath, ["scripts/update-native-task-openapi.mjs", "--check"], { encoding: "utf8" });
@@ -20,14 +75,86 @@ describe("full OpenAPI contract", () => {
     expect(run.status).toBe(0);
   });
 
+  test("host probes describe public summaries and the event stream needs a host session", () => {
+    const spec = YAML.parse(readFileSync(new URL("../website/openapi.yaml", import.meta.url), "utf8"));
+    const paths = spec.paths;
+    for (const name of ["healthz", "readyz", "events"]) {
+      const op = paths["/host/" + name]?.get;
+      expect(op?.servers[0].url).toBe("https://{workspaceHost}");
+      expect(op.security.some((rule: object) => !Object.keys(rule).length) || !op.security.length).toBe(name !== "events");
+    }
+    expect(paths["/host/readyz"].get.responses["503"].description).toContain("workspace");
+    expect(paths["/host/events"].get.security).toEqual([{ hostIdentity: [] }, { legacyHostSession: [] }]);
+    expect(paths["/host/events"].get.responses["200"].content["text/event-stream"]).toBeDefined();
+  });
+
+  test("practice registration and attaching a plan describe the exact owner requests", () => {
+    const site = YAML.parse(readFileSync(new URL("../website/openapi.yaml", import.meta.url), "utf8"));
+    const id = "a0fbbf1b-d153-41da-bfcc-769222cc278e";
+    const ajv = new Ajv({ strict: true, formats: { uuid: /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i } });
+    for (const [spec, root, session] of [[site, "/v1/a4", "amcSessionCookie"], [generateFullOpenApiSpec(), "/api/v1/a4", "sessionCookie"]] as const) {
+      const writes = Object.keys(spec.paths).filter(path => path.startsWith(root + "/") && spec.paths[path].post);
+      expect(writes.length).toBeGreaterThan(50);
+      for (const path of writes) {
+        const op = spec.paths[path].post;
+        expect(op.security, path).toEqual([{ [session]: [] }]);
+        expect(op.parameters.filter((p: { in: string; required: boolean }) => p.in === "header" && p.required)
+          .map((p: { name: string }) => p.name).sort(), path).toEqual(["Origin", "x-amc-native-csrf", "x-amc-native-intent"]);
+      }
+      const practice = spec.paths[root + "/connections/practice"]?.post;
+      const attach = spec.paths[root + "/projects/{projectId}/mechanic/attach"]?.post;
+      for (const [op, schema] of [[practice, "A4PracticeConnection"], [attach, "A4MechanicAttach"]]) {
+        expect(op?.security).toEqual([{ [session]: [] }]);
+        expect(op.requestBody.content["application/json"].schema.$ref).toBe("#/components/schemas/" + schema);
+        expect(op.parameters.some((p: { name: string; required: boolean }) => p.name === "x-amc-native-intent" && p.required)).toBe(true);
+      }
+      const accepts = ajv.compile(spec.components.schemas.A4PracticeConnection);
+      const selection = { agentId: "example", model: "model-id" };
+      for (const request of [{ action: "choices" }, { action: "inspect", targetId: id },
+        { action: "review", ...selection }, { action: "register", ...selection, digest: "a".repeat(64) },
+        { action: "run", targetId: id, clientRequestId: id }, { action: "revoke", targetId: id }]) {
+        expect(accepts(request)).toBe(true);
+        expect(accepts({ ...request, password: "never-accepted" })).toBe(false);
+      }
+      expect(accepts({ action: "register", ...selection })).toBe(false);
+      expect(accepts({ action: "run", targetId: id })).toBe(false);
+      expect(accepts({ action: "revoke", targetId: "bad" })).toBe(false);
+      const validPlan = ajv.compile(spec.components.schemas.A4MechanicAttach);
+      expect(validPlan({ planId: "mplan_1", expectedHeadSeq: 5, clientRequestId: id })).toBe(true);
+      expect(validPlan({ planId: "mplan_1", clientRequestId: id })).toBe(false);
+      expect(attach.responses["201"].content["application/json"].schema.$ref).toBe("#/components/schemas/A4MechanicAttached");
+      expect(attach.responses["200"].content["application/json"].schema.$ref).toBe("#/components/schemas/A4MutationResponse");
+    }
+  });
+
+  test("the guided run summary documents only session access and its actual signed response", () => {
+    const spec = YAML.parse(readFileSync(new URL("../website/openapi.yaml", import.meta.url), "utf8"));
+    const trial = spec.paths["/v1/a4/projects/{projectId}/trial/manifest"].post;
+    expect(trial.security).toEqual([{ amcSessionCookie: [] }]);
+    for (const name of ["x-amc-native-intent", "x-amc-native-csrf", "Origin"])
+      expect(trial.parameters).toContainEqual(expect.objectContaining({ name, in: "header", required: true }));
+    expect(trial.responses["200"].content["application/json"].schema.$ref).toBe("#/components/schemas/A4SignedTrial");
+    expect(spec.components.schemas.A4SignedTrial.properties.data.required).toEqual(["manifest", "keyFingerprint", "runCode"]);
+  });
+
   test("publishes native routes with the public server prefix, declared auth and OpenAPI 3.0 schemas", () => {
     const spec = YAML.parse(readFileSync(new URL("../website/openapi.yaml", import.meta.url), "utf8"));
     expect(spec.openapi).toBe("3.0.3");
     const endpoints = Object.entries(spec.paths).filter(([path]) => path.includes("native-tasks"));
     expect(endpoints.map(([path]) => path).sort()).toEqual([
-      "/v1/native-tasks", "/v1/native-tasks/options", "/v1/native-tasks/{taskId}",
-      ...["archive", "cancel", "fork", "release", "resume", "steer", "turn", "verify"].map(action => `/v1/native-tasks/{taskId}/${action}`)
+      "/v1/native-tasks", "/v1/native-tasks/files", "/v1/native-tasks/open-page", "/v1/native-tasks/options", "/v1/native-tasks/{taskId}",
+      ...["archive", "background", "background/stop", "cancel", "draft", "fork", "go-past", "helpers", "helpers/{helperId}", "helpers/{helperId}/stop", "live", "memory", "shorten", "next", "output", "release", "resume", "steer", "timeline", "title", "turn", "verify"].map(action => `/v1/native-tasks/{taskId}/${action}`)
     ].sort());
+    expect(Object.keys(spec.paths["/v1/native-tasks/{taskId}/background"])).toEqual(["get"]);
+    expect(Object.keys(spec.paths["/v1/native-tasks/{taskId}/background/stop"])).toEqual(["post"]);
+    expect(Object.keys(spec.paths["/v1/native-tasks/{taskId}/timeline"])).toEqual(["get"]);
+    expect(Object.keys(spec.paths["/v1/native-tasks/{taskId}/live"])).toEqual(["get"]);
+    expect(Object.keys(spec.paths["/v1/native-tasks/{taskId}/live"].get.responses["200"].content)).toEqual(["text/event-stream"]);
+    expect(spec.components.schemas.NativeTaskTurn.properties.expectedRevision.maximum).toBe(1_000);
+    expect(spec.components.schemas.NativeTaskTitle.properties.title.description).toContain("at most 80 visible characters");
+    expect(spec.components.schemas.NativeTaskFork.anyOf[0]).toEqual({ required: ["words"] });
+    expect(spec.components.schemas.NativeTaskStart.properties.maxTokens.maximum).toBe(64_000);
+    expect(spec.components.schemas.NativeTaskTimelineResponse.properties.data.properties.events.maxItems).toBe(256);
     expect(spec.paths["/v1/native-tasks"].get.parameters).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: "includeArchived", in: "query", schema: { type: "boolean", default: false } })
     ]));
@@ -36,11 +163,11 @@ describe("full OpenAPI contract", () => {
       expect(path.startsWith("/v1/native-tasks")).toBe(true);
       for (const server of spec.servers) {
         const base = server.url.replace("{host}", "amc.example.com");
-        const concretePath = path.replace("{taskId}", "a".repeat(64));
+        const concretePath = path.replace("{taskId}", "a".repeat(64)).replace("{helperId}", "helper-1");
         expect(new URL(base + concretePath).pathname).toBe("/api" + concretePath);
       }
       for (const operation of Object.values(methods as Record<string, any>)) {
-        expect(operation.security).toEqual([{ amcAdminToken: [] }, { amcSessionCookie: [] }]);
+        expect(operation.security).toEqual(/\/(draft|files|next|open-page)$/.test(path) ? [{ amcSessionCookie: [] }] : [{ amcAdminToken: [] }, { amcSessionCookie: [] }]);
         for (const scheme of operation.security.flatMap((requirement: object) => Object.keys(requirement))) {
           expect(spec.components.securitySchemes).toHaveProperty(scheme);
         }
@@ -84,6 +211,21 @@ describe("full OpenAPI contract", () => {
       }
     }
   });
+  test("limits chat drafts, AI suggestions and the clinic to personal sessions", () => {
+    const spec = generateFullOpenApiSpec(), base = "/api/v1/a4/examples";
+    for (const path of ["/api/v1/native-tasks/files", "/api/v1/native-tasks/{taskId}/draft", "/api/v1/native-tasks/{taskId}/next", "/api/v1/native-tasks/open-page", base, base + "/{id}",
+      base + "/{id}/continue", base + "/{id}/approvals/requests/{requestId}/view", base + "/{id}/approvals/requests/{requestId}/decide", base + "/{id}/file"]) {
+      expect(spec.paths[path], path).toBeDefined();
+      for (const op of Object.values(spec.paths[path]!)) expect(op).toMatchObject({ security: [{ sessionCookie: [] }] });
+    }
+    for (const path of ["output", "background", "background/stop"]) {
+      const route = spec.paths[`/api/v1/native-tasks/{taskId}/${path}`];
+      expect(route?.[path.endsWith("/stop") ? "post" : "get"]).toMatchObject({ security: [{ adminToken: [] }, { sessionCookie: [] }] });
+    }
+    expect(spec.components.schemas.A4CreateProject).toMatchObject({ properties: { fromChat: {
+      additionalProperties: false, required: ["taskId", "revision", "answerSha256"]
+    } } });
+  });
   test("documents C20 steering inputs and the signed request receipt in Studio", () => {
     const spec = generateFullOpenApiSpec();
     expect(spec.paths["/api/v1/native-tasks/{taskId}/steer"]?.post).toMatchObject({
@@ -118,6 +260,30 @@ describe("full OpenAPI contract", () => {
     expect(documented).toBeGreaterThanOrEqual(51);
   });
 
+  test("Studio and the downloadable contract offer only the single agent a run checks", () => {
+    const spec = generateFullOpenApiSpec();
+    const site = YAML.parse(readFileSync(new URL("../website/openapi.yaml", import.meta.url), "utf8"));
+    const expected = spec.components.schemas.AssuranceRunRequest;
+    expect(expected).toMatchObject({ properties: { scope: { enum: ["agent"], default: "agent" }, windowDays: { type: "integer", minimum: 1 } } });
+    const valid = new Ajv({ strict: false }).compile(expected!);
+    expect(valid({ scopeType: "NODE" })).toBe(false);
+    expect(valid({ scopeId: "missing/agent" })).toBe(false);
+    expect(valid({ scopeType: "AGENT", scopeId: "pilot" })).toBe(true);
+    for (const path of ["/assurance/run", "/v1/assurance"]) {
+      expect(site.paths[path].post.requestBody.content["application/json"].schema, path).toEqual(expected);
+    }
+  });
+
+  test("describes stop history, attributed reviews, signed-in lifts and selected assurance runs", () => {
+    const { paths } = generateFullOpenApiSpec();
+    expect(paths["/api/v1/runtime/kill-switch"]?.get).toMatchObject({ parameters: [{ name: "ended" }] });
+    expect(JSON.stringify(paths["/api/v1/incidents/{id}"]?.get)).toContain("rejectedReviews");
+    expect(paths["/api/v1/incidents/{id}"]?.patch).toHaveProperty("responses.409");
+    expect(paths["/api/v1/fleet/freeze/lift"]?.post).toMatchObject({ security: [{ sessionCookie: [] }] });
+    for (const path of ["/assurance/runs", "/assurance/runs/{runId}"])
+      expect(paths[path]?.get).toMatchObject({ parameters: expect.arrayContaining([expect.objectContaining({ name: "agentId" })]) });
+  });
+
   test("includes studio + bridge + gateway endpoints", () => {
     const spec = generateFullOpenApiSpec();
 
@@ -126,7 +292,25 @@ describe("full OpenAPI contract", () => {
     expect(spec.paths).toHaveProperty("/bridge/openai/v1/chat/completions"); // bridge
     expect(spec.paths).toHaveProperty("/api/readyz"); // studio
     expect(spec.paths).toHaveProperty("/runs/{runId}/report"); // diagnostic report readiness
-    expect(spec.paths).toHaveProperty("/gateway/{provider}/{path}"); // gateway
+    expect(spec.paths).toHaveProperty("/openai/v1/chat/completions"); // Gateway listener
+    expect(spec.paths).not.toHaveProperty("/gateway/{provider}/{path}");
+  });
+
+  test("standalone Studio paths are explicit and host aliases declare the workspace base", () => {
+    const { paths } = generateFullOpenApiSpec();
+    for (const path of ["/agents", "/agents/{agentId}/status", "/assurance/runs", "/forecast/latest", "/readyz",
+      "/cgx/graph/latest", "/plugins/installed", "/leases", "/leases/status", "/api/v1/watch/hooks", "/api/v1/mcp/servers"]) {
+      expect(paths[path], path).toHaveProperty("get");
+    }
+    for (const path of ["/assurance/run", "/cgx/build", "/diagnostic/run", "/leases/issue", "/leases/revoke", "/agents/{agentId}/lease", "/api/v1/a4/connections/watch", "/api/v1/a4/connections/channels"]) {
+      expect(paths[path], path).toHaveProperty("post");
+    }
+    expect(paths["/api/leases/status"]).toMatchObject({ get: { servers: [{ url: "/w/{workspaceId}" }], security: [{ sessionCookie: [] }] } });
+    expect(paths["/api/leases/issue"]).toMatchObject({ post: { servers: [{ url: "/w/{workspaceId}" }] } });
+    expect(paths["/api/readyz"]).toMatchObject({ get: { servers: [{ url: "/w/{workspaceId}" }] } });
+    expect(paths["/api/cgx/graph"]).toBeUndefined();
+    expect(paths["/api/plugins"]).toBeUndefined();
+    expect(paths["/api/approvals/{agentId}/{approvalId}/signing-statement"]).toHaveProperty("get");
   });
 
   test("documents schemas for key endpoint responses", () => {

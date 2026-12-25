@@ -1,0 +1,270 @@
+/* What the AI made, beside the chat (chat/made.js). In a wide window it stands to the right of the chat. In a narrow one it
+   takes the place of the chat, which keeps its place behind it. */
+.w-show {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.w-show:hover {
+  background: var(--hover);
+}
+
+/* The button belongs to an answer in the chat, and not to a copy of it. */
+:is(.c-two, .c-sheet, .c-made) .w-show {
+  display: none;
+}
+
+/* Eight rows for the notices that can stand above a page. An empty row has no height. */
+main:has(> .c-made) {
+  display: grid;
+  grid-template-rows: repeat(8, auto) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) min(47%, 820px);
+}
+
+main:has(> .c-made) > * {
+  grid-column: 1 / -1;
+}
+
+/* The chat has half the window then, so what stands in the message bar moves closer. */
+main:has(> .c-made) .c-pill {
+  padding: 0 10px;
+}
+
+main:has(> .c-made) .c-pill > .ico:first-child {
+  display: none;
+}
+
+main:has(> .c-made) > .page {
+  grid-row: 9;
+  grid-column: 1;
+}
+
+main > .c-made {
+  display: flex;
+  grid-row: 9;
+  grid-column: 2;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: 10px clamp(12px, 2vw, 28px) 18px 0;
+  padding: 10px 12px 12px;
+}
+
+.c-made-top {
+  display: flex;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 48px;
+  padding-left: 8px;
+}
+
+.c-made-top h2 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  outline: 0;
+  font-size: 17px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.c-made-back {
+  display: none;
+}
+
+.c-made-steps {
+  display: flex;
+  flex: none;
+  align-items: center;
+  color: var(--ink-2);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.c-made-steps button:disabled {
+  opacity: .4;
+}
+
+.is-next .ico {
+  transform: scaleX(-1);
+}
+
+.c-made-in {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  margin-top: 6px;
+}
+
+.c-made-in iframe {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  color-scheme: light;
+}
+
+.c-made-note {
+  padding: 2px 8px;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.c-made-doc {
+  flex: 1;
+  min-height: 0;
+  padding: 32px 36px;
+  overflow: auto;
+  font-size: 17.5px;
+}
+
+.c-made-foot .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.c-made-foot .tiny {
+  margin: 10px 8px 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* Room for the chat first: the list of chats stands behind its button. */
+@media (max-width: 1560px) {
+  main:has(> .c-made) .c-room {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  main:has(> .c-made) .c-room > .c-list {
+    display: none;
+  }
+
+  main:has(> .c-made) .c-act.c-all {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 980px) {
+  main:has(> .c-made) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  main:has(> .c-made) > .page {
+    visibility: hidden;
+  }
+
+  main > .c-made {
+    grid-column: 1;
+    margin-inline: 10px;
+  }
+
+  .c-made-top {
+    flex-wrap: wrap;
+    padding-left: 0;
+  }
+
+  .c-made-top h2 {
+    flex-basis: 60%;
+    order: 2;
+    padding-left: 8px;
+  }
+
+  .c-made-steps {
+    order: 3;
+  }
+
+  .c-made-back {
+    display: inline-flex;
+    margin-right: auto;
+  }
+
+  .c-made-x {
+    display: none;
+  }
+
+  .c-made-doc {
+    padding: 22px 20px;
+  }
+
+  .c-made-foot .actions .btn {
+    flex: 1 1 auto;
+    width: auto;
+    padding-inline: 14px;
+  }
+}
+
+@media (max-width: 860px) {
+  main > .c-made {
+    margin-bottom: 84px; /* the bar below */
+  }
+}
+
+@media (max-height: 560px) {
+  main > .c-made {
+    min-height: 420px;
+  }
+}
+
+/* "Print" below a document prints it alone. The chat is printed without what stands beside it. */
+@media print {
+  main:has(> .c-made) {
+    display: block;
+  }
+
+  main:has(> .c-made) > .page {
+    visibility: visible;
+  }
+
+  html:not([data-print-made]) main > .c-made,
+  main:has(> .c-made) .c-head .c-act.c-all {
+    display: none;
+  }
+
+  [data-print-made] {
+    color-scheme: light;
+  }
+
+  [data-print-made],
+  [data-print-made] :is(body, .world) {
+    background: none;
+  }
+
+  [data-print-made] body > :not(.world),
+  [data-print-made] .world > :not(main),
+  [data-print-made] main > :not(.c-made),
+  [data-print-made] :is(.c-made-top, .c-made-foot, .w-wrap, .icon-btn) {
+    display: none;
+  }
+
+  [data-print-made] main > .c-made {
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  [data-print-made] :is(main, .c-made-in) {
+    display: block;
+    height: auto;
+  }
+
+  [data-print-made] .c-made-doc {
+    padding: 0;
+    overflow: visible;
+    background: none;
+    box-shadow: none;
+  }
+}

@@ -11,7 +11,7 @@ import { buildBlockerInbox, type InboxSource } from "../operator/blockerInbox.js
 import { activateOperatorPlan, listOperatorPlans, OperatorPlanError, operatorPlanDiff, type PlanSource } from "../operator/planDiffView.js";
 import { buildReviewPacket, PACKET_ID, reviewPacketBytes, type packetSource } from "../operator/reviewPacket.js";
 import { exportReviewTimingCsv, recordReviewTiming, reviewTimingEnabled, reviewTimingInputSchema, ReviewTimingError } from "../operator/reviewTiming.js";
-import { apiSuccess, bodyJsonSchema, isRequestBodyError } from "./apiHelpers.js";
+import { apiSuccess, bodyJsonSchema, isRequestBodyError, noStoreError as send } from "./apiHelpers.js";
 import type { ApiRouteContext } from "./index.js";
 
 const PREFIX = "/api/v1/operator";
@@ -31,12 +31,6 @@ const packetSchema = z.strictObject({
   window: z.strictObject({ fromTs: z.number().int().min(0), toTs: z.number().int().min(0) }),
   formats: z.array(z.enum(["json", "oscal", "pdf"])).min(1).max(3)
 });
-
-function send(res: ServerResponse, status: number, code: string, message: string): true {
-  res.writeHead(status, { "Content-Type": "application/json", "cache-control": "no-store" });
-  res.end(JSON.stringify({ ok: false, error: message, code }));
-  return true;
-}
 
 function caller(context: ApiRouteContext): string {
   if (!context.principal) throw new OperatorPlanError(403, "PRINCIPAL_REQUIRED", "this action needs a signed-in user");

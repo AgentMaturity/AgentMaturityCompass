@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { SessionService } from "../src/session/sessionService.js";
@@ -67,9 +68,68 @@ function afterRows(mutate: () => void) {
     const rows = original.call(this); mutate(); return rows;
   });
 }
-test("a newly populated WAL is not mistaken for empty read coordination", () => {
-  afterRows(() => appendFileSync(wal, Buffer.from([1])));
+function siblingChat(sessionId: string): SessionService {
+  const sibling = new SessionService(workspace);
+  sibling.open({ sessionId, agentId: "default", harnessVersion: "fixture",
+    compositionDigest: sha256Hex("second"), policyDigest: sha256Hex("policy") });
+  sibling.startTurn({ trigger: "user" });
+  sibling.recordUserMessage("a second fictional note");
+  sibling.endTurn({ reason: "complete" });
+  sibling.sealTurn();
+  return sibling;
+}
+const load = (sessionId: string, requireSealed = true) => loadSessionEventHistory({ workspace, sessionId, requireSealed });
+
+test("a sibling sealing between event and lifecycle reads is left out whole, never a forged seal", () => {
+  const quiet = load("cold-subject"), sibling = siblingChat("parallel-draft");
+  afterRows(() => { sibling.close({ reason: "concurrent close" }); });
+  expect(load("cold-subject").historySha256).toBe(quiet.historySha256);
+  vi.restoreAllMocks();
+  for (const id of ["cold-subject", "parallel-draft"]) {
+    const result = load(id);
+    expect(result.events.at(-1)?.event_type).toBe("session/close");
+    expect(result.events.every(row => row.session_id === id)).toBe(true);
+  }
+});
+test("rows that another chat adds during a read change nothing in it, and the next read has them", () => {
+  const before = loadSessionEventHistory({ workspace });
+  afterRows(() => { siblingChat("busy-chat").disposeWithoutClosing(); });
+  const during = loadSessionEventHistory({ workspace });
+  expect([during.historySha256, during.storeHeadEventHash]).toEqual([before.historySha256, before.storeHeadEventHash]);
+  vi.restoreAllMocks();
+  expect(load("busy-chat", false).events.map(row => row.event_type)).toContain("user/message");
+});
+test.each([
+  ["cut", (db: Database.Database) => db.prepare("DELETE FROM evidence_events WHERE rowid = (SELECT max(rowid) FROM evidence_events)").run()],
+  ["cut in the middle", (db: Database.Database) => db.prepare("DELETE FROM evidence_events WHERE rowid = (SELECT min(rowid) + 1 FROM evidence_events)").run()],
+  ["rewritten", (db: Database.Database) => db.prepare("UPDATE evidence_events SET event_hash = ? WHERE rowid = (SELECT max(rowid) FROM evidence_events)").run("0".repeat(64))]
+])("rows that were read and are then %s refuse the whole read", (_what, damage) => {
+  afterRows(() => {
+    const db = new Database(database);
+    try {
+      for (const name of db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").pluck().all() as string[]) db.exec(`DROP TRIGGER "${name}"`);
+      damage(db);
+    } finally { db.close(); }
+  });
   expect(() => loadSessionEventHistory({ workspace })).toThrow("CHANGED");
+});
+test("a database put in place of the one that was read refuses the whole read", () => {
+  afterRows(() => { const copy = `${database}.copy`; copyFileSync(database, copy); renameSync(copy, database); });
+  expect(() => loadSessionEventHistory({ workspace })).toThrow("CHANGED");
+});
+test("a check that fails while others write says that the store moved. It says damaged only when the store stands still", () => {
+  const db = new Database(database);
+  for (const name of db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").pluck().all() as string[]) db.exec(`DROP TRIGGER "${name}"`);
+  db.prepare("UPDATE evidence_events SET event_hash = ? WHERE rowid = 2").run("0".repeat(64)); db.close();
+  afterRows(() => { const other = new Database(database); other.exec("CREATE TABLE elsewhere (n)"); other.close(); });
+  expect(() => loadSessionEventHistory({ workspace })).toThrow("CHANGED");
+  vi.restoreAllMocks();
+  expect(() => loadSessionEventHistory({ workspace })).toThrow("TAMPERED");
+});
+test("a stray byte behind the WAL is no row and changes nothing that was read", () => {
+  const quiet = load("cold-subject");
+  afterRows(() => appendFileSync(wal, Buffer.from([1])));
+  expect(load("cold-subject").historySha256).toBe(quiet.historySha256);
 });
 test("replacement of an already empty WAL remains a changed-history refusal", () => {
   writeFileSync(wal, Buffer.alloc(0));

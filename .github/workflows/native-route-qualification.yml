@@ -1,0 +1,70 @@
+name: Native route qualification
+on:
+  schedule:
+    - cron: '12 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-route-qualification
+  cancel-in-progress: false
+jobs:
+  qualify:
+    if: github.ref_name == github.event.repository.default_branch
+    environment: provider-qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: pnpm run gen:capability-matrix
+      - name: Run the ACP client against this build's agent on stdio
+        run: |
+          mkdir -p "$RUNNER_TEMP/qualification"
+          AMC_ACP_RECEIPT="$RUNNER_TEMP/qualification/acp.json" pnpm exec vitest run tests/acpDelegateClient.test.ts -t 'built AMC ACP agent'
+          test -s "$RUNNER_TEMP/qualification/acp.json"
+      - name: Exercise every native route within the configured limits
+        id: probe
+        env:
+          AMC_CANARY_SETTINGS: ${{ vars.AMC_CANARY_SETTINGS }}
+          AMC_CANARY_CAP_MICRO_USD: ${{ vars.AMC_CANARY_CAP_MICRO_USD }}
+          AMC_CANARY_KEYS: ${{ secrets.AMC_CANARY_KEYS }}
+        run: |
+          set -eu
+          umask 077
+          code=0
+          node --import tsx scripts/live-provider-qualification.ts "$RUNNER_TEMP/qualification" > "$RUNNER_TEMP/probe.log" 2>&1 || code=$?
+          node --input-type=module <<'NODE'
+          import { lstatSync, readFileSync } from "node:fs";
+          const keys = Object.values(JSON.parse(process.env.AMC_CANARY_KEYS || "{}"));
+          for (const name of ["probe.log", "qualification/acp.json", "qualification/live.json", "qualification/CAPABILITY_MATRIX.md"]) {
+            const path = process.env.RUNNER_TEMP + "/" + name;
+            const stat = lstatSync(path);
+            if (!stat.isFile() || stat.size > 8 * 1024 * 1024) throw Error("Unexpected qualification file.");
+            const text = readFileSync(path, "utf8");
+            if (keys.some(key => key && text.includes(key)) || /Bearer\s+\S+|sk-[\w-]{12,}/i.test(text)) {
+              throw Error("Credential scan failed. No receipts will be uploaded.");
+            }
+          }
+          NODE
+          test -s "$RUNNER_TEMP/qualification/live.json"
+          echo screened=true >> "$GITHUB_OUTPUT"
+          exit "$code"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.probe.outputs.screened == 'true'
+        with:
+          name: native-route-qualification
+          path: |
+            ${{ runner.temp }}/qualification/acp.json
+            ${{ runner.temp }}/qualification/live.json
+            ${{ runner.temp }}/qualification/CAPABILITY_MATRIX.md
+          if-no-files-found: error
+          retention-days: 7

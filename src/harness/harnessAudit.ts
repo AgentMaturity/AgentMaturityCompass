@@ -10,6 +10,7 @@ import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { importTargets } from "../prompt/context/instructionImports.js";
 import { LOCAL_OVERLAY_FILE_NAMES } from "../prompt/context/instructionPrecedence.js";
+import { RULE_FOLDERS } from "../prompt/context/ruleFiles.js";
 import { lookupModelPrice } from "../product/modelPricing.js";
 import { safeRuleCoverage, workspaceRuleStatements } from "../rules/ruleCoverage.js";
 import { loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../toolhub/toolhubValidators.js";
@@ -39,12 +40,12 @@ const finding = (area: Area, level: Level, code: string, detail: string, path?: 
 const isPresent = (path: string): boolean => { try { lstatSync(path); return true; } catch { return false; } };
 const isDirectory = (path: string): boolean => { try { return lstatSync(path).isDirectory(); } catch { return false; } };
 
-function instructionFindings(workspace: string, model: string | undefined, notes: string[]): AuditFinding[] {
+export function instructionFindings(workspace: string, model: string | undefined, notes: string[]): AuditFinding[] {
   const { load } = workspaceRuleStatements(workspace);
   const out = load.omitted.map((file) => finding("instructions", "critical", "instruction-file-omitted",
     `${file.displayPath} is not loaded (${file.reason}: ${file.detail}); a native run does not see it.`, file.displayPath));
-  // Local overlays (AGENTS.local.md and the like) are personal additions, so only the shared files are compared.
-  const shared = load.included.filter((file) => !LOCAL_OVERLAY_FILE_NAMES.includes(file.candidate.fileName));
+  // Local overlays (AGENTS.local.md and the like) are personal additions, so only the shared files are compared. A rule file holds one rule and is no copy either.
+  const shared = load.included.filter((file) => ![...LOCAL_OVERLAY_FILE_NAMES, ...RULE_FOLDERS].some((name) => file.candidate.fileName === name || file.candidate.fileName.startsWith(`${name}/`)));
   // A file that holds nothing but import lines (as the loader reads them) for files it imports stands for those files.
   const onlyImports = (file: (typeof shared)[number]): boolean => file.imports.length > 0
     && file.content.split("\n").every((line) => line.trim() === "" || importTargets(line).length > 0);

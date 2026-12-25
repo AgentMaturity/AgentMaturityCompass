@@ -1,5 +1,10 @@
 import { resolve, sep } from "node:path";
+import { z } from "zod";
+import { toolsClosedWith } from "../agent/nativeToolCapabilities.js";
 import type { FileCheckpoint } from "../tools/builtin/fileCheckpoint.js";
+import { extractEnvelope } from "../session/sessionTypes.js";
+import type { SessionService } from "../session/sessionService.js";
+import { scanSkill } from "./skillPrompt.js";
 import { markSkills, realSkillPath } from "./skillTrustStore.js";
 import type { GovernedSkill, GovernedSkillCatalog } from "./skillTiers.js";
 
@@ -15,21 +20,38 @@ const MAX_ROWS = 128;
 /** HP-30: a fetched plugin's "<url> at <commit>", so the signed row names where its skills came from. */
 const source = (governance: GovernedSkill["governance"]): { source?: string } => governance.source === undefined ? {} : { source: governance.source };
 
+/** Loadable, yet kept from the model because its text was flagged (HP-20): only a person's `/name` loads it. */
+const withheld = (skill: GovernedSkill): { withheldFromModel?: true } => skill.disableModelInvocation !== true && scanSkill(skill) !== null ? { withheldFromModel: true } : {};
+
 export function skillDiscoveryRow(catalog: GovernedSkillCatalog, sessionId: string): Record<string, unknown> {
   return { schemaVersion: "2026-11-24", auditType: SKILL_DISCOVERY_AUDIT, sessionId,
     loadable: catalog.skills.slice(0, MAX_ROWS).map(skill => ({ name: skill.name, tier: skill.governance.tier, scope: skill.governance.scope,
       origin: skill.governance.origin, digest: skill.digest, treeSha256: skill.governance.treeSha256, sourcePath: skill.sourcePath,
-      shadows: skill.governance.shadows, ...source(skill.governance) })),
+      shadows: skill.governance.shadows, ...source(skill.governance), ...withheld(skill) })),
     held: catalog.held.slice(0, MAX_ROWS).map(held => ({ name: held.name, state: held.state, scope: held.governance.scope,
       treeSha256: held.governance.treeSha256, sourcePath: held.sourcePath, shadows: held.governance.shadows, ...source(held.governance) })),
     truncated: catalog.skills.length > MAX_ROWS || catalog.held.length > MAX_ROWS };
 }
 
 const SKILL_PERSON_LOAD_AUDIT = "NATIVE_SKILL_PERSON_LOAD";
-/** A person's `/name` load: name, tier, source and digests (review M5). Never the text. */
-export function skillLoadRow(skill: GovernedSkill, sessionId: string): Record<string, unknown> {
+/** A person's `/name` load: name, tier, source and digests (review M5), and the tools it closed. Never the text. */
+export function skillLoadRow(skill: GovernedSkill, sessionId: string, nameAlone = false): Record<string, unknown> {
+  const closedTools = toolsClosedWith(skill.disallowedTools ?? []);
   return { schemaVersion: "2026-11-24", auditType: SKILL_PERSON_LOAD_AUDIT, sessionId, skill: skill.name, tier: skill.governance.tier,
-    scope: skill.governance.scope, origin: skill.governance.origin, digest: skill.digest, treeSha256: skill.governance.treeSha256, sourcePath: skill.sourcePath };
+    scope: skill.governance.scope, origin: skill.governance.origin, digest: skill.digest, treeSha256: skill.governance.treeSha256, sourcePath: skill.sourcePath,
+    ...(nameAlone && { nameAlone }), ...(closedTools.length === 0 ? {} : { closedTools }) };
+}
+
+export const SKILL_TOOLS_CLOSED_AUDIT = "NATIVE_SKILL_TOOLS_CLOSED";
+/** What a chat takes along when it goes on from another one's words: the tools a skill closed there (src/session/sessionResume.ts). */
+export function closedToolsRow(parentSessionId: string, sessionId: string, closedTools: readonly string[]): Record<string, unknown> {
+  return { schemaVersion: "2026-12-23", auditType: SKILL_TOOLS_CLOSED_AUDIT, sessionId, parentSessionId, closedTools };
+}
+
+/** A person's start in a chat that has no tools of its own: a chat that goes on from this one can have some. */
+export function recordSkillStart(skill: GovernedSkill, session: Pick<SessionService, "sessionId" | "recordProjectedEvidence">, nameAlone?: boolean): void {
+  const row = skillLoadRow(skill, session.sessionId, nameAlone);
+  session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row });
 }
 
 type EventRow = { readonly event_type: string; readonly meta_json: string | null };
@@ -49,6 +71,51 @@ function metas(events: readonly EventRow[], auditType: string): Record<string, u
   return out;
 }
 
+export const SKILL_TOOLS_UNKNOWN = "AMC cannot tell which tools a skill closed in this chat. Start a new chat.";
+/** The skill that a person started with a message: its name, and whether the person typed nothing after it. */
+export interface StartedSkill { readonly name: string; readonly alone?: true }
+
+/**
+ * Which skill goes with which message of the person, by the id of the row. A start is written before the turn that carries
+ * it. A row from inside a turn belongs to no message here: AMC cannot tell which one.
+ */
+export function skillsOfMessages(rows: readonly (EventRow & { readonly id: string })[]): ReadonlyMap<string, StartedSkill> {
+  const found = new Map<string, StartedSkill>();
+  let waiting: StartedSkill | undefined, now: StartedSkill | undefined, step: number | null | undefined;
+  for (const row of rows) {
+    if (row.event_type === "turn/start") { now = waiting; waiting = undefined; step = undefined; continue; }
+    if (row.event_type !== "audit" && row.event_type !== "user/message") continue;
+    const at = extractEnvelope(row.meta_json ?? "");
+    if (row.event_type === "audit") {
+      const load = at !== null && at.turn === null ? metas([row], SKILL_PERSON_LOAD_AUDIT)[0] : undefined;
+      if (typeof load?.skill === "string") waiting = { name: printable(load.skill), ...(load.nameAlone === true && { alone: true as const }) };
+    } else if (now !== undefined && at !== null && (step === undefined || step === at.step)) { step = at.step; found.set(row.id, now); }
+  }
+  return found;
+}
+
+const closedToolsSchema = z.array(z.string().min(1).max(256)).max(1_024);
+
+/**
+ * The tools that skills closed so far in one chat: by every start, a person's and the model's, and in the chat this one
+ * goes on from. A skill's text stays in the conversation, so when the chat goes on in a new process, or in a new chat
+ * with its words, its limits go on too. A row from before the names were written down closes nothing, as then. A row that
+ * cannot be read is a refusal, never "none".
+ */
+export function toolsClosedEarlier(events: readonly EventRow[]): readonly string[] {
+  const starts = metas(events, SKILL_LOAD_AUDIT).filter(meta => meta.decision !== "deny");
+  const closed = [...starts, ...metas(events, SKILL_PERSON_LOAD_AUDIT), ...metas(events, SKILL_TOOLS_CLOSED_AUDIT)].flatMap(meta => {
+    if (meta.unreadable !== true && meta.closedTools === undefined && meta.auditType !== SKILL_TOOLS_CLOSED_AUDIT) return [];
+    const names = closedToolsSchema.safeParse(meta.closedTools);
+    if (!names.success) throw new Error(SKILL_TOOLS_UNKNOWN);
+    return names.data;
+  });
+  return [...new Set(closed)];
+}
+
+const closedLine = (meta: Record<string, unknown>): string =>
+  Array.isArray(meta.closedTools) && meta.closedTools.length > 0 ? ` It closed for the rest of the chat: ${meta.closedTools.map(printable).join(", ")}.` : "";
+
 /** Plain lines for `amc session show`: what discovery offered and held, then every skill the model loaded with its tier. */
 export function describeSkillRows(events: readonly EventRow[]): string[] {
   const lines: string[] = [];
@@ -56,13 +123,14 @@ export function describeSkillRows(events: readonly EventRow[]): string[] {
     if (meta.unreadable === true) { lines.push("A skill discovery row could not be read."); continue; }
     const loadable = Array.isArray(meta.loadable) ? meta.loadable as Record<string, unknown>[] : [];
     const held = Array.isArray(meta.held) ? meta.held as Record<string, unknown>[] : [];
-    lines.push(`Skills offered: ${loadable.length === 0 ? "none" : loadable.map(one => `${printable(one.name)} (${printable(one.tier)}, ${printable(one.scope)})`).join(", ")}.`);
+    lines.push(`Skills offered: ${loadable.length === 0 ? "none" : loadable.map(one => `${printable(one.name)} (${printable(one.tier)}, ${printable(one.scope)}${one.withheldFromModel === true ? "; not to the model, the scan flagged its text" : ""})`).join(", ")}.`);
     if (held.length > 0) lines.push(`Skills not loaded: ${held.map(one => `${printable(one.name)} (${printable(one.state)})`).join(", ")}.`);
   }
   for (const meta of metas(events, SKILL_PERSON_LOAD_AUDIT)) {
     if (meta.unreadable === true) { lines.push("A skill load row could not be read."); continue; }
-    lines.push(`Skill loaded by a person (/${printable(meta.skill)}): ${printable(meta.tier)}, ${printable(meta.scope)}; sha256 ${printable(meta.digest).slice(0, 16)}; ${printable(meta.sourcePath)}.`);
+    lines.push(`Skill loaded by a person (/${printable(meta.skill)}): ${printable(meta.tier)}, ${printable(meta.scope)}; sha256 ${printable(meta.digest).slice(0, 16)}; ${printable(meta.sourcePath)}.${closedLine(meta)}`);
   }
+  for (const meta of metas(events, SKILL_TOOLS_CLOSED_AUDIT)) lines.push(`This chat goes on from ${printable(meta.parentSessionId)}, where a skill closed tools.${closedLine(meta)}`);
   for (const meta of metas(events, "NATIVE_SKILL_CHANGED")) {
     if (meta.unreadable === true) { lines.push("A skill change row could not be read."); continue; }
     lines.push(`Skill changed during this session, marked for review and not loaded: ${printable(meta.skill)} (${printable(meta.sourcePath)}).`);
@@ -77,7 +145,8 @@ export function describeSkillRows(events: readonly EventRow[]): string[] {
     if (meta.unreadable === true) { lines.push("A skill load row could not be read."); continue; }
     if (meta.decision !== "allow") continue;
     const tier = meta.tier === undefined ? "tier not recorded (session from before HP-29)" : `${printable(meta.tier)}, ${printable(meta.scope)}`;
-    lines.push(`Skill loaded by the model: ${printable(meta.skill)} (${tier}; sha256 ${printable(meta.skillDigest).slice(0, 16)}).`);
+    if (meta.file !== undefined) { lines.push(`Skill file read by the model: ${printable(meta.skill)}, ${printable(meta.file)} (${tier}; sha256 ${printable(meta.fileSha256).slice(0, 16)}).`); continue; }
+    lines.push(`Skill loaded by the model: ${printable(meta.skill)} (${tier}; sha256 ${printable(meta.skillDigest).slice(0, 16)}).${closedLine(meta)}`);
   }
   return lines;
 }

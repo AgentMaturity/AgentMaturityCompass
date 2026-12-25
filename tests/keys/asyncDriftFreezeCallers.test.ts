@@ -21,6 +21,172 @@ import { atFreezeSign, FREEZE_PASS, freezeFixture, ownFreezeCloser, pauseFreezeS
 
 const { loadAlertsConfig, signAlertsConfig, verifyAlertsConfigSignature } = alerts;
 
+function freshDriftWorkspace() {
+  return freezeFixture({ installRules: false });
+}
+
+test("first local rules bind the owner, add no channel secret and only record a signed local incident", async () => {
+  const f = freshDriftWorkspace(), { workspace } = f;
+  const { getVaultSecret } = await import("../../src/vault/vault.js");
+  const secret = () => getVaultSecret(workspace, "alerts/local-dev");
+  const before = secret();
+  expect(before).toBeNull();
+  const stage = () => alerts.reviewLocalDriftRules(workspace, "first-owner", () => {});
+  const preview = await stage();
+  expect(preview.saved).toBe(false);
+  expect(existsSync(f.alertsPath)).toBe(false);
+  await expect(alerts.reviewLocalDriftRules(workspace, "another-owner", () => {}, preview.digest)).rejects.toThrow(/review/i);
+  expect(existsSync(f.alertsPath)).toBe(false);
+  const saved = await alerts.reviewLocalDriftRules(workspace, "first-owner", () => {}, preview.digest);
+  expect(saved).toMatchObject({ saved: true, digest: preview.digest });
+  expect(verifyAlertsConfigSignature(workspace).valid).toBe(true);
+  expect(sha256Hex(readFileSync(f.alertsPath))).toBe(preview.digest);
+  expect(secret()).toBe(before);
+  await expect(alerts.initAlertsConfigAsync(workspace)).rejects.toThrow(/already has drift rules/);
+  expect(() => alerts.initAlertsConfig(workspace)).toThrow(/already has drift rules/);
+  expect(secret()).toBe(before);
+  writeFreezeDecisionInputs(f);
+  const result = await success(f);
+  expect(result).toMatchObject({ comparison: "TRIGGERED", confirmation: "unconfirmed" });
+  expect(incidents(f)[0]?.freeze).toMatchObject({ active: false, actionClasses: [] });
+  expect(freeze.activeFreezeStatus(workspace, "default").active).toBe(false);
+  const receipt = await import("../../src/transparency/asyncWorkspaceAppend.js");
+  expect(receipt.captureReceiptOwnerPredecessor(workspace).entries.some(row =>
+    row.type === "DRIFT_POLICY_SIGNED" && row.artifact.id === "drift-policy" && row.artifact.sha256 === saved.digest)).toBe(true);
+  renameSync(f.alertsPath, join(f.root, "local.yaml"));
+  renameSync(f.alertsPath + ".sig", join(f.root, "local.yaml.sig"));
+  await expect(stage()).rejects.toThrow(/recover/i);
+  expect(secret()).toBe(before);
+}, 60000);
+
+test.each(["sync", "async", "older"] as const)("missing %s webhook rules require recovery even with no files left", async kind => {
+  const f = freshDriftWorkspace(), { workspace } = f;
+  const { getVaultSecret, setVaultSecret } = await import("../../src/vault/vault.js");
+  const key = "alerts/local-dev";
+  if (kind === "older") {
+    // A previous release stored the secret before it installed the webhook. It wrote no log event.
+    setVaultSecret(workspace, key, "fixture-existing-secret", null);
+  } else {
+    if (kind === "sync") alerts.initAlertsConfig(workspace);
+    else await alerts.initAlertsConfigAsync(workspace);
+    expect(alerts.driftSetupStatus(workspace)).toBe("ready");
+    const digest = sha256Hex(readFileSync(f.alertsPath));
+    const { captureReceiptOwnerPredecessor } = await import("../../src/transparency/asyncWorkspaceAppend.js");
+    const history = captureReceiptOwnerPredecessor(workspace);
+    expect.soft(history.entries.slice(0, history.signedRootLeafCount)).toContainEqual(expect.objectContaining({
+      type: "DRIFT_POLICY_SIGNED", artifact: { kind: "policy", sha256: digest, id: "drift-policy" }
+    }));
+    renameSync(f.alertsPath, join(f.root, "retained.yaml"));
+    renameSync(f.alertsPath + ".sig", join(f.root, "retained.yaml.sig"));
+  }
+  const before = getVaultSecret(workspace, key);
+  expect(before).toBeTruthy();
+  expect.soft(alerts.driftSetupStatus(workspace)).toBe("repair");
+  await expect(alerts.reviewLocalDriftRules(workspace, "owner", () => {})).rejects.toThrow(/recover/i);
+  expect(getVaultSecret(workspace, key)).toBe(before);
+  expect(existsSync(f.alertsPath)).toBe(false);
+}, 60000);
+
+test.each([false, true])("a signed duplicate rule ID with record-only first %s cannot decide a freeze", async first => {
+  const f = freezeFixture();
+  writeFreezeDecisionInputs(f);
+  const config = loadAlertsConfig(f.workspace);
+  const pause = config.alerts.rules[0]!;
+  const record = { ...pause, recordOnly: true as const, actions: ["CREATE_INCIDENT" as const], freezeActionClasses: [] };
+  config.alerts.rules = first ? [record, pause] : [pause, record];
+  writeFileSync(f.alertsPath, JSON.stringify(config));
+  signAlertsConfig(f.workspace);
+  expect(verifyAlertsConfigSignature(f.workspace).valid).toBe(true);
+  const result = await drift.runDriftCheckAsync({ workspace: f.workspace, agentId: "default" });
+  expect(result).toMatchObject({ comparison: "RULES_UNAVAILABLE", triggered: false, incidentId: null });
+  expect(alerts.driftSetupStatus(f.workspace)).toBe("repair");
+  expect(incidents(f)).toHaveLength(0);
+}, 60000);
+
+test("local score rules ignore unrelated assurance and report a test alert with no destination", async () => {
+  const f = freshDriftWorkspace(), { workspace } = f;
+  const sign = (digest?: string) => alerts.reviewLocalDriftRules(workspace, "owner", () => {}, digest);
+  await sign((await sign()).digest);
+  const { assurance } = writeFreezeDecisionInputs(f);
+  const unrelated = JSON.parse(readFileSync(assurance, "utf8"));
+  unrelated.packResults[0].score0to100 = 89;
+  writeFileSync(assurance, JSON.stringify(unrelated));
+  const result = await drift.runDriftCheckAsync({ workspace, agentId: "default" });
+  expect.soft(result).toMatchObject({ comparison: "TRIGGERED", triggered: true });
+  const res = await routed(handleDriftRoute, workspace, "/api/v1/drift/alerts/test", {}, () => true);
+  expect.soft(res.status).toBe(409);
+  expect.soft(JSON.stringify(res.body)).toMatch(/no alert channel/i);
+  const { spawnSync } = await import("node:child_process");
+  const cli = spawnSync(process.execPath, [join(process.cwd(), "dist", "amc.js"), "alerts", "test"], { cwd: workspace, encoding: "utf8" });
+  expect(cli.error).toBeUndefined();
+  expect.soft(cli.stdout).not.toContain("Test alert sent");
+  expect.soft(cli.stderr + cli.stdout).toMatch(/no alert channel/i);
+  expect(cli.status).toBe(3);
+}, 60000);
+
+
+test("a local incident leaves an older signed pause visible in the drift summary and Studio", async () => {
+  const f = freshDriftWorkspace(), { workspace } = f;
+  const preview = await alerts.reviewLocalDriftRules(workspace, "owner", () => {});
+  await alerts.reviewLocalDriftRules(workspace, "owner", () => {}, preview.digest);
+  const previous = await freeze.createFreezeIncidentAsync(f.params());
+  writeFreezeDecisionInputs(f);
+  const { driftCheckForStudio } = await import("../../src/drift/studioDriftCheck.js");
+  const local = await driftCheckForStudio({ workspace, agentId: "default", against: "previous", beforePublish() {}, recompute() {}, forecast() {} });
+  expect(local.incidentId).not.toBe(previous.incidentId);
+  expect(incidents(f)[0]?.freeze.active).toBe(false);
+  expect(freeze.activeFreezeStatus(workspace).incidentIds).toEqual([previous.incidentId]);
+  expect.soft(drift.lastDriftCheckSummary(workspace)).toMatchObject({ incidentId: local.incidentId, activeFreeze: true });
+  expect(local).toMatchObject({ triggered: true, activeFreeze: true });
+}, 60000);
+
+test("incomplete drift setup never replaces an orphan or admits a policy missing its signed history", async () => {
+  const f = freshDriftWorkspace(), { workspace } = f;
+  const setup = (digest?: string) => alerts.reviewLocalDriftRules(workspace, "first-owner", () => {}, digest);
+  const preview = await setup();
+  writeFileSync(f.alertsPath + ".sig", "partial");
+  await expect(setup(preview.digest)).rejects.toThrow(/recover/i);
+  expect(readFileSync(f.alertsPath + ".sig", "utf8")).toBe("partial");
+  expect(existsSync(f.alertsPath)).toBe(false);
+  renameSync(f.alertsPath + ".sig", join(f.root, "orphan"));
+  vi.stubEnv("AMC_NO_SIGN", "1");
+  await expect(setup(preview.digest)).rejects.toThrow();
+  expect(existsSync(f.alertsPath)).toBe(false);
+  vi.stubEnv("AMC_NO_SIGN", "0");
+  const log = await import("../../src/transparency/asyncWorkspaceAppend.js");
+  const failed = vi.spyOn(log, "appendTransparencyEntryAttemptAsync").mockRejectedValueOnce(new Error("fixture signing log unavailable"));
+  try {
+    await expect(setup(preview.digest)).rejects.toThrow(/fixture signing log/);
+    expect(failed).toHaveBeenCalledTimes(1);
+  } finally { failed.mockRestore(); }
+  expect(existsSync(f.alertsPath + ".sig")).toBe(true);
+  expect(verifyAlertsConfigSignature(workspace).valid).toBe(false);
+  expect(() => alerts.captureVerifiedAlertsConfig(workspace)).toThrow(/signing event/);
+  await expect(setup()).rejects.toThrow(/recover/i);
+}, 60000);
+
+test("local drift signing stops on lost authority or a competing installation", async () => {
+  const f = freshDriftWorkspace(), { workspace } = f;
+  const preview = await alerts.reviewLocalDriftRules(workspace, "first-owner", () => {});
+  for (const change of ["owner", "file"]) {
+    let allowed = true;
+    const paused = pauseFreezeSign(f);
+    const installing = alerts.reviewLocalDriftRules(workspace, "first-owner", () => {
+      if (!allowed) throw new Error("owner changed");
+    }, preview.digest);
+    try {
+      await atFreezeSign(paused, installing);
+      if (change === "owner") allowed = false;
+      else writeFileSync(f.alertsPath, "concurrent settings", { flag: "wx" });
+      paused.release.resolve();
+      await expect(installing).rejects.toThrow();
+      expect(existsSync(f.alertsPath + ".sig")).toBe(false);
+      if (change === "owner") expect(existsSync(f.alertsPath)).toBe(false);
+      else expect(readFileSync(f.alertsPath, "utf8")).toBe("concurrent settings");
+    } finally { paused.release.resolve(); await Promise.allSettled([installing]); paused.spy.mockRestore(); }
+  }
+}, 60000);
+
 const incidents = (f: ReturnType<typeof freezeFixture>) => freeze.listIncidents(f.workspace);
 async function success(f: ReturnType<typeof freezeFixture>) {
   const result = await drift.runDriftCheckAsync({ workspace: f.workspace }); expect(result.triggered).toBe(true);
@@ -114,7 +280,9 @@ test.each(["fleet", "drift"] as const)("actual %s lift route preserves legacy fa
   const f = freezeFixture(), incident = freeze.createFreezeIncident(f.params()), spy = vi.spyOn(f.provider, "sign"), handler = route === "fleet" ? handleFleetRoute : handleDriftRoute;
   const path = `/api/v1/${route}/freeze/lift`, body = { agentId: "default", incidentId: incident.incidentId, reason: "owned route clear", revalidateAuthority: true, roles: ["OWNER"] };
   expect((await routed(handler, f.workspace, path, body)).status).toBe(200); expect(spy).not.toHaveBeenCalled();
-  expect((await routed(handler, f.workspace, path, body, () => true)).status).toBe(200); expect(spy).toHaveBeenCalledTimes(1);
+  expect((await routed(handler, f.workspace, path, body, () => true)).status).toBe(409); expect(spy).not.toHaveBeenCalled();
+  const next = freeze.createFreezeIncident(f.params());
+  expect((await routed(handler, f.workspace, path, { ...body, incidentId: next.incidentId }, () => true)).status).toBe(200); expect(spy).toHaveBeenCalledTimes(1);
   spy.mockClear(); const before = readFileSync(f.liftPath(incident.incidentId)); expect((await routed(handler, f.workspace, path, body, () => false)).status).toBe(403);
   expect(spy).not.toHaveBeenCalled(); expect(readFileSync(f.liftPath(incident.incidentId))).toEqual(before);
 });

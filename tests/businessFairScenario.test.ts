@@ -114,7 +114,7 @@ describe("business FAIR-style scenario analysis", () => {
     expect(readProjectFile("src/cli-business-commands.ts")).toContain('.command("fair-scenario")');
     expect(readProjectFile("docs/CLI_COMMAND_INVENTORY.md")).toContain("| `amc business fair-scenario` |");
     expect(readProjectFile("docs/API_REFERENCE.md")).toContain("#### `amc business fair-scenario`");
-    expect(readProjectFile("README.md")).toContain("amc business fair-scenario --scenario claims-ai-data-leak");
+    expect(readProjectFile("docs/COMMANDS_BY_JOB.md")).toContain("amc business fair-scenario --scenario claims-ai-data-leak");
     expect(readProjectFile("docs/QUICKSTART.md")).toContain("amc business fair-scenario --scenario claims-ai-data-leak");
     expect(readProjectFile("docs/GETTING_STARTED.md")).toContain("Run a FAIR-style calibrated scenario distribution");
 

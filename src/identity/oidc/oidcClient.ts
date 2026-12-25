@@ -34,6 +34,7 @@ export async function buildOidcAuthStart(params: {
   authUrl.searchParams.set("nonce", nonce);
   authUrl.searchParams.set("code_challenge", challenge);
   authUrl.searchParams.set("code_challenge_method", "S256");
+  if (params.provider.oidc.requiredAcr) authUrl.searchParams.set("acr_values", params.provider.oidc.requiredAcr);
 
   return {
     state,

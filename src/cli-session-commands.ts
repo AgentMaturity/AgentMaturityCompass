@@ -19,6 +19,8 @@ import { registerSessionCompactionCommands } from "./cli-session-compaction-comm
 import { registerSessionContinuityCommands } from "./cli-session-continuity-commands.js";
 import { registerSessionSpillReadCommand } from "./cli-session-spill-read-command.js";
 import { registerSessionExportCommands } from "./cli-session-export-commands.js";
+import { registerSessionCheckCommand } from "./cli-session-check-command.js";
+import { registerSessionListCommands } from "./cli-session-list-commands.js";
 import { registerSessionRewindCommand } from "./cli-session-rewind-command.js";
 import { registerSessionSearchCommand } from "./cli-subject-rights-commands.js"; import { registerSessionHeadCommand } from "./cli-session-head-command.js";
 import type { ReplayRequestOptions } from "./cli-session-replay-run.js";
@@ -117,7 +119,7 @@ function describeSteering({ surface, principalRef, targetTurn, disposition }: In
 export function registerSessionCommands(program: Command): void {
   const session = program
     .command("session")
-    .description("Native signed sessions: inspect, compact, verify, replay and recover (list them with amc sessions list)");
+    .description("Native signed sessions: inspect, compact, verify, replay and recover; open, name and sort your chats (list them with amc sessions list)");
 
   registerSessionCompactionCommands(session);
   registerSessionNoteDraftCommand(session); // HL-22
@@ -126,6 +128,7 @@ export function registerSessionCommands(program: Command): void {
   registerSessionExportCommands(session);
   registerSessionRewindCommand(session);
   registerSessionSearchCommand(session); registerSessionHeadCommand(session);
+  registerSessionListCommands(session); registerSessionCheckCommand(session);
 
   withTrustFlags(session
     .command("verify")
@@ -144,6 +147,7 @@ export function registerSessionCommands(program: Command): void {
       const checked = await verifyLedgerIntegrity(process.cwd(), {
         trust, blobKeyOptional: true, sessionQuarantine: true, headAnchor: true, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {})
       });
+      await (await import("./incidents/checkIncidents.js")).noteVerification(process.cwd(), checked, opts);
       const result = { ...checked, ...sealCheckVerdict(checked, opts) };
       // An intact ledger proves its rows are unchanged, not that what they record is true: self-reported.
       const { open: openIds, released: releasedIds, interrupted: interruptedIds, closed: closedIds } = result.sessions;
@@ -156,7 +160,7 @@ export function registerSessionCommands(program: Command): void {
         process.exitCode = ledgerExitCode(result, trust, opts);
         return;
       }
-      console.log(renderLedgerVerdict({ ...result, sealDowngradeChecked: undefined, headAnchor: undefined }, trust.allowUnanchored));
+      console.log(renderLedgerVerdict({ ...result, sealDowngradeChecked: undefined, headAnchor: undefined, checkpointNotes: undefined }, trust.allowUnanchored));
       // Say why, as amc verify does: a bare FAILED left the cause untraced (HP-51).
       const displayedErrors = result.errors.slice(0, 10);
       if (result.errors.length > 0) {
@@ -279,12 +283,14 @@ export function registerSessionCommands(program: Command): void {
         const { readSessionReplayReceipt, renderSessionReplayReceipt } = await import("./session/sessionReplayReceipt.js");
         const replay = readSessionReplayReceipt(events);
         const liveTextMismatches = describeLiveTextMismatches(events);
+        const { sessionRunFacts } = await import("./attest/runFacts.js");
+        const runFacts = sessionRunFacts(process.cwd(), events);
         if (opts.json) {
           const { sessionTokenCounts } = await import("./session/sessionTokenCounts.js");
           const { describeRouteFailovers } = await import("./session/routeFailoverRule.js");
           const { describeUntrustedContent } = await import("./prompt/context/untrustedContentEvidence.js");
           const { describeRuleTargetRows } = await import("./rules/ruleTargetLog.js");
-          const json = JSON.stringify({ sessionId: id, spine, history, usage, tokenCounts: sessionTokenCounts(events), context, diagnostics, turnStops, turnChecks,
+          const json = JSON.stringify({ sessionId: id, runFacts, spine, history, usage, tokenCounts: sessionTokenCounts(events), context, diagnostics, turnStops, turnChecks,
             routeFailovers: describeRouteFailovers(events), untrustedContent: describeUntrustedContent(process.cwd(), events, id), ruleTargetMatches: describeRuleTargetRows(process.cwd(), events, id).json,
             ...(mcpEvidence.length === 0 ? {} : { mcpEvidence }), ...(liveTextMismatches.length === 0 ? {} : { liveTextMismatches }), toolCallReadings: describeToolCallReadings(events), hookRuns: projectHookRuns(events), skills: describeSkillRows(events),
             ...(updateDecisions.length === 0 ? {} : { updateDecisions: updateDecisions.map(row => ({ ...row, verification: "not-checked" })) }),
@@ -294,6 +300,11 @@ export function registerSessionCommands(program: Command): void {
           return;
         }
         console.log(chalk.bold(`Session ${id}`) + chalk.gray(` · ${events.length} events`));
+        const routes = runFacts.models.map(m => `${m.providerId}/${m.model}`).join(", ");
+        const who = runFacts.trigger;
+        const delegate = runFacts.delegateSha256 ? ` · Delegate ${runFacts.delegateSha256}` : "";
+        const source = who ? `${who.kind} ${who.provider} ${who.subjectSha256}` : "not recorded here";
+        console.log(escapeTerminalControls(`Recorded details (unchecked) · Agent ${runFacts.agentId ?? "unknown"}${delegate} · Requested ${routes || "unknown"} · Trigger ${source}`));
         const parentSession = (events[0]?.event_type === "session/open" ? JSON.parse(events[0].meta_json) as { parentSession?: { sessionId?: unknown } } : {}).parentSession?.sessionId;
         if (typeof parentSession === "string") console.log(escapeTerminalControls(`Parent session: ${parentSession}`)); // HL-22
         const { renderSessionTranscript } = await import("./session/sessionTranscript.js");

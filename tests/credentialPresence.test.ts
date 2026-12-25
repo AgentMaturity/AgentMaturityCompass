@@ -11,7 +11,7 @@ const script = resolve(root, "scripts/credentials-presence-check.mjs");
 /** The contract named by the S2 acceptance (planner-tracks.json, S2). */
 const CONTRACT = ["NPM_TOKEN", "CHANGESETS_GITHUB_TOKEN", "RAILWAY_TOKEN", "VERCEL_TOKEN", "GHCR_TOKEN", "NPMRC_AUTH_TOKEN_LINE"];
 const ENV_NAMES = ["NPM_TOKEN", "CHANGESETS_GITHUB_TOKEN", "RAILWAY_TOKEN", "VERCEL_TOKEN", "GHCR_TOKEN",
-  "AMC_RELEASE_SIGNING_KEY", "HOMEBREW_TAP_TOKEN", "AMC_DEPLOY_VERIFY_LEASE", "GITHUB_TOKEN", "NPMRC_AUTH_TOKEN_LINE"];
+  "AMC_CANARY_KEYS", "AMC_RELEASE_SIGNING_KEY", "HOMEBREW_TAP_TOKEN", "AMC_DEPLOY_VERIFY_LEASE", "GITHUB_TOKEN", "NPMRC_AUTH_TOKEN_LINE"];
 
 type Entry = { present: boolean; requiredFor: string; configureAt: string };
 

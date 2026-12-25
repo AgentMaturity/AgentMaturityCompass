@@ -13,7 +13,8 @@ import { signWithPurposeKey } from "../keys/purposeProviders.js";
 import { assertPurposePublicationCurrent } from "../keys/purposePublication.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { targetProfilePayload } from "./targetProfile.js";
+import { assertDistinctPath } from "../utils/pathSafety.js";
+import { targetProfileFile, targetProfilePayload } from "./targetProfile.js";
 
 /** Internal v1 raw CONFIG-SIGNATURE preparation. No artifact envelope, alternate purpose, or signer fallback. */
 export async function prepareTargetProfileSignatureAsync(params: {
@@ -127,8 +128,9 @@ function captureTargetPublication(workspace: string, agentId: string | undefined
     phase = "selected-input";
     observe(() => {
       intrinsic();
-      file = join(selection!.paths.targetsDir, `${params.name}.target.json`);
-      const legacy = join(workspace, ".amc", "targets", `${params.name}.target.json`);
+      file = targetProfileFile(selection!.paths.targetsDir, params.name);
+      assertDistinctPath(selection!.paths.targetsDir, file);
+      const legacy = targetProfileFile(join(workspace, ".amc", "targets"), params.name);
       const selected = readPrevious && !pathExists(file) && pathExists(legacy) ? legacy : file;
       previous = captureOrgFiles(readPrevious ? [selected, file] : [file]);
     });

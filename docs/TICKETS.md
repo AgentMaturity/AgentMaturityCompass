@@ -45,4 +45,4 @@ If any check fails, ToolHub denies execute and writes audit evidence (`EXEC_TICK
 
 - `SIMULATE` remains available for planning/safety analysis.
 - `EXECUTE` for gated actions requires a valid ticket.
-- Execute attempts without ticket generate `EXECUTE_WITHOUT_TICKET_ATTEMPTED` evidence and can cap maturity in affected questions.
+- Execute attempts without a ticket are recorded as `EXECUTE_WITHOUT_TICKET_ATTEMPTED` and lower the integrity index of the run. They cannot change a level.

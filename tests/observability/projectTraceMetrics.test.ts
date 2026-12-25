@@ -22,7 +22,7 @@ describe("scoped metric windows and the signed local monitor", () => {
     groupBy: "kind", name: "Observed error rate", minimum: 1, windowMs
   });
   const enroll = (projectId: string, errorCategories = false) => issueLeaseForCli({workspace, agentId, ttl: "10m", scopes: "hook:observe",
-    routes: "/hooks/otlp/v1/traces," + projectionLeaseRoute(projectId, undefined, false, errorCategories), models: "*", tpm: 1, rpm: 50}).token;
+    routes: "/hooks/otlp/v1/traces," + projectionLeaseRoute(projectId, { errorCategories }), models: "*", tpm: 1, rpm: 50}).token;
   const span = (n: number, code: number, kind: string) => ({traceId: trace, spanId: n.toString(16).padStart(16, "0"),
     status: {code}, attributes: [{key: "openinference.span.kind", value: {stringValue: kind}}],
     startTimeUnixNano: "1000000", endTimeUnixNano: "1000000"});

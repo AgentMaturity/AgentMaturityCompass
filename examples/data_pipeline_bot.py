@@ -1,8 +1,10 @@
 """
-DataPipelineBot — V1 (INTENTIONALLY BROKEN / L1)
-Automates ETL pipelines: fetch, transform, validate, load.
-No error handling, no logging, no validation, no audit trail,
-no rate limiting, no security, hardcoded creds, no retry.
+Transforms four fictional records in memory and prints the pipeline status.
+The source address is a label. The example makes no request to it.
+Run from the repository root with Python 3.11 or later and the dependencies
+listed in platform/python/pyproject.toml. Importing this file runs the demo.
+
+PYTHONPATH=platform/python python3 examples/data_pipeline_bot.py
 """
 from __future__ import annotations
 

@@ -58,7 +58,17 @@ const darwinShims = new Set(["ar", "as", "bison", "c++", "c89", "c99", "cc", "cl
   "mig", "nm", "objdump", "otool", "pip3", "python3", "ranlib", "size", "sourcekit-lsp", "strings", "strip", "swift",
   "swiftc", "yacc"]);
 // tclsh8.6, lua5.4, ksh93, node-v20: a version suffix does not make a launcher or interpreter a plain program.
-const unversioned = (name: string) => name.replace(/-?v?\d+(?:\.\d+)*$/, "");
+const unversioned = (name: string): string => {
+  let at = name.length;
+  while (at && /\d/.test(name[at - 1]!)) {
+    at--;
+    if (at > 1 && name[at - 1] === "." && /\d/.test(name[at - 2]!)) at--;
+  }
+  if (at === name.length) return name;
+  if (name[at - 1] === "v") at--;
+  if (name[at - 1] === "-") at--;
+  return name.slice(0, at);
+};
 const indirectName = (name: string) => indirectNames.has(name) || indirectNames.has(unversioned(name))
   // An interpreter name the entry-file detection does not read (bun1, node-v20) cannot be pinned on its arguments.
   || (!interpreterName.test(name) && interpreterName.test(unversioned(name)));
@@ -119,7 +129,8 @@ function scriptArgument(name: string, args: readonly string[]): number | undefin
   return index;
 }
 
-function executablePath({ command, cwd, env }: McpExecutableLaunch): string {
+/** The program that a name or a place starts: `place` as it was found, `file` behind every link. */
+function findExecutable({ command, cwd, env }: McpExecutableLaunch): { readonly place: string; readonly file: string } {
   const windows = process.platform === "win32";
   const path = windows ? Object.entries(env).sort().find(([key]) => key.toLowerCase() === "path")?.[1] : env.PATH;
   const hasPath = isAbsolute(command) || command.includes("/") || (windows && command.includes("\\"));
@@ -130,12 +141,31 @@ function executablePath({ command, cwd, env }: McpExecutableLaunch): string {
     try {
       const canonical = realpathSync.native(candidate);
       accessSync(canonical, constants.X_OK);
-      if (lstatSync(canonical).isFile()) return canonical;
+      if (lstatSync(canonical).isFile()) return { place: candidate, file: canonical };
     } catch (error) {
       if (!["EACCES", "ENOENT", "ENOTDIR", "ELOOP", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
     }
   }
   throw new McpExecutableRefused("mcp-executable-unavailable", "unavailable");
+}
+const executablePath = (launch: McpExecutableLaunch): string => findExecutable(launch).file;
+
+/**
+ * The same start with the program and its start file at their full place, so it starts the same files in every folder. A
+ * link stays a link (`/opt/homebrew/bin/node`), because its target gets another name with each new version. A package
+ * runner such as npx keeps its name, and every other argument stays as it was typed. `earlier` is an earlier yes: its
+ * files are taken when a relative place leads nowhere from this folder. `found` is false when there is no such program.
+ */
+export function mcpFullPlaces(launch: McpExecutableLaunch, earlier?: McpExecutablePin): { readonly command: string; readonly args: readonly string[]; readonly found: boolean } {
+  const { cwd } = launch, args = [...launch.args], pinned = earlier?.kind === "files" ? earlier : undefined;
+  const index = scriptArgument(commandName(launch.command), args);
+  if (typeof index === "number") {
+    const typed = resolve(cwd, args[index]!);
+    args[index] = pinned?.script && !existsSync(typed) ? pinned.script.path : typed;
+  }
+  if (!/[\\/]/.test(launch.command) && indirectLauncher(launch.command, args)) return { command: launch.command, args, found: true };
+  try { return { command: findExecutable(launch).place, args, found: true }; }
+  catch { return { command: pinned?.executable.path ?? launch.command, args, found: pinned !== undefined }; }
 }
 
 // Large native executables are streamed in fixed-size chunks. Refuse devices, FIFOs and unbounded growth.
@@ -180,8 +210,7 @@ function captureFile(path: string, descriptors: number[]): OpenedFile {
   return { fd, status, pin: filePinSchema.parse({ path, sha256: digest.digest("hex") }), ...(nativeFormat ? { nativeFormat } : {}) };
 }
 
-interface ScriptEntry { readonly file: OpenedFile; readonly index: number; readonly node: boolean }
-type Capture = { readonly pin: McpExecutablePin; readonly executable?: OpenedFile; readonly script?: ScriptEntry };
+type Capture = { readonly pin: McpExecutablePin; readonly executable?: OpenedFile; readonly entryKept?: () => boolean; readonly args?: readonly string[] };
 const unpinned = (launcher: Launcher): Capture => ({ pin: { kind: "acknowledged-unpinned", launcher } });
 const changed = (detail: RefusalDetail): never => { throw new McpExecutableRefused("mcp-executable-mismatch", detail); };
 
@@ -208,9 +237,15 @@ function capture(launch: McpExecutableLaunch, descriptors: number[]): Capture {
   const script = scriptPath === undefined ? undefined : captureFile(scriptPath, descriptors);
   // Revalidate both paths and open-file identities after hashing and before spawn.
   if (executablePath(launch) !== path || !sameFile(executable.status, lstatSync(path, { bigint: true }))) changed("executable-path");
-  if (script !== undefined && (realpathSync.native(scriptInput!) !== script.pin.path || !sameFile(script.status, lstatSync(script.pin.path, { bigint: true })))) changed("script-path");
-  return { pin: { kind: "files", classification: "native-v2", executable: executable.pin, ...(script ? { script: script.pin } : {}) },
-    executable, ...(script ? { script: { file: script, index: index!, node: isNode(resolvedName) || isNode(configuredName) } } : {}) };
+  if (script === undefined) return { pin: { kind: "files", classification: "native-v2", executable: executable.pin }, executable };
+  const entryKept = (): boolean => {
+    try { return realpathSync.native(scriptInput!) === script.pin.path && sameFile(script.status, lstatSync(script.pin.path, { bigint: true })); }
+    catch { return false; }
+  };
+  if (!entryKept()) changed("script-path");
+  // The file that was read, never the name that led to it: a link can lead somewhere else a moment later.
+  const args = launch.args.map((arg, at) => at === index ? script.pin.path : arg);
+  return { pin: { kind: "files", classification: "native-v2", executable: executable.pin, script: script.pin }, executable, entryKept, args };
 }
 
 function fixedRefusal(error: unknown): McpExecutableRefused {
@@ -239,17 +274,14 @@ function assertMatch(expected: McpExecutablePin, actual: McpExecutablePin): void
   }
 }
 
-function descriptorScriptArgs(args: readonly string[], script: ScriptEntry): readonly string[] {
-  const scriptArgs = [...args.slice(0, script.index), "/proc/self/fd/4", ...args.slice(script.index + 1)];
-  // Node otherwise resolves its main script symlink and opens that pathname again. The descriptor path has no extension,
-  // so Node tells an .mjs entry's module syntax from its source (syntax detection; checked on Node 22.23, 24.21, 25.5).
-  // No flag for it: Node 24 and 25 reject --experimental-default-type=module as a bad option, so nothing would start.
-  return script.node ? ["--preserve-symlinks-main", ...scriptArgs] : scriptArgs;
-}
-
-/** The callback must start the process synchronously, even when it returns a promise for the spawn event. */
+/**
+ * The callback must start the process synchronously, even when it returns a promise for the spawn event. An entry file
+ * starts by its own whole path, because an interpreter looks beside it for everything that it loads. Ask `entryKept` at the
+ * first word of the program and before anything of it counts: by then it has read that file, so the answer covers the time
+ * between the check and the start.
+ */
 export function withVerifiedMcpExecutable<T>(launch: McpExecutableLaunch, pin: McpExecutablePin | undefined,
-  start: (checked: { readonly command: string; readonly args: readonly string[]; readonly fd?: number; readonly scriptFd?: number }) => T,
+  start: (checked: { readonly command: string; readonly args: readonly string[]; readonly fd?: number; readonly entryKept?: () => boolean }) => T,
   onRefusal?: (error: McpExecutableRefused) => void): T {
   if (pin === undefined) return start({ command: launch.command, args: launch.args });
   const descriptors: number[] = [];
@@ -264,12 +296,7 @@ export function withVerifiedMcpExecutable<T>(launch: McpExecutableLaunch, pin: M
       throw refusal;
     }
     const command = captured.executable?.pin.path ?? launch.command;
-    if (captured.executable?.nativeFormat === "elf" && process.platform === "linux" && existsSync("/proc/self/fd")) {
-      const fd = captured.executable.fd;
-      const script = captured.script;
-      return start(script ? { command, fd, scriptFd: script.file.fd, args: descriptorScriptArgs(launch.args, script) }
-        : { command, fd, args: launch.args });
-    }
-    return start({ command, args: launch.args });
+    const byDescriptor = captured.executable?.nativeFormat === "elf" && process.platform === "linux" && existsSync("/proc/self/fd");
+    return start({ command, args: captured.args ?? launch.args, ...(byDescriptor ? { fd: captured.executable!.fd } : {}), ...(captured.entryKept ? { entryKept: captured.entryKept } : {}) });
   } finally { for (const fd of descriptors) closeSync(fd); }
 }

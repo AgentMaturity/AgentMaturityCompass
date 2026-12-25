@@ -1,3 +1,7 @@
+import { handleProgramTasksRoute } from "./programTasksRouter.js";
+import { handleMcpServersRoute } from "./mcpServersRouter.js";
+import { handleMcpServerAddRoute } from "./mcpServerAddRouter.js";
+import { handleMcpServerStepsRoute } from "./mcpServerStepsRouter.js";
 /**
  * api/index.ts — Central API route dispatcher.
  *
@@ -6,6 +10,11 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { handleUsageRoute } from './usageRouter.js';
+import { handleWorkRoute } from './workRouter.js';
+import { handleRuntimeNowRoute } from './runtimeNowRouter.js';
+import { handleQuietRoute } from './quietRouter.js';
+import { handleStandingRoute } from './standingRouter.js';
 import { handleShieldRoute } from './shieldRouter.js';
 import { handleEnforceRoute } from './enforceRouter.js';
 import { handleVaultRoute } from './vaultRouter.js';
@@ -13,7 +22,7 @@ import { handleWatchRoute } from './watchRouter.js';
 import { handleObserveRoute } from './observeRouter.js';
 import { handleScoreRoute } from './scoreRouter.js';
 import { handleProductRoute } from './productRouter.js';
-import { handleAgentTimelineRoute } from './agentTimelineRouter.js';
+import { handleAgentRoute } from './presetProposalRouter.js';
 import { handleAssuranceRoute } from './assuranceRouter.js';
 import { handleFleetRoute } from './fleetRouter.js';
 import { handlePassportRoute } from './passportRouter.js';
@@ -40,6 +49,8 @@ import { handleCanaryRoute } from './canaryRouter.js';
 import { handleIdentityRoute } from './identityRouter.js';
 import { handleCryptoRoute } from './cryptoRouter.js';
 import { handleBomRoute } from './bomRouter.js';
+import { handleSignaturesRoute } from './signaturesRouter.js';
+import { handleAllowedAisRoute } from './allowedAisRouter.js';
 import { handleComplianceRoute } from './complianceRouter.js';
 import { handleMemoryRoute } from './memoryRouter.js';
 import { handleMetricsRoute } from './metricsRouter.js';
@@ -51,17 +62,26 @@ import { buildHealthPayload } from './health.js';
 import { deprecatedBridgeRoute, sdkVersionPolicy } from '../sdk/versioning.js';
 import { handleMarketplaceRoute } from '../marketplace/marketplaceRouter.js';
 import { handleDomainProofRoute } from './domainProofRouter.js';
-import { handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
+import { chatMessageBytes, handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
+import { handleChatsRoute } from './chatsRouter.js';
 import { handleOperatorRoute } from './operatorRouter.js';
 import { handleLifecycleRoute } from './lifecycleRouter.js';
+import { handleExampleRoute } from '../studio/exampleRuns.js';
 import { handleA4Route } from '../a4/a4Router.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
+import { PERSON_ROUTES } from './personRoutes.js';
 
 export type ApiAuthPolicy = 'public' | 'protected';
 export type ApiValidationPolicy = 'schema-validated' | 'router-local' | 'passthrough';
 
 export interface ApiRouteContext {
+  memoryReview?: import("../studio/studioPassword.js").SigningRequest;
+  principalId?: string;
+  toolhub?: Pick<import("../toolhub/toolhubServer.js").ToolHubService, "commandReviews" | "pendingCommand">;
   workspace: string;
+  /** Set only after a Studio owner session passes browser admission for this action. */
+  browserOwnerId?: string;
+  roles?: ReadonlySet<string>;
   apiToken?: string;
   /**
    * Identity of the authenticated caller, supplied by the auth layer.
@@ -69,6 +89,8 @@ export interface ApiRouteContext {
    * person must read it from here rather than trusting a body field.
    */
   principal?: string;
+  /** True when the caller authenticated with the Studio admin token (a shared secret, not a person), set by the auth layer. */
+  adminToken?: boolean;
   /** Trusted authentication layer only: rereads the same credential/current roles before an awaited write returns. */
   revalidateAuthority?: () => boolean;
   /** Present only after Studio has checked native-task browser admission. */
@@ -114,30 +136,64 @@ export const PUBLIC_API_V1_PATHS = new Set<string>([
 
 export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
   {
-    id: 'native-tasks',
-    description: 'Authenticated standalone native task sessions in Studio',
-    prefixes: ['/api/v1/native-tasks'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
-    handler: handleNativeTasksRoute
+    id: 'mcp-servers', description: 'Saved tool programs in user and project scope, and what the owner does with one of them (docs/NATIVE_MCP.md)',
+    prefixes: ['/api/v1/mcp/servers'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'router-local',
+    handler: async (...request) => await handleMcpServersRoute(...request) || await handleMcpServerAddRoute(...request) || handleMcpServerStepsRoute(...request)
   },
   {
-    id: 'a4',
-    description: 'A4 Forge projects and gates (preview, on by default: 404 A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0)',
-    prefixes: ['/api/v1/a4'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'usage', description: 'Recorded AI costs by company, model, agent and local day',
+    prefixes: ['/api/v1/usage'], methods: ['GET'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: workspaceRoute(handleUsageRoute)
+  },
+  {
+    id: 'console-work', description: 'Work recorded today and current use of the limits',
+    prefixes: ['/api/v1/console/today', '/api/v1/console/limits-today'], methods: ['GET'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: workspaceRoute(handleWorkRoute)
+  },
+  {
+    id: 'runtime-now', description: 'Open chats and unsettled actions',
+    prefixes: ['/api/v1/runtime/now'], methods: ['GET'], auth: 'protected', validationPolicy: 'router-local',
+    handler: (pathname, method, req, res, context) => handleRuntimeNowRoute(pathname, method, req, res, context.workspace, context.principalId)
+  },
+  {
+    id: 'fleet-quiet', description: 'Sign the interval between records for one agent',
+    prefixes: ['/api/v1/fleet/quiet'], methods: ['POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleQuietRoute
+  },
+  {
+    id: 'standing-yes', description: 'Steps that run without a question until their chat ends',
+    prefixes: ['/api/v1/approvals/standing'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleStandingRoute
+  },
+  {
+    id: 'program-chats', description: 'Personal chats with a verified local program',
+    prefixes: ['/api/v1/program-chats'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleProgramTasksRoute
+  },
+  {
+    id: 'chats', description: "How a person sorts their own list of chats",
+    prefixes: ['/api/v1/chats'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleChatsRoute
+  },
+  {
+    id: 'native-tasks', description: 'Authenticated standalone native task sessions in Studio',
+    prefixes: ['/api/v1/native-tasks'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleNativeTasksRoute
+  },
+  ...PERSON_ROUTES,
+  {
+    id: 'clinic-example', description: 'Private North Clinic example with a real stop and decision',
+    prefixes: ['/api/v1/a4/examples'], methods: ['GET', 'POST', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleExampleRoute
+  },
+  {
+    id: 'a4', description: 'A4 Forge projects and gates (preview, on by default: 404 A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0)',
+    prefixes: ['/api/v1/a4'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleA4Route
   },
   {
-    id: 'operator',
-    description: 'Operator workflow: plan diff and activation, blocker inbox, review packets, opt-in review timing (P2-22)',
-    prefixes: ['/api/v1/operator'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'operator', description: 'Operator workflow: plan diff and activation, blocker inbox, review packets, opt-in review timing (P2-22)',
+    prefixes: ['/api/v1/operator'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleOperatorRoute
   },
   {
@@ -183,7 +239,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     methods: ['GET', 'POST'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: (pathname, method, req, res, context) => handleEvidenceRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority)
+    handler: (pathname, method, req, res, context) => handleEvidenceRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority, context.roles)
   },
   {
     id: 'fixer',
@@ -237,7 +293,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     methods: ['GET', 'POST'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: (pathname, method, req, res, context) => handleFirewallRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority)
+    handler: (pathname, method, req, res, context) => handleFirewallRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority, context.roles)
   },
   {
     // Before 'runtime': its prefix would match first. The kill switch records the authenticated principal (P2-26).
@@ -247,7 +303,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     methods: ['GET', 'POST'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: (pathname, method, req, res, context) => handleKillSwitchRoute(pathname, method, req, res, context.workspace, context.principal)
+    handler: (pathname, method, req, res, context) => handleKillSwitchRoute(pathname, method, req, res, context.workspace, context.principal, context.adminToken)
   },
   {
     id: 'runtime',
@@ -292,7 +348,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     methods: ['GET', 'POST'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: (pathname, method, req, res, context) => handleDriftRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority)
+    handler: (pathname, method, req, res, context) => handleDriftRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority, context.principal)
   },
   {
     id: 'sandbox',
@@ -307,11 +363,11 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     id: 'incidents',
     description: 'Incident operations and dispatch workflows',
     prefixes: ['/api/v1/incidents'],
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'PATCH'],
     auth: 'protected',
     validationPolicy: 'router-local',
     // The oversight route signs a record naming its reviewer: it needs the authenticated principal (P1-17).
-    handler: (pathname, method, req, res, context) => handleIncidentRoute(pathname, method, req, res, context.workspace, context.principal, context.revalidateAuthority)
+    handler: (pathname, method, req, res, context) => handleIncidentRoute(pathname, method, req, res, context.workspace, context.principal, context.revalidateAuthority, context.adminToken)
   },
   {
     id: 'assurance',
@@ -342,12 +398,12 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
   },
   {
     id: 'agents',
-    description: 'Agent timeline APIs',
+    description: 'Agent timelines and owner-reviewed local preset proposals',
     prefixes: ['/api/v1/agents'],
     methods: ['GET', 'POST'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: workspaceRoute(handleAgentTimelineRoute)
+    handler: handleAgentRoute
   },
   {
     id: 'product',
@@ -398,7 +454,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     id: 'governor',
     description: 'Governor, oversight, and mode APIs',
     prefixes: ['/api/v1/governor', '/api/v1/oversight', '/api/v1/mode'],
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'PUT'],
     auth: 'protected',
     validationPolicy: 'router-local',
     handler: workspaceRoute(handleGovernorRoute)
@@ -473,7 +529,8 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     methods: ['GET', 'POST'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: (pathname, method, req, res, context) => handleComplianceRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority)
+    handler: (pathname, method, req, res, context) => pathname === '/api/v1/policy/allowed-ais'
+      ? handleAllowedAisRoute(pathname, method, req, res, context) : pathname === '/api/v1/policy/signatures' ? handleSignaturesRoute(pathname, method, req, res, context) : handleComplianceRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority, context.browserOwnerId, context.memoryReview)
   },
   {
     id: 'proof',
@@ -491,22 +548,22 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     methods: ['GET'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: workspaceRoute(handleConsoleReadRoute)
+    handler: (path, method, req, res, ctx) => handleConsoleReadRoute(path, method, req, res, ctx.workspace, ctx)
   },
   {
     id: 'memory',
     description: 'Maturity, integrity, and correction memory APIs',
     prefixes: ['/api/v1/memory'],
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'DELETE'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: workspaceRoute(handleMemoryRoute)
+    handler: (path, method, req, res, ctx) => handleMemoryRoute(path, method, req, res, ctx.workspace, ctx.browserOwnerId, ctx.revalidateAuthority, ctx.memoryReview)
   },
   {
     id: 'metrics',
     description: 'Metrics, SLO, and failure-risk index APIs',
     prefixes: ['/api/v1/metrics', '/api/v1/slo', '/api/v1/indices'],
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'PUT'],
     auth: 'protected',
     validationPolicy: 'router-local',
     handler: workspaceRoute(handleMetricsRoute)
@@ -568,7 +625,13 @@ export async function handleApiRoute(
   apiToken?: string,
   principal?: string,
   nativeTasks?: NativeTaskApiContext,
-  revalidateAuthority?: () => boolean
+  revalidateAuthority?: () => boolean,
+  adminToken = false,
+  browserOwnerId?: string,
+  roles?: ReadonlySet<string>,
+  principalId?: string,
+  toolhub?: ApiRouteContext["toolhub"],
+  memoryReview?: ApiRouteContext["memoryReview"]
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/v1/')) return false;
   // Studio binds first (it may trust a forwarder's id); every other caller gets a server-generated one.
@@ -577,13 +640,13 @@ export async function handleApiRoute(
   }
 
   try {
-    if (!admitRequestBody(req, res)) return true;
+    if (!admitRequestBody(req, res, nativeTasks && chatMessageBytes(pathname, method))) return true;
     const route = matchApiRoute(pathname);
     const resultRoute = matchResultRoute(API_RESULT_ROUTES, method.toUpperCase(), pathname);
     if (resultRoute) labelResultsOn(res, (data) => labelResult(resultRoute, data, workspace));
     if (route) {
       const handled = await route.handler(pathname, method, req, res, {
-        workspace, apiToken, principal, ...(nativeTasks ? { nativeTasks } : {}), ...(revalidateAuthority ? { revalidateAuthority } : {})
+        workspace, apiToken, principal, adminToken, browserOwnerId, roles, principalId, toolhub, memoryReview, ...(nativeTasks ? { nativeTasks } : {}), ...(revalidateAuthority ? { revalidateAuthority } : {})
       });
       if (handled) {
         return true;

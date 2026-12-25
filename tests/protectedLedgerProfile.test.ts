@@ -17,6 +17,7 @@ import { readEventPayload } from "../src/session/eventPayload.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { createBackup, createBackupAsync, printBackup, restoreBackup } from "../src/ops/backup/backupEngine.js";
+import * as archives from "../src/security/safeTarArchive.js";
 import { withBackupDeletion } from "../src/ops/backup/backupDeletion.js";
 import { workspaceSelfTrust } from "../src/trust/trustContext.js";
 import { issueScopedLegalHold, releaseScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
@@ -24,6 +25,8 @@ import { registerTenant } from "../src/compliance/dataResidency.js";
 import { workspaceKeyTrust } from "./helpers/trustContext.js";
 import { warningType } from "./helpers/warningType.js";
 import { SessionService } from "../src/session/sessionService.js";
+import { readSessionRootDescriptor } from "../src/transparency/sessionRootDescriptor.js";
+import { exportSessionBundle } from "../src/evidence/sessionExport.js";
 import { readSessionSealBoundary } from "../src/session/sessionSealBoundary.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { pruneOpsCaches } from "../src/ops/maintenance/cachePrune.js";
@@ -67,6 +70,38 @@ function policy(root: string, protectedLedger: boolean, ledgerEncryptionEnabled 
 }
 
 const event = { runtime: "unknown", eventType: "stdout", payload: canary, meta: { source: "test", reason: canary } } as const;
+
+it("opens protected citation metadata before distinguishing real records from example records", async () => {
+  const { assessClaimConfidence, recentClaimCitations } = await import("../src/claims/claimConfidence.js");
+  const root = workspace();
+  policy(root, true);
+  await encryptExistingLedger(root);
+  const ledger = openLedger(root);
+  const sessionId = "claim-examples";
+  try {
+    ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "test", binarySha256: "fixture" });
+    const ids = [{}, { claimKind: "synthetic_example" }, { reviewedExample: true }].map(flags =>
+      ledger.appendEvidence({ ...event, sessionId, inline: true, meta: { agentId: "default", ...flags } }));
+    ledger.sealSession(sessionId);
+    const raw = ledger.getAllEvents();
+    const opened = recentClaimCitations(ledger.db, root);
+    const now = Date.now();
+    for (const [index, id] of ids.entries()) {
+      const stored = raw.find(row => row.id === id)!;
+      expect(stored.meta_json).toContain("__amcProtectedMetaV1");
+      expect(stored.meta_json).not.toMatch(/synthetic_example|reviewedExample/);
+      const claim: import("../src/claims/claimTypes.js").Claim = {
+        claimId: "fixture", agentId: "default", runId: "run", questionId: "AMC-1.1", assertionText: "Example",
+        claimedLevel: 1, provenanceTag: "OBSERVED_FACT", lifecycleState: "PROMOTED", confidence: 0.99,
+        evidenceRefs: [id], trustTier: "OBSERVED", promotedFromClaimId: null, promotionEvidence: [],
+        supersededByClaimId: null, createdTs: now, lastVerifiedTs: now, expiryTs: null, prev_claim_hash: "GENESIS_CLAIMS",
+        claim_hash: "fixture", signature: "sample",
+      };
+      expect(assessClaimConfidence(claim, raw).outcome).toBe("not_evaluated");
+      expect(assessClaimConfidence(claim, opened).outcome).toBe(index === 0 ? "measured" : "not_evaluated");
+    }
+  } finally { ledger.close(); }
+});
 
 it("reuses policy parsing only for identical bytes and keeps returned policies isolated", () => {
   const root = workspace(), path = opsPolicyPath(root);
@@ -120,6 +155,11 @@ it("preserves native writer fencing and records the seal checkpoint without expo
     const verified = verifyLedgerIntegrity(root, { trust: workspaceKeyTrust(root) });
     expect(verified.errors).toEqual([]);
     expect(verified.sealDowngradeChecked).toBe(true);
+    const trust = workspaceKeyTrust(root);
+    const descriptor = readSessionRootDescriptor(root, service.sessionId, { trust });
+    expect(descriptor).toMatchObject({ sessionId: service.sessionId, turnCount: 1, agentId: "default" });
+    expect(JSON.stringify(descriptor)).not.toContain(canary);
+    expect(() => exportSessionBundle({ workspace: root, sessionId: service.sessionId, trust })).toThrow(/--manifest/);
     expect(warnings.mock.calls.map(warningType)).not.toContain("AmcSessionSealWarning");
   } finally {
     warnings.mockRestore();
@@ -274,7 +314,7 @@ it("migrates metadata once and preserves historical hashes and signatures, inclu
   await encryptExistingLedger(root);
   const ledger = openLedger(root);
   try {
-    expect(() => assertSchemaNotNewer(ledger.db, 16)).toThrow(/ledger schema version 17 is newer/);
+    for (const older of [16, 17, 18, 19, 20]) expect(() => assertSchemaNotNewer(ledger.db, older)).toThrow(/ledger schema version 21 is newer/);
     for (const original of [inline, blob]) {
       const row = ledger.getAllEvents().find(candidate => candidate.id === original.id)!;
       expect(row).toMatchObject({ event_hash: original.event_hash, writer_sig: original.writer_sig, canonical_payload_path: original.canonical_payload_path });
@@ -456,7 +496,7 @@ it("keeps protection after policy downgrade or removal and refuses raw payload p
 });
 
 it("verifies protected backup contents before publication and refuses restore with no payload key", async () => {
-  const root = workspace();
+  const root = realpathSync(workspace()); // the folder itself: through a link the refused try below writes elsewhere
   policy(root, true);
   await encryptExistingLedger(root);
   const row = record(root, "backup", true);
@@ -474,6 +514,9 @@ it("verifies protected backup contents before publication and refuses restore wi
   await expect(restoreBackup({ workspace: root, backupFile: backup.outFile, toDir, trust })).rejects.toThrow();
   expect(existsSync(toDir)).toBe(false);
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "g19-local-vault-fixture");
+  const afterRefusal = openLedger(root, { readonly: true });
+  try { expect(afterRefusal.db.prepare("SELECT session_id FROM sessions WHERE ended_ts IS NULL").pluck().all()).toEqual([]); }
+  finally { afterRefusal.close(); }
   await expect(restoreBackup({ workspace: root, backupFile: backup.outFile, toDir, trust })).resolves.toMatchObject({ ledger: { ok: true } });
   const ledger = openLedger(root);
   try { ledger.db.prepare("UPDATE evidence_events SET payload_inline = ? WHERE id = ?").run(canary, row.id); }
@@ -563,6 +606,15 @@ it("refuses replacement when the prior archive contains an embedded backup witho
   const { outFile } = createBackup(params);
   const original = readFileSync(outFile);
   expect(printBackup(outFile).files.map(file => file.path)).toContain("extra/retained.data");
+  const read = archives.readTarGzipFiles, innerBytes = readFileSync(inner.outFile);
+  const blocked = vi.spyOn(archives, "readTarGzipFiles").mockImplementation((bytes, ...args) => {
+    if (bytes.equals(innerBytes)) throw new Error("archive tool timed out", { cause: Object.assign(new Error(), { code: "ETIMEDOUT" }) });
+    return read(bytes, ...args);
+  });
+  try {
+    expect(() => createBackup(params)).toThrow(/timed out/i);
+    expect(readFileSync(outFile)).toEqual(original);
+  } finally { blocked.mockRestore(); }
   expect(() => createBackup(params)).toThrow(/unknown source/);
   expect(readFileSync(outFile)).toEqual(original);
 });

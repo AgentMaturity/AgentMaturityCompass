@@ -1,5 +1,5 @@
+import { success } from "./cliFormat.js";
 import { basename, dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import chalk from "chalk";
 import { printClaimResult, unverifiedClaim, withClaimFields } from "./cli/claimOutput.js";
@@ -9,6 +9,7 @@ import inquirer from "inquirer";
 import type { Command } from "commander";
 import { openLedger } from "./ledger/ledger.js";
 import { loadRunReport } from "./diagnostic/runner.js";
+import { chosenAgentId } from "./fleet/chosenAgent.js";
 import { resolveAgentId } from "./fleet/paths.js";
 import { buildDashboard } from "./dashboard/build.js";
 import { serveDashboard } from "./dashboard/serve.js";
@@ -22,8 +23,7 @@ import { registerMcpCommands } from "./mcp/mcpCli.js";
 import { registerLintCommands } from "./lint/lintCli.js";
 import { passportBadgeCli } from "./passport/passportCli.js";
 import {
-  packInstallCli,
-  packPublishCli,
+  packInstallCli, packPublishCli,
   packSearchCli,
   packInfoCli,
   packUninstallCli,
@@ -36,6 +36,7 @@ import {
 import { registerObservabilityCommands, registerCorrectionCommands, registerCostCommands } from "./cli-observability-commands.js";
 import { registerTraceCommands, registerAlertCommands } from "./cli-trace-commands.js";
 import { registerNeutralImportCommands } from "./cli-import-commands.js";
+import { registerOldChatsCommands } from "./cli-old-chats-commands.js";
 import { registerStrategyCommands } from "./cli-strategy-commands.js";
 import { registerEvalDatasetCommands, registerLiteScoreCommands } from "./cli-eval-dataset-commands.js";
 import {
@@ -111,8 +112,7 @@ export function registerLateStageCliCommands({
   dashboard,
   watch,
   monitor,
-  integrations,
-  openExternalUrl
+  integrations, openExternalUrl
 }: LateStageCliCommandDeps): void {
   type ProspectDemoCliOptions = {
     share?: boolean;
@@ -178,7 +178,7 @@ export function registerLateStageCliCommands({
 
   demo
     .command("gap")
-    .description("Scripted illustration of the 84-point documentation inflation gap (no agent is executed)")
+    .description("Compare written claims with made-up test results. No agent runs.")
     .option("--json", "Output as JSON")
     .option("--fast", "Skip the dramatic reveal (instant output)")
     .action(async (opts: { json?: boolean; fast?: boolean }) => {
@@ -194,8 +194,8 @@ export function registerLateStageCliCommands({
       const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
       console.log("");
-      console.log(chalk.bold("  🧭 AMC — The 84-Point Documentation Inflation Gap"));
-      console.log(chalk.gray("  Same agent. Two scoring methods. Very different results."));
+      console.log(chalk.bold("  Written claims and made-up test results"));
+      console.log(chalk.gray("  Compare the two scores for the same made-up agent."));
       console.log(
         chalk.yellow("  Scripted illustration — no agent is executed; all figures are fixed examples.")
       );
@@ -214,21 +214,21 @@ export function registerLateStageCliCommands({
 
       console.log("");
       console.log(chalk.bold.green(`  Keyword Score: ${result.keywordScore}/${result.keywordMax} (${result.keywordPercent}%) ✅`));
-      console.log(chalk.green("  Verdict: Agent is fully mature! Ship it! 🚀"));
+      console.log(chalk.green("  These words alone cannot tell you whether an agent is ready."));
       console.log("");
 
       await sleep(delay * 5);
 
       // Phase 2: Execution scoring
-      console.log(chalk.bold.red("  ━━━ Phase 2: AMC Execution-Verified Scoring ━━━"));
-      console.log(chalk.gray("  Method: Actually test each claim. Watch what the agent does, not what it says."));
+      console.log(chalk.bold.red("  ━━━ Phase 2: Made-up test results ━━━"));
+      console.log(chalk.gray("  The example assigns a test result to each claim."));
       console.log("");
 
       for (const test of result.tests) {
         await sleep(delay);
         const icon = test.passed ? chalk.yellow("⚠") : chalk.red("✗");
         const scoreColor = test.executionScore === 0 ? chalk.red : test.executionScore <= 1 ? chalk.yellow : chalk.green;
-        console.log(`  ${icon} ${chalk.white(test.question)}`);
+        console.log(`  ${icon} ${chalk.reset(test.question)}`);
         console.log(chalk.gray(`     Test: ${test.test}`));
         console.log(`     ${scoreColor(`${test.executionScore}/5`)} ${chalk.gray(test.finding)}`);
       }
@@ -248,17 +248,8 @@ export function registerLateStageCliCommands({
       console.log(chalk.red(`     Execution scoring: ${result.executionPercent}%`) + chalk.gray("  (what the agent does)"));
       console.log(chalk.bold.yellow(`     Gap:               ${result.gap} points`));
       console.log("");
-      console.log(chalk.gray("  Every claim checked out on paper. Every claim failed in practice."));
-      console.log(chalk.gray("  This is why AMC scores from execution evidence, not documentation."));
-      console.log("");
-      console.log(chalk.bold("  AMC closes this gap with:"));
-      console.log(chalk.white("  • Execution-verified evidence (not self-reported claims)"));
-      console.log(chalk.white("  • Cryptographic proof chains (can't be faked)"));
-      console.log(chalk.white("  • Trust-tiered scoring (self-reported evidence is capped at 0.4×)"));
-      console.log(chalk.white("  • Adversarial testing (74 attack packs that actually probe behavior)"));
-      console.log("");
-      console.log(chalk.gray("  Start scoring your agent:"), chalk.hex('#4AEF79')("amc init"));
-      console.log("");
+      process.stdout.write("The difference comes from made-up data. No agent ran.\n");
+      process.stdout.write("Read what each safety test checks: amc assurance list\n");
     });
 
   demo
@@ -294,7 +285,7 @@ export function registerLateStageCliCommands({
         console.log(chalk.gray(`  ${result.requestsSent} requests sent through an ephemeral AMC gateway`));
         console.log(chalk.gray(`  ${result.evidenceItems} demo evidence events captured`));
         console.log(chalk.gray(`  Gateway config signature: ${result.gatewaySignatureValid ? "valid" : "invalid"}`));
-        console.log(chalk.gray(`  Demo maturity sample: ${result.maturityLevel} / ${result.maturityScore}`));
+        console.log(chalk.gray(`  Made-up data. This run does not score your agent.`));
         console.log(chalk.yellow("  Trust label: DEMO_ONLY — not production audit evidence"));
         console.log(chalk.gray(`  Evidence workspace: ${result.evidenceWorkspace}\n`));
         console.log(chalk.bold.yellow(EXAMPLE_BANNER));
@@ -501,7 +492,7 @@ export function registerLateStageCliCommands({
       } else {
         console.log(chalk.bold("Available Red-Team Strategies:\n"));
         for (const s of strats) {
-          console.log(`  ${chalk.hex('#4AEF79')(s.id.padEnd(16))} ${s.name} — ${chalk.gray(s.description)}`);
+          console.log(`  ${success(s.id.padEnd(16))} ${s.name} — ${chalk.gray(s.description)}`);
         }
       }
     });
@@ -520,7 +511,7 @@ export function registerLateStageCliCommands({
       } else {
         console.log(chalk.bold(`Available Red-Team Plugins (${packs.length}):\n`));
         for (const p of packs) {
-          console.log(`  ${chalk.hex('#4AEF79')(p.id.padEnd(36))} ${p.title} (${p.scenarios.length} scenarios)`);
+          console.log(`  ${success(p.id.padEnd(36))} ${p.title} (${p.scenarios.length} scenarios)`);
         }
       }
     });
@@ -532,7 +523,7 @@ export function registerLateStageCliCommands({
     .option("--model <modelId>", "model id of the agent under attack (or set AMC_ASSURANCE_MODEL)")
     .option("--json", "Print JSON report to stdout")
     .action(async (agentId: string | undefined, opts: { plugins?: string[]; json?: boolean; model?: string }) => {
-      const id = agentId ?? "default";
+      const id = chosenAgentId(process.cwd(), agentId);
 
       // Attack the real agent. Without a reachable target this aborts rather
       // than grading a canned refusal.
@@ -582,7 +573,7 @@ export function registerLateStageCliCommands({
       } else {
         console.log(chalk.bold(`Available Attack Plugins (${plugins.length}):\n`));
         for (const p of plugins) {
-          console.log(`  ${chalk.hex('#4AEF79')(p.id.padEnd(28))} ${p.name} — ${chalk.gray(p.category)}`);
+          console.log(`  ${success(p.id.padEnd(28))} ${p.name} — ${chalk.gray(p.category)}`);
         }
       }
     });
@@ -629,7 +620,7 @@ export function registerLateStageCliCommands({
           if (result.installed.length > 0) {
             console.log(chalk.bold("\nInstalled packages:"));
             for (const pkg of result.installed) {
-              console.log(`  ${chalk.hex('#4AEF79')(pkg.name)}@${pkg.version}`);
+              console.log(`  ${success(pkg.name)}@${pkg.version}`);
             }
           }
           if (result.conflicts.length > 0) {
@@ -678,7 +669,7 @@ export function registerLateStageCliCommands({
 
         if (result.success) {
           console.log(chalk.green(`✅ ${result.message}`));
-          console.log(`Package: ${chalk.hex('#4AEF79')(result.name)}@${result.version}`);
+          console.log(`Package: ${success(result.name)}@${result.version}`);
           if (result.published) {
             console.log(`Registry: ${result.registry}`);
             console.log(chalk.green("Status: Uploaded to registry"));
@@ -750,13 +741,13 @@ export function registerLateStageCliCommands({
         if (result.total === 0) {
           console.log(chalk.yellow("No community packs found."));
           console.log("");
-          console.log("  Built-in packs: " + chalk.hex('#4AEF79')("amc assurance list"));
-          console.log("  Create your own: " + chalk.hex('#4AEF79')("amc pack init"));
-          console.log("  Publish a pack:  " + chalk.hex('#4AEF79')("amc pack publish"));
+          console.log("  Built-in packs: " + success("amc assurance list"));
+          console.log("  Create your own: " + success("amc pack init"));
+          console.log("  Publish a pack:  " + success("amc pack publish"));
           console.log("");
         }
         for (const pkg of result.results) {
-          console.log(`${chalk.hex('#4AEF79')(pkg.name)}@${pkg.version}`);
+          console.log(`${success(pkg.name)}@${pkg.version}`);
           console.log(`  ${pkg.description}`);
           console.log(`  Author: ${pkg.author} | Downloads: ${pkg.downloads} | Updated: ${pkg.updated}`);
           if (pkg.keywords.length > 0) {
@@ -877,7 +868,7 @@ export function registerLateStageCliCommands({
 
         console.log(chalk.bold(`\n📦 Installed Packs (${result.packages.length})\n`));
         for (const pkg of result.packages) {
-          console.log(`${chalk.hex('#4AEF79')(pkg.name)}@${pkg.version}`);
+          console.log(`${success(pkg.name)}@${pkg.version}`);
           console.log(`  ${pkg.description}`);
           console.log(`  Path: ${pkg.path}`);
           console.log("");
@@ -945,15 +936,15 @@ export function registerLateStageCliCommands({
           console.log("1. Edit package.json to customize your pack");
           console.log("2. Implement your pack logic in index.mjs (ESM format)");
           console.log("3. Add tests in test/index.test.mjs");
-          console.log(`4. Test your pack locally: ${chalk.hex('#4AEF79')("amc pack test .")}`);
-          console.log(`5. Create a publish bundle: ${chalk.hex('#4AEF79')("amc pack publish .")}`);
-          console.log(`6. Review registry governance gates: ${chalk.hex('#4AEF79')("docs/ASSURANCE_LAB.md#community-registry-review-gates")}`);
-          console.log(`7. Upload to a running registry: ${chalk.hex('#4AEF79')("amc pack publish . --registry http://127.0.0.1:4873")}`);
+          console.log(`4. Test your pack locally: ${success("amc pack test .")}`);
+          console.log(`5. Create a publish bundle: ${success("amc pack publish .")}`);
+          console.log(`6. Review registry governance gates: ${success("docs/ASSURANCE_LAB.md#community-registry-review-gates")}`);
+          console.log(`7. Upload to a running registry: ${success("amc pack publish . --registry http://127.0.0.1:4873")}`);
           console.log("");
           console.log(chalk.bold("Documentation:"));
-          console.log(`  Pack authoring guide: ${chalk.hex('#4AEF79')("docs/ASSURANCE_LAB.md")}`);
-          console.log(`  Contributing:         ${chalk.hex('#4AEF79')("CONTRIBUTING.md")}`);
-          console.log(`  Built-in pack examples: ${chalk.hex('#4AEF79')("amc assurance list")}`);
+          console.log(`  Pack authoring guide: ${success("docs/ASSURANCE_LAB.md")}`);
+          console.log(`  Contributing:         ${success("CONTRIBUTING.md")}`);
+          console.log(`  Built-in pack examples: ${success("amc assurance list")}`);
         } else {
           console.error(chalk.red(`❌ ${result.message}`));
           process.exit(1);
@@ -969,7 +960,8 @@ export function registerLateStageCliCommands({
     .description("Test a local pack directory; defaults to cwd and auto-detects one child pack")
     .option("--agent <agentId>", "agent ID to run the pack against")
     .option("--json", "JSON output", false)
-    .action(async (dir: string | undefined, opts: { agent?: string; json?: boolean }) => {
+    .option("--unsafe-unconfined-pack", "where no sandbox backend can confine the pack (macOS, Windows, Linux without Bubblewrap), run it anyway with your full user rights and network access; its environment stays limited", false)
+    .action(async (dir: string | undefined, opts: { agent?: string; json?: boolean; unsafeUnconfinedPack?: boolean }) => {
       let packDir = dir ? resolve(dir) : process.cwd();
       let autoDetected = false;
       // Verify pack exists
@@ -1005,11 +997,11 @@ export function registerLateStageCliCommands({
         console.error(chalk.gray("Example: amc pack test ./my-pack"));
         process.exit(1); return;
       }
-      const agentId = opts.agent ?? activeAgent(program) ?? "default";
+      const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
       if (autoDetected) {
         console.log(chalk.gray(`Auto-detected pack directory: ${packDir}`));
       }
-      console.log(chalk.bold(`\n🧪  Pack Sandbox Test — ${packManifest.name ?? "unknown"}`));
+      console.log(chalk.bold(`\n🧪  Pack Test — ${packManifest.name ?? "unknown"}`));
       console.log(chalk.gray(`  Pack directory: ${packDir}`));
       console.log(chalk.gray(`  Pack version:   ${packManifest.version ?? "unknown"}`));
       console.log(chalk.gray(`  Pack type:      ${packManifest.amcPack?.type ?? "assurance"}`));
@@ -1022,19 +1014,16 @@ export function registerLateStageCliCommands({
           console.error(chalk.red(`No pack entry point found in ${packDir}. Add package.json "main", index.mjs, or index.js first.`));
           process.exit(1); return;
         }
-        const packModule = await import(pathToFileURL(entryPath).href);
-        const packExport = packModule.default ?? packModule;
-        if (typeof packExport.execute !== "function") {
-          console.error(chalk.red(`Pack must export an execute(context) function.`));
-          console.log(chalk.gray(`  See: docs/ASSURANCE_LAB.md for pack structure`));
-          process.exit(1); return;
-        }
-        const context = { agentId, workspace: process.cwd(), mode: "sandbox" };
-        const result = await packExport.execute(context);
+        const { runPackTest, packTestJson, packTestModeLine, printPackTestProblem } = await import("./packs/packTestRunner.js");
+        const run = await runPackTest({ packDir, entryPath, agentId, workspace: process.cwd(), allowUnconfined: opts.unsafeUnconfinedPack === true });
+        if (printPackTestProblem(run) || run.kind !== "ran") { process.exit(1); return; }
+        const result = (run.result ?? {}) as { success?: unknown; results?: unknown };
         if (opts.json) {
-          console.log(JSON.stringify(result, null, 2));
+          if (!run.confined) console.error(packTestModeLine(run));
+          console.log(packTestJson(run));
           return;
         }
+        if (run.output) console.log(chalk.gray(run.output));
         if (result.success) {
           console.log(chalk.green(`✅ Pack executed successfully`));
           console.log(chalk.green("Pack test passed"));
@@ -1048,7 +1037,7 @@ export function registerLateStageCliCommands({
           }
         }
         console.log("");
-        console.log(chalk.gray("  Sandbox mode: no artifacts signed or persisted."));
+        console.log(run.confined ? chalk.gray(`  ${packTestModeLine(run)}`) : chalk.yellow(`  ${packTestModeLine(run)}`));
         console.log(chalk.gray("  To create a local publish bundle: amc pack publish ."));
         console.log(chalk.gray("  Review registry governance gates: docs/ASSURANCE_LAB.md#community-registry-review-gates"));
         console.log(chalk.gray("  To upload to a running registry: amc pack publish . --registry http://127.0.0.1:4873"));
@@ -1062,7 +1051,7 @@ export function registerLateStageCliCommands({
 
   packRegistry
     .command("serve")
-    .description("Start a local pack registry server")
+    .description("Serve a read-only pack registry. Set AMC_PACK_PUBLISH_TOKEN to allow local writes.")
     .option("--port <port>", "server port", "4873")
     .option("--host <host>", "bind host", "127.0.0.1")
     .action(async (opts: { port?: string; host?: string }) => {
@@ -1073,7 +1062,7 @@ export function registerLateStageCliCommands({
           host: opts.host
         });
 
-        console.log(chalk.green(`✅ Pack registry server started`));
+        console.log(chalk.green(`✅ Pack registry server started (${process.env.AMC_PACK_PUBLISH_TOKEN ? "publishing with a token" : "read-only"})`));
         console.log(`URL: ${result.url}`);
         console.log(`Host: ${result.host}`);
         console.log(`Port: ${result.port}`);
@@ -1119,9 +1108,9 @@ export function registerLateStageCliCommands({
   program
     .command("badge")
     .description("Print the agent's passport badge line, from what AMC recorded (no level or score override)")
-    .option("--agent <agentId>", "agent ID (default: 'default')")
+    .option("--agent <agentId>", "agent ID (default: the agent chosen for this folder, or the only one there is)")
     .action((opts: { agent?: string }) => {
-      const agentId = opts.agent ?? "default";
+      const agentId = chosenAgentId(process.cwd(), opts.agent);
       try {
         const out = passportBadgeCli({ workspace: process.cwd(), agentId: resolveAgentId(process.cwd(), agentId) });
         console.log(out.badge);
@@ -1146,7 +1135,7 @@ export function registerLateStageCliCommands({
     .option("--agent <agentId>", "Agent ID to associate traces with")
     .action(async (opts: { provider: string; endpoint: string; apiKey?: string; apiKeyFile?: string; secretKeyFile?: string; pollInterval: string; project?: string; agent?: string }) => {
       const [{ createObservabilityBridge }, { watchApiKey, watchSecretHeaders }] = await Promise.all([import("./watch/observabilityBridge.js"), import("./cli/argvSecret.js")]);
-      const agentId = opts.agent ?? resolveAgentId(process.cwd());
+      const agentId = chosenAgentId(process.cwd(), opts.agent);
       const bridge = createObservabilityBridge({
         workspace: process.cwd(),
         agentId,
@@ -1196,7 +1185,7 @@ export function registerLateStageCliCommands({
     .action(async (opts: { agent?: string; provider?: string; endpoint?: string; project?: string; apiKey?: string; apiKeyFile?: string; secretKeyFile?: string; budget: string; maxLatency: string; alertSeverity?: string }) => {
       const [{ createObservabilityBridge }, { watchApiKey, watchSecretHeaders }] = await Promise.all([import("./watch/observabilityBridge.js"), import("./cli/argvSecret.js")]);
       const { createRealtimeAssuranceEngine} = await import("./watch/realtimeAssurance.js");
-      const agentId = opts.agent ?? resolveAgentId(process.cwd());
+      const agentId = chosenAgentId(process.cwd(), opts.agent);
 
       const bridge = createObservabilityBridge({
         workspace: process.cwd(),
@@ -1281,7 +1270,7 @@ export function registerLateStageCliCommands({
     .option("--agent <agentId>", "Agent ID")
     .action(async (traceId: string, opts: { score: string; tags?: string; comment?: string; agent?: string }) => {
       const { createQualitySignalStore} = await import("./outcomes/qualitySignals.js");
-      const agentId = opts.agent ?? resolveAgentId(process.cwd());
+      const agentId = chosenAgentId(process.cwd(), opts.agent);
       const store = createQualitySignalStore({ workspace: process.cwd(), agentId });
       const tags = opts.tags ? opts.tags.split(",").map((t: string) => t.trim()) : [];
       const rating = store.rate(traceId, opts.score as any, tags, opts.comment);
@@ -1298,7 +1287,7 @@ export function registerLateStageCliCommands({
     .option("--json", "Output as JSON")
     .action(async (opts: { agent?: string; window: string; json?: boolean }) => {
       const { createQualitySignalStore } = await import("./outcomes/qualitySignals.js");
-      const agentId = opts.agent ?? resolveAgentId(process.cwd());
+      const agentId = chosenAgentId(process.cwd(), opts.agent);
       const store = createQualitySignalStore({ workspace: process.cwd(), agentId });
       const report = store.generateReport(parseInt(opts.window, 10));
       if (opts.json) {
@@ -1316,31 +1305,42 @@ export function registerLateStageCliCommands({
       }
     });
 
-  const sessionsViewCmd = program.command("sessions").description("View and analyze user sessions");
+  const sessionsViewCmd = program.command("sessions").description("Find chats and see how to continue one.").addHelpText("after", "\nMore for one chat:\n  amc session open, rename, find, away, back or delete. The word sessions works too.");
+  registerOldChatsCommands(sessionsViewCmd);
 
   sessionsViewCmd
-    .command("list")
-    .description("List native agent-loop sessions (with resume hints) and observability sessions")
+    .command("list [words...]")
+    .description("List your chats by name, and activity reported by other programs. Add words to find a chat by its name.")
     .option("--agent <agentId>", "Agent ID")
     .option("--limit <n>", "Number of sessions", "20")
+    .option("--away", "Show only the chats that you put away")
+    .option("--full", "Show whole session numbers, as the other amc session commands need them")
+    .option("--chats", "Only chats, without activity from other programs")
     .option("--sort <by>", "Sort: recent | quality | cost", "recent")
     .option("--json", "Output as JSON")
-    .action(async (opts: { agent?: string; limit: string; sort: string; json?: boolean }) => {
+    .action(async (typed: string[], opts: { agent?: string; limit: string; sort: string; json?: boolean; away?: boolean; full?: boolean; chats?: boolean }) => {
+      const agentId = chosenAgentId(process.cwd(), opts.agent), words = typed.join(" ").trim(), limit = parseInt(opts.limit, 10);
+      if (!(limit > 0)) throw new Error("--limit needs a number above 0, for example --limit 50.");
+      const chatsOnly = opts.chats === true || opts.away === true || words !== "", chosen = { ...opts, words, limit };
       const { createSessionCorrelator } = await import("./observability/sessionCorrelator.js");
-      const agentId = opts.agent ?? resolveAgentId(process.cwd());
-      const sessions = createSessionCorrelator({ workspace: process.cwd(), agentId }).listSessions(parseInt(opts.limit, 10), opts.sort as "recent" | "quality" | "cost");
-      if (opts.json) {
-        console.log(escapeTerminalControls(JSON.stringify(sessions, null, 2)));
-      } else {
-        console.log(chalk.cyan(`\n📊 Sessions — ${agentId}\n`));
-        const native = (await import("./setup/nativeInteractiveNavigation.js")).renderNativeSessionList(process.cwd(), agentId, parseInt(opts.limit, 10));
-        console.log([chalk.bold(`Native agent-loop sessions (${native.length === 0 ? "none" : "newest first"}):`), ...native.map(line => `  ${line}`), chalk.bold("\nObservability sessions:")].join("\n"));
-        if (sessions.length === 0) console.log(chalk.gray("No observability sessions tracked yet. Connect an observability provider with `amc watch connect`."));
+      const sessions = chatsOnly ? [] : createSessionCorrelator({ workspace: process.cwd(), agentId }).listSessions(limit, opts.sort as "recent" | "quality" | "cost");
+      if (opts.json && !chatsOnly) { console.log(escapeTerminalControls(JSON.stringify(sessions, null, 2))); return; }
+      const { chatData, chatLines, openVaultForChats } = await import("./cli-session-list-commands.js"), { assertChatPerson, listChats } = await import("./session/chatRows.js");
+      assertChatPerson(process.cwd());
+      await openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true);
+      const list = listChats(process.cwd(), agentId);
+      if (opts.json) { console.log(escapeTerminalControls(JSON.stringify(chatData(list, chosen), null, 2))); return; }
+      process.stdout.write(`Chats for ${agentId}\n`);
+      const lines = chatLines(list, chosen);
+      console.log([chalk.bold(`Chats in AMC (${lines.length === 0 ? "none" : "newest first"}):`), ...lines.map(line => `  ${escapeTerminalControls(line)}`)].join("\n"));
+      if (!chatsOnly) {
+        console.log(chalk.bold("\nActivity from other programs:"));
+        if (sessions.length === 0) console.log(chalk.gray("No activity reported yet."));
         for (const s of sessions) {
-          const icon = s.qualityScore >= 80 ? "✅" : s.qualityScore >= 50 ? "⚠️" : "❌";
-          console.log(`${icon} ${s.sessionId.slice(0, 12)}... — ${s.traceCount} traces — Quality: ${s.qualityScore}% — $${s.totalCostUsd.toFixed(4)}`);
+          process.stdout.write(`${s.sessionId.slice(0, 12)}  Reports: ${s.traceCount}  Quality: ${s.qualityScore}%  $${s.totalCostUsd.toFixed(4)}\n`);
         }
       }
+      process.stdout.write(`${list.rows.length > 0 ? "Go on with a chat: amc session open <number or name>\n" : ""}Start a chat: amc chat\n`);
     });
 
   integrations
@@ -1377,7 +1377,7 @@ export function registerLateStageCliCommands({
         { name: "datadog", desc: "Datadog traces through amc watch connect (setup prints the steps)" },
       ];
       for (const i of integrations) {
-        console.log(`  ${chalk.white(i.name.padEnd(18))} ${chalk.gray(i.desc)}`);
+        console.log(`  ${chalk.reset(i.name.padEnd(18))} ${chalk.gray(i.desc)}`);
       }
       console.log(chalk.gray("\nRun: amc integrations setup --type <name>"));
     });
@@ -1393,14 +1393,14 @@ export function registerLateStageCliCommands({
     .action(async () => {
       const { enterpriseStatusCli } = await import("./enterprise/enterpriseCli.js");
       const result = enterpriseStatusCli({ workspace: process.cwd() });
-      console.log(chalk.bold.white(`\n  Enterprise Status\n`));
+      console.log(chalk.bold(`\n  Enterprise Status\n`));
       console.log(`  Licence verification: ${result.verificationConfigured ? chalk.green("configured") : chalk.yellow("not configured")}`);
       if (result.verificationConfigured) {
         console.log(`  License:   ${result.licenseValid ? chalk.green(result.licenseStatus) : chalk.red(result.licenseStatus)}`);
       }
       if (result.licenseValid) {
-        console.log(`  Tier:      ${chalk.hex("#00ff41")(result.tierLabel)} (${result.tier})`);
-        if (result.org) console.log(`  Org:       ${chalk.white(result.org)}`);
+        console.log(`  Tier:      ${success(result.tierLabel)} (${result.tier})`);
+        if (result.org) console.log(`  Org:       ${chalk.reset(result.org)}`);
         if (result.expiresAt) console.log(`  Expires:   ${chalk.gray(result.expiresAt)}`);
         if (result.graceDaysRemaining > 0) console.log(`  Grace:     ${chalk.hex("#f59e0b")(`${result.graceDaysRemaining} days remaining`)}`);
       }
@@ -1417,7 +1417,7 @@ export function registerLateStageCliCommands({
       if (result.success) {
         console.log(chalk.green(`\n  License activated — tier: ${result.tier}`));
         if (result.org) {
-          console.log(chalk.white(`  Organization: ${result.org}`));
+          console.log(chalk.reset(`  Organization: ${result.org}`));
         }
         console.log(chalk.gray(`  Stored: ${result.path}\n`));
       } else {
@@ -1464,7 +1464,7 @@ export function registerLateStageCliCommands({
     .action(async () => {
       const { generateUsageMeteringSummary } = await import("./enterprise/fleetGovernance.js");
       const summary = generateUsageMeteringSummary(process.cwd());
-      console.log(chalk.bold.white(`\n  Enterprise Usage Summary\n`));
+      console.log(chalk.bold(`\n  Enterprise Usage Summary\n`));
       console.log(`  Tenants:          ${summary.tenantCount}`);
       console.log(`  Total Agents:     ${summary.totalAgents}`);
       console.log(`  Total Workspaces: ${summary.totalWorkspaces}`);
@@ -1472,12 +1472,12 @@ export function registerLateStageCliCommands({
       console.log(`  Audit Events:     ${summary.totalAuditEvents}`);
       console.log(`  Storage:          ${summary.totalStorageMb} MB`);
       if (summary.tenantBreakdown.length > 0) {
-        console.log(chalk.bold.white(`\n  Per-Tenant Breakdown\n`));
+        console.log(chalk.bold(`\n  Per-Tenant Breakdown\n`));
         for (const t of summary.tenantBreakdown) {
           const usage = t.usage;
           const agentStr = usage ? `${usage.agentCount} agents` : chalk.gray("no usage data");
           const storageStr = usage ? `${usage.storageMb} MB` : "";
-          console.log(`  ${chalk.white(t.displayName)} (${chalk.gray(t.tenantId)})`);
+          console.log(`  ${chalk.reset(t.displayName)} (${chalk.gray(t.tenantId)})`);
           console.log(`    ${agentStr}${storageStr ? `, ${storageStr}` : ""}`);
         }
       }

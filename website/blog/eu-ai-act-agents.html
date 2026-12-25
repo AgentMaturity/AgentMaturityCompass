@@ -18,25 +18,31 @@
 <link rel="canonical" href="https://agentmaturity.co/blog/eu-ai-act-agents.html">
 <link rel="stylesheet" href="editorial.css?v=1">
 <script src="editorial.js?v=1" defer></script>
+<!-- site-head -->
+<link rel="icon" href="../look/needle.svg" type="image/svg+xml">
+<script src="../look/theme.js"></script>
+<link rel="stylesheet" href="../look/tokens.css">
+<link rel="stylesheet" href="../look/base.css">
+<link rel="stylesheet" href="../look/outside.css">
+<link rel="stylesheet" href="../look/site.css">
+<script defer src="../look/site.js"></script>
+<link rel="stylesheet" href="../look/reading.css">
+<!-- /site-head -->
 </head>
-<body>
+<body class="o-world reading">
 <a href="#main-content" class="skip-link">Skip to content</a>
+<header class="o-top"><a class="o-home" href="../" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="../index.html#o-how">How it works</a><a href="../verify.html">Check a file</a><a href="../docs/">Docs</a><a href="../open.html">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="../index.html#o-how">How it works</a><a href="../verify.html">Check a file</a><a href="../docs/">Docs</a><a href="../open.html">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="../get.html">Get AMC</a></div></header>
 
-<nav class="editorial-topbar" aria-label="Primary">
-  <a href="../" class="editorial-wordmark" aria-label="Agent Maturity Compass home">amc<span class="brand-cursor">_</span><span class="editorial-surface">editorial</span></a>
-  <span class="editorial-tagline">Evidence over claims.</span>
-  <div class="editorial-nav-links">
-    <a href="../">Product</a>
-    <a href="../docs/">Docs</a>
-    <a href="./" aria-current="page">Journal</a>
-    <a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a>
-  </div>
-</nav>
+
 <main id="main-content" tabindex="-1">
 
 <div class="container">
 
-<a href="./" class="back-link">← Back to Blog</a>
+
 
 <div class="meta">Updated July 10, 2026 · AMC Team · 7 min read</div>
 
@@ -153,60 +159,60 @@
 
 <pre><code>curl -fsSL https://agentmaturity.co/install-source.sh | sh</code></pre>
 <p>If the command says the address is not found, build by hand instead:</p>
-<pre><code><span style="color:#6a9955"># Install AMC by hand</span>
+<pre><code><span class="note"># Install AMC by hand</span>
 git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
 cd AgentMaturityCompass
 pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link</code></pre>
-<pre><code><span style="color:#6a9955"># Get your baseline score with EU AI Act classification</span>
+<pre><code><span class="note"># Get your baseline score with EU AI Act classification</span>
 amc compliance report --framework EU_AI_ACT</code></pre>
 
 <p>This creates a local classification signal and shows which mapped obligations have supporting evidence or gaps. It is not a legal classification decision.</p>
 
 <h3>2. Apply the EU AI Act domain pack</h3>
 
-<pre><code><span style="color:#6a9955"># Run the full EU AI Act compliance assessment</span>
+<pre><code><span class="note"># Run the full EU AI Act compliance assessment</span>
 amc domain assess --domain eu-ai-act --agent my-agent
 
-<span style="color:#6a9955"># See specific compliance gaps</span>
+<span class="note"># See specific compliance gaps</span>
 amc domain gaps --domain eu-ai-act --agent my-agent</code></pre>
 
 <p>AMC's Technology domain pack includes specific EU AI Act questions referencing Art. 13 (transparency), the EU Data Act 2023, DSA Art. 34, and more. The gap analysis tells you exactly what's missing, mapped to specific regulatory articles — not vague guidelines.</p>
 
 <h3>3. Auto-remediate</h3>
 
-<pre><code><span style="color:#6a9955"># Generate compliance-focused guardrails and CI gates</span>
+<pre><code><span class="note"># Generate compliance-focused guardrails and CI gates</span>
 amc fix --target-level L3
 
-<span style="color:#6a9955"># Apply guardrails to your agent framework config</span>
+<span class="note"># Apply guardrails to your agent framework config</span>
 amc guide --compliance EU_AI_ACT
 
-<span style="color:#6a9955"># Map remaining gaps to specific regulatory obligations</span>
+<span class="note"># Map remaining gaps to specific regulatory obligations</span>
 amc guide --go</code></pre>
 
 <p>AMC generates concrete artifacts: guardrails configuration, CI pipeline gates that prevent regressions below L2, the highest level AMC gives today, governance documentation, and framework-specific config files. These aren't templates — they're generated from your agent's actual gap analysis.</p>
 
 <h3>4. Generate the audit binder</h3>
 
-<pre><code><span style="color:#6a9955"># Export compliance evidence for regulatory review</span>
+<pre><code><span class="note"># Export compliance evidence for regulatory review</span>
 amc audit binder create --scope workspace --out binder.amcaudit
 
-<span style="color:#6a9955"># Generate a compliance report</span>
+<span class="note"># Generate a compliance report</span>
 amc compliance report --framework eu-ai-act
 
-<span style="color:#6a9955"># Generate a styled HTML report for stakeholders</span>
+<span class="note"># Generate a styled HTML report for stakeholders</span>
 amc report &lt;assessment-id&gt; --html eu-compliance-report.html</code></pre>
 
 <p>The audit binder packages all your evidence — scores, test results, observed behavior data, remediation actions — into a format designed for regulatory review. Every piece of evidence includes its trust tier (OBSERVED, ATTESTED, or SELF_REPORTED), so auditors can see not just <em>what</em> you claim but <em>how</em> you verified it.</p>
 
 <h3>5. Set up continuous monitoring</h3>
 
-<pre><code><span style="color:#6a9955"># Continuous compliance monitoring</span>
+<pre><code><span class="note"># Continuous compliance monitoring</span>
 amc guide --watch
 
-<span style="color:#6a9955"># CI gate: fail builds that drop below L2</span>
+<span class="note"># CI gate: fail builds that drop below L2</span>
 amc guide --ci --target 2
 
-<span style="color:#6a9955"># Track what improved since last assessment</span>
+<span class="note"># Track what improved since last assessment</span>
 amc guide --diff</code></pre>
 
 <p>Governance is not a one-time event. When Watch is configured and running, AMC can monitor selected signals and alert owners when evidence or posture drifts.</p>
@@ -222,11 +228,11 @@ amc guide --diff</code></pre>
   <li><strong>Critical Infrastructure:</strong> EU NIS2, ETSI EN 303 645</li>
 </ul>
 
-<pre><code><span style="color:#6a9955"># Assess against a specific industry domain</span>
+<pre><code><span class="note"># Assess against a specific industry domain</span>
 amc domain assess --domain health --agent my-agent
 amc domain assess --domain wealth --agent my-agent
 
-<span style="color:#6a9955"># Generate sector-specific compliance report</span>
+<span class="note"># Generate sector-specific compliance report</span>
 amc domain report --domain health --output reports/health-compliance.md</code></pre>
 
 <h2>Start Before Evidence Is Requested</h2>
@@ -270,9 +276,10 @@ amc compliance report --framework EU_AI_ACT</code></pre>
 </div>
 </main>
 
-<footer class="editorial-footer">
-  © 2026 Agent Maturity Compass · MIT License · <a href="../">Home</a> · <a href="https://github.com/AgentMaturity/AgentMaturityCompass">GitHub</a>
-</footer>
 
+
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="../index.html#o-how">How it works</a><a href="../verify.html">Check a file</a><a href="../docs/">Docs</a><a href="../open.html">Source code</a><a href="../open.html#o-safety">Report a security problem</a><a href="../accessibility.html">Accessibility</a><a href="../playground.html">Playground</a><a href="../demo.html">Terminal demo</a><a href="../a4.html">Build an agent</a><a href="../methodology.html">Methodology</a><a href="../executive.html">Executive overview</a><a href="../compliance.html">Frameworks</a><a href="../compare.html">Compare</a><a href="../api.html">API</a><a href="../changelog.html">Release notes</a><a href="../blog/">Blog</a><a href="../blog.html">Blog archive</a><a href="../vs-promptfoo.html">AMC and Promptfoo</a><a href="../spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
 </body>
 </html>

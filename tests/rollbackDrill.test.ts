@@ -36,6 +36,24 @@ describe("rollback drill", () => {
     expect(fake.calls.at(-1)).toEqual(["volume", "rm", "-f", receipt.volume]);
   });
 
+  it("across a ledger migration A must refuse in the documented words, and B goes on with the same record", async () => {
+    const refusal = "ledger schema version 21 is newer than this AMC; restore the pre-upgrade backup or upgrade AMC";
+    const drill = async (logged: string) => {
+      const fake = fakeDocker({ "amc-studio:s1-a": idA, "amc-studio:s1-b": idB });
+      const rolledBack = () => fake.runs().includes(idB) && fake.runs().at(-1) === idA;
+      const receipt = await runRollbackDrill({ ...base, pollMs: 1, pinTimeoutMs: 50, ready: async () => !rolledBack(), probe: verified,
+        docker: (args: string[]) => args[0] === "logs" ? { status: 0, stdout: "", stderr: logged } : fake.docker(args) });
+      return { receipt, runs: fake.runs() };
+    };
+    const migrated = await drill(`starting\n${refusal}\n`);
+    expect(migrated.receipt).toMatchObject({ status: "passed", downgradeRefused: refusal });
+    expect(migrated.runs).toEqual([idA, idA, idB, idA, idB]);
+    const silent = await drill("starting\n");
+    expect(silent.receipt).toMatchObject({ status: "failed", downgradeRefused: null });
+    expect(silent.receipt.steps.at(-1)).toMatchObject({ id: "probe-after-rollback", status: "failed" });
+    expect(silent.runs).toEqual([idA, idA, idB, idA]);
+  });
+
   it("supplies workspace consent to every drill container, including after replacement", async () => {
     const fake = fakeDocker({ "amc-studio:s1-a": idA, "amc-studio:s1-b": idB });
     await runRollbackDrill({ ...base, docker: fake.docker, probe: verified });

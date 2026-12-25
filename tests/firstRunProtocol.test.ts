@@ -5,12 +5,17 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { inspectRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { firstRunActions, STUB_FIRST_TURN_COMMAND } from "../src/doctor/firstRunPlan.js";
+import { initWorkspace } from "../src/workspace.js";
 
 /**
  * The first-run protocol end to end, against the built CLI (dist/cli.js):
  *
- *   amc init --minimal        -> prints the three operator actions
- *   amc doctor                -> FAILS and names `amc firewall enable`
+ *   amc init --minimal        -> prints the first steps; the workspace tools are on (setup/startingRules.ts)
+ *   amc doctor                -> the firewall check passes
+ *
+ * and in a workspace that an earlier version made, without a firewall policy:
+ *
+ *   amc doctor                -> names `amc firewall enable`, and --strict FAILS
  *   amc firewall enable       -> creates + signs the policy, explains what it wrote
  *   amc firewall enable       -> idempotent: nothing written, same revision
  *   amc doctor                -> the firewall check passes
@@ -21,6 +26,14 @@ import { firstRunActions, STUB_FIRST_TURN_COMMAND } from "../src/doctor/firstRun
  */
 const PASS = "first-run-protocol-passphrase";
 const workspaces: string[] = [];
+/** A workspace as versions before the starting rules made it: signed files, and no Runtime Firewall policy. */
+function olderWorkspace(): string {
+  const workspace = freshWorkspace(), before = process.env.AMC_VAULT_PASSPHRASE;
+  process.env.AMC_VAULT_PASSPHRASE = PASS;
+  try { initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" }); }
+  finally { if (before === undefined) delete process.env.AMC_VAULT_PASSPHRASE; else process.env.AMC_VAULT_PASSPHRASE = before; }
+  return workspace;
+}
 /** Registered only when the built CLI exists, so the release gate's mandatory profile never reports a skipped test; the mandatory case below records the resolution. */
 const distPresent = existsSync(resolve(process.cwd(), "dist/cli.js"));
 const testWithDist = distPresent ? test : undefined;
@@ -46,24 +59,34 @@ afterEach(() => {
 });
 
 describe("first-run protocol against the built CLI", () => {
-  test("registers the built-CLI cases only when dist/cli.js exists, and the plan names the three actions", () => {
+  test("registers the built-CLI cases only when dist/cli.js exists, and the plan names the first steps", () => {
     expect(testWithDist === undefined).toBe(!distPresent);
-    const actions = firstRunActions();
-    expect(actions.map((action) => action.cmd)).toEqual(["amc", "amc agent-loop chat --provider stub", "amc firewall enable",
-      "amc agent-loop verify <session-id> --expect-monitor <monitor sha256>"]);
+    const verify = "amc agent-loop verify <session-id> --expect-monitor <monitor sha256>";
+    expect(firstRunActions(true).map((action) => action.cmd)).toEqual(["amc", "amc agent-loop chat --provider stub", "amc agent-loop chat", verify]);
+    expect(firstRunActions().map((action) => action.cmd)).toEqual(["amc", "amc agent-loop chat --provider stub", "amc firewall enable", verify]);
     expect(STUB_FIRST_TURN_COMMAND).toContain("--provider stub");
   });
 
-  testWithDist?.("init -> doctor names the fix -> firewall enable (idempotent) -> doctor passes", () => {
+  testWithDist?.("init -> the tools are on, doctor passes, and firewall enable has nothing left to do", () => {
     const workspace = freshWorkspace();
-
     const init = amc(workspace, ["init", "--minimal"]);
     expect(init.status, init.text).toBe(0);
-    expect(init.stdout).toContain("amc firewall enable");
+    expect(init.stdout).toContain("It asks you before it changes one.");
+    expect(init.stdout).not.toContain("amc firewall enable");
     expect(init.stdout).toContain("--provider stub");
     expect(init.stdout).toContain("amc agent-loop verify");
     // A passphrase supplied by the operator is never echoed back.
     expect(init.stdout).not.toContain(PASS);
+
+    const doctor = JSON.parse(amc(workspace, ["doctor", "--json"]).stdout) as { ok: boolean; checks: { id: string; status: string; message: string }[] };
+    expect(doctor.ok).toBe(true);
+    expect(doctor.checks.find((row) => row.id === "runtime-firewall-policy")).toMatchObject({ status: "PASS", message: expect.stringContaining("mode warn, revision 1") });
+    const enable = amc(workspace, ["firewall", "enable"]);
+    expect(enable.stdout).toMatch(/already enabled in warn mode \(revision 1\); nothing was written/);
+  }, 180_000);
+
+  testWithDist?.("an older workspace: doctor names the fix -> firewall enable (idempotent) -> doctor passes", () => {
+    const workspace = olderWorkspace();
 
     // Plain doctor: the precondition and its fix are named; the exit code is
     // kept for broken artifacts. Strict doctor fails closed on the same check.
@@ -84,12 +107,12 @@ describe("first-run protocol against the built CLI", () => {
     expect(doctorText.status).toBe(0);
     expect(doctorText.stdout).toContain("fix: Run: amc firewall enable");
     expect(doctorText.stdout).not.toContain("All critical checks pass");
-    // Even with exit 0, a missing precondition is repeated under What's next.
-    expect(doctorText.stdout).toMatch(/What's next[\s\S]*amc firewall enable/);
-    // Strict output repeats the fix verbatim in the next-steps block so the operator can copy it.
+    // Even with exit 0, a missing precondition stands at the top, with its fix.
+    expect(doctorText.stdout).toMatch(/with a fix[\s\S]*amc firewall enable/);
+    // Strict output has the fix word for word, so a person can copy it.
     const strictText = amc(workspace, ["doctor", "--strict"]);
     expect(strictText.status).toBe(1);
-    expect(strictText.stdout).toMatch(/What's next[\s\S]*amc firewall enable/);
+    expect(strictText.stdout).toMatch(/Some checks failed[\s\S]*amc firewall enable/);
 
     const enable = amc(workspace, ["firewall", "enable"]);
     expect(enable.status, enable.text).toBe(0);
@@ -131,7 +154,7 @@ describe("first-run protocol against the built CLI", () => {
     expect(firewallAfter?.message).toContain("block");
     expect(firewallAfter?.message).toContain("revision 2");
     expect(after.checks.find((row) => row.id === "vault")?.status).toBe("PASS");
-  }, 90_000); // Five built-CLI runs, ~12 s alone; hit the 30 s default twice while other suites shared the machine.
+  }, 180_000); // Nine built-CLI runs, ~12 s alone; took 88 s while other suites shared the machine.
 
   testWithDist?.("init --minimal without a passphrase says how to keep signing possible", () => {
     const workspace = freshWorkspace();
@@ -148,13 +171,15 @@ describe("first-run protocol against the built CLI", () => {
     expect(vault?.fixHint).toContain("export AMC_VAULT_PASSPHRASE=");
   });
 
-  testWithDist?.("full init prints one What's next list: plain steps first, the optional monitor-key pin last", () => {
+  testWithDist?.("full init prints one list of next steps: plain steps first, the optional monitor-key pin last", () => {
     const init = amc(freshWorkspace(), ["init"]);
     expect(init.status, init.text).toBe(0);
-    expect(init.stdout.match(/What's next/g)).toHaveLength(1);
-    const list = init.stdout.slice(init.stdout.indexOf("What's next"));
-    expect(list.indexOf("amc agent-loop chat --provider stub")).toBeLessThan(list.indexOf("amc firewall enable"));
-    expect(list.indexOf("amc firewall enable")).toBeLessThan(list.indexOf("--expect-monitor"));
+    expect(init.stdout.match(/What to do next/g)).toHaveLength(1);
+    const list = init.stdout.slice(init.stdout.indexOf("What to do next"));
+    expect(list.indexOf("amc agent-loop chat --provider stub")).toBeGreaterThan(-1);
+    expect(list.indexOf("amc agent-loop chat --provider stub")).toBeLessThan(list.indexOf("It asks you before it changes one."));
+    expect(list.indexOf("It asks you before it changes one.")).toBeLessThan(list.indexOf("--expect-monitor"));
+    expect(list).not.toContain("amc firewall enable");
     expect(list).toContain("Optional");
   });
 });

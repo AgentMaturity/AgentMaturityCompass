@@ -16,7 +16,7 @@ const standaloneDocs = [
 
 describe("cross-surface AMC brand identity", () => {
   test("website, Studio, docs, and CLI share the canonical palette and typography", () => {
-    const identity = read("website/brand.css");
+    const identity = read("website/brand.css") + read("website/tokens.css");
     for (const token of ["#0a0a0a", "#4AEF79", "#a0a0a0", "Inter", "Space Mono"]) {
       expect(identity).toContain(token);
     }
@@ -38,8 +38,9 @@ describe("cross-surface AMC brand identity", () => {
     // its content security policy. Its dark theme keeps the brand green; the light theme uses a darker green that
     // reads at 4.5:1 on every light surface, the grey well included (tests/console/shell.test.ts computes each pair).
     const consoleStyles = read("src/console/assets/styles.css");
-    expect(consoleStyles).toContain("--accent: #4AEF79;");
-    expect(consoleStyles).toContain("--accent: #147A3B;");
+    expect(consoleStyles).toContain("--accent: var(--compass-dark-accent);");
+    expect(consoleStyles).toContain("--accent: var(--compass-light-accent);");
+    expect(identity).toContain("--compass-light-accent: #147A3B;");
     expect(consoleStyles).toContain('--sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;');
     for (const path of ["website/style.css", "website/docs/docs.css"]) {
       expect(read(path), path).not.toMatch(/letter-spacing:\s*-\.?\d/i);
@@ -52,8 +53,7 @@ describe("cross-surface AMC brand identity", () => {
     const header = readme.slice(0, 2200);
 
     expect(header).toContain('src="website/og-card.png"');
-    expect(header).toContain("Build an AI agent for work that gets audited");
-    expect(header).toContain("Build, run and check AI agents for regulated work.");
+    expect(header).toContain("Put AI agents to work. Keep the evidence.");
     expect(header).not.toContain("Run one command");
     expect(header).toContain("Evidence over claims.");
     expect(header).not.toContain("img.shields.io/badge/🧭_AMC");
@@ -67,8 +67,7 @@ describe("cross-surface AMC brand identity", () => {
     const header = docsIndex.slice(0, 1200);
 
     expect(header).toContain('src="https://agentmaturity.co/og-card.png"');
-    expect(header).toContain("Build an AI agent for work that gets audited");
-    expect(header).toContain("Build, run and check AI agents for regulated work.");
+    expect(header).toContain("Put AI agents to work. Keep the evidence.");
     expect(header).not.toContain("Run one command");
     expect(header).toContain("Evidence over claims.");
   });
@@ -77,8 +76,7 @@ describe("cross-surface AMC brand identity", () => {
     const docs = read("website/docs/docs.js");
     const styles = read("website/docs/docs.css");
 
-    expect(docs).toContain("Build an AI agent for work that gets audited");
-    expect(docs).toContain("Build, run and check AI agents for regulated work.");
+    expect(docs).toContain("Put AI agents to work. Keep the evidence.");
     expect(docs).not.toContain("Run one command");
     expect(docs).toContain("Evidence over claims.");
     // The source install is the current way in; the release installers are shown as the older 1.1.1 release.
@@ -104,7 +102,7 @@ describe("cross-surface AMC brand identity", () => {
   test("standalone Docs pages use the AMC wordmark and dark surfaces", () => {
     for (const path of standaloneDocs) {
       const html = read(path);
-      expect(html).toContain('amc<span class="brand-cursor">_</span> docs');
+      expect(html).toContain('role="img" aria-label="AMC"');
       expect(html).not.toContain('<span class="logo-icon">A</span>');
       expect(html).not.toMatch(/background:\s*#fff\b/i);
       expect(html).not.toContain("%230D6E6E");
@@ -123,7 +121,7 @@ describe("cross-surface AMC brand identity", () => {
   });
 
   test("public surfaces advertise the compiled pack registry consistently", () => {
-    const sources = ["README.md", "website/index.html", "website/playground.html", "website/executive.html", "src/console/assets/app.js"];
+    const sources = ["docs/COMMANDS_BY_JOB.md", "website/index.html", "website/playground.html", "website/executive.html", "src/console/assets/app.js"];
     const publicSources = sources.map(read).join("\n");
 
     // P0-28: the registered count is a gen-counts marker (check:counts verifies its value), never a typed literal.

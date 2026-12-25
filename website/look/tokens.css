@@ -1,0 +1,57 @@
+@import url("../tokens.css");
+/* AMC design tokens. Black, white and one green. Five materials: paper, glass, land, light, seal.
+   --lume is the one bright green. It marks your next step and nothing else. */
+:root{
+  --font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;--s8:64px;--s9:96px;
+  --r-paper:6px;--r-ctl:12px;--r-card:22px;--r-sheet:28px;--r-pill:999px;
+  --t-fast:120ms;--t-mid:180ms;--t-slow:300ms;--in:cubic-bezier(.16,1,.3,1);--out:cubic-bezier(.4,0,1,1);--needle:cubic-bezier(.2,1.5,.35,1);
+  --lume:var(--compass-dark-accent);--lume-hi:#7ff5a4;--on-lume:#04140a;
+}
+:root,[data-theme=dark]{
+  color-scheme:dark;
+  --ground:#060807;--sheet:#0f1412;--raised:#171d1a;--hover:#ffffff14;--sunk:#0a0e0c;--solid:#0f1412;
+  --ink:#f3f7f4;--ink-2:#c2ccc6;--ink-3:#a1ada6;--line:#ffffff17;--line-2:#ffffff2e;--edge:#7b8780;
+  --lit:var(--compass-dark-accent);--lit-soft:color-mix(in srgb,var(--compass-dark-accent) 14%,transparent);--wait:#ffc45c;--wait-mark:#ffc45c;--wait-soft:#ffc45c24;--stop:#ff8279;--stop-soft:#ff827924;--stop-fill:#ff8279;--on-stop:#1a0504;
+  --light-1:#1f7a41;--light-2:#14522b;--light-3:#0a2a1799;--rise-1:#1d6b39;--rise-2:#10411f;
+  --frost:linear-gradient(180deg,#ffffff2b,#ffffff0f),#0a120ee0;--frost-edge:#ffffff66;--sat:1;--lip:#ffffff30;--bar:#0a0e0cd9;
+  --shadow:0 2px 6px #0006,0 26px 60px -12px #000b;--shadow-paper:0 2px 5px #0005,0 26px 44px -20px #000d;
+  --contour:#7dffa6;--contour-force:1;--relief-hi:74 239 121;--relief-lo:0 0 0;--relief-force:30;
+  --tick:#ffffff;--tick-off:#ffffff40;--focus:#ffffff;--btn:#ffffff12;--btn-edge:rgb(255 255 255 / .57);--track:#ffffff1f;
+}
+[data-theme=light]{
+  color-scheme:light;
+  --ground:#e6ebe8;--sheet:#ffffff;--raised:#f2f6f3;--hover:#0a100c0d;--sunk:#eef3f0;--solid:#ffffff;
+  --ink:#0a100c;--ink-2:#3d4a43;--ink-3:#56635c;--line:#0a100c17;--line-2:#0a100c33;--edge:#6b7871;
+  --lit:#0c6b30;--lit-soft:#1fb3561f;--wait:#7a5000;--wait-mark:#c77700;--wait-soft:#ffb02e33;--stop:#ae2318;--stop-soft:#e5483a1f;--stop-fill:#ae2318;--on-stop:#ffffff;
+  --light-1:#9fdcb6;--light-2:#c4e8d0;--light-3:#d9efe199;--rise-1:#a9dfbc;--rise-2:#cfe9d8;
+  --frost:#ffffffb8;--frost-edge:#ffffff;--sat:1.7;--lip:#ffffff;--bar:#ffffffeb;
+  --shadow:0 1px 3px #0a100c12,0 24px 54px -14px #0a2a1830;--shadow-paper:0 1px 3px #0a100c17,0 22px 40px -20px #0a2a1847;
+  --contour:#0a4a22;--contour-force:.8;--relief-hi:255 255 255;--relief-lo:70 104 84;--relief-force:0;
+  --tick:#0a100c;--tick-off:#0a100c47;--focus:#0a100c;--btn:#ffffffb8;--btn-edge:rgb(10 16 12 / .58);--track:#0a100c1f;
+}
+/* Paper: the exact work an agent made. White in both looks. */
+.paper,.on-paper{--ink:#0a100c;--ink-2:#3d4a43;--ink-3:#56635c;--line:#0a100c1c;--line-2:#0a100c33;--edge:#6b7871;--hover:#0a100c0a;--sunk:#eef3f0;--lit:#0c6b30;--lit-soft:#1fb35626;--wait:#7a5000;--wait-mark:#c77700;--wait-soft:#ffb02e38;--stop:#ae2318;--stop-soft:#e5483a1f;--sheet:#fff;--focus:#0a100c;--btn:#ffffff;--btn-edge:rgb(10 16 12 / .58);color:var(--ink)}
+/* Deep: the one green surface. An open case file. White words in both looks. */
+.deep{--ink:#ffffff;--ink-2:#e2f6e9;--ink-3:#c9ead5;--line:#ffffff2b;--line-2:#ffffff47;--edge:#c9ead5;--hover:#ffffff1a;--sunk:#0000002b;--lit:#a4ffbc;--wait:#ffd68f;--wait-mark:#ffd68f;--stop:#ffd3cf;--focus:#ffffff;--btn:#ffffff1f;--btn-edge:rgb(255 255 255 / .60);color:var(--ink)}
+@media (prefers-reduced-motion:reduce){:root{--t-fast:0ms;--t-mid:0ms;--t-slow:0ms}}
+:root,[data-theme=dark]{--mark-2:var(--compass-dark-accent)}[data-theme=light]{--mark-2:#118a3f}
+@media (prefers-color-scheme:light){:root:not([data-theme]){
+  color-scheme:light;
+  --ground:#e6ebe8;--sheet:#ffffff;--raised:#f2f6f3;--hover:#0a100c0d;--sunk:#eef3f0;--solid:#ffffff;
+  --ink:#0a100c;--ink-2:#3d4a43;--ink-3:#56635c;--line:#0a100c17;--line-2:#0a100c33;--edge:#6b7871;
+  --lit:#0c6b30;--lit-soft:#1fb3561f;--wait:#7a5000;--wait-mark:#c77700;--wait-soft:#ffb02e33;--stop:#ae2318;--stop-soft:#e5483a1f;--stop-fill:#ae2318;--on-stop:#ffffff;
+  --light-1:#9fdcb6;--light-2:#c4e8d0;--light-3:#d9efe199;--rise-1:#a9dfbc;--rise-2:#cfe9d8;
+  --frost:#ffffffb8;--frost-edge:#ffffff;--sat:1.7;--lip:#ffffff;--bar:#ffffffeb;
+  --shadow:0 1px 3px #0a100c12,0 24px 54px -14px #0a2a1830;--shadow-paper:0 1px 3px #0a100c17,0 22px 40px -20px #0a2a1847;
+  --contour:#0a4a22;--contour-force:.8;--relief-hi:255 255 255;--relief-lo:70 104 84;--relief-force:0;
+  --tick:#0a100c;--tick-off:#0a100c47;--focus:#0a100c;--btn:#ffffffb8;--btn-edge:rgb(10 16 12 / .58);--track:#0a100c1f;
+--mark-2:#118a3f}}
+@font-face {
+  /* JetBrains Mono, Copyright 2020 The JetBrains Mono Project Authors, SIL Open Font License 1.1 (scripts.sil.org/OFL) */
+  font-family: "JetBrains Mono";
+  src: url("./fonts/jbmono-latin.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}

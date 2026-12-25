@@ -1,6 +1,7 @@
 /** P2-01 plugin registry GETs (src/plugins/pluginRegistryClient.ts readTextFromRegistry/readBytesFromRegistry). */
 import { createPrivateKey, sign } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import type { ServerResponse } from "node:http";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { withWorkspaceScope } from "../../src/enforce/evidenceEmitter.js";
@@ -32,16 +33,30 @@ beforeEach(() => {
 });
 afterEach(async () => { vi.restoreAllMocks(); await closeFixtures(); });
 
+function serveMetadata(res: ServerResponse, path: string): void {
+  if (path !== "index.json" && path !== "index.sig" && path !== "registry.pub") {
+    res.writeHead(404).end();
+    return;
+  }
+  res.writeHead(200).end(readFileSync(join(registryDir, path)));
+}
+
 /** Serves the registry directory; `onServe` runs after each file is answered. */
 const serveRegistry = (onServe: (path: string) => void = () => undefined): Promise<Listener> => listen((req, res) => {
   const path = (req.url ?? "/").slice(1);
   if (path === "packages/p.amcplug") res.writeHead(200).end("package-bytes");
-  else res.writeHead(200).end(readFileSync(join(registryDir, path)));
+  else serveMetadata(res, path);
   onServe(path);
 });
 const resolvePackage = (base: string) => resolveRegistryPackage({ registryBase: base, pluginRef: `${PLUGIN}@1.0.0`, pinnedRegistryPubkeyFingerprint: fingerprint });
 
 describe("plugin registry browse and package resolution", () => {
+  test("serves only public registry files", async () => {
+    const registry = await serveRegistry();
+    writeFileSync(join(registryDir, "other.txt"), "local");
+    expect((await fetch(registry.url + "/other.txt")).status).toBe(404);
+  });
+
   test("a denied index GET and a denied package resolution call no fetch and open no socket", async () => {
     const registry = await serveRegistry();
     const spy = vi.spyOn(globalThis, "fetch");
@@ -88,7 +103,7 @@ describe("plugin registry browse and package resolution", () => {
     const registry = await listen((req, res) => {
       const path = (req.url ?? "/").slice(1);
       if (path === "packages/p.amcplug") res.writeHead(302, { location: `${target.url}/stolen` }).end();
-      else res.writeHead(200).end(readFileSync(join(registryDir, path)));
+      else serveMetadata(res, path);
     });
     await expect(withWorkspaceScope(open, () => resolvePackage(registry.url))).rejects.toThrow(/registry fetch failed \(302\)/);
     expect(target.connections).toBe(0);

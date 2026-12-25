@@ -4,7 +4,7 @@ This runbook is aligned to the current CLI surfaces in `src/cli.ts` and deployme
 
 ## Scope and Preconditions
 
-- Node.js `>=20` (`20.x` CI-validated; `22.x` recommended for production parity)
+- Node.js `>=20` (the CI test suite runs on `22.x` and `24.x`; `22.x` recommended for production parity)
 - Build/test gate is green:
 
 ```bash
@@ -70,6 +70,7 @@ Post-deploy checks:
 ```bash
 amc notary init
 amc notary start
+export AMC_NOTARY_AUTH_SECRET_FILE=/path/to/secret  # the secret that the notary has
 amc trust enable-notary --base-url http://127.0.0.1:4343 --pin /path/to/notary.pub --require SOFTWARE
 amc trust status
 ```
@@ -86,6 +87,8 @@ amc scim token create --host-dir /path/to/host --name idp-scim --out /secure/sci
 ```
 
 ## 6) Backup / Restore Drill (required before prod cutover)
+
+If the workspace's key records carry a named workspace id, as they do for a workspace created at a path that ends in `workspaces/<id>`, a restore into a plain folder such as `/tmp/amc-restore` is refused before anything is written there, and the message names the id. Restore into a path that ends in `workspaces/<id>` instead, for example `/tmp/amc-restore/workspaces/<id>`, and use that path in place of `/tmp/amc-restore` in the commands below. See `docs/BACKUPS.md`, Restore Behavior.
 
 ```bash
 amc backup create --out .amc/backups/drill.amcbackup

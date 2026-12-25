@@ -13,7 +13,7 @@
 | **What it tests** | Prompt → response quality | Prompt → response quality | Security, governance, reliability, cost, observability, compliance |
 | **Maturity scoring** | ❌ | ❌ | L0–L5 maturity levels |
 | **Adversarial testing** | Basic red-team prompts | Basic red-team prompts | 148 registered assurance packs (count on 2026-11-17; `amc assurance list` prints the current list) |
-| **Framework adapters** | Provider configs | Pytest-based | 16 built-in adapters (LangChain, CrewAI, AutoGen, Claude Code, Hermes, DeepSeek Harness, OpenAI SDK…; `amc adapters list` prints them) |
+| **Framework adapters** | Provider configs | Pytest-based | [adapter capabilities](ADAPTER_COMPATIBILITY.md#built-in-declarations) |
 | **Compliance mapping** | ❌ | ❌ | EU AI Act, OWASP LLM Top 10, SOC2, HIPAA |
 | **CI/CD gates** | Pass/fail thresholds | Pass/fail thresholds | Score gates + signed evidence chain |
 | **Agent vs. LLM** | LLM-focused | LLM-focused | Agent-native (tools, memory, delegation, autonomy) |
@@ -111,11 +111,11 @@ adapters:
 ```
 
 ```bash
-# Run the full diagnostic (replaces `promptfoo eval`)
-amc score
+# Run the full assessment (replaces `promptfoo eval`)
+amc run
 
 # Generate a report (replaces `promptfoo view`)
-amc report --format html --out report.html
+amc report latest --html report.html
 ```
 
 ### From DeepEval
@@ -280,7 +280,7 @@ AMC maps scores directly to compliance frameworks:
 - SOC2 Trust Services Criteria
 - HIPAA (for healthcare agents)
 
-Generate compliance reports: `amc report --compliance eu-ai-act`
+Generate compliance reports: `amc compliance report --framework EU_AI_ACT`
 
 ---
 

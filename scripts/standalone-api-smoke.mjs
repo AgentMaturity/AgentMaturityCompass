@@ -45,7 +45,10 @@ try {
   checks.push("production-entry-health");
   const score = await request("/api/quickscore", { method: "POST", body: JSON.stringify({ agentId: "installed", responses: { "SO-01": 5 } }) });
   assert.equal(score.status, 200);
-  assert.equal((await score.json()).evidenceVerified, false);
+  const result = await score.json();
+  assert.equal(result.evidenceVerified, false);
+  assert.equal(result.assessmentBasis, "self_reported");
+  assert.equal(result.level, "L1");
   checks.push("legacy-self-report-score");
   const invalid = await request("/api/quickscore", { method: "POST", body: JSON.stringify({ responses: { "SO-01": "invalid" } }) });
   assert.equal(invalid.status, 400);
@@ -54,8 +57,9 @@ try {
   assert.equal(license.status, 401);
   checks.push("unconfigured-license-admin-refused");
   const badge = await request("/api/badge/installed");
-  assert.equal(badge.headers.get("x-amc-score-basis"), "placeholder-not-measured");
-  checks.push("placeholder-badge-labelled");
+  assert.equal(badge.status, 404);
+  assert.match((await badge.json()).error, /no published evidence-backed score/i);
+  checks.push("unpublished-badge-refused");
 } finally {
   killOwned("SIGTERM");
   await Promise.race([terminal, delay(1000)]);

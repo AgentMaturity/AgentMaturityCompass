@@ -1,3 +1,4 @@
+import { fixtureLogin } from "../helpers/ownerFactor.js";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +10,7 @@ import { destinationRegistryPath, destinationRegistrySigPath, initDestinationReg
 import { startStudioApiServer } from "../../src/studio/studioServer.js";
 import { initWorkspace } from "../../src/workspace.js";
 
-test("A4 Console keeps signed project diagnostics visible during a storage hold", async ({ page, context }) => {
+for (const trigger of ["events", "presence"]) test(`A4 Console keeps signed project diagnostics visible during a storage hold (${trigger})`, async ({ page, context }) => {
   const root = mkdtempSync(join(tmpdir(), "amc-a4-console-hold-"));
   const workspace = join(root, "workspace");
   const secret = () => randomBytes(24).toString("hex");
@@ -26,7 +27,7 @@ test("A4 Console keeps signed project diagnostics visible during a storage hold"
     const base = server.url;
     const api = "/api/v1/a4";
     const refusal = "AMC_RESIDENCY_EGRESS_BLOCKED";
-    expect((await context.request.post(`${base}/auth/login`, { data: { username, password } })).status()).toBe(200);
+    expect((await context.request.post(`${base}/auth/login`, { data: { username, password, ...fixtureLogin(workspace, username) } })).status()).toBe(200);
     const { nativeCsrfToken } = await (await context.request.get(`${base}/auth/me`)).json();
     const headers = { origin: base, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": nativeCsrfToken };
     const name = "A4 storage hold qualification";
@@ -50,11 +51,35 @@ test("A4 Console keeps signed project diagnostics visible during a storage hold"
     expect(saved.status()).toBe(201);
     await expect(save).toBeEnabled();
 
-    const poll = page.waitForResponse((res) => res.url().startsWith(`${base}${project}/events?`) && res.status() === 403);
-    initDestinationRegistry(workspace, { schemaVersion: "amc.residency-destinations/v1", profile: null, destinations: [], rules: [] });
-    expect((await (await poll).json()).code).toBe(refusal);
-    await expect(held).toBeVisible();
-    await expect(app.getByRole("button", { name: "Build", exact: true })).toBeDisabled();
+    // The first refusal stops both timers. Install the hold at the chosen request and let Studio answer it.
+    const endpoint = (url: URL) => url.origin === base && url.pathname === `${project}/${trigger}`;
+    const refused: string[] = [];
+    page.on("response", res => {
+      if (res.status() === 403 && res.url().startsWith(base + project)) refused.push(new URL(res.url()).pathname);
+    });
+    const blocked = page.waitForResponse(res => endpoint(new URL(res.url())) && res.status() === 403);
+    await page.route(endpoint, async route => {
+      initDestinationRegistry(workspace, { schemaVersion: "amc.residency-destinations/v1", profile: null, destinations: [], rules: [] });
+      await route.continue();
+    }, { times: 1 });
+    const response = await blocked;
+    expect(response.request().method()).toBe(trigger === "events" ? "GET" : "POST");
+    expect((await response.json()).code).toBe(refusal);
+    const expectReadOnly = async () => {
+      await expect(held).toBeVisible();
+      await expect(app.getByRole("heading", { name, exact: true })).toBeVisible();
+      await expect(app).toContainText("Version 1");
+      await expect(app.getByRole("heading", { name: "Readiness", exact: true })).toBeVisible();
+      await expect(app.getByRole("heading", { name: "Integrity report" })).toBeVisible();
+      await expect(app).toContainText("Local integrity: pass");
+      await expect(app).toContainText("storage_destination_missing");
+      await expect(app).toContainText("Revision history");
+      await expect(app.getByRole("button", { name: "Build", exact: true })).toBeDisabled();
+      await expect(app.locator("[data-a4-action], form")).toHaveCount(0);
+      await expect(app.getByText("This page did not load")).toHaveCount(0);
+    };
+    await expectReadOnly();
+    expect(refused).toEqual([`${project}/${trigger}`]);
 
     const projectRequests: string[] = [];
     page.on("request", (req) => {
@@ -65,20 +90,10 @@ test("A4 Console keeps signed project diagnostics visible during a storage hold"
     ]);
     expect(options.status()).toBe(403);
     expect((await options.json()).code).toBe(refusal);
-    await expect(held).toBeVisible();
-    await expect(app.getByRole("heading", { name, exact: true })).toBeVisible();
-    await expect(app).toContainText("Version 1");
-    await expect(app.getByRole("heading", { name: "Readiness", exact: true })).toBeVisible();
-    await expect(app.getByRole("heading", { name: "Integrity report" })).toBeVisible();
-    await expect(app).toContainText("Local integrity: pass");
-    await expect(app).toContainText("storage_destination_missing");
-    await expect(app).toContainText("Revision history");
-    await expect(app.getByRole("button", { name: "Build", exact: true })).toBeDisabled();
-    await expect(app.locator("[data-a4-action], form")).toHaveCount(0);
-    await expect(app.getByText("This page did not load")).toHaveCount(0);
+    await expectReadOnly();
     expect(projectRequests.sort()).toEqual([`GET ${project}`, `GET ${project}/readiness`, `GET ${project}/verify`]);
     const screenshot = process.env.AMC_A4_HOLD_SCREENSHOT;
-    if (screenshot) await page.screenshot({ path: screenshot, fullPage: true });
+    if (screenshot && trigger === "events") await page.screenshot({ path: screenshot, fullPage: true });
 
     for (const action of ["aspire/answers", "assemble/build"]) {
       const response = await context.request.post(`${base}${project}/stages/${action}`, {

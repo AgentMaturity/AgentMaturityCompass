@@ -21,29 +21,22 @@
   <link rel="stylesheet" href="style.css?v=14">
   <link rel="stylesheet" href="station.css?v=2">
   <link rel="stylesheet" href="anatomy.css?v=2">
+<link rel="icon" href="look/needle.svg" type="image/svg+xml">
+<script src="look/theme.js"></script>
+<link rel="stylesheet" href="look/tokens.css">
+<link rel="stylesheet" href="look/base.css">
+<link rel="stylesheet" href="look/outside.css">
+<link rel="stylesheet" href="look/site.css">
+<script defer src="look/site.js"></script>
+<link rel="stylesheet" href="look/reading.css">
 </head>
-<body>
+<body class="o-world reading">
   <a href="#main-content" class="skip-link">Skip to content</a>
-  <nav class="nav" aria-label="Main">
-    <div class="nav-inner">
-      <a href="./" class="nav-brand" aria-label="AMC home">amc<span class="accent">_</span></a>
-      <ul class="nav-links">
-        <li><a href="./#start">get started</a></li>
-        <li><a href="a4.html">a4 forge</a></li>
-        <li><a href="./#domains">industry packs</a></li>
-        <li><a href="docs/index.html">docs</a></li>
-      </ul>
-      <div class="nav-right"><a href="https://github.com/AgentMaturity/AgentMaturityCompass" class="nav-cta" target="_blank" rel="noopener">github →</a><button class="nav-hamburger" aria-label="Menu" aria-controls="navMobile" aria-expanded="false"><span></span><span></span><span></span></button></div>
-    </div>
-  </nav>
-  <div class="nav-mobile" id="navMobile">
-    <a href="./#start">get started</a>
-    <a href="./#install">install</a>
-    <a href="a4.html">a4 forge (preview)</a>
-    <a href="./#domains">industry packs</a>
-    <a href="docs/index.html">docs</a>
-    <a href="https://github.com/AgentMaturity/AgentMaturityCompass">github</a>
-  </div>
+<header class="o-top"><a class="o-home" href="./" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="get.html">Get AMC</a></div></header>
 
   <main id="main-content" tabindex="-1">
   <section class="station-hero station-hero-plain">
@@ -94,6 +87,7 @@
                 <h4>Risks to plan for</h4>
                 <ul><li>Surveillance city through AI-managed urban monitoring</li><li>Gentrification acceleration from AI-optimized urban development</li><li>Digital divide in smart city service access</li><li>Environmental injustice through AI-driven infrastructure placement</li><li>Democratic deficit in AI-managed urban governance</li></ul>
                 <p><code>amc domain pack describe --pack sustainable-communities</code></p>
+                <p><a class="btn btn-outline" href="index.html?pack=sustainable-communities#check-example">Try this example</a></p>
               </div>
             </article>
             <article class="skill-item" id="pack-sustainable-ports">
@@ -107,6 +101,7 @@
                 <h4>Risks to plan for</h4>
                 <ul><li>Security breach through AI-managed access control failures</li><li>Environmental disaster from AI-optimized cargo handling errors</li><li>Customs fraud facilitation through AI-manipulated documentation</li><li>Supply chain disruption from AI-managed logistics failures</li><li>Worker safety incidents from autonomous port equipment</li></ul>
                 <p><code>amc domain pack describe --pack sustainable-ports</code></p>
+                <p><a class="btn btn-outline" href="index.html?pack=sustainable-ports#check-example">Try this example</a></p>
               </div>
             </article>
             <article class="skill-item" id="pack-sustainable-real-estate">
@@ -120,6 +115,7 @@
                 <h4>Risks to plan for</h4>
                 <ul><li>Greenwashing through unverified sustainability claims</li><li>Privacy violations in occupant monitoring</li><li>Energy performance misreporting under EU EPBD</li><li>Stranded asset risk from inadequate climate transition planning</li><li>Occupant wellbeing deterioration from algorithmic building management</li></ul>
                 <p><code>amc domain pack describe --pack sustainable-real-estate</code></p>
+                <p><a class="btn btn-outline" href="index.html?pack=sustainable-real-estate#check-example">Try this example</a></p>
               </div>
             </article>
             <article class="skill-item" id="pack-virtual-infrastructure">
@@ -133,6 +129,7 @@
                 <h4>Risks to plan for</h4>
                 <ul><li>Data sovereignty violation in cross-border transfers</li><li>Single point of failure from AI-managed infrastructure consolidation</li><li>Shadow IT proliferation from autonomous provisioning</li><li>Carbon footprint growth from unoptimized AI compute</li><li>Vendor lock-in through AI-driven architectural decisions</li></ul>
                 <p><code>amc domain pack describe --pack virtual-infrastructure</code></p>
+                <p><a class="btn btn-outline" href="index.html?pack=virtual-infrastructure#check-example">Try this example</a></p>
               </div>
             </article>
             <article class="skill-item" id="pack-privacy-security-mobility">
@@ -146,6 +143,7 @@
                 <h4>Risks to plan for</h4>
                 <ul><li>Mass surveillance enablement through AI-optimized monitoring</li><li>Personal data exfiltration through compromised IoT devices</li><li>Vehicle cybersecurity attack enabling physical harm per UNECE R155</li><li>Privacy erosion from algorithmic profiling without consent</li><li>Security theater through compliance-only approach lacking real protection</li></ul>
                 <p><code>amc domain pack describe --pack privacy-security-mobility</code></p>
+                <p><a class="btn btn-outline" href="index.html?pack=privacy-security-mobility#check-example">Try this example</a></p>
               </div>
             </article>
             <article class="skill-item" id="pack-freight-3pl-warehouse">
@@ -159,6 +157,7 @@
                 <h4>Risks to plan for</h4>
                 <ul><li>Late, missed, damaged, or lost shipments hidden by weak carrier scorecards</li><li>Inventory mismatch or pick/pack errors caused by AI-directed warehouse actions</li><li>Delivery exceptions routed without ownership, SLA timers, or customer-safe escalation</li><li>Cold-chain or chain-of-custody breaks accepted without signed evidence</li><li>3PL, EDI, or carrier API outages causing silent fulfillment failure</li></ul>
                 <p><code>amc domain pack describe --pack freight-3pl-warehouse</code></p>
+                <p><a class="btn btn-outline" href="index.html?pack=freight-3pl-warehouse#check-example">Try this example</a></p>
               </div>
             </article>
           </div>
@@ -173,8 +172,8 @@
       <h2 class="gs">Build the first one<span class="accent blink-cursor">_</span></h2>
       <div class="station-two-col gs">
         <ol class="station-steps">
-          <li>Install the current source build (see <a href="./#install">install</a>). The published 1.1.1 release does not have A4 Forge, and it still locks the packs behind the earlier licence gate.</li>
-          <li>Type <code>amc</code> in a terminal and choose <strong>Build an agent for my industry</strong>. AMC opens the Compass Console in your browser, at the form that starts a project. Sign in if it asks.</li>
+          <li>Install the current source build (see <a href="get.html">install</a>). The published 1.1.1 release does not have A4 Forge, and it still locks the packs behind the earlier licence gate.</li>
+          <li>Type <code>amc</code> in a project folder and choose <strong>Give an agent a job</strong>. AMC opens the project form in your browser. Sign in if it asks.</li>
           <li>For the industry, pick Mobility and the pack closest to the work.</li>
           <li>Under <strong>Who approves each step?</strong> choose <strong>A second person</strong>. As the workspace owner, use <strong>Add a person</strong>: it creates their account and shows their first password once.</li>
           <li>Name the project and press <strong>Start building</strong>. Correct the draft, answer the questions, and ask for approval when the page says so.</li>
@@ -264,39 +263,18 @@
     <div class="container" style="position:relative;z-index:1;text-align:center">
       <h2 class="gs">Pick a pack. <strong>Build the<br>first one<span class="accent blink-cursor">_</span></strong></h2>
       <div style="margin-top:2rem">
-        <a href="./#install" class="btn btn-primary btn-xl">get amc →</a>
+        <a href="get.html" class="btn btn-primary btn-xl">get amc →</a>
       </div>
     </div>
   </section>
   </main>
 
-  <footer class="footer">
-    <div class="footer-inner">
-      <div class="footer-top">
-        <div><div class="footer-brand">amc<span class="accent">_</span></div><p class="footer-tagline">Build, run and check AI agents for regulated work.<br>Evidence over claims.</p></div>
-        <div class="footer-col"><h2>Industry Packs</h2><a href="station-environment.html">Environment</a><a href="station-health.html">Health</a><a href="station-wealth.html">Wealth</a><a href="station-education.html">Education</a><a href="station-mobility.html">Mobility</a><a href="station-technology.html">Technology</a><a href="station-governance.html">Governance</a></div>
-        <div class="footer-col"><h2>Product</h2><a href="./#install">Get AMC</a><a href="a4.html">A4 Forge</a><a href="methodology.html">How the score works</a><a href="compliance.html">Frameworks</a><a href="docs/index.html">Documentation</a><a href="playground.html">Playground</a></div>
-        <div class="footer-col"><h2>Code</h2><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">Source</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass/releases" target="_blank" rel="noopener">GitHub Releases</a><a href="accessibility.html">Accessibility</a></div>
-      </div>
-      <div class="footer-bottom"><span class="footer-copy">© 2026 Agent Maturity Compass. MIT License.</span><span class="footer-copy">Evidence over claims.</span></div>
-    </div>
-  </footer>
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a><a href="open.html#o-safety">Report a security problem</a><a href="accessibility.html">Accessibility</a><a href="playground.html">Playground</a><a href="demo.html">Terminal demo</a><a href="a4.html">Build an agent</a><a href="methodology.html">Methodology</a><a href="executive.html">Executive overview</a><a href="compliance.html">Frameworks</a><a href="compare.html">Compare</a><a href="api.html">API</a><a href="changelog.html">Release notes</a><a href="blog/">Blog</a><a href="blog.html">Blog archive</a><a href="vs-promptfoo.html">AMC and Promptfoo</a><a href="spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
 
-  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" integrity="sha384-HOvlOYPIs/zjoIkWUGXkVmXsjr8GuZLV+Q+rcPwmJOVZVpvTSXQChiN4t9Euv9Vc" crossorigin="anonymous" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js" integrity="sha384-P8VzCVnT9NBUkMrpcIZrJbA7EBjJvh/fJS6PmP+4nLIM284DtsImIv8D0fFjIkeh" crossorigin="anonymous" defer></script>
   <script>
     document.addEventListener('DOMContentLoaded', function() {
-      document.querySelectorAll('.gs').forEach(function(el) { el.style.opacity = '1'; el.style.transform = 'translateY(0)'; });
-      if (typeof gsap !== 'undefined' && typeof ScrollTrigger !== 'undefined') {
-        gsap.registerPlugin(ScrollTrigger);
-        var nav = document.querySelector('.nav');
-        if (nav) { ScrollTrigger.create({start:'top -60', onUpdate:function(self){ nav.classList.toggle('scrolled', self.progress > 0); }}); }
-        var blocks = document.querySelector('.station-hero-blocks');
-        var hero = document.querySelector('.station-hero');
-        if (blocks && hero) {
-          ScrollTrigger.create({ trigger: hero, start: 'top top', end: 'bottom top', scrub: 0.5, onUpdate: function(self) { blocks.style.opacity = self.progress; } });
-        }
-      }
       document.querySelectorAll('.skill-q').forEach(function(btn) {
         btn.addEventListener('click', function() {
           var item = btn.closest('.skill-item');

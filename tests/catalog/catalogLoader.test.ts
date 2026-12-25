@@ -1,14 +1,17 @@
+import { CATALOG_AS_OF } from "./assessmentDate.js";
 import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import YAML from "yaml";
+import semver from "semver";
+import { amcVersion } from "../../src/version.js";
 import { defaultCatalogRoot, loadCatalog } from "../../src/catalog/loader.js";
 import { validateCatalog } from "../../src/catalog/validate.js";
 
 const roots: string[] = [];
 const example = "layers/l0-baseline/controls/L0-IDN-01.yaml";
-const asOf = new Date("2026-10-15T00:00:00Z");
+const asOf = new Date(CATALOG_AS_OF);
 
 function copyCatalog(): string {
   const root = mkdtempSync(join(tmpdir(), "amc-p109-loader-"));
@@ -31,6 +34,29 @@ describe("catalog data loader", () => {
     const validation = validateCatalog(catalog, { asOf });
     expect(validation.errors).toEqual([]);
     expect(validation.warnings.every(issue => issue.code === "CAT_NO_REGISTER_ENTRY")).toBe(true);
+  });
+
+  test("the catalog and every shipping pack target both AMC builds under qualification", () => {
+    const catalog = loadCatalog();
+    const manifests = [catalog.manifest!, ...Array.from(catalog.packs.values(), pack => pack.manifest)];
+    expect(manifests.length).toBeGreaterThanOrEqual(9);
+    for (const { id, compilerCompat } of manifests) {
+      for (const version of [amcVersion, "2.0.0"]) {
+        expect(semver.satisfies(version, compilerCompat), id + " against " + version).toBe(true);
+      }
+    }
+  });
+
+  test("both EU credit controls cite current human intervention rights without granting legal approval", () => {
+    const { controls } = loadCatalog();
+    for (const id of ["L0-EXP-02", "L0-EXP-03"]) {
+      const citation = controls.get(id)!.citations.find(item => item.key === "eu-ccd2-art-18");
+      expect(citation, id).toMatchObject({
+        registerId: "eu-ccd2", statusType: "binding-now", complianceDueDate: "2026-11-20",
+        retrieval: { state: "verified", contentSha256: "d41980cc3781106377745a194e04e5010c49deb5eb83626e515bab56ef74db44" },
+        legalReview: null
+      });
+    }
   });
 
   test("duplicate control ids are refused across directories", () => {

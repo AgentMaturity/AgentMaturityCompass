@@ -1,5 +1,6 @@
 import { sha256Hex } from "../utils/hash.js";
 import type { AcceptedWork } from "./workAcceptance.js";
+import { recordRefusedLease } from "../leases/leaseRefusalAudit.js";
 import { verifyLeaseToken } from "../leases/leaseVerifier.js";
 import { readRevokedLeaseIds } from "../leases/leaseStore.js";
 import type { Ledger } from "../ledger/ledger.js";
@@ -163,7 +164,9 @@ function answer(init: WireDispatcherInit, bytes: Buffer, ordinal: number): Buffe
   });
   if (!lease.ok || !lease.payload) {
     // The verifier's reason names which check failed and never quotes the token.
-    return reply(request.id, { code: WIRE_ERROR.unauthorized, message: lease.error ?? "lease denied" });
+    const reason = lease.error ?? "lease denied";
+    recordRefusedLease({ workspace: init.workspace, source: "wire", token: request.lease, reason, path: method.routePath });
+    return reply(request.id, { code: WIRE_ERROR.unauthorized, message: reason });
   }
 
   const ctx: WireMethodContext = {

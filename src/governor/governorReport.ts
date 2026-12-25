@@ -1,8 +1,10 @@
-import type { ActionClass, RiskTier, TargetProfile } from "../types.js";
+import { markdownTableText } from "../utils/markdownTableText.js";
+import type { ActionClass, ExecutionMode, RiskTier, TargetProfile } from "../types.js";
 import { ACTION_CLASSES } from "./actionCatalog.js";
 import {
   evaluateActionPermission,
   type GovernorAssuranceSummary,
+  type GovernorDecision,
   type GovernorTrustSummary
 } from "./actionPolicyEngine.js";
 import type { ActionPolicy } from "./actionPolicySchema.js";
@@ -39,12 +41,15 @@ export function buildGovernorMatrix(params: {
     actionClasses: ActionClass[];
   };
   policySignatureValid: boolean;
+  /** Lays the agent's own stricter rules over a decision. Without it the rows are those of the workspace. */
+  narrow?: (decision: GovernorDecision, call: { readonly actionClass: ActionClass; readonly mode: ExecutionMode }) => GovernorDecision;
 }): GovernorMatrix {
   const rows: GovernorMatrixRow[] = [];
   let executeAllowedCount = 0;
 
   for (const actionClass of ACTION_CLASSES) {
-    const simulate = evaluateActionPermission({
+    const narrowed = (mode: ExecutionMode, decision: GovernorDecision): GovernorDecision => params.narrow?.(decision, { actionClass, mode }) ?? decision;
+    const simulate = narrowed("SIMULATE", evaluateActionPermission({
       agentId: params.agentId,
       actionClass,
       riskTier: params.riskTier,
@@ -57,8 +62,8 @@ export function buildGovernorMatrix(params: {
       budgetStatus: params.budget,
       policy: params.policy,
       policySignatureValid: params.policySignatureValid
-    });
-    const execute = evaluateActionPermission({
+    }));
+    const execute = narrowed("EXECUTE", evaluateActionPermission({
       agentId: params.agentId,
       actionClass,
       riskTier: params.riskTier,
@@ -71,7 +76,7 @@ export function buildGovernorMatrix(params: {
       budgetStatus: params.budget,
       policy: params.policy,
       policySignatureValid: params.policySignatureValid
-    });
+    }));
     const executeAllowed = execute.allowed && execute.effectiveMode === "EXECUTE";
     if (executeAllowed) {
       executeAllowedCount += 1;
@@ -98,7 +103,7 @@ export function renderGovernorMatrixMarkdown(matrix: GovernorMatrix): string {
   ];
   for (const row of matrix.rows) {
     lines.push(
-      `| ${row.actionClass} | ${row.simulateAllowed ? "yes" : "no"} | ${row.executeAllowed ? "yes" : "no"} | ${(row.reasons[0] ?? "").replace(/\|/g, "\\|")} |`
+      `| ${row.actionClass} | ${row.simulateAllowed ? "yes" : "no"} | ${row.executeAllowed ? "yes" : "no"} | ${markdownTableText((row.reasons[0] ?? ""))} |`
     );
   }
   lines.push("");

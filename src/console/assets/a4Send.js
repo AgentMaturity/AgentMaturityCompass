@@ -7,7 +7,7 @@ import { errorHtml } from "./a4Start.js";
 
 export const API = "/api/v1/a4";
 export const root = document.getElementById("app");
-export const notice = document.getElementById("a4Notice");
+export const notice = document.getElementById("a4Notice") ?? (document.getElementById("a4HomeCard") ? document.createElement("div") : null);
 export const params = new URLSearchParams(location.search);
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 export const listOf = (data, key) => (Array.isArray(data) ? data : Array.isArray(data?.[key]) ? data[key] : []);
@@ -24,9 +24,46 @@ export const setShowClaims = (show) => { showClaims = show; };
 let pending = null; // the unconfirmed mutation; a retry repeats its clientRequestId so Studio returns the recorded result
 let busy = false; // one write in flight at a time, so a double click cannot mint a second, non-deduplicable request id
 
+// Save only the identifier while a write is in flight. A separate poll can
+// retire the editor before the server has acknowledged this first request.
+let writing = null;
+let retired = false;
+export const editorActive = () => !retired && root.isConnected;
+
+// All replies that could advance the project wait for the account that
+// resumed. A newer pause shares the same wait until the latest check finishes.
+let paused;
+export function pauseWrites() {
+  if (paused || retired) return;
+  root?.dispatchEvent?.(new Event("a4-pause"));
+  let resume;
+  const done = new Promise(resolve => { resume = resolve; });
+  paused = { done, resume };
+}
+export function resumeWrites() {
+  paused?.resume();
+  paused = undefined;
+}
+
+export async function requireEditor() {
+  while (paused && editorActive()) await paused.done;
+  if (!editorActive()) throw new DOMException("Editor closed", "AbortError");
+}
+
+export function retireEditor(refusedId) {
+  retired = true;
+  root?.dispatchEvent?.(new Event("a4-retire"));
+  resumeWrites();
+  const unconfirmed = pending !== null || (writing !== null && writing !== refusedId);
+  writing = null;
+  pending = null;
+  notice?.replaceChildren();
+  return unconfirmed;
+}
+
 /** Runs one user-started write; a click or submit while another is in flight is ignored. */
 export async function guarded(work) {
-  if (busy) return undefined;
+  if (busy || retired) return undefined;
   busy = true;
   root?.setAttribute("aria-busy", "true"); // a4.css dims the actions until the write and the reload after it end
   try {
@@ -51,12 +88,11 @@ export function errorText(error) {
 }
 
 export function showError(error) {
-  if (!notice || error?.name === "AbortError") return;
+  if (retired || !notice || error?.name === "AbortError") return;
   // A sentence and the next step first; Studio's code stays, in small print (a4Start.errorHtml).
-  notice.innerHTML = `${errorHtml(error)}${pending ? ` Studio did not confirm "${esc(pending.label)}".
-    Retry repeats the same request id, so Studio returns the recorded result if the first attempt was admitted. A refused
-    retry does not show that the first attempt failed: reload the page and check the project, its decisions and its
-    comments before doing it again. <button type="button" id="a4Retry">Retry</button>` : ""}`;
+  notice.innerHTML = `${errorHtml(error)}${pending ? ` It is not clear whether "${esc(pending.label)}" was saved.
+    Retry sends the same request once more, and AMC does it only once. If the retry is refused, reload the page and look
+    whether it is there before you do it again. <button type="button" id="a4Retry">Retry</button>` : ""}`;
 }
 
 export function tell(message) {
@@ -69,15 +105,40 @@ export function tell(message) {
  * action is unconfirmed no other is sent, so a second lost acknowledgement can never go unreported.
  */
 export async function send(action, retry = false) {
-  if (pending !== null && pending !== action) throw new Error("Nothing was sent.");
+  await requireEditor();
+  if (writing !== null || (pending !== null && pending !== action)) throw new Error("Nothing was sent.");
+  writing = action.body.clientRequestId ?? Symbol();
   try {
     const data = await apiNativeRequest(action.path, { method: "POST", body: action.body, nativeCsrfToken: me?.nativeCsrfToken ?? undefined });
+    await requireEditor();
     pending = null;
-    tell(`Done: ${action.label}. Studio recorded it.`); // a visible confirmation after every write (A4-14)
+    if (!action.draft) tell(`Done: ${action.label}. Studio recorded it.`); // a visible confirmation after every write (A4-14)
     return data;
   } catch (error) {
     const refused = (error?.code === "NATIVE_CSRF_REQUIRED" && !retry) || definiteNativeSubmissionRefusal(error, retry);
-    pending = refused ? null : action;
+    pending = !editorActive() || refused ? null : action;
+    throw error;
+  } finally {
+    writing = null;
+  }
+}
+
+const unconfirmedDraft = "Studio did not confirm the original change. Check Agent projects before editing it. To retry, use the original values.";
+export function requireConfirmedDraft() {
+  if (pending?.draft) throw new Error(unconfirmedDraft);
+}
+
+/** Only non-secret draft fields may be retained for retry. Never pass provider credentials. */
+export async function saveStep(path, fields) {
+  const draft = JSON.stringify([path, fields]);
+  if (pending && pending.draft !== draft) {
+    throw new Error(unconfirmedDraft);
+  }
+  const action = pending ?? { path, draft, body: { clientRequestId: uuid(), ...fields } };
+  try {
+    return await send(action, pending !== null);
+  } catch (error) {
+    if (pending === action) throw new Error("Studio did not confirm your change. Check Agent projects or retry with the same values.");
     throw error;
   }
 }

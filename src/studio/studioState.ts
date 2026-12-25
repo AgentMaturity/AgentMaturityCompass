@@ -1,13 +1,20 @@
-import { randomBytes } from "node:crypto";
-import { readFileSync, readdirSync, rmSync } from "node:fs";
+import { indexedGrant, matchAgent, mintToken, tokenPaths } from "./agentTokenIndex.js";
+export { ensureAdminToken, readAdminToken } from "./adminToken.js";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
-import { ACTION_CLASSES, isActionClass } from "../governor/actionCatalog.js";
+import { ACTION_CLASSES } from "../governor/actionCatalog.js";
 import { actionPolicyPath, loadActionPolicy, verifyActionPolicySignature } from "../governor/actionPolicyEngine.js";
 import type { LeasePayload } from "../leases/leaseSchema.js";
 import type { ActionClass } from "../types.js";
 
 export interface StudioState {
+  /** A local review listener only. Zero service ports are intentional. */
+  catalogRecovery?: true;
+  /** Compatibility hint for desktop relaunch. Never a substitute for a fresh settings check. */
+  desktopProtocol?: string;
+  /** Identifies a demo listener for local re-entry. It grants no access. */
+  localDemoDigest?: string;
   pid: number;
   startedTs: number;
   apiPort: number;
@@ -53,20 +60,12 @@ function studioStatePath(workspace: string): string {
   return join(studioDir(workspace), "state.json");
 }
 
-function studioTokenPath(workspace: string): string {
-  return join(studioDir(workspace), "admin.token");
-}
-
-function studioAgentTokenDir(workspace: string): string {
-  return join(studioDir(workspace), "agent.tokens");
-}
-
 export function studioAgentTokenPath(workspace: string, agentId: string): string {
-  return join(studioAgentTokenDir(workspace), `${agentId}.token`);
+  return tokenPaths(workspace, agentId).tokenPath;
 }
 
 export function studioAgentTokenMetaPath(workspace: string, agentId: string): string {
-  return join(studioAgentTokenDir(workspace), `${agentId}.token.meta.json`);
+  return tokenPaths(workspace, agentId).metaPath;
 }
 
 export function writeStudioState(workspace: string, state: StudioState): void {
@@ -126,35 +125,12 @@ export function clearStudioState(workspace: string): void {
   }
 }
 
-export function ensureAdminToken(workspace: string): string {
-  const tokenFile = studioTokenPath(workspace);
-  ensureDir(studioDir(workspace));
-  if (pathExists(tokenFile)) {
-    const existing = readFileSync(tokenFile, "utf8").trim();
-    // LIVE-VAULT-12: only a 64-hex token is valid (an empty file matched an empty header); anything else is replaced.
-    if (/^[0-9a-f]{64}$/.test(existing)) return existing;
-    process.stderr.write("Replaced a malformed .amc/studio/admin.token\n");
-  }
-  const token = randomBytes(32).toString("hex");
-  writeFileAtomic(tokenFile, `${token}\n`, 0o600);
-  return token;
-}
-
-export function readAdminToken(workspace: string): string {
-  const file = studioTokenPath(workspace);
-  if (!pathExists(file)) {
-    throw new Error("Studio admin token not found. Start studio with `amc up` first.");
-  }
-  return readFileSync(file, "utf8").trim();
-}
-
 /**
  * Capability scopes an agent bearer token may carry. A static token never grants
  * gateway, proxy, hook or wire scopes; those exist only on a signed lease.
  */
 export const AGENT_TOKEN_SCOPES = ["toolhub:intent", "toolhub:execute", "governor:check", "receipt:verify"] as const;
 export type AgentTokenScope = (typeof AGENT_TOKEN_SCOPES)[number];
-const AGENT_TOKEN_META_VERSION = 2;
 
 export type AgentTokenGrantSource =
   | { kind: "action-policy"; path: string; sigPath: string }
@@ -169,7 +145,6 @@ export interface AgentTokenGrant {
 }
 
 export interface AgentTokenRecord {
-  token: string;
   scopes: string[];
   executeActionClasses: ActionClass[];
   grantedBy: AgentTokenGrantSource;
@@ -198,9 +173,7 @@ export function agentTokenWidenText(workspace: string, agentId: string, missing:
   return [
     `Widen by editing ${actionPolicyPath(workspace)} so the rule for ${missing} sets allowExecute: true,`,
     `re-sign it (signActionPolicy in src/governor/actionPolicyEngine.ts; \`amc policy action verify\` confirms),`,
-    `then re-issue the agent token: remove ${studioAgentTokenPath(workspace, agentId)} and`,
-    `${studioAgentTokenMetaPath(workspace, agentId)} so GET /agents mints a fresh token under the current signed policy,`,
-    "or call issueAgentToken with an explicit operator grant."
+    `then use a short-lived signed lease or rotate the token for ${agentId} with issueAgentToken. Verify its hash at ${studioAgentTokenPath(workspace, agentId)}.`
   ].join(" ");
 }
 
@@ -263,106 +236,31 @@ export function agentTokenGrantFromLease(workspace: string, lease: LeasePayload)
   };
 }
 
-function writeAgentTokenMeta(metaPath: string, agentId: string, grant: AgentTokenGrant): void {
-  writeFileAtomic(
-    metaPath,
-    JSON.stringify(
-      {
-        v: AGENT_TOKEN_META_VERSION,
-        agentId,
-        issuedTs: Date.now(),
-        scopes: [...grant.scopes],
-        executeActionClasses: [...grant.executeActionClasses],
-        grantedBy: grant.grantedBy
-      },
-      null,
-      2
-    ),
-    0o600
-  );
+/** Rotate under an explicit grant or the signed policy. Only issuance can return the bearer. */
+export function issueAgentToken(workspace: string, agentId: string, grant?: AgentTokenGrant) {
+  const issued = mintToken(workspace, agentId, () => grant ?? agentTokenGrantFromActionPolicy(workspace), true);
+  if (!issued.token) throw new Error("No agent token was issued.");
+  return { ...issued, token: issued.token };
 }
 
-/** Rotates the agent's token under an explicit grant. Never widens silently. */
-export function issueAgentToken(workspace: string, agentId: string, grant: AgentTokenGrant): AgentTokenRecord & { tokenPath: string } {
-  const dir = studioAgentTokenDir(workspace);
-  ensureDir(dir);
+/** Existing tokens keep their original scopes. A read cannot recover or re-issue a bearer. */
+export function ensureAgentToken(workspace: string, agentId: string, grant?: AgentTokenGrant):
+  AgentTokenRecord & { tokenPath: string; token?: string } {
   const tokenPath = studioAgentTokenPath(workspace, agentId);
-  const metaPath = studioAgentTokenMetaPath(workspace, agentId);
-  const token = randomBytes(32).toString("hex");
-  writeFileAtomic(tokenPath, `${token}\n`, 0o600);
-  writeAgentTokenMeta(metaPath, agentId, grant);
-  return { ...readAgentToken(workspace, agentId), tokenPath };
+  if (pathExists(tokenPath)) return { ...indexedGrant(workspace, agentId), tokenPath };
+  return mintToken(workspace, agentId, () => grant ?? agentTokenGrantFromActionPolicy(workspace), false);
 }
 
-/**
- * Returns the agent's token, minting one only under a grant. Without an explicit
- * grant the signed action policy grants; an existing token keeps the scopes it
- * was issued with even when the live policy has since widened.
- */
-export function ensureAgentToken(workspace: string, agentId: string, grant?: AgentTokenGrant): AgentTokenRecord & { tokenPath: string } {
+/** Listing an agent must never create a credential whose bearer would be discarded. */
+export function describeAgentToken(workspace: string, agentId: string) {
   const tokenPath = studioAgentTokenPath(workspace, agentId);
-  const metaPath = studioAgentTokenMetaPath(workspace, agentId);
-  if (pathExists(tokenPath)) {
-    if (!pathExists(metaPath)) {
-      writeAgentTokenMeta(metaPath, agentId, grant ?? agentTokenGrantFromActionPolicy(workspace));
-    }
-    return { ...readAgentToken(workspace, agentId), tokenPath };
-  }
-  return issueAgentToken(workspace, agentId, grant ?? agentTokenGrantFromActionPolicy(workspace));
-}
-
-function stringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-}
-
-export function readAgentToken(workspace: string, agentId: string): AgentTokenRecord {
-  const tokenPath = studioAgentTokenPath(workspace, agentId);
-  const metaPath = studioAgentTokenMetaPath(workspace, agentId);
-  if (!pathExists(tokenPath) || !pathExists(metaPath)) {
-    throw new Error(`Agent token not found for ${agentId}.`);
-  }
-  const meta = JSON.parse(readFileSync(metaPath, "utf8")) as {
-    v?: unknown; scopes?: unknown; executeActionClasses?: unknown; grantedBy?: unknown;
-  };
-  const token = readFileSync(tokenPath, "utf8").trim();
-  const scopes = stringList(meta.scopes);
-  if (meta.v !== AGENT_TOKEN_META_VERSION || typeof meta.grantedBy !== "object" || meta.grantedBy === null) {
-    // A meta written before action-class grants existed granted every scope
-    // unconditionally. It keeps its scopes on disk but covers no execute class.
-    return {
-      token,
-      scopes,
-      executeActionClasses: [],
-      grantedBy: { kind: "legacy-unconditional", reason: "agent token meta predates action-class grants (v1); re-issue the token" }
-    };
-  }
-  return {
-    token,
-    scopes,
-    executeActionClasses: stringList(meta.executeActionClasses).filter(isActionClass),
-    grantedBy: meta.grantedBy as AgentTokenGrantSource
-  };
-}
-
-export function findAgentByToken(workspace: string, token: string): AgentTokenRecord & { agentId: string } | null {
-  const dir = studioAgentTokenDir(workspace);
-  if (!pathExists(dir)) {
-    return null;
-  }
-  const files = readdirSync(dir).filter((name) => name.endsWith(".token"));
-  for (const file of files) {
-    const agentId = file.slice(0, -".token".length);
-    try {
-      const record = readAgentToken(workspace, agentId);
-      if (record.token === token) {
-        return { agentId, ...record };
-      }
-    } catch {
-      continue;
-    }
-  }
+  if (pathExists(tokenPath)) return { ...indexedGrant(workspace, agentId), tokenPath };
+  agentTokenGrantFromActionPolicy(workspace); // Preserve the signed-policy refusal and recovery details.
   return null;
 }
+
+export const readAgentToken = indexedGrant;
+export const findAgentByToken = matchAgent;
 
 export function processRunning(pid: number): boolean {
   try {

@@ -94,6 +94,14 @@ describe("a person alone and a project that names a high risk tier", () => {
 });
 
 describe("inviting the second approver", () => {
+  test("a new person receives approval access alone unless the owner opts in to audit", async () => {
+    const { workspace, owner } = a4Workspace({ solo: true });
+    const p = await A4Project.create(workspace, owner);
+    const created = await p.post(owner, "/members/invite", { username: "sky" });
+    expect(created.status).toBe(201);
+    expect(created.body.data).toMatchObject({ memberAdded: true, user: { username: "sky", workspaceRoles: ["APPROVER"], created: true } });
+  });
+
   test("an owner invites by name: the account, a first password shown once, and the project membership", async () => {
     const { workspace, owner } = a4Workspace({ solo: true });
     const p = await A4Project.create(workspace, owner);
@@ -114,17 +122,47 @@ describe("inviting the second approver", () => {
     const { workspace, owner } = a4Workspace({ solo: true });
     const p = await A4Project.create(workspace, owner);
     const maya = addUser({ workspace, username: "maya", roles: ["OPERATOR"], password: "practice-maya-password" });
-    const invited = await p.post(owner, "/members/invite", { username: "Maya" });
-    expect(invited.body.data).toMatchObject({ memberAdded: true, firstPassword: null, user: { userId: maya.userId, created: false } });
-    expect((invited.body.data!.notes as string[]).join(" ")).toContain("cannot approve yet");
+    const invited = await p.post(owner, "/members/invite", { username: "Maya", workspaceRoles: ["APPROVER", "AUDITOR"] });
+    expect(invited.body.data).toMatchObject({ memberAdded: true, firstPassword: null, user: { userId: maya.userId, workspaceRoles: ["OPERATOR"], created: false } });
+    const info = (invited.body.data!.notes as string[]).join(" ");
+    expect(info).toContain("cannot approve yet");
+    expect(info).toContain("Users");
+    expect(info).not.toContain("amc user role set");
     const refused = await p.post({ userId: maya.userId }, "/members/invite", { username: "sam" });
     expect(refusal(refused)).toEqual([403, "PRINCIPAL_ROLE_INSUFFICIENT"]);
     expect(refused.body.error).toContain("Only a workspace owner");
   });
 
+  test("only an owner can invite an operator who signs in with the first password", async () => {
+    const { workspace, owner } = a4Workspace({ solo: true });
+    const invite = (who: { userId: string }, username: string, workspaceRoles = ["OPERATOR"]) =>
+      a4(workspace, who, "POST", "/api/v1/a4/people", { clientRequestId: requestId(), username, workspaceRoles });
+    const invited = await invite(owner, "ines");
+    expect(invited.status).toBe(201);
+    const data = invited.body.data as { firstPassword: string; user: { userId: string; workspaceRoles: string[] } };
+    expect(data.user.workspaceRoles).toEqual(["OPERATOR"]);
+    expect(authenticateUser({ workspace, username: "ines", password: data.firstPassword }).ok).toBe(true);
+    expect((await invite(data.user, "second")).status).toBe(403);
+    expect((await invite(owner, "another", ["OWNER"])).status).toBe(400);
+  });
+
+  test("an owner can invite somebody who only looks, and nobody gets that role beside another one", async () => {
+    const { workspace, owner } = a4Workspace({ solo: true });
+    const invite = (username: string, workspaceRoles: string[]) =>
+      a4(workspace, owner, "POST", "/api/v1/a4/people", { clientRequestId: requestId(), username, workspaceRoles });
+    const invited = await invite("vera", ["VIEWER"]);
+    expect(invited.status).toBe(201);
+    expect((invited.body.data as { user: { workspaceRoles: string[] } }).user.workspaceRoles).toEqual(["VIEWER"]);
+    expect((invited.body.data as { notes: string[] }).notes.join(" ")).not.toContain("cannot approve yet");
+    expect((await invite("second", ["VIEWER", "APPROVER"])).status).toBe(400);
+  });
+
   test("the projects page's Add a person: one call makes the account and shows the first password once", async () => {
     const { workspace, owner } = a4Workspace({ solo: true });
-    const added = await a4(workspace, owner, "POST", "/api/v1/a4/people", { clientRequestId: requestId(), username: "dev", workspaceRoles: ["APPROVER"] });
+    const added = await a4(workspace, owner, "POST", "/api/v1/a4/people", { clientRequestId: requestId(), username: "dev", fullName: "Dev Rao", workspaceRoles: ["APPROVER"] });
+    expect(added.body.data).toMatchObject({ user: { fullName: "Dev Rao" }, auditEventId: expect.any(String) });
+    const duplicate = await a4(workspace, owner, "POST", "/api/v1/a4/people", { clientRequestId: requestId(), username: "dev" });
+    expect(duplicate.status).toBe(409);
     expect(added.status).toBe(201);
     const data = added.body.data as { memberAdded: boolean; firstPassword: string; notes: string[] };
     expect(data.memberAdded).toBe(false);

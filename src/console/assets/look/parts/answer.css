@@ -1,0 +1,449 @@
+/* The words of an AI, as words.js draws them. The size comes from the place where they stand. Colours: tokens.css. */
+
+.words {
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+}
+
+.words > * + *,
+.words :is(li, blockquote) > * + * {
+  margin-top: .78em;
+}
+
+.words p {
+  text-wrap: pretty;
+}
+
+.w-h {
+  font-size: 1.18em;
+  line-height: 1.3;
+  letter-spacing: -.015em;
+}
+
+.words > * + .w-h {
+  margin-top: 1.3em;
+}
+
+.words :is(ul, ol) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .5em;
+  margin: 0;
+  padding: 0 0 0 1.6em;
+  list-style: revert;
+}
+
+.words > * + :is(ul, ol) {
+  margin-top: .78em;
+}
+
+.words li::marker {
+  color: var(--ink-2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.words li > :is(ul, ol) {
+  margin-top: .5em;
+}
+
+.words blockquote {
+  margin-inline: 0;
+  padding-left: 1.1em;
+  border-left: 2px solid var(--edge);
+  color: var(--ink-2);
+}
+
+.words hr {
+  height: 1px;
+  margin-block: 1.4em;
+  border: 0;
+  background: var(--line-2);
+}
+
+.words a {
+  text-decoration-thickness: 1px;
+  text-underline-offset: .22em;
+}
+
+/* Where a link leads, behind its words. */
+.w-at {
+  color: var(--ink-2);
+  font-size: .86em;
+}
+
+.words p code,
+.words li code,
+.words td code {
+  padding: .12em .38em;
+  border-radius: 6px;
+  background: var(--sunk);
+}
+
+/* ---- a table, and a block of code: each scrolls in its own frame, never the page ---- */
+
+.w-table,
+.w-code {
+  border: 1px solid var(--frost-edge);
+  border-radius: 16px;
+  background: var(--frost);
+  box-shadow: inset 0 1px 0 var(--lip);
+}
+
+.w-table {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+/* On white paper a table is lines and words, without glass. */
+.paper .w-table {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.w-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .89em;
+  line-height: 1.4;
+}
+
+.w-table :is(th, td) {
+  height: 46px;
+  min-width: 90px;
+  padding: 9px 20px;
+  text-align: left;
+  overflow-wrap: break-word;
+}
+
+.w-table tr + tr > *,
+.w-table tbody tr:first-child > * {
+  border-top: 1px solid var(--line);
+}
+
+.w-table th {
+  color: var(--ink-2);
+  font-size: .88em;
+  font-weight: 600;
+}
+
+.w-table td:first-child {
+  font-weight: 600;
+}
+
+/* The button stands over the end of the head row, which keeps room for it. */
+.w-sheet {
+  position: relative;
+}
+
+.w-sheet > .icon-btn {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  background: var(--sunk);
+}
+
+.w-sheet:has(> .icon-btn):not(.c-two *) th:last-child {
+  padding-right: 52px;
+}
+
+/* Two answers side by side are narrow, and the person only takes one. The button comes with the one that is taken. */
+.c-two .w-sheet > .icon-btn {
+  display: none;
+}
+
+.w-table .w-right {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.w-table .w-middle {
+  text-align: center;
+}
+
+.w-code {
+  overflow: hidden;
+  background: var(--sunk);
+}
+
+.w-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 0 18px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.w-code pre {
+  margin: 0;
+  padding: 2px 18px 16px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.w-head > span {
+  flex: 1;
+}
+
+.w-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 10px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.w-wrap input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--mark-2);
+}
+
+.w-code code {
+  font-size: 14.5px;
+  line-height: 1.6;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.w-code:has(.w-wrap input:checked) code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* What a person chose for code (src/settings/register/page.ts). */
+[data-look-code-size="small"] .w-code code {
+  font-size: 13px;
+}
+
+[data-look-code-size="large"] .w-code code {
+  font-size: 17px;
+}
+
+[data-look-code-letters="computer"] .words code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* The pieces that code.js marks. */
+.k-c { color: var(--ink-3); }
+.k-w { color: var(--code-word); }
+.k-s { color: var(--code-text); }
+.k-n { color: var(--code-number); }
+.k-m { color: var(--code-mark); }
+
+[data-look-code-colours="false"] .w-code code span {
+  color: inherit;
+}
+
+:is(.w-table, .w-code pre):focus-visible {
+  outline-offset: -2px;
+  border-radius: 16px;
+}
+
+[data-look-line-time="false"] .c-took,
+[data-look-line-cost="false"] .c-cost {
+  display: none;
+}
+
+.c-sum {
+  padding: 0 12px 10px;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+/* What the AI was thinking, and the steps that a person does not want to see. */
+.c-thinking {
+  max-height: 50vh;
+  overflow: auto;
+  margin-bottom: 14px;
+  padding: 2px 14px;
+  border-left: 2px solid var(--line-2);
+  color: var(--ink-2);
+  white-space: pre-wrap;
+}
+
+.c-unseen > summary {
+  color: var(--ink-2);
+}
+
+.c-unseen > summary b {
+  margin-left: 6px;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: .22em;
+}
+
+.c-unseen[open] > summary b {
+  display: none;
+}
+
+/* An answer as a page: white paper in a dark room. */
+.c-sheet {
+  width: min(720px, 100vw / var(--z) - 28px);
+  margin: auto;
+}
+
+.c-sheet::backdrop {
+  background: var(--veil-deep);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.c-sheet .pop-in {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.c-page {
+  max-height: calc(100dvh / var(--z) - 190px);
+  padding: 44px 48px;
+  overflow: auto;
+  font-size: 18px;
+}
+
+.c-from-chat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 24px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 15px;
+}
+
+.c-sheet .actions {
+  margin-top: 16px;
+}
+
+/* What an AI was told: one part under the other, closed until a person opens it. */
+.c-told {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.c-parts {
+  margin-top: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.c-parts details {
+  border-top: 1px solid var(--line);
+}
+
+.c-parts summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  row-gap: 2px;
+  min-height: 44px;
+  padding-block: 12px;
+  cursor: pointer;
+}
+
+/* The sign of what can be opened stands before the title and not above it. */
+.c-parts summary > small {
+  grid-column: 2;
+}
+
+.c-parts strong {
+  overflow-wrap: anywhere;
+}
+
+.c-parts small,
+.c-parts .c-small {
+  color: var(--ink-3);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.c-parts pre {
+  margin: 10px 0 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .c-page {
+    padding: 28px 24px;
+    font-size: 17px;
+  }
+}
+
+/* Only the page that a person opened is printed. */
+@media print {
+  body:has(.c-sheet[open]) > :not(.c-sheet) {
+    display: none;
+  }
+
+  .c-sheet {
+    position: static;
+    width: auto;
+  }
+
+  .c-sheet .actions,
+  .c-sheet .w-wrap,
+  .c-sheet .words .icon-btn,
+  .c-page .icon-btn {
+    display: none;
+  }
+
+  .w-code code {
+    white-space: pre-wrap;
+  }
+
+  .c-sheet .pop-in,
+  .c-page {
+    max-height: none;
+    padding: 0;
+    overflow: visible;
+    box-shadow: none;
+  }
+}
+
+/* what holds for a whole new chat, over its first message */
+.c-whole {
+  width: 100%;
+  margin-bottom: -10px;
+  font-size: 15px;
+}
+.c-start .c-whole p {
+  max-width: none;
+  margin: 6px 0 0;
+  text-align: left;
+}
+.c-whole summary {
+  display: list-item;
+  width: fit-content;
+  min-height: 44px;
+  padding-block: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.c-whole textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--ground);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}

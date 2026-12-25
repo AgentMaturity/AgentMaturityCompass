@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ISSUE_KEY } from "../../scripts/snapshot-plan-edit.mjs";
 
 /**
  * Decision D-15 (snapshot on edit). When a plan issue edits a file that a restoration parity test
@@ -12,7 +13,6 @@ import { fileURLToPath } from "node:url";
 export type PlanEdit = { path: string; issue: string; baseCommit: string; archivePath: string; sha256: string };
 
 const PLAN_EDITS_MANIFEST = "unused-code/plan-edits/manifest.json";
-const ISSUE_KEY = /^(?:P[0-3]-[0-9]{2}|AXE-23|AXE-27|OBSERVABILITY-22|FU1109-01|GAP-WP[0-9]{2}|HP-[0-9]{2}|L-(?:CLI2|CONSOLE-PAGES|IMPORTERS)-1115|LIVE-(?:DEPLOY|INTEGRITY|RUNTIME|UX|VAULT)-[0-9]{2})$/;
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 // package.json was refused here while only P0-01's package-entries pin froze it. P0-09 must change its
 // exports and files, so it is snapshotted like any other frozen file and the entries pin reads landed bytes.
@@ -27,8 +27,8 @@ export function validatePlanEdits(value: unknown): readonly PlanEdit[] {
     const fail = (reason: string) => { throw new Error(`Invalid plan-edits entry ${index} (${String(row?.path)}): ${reason}`); };
     if (typeof row?.path !== "string" || row.path.includes("\\")
       || row.path.split("/").some(part => part === "" || part === "." || part === "..")) fail("path must be repo-relative POSIX");
-    if (!ISSUE_KEY.test(row.issue)) fail("issue must match " + ISSUE_KEY);
     if (!/^[0-9a-f]{40}$/.test(row.baseCommit)) fail("baseCommit must be 40 hex");
+    if (!ISSUE_KEY.test(row.issue) && row.issue !== "BASE-" + row.baseCommit) fail("issue must match " + ISSUE_KEY + " or the base revision");
     if (row.archivePath !== `unused-code/plan-edits/${row.issue}/${row.path}.landed`) fail("archivePath must be unused-code/plan-edits/<issue>/<path>.landed");
     if (!/^[0-9a-f]{64}$/.test(row.sha256)) fail("sha256 must be 64 lowercase hex");
     if (index > 0 && !(files[index - 1].path < row.path)) fail("files must be sorted by path with unique paths");

@@ -5,8 +5,10 @@
  * so the signed header never carries a value the operator did not write). A provider whose reasoning wire AMC cannot
  * yet decode or replay is refused here with the limit named, before any row exists:
  *
- *   - OpenAI Chat / Responses and every OpenAI-compatible route: `reasoning_effort` would be sent, but both decoders
- *     refuse reasoning output and admission marks `thinking-output` unsupported (deferred, D-05).
+ *   - LM Studio, Azure and pi-ai: they name no way to set the level that AMC knows.
+ *   - The other OpenAI-compatible routes: `reasoning_effort`, and `reasoning.effort` at OpenRouter.
+ *   - OpenAI: `reasoning_effort` in Chat Completions, `reasoning.effort` in Responses. What one model lacks is refused
+ *     by src/llm/providers/openaiLevels.ts.
  *   - Anthropic: thinking blocks are recorded with their signature (HP-53), and `anthropic-messages@6` sends the
  *     current turn's blocks back unchanged within a tool-use turn under history rule 2; earlier turns' blocks are
  *     omitted. A session recorded before that (history rule 1) is still refused at prepare when its history holds
@@ -14,11 +16,10 @@
  *     `output_config.effort`; whether the model then thinks depends on the model (src/llm/providers/
  *     anthropicThinkingDefaults.ts refuses the settings Anthropic documents as a 400, per model).
  *
- * HP-10 adds `--effort` (off, low, medium, high, max) as one scale over the same rule: each level becomes the provider's
+ * HP-10 adds `--effort` (off, low, medium, high, xhigh, max) as one scale over the same rule: each level becomes the provider's
  * own flag through {@link EFFORT_TABLE}, only where the provider has a value of that name, so the table is one-to-one per
  * provider and the signed header's wire value names the level asked for. A level a provider lacks is refused in words
- * before any row exists; nothing is dropped or moved to a neighbouring level. The OpenAI refusal above stands: its
- * recorded reason (no reasoning decoder) is still true.
+ * before any row exists; nothing is dropped or moved to a neighbouring level.
  *
  * The caller validates the result through the provider contract (`deepseekParams`, `geminiParams`, `ollamaParams`).
  */
@@ -42,13 +43,20 @@ export interface ReasoningContext {
 const ANTHROPIC_MIN_BUDGET = 1024;
 /** `output_config.effort` as Anthropic documents it; sent verbatim, never mapped from another provider's levels. */
 const ANTHROPIC_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
-const GEMINI_LEVELS = ["MINIMAL", "LOW", "MEDIUM", "HIGH"] as const;
+const GEMINI_LEVELS = ["MINIMAL", "LOW", "MEDIUM", "HIGH", "XHIGH"] as const;
+/** OpenAI, "Reasoning" (read 2026-12-25). `max` only through Responses. */
+const OPENAI_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
 const OLLAMA_LEVELS = ["low", "medium", "high", "max"] as const;
 
 /** HP-10: the one effort scale `--effort` takes. */
-export const EFFORT_LEVELS = ["off", "low", "medium", "high", "max"] as const;
-type Effort = (typeof EFFORT_LEVELS)[number];
-type Translation = Pick<ReasoningOptions, "thinking" | "reasoningEffort">;
+export const EFFORT_LEVELS = ["off", "low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORT_LEVELS)[number];
+export interface Translation { readonly thinking?: "disabled"; readonly reasoningEffort?: string }
+
+/** The companies and servers that share OpenAI's older form. What one model lacks is refused by ./providers/compatibleLevels.ts. */
+const SAME_WORDS = { off: { thinking: "disabled" }, low: { reasoningEffort: "low" }, medium: { reasoningEffort: "medium" }, high: { reasoningEffort: "high" },
+  xhigh: { reasoningEffort: "xhigh" }, max: { reasoningEffort: "max" } } as const;
+const COMPATIBLE_WITH_LEVELS = ["groq", "mistral", "xai", "openrouter", "together", "fireworks", "vllm", "llamacpp"] as const;
 
 /**
  * HP-10: each level as the provider's own flags, then mapped by the per-provider rules below. Exact only, so the rule
@@ -58,11 +66,18 @@ type Translation = Pick<ReasoningOptions, "thinking" | "reasoningEffort">;
 const EFFORT_TABLE: Readonly<Record<string, Partial<Record<Effort, Translation>>>> = Object.freeze({
   deepseek: { off: { thinking: "disabled" }, low: { reasoningEffort: "low" }, high: { reasoningEffort: "high" }, max: { reasoningEffort: "max" } },
   anthropic: { off: { thinking: "disabled" }, low: { reasoningEffort: "low" }, medium: { reasoningEffort: "medium" },
-    high: { reasoningEffort: "high" }, max: { reasoningEffort: "max" } },
-  gemini: { off: { thinking: "disabled" }, low: { reasoningEffort: "LOW" }, medium: { reasoningEffort: "MEDIUM" }, high: { reasoningEffort: "HIGH" } },
-  "gemini-audio": { off: { thinking: "disabled" }, low: { reasoningEffort: "LOW" }, medium: { reasoningEffort: "MEDIUM" }, high: { reasoningEffort: "HIGH" } },
+    high: { reasoningEffort: "high" }, xhigh: { reasoningEffort: "xhigh" }, max: { reasoningEffort: "max" } },
+  gemini: { off: { thinking: "disabled" }, low: { reasoningEffort: "LOW" }, medium: { reasoningEffort: "MEDIUM" },
+    high: { reasoningEffort: "HIGH" }, xhigh: { reasoningEffort: "XHIGH" } },
+  "gemini-audio": { off: { thinking: "disabled" }, low: { reasoningEffort: "LOW" }, medium: { reasoningEffort: "MEDIUM" },
+    high: { reasoningEffort: "HIGH" }, xhigh: { reasoningEffort: "XHIGH" } },
+  openai: { off: { thinking: "disabled" }, low: { reasoningEffort: "low" }, medium: { reasoningEffort: "medium" },
+    high: { reasoningEffort: "high" }, xhigh: { reasoningEffort: "xhigh" } },
+  "openai-responses": { off: { thinking: "disabled" }, low: { reasoningEffort: "low" }, medium: { reasoningEffort: "medium" },
+    high: { reasoningEffort: "high" }, xhigh: { reasoningEffort: "xhigh" }, max: { reasoningEffort: "max" } },
   ollama: { off: { thinking: "disabled" }, low: { reasoningEffort: "low" }, medium: { reasoningEffort: "medium" },
-    high: { reasoningEffort: "high" }, max: { reasoningEffort: "max" } }
+    high: { reasoningEffort: "high" }, max: { reasoningEffort: "max" } },
+  ...Object.fromEntries(COMPATIBLE_WITH_LEVELS.map(id => [id, SAME_WORDS]))
 });
 
 /** `--effort` as the provider's own reasoning options, or a refusal in words before any request exists. */
@@ -71,16 +86,21 @@ function effortOptions(providerId: string, options: ReasoningOptions): Reasoning
   if (options.thinking !== undefined || options.reasoningEffort !== undefined || options.thinkingBudget !== undefined) {
     throw new Error("--effort replaces --thinking, --reasoning-effort and --thinking-budget; give one or the other, not both.");
   }
-  if (!(EFFORT_LEVELS as readonly string[]).includes(options.effort)) throw new Error(`--effort must be one of ${EFFORT_LEVELS.join(", ")}.`);
+  return effortFlags(providerId, options.effort);
+}
+
+/** One level as the provider's own flags, or a refusal in words. */
+export function effortFlags(providerId: string, effort: string): Translation {
+  if (!(EFFORT_LEVELS as readonly string[]).includes(effort)) throw new Error(`--effort must be one of ${EFFORT_LEVELS.join(", ")}.`);
   const levels = Object.hasOwn(EFFORT_TABLE, providerId) ? EFFORT_TABLE[providerId]! : null;
   if (levels === null) {
-    throw new Error(`--effort is not admitted for provider ${JSON.stringify(providerId)}: AMC does not decode this route's reasoning output yet, `
-      + "so it sends no reasoning setting rather than one it cannot record (OpenAI and compatible routes: D-05).");
+    throw new Error(`--effort is not admitted for provider ${JSON.stringify(providerId)}: AMC does not know which levels this route takes, `
+      + "so it sends none.");
   }
-  const translated = levels[options.effort as Effort];
+  const translated = levels[effort as Effort];
   if (translated === undefined) {
     const offered = EFFORT_LEVELS.filter(level => levels[level] !== undefined);
-    throw new Error(`--effort ${options.effort} has no matching setting on ${providerId}, and AMC does not move it to a nearby level. `
+    throw new Error(`--effort ${effort} has no matching setting on ${providerId}, and AMC does not move it to a nearby level. `
       + `Choose one of ${offered.join(", ")}.`);
   }
   return translated;
@@ -151,6 +171,16 @@ export function reasoningParamsFor(providerId: string, requested: ReasoningOptio
         ...(level === undefined ? {} : { thinkingLevel: level }) };
       return { generationConfig: { thinkingConfig } };
     }
+    case "openai": case "openai-responses": case "groq": case "mistral": case "xai": case "openrouter": case "together": case "fireworks": case "vllm": case "llamacpp": {
+      if (options.thinkingBudget !== undefined) throw new Error(`--thinking-budget is not a wire option of ${providerId}; it takes --reasoning-effort.`);
+      const levels: readonly string[] = providerId === "openai" ? OPENAI_LEVELS : [...OPENAI_LEVELS, "max"];
+      const on = mode(options);
+      if (on === "enabled") throw new Error(`${providerId} has no switch that turns thinking on; choose a level with --reasoning-effort.`);
+      if (on === "disabled" && options.reasoningEffort !== undefined) throw new Error(`${providerId} takes --thinking disabled or --reasoning-effort, not both.`);
+      const effort = options.reasoningEffort ?? "none";
+      if (!levels.includes(effort)) throw new Error(`--reasoning-effort for ${providerId} must be one of ${levels.join(", ")} (sent verbatim).`);
+      return providerId === "openai-responses" || providerId === "openrouter" ? { reasoning: { effort } } : { reasoning_effort: effort };
+    }
     case "ollama": {
       if (options.thinkingBudget !== undefined) throw new Error("--thinking-budget is not an Ollama wire option; Ollama takes --thinking or --reasoning-effort.");
       const on = mode(options);
@@ -163,6 +193,6 @@ export function reasoningParamsFor(providerId: string, requested: ReasoningOptio
     }
     default:
       throw new Error(`--thinking, --reasoning-effort and --thinking-budget are not admitted for provider ${JSON.stringify(providerId)}: `
-        + "native reasoning controls reach deepseek, anthropic, gemini and ollama; OpenAI reasoning output is not decoded yet (D-05).");
+        + `native reasoning controls reach deepseek, anthropic, gemini, openai, openai-responses, ollama, ${COMPATIBLE_WITH_LEVELS.join(", ")}.`);
   }
 }

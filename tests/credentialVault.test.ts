@@ -1,0 +1,242 @@
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { chmodSync, linkSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { PassThrough } from "node:stream";
+import { expect, test, vi } from "vitest";
+import { startAcpStdio } from "../src/acp/acpStdioMain.js";
+import { credentialRef } from "../src/credentials/credentialRef.js";
+import { CredentialsFilePermissionsError } from "../src/credentials/credentialsStoreErrors.js";
+import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
+import { initWorkspace } from "../src/workspace.js";
+
+const key = credentialRef("OPENAI_API_KEY");
+const fixtureValue = "training-only-vault-sentinel-2026";
+const pass = "synthetic-passphrase-opaque-2026";
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), "amc-operator-store-"));
+  const file = join(root, ".credentials.yaml");
+  const env = { AMC_VAULT_PASSPHRASE: pass, AMC_HOME: root };
+  const open = (given: NodeJS.ProcessEnv = env) => new LocalCredentialsService({ homeDir: root, env: given,
+    projectDir: null, includeDotenv: false, watch: false });
+  const raw = () => readFileSync(file, "utf8");
+  return { root, file, env, open, raw };
+}
+
+test("provider keys and rotating grants stay encrypted through set, refresh and unset", async () => {
+  const f = fixture();
+  const store = f.open();
+  await store.set(key, fixtureValue);
+  expect(f.raw().includes(fixtureValue)).toBe(false);
+  expect(f.raw().includes(pass)).toBe(false);
+  expect(f.raw()).toContain("aes-256-gcm");
+  if (process.platform !== "win32") expect(statSync(f.file).mode & 0o777).toBe(0o600);
+  const ref = credentialRef("MCP_SESSION");
+  await store.modify(ref, async current => ({ value: fixtureValue + "-refresh", result: current }));
+  expect(f.raw().includes(fixtureValue)).toBe(false);
+  await store.close();
+  const reopened = f.open();
+  expect(reopened.resolve(key)).toBe(fixtureValue);
+  expect(reopened.resolve(ref)).toBe(fixtureValue + "-refresh");
+  expect(await reopened.unset(key)).toBe(true);
+  await reopened.close();
+  expect(f.open().resolve(key)).toBeNull();
+  expect(f.raw().includes(fixtureValue)).toBe(false);
+  expect(() => f.open({ AMC_VAULT_PASSPHRASE: "wrong-password" })).toThrow(/credential vault/i);
+  const digest = createHash("sha256").update(f.raw()).digest("hex");
+  expect(() => f.open({})).toThrow(/credential vault/i);
+  expect(createHash("sha256").update(f.raw()).digest("hex")).toBe(digest);
+});
+
+const otherWorkspace = "the passphrase of another workspace";
+test("a process that can work without saved keys may start while the file is locked, and can say why", async () => {
+  const f = fixture(), other = credentialRef("GROQ_API_KEY");
+  const first = f.open();
+  await first.set(key, fixtureValue);
+  await first.close();
+  const before = f.raw();
+  const env: NodeJS.ProcessEnv = { AMC_VAULT_PASSPHRASE: otherWorkspace, GROQ_API_KEY: "from-the-environment" };
+  const open = () => new LocalCredentialsService({ homeDir: f.root, env, projectDir: null, includeDotenv: false, watch: false, allowLocked: true });
+  const store = open();
+  expect(store.locked?.words).toContain("This workspace cannot open the keys saved on this computer.");
+  expect([store.resolve(key), store.resolve(other)]).toEqual([null, "from-the-environment"]);
+  // Nothing is written into a file that does not open, and a later look refuses as before.
+  await expect(store.set(key, "another-value")).rejects.toThrow(/credential vault/);
+  expect(() => store.reload()).toThrow(/credential vault/);
+  expect(f.raw()).toBe(before);
+  env.AMC_VAULT_PASSPHRASE = pass;
+  store.reload();
+  expect([store.locked, store.resolve(key)]).toEqual([null, fixtureValue]);
+  await store.close();
+  if (process.platform === "win32") return;
+  chmodSync(f.file, 0o644); // Only a lock is passed over. Any other fault of the file stops the start.
+  expect(open).toThrow(CredentialsFilePermissionsError);
+});
+
+test("a locked key file stops only a chat whose key may be in it", async () => {
+  const f = fixture(), workspace = join(f.root, "workspace");
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  const first = f.open();
+  await first.set(key, fixtureValue);
+  await first.close();
+  const chat = async (over: { readonly providerId: string; readonly model?: string }) => {
+    const { close } = startAcpStdio({ workspace, agentId: "default", systemPrompt: "Answer.", credentialsHome: f.root, credentialsMode: "operator-only",
+      stdin: new PassThrough(), stdout: new PassThrough(), stderr: { write: () => true }, ...over });
+    await close();
+    return "started";
+  };
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", otherWorkspace);
+  vi.stubEnv("OPENAI_API_KEY", undefined);
+  try {
+    const openai = { providerId: "openai", model: "fixture-model" };
+    await expect(chat(openai)).rejects.toThrow(/credential vault/);
+    expect(await chat({ providerId: "stub" })).toBe("started");
+    vi.stubEnv("OPENAI_API_KEY", "from-the-environment");
+    expect(await chat(openai)).toBe("started");
+  } finally { vi.unstubAllEnvs(); }
+});
+
+test("without an unlock, a new store never falls back to a plain write", async () => {
+  const f = fixture();
+  const store = f.open({});
+  await expect(store.set(key, fixtureValue)).rejects.toThrow(/passphrase/i);
+  expect(readdirSync(f.root)).not.toContain(".credentials.yaml");
+  await store.close();
+});
+
+test("a second name for a legacy file is refused and the original stays intact", () => {
+  const f = fixture();
+  writeFileSync(f.file, `OPENAI_API_KEY: ${fixtureValue}\n`, { mode: 0o600 });
+  linkSync(f.file, join(f.root, "second-name"));
+  expect(() => f.open()).toThrow(/link/i);
+  expect(f.raw()).toContain(fixtureValue);
+});
+
+test("amc vault unlock migrates the legacy operator store only on success and leaves .env alone", async () => {
+  const f = fixture(), project = join(f.root, "project");
+  const dotenv = join(f.root, ".env");
+  writeFileSync(dotenv, "INDEPENDENT=outside\n", { mode: 0o600 });
+  writeFileSync(f.file, `# private comment\nOPENAI_API_KEY: ${fixtureValue}\n`, { mode: 0o600 });
+  const old = f.raw();
+  const original = process.env.AMC_VAULT_PASSPHRASE;
+  process.env.AMC_VAULT_PASSPHRASE = pass;
+  try { initWorkspace({ workspacePath: project, trustBoundaryMode: "isolated" }); }
+  finally { if (original === undefined) delete process.env.AMC_VAULT_PASSPHRASE; else process.env.AMC_VAULT_PASSPHRASE = original; }
+  const cli = (phrase: string) => spawnSync(process.execPath, [resolve("dist/cli.js"), "vault", "unlock"], {
+    cwd: project, encoding: "utf8", timeout: 45000, env: { PATH: process.env.PATH, HOME: f.root, ...f.env, AMC_VAULT_PASSPHRASE: phrase }
+  });
+  expect(cli("wrong-password").status).not.toBe(0);
+  expect(f.raw()).toBe(old);
+  const result = cli(pass);
+  expect(result.status, result.stderr).toBe(0);
+  expect((result.stdout + result.stderr).includes(fixtureValue)).toBe(false);
+  expect(f.raw().includes(fixtureValue)).toBe(false);
+  expect(f.raw()).not.toContain("private comment");
+  expect(readFileSync(dotenv, "utf8")).toBe("INDEPENDENT=outside\n");
+  const store = f.open();
+  expect(store.resolve(key)).toBe(fixtureValue);
+  await store.close();
+}, 90000);
+
+test("a read-only guide or credential list cannot migrate a legacy document under an unverified passphrase", async () => {
+  const f = fixture();
+  const old = `# keep\nOPENAI_API_KEY: ${fixtureValue}\n`;
+  writeFileSync(f.file, old, { mode: 0o600 });
+  const store = f.open({ AMC_VAULT_PASSPHRASE: "mistyped-passphrase" });
+  try {
+    expect(store.resolve(key)).toBe(fixtureValue);
+    expect(f.raw() === old).toBe(true);
+  } finally { await store.close(); }
+});
+
+test("a passphrase file can never replace itself or a user-owned .env during migration", async () => {
+  const f = fixture();
+  const { migrateOperatorCredentials } = await import("../src/credentials/credentialsVault.js");
+  const { resolveCredentialsPaths } = await import("../src/credentials/credentialsPaths.js");
+  const old = `OPENAI_API_KEY: ${fixtureValue}\n`;
+  for (const name of ["AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_VAULT_PASSPHRASE_FILE", "DOTENV"]) {
+    const path = name === "DOTENV" ? join(f.root, ".env") : f.file;
+    writeFileSync(path, old, { mode: 0o600 });
+    const env = name === "DOTENV" ? f.env : { [name]: path };
+    const paths = resolveCredentialsPaths({ homeDir: f.root, path, userEnvPath: join(f.root, ".env") });
+    expect(() => migrateOperatorCredentials(paths, env)).toThrow(/separate|same file|\.env/);
+    expect(readFileSync(path, "utf8") === old).toBe(true);
+  }
+});
+
+test("a remembered operator session can reopen and update its encrypted keys without exporting a passphrase", async () => {
+  const f = fixture(), project = join(f.root, "workspace");
+  const { unlockVault, lockVault } = await import("../src/vault/vault.js");
+  const { vi } = await import("vitest");
+  const open = () => new LocalCredentialsService({ homeDir: f.root, projectDir: null, includeDotenv: false, watch: false });
+  try {
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", pass);
+    initWorkspace({ workspacePath: project, trustBoundaryMode: "isolated" });
+    const store = f.open();
+    await store.set(key, fixtureValue);
+    await store.close();
+    lockVault(project);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", undefined);
+    vi.stubEnv("AMC_CREDENTIALS_PASSPHRASE_FILE", undefined);
+    vi.spyOn(process, "cwd").mockReturnValue(project);
+    expect(() => open()).toThrow(/credential vault/);
+    unlockVault(project, pass);
+    const reopened = open();
+    expect(reopened.resolve(key)).toBe(fixtureValue);
+    await reopened.set(key, fixtureValue + "-rotated");
+    await reopened.close();
+    lockVault(project);
+    expect(process.env.AMC_VAULT_PASSPHRASE).toBeUndefined();
+    expect(() => open()).toThrow(/credential vault/);
+    expect(f.open().resolve(key)).toBe(fixtureValue + "-rotated");
+  } finally { vi.restoreAllMocks(); vi.unstubAllEnvs(); }
+});
+
+test("master-key names are refused before queueing or refreshing credentials", async () => {
+  const f = fixture(), store = f.open();
+  try {
+    for (const name of ["AMC_VAULT_PASSPHRASE", "amc_vault_passphrase_file", "AMC_CREDENTIALS_PASSPHRASE_FILE"]) {
+      const ref = credentialRef(name);
+      await expect(store.set(ref, fixtureValue)).rejects.toThrow(/reserved/);
+      await expect(store.modify(ref, async () => { throw new Error("should not compute"); })).rejects.toThrow(/reserved/);
+      expect(store.resolve(ref)).toBeNull();
+    }
+    expect(readdirSync(f.root)).not.toContain(".credentials.yaml");
+  } finally { await store.close(); }
+});
+
+test("a runtime launcher resolves operator file paths before switching to a workspace", async () => {
+  const { runtimeChildEnv, bridgedCliChildEnv } = await import("../src/utils/providerKeys.js");
+  for (const name of ["AMC_CREDENTIALS_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_VAULT_PASSPHRASE_FILE"]) {
+    const env = { [name]: "private/access" };
+    expect(runtimeChildEnv(env)[name]).toBe(resolve("private/access"));
+    expect(runtimeChildEnv(env, true)[name]).toBe(resolve("private/access"));
+    expect(bridgedCliChildEnv(env)[name]).toBeUndefined();
+  }
+});
+
+test("an unlock source that changes during read-back leaves the original plaintext bytes untouched", async () => {
+  const f = fixture(), original = `OPENAI_API_KEY: ${fixtureValue}\n`;
+  const { migrateOperatorCredentials } = await import("../src/credentials/credentialsVault.js");
+  const { resolveCredentialsPaths } = await import("../src/credentials/credentialsPaths.js");
+  writeFileSync(f.file, original, { mode: 0o600 });
+  const first = join(f.root, "first"), replacement = join(f.root, "replacement");
+  writeFileSync(first, pass, { mode: 0o600 });
+  writeFileSync(replacement, pass + "changed", { mode: 0o600 });
+  let reads = 0;
+  const env = { get AMC_CREDENTIALS_PASSPHRASE_FILE() { return ++reads === 1 ? first : replacement; } };
+  const paths = resolveCredentialsPaths({ homeDir: f.root });
+  expect(() => migrateOperatorCredentials(paths, env)).toThrow(/credential vault|read-back/i);
+  expect(reads).toBeGreaterThan(1);
+  expect(f.raw() === original).toBe(true);
+  expect(migrateOperatorCredentials(paths, { AMC_CREDENTIALS_PASSPHRASE_FILE: first })).toBe(true);
+  expect(f.raw().includes(fixtureValue)).toBe(false);
+  expect(f.open({ AMC_CREDENTIALS_PASSPHRASE_FILE: first, AMC_VAULT_PASSPHRASE: "unrelated-vault" }).resolve(key)).toBe(fixtureValue);
+  const sealed = f.raw().split("\n");
+  const envelope = JSON.parse(sealed[1]!);
+  envelope.cipher.authTagB64 = Buffer.alloc(16).toString("base64");
+  writeFileSync(f.file, sealed[0] + "\n" + JSON.stringify(envelope) + "\n");
+  expect(() => f.open({ AMC_CREDENTIALS_PASSPHRASE_FILE: first })).toThrow(/credential vault/i);
+});

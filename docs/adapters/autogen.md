@@ -1,69 +1,9 @@
-# AutoGen Adapter
+# AutoGen compatibility entry
 
-Adapter ID: `autogen-cli`  
-Runtime: Python 3.11+  
-Auto-detected: ✅ Yes  
-Status: ✅ Tested
+The registry retains `autogen-cli` for existing configurations. A Python stand-in exercises the launcher. The AutoGen library, conversations and internal actions are unqualified. The [older program](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/autogen/README.md) is archived.
 
-## Overview
+For new work see [Microsoft Agent Framework](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md#microsoft-agent-framework).
 
-AutoGen is Microsoft's framework for building multi-agent conversational systems. The AMC adapter captures agent conversations, code execution, and multi-turn interactions.
+**What to check.** In Studio, open **Records**. Look for the program start and exit, captured output and any gateway request and response. AMC scrubs the lease from the two output streams and applies the workspace rules. Arguments and output can still carry private data. Run trusted code with fictional inputs.
 
-## Prerequisites
-
-- Python 3.11+
-- `pyautogen` package installed
-- AMC installed (`curl -fsSL https://agentmaturity.co/install.sh | sh`)
-
-## Quick Start
-
-```bash
-amc adapters run --agent my-autogen --adapter autogen-cli -- python autogen_agent.py
-```
-
-## Setup
-
-```bash
-amc adapters configure \
-  --agent my-autogen \
-  --adapter autogen-cli \
-  --route /openai
-```
-
-## SDK Integration
-
-```python
-import autogen
-
-# AMC injects the gateway URL and lease token
-config_list = [{
-    "model": "gpt-4o",
-    "api_key": "dummy",  # AMC provides this
-    "base_url": "http://localhost:3210/openai"  # AMC gateway
-}]
-
-assistant = autogen.AssistantAgent(
-    name="assistant",
-    llm_config={"config_list": config_list}
-)
-
-user_proxy = autogen.UserProxyAgent(
-    name="user_proxy",
-    code_execution_config={"work_dir": "coding"}
-)
-
-user_proxy.initiate_chat(assistant, message="Analyze this codebase")
-```
-
-## Evidence Captured
-
-- Multi-agent conversations
-- Code generation and execution
-- Tool/function calls
-- Human-in-the-loop interactions
-- Conversation termination conditions
-
-## See Also
-
-- [CrewAI Adapter](crewai.md)
-- [OpenAI Agents SDK Adapter](openai-agents-sdk.md)
+[Check the capabilities of your installed version](../ADAPTER_COMPATIBILITY.md). Detection checks an executable or host runtime. It does not establish tool control or a working model connection.

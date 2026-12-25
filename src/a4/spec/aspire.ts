@@ -16,7 +16,9 @@ import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
 import { proposeNextAction, readinessItemBuilders, type A4ReadinessItem, type A4ReadinessQuery, type A4ReadinessState } from "../a4Readiness.js";
 import type { A4Producer } from "../a4RouterStages.js";
-import { a4AnswerSchema, a4HypothesisSchema, type A4Answer, type A4Hypothesis, type A4Question, type A4Stage, type A4Step } from "../a4Schema.js";
+import { stageSpecOf } from "../a4State.js";
+export { stageSpecOf } from "../a4State.js";
+import { a4HypothesisSchema, type A4Answer, type A4Hypothesis, type A4Question, type A4Stage, type A4Step } from "../a4Schema.js";
 
 const question = (id: string, prompt: string, kind: A4Question["kind"], required: boolean, dependsOn: string[] = []): A4Question =>
   ({ id, stage: "aspire", prompt, dependsOn, required, kind });
@@ -41,7 +43,7 @@ export const QUESTIONS: A4Question[] = [
 ];
 
 /** The values a choice question takes (archetypeInterest takes a listed archetype id). `riskTier` keeps the context-graph spelling. */
-const CHOICES: Readonly<Record<string, readonly string[]>> = {
+export const CHOICES: Readonly<Record<string, readonly string[]>> = {
   expertise: ["novice", "practitioner", "expert"], riskTier: ["low", "med", "high", "critical"], governance: ["regulated", "standard"]
 };
 
@@ -127,16 +129,6 @@ export function answerGaps(answers: readonly A4Answer[]): { missing: string[]; s
   return { missing, stale, invalid };
 }
 
-/** The newest revision recorded at `stage`: its spec, its answers (one that does not parse is left out) and its number. */
-export function stageSpecOf(state: Pick<A4ReadinessState, "revisions">, stage: A4Stage): { spec: Record<string, unknown>; answers: A4Answer[]; revisionNo: number | null } {
-  const revision = state.revisions.filter((row) => row.stage === stage).at(-1);
-  const spec = revision ? JSON.parse(revision.spec_json) as Record<string, unknown> : {};
-  const answers = Array.isArray(spec.answers) ? spec.answers.flatMap((answer) => {
-    const parsed = a4AnswerSchema.safeParse(answer);
-    return parsed.success ? [parsed.data] : [];
-  }) : [];
-  return { spec, answers, revisionNo: revision?.revision_no ?? null };
-}
 /** The newest Aspire revision's spec and answers (the stage's record). */
 export function aspireSpecOf(state: Pick<A4ReadinessState, "revisions">): ReturnType<typeof stageSpecOf> {
   return stageSpecOf(state, "aspire");

@@ -1,4 +1,8 @@
 import YAML from "yaml";
+import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../../src/ops/policy.js";
+import { encryptExistingLedger } from "../../src/ledger/encryption/encryptMigration.js";
+import { closeLedgerDataKeys } from "../../src/ledger/encryption/dataKeys.js";
+import { sessionReceipts } from "../../src/execution/executionStatus.js";
 import { signAmcConfig } from "../../src/workspace.js";
 import { signingKeyId } from "../../src/keys/algorithmPolicy.js";
 import { awsKmsProvider } from "../../src/keys/providers/awsKms.js";
@@ -21,6 +25,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { actionEvidenceCoverage } from "../../src/actions/actionEvidenceCoverage.js";
+import { observedWork, renderWork } from "../../src/outcomes/observedWork.js";
 import { openActionJournal, verifyChainIn, type ActionJournal, type ActionRequest, type Settlement } from "../../src/actions/actionJournal.js";
 import { bindAuthorization } from "../../src/actions/authorize.js";
 import { ALLOWED_TRANSITIONS, JournalUnavailable, receiptDigest, transitionAllowed, TransitionRefused,
@@ -52,7 +57,7 @@ const fixtures: Fixture[] = [];
 const roots: string[] = [];
 const workspaces: string[] = [];
 
-function fixture(): Fixture {
+function fixture(protection?: "metadata" | "inline"): Fixture {
   const root = mkdtempSync(join(tmpdir(), "amc-p103-receipts-"));
   roots.push(root);
   const home = join(root, "home");
@@ -68,6 +73,12 @@ function fixture(): Fixture {
   workspaces.push(workspace);
   prepareFaultWorkspace(workspace);
   roots.push(workspace);
+  if (protection) {
+    const config = loadOpsPolicy(workspace);
+    Object.assign(config.opsPolicy.encryption, { protectedLedger: protection === "metadata", ledgerEncryptionEnabled: protection === "inline" });
+    writeFileSync(opsPolicyPath(workspace), YAML.stringify(config));
+    signOpsPolicy(workspace);
+  }
   const monitor = getPublicKeyPem(workspace, "monitor");
   vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", sha256Hex(monitor));
   // Keep the pooled handle first; the journal uses an overflow lease. This
@@ -94,6 +105,7 @@ afterEach(() => {
     for (const workspace of workspaces.splice(0).reverse()) {
       try {
         closeSqlitePool(`ledger:${resolve(workspace)}:${join(workspace, ".amc", "evidence.sqlite")}`);
+        closeLedgerDataKeys(workspace);
         lockVault(workspace);
       } catch (error) { errors.push(error); unsafe.add(workspace); }
     }
@@ -197,6 +209,29 @@ describe("P1-03 public receipt transitions", () => {
     expect(actionEvidenceCoverage(f.workspace, f.sessionId)).toMatchObject({ status: "evaluated", calls: 1, linked: 0, operatorResolved: 1 });
   });
 
+  test("work reports separate operator resolutions, incomplete evidence and missing records", () => {
+    const f = fixture(), manual = action(f), incomplete = action(f);
+    toState(f, manual, "outcome_unknown");
+    f.journal.settle(manual.id, settlement(f.journal.get(manual.id)!.receipts.at(-1)!, "operator"));
+    toState(f, incomplete, "completed");
+    f.journal.markEvidenceIncomplete(incomplete.id, "owned_recorder_failure");
+    const read = () => observedWork(f.ledger, "default", f.ledger.getEventsBetween(0, Date.now()));
+    const work = read();
+    expect(work.status).toBe("checked");
+    expect(work.actions).toEqual(expect.arrayContaining([
+      { eventId: expect.any(String), state: "completed", trust: "SELF_REPORTED" },
+      { eventId: expect.any(String), state: "evidence_incomplete", trust: "OBSERVED" }
+    ]));
+    expect(work.actionCounts).toEqual({ self_reported: 1, evidence_incomplete: 1 });
+    expect(renderWork({ observedWork: work }).join("\n")).toContain("completed · SELF_REPORTED");
+    const receipt = work.actions.find(item => item.state === "evidence_incomplete")!;
+    const mismatched = f.ledger.getEventsBetween(0, Date.now()).map(event =>
+      event.id === receipt.eventId ? { ...event, id: randomUUID() } : event);
+    const unavailable = observedWork(f.ledger, "default", mismatched);
+    expect(unavailable).toMatchObject({ status: "unavailable", actions: [], actionCounts: null, model: null, sample: null });
+    expect(renderWork({ observedWork: unavailable }).join("\n")).toContain("Counts are unavailable");
+  });
+
   test("one incomplete repeat preserves the result; only settlement restores it and stale settlement writes nothing", () => {
     const f = fixture(), a = action(f);
     toState(f, a, "completed");
@@ -215,6 +250,19 @@ describe("P1-03 public receipt transitions", () => {
     expect(() => f.journal.settle(a.id, stale)).toThrow(TransitionRefused);
     expect(logical(f.ledger.db)).toEqual(restored);
     expect(f.journal.verifyReceiptChain(a.id).ok).toBe(true);
+  });
+
+  test.each(["inline", "metadata"] as const)("a journal with protected %s still verifies actions and can find damage to the index", async protection => {
+    const f = fixture(protection), a = action(f);
+    await encryptExistingLedger(f.workspace);
+    toState(f, a, "completed");
+    expect(f.journal.verifyReceiptChain(a.id).ok).toBe(true);
+    expect(sessionReceipts(f.workspace, f.sessionId).states).toEqual(["completed"]);
+    expect(actionEvidenceCoverage(f.workspace, f.sessionId)).toMatchObject({ status: "evaluated", calls: 1, linked: 1, integrityFailures: 0 });
+    const db = f.ledger.db;
+    db.prepare("UPDATE action_executions SET session_id = ? WHERE execution_id = ?").run("other", a.id);
+    expect(sessionReceipts(f.workspace, f.sessionId).states).toEqual(["integrity_failed"]);
+    expect(actionEvidenceCoverage(f.workspace, f.sessionId)).toMatchObject({ status: "evaluated", calls: 1, linked: 0, integrityFailures: 1 });
   });
 
   test("each real transition binds canonical bytes, the pinned monitor, evidence and its sealed ledger session", () => {
@@ -388,7 +436,7 @@ describe("P1-03 evidence coverage and durability", () => {
   });
 });
 
-test("a real historical v11 file migrates through v17 including action tables, preserves data and is logically idempotent", () => {
+test("a real historical v11 file migrates through v21 including action tables, preserves data and is logically idempotent", () => {
   const root = mkdtempSync(join(tmpdir(), "amc-p103-migration-")); roots.push(root);
   const bytes = readFileSync(fileURLToPath(new URL("../fixtures/actions/ledgerSchemaV11.ts", import.meta.url)));
   expect(bytes.length).toBe(20_118);
@@ -406,8 +454,14 @@ test("a real historical v11 file migrates through v17 including action tables, p
     db.prepare("INSERT INTO amc_guard_events(id,agent_id,module_code,decision,reason,severity,created_at) VALUES ('synthetic-migration-guard','default','TEST','deny','synthetic migration sentinel','low','1970-01-01T00:00:00.001Z')").run();
     const before = logical(db);
     runMigrations(db);
-    expect(db.prepare("SELECT version FROM schema_migrations ORDER BY version").all()).toEqual(Array.from({ length: 17 }, (_, i) => ({ version: i + 1 })));
-    for (const name of ["action_executions", "action_transitions", "a4_projects", "agent_lifecycle_state", "incident_clock_runs"]) expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name)).toEqual({ name });
+    // Every signed append and seal reads the last event in insertion order, even for equal or decreasing clocks.
+    const tailPlan = db.prepare("EXPLAIN QUERY PLAN SELECT * FROM evidence_events WHERE session_id = ? ORDER BY rowid DESC LIMIT 1")
+      .all("perf") as { detail: string }[];
+    const plan = tailPlan.map(row => row.detail).join("\n");
+    expect(plan).not.toMatch(/TEMP B-TREE|SCAN evidence_events/);
+    expect(plan).toMatch(/SEARCH evidence_events USING INDEX idx_events_session_rowid /);
+    expect(db.prepare("SELECT version FROM schema_migrations ORDER BY version").all()).toEqual(Array.from({ length: 21 }, (_, i) => ({ version: i + 1 })));
+    for (const name of ["action_executions", "action_transitions", "a4_projects", "agent_lifecycle_state", "incident_clock_runs", "task_queue", "scoring_method", "external_targets"]) expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name)).toEqual({ name });
     const after = logical(db);
     for (const [name, rows] of Object.entries(before.rows)) {
       if (name === "schema_migrations") expect(after.rows[name]!.slice(0, 11)).toEqual(rows);

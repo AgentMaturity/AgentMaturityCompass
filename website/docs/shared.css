@@ -199,7 +199,7 @@ code {
   color: var(--green);
 }
 pre {
-  background: var(--dark); color: #E8E8E8;
+  background: var(--dark); color: var(--text);
   border-radius: 10px; padding: 20px 24px; overflow-x: auto;
   margin-bottom: 20px; font-size: 0.84rem; line-height: 1.7;
   position: relative; border: 1px solid var(--border);
@@ -207,18 +207,18 @@ pre {
 pre code {
   background: none; padding: 0; color: inherit; font-size: inherit;
 }
-pre .comment { color: #6A9955; }
-pre .keyword { color: #C586C0; }
-pre .string { color: #CE9178; }
-pre .cmd { color: #DCDCAA; }
+pre .comment { color: var(--text-light); }
+pre .keyword { color: var(--green); }
+pre .string { color: var(--orange); }
+pre .cmd { color: var(--text); }
 .copy-btn {
   position: absolute; top: 10px; right: 10px;
-  background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15);
-  color: rgba(255,255,255,0.5); padding: 4px 10px; border-radius: 5px;
+  background: var(--bg-card); border: 1px solid var(--border);
+  color: var(--text-muted); padding: 4px 10px; border-radius: 5px;
   font-size: 0.72rem; cursor: pointer; font-family: var(--mono);
   transition: all 0.15s;
 }
-.copy-btn:hover { color: #fff; background: rgba(255,255,255,0.15); }
+.copy-btn:hover { color: var(--text); background: var(--bg-alt); }
 
 /* ─── Tables ─── */
 table {

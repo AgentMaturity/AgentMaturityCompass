@@ -5,11 +5,29 @@
  * and every throw or unexpected shape is "failed".
  */
 import { verifyAgentRun } from "../agent/runReport.js";
+import { monitorPinStep } from "../ledger/ledgerIssuanceVerdict.js";
+import { onlyClosedDetails } from "../ledger/sessionVerification.js";
 import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE, HEAD_ANCHOR_REANCHOR_NOTE } from "../session/ledgerHeadAnchor.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { NativeTaskView } from "./nativeTaskTypes.js";
 
+import type { Entry } from "./nativeTaskEntry.js";
+
+type NoticeState = Pick<Entry, "verification" | "verificationStoreHead" | "changedSince" | "pinOnlyMessage" | "error" | "projectionError">;
+
+/** Verification can finish before cleanup and before the next authenticated read. Recheck both on every display. */
+export function verificationNotice(state: NoticeState, displayedHead?: string): Pick<NativeTaskView, "verificationReason" | "error"> {
+  if (state.verification !== "failed" || !state.pinOnlyMessage) return { error: state.projectionError ?? state.error };
+  if (state.changedSince === undefined && !state.projectionError && !state.error &&
+      displayedHead !== undefined && state.verificationStoreHead === displayedHead) {
+    return { error: state.pinOnlyMessage, verificationReason: "MONITOR_PIN_REQUIRED" };
+  }
+  return { error: [state.projectionError, state.error, "Refresh the record and verify it again before trusting the signing key."].filter(Boolean).join(" ") };
+}
+
+
 export interface NativeEvidenceVerdict {
+  readonly verificationReason?: NativeTaskView["verificationReason"];
   readonly verification: "externally-anchored" | "anchored-prefix" | "failed";
   readonly scope: NativeTaskView["verificationScope"];
   readonly error: string | null;
@@ -22,19 +40,27 @@ const UNEXPECTED = "Native verification returned an unexpected result. No verifi
 const NOT_FINALIZED = "This native session is not closed and sealed, so it is not finalized: a release hands the writer over for a later resume and does not seal it. Studio verifies only a closed, sealed session. Resume the task and use Close and verify; no verified result is claimed.";
 const NOT_EVALUATED = (count: number) => `NOT EVALUATED: ${count} payload(s) of this session could not be read because the vault holding their key is locked, `
   + "so this run is not verified. Next step: give Studio the vault passphrase (AMC_VAULT_PASSPHRASE or AMC_VAULT_PASSPHRASE_FILE in its environment) "
-  + "so it can open that key, then use Close and verify again. No verified result is claimed.";
-const NOT_PINNED = "NOT PINNED: the recorded evidence is internally consistent, but no operator has pinned this workspace's monitor key, so "
-  + "authorship is not verified. Next step: run amc trust pin-monitor at a terminal in this workspace (it shows the key's fingerprint to compare with "
-  + "one you recorded outside the workspace), then use Close and verify again. No verified result is claimed.";
+  + "so it can open that key, then choose Verify evidence on the same task. No verified result is claimed.";
+/** Keep the detailed CLI guidance. Clients use verificationReason to identify a missing pin. */
+const NOT_PINNED = (fingerprint: string | null) => "NOT PINNED: the recorded evidence is internally consistent, but no operator has pinned this "
+  + `workspace's monitor key, so authorship is not verified. ${monitorPinStep(fingerprint)} Studio reads AMC_EXPECTED_MONITOR_FINGERPRINT when it starts: set it, then amc down and amc up. Then choose Verify evidence on the same task. No verified result is claimed.`;
 const failed = (error: string): NativeEvidenceVerdict => ({ verification: "failed", scope: null, error });
 
-export function nativeEvidenceVerdict(report: unknown): NativeEvidenceVerdict {
+/** A mismatch, never a missing pin: the operator supplied an expected fingerprint and it does not admit this key. */
+const MISMATCH = "UNTRUSTED: the recorded evidence is internally consistent, but this workspace's monitor key does not match the expected "
+  + "fingerprint the operator supplied (AMC_EXPECTED_MONITOR_FINGERPRINT), so authorship is not verified. Check which key you expected before "
+  + "trusting this evidence. No verified result is claimed.";
+
+/** expectedPinSupplied: the operator's trust context carries an expected monitor fingerprint (a ledger-row pin). */
+export function nativeEvidenceVerdict(report: unknown, expectedPinSupplied = false): NativeEvidenceVerdict {
   if (!report || typeof report !== "object") return failed(UNEXPECTED);
   const r = report as Record<string, unknown>;
   const list = r.unfinalizedSessions;
   if (typeof r.ok !== "boolean" || typeof r.prefixVerified !== "boolean" || typeof r.integrityOk !== "boolean"
     || (r.scope !== "complete-ledger" && r.scope !== "verified-prefix")
     || !Array.isArray(list) || !list.every((id): id is string => typeof id === "string")) return failed(UNEXPECTED);
+  // Details that stayed closed say nothing about the evidence, so the check is unfinished and refuses nothing.
+  if (onlyClosedDetails(r.sessionChainErrors)) return failed(INCOMPLETE);
   // P0-57: decided from the verifier's own read. An unfinalized target is never verified; when it is the only failure it
   // is named as such, and any other failure beside it stays an integrity refusal.
   if (r.targetFinalized === false) return failed(r.intactUnlessUnfinalized === true ? NOT_FINALIZED : REFUSED);
@@ -52,9 +78,19 @@ export function nativeEvidenceVerdict(report: unknown): NativeEvidenceVerdict {
   if (anchor === "identity-changed" || anchor === "reanchor-needed") {
     return failed(`${anchor === "identity-changed" ? HEAD_ANCHOR_IDENTITY_CHANGED_NOTE : HEAD_ANCHOR_REANCHOR_NOTE} No verified result is claimed.`);
   }
-  const trustRoot = r.trustRoot as { monitorAdmission?: { status?: string; keyId?: string } } | undefined;
+  const trustRoot = r.trustRoot as { anchored?: unknown; monitorFingerprint?: unknown; expectedFingerprint?: unknown; monitorAdmission?: { status?: string; keyId?: string } } | undefined;
   const monitor = trustRoot?.monitorAdmission;
-  if (monitor === undefined || monitor.status === "not-pinned") return failed(NOT_PINNED);
+  // Not pinned only when the missing pin is the sole reason: an erasure finding beside it stays a failed check.
+  const otherFinding = r.erasedReferences !== undefined || r.restoredAfterErasure !== undefined || r.unanchoredErasureRecords !== undefined;
+  const notAdmitted = trustRoot?.anchored === false && (monitor === undefined || monitor.status === "not-pinned");
+  // ponytail: a trust list that pins only other keys still reads as not pinned; the shared AMC home list cannot be told
+  // apart from "never pinned" by the report alone.
+  if (notAdmitted && (expectedPinSupplied
+    || (typeof trustRoot?.expectedFingerprint === "string" && trustRoot.expectedFingerprint !== trustRoot.monitorFingerprint))) return failed(MISMATCH);
+  if (notAdmitted && !otherFinding) {
+    return { ...failed(NOT_PINNED(typeof trustRoot.monitorFingerprint === "string" ? trustRoot.monitorFingerprint : null)),
+      verificationReason: "MONITOR_PIN_REQUIRED" };
+  }
   return failed(`UNTRUSTED: the recorded evidence is internally consistent, but the operator's trust list and AMC_EXPECTED_MONITOR_FINGERPRINT do not admit its monitor key (${monitor?.status ?? "not-pinned"}${monitor?.keyId ? ` ${monitor.keyId}` : ""}), so authorship is not verified. No verified result is claimed.`);
 }
 
@@ -66,5 +102,5 @@ export async function verifyNativeTaskEvidence(workspace: string, sessionId: str
   } catch {
     return failed(INCOMPLETE);
   }
-  return nativeEvidenceVerdict(report);
+  return nativeEvidenceVerdict(report, trust.explicitPins.some(pin => pin.purposes.includes("ledger-row")));
 }

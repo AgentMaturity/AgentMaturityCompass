@@ -6,7 +6,9 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { controlCheckpointDir } from "../../src/lifecycle/signedControlJournal.js";
 import { workspacePathSha256 } from "../../src/lifecycle/signedControlJournalRecords.js";
-import { activeFreezeStatus } from "../../src/drift/freezeEngine.js";
+import { freezeAgentNow } from "../../src/fleet/fleetActions.js";
+import { AGENT_ENV_MARKERS } from "../../src/vault/operatorContext.js";
+import { activeFreezeStatus, liftFreeze } from "../../src/drift/freezeEngine.js";
 import { createIncidentStore } from "../../src/incidents/incidentStore.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { activateKillSwitch, killSwitchDenial, killSwitchStatus, releaseKillSwitch } from "../../src/runtime/killSwitch.js";
@@ -98,6 +100,26 @@ describe("the pipeline's authorization stage", () => {
     return new ToolPipeline({ registry, workspace });
   }
   const run = (p: ToolPipeline, name: string) => p.execute({ name, agentId: "default", arguments: {}, requestedMode: "EXECUTE" });
+
+  test.each([true, false])("overlapping stops agree with a real write, workspace released first %s", async workspaceFirst => {
+    for (const name of AGENT_ENV_MARKERS) vi.stubEnv(name, "");
+    const effects: string[] = [], p = pipeline(effects);
+    const check = async (blocked: boolean) => {
+      expect(activeFreezeStatus(workspace).active).toBe(blocked);
+      expect((await run(p, "fixture.write")).denied !== null).toBe(blocked);
+    };
+    const local = await freezeAgentNow({ workspace, agentId: "default", frozenBy: "ann", reason: "review" });
+    await check(true);
+    const global = await kill({ mode: "stop_all" });
+    await check(true);
+    const release = () => releaseKillSwitch({ workspace, killId: global.killId, releasedBy: "bob", incidentId: "inc-1" });
+    const lift = () => liftFreeze({ workspace, incidentId: local.incidentId, liftedBy: "ann", reason: "checked" });
+    if (workspaceFirst) await release(); else lift();
+    await check(true);
+    if (workspaceFirst) lift(); else await release();
+    await check(false);
+    expect(effects).toEqual(["fixture.write"]);
+  });
 
   test("an unbound WRITE_LOW call is refused; an allowlisted read runs", async () => {
     const effects: string[] = [];
@@ -254,6 +276,18 @@ describe("fail closed", () => {
 });
 
 describe("release", () => {
+  test("history pairs each stop with its committed release, including releases without words", async () => {
+    const a = await kill(), b = await kill();
+    const release = { workspace, releasedBy: "owner-2", incidentId: "inc-1" };
+    await releaseKillSwitch({ ...release, killId: a.killId, now: () => a.issuedTs + 1 });
+    expect(killSwitchStatus(workspace, 20).ended).toEqual([expect.objectContaining({ killId: a.killId })]);
+    expect(killSwitchStatus(workspace, 20).ended![0]).not.toHaveProperty("releaseReason");
+    const signed = await releaseKillSwitch({ ...release, killId: b.killId, reason: "Checked the invoices", now: () => b.issuedTs + 10 });
+    expect(killSwitchStatus(workspace, 1).ended).toEqual([{
+      killId: b.killId, scope: b.scope, mode: b.mode, reason: b.reason, issuedBy: b.issuedBy, issuedTs: b.issuedTs,
+      releasedBy: "owner-2", releasedTs: signed.releasedTs, releaseReason: "Checked the invoices", incidentId: "inc-1"
+    }]);
+  });
   test("a failed mirror records its diagnostic and the published workspace release still requires its audit", async () => {
     const record = await kill();
     const mirror = controlCheckpointDir(workspace, "kill-switch");

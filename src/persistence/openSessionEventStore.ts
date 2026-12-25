@@ -19,6 +19,7 @@
  * a real gap, stated here rather than left to be discovered.
  */
 import { join } from "node:path";
+import { withWriterAdmission } from "../lifecycle/restoreLock.js";
 import { protectedLedgerEnabled } from "../ledger/encryption/protectedProfile.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { JsonlSessionEventStore } from "./jsonl/jsonlSessionEventStore.js";
@@ -90,11 +91,13 @@ function pinBackend(workspace: string, backendId: SessionStoreBackendId): void {
  * other switch, so mixed chains stay refused everywhere else.
  */
 export function repinSqliteToPostgres(workspace: string): void {
-  const existing = readSessionStoreMarker(workspace);
-  if (existing !== null && existing !== "sqlite") {
-    throw new Error(`workspace session store is ${existing}; only a SQLite workspace can migrate to Postgres`);
-  }
-  writeMarker(workspace, "postgres");
+  withWriterAdmission(workspace, () => {
+    const existing = readSessionStoreMarker(workspace);
+    if (existing !== null && existing !== "sqlite") {
+      throw new Error(`workspace session store is ${existing}; only a SQLite workspace can migrate to Postgres`);
+    }
+    writeMarker(workspace, "postgres");
+  });
 }
 
 function writeMarker(workspace: string, backendId: SessionStoreBackendId): void {
@@ -118,13 +121,14 @@ export function openSessionEventStore(
   backendId: SessionStoreBackendId = resolveSessionStoreBackend(workspace),
   options: SessionStoreOpenOptions = {}
 ): SessionEventStore {
-  if (protectedLedgerEnabled(workspace) && backendId !== "sqlite") throw new Error("protected ledger requires the SQLite session store");
-  if (options.readOnly !== true) {
-    pinBackend(workspace, backendId);
-  }
-  if (backendId === "jsonl") return new JsonlSessionEventStore(workspace, options);
-  if (backendId === "postgres") return new PostgresSessionEventStore(workspace, options);
-  return new SqliteSessionEventStore(workspace, options);
+  const open = () => {
+    if (protectedLedgerEnabled(workspace) && backendId !== "sqlite") throw new Error("protected ledger requires the SQLite session store");
+    if (options.readOnly !== true) pinBackend(workspace, backendId);
+    if (backendId === "jsonl") return new JsonlSessionEventStore(workspace, options);
+    if (backendId === "postgres") return new PostgresSessionEventStore(workspace, options);
+    return new SqliteSessionEventStore(workspace, options);
+  };
+  return options.readOnly === true ? open() : withWriterAdmission(workspace, open);
 }
 
 /**

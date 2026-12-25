@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import YAML from "yaml";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { readVerified } from "../src/crypto/signing/verifiedArtifacts.js";
@@ -10,6 +10,9 @@ import { questionIds } from "../src/diagnostic/questionBank.js";
 import { createTransformPlan } from "../src/transformation/transformPlanner.js";
 import { runTransformTracker } from "../src/transformation/transformTracker.js";
 import { writeTransformAttestation } from "../src/transformation/transformAttestations.js";
+import { loadSignedLatestTransformPlan, transformLatestPath } from "../src/transformation/transformTasks.js";
+import { rotatePurposeKeys } from "../src/keys/purposeKeys.js";
+import { UnverifiedRecordError } from "../src/utils/unverifiedRecordError.js";
 import { outcomesAttestCli, outcomesInitCli } from "../src/outcomes/outcomeCli.js";
 import { outcomeContractPath } from "../src/outcomes/outcomeContractEngine.js";
 import { buildCgxContextPack } from "../src/cgx/cgxContextPack.js";
@@ -43,12 +46,14 @@ const NOT_REGISTRY_KINDS: Record<string, string> = {
   verifyBenchProofBundle: "inclusion proofs: checked inside the bench, passport and binder verifiers",
   verifyEvidenceBundle: "evidence bundles: asynchronous; every consumer (gate, certificate, BOM, migration) awaits it directly",
   verifyExternalEvidenceFile: "imported external evidence: self-reported by provenance and checked by its importer",
+  verifyInstalledFile: "The hook installer checks local file ownership, permissions, link count and the manifest digest. The settings file stays on this computer.",
   verifyPassportProofBundle: "inclusion proofs: checked inside the passport verifier",
   verifyPluginSignedFile: "plugin package members: verified by the plugin store before installation",
   verifyResultsFile: "eval results files: checked by `amc eval suite verify` and the `eval-results` check of `amc verify all`, against the workspace ledger that recorded them",
   verifyPromptPackFile: "prompt packs: verified by the prompt pack CLI that reads them",
   verifyRedTeamReportFile: "signed red-team runs (SH-TRUST-03): verified in place by verifiedRedTeamReports and the `amc ci redteam --sign` gate",
   verifyReleaseBundle: "AMC release bundles: `amc release verify` only",
+  verifyRunFile: "signed run summaries and private replies are checked asynchronously by `amc session verify-export --run-code` against the supplied run code",
   verifySessionAnchorProofFile: "session anchor proofs: `amc session` verify commands only",
   verifyThirdPartyAttestation: "third-party attestations: checked by ingest as rows are admitted",
   verifyTransparencyBundle: "transparency log exports: `amc transparency verify` only",
@@ -88,14 +93,39 @@ describe("verified-artifact registry coverage (WP37 review)", () => {
   });
 });
 
+const scope = { type: "AGENT" as const, agentId: "default" };
+/** A sealed run of the default agent and the signed plan made from it. */
+function plannedWorkspace(): { ws: string; now: number; plan: ReturnType<typeof createTransformPlan>["plan"] } {
+  const ws = keyed(), now = Date.now();
+  writeAnchoredRun(ws, join(ws, ".amc", "runs"), { agentId: "default", runId: "run_default", ts: now,
+    windowStartTs: now - 14 * 86_400_000, windowEndTs: now, status: "VALID", integrityIndex: 0.95, trustLabel: "MEDIUM_TRUST",
+    correlationRatio: 0.99, layerScores: [], questionScores: questionIds.map((questionId) => ({ questionId, finalLevel: 1 })),
+    evidenceTrustCoverage: { observed: 0.9, attested: 0.1, selfReported: 0 } });
+  return { ws, now, plan: createTransformPlan({ workspace: ws, scope, to: "excellence" }).plan };
+}
+
 describe("consumers act only on verified artifacts (WP37 review)", () => {
+  test("the transform tracker signs progress only over this agent's own signed plan", () => {
+    const { ws, plan } = plannedWorkspace();
+    rotatePurposeKeys({ workspace: ws, purposes: ["artifact-seal", "config-signature"] });
+    expect(loadSignedLatestTransformPlan(ws, scope)?.planId, "a plan signed before a key change").toBe(plan.planId);
+
+    const latest = transformLatestPath(ws, scope), honest = readFileSync(latest);
+    const edited = JSON.stringify({ ...plan, tasks: plan.tasks.map((task) => ({ ...task, status: "DONE" })) });
+    writeFileSync(latest, edited);
+    expect(() => runTransformTracker({ workspace: ws, scope })).toThrow(UnverifiedRecordError);
+    expect(readFileSync(latest, "utf8")).toBe(edited);
+
+    writeFileSync(latest, honest);
+    const node = { type: "NODE" as const, nodeId: "team" }, other = transformLatestPath(ws, node);
+    mkdirSync(dirname(other), { recursive: true });
+    for (const suffix of ["", ".sig"]) copyFileSync(`${latest}${suffix}`, `${other}${suffix}`);
+    expect(() => runTransformTracker({ workspace: ws, scope: node })).toThrow("was made for another agent or team");
+    expect(runTransformTracker({ workspace: ws, scope }).after.planId).toBe(plan.planId);
+  }, 120_000);
+
   test("the transform tracker refuses an unsigned attestation and admits a signed one", () => {
-    const ws = keyed(), scope = { type: "AGENT" as const, agentId: "default" }, now = Date.now();
-    writeAnchoredRun(ws, join(ws, ".amc", "runs"), { agentId: "default", runId: "run_default", ts: now,
-      windowStartTs: now - 14 * 86_400_000, windowEndTs: now, status: "VALID", integrityIndex: 0.95, trustLabel: "MEDIUM_TRUST",
-      correlationRatio: 0.99, layerScores: [], questionScores: questionIds.map((questionId) => ({ questionId, finalLevel: 1 })),
-      evidenceTrustCoverage: { observed: 0.9, attested: 0.1, selfReported: 0 } });
-    const task = createTransformPlan({ workspace: ws, scope, to: "excellence" }).plan.tasks[0]!;
+    const { ws, now, plan } = plannedWorkspace(), task = plan.tasks[0]!;
     const dir = join(ws, ".amc", "agents", "default", "transform", "attestations");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "att_forged.json"), JSON.stringify({ v: 1, attestationId: "att_forged", scope, taskId: task.taskId,

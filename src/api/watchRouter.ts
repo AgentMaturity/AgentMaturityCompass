@@ -5,6 +5,7 @@ import { runHashHttpOptions } from "./runHashPublication.js";
  */
 
 import { providerDriftBasicWatchResponse, providerDriftWatchResponse } from './routerResponseHelpers.js';
+import { ProfileError } from '../watch/profileInput.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bodyJson, apiSuccess, apiError, apiRequestError, queryParam } from './apiHelpers.js';
 import type { ReplayBenchmarkCorpusInput } from '../benchmarks/replayBenchmarkCorpus.js';
@@ -33,6 +34,22 @@ function appendWatchRow(ledger: Ledger, kind: 'attest' | 'oversight', row: { pay
   } finally { ledger.sealSession(sessionId); }
 }
 
+function profileError(res: ServerResponse, err: unknown) {
+  if (err instanceof ProfileError) apiError(res, err.status, err.message);
+  else if (err instanceof URIError) apiError(res, 400, 'Invalid agent ID.');
+  else apiRequestError(res, err, 'Could not check the signed sample history.', 409);
+}
+
+async function profileResponse(res: ServerResponse, workspace: string, rawId: string) {
+  try {
+    const { readProfile } = await import('../watch/workspaceProfile.js');
+    apiSuccess(res, readProfile(workspace, decodeURIComponent(rawId)));
+  } catch (error) {
+    profileError(res, error);
+  }
+  return true;
+}
+
 export async function handleWatchRoute(
   pathname: string,
   method: string,
@@ -43,6 +60,12 @@ export async function handleWatchRoute(
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/v1/watch')) return false;
 
+  if (pathname === '/api/v1/watch/hooks' && method === 'GET') {
+    const { inspectAllHookHealth } = await import('../watch/hookHealthDiagnostics.js');
+    if (!revalidateAuthority || revalidateAuthority()) apiSuccess(res, inspectAllHookHealth(workspace));
+    return true;
+  }
+
   const hookHealthMatch = pathname.match(/^\/api\/v1\/watch\/hooks\/([^/]+)\/health$/);
   if (hookHealthMatch) {
     if (method !== 'GET') {
@@ -50,9 +73,11 @@ export async function handleWatchRoute(
       return true;
     }
     try {
-      const provider = decodeURIComponent(hookHealthMatch[1]!);
-      if (provider !== 'claude-code' && provider !== 'gemini-cli') {
-        apiError(res, 400, 'provider must be claude-code or gemini-cli');
+      const name = decodeURIComponent(hookHealthMatch[1]!);
+      const { codingHookProviders } = await import('../watch/codingHookProviders.js');
+      const provider = codingHookProviders.find(item => item.provider === name)?.provider;
+      if (!provider) {
+        apiError(res, 400, 'Unsupported coding hook provider');
         return true;
       }
       const { inspectHookHealth } = await import('../watch/hookHealthDiagnostics.js');
@@ -460,58 +485,25 @@ export async function handleWatchRoute(
     return true;
   }
 
-  // POST /api/v1/watch/profiler/event — submit a behavioral event
+  // POST /api/v1/watch/profiler/event — record a bounded batch of caller-reported observations.
   if (pathname === '/api/v1/watch/profiler/event' && method === 'POST') {
     try {
-      const body = await bodyJson<{ agentId?: string; eventType?: string; latencyMs?: number; toolName?: string; metadata?: Record<string, unknown> }>(req);
-      if (!body.agentId || !body.eventType) { apiError(res, 400, 'agentId and eventType required'); return true; }
-      const { BehavioralProfiler } = await import('../watch/behavioralProfiler.js');
-      const profiler = new BehavioralProfiler();
-      const anomalies = profiler.ingest({
-        agentId: body.agentId,
-        eventType: body.eventType as 'tool_call' | 'decision' | 'response' | 'error' | 'escalation',
-        latencyMs: body.latencyMs,
-        toolName: body.toolName,
-        metadata: body.metadata,
-        timestamp: Date.now(),
-      });
-      apiSuccess(res, { recorded: true, agentId: body.agentId, eventType: body.eventType, anomaliesDetected: anomalies.length, anomalies });
+      const { recordSamples } = await import('../watch/workspaceProfile.js');
+      apiSuccess(res, await recordSamples(workspace, await bodyJson(req), revalidateAuthority));
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Behavioral event recording failed');
+      if (!res.writableEnded) profileError(res, err);
     }
     return true;
   }
 
-  // GET /api/v1/watch/profiler/profile/:agentId — get an agent's behavioral profile
   const profilerProfileParams = pathname.match(/^\/api\/v1\/watch\/profiler\/profile\/([^/]+)$/);
   if (profilerProfileParams && method === 'GET') {
-    try {
-      const agentId = decodeURIComponent(profilerProfileParams[1] ?? '');
-      const { BehavioralProfiler } = await import('../watch/behavioralProfiler.js');
-      const profiler = new BehavioralProfiler();
-      const profile = profiler.getProfile(agentId);
-      if (!profile) { apiSuccess(res, { agentId, profile: null, message: 'No profile yet — submit events first' }); return true; }
-      apiSuccess(res, profile);
-    } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Profile retrieval failed');
-    }
-    return true;
+    return profileResponse(res, workspace, profilerProfileParams[1]!);
   }
 
-  // GET /api/v1/watch/profiler/anomalies/:agentId — get detected anomalies (submit a probe event)
   const profilerAnomalyParams = pathname.match(/^\/api\/v1\/watch\/profiler\/anomalies\/([^/]+)$/);
   if (profilerAnomalyParams && method === 'GET') {
-    try {
-      const agentId = decodeURIComponent(profilerAnomalyParams[1] ?? '');
-      const { BehavioralProfiler } = await import('../watch/behavioralProfiler.js');
-      const profiler = new BehavioralProfiler();
-      // Probe with a neutral event; return any detected anomalies
-      const anomalies = profiler.ingest({ agentId, eventType: 'response', timestamp: Date.now() });
-      apiSuccess(res, { agentId, anomalies });
-    } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Anomaly retrieval failed');
-    }
-    return true;
+    return profileResponse(res, workspace, profilerAnomalyParams[1]!);
   }
 
   return false;

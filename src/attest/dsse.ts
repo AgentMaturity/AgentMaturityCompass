@@ -50,7 +50,7 @@ function canonicalBase64(text: unknown): Buffer | null {
 const exactKeys = (value: unknown, keys: string[]): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value) && Object.keys(value).sort().join() === [...keys].sort().join();
 
-export type DsseVerification = { ok: true; payload: Buffer; keyid: string } | { ok: false; error: string };
+export type DsseVerification = { ok: true; payload: Buffer; keyid: string } | { ok: false; error: string; signatureInvalid?: true };
 
 /**
  * Verifies an envelope with exactly one signature against keys the caller already trusts (`keyid` to public PEM). The
@@ -69,7 +69,8 @@ export function verifyDsse(envelope: unknown, expectedPayloadType: string, trust
   const keyid = typeof signature.keyid === "string" ? signature.keyid : "";
   const publicKeyPem = trustedKeys.get(keyid);
   if (publicKeyPem === undefined) return { ok: false, error: `keyid ${keyid} is not a key the verifier trusts` };
+  if (!sig) return { ok: false, error: "the signature is not canonical base64" };
   let valid = false;
-  try { valid = sig !== null && verifyWithKey(pae(envelope.payloadType, payload), publicKeyPem, sig); } catch { valid = false; }
-  return valid ? { ok: true, payload, keyid } : { ok: false, error: "the signature does not verify over the DSSE PAE" };
+  try { valid = verifyWithKey(pae(envelope.payloadType, payload), publicKeyPem, sig); } catch { valid = false; }
+  return valid ? { ok: true, payload, keyid } : { ok: false, signatureInvalid: true, error: "the signature does not verify over the DSSE PAE" };
 }

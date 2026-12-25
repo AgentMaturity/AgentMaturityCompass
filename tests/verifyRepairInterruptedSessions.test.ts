@@ -154,7 +154,9 @@ test("SR-I1: a sealed session older than the last signed checkpoint, its seal er
     db.prepare("DELETE FROM evidence_events WHERE rowid = (SELECT MAX(rowid) FROM evidence_events WHERE session_id = 'tool-done')").run();
     db.prepare("UPDATE sessions SET ended_ts = NULL, session_final_event_hash = NULL, session_seal_sig = NULL WHERE session_id = 'tool-done'").run();
   } finally { db.close(); }
-  expect(verifyLedgerIntegrity(root).errors).toEqual(["Session tool-done missing seal"]);
+  // Plain verify also reports the contradiction with the signed checkpoint; the repair plan below does not change for it.
+  expect(verifyLedgerIntegrity(root).errors).toEqual(["Session tool-done missing seal",
+    expect.stringMatching(/^Signed ledger checkpoints: the ledger no longer holds the head of signed checkpoint 1 /)]);
   const plan = planVerifyRepair(root);
   expect(plan.action).toBe("archive_evidence_store");
   expect(plan.sessions).toBeUndefined();
@@ -208,7 +210,9 @@ test("SR-I1: a signed time/checkpoint row naming a checkpoint whose file was del
     ledger.appendEvidence({ sessionId: "time-checkpoint", runtime: "unknown", eventType: "time/checkpoint", payload: JSON.stringify(meta), payloadExt: "json", inline: true, meta });
     ledger.sealSession("time-checkpoint");
   } finally { ledger.close(); closeAllSqlitePools(); }
-  expect(verifyLedgerIntegrity(root).errors).toEqual(["Session tool-crashed missing seal"]);
+  // Plain verify also reports the missing checkpoint file; the repair plan below does not change for it.
+  expect(verifyLedgerIntegrity(root).errors).toEqual(["Session tool-crashed missing seal",
+    "Signed ledger checkpoints: the ledger records signed checkpoint 1, which the checkpoint files no longer hold"]);
   const plan = planVerifyRepair(root);
   expect(plan.action).toBe("archive_evidence_store");
   expect(plan.sealRefused).toEqual(["the ledger records signed checkpoint 1, which the checkpoint files no longer hold"]);

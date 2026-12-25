@@ -5,6 +5,8 @@
  * revision, the chain and the live facts, never a file, and nothing here computes a maturity level. The producers live in
  * src/a4/stages/assemble.ts (Understand, Explain, Propose, the apply effect) and src/a4/assembleBuild.ts (Build, Review).
  */
+import { STUDIO_NATIVE_PROVIDERS as NATIVE_PROVIDERS } from "../../studio/nativeTaskTypes.js";
+import { toolNamesSchema } from "../../agent/nativeToolSelection.js";
 import { A4_STEPS } from "../../contracts/v1/a4Project.js";
 import { MAX_PLAN_NODES, parseWorkflowPlan, planAgentCount, type WorkflowNode } from "../../workflow/workflowPlan.js";
 import { proposeNextAction, readinessItemBuilders, type A4ReadinessItem, type A4ReadinessQuery, type A4ReadinessState } from "../a4Readiness.js";
@@ -18,8 +20,8 @@ const question = (id: string, prompt: string, kind: A4Question["kind"], required
 
 /** Aspire answers Assemble carries (Understand records them `source: "carried"`); they are changed only at Aspire. */
 export const CARRIED = ["riskTier", "stations"] as const;
-const AUTONOMY = ["advise", "act_with_approval"] as const;
-export const NATIVE_PROVIDERS = ["stub", "openai", "openai-responses", "anthropic", "deepseek", "gemini", "gemini-audio", "ollama"] as const;
+export const AUTONOMY = ["advise", "act_with_approval"] as const;
+export { NATIVE_PROVIDERS };
 /** A validation check id as Studio's native task start takes it (src/studio/nativeTaskValidation.ts). */
 const CHECK_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 
@@ -28,9 +30,9 @@ export const QUESTIONS: A4Question[] = [
   question("riskTier", "Risk tier, carried from Aspire (change it there: reopen Aspire).", "fact", false),
   question("stations", "Stations, carried from Aspire (change them there: reopen Aspire).", "fact", false),
   question("capabilities", "What must the agent be able to do? One capability per line.", "list", true, ["stations"]),
-  question("autonomy", "Autonomy: advise (no tools; it only answers) or act_with_approval (the signed workspace tools; consequential calls need an approval)?",
+  question("autonomy", "Should the agent give advice only or ask for approval to use selected tools?",
     "choice", true, ["riskTier"]),
-  question("tools", "Which signed workspace tools should it use? One tools.yaml tool name per line; leave empty for the whole signed scope.", "list", false, ["autonomy"]),
+  question("tools", "Which tools may the agent ask to use? Choose only what this task needs.", "list", false, ["autonomy"]),
   question("connectors", "Which reviewed MCP connectors does it need? One per line; leave empty for none.", "list", false),
   question("providers", `Model provider for build sessions: stub (offline, no key) or provider:model, the provider one of ${NATIVE_PROVIDERS.join(", ")}.`,
     "text", true),
@@ -140,11 +142,16 @@ export function workflowPlanOf(value: unknown, autonomy: unknown): { plan: Workf
 export function answerGaps(answers: readonly A4Answer[], carried: ReadonlyMap<string, unknown>): CarryingAnswerGaps {
   const values = answerValues(answers);
   const workflow = workflowPlanOf(values.get("workflow"), values.get("autonomy"));
+  const rawTools = values.get("tools");
+  // Unanswered in older projects means the signed scope. Never turn an invalid selection into that default.
+  const invalidSelection = textValue(values.get("path")) === "native" && textValue(values.get("autonomy")) === "act_with_approval" &&
+    values.has("tools") && !toolNamesSchema.safeParse(typeof rawTools === "string" ? listValue(rawTools) : rawTools).success;
   const checks = listValue(values.get("validation"));
   const { missing, stale } = askGaps(QUESTIONS, answers);
   const choice = (id: string, allowed: readonly string[]): boolean => textValue(values.get(id)) !== null && !allowed.includes(textValue(values.get(id))!);
   const invalid = [
     ...(choice("autonomy", AUTONOMY) ? ["autonomy"] : []),
+    ...(invalidSelection ? ["tools"] : []),
     ...(choice("path", INTEGRATION_PATHS) ? ["path"] : []),
     ...(textValue(values.get("providers")) !== null && parseProvider(values.get("providers")) === null ? ["providers"] : []),
     // Validation runs as public checks in the session, which needs the signed workspace tools; Studio takes 1 to 8 distinct check ids.

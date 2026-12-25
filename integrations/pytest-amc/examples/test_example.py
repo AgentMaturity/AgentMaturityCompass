@@ -31,5 +31,5 @@ class TestAgentSuite:
 
 if __name__ == "__main__":
     # Run with: python test_example.py
-    # Or with AMC: pytest test_example.py --amc-score --amc-min-level 3 --amc-fail-below
+    # Or with AMC: pytest test_example.py --amc-score --amc-min-level 3
     pytest.main([__file__, "-v"])

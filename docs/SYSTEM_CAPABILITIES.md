@@ -21,14 +21,14 @@ This is the go-live contract for AMC integration state.
 | Release engineering | `amc release *` | Deterministic `.amcrelease` bundles + offline verification |
 | Trust boundary / Notary | `amc trust *`, `amc notary *` | Fail-closed signing boundary and runtime attestations |
 | Multi-workspace host mode | `amc host *`, `amc host workspace *` | Tenant isolation, host portfolio, workspace-scoped ops |
-| Enterprise identity | `amc identity *`, `amc scim *` | Signed IdP config, OIDC/SAML login, SCIM provisioning |
+| Enterprise identity | `amc identity *`, `amc scim *` | Signed IdP config, OIDC login (the standards-based path, tested with a local OpenID provider), compact signed-JSON sign-in (not SAML 2.0), SCIM provisioning |
 | End-to-end smoke | `amc e2e smoke --mode local|docker|helm-template --json` | Full-system go-live validation summary; runs from a built source checkout (`dist/cli.js`, `deploy/compose`, `deploy/helm/amc` under `--repo-root`, default the current directory), not from an installed package |
 
 ## Console Capability Matrix
 
 | Page | URL | Scope | What it shows |
 |---|---|---|---|
-| Host Portfolio | `/host/console` | Host | Workspace list, readiness, access links |
+| Company sign-in | `/host/console` | Host | The workspaces a person may open, with their roles and a link to each |
 | Main Console | `/w/:id/console` or `/console` | Workspace | RBAC app shell and live status |
 | Org | `/w/:id/console/org.html` | Workspace | Org tree, trust labels, scorecards |
 | Compare | `/w/:id/console/compare.html` | Workspace | Node-vs-node deltas and gap/win lists |
@@ -38,7 +38,7 @@ This is the go-live contract for AMC integration state.
 | Forecast | `/w/:id/console/forecast*.html` | Workspace | Trend bands, drift/anomaly warnings, ETA |
 | Advisories | `/w/:id/console/advisories.html` | Workspace | Evidence-bound warnings and acknowledgements |
 | Benchmarks | `/w/:id/console/bench*.html` | Workspace + Host | Exports/imports, registry browse, percentiles, portfolio compare |
-| Plugins | `/w/:id/console/plugins.html` | Workspace | Registries, install/upgrade/remove, approval progress |
+| Add-ons | `/w/:id/console/plugins.html` | Workspace | Plugins of Claude Code and AMC's own add-ons: add, switch off, upgrade, remove, approval progress |
 | Trust | `/w/:id/console/trust.html` | Workspace | Trust mode, notary health, attestation details |
 
 ## Security Boundary Matrix

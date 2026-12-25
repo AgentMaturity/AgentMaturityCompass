@@ -15,7 +15,7 @@ const marker = "unique-subject-scale-marker";
 
 test.skipIf(process.env.AMC_SUBJECT_SEARCH_PERF !== "1").each(["sqlite", "jsonl"] as const)(
   "searches 50,000 signed %s events across 5,000 sessions with bounded event rows",
-  backend => {
+  async backend => {
     const workspace = mkdtempSync(join(tmpdir(), "amc-subject-search-scale-"));
     try {
       for (const name of [...AGENT_ENV_MARKERS, "AMC_SESSION_STORE", "AMC_EXPECTED_MONITOR_FINGERPRINT", "AMC_NO_SIGN"]) {
@@ -27,7 +27,7 @@ test.skipIf(process.env.AMC_SUBJECT_SEARCH_PERF !== "1").each(["sqlite", "jsonl"
       initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated", witnessing: false });
 
       const startedAt = performance.now();
-      const eventId = seedSubjectSearchScale(workspace, backend, sessions, marker);
+      const eventId = await seedSubjectSearchScale(workspace, backend, sessions, marker);
       const searchStartedAt = performance.now();
       const result = searchSessionSubjects(workspace, [marker], undefined, 120_000);
       console.log(`${backend} fixture ${(searchStartedAt - startedAt).toFixed(0)} ms, search ${(performance.now() - searchStartedAt).toFixed(0)} ms, peak event rows ${result.peakEventRows}`);

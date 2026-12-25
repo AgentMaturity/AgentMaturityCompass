@@ -1,0 +1,37 @@
+# Offline helper for the named TLS stack. No Studio, owner account, network or exposed ports.
+# Mount the data volume one directory higher so /data/amc is free for a staged restore.
+services:
+  amc-recovery:
+    image: ${AMC_STUDIO_IMAGE:?Set the recorded pre-upgrade image}
+    user: "10001:10001"
+    entrypoint: ["/bin/sh"]
+    working_dir: /tmp
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      AMC_VAULT_PASSPHRASE_FILE: /run/secrets/amc_vault_passphrase
+      AMC_BACKUP_PASSPHRASE_FILE: /run/secrets/amc_backup_passphrase
+      AMC_CONTROL_CHECKPOINT_DIR: /workspace/control-checkpoints
+      AMC_EXPECTED_MONITOR_FINGERPRINT: ${AMC_EXPECTED_MONITOR_FINGERPRINT:?Use the original monitor fingerprint}
+    volumes:
+      - amc_data:/data
+      - amc_state:/home/amc/.config/amc/state
+      - amc_control_checkpoints:/workspace:ro
+    secrets:
+      - amc_vault_passphrase
+      - amc_backup_passphrase
+volumes:
+  amc_data:
+    external: true
+  amc_state:
+    external: true
+  amc_control_checkpoints:
+    external: true
+secrets:
+  amc_vault_passphrase:
+    file: ./secrets/amc_vault_passphrase.txt
+  amc_backup_passphrase:
+    file: ./secrets/amc_backup_passphrase.txt

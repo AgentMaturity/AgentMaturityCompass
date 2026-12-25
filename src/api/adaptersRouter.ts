@@ -4,7 +4,8 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { bodyJson, apiSuccess, apiError, queryParam } from './apiHelpers.js';
+import { bodyJson, apiSuccess, apiError, queryParam, startingErrorStatus } from './apiHelpers.js';
+import { adapterRunModeSchema } from '../adapters/adapterTypes.js';
 import { KeyProviderError } from '../keys/provider.js';
 
 class AdaptersActorChanged extends Error {
@@ -35,7 +36,7 @@ export async function handleAdaptersRoute(
       if (res.headersSent) return true;
       if (err instanceof AdaptersActorChanged) { apiError(res, 403, err.message); return true; }
       if (err instanceof KeyProviderError) { apiError(res, err.status, err.message); return true; }
-      apiError(res, 500, err instanceof Error ? err.message : 'Adapters init failed');
+      apiError(res, startingErrorStatus(err), err instanceof Error ? err.message : 'Adapters init failed');
     }
     return true;
   }
@@ -67,12 +68,15 @@ export async function handleAdaptersRoute(
   // GET /api/v1/adapters/detect — detect installed adapter runtimes
   if (pathname === '/api/v1/adapters/detect' && method === 'GET') {
     try {
-      const timeoutMs = queryParam(req.url ?? '', 'timeoutMs');
+      const given = queryParam(req.url ?? '', 'timeoutMs');
+      const timeoutMs = given ? Number(given) : undefined;
+      // Every tool found is started once, and Studio waits for each of them.
+      if (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 10_000)) {
+        apiError(res, 400, 'timeoutMs must be a whole number from 1 to 10000.');
+        return true;
+      }
       const { adaptersDetectCli } = await import('../adapters/adapterCli.js');
-      const rows = adaptersDetectCli({
-        workspace,
-        timeoutMs: timeoutMs ? Number(timeoutMs) : undefined,
-      });
+      const rows = adaptersDetectCli({ workspace, timeoutMs });
       apiSuccess(res, { adapters: rows, total: rows.length });
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Adapters detect failed');
@@ -139,10 +143,15 @@ export async function handleAdaptersRoute(
         apiError(res, 400, 'Required: adapterId, route, model, mode');
         return true;
       }
+      const mode = adapterRunModeSchema.safeParse(body.mode);
+      if (!mode.success) {
+        apiError(res, 400, 'Choose SUPERVISE or SANDBOX for mode.');
+        return true;
+      }
       assertActor();
       const adapters = await import('../adapters/adapterCli.js');
       assertActor(); // Recheck the actual caller after the dynamic-import wait, before preparing Sign.
-      const input = { workspace, agentId: body.agentId, adapterId: body.adapterId, route: body.route, model: body.model, mode: body.mode };
+      const input = { workspace, agentId: body.agentId, adapterId: body.adapterId, route: body.route, model: body.model, mode: mode.data };
       const out = revalidateAuthority === undefined ? adapters.adaptersConfigureCli(input)
         : (await adapters.prepareAdaptersConfigureForHttp(input, assertActor)).publish(assertActor);
       apiSuccess(res, { configured: true, ...out });
@@ -183,7 +192,12 @@ export async function handleAdaptersRoute(
         mode?: 'SUPERVISE' | 'SANDBOX';
         command: string[];
       }>(req);
-      if (!body.command || !Array.isArray(body.command) || body.command.length === 0) {
+      const mode = adapterRunModeSchema.optional().safeParse(body.mode);
+      if (!mode.success) {
+        apiError(res, 400, 'Choose SUPERVISE or SANDBOX for mode.');
+        return true;
+      }
+      if (!Array.isArray(body.command) || !body.command.length || body.command.some(arg => typeof arg !== 'string')) {
         apiError(res, 400, 'Required: command (non-empty string array)');
         return true;
       }
@@ -193,7 +207,7 @@ export async function handleAdaptersRoute(
         agentId: body.agentId,
         adapterId: body.adapterId,
         workOrderId: body.workOrderId,
-        mode: body.mode,
+        mode: mode.data,
         command: body.command,
       });
       apiSuccess(res, out);

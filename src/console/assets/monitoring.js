@@ -1,7 +1,7 @@
 // Monitoring (HP-42): the canary of a new agent version and its state, shadow runs and their budget, the newest signed
 // traffic drift report, and the post-market report over a period, built unsigned. Read-only: this page does not check
 // the canary's stop conditions (a check that trips records a drift report and a hold), so it names the command that does.
-import { fill, visible, agentFromUrl, agentPicker, bars, bootPage, card, commandLine, el, empty, note, pill, problem, readApi, short, steps, table, timeline, when, words } from "./hpKit.js";
+import { fill, visible, agentFromUrl, agentPicker, bars, bootPage, card, commandLine, count, el, empty, note, pill, problem, readApi, short, steps, table, timeline, when, words } from "./hpKit.js";
 
 const STATUS = { active: ["Running", "ok"], held: ["Held", "wait"], promoted: ["Promoted", "ok"], "rolled-back": ["Rolled back", "stop"] };
 const SIGNALS = { guardDenialRate: "Guard refusals", toolFailureRate: "Tool failures", approvalRequestRate: "Approval requests", approvalRefusalRate: "Approval refusals",
@@ -13,13 +13,13 @@ const failed = (part) => (part && "error" in part ? note(`Could not be read: ${p
 function canaryCard(agentId, canary) {
   const state = canary && "value" in canary ? canary.value : null;
   if (!state) {
-    return card("Canary", failed(canary) ?? empty("No canary for this agent. An owner plans one for an approved new version.",
+    return card("Limited trial", failed(canary) ?? empty("No trial for this agent. With this command an owner gives a small part of the work to an approved new version. Afterwards this page shows how it does beside the old one, and when it stops.",
       `amc audit monitoring canary plan --agent ${agentId} --candidate <digest> --baseline <digest> --max-duration-hours <n> --session-token-file <owner token>`));
   }
   const { plan, status, change, automatic, actor, reason } = state.change;
   const [label, tone] = STATUS[status] ?? [words(status), "none"];
   const ended = status !== "active";
-  return card("Canary",
+  return card("Limited trial",
     steps([{ label: "Planned", tone: "ok" }, { label: "Running", tone: "ok", hint: `${plan.percent}% of new sessions` },
       { label: ended ? label : "Promote or roll back", tone: ended ? tone : "none" }], { label: "Where the canary is" }),
     timeline([{ ts: plan.startAt, tone: "ok", label: "Start" }, { ts: state.ts, tone, label: `Last change: ${CHANGES[change] ?? change}` }, { ts: plan.endAt, tone: "none", label: "Window ends" }], { label: "Canary window" }),
@@ -34,9 +34,9 @@ function canaryCard(agentId, canary) {
 function shadowCard(canary, shadow) {
   const plan = canary && "value" in canary ? canary.value?.change.plan : null;
   if (!plan) return null;
-  if (!plan.shadow.enabled) return card("Shadow runs", note("Shadow runs are off for this canary."));
+  if (!plan.shadow.enabled) return card("Tests alongside live work", note("These tests are off for this canary."));
   const spend = shadow && "value" in shadow ? shadow.value : null;
-  return card("Shadow runs", failed(shadow),
+  return card("Tests alongside live work", failed(shadow),
     spend ? bars([{ label: "Runs", tone: spend.runs >= plan.shadow.maxRuns ? "stop" : "ok", value: spend.runs, text: `${spend.runs} of ${plan.shadow.maxRuns}` },
       { label: "Tokens", tone: spend.tokens >= plan.shadow.maxTokens ? "stop" : "ok", value: spend.tokens / Math.max(1, plan.shadow.maxTokens) * plan.shadow.maxRuns,
         text: `${spend.tokens} of ${plan.shadow.maxTokens}` }], { label: "Shadow budget used", max: Math.max(1, plan.shadow.maxRuns) }) : null,
@@ -77,7 +77,7 @@ function postMarketCard(agentId) {
           { label: "Approvals refused", tone: "stop", value: report.approvals.refused }, { label: "Refusals by guards", tone: "wait", value: denials },
           { label: "Incidents", tone: "stop", value: report.incidents.total }, { label: "Kill switch uses", tone: "stop", value: report.killSwitches.total },
           { label: "Budget refusals", tone: "wait", value: report.budgetRefusals.total }], { label: "Post-market report totals" }),
-        report.gaps.noData.total ? note(`${report.gaps.noData.total} period(s) with no verified data: the report cannot tell whether anything happened then.`) : null,
+        report.gaps.noData.total ? note(`${count(report.gaps.noData.total, "period")} with no verified data: the report cannot tell whether anything happened then.`) : null,
         report.gaps.unverified.total ? note(`${report.gaps.unverified.total} evidence entries could not be verified and are not counted.`, "status-bad") : null,
         el("ul", { class: "muted" }, (report.gaps.limitations ?? []).map((line) => el("li", { text: line }))),
         note("Unsigned: built for this page and saved nowhere."),

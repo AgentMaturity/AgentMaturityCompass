@@ -4,29 +4,17 @@ import { describe, expect, test } from "vitest";
 
 const read = (path: string): string => readFileSync(resolve(process.cwd(), path), "utf8");
 
-function visibleText(html: string): string {
-  // Entities have to be decoded, not just tags stripped: a bullet containing
-  // `amc policy simulate <controlId>` is correctly written to the page as
-  // &lt;controlId&gt;, and a reader sees the angle brackets. Comparing the raw
-  // entity against the CHANGELOG text reported a bullet as missing when it was
-  // present and rendering correctly.
-  return html
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    // Tags collapse to a space, so `<code>--status</code>,` became "--status ,".
-    // Punctuation does not float away from the word it follows on the rendered
-    // page, and the CHANGELOG text it is compared against does not either.
-    // Only *trailing* punctuation: `<code>--status</code>,` must lose its space,
-    // but `managed <code>.gitignore</code> block` must keep the one before the
-    // leading dot, or the words run together.
-    .replace(/\s+([,.;:)\]])(?=\s|$)/g, "$1")
-    .replace(/([(\[])\s+/g, "$1")
-    .trim();
+function releaseBullets(html: string, version: string): string[] {
+  const header = `<h2 id="release-${version.replaceAll(".", "-")}">${version}</h2>`;
+  const section = html.split(header)[1]?.split("</article>")[0] ?? "";
+  // A code span can be part of a path, contraction or command. Only remove
+  // formatting, never insert whitespace between it and its neighbours.
+  return Array.from(section.matchAll(/<li>(.*?)<\/li>/gs), ([, text]) => text
+    .replace(/<\/?code>/g, "")
+    .replaceAll("`", "")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&"));
 }
 
 describe("AMC public changelog identity", () => {
@@ -35,10 +23,10 @@ describe("AMC public changelog identity", () => {
     const css = read("website/changelog.css");
 
     expect(html).toContain('href="changelog.css?v=1"');
-    expect(html).toContain('class="editorial-topbar"');
-    expect(html).toContain('class="editorial-wordmark"');
-    expect(html).toContain('class="editorial-tagline">Evidence over claims.</span>');
-    expect(html).toContain('amc<span class="brand-cursor">_</span><span class="editorial-surface">releases</span>');
+    expect(html).toContain('class="o-top"');
+    expect(html).toContain('class="o-home"');
+    expect(html).toContain('Evidence over claims.');
+    expect(html).toContain('role="img" aria-label="AMC"');
     expect(css).toContain('@import url("./blog/editorial.css")');
     for (const token of ["var(--amc-bg)", "var(--amc-text)", "var(--amc-muted)", "var(--amc-accent)", "var(--amc-font-sans)", "var(--amc-font-mono)"]) {
       expect(css).toContain(token);
@@ -49,8 +37,8 @@ describe("AMC public changelog identity", () => {
     const html = read("website/changelog.html");
     const css = read("website/changelog.css");
 
-    expect(html).not.toContain("<script");
-    expect(html).not.toContain("marked");
+    for (const tag of html.matchAll(/<script[^>]*>/g)) expect(tag[0]).toMatch(/src="look\/(theme|site)\.js"/);
+    expect(html).not.toMatch(/<[^>]+\b(?:src|href)\s*=\s*["'][^"']*\bmarked(?:[.@/]|["'])/i);
     expect(html).not.toContain("raw.githubusercontent.com");
     expect(html).not.toContain("innerHTML");
     expect(html).not.toContain("<style");
@@ -65,12 +53,11 @@ describe("AMC public changelog identity", () => {
     const latest = /^## (\d+\.\d+\.\d+)$/m.exec(changelog)?.[1];
     const latestSection = changelog.split(/^## /m)[1] ?? "";
     const latestBullets = Array.from(latestSection.matchAll(/^- (?:[a-f0-9]+: )?(.+)$/gm), match => match[1].replaceAll("`", ""));
-    const pageText = visibleText(html);
 
     expect(latest).toBe(pkg.version);
     expect(html).toContain(`<h2 id="release-${pkg.version.replaceAll(".", "-")}">${pkg.version}</h2>`);
     expect(latestBullets.length).toBeGreaterThan(0);
-    for (const bullet of latestBullets) expect(pageText).toContain(bullet);
+    expect(releaseBullets(html, pkg.version)).toEqual(latestBullets);
     expect(html).toContain("https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/CHANGELOG.md");
     expect(html).toContain("https://github.com/AgentMaturity/AgentMaturityCompass/releases");
   });
@@ -80,9 +67,9 @@ describe("AMC public changelog identity", () => {
     const css = read("website/changelog.css");
 
     expect(html).toContain('<a href="#main-content" class="skip-link">Skip to content</a>');
-    expect(html).toContain('<nav class="editorial-topbar" aria-label="Primary">');
+    expect(html).toContain('<nav class="o-nav"');
     expect(html).toContain('<main id="main-content" tabindex="-1">');
-    expect(html).toContain('<footer class="editorial-footer">');
+    expect(html).toContain('<footer class="o-foot"');
     expect(html).toContain('href="changelog.html" aria-current="page"');
     expect(html).toMatch(/target="_blank" rel="noopener"/);
     expect(css).toContain("overflow-wrap: anywhere");

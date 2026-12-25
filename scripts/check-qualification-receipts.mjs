@@ -139,6 +139,15 @@ function checkReceipt(dir, folder, errors) {
   if (receipt.commands.some((command) => command.exit !== 0) && receipt.notes.trim() === "") {
     prefix("a command exited non-zero; explain it in notes.");
   }
+  if (receipt.key === "register") {
+    if (!receipt.commands.length || !tests?.total) prefix("register needs a command and test results.");
+    const sources = walk(join(dir, folder)).filter(file => !["README.md", "receipt.json"].includes(file.relative));
+    const recorded = new Set(receipt.artifacts.map(item => item.path));
+    if (!sources.length) prefix("register needs at least one source file.");
+    for (const file of sources) {
+      if (!recorded.has(file.relative)) prefix(`${file.relative} has no recorded hash.`);
+    }
+  }
   for (const artifact of receipt.artifacts) {
     const normalized = posix.normalize(artifact.path);
     // Backslashes and drive letters are separators or roots on Windows only; reject them everywhere.
@@ -170,6 +179,15 @@ export function validateQualificationDir(dir) {
   checkFiles(dir, errors);
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isDirectory() || DEFINITION_FOLDERS.has(entry.name)) continue;
+    // The trace harness is source input. Never count it as a run or allow a receipt in it.
+    if (entry.name === "otel-agent-sdks") {
+      const required = new Set(["record.py", "requirements.txt"]);
+      for (const file of readdirSync(join(dir, entry.name), { withFileTypes: true })) {
+        if (!file.isFile() || !required.delete(file.name)) errors.push(`${entry.name}: unexpected fixture file ${file.name}.`);
+      }
+      for (const file of required) errors.push(`${entry.name}: missing ${file}.`);
+      continue;
+    }
     const receipt = checkReceipt(dir, entry.name, errors);
     if (receipt) receipts.push(receipt);
   }

@@ -1,4 +1,5 @@
 import type { IncomingHttpHeaders } from "node:http";
+import { recordRefusedLease } from "../leases/leaseRefusalAudit.js";
 import { revokedLeaseIdSet } from "../leases/leaseStore.js";
 import { verifyLeaseToken } from "../leases/leaseVerifier.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
@@ -9,6 +10,7 @@ export interface StudioAgentCredential {
   agentId: string;
   scopes: Set<string>;
   username: "agent-token" | "agent-lease";
+  staticGrantId?: string;
 }
 
 /**
@@ -37,14 +39,14 @@ export function authenticateStudioAgent(params: {
   }
   const grants: Array<{ agentId: string; scopes: readonly string[] }> = [];
   const leases: string[] = [];
-  let hasStaticToken = false;
+  let staticGrantId: string | undefined;
   const agentToken = params.headers["x-amc-agent-token"];
   if (agentToken !== undefined) {
     if (typeof agentToken !== "string" || agentToken.trim().length === 0) return null;
     const resolved = findAgentByToken(params.workspace, agentToken);
     if (resolved === null) return null;
     grants.push(resolved);
-    hasStaticToken = true;
+    staticGrantId = resolved.staticGrantId;
   }
 
   const authorization = params.headers.authorization;
@@ -57,7 +59,8 @@ export function authenticateStudioAgent(params: {
     if (resolved === null) leases.push(token);
     else {
       grants.push(resolved);
-      hasStaticToken = true;
+      if (staticGrantId && staticGrantId !== resolved.staticGrantId) return null;
+      staticGrantId = resolved.staticGrantId;
     }
   }
 
@@ -82,7 +85,10 @@ export function authenticateStudioAgent(params: {
       for (const token of leases) {
         const verification = verifyLeaseToken({ workspace: params.workspace, token,
           expectedWorkspaceId, revokedLeaseIds });
-        if (!verification.ok || verification.payload === null) return null;
+        if (!verification.ok || verification.payload === null) {
+          recordRefusedLease({ workspace: params.workspace, source: "studio", token, reason: verification.error ?? "lease verification failed", path: params.url.pathname });
+          return null;
+        }
         grants.push(verification.payload);
       }
     } catch {
@@ -91,7 +97,7 @@ export function authenticateStudioAgent(params: {
   }
 
   // P2-25: a regulated profile accepts leases only. A static token anywhere in the request refuses it, even beside a lease.
-  if (hasStaticToken && regulatedLeaseProfile(params.workspace).regulated) return null;
+  if (staticGrantId && regulatedLeaseProfile(params.workspace).regulated) return null;
   const first = grants[0];
   if (first === undefined || grants.some(grant => grant.agentId !== first.agentId)) return null;
   let scopes = new Set(first.scopes);
@@ -102,5 +108,5 @@ export function authenticateStudioAgent(params: {
     if (scopes.has("*")) scopes = allowed;
     else if (!allowed.has("*")) scopes = new Set([...scopes].filter(scope => allowed.has(scope)));
   }
-  return { agentId: first.agentId, scopes, username: hasStaticToken ? "agent-token" : "agent-lease" };
+  return { agentId: first.agentId, scopes, staticGrantId, username: staticGrantId ? "agent-token" : "agent-lease" };
 }

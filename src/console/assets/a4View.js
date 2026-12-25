@@ -3,10 +3,12 @@
 // unchanged, under "Show the record" in that section.
 import { renderEvidenceRefList } from "./components/evidenceRefList.js";
 import { renderPromptDiffViewer } from "./components/promptDiffViewer.js";
+import { answerSummary, choiceField } from "./a4Choices.js";
 import { QUESTION_LABELS, questionDisplay } from "./a4Questions.js";
-import { exclusionLine, PRACTICE_CHOICE } from "./a4Who.js";
+import { activeDraft, exclusionLine, PRACTICE_CHOICE, reservedApproval } from "./a4Who.js";
 import { cardLabel, codes, esc, isObject, list, shown, stageTitle, time } from "./a4Html.js";
 import { STAGE_PLAIN, STAGE_SHORT, STEP_PLAIN, code, itemLine, itemTitle, record, say, sayCode, when } from "./a4Plain.js";
+import { planDecision } from "./a4PlanStep.js";
 import { renderOutline } from "./a4Outline.js";
 import { laterFold, projectState } from "./a4Journey.js";
 import { moreInfo, noticeChip, pictureCard, routeTrack } from "./pageKit.js";
@@ -55,10 +57,12 @@ const IN_RECORD = "This is stored as written in the project's record, not in its
  * builds the one other kind of disabled state: a page-side hold whose note says why (for example, the gate changed).
  */
 let notNow = null; // while collectNotNow renders: the actions that cannot be taken now, each with its reason in words
-export function actionButton(label, action, allowed, attributes = "") {
+export function actionButton(label, action, allowed, attributes = "", reviewRequestId = null) {
   const ok = allowed?.allowed === true;
-  const why = allowed?.reasonCodes?.length ? reasonsText(allowed.reasonCodes) : allowed?.note ?? "AMC does not offer this now: What to do now, at the top of the page, names the next step.";
-  const button = `<button type="button" data-a4-action="${esc(action)}" ${attributes}${ok ? "" : ` disabled title="${esc(why)}"`}>${esc(label)}</button>`;
+  const why = allowed?.reasonCodes?.length ? reasonsText(allowed.reasonCodes) : allowed?.note ?? "AMC does not offer this now. The top of the page names the next step.";
+  // The asynchronous reviewer check may lift only its own hold, never a permission or revision hold.
+  const review = ok && reviewRequestId !== null ? waitForPlanReview(reviewRequestId) : "";
+  const button = `<button type="button" data-a4-action="${esc(action)}" ${attributes}${ok ? review : ` disabled title="${esc(why)}"`}>${esc(label)}</button>`;
   if (ok || notNow === null) return button;
   // A button on one row (an answer, an item) keeps its place and says why beside it; any other moves to the card's More list.
   if (/data-(question|item|attempt|row)=/.test(attributes)) return `${button} <small class="muted">${esc(why)}</small>`;
@@ -160,7 +164,7 @@ export function approverChoiceHtml(start, { fold = false } = {}) {
 }
 
 export function stageBanner(stage) {
-  if (stage === "adapt") return chip("AI-drafted, not reviewed", TRUTH.experimental, "adapt");
+  if (stage === "adapt") return chip("Pack needs expert review", TRUTH.experimental, "adapt");
   if (stage === "activate") return chip("Recorded or checked", TRUTH.recorded, "activate");
   return "";
 }
@@ -195,16 +199,17 @@ export function renderCreateForm(open, industryHtml = "", { home = false, start 
 }
 
 /** Each project as a row: its name, its route (projectState, from its readiness when read) and Open; codes in small print. */
-export function renderProjectList(projects, readinessOf = new Map()) {
+/** @param {string | null} [trialOwner] Local user key allowed to open their draft. */
+export function renderProjectList(projects, readinessOf = new Map(), trialOwner = null) {
   if (projects.length === 0) return "";
   const where = (project) => routeTrack(STAGES.map((name, index) => ({ label: STAGE_SHORT[name], hint: STAGE_PLAIN[name],
     state: index < STAGES.indexOf(project.stage) ? "done" : name === project.stage ? projectState(project, readinessOf.get(project.projectId) ?? null) : "todo" })),
   { label: `Where ${project.name} is`, className: "a4-mini-route" });
-  return `<section class="card" id="a4ProjectList"><h3>Your agent projects</h3><ul class="a4-project-list">${projects.map((project) => `<li class="a4-project-row">
+  return `<section class="card" id="a4ProjectList"><h3>Every agent with a plan</h3><ul class="a4-project-list">${projects.map((project) => `<li class="a4-project-row">
     <div class="a4-project-words"><a href="./a4Project?project=${encodeURIComponent(project.projectId)}"><strong>${esc(project.name)}</strong></a>
-    <span class="muted">${esc(STAGE_PLAIN[project.stage] ?? stageTitle(project.stage))}: ${esc(STEP_PLAIN[project.step] ?? project.step)}</span>
+    <span class="muted">${esc(STAGE_SHORT[project.stage] ?? stageTitle(project.stage))}: ${esc(STEP_PLAIN[project.step] ?? project.step)}</span>
     <small class="a4-code">${project.readiness ? `${sayCode("readinessStatus", project.readiness.status)} · ` : ""}agent <code>${esc(project.agentId)}</code> · r${esc(project.revisionNo)}</small>${holdBanner(project)}</div>
-    ${where(project)}</li>`).join("")}</ul></section>`;
+    ${where(project)}${trialOwner && project.createdByKey === trialOwner && activeDraft(project) ? `<a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}">Try this draft</a>` : ""}</li>`).join("")}</ul></section>`;
 }
 
 /** The page keeps the stage it opened on (a4.js); when the project is at another stage, it says so. */
@@ -325,10 +330,28 @@ export function answerText(answers, questionId) {
 const NOTES = { id: "notes", prompt: "Notes for this stage (no questions are registered for it yet)" };
 const RESTARTS = "Saving answers records a new revision, which supersedes the current revision's gates, and returns this stage to Ask; Understand, Explain and Propose then run again.";
 
+function savedAnswer(ctx, answer) {
+  return `<span title="${esc(answer.questionId)}">${esc(QUESTION_LABELS[answer.questionId]?.[0] ?? answer.questionId)}</span>
+    <small class="muted" title="${esc(answer.source)}">${esc(say("answerSource", answer.source))}</small>: ${esc(answerSummary(ctx, answer))}`;
+}
+
+// The same saved revision and source labels as Ask. Draft form values never form part of this review.
+export function savedAnswersForReview(ctx) {
+  const answers = ctx.answers ?? [];
+  if (!answers.length) return "";
+  const key = answers.filter(answer => ["agent", "problem"].includes(answer.questionId));
+  const first = key.length ? key : answers.slice(0, 2);
+  const rest = answers.filter(answer => !first.includes(answer));
+  const rows = items => list(items.map(answer => `<li>${savedAnswer(ctx, answer)}</li>`), "");
+  return `<div data-saved-answers>${rows(first)}
+    ${rest.length ? `<details data-a4-open="review-saved-answers"><summary>Review ${rest.length} more saved ${rest.length === 1 ? "answer" : "answers"}</summary>${rows(rest)}</details>` : ""}
+  </div>`;
+}
+
 /**
  * Ask: unanswered questions are open fields. Answers so far are listed read-only and collapsed, carried and inferred
  * ones with Confirm (records that value, unchanged, as the user's); "Change my answers" holds their fields. Save sends
- * only the fields the user changed, and a non-text answer is edited as JSON and sent parsed (a4.js).
+ * only changed fields. Lists stay lists and structured answers retain their original shape.
  */
 export function renderConversation(ctx) {
   const { answers, allowed, reflection, explanation, answerDrift } = ctx;
@@ -337,21 +360,21 @@ export function renderConversation(ctx) {
   const understand = stepOffer(allowed.understand, ctx, "understand");
   const answered = new Map(answers.map((answer) => [answer.questionId, answer]));
   const open = questions.filter((question) => !answered.has(question.id));
+  const inMainForm = question => question.required !== false || (ctx.stage === "assemble" && question.id === "tools");
+  const optional = open.filter(question => !inMainForm(question));
   const field = (question) => {
     const answer = answered.get(question.id);
-    const json = answer !== undefined && typeof answer.value !== "string";
-    const shownDisplay = questionDisplay(question, question.example);
-    // Adapt's fact questions take catalog terms: name them, so nobody has to guess (an unknown term is refused).
-    const termsHelp = !Array.isArray(question.terms) ? "" : question.terms.length
-      ? ` Choose from: ${question.terms.join(", ")}. Or write unknown.` : " The catalog lists no terms for this yet, so leave it empty.";
-    const display = { ...shownDisplay, help: `${shownDisplay.help}${termsHelp}`.trim() };
+    const lines = Array.isArray(answer?.value) && answer.value.every(entry => typeof entry === "string" && !/[\r\n]/.test(entry));
+    const json = answer !== undefined && !lines && typeof answer.value !== "string";
+    const display = questionDisplay(question, question.example);
+    const control = choiceField(ctx, question, answer, display.label);
+    if (control !== null) return control;
     const helpId = `a4q-${esc(question.id)}-help`;
     return `<label><span class="a4-q-label">${esc(display.label)}</span>${question.required ? " (required)" : " (optional)"}${json ? " (JSON)" : ""}
       ${display.help ? `<small class="a4-q-help muted" id="${helpId}">${esc(display.help)}</small>` : ""}
-      <textarea name="${esc(question.id)}" rows="2"${display.help ? ` aria-describedby="${helpId}"` : ""}${json ? " data-json" : ""}${display.example ? ` placeholder="${esc(display.example)}"` : ""}>${esc(answerText(answers, question.id))}</textarea></label>`;
+      <textarea name="${esc(question.id)}" rows="2"${display.help ? ` aria-describedby="${helpId}"` : ""}${lines ? " data-lines" : json ? " data-json" : ""}${display.example ? ` placeholder="${esc(display.example)}"` : ""}>${esc(lines ? answer.value.join("\n") : answerText(answers, question.id))}</textarea></label>`;
   };
-  const answerRow = (answer) => `<li><span title="${esc(answer.questionId)}">${esc(QUESTION_LABELS[answer.questionId]?.[0] ?? answer.questionId)}</span>
-    <small class="muted" title="${esc(answer.source)}">${esc(say("answerSource", answer.source))}</small>: ${esc(shown(answer.value))}${
+  const answerRow = (answer) => `<li>${savedAnswer(ctx, answer)}${
     answer.source === "user" ? "" : ` ${actionButton("Confirm", "confirm-answer", ask, `data-question="${esc(answer.questionId)}"`)}`}</li>`;
   const notMine = answers.filter((answer) => answer.source !== "user").length;
   const change = questions.filter((question) => answered.has(question.id));
@@ -368,15 +391,16 @@ export function renderConversation(ctx) {
   return `${staleBanner}<h4>Ask</h4>
     ${answers.length ? `<details data-a4-open="answers"><summary>${answers.length} answered (${notMine} carried or inferred);
       ${open.length} still need an answer</summary>${list(answers.map(answerRow), "")}</details>` : ""}
-    <form class="a4-form" data-a4-answers>${open.filter((question) => question.required !== false).map(field).join("")}${open.some((question) => question.required === false)
-      ? `<details class="more-info" data-a4-open="optional"><summary>Optional questions (${open.filter((question) => question.required === false).length})</summary>${open.filter((question) => question.required === false).map(field).join("")}</details>` : ""}${change.length
+    <form class="a4-form" data-a4-answers>${open.filter(inMainForm).map(field).join("")}${optional.length
+      ? `<details class="more-info" data-a4-open="optional"><summary>Optional questions (${optional.length})</summary>${optional.map(field).join("")}</details>` : ""}${change.length
       ? `<details data-a4-open="change-answers"><summary>Change my answers</summary>${change.map(field).join("")}</details>` : ""}
       ${answerDrift ? `<p class="status-bad">${ANSWER_CHANGED}.</p>` : ""}
       <details class="more-info" data-a4-open="saving"><summary>What happens when I save?</summary><p class="muted">${RESTARTS} ${IN_RECORD}</p>${ctx.exampleOffered && open.length
         ? "<p class=\"muted\">Not sure what to write? Each empty field shows an example. Use an example fills the empty fields with sample answers marked (sample), which you can change before saving.</p>" : ""}</details>
       <div class="row wrap">${actionButton("Save answers", "answers", answerDrift ? held(ANSWER_CHANGED) : ask)}${ctx.exampleOffered && open.length
-        ? ' <button type="button" class="secondary" data-a4-action="use-example">Use an example</button>' : ""}${answerDrift
-        ? ` <button type="button" class="secondary" data-a4-action="discard-answers">Discard my answer edits</button>` : ""}</div></form>
+        ? ' <button type="button" class="secondary" data-a4-action="use-example">Use an example</button>' : ""}
+        <button type="button" class="secondary" data-a4-action="discard-answers"${answerDrift ? "" : " hidden"}>Discard my answer edits</button></div>
+      <p data-answer-warning tabindex="-1" class="status-bad" hidden>Save or discard your answer edits before continuing. AMC only uses saved answers.</p></form>
     ${laterFold(ctx, "Understand and Explain", `<h4>Understand</h4>
     <label>What this stage should achieve, in your words <textarea name="understanding" rows="3" maxlength="${CONTENT_MAX}"></textarea></label>
     <p class="muted">${NO_PRODUCER} ${RETAINED}</p>
@@ -403,7 +427,7 @@ export const changedParts = (spec, base) => Object.fromEntries(Object.entries(is
 
 export function renderSpecEditor(ctx) {
   const { revision, allowed, project, stage } = ctx;
-  const outline = renderOutline(stage, ctx.stageRevision);
+  const outline = renderOutline(stage, ctx.stageRevision, ctx);
   if (stage !== project.stage) {
     // Another stage's view: the head revision belongs to the project's current stage, so it is shown, never proposed here.
     return `${outline}${record(`<p class="muted">${esc(stageTitle(stage))} is not this project's current stage (${esc(stageTitle(project.stage))}).
@@ -671,6 +695,8 @@ function gateChangeBanner({ from, to }) {
  */
 export function approveOffer(decide, gate, readiness, me, effect = false) {
   const key = typeof me?.userId === "string" ? `${readiness.identityCheck === "session_record" ? "WORKSPACE_ROUTER" : "LOCAL_USER"}:${me.userId}` : null;
+  const reason = decide?.allowed && !effect && reservedApproval(gate, readiness, me);
+  if (reason) return held(reason);
   // An effect's request never takes self-approval (src/a4/a4Effects.ts effectApprovalOf: selfApprovalAllowed false).
   if (key === null || (readiness.selfApprovalAllowed === true && !effect) || !Array.isArray(gate?.excludedKeys) || !gate.excludedKeys.includes(key)) return decide;
   return refuse(decide, "SOD_VIOLATION");
@@ -705,15 +731,30 @@ export function nameOf(ctx, key) {
  * What consuming the approved gate does: the direction approval moves the stage on to Build, the completion approval
  * completes the stage.
  */
-export const completeLabel = (met, stage) => (met?.gate === "direction" ? "Use the direction approval and continue to Build"
-  : `Complete ${stageTitle(stage)}`);
+export const completeLabel = (met, stage, readiness) => (met?.gate === "direction" ? "Use the direction approval and continue to Build"
+  : (stage === "adapt" ? planDecision(readiness)?.label : null) ?? `Complete ${stageTitle(stage)}`);
+// The stage renders before the signed reviewer list arrives. Never offer a plan action on a placeholder.
+export function waitForPlanReview(requestId) {
+  return ` data-reviewers-for="${esc(requestId)}" disabled title="Check the plan and storage reviewers before applying these rules."`;
+}
+
+// Gate approvals can survive a second plan vote, and the old DOM can still be
+// visible while a poll checks the account. Never turn a signed-only click into
+// permission to apply workspace rules on a newer project head.
+export function completionPin(ctx, gate) {
+  return JSON.stringify([ctx.project?.projectId, ctx.project?.headSeq, gate?.gateId,
+    planDecision(ctx.readiness)?.mode, ctx.project?.planStorage?.approvalRequestId]);
+}
 /**
  * Assemble's completion runs a required effect: it is consumed only once an owner opened the effect gate and project
  * approvers approved its request (409 EFFECT_GATE_NOT_OPEN / EFFECT_QUORUM_INSUFFICIENT otherwise); its effect_gate item
  * says which (EFFECT_GATE_NOT_OPEN, or APPROVAL_STATUS: other than QUORUM_MET). Adapt's plan review is optional.
  */
-export function effectHold(met, readiness) {
+export function effectHold(met, readiness, ctx) {
   if (met?.gate !== "completion") return null;
+  const decision = planDecision(readiness, ctx);
+  if (decision && !decision.optional && !decision.deferred && !decision.approved)
+    return held(decision.known ? "The workspace plan needs its own approval before you finish." : "Refresh to check the latest plan votes.");
   const effect = readiness.items.find((item) => item.id === "effect_gate");
   if (!effect) return null;
   if (effect.reasonCodes.includes("EFFECT_GATE_NOT_OPEN")) return held("An owner first opens the effect gate on the stage's effect card; project approvers then approve it there.");
@@ -724,16 +765,24 @@ export function effectHold(met, readiness) {
     : `Project approvers approve the effect gate's request on the stage's effect card first (now ${status}).`);
 }
 
+export function gateOffer(ctx, gate, offer) {
+  if (ctx.gateChange) return held(GATE_CHANGED);
+  if (!gate) return offer;
+  if (!boundReview(gateReview(gate, ctx.readiness))) return held(UNBOUND);
+  if (gate.revisionNo !== ctx.revision?.revisionNo) return held(OTHER_REVISION);
+  if (ctx.specDraft) return held(specDraftNote(gate.revisionNo));
+  return offer;
+}
+
 const NO_OPEN_REQUEST = held("No approval request is waiting for a decision at this stage.");
 const NOTHING_TO_USE = held("Nothing to use yet: no approval at this stage has all the approvals it needs and is waiting to be used.");
 export function renderApprovalsBar(ctx) {
-  const { readiness, gates, stage, allowed, gateChange, specDraft } = ctx;
+  const { readiness, gates, stage, allowed, gateChange } = ctx;
   const { shown, open, met, earlier, policy } = currentGates(gates, stage, readiness);
   const gate = open ?? met;
   const staleCodes = new Map(readiness.staleApprovals.map((row) => [row.decisionId, Array.isArray(row.reasonCodes) ? row.reasonCodes : []]));
   const shownIds = new Set(shown.flatMap((row) => row.decisions.map((decision) => decision.decisionId)));
-  const pinned = (offer) => (gateChange ? held(GATE_CHANGED) : gate && !boundReview(gateReview(gate, readiness)) ? held(UNBOUND)
-    : gate && gate.revisionNo !== ctx.revision?.revisionNo ? held(OTHER_REVISION) : gate && specDraft ? held(specDraftNote(gate.revisionNo)) : offer);
+  const pinned = (offer) => gateOffer(ctx, gate, offer);
   // Readiness's status verbatim in the record; only the decisions readiness.staleApprovals lists carry codes (decisionRow).
   const gateBlock = (row) => `<p><code>${esc(row.gate)}</code> gate r${esc(row.revisionNo)} · <code>${esc(row.status)}</code> ·
       ${esc(row.approvals)} of ${esc(row.required)} required approvals</p>
@@ -748,14 +797,17 @@ export function renderApprovalsBar(ctx) {
     ${list(old.decisions.map((decision) => decisionRow(decision)), "No decisions.")}</li>`);
   const otherStale = readiness.staleApprovals.filter((row) => !shownIds.has(row.decisionId))
     .map((row) => `<li>${strikeIfStale(`<code>${esc(row.decisionId)}</code>`, staleCodes.get(row.decisionId))} ${codes(row.reasonCodes)}</li>`);
+  const waitForNames = stage === "adapt" && met?.gate === "completion" && planDecision(readiness, ctx)?.mode === "apply"
+    ? ctx.project?.planStorage?.approvalRequestId ?? "" : null;
   // Only what a person can do now is a button; the rest is listed under More with the reason in words (actionButton).
   const { html: buttons, rows: waiting } = collectNotNow(() => [
     actionButton("Approve", "approve", open ? pinned(approveOffer(allowed.decide, open, readiness, ctx.me)) : NO_OPEN_REQUEST),
     actionButton("Request changes", "request-changes", open ? pinned(allowed.requestChanges) : NO_OPEN_REQUEST),
-    actionButton("Request direction approval", "request-direction", requestOffer(ctx, "direction")),
-    actionButton("Request completion approval", "request-completion", requestOffer(ctx, "completion")),
-    actionButton(completeLabel(met, stage), "complete", stage === "activate" && met ? held(ACTIVATE_COMPLETE)
-      : met ? effectHold(met, readiness) ?? pinned(allowed.progress) : NOTHING_TO_USE)].join(" "));
+    actionButton(requestApprovalLabel("direction"), "request-direction", requestOffer(ctx, "direction")),
+    actionButton(requestApprovalLabel("completion"), "request-completion", requestOffer(ctx, "completion")),
+    actionButton(completeLabel(met, stage, readiness), "complete", stage === "activate" && met ? held(ACTIVATE_COMPLETE)
+      : met ? effectHold(met, readiness, ctx) ?? pinned(allowed.progress) : NOTHING_TO_USE,
+    `data-completion-pin="${esc(completionPin(ctx, met))}"`, waitForNames)].join(" "));
   const { html: more, rows: moreNotNow } = collectNotNow(() => [actionButton("Hold", "hold", allowed.hold),
     actionButton("Deny", "deny", open ? pinned(allowed.decide) : NO_OPEN_REQUEST), allowed.resume ? actionButton("Resume", "resume", allowed.resume) : ""].join(" "));
   return `<section class="card a4-approvals"><h4>Approvals</h4>${gateChange ? gateChangeBanner(gateChange) : ""}
@@ -767,6 +819,39 @@ export function renderApprovalsBar(ctx) {
     <details data-a4-open="more"><summary>More</summary>${more.trim() ? `<div class="row wrap">${more}</div>` : ""}${notNowList([...waiting, ...moreNotNow])}</details>
     ${record(`${shown.map(gateBlock).join("")}${policy.length ? `<p class="muted">${POLICY_ELSEWHERE}: ${policy.map((row) => `<code>${esc(row.gateId)}</code> <code>${esc(row.quorum.status)}</code>`).join(", ")}.</p>` : ""}
       ${earlierRows.length ? `<h5>Earlier gates</h5>${list(earlierRows, "")}` : ""}${otherStale.length ? `<h5>Stale decisions</h5>${list(otherStale, "")}` : ""}`, "approvals")}</section>`;
+}
+
+export const requestApprovalLabel = (kind) => kind === "direction" ? "Ask for plan approval" : "Ask for sign-off";
+
+export function canInvite(ctx) {
+  return ctx.allowed?.addMember?.allowed === true && ctx.readiness?.identityCheck !== "session_record"
+    && Array.isArray(ctx.me?.roles) && ctx.me.roles.includes("OWNER");
+}
+
+export const AUDIT_RULE = "The part Rules needs a yes from two other people. Both must be owners or auditors of this workspace, and at least one must be an auditor.";
+
+/** Accounts of this workspace that may decide here and are not on this project yet. Studio lists them for an owner only. */
+export function knownReviewers(ctx, rolesAllowed) {
+  const members = new Set(ctx.project.members.map((member) => member.principalKey));
+  return (Array.isArray(ctx.members?.candidates) ? ctx.members.candidates : [])
+    .filter((person) => !members.has(person.principalKey) && person.workspaceRoles?.some((role) => rolesAllowed.includes(role)));
+}
+
+/** Each new account can approve. Audit access is a separate choice, also where a step cannot do without it (`audit`). An existing account always keeps its roles. */
+export function inviteForm(ctx, card, known = [], audit = false) {
+  if (!canInvite(ctx)) return "";
+  const quick = card === "people";
+  const rows = list(known.map((person) => `<li data-principal="${esc(person.principalKey)}"><input type="hidden" name="role" value="approver" />
+    <span><strong>${esc(person.username)}</strong> ${esc(person.workspaceRoles.map((role) => role.toLowerCase()).join(", "))}</span>
+    ${actionButton("Add", "add-member", ctx.allowed.addMember, `data-row="member" class="a4-primary" aria-label="Add ${esc(person.username)} to the project"`)}</li>`), "");
+  return `<div class="a4-invite${quick ? " a4-people" : ""}" data-card="${quick ? "people" : "members"}">
+    ${known.length ? `${rows}<details class="more-info" data-a4-open="invite:new"><summary>Somebody without an account here</summary>` : ""}
+    ${quick ? "" : "<h4>Invite someone new</h4>"}
+    <label>Their user name <input name="inviteUsername" autocomplete="off" maxlength="64" /></label>
+    <label><input type="checkbox" name="inviteAuditor"${audit ? " data-needed" : ""} /> ${audit ? "This person may audit this workspace. Without that, their yes does not count here." : "This person may also audit this workspace."}</label>
+    ${audit ? "" : `<p class="muted">${AUDIT_RULE}</p>`}
+    ${actionButton(quick ? "Add this person" : "Invite", "invite-member", ctx.allowed.addMember, quick && !known.length ? 'class="a4-primary"' : "")}
+    <p class="muted">AMC makes an account and shows its first password once. An account that is already here keeps its roles and its password.</p>${known.length ? "</details>" : ""}</div>`;
 }
 
 export function renderMembers(ctx) {
@@ -792,11 +877,6 @@ export function renderMembers(ctx) {
       ${list(candidates.map((candidate) => `<li data-principal="${esc(candidate.principalKey)}">
       ${esc(candidate.username)} <select name="role" aria-label="Project role for ${esc(candidate.username)}">${roles.map((role) => `<option value="${role}">${esc(say("projectRole", role))}</option>`).join("")}</select>
       ${actionButton("Add", "add-member", ctx.allowed.addMember, `data-row="member" aria-label="Add ${esc(candidate.username)} to the project"`)}</li>`), "")}` : ""}
-    ${Array.isArray(ctx.me?.roles) && ctx.me.roles.includes("OWNER") ? `<div class="a4-invite" data-card="members"><h4>Invite someone new</h4>
-      <p class="muted">AMC creates their account with a first password, shows it to you once, and adds them here as an approver.</p>
-      <label>Their user name <input name="inviteUsername" autocomplete="off" maxlength="64" /></label>
-      <label><input type="checkbox" name="inviteAuditor" /> They may also audit</label>
-      <p class="muted">Fit it to your rules (Adapt) needs two people besides the one who asks, each an auditor or a workspace owner.</p>
-      ${actionButton("Invite", "invite-member", ctx.allowed.addMember)}</div>` : ""}
+    ${inviteForm(ctx, "members")}
     <p class="muted">${TRUTH.twoUsers}.</p></section>`;
 }

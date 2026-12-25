@@ -25,8 +25,9 @@ Without this plane, AMC could still observe and score. With it, AMC can shape an
 - `src/governor/` holds action-policy enforcement, confidence governors, canary modes, override logic, and reporting.
 - `src/leases/` handles lease issuance, signing, verification, storage, and carrier mappings.
 - `src/plugins/` manages plugin manifests, verification, registry flows, sandbox limits, and store behavior.
-- `src/auth/` provides API keys, sessions, RBAC, password hashing, and auth-facing APIs.
-- `src/identity/` extends identity into OIDC, SAML, SCIM, session handling, and host vault integration.
+- `src/auth/` provides sessions, role checks, password hashing and authentication APIs. Studio routes do not accept keys from the local API key store.
+- `src/identity/` includes OIDC, AMC's compact signed-JSON sign-in, SCIM, session handling and host vault integration. The compact format does not implement SAML 2.0.
+
 - `src/tickets/` and `src/workorders/` create structured execution artifacts.
 - `src/budgets/budgets.ts` provides runtime budget control.
 

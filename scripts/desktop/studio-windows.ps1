@@ -1,8 +1,9 @@
-# Agent Maturity Compass Studio for Windows: starts AMC Studio in your own workspace (or the view-only demo with -Demo),
-# then opens the Compass Console in your browser. -Stop stops it. The first run adds a Start menu shortcut with the AMC
+# AMC for Windows: starts AMC Studio in your own workspace (or the view-only demo with -Demo),
+# then opens AMC in your browser. -Stop stops it. -Account makes your account. -StartWithComputer and -NotWithComputer choose if
+# AMC starts with this computer (-AtLogin is what runs then: it opens nothing and asks nothing). The first run adds a Start menu shortcut with the AMC
 # icon (-NoShortcut skips that). Built and unit-tested on macOS only; not yet run on Windows (docs/DESKTOP_PACKAGES.md).
 # The packager fills the __AMC_...__ values (scripts/desktop/files.mjs).
-param([switch]$Demo, [switch]$Stop, [switch]$NoShortcut)
+param([switch]$Demo, [switch]$Stop, [switch]$NoShortcut, [switch]$Account, [switch]$StartWithComputer, [switch]$NotWithComputer, [switch]$AtLogin)
 $ErrorActionPreference = "Stop"
 
 $Package = Join-Path $PSScriptRoot "__AMC_PACKAGE_NAME__"
@@ -16,6 +17,7 @@ $WorkspaceDir = Join-Path $AppDir "workspace"
 $DemoDir = Join-Path $AppDir "studio-workspace"
 $DigestFile = Join-Path $RuntimeDir "package.sha256"
 $AmcBin = Join-Path $RuntimeDir "node_modules\.bin\amc.cmd"
+$StartLink = Join-Path $PSScriptRoot "startLink.mjs"
 $InstallLimitSeconds = 900
 $StartLimitSeconds = 300
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
@@ -86,12 +88,12 @@ function Stop-Studio([string]$Dir) {
 # Finds node and holds it to the one rule (package.json engines), saying which one it picked.
 function Assert-Node {
   $Node = Get-Command node -ErrorAction SilentlyContinue
-  if (-not $Node) { Stop-Launcher "AMC needs Node.js $NodeMinMajor or newer, and none was found on this computer. Install Node.js from https://nodejs.org, then start Agent Maturity Compass Studio again." }
+  if (-not $Node) { Stop-Launcher "AMC needs Node.js $NodeMinMajor or newer, and none was found on this computer. Install Node.js from https://nodejs.org, then start AMC again." }
   $NodeVersion = (& $Node.Source --version) -replace '[^A-Za-z0-9.+-]', ''
   $NodeMajor = 0
   [void][int]::TryParse(($NodeVersion.TrimStart("v") -split "\.")[0], [ref]$NodeMajor)
   if ($NodeMajor -lt $NodeMinMajor) {
-    Stop-Launcher "AMC needs Node.js $NodeMinMajor or newer, and the one found on this computer is Node.js $NodeVersion ($($Node.Source)). Install a newer Node.js from https://nodejs.org, then start Agent Maturity Compass Studio again."
+    Stop-Launcher "AMC needs Node.js $NodeMinMajor or newer, and the one found on this computer is Node.js $NodeVersion ($($Node.Source)). Install a newer Node.js from https://nodejs.org, then start AMC again."
   }
   Write-Log "Using Node.js $NodeVersion at $($Node.Source)"
   Write-Host "Using Node.js $NodeVersion ($($Node.Source))"
@@ -105,8 +107,9 @@ function Install-Runtime {
   Assert-Node
   $CurrentDigest = if (Test-Path -LiteralPath $DigestFile) { (Get-Content -LiteralPath $DigestFile -Raw).Trim() } else { "" }
   if ($CurrentDigest -eq $PackageDigest -and (Test-Path -LiteralPath $AmcBin)) { return }
+  if ($AtLogin) { Write-Log "AMC did not start with the computer, because this folder holds another version than the one in use. Open AMC."; exit 0 }
   $Npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
-  if (-not $Npm) { Stop-Launcher "AMC needs npm, which comes with Node.js, and it was not found. Reinstall Node.js from https://nodejs.org, then start Agent Maturity Compass Studio again." }
+  if (-not $Npm) { Stop-Launcher "AMC needs npm, which comes with Node.js, and it was not found. Reinstall Node.js from https://nodejs.org, then start AMC again." }
   if ($CurrentDigest) { Write-Host "Updating AMC to the version in this folder." } else { Write-Host "Installing AMC (first launch only). This takes a minute or two." }
   # Stop the Studios the previous runtime started, so the upgraded runtime serves the console.
   Stop-Studio $WorkspaceDir
@@ -115,8 +118,8 @@ function Install-Runtime {
   # npm downloads AMC's dependencies: 30 s per request and two retries, and $InstallLimitSeconds for the whole install.
   $Code = Invoke-Limited $InstallLimitSeconds $RuntimeDir $Npm.Source @("install", "--prefix", $RuntimeDir, "--no-audit", "--no-fund", $Package,
     "--fetch-timeout=30000", "--fetch-retries=2", "--fetch-retry-maxtimeout=10000")
-  if ($Code -eq 124) { Stop-Launcher "Installing AMC took longer than $($InstallLimitSeconds / 60) minutes, so it was stopped. On first launch AMC downloads its parts from the internet. Check the network connection, then start Agent Maturity Compass Studio again. Details are in $LogFile." }
-  if ($Code -ne 0) { Stop-Launcher "Installing AMC failed: npm could not finish, often because this computer is offline. Details are in $LogFile. Check the network connection, then start Agent Maturity Compass Studio again." }
+  if ($Code -eq 124) { Stop-Launcher "Installing AMC took longer than $($InstallLimitSeconds / 60) minutes, so it was stopped. On first launch AMC downloads its parts from the internet. Check the network connection, then start AMC again. Details are in $LogFile." }
+  if ($Code -ne 0) { Stop-Launcher "Installing AMC failed: npm could not finish, often because this computer is offline. Details are in $LogFile. Check the network connection, then start AMC again." }
   Set-Content -LiteralPath $DigestFile -Value $PackageDigest -NoNewline
 }
 
@@ -128,10 +131,10 @@ function Get-PortProblem {
     $Owner = Get-CimInstance Win32_Process -Filter "ProcessId=$($Listener.OwningProcess)" -ErrorAction SilentlyContinue
     if ($Owner -and $Owner.CommandLine -and $Owner.CommandLine.Contains("_studio-daemon")) {
       $How = if (Get-Command amc -ErrorAction SilentlyContinue) { "To stop it, type amc down in a terminal in the folder where it was started" } else { "Stop that Studio, or close the window that started it" }
-      return "AMC could not start because another AMC Studio on this computer already uses port $Port, probably one started from a terminal. $How, then start Agent Maturity Compass Studio again."
+      return "AMC could not start because another AMC Studio on this computer already uses port $Port, probably one started from a terminal. $How, then start AMC again."
     }
     $Name = if ($Owner) { " ($($Owner.Name -replace '[^A-Za-z0-9._ -]', ''))" } else { "" }
-    return "AMC could not start because another program on this computer uses port $Port$Name, which AMC needs. Quit that program, then start Agent Maturity Compass Studio again."
+    return "AMC could not start because another program on this computer uses port $Port$Name, which AMC needs. Quit that program, then start AMC again."
   }
   return $null
 }
@@ -155,25 +158,45 @@ function Get-StudioPort([string]$Dir, [string]$Fallback) {
   return $StudioPort
 }
 
-# A Start menu shortcut with the AMC icon, pointing at this folder's launcher (made once; -NoShortcut skips it).
-function Add-StartMenuShortcut {
-  $Icon = Join-Path $PSScriptRoot "amc-studio.ico"
-  $Link = Join-Path ([Environment]::GetFolderPath("Programs")) "Agent Maturity Compass Studio.lnk"
-  if ($NoShortcut -or (Test-Path -LiteralPath $Link) -or -not (Test-Path -LiteralPath $Icon)) { return }
+# A shortcut to this folder's launcher. It goes through the .cmd file, which keeps the window open after a problem so its message can be read.
+function Save-Shortcut([string]$Link, [string]$Word) {
   $Shell = New-Object -ComObject WScript.Shell
   $Shortcut = $Shell.CreateShortcut($Link)
-  # Through the .cmd file, which keeps the window open after a problem so its message can be read.
   $Shortcut.TargetPath = $env:ComSpec
-  $Shortcut.Arguments = "/c `"`"$(Join-Path $PSScriptRoot "Agent Maturity Compass Studio.cmd")`"`""
+  $Shortcut.Arguments = "/c `"`"$(Join-Path $PSScriptRoot "Open AMC.cmd")`"$Word`""
   $Shortcut.WorkingDirectory = $PSScriptRoot
-  $Shortcut.IconLocation = "$Icon,0"
+  $Shortcut.IconLocation = "$(Join-Path $PSScriptRoot "amc-studio.ico"),0"
   $Shortcut.Description = "Build, run and check AI agents for regulated work."
+  if ($Word) { $Shortcut.WindowStyle = 7 } # Starting with the computer: minimized
   $Shortcut.Save()
-  Write-Host "Added Agent Maturity Compass Studio to your Start menu. It starts AMC from this folder, so keep the folder where it is."
+}
+
+# In the Start menu; -NoShortcut skips it.
+function Add-StartMenuShortcut {
+  $Link = Join-Path ([Environment]::GetFolderPath("Programs")) "AMC.lnk"
+  if ($NoShortcut -or -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot "amc-studio.ico"))) { return }
+  $Known = Test-Path -LiteralPath $Link
+  Save-Shortcut $Link "" # Again at each start: after an update AMC stands in another folder.
+  if (-not $Known) { Write-Host "Added AMC to your Start menu. It starts AMC from this folder, so keep the folder where it is." }
+}
+
+# In the workspace folder: opens the chat, or the page for signing in when there is an account. The link goes from startLink.mjs
+# straight to the browser. Exit 4: this workspace needs a named owner, so amc asks for the password here, in this window.
+function Open-Chat([int]$Port) {
+  & node $StartLink open $RuntimeDir $Port
+  if ($LASTEXITCODE -eq 4) {
+    $UserName = ($env:USERNAME -replace '[^A-Za-z0-9._-]', '')
+    if (-not $UserName) { $UserName = "owner" }
+    Write-Host "Create the owner account you will sign in with ($UserName). AMC asks for its password now."
+    & $AmcBin user init --username $UserName
+    if ($LASTEXITCODE -ne 0) { Stop-Launcher "AMC could not create your owner account. Details are above. Start AMC again to retry." }
+    & node $StartLink open $RuntimeDir $Port
+  }
+  if ($LASTEXITCODE -ne 0) { Stop-Launcher "AMC could not open your chat. Run & '.\Open AMC.cmd' -Stop from this folder, then start AMC again." }
 }
 
 Write-Host ""
-Write-Host "Agent Maturity Compass Studio" -ForegroundColor Green
+Write-Host "AMC" -ForegroundColor Green
 Write-Host ""
 try {
   if ($Stop) {
@@ -182,35 +205,66 @@ try {
     Write-Host "AMC is stopped. Your records stay on this computer."
     exit 0
   }
+  $StartupLink = Join-Path ([Environment]::GetFolderPath("Startup")) "AMC.lnk"
+  if ($NotWithComputer) {
+    if (Test-Path -LiteralPath $StartupLink) { Remove-Item -LiteralPath $StartupLink -Force }
+    Write-Host "AMC does not start with this computer."
+    exit 0
+  }
+  $WasOpened = Test-Path -LiteralPath (Join-Path $WorkspaceDir ".amc\users.yaml")
+  if ($StartWithComputer) {
+    if (-not $WasOpened) { throw "Open AMC once. Then it can start with this computer." }
+    Save-Shortcut $StartupLink " -AtLogin"
+    Write-Host "AMC starts with this computer from now on. It opens no page. It starts from this folder, so keep the folder where it is."
+    exit 0
+  }
+  if ($AtLogin -and -not $WasOpened) { exit 0 }
+  $env:AMC_UPDATE_REVIEW = $null
+  if (-not $Demo -and (Test-Path -LiteralPath (Join-Path $WorkspaceDir ".amc"))) {
+    try { $Review = & node (Join-Path $PSScriptRoot "update.mjs") $WorkspaceDir $RuntimeDir 2>$null }
+    catch { $Review = $null }
+    if ($Review) {
+      $Digest, $Message, $Copy = $Review.Split('|')
+      if ($AtLogin) { Write-Log "AMC did not start with the computer. Open AMC and read this first: $Message"; exit 0 } # Nobody reads it at sign-in.
+      [Console]::Error.WriteLine($Message)
+      [Console]::Error.WriteLine($Copy)
+      $env:AMC_UPDATE_REVIEW = $Digest
+    }
+  }
   Install-Runtime
   if ($Demo) {
     Stop-Studio $WorkspaceDir
     Start-Studio $DemoDir @("--demo")
     $Url = "http://127.0.0.1:$(Get-StudioPort $DemoDir $env:AMC_HOST_PORT)/w/demo/console/"
+    Start-Process $Url
   } else {
     Stop-Studio $DemoDir
     Start-Studio $WorkspaceDir @()
-    if (-not (Test-Path -LiteralPath (Join-Path $WorkspaceDir ".amc\users.yaml"))) {
-      # The owner account: amc asks for its password here, in this window; nothing else sees it.
-      $UserName = ($env:USERNAME -replace '[^A-Za-z0-9._-]', '')
-      if (-not $UserName) { $UserName = "owner" }
-      Write-Host "Create the owner account you will sign in with ($UserName). AMC asks for its password now."
-      Push-Location -LiteralPath $WorkspaceDir
-      & $AmcBin user init --username $UserName
-      $InitCode = $LASTEXITCODE
-      Pop-Location
-      if ($InitCode -ne 0) { Stop-Launcher "AMC could not create your owner account. Details are above. Start Agent Maturity Compass Studio again to retry." }
-    }
-    $Url = "http://127.0.0.1:$(Get-StudioPort $WorkspaceDir $env:AMC_STUDIO_PORT)/console/"
+    if ($AtLogin) { exit 0 }
+    $Port = Get-StudioPort $WorkspaceDir $env:AMC_STUDIO_PORT
+    $Url = "http://127.0.0.1:$Port/console/"
+    Push-Location -LiteralPath $WorkspaceDir
+    try {
+      if ($Account) {
+        & $AmcBin account
+        if ($LASTEXITCODE -ne 0) { Stop-Launcher "AMC did not make your account. Run & '.\Open AMC.cmd' -Account from this folder to try again." }
+      } else {
+        Open-Chat $Port
+        if ((& node $StartLink state $RuntimeDir) -eq "first") {
+          Write-Host "To make an account and keep your chats, run & '.\Open AMC.cmd' -Account from this folder."
+        }
+      }
+    } finally { Pop-Location }
   }
   Add-StartMenuShortcut
-  Write-Host "The Compass Console is at $Url"
-  Write-Host "AMC keeps running after you close this window. To stop it, run Agent Maturity Compass Studio.cmd -Stop from this folder."
-  Start-Process $Url
+  if (Test-Path -LiteralPath $StartupLink) { Save-Shortcut $StartupLink " -AtLogin" } # Names the folder that was opened last.
+  Write-Host "AMC is at $Url"
+  Write-Host "AMC keeps running after you close this window. To stop it, run & '.\Open AMC.cmd' -Stop from this folder."
 } catch {
   # A plain message, not a PowerShell error record; the .cmd file keeps the window open so it can be read.
   Write-Host ""
   Write-Host "Problem: $($_.Exception.Message)" -ForegroundColor Yellow
+  if ($AtLogin) { exit 0 } # Nobody waits at this window. The log has the problem.
   exit 1
 } finally {
   if ($script:Child -and -not $script:Child.HasExited) { Stop-Tree $script:Child.Id }

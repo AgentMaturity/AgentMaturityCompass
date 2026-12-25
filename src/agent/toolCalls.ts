@@ -41,6 +41,7 @@
  * contiguous slots, so a call that finishes early waits for its predecessors
  * before its row is written. Model order is what the conversation means.
  */
+import type { ToolPicture } from "../tools/toolTypes.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { ToolOutcome } from "../session/sessionTypes.js";
 import type { ToolUseContentBlock } from "../llm/streamChunk.js";
@@ -61,6 +62,8 @@ export interface ToolCallsInput {
   readonly parentToken: string | null;
   /** Where a tool's `additionalContext` goes: the same inbox a human steer uses. */
   readonly acceptContext: (text: string) => void;
+  /** Where a tool's pictures go. Left out while a check is being repaired. */
+  readonly acceptPicture?: ((picture: ToolPicture) => void) | undefined;
   /** The model's calls, in model order. */
   readonly calls: readonly ToolUseContentBlock[];
   /** The driver's turn guards (HP-01, HP-23): may answer a repeated call itself, and counts refusals. */
@@ -71,6 +74,7 @@ export interface ToolCallsInput {
 
 /** What running a step's calls told the loop about the turn. */
 export interface ToolCallsResult {
+  readonly halted?: true;
   /** Every call in the step committed a result that asks the loop to finish the turn (all-of, PXA-23). */
   readonly concluded: boolean;
   /** True when the run stopped because the step was cancelled. */
@@ -181,7 +185,7 @@ export async function runToolCalls(input: ToolCallsInput): Promise<ToolCallsResu
     state.answerUnfinished();
     state.dispose();
   }
-  return { concluded: state.concluded && state.allCommitted, aborted: state.aborted };
+  return { concluded: state.concluded && state.allCommitted, aborted: state.aborted, ...(state.halted ? { halted: true } : {}) };
 }
 
 /** One tool call after the loop has decided how to describe it to the seam. */
@@ -252,6 +256,7 @@ class RunState {
   private readonly onAbort: () => void;
 
   concluded = false;
+  halted = false;
 
   aborted = false;
 
@@ -279,9 +284,9 @@ class RunState {
   /** Walk the calls as exclusive barriers and parallel pools until they are consumed. */
   async run(): Promise<void> {
     let next = 0;
-    while (next < this.input.calls.length && !this.aborted) {
+    while (next < this.input.calls.length && !this.aborted && !this.halted) {
       const first = this.input.calls[next]!;
-      const mode = this.input.tools.executionMode(requestFor(this.input, first));
+      const mode = this.input.tools.stopOnToolFailure ? "exclusive" : this.input.tools.executionMode(requestFor(this.input, first));
       // An exclusive tool is a barrier of size one; parallel tools form a pool
       // that runs until the next call reclassifies itself as exclusive.
       const groupEnd = mode === "parallel" ? this.input.calls.length : next + 1;
@@ -365,7 +370,7 @@ class RunState {
       index,
       (call.unoffered === true ? Promise.resolve(unofferedOutcome(tools, request)) : guard?.answer ? Promise.resolve(guard.answer)
         : this.beforeDispatch(call, request).then(() => tools.execute(request)).then(outcome => {
-          guards?.afterCall(call.name, outcome, tools.actionClassOf?.(call.name) ?? null, guard?.ticket ?? null);
+          guards?.afterCall(call.name, outcome, tools.actionClassOf?.(call.name, request.rawArguments) ?? null, guard?.ticket ?? null);
           return outcome;
         })).then(
         (outcome) => {
@@ -401,6 +406,8 @@ class RunState {
         content: outcome.content
       });
       for (const text of outcome.additionalContext ?? []) this.input.acceptContext(text);
+      for (const picture of outcome.pictures ?? []) this.input.acceptPicture?.(picture);
+      if (this.input.tools.stopOnToolFailure && outcome.outcome !== "OK") this.halted = true;
       // All-of: one concluding tool cannot end the turn over a sibling whose result the model has not yet read.
       this.concluded = (this.committed === 0 || this.concluded) && outcome.concludesTurn === true;
       this.committed += 1;

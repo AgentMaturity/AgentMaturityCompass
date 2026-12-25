@@ -9,9 +9,9 @@
 #   • CI/CD quality gates
 #
 # Usage:
-#   amc eval run                          # auto-discovers amcconfig.yaml
-#   amc eval run --config custom.yaml     # explicit config path
-#   amc eval run --dry-run                # validate without executing
+#   amc config run                        # auto-discovers amcconfig.yaml
+#   amc config run --config custom.yaml   # explicit config path
+#   amc config run --dry-run              # validate without executing
 #   amc config validate                   # check config syntax
 #
 # ═══════════════════════════════════════════════════════════════════════════════

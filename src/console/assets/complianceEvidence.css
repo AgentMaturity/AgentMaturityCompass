@@ -1,0 +1,28 @@
+/* Keep the selected scope legible when a framework name wraps. */
+[data-page="compliance"] #app > .card { min-width: 0; overflow-wrap: anywhere; }
+.checks-form form { display: grid; gap: 14px; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; }
+.checks-form label { display: grid; gap: 7px; min-width: 0; font-weight: 600; }
+.checks-form select { min-width: 0; width: 100%; max-width: 100%; text-overflow: ellipsis; }
+.checks-form select, .checks-form button { min-height: 44px; margin: 0; }
+.checks-form #checkStatus:empty { margin: 0; }
+.check-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.check-heading p, .check-heading h2 { margin: 0; }
+.check-heading strong { display: block; font-size: clamp(1.2rem, 2.8vw, 1.8rem); }
+.check-counts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-block: 16px; font-variant-numeric: tabular-nums; }
+.check-counts span { display: inline-flex; gap: 6px; align-items: baseline; }
+.check-counts strong { font-size: 1.3rem; }
+.check-note { padding: 12px 15px; border-inline-start: 3px solid var(--accent); background: var(--surface-2); }
+.check-row { border-block-start: 1px solid var(--line); padding: 0; margin: 0; }
+.check-row > summary { padding-block: 13px; cursor: pointer; line-height: 1.55; font-weight: 600; }
+.check-result { color: var(--muted); font-size: .9em; font-weight: 500; padding-inline-start: 8px; }
+#complianceEvidence h3 { margin-top: 1.5rem; }
+#complianceEvidence li { margin-block: 6px; }
+#complianceEvidence pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 1120px) {
+  .checks-form form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .checks-form form { grid-template-columns: minmax(0, 1fr); }
+  .check-result { display: block; padding-inline-start: 0; }
+  #complianceEvidence ul { padding-inline-start: 18px; }
+}

@@ -1,13 +1,14 @@
 import { randomBytes } from "node:crypto";
-import { lookup } from "node:dns/promises";
 import { request as httpRequest, type IncomingMessage, type RequestOptions } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { join } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
-import { canonicalHost, decideEgress } from "../enforce/egressAllowlist.js";
+import { canonicalHost, type EgressCheck } from "../enforce/egressAllowlist.js";
 import { getWorkspaceScope } from "../enforce/evidenceEmitter.js";
+import { noWayOut, wayOutFailure } from "../net/networkFailure.js";
+import { checkWayOut, recordUnchecked, wayOut } from "../net/outgoing.js";
 import { checkScopedEgress, EgressBlocked } from "../residency/checkEgress.js";
 import { loadTrustContext, type TrustContext } from "../trust/trustContext.js";
 import type { TimestampAuthority } from "../trust/trustList.js";
@@ -26,7 +27,7 @@ export const TSA_TIMEOUT_MS = 10_000;
 const SHA256_OID = "2.16.840.1.101.3.4.2.1";
 const oidPattern = /^[0-2](\.(0|[1-9][0-9]*))+$/;
 
-export const timeConfigSchema = z.strictObject({
+const timeConfigSchema = z.strictObject({
   tsa: z.array(z.strictObject({
     name: z.string().min(1),
     url: z.url({ protocol: /^https?$/ }),
@@ -71,14 +72,13 @@ export function buildTimestampRequest(digestHex: string, reqPolicy?: string): { 
 /**
  * The address to connect to, decided by decideEgress with the configured host as the only entry: a name must resolve
  * to public addresses only (no DNS rebinding or metadata SSRF through it), and a non-public address is reachable
- * only when the operator wrote that exact IP literal in the URL. The connection goes to the checked address.
+ * only when the operator wrote that exact IP literal in the URL. The connection goes to the checked address, or
+ * through the proxy of the company.
  */
-async function checkedAddress(host: string): Promise<string> {
-  if (isIP(host) !== 0) return host;
-  const addresses = (await lookup(host, { all: true, verbatim: true })).map(entry => entry.address);
-  const decision = addresses.length ? decideEgress(host, addresses, { allowHosts: [host] }) : { allowed: false, reason: `${host} did not resolve` };
-  if (!decision.allowed) throw new Error(`egress refused: ${decision.reason}`);
-  return addresses[0]!;
+async function checkedAddress(host: string, port: string | number): Promise<EgressCheck> {
+  const check = await checkWayOut(host, port, { allowHosts: [host] });
+  if (!check.decision.allowed) throw new Error(`egress refused: ${check.unresolved ? `${host} did not resolve` : check.decision.reason}`);
+  return check;
 }
 
 /**
@@ -96,10 +96,10 @@ export async function postToConfiguredUrl(url: URL, body: Buffer, expect: {
   const { contentType, accept, status: expectedStatus, maxBytes, timeoutMs } = expect;
   if (target.username || target.password) throw new Error("a configured URL must not carry credentials");
   const host = canonicalHost(target.hostname);
-  const address = await checkedAddress(host);
-  const https = target.protocol === "https:";
+  const https = target.protocol === "https:", port = target.port || (https ? 443 : 80);
+  const check = await checkedAddress(host, port), proxied = check.throughProxy === true;
   const options: RequestOptions & { servername?: string } = {
-    host: address, port: target.port || (https ? 443 : 80), method: "POST", path: `${target.pathname}${target.search}`, agent: false, setHost: false,
+    host: proxied ? host : check.addresses[0]!, port, method: "POST", path: `${target.pathname}${target.search}`, ...(proxied ? wayOut(target.protocol, check) : { agent: false }), setHost: false,
     headers: { host: target.host, "content-type": contentType, accept, "content-length": payload.length },
     signal: AbortSignal.timeout(timeoutMs),
     // TLS checks the certificate against the configured name, not the address it resolved to.
@@ -107,6 +107,7 @@ export async function postToConfiguredUrl(url: URL, body: Buffer, expect: {
   };
   return await new Promise<Buffer>((resolve, reject) => {
     checkScopedEgress(scope, "network-tool", capturedUrl, { dataClasses: null, purpose: null, agentId: "system" });
+    recordUnchecked(check, host, port, scope);
     const request = (https ? httpsRequest : httpRequest)(options, (response: IncomingMessage) => {
       const type = (response.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
       const status = response.statusCode ?? 0;
@@ -126,7 +127,10 @@ export async function postToConfiguredUrl(url: URL, body: Buffer, expect: {
       response.on("end", () => resolve(Buffer.concat(chunks)));
       response.on("error", reject);
     });
-    request.on("error", reject);
+    request.on("error", (error) => {
+      if (!proxied) return reject(error);
+      try { wayOutFailure(capturedUrl)(error); } catch (told) { reject(new Error(noWayOut(told) ?? "the proxy did not carry the request")); }
+    });
     request.end(payload);
   });
 }

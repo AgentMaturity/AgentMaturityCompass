@@ -781,3 +781,14 @@ describe("HL-11: a check skipped for an earlier layer does not stop bounded repa
     expect((await verifyAgentRun(f.harness.dir, f.harness.sessionId)).ok).toBe(true);
   });
 });
+
+test("repair also bounds the current OpenAI Chat length field", async () => {
+  const f = fixture();
+  const instance = driver(f, plan(), f.tools, 20, { max_completion_tokens: 256 });
+  instance.followup("Repair the selected public failure.");
+  await instance.whenIdle();
+  f.harness.finish();
+  const summary = readAgentRunSummary(f.harness.dir, f.harness.sessionId, instance.status);
+  expect(summary.endings.map(ending => ending.reason)).toEqual(["complete"]);
+  expect(summary.requests).toBe(4);
+});

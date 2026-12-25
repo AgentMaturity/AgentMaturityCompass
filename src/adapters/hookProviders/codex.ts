@@ -1,3 +1,4 @@
+import { hookPublication, watchBinding, boundConfig, checkBinding, verifyInstalledFile } from "./watchBinding.js";
 /**
  * `amc connect hooks install|status|remove --provider codex` (P2-17), observe mode only.
  *
@@ -8,7 +9,7 @@
  * other providers use. It refuses to touch a `.codex/hooks.json` it did not write. Codex runs a project hook only after
  * the user trusts it (its trusted hash), so nothing is observed until then. Claim: "observed" only.
  */
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { revokeLeaseForCli } from "../../leases/leaseCli.js";
@@ -17,13 +18,13 @@ import { writeFileAtomic } from "../../utils/fs.js";
 import { sha256Hex } from "../../utils/hash.js";
 import type { HookIntegrationStatus, HookMutationResult, InstallHookIntegrationOptions, RemoveHookIntegrationOptions } from "../hookIntegration.js";
 import { verifyManagedLease } from "../managedHookLease.js";
-import { codexLostObservationsPath } from "../codex/codexObserveForwarder.js";
+import { codexLostObservationsPath } from "../codex/codexForward.js";
 import { escapeTerminalControls } from "../../tools/builtin/askUserTool.js";
 import { stableNodePath } from "./nodePath.js";
 import { SESSION_EVENTS } from "../../bridge/sessionObservations.js";
 import {
   addManagedIgnoreBlock, assertAllPathsSafe, fileChange, HOOK_INTEGRATION_ID, HOOK_TOKEN_MODE, HookIntegrationError, hasManagedIgnoreBlock,
-  ignoreBlockHash, leaseManifestFields, loadSignedHookManifest, managedLeaseStatus, obtainHookLease, parseInstallOptions, relativePortable, removeDirIfEmpty, removeInstallationFiles, restore, snapshot, withInstallLock,
+  ignoreBlockHash, leaseManifestFields, loadSignedHookManifest, managedLeaseStatus, obtainHookLease, parseInstallOptions, relativePortable, removeDirIfEmpty, removeInstallationFiles, snapshot, withInstallLock,
   type HookFileChange,
 } from "./installFiles.js";
 
@@ -48,7 +49,7 @@ export const CODEX_HOOK_SOURCE = {
 } as const;
 
 const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
-const codexManifestSchema = z.strictObject({
+const legacyCodexManifest = z.strictObject({
   v: z.literal(1),
   installationId: z.literal(HOOK_INTEGRATION_ID),
   provider: z.literal("codex"),
@@ -65,11 +66,12 @@ const codexManifestSchema = z.strictObject({
   installedTs: z.number().int(),
   updatedTs: z.number().int(),
 });
+const codexManifestSchema = z.discriminatedUnion("v", [legacyCodexManifest, legacyCodexManifest.extend({ v: z.literal(2), binding: watchBinding })]);
 type CodexManifest = z.infer<typeof codexManifestSchema>;
 
 function codexPaths(workspace: string) {
   const base = join(workspace, ".amc", "hooks", "codex");
-  return { config: join(workspace, ".codex", "hooks.json"), ignore: join(workspace, ".gitignore"), token: `${base}.lease`, manifest: `${base}.json`,
+  return { config: boundConfig(workspace, "codex", ".codex/hooks.json"), ignore: join(workspace, ".gitignore"), token: `${base}.lease`, manifest: `${base}.json`,
     signature: `${base}.json.sig`, lock: `${base}.lock` };
 }
 
@@ -92,8 +94,8 @@ const LIMITATIONS = [
 
 /** One shell word for `$SHELL -lc`: single-quoted; a path holding a single quote or a control character is refused. */
 function shellWord(value: string): string {
-  if (/['\u0000-\u001f\u007f]/.test(value)) throw new HookIntegrationError("HOOK_PATH_UNSAFE", `path cannot be quoted for Codex's shell: ${value}`);
-  return `'${value}'`;
+  if (/[\u0000-\u001f\u007f]/.test(value)) throw new HookIntegrationError("HOOK_PATH_UNSAFE", `path cannot be quoted for Codex's shell: ${value}`);
+  return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 /**
@@ -113,7 +115,28 @@ const loadManifest = (workspace: string, paths: ReturnType<typeof codexPaths>): 
 
 const fileSha = (path: string): string | null => (existsSync(path) ? sha256Hex(readFileSync(path)) : null);
 
-/** What the hook noted it could not hand to AMC (codexObserveForwarder.ts): a count, and the latest time and reason. */
+/** What the hook noted it could not hand to AMC (codexForward.ts): a count, and the latest time and reason. */
+export function codexForwardConfig(workspace: string) {
+  const paths = codexPaths(workspace);
+  assertAllPathsSafe(workspace, [paths.token, paths.manifest, paths.signature, paths.ignore]);
+  const manifest = loadManifest(workspace, paths);
+  if (!manifest) throw new Error("Check the signed Codex installation.");
+  if (manifest.v === 2) {
+    checkBinding(workspace, manifest.binding, true);
+    if (paths.config !== join(manifest.binding.programDir, manifest.configPath)) throw new Error("Check the program folder.");
+    verifyInstalledFile(paths.config, manifest.configSha256);
+    if (!hasManagedIgnoreBlock(readFileSync(paths.ignore,"utf8"))) throw new Error("Protect hook files first.");
+  }
+  const token = readFileSync(paths.token, "utf8").trim();
+  if (!token || (statSync(paths.token).mode & 0o777) !== 0o600) throw new Error("Check the Codex pass.");
+  if (manifest.v === 2) {
+    const lease = verifyManagedLease({workspace, tokenPath:paths.token, expectedAgentId:manifest.agentId, mode:"observe"});
+    if (!lease.valid || lease.payload?.leaseId !== manifest.leaseId || token !== readFileSync(paths.token,"utf8").trim())
+      throw new Error("AMC refused the Codex pass.");
+  }
+  return {workspace, agentId:manifest.agentId, bridgeBase:manifest.bridgeBase, token, receiptPublicKeys:[]};
+}
+
 function lostObservations(workspace: string): HookIntegrationStatus["lostObservations"] {
   let lines: string[];
   try { lines = readFileSync(codexLostObservationsPath(workspace), "utf8").split("\n").filter((line) => line.trim().length > 0); }
@@ -139,10 +162,16 @@ export function installCodexHook(options: InstallHookIntegrationOptions, cliPath
   const forwarderPath = join(dirname(cliPath), "adapters", "codex", "codexObserveForwarder.js");
   if (!existsSync(forwarderPath)) throw new HookIntegrationError("HOOK_PATH_UNSAFE", `AMC's Codex forwarder is missing: ${forwarderPath}; build or reinstall AMC`);
   const paths = codexPaths(workspace);
-  assertAllPathsSafe(workspace, Object.values(paths));
+  if (options.review) {
+    checkBinding(workspace, options.review.binding);
+    paths.config = join(options.review.binding.programDir, ".codex", "hooks.json");
+    assertAllPathsSafe(options.review.binding.programDir, [paths.config]);
+  }
+  assertAllPathsSafe(workspace, Object.values(paths).filter(path => path !== paths.config));
 
   const execute = (): HookMutationResult => {
     const existing = loadManifest(workspace, paths);
+    if (existing?.v === 2 && existing.binding.programDir !== options.review?.binding.programDir) throw new Error("Use Connections to change this installation.");
     const configBytes = hooksFile(workspace, forwarderPath);
     const currentSha = fileSha(paths.config);
     if (currentSha !== null && currentSha !== existing?.configSha256) {
@@ -152,6 +181,7 @@ export function installCodexHook(options: InstallHookIntegrationOptions, cliPath
     const ignoreBytes = Buffer.from(addManagedIgnoreBlock(ignoreBefore.bytes?.toString("utf8") ?? null), "utf8");
     const before = { config: snapshot(paths.config), ignore: ignoreBefore, token: snapshot(paths.token), manifest: snapshot(paths.manifest),
       signature: snapshot(paths.signature) };
+    options.previewFiles?.(configBytes, ignoreBytes);
     if (options.dryRun) {
       return result("install", true, false, [
         fileChange(paths.config, false, before.config, configBytes, true), fileChange(paths.ignore, false, ignoreBefore, ignoreBytes, true),
@@ -159,26 +189,30 @@ export function installCodexHook(options: InstallHookIntegrationOptions, cliPath
         fileChange(paths.manifest, false, before.manifest, Buffer.from("planned signed manifest\n"), true),
       ], { leaseId: null, expiresTs: null });
     }
+    options.review?.beforeWrite(configBytes, ignoreBytes);
     const existingLease = verifyManagedLease({ workspace, tokenPath: paths.token, expectedAgentId: agentId, mode });
-    const { token, payload: lease, issued } = obtainHookLease({ workspace, agentId, mode, ttl, rpm, tokenPath: paths.token, existing: existingLease });
+    const { token, payload: lease, issued } = obtainHookLease({ workspace, agentId, mode, ttl, rpm, tokenPath: paths.token, existing: options.review?.rotate ? { ...existingLease, valid: false } : existingLease });
     const now = Date.now();
     const manifest = codexManifestSchema.parse({
-      v: 1, installationId: HOOK_INTEGRATION_ID, provider: "codex", mode, source: CODEX_HOOK_SOURCE, configPath: ".codex/hooks.json",
+      ...(options.review ? { v: 2, binding: options.review.binding } : { v: 1 }), installationId: HOOK_INTEGRATION_ID, provider: "codex", mode, source: CODEX_HOOK_SOURCE, configPath: ".codex/hooks.json",
       configSha256: sha256Hex(configBytes), forwarderPath, createdDirs: existing?.createdDirs ?? (existsSync(dirname(paths.config)) ? [] : [".codex"]),
       ignorePath: ".gitignore", ignoreBlockSha256: ignoreBlockHash(), tokenPath: relativePortable(workspace, paths.token), agentId, bridgeBase,
       leaseId: lease.leaseId, leaseIssuedTs: lease.issuedTs, leaseExpiresTs: lease.expiresTs, installedTs: existing?.installedTs ?? now, updatedTs: now,
     });
     const manifestBytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+    const publication = hookPublication(options.review);
     try {
-      writeFileAtomic(paths.ignore, ignoreBytes, ignoreBefore.existed ? ignoreBefore.mode : 0o644);
-      writeFileAtomic(paths.token, `${token}\n`, HOOK_TOKEN_MODE);
-      mkdirSync(dirname(paths.config), { recursive: true });
-      writeFileAtomic(paths.config, configBytes, 0o644);
-      writeFileAtomic(paths.manifest, manifestBytes, 0o644);
-      signFileWithAuditor(workspace, paths.manifest);
+      publication.write(paths.ignore, () => writeFileAtomic(paths.ignore, ignoreBytes, ignoreBefore.existed ? ignoreBefore.mode : 0o644));
+      publication.write(paths.token, () => writeFileAtomic(paths.token, `${token}\n`, HOOK_TOKEN_MODE));
+      publication.write(paths.config, () => {
+        mkdirSync(dirname(paths.config), { recursive: true });
+        writeFileAtomic(paths.config, configBytes, 0o644);
+      });
+      publication.write(paths.manifest, () => writeFileAtomic(paths.manifest, manifestBytes, 0o644));
+      publication.write(paths.signature, () => { signFileWithAuditor(workspace, paths.manifest, manifestBytes); });
       if (issued && existing && existing.leaseId !== lease.leaseId) revokeLeaseForCli({ workspace, leaseId: existing.leaseId, reason: "AMC Codex hook lease rotated" });
     } catch (error) {
-      for (const key of ["config", "ignore", "token", "manifest", "signature"] as const) restore(paths[key], before[key]);
+      for (const key of ["config", "ignore", "token", "manifest", "signature"] as const) publication.undo(paths[key], before[key]);
       if (issued) {
         try { revokeLeaseForCli({ workspace, leaseId: lease.leaseId, reason: "AMC Codex hook installation rolled back" }); } catch { /* keep the original error */ }
       }
@@ -196,7 +230,7 @@ export function installCodexHook(options: InstallHookIntegrationOptions, cliPath
 export function codexHookStatus(workspaceInput: string): HookIntegrationStatus {
   const workspace = resolve(workspaceInput);
   const paths = codexPaths(workspace);
-  assertAllPathsSafe(workspace, Object.values(paths));
+  assertAllPathsSafe(workspace, Object.values(paths).filter(path => path !== paths.config));
   const files = { config: paths.config, ignore: paths.ignore, token: paths.token, manifest: paths.manifest, signature: paths.signature };
   const base = { provider: "codex" as const, source: CODEX_HOOK_SOURCE, files };
   if (![paths.config, paths.token, paths.manifest, paths.signature].some((path) => existsSync(path))) {
@@ -206,7 +240,9 @@ export function codexHookStatus(workspaceInput: string): HookIntegrationStatus {
   let manifest: CodexManifest | null = null;
   try {
     manifest = loadManifest(workspace, paths);
+    if (manifest?.v === 2) checkBinding(workspace, manifest.binding);
   } catch (error) {
+    manifest = null;
     issues.push(error instanceof Error ? error.message : String(error));
   }
   const configOwned = manifest !== null && fileSha(paths.config) === manifest.configSha256;
@@ -220,7 +256,8 @@ export function codexHookStatus(workspaceInput: string): HookIntegrationStatus {
   const ignoreProtected = hasManagedIgnoreBlock(existsSync(paths.ignore) ? readFileSync(paths.ignore, "utf8") : null);
   if (manifest && !ignoreProtected) issues.push(".amc/hooks/ is not protected by .gitignore");
   const lease = managedLeaseStatus(workspace, paths.token, manifest, issues);
-  const state: HookIntegrationStatus["state"] = !manifest || (!lease.valid && !lease.expired) || !ignoreProtected ? "invalid"
+  const matches = manifest !== null && lease.payload?.leaseId === manifest.leaseId;
+  const state: HookIntegrationStatus["state"] = !matches || (!lease.valid && !lease.expired) || !ignoreProtected ? "invalid"
     : lease.expired ? "expired" : !configOwned || forwarderMissing ? "drifted" : "installed";
   const lost = lostObservations(workspace);
   if (lost) {
@@ -229,7 +266,7 @@ export function codexHookStatus(workspaceInput: string): HookIntegrationStatus {
       + "Those calls ran in Codex but are missing from AMC's records. Check that AMC Studio is running (amc up) and that AMC is up to date.");
   }
   return { ...base, agentId: manifest?.agentId ?? null, mode: manifest ? "observe" : null, state, configOwned, manifestValid: manifest !== null,
-    leaseValid: lease.valid, leaseId: lease.payload?.leaseId ?? manifest?.leaseId ?? null, expiresTs: lease.payload?.expiresTs ?? manifest?.leaseExpiresTs ?? null, issues,
+    leaseValid: matches && lease.valid, leaseId: manifest?.leaseId ?? null, expiresTs: manifest?.leaseExpiresTs ?? null, issues,
     ...(lost ? { lostObservations: lost } : {}) };
 }
 
@@ -237,10 +274,11 @@ export function codexHookStatus(workspaceInput: string): HookIntegrationStatus {
 export function removeCodexHook(options: RemoveHookIntegrationOptions): HookMutationResult {
   const workspace = resolve(options.workspace);
   const paths = codexPaths(workspace);
-  assertAllPathsSafe(workspace, Object.values(paths));
+  assertAllPathsSafe(workspace, Object.values(paths).filter(path => path !== paths.config));
   const dryRun = options.dryRun === true;
   const execute = (): HookMutationResult => {
     const manifest = loadManifest(workspace, paths);
+    if (manifest?.v === 2) throw new Error("Use Connections or --workspace to remove this installation.");
     if (!manifest) return result("remove", dryRun, false, [], { leaseId: null, expiresTs: null });
     if (existsSync(paths.config) && fileSha(paths.config) !== manifest.configSha256) {
       throw new HookIntegrationError("HOOK_OWNERSHIP_CONFLICT", ".codex/hooks.json differs from the signed installation manifest");

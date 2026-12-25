@@ -1,11 +1,21 @@
-import type { Command } from "commander";
+import { Help, type Command } from "commander";
+import { calledByOthers } from "./cli/otherNames.js";
+import { fold, logo, success } from "./cliFormat.js";
+import surface from "./surface.json" with { type: "json" };
 
-export function flattenCommandPaths(program: Command): string[] {
+type SupportTier = keyof typeof surface.commands;
+const tiers = new Map<string, SupportTier>();
+for (const tier of Object.keys(surface.commands) as SupportTier[]) {
+  for (const path of surface.commands[tier]) tiers.set(path, tier);
+}
+
+export function flattenCommandPaths(program: Command, options: { includeInternal?: boolean } = {}): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
 
   const walk = (cmd: Command, prefix: string[]): void => {
     for (const child of cmd.commands) {
+      if (!options.includeInternal && isInternalCommand(child)) continue;
       const next = [...prefix, child.name()];
       const full = next.join(" ");
       if (!seen.has(full)) {
@@ -55,6 +65,8 @@ export function suggestCommandPaths(input: string, commandPaths: string[], limit
   if (!query) {
     return [];
   }
+  const known = calledByOthers(query);
+  if (known !== undefined) return known.slice(0, limit);
 
   const ranked = commandPaths
     .map((path) => {
@@ -112,6 +124,7 @@ export interface CliAliasEntry {
 
 export interface CliCommandInventoryEntry {
   path: string;
+  tier?: SupportTier;
   name: string;
   description: string;
   aliases: string[];
@@ -246,6 +259,7 @@ export function buildCommandInventory(program: Command, options: { includeIntern
       }
       entries.push({
         path: next.join(" "),
+        tier: tiers.get(next.join(" ")),
         name: child.name(),
         description: child.description(),
         aliases: [...aliases],
@@ -292,31 +306,82 @@ export function renderCommandInventoryMarkdown(entries: CliCommandInventoryEntry
 
 /** The short task list `amc --help` and `amc help` print; each row only when its command is registered. */
 const START_ROWS: ReadonlyArray<[path: string, shown: string, description: string]> = [
-  ["", "", "Pick what to do: watch Claude Code or Codex, chat, or open the console"],
-  ["up", "up / amc down", "Start or stop AMC and its console in your browser"],
-  ["login status", "login status", "Show whether Claude Code and Codex are signed in"],
-  ["agent-loop chat", "agent-loop chat", "Chat with a model; every turn is recorded"],
-  ["connect", "connect", "Connect an existing agent"],
-  ["doctor", "doctor", "Check this folder and name each fix"],
-  ["domain pack list", "domain pack list", "List the free Industry Packs (self-reported questionnaires)"],
-  ["user init", "user init", "Create your console account (new workspace only; see amc user add)"]
+  ["", "", "Chat with an AI in this folder."],
+  ["menu", "menu", "Choose what to do from a list."],
+  ["up", "up / amc down", "Start or close AMC."],
+  ["ask", "ask", "Ask one question and get only the answer."],
+  ["agent-loop chat", "agent-loop chat", "Chat with an agent."],
+  ["look", "look", "See what AMC knows about your agent."],
+  ["login status", "login status", "Check helper sign-ins."],
+  ["connect", "connect", "Watch an agent."],
+  ["doctor", "doctor", "Check this folder."],
+  ["domain pack list", "domain pack list", "Find questions by field."],
+  ["user init", "user init", "Set up a first owner."]
 ];
 
 export function renderGroupedHelp(program: Command): string {
   const existing = commandPathSet(program);
-  const rows = START_ROWS.filter(([path]) => path === "" || existing.has(path)).map(([, shown, description]) => formatHelpRow(shown, description));
+  const rows = START_ROWS.filter(([path]) => path === "" || existing.has(path))
+    .map(([, shown, description]) => formatHelpRow(shown, description));
   return [
-    "Agent Maturity Compass",
-    "",
-    "Usage: amc [command] [options]",
-    "",
-    "Start here:",
-    ...rows,
-    "",
-    "More:",
-    "  amc help <command>               Detailed help for any command",
-    "  amc --help --all                 Every command and option"
+    logo(["Agent Maturity Compass", "Chat with an AI or give an agent a job."]),
+    "", "Usage: amc [command] [options]", "", "Start here:", ...rows, "",
+    "More:", "  amc help <command>               Help for one command.",
+    "  amc explain <word>               What a word of AMC means.",
+    "  amc --help --all                 All commands and options."
   ].join("\n");
+}
+
+/** Group help only. The parser and the order of options in commands --json stay intact. */
+export function guideTerminalCommands(program: Command): void {
+  const chat = ["--ai", "--continue", "--effort", "--fast", "--tools", "--only-tools", "--agent", "--provider", "--model"];
+  const guides: Record<string, [string[], string]> = {
+    chat: [chat, "amc chat"],
+    "agent-loop chat": [chat, "amc agent-loop chat --provider stub --tools none"],
+    up: [["--demo", "--no-open"], "amc up"],
+    status: [[], "amc status"],
+    doctor: [["--json"], "amc doctor"],
+    approvals: [[], "amc approvals list --agent default"],
+    "approvals list": [["--agent", "--status"], "amc approvals list --agent default"],
+    sessions: [[], "amc sessions list"],
+    "sessions list": [["--agent", "--limit"], "amc sessions list"],
+    verify: [["--expect-monitor", "--repair", "--json"], "amc verify"],
+    score: [["--tier"], "amc score"],
+    freeze: [[], "amc freeze status"],
+    "freeze status": [["--agent"], "amc freeze status"],
+    "freeze lift": [["--agent", "--incident", "--reason"], "amc freeze status"],
+    connect: [["--agent", "--status"], "amc connect --status"]
+  };
+  const help = new Help();
+  for (const [path, [common, next]] of Object.entries(guides)) {
+    const cmd = path.split(" ").reduce<Command | undefined>((parent, name) =>
+      parent?.commands.find(child => child.name() === name), program);
+    if (!cmd) continue;
+    for (const option of cmd.options) {
+      if (!common.includes(option.long ?? "")) option.helpGroup("For experts");
+    }
+    cmd.configureHelp({
+      minWidthToWrap: 16,
+      commandDescription() { return ""; },
+      formatHelp(command, helper) {
+        return fold(command.description(), "") + "\n\n" + help.formatHelp(command, helper);
+      },
+      visibleOptions(command) {
+        const rank = (flag = "") => {
+          const index = common.indexOf(flag);
+          return index < 0 ? common.length : index;
+        };
+        return help.visibleOptions(command).sort((a, b) => rank(a.long) - rank(b.long));
+      },
+      formatItem(term, termWidth, description, helper) {
+        if (termWidth + 28 > (helper.helpWidth ?? 80)) {
+          return "  " + term + (description ? "\n" + fold(description, "    ") : "");
+        }
+        return help.formatItem.call(helper, term, termWidth, description, helper);
+      }
+    });
+    cmd.addHelpText("after", () => success("\nNext: " + next));
+  }
 }
 
 const HELP_PROFILES = {
@@ -353,9 +418,9 @@ export function renderHelpProfile(program: Command, name: HelpProfileName): stri
   ].join("\n");
 }
 
-export type CompletionShell = "bash" | "zsh" | "fish";
+export type CompletionShell = "zsh" | "bash" | "fish" | "powershell";
 
-export const completionShells: CompletionShell[] = ["bash", "zsh", "fish"];
+export const completionShells: CompletionShell[] = ["zsh", "bash", "fish", "powershell"];
 
 function completionTree(commandPaths: string[]): {
   topLevel: string[];
@@ -401,7 +466,7 @@ function renderBashCompletion(commandPaths: string[]): string {
     "  while IFS= read -r line; do",
     "    [[ -z \"$line\" ]] && continue",
     "    if [[ -n \"$ctx\" ]]; then",
-    "      [[ \"$line\" == \"$ctx\"* ]] || continue",
+    "      [[ \"$line\" == \"$ctx \"* ]] || continue",
     "      next=\"${line#\"$ctx\"}\"",
     "      next=\"${next# }\"",
     "    else",
@@ -438,7 +503,7 @@ function renderZshCompletion(commandPaths: string[]): string {
     "  while IFS= read -r line; do",
     "    [[ -z \"$line\" ]] && continue",
     "    if [[ -n \"$context\" ]]; then",
-    "      [[ \"$line\" == ${context}* ]] || continue",
+    "      [[ \"$line\" == \"$context \"* ]] || continue",
     "      next=\"${line#$context}\"",
     "      next=\"${next# }\"",
     "    else",
@@ -460,11 +525,34 @@ function renderZshCompletion(commandPaths: string[]): string {
 function renderFishCompletion(commandPaths: string[]): string {
   const tree = completionTree(commandPaths);
   const lines: string[] = [];
-  lines.push(`complete -c amc -f -a "${tree.topLevel.join(" ")}"`);
+  // The words before the cursor, without "amc", have to be this command.
+  lines.push("function __amc_at", "  set -l typed (commandline -opc)", "  set -e typed[1]", "  test \"$typed\" = \"$argv\"", "end");
+  lines.push(`complete -c amc -f -n "__amc_at" -a "${tree.topLevel.join(" ")}"`);
   for (const [parent, children] of tree.childrenByParent.entries()) {
-    lines.push(`complete -c amc -f -n "__fish_seen_subcommand_from ${parent}" -a "${children.join(" ")}"`);
+    lines.push(`complete -c amc -f -n "__amc_at ${parent}" -a "${children.join(" ")}"`);
   }
   return lines.join("\n");
+}
+
+function renderPowerShellCompletion(commandPaths: string[]): string {
+  const paths = Array.from(new Set(commandPaths)).filter(Boolean).sort((a, b) => a.localeCompare(b));
+  return [
+    "Register-ArgumentCompleter -Native -CommandName amc -ScriptBlock {",
+    "  param($wordToComplete, $commandAst, $cursorPosition)",
+    "  $typed = @($commandAst.CommandElements | Select-Object -Skip 1 | ForEach-Object { $_.ToString() })",
+    "  if ($wordToComplete -ne '' -and $typed.Count -gt 0) { $typed = @($typed | Select-Object -SkipLast 1) }",
+    "  $before = if ($typed.Count -eq 0) { '' } else { ($typed -join ' ') + ' ' }",
+    "  $commands = @'",
+    ...paths,
+    "'@",
+    "  $commands -split '\\r?\\n' |",
+    "    Where-Object { $_.StartsWith($before) } |",
+    "    ForEach-Object { $_.Substring($before.Length).Split(' ')[0] } |",
+    "    Where-Object { $_ -ne '' -and $_.StartsWith($wordToComplete) } |",
+    "    Sort-Object -Unique |",
+    "    ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }",
+    "}"
+  ].join("\n");
 }
 
 export function generateCompletionScript(shell: CompletionShell, commandPaths: string[]): string {
@@ -473,6 +561,9 @@ export function generateCompletionScript(shell: CompletionShell, commandPaths: s
   }
   if (shell === "zsh") {
     return renderZshCompletion(commandPaths);
+  }
+  if (shell === "powershell") {
+    return renderPowerShellCompletion(commandPaths);
   }
   return renderFishCompletion(commandPaths);
 }
@@ -484,7 +575,7 @@ export function cliDiscoverabilityFooter(): string {
     "  • Run a native task     → amc agent-loop guide",
     "  • Assess evidence       → amc (baseline/assessment)",
     "  • Connect an agent      → amc connect",
-    "  • First-time setup      → amc          (menu) / amc up",
+    "  • First-time setup      → amc          (chat) / amc up",
     "  • Health check          → amc doctor",
     "  • Start services        → amc up",
     "  • Full assessment       → amc          / amc run / amc score",

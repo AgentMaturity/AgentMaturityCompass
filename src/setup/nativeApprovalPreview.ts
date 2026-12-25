@@ -1,3 +1,4 @@
+import { HIDDEN_APPROVAL_CHARACTERS } from "../utils/terminalEscape.js";
 /**
  * What a gated tool call would do, in words a person can check before allowing it: an edit as a unified diff, a shell call
  * as its command and folder, a network call as its host. The chat parent builds it from the arguments the agent run
@@ -5,10 +6,13 @@
  * binds (callMatchesRequest). The model wrote these arguments, so every shown character a terminal would hide, reorder or
  * act on is written as a visible `\uXXXX`, and the preview then counts as incomplete.
  */
+import { AFTER_WEB } from "../enforce/ownChatInput.js";
 import { readShellCommand } from "../enforce/shellCommandJudge.js";
+import { backgroundWords } from "../jobs/backgroundCommand.js";
 import { normalizeArguments } from "../actions/normalizeArguments.js";
 import type { ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import type { ApprovalAskDisplay } from "../approvals/seam/approvalSeamTypes.js";
+import { mcpToolWords } from "../mcp/mcpToolWords.js";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { planLiteralEdits, type LiteralEdit } from "../tools/builtin/fsEditPlan.js";
 import { readBeforeWrite, shownDiff, utf8, writeTarget } from "../tools/builtin/fsWritePrimitives.js";
@@ -19,12 +23,18 @@ export interface ReportedCall {
   readonly toolName: string;
   readonly rawArguments?: string;
   readonly arguments?: Readonly<Record<string, unknown>>;
+  /** See `ApprovalAskDisplay`. */
+  readonly backgroundMs?: number;
+  readonly afterWeb?: true;
 }
 
 /** Past this the run reports no arguments, and the prompt says the call cannot be shown. */
 const MAX_REPORTED_CALL_BYTES = 256 * 1024;
 const MAX_SHOWN_LINES = 120;
 const MAX_LINE_CHARS = 400;
+/** An ordinary long command is shown whole, so that a person can answer. Padding that hides its end is still cut. */
+const MAX_COMMAND_CHARS = 2_000;
+const WRAP = 100;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -44,7 +54,8 @@ export function parseReportedCall(value: unknown): ReportedCall | null {
   if (!isRecord(value) || typeof value.toolName !== "string" || value.toolName.length === 0 || value.toolName.length > 256) return null;
   if (value.rawArguments !== undefined && typeof value.rawArguments !== "string") return null;
   if (value.arguments !== undefined && !isRecord(value.arguments)) return null;
-  return { toolName: value.toolName, ...(value.rawArguments === undefined ? {} : { rawArguments: value.rawArguments }),
+  if (value.backgroundMs !== undefined && (!Number.isSafeInteger(value.backgroundMs) || (value.backgroundMs as number) <= 0)) return null;
+  return { toolName: value.toolName, ...(value.afterWeb === true ? { afterWeb: true as const } : {}), ...(value.backgroundMs === undefined ? {} : { backgroundMs: value.backgroundMs as number }), ...(value.rawArguments === undefined ? {} : { rawArguments: value.rawArguments }),
     ...(value.arguments === undefined ? {} : { arguments: value.arguments as Record<string, unknown> }) };
 }
 
@@ -86,34 +97,28 @@ const text = (value: unknown): string | null => (typeof value === "string" ? val
 /** Whether every argument was shown in full. Any cut line, cut block, escaped character, unreadable change or redacted span clears it. */
 interface Shown { complete: boolean }
 
-/**
- * Terminal controls (C0 but tab and newline, DEL, C1), Unicode format characters (bidi overrides and isolates, zero-width
- * characters), line and paragraph separators, spaces other than U+0020, and characters drawn as nothing.
- */
-const HIDDEN = /[\x00-\x08\x0b-\x1f\x7f-\x9f\p{Cf}\p{Zl}\p{Zp}\p{Zs}\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu;
-
 /** The text with each hidden character written as a visible `\uXXXX`; any such character marks the preview incomplete. */
 function visible(value: string, shown: Shown): string {
-  return value.replace(HIDDEN, (c) => {
+  return value.replace(HIDDEN_APPROVAL_CHARACTERS, (c) => {
     if (c === " ") return c;
     shown.complete = false;
     return `\\u${c.codePointAt(0)!.toString(16).padStart(4, "0")}`;
   });
 }
 
+const flat = (value: string, shown: Shown): string => value.replace(/[\t\n]/g, (c) => { shown.complete = false; return c === "\n" ? "\\n" : "\\t"; });
 /** A value that must fit one line (a key, a folder, a tool name, a path): tab and newline written visibly, length bounded. */
 function field(value: string, shown: Shown): string {
-  const flat = value.replace(/[\t\n]/g, (c) => { shown.complete = false; return c === "\n" ? "\\n" : "\\t"; });
-  return shownLines(flat, shown, 1)[0] ?? "";
+  return shownLines(flat(value, shown), shown, 1)[0] ?? "";
 }
 
-function shownLines(block: string, shown: Shown, max = MAX_SHOWN_LINES): string[] {
+function shownLines(block: string, shown: Shown, max = MAX_SHOWN_LINES, width = MAX_LINE_CHARS): string[] {
   const lines = block.replace(/\n$/, "").split("\n");
   const kept = lines.slice(0, max).map((line) => {
     const safe = visible(line.replace(/\t/g, "    "), shown);
-    if (safe.length <= MAX_LINE_CHARS) return safe;
+    if (safe.length <= width) return safe;
     shown.complete = false;
-    return `${safe.slice(0, MAX_LINE_CHARS)} … (${safe.length - MAX_LINE_CHARS} more characters not shown)`;
+    return `${safe.slice(0, width)} … (${safe.length - width} more characters not shown)`;
   });
   if (lines.length <= max) return kept;
   shown.complete = false;
@@ -129,7 +134,14 @@ function fileChange(workspace: string, path: string, after: (before: string | nu
   const diff = shownDiff(rel, before ?? Buffer.alloc(0), Buffer.from(after(beforeText), "utf8"));
   if (diff.truncated || diff.text.includes("[AMC_REDACTED:") || diff.text.startsWith("Binary files ")) shown.complete = false;
   return [before === null ? `New file: ${field(rel, shown)}` : `Change to: ${field(rel, shown)}`,
-    ...(diff.text.length === 0 ? ["(no line would change)"] : shownLines(diff.text, shown))];
+    ...(diff.text.length === 0 ? [before === null ? "This file will be empty." : "This file already has these words."] : shownLines(diff.text, shown))];
+}
+
+/** A long address on several lines, never cut: it can carry words out of the folder, so a person sees all of it. */
+function wrapped(address: string, shown: Shown): string {
+  const letters = Array.from(flat(address, shown)), lines: string[] = [];
+  for (let at = 0; at < letters.length; at += WRAP) lines.push(letters.slice(at, at + WRAP).join(""));
+  return lines.join("\n");
 }
 
 function hostOf(url: string): string | null {
@@ -173,13 +185,16 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
     const used = ["command", ...(workdir === null && args.workdir !== undefined ? [] : ["workdir"]), ...(said === null ? [] : ["description"])];
     const unread = readShellCommand(command).unread;
     return { title: "Run a shell command", used, lines: [
-      ...shownLines(command, shown, 40).map((line, index) => (index === 0 ? `Command: ${line}` : `         ${line}`)),
+      ...shownLines(command, shown, 40, MAX_COMMAND_CHARS).map((line, index) => (index === 0 ? `Command: ${line}` : `         ${line}`)),
       ...(unread === null ? [] : [`AMC could not read this command (${unread}), so it could not check it against the deny rules.`]),
+      ...(call.afterWeb === undefined ? [] : [AFTER_WEB]),
+      ...(call.backgroundMs === undefined ? [] : [backgroundWords(call.backgroundMs)]),
       ...(workdir === null && args.workdir !== undefined ? [] : [`Folder:  ${workdir === null ? ". (this workspace)" : field(workdir, shown)}`]),
-      ...(said === null ? [] : [`The agent's own description, not checked: ${shownLines(said, shown, 3).join(" ")}`])] };
+      ...(said === null ? [] : [`The AI wrote: ${shownLines(said, shown, 3).join(" ")}`])] };
   }
   const host = call.toolName === "web_fetch" && url !== null ? hostOf(url) : null;
-  if (host !== null) return { title: "Connect to the network", used: ["url"], lines: [`Host:    ${field(host, shown)}`, `Address: ${shownLines(url!, shown, 2).join(" ")}`] };
+  if (host !== null) return { title: "Connect to the network", used: ["url"], lines: [`Host:    ${field(host, shown)}`,
+    ...shownLines(wrapped(url!, shown), shown, 40).map((line, index) => (index === 0 ? `Address: ${line}` : `         ${line}`))] };
   return null;
 }
 
@@ -190,17 +205,18 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
  */
 export function describeReportedCall(workspace: string, call: ReportedCall): { readonly title: string; readonly lines: readonly string[]; readonly complete: boolean } {
   const shown: Shown = { complete: true };
-  const name = field(call.toolName, shown);
+  const name = field(call.toolName, shown), program = mcpToolWords(workspace, call.toolName);
+  const called = program === null ? `Call the tool "${name}"` : `Use ${field(program, shown)}`;
   const args = argumentsOf(call);
-  if (args === null) return { title: `Call the tool "${name}"`, complete: false, lines: ["Its arguments are not a readable list of values, so the tool will refuse the call."] };
+  if (args === null) return { title: called, complete: false, lines: ["Its arguments are not a readable list of values, so the tool will refuse the call."] };
   try {
     const special = summary(workspace, call, args, shown);
-    if (special === null) return { title: `Call the tool "${name}"`, lines: otherArguments(args, shown), complete: shown.complete };
+    if (special === null) return { title: called, lines: otherArguments(args, shown), complete: shown.complete };
     const rest = otherArguments(args, shown, special.used);
     return { title: special.title, lines: [...special.lines, ...(rest.length === 0 ? [] : ["Other arguments:", ...rest.map((line) => `  ${line}`)])], complete: shown.complete };
   } catch (error) {
     const all: Shown = { complete: shown.complete };
     const why = field(error instanceof Error ? error.message : "unknown reason", all);
-    return { title: `Call the tool "${name}"`, lines: [`AMC could not work out the change (${why}). The arguments as given:`, ...otherArguments(args, all)], complete: all.complete };
+    return { title: called, lines: [`AMC could not work out the change (${why}). The arguments as given:`, ...otherArguments(args, all)], complete: all.complete };
   }
 }

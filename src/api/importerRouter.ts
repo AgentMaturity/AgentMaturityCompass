@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { apiError, apiSuccess, bodyJson, pathParam, queryParam } from "./apiHelpers.js";
+import { requestFile } from "./requestFile.js";
 
 export async function handleImporterRoute(
   pathname: string,
@@ -25,11 +26,12 @@ export async function handleImporterRoute(
   if ((pathname === "/api/v1/imports/dry-run" || pathname === "/api/v1/imports/validate" || pathname === "/api/v1/imports") && method === "POST") {
     try {
       const body = await bodyJson<{ inputPath?: string; path?: string; agentId?: string; expectedSemanticDigest?: string; retainOriginals?: boolean }>(req);
-      const inputPath = body.inputPath ?? body.path;
-      if (!inputPath) {
+      const named = body.inputPath ?? body.path;
+      if (!named) {
         apiError(res, 400, "inputPath required");
         return true;
       }
+      const inputPath = requestFile(workspace, named, "content");
       const { runNeutralImport, validateNeutralImport } = await import("../importers/neutralImporter.js");
       if (pathname === "/api/v1/imports/validate") {
         apiSuccess(res, { plan: validateNeutralImport({ workspace, inputPath, agentId: body.agentId }) });

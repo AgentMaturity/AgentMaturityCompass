@@ -1,8 +1,11 @@
 import { randomUUID, sign } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import { z } from "zod";
 import { getSigningKey } from "../crypto/keys.js";
 import { verifySessionCredentialSignature } from "./sessionCredentialSignature.js";
 import { signWithPurposeKey } from "../keys/purposeProviders.js";
+import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { userRoleSchema } from "./userSchema.js";
 
@@ -15,7 +18,11 @@ const sessionPayloadSchema = z.object({
   expiresTs: z.number().int(),
   nonce: z.string().min(8),
   /** A narrowed credential (P1-64 follow-up): verifyTrackedSessionToken refuses it except where a caller accepts this scope. */
-  scope: z.literal("a4_comment").optional(),
+  scope: z.enum(["a4_comment", "user_password", "this_computer"]).optional(),
+  authSource: z.enum(["LOCAL_USER", "WORKSPACE_ROUTER"]).optional(),
+  authentication: z.enum(["operator", "password", "totp", "federated"]).optional(),
+  parentSession: z.object({ id: z.string().regex(/^(?:ses|local)_[a-f0-9]{32}$/), digest: z.string().regex(/^[a-f0-9]{64}$/) }).optional(),
+  ownerGeneration: z.string().regex(/^[a-f0-9]{32}$/).optional(),
   /** The user's passwordChangedTs when the password that minted it was checked; verifyTrackedSessionToken compares it. */
   passwordChangedTs: z.number().int().optional()
 });
@@ -38,6 +45,10 @@ type IssueSessionTokenInput = {
   roles: SessionPayload["roles"];
   ttlMs?: number;
   scope?: SessionPayload["scope"];
+  authSource?: SessionPayload["authSource"];
+  authentication?: SessionPayload["authentication"];
+  ownerGeneration?: string;
+  parentSession?: SessionPayload["parentSession"];
   passwordChangedTs?: number;
 };
 
@@ -51,6 +62,10 @@ function prepareSessionToken(params: IssueSessionTokenInput): { payload: Session
     issuedTs: now,
     expiresTs: now + Math.max(5 * 60_000, params.ttlMs ?? 8 * 60 * 60_000),
     nonce: randomUUID().replace(/-/g, ""),
+    authSource: params.authSource ?? "LOCAL_USER",
+    authentication: params.authentication ?? "operator",
+    ...(params.parentSession ? { parentSession: params.parentSession } : {}),
+    ...(params.ownerGeneration ? { ownerGeneration: params.ownerGeneration } : {}),
     ...(params.scope === undefined ? {} : { scope: params.scope }),
     ...(params.passwordChangedTs === undefined ? {} : { passwordChangedTs: params.passwordChangedTs })
   });
@@ -101,6 +116,21 @@ export function verifySessionToken(params: {
   } catch (error) {
     return { ok: false, payload: null, error: String(error) };
   }
+}
+
+/** An older version of AMC used this name in every folder. Its token still counts, in the folder that made it. */
+export const OLD_SESSION_COOKIE = "amc_session";
+export const SESSION_COOKIE_OF_A_FOLDER = /^amc_session_[0-9a-f]{10}$/;
+
+export function sessionCookie(workspace: string): string {
+  let folder: string;
+  try { folder = realpathSync(workspace); } catch { folder = resolve(workspace); }
+  return `${OLD_SESSION_COOKIE}_${sha256Hex(folder).slice(0, 10)}`;
+}
+
+/** A sign-in that has ended still belongs to the folder that made it. */
+export function ofThisFolder(workspace: string, token: string): boolean {
+  return verifySessionToken({ workspace, token }).payload !== null;
 }
 
 export function parseCookieHeader(rawCookieHeader: string | undefined, name: string): string | null {

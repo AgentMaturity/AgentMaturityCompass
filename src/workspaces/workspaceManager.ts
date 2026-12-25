@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { getWorkspacePaths, initWorkspace } from "../workspace.js";
 import { ensureDir, pathExists } from "../utils/fs.js";
@@ -61,28 +61,30 @@ export class WorkspaceManager {
     return normalizeWorkspaceId(input ?? this.resolution.defaultWorkspaceId);
   }
 
+  private activePath(workspaceId: string): string {
+    const id = this.resolveWorkspaceId(workspaceId);
+    if (!this.resolution.hostMode) return this.resolution.singleWorkspaceDir!;
+    const host = this.resolution.hostDir!;
+    if (getWorkspaceRecord(host, id)?.status !== "ACTIVE") throw new Error(`Workspace not active: ${id}`);
+    return hostWorkspaceDir(realpathSync(host), id);
+  }
+
+  /** Lease inspection must neither use a previously cached status nor provision a missing workspace. */
+  existingWorkspaceDir(workspaceId: string): string {
+    const dir = this.activePath(workspaceId);
+    const actual = realpathSync(dir);
+    if ((this.resolution.hostMode && actual !== dir) || !lstatSync(resolve(actual, ".amc")).isDirectory()) {
+      throw new Error("Workspace is unavailable.");
+    }
+    return actual;
+  }
+
   workspaceDir(workspaceId: string): string {
-    const normalizedId = this.resolveWorkspaceId(workspaceId);
-    if (this.resolution.hostMode) {
-      const hostDir = this.resolution.hostDir!;
-      const record = getWorkspaceRecord(hostDir, normalizedId);
-      if (!record || record.status !== "ACTIVE") {
-        throw new Error(`Workspace not active: ${normalizedId}`);
-      }
-      const target = hostWorkspaceDir(hostDir, normalizedId);
-      const checked = assertWorkspacePathInsideHost(hostDir, target);
-      ensureDir(checked);
-      if (!pathExists(resolve(checked, ".amc"))) {
-        initWorkspace({ workspacePath: checked, trustBoundaryMode: "isolated" });
-      }
-      return checked;
-    }
-    const workspaceDir = this.resolution.singleWorkspaceDir!;
-    ensureDir(workspaceDir);
-    if (!pathExists(resolve(workspaceDir, ".amc"))) {
-      initWorkspace({ workspacePath: workspaceDir, trustBoundaryMode: "isolated" });
-    }
-    return workspaceDir;
+    const target = this.activePath(workspaceId);
+    const dir = this.resolution.hostMode ? assertWorkspacePathInsideHost(this.resolution.hostDir!, target) : target;
+    ensureDir(dir);
+    if (!pathExists(resolve(dir, ".amc"))) initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated", startingRules: true });
+    return dir;
   }
 
   workspaceExists(workspaceId: string): boolean {

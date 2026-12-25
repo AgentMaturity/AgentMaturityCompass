@@ -1,4 +1,7 @@
 import chalk from "chalk";
+import { wantedSites } from "../rules/commandSites.js";
+import { reachedList } from "../sandbox/egress/reachedList.js";
+import { siteOrGroup } from "../sandbox/egress/siteSets.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
@@ -10,8 +13,18 @@ import type { EvidenceEvent } from "../types.js";
 
 const OUTCOMES = new Set(["OK", "ERROR", "DENIED", "CANCELLED", "TOOL_OUTCOME_UNKNOWN"]);
 const MAX_RESULTS = 12;
-const TARGET_KEYS = ["path", "file_path", "command", "cmd", "url", "pattern", "query", "name"];
+const TARGET_KEYS = ["path", "file_path", "command", "cmd", "url", "pattern", "query", "name", "search", "file", "folder"];
 const SIMULATED = "\nsimulated, not executed: ";
+
+/** The call that AMC only simulated, by its signed row, or null. A tool that only reads does its work all the same. What an output says about it never counts. */
+export function simulatedCall(meta: Readonly<Record<string, unknown>>): string | null {
+  return meta.auditType === "TOOL_CALL_ALLOWED" && meta.effectiveMode === "SIMULATE" && meta.actionClass !== "READ_ONLY" && typeof meta.callId === "string" ? meta.callId : null;
+}
+/** Why a call was only simulated: what AMC wrote behind its output. */
+export function simulatedReason(text: string): string {
+  const at = text.lastIndexOf(SIMULATED);
+  return at < 0 ? "" : redactSecrets(text.slice(at + SIMULATED.length), type => `[REDACTED:${type}]`).redacted.trim();
+}
 
 function short(text: string, max: number): string {
   const flat = escapeTerminalControls(text.replace(/\s+/g, " ").trim());
@@ -19,7 +32,7 @@ function short(text: string, max: number): string {
 }
 
 /** A payload's text, or why it is not shown (missing, pruned, or bytes that do not match the signed digest). */
-function readText(workspace: string, event: EvidenceEvent): { text: string } | { problem: string } {
+export function readText(workspace: string, event: EvidenceEvent): { text: string } | { problem: string } {
   const payload = readEventPayload(workspace, event);
   if (payload.status !== "ok") return { problem: `recorded output ${payload.status}` };
   if (sha256Hex(payload.bytes) !== event.payload_sha256) return { problem: "recorded output failed its digest check, so it is not shown" };
@@ -30,17 +43,22 @@ function payloadText(workspace: string, event: EvidenceEvent): string | null {
   return "text" in read ? read.text : null;
 }
 
-/** The one argument a person recognises a call by (its path, command or URL), from the recorded call. */
-function callTarget(workspace: string, event: EvidenceEvent | undefined): string {
-  if (event === undefined) return "";
-  const text = payloadText(workspace, event);
-  if (text === null) return "";
+/** The arguments of a recorded call; empty when they cannot be read. */
+export function callArguments(workspace: string, event: EvidenceEvent | undefined): Record<string, unknown> {
+  const text = event === undefined ? null : payloadText(workspace, event);
+  if (text === null) return {};
   try {
-    const parsed = JSON.parse(text) as Record<string, unknown>;
-    const args = parsed !== null && typeof parsed.arguments === "object" && parsed.arguments !== null ? parsed.arguments as Record<string, unknown> : parsed;
-    const key = TARGET_KEYS.find(name => typeof args[name] === "string");
-    return key === undefined ? "" : short(String(args[key]), 60);
-  } catch { return ""; }
+    const parsed = JSON.parse(text) as Record<string, unknown> | null;
+    if (parsed === null || typeof parsed !== "object") return {};
+    return typeof parsed.arguments === "object" && parsed.arguments !== null ? parsed.arguments as Record<string, unknown> : parsed;
+  } catch { return {}; }
+}
+
+/** The one argument a person recognises a call by (its path, command or URL), from the recorded call. Of a search, the words. */
+export function callTarget(workspace: string, event: EvidenceEvent | undefined, max = 60): string {
+  const args = callArguments(workspace, event);
+  const key = typeof args.pattern === "string" ? "pattern" : TARGET_KEYS.find(name => typeof args[name] === "string");
+  return key === undefined ? "" : short(redactSecrets(String(args[key]), type => `[REDACTED:${type}]`).redacted, max);
 }
 
 /** First non-empty line of a result, and how many more lines it had. */
@@ -52,11 +70,19 @@ function firstLine(text: string): string {
   return `${short(lines[0]!, 100)}${lines.length > 1 ? chalk.dim(` (+${lines.length - 1} more line${lines.length === 2 ? "" : "s"})`) : ""}`;
 }
 
+/** A command of this turn wanted a web site that is closed: which one, from the signed rows, and what the owner types to open it. */
+function closedSites(workspace: string, sessionId: string, turn: readonly EvidenceEvent[]): string[] {
+  const stopped = turn.some(({ event_type: type, meta_json: meta }) => { if (type !== "audit") return false; const about = JSON.parse(meta) as Record<string, unknown>; return about.auditType === "NATIVE_SHELL_EGRESS" && about.decision === "deny"; });
+  const names = stopped ? wantedSites(workspace, reachedList(workspace, { sessionId }).sites) : [];
+  return names.length === 0 ? [] : [`A command could not reach ${escapeTerminalControls(names.join(", "))}.`,
+    chalk.dim(`To let commands reach it, an owner types this in another terminal in this folder: amc sandbox sites add ${escapeTerminalControls([...new Set(names.map(siteOrGroup))].join(" "))}`)];
+}
+
 /**
  * One line per tool call of the session's latest turn: what was called, on what, and its recorded result or failure.
- * Read-only: the reader takes no writer. A tool outcome never establishes task completion.
+ * `shown` names the calls that the person saw already, while the AI worked. Read-only: the reader takes no writer. A tool outcome never establishes task completion.
  */
-export function renderNativeInteractiveToolResults(workspace: string, sessionId: string): string[] {
+export function renderNativeInteractiveToolResults(workspace: string, sessionId: string, shown: ReadonlySet<string> = new Set()): string[] {
   try {
     // Authenticate metadata before trusting tool identity, outcome or payload paths.
     const events = loadSessionEventHistory({ workspace, sessionId }).events;
@@ -64,13 +90,14 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
     for (const event of events) if (event.event_type === "turn/start") turn = extractEnvelope(event.meta_json)?.turn ?? null;
     if (turn === null) return [];
     const current = events.filter(event => extractEnvelope(event.meta_json)?.turn === turn);
-    const calls = new Map<string, { name: string; event: EvidenceEvent }>();
+    const calls = new Map<string, { name: string; event: EvidenceEvent }>(), simulated = new Set<string>();
     for (const event of current) {
+      if (event.event_type === "audit") { const id = simulatedCall(JSON.parse(event.meta_json) as Record<string, unknown>); if (id !== null) simulated.add(id); }
       if (event.event_type !== "tool/call") continue;
       const meta = JSON.parse(event.meta_json) as { toolCallId?: unknown; toolName?: unknown };
       if (typeof meta.toolCallId === "string" && typeof meta.toolName === "string") calls.set(meta.toolCallId, { name: meta.toolName, event });
     }
-    const results = current.filter(event => event.event_type === "tool/result");
+    const results = current.filter(event => event.event_type === "tool/result" && !shown.has(String((JSON.parse(event.meta_json) as { toolCallId?: unknown }).toolCallId)));
     const lines = results.slice(-MAX_RESULTS).map(event => {
       const meta = JSON.parse(event.meta_json) as { toolCallId?: unknown; outcome?: unknown; exitCode?: unknown; timedOut?: unknown };
       const call = typeof meta.toolCallId === "string" ? calls.get(meta.toolCallId) : undefined;
@@ -84,14 +111,15 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
         : ` (preview only; full output: session.spill_read ${escapeTerminalControls(spillRef.locator)})`);
       if ("problem" in read) return `  ${chalk.yellow("?")} ${head} · ${outcome === "OK" ? "ok" : outcome} · ${read.problem}`;
       const text = read.text;
-      const simulated = text.indexOf(SIMULATED);
-      if (outcome === "OK" && simulated >= 0) return `  ${chalk.yellow("○")} ${head} · simulated, not run: ${short(text.slice(simulated + SIMULATED.length), 240)}`;
+      if (outcome === "OK" && simulated.has(String(meta.toolCallId))) return `  ${chalk.yellow("○")} ${head} · simulated, not run: ${short(simulatedReason(text), 240)}`;
       if (outcome === "OK") return `  ${chalk.green("✓")} ${head} · ${exit}${firstLine(text)}${spill}`;
       // A refusal is shown whole (UX-03): its reason, a hook's own words included, is what a person acts on.
-      if (outcome === "DENIED") return `  ${chalk.red("✗")} ${head} · denied: ${short(redactSecrets(text.replace(/^\[amc\] /, ""), (type) => `[REDACTED:${type}]`).redacted, 2000)}`;
+      if (outcome === "DENIED") return `  ${chalk.red("✗")} ${head} · denied: ${short(redactSecrets(text.replace(/^\[amc\] /, ""), (type) => `[REDACTED:${type}]`).redacted, 2000)}${
+        /^\[amc\] guard denied: daily tool budget exhausted for /.test(text) ? ". amc budgets status shows the numbers for a day. An owner can change them." : ""}`;
       const word = outcome === "CANCELLED" ? "cancelled" : outcome === "ERROR" ? "failed" : "outcome unknown";
       return `  ${chalk.red("✗")} ${head} · ${word}: ${exit}${firstLine(text)}${spill}`;
     });
+    lines.push(...closedSites(workspace, sessionId, current));
     if (results.length > MAX_RESULTS) lines.unshift(chalk.dim(`  (${results.length - MAX_RESULTS} earlier tool calls in this turn not shown; /inspect lists them)`));
     return lines;
   } catch (error) {

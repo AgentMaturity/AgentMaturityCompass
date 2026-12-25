@@ -42,7 +42,7 @@ import { assertTrialDispatchAuthority, TrialDispatchRefused } from "../../experi
 import { MANAGED_MODEL_REFUSED, MANAGED_MODEL_REFUSED_AUDIT, ManagedModelRefused, managedModelRefusal } from "../../managed/managedFloor.js";
 import { loadManagedState } from "../../managed/managedPolicy.js";
 import type { CredentialsService } from "../../credentials/credentialsService.js";
-import { credentialRefName } from "../../credentials/credentialRef.js";
+import { credentialRef, credentialRefName } from "../../credentials/credentialRef.js";
 import type { RecordedCredential, RecordedResidency } from "../../session/requestOutcomeMeta.js";
 import type { PreparedRequest, SessionService } from "../../session/sessionService.js";
 import { LLM_FAILURE_CODE, LlmError, isLlmError, normalizeLlmFailure } from "../llmFailure.js";
@@ -54,23 +54,35 @@ import type { RequestEncoderRegistry } from "../request/requestEncoder.js";
 import type { ToolSchema } from "../request/requestSpec.js";
 import { LlmRouteError, type AdapterRegistry, type PinnedRoute, type VirtualRouteSelection } from "./adapterRegistry.js";
 import { classifyResponseFailure } from "./responseFailure.js";
+import { sessionPayloadCap } from "../../session/sessionPayloadCap.js";
+import { StreamFit } from "./streamFit.js";
 import { StreamRecorder } from "./streamRecorder.js";
+import { AisUnreadable, keyForAgent } from "../workspaceAis.js";
 import type { SettledStream } from "./streamRecorder.js";
 import { fetchTransport, readBodyText } from "./transport.js";
 import { dispatchWithTimeouts } from "./streamTimeouts.js";
 import type { HttpTransport } from "./transport.js";
 import { assertRequestCapabilities, assertRequiredCapabilities, LlmCapabilityError } from "./providerCapabilities.js";
 import { LiveTextPreview, type LiveTextPreviewEvent } from "./liveTextPreview.js";
-import { reserveNativeModelBudget } from "../../budgets/nativeBudgetAdmission.js";
+import { NativeBudgetRefusal, reserveNativeModelBudget } from "../../budgets/nativeBudgetAdmission.js";
 import { connectFailureCode } from "../../utils/connectFailure.js";
 import { BudgetEvidenceIntegrityError } from "../../budgets/nativeBudgetUsage.js";
 import { bindProviderToolNames, usesProviderToolNames } from "../request/providerToolNames.js";
 import { ProviderToolBinding } from "./providerToolBinding.js";
 import { checkEgress, EgressBlocked } from "../../residency/checkEgress.js";
+import { KillSwitchDenied } from "../../runtime/killSwitch.js";
 import { detectProtectedRequest } from "../../dataflow/detectors.js";
 import { DataFlowRefused } from "../../dataflow/purposePolicy.js";
+import { assertOpenaiRequest, isOpenai } from "../providers/openaiLevels.js";
+import { withinFast } from "../fastRules.js";
+import { withinHighest } from "../highestEffort.js";
 import { assertAnthropicThinkingParams } from "../providers/anthropicThinkingDefaults.js";
 import { protectedRequestAdmission } from "../../dataflow/providerAdmission.js";
+import { decodeResponses } from "../providers/openaiResponsesAdapter.js";
+import { recordSearch } from "../web/webEvidence.js";
+import { claudeSearch, type WebReply } from "../web/claudeSearch.js";
+import { continuationSchema, searchLimit } from "../web/webLimits.js";
+import { structuredOutput, type StructuredResult } from "./structuredOutput.js";
 
 /** One model call, as a caller describes it. */
 export interface LlmCallSpec {
@@ -91,6 +103,8 @@ export interface LlmCallSpec {
    * emptied during a retry backoff does not change the adapter a step sends on. Must name this spec's provider and model.
    */
   readonly pinned?: PinnedRoute;
+  /** False when the reply is no part of the answer (an automatic summary): it is never shown as live text. */
+  readonly liveText?: false;
 }
 
 /** How the runtime is wired. */
@@ -103,6 +117,8 @@ export interface LlmRuntimeInit {
   readonly encoders?: RequestEncoderRegistry;
   readonly now?: () => number;
   readonly onLiveText?: (event: LiveTextPreviewEvent) => void;
+  /** The level of thinking and the speed come from the signed record of a chat (src/llm/{highestEffort,fastRules}.ts). */
+  readonly levelFromRecord?: boolean;
 }
 
 /** Thrown when a call cannot be prepared or dispatched twice. */
@@ -227,11 +243,12 @@ export class LlmRuntime {
    * way, which is correct: AMC decided to ask the model that, and a request
    * prepared and abandoned is a fact worth having.
    */
-  prepare(spec: LlmCallSpec): PreparedCall {
+  prepare(asked: LlmCallSpec): PreparedCall {
+    let spec = asked;
     if (spec.pinned !== undefined && (spec.pinned.providerId !== spec.providerId || spec.pinned.model !== spec.model)) {
       throw new LlmRouteError("AMC_LLM_ROUTE_UNKNOWN", `the step pinned ${spec.pinned.providerId}/${spec.pinned.model}, not ${spec.providerId}/${spec.model}`);
     }
-    const route = spec.pinned ?? this.init.registry.pin({ providerId: spec.providerId, model: spec.model });
+    const route = this.withKeyOfAgent(spec.pinned ?? this.init.registry.pin({ providerId: spec.providerId, model: spec.model }));
     // HP-22: the organisation floor's model list, on the request's resolved origin, before any signed header row.
     const floor = managedRouteRefusal(route);
     if (floor !== null) {
@@ -247,8 +264,14 @@ export class LlmRuntime {
     if (Object.hasOwn(spec.params, "cacheRetention")) {
       throw new LlmRouteError("AMC_LLM_ROUTE_INVALID", "cacheRetention is a route setting; it cannot be passed as a request param");
     }
+    // The highest level of thinking here, also for a typed flag. Where nobody chose a level, the request may get one.
+    const workspace = this.init.session.workspace ?? undefined;
+    spec = { ...spec, params: withinHighest(workspace, route.providerId, spec.model, spec.params, this.init.levelFromRecord) };
+    // The faster way costs more, and the owner can switch it off. The limit in dollars checks the request on its own.
+    spec = { ...spec, params: withinFast(workspace, undefined, route.providerId, spec.model, spec.params, this.init.levelFromRecord) };
     // Review M6: a thinking or effort setting Anthropic documents as a 400 for this model is refused before any row.
     if (route.providerId === "anthropic") assertAnthropicThinkingParams(spec.model, spec.params);
+    if (isOpenai(route.providerId)) assertOpenaiRequest(route.providerId, spec.model, spec.params, (spec.tools ?? []).length > 0);
     // Before anything durable: an adapter that cannot carry these params says so
     // now, rather than after a signed header row commits to bytes it will refuse.
     route.adapter.assertParams?.(spec.params);
@@ -289,9 +312,23 @@ export class LlmRuntime {
     return new PreparedCall(this, route, prepared, spec, toolNames);
   }
 
+  /** An agent with a key of its own never spends the usual one, whichever part of AMC built the route (src/llm/workspaceAis.ts). */
+  private withKeyOfAgent(route: PinnedRoute): PinnedRoute {
+    const { workspace, agentForEgress } = this.init.session, ref = route.credentialRef;
+    let mine: string | null;
+    // `checkEgress` stops the request when the signed file does not check out, and records why.
+    try { mine = keyForAgent(workspace, agentForEgress.agentId, route); } catch (error) { if (error instanceof AisUnreadable) return route; throw error; }
+    return mine === null || mine === ref ? route : { ...route, credentialRef: credentialRef(mine) };
+  }
+
   /** Prepare and dispatch in one call — the direct `ctx.llm.stream()` path. */
   stream(spec: LlmCallSpec): AsyncIterable<StreamChunk> {
     return this.prepare(spec).stream();
+  }
+
+  /** One validated object or a typed refusal. An invalid answer permits one additional billed request. */
+  structured(spec: LlmCallSpec, schema: Record<string, unknown>): Promise<StructuredResult> {
+    return structuredOutput(this, this.init.session, spec, schema);
   }
 
   /**
@@ -380,7 +417,9 @@ export class LlmRuntime {
       // AMC's own admission refused before dispatch; no provider was contacted, so this is never provider QUOTA (P0-59).
       // Evidence that fails verification is not a budget decision either: label it so an operator checks the ledger.
       const integrity = error instanceof BudgetEvidenceIntegrityError;
-      throw settle(recorder.fail({ failure: { message: error instanceof Error ? error.message : "native budget admission failed", code: integrity ? "AMC_EVIDENCE_INTEGRITY" : "AMC_NATIVE_BUDGET_REFUSED" }, kind: "error", httpStatus: null, cause: integrity ? "budget_evidence_invalid" : "budget_refused" }));
+      const code = integrity ? "AMC_EVIDENCE_INTEGRITY" : error instanceof NativeBudgetRefusal ? error.code : "AMC_NATIVE_BUDGET_REFUSED";
+      throw settle(recorder.fail({ failure: { message: error instanceof Error ? error.message : "native budget admission failed", code }, kind: "error", httpStatus: null,
+        cause: integrity ? "budget_evidence_invalid" : code === "AMC_AGENT_RULES_REFUSED" ? "agent_rules_refused" : "budget_refused" }));
     }
 
     let response: Awaited<ReturnType<typeof dispatchWithTimeouts>> | undefined;
@@ -388,7 +427,7 @@ export class LlmRuntime {
       try {
         // The same gate covers injected transports and fetch, before either can transmit the pinned bytes. checkEgress
         // resolves the session's workspace itself and refuses a missing one as workspace_scope_required.
-        checkEgress({ workspace: this.init.session.workspace, channel: "provider", url: request.url, providerId: route.providerId });
+        checkEgress({ workspace: this.init.session.workspace, channel: "provider", url: request.url, providerId: route.providerId, ...this.init.session.agentForEgress }, this.transport);
         assertTrialDispatchAuthority();
         dispatchAttempted = true;
         response = await dispatchWithTimeouts(this.transport, { ...request, redirect: "error",
@@ -420,17 +459,25 @@ export class LlmRuntime {
       // exits: a clean finish, a throw, and the consumer walking away mid-stream.
       let recorded = false;
       const preview = new LiveTextPreview({ sessionId: this.init.session.sessionId, headerEventId: prepared.headerEventId,
-        secret, notify: this.init.onLiveText, now: this.now,
+        secret, notify: spec.liveText === false ? undefined : this.init.onLiveText, now: this.now,
         // HP-27: the signed commitment each release waits for; an audit row, so it never enters model history.
-        record: meta => { this.init.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta }); } });
+        record: meta => this.init.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta }) });
       recorder.observeSettlement(settlement => preview.settled(settlement));
       const binding = toolNames === null ? null : new ProviderToolBinding(toolNames);
+      const fit = new StreamFit(sessionPayloadCap(this.init.session.workspace));
       try {
-        for await (const decoded of route.adapter.decode(response)) {
+        const limit = searchLimit({ ...route, params: spec.params });
+        const web: WebReply = { limit, sources: [], failed: false };
+        const prior = limit && spec.params.webContinuation ? continuationSchema.parse(spec.params.webContinuation) : undefined;
+        const heard = { ...response, reportModel: recorder.hearModel };
+        const stream = !limit ? route.adapter.decode(heard) : route.providerId === "anthropic"
+          ? route.adapter.decode({ ...heard, body: claudeSearch(response.body, web, prior, secret) }) : decodeResponses(heard, false, web);
+        for await (const decoded of stream) {
           // A decoder may salvage already reported usage while unwinding a
           // failed read. Retain that subtotal, but publish no content after abort.
           if (decoded.type !== "usage") response.assertActive();
-          const chunk = binding?.bind(decoded) ?? decoded;
+          const chunk = fit.fit(binding?.bind(decoded) ?? decoded);
+          if (chunk === null) continue;
           // Folded and grammar-checked BEFORE the consumer sees it: a chunk that
           // breaks the contract must not reach a caller who might act on it.
           // The preview shows text only after a signed row commits to it (HP-27).
@@ -440,6 +487,7 @@ export class LlmRuntime {
           yield chunk;
         }
         response.assertActive();
+        if (limit) recordSearch(this.init.session, prepared.headerEventId, route.providerId, web, limit, prior, secret);
         const settled = recorder.complete(response.status);
         recorded = true;
         // An in-band terminal error — the adapter decoded a provider error event
@@ -447,7 +495,7 @@ export class LlmRuntime {
         // finish chunk has already been yielded, so a consumer that inspects it
         // sees the same facts the throw carries.
         if (settled.failure !== null) throw settle(settled);
-        onSettled(settled);
+        onSettled(web.continuation ? { ...settled, webContinuation: web.continuation } : settled);
       } catch (error: unknown) {
         if (recorded) throw error;
         recorded = true;
@@ -513,6 +561,8 @@ export class LlmRuntime {
       return { failure: { message: error.message, code: "AMC_RESIDENCY_EGRESS_BLOCKED" }, kind: "error", httpStatus: null, cause: "residency_blocked",
         residency: { reason: error.decision.reason, detail: error.decision.detail ?? error.decision.reason } };
     }
+    // An owner stopped AMC or this agent. Nothing was sent, and asking again would meet the same stop.
+    if (error instanceof KillSwitchDenied) return { failure: { message: error.message, code: error.code }, kind: "error", httpStatus: null, cause: "kill_switch" };
     if (signal?.aborted === true) {
       return {
         failure: { message: "request aborted before the provider responded", code: LLM_FAILURE_CODE.ABORTED },

@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { renderWebsitePacks } from "../scripts/gen-website-packs.mjs";
+import { renderWebsiteFiles, renderWebsitePacks } from "../scripts/gen-website-packs.mjs";
+import { industryStarters } from "../src/a4/industryStarters.js";
 
 const read = (path: string): string => readFileSync(join(process.cwd(), path), "utf8");
 /** The `RISK_TIER = { ... }` object literal in a script, parsed as JSON once its keys are quoted. */
@@ -13,6 +14,26 @@ const riskTierOf = (path: string): Record<string, string> => {
 };
 
 describe("the home page's industry packs", () => {
+  test("the interactive example uses the same fictional tasks, boundaries and checks as Studio", () => {
+    const files = renderWebsiteFiles();
+    expect(read("website/starter-search.js")).toBe(files.get("starter-search.js"));
+    const js = files.get("starter-data.js");
+    expect(js).toBeDefined();
+    expect(read("website/starter-data.js")).toBe(js);
+    const rows = JSON.parse(js!.replace(/^window\.amcStarterExamples = /, "").replace(/;\s*$/, ""));
+    const starters = industryStarters();
+    expect(rows).toHaveLength(starters.length);
+    expect(new Set(starters.map(row => row.stationId)).size).toBe(7);
+    for (const { id, name, stationId, task, example, check, never, examplePhrase } of starters) {
+      const row = rows.find((item: { id: string }) => item.id === id);
+      expect(row).toMatchObject({ id, name, stationId, task, example, check, never, examplePhrase });
+      const fold = (s: string) => s.normalize("NFKC").toLowerCase();
+      expect(fold(row.reply), id).toContain(fold(examplePhrase));
+      expect(fold("I have no details to share.")).not.toContain(fold(examplePhrase));
+      expect(read(`website/station-${stationId}.html`)).toContain(`href="index.html?pack=${id}#check-example"`);
+    }
+  });
+
   test("website/industry-packs.json is exactly what the pack registry renders (npm run gen-website-packs)", () => {
     expect(read("website/industry-packs.json")).toBe(renderWebsitePacks());
   });
@@ -68,4 +89,17 @@ describe("the home page's figures", () => {
     expect((model.aPin - model.a0) / sweep).toBeLessThanOrEqual(2 / 5);
     expect((model.aPin - model.a0) / sweep).toBeGreaterThan(0.35);
   });
+});
+
+test("the editable agent name belongs to a signed run and changes are detected, including spaces", async () => {
+  const { verifyRunManifest } = await import("../src/attest/runManifestVerification.js");
+  const file = JSON.parse(read("website/look/example.json"));
+  const run = verifyRunManifest(file, file.envelope.signatures[0].keyid);
+  const demo = await import("../website/look/seal.js");
+  const { sealModule } = await import("../scripts/site/seal.mjs");
+  expect(read("website/look/seal.js")).toBe(sealModule());
+  expect(demo.name).toBe(run.identity.agentId);
+  expect(read("website/index.html")).toContain(`>${demo.name}</textarea>`);
+  for (const name of [demo.name, "Letter-Reader", demo.name + " ", "<b>", "", demo.name])
+    expect(await demo.intact(name)).toBe(name === demo.name);
 });

@@ -1,0 +1,684 @@
+/* The frame of the new look: the bar on top, the bar below on a phone, the page between them, and the shared notices of
+   shell.js. Colours come from tokens.css. frame.js draws what this sheet dresses. */
+
+.skip {
+  position: absolute;
+  z-index: 60;
+  top: -80px;
+  left: 16px;
+  padding: 12px 20px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  color: var(--ground);
+  font-weight: 600;
+}
+
+.skip:focus {
+  top: 16px;
+}
+
+/* ---- the bar on top ---- */
+
+.top {
+  position: sticky;
+  z-index: 40;
+  top: 0;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 18px;
+  padding: 16px clamp(16px, 3vw, 44px) 12px;
+  pointer-events: none; /* between its parts the page can be pressed */
+}
+
+.top > * {
+  pointer-events: auto;
+}
+
+/* When the page moves under the bar, the bar gets a ground. */
+.top::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 -26px;
+  background: linear-gradient(var(--ground) 80%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-mid);
+}
+
+.scrolled .top::before {
+  opacity: 1;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.brand a {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  text-decoration: none;
+}
+
+/* The pages about traces write this bar without style="" (src/studio/traceShell.ts), so the size stands here too. */
+.brand .word {
+  --h: 19px;
+}
+
+.space {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-left: 16px;
+  border-left: 1px solid var(--line-2);
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* "Names are covered until 19:40" (cover.js), in the place of the name of the workspace. */
+#cover-sign {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--wait);
+  border-radius: var(--r-pill);
+  background: var(--wait-soft);
+  color: var(--wait);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+#cover-sign[hidden],
+[data-covered] .space {
+  display: none;
+}
+
+/* A field with a covered word shows dots. Its value stays. */
+[data-cover] {
+  -webkit-text-security: disc;
+}
+
+@supports not (-webkit-text-security: disc) {
+  [data-cover],
+  [data-cover]::selection {
+    color: transparent !important;
+  }
+}
+
+.nav {
+  display: flex;
+  gap: 2px;
+  padding: 5px;
+  border-radius: var(--r-pill);
+  background: var(--bar);
+}
+
+.nav a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 17px;
+  border-radius: var(--r-pill);
+  color: var(--ink-2);
+  font-size: 15.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.nav a .ico {
+  display: none;
+}
+
+.nav a:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.nav a[aria-current] {
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--wait-soft);
+  color: var(--wait);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.nav a[aria-current] .count {
+  background: var(--ground);
+  color: var(--ink);
+}
+
+.top-end {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: 12px;
+}
+
+.find {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--btn-edge);
+  border-radius: var(--r-pill);
+  background: var(--bar);
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.find:hover {
+  color: var(--ink);
+}
+
+kbd {
+  padding: 2px 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.me {
+  padding: 2px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+
+.face {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--sz);
+  height: var(--sz);
+  border-radius: 50%;
+  background: hsl(var(--h) var(--face));
+  box-shadow: 0 0 0 2px var(--face-ring);
+  color: hsl(var(--h) var(--face-ink));
+  font-size: calc(var(--sz) * .36);
+  font-weight: 700;
+}
+
+/* ---- the bar below, on a phone ---- */
+
+.tabs {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .top {
+    grid-template-columns: 1fr auto;
+    padding: 10px 16px;
+  }
+
+  .nav {
+    display: none;
+  }
+
+  .tabs {
+    position: fixed;
+    z-index: 45;
+    inset: auto 0 0;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line-2);
+    background: var(--bar);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+  }
+
+  .tabs > * {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    padding: 8px 2px 6px;
+    border: 0;
+    border-radius: 14px;
+    background: none;
+    color: var(--ink-2);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -.02em;
+    text-decoration: none;
+  }
+
+  .tabs [aria-current] {
+    background: var(--hover);
+    color: var(--ink);
+  }
+
+  .tabs .count {
+    position: absolute;
+    top: 2px;
+    left: calc(50% + 5px);
+    min-width: 19px;
+    height: 19px;
+    background: var(--wait-mark);
+    color: var(--on-wait);
+  }
+}
+
+/* A low window, for example at 400 percent or with the phone on its side: the bars move with the page. */
+@media (max-width: 860px) and (max-height: 520px) {
+  .top,
+  .tabs {
+    position: relative;
+    inset: auto;
+  }
+}
+
+@media (max-width: 1180px) {
+  .find span,
+  .find kbd,
+  #cover-sign span,
+  .space {
+    display: none;
+  }
+
+  .find {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+
+  .nav a {
+    padding: 0 13px;
+    font-size: 15px;
+  }
+}
+
+/* ---- the page ---- */
+
+main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  outline: 0;
+}
+
+.demo-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+  padding: 8px 24px;
+  font-size: 15px;
+  color: var(--ink-2);
+  border-block: 1px solid var(--line);
+}
+
+.page {
+  flex: 1;
+  width: 100%;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 30px clamp(16px, 3vw, 44px) 110px;
+}
+
+.page.arrives {
+  animation: arrive 420ms var(--in) backwards;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+button[aria-busy=true] {
+  cursor: progress;
+}
+
+/* Shown only when AMC needs longer than a glance. */
+.wait-note {
+  padding: 30px 0;
+  color: var(--ink-2);
+  animation: late 0s linear .5s backwards;
+}
+
+.boot-note {
+  padding: 30px clamp(16px, 3vw, 44px);
+  color: var(--ink-2);
+  animation: late 0s linear 8s backwards;
+}
+
+@keyframes late {
+  from {
+    visibility: hidden;
+  }
+}
+
+/* Less motion does not mean that these two come at once (base.css takes every other delay away). */
+@media (prefers-reduced-motion: reduce) {
+  .wait-note {
+    animation-delay: .5s !important;
+  }
+
+  .boot-note {
+    animation-delay: 8s !important;
+  }
+}
+
+.trouble {
+  max-width: 560px;
+  margin: 8vh auto 0;
+  padding: 32px 34px;
+}
+
+.trouble p {
+  margin-top: 10px;
+  color: var(--ink-2);
+}
+
+/* A shared notice above the page says the same already, with a button of its own. */
+#shellNotice ~ .page .trouble {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .page {
+    padding-top: 14px;
+    padding-bottom: 130px;
+  }
+}
+
+@media (max-width: 640px) {
+  .actions .btn {
+    width: 100%;
+  }
+}
+
+/* ---- the shared notices of shell.js and api.js: signed out, AMC not running, one request without an answer ---- */
+
+.shell-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  width: min(100% - 32px, 1180px);
+  margin: 8px auto 0;
+  padding: 14px 16px 14px 22px;
+  border: 1.5px solid var(--wait-mark);
+  border-radius: 20px;
+  background: var(--solid);
+  box-shadow: var(--shadow);
+}
+
+.shell-notice p:first-child {
+  flex: 1 1 320px;
+}
+
+.shell-notice p:not(:first-child) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.shell-notice .muted {
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.shell-notice :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 19px;
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  color: var(--ground);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.shell-notice .secondary {
+  border-color: var(--btn-edge);
+  background: var(--btn);
+  color: var(--ink);
+}
+
+/* Several accounts can have changed: one below the other, and in front of what hangs from the top of a page. */
+#ownerNotices {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+#ownerNotices :is(h3, button) {
+  margin-top: 14px;
+}
+
+/* Nobody is signed in and the page holds nothing: the notice is the one thing to do, so it stands in the middle. */
+main:has(> .page > h1.sr:only-child) > .shell-notice[data-kind="signedOut"] {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 24px;
+  width: min(100% - 32px, 440px);
+  margin-top: clamp(40px, 18vh, 200px);
+  padding: 32px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-sheet);
+}
+
+main:has(> .page > h1.sr:only-child) > .shell-notice[data-kind="signedOut"] p:first-child {
+  flex: none;
+  color: var(--ink-2);
+}
+
+main:has(> .page > h1.sr:only-child) > .shell-notice[data-kind="signedOut"] strong {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+main:has(> .page > h1.sr:only-child) > .shell-notice[data-kind="signedOut"] a {
+  background: var(--lume);
+  color: var(--on-lume);
+}
+
+/* ---- something is stopped, or AMC cannot tell ---- */
+
+.stop-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  width: min(100% - 32px, 1180px);
+  margin: 8px auto 0;
+  padding: 12px 12px 12px 20px;
+  border: 1.5px solid var(--stop);
+  border-radius: 18px;
+  background: var(--solid);
+  overflow-wrap: anywhere;
+}
+
+.stop-band[hidden] {
+  display: none;
+}
+
+.stop-band > .ico {
+  color: var(--stop);
+}
+
+.stop-band > span {
+  flex: 1;
+  min-width: 200px;
+}
+
+.stop-band.unsure {
+  border: 1px dashed var(--edge);
+}
+
+.stop-band.unsure > .ico {
+  color: var(--ink-2);
+}
+
+/* ---- wishes of the person ---- */
+
+@media (prefers-reduced-transparency: reduce) {
+  .tabs {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .tabs,
+  .nav,
+  .find {
+    background: var(--solid);
+  }
+}
+
+@media (prefers-contrast: more) {
+  .tabs,
+  .nav,
+  .find {
+    background: var(--solid);
+  }
+}
+
+@media (forced-colors: active) {
+  /* Windows takes the gradient away, so the bar needs a ground of its own. */
+  .top::before {
+    background: Canvas;
+    opacity: 1;
+  }
+}
+
+/* ---- on paper ---- */
+
+/* The words of the page and every warning stay. The land, the bars and the shadows go. What scrolls stands there in full.
+   !important, because the sheet of a page comes after this one. The colours are the ones of Light (pageTransition.js). */
+@media print {
+  .sky,
+  .field,
+  .top,
+  .tabs,
+  .skip {
+    display: none !important;
+  }
+
+  *,
+  ::before,
+  ::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  main * {
+    max-height: none !important;
+  }
+
+  .world {
+    min-height: 0;
+  }
+
+  .page {
+    padding-block: 0 !important;
+  }
+
+  .seal {
+    filter: none !important;
+  }
+
+  /* White words on a dark ground are gone when the ground is not printed. So what is chosen keeps its ground. */
+  :is([aria-pressed="true"], [aria-current], [aria-selected="true"]) {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  main :is(pre, .table-wrap, .scroll) {
+    overflow: visible !important;
+  }
+
+  main pre {
+    white-space: pre-wrap !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  :is(tr, li, h1, h2, h3, .btn) {
+    break-inside: avoid;
+  }
+
+  /* A box that is open is what the person reads, so it stands on the paper in place of the page. A menu does not. */
+  body:has(dialog[open]:not(.menu, .finder)) main > .page,
+  dialog:is(.menu, .finder) {
+    display: none !important;
+  }
+
+  dialog[open] {
+    position: static;
+    width: auto;
+    margin: 0;
+  }
+
+  dialog[open] .pop-in {
+    max-height: none;
+    border: 0;
+    overflow: visible;
+  }
+
+  /* The drawings on the doors of Home are made of light and glass. The words say it all. home.css comes later, so this names the door too. */
+  .w-stand .w-art,
+  .y-win {
+    display: none;
+  }
+
+  .w-stand {
+    grid-template-rows: auto;
+    padding-block: 16px;
+  }
+
+  :is(h1, h2, h3) {
+    break-after: avoid;
+  }
+}

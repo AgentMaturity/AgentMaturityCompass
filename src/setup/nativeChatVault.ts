@@ -38,7 +38,8 @@ export async function chatVaultPassphrase(workspace: string, deps: ChatVaultDeps
   return deps.ask(workspace, opens);
 }
 
-function defaultChatVaultDeps(): ChatVaultDeps {
+/** `why`: what the keys are for, as the person reads it in the question. */
+export function defaultChatVaultDeps(why = "AMC signs each answer with its keys"): ChatVaultDeps {
   return {
     env: process.env,
     vaultExists,
@@ -53,8 +54,8 @@ function defaultChatVaultDeps(): ChatVaultDeps {
     ask: async (_workspace, opens) => {
       try {
         const { passphrase } = await inquirer.prompt<{ passphrase: string }>([{ type: "password", name: "passphrase", mask: "*",
-          message: "Vault passphrase (chat signs each turn with the vault keys):",
-          validate: (value: string) => opens(value) || "That passphrase does not open this workspace's vault." }]);
+          message: `Passphrase of this folder (${why}):`,
+          validate: (value: string) => opens(value) || "That passphrase does not open this folder." }]);
         return passphrase;
       } catch {
         return null; // Ctrl-C at the question

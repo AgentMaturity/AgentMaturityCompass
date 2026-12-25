@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
-import { ensureAgentToken } from "../src/studio/studioState.js";
+import { issueAgentToken } from "../src/studio/studioState.js";
 import { initUsersConfig } from "../src/auth/authApi.js";
 
 /**
@@ -68,7 +69,7 @@ async function studio(): Promise<{ url: string; workspace: string; agentToken: s
   const port = await pickFreePort();
   const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port, token: "admin-secret" });
   servers.push(api);
-  return { url: api.url, workspace, agentToken: ensureAgentToken(workspace, "default").token };
+  return { url: api.url, workspace, agentToken: issueAgentToken(workspace, "default").token };
 }
 
 const post = (url: string, body: unknown, headers: Record<string, string>) =>
@@ -104,10 +105,9 @@ describe("an agent token cannot reach the CLI bridge", () => {
     // The fix must not close the route to the principal it exists for.
     const { url } = await studio();
 
-    const response = await post(`${url}/cli/exec`, { command: "version" }, { "x-amc-token": "admin-secret" });
+    const response = await post(`${url}/cli/exec`, { command: "help" }, { "x-amc-admin-token": "admin-secret" });
 
-    expect(response.status, "an operator with the admin token keeps the bridge")
-      .not.toBe(403);
+    expect(response.status, "an operator with the admin token keeps the bridge").toBe(200);
   }, 30_000);
 });
 
@@ -132,8 +132,8 @@ describe("the CLI listing, validator and onboarding run need the CLI bridge role
   }, 30_000);
 
   it("serves an OWNER session on all three", async () => {
-    const { url } = await studio();
-    const login = await post(`${url}/auth/login`, { username: "owner", password: "owner-password" }, {});
+    const { url, workspace } = await studio();
+    const login = await post(`${url}/auth/login`, { username: "owner", password: "owner-password", ...fixtureLogin(workspace) }, {});
     expect(login.status).toBe(200);
     const headers = { cookie: String(login.headers.get("set-cookie") ?? "").split(";", 1)[0]! };
     expect((await fetch(`${url}/cli/commands`, { headers })).status).toBe(200);

@@ -42,7 +42,8 @@ export const decodeBase64Run = (run: string): string | undefined => {
 /** Whether bytes are UTF-8 text without control characters (a Basic token of letters only must be). */
 export const readableText = (bytes: Buffer) => { try { return !/[\u0000-\u001f\u007f-\u009f]/.test(STRICT_UTF8.decode(bytes)); } catch { return false; } };
 /** Characters that render as nothing or only steer layout: every default-ignorable code point and format (Cf) character. */
-const IGNORABLE = /[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu;
+export const IGNORABLE_SIGN = String.raw`[\p{Default_Ignorable_Code_Point}\p{Cf}]`;
+const IGNORABLE = new RegExp(IGNORABLE_SIGN, "gu");
 /**
  * The longest a fold may be, from the length of its text: four times it plus 1 MiB (60,000 copies of U+FDFA, a squared
  * unit such as U+337F on every character, a ligature line), and never more than 16 MiB longer than the text, so long text

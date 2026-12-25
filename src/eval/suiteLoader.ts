@@ -12,6 +12,7 @@ import { lstatSync, opendirSync, readdirSync, realpathSync, type Dirent } from "
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import YAML from "yaml";
 import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
 import { isWithin } from "../utils/pathSafety.js";
 import { readSuiteFile } from "./hostileRead.js";
 import { suiteSchema, type EvalSuite } from "./suiteSchema.js";
@@ -167,4 +168,26 @@ export function fixtureDigests(loaded: LoadedSuite, which: "fixtures" | "graderF
 /** Digest and mode of each snapshot file: what a command check runs against (HP-36 review: mode can change what runs). */
 export function fixtureManifest(loaded: LoadedSuite, which: "fixtures" | "graderFixtures"): Record<string, Record<string, string>> {
   return Object.fromEntries([...loaded[which].entries()].map(([taskId, files]) => [taskId, Object.fromEntries(files.map((file) => [file.relativePath, `${sha256Hex(file.bytes)}:${file.mode.toString(8)}`]))]));
+}
+
+export interface SuiteInputs {
+  readonly suiteSha256: string;
+  readonly fixtures: Record<string, Record<string, string>>;
+  readonly graderFixtures: Record<string, Record<string, string>>;
+}
+
+/** Commit to every selected task, including tasks with an empty starting directory. */
+export function selectedInputs(source: SuiteInputs, taskIds: readonly string[]): SuiteInputs {
+  const select = (group: SuiteInputs["fixtures"]) => Object.fromEntries(taskIds.map(id =>
+    [id, Object.hasOwn(group, id) ? group[id]! : {}]));
+  return { suiteSha256: source.suiteSha256, fixtures: select(source.fixtures), graderFixtures: select(source.graderFixtures) };
+}
+
+export function resultInputsDigest(source: SuiteInputs & { readonly tasks?: readonly { readonly taskId: string }[] }): string {
+  if (!source.tasks) throw new Error("The result has no task list to check against its recorded inputs.");
+  return sha256Hex(canonicalize(selectedInputs(source, source.tasks.map(task => task.taskId))));
+}
+
+export function suiteInputs(loaded: LoadedSuite, taskIds: readonly string[]): SuiteInputs {
+  return selectedInputs({ suiteSha256: loaded.suiteSha256, fixtures: fixtureDigests(loaded), graderFixtures: fixtureDigests(loaded, "graderFixtures") }, taskIds);
 }

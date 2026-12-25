@@ -12,7 +12,7 @@ import {
 import { EgressBlocked } from "../residency/checkEgress.js";
 import { isLlmError } from "../llm/llmFailure.js";
 import { TrustListError } from "../trust/trustList.js";
-import { TRUST_LIST_NEXT_STEP } from "../session/startRefusal.js";
+import { NEVER_CLOSED_FINDING, NEVER_CLOSED_NEXT_STEP, startRefusalFinding, TRUST_LIST_NEXT_STEP } from "../session/startRefusal.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
 
 /**
@@ -61,6 +61,8 @@ export interface AcpHandlers {
 export interface AcpConnectionInit {
   readonly write: AcpSink;
   readonly handlers: AcpHandlers;
+  /** The longest frame the client may send. Without it: MAX_WIRE_LINE_BYTES. */
+  readonly inputBytes?: number;
   /** Diagnostics. Never the peer's bytes -- they can forge lines in a log. */
   readonly log?: (message: string) => void;
   /** Called once when the stream becomes unusable. */
@@ -93,7 +95,7 @@ export interface AcpConnection {
 }
 
 export function createAcpConnection(init: AcpConnectionInit): AcpConnection {
-  const framer = new NdjsonFramer();
+  const framer = new NdjsonFramer(init.inputBytes);
   const inbound = new Map<string, InFlight>();
   const outbound = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>();
   let nextOutbound = 0;
@@ -341,6 +343,9 @@ function toAcpError(error: unknown): AcpErrorObject {
       data: { code: "AMC_RESIDENCY_EGRESS_BLOCKED", reason: error.decision.reason, detail: error.decision.detail ?? error.decision.reason } };
   }
   // An integrity refusal (a session start or budget admission) carries its fixed code; the findings stay in the log.
+  if (startRefusalFinding(error) === NEVER_CLOSED_FINDING) {
+    return { code: ACP_ERROR.internal, message: `${NEVER_CLOSED_FINDING} ${NEVER_CLOSED_NEXT_STEP}`, data: { code: "AMC_EVIDENCE_INTEGRITY", reason: "RECORD_NEVER_CLOSED" } };
+  }
   if (isLlmError(error) && error.code === "AMC_EVIDENCE_INTEGRITY") {
     return { code: ACP_ERROR.internal, message: "Workspace evidence failed verification, so AMC refused; run amc verify in the workspace to see every finding",
       data: { code: "AMC_EVIDENCE_INTEGRITY" } };

@@ -4,6 +4,9 @@
  * reply) blocks Assemble's progression; the card's resolution flow files an engine request, a second person approves
  * it (the operator who stated it cannot), and "Resolve" records the operator's statement self_reported, which clears it.
  */
+import { getApprovalInboxItem, projectApprovalInboxSummary } from "../../src/approvals/approvalInbox.js";
+import { publishedProjectRequest } from "../../src/console/assets/a4Approvals.js";
+
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { openActionJournal } from "../../src/actions/actionJournal.js";
@@ -58,6 +61,16 @@ describe("scenario: outcome_unknown lockout", () => {
     const link = (await j.transitions()).find((entry) => entry.seq === requested.body.data!.seq)!;
     expect(link.body).toMatchObject({ purpose: "outcome_unknown_resolution", claimKind: "self_reported", lane: "implementation", requiredApprovals: 2 });
     expect(JSON.stringify(link.body)).not.toContain("shows no charge");
+
+    // The operator identity is signed in the complete record. Project decisions
+    // use its status-independent binding, even through the cross-agent inbox.
+    const inbox = projectApprovalInboxSummary(getApprovalInboxItem({ workspace: j.t.workspace, agentId, approvalRequestId }));
+    expect(inbox.requestDigestSha256).not.toBe(requestDigestSha256);
+    expect(inbox.requestBindingDigestSha256).toBe(requestDigestSha256);
+    const project = { agentId, projectId: j.p.projectId };
+    const readiness = { items: [await j.item("no_open_outcome_unknown")] };
+    expect(publishedProjectRequest(inbox, project, readiness)).toBe(true);
+    expect(publishedProjectRequest({ ...inbox, requestBindingDigestSha256: inbox.requestDigestSha256 }, project, readiness)).toBe(false);
 
     // Resolve before approval: refused. The operator who stated it cannot approve it.
     expect((await j.p.post(j.t.alice, `/outcome-unknown/${executionId}/resolve`)).status).toBe(409);

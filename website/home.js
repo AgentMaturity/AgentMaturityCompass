@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  // The same mapping the Compass Console uses when a project starts from a pack (src/console/assets/a4Pack.js).
+  // The same mapping AMC uses when a project starts from a pack (src/console/assets/a4Pack.js).
   var RISK_TIER = { critical: "critical", "very-high": "high", high: "high", elevated: "med" };
   var RISK_WORD = { critical: 'Critical', high: 'High', med: 'Medium' };
   var RULES_SHOWN = 4;

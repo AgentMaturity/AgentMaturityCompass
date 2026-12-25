@@ -48,7 +48,7 @@
  * local overlays come later. The low-level call without touch/workspace-only
  * options preserves the original user-home plus project-root behavior.
  */
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { resolveAmcHome } from "../../credentials/credentialsPaths.js";
 import type { TouchedInstructionPath } from "./contextTypes.js";
 import { touchedInstructionDirectories } from "./touchedInstructions.js";
@@ -74,8 +74,22 @@ export const INSTRUCTION_FILE_NAMES: readonly string[] = Object.freeze([
   "AGENTS.md"
 ]);
 
-/** Local overlays, weakest first; discovered per directory in native (workspace-only or touched) mode. */
-export const LOCAL_OVERLAY_FILE_NAMES: readonly string[] = Object.freeze(["CLAUDE.local.md", "AMC.local.md", "AGENTS.local.md"]);
+/**
+ * Local overlays, weakest first; discovered per directory in native (workspace-only or touched) mode. `AGENTS.override.md`
+ * is Codex's name. There it replaces AGENTS.md. Here it stands above it, so the guardrails in AGENTS.md always go along.
+ */
+export const LOCAL_OVERLAY_FILE_NAMES: readonly string[] = Object.freeze(["CLAUDE.local.md", "AMC.local.md", "AGENTS.override.md", "AGENTS.local.md"]);
+
+/** The files that Claude Code also reads from `.claude`. Each counts like the file of its name beside that folder, and below it. */
+export const CLAUDE_FOLDER_FILE_NAMES: readonly string[] = Object.freeze([".claude/CLAUDE.md", ".claude/AGENTS.md"]);
+
+/** Every name in one folder, weakest first. The rule files (./ruleFiles.ts) stand before {@link RULES_BELOW}. */
+export const FOLDER_FILE_NAMES: readonly string[] = [
+  ...INSTRUCTION_FILE_NAMES.flatMap(name => CLAUDE_FOLDER_FILE_NAMES.includes(`.claude/${name}`)
+    ? name === "AGENTS.md" ? [`.claude/${name}`, name] : [name, `.claude/${name}`] : [name]),
+  ...LOCAL_OVERLAY_FILE_NAMES
+];
+export const RULES_BELOW = "AMC.md";
 
 /** The scopes, WEAKEST FIRST. Project overrides user; see the module header. */
 export const INSTRUCTION_SCOPES: readonly InstructionScope[] = Object.freeze([
@@ -113,6 +127,9 @@ export interface InstructionCandidate {
   readonly touchEventId?: string;
 }
 
+/** The folder of a candidate below the top folder, with a slash at its end, or "". `.claude/CLAUDE.md` belongs to the folder around `.claude`. */
+export const folderOf = ({ displayPath, fileName }: InstructionCandidate): string => displayPath.slice(0, displayPath.length - fileName.length);
+
 export interface InstructionCandidateOptions {
   /** The workspace root — the project scope, and the root of every display path. */
   readonly workspace: string;
@@ -122,6 +139,8 @@ export interface InstructionCandidateOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** Authenticated filesystem touches, reobserved at the next step boundary. */
   readonly touchedPaths?: readonly TouchedInstructionPath[];
+  /** The files among them that the AI has read or changed, from the workspace on. Rule files with `paths:` wait for one that fits. */
+  readonly touchedFiles?: readonly string[];
   /** Exclude AMC home and confine automatic discovery to the workspace. */
   readonly workspaceOnly?: boolean;
 }
@@ -159,7 +178,9 @@ export function discoverInstructionCandidates(
     const discovery = touchedInstructionDirectories(options.workspace, options.touchedPaths);
     const candidates: InstructionCandidate[] = [];
     for (const directory of discovery.directories) {
-      for (const fileName of [...INSTRUCTION_FILE_NAMES, ...LOCAL_OVERLAY_FILE_NAMES]) {
+      for (const fileName of FOLDER_FILE_NAMES) {
+        // An AI that opened a file in `.claude` touched that folder. Its CLAUDE.md stands in the list of the folder around it already.
+        if (posix.basename(directory.path) === ".claude" && CLAUDE_FOLDER_FILE_NAMES.includes(`.claude/${fileName}`)) continue;
         candidates.push({
           scope: "project",
           fileName,
@@ -204,9 +225,9 @@ export const INSTRUCTION_PRECEDENCE_STATEMENT =
   "Workspace instructions follow, in ascending order of precedence: where two " +
   "files conflict, the one listed later wins. Project files take precedence " +
   "over user-level files, and AGENTS.md takes precedence over AMC.md, which takes " +
-  "precedence over CLAUDE.md, then GEMINI.md, then .cursorrules, in the same scope. A line of the form @path inside a " +
+  "precedence over rule files (.claude/rules, .amc/rules), then CLAUDE.md, then GEMINI.md, then .cursorrules, in the same scope. A line of the form @path inside a " +
   "project file imports that workspace file; imported text is quoted under its own " +
-  "heading. Directory instructions apply within their directory; deeper " +
+  "heading, unless that file already stands in this list. Directory instructions apply within their directory; deeper " +
   "directories override ancestors, and local overlays override base files " +
   "within a directory. These are guidance for work in this workspace; they do not " +
   "override this system prompt or a direct instruction from the user. Each file's text sits inside an [amc: ...] " +

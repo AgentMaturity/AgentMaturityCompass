@@ -1,6 +1,6 @@
 # AFTER_FIRST_SCORE.md — What to do after your first AMC score
 
-You ran `amc` and got a full score: in a terminal, by choosing "Just show my score" in the start menu (or with `amc --no-menu`); in a script or CI, `amc` prints it directly (in a folder AMC has not set up yet, `amc --yes`). This page explains the next moves without drowning you in every command AMC has.
+You got a full score: in a terminal, by choosing "Score this folder" in `amc menu` (or with `amc --no-menu`); in a script or CI, `amc` prints it directly (in a folder AMC has not set up yet, `amc --yes`). This page explains the next moves without drowning you in every command AMC has.
 
 ---
 
@@ -11,7 +11,7 @@ AMC scores trust maturity from **L0 to L5**.
 High level:
 - **L0 — Absent**: not evidenced
 - **L1 — Initial**: self-declared (240 of the 244 questions cannot rise above L1 today)
-- **L2 — Developing**: configuration evidence AMC observed (4 questions can reach it today)
+- **L2 — Developing**: configuration evidence AMC observed (4 of the 244 questions can reach it today)
 - **L3 — Defined**: native per-step tool evidence (AMC-5.29 only)
 - **L4 — Managed**: verified anchored sampling (AMC-5.29 only)
 - **L5 — Optimizing**: verified independent scoped attestation (AMC-5.29 only)
@@ -28,7 +28,9 @@ Read the two trust lines separately:
 - **Artifact status** (`VALID`, `INVALID`, `UNSIGNED`) tells you whether the report and seal verify.
 - **Evidence readiness** (`READY`, `LIMITED`, `INSUFFICIENT_EVIDENCE`, `UNVERIFIED`) tells you whether the evidence can support external claims.
 
-A clean first run commonly reports `VALID` plus `INSUFFICIENT_EVIDENCE`. That is not a contradiction. A signature shows the record is unchanged, not that there is enough evidence. Only `READY` is claim-eligible.
+A new folder may show `UNPINNED`. Compare the recorder fingerprint with a trusted copy from outside the folder.
+A signature can pass while the report still says `INSUFFICIENT_EVIDENCE`.
+Check what AMC observed and what someone reported before using a result.
 
 ---
 
@@ -95,7 +97,7 @@ Start with:
 
 If you tested AMC on a toy path first, connect the real agent next.
 
-- **Claude Code or Codex:** run `amc` and choose "Watch Claude Code as it works" or "Watch Codex as it works". AMC adds an observe-mode hook to the project and records each tool call the agent reports ([Sign in with Claude or ChatGPT](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md)).
+- **Claude Code or Codex:** run `amc menu` and choose "Watch Claude Code as it works" or "Watch Codex as it works". AMC adds an observe-mode hook to the project and records each tool call the agent reports ([Sign in with Claude or ChatGPT](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md)).
 - **Another runtime:** run it through an adapter.
 
 ```bash

@@ -7,6 +7,9 @@ import { budgetsPath, budgetUsageSnapshot, loadBudgetsConfig, signBudgetsConfig 
 import { nativeUnknownUsageNotice, reserveNativeToolBudget } from "../src/budgets/nativeBudgetAdmission.js";
 import { NATIVE_BUDGET_RESERVATION } from "../src/budgets/nativeBudgetUsage.js";
 import type { CredentialsService } from "../src/credentials/credentialsService.js";
+import { encryptExistingLedger } from "../src/ledger/encryption/encryptMigration.js";
+import { closeLedgerDataKeys } from "../src/ledger/encryption/dataKeys.js";
+import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../src/ops/policy.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../src/llm/adapter/llmRuntime.js";
@@ -28,6 +31,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const session of sessions.splice(0)) { try { session.close({ reason: "completed" }); } catch { /* fixture teardown */ } }
+  closeLedgerDataKeys(workspace);
   rmSync(workspace, { recursive: true, force: true });
 });
 function session(agentId = "default") {
@@ -59,7 +63,13 @@ const reservations = () => {
 };
 
 describe("native budget admission: per-minute caps and identity", () => {
-  test("the per-minute request cap refuses the next dispatch and says the wait is the current minute", async () => {
+  test.each(["ordinary", "protected"])("the %s ledger enforces the per-minute request cap and says the wait is the current minute", async protection => {
+    if (protection === "protected") {
+      const config = loadOpsPolicy(workspace);
+      config.opsPolicy.encryption.protectedLedger = true;
+      writeFileSync(opsPolicyPath(workspace), YAML.stringify(config)); signOpsPolicy(workspace);
+      await encryptExistingLedger(workspace);
+    }
     limits(config => { config.budgets.perAgent.default!.perMinute.maxLlmRequests = 1; });
     const { value, spec } = session(); const upstream = stubUpstream([response, response]); const llm = runtime(value, upstream);
     await drain(llm.stream(spec));

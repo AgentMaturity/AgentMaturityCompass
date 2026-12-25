@@ -1,6 +1,6 @@
 import { issueLeaseForPrincipal } from "./leasePrincipal.js";
 import { issueLeaseToken } from "./leaseSigner.js";
-import { verifyLeaseToken } from "./leaseVerifier.js";
+import { inspectLeaseToken, leaseUserRefusal } from "./leaseVerifier.js";
 import { bootstrapLeaseRevocations, revokeLease, revokeLeaseAsync, revokedLeaseIdSet, signLeaseRevocations, signLeaseRevocationsAsync, verifyLeaseRevocationsSignature } from "./leaseStore.js";
 import type { LeaseScope } from "./leaseSchema.js";
 
@@ -36,6 +36,7 @@ export function issueLeaseForCli(params: {
   workspaceId?: string;
   agentId: string;
   claimKind?: "synthetic_example";
+  destinationSha256?: string;
   ttl: string;
   scopes: string;
   routes: string;
@@ -56,6 +57,7 @@ export function issueLeaseForCli(params: {
     agentId: params.agentId,
     ...(params.claimKind === undefined ? {} : { claimKind: params.claimKind }),
     ttlMs: parseLeaseTtlToMs(params.ttl),
+    destinationSha256: params.destinationSha256,
     scopes: parseLeaseScopes(params.scopes),
     routeAllowlist: parseStringList(params.routes),
     modelAllowlist: parseStringList(params.models),
@@ -84,15 +86,16 @@ export function verifyLeaseForCli(params: {
   } catch (error) {
     return { ok: false, payload: null, error: String(error instanceof Error ? error.message : error) };
   }
-  const verify = verifyLeaseToken({
+  const verify = inspectLeaseToken({
     workspace: params.workspace,
     token: params.token,
     revokedLeaseIds
   });
+  const refused = verify.ok ? leaseUserRefusal(params.workspace, verify.payload?.principal) : null;
   return {
-    ok: verify.ok,
+    ok: verify.ok && refused === null,
     payload: verify.payload,
-    error: verify.error
+    error: refused ?? verify.error
   };
 }
 
@@ -100,7 +103,7 @@ function leaseExpiryForCli(params: Parameters<typeof revokeLeaseForCli>[0]): num
   let expiresTs: number | undefined;
   if (params.token !== undefined) {
     // Only a payload whose signature verified carries a usable expiry; an expired or already revoked lease still does.
-    const verified = verifyLeaseToken({ workspace: params.workspace, token: params.token });
+    const verified = inspectLeaseToken({ workspace: params.workspace, token: params.token });
     if (!verified.ok && verified.error !== "lease expired" && verified.error !== "lease revoked") throw new Error(`--token does not verify: ${verified.error}`);
     if (verified.payload?.leaseId !== params.leaseId) throw new Error("--token is not the lease named by --lease-id");
     expiresTs = verified.payload.expiresTs;

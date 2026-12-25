@@ -1,5 +1,5 @@
 /**
- * OpenAPI 3.0 Spec Generator for the full AMC Studio + Bridge + Gateway API.
+ * OpenAPI 3.1 Spec Generator for the full AMC Studio + Bridge + Gateway API.
  * Extends the Bridge-only spec from integrationScaffold with Studio API
  * endpoints, Gateway routes, and authentication documentation.
  *
@@ -7,6 +7,8 @@
  *   CLI:   amc openapi-generate --out openapi.yaml
  *   HTTP:  GET /openapi.yaml from Studio server
  */
+import { industryPackEndpoints } from "./industryPackOpenapi.js";
+import { addWorkspaceAliases, studioLeaseEndpoints } from "./studioWorkspaceOpenapi.js";
 import { experimentRunEndpoints } from "./trialCoordinationOpenapi.js";
 import { studioExtensionPaths, studioExtensionSchemas } from "./openapiExtensions.js";
 import { generateBridgeOpenApiSpec, type OpenApiSpec } from "../setup/integrationScaffold.js";
@@ -14,41 +16,57 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import YAML from "yaml";
 import type { OpenApiOperation } from "./openapiTypes.js";
-import { nativeTaskEndpoints } from "./nativeTaskOpenapi.js";
+import { runtimeOperations } from "./runtimeOpenapi.js";
+import { evidenceOperations, assuranceOperations } from "./evidenceOpenapi.js";
+import { sourceOperations } from "./sourceOpenapi.js";
+import { assuranceRequest, assuranceRunOperations, adapterOperations, firstApprovalOperations, incidentRecordOperations, benchmarkOperations } from "./workflowOpenapi.js";
+import { trustClaimOperations, privacyDemoOperations } from "./trustOpenapi.js";
+import { consoleReportOperations } from "./consoleReportsOpenapi.js";
+import { resourceOperations } from "./resourceOpenapi.js";
+import { profileOperations } from "./profileOpenapi.js";
+import { pluginOperations } from "./pluginOpenapi.js";
+import { reviewOperations } from "./shieldOpenapi.js";
+import { driftOperations } from "./driftOpenapi.js";
+import { signInOperations } from "./signInOpenapi.js";
+import { hostOperations } from "./hostOpenapi.js";
+import { localControlOperations } from "./localControlOpenapi.js";
+import { accountAndApprovalOperations, approvalOutcomeProperties, chatYesProperties } from "./accountAndApprovalOpenapi.js";
+import { rulesOperations } from "./rulesOpenapi.js";
+import { scoreOperations } from "./scoreOpenapi.js";
+import { assessmentControls, diagnosticOperations } from "./assessmentOpenapi.js";
+import { toolControls } from "./toolControlOpenapi.js";
+import { traceControls } from "./traceControlOpenapi.js";
+import { complianceReadOperations } from "./complianceReadOpenapi.js";
+import { auditOperations } from "./auditOpenapi.js";
+import { promptAndProofOperations } from "./promptAndProofOpenapi.js";
+import { reportControlOperations } from "./reportControlOpenapi.js";
+import { fleetControlOperations } from "./fleetControlOpenapi.js";
+import { metricControlOperations } from "./metricControlOpenapi.js";
+import { orgControlOperations } from "./orgControlOpenapi.js";
+import { improvementControlOperations } from "./improvementControlOpenapi.js";
+import { studioEntryOperations } from "./studioEntryOpenapi.js";
+import { governanceOperations, marketplaceOperations } from "./governanceOpenapi.js";
+import { readers } from "./controlOpenapi.js";
+import { mutationHeaders } from "./nativeTaskOpenapi.js";
+import { onboardingActivationEvidenceRefSchema } from "./onboardingActivationOpenapi.js";
 import { API_RESULT_ROUTES, claimOpenApiSchemas, withClaimResponses } from "../api/resultRouteRegistry.js";
 import { STUDIO_RESULT_ROUTES } from "./studioClaimOutput.js";
-const nativeMutationParameters = nativeTaskEndpoints()["/api/v1/native-tasks"]!.post!.parameters!.filter(parameter => parameter.in === "header");
+export { validateOpenApiContractConsistency, type OpenApiContractIssue } from "./openapiConsistency.js";
 
-export interface OpenApiContractIssue {
-  severity: "error" | "warning";
-  code: string;
-  message: string;
-  path?: string;
-  method?: string;
-}
-
-function okJson(description: string, schemaRef: string, example?: Record<string, unknown>): Record<string, unknown> {
-  return {
-    description,
-    content: {
-      "application/json": {
-        schema: { $ref: schemaRef },
-        ...(example ? { example } : {}),
-      },
-    },
-  };
+function jsonResponse(description: string, schemaRef: string, example?: Record<string, unknown>): Record<string, unknown> {
+  const media = { schema: { $ref: schemaRef }, ...(example ? { example } : {}) };
+  return { description, content: { "application/json": media } };
 }
 
 /** GET one approval request: the observing read and its `/view` twin, which writes nothing, answer alike. */
 function approvalDetailGet(summary: string): Record<string, OpenApiOperation> {
-  return { get: { summary, tags: ["Studio", "Approvals", "Enforce"], parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
-    security: [{ adminToken: [] }, { sessionCookie: [] }], responses: { "200": okJson("Canonical approval request", "#/components/schemas/ApprovalDetailResponse"),
+  return { get: { summary, "x-amc-roles": [...readers], tags: ["Studio", "Approvals", "Enforce"], parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+    security: [{ adminToken: [] }, { sessionCookie: [] }], responses: { "200": jsonResponse("Canonical approval request", "#/components/schemas/ApprovalDetailResponse"),
       "401": errJson("Unauthorized"), "404": errJson("Approval request not found") } } };
 }
 
 function errJson(description = "Request failed"): Record<string, unknown> {
-  return { description, content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" },
-    example: { error: "forbidden", message: "Missing or invalid credentials" } } } };
+  return jsonResponse(description, "#/components/schemas/ErrorResponse", { error: "forbidden", message: "Missing or invalid credentials" });
 }
 
 // ---------------------------------------------------------------------------
@@ -57,16 +75,13 @@ function errJson(description = "Request failed"): Record<string, unknown> {
 
 function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
   return {
-    "/api/readyz": {
+    "/readyz": {
       get: {
         summary: "Readiness probe",
         tags: ["Studio"],
         responses: {
-          "200": okJson("Workspace readiness status (reason messages and checks for signed-in callers only)", "#/components/schemas/ReadinessResponse", {
-            status: "READY",
-            reasons: [],
-            checks: { workspace: "ok", db: "ok" },
-          }),
+          "200": jsonResponse("Workspace ready", "#/components/schemas/ReadinessResponse"),
+          "503": jsonResponse("Workspace is not ready", "#/components/schemas/ReadinessResponse"),
         },
       },
     },
@@ -79,59 +94,45 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           { name: "agentId", in: "query", required: false, schema: { type: "string" } },
         ],
         responses: {
-          "200": okJson("Workspace setup state and read-only activation projection", "#/components/schemas/OnboardingStatusResponse"),
+          "200": jsonResponse("Workspace setup state and read-only activation projection", "#/components/schemas/OnboardingStatusResponse"),
           "400": errJson("Invalid agent ID"),
           "401": errJson("Unauthorized"),
           "403": errJson("Agent scope denied"),
         },
       },
     },
-    "/api/agents": {
+    "/agents": {
       get: {
         summary: "List registered agents",
+        "x-amc-roles": [...readers],
         tags: ["Studio", "Fleet"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": {
-            description: "Agent list",
-            content: {
-              "application/json": {
-                schema: { type: "array", items: { $ref: "#/components/schemas/AgentSummary" } },
-              },
-            },
-          },
+          "200": jsonResponse("Agent list", "#/components/schemas/StudioAgentList"),
           "401": errJson("Unauthorized"),
         },
       },
     },
-    "/api/agents/{agentId}/status": {
+    "/agents/{agentId}/status": {
       get: {
         summary: "Get agent latest status",
         tags: ["Studio", "Fleet"],
-        parameters: [{ name: "agentId", in: "path", required: true, schema: { type: "string" } }],
+        parameters: [
+          { name: "agentId", in: "path", required: true, schema: { type: "string" } },
+          { name: "view", in: "query", required: false, schema: { type: "string", enum: ["assessment"] },
+            description: "For a workspace reader with the exact agent ID, return the trusted assessment and comparison in place of latestRun. Agent tokens cannot request this view." },
+        ],
         security: [{ adminToken: [] }, { sessionCookie: [] }, { agentToken: [] }],
         responses: {
-          "200": okJson("Agent status with latest run", "#/components/schemas/AgentSummary"),
+          "200": jsonResponse("Agent status with latest run", "#/components/schemas/AgentSummary"),
+          "400": errJson("Invalid assessment agent ID"),
           "401": errJson("Unauthorized"),
+          "403": errJson("Insufficient scope"),
           "404": errJson("Agent not found"),
         },
       },
     },
-    "/api/diagnostic/run": {
-      post: {
-        summary: "Run diagnostic for an agent",
-        tags: ["Studio", "Diagnostic"],
-        security: [{ adminToken: [] }, { sessionCookie: [] }],
-        requestBody: {
-          required: true,
-          content: { "application/json": { schema: { $ref: "#/components/schemas/DiagnosticRunRequest" } } },
-        },
-        responses: {
-          "200": okJson("Diagnostic run result", "#/components/schemas/RunAcceptedResponse"),
-          "400": errJson("Invalid request"),
-        },
-      },
-    },
+    ...diagnosticOperations(),
     "/runs/{runId}/report": {
       get: {
         summary: "Load a diagnostic report with derived evidence readiness",
@@ -139,7 +140,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         parameters: [{ name: "runId", in: "path", required: true, schema: { type: "string" } }],
         security: [{ adminToken: [] }, { sessionCookie: [] }, { agentToken: [] }],
         responses: {
-          "200": okJson("Diagnostic report", "#/components/schemas/DiagnosticReport"),
+          "200": jsonResponse("Diagnostic report", "#/components/schemas/DiagnosticReport"),
           "403": errJson("Agent scope does not include this report"),
           "404": errJson("Diagnostic report not found"),
         },
@@ -155,107 +156,81 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           { name: "agentId", in: "query", required: false, schema: { type: "string", default: "default" } },
         ],
         responses: {
-          "200": okJson("Evidence drilldown with source artifact links, evidence previews, and fail-closed empty/error state metadata", "#/components/schemas/ScoreEvidenceDrilldownResponse"),
+          "200": jsonResponse("Evidence drilldown with source artifact links, evidence previews, and fail-closed empty/error state metadata", "#/components/schemas/ScoreEvidenceDrilldownResponse"),
           "404": errJson("Evidence drilldown not found"),
         },
       },
     },
-    "/api/assurance/run": {
+    "/assurance/run": {
       post: {
-        summary: "Run assurance pack(s)",
+        summary: "Check one agent with one or all assurance packs",
+        "x-amc-roles": ["OWNER", "OPERATOR"],
         tags: ["Studio", "Assurance"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         requestBody: {
-          required: true,
+          required: false,
           content: { "application/json": { schema: { $ref: "#/components/schemas/AssuranceRunRequest" } } },
         },
         responses: {
-          "200": okJson("Assurance run results", "#/components/schemas/RunAcceptedResponse"),
+          "200": jsonResponse("Assurance run results", "#/components/schemas/StudioAssuranceResult"),
+          "423": errJson("Unlock the vault to sign a result."),
           "400": errJson("Invalid request"),
         },
       },
     },
-    "/api/assurance/runs": {
+    "/assurance/runs": {
       get: {
         summary: "List assurance run history",
+        parameters: [{ name: "agentId", in: "query", required: false, schema: { type: "string" } }],
+        "x-amc-roles": [...readers],
         tags: ["Studio", "Assurance"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": okJson("List of assurance runs", "#/components/schemas/RunHistoryResponse"),
+          "200": jsonResponse("List of assurance runs", "#/components/schemas/RunHistoryResponse"),
         },
       },
     },
-    "/api/cgx/build": {
+    "/cgx/build": {
       post: {
         summary: "Build Context Graph (CGX)",
+        "x-amc-roles": ["OWNER", "OPERATOR"],
+        description: "An operator or owner can rebuild the workspace or agent graph.",
+        requestBody: { content: { "application/json": { schema: { type: "object", properties: {
+          scope: { type: "string", enum: ["workspace", "agent"] }, targetId: { type: ["string", "null"] }
+        } } } } },
         tags: ["Studio", "CGX"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": okJson("CGX build result", "#/components/schemas/RunAcceptedResponse"),
+          "200": jsonResponse("CGX build result", "#/components/schemas/StudioGraphBuild"),
         },
       },
     },
-    "/api/cgx/graph": {
+    "/cgx/graph/latest": {
       get: {
         summary: "Get latest CGX graph",
+        "x-amc-roles": [...readers],
+        parameters: [
+          { name: "scope", in: "query", schema: { type: "string", enum: ["workspace", "agent"] } },
+          { name: "targetId", in: "query", schema: { type: "string" } }
+        ],
         tags: ["Studio", "CGX"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": okJson("Latest CGX graph JSON", "#/components/schemas/CgxGraphResponse"),
+          "200": jsonResponse("Latest CGX graph JSON", "#/components/schemas/CgxGraphResponse"),
         },
       },
     },
-    "/api/leases/issue": {
-      post: {
-        summary: "Issue a lease token",
-        tags: ["Studio", "Leases"],
-        security: [{ adminToken: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                properties: {
-                  agentId: { type: "string" },
-                  scopes: { type: "array", items: { type: "string" } },
-                  durationSec: { type: "integer", minimum: 1 },
-                },
-                required: ["agentId", "scopes"],
-              },
-            },
-          },
-        },
-        responses: { "200": okJson("Issued lease token", "#/components/schemas/LeaseToken") },
-      },
-    },
-    "/api/leases/revoke": {
-      post: {
-        summary: "Revoke a lease",
-        tags: ["Studio", "Leases"],
-        security: [{ adminToken: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                properties: { leaseId: { type: "string" } },
-                required: ["leaseId"],
-              },
-            },
-          },
-        },
-        responses: { "200": okJson("Lease revoked", "#/components/schemas/LeaseRevocationResponse") },
-      },
-    },
+    ...industryPackEndpoints(),
+    ...studioLeaseEndpoints(),
+
     "/toolhub/tools": {
       get: {
         summary: "List signed ToolHub tools grouped by declared provider context",
+        description: "Requires a workspace reader, admin token or an agent with toolhub:intent.",
         tags: ["Studio", "Enforce", "Fleet", "ToolHub"],
-        security: [{ adminToken: [] }, { sessionCookie: [] }, { agentToken: [] }],
+        security: [{ adminToken: [] }, { sessionCookie: [] }, { agentToken: [] }, { leaseToken: [] }],
         responses: {
-          "200": okJson("Fail-closed read-only ToolHub context projection", "#/components/schemas/ToolContextProjection"),
+          "200": jsonResponse("Fail-closed read-only ToolHub context projection", "#/components/schemas/ToolContextProjection"),
           "401": errJson("Unauthorized")
         }
       }
@@ -263,6 +238,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     "/approvals/requests": {
       get: {
         summary: "List canonical approval requests",
+        "x-amc-roles": [...readers],
         tags: ["Studio", "Approvals", "Enforce"],
         parameters: [
           { name: "agentId", in: "query", required: false, schema: { type: "string" } },
@@ -291,7 +267,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         ],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": okJson("Fail-closed derived view of canonical signed approval activity", "#/components/schemas/ApprovalListResponse"),
+          "200": jsonResponse("Fail-closed derived view of canonical signed approval activity", "#/components/schemas/ApprovalListResponse"),
           "400": errJson("Invalid approval activity filters"),
           "401": errJson("Unauthorized")
         },
@@ -299,39 +275,8 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     },
     "/approvals/requests/{id}": approvalDetailGet("Get a canonical approval request"),
     "/approvals/requests/{id}/view": approvalDetailGet("Get a canonical approval request without observing its expiry (writes nothing)"),
-    "/approvals/requests/{id}/decide": {
-      post: {
-        summary: "Record a canonical approval decision",
-        tags: ["Studio", "Approvals", "Enforce"],
-        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, ...nativeMutationParameters],
-        security: [{ adminToken: [] }, { sessionCookie: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                additionalProperties: false,
-                properties: {
-                  decision: { type: "string", enum: ["APPROVE_EXECUTE", "APPROVE_SIMULATE", "DENY"] },
-                  mode: { type: "string", enum: ["SIMULATE", "EXECUTE"] },
-                  reason: { type: "string", minLength: 1, maxLength: 1000 }, expectedRequestDigestSha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
-                  esign: { type: "object", additionalProperties: false, required: ["meaning", "statementSha256", "password"], description: "HP-40: sign the decision as the signed-in user (session cookie only, loopback or TLS); needs expectedRequestDigestSha256. The response then carries signature { signatureId, manifestation }", properties: { meaning: { type: "string", maxLength: 70 }, statementSha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, password: { type: "string", format: "password", maxLength: 1024 } } },
-                },
-                required: ["decision"],
-              },
-            },
-          },
-        },
-        responses: {
-          "200": okJson("Decision recorded", "#/components/schemas/DecisionResponse"),
-          "400": errJson("Invalid decision"),
-          "401": errJson("Unauthorized"),
-          "403": errJson("Reviewer role, browser check (CSRF token and Origin), demo or read-only policy refused the decision, or a signature without a signed-in user, with a wrong password, or over plain HTTP from a LAN address"),
-          "409": errJson("Approval request is no longer pending, needs an electronic signature (ESIGN_REQUIRED), or the signing statement changed"), "429": errJson("Too many failed password checks (the login throttle)")
-        },
-      },
-    },
+
+
     "/api/approvals/{agentId}/{approvalId}/signing-statement": { get: { summary: "The exact signing statement for a decision by the signed-in user (HP-40)", tags: ["Studio", "Approvals"],
       parameters: [{ name: "agentId", in: "path", required: true, schema: { type: "string" } }, { name: "approvalId", in: "path", required: true, schema: { type: "string" } },
         { name: "meaning", in: "query", required: true, schema: { type: "string" } }, { name: "decision", in: "query", required: false, schema: { type: "string", enum: ["APPROVE_EXECUTE", "APPROVE_SIMULATE", "DENY"], default: "APPROVE_EXECUTE" } },
@@ -339,14 +284,15 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
       responses: { "200": { description: "{ statement, statementSha256, requestBindingDigest, requirement, limits }" }, "403": errJson("Not a signed-in workspace user"), "404": errJson("Approval request not found"), "409": errJson("Meaning or role not allowed, or the esign policy or organisation floor is invalid") } } },
     "/approvals/requests/{id}/cancel": {
       post: {
-        summary: "Cancel a pending canonical approval request",
+        summary: "Withdraw your pending request or cancel one as an owner",
+        "x-amc-roles": ["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"],
         tags: ["Studio", "Approvals", "Enforce"],
-        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, ...nativeMutationParameters],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, ...mutationHeaders],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": okJson("Approval request cancelled", "#/components/schemas/ApprovalCancelResponse"),
+          "200": jsonResponse("Approval request cancelled", "#/components/schemas/ApprovalCancelResponse"),
           "401": errJson("Unauthorized"),
-          "403": errJson("Owner role, browser check (CSRF token and Origin), demo or read-only policy refused cancellation"),
+          "403": errJson("Only the asker or an owner can cancel. A browser check, demo or read-only policy can also refuse cancellation."),
           "404": errJson("Approval request not found"),
           "409": errJson("Approval request is no longer pending")
         }
@@ -374,7 +320,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           },
         },
         responses: {
-          "201": okJson("Signed declaration, effective-state, lossiness, and verification receipt", "#/components/schemas/AdapterCapabilityReceiptResponse"),
+          "201": jsonResponse("Signed declaration, effective-state, lossiness, and verification receipt", "#/components/schemas/AdapterCapabilityReceiptResponse"),
           "400": errJson("Invalid adapter receipt request"),
           "401": errJson("Unauthorized"),
           "404": errJson("Adapter not found"),
@@ -387,7 +333,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         tags: ["Studio", "Enforce", "Policy"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": okJson("Read-only verified control projection", "#/components/schemas/ControlProjectionResponse"),
+          "200": jsonResponse("Read-only verified control projection", "#/components/schemas/ControlProjectionResponse"),
           "401": errJson("Unauthorized"),
           "500": errJson("Control projection failed"),
         },
@@ -405,7 +351,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           schema: { $ref: "#/components/schemas/ActionClass" },
         }],
         responses: {
-          "200": okJson("Read-only evidence-logic inspection", "#/components/schemas/ActionEvidenceLogicInspectionResponse"),
+          "200": jsonResponse("Read-only evidence-logic inspection", "#/components/schemas/ActionEvidenceLogicInspectionResponse"),
           "400": errJson("Unknown Action Policy rule"),
           "401": errJson("Unauthorized"),
           "409": errJson("Current signed Action Policy baseline is untrusted or changed"),
@@ -423,7 +369,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           content: { "application/json": { schema: { $ref: "#/components/schemas/ActionEvidenceLogicCompileRequest" } } },
         },
         responses: {
-          "200": okJson("Deterministic read-only evidence-logic preview", "#/components/schemas/ActionEvidenceLogicCompilationResponse"),
+          "200": jsonResponse("Deterministic read-only evidence-logic preview", "#/components/schemas/ActionEvidenceLogicCompilationResponse"),
           "400": errJson("Invalid tree, gate coverage, or Action Policy rule"),
           "401": errJson("Unauthorized"),
           "409": errJson("Current signed Action Policy baseline is untrusted or changed"),
@@ -441,7 +387,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           content: { "application/json": { schema: { $ref: "#/components/schemas/ActionEvidenceLogicApplyRequest" } } },
         },
         responses: {
-          "200": okJson("No-op or signed evidence-logic apply result", "#/components/schemas/ActionEvidenceLogicApplyResponse"),
+          "200": jsonResponse("No-op or signed evidence-logic apply result", "#/components/schemas/ActionEvidenceLogicApplyResponse"),
           "400": errJson("Invalid tree, gate coverage, or Action Policy rule"),
           "401": errJson("Unauthorized"),
           "403": errJson("Owner role required or read-only mode active"),
@@ -457,7 +403,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         tags: ["Studio", "Enforce", "Fleet", "Policy"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": okJson("Bounded scope template catalog", "#/components/schemas/ScopeTemplateCatalogResponse"),
+          "200": jsonResponse("Bounded scope template catalog", "#/components/schemas/ScopeTemplateCatalogResponse"),
           "401": errJson("Unauthorized"),
           "500": errJson("Scope template catalog unavailable"),
         },
@@ -473,7 +419,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           content: { "application/json": { schema: { $ref: "#/components/schemas/ScopeTemplateCompileRequest" } } },
         },
         responses: {
-          "200": okJson("Deterministic read-only scope preview", "#/components/schemas/ScopeTemplateCompilationResponse"),
+          "200": jsonResponse("Deterministic read-only scope preview", "#/components/schemas/ScopeTemplateCompilationResponse"),
           "400": errJson("Unknown template, Policy Pack, or invalid policy schema"),
           "401": errJson("Unauthorized"),
           "409": errJson("Current signed policy baseline is untrusted or changed"),
@@ -491,7 +437,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           content: { "application/json": { schema: { $ref: "#/components/schemas/ScopeTemplateApplyRequest" } } },
         },
         responses: {
-          "200": okJson("No-op or signed scope apply result", "#/components/schemas/ScopeTemplateApplyResponse"),
+          "200": jsonResponse("No-op or signed scope apply result", "#/components/schemas/ScopeTemplateApplyResponse"),
           "400": errJson("Unknown template, Policy Pack, or invalid policy schema"),
           "401": errJson("Unauthorized"),
           "403": errJson("Owner role required or read-only mode active"),
@@ -510,7 +456,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           { name: "agentId", in: "query", required: false, schema: { type: "string", default: "default" } },
         ],
         responses: {
-          "200": okJson("Bounded signed resource lifecycle status", "#/components/schemas/EnforceResourceLifecycleStatusResponse"),
+          "200": jsonResponse("Bounded signed resource lifecycle status", "#/components/schemas/EnforceResourceLifecycleStatusResponse"),
           "401": errJson("Unauthorized"),
         },
       },
@@ -525,7 +471,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           { name: "manifestPath", in: "query", required: false, schema: { type: "string", description: "Workspace-relative canonical manifest reference" } },
         ],
         responses: {
-          "200": okJson("Manifest and workspace state match", "#/components/schemas/EnforceResourceVerificationResponse"),
+          "200": jsonResponse("Manifest and workspace state match", "#/components/schemas/EnforceResourceVerificationResponse"),
           "401": errJson("Unauthorized"),
           "409": errJson("Manifest integrity failed or workspace drift was detected"),
         },
@@ -541,8 +487,8 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           content: { "application/json": { schema: { $ref: "#/components/schemas/EnforceResourceApplyRequest" } } },
         },
         responses: {
-          "200": okJson("Activation preview", "#/components/schemas/EnforceResourceMutationResponse"),
-          "201": okJson("Signed resource version activated", "#/components/schemas/EnforceResourceMutationResponse"),
+          "200": jsonResponse("Activation preview", "#/components/schemas/EnforceResourceMutationResponse"),
+          "201": jsonResponse("Signed resource version activated", "#/components/schemas/EnforceResourceMutationResponse"),
           "400": errJson("Exact activation manifest confirmation required"),
           "401": errJson("Unauthorized"),
           "403": errJson("Owner role required"),
@@ -560,7 +506,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           content: { "application/json": { schema: { $ref: "#/components/schemas/EnforceResourceRollbackRequest" } } },
         },
         responses: {
-          "200": okJson("Rollback preview or signed rollback result", "#/components/schemas/EnforceResourceMutationResponse"),
+          "200": jsonResponse("Rollback preview or signed rollback result", "#/components/schemas/EnforceResourceMutationResponse"),
           "400": errJson("Exact rollback manifest confirmation required"),
           "401": errJson("Unauthorized"),
           "403": errJson("Owner role required"),
@@ -580,13 +526,24 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           },
         },
         responses: {
-          "200": okJson("Read-only evaluator-backed control simulation", "#/components/schemas/ControlSimulationResponse"),
+          "200": jsonResponse("Read-only evaluator-backed control simulation", "#/components/schemas/ControlSimulationResponse"),
           "400": errJson("Invalid control simulation request"),
           "401": errJson("Unauthorized"),
           "500": errJson("Control simulation failed"),
         },
       },
     },
+    "/api/v1/watch/hooks": { get: {
+      summary: "Check all four coding programs together", tags:["Studio","Watch","Hooks"],
+      security:[{adminToken:[]},{sessionCookie:[]}],
+      responses: { "200": jsonResponse("Health from the same snapshot", "#/components/schemas/HooksResponse"), "401": errJson("Unauthorized"), "403": errJson("Forbidden") }
+    } },
+    "/api/v1/mcp/servers": { get: {
+      summary: "List saved tool programs and their granted tools on this computer", tags:["Studio","MCP"],
+      security:[{sessionCookie:[]}], "x-amc-roles":["OWNER"],
+      responses: { "200": jsonResponse("Saved programs by scope", "#/components/schemas/McpServersResponse"),
+        "401": errJson("Unauthorized"), "403": errJson("Sign in directly as owner") }
+    } },
     "/api/v1/watch/hooks/{provider}/health": {
       get: {
         summary: "Inspect signed hook setup and the latest verified provider event",
@@ -597,11 +554,11 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
             name: "provider",
             in: "path",
             required: true,
-            schema: { type: "string", enum: ["claude-code", "gemini-cli"] },
+            schema: { type: "string", enum: ["claude-code", "gemini-cli", "pi", "codex"] },
           },
         ],
         responses: {
-          "200": okJson("Read-only signed hook health projection", "#/components/schemas/HookHealthResponse"),
+          "200": jsonResponse("Read-only signed hook health projection", "#/components/schemas/HookHealthResponse"),
           "400": errJson("Unsupported provider"),
           "401": errJson("Unauthorized"),
         },
@@ -617,37 +574,50 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           { name: "agentId", in: "query", required: false, schema: { type: "string", default: "default", minLength: 1, maxLength: 160 } },
         ],
         responses: {
-          "200": okJson("Verified request, decision, and terminal lifecycle projection", "#/components/schemas/HookActionLifecycleResponse"),
+          "200": jsonResponse("Verified request, decision, and terminal lifecycle projection", "#/components/schemas/HookActionLifecycleResponse"),
           "400": errJson("Invalid agent or action identifier"),
           "401": errJson("Unauthorized"),
         },
       },
     },
-    "/api/plugins": {
+    "/plugins/installed": {
       get: {
         summary: "List installed plugins",
+        "x-amc-roles": [...readers],
         tags: ["Studio", "Plugins"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
-        responses: { "200": okJson("Installed plugin list", "#/components/schemas/PluginListResponse") },
+        responses: { "200": jsonResponse("Installed plugin list", "#/components/schemas/PluginListResponse") },
       },
     },
-    "/api/forecast/latest": {
+    "/forecast/latest": {
       get: {
         summary: "Get latest forecast",
+        "x-amc-roles": [...readers],
+        parameters: [
+          { name: "scope", in: "query", schema: { type: "string", enum: ["workspace", "agent", "node"] } },
+          { name: "targetId", in: "query", schema: { type: "string" } },
+          { name: "format", in: "query", schema: { type: "string", enum: ["json", "md"] } }
+        ],
         tags: ["Studio", "Forecast"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
-        responses: { "200": okJson("Latest forecast data", "#/components/schemas/ForecastResponse") },
+        responses: { "200": { description: "Latest forecast data", content: {
+          "application/json": { schema: { $ref: "#/components/schemas/ForecastResponse" } },
+          "text/markdown": { schema: { type: "string" } }
+        } } },
       },
     },
     "/openapi.yaml": {
       get: {
-        summary: "Serve OpenAPI spec",
+        summary: "Download the Studio API reference",
+        "x-amc-roles": [...readers],
+        security: [{ adminToken: [] }, { sessionCookie: [] }],
         tags: ["Meta"],
         responses: {
           "200": {
             description: "OpenAPI 3.1 YAML spec",
             content: { "text/yaml": { schema: { type: "string" } } },
           },
+          "401": errJson("Sign in to Studio"),
         },
       },
     },
@@ -716,20 +686,8 @@ function studioSchemas(): Record<string, unknown> {
       },
       required: ["schemaVersion", "agentId", "mode", "status", "createdAt", "updatedAt", "provider", "detectedFrameworks", "refs", "steps", "errorPresent"],
     },
-    OnboardingActivationEvidenceRef: {
-      type: "object",
-      additionalProperties: false,
-      properties: {
-        eventId: { type: "string" },
-        eventType: { type: "string", enum: ["llm_request", "tool_action", "audit"] },
-        receiptId: { type: "string" },
-        receiptSha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
-        observedAt: { type: "string", format: "date-time" },
-        source: { type: "string", enum: ["gateway", "hook", "hook_control", "toolhub"] },
-        studioPath: { type: "string", pattern: "^/console/evidence\\?" },
-      },
-      required: ["eventId", "eventType", "receiptId", "receiptSha256", "observedAt", "source", "studioPath"],
-    },
+    OnboardingActivationEvidenceRef: onboardingActivationEvidenceRefSchema(),
+
     OnboardingActivationMilestone: {
       type: "object",
       additionalProperties: false,
@@ -820,9 +778,34 @@ function studioSchemas(): Record<string, unknown> {
       type: "object",
       properties: {
         agentId: { type: "string" },
+        state: { type: "string", enum: ["setup", "empty", "reported", "untrusted"], description: "Assessment view only." },
+        reason: { type: "string", enum: ["MONITOR_UNPINNED"], description: "The current monitor lacks an operator pin. No assessment is returned." },
+        latest: { type: ["object", "null"], properties: {
+          runId: { type: "string" }, ts: { type: "integer" }, level: { type: ["number", "null"], minimum: 0, maximum: 5, description: "Eligible mean of layer scores. Null when withheld." },
+          evidenceStatus: { type: "string" }, claimKind: { type: "string" }, nextStep: { type: "string" },
+          claimLabel: { type: "string", description: "Omitted with the other claim fields when the assessment withholds a proposed pass." },
+          coverage: { type: "object", description: "Counted questions with matching evidence in this verified report. Coverage alone establishes no maturity level.",
+            properties: {
+              matched: { type: "integer", minimum: 0 }, total: { type: "integer", minimum: 1 },
+              examples: { type: "array", maxItems: 3, description: "Examples of questions matched in the current verified report.", items: {
+                type: "object", properties: { id: { type: "string" }, title: { type: "string" } }, required: ["id", "title"]
+              } },
+              gap: { type: "object", description: "An included question without evidence, with the saved report's guidance.",
+                properties: { id: { type: "string" }, title: { type: "string" }, hint: { type: "string" } }, required: ["id", "title", "hint"] },
+            }, required: ["matched", "total"] },
+        } },
+        comparison: { type: ["object", "null"], properties: {
+          kind: { type: "string", enum: ["comparable", "scope", "withheld", "unavailable"] }, previousRunId: { type: "string" },
+          previousLevel: { type: "number" }, delta: { type: "number" },
+          previousMatched: { type: "integer", minimum: 0, description: "Prior count for the same scope. Can be present when maturity levels are withheld." },
+          areas: { type: "array", description: "Paired layer averages, only for comparable eligible assessments.", items: {
+            type: "object", properties: {
+              name: { type: "string" }, previous: { type: "number", minimum: 0, maximum: 5 }, current: { type: "number", minimum: 0, maximum: 5 },
+            }, required: ["name", "previous", "current"],
+          } },
+        } },
         latestRun: {
-          type: "object",
-          nullable: true,
+          type: ["object", "null"],
           properties: {
             runId: { type: "string" },
             ts: { type: "integer" },
@@ -910,6 +893,10 @@ function studioSchemas(): Record<string, unknown> {
         label: { type: "string" },
         scope: { type: "string" },
         when: { type: "array", items: { type: "string" } },
+        approval: { type: "object", properties: {
+          required: { type: "integer" }, rolesAllowed: { type: "array", items: { type: "string" } },
+          distinctUsers: { type: "boolean" }, ttlMinutes: { type: "integer" }
+        }, required: ["required", "rolesAllowed", "distinctUsers", "ttlMinutes"] },
         requestedAction: { type: "string", enum: ["observe", "warn", "block", "execute", "simulate", "deny", "require_approval", "allow", "inactive", "unavailable"] },
         effectiveAction: { type: "string", enum: ["observe", "warn", "block", "execute", "simulate", "deny", "require_approval", "allow", "inactive", "unavailable"] },
         status: { type: "string", enum: ["active", "inactive", "fail_closed", "unavailable"] },
@@ -1494,79 +1481,95 @@ function studioSchemas(): Record<string, unknown> {
       },
       required: ["ok", "data"],
     },
+    HooksResponse: { type:"object", required:["ok","data"], properties:{
+      ok:{type:"boolean",const:true}, data:{type:"object",required:["checkedTs","hooks"],properties:{
+        checkedTs:{type:"integer"}, hooks:{type:"array",items:{$ref:"#/components/schemas/HookHealth"}}}} } },
+    McpServersResponse: {type:"object",required:["ok","data"],properties:{
+      ok:{type:"boolean",const:true},data:{type:"object",required:["servers","problems","ready"],properties:{
+        ready:{type:"array",items:{type:"object",required:["id","name","what","wants","url","keys","page","looked"]}},
+        servers:{type:"array",items:{type:"object",required:["id","scope","transport","reviewed","signatureValid","tools","kinds","state","use","sha256","path","runs","keys"],properties:{
+          id:{type:"string"}, scope:{type:"string",enum:["user","project"]},transport:{type:"string",enum:["stdio","streamable-http"]},
+          reviewed:{type:"boolean"},signatureValid:{type:["boolean","null"]},tools:{type:"array",items:{type:"string"}},
+          kinds:{type:"array",items:{type:"string"}}, use:{type:"string",enum:["on","must","off","unknown"]},
+          sha256:{type:"string"}, path:{type:"string"}, runs:{type:"string"}, keys:{type:"array",items:{type:"string"}}, signedIn:{type:"boolean"}, pages:{type:"boolean"},
+          state:{type:"string",enum:["unreviewed","not-here","not-trusted","changed","reviewed"]} }}},
+        problems:{type:"array",items:{type:"object",required:["id","scope","reasonCode"],properties:{
+          id:{type:["string","null"]},scope:{type:"string"},reasonCode:{type:"string"}}}}
+      }}} },
+    HookHealth: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        schemaVersion: { type: "string", const: "2026-07-13" },
+        provider: { type: "string", enum: ["claude-code", "gemini-cli", "pi", "codex"] },
+        agentId: { type: ["string", "null"] },
+        mode: { type: ["string", "null"], enum: ["observe", "control", null] },
+        status: { type: "string", enum: ["not_installed", "awaiting_first_event", "observed", "fail_closed"] },
+        failClosed: { type: "boolean" },
+        reasonCodes: {
+          type: "array",
+          items: {
+            type: "string",
+            enum: [
+              "HOOK_NOT_INSTALLED", "HOOK_INSTALLATION_DRIFTED", "HOOK_INSTALLATION_EXPIRED",
+              "HOOK_INSTALLATION_INVALID", "HOOK_EVENT_NOT_OBSERVED", "HOOK_EVENT_METADATA_INVALID",
+              "HOOK_EVIDENCE_INTEGRITY_FAILED", "HOOK_EVIDENCE_UNAVAILABLE",
+            ],
+          },
+        },
+        installation: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            state: { type: "string", enum: ["not-installed", "installed", "drifted", "expired", "invalid"] },
+            configOwned: { type: "boolean" },
+            manifestValid: { type: "boolean" },
+            leaseValid: { type: "boolean" },
+            expiresAt: { type: ["string", "null"], format: "date-time" },
+          },
+          required: ["state", "configOwned", "manifestValid", "leaseValid", "expiresAt"],
+        },
+        evidence: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            state: { type: "string", enum: ["missing", "verified", "invalid", "unavailable"] },
+            eventCount: { type: "integer", minimum: 0 },
+            lastEvent: {
+              type: ["object", "null"],
+              additionalProperties: false,
+              properties: {
+                eventId: { type: "string" },
+                eventHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
+                eventType: { type: "string", enum: ["action.requested", "action.completed", "action.failed", "action.denied"] },
+                actionId: { type: "string" },
+                observedAt: { type: "string", format: "date-time" },
+                receiptId: { type: "string" },
+                receiptSha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
+                integrity: { type: "string", const: "verified" },
+              },
+              required: ["eventId", "eventHash", "eventType", "actionId", "observedAt", "receiptId", "receiptSha256", "integrity"],
+            },
+          },
+          required: ["state", "eventCount", "lastEvent"],
+        },
+        repairCommands: { type: "array", items: { type: "string" } },
+        derivedDiagnostic: { type: "boolean", const: true },
+        recorded: { type: "boolean", const: false },
+        proofEligible: { type: "boolean", const: false },
+        claimBoundary: { type: "string" },
+      },
+      required: [
+        "schemaVersion", "provider", "agentId", "mode", "status", "failClosed", "reasonCodes",
+        "installation", "evidence", "repairCommands", "derivedDiagnostic", "recorded", "proofEligible", "claimBoundary",
+      ],
+    },
     HookHealthResponse: {
       type: "object",
       additionalProperties: false,
       properties: {
         ok: { type: "boolean", const: true },
-        data: {
-          type: "object",
-          additionalProperties: false,
-          properties: {
-            schemaVersion: { type: "string", const: "2026-07-13" },
-            provider: { type: "string", enum: ["claude-code", "gemini-cli"] },
-            agentId: { type: ["string", "null"] },
-            mode: { type: ["string", "null"], enum: ["observe", "control", null] },
-            status: { type: "string", enum: ["not_installed", "awaiting_first_event", "observed", "fail_closed"] },
-            failClosed: { type: "boolean" },
-            reasonCodes: {
-              type: "array",
-              items: {
-                type: "string",
-                enum: [
-                  "HOOK_NOT_INSTALLED", "HOOK_INSTALLATION_DRIFTED", "HOOK_INSTALLATION_EXPIRED",
-                  "HOOK_INSTALLATION_INVALID", "HOOK_EVENT_NOT_OBSERVED", "HOOK_EVENT_METADATA_INVALID",
-                  "HOOK_EVIDENCE_INTEGRITY_FAILED", "HOOK_EVIDENCE_UNAVAILABLE",
-                ],
-              },
-            },
-            installation: {
-              type: "object",
-              additionalProperties: false,
-              properties: {
-                state: { type: "string", enum: ["not-installed", "installed", "drifted", "expired", "invalid"] },
-                configOwned: { type: "boolean" },
-                manifestValid: { type: "boolean" },
-                leaseValid: { type: "boolean" },
-                expiresAt: { type: ["string", "null"], format: "date-time" },
-              },
-              required: ["state", "configOwned", "manifestValid", "leaseValid", "expiresAt"],
-            },
-            evidence: {
-              type: "object",
-              additionalProperties: false,
-              properties: {
-                state: { type: "string", enum: ["missing", "verified", "invalid", "unavailable"] },
-                eventCount: { type: "integer", minimum: 0 },
-                lastEvent: {
-                  type: ["object", "null"],
-                  additionalProperties: false,
-                  properties: {
-                    eventId: { type: "string" },
-                    eventHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
-                    eventType: { type: "string", enum: ["action.requested", "action.completed", "action.failed", "action.denied"] },
-                    actionId: { type: "string" },
-                    observedAt: { type: "string", format: "date-time" },
-                    receiptId: { type: "string" },
-                    receiptSha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
-                    integrity: { type: "string", const: "verified" },
-                  },
-                  required: ["eventId", "eventHash", "eventType", "actionId", "observedAt", "receiptId", "receiptSha256", "integrity"],
-                },
-              },
-              required: ["state", "eventCount", "lastEvent"],
-            },
-            repairCommands: { type: "array", items: { type: "string" } },
-            derivedDiagnostic: { type: "boolean", const: true },
-            recorded: { type: "boolean", const: false },
-            proofEligible: { type: "boolean", const: false },
-            claimBoundary: { type: "string" },
-          },
-          required: [
-            "schemaVersion", "provider", "agentId", "mode", "status", "failClosed", "reasonCodes",
-            "installation", "evidence", "repairCommands", "derivedDiagnostic", "recorded", "proofEligible", "claimBoundary",
-          ],
-        },
+        data: { $ref: "#/components/schemas/HookHealth" },
       },
       required: ["ok", "data"],
     },
@@ -1696,31 +1699,28 @@ function studioSchemas(): Record<string, unknown> {
       required: ["runId", "agentId", "status", "verificationPassed", "integrityIndex", "trustLabel", "evidenceCoverage", "evidenceReadiness"],
       additionalProperties: true,
     },
-    DiagnosticRunRequest: {
-      type: "object",
-      properties: {
-        agentId: { type: "string" },
-        questionIds: { type: "array", items: { type: "string" } },
-      },
-      required: ["agentId"],
+    StudioAgentList: {
+      type: "object", required: ["agents"],
+      properties: { agents: { type: "array", items: { type: "object", required: ["id"],
+        properties: { id: { type: "string" }, agentTokenScopes: { type: "array", items: { type: "string" } } }
+      } } }
     },
-    AssuranceRunRequest: {
-      type: "object",
+    StudioDiagnosticResult: {
+      type: "object", required: ["agentId", "runId", "integrityIndex", "trustLabel"],
       properties: {
-        agentId: { type: "string" },
-        packIds: { type: "array", items: { type: "string" } },
-        all: { type: "boolean" },
-      },
-      required: ["agentId"],
+        agentId: { type: "string" }, runId: { type: "string" }, measuredScores: { type: "object" },
+        integrityIndex: { type: "number" }, trustLabel: { type: "string" }
+      }
     },
-    RunAcceptedResponse: {
-      type: "object",
-      properties: {
-        accepted: { type: "boolean" },
-        runId: { type: "string" },
-      },
-      required: ["accepted"],
+    AssuranceRunRequest: assuranceRequest,
+
+    StudioAssuranceResult: {
+      type: "object", required: ["run"], properties: { run: { type: "object" } }
     },
+    StudioGraphBuild: {
+      type: "object", required: ["graph"], properties: { graph: { $ref: "#/components/schemas/CgxGraphResponse" } }
+    },
+
     ScoreEvidenceDrilldownResponse: {
       type: "object",
       properties: {
@@ -1741,12 +1741,13 @@ function studioSchemas(): Record<string, unknown> {
     RunHistoryResponse: {
       type: "object",
       properties: {
+        agentId: { type: "string", description: "The current agent whose history follows." },
         runs: { type: "array", items: { type: "object" } },
       },
       required: ["runs"],
     },
     CgxGraphResponse: {
-      type: "object",
+      type: ["object", "null"],
       properties: {
         nodes: { type: "array", items: { type: "object" } },
         edges: { type: "array", items: { type: "object" } },
@@ -1756,22 +1757,20 @@ function studioSchemas(): Record<string, unknown> {
     LeaseToken: {
       type: "object",
       properties: {
-        leaseId: { type: "string" },
-        token: { type: "string" },
-        agentId: { type: "string" },
-        scopes: { type: "array", items: { type: "string" } },
-        expiresAt: { type: "string", format: "date-time" },
+        leaseId: { type: "string", pattern: "^lease_[0-9a-f]{32}$" },
+        lease: { type: "string", description: "Private bearer token" },
+        issuedTs: { type: "integer" }, expiresTs: { type: "integer" },
+        agentId: { type: "string" }
       },
-      required: ["leaseId", "token", "agentId", "scopes", "expiresAt"],
+      required: ["leaseId", "lease", "agentId", "issuedTs", "expiresTs"]
     },
     LeaseRevocationResponse: {
-      type: "object",
-      properties: {
-        revoked: { type: "boolean" },
+      type: "object", properties: {
         leaseId: { type: "string" },
-      },
-      required: ["revoked", "leaseId"],
+        auditWarning: { type: "string", enum: ["RECEIPT_UNAVAILABLE"], description: "Access ended but Studio could not confirm the separate audit receipt." }
+      }, required: ["leaseId"]
     },
+
     ToolContextServer: {
       type: "object",
       additionalProperties: false,
@@ -1918,9 +1917,11 @@ function studioSchemas(): Record<string, unknown> {
       type: "object",
       additionalProperties: false,
       properties: {
+        planReview: { type: "string", const: "project", description: "Review on the signed project declaration. The general inbox cannot decide this request." },
         schemaVersion: { type: "string", const: "2026-07-11" },
         approvalRequestId: { type: "string" },
         requestDigestSha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
+        requestBindingDigestSha256: { type: "string", pattern: "^[a-f0-9]{64}$", description: "Stable binding for A4 project approvals." },
         agentId: { type: "string" },
         actionClass: { type: "string", enum: ["READ_ONLY", "WRITE_LOW", "WRITE_HIGH", "DEPLOY", "SECURITY", "FINANCIAL", "NETWORK_EXTERNAL", "DATA_EXPORT", "IDENTITY"] },
         riskTier: { type: "string", enum: ["low", "medium", "high", "critical"] },
@@ -1951,6 +1952,7 @@ function studioSchemas(): Record<string, unknown> {
       type: "object",
       properties: {
         request: { type: "object" }, requestDigestSha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
+        requestBindingDigestSha256: { type: "string", pattern: "^[a-f0-9]{64}$", description: "Stable binding for A4 project approvals." },
         decisions: { type: "array", items: { type: "object" } },
         quorum: { type: "object" },
         status: { type: "string" },
@@ -1958,14 +1960,20 @@ function studioSchemas(): Record<string, unknown> {
         chainIntegrity: { type: "object" },
         contextIntegrity: { type: "object" },
         executionReady: { type: "boolean" },
+        earlierNo: { type: "object", properties: { by: { type: "string" }, at: { type: "integer" } }, required: ["by", "at"], description: "Present when somebody said no to this same step earlier in this chat." },
+        chatYes: { type: "boolean", const: true, description: "Present when one yes may cover this step for the whole chat." },
+        needsName: { type: "boolean", const: true, description: "Present when the command makes a commit in your own chat and Git would not know your name. GET /settings/commit-name reads the name to offer." },
+        needsSites: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } }, required: ["id", "title"], additionalProperties: false, description: "Present when the command needs a group of web sites that the fence closes." },
+        looks: { type: "boolean", const: true, description: "Present beside chatYes when the command only looks at the folder, so one signed rule may cover all commands of this kind." },
+        smallChanges: { type: "string", enum: ["yes", "owner"], description: "Present when one yes may cover every small change of this chat. owner: once you, an owner, allow it for this folder." }, ...approvalOutcomeProperties
       },
       required: ["request", "decisions", "quorum", "status", "requestIntegrity", "chainIntegrity", "contextIntegrity", "executionReady"],
     },
-    DecisionResponse: {
-      type: "object",
+    DecisionResponse: { type: "object",
       properties: {
+        signature: { type: "object", properties: { signatureId: { type: "string" }, manifestation: { type: "string" } } },
         approval: { type: "object" },
-        approvalDelivery: { type: "object" },
+        approvalDelivery: { type: "object" }, ...approvalOutcomeProperties, ...chatYesProperties
       },
       required: ["approval", "approvalDelivery"],
     },
@@ -1980,132 +1988,45 @@ function studioSchemas(): Record<string, unknown> {
     PluginListResponse: {
       type: "object",
       properties: {
-        plugins: { type: "array", items: { type: "object" } },
+        items: { type: "array", items: { type: "object" } }, lockSignatureValid: { type: "boolean" }, loader: { type: "object" }
       },
-      required: ["plugins"],
+      required: ["items", "lockSignatureValid", "loader"]
     },
     ForecastResponse: {
       type: "object",
-      properties: {
-        forecast: { type: "object" },
-      },
-      required: ["forecast"],
+      properties: { v: { const: 1 }, generatedTs: { type: "integer" }, scope: { type: "object" }, status: { type: "string" } },
+      required: ["scope", "generatedTs"]
     },
   };
 }
 
 function gatewayEndpoints(): Record<string, Record<string, OpenApiOperation>> {
   return {
-    "/gateway/{provider}/{path}": {
+    "/openai/v1/chat/completions": {
       post: {
-        summary: "Proxy request through AMC Gateway to provider",
+        summary: "Send a chat completion through the default OpenAI Gateway route",
         tags: ["Gateway"],
-        parameters: [
-          { name: "provider", in: "path", required: true, schema: { type: "string" } },
-          { name: "path", in: "path", required: true, schema: { type: "string" } },
-        ],
-        security: [{ leaseToken: [] }],
+        description: "Use the Gateway listener. Its port, provider prefix and upstream can change in your workspace configuration. " +
+          "A live request can incur provider charges. Use a scoped AMC lease and keep provider credentials on the server.",
+        servers: [{ url: "http://127.0.0.1:3210" }],
+        parameters: [{ name: "x-amc-agent-id", in: "header", required: false, schema: { type: "string" } }],
+        security: [{ gatewayLease: [] }, { leaseToken: [] }],
         requestBody: {
-          required: false,
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                description: "Provider-specific payload forwarded by gateway.",
-              },
-            },
-          },
+          required: true,
+          content: { "application/json": { schema: {
+            type: "object", required: ["model", "messages"], properties: {
+              model: { type: "string" }, messages: { type: "array", items: { type: "object" } }
+            }
+          } } }
         },
         responses: {
-          "200": {
-            description: "Proxied provider response",
-            content: { "application/json": { schema: { type: "object" } } },
-          },
+          "200": { description: "Proxied provider response", content: { "application/json": { schema: { type: "object" } } } },
           "401": errJson("Invalid or missing lease"),
-          "403": errJson("Scope/route denied"),
+          "403": errJson("Scope or route denied"),
         },
       },
     },
   };
-}
-
-function extractPathParams(path: string): string[] {
-  const out: string[] = [];
-  const matches = path.matchAll(/\{([^}]+)\}/g);
-  for (const m of matches) {
-    if (m[1]) out.push(m[1]);
-  }
-  return out;
-}
-
-/**
- * Perform lightweight consistency checks against the generated OpenAPI contract.
- */
-export function validateOpenApiContractConsistency(spec: OpenApiSpec): OpenApiContractIssue[] {
-  const issues: OpenApiContractIssue[] = [];
-  const schemas = spec.components?.schemas ?? {};
-  const schemaNames = new Set(Object.keys(schemas));
-
-  const json = JSON.stringify(spec);
-  const refs = [...json.matchAll(/"\$ref":"#\/components\/schemas\/([^"}]+)"/g)].map((m) => m[1]);
-  for (const refName of refs) {
-    if (!refName || !schemaNames.has(refName)) {
-      issues.push({
-        severity: "error",
-        code: "missing_schema_ref",
-        message: `Schema reference not found: ${String(refName)}`,
-      });
-    }
-  }
-
-  for (const [path, pathItem] of Object.entries(spec.paths)) {
-    for (const [method, operationUnknown] of Object.entries(pathItem)) {
-      const operation = operationUnknown as OpenApiOperation;
-      const pathParams = new Set(extractPathParams(path));
-      const declaredParams = new Set(
-        (operation.parameters ?? [])
-          .filter((p) => p.in === "path")
-          .map((p) => String(p.name))
-      );
-
-      for (const name of pathParams) {
-        if (!declaredParams.has(name)) {
-          issues.push({
-            severity: "error",
-            code: "missing_path_param",
-            path,
-            method,
-            message: `Path parameter '{${name}}' is not declared in operation parameters`,
-          });
-        }
-      }
-
-      if (!operation.responses || Object.keys(operation.responses).length === 0) {
-        issues.push({
-          severity: "error",
-          code: "missing_responses",
-          path,
-          method,
-          message: "Operation must declare at least one response",
-        });
-      }
-
-      if (operation.security && operation.security.length > 0) {
-        const responses = operation.responses ?? {};
-        if (!responses["401"] && !responses["403"]) {
-          issues.push({
-            severity: "warning",
-            code: "secured_endpoint_missing_auth_error",
-            path,
-            method,
-            message: "Secured operation should usually document 401 and/or 403 responses",
-          });
-        }
-      }
-    }
-  }
-
-  return issues;
 }
 
 // ---------------------------------------------------------------------------
@@ -2120,6 +2041,43 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
 
   const allPaths = {
     ...bridgeSpec.paths,
+    ...runtimeOperations(),
+    ...evidenceOperations(),
+    ...assuranceOperations(),
+    ...sourceOperations(),
+    ...adapterOperations(),
+    ...assuranceRunOperations(),
+    ...firstApprovalOperations(),
+    ...rulesOperations(),
+    ...incidentRecordOperations(),
+    ...benchmarkOperations(),
+    ...trustClaimOperations(),
+    ...privacyDemoOperations(),
+    ...consoleReportOperations(),
+    ...resourceOperations(),
+    ...profileOperations(),
+    ...pluginOperations(),
+    ...reviewOperations(),
+    ...driftOperations(),
+    ...signInOperations(),
+    ...hostOperations(),
+    ...localControlOperations(),
+    ...accountAndApprovalOperations(),
+    ...assessmentControls(),
+    ...scoreOperations(),
+    ...toolControls(),
+    ...traceControls(),
+    ...complianceReadOperations(),
+    ...auditOperations(),
+    ...promptAndProofOperations(),
+    ...reportControlOperations(),
+    ...fleetControlOperations(),
+    ...metricControlOperations(),
+    ...orgControlOperations(),
+    ...improvementControlOperations(),
+    ...studioEntryOperations(),
+    ...governanceOperations(),
+    ...marketplaceOperations(),
     ...studioEndpoints(),
     ...experimentRunEndpoints(),
     ...gatewayEndpoints(),
@@ -2135,16 +2093,20 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
     openapi: "3.1.0",
     info: {
       title: "AMC — Agent Maturity Compass API",
-      version: "1.1.0",
+      version: bridgeSpec.info.version,
       description:
         "Full API reference for the AMC Studio server, Bridge proxy, and Gateway. " +
         "Includes endpoints for diagnostics, assurance, CGX, leases, approvals, " +
         "plugins, forecasting, and provider proxying.",
     },
-    paths: withClaimResponses(withClaimResponses(allPaths, API_RESULT_ROUTES, true, true), STUDIO_RESULT_ROUTES, false),
+    paths: addWorkspaceAliases(withClaimResponses(withClaimResponses(allPaths, API_RESULT_ROUTES, true, true), STUDIO_RESULT_ROUTES, false)),
     components: {
       schemas: allSchemas,
       securitySchemes: {
+        eventSignature: { type: "apiKey", in: "header", name: "x-amc-signature",
+          description: "HMAC-SHA256 of the request body as 64 hexadecimal digits, optionally prefixed with sha256=." },
+        eventSignatureAlt: { type: "apiKey", in: "header", name: "x-amc-hmac-sha256",
+          description: "Alternate signature header used when x-amc-signature is absent or empty." },
         adminToken: {
           type: "apiKey",
           in: "header",
@@ -2155,18 +2117,38 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
           type: "apiKey",
           in: "header",
           name: "x-amc-agent-token",
-          description: "Agent-specific access token",
+          description: "Agent-specific access token. A regulated profile requires a lease and rejects a static token even when paired with a lease.",
+        },
+        oidcState: {
+          type: "apiKey", in: "cookie", name: "amc_oidc_state",
+          description: "Short-lived cookie that binds the identity response to the initiating browser."
+        },
+        ownerChallenge: {
+          type: "apiKey", in: "cookie", name: "amc_owner_check",
+          description: "Temporary cookie for a pending password sign-in. It cannot authorize a session."
+        },
+        identityCookie: {
+          type: "apiKey", in: "cookie", name: "amc_session",
+          description: "Host identity session. Use the cookie name configured by the host."
+        },
+        legacyHostCookie: {
+          type: "apiKey", in: "cookie", name: "amc_host_session",
+          description: "Host session for a host without an identity configuration."
         },
         sessionCookie: {
           type: "apiKey",
           in: "cookie",
           name: "amc_session",
-          description: "Console session cookie (RBAC)",
+          description: "Console session cookie (RBAC). Studio sets amc_session_ and ten letters that stand for the folder. It still reads amc_session of an older version.",
         },
+        gatewayLease: { type: "apiKey", in: "header", name: "x-amc-lease",
+          description: "AMC lease for the selected agent, model and Gateway route." },
+        workflowLease: { type: "apiKey", in: "header", name: "x-amc-lease",
+          description: "Dedicated event permission bound to one signed workflow." },
         leaseToken: {
           type: "http",
           scheme: "bearer",
-          description: "Lease JWT token for scoped agent access",
+          description: "Signed lease for scoped agent access",
         },
       },
     } as OpenApiSpec["components"] & { securitySchemes: Record<string, unknown> },
@@ -2177,7 +2159,13 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
  * Render the spec as YAML.
  */
 export function renderOpenApiYaml(): string {
-  return YAML.stringify(generateFullOpenApiSpec(), { lineWidth: 120 });
+  return YAML.stringify(generateFullOpenApiSpec(), { lineWidth: 120, aliasDuplicateObjects: false });
+}
+
+// The document describes the build. No cookies, tokens or workspace data enter this cache.
+let studioYaml: string | undefined;
+export function studioApiDocument(): string {
+  return studioYaml ??= renderOpenApiYaml();
 }
 
 /**

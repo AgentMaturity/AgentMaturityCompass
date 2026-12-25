@@ -48,7 +48,8 @@ import type { AgentLoopConfig, AgentStatus, CancelOptions, InboxReceipt, LoopHoo
 import type { LoopRoute } from "../agent/stepRunner.js";
 import { RouteFailover, refuseForkOfMovedSession } from "../agent/routeFailover.js";
 import { resolveVerifyOnStop } from "../agent/verifyOnStop.js";
-import { EMPTY_TOOL_SEAM, type AgentToolSeam } from "../agent/toolSeam.js";
+import { EMPTY_TOOL_SEAM, keepToolsClosed, type AgentToolSeam } from "../agent/toolSeam.js";
+import type { CommandLimits } from "../agent/commandLimits.js";
 import type { NativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import type { NativeValidationPlan, NativeValidationResult } from "../agent/nativeValidation.js";
 import { projectNativeValidation } from "../agent/nativeValidationProjection.js";
@@ -60,6 +61,7 @@ import type { HttpTransport } from "../llm/adapter/transport.js";
 import type { RequestEncoderRegistry } from "../llm/request/requestEncoder.js";
 import type { LiveTextPreviewEvent } from "../llm/adapter/liveTextPreview.js";
 import type { AgentPromptProfileOptions } from "../prompt/agentPromptProfile.js";
+import type { ForkWords } from "../session/forkWords.js";
 import type { SessionService } from "../session/sessionService.js";
 import { nativeStartNotice, startNativeSessionService } from "../session/nativeSessionService.js";
 import { materializeNativeImages, snapshotNativeImages, type NativeImageInput } from "../attachments/nativeImageInput.js";
@@ -73,10 +75,11 @@ import type { SessionLineage } from "../session/sessionApiTypes.js";
 import { rootIdentity } from "../agent/delegationIdentity.js";
 import type { SubagentRunContext, SubagentRunner } from "../agent/subagentSpawn.js";
 import { parseSubagentStopConditions } from "../agent/subagentStopConditions.js";
-import type { ActionClass } from "../types.js";
+import type { ActionClass, EvidenceEvent } from "../types.js";
 import { createDriverRunner } from "../agent/subagentRunner.js";
-import { sealComposedSession } from "./composedSessionSeal.js";
+import { sealComposedSession } from "./composedSessionSeal.js"; import { CleanupUnconfirmed } from "../agent/cleanupUnconfirmed.js";
 import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
+import { nativeLeaseFields } from "../leases/nativeRunIdentity.js";
 import { planRequiresAgentLease, planRequiresPrincipal } from "../tools/guards/compiledPolicyGuard.js";
 import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { refuseRetired } from "../lifecycle/reassessment.js";
@@ -94,8 +97,8 @@ import { amcVersion } from "../version.js";
 import { compositionDigestOf, policyDigestOf, promptProfileFor } from "./composedTurnIdentity.js";
 import { serviceOn } from "./approvalSeamRunner.js";
 import { planModePreStep } from "../agent/planMode.js";
-import { priorTokensOf, type RunLimitBreach, type RunLimits } from "../agent/runLimits.js";
-import { sessionTokenCounts } from "../session/sessionTokenCounts.js";
+import { childRunLimits, limitFamily, limitNamed, type RunLimitBreach, type RunLimits } from "../agent/runLimits.js";
+import { priorUse } from "../budgets/aboutUsage.js";
 import { credentialsServices, CREDENTIALS_SEAM } from "./services/credentialsServices.js";
 import { projectEnvAdmitted } from "../security/workspaceTrust.js";
 import type { CredentialsSeamService, CredentialsServiceConfig } from "./services/credentialsServices.js";
@@ -109,7 +112,6 @@ import { agentLoopServices, AGENT_LOOP_SEAM } from "./services/agentLoopServices
 import type { AgentLoopSeamService } from "./services/agentLoopServices.js";
 import { assertSecondSessionWriter } from "../persistence/openSessionEventStore.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
-import type { EvidenceEvent } from "../types.js";
 import { prepareCompositionEvidence, recordNativeComposition } from "../prompt/context/nativeCompositionContext.js";
 import type { NativeResourceStatus } from "../prompt/context/nativeResourceStatus.js";
 import type { CompositionSource } from "../prompt/context/compositionProvenance.js";
@@ -213,7 +215,7 @@ export interface ComposedTurnOptions {
     readonly reconcileAdapters?: ReadonlyMap<string, ReconcileAdapter>;
   };
   /** Open a NEW session whose open row names this parent's verified final row. */
-  readonly forkFrom?: { readonly parentSessionId: string; readonly claimant: RecoveryClaimant; readonly inheritConversation?: false; readonly handoffNote?: string };
+  readonly forkFrom?: { readonly parentSessionId: string; readonly claimant: RecoveryClaimant; readonly inheritConversation?: false; readonly handoffNote?: string; readonly words?: ForkWords };
   /**
    * Leave the session unsealed at exit so another process can resume it. The
    * turn is still sealed; only the session-level seal is deferred. Default
@@ -279,7 +281,7 @@ export interface ComposedTurnOptions {
   /** Called once the driver exists and before the prompt is sent. */
   readonly onReady?: (handle: ComposedTurnHandle) => void;
   /** The parent's resolved shell decision, which in-process children inherit and never widen (P0-06). */
-  readonly parentShell?: NativeShellReadiness;
+  readonly parentShell?: NativeShellReadiness; readonly commandLimits?: CommandLimits | undefined;
   /**
    * The run's lease (P1-79, runLease), which in-process children inherit: delegated ones and a schedule pass's. Under a
    * plan that requires a principal, a run that may spawn them without one is refused before its session opens. Never in
@@ -335,7 +337,7 @@ export interface ComposedTurnOptions {
    * under this run's delegation grant, seeing the previous round's answer, through `runGoalRounds`. Requires in-process
    * delegation; `maxRounds` is the hard ceiling and nothing extends it.
    */
-  readonly goalRounds?: { readonly maxRounds: number; readonly signal?: AbortSignal; readonly handsOff?: readonly string[] };
+  readonly goalRounds?: { readonly maxRounds: number; readonly signal?: AbortSignal; readonly handsOff?: readonly string[]; readonly handsOffTaken?: Readonly<Record<string, string>>; readonly onRound?: (round: number) => void };
   /** Run a reviewed workflow plan headless under this run's delegation grant (SH-ORCH-03) instead of a model turn. */
   readonly workflowPass?: WorkflowPassOptions;
   /**
@@ -402,12 +404,12 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
   if (options.planMode !== undefined && (options.delegation !== undefined || options.goalRounds !== undefined || options.schedulePass !== undefined)) {
     throw new Error("Plan mode narrows the root toolset only; delegation, goal rounds and schedule passes cannot run under it. No session was opened.");
   }
-  // SH-LOOP-06: run limits bound the root driver, which goal rounds, schedules and workflows never start; a limit that could
-  // not be enforced is refused rather than silently dropped.
-  if (options.runLimits !== undefined && (options.goalRounds !== undefined || options.schedulePass !== undefined || options.workflowPass !== undefined)) {
+  // SH-LOOP-06: goal rounds, schedules and workflows start no root driver. The rounds of a goal count tokens and dollars together;
+  // a limit that could not be enforced is refused rather than silently dropped.
+  if (options.runLimits !== undefined && (options.goalRounds !== undefined && (options.runLimits.maxTurns ?? options.runLimits.deadlineMs) !== undefined || options.schedulePass !== undefined || options.workflowPass !== undefined)) {
     throw new Error("Run limits bound the root driver. Goal rounds, schedule passes and workflow passes run no root turn. No session was opened.");
   }
-  const audioParts = options.audioParts === undefined ? undefined : materializeNativeAudioParts(snapshotNativeAudioParts(options.audioParts));
+  const family = limitFamily(), audioParts = options.audioParts === undefined ? undefined : materializeNativeAudioParts(snapshotNativeAudioParts(options.audioParts));
   const images = materializeNativeImages(snapshotNativeImages(options.images));
   if (options.schedulePass !== undefined) {
     if (options.resume !== undefined || options.forkFrom !== undefined || options.keepOpen
@@ -459,21 +461,18 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     policyDigest: policyDigestOf(options)
   };
   refuseRetired(options.workspace, options.agentId); // P2-23: before any session row
-  let session: SessionService;
+  let session: SessionService, closedTools: readonly string[] = [], answered: ComposedTurnOutcome | undefined;
   let resumed: ResumeReport | null = null;
   let parent: SessionLineage | null = null;
   if (options.resume !== undefined) {
     if (options.sessionId === undefined) throw new Error("runComposedTurn: resume requires sessionId");
-    const opened = resumeSession({ workspace: options.workspace, sessionId: options.sessionId, ...options.resume, ...identity, legacyCompositionDigest: (skills) => compositionDigestOf(options, profile, skills) });
-    session = opened.service;
-    resumed = opened.report;
+    ({ service: session, report: resumed, closedTools } = resumeSession({ workspace: options.workspace, sessionId: options.sessionId, ...options.resume, ...identity, legacyCompositionDigest: (skills) => compositionDigestOf(options, profile, skills) }));
   } else if (options.forkFrom !== undefined) {
     refuseForkOfMovedSession(options.workspace, options.forkFrom.parentSessionId);
-    const opened = forkSession({ workspace: options.workspace, ...options.forkFrom, ...identity });
-    session = opened.service;
-    parent = opened.parent;
+    const { parentSessionId, claimant, inheritConversation, handoffNote, words } = options.forkFrom;
+    ({ service: session, parent, closedTools } = forkSession({ workspace: options.workspace, parentSessionId, claimant, inheritConversation, handoffNote, words, leaseToken: options.leaseToken, ...identity }));
   } else {
-    session = startNativeSessionService(options.workspace, { sessionId: options.sessionId ?? randomUUID(), ...identity });
+    session = startNativeSessionService(options.workspace, { sessionId: options.sessionId ?? randomUUID(), ...identity, ...nativeLeaseFields(options.workspace, options.agentId, options.leaseToken) });
   }
   const orphanNotice = nativeStartNotice(session);
   session = redactingSessionFor(session);
@@ -499,6 +498,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       retainFileCheckpoint: (bytes, callId, cap) => session.retainFileCheckpoint(bytes, callId, cap), readEvents: () => session.readEvents(), retainOversizeInput: (what, bytes, cap, subject) => session.retainOversizeInput(what, bytes, cap, subject)
     };
     options.bindToolSession?.(toolSession);
+    keepToolsClosed(options.tools, closedTools); // what a skill closed on an earlier line of this chat
     // Smoke L-3: a keyless composition (no route names a credential) never reads, or permission-checks, the store.
     const credentialsFiber = ctx.plugin(credentialsServices, { projectEnvAdmitted, ...options.credentials, // HL-24: .env only in a trusted folder
       ...(options.routes.every(route => route.credentialRef === null) ? { lazy: true } : {}) });
@@ -518,7 +518,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     // An unknown route fails composition here, before any prompt row or request (DXA-13).
     for (const route of [options.route, ...options.fallbackRoutes ?? []]) serviceOn<LlmSeamService>(ctx, LLM_SEAM.name).pin({ providerId: route.providerId, model: route.model });
 
-    const promptFiber = ctx.plugin(promptServices, { profile, sessionId, session,
+    const promptFiber = ctx.plugin(promptServices, { profile, sessionId, session, route: options.route,
       ...(options.resourceStatus === undefined ? {} : { resourceStatus: options.resourceStatus }) });
     await promptFiber.await();
     fibers.push(promptFiber);
@@ -541,7 +541,8 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
         // P1-78 on the CLI too (P2-13): the OS account running this turn initiates its approvals, so it cannot approve them.
         initiator: cliInitiator(),
         ...(gate.answerers === undefined ? {} : { answerers: gate.answerers }),
-        ...(gate.onRaised === undefined ? {} : { onRaised: gate.onRaised })
+        ...(gate.onRaised === undefined ? {} : { onRaised: gate.onRaised }),
+        ...(gate.refuses === undefined ? {} : { refuses: gate.refuses })
       });
       await approvalFiber.await();
       fibers.push(approvalFiber);
@@ -630,8 +631,8 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
           ...(options.config === undefined ? {} : { config: options.config }),
           ...(gate === undefined ? {} : { approvalGate: gate }),
           ...(options.approvalMode === undefined ? {} : { approvalMode: options.approvalMode }),
-          ...(options.parentShell === undefined ? {} : { parentShell: options.parentShell }),
-          ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
+          ...(options.parentShell === undefined ? {} : { parentShell: options.parentShell }), commandLimits: options.commandLimits,
+          ...(options.runLimits === undefined ? {} : { runLimits: childRunLimits(options.runLimits, family) }), ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
           ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
           ...(options.delegation === undefined ? {} : { grantDelegation: { runner: runNative,
             ...(options.delegation.maxDepth === undefined ? {} : { maxDepth: options.delegation.maxDepth }),
@@ -644,7 +645,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
         Object.assign(runNative, { hookControl: runner.hookControl });
       }
       const passOutcome = (result: Pick<ComposedTurnOutcome, "scheduleResults" | "workflow" | "goalRounds">): ComposedTurnOutcome => ({
-        sessionId, status: "idle", ...result, ...orphanNotice, validation: projectNativeValidation(options.workspace, session.readEvents()),
+        sessionId, status: "idle", ...result, ...orphanNotice, validation: projectNativeValidation(options.workspace, session.readStoredEvents()),
         systemPromptEventId: systemPromptRef.eventId, promptSections: prompt.assemble().sections.map(section => section.name)
       });
       if (options.schedulePass !== undefined) {
@@ -675,15 +676,15 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       }
       if (options.goalRounds !== undefined) {
         composed = true; // composition succeeded: a goal-rounds parent is not sealed composition_failed
-        const goalRounds = await runGoalRounds({
+        const goalRounds = limitNamed(family, await runGoalRounds({
           workspace: options.workspace, parent: rootIdentity(options.agentId), session, runner,
-          mintSessionId: randomUUID, runAs: "goal-round", goal: options.prompt, maxRounds: options.goalRounds.maxRounds,
+          mintSessionId: randomUUID, runAs: "goal-round", goal: options.prompt, maxRounds: options.goalRounds.maxRounds, beforeRound: ({ round }) => { options.goalRounds?.onRound?.(round); },
           ...(options.delegation!.scope === undefined ? {} : { scope: options.delegation!.scope }),
           ...(options.delegation!.stopConditions === undefined ? {} : { stopConditions: options.delegation!.stopConditions }),
           ...(options.delegation!.maxDepth === undefined ? {} : { maxDepth: options.delegation!.maxDepth }),
           ...(options.goalRounds.signal === undefined ? {} : { signal: options.goalRounds.signal }),
-          ...goalRoundChecks({ workspace: options.workspace, session, tools: tools ?? EMPTY_TOOL_SEAM, ...(options.validation === undefined ? {} : { validation: options.validation }), ...(options.verifyOnStop === false ? { verifyOnStop: false as const } : {}), ...(options.goalRounds.handsOff === undefined ? {} : { handsOff: options.goalRounds.handsOff }), ...(options.goalRounds.signal === undefined ? {} : { signal: options.goalRounds.signal }), ...(options.config?.toolAbandonGraceMs === undefined ? {} : { abandonGraceMs: options.config.toolAbandonGraceMs }) })
-        });
+          ...goalRoundChecks({ workspace: options.workspace, session, tools: tools ?? EMPTY_TOOL_SEAM, ...(options.validation === undefined ? {} : { validation: options.validation }), ...(options.verifyOnStop === false ? { verifyOnStop: false as const } : {}), ...(options.goalRounds.handsOff === undefined ? {} : { handsOff: options.goalRounds.handsOff }), ...(options.goalRounds.handsOffTaken === undefined ? {} : { handsOffTaken: options.goalRounds.handsOffTaken }), ...(options.goalRounds.signal === undefined ? {} : { signal: options.goalRounds.signal }), ...(options.config?.toolAbandonGraceMs === undefined ? {} : { abandonGraceMs: options.config.toolAbandonGraceMs }) })
+        }));
         return passOutcome({ goalRounds });
       }
       options.delegation!.grant({
@@ -712,8 +713,8 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       ...(options.config !== undefined ? { config: options.config } : {}),
       // A resumed session's earlier steps count toward the token bound; unmeasured ones fail it closed. A fork is a new
       // session: it records its parent's counts as FORK_TOKEN_COUNTS and starts its own budget at zero.
-      ...(options.runLimits === undefined ? {} : { runLimits: { limits: options.runLimits,
-        ...(resumed === null ? {} : priorTokensOf(sessionTokenCounts(session.readEvents()))) } }),
+      ...(options.runLimits === undefined ? {} : { runLimits: { limits: options.runLimits, family,
+        ...(resumed === null ? {} : priorUse(options.workspace, options.runLimits, session.readEvents())) } }),
       hooks
     });
     await loopFiber.await();
@@ -759,10 +760,10 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       }, steer.afterMs);
     }
     await Promise.race([loop.whenIdle(), shutdownFailure]);
-    return {
+    return answered = {
       sessionId,
       status: loop.status,
-      validation: projectNativeValidation(options.workspace, session.readEvents()),
+      validation: projectNativeValidation(options.workspace, session.readStoredEvents()),
       systemPromptEventId: systemPromptRef.eventId,
       // From the ASSEMBLY, not from `sectionNames()`: a `complete` section
       // replaces the section list, and reporting the registered names there
@@ -791,8 +792,8 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     sealComposedSession(session, { stopped: driverConfirmed && loopOwner?.status !== "failed", resourcesConfirmed,
       keepOpen: options.keepOpen === true || untouchedResume, composed, hostShutdown, schedulePass: options.schedulePass !== undefined });
     // oxlint-disable-next-line no-unsafe-finally -- Report failed disposal after attempting every schedule owner.
-    if (disposalError !== undefined) throw new Error("TOOL_OUTCOME_UNKNOWN: native service cleanup failed.", { cause: disposalError });
+    if (disposalError !== undefined) throw new CleanupUnconfirmed("native service cleanup failed.", answered, { cause: disposalError });
     // oxlint-disable-next-line no-unsafe-finally -- A cleanup timeout cannot be reported as successful shutdown.
-    if (!driverConfirmed || !resourcesConfirmed) throw new Error("TOOL_OUTCOME_UNKNOWN: native resources did not confirm cleanup.");
+    if (!driverConfirmed || !resourcesConfirmed) throw new CleanupUnconfirmed("native resources did not confirm cleanup.", answered);
   }
 }

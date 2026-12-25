@@ -11,6 +11,7 @@ import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import * as mcp from "../src/mcp/nativeMcpClient.js";
+import { MCP_NEEDS_ENV } from "../src/mcp/mcpNeeds.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { STUB_PROVIDER_ID } from "../src/agent/stubProvider.js";
@@ -62,7 +63,7 @@ async function fixture() {
   return { workspace, paths, pins };
 }
 
-interface Frame { id?: number; result?: { sessionId?: string }; error?: { message?: string } }
+interface Frame { id?: number; result?: { sessionId?: string }; error?: { message?: string; data?: unknown } }
 function client(f: Awaited<ReturnType<typeof fixture>>, patch: Partial<AcpStdioInit> = {}) {
   const stdin = new EventEmitter();
   const frames: Frame[] = [];
@@ -169,3 +170,27 @@ test("ACP composition and policy identities bind every config pin, and the scala
   const scalar = client(f, { mcpConfig: f.paths[0], mcpConfigSha256: f.pins[0] });
   expect((await scalar.open()).error).toBeUndefined();
 }, 30_000);
+
+test("a server that AMC's page lets fail is left out with a signed row, and one that is needed ends the start", async () => {
+  const f = await fixture(), broken = "console.error('Error: no notes here'); process.exit(1)";
+  const config = JSON.parse(readFileSync(f.paths[1]!, "utf8")) as { server: { args: string[] } };
+  writeFileSync(f.paths[1]!, JSON.stringify({ ...config, server: { ...config.server, args: ["-e", broken] } }));
+  f.pins[1] = sha256Hex(readFileSync(f.paths[1]!));
+  const mount = vi.spyOn(mcp, "mountNativeMcpServerForSession");
+  vi.stubEnv(MCP_NEEDS_ENV, JSON.stringify({ first: "may-fail", second: "may-fail" }));
+  const c = client(f), opened = await c.open();
+  expect(opened.error).toBeUndefined();
+  const { registry } = mount.mock.calls[0]![0].toolset;
+  expect(["first", "second"].map(id => registry.visible("default").has(mcp.nativeMcpToolName(id, "lookup")))).toEqual([true, false]);
+  await c.handle.close();
+  const ledger = openLedger(f.workspace);
+  try {
+    const rows = ledger.getAllEvents().filter(event => event.session_id === opened.result!.sessionId && event.meta_json.includes("NATIVE_MCP_PIN")).map(event => JSON.parse(event.meta_json) as object);
+    expect(rows).toEqual([expect.objectContaining({ serverId: "second", status: "left-out", reason: "did not start" })]);
+    expect(JSON.stringify(ledger.getAllEvents())).not.toContain("no notes here");
+  } finally { ledger.close(); }
+
+  vi.stubEnv(MCP_NEEDS_ENV, JSON.stringify({ first: "may-fail", second: "must" }));
+  const refused = await client(f).open();
+  expect(refused.error).toMatchObject({ message: "second did not start, and you said that the chat needs it.", data: { reason: "mcp-server-needed" } });
+}, 60_000);

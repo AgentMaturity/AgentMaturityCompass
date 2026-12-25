@@ -71,6 +71,33 @@ describe("operator-invoked advisory model enumeration", () => {
     expect(credentials.resolve).toHaveBeenCalledWith("OPERATOR_KEY");
   });
 
+  it.each<[string, string, string, Record<string, string>]>([
+    ["anthropic", "anthropic-messages", "https://api.anthropic.com/v1/models?limit=1000", { "x-api-key": "secret-value", "anthropic-version": "2023-06-01" }],
+    ["gemini", "gemini-generate-content", "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", { "x-goog-api-key": "secret-value" }],
+    ["groq", protocol, "https://api.groq.com/openai/v1/models", { authorization: "Bearer secret-value" }],
+    ["mistral", protocol, "https://api.mistral.ai/v1/models", { authorization: "Bearer secret-value" }],
+    ["openrouter", protocol, "https://openrouter.ai/api/v1/models?limit=200&output_modalities=text", { authorization: "Bearer secret-value" }],
+    ["xai", protocol, "https://api.grok.com/v1/language-models", { authorization: "Bearer secret-value" }]
+  ])("asks %s in its own form", async (providerId, selected, url, headers) => {
+    const fetch = reply({ data: [{ id: "model-a" }], models: [{ id: "model-a", name: "models/model-a" }] });
+    const result = await enumerateRemoteModels({ ...input(), providerId, protocol: selected });
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(url, expect.objectContaining({ method: "GET", redirect: "error", headers: { accept: "application/json", ...headers } }));
+    expect(result).toMatchObject({ providerId, protocol: selected, coverage: "single-response", source: url.split("?")[0], models: [{ model: "model-a" }] });
+  });
+
+  it("reads every page and says so in the record, or gives no record", async () => {
+    const pages = [{ data: [{ id: "model-a" }], has_more: true, last_id: "model-a" }, { data: [{ id: "model-b" }], has_more: false }];
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => Response.json(pages[String(url).includes("after_id=model-a") ? 1 : 0]));
+    const anthropic = { ...input(), providerId: "anthropic", protocol: "anthropic-messages" };
+    const result = await enumerateRemoteModels(anthropic);
+    expect([result.coverage, result.models.map(({ model }) => model)]).toEqual(["all-pages", ["model-a", "model-b"]]);
+    expect(parseModelDiscoveryResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
+    fetch.mockImplementation(async (url) => String(url).includes("after_id") ? new Response("", { status: 500 }) : Response.json(pages[0]));
+    await expect(enumerateRemoteModels(anthropic)).rejects.toThrow("Model enumeration failed: HTTP 500");
+    fetch.mockImplementation(async (url) => { const page = Number(/after_id=m(\d+)/.exec(String(url))?.[1] ?? 0) + 1; return Response.json({ data: [{ id: `m${page}` }], has_more: true, last_id: `m${page}` }); });
+    await expect(enumerateRemoteModels(anthropic)).rejects.toThrow(/more pages than AMC reads/);
+  });
+
   it.each(["https://api.openai.com/", "https://API.OPENAI.COM:443/"])("uses the default credential for the same normalized origin %s", async baseUrl => {
     const fetch = reply();
     await enumerateRemoteModels({ ...input(), baseUrl });
@@ -108,7 +135,8 @@ describe("operator-invoked advisory model enumeration", () => {
     }));
   });
 
-  it.each([["unknown", protocol], ["openai", "anthropic-messages"], ["anthropic", "anthropic-messages"], ["openai-responses", protocol]])(
+  // Together publishes a list AMC does not read, and the model servers on this computer are listed on the page only.
+  it.each([["unknown", protocol], ["openai", "anthropic-messages"], ["together", protocol], ["lmstudio", protocol], ["openai-responses", protocol]])(
     "refuses unsupported provider/protocol %s/%s before resolving credentials or sending", async (providerId, selectedProtocol) => {
       const fetch = reply();
       await expect(enumerateRemoteModels({ ...input(), providerId, protocol: selectedProtocol })).rejects.toThrow(/enumeration is unsupported/);
@@ -236,7 +264,7 @@ describe("explicit review of advisory discovery", () => {
   });
 });
 
-// `amc models list`: the advisory result printed as it is; fetch is mocked, no network.
+// `amc models list` with a technical flag: the company's own list as it is. The list for people: tests/myAis.test.ts.
 describe("amc models list", () => {
   async function models(...args: string[]): Promise<string> {
     const { Command } = await import("commander");
@@ -253,10 +281,10 @@ describe("amc models list", () => {
   }
   afterEach(() => { process.exitCode = undefined; });
 
-  it("prints the provider's model ids with the result's advisory labels, and --json prints the result as it is", async () => {
+  it("prints the provider's own list with its labels for a named protocol, and --json prints the result as it is", async () => {
     vi.stubEnv("OPENAI_API_KEY", "secret-value");
     const fetch = reply({ data: [{ id: "model-b" }, { id: "model-a" }] });
-    const shown = await models("--provider", "openai");
+    const shown = await models("--provider", "openai", "--protocol", "openai-chat-completions");
     expect(process.exitCode).toBeUndefined();
     expect(fetch).toHaveBeenCalledWith("https://api.openai.com/v1/models", expect.anything());
     expect(shown).toContain("trust advisory, model support not-probed");
@@ -270,7 +298,7 @@ describe("amc models list", () => {
 
   it("refuses a provider without a known model list endpoint, before any request", async () => {
     const fetch = reply();
-    const shown = await models("--provider", "anthropic");
+    const shown = await models("--provider", "together", "--json");
     expect(process.exitCode).toBe(1);
     expect(shown).toContain("unsupported for this provider/protocol");
     expect(fetch).not.toHaveBeenCalled();

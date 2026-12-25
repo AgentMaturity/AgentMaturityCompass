@@ -1,3 +1,5 @@
+import type { ActionClass } from "../../types.js";
+
 /**
  * The Codex `apply_patch` grammar (SH-TOOLS-01), parsed without touching the filesystem.
  *
@@ -51,6 +53,17 @@ function checkPath(path: string, line: number): string {
   if (trimmed.split(/[\\/]/).includes("..")) throw new PatchParseError(`line ${line}: path must not contain "..": ${trimmed}`);
   if (trimmed.includes("\0")) throw new PatchParseError(`line ${line}: path contains a NUL byte`);
   return trimmed;
+}
+
+/** Only raise a native patch's signed base class. Text in hunks cannot turn an update into a deletion. */
+export function callActionClass(name: string, declared: ActionClass, args: Readonly<Record<string, unknown>>): ActionClass {
+  if (name !== "apply_patch" || declared !== "WRITE_LOW" || typeof args.patch !== "string") return declared;
+  try {
+    return parsePatch(args.patch).some(s => s.kind === "delete" || (s.kind === "update" && s.moveTo !== null))
+      ? "WRITE_HIGH" : declared;
+  } catch {
+    return declared; // The existing parser and path guard refuse invalid patches.
+  }
 }
 
 /** Every path a patch names, source and move target alike, for the path-policy guard; `[]` when it does not parse. */

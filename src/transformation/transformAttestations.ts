@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
 import { z } from "zod";
 import { pathExists, readUtf8 } from "../utils/fs.js";
+import { childPath } from "../utils/pathSafety.js";
 import { sha256Hex } from "../utils/hash.js";
 import { verifySignedFileWithAuditor } from "../org/orgSigner.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
@@ -10,7 +11,7 @@ import { dispatchIntegrationEvent } from "../integrations/integrationDispatcher.
 import { assertOwnerMode } from "../mode/mode.js";
 import { captureTransformRelatedFiles } from "./transformInputs.js";
 import { prepareTransformPairs, publishTransformPairs, finishTransformPublication, type TransformPublicationChecks } from "./transformPublication.js";
-import type { TransformPlan } from "./transformTasks.js";
+import { transformScopeDir, type TransformPlan } from "./transformTasks.js";
 
 const transformAttestationSchema = z.object({
   v: z.literal(1),
@@ -41,10 +42,7 @@ const transformAttestationSchema = z.object({
 export type TransformAttestation = z.infer<typeof transformAttestationSchema>;
 
 function transformAttestationsDir(workspace: string, scope: { type: "AGENT"; agentId: string } | { type: "NODE"; nodeId: string }): string {
-  if (scope.type === "AGENT") {
-    return join(workspace, ".amc", "agents", scope.agentId, "transform", "attestations");
-  }
-  return join(workspace, ".amc", "org", "transform", scope.nodeId, "attestations");
+  return join(transformScopeDir(workspace, scope), "attestations");
 }
 
 export function writeTransformAttestation(params: {
@@ -179,7 +177,7 @@ export function findLatestAttestationForTask(workspace: string, scope: { type: "
 }
 
 export function attestationPathById(workspace: string, scope: { type: "AGENT"; agentId: string } | { type: "NODE"; nodeId: string }, attestationId: string): string {
-  return join(transformAttestationsDir(workspace, scope), `${attestationId}.json`);
+  return childPath(transformAttestationsDir(workspace, scope), "the transform attestations folder", `${attestationId}.json`);
 }
 
 export async function writeTransformAttestationAsync(input: Parameters<typeof writeTransformAttestation>[0], checks: TransformPublicationChecks = {}) {

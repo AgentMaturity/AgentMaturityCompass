@@ -17,6 +17,8 @@ import { canonicalize } from "./utils/json.js";
 import { exportDatasetRevision, importDataset, parseDatasetJson, type ImportOptions } from "./eval/datasetInterchange.js";
 import { importDatasetPages } from "./eval/datasetPageImport.js";
 import { datasetDirectory, editDataset, readDatasetRevision, rollbackDataset, compareDatasetRevisions, datasetHistory } from "./eval/datasetRevisions.js";
+import { measuredEvidence } from "./diagnostic/evidenceReadiness.js";
+import { chosenAgentId } from "./fleet/chosenAgent.js";
 import { printClaimResult, runClaimEnvelope, withClaimFields } from "./cli/claimOutput.js";
 import { checkScopedEgress, EgressBlocked } from "./residency/checkEgress.js";
 
@@ -336,11 +338,12 @@ export function registerLiteScoreCommands(program: Command): void {
   program
     .command("lite-score")
     .description("Lite scoring mode for non-agent LLMs / chatbots — simplified assessment without agentic features")
-    .option("--agent <agentId>", "agent ID", "default")
+    .option("--agent <agentId>", "agent ID")
     .option("--json", "JSON output")
     .option("--eu-ai-act", "include EU AI Act mapping")
-    .action(async (opts: { agent: string; json?: boolean; euAiAct?: boolean }) => {
+    .action(async (opts: { agent?: string; json?: boolean; euAiAct?: boolean }) => {
       try {
+        const agentId = chosenAgentId(process.cwd(), opts.agent);
         const { openLedger } = await import("./ledger/ledger.js");
         const { runDiagnostic } = await import("./diagnostic/runner.js");
         const { sha256Hex } = await import("./utils/hash.js");
@@ -373,7 +376,7 @@ export function registerLiteScoreCommands(program: Command): void {
         const report = await runDiagnostic({
           workspace: process.cwd(),
           window: "30d",
-          targetName: opts.agent,
+          agentId,
         });
         
         // Filter to lite questions only
@@ -395,7 +398,7 @@ export function registerLiteScoreCommands(program: Command): void {
         
         const liteReport = {
           mode: "lite",
-          agentId: opts.agent,
+          agentId,
           ts: Date.now(),
           questionsScored: liteScores.length,
           questionsSkipped: skippedScores.length,
@@ -420,7 +423,8 @@ export function registerLiteScoreCommands(program: Command): void {
         }
         printClaimResult(claim, opts);
         console.log(chalk.bold(`  Lite Maturity Level: ${liteLevel}`));
-        console.log(`  Lite Integrity Index: ${(liteIndex * 100).toFixed(1)}%`);
+        const measured = measuredEvidence(report).integrityIndex !== null;
+        console.log(`  Lite Integrity Index: ${measured ? `${(liteIndex * 100).toFixed(1)}%` : "not measured"}`);
         console.log(`  Average Level: ${liteAvg.toFixed(2)} / 5.0`);
         console.log(`  Questions Scored: ${liteScores.length} (${skippedScores.length} agent-specific skipped)`);
         
@@ -431,7 +435,8 @@ export function registerLiteScoreCommands(program: Command): void {
           console.log(`    ${cat.padEnd(16)} ${bar} ${avg.toFixed(1)}/5`);
         }
         
-        console.log(chalk.dim("\n  Tip: Use 'amc quickscore' for full agent-level assessment with all 118 questions.\n"));
+        const { questionBank } = await import("./diagnostic/questionBank.js");
+        console.log(chalk.dim(`\n  Run 'amc quickscore' to answer all ${questionBank.length} questions.\n`));
       } catch (e: any) {
         console.error(chalk.red(e.message));
         process.exit(1);

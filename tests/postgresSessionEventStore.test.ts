@@ -4,14 +4,21 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import Database from "better-sqlite3";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import * as blobState from "../src/keys/blobIndexState.js";
+import { withRestoreLock } from "../src/lifecycle/restoreLock.js";
 import { initWorkspace } from "../src/workspace.js";
+import { storeEncryptedBlob } from "../src/storage/blobs/blobStore.js";
+import { verifyBlobStore } from "../src/storage/blobs/blobVerify.js";
 import { getPublicKeyPem, verifyHexDigest } from "../src/crypto/keys.js";
 import { openSessionEventStore, readSessionStoreMarker } from "../src/persistence/openSessionEventStore.js";
 import { migrateSqliteToPostgres } from "../src/persistence/postgres/postgresMigration.js";
 import { verifySignedMigrationReceipt } from "../src/ledger/signedMigrationReceipt.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { GLOBAL_GENESIS } from "../src/persistence/sessionEventRows.js";
 import { ensurePostgresChainId, PostgresSessionEventStore } from "../src/persistence/postgres/postgresSessionEventStore.js";
+import { postgresChainProblems, recordSignedPostgresHead, signPostgresHead } from "../src/persistence/postgres/postgresHead.js";
 import { ensurePostgresSchema, POSTGRES_MIRROR_TABLES } from "../src/persistence/postgres/postgresSchema.js";
 import { POSTGRES_URL_FILE_ENV, PostgresStatementError, readPostgresUrl, setDefaultPostgresDriver, SyncPgClient } from "../src/persistence/postgres/syncPgClient.js";
 import type { SessionEventStore } from "../src/persistence/sessionEventStore.js";
@@ -80,6 +87,59 @@ function workspace(): string {
   return created.workspace;
 }
 
+it("a cold Postgres writer and the blob check reject an older signed pair missing retained content", () => {
+  const ws = workspace(), sessionId = "postgres-blob-history";
+  process.env[POSTGRES_URL_FILE_ENV] = join(pgDir(ws), "url");
+  setDefaultPostgresDriver(FAKE_PG);
+  try {
+    storeEncryptedBlob(ws, Buffer.from("earlier"));
+    const path = join(ws, ".amc/blobs/index.jsonl");
+    const pair = () => [readFileSync(path), readFileSync(path + ".sig")] as const;
+    const restore = ([index, signature]: ReturnType<typeof pair>) => {
+      writeFileSync(path, index);
+      writeFileSync(path + ".sig", signature);
+    };
+    const original = pair();
+    const store = openSessionEventStore(ws, "postgres");
+    try {
+      store.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: "a".repeat(64) });
+      store.appendSessionEvent({ sessionId, runtime: "unknown", eventType: "audit", payload: "retained", meta: {} });
+      store.sealSession(sessionId);
+    } finally { store.close(); }
+    const full = pair();
+    expect(verifyBlobStore(ws)).toMatchObject({ ok: true, checkedBlobRefs: 1 });
+    restore(original);
+    try {
+      expect(verifyBlobStore(ws).errors.join(" ")).toMatch(/signed index/);
+      expect(() => {
+        const next = openSessionEventStore(ws, "postgres");
+        try {
+          const sessionId = "another";
+          next.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: "a".repeat(64) });
+          next.appendSessionEvent({ sessionId, runtime: "unknown", eventType: "audit", payload: "fail closed", meta: {} });
+        } finally { next.close(); }
+      }).toThrow(/signed index|continuity/i);
+      expect(pair()).toEqual(original);
+    } finally { restore(full); }
+    expect(verifyBlobStore(ws).ok).toBe(true);
+  } finally { setDefaultPostgresDriver("pg"); }
+}, TIMEOUT_MS);
+
+it("keeps the workspace in use until both Postgres writers close", () => {
+  const ws = workspace(), stage = workspace();
+  const first = openPg(ws), second = openPg(ws);
+  const swap = () => withRestoreLock(ws, stage, () => "ready");
+  try {
+    expect(swap).toThrow(/still open|stop.*writer/i);
+    first.close();
+    expect(swap).toThrow(/still open|stop.*writer/i);
+    second.close();
+    expect(swap()).toBe("ready");
+    withRestoreLock(ws, stage, () => expect(() => openPg(ws)).toThrow(/restore owns/));
+    expect(swap()).toBe("ready");
+  } finally { first.close(); second.close(); }
+}, TIMEOUT_MS);
+
 it("Postgres writes session-bound seals for both nonempty and rowless sessions", () => {
   const ws = workspace();
   const store = openPg(ws);
@@ -135,6 +195,11 @@ function append(store: SessionEventStore, sessionId: string, seq: number, prev: 
     ...(id !== undefined ? { id } : {}),
     ...(seq === 0 ? {} : { payload: `message ${seq}` })
   });
+}
+
+function appendAudit(store: SessionEventStore, sessionId: string, id: string, payload?: string | Buffer) {
+  return store.appendSessionEvent({ id, sessionId, runtime: "unknown", eventType: "audit", meta: {},
+    ...(payload === undefined ? {} : { payload }) });
 }
 
 function startedStore(ws: string, sessionId: string): PostgresSessionEventStore {
@@ -249,6 +314,27 @@ describe("Postgres session store: failover and retries fail closed", () => {
     // A different event under the same id is still a duplicate.
     expect(() => append(store, "s-retry", 2, retried.eventHash, "pinned-id")).toThrow(/duplicate event id/);
     store.close();
+  }, TIMEOUT_MS);
+
+  it.each([false, true])("after a lost first commit a retry authenticates the event and the next append works (reopen=%s)", reopen => {
+    const ws = workspace(), sessionId = "first-unknown";
+    let store = startedStore(ws, sessionId);
+    const add = (id: string) => appendAudit(store, sessionId, id);
+    try {
+      writeFileSync(dbFile(ws) + ".drop-after-commit", "");
+      expect(() => add("first")).toThrow(/outcome of the statement in flight is unknown/);
+      if (reopen) { store.close(); store = openPg(ws); }
+      const first = add("first");
+      expect(store.readAllEvents().map(row => row.id)).toEqual(["first"]);
+      expect(JSON.parse(readFileSync(join(ws, ".amc/postgres-store-head.json"), "utf8")))
+        .toMatchObject({ headSeq: 1, headHash: first.eventHash });
+      const second = add("second");
+      expect(store.readAllEvents().map(row => row.id)).toEqual(["first", "second"]);
+      expect(add("first")).toEqual(first);
+      expect(JSON.parse(readFileSync(join(ws, ".amc/postgres-store-head.json"), "utf8")))
+        .toMatchObject({ headSeq: 2, headHash: second.eventHash });
+      expect(add("third").id).toBe("third");
+    } finally { store.close(); }
   }, TIMEOUT_MS);
 
   it("a demoted primary (SQLSTATE 25006) refuses the statement, and the error says no row was written", () => {
@@ -396,6 +482,29 @@ describe("amc evidence-stores migrate --to postgres", () => {
     process.env[POSTGRES_URL_FILE_ENV] = join(pgDir(ws), "url");
     return ws;
   }
+
+  it("a migrated empty payload stays distinct from omission after pruning or inline storage", () => {
+    const ws = sqliteWorkspace(), sessionId = "payload-migration";
+    const ledger = openLedger(ws);
+    try {
+      ledger.startSession({ sessionId, runtime: "amc", binaryPath: "pg-test", binarySha256: sha256Hex("old") });
+      for (const id of ["pruned", "inline"]) {
+        ledger.appendEvidence({ id, sessionId, runtime: "unknown", eventType: "audit", meta: {}, payload: "", inline: id === "inline" });
+      }
+      ledger.sealSession(sessionId);
+      ledger.pruneEventPayloadColumns(["pruned"], Date.now());
+    } finally { ledger.close(); }
+    migrateSqliteToPostgres(ws, { pg: { driverModule: FAKE_PG } });
+    const store = openPg(ws);
+    try {
+      for (const id of ["pruned", "inline"]) {
+        const original = store.readAllEvents().find(row => row.id === id)!;
+        expect(original.payload_path).toBeNull();
+        expect(appendAudit(store, sessionId, id, "").eventHash).toBe(original.event_hash);
+        expect(() => appendAudit(store, sessionId, id)).toThrow(/duplicate event id/);
+      }
+    } finally { store.close(); }
+  }, TIMEOUT_MS);
 
   it("copies the history, proves parity, signs a receipt, pins postgres, and the chain continues from the SQLite head", () => {
     const ws = sqliteWorkspace();
@@ -597,6 +706,81 @@ describe("security review fixes (P2-09d)", () => {
     try { db.exec(statement); } finally { db.close(); }
   }
 
+  it("a database restore while the writer stays open cannot extend or replace signed history", () => {
+    const ws = workspace(), sessionId = "interrupted";
+    process.env[POSTGRES_URL_FILE_ENV] = join(pgDir(ws), "url");
+    const store = openSessionEventStore(ws, "postgres");
+    try {
+      store.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: "a".repeat(64) });
+      const add = (payload: string) => store.appendSessionEvent({ sessionId, runtime: "unknown", eventType: "audit", payload, meta: {} });
+      add("first");
+      add("second");
+      const index = join(ws, ".amc/blobs/index.jsonl");
+      const original = readFileSync(index);
+      sql(ws, "DELETE FROM evidence_events WHERE chain_seq = 2; UPDATE amc_chain_heads SET head_seq = 1, head_hash = (SELECT event_hash FROM evidence_events WHERE chain_seq = 1)");
+      expect(() => add("substitute")).toThrow(/continuity|signed head|history|authenticated/i);
+      expect(readFileSync(index)).toEqual(original);
+      expect(store.readAllEvents()).toHaveLength(1);
+    } finally { store.close(); }
+  }, TIMEOUT_MS);
+
+  it("a successful retry advances the signed floor and even a surviving ID refuses a rewind", () => {
+    const ws = workspace(), sessionId = "lost-reply";
+    const store = startedStore(ws, sessionId);
+    const add = (id: string) => appendAudit(store, sessionId, id);
+    try {
+      add("one");
+      writeFileSync(dbFile(ws) + ".drop-after-commit", "");
+      expect(() => add("two")).toThrow(/outcome of the statement in flight is unknown/);
+      expect(add("two").id).toBe("two");
+      sql(ws, "DELETE FROM evidence_events WHERE chain_seq = 2; UPDATE amc_chain_heads SET head_seq = 1, head_hash = (SELECT event_hash FROM evidence_events WHERE chain_seq = 1)");
+      expect(() => add("one")).toThrow(/signed head|history/);
+      expect(() => add("three")).toThrow(/signed head|history/);
+      expect(store.readAllEvents()).toHaveLength(1);
+    } finally { store.close(); }
+    expect(() => openPg(ws)).toThrow(/authentication/);
+  }, TIMEOUT_MS);
+
+  it("signed imported SQLite row IDs can be sparse but a new Postgres suffix must have consecutive positions", () => {
+    const ws = workspace(), sessionId = "sparse-copy";
+    const store = startedStore(ws, sessionId);
+    const add = (id: string) => appendAudit(store, sessionId, id);
+    try {
+      const first = add("first");
+      // Migration preserves SQLite rowid and signs the final copied position.
+      sql(ws, "UPDATE evidence_events SET chain_seq = 17; UPDATE amc_chain_heads SET head_seq = 17");
+      recordSignedPostgresHead(ws, ensurePostgresChainId(ws), first.eventHash, 17);
+    } finally { store.close(); }
+    const reopened = openPg(ws);
+    try {
+      const addNext = (id: string) => appendAudit(reopened, sessionId, id);
+      expect(addNext("second").id).toBe("second");
+      expect(addNext("first").id).toBe("first");
+      writeFileSync(dbFile(ws) + ".drop-after-commit", "");
+      expect(() => addNext("third")).toThrow(/outcome of the statement in flight is unknown/);
+      sql(ws, "UPDATE evidence_events SET chain_seq = 21 WHERE id = 'third'; UPDATE amc_chain_heads SET head_seq = 21");
+      expect(() => addNext("third")).toThrow(/history|authentication/);
+    } finally { reopened.close(); }
+  }, TIMEOUT_MS);
+
+  it("an identical ID with edited event bytes cannot be returned on a warm writer", () => {
+    const ws = workspace(), sessionId = "edited-retry";
+    const store = startedStore(ws, sessionId);
+    const add = (id: string) => appendAudit(store, sessionId, id);
+    try {
+      add("one");
+      add("two");
+      sql(ws, "UPDATE evidence_events SET ts = ts + 1 WHERE chain_seq = 1");
+      expect(() => add("one")).toThrow(/signed head|history|authenticated/);
+    } finally { store.close(); }
+  }, TIMEOUT_MS);
+
+  it("a cold encrypted publication reports loss of the primary separately from damaged history", () => {
+    const ws = pinnedWorkspace();
+    writeFileSync(`${dbFile(ws)}.down`, "");
+    expect(() => storeEncryptedBlob(ws, Buffer.from("new"))).toThrow(expect.objectContaining({ code: "POSTGRES_UNAVAILABLE" }));
+  }, TIMEOUT_MS);
+
   it("an id used by another workspace's chain is refused, never returned as a retry", () => {
     const one = workspace();
     const two = workspace();
@@ -613,8 +797,90 @@ describe("security review fixes (P2-09d)", () => {
     again.close();
   }, TIMEOUT_MS);
 
+  it("only genesis is valid for the empty database tip and the signed position zero", () => {
+    const ws = workspace(), chainId = ensurePostgresChainId(ws);
+    const check = (hash: string, signed: string) => postgresChainProblems(ws, {
+      chainId, events: [], head: { seq: 0, hash }
+    }, { head: signPostgresHead(ws, chainId, signed, 0), error: null });
+    expect(check(GLOBAL_GENESIS, GLOBAL_GENESIS)).toEqual([]);
+    expect(check(sha256Hex("other"), GLOBAL_GENESIS)).toContainEqual(expect.stringMatching(/starting hash/));
+    expect(check(GLOBAL_GENESIS, sha256Hex("other"))).toContainEqual(expect.stringMatching(/signed head/));
+  }, TIMEOUT_MS);
+
+  it("the read-only verifier refuses an unsigned position gap above a retained checkpoint", () => {
+    const ws = pinnedWorkspace();
+    const store = openPg(ws, { readOnly: true });
+    const first = store.readAllEvents()[0]!;
+    store.close();
+    // This reader holds the checkpoint from the first row. A second writer added two valid rows.
+    const checkpoint = signPostgresHead(ws, ensurePostgresChainId(ws), first.event_hash, 1);
+    writeFileSync(join(ws, ".amc/postgres-store-head.json"), JSON.stringify(checkpoint));
+    expect(verifyAlternateBackendEvidence(ws, null)).toEqual([]);
+    sql(ws, "UPDATE evidence_events SET chain_seq = 5 WHERE chain_seq = 3; UPDATE amc_chain_heads SET head_seq = 5");
+    expect(verifyLedgerIntegrity(ws).errors).toContainEqual(expect.stringMatching(/Postgres.*position/i));
+    expect(() => openPg(ws)).toThrow(/authentication/);
+  }, TIMEOUT_MS);
+
+  it("a retry distinguishes an absent payload from a zero-byte blob", () => {
+    const ws = workspace(), sessionId = "payload-retry";
+    const store = startedStore(ws, sessionId);
+    const add = (id: string, payload?: string | Buffer) => appendAudit(store, sessionId, id, payload);
+    try {
+      const omitted = add("omitted");
+      expect(add("omitted")).toEqual(omitted);
+      expect(() => add("omitted", "")).toThrow(/duplicate event id/);
+      const empty = add("empty", "");
+      expect(add("empty", Buffer.alloc(0))).toEqual(empty);
+      expect(() => add("empty")).toThrow(/duplicate event id/);
+      expect(store.readAllEvents()).toHaveLength(2);
+    } finally { store.close(); }
+  }, TIMEOUT_MS);
+
   it("a clean Postgres workspace verifies", () => {
     expect(verifyAlternateBackendEvidence(pinnedWorkspace(), null)).toEqual([]);
+  }, TIMEOUT_MS);
+
+  it("collects Postgres references before taking the local publication lock", () => {
+    const lock = blobState.withBlobIndexLock;
+    let inside = false;
+    const queries: boolean[] = [];
+    const original = SyncPgClient.prototype.query;
+    const capture = vi.spyOn(SyncPgClient.prototype, "query").mockImplementation(function (this: SyncPgClient, ...args) {
+      queries.push(inside);
+      return original.apply(this, args);
+    });
+    const intercept = vi.spyOn(blobState, "withBlobIndexLock").mockImplementation((workspace, operation) => lock(workspace, () => {
+      inside = true;
+      try { return operation(); } finally { inside = false; }
+    }));
+    try {
+      const ws = pinnedWorkspace();
+      expect(intercept).toHaveBeenCalled();
+      expect(queries.length).toBeGreaterThan(0);
+      expect(queries).not.toContain(true);
+      queries.length = 0;
+      const path = join(ws, ".amc/blobs/index.jsonl");
+      writeFileSync(path, readFileSync(path));
+      storeEncryptedBlob(ws, Buffer.from("outside session"));
+      expect(queries.length).toBeGreaterThan(0);
+      expect(queries).not.toContain(true);
+    } finally { intercept.mockRestore(); capture.mockRestore(); }
+  }, TIMEOUT_MS);
+
+  it("a different Postgres database cannot turn a retained history into an empty blob check", () => {
+    const first = pinnedWorkspace();
+    const second = pinnedWorkspace();
+    const url = (ws: string) => join(pgDir(ws), "url");
+    const index = join(first, ".amc/blobs/index.jsonl"), bytes = readFileSync(index);
+    expect(process.env[POSTGRES_URL_FILE_ENV]).toBe(url(second));
+    expect(verifyBlobStore(first)).toMatchObject({ ok: false, errors: [expect.stringMatching(/PostgreSQL/)] });
+    // Simulate another process restoring the index before the first local writer opens it.
+    writeFileSync(index, bytes);
+    expect(() => storeEncryptedBlob(first, Buffer.from("must be refused"))).toThrow(/PostgreSQL/);
+    expect(readFileSync(index)).toEqual(bytes);
+    process.env[POSTGRES_URL_FILE_ENV] = url(first);
+    expect(verifyBlobStore(first)).toMatchObject({ ok: true, checkedBlobRefs: 1 });
+    storeEncryptedBlob(first, Buffer.from("restored"));
   }, TIMEOUT_MS);
 
   it("tail deletion that also rewinds amc_chain_heads is caught by the workspace's signed head", () => {

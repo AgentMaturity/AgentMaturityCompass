@@ -58,6 +58,7 @@ const m = vi.hoisted(() => ({
   getSafetyResearchLaneQuestionIds: vi.fn(() => ["sr1", "sr2"]),
 
   getAgentPaths: vi.fn((workspace: string, agentId = "default") => ({
+    rootDir: `${workspace}/.amc/agents/${agentId}`,
     runsDir: `${workspace}/.amc/agents/${agentId}/runs`,
     bundlesDir: `${workspace}/.amc/agents/${agentId}/bundles`
   })),
@@ -165,7 +166,7 @@ const m = vi.hoisted(() => ({
   getRegulatoryChanges: vi.fn(() => [{ framework: "EU AI Act" }]),
   initActionPolicy: vi.fn(() => ({ policyPath: "action.yaml", signaturePath: "action.sig" })),
   verifyActionPolicySignature: vi.fn(() => ({ valid: true, sigPath: "action.sig" })),
-  initApprovalPolicy: vi.fn(() => ({ path: "approval.yaml", sigPath: "approval.sig" })),
+  createFirstApprovalPolicy: vi.fn(async () => ({ path: "approval.yaml", sigPath: "approval.sig" })),
   verifyApprovalPolicySignature: vi.fn(() => ({ valid: true, sigPath: "approval.sig" })),
   buildControlProjection: vi.fn(() => ({
     schemaVersion: "2026-07-11",
@@ -283,7 +284,7 @@ const m = vi.hoisted(() => ({
   driftReportCli: vi.fn(async () => ({ markdown: "# drift" })),
   lastDriftCheckSummary: vi.fn(() => ({ summary: true })),
   freezeStatusCli: vi.fn(() => ({ active: true, incidentIds: ["inc-1"], actionClasses: ["WRITE"] })),
-  freezeLiftCli: vi.fn(() => ({ incidentId: "inc-1" })),
+  liftAgentStops: vi.fn(async () => ({ liftPath: "inc-1.lift.json", liftedIds: ["inc-1"] })),
   initAlertsConfig: vi.fn(() => ({ configPath: "alerts.yaml" })),
   initAlertsConfigAsync: vi.fn(async () => ({ configPath: "alerts.yaml" })),
   verifyAlertsConfigSignature: vi.fn(() => ({ valid: true })),
@@ -358,7 +359,7 @@ const m = vi.hoisted(() => ({
   guardCheck: vi.fn(() => ({ allowed: true })),
   runAssurance: vi.fn(async () => ({ ok: true })),
   runDoctorCli: vi.fn(async () => ({ ok: true, checks: [] })),
-  behavioralIngest: vi.fn(() => [{ type: "anomaly" }]),
+  behavioralIngest: vi.fn(() => ({ recorded: true, eventsAccepted: 1 })),
   behavioralGetProfile: vi.fn(() => ({ agentId: "agent-1", events: 1 })),
 
   createWorkOrder: vi.fn(() => ({ workOrder: { workOrderId: "wo-1" }, filePath: "wo.json", sigPath: "wo.sig" })),
@@ -486,11 +487,13 @@ vi.mock("../src/diagnostic/quickScore.js", () => ({
   computeQuickScore: m.computeQuickScore
 }));
 
-vi.mock("../src/diagnostic/questionBank.js", () => ({
+vi.mock("../src/diagnostic/questionBank.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/diagnostic/questionBank.js")>(),
   questionBank: [{ id: "q1", title: "Question 1" }, { id: "q2", title: "Question 2" }]
 }));
 
-vi.mock("../src/fleet/paths.js", () => ({
+vi.mock("../src/fleet/paths.js", async (original) => ({
+  ...await original<typeof import("../src/fleet/paths.js")>(),
   getAgentPaths: m.getAgentPaths,
   resolveAgentId: m.resolveAgentId
 }));
@@ -535,6 +538,7 @@ vi.mock("../src/enforce/guardrailControlState.js", () => ({
     "context-window-guard": "payloadAnomaly"
   },
   inspectGuardrailControlState: m.inspectGuardrailControlState,
+  inspectGuardrailControlStateReadOnly: m.inspectGuardrailControlState,
   recoverGuardrailControlState: m.recoverGuardrailControlState,
   setGuardrailRequested: m.setGuardrailRequested,
   applyGuardrailControlProfile: m.applyGuardrailControlProfile
@@ -570,24 +574,25 @@ vi.mock("../src/compliance/complianceCli.js", () => ({
   complianceFleetReportCli: m.complianceFleetReportCli,
   complianceDiffCli: m.complianceDiffCli
 }));
-vi.mock("../src/compliance/regulatoryAutomation.js", () => ({
-  DEFAULT_REGULATORY_FEEDS: [{ id: "eu-feed" }],
-  RegulatoryMonitor: class {
-    checkAllFeeds = m.checkAllFeeds;
-  },
-  getRegulatoryChanges: m.getRegulatoryChanges
+vi.mock("../src/compliance/regulatory/feeds.js", () => ({ sourceCatalog: () => [{ id: "eu-feed" }] }));
+vi.mock("../src/compliance/regulatory/workspaceWatch.js", () => ({
+  checkSources: m.checkAllFeeds, readSourceHistory: m.getRegulatoryChanges, WatchError: class extends Error {}
 }));
+
 vi.mock("../src/governor/actionPolicyEngine.js", () => ({
   initActionPolicy: m.initActionPolicy,
   verifyActionPolicySignature: m.verifyActionPolicySignature
 }));
 vi.mock("../src/approvals/approvalPolicyEngine.js", () => ({
-  initApprovalPolicy: m.initApprovalPolicy,
+  createFirstApprovalPolicy: m.createFirstApprovalPolicy,
+  ApprovalSetupConflict: class extends Error {},
   verifyApprovalPolicySignature: m.verifyApprovalPolicySignature
 }));
 vi.mock("../src/enforce/controlProjection.js", () => ({
   buildControlProjection: m.buildControlProjection
 }));
+// The router of the tool rules loads the packs. They build themselves from modules that this file replaces.
+vi.mock("../src/policyPacks/builtInPacks.js", () => ({ BUILT_IN_POLICY_PACKS: [], listPolicyPacks: () => [], getPolicyPack: () => null }));
 vi.mock("../src/policyPacks/packCli.js", () => ({
   policyPackListCli: m.policyPackListCli,
   policyPackDescribeCli: m.policyPackDescribeCli,
@@ -710,13 +715,14 @@ vi.mock("../src/fleet/registry.js", () => ({ loadFleetConfig: m.loadFleetConfig 
 vi.mock("../src/drift/driftCli.js", () => ({
   driftCheckCli: m.driftCheckCli,
   driftReportCli: m.driftReportCli,
-  freezeStatusCli: m.freezeStatusCli,
-  freezeLiftCli: m.freezeLiftCli
+  freezeStatusCli: m.freezeStatusCli
 }));
+vi.mock("../src/fleet/fleetActions.js", () => ({ liftAgentStops: m.liftAgentStops }));
 vi.mock("../src/drift/driftDetector.js", () => ({ lastDriftCheckSummary: m.lastDriftCheckSummary }));
 vi.mock("../src/drift/alerts.js", () => ({
   initAlertsConfig: m.initAlertsConfig,
   initAlertsConfigAsync: m.initAlertsConfigAsync,
+  driftSetupStatus: () => "new",
   verifyAlertsConfigSignature: m.verifyAlertsConfigSignature,
   sendTestAlert: m.sendTestAlert
 }));
@@ -752,8 +758,7 @@ vi.mock("../src/gateway/config.js", () => ({
   bindAgentRoute: m.bindAgentRoute,
   verifyGatewayConfigSignature: m.verifyGatewayConfigSignature,
   // P2-08 provider-backed publication exports; the unauthenticated legacy route keeps the sync path.
-  defaultGatewayConfig: vi.fn(),
-  gatewayConfigSchema: { parse: vi.fn() },
+  startingGatewayConfig: vi.fn(),
   prepareGatewayConfigPair: vi.fn()
 }));
 vi.mock("../src/providers/providerTemplates.js", () => ({ listProviderTemplates: m.listProviderTemplates }));
@@ -776,7 +781,8 @@ vi.mock("../src/mode/mode.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/mode/mode.js")>()), getMode: m.getMode, setMode: m.setMode
 }));
 
-vi.mock("../src/identity/identityCli.js", () => ({
+vi.mock("../src/identity/identityCli.js", async (importOriginal) => ({
+  OidcSettingError: (await importOriginal<typeof import("../src/identity/identityCli.js")>()).OidcSettingError,
   identityInitCli: m.identityInitCli,
   identityVerifyCli: m.identityVerifyCli,
   identityProviderAddOidcCli: m.identityProviderAddOidcCli,
@@ -808,16 +814,16 @@ vi.mock("../src/assurance/indices.js", () => ({ runIndicesForAgent: m.runIndices
 
 vi.mock("../src/sandbox/sandbox.js", () => ({ runSandboxCommand: m.runSandboxCommand, buildSandboxDockerArgs: m.buildSandboxDockerArgs }));
 
-vi.mock("../src/context/contextGraph.js", () => ({ loadContextGraph: m.loadContextGraph }));
+vi.mock("../src/context/contextGraph.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/context/contextGraph.js")>(), loadContextGraph: m.loadContextGraph,
+}));
 vi.mock("../src/targets/targetProfile.js", () => ({ loadTargetProfile: m.loadTargetProfile }));
 vi.mock("../src/guardrails/guardEngine.js", () => ({ guardCheck: m.guardCheck }));
 vi.mock("../src/assurance/assuranceRunner.js", () => ({ runAssurance: m.runAssurance }));
 vi.mock("../src/doctor/doctorCli.js", () => ({ runDoctorCli: m.runDoctorCli }));
-vi.mock("../src/watch/behavioralProfiler.js", () => ({
-  BehavioralProfiler: class {
-    ingest = m.behavioralIngest;
-    getProfile = m.behavioralGetProfile;
-  }
+vi.mock("../src/watch/workspaceProfile.js", () => ({
+  recordSamples: m.behavioralIngest,
+  readProfile: m.behavioralGetProfile
 }));
 
 vi.mock("../src/workorders/workorderEngine.js", () => ({
@@ -929,10 +935,22 @@ import { handleWatchRoute } from "../src/api/watchRouter.js";
 import { handleWorkflowRoute } from "../src/api/workflowRouter.js";
 import { handleBenchmarkRoute } from "../src/api/benchmarkRouter.js";
 import { handleCiRoute } from "../src/api/ciRouter.js";
+import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
 import { handleAdaptersRoute } from "../src/api/adaptersRouter.js";
 import { handleProductRoute } from "../src/api/productRouter.js";
 import { handleShieldRoute } from "../src/api/shieldRouter.js";
 import { handleVaultRoute } from "../src/api/vaultRouter.js";
+
+test.each(["run", "configure"])("adapters %s rejects invalid isolation modes at the API boundary", async action => {
+  for (const mode of ["sandbox", "unknown", "", null, 5, {}]) {
+    const outcome = await callRoute(handleAdaptersRoute, {
+      pathname: "/api/v1/adapters/" + action, method: "POST", workspace: workspace(),
+      body: { command: ["node", "--version"], adapterId: "generic-cli", route: "/local", model: "small", mode }
+    });
+    expect(outcome.status, JSON.stringify(mode)).toBe(400);
+    expect(outcome.body).toMatch(/mode/i);
+  }
+});
 
 const roots: string[] = [];
 
@@ -1012,7 +1030,7 @@ async function assertJsonRoute(
 ): Promise<any> {
   const result = await callRoute(handler, params);
   expect(result.handled).toBe(true);
-  expect(result.status).toBe(expectedStatus);
+  expect(result.status, `${params.method} ${params.pathname} ${String(result.json?.error ?? "")}`).toBe(expectedStatus);
   expect(result.json?.ok).toBe(true);
   return result.json.data;
 }
@@ -1483,12 +1501,11 @@ describe("AMC API routers", () => {
       ["/api/v1/compliance/diff", "POST", { reportA: "report-a.json", reportB: "report-b.json" }, undefined, 200],
       ["/api/v1/compliance/regulatory/feeds", "GET", undefined, undefined, 200],
       ["/api/v1/compliance/regulatory/check", "POST", undefined, undefined, 200],
-      ["/api/v1/compliance/regulatory/changes", "GET", undefined, "/api/v1/compliance/regulatory/changes?framework=EU&severity=high", 200],
+      ["/api/v1/compliance/regulatory/changes", "GET", undefined, "/api/v1/compliance/regulatory/changes?framework=EU_AI_ACT&severity=high", 200],
       ["/api/v1/policy/controls", "GET", undefined, undefined, 200],
       ["/api/v1/policy/simulate", "POST", { controlId: "approval:DEPLOY" }, undefined, 200],
       ["/api/v1/policy/action/init", "POST", undefined, undefined, 201],
       ["/api/v1/policy/action/verify", "GET", undefined, undefined, 200],
-      ["/api/v1/policy/approval/init", "POST", undefined, undefined, 201],
       ["/api/v1/policy/approval/verify", "GET", undefined, undefined, 200],
       ["/api/v1/policy/pack/list", "GET", undefined, undefined, 200],
       ["/api/v1/policy/pack/describe/baseline", "GET", undefined, undefined, 200],
@@ -1509,11 +1526,24 @@ describe("AMC API routers", () => {
     }
   });
 
+  test("first-policy setup requires the current owner and binds that account to the signing operation", async () => {
+    const request = { pathname: "/api/v1/policy/approval/init", method: "POST", workspace: workspace() };
+    const refused = await callRoute(handleComplianceRoute, request);
+    expect(refused).toMatchObject({ handled: true, status: 403, json: { ok: false } });
+    expect(m.createFirstApprovalPolicy).not.toHaveBeenCalled();
+    const noOwner = await callRoute(handleComplianceRoute, { ...request, pathname: "/api/v1/policy/drift/init", body: { preset: "local-score-v1" } });
+    expect(noOwner).toMatchObject({ handled: true, status: 403, json: { ok: false } });
+    const signed = await callRoute((path, method, req, res, ws) =>
+      handleComplianceRoute(path, method, req, res, ws, () => true, "account-07"), request);
+    expect(signed).toMatchObject({ handled: true, status: 201, json: { ok: true } });
+    expect(m.createFirstApprovalPolicy).toHaveBeenCalledWith(request.workspace, expect.any(Function), "account-07");
+  });
+
   test("crypto router covers notary, cert, merkle, and receipts chain routes", async () => {
     const ws = workspace();
     const cases = [
-      ["/api/v1/crypto/notary/status", "GET", undefined, "/api/v1/crypto/notary/status?notaryDir=notary", 200],
-      ["/api/v1/crypto/notary/pubkey", "GET", undefined, "/api/v1/crypto/notary/pubkey?notaryDir=notary", 200],
+      ["/api/v1/crypto/notary/status", "GET", undefined, undefined, 200],
+      ["/api/v1/crypto/notary/pubkey", "GET", undefined, undefined, 200],
       ["/api/v1/crypto/notary/attest", "POST", { outFile: "bundle.amcattest" }, undefined, 201],
       ["/api/v1/crypto/notary/verify-attest", "POST", { file: "bundle.amcattest" }, undefined, 200],
       ["/api/v1/crypto/notary/sign", "POST", { kind: "bundle", inFile: "in.txt", outFile: "out.sig" }, undefined, 201],
@@ -1533,6 +1563,9 @@ describe("AMC API routers", () => {
     for (const [pathname, method, body, url, status] of cases) {
       await assertJsonRoute(handleCryptoRoute, { pathname, method, body, url, workspace: ws }, status);
     }
+    // The notary routes use the server's own notary folder and refuse a request that names one.
+    expect((await callRoute(handleCryptoRoute, { pathname: "/api/v1/crypto/notary/status", method: "GET", url: "/api/v1/crypto/notary/status?notaryDir=notary", workspace: ws })).status).toBe(400);
+    expect((await callRoute(handleCryptoRoute, { pathname: "/api/v1/crypto/notary/attest", method: "POST", body: { outFile: "bundle.amcattest", notaryDir: "notary" }, workspace: ws })).status).toBe(400);
     // P0-51: prove writes only under .amc/transparency/proofs/.
     for (const outFile of ["proof.json", "../proof.amcproof", "/tmp/proof.amcproof", ".amc/transparency/proofs"]) {
       const refused = await callRoute(handleCryptoRoute, { pathname: "/api/v1/crypto/merkle/prove", method: "POST", body: { entryHash: "abc", outFile }, workspace: ws });
@@ -1555,7 +1588,7 @@ describe("AMC API routers", () => {
 
     expect(m.generateTrustCertificate).toHaveBeenCalledWith(expect.objectContaining({
       agentId: "agent-1",
-      outputPath: "preview.json",
+      outputPath: join(ws, "preview.json"),
       preview: true
     }));
     expect(data.signatureStatus).toBe("UNSIGNED_PREVIEW");
@@ -1694,6 +1727,14 @@ describe("AMC API routers", () => {
     await assertJsonRoute(handleConfigRoute, { pathname: "/api/v1/config/status", method: "GET", workspace: ws });
   });
 
+  test("an unreadable freeze returns unavailable and never signals permission to execute", async () => {
+    m.freezeStatusCli.mockImplementationOnce(() => { throw new Error("fixture unavailable"); });
+    const result = await callRoute(handleDriftRoute, { pathname: "/api/v1/drift/freeze/status", method: "GET", workspace: workspace() });
+    expect(result.status).toBe(503);
+    expect(result.body).not.toContain('"active":false');
+    expect(result.body).not.toContain("fixture unavailable");
+  });
+
   test("drift router covers drift, freeze, and alerts routes", async () => {
     const ws = workspace();
     const md = await callRoute(handleDriftRoute, { pathname: "/api/v1/drift/report", method: "GET", url: "/api/v1/drift/report?format=md", workspace: ws });
@@ -1732,6 +1773,7 @@ describe("AMC API routers", () => {
     mkdirSync(runsDir, { recursive: true });
     writeFileSync(join(bundlesDir, "bundle.zip"), "zip");
     writeFileSync(join(runsDir, "run-1.json"), JSON.stringify({ runId: "run-1" }));
+    mkdirSync(join(ws, "notes"));
 
     const csv = await callRoute(handleEvidenceRoute, { pathname: "/api/v1/evidence/export", method: "GET", url: "/api/v1/evidence/export?agentId=default&format=csv", workspace: ws });
     expect(csv.status).toBe(200);
@@ -1742,7 +1784,7 @@ describe("AMC API routers", () => {
       ["/api/v1/evidence/list", "GET", undefined],
       ["/api/v1/evidence/gaps", "GET", undefined],
       ["/api/v1/evidence/ingest", "POST", { agentId: "default", type: "generic_text", content: "hello" }],
-      ["/api/v1/evidence/collect", "POST", { agentId: "default", inputPath: ".", type: "generic_text" }],
+      ["/api/v1/evidence/collect", "POST", { agentId: "default", inputPath: "notes", type: "generic_text" }],
       ["/api/v1/evidence/export", "GET", undefined],
       ["/api/v1/evidence/attest", "POST", { agentId: "default", ingestSessionId: "ingest-1", attestedBy: "auditor@example.com", statement: "verified provenance" }],
       ["/api/v1/evidence/bundle", "POST", { agentId: "default", runId: "run-1" }]
@@ -2075,6 +2117,11 @@ describe("AMC API routers", () => {
     }
   });
 
+  test("the check that starts the installed tools belongs to the roles that operate; the signed list is for every reader", () => {
+    expect(resolveApiRolePolicy("/api/v1/adapters/detect", "GET").roles).toEqual(["OPERATOR", "OWNER"]);
+    expect(resolveApiRolePolicy("/api/v1/adapters/list", "GET").roles).toContain("VIEWER");
+  });
+
   test("adapters router covers init, verify, list, detect, capability receipts, configure, env, run, and init-project routes", async () => {
     const ws = workspace();
     const cases = [
@@ -2089,6 +2136,10 @@ describe("AMC API routers", () => {
     ] as const;
     for (const [pathname, method, body, url, status] of cases) {
       await assertJsonRoute(handleAdaptersRoute, { pathname, method, body, url, workspace: ws }, status);
+    }
+    for (const timeoutMs of ["3600000", "soon"]) {
+      expect(await callRoute(handleAdaptersRoute, { pathname: "/api/v1/adapters/detect", method: "GET", url: `/api/v1/adapters/detect?timeoutMs=${timeoutMs}`, workspace: ws }), timeoutMs)
+        .toMatchObject({ handled: true, status: 400, json: { ok: false, error: "timeoutMs must be a whole number from 1 to 10000." } });
     }
     const capability = await callRoute(handleAdaptersRoute, {
       pathname: "/api/v1/adapters/capability-receipts",

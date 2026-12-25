@@ -36,6 +36,7 @@ import {
   type TypedGraphValidationIssue,
   type TypedMultiAgentGraphRef
 } from "./typedGraph.js";
+import { integrityText } from "../diagnostic/evidenceReadiness.js";
 
 /* ── Types ─────────────────────────────────────────── */
 
@@ -707,7 +708,7 @@ export function renderFleetScoringMarkdown(result: FleetScoringResult, claims: R
   lines.push("|-------|--------:|-------------:|-----|----------:|-------|------------------:|--------|-------|");
   for (const a of result.agents) {
     lines.push(
-      `| ${a.agentId} | ${a.overallScore} | ${a.firstResultMs}ms | ${a.slaStatus} | ${a.integrityIndex.toFixed(3)} | ${a.trustLabel} | ${(a.evidenceCoverage * 100).toFixed(1)}% | ${a.status} | ${claims.has(a.agentId) ? markdownCell(renderClaimLabel(claims.get(a.agentId)!).kindLabel) : "-"} |`
+      `| ${a.agentId} | ${a.overallScore} | ${a.firstResultMs}ms | ${a.slaStatus} | ${integrityText(a)} | ${a.trustLabel} | ${(a.evidenceCoverage * 100).toFixed(1)}% | ${a.status} | ${claims.has(a.agentId) ? markdownCell(renderClaimLabel(claims.get(a.agentId)!).kindLabel) : "-"} |`
     );
   }
 

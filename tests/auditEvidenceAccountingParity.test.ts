@@ -109,7 +109,17 @@ for (const [name, path, currentNamespace, buildName, verifyName, renderName, row
       expect(Object.keys(currentNamespace).sort()).toEqual([...Object.keys(old()), ...(P2_08_ADDED_EXPORTS[name] ?? []), ...(G26_ADDED_EXPORTS[name] ?? [])].sort());
       for (const exported of [buildName, verifyName, renderName]) expect((publicApi as unknown as Record<string, unknown>)[exported]).toBe(current[exported]);
       const inverses = JSON.parse(readFileSync(resolve(archive, "inverse-text.json"), "utf8")) as Record<string, Array<{ position: number; before: string; after: string }>>;
-      let restored = landedText(path);
+      const landed = landedText(path);
+      const prefix = 'import { markdownTableText } from "../utils/markdownTableText.js";\n';
+      const mapping = 'values.map(markdownTableText)';
+      const originalMapping = 'values.map((value) => value.replace(/\\|/g, "\\\\|"))';
+      // Reviewer and gate have snapshots from before the shared cell encoder.
+      let restored = landed;
+      if (name !== "reviewer" && name !== "gate") {
+        expect(landed.startsWith(prefix)).toBe(true);
+        expect(landed.split(mapping)).toHaveLength(2);
+        restored = landed.slice(prefix.length).replace(mapping, originalMapping);
+      }
       for (const operation of [...inverses[path]!].reverse()) {
         expect(restored.slice(operation.position, operation.position + operation.after.length)).toBe(operation.after);
         restored = restored.slice(0, operation.position) + operation.before + restored.slice(operation.position + operation.after.length);

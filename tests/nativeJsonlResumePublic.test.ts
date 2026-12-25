@@ -41,7 +41,8 @@ test("public SDK/ACP CLI resumes the actual killed JSONL writer without opening 
   try {
     const first = await sdk.AMCNativeClient.start(options); clients.push(first);
     const session = await first.newSession(); const original = await session.prompt("Original SDK JSONL recording.").result;
-    expect(original.text).toContain("Original SDK JSONL recording.");
+    const prepared = (asked: string) => "These words are prepared. No AI read yours.\n\nConnect an AI, and its own answer stands here. AMC records it, and says which AI wrote it.\n\nYou wrote: " + asked;
+    expect(original.text).toBe(prepared("Original SDK JSONL recording."));
     const id = session.sessionId, prefix = f.jsonlBytes();
     const competing = await sdk.AMCNativeClient.start(options); clients.push(competing);
     await expect(competing.resumeSession(id)).rejects.toThrow(); expect(f.jsonlBytes()).toEqual(prefix);
@@ -55,7 +56,7 @@ test("public SDK/ACP CLI resumes the actual killed JSONL writer without opening 
     expect(f.jsonlBytes().subarray(0, prefix.length)).toEqual(prefix);
     expect(f.history(id).events.filter(row => row.event_type === "request/header")).toHaveLength(1);
     const result = await resumed.prompt("Explicit resumed SDK JSONL output.").result;
-    expect(result.text).toContain("Explicit resumed SDK JSONL output."); expect(result.verification).toBe("not-verified");
+    expect(result.text).toBe(prepared("Explicit resumed SDK JSONL output.")); expect(result.verification).toBe("not-verified");
     await client.close();
     const history = sdk.loadSessionEventHistory({ workspace: f.workspace, sessionId: id, requireSealed: true, verifyPayloads: true });
     expect(history.events.filter(row => row.event_type === "session/open")).toHaveLength(1);
@@ -116,10 +117,10 @@ if (process.env.AMC_JSONL_RESUME_BROWSER === "1") test("actual Chromium JSONL Re
   try {
     await ui.open(f.identities.owner); const admitted = await ui.create("JSONL browser original history.");
     let task = await f.settle(admitted.taskId); await page.locator("#nativeTaskRefresh").click();
-    await browserExpect(page.locator("#nativeTaskRelease")).toBeVisible(); await ui.control("release");
+    await ui.more(); await browserExpect(page.locator("#nativeTaskRelease")).toBeVisible(); await ui.control("release");
     await f.restart(); await page.reload();
     await browserExpect(page.locator('[data-native-recovery-state="ready"]')).toBeVisible();
-    await browserExpect(page.locator("#nativeTaskResume")).toBeEnabled(); const prefix = f.jsonlBytes();
+    await ui.more(); await browserExpect(page.locator("#nativeTaskResume")).toBeEnabled(); const prefix = f.jsonlBytes();
     const pattern = `**/api/v1/native-tasks/${task.taskId}/resume?*`;
     await page.route(pattern, async route => {
       const response = await route.fetch({ maxRetries: 0 }); assert.equal(response.status(), 200);
@@ -134,7 +135,7 @@ if (process.env.AMC_JSONL_RESUME_BROWSER === "1") test("actual Chromium JSONL Re
     expect(f.jsonlBytes().subarray(0, prefix.length)).toEqual(prefix);
     await page.locator("#nativeTaskRefresh").click(); task = await ui.ready();
     expect(task.sessionId).toBe(admitted.sessionId); expect(f.history(task.sessionId!).events.filter(row => row.event_type === "session/resume")).toHaveLength(1);
-    await page.locator("#nativeTaskPrompt").fill("Browser explicit resumed JSONL turn."); await page.locator("#nativeTaskSubmit").click();
+    await page.locator("#c-in").fill("Browser explicit resumed JSONL turn."); await page.locator("#nativeTaskSubmit").click();
     await browserExpect(page.locator("#nativeTaskTranscript")).toContainText("Browser explicit resumed JSONL turn.");
     await ui.ready(); await page.screenshot({ path: join(f.root, "jsonl-resume-browser.png"), fullPage: true });
     await ui.control("release");

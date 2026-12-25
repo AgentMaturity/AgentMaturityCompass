@@ -36,6 +36,14 @@ export function exclusionLine(readiness, row, names) {
  * so the create form and the home card are offered only to OPERATOR or OWNER in a workspace Studio reports writable.
  */
 export const isOwner = (who) => Array.isArray(who?.roles) && who.roles.includes("OWNER");
+// A release remains live through Tune and Reopen. The trial route still permits
+// only an unreleased draft or a specifically approved local example.
+export const activeDraft = project => project?.stage === "aspire" && !project.hold && !project.approvedExample && !project.deployedReleaseId;
+export const activeProject = project => !project?.hold && ["aspire", "assemble", "adapt", "activate"].includes(project?.stage);
+// Moving past Aspire closes the draft editor. A recorded release also closes
+// it after reopening, even when the project has returned to Aspire.
+export const historyOnly = project => activeProject(project) && Boolean(project.deployedReleaseId ||
+  (project.stage !== "aspire" && !project.approvedExample));
 export const canCreate = (who, options) => Array.isArray(who?.roles) && who.roles.some((role) => role === "OPERATOR" || role === "OWNER")
   && options?.workspace?.readOnly === false;
 
@@ -57,6 +65,17 @@ export const rememberDecided = (approvalRequestId, username) => {
 
 const listOf = (data, key) => (Array.isArray(data) ? data : Array.isArray(data?.[key]) ? data[key] : []);
 
+/** Keep the places needed for outstanding role votes, as recordDecision does. Deny and request changes stay available. */
+export function reservedApproval(gate, readiness, me) {
+  if (gate?.status !== "PENDING" || !Number.isSafeInteger(gate.required) || !Number.isSafeInteger(gate.approvals)) return "";
+  const reviews = listOf(readiness?.items, "items").find(item => item.id === "gate.required_reviews");
+  const roles = listOf(reviews?.reasonCodes, "codes").filter(code => String(code).startsWith("role_vote:")).map(code => code.slice(10));
+  const needed = [...new Set(roles.filter(role => !listOf(me?.roles, "roles").includes(role)))];
+  if (!needed.length || needed.length < gate.required - gate.approvals) return "";
+  return needed.length === 1 && needed[0] === "AUDITOR" ? "An auditor must give the last approval."
+    : `The remaining approvals need these roles: ${needed.join(", ")}.`;
+}
+
 /**
  * The first open project whose gate waits for this person's decision: a PENDING gate Studio lets them decide
  * (readiness.allowed.decide), or a second request on an approved gate (Assemble's and Adapt's effect, Activate's release),
@@ -76,7 +95,8 @@ export async function approvalWaiting(projects, who, request, api = "/api/v1/a4"
     const releaseId = String(releaseCodes.find((code) => String(code).startsWith("APPROVAL_REQUEST:")) ?? "").split(":")[1];
     const release = readiness?.gates?.direction?.status === "QUORUM_MET" && readiness.allowed?.requestChanges?.allowed === true
       && releaseCodes.includes("APPROVAL_STATUS:PENDING") && !decidedByMe(who?.username, releaseId);
-    const kind = ["direction", "completion"].find((name) => readiness?.gates?.[name]?.status === "PENDING" && readiness.allowed?.decide?.allowed === true)
+    const kind = ["direction", "completion"].find((name) => readiness?.gates?.[name]?.status === "PENDING" && readiness.allowed?.decide?.allowed === true
+      && !reservedApproval(readiness.gates[name], readiness, who))
       ?? (effect ? "effect" : release ? "release" : null);
     if (!kind) continue;
     const gate = listOf(await request(`${path}/gates`).catch(() => null), "gates")

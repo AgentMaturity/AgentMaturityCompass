@@ -36,7 +36,7 @@ Each control outputs:
 ```bash
 amc audit map list
 amc audit map show --id builtin
-amc audit map apply --file ./active.yaml --reason "activate enterprise map"
+amc audit map apply --file ./active.yaml
 amc audit map verify
 ```
 

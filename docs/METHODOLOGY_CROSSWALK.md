@@ -1,59 +1,83 @@
 # AMC Methodology Crosswalk
 
-**Audience:** auditors, compliance teams, and buyers who need to place AMC's L0–L5 maturity levels and eight surfaces alongside the frameworks they already use.
+**Experimental.** A named expert has yet to review these mappings. Use them to prepare questions for your reviewer. Your team must determine which requirements apply to your deployment.
 
-**Boundary, stated up front:** AMC maturity levels and the mappings below are evidence-organization aids, not legal certification. AMC produces signed, verifiable evidence that *supports* assessments against these frameworks; it does not by itself make an agent "compliant," and only `READY` evidence readiness is claim-eligible. Framework text always controls.
+Use this guide to ask for evidence about one agent, one deployment and a specific period. A team that collects signed records can show an independent reviewer which key signed each record and whether its contents changed. The reviewer still needs to check what happened outside the recorder and whether the outcome was correct.
+
+**Example.** An assistant drafts a reminder. A reviewer declines delivery. AMC records the draft, the request and the decision. A separate delivery log would help establish whether anyone actually sent the reminder. A record of refusal alone leaves that question open.
 
 ## How to read this
 
-- **Levels (L0–L5)** describe how much verified operational evidence exists for an agent, with hard evidence gates per level (event counts, session counts, observation windows, trust tiers — see [Scoring methodology](SCORING_METHODOLOGY.md)).
-- **Surfaces** are where evidence comes from: Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport.
-- Each row below says which AMC outputs an assessor can pull as evidence for that framework area — every one of them exportable as signed artifacts (`amc bundle export`, `amc audit binder create`, `amc comply report`).
+1. Record the agent ID, model, deployment version, policy revision, time interval and expected actions. Identify each system that can act outside AMC.
+2. Distinguish a **self-reported** answer from an action **observed** by a named recorder. A signed self-report still describes what someone claimed. Keep the source and limitations beside the record.
+3. Verify the bundle using keys saved through a separate channel. For an **independently checked outcome**, compare the event IDs with an independent source, such as a delivery register, and record who checked it.
+4. If a control lacks trustworthy evidence, mark it `NOT_EVALUATED` for the review. A missing record can reflect incomplete capture. Keep recording gaps and failed checks visible.
 
-## Levels ↔ what an assessor can rely on
+## What a level means
 
-| AMC level | Evidence character | Reasonable assessor use |
-|---|---|---|
-| L0 Absent | No accepted evidence | Establishes an honest baseline; nothing to rely on yet |
-| L1 Initial | Sparse captured output | Existence of the agent and first observed behavior |
-| L2 Developing | Documented + reviewed evidence | Documented-process claims with review trails |
-| L3 Defined | Repeatable, measured evidence incl. audits + metrics | Repeatable-process claims; quantitative monitoring exists |
-| L4 Managed | Continuously monitored, artifact-backed, OBSERVED evidence | Operating-effectiveness claims over a period |
-| L5 Optimizing | OBSERVED-only, Merkle-anchored, self-correcting | Strongest continuous-control claims AMC can support |
+The [scoring methodology](SCORING_METHODOLOGY.md) describes the rules for each question. Most questions in the current diagnostic can reach only L1. A self-reported answer can reach at most L1. Use the report's question-level reasons, evidence links and excluded items to interpret the score.
+
+| Level under review | What to examine |
+|---|---|
+| L0 | Identify what evidence is absent, rejected or out of scope. |
+| L1 | Separate declarations and practice results from observed actions. |
+| L2 | Check the agent identity, eligible records and evidence rule for each question. |
+| L3 | Look for repeatable results across the required sessions and dates. Review failures as well as successes. |
+| L4 | Inspect monitoring coverage, changes in behavior and how operators handled exceptions. |
+| L5 | Verify the supported question's complete criteria and the external records available for comparison. |
+
+The table gives review prompts. A level alone establishes neither operating effectiveness nor regulatory approval. A missing independent record remains a gap at every level.
 
 ## Frameworks
 
+These examples suggest questions for a reviewer. Scope, jurisdiction and the edition in force require a separate determination. Source links checked 15 December 2026.
+
 ### EU AI Act
-AMC ships an EU AI Act compliance pack (risk-level classifier: unacceptable/high/limited/minimal; article-mapped question sets) and generates audit binders with signed evidence per article area — risk management (Art. 9), data governance (Art. 10), technical documentation (Art. 11), record-keeping (Art. 12), transparency (Art. 13), human oversight (Art. 14), accuracy/robustness/cybersecurity (Art. 15). Surfaces: Comply (mappings, reports), Watch (record-keeping evidence), Enforce (human-oversight and control evidence), Shield (robustness testing evidence).
+
+For systems subject to [Article 12](https://ai-act-service-desk.ec.europa.eu/en/ai-act/article-12), compare the planned logging coverage with actual records throughout operation. Ask which risks can be reconstructed, how gaps are detected and which additional records the specific use requires.
 
 ### NIST AI RMF
-Map AMC surfaces to the four functions: **Govern** → Governor policies, approval workflows, signed policy versioning; **Map** → Score diagnostics and agent context records; **Measure** → Score/Watch metrics, drift detection, assurance-pack results; **Manage** → Enforce guardrails, incident workflows, corrective-action receipts. The `nist_ai_rmf` compliance pack carries the question-level mapping.
+
+Use the [NIST framework](https://www.nist.gov/itl/ai-risk-management-framework) to organize a discussion of responsibilities, operating context, measurement and risk treatment. Pair a test result with the risk it addressed and the follow-up decision.
 
 ### ISO/IEC 42001 (AIMS)
-AMC evidence supports AIMS clauses on operational planning and control, performance evaluation, and improvement: continuous monitoring receipts (Watch), internal-audit-style binders (Comply/Audit), nonconformity and corrective action trails (Incidents/Corrections), and management-review inputs (leaderboards, KPI correlation). The `iso_42001` pack carries the mapping.
+
+Use [ISO's description of an AI management system](https://www.iso.org/standard/42001?browse=ics) to frame the review. Compare the event records with organizational policies, responsibility assignments, review minutes and corrective actions.
 
 ### SOC 2 (Trust Services Criteria)
-AMC artifacts slot into CC-series evidence requests: change management (signed policy/config versions), logical access (Vault, leases, RBAC evidence), monitoring (Watch alerts, anomaly receipts), incident response (incident lifecycle records). AMC evidence complements — does not replace — the service organization's own control environment.
+
+For a [SOC engagement](https://www.aicpa-cima.com/resources/landing/system-and-organization-controls-soc-suite-of-services), ask the assessor which controls, services, time periods and samples are in scope. Compare policy changes, authorization decisions and alerts with the organization's independent records.
 
 ### OWASP LLM Top 10
-Shield assurance packs exercise prompt injection, insecure output handling, data leakage/exfiltration, tool misuse, and jailbreak classes, producing pass/fail receipts per scenario. Enforce policies demonstrate mitigations at runtime.
+
+For a chosen [OWASP risk](https://genai.owasp.org/llm-top-10/), keep the scenario, agent version, actual response, observed effect and grading method together. A keyword match can help triage a case. Confirm the effect separately.
 
 ### MITRE ATLAS
-Watch's SIEM exporter maps observed events to ATT&CK/ATLAS technique tags; Shield's adversarial packs provide technique-aligned test evidence.
+
+Use [ATLAS](https://atlas.mitre.org/) to label the behavior under review. Check whether the recorder observed the action, whether the policy intervened and which events would go unseen.
 
 ### GDPR
-Vault (DLP patterns, data-residency policies, key custody) and Comply's `gdpr` pack organize evidence relevant to data-protection assessments of agent systems that touch personal data.
 
-### AIUC-1 (agent certification)
-AMC is not an AIUC auditor. Its signed evidence bundles, red-team receipts, and continuous monitoring records are the kind of artifacts an AIUC-1 style audit consumes — collected continuously instead of assembled at audit time.
+Review the data collected, access rules, retention and deletion with the responsible privacy lead against the [regulation](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng). A sample can expose personal data. Limit the export to permitted records and check all payloads before sharing.
+
+### AIUC-1
+
+AMC has no reviewed AIUC-1 mapping for this export. The publisher's [evidence list](https://standard.aiuc-1.com/evidence) distinguishes recording activity, tracing steps and protecting stored logs. Ask an assessor which evidence is acceptable for the relevant version. Keep the control unevaluated until that review is complete.
 
 ## Pulling the evidence
 
-```bash
-amc compliance report --framework EU_AI_ACT   # framework-mapped report
-amc audit binder create                     # assessor-ready signed binder
-amc bundle export --run <runId> --out evidence.amcbundle
-amc bundle verify evidence.amcbundle --pubkey <recorded-auditor.pub> --expect-monitor <recorded-monitor-sha256>  # anyone can check it offline with the publisher's recorded keys
+Start in the workspace. Use an authorized owner account for the binder. Choose a run inside the review period and use new output paths. The framework report is a starting point for investigation. Inspect its individual references and reasons before sharing.
+
+```sh
+amc compliance report --framework EU_AI_ACT --window 30d --out review.json
+amc audit binder create --scope workspace --out review.amcaudit
+amc bundle export --run latest --out evidence.amcbundle
 ```
 
-*Mappings summarized here are maintained in the compliance packs (`compliance-*.json`) and covered by the drift-checked docs suite. If this document and a pack disagree, the pack is canonical.*
+Give the reviewer the expected public key and monitor fingerprint independently of the bundle. The following example assumes a locally saved public key and a separately recorded monitor fingerprint in the environment.
+
+```sh
+amc bundle verify evidence.amcbundle --pubkey recorded-auditor.pub --expect-monitor "${AMC_EXPECTED_MONITOR_FINGERPRINT:?}"
+```
+
+Keep the verification output, the version of AMC used to verify, the selected records and the unresolved questions. A signature can survive an omission from the original recording. Compare the end of the history with a separately retained checkpoint. See [verification limits](security/verify-limits.md).

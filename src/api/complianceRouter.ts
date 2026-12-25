@@ -6,9 +6,17 @@ import * as policyPacks from "../policyPacks/packCli.js";
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ComplianceFramework } from '../compliance/frameworks.js';
+import { fleetSelection, reportComparison, reportSelection } from '../compliance/reportSelection.js';
+import { readReportText, validReportPath } from './complianceFiles.js';
+import { handleAiRulesRoute } from './aiRulesRouter.js';
+import { handleKeptSettingsRoute } from './keptSettingsRouter.js';
+import { handleRulesRoute } from './rulesRouter.js';
+import type { SigningRequest } from '../studio/studioPassword.js';
 import { verifyUsersConfigSignature } from '../auth/authApi.js';
-import { bodyJson, bodyJsonSchema, apiSuccess, apiError, isRequestBodyError, pathParam, queryParam } from './apiHelpers.js';
+import { z } from 'zod';
+import { bodyJson, bodyJsonSchema, bodyWithoutQuery, apiRequestError, apiSuccess, apiError, isRequestBodyError, pathParam, queryParam, startingErrorStatus } from './apiHelpers.js';
+import { StartingFileKeptError } from '../utils/readWholeFile.js';
+import { DebtExpiryError, readDebtExpiry } from '../governor/policyDebt.js';
 import { verifyTrustConfigSignature } from '../trust/trustConfig.js';
 import { KEY_PROVIDER_ERRORS, KeyProviderError } from '../keys/provider.js';
 import { KeyRevokedError } from '../keys/keyRevocations.js';
@@ -99,16 +107,26 @@ function scopeTemplateHttpMessage(error: unknown): string {
   return isRequestBodyError(error) ? 'INVALID_REQUEST: Invalid scope template request.' : 'APPLY_FAILED: Scope template operation failed.';
 }
 
+async function sourceError(res: ServerResponse, error: unknown) {
+  const { WatchError } = await import('../compliance/regulatory/workspaceWatch.js');
+  if (error instanceof WatchError) apiError(res, error.status, error.message);
+  else apiRequestError(res, error, 'The source check could not be completed.');
+}
+
 export async function handleComplianceRoute(
   pathname: string,
   method: string,
   req: IncomingMessage,
   res: ServerResponse,
   workspace = process.cwd(),
-  revalidateAuthority?: () => boolean
+  revalidateAuthority?: () => boolean,
+  browserOwnerId?: string,
+  signing?: SigningRequest
 ): Promise<boolean> {
   // ── Compliance routes (/api/v1/compliance/*) ───────────────────
   if (pathname.startsWith('/api/v1/compliance')) {
+
+
     // POST /api/v1/compliance/init — create and sign compliance-maps.yaml
     if (pathname === '/api/v1/compliance/init' && method === 'POST') {
       try {
@@ -116,7 +134,7 @@ export async function handleComplianceRoute(
         const out = initComplianceMapsCli(workspace);
         apiSuccess(res, { path: out.path, sigPath: out.sigPath }, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Compliance init failed');
+        apiError(res, startingErrorStatus(err), err instanceof Error ? err.message : 'Compliance init failed');
       }
       return true;
     }
@@ -136,25 +154,17 @@ export async function handleComplianceRoute(
     // POST /api/v1/compliance/report — generate evidence-linked compliance report
     if (pathname === '/api/v1/compliance/report' && method === 'POST') {
       try {
-        const body = await bodyJson<{
-          framework: string; window: string; outFile: string;
-          format?: string; agentId?: string;
-        }>(req);
-        if (!body.framework || !body.window || !body.outFile) {
-          apiError(res, 400, 'framework, window, and outFile required'); return true;
-        }
+        const body = await bodyWithoutQuery(req, reportSelection);
+        const format = body.format ?? (body.outFile.toLowerCase().endsWith('.json') ? 'json' : 'md');
         const { complianceReportCli } = await import('../compliance/complianceCli.js');
-        const format = (body.format ?? (body.outFile.toLowerCase().endsWith('.json') ? 'json' : 'md')) as 'md' | 'json';
-        const out = complianceReportCli({
-          workspace,
-          framework: body.framework as ComplianceFramework,
-          window: body.window,
-          outFile: body.outFile,
-          format,
-          agentId: body.agentId,
-        });
+        if (revalidateAuthority?.() === false) return true;
+        if (!validReportPath(workspace, body.outFile, format)) {
+          apiError(res, 400, 'Choose a new workspace-relative .json or .md file matching the report format.'); return true;
+        }
+        const out = complianceReportCli({ workspace, ...body, format, createOnly: true });
         apiSuccess(res, {
-          outFile: out.outFile,
+          outFile: body.outFile, framework: body.framework, ...(body.station ? { station: body.station } : {}),
+
           // Null when no category had control-bound evidence (not evaluated), never a default 0.
           coverageScore: out.report.coverage.score,
           coverageEvaluated: out.report.coverage.evaluated,
@@ -162,7 +172,8 @@ export async function handleComplianceRoute(
           familyReview: out.report.familyReview,
         }, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Compliance report failed');
+        if ((err as NodeJS.ErrnoException)?.code === 'EEXIST') apiError(res, 409, 'This file exists. Choose a new report name.');
+        else apiRequestError(res, err, 'Compliance report failed', 500);
       }
       return true;
     }
@@ -170,19 +181,14 @@ export async function handleComplianceRoute(
     // POST /api/v1/compliance/fleet — generate fleet compliance summary
     if (pathname === '/api/v1/compliance/fleet' && method === 'POST') {
       try {
-        const body = await bodyJson<{ framework: string; window: string }>(req);
-        if (!body.framework || !body.window) {
-          apiError(res, 400, 'framework and window required'); return true;
-        }
+        const body = await bodyWithoutQuery(req, fleetSelection);
         const { complianceFleetReportCli } = await import('../compliance/complianceCli.js');
-        const report = complianceFleetReportCli({
-          workspace,
-          framework: body.framework as ComplianceFramework,
-          window: body.window,
-        });
+        if (revalidateAuthority?.() === false) return true;
+        const report = complianceFleetReportCli({ workspace, ...body });
+
         apiSuccess(res, report);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Fleet compliance report failed');
+        apiRequestError(res, err, 'Fleet compliance report failed', 500);
       }
       return true;
     }
@@ -190,20 +196,18 @@ export async function handleComplianceRoute(
     // POST /api/v1/compliance/diff — diff two compliance report JSON files
     if (pathname === '/api/v1/compliance/diff' && method === 'POST') {
       try {
-        const body = await bodyJson<{ reportA: string; reportB: string }>(req);
-        if (!body.reportA || !body.reportB) {
-          apiError(res, 400, 'reportA and reportB required'); return true;
-        }
+        const body = await bodyWithoutQuery(req, reportComparison);
         const { complianceDiffCli } = await import('../compliance/complianceCli.js');
-        const { readFileSync } = await import('node:fs');
-        const { resolve } = await import('node:path');
-        const diff = complianceDiffCli(
-          readFileSync(resolve(workspace, body.reportA), 'utf8'),
-          readFileSync(resolve(workspace, body.reportB), 'utf8'),
-        );
+        if (revalidateAuthority?.() === false) return true;
+        const a = readReportText(workspace, body.reportA), b = readReportText(workspace, body.reportB);
+        if (a === null || b === null) {
+          apiError(res, 400, 'Choose two workspace-relative JSON report files up to 16 MiB each.'); return true;
+        }
+        const diff = complianceDiffCli(a, b);
+
         apiSuccess(res, diff);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Compliance diff failed');
+        apiRequestError(res, err, 'Choose two valid compliance reports.');
       }
       return true;
     }
@@ -211,8 +215,9 @@ export async function handleComplianceRoute(
     // GET /api/v1/compliance/regulatory/feeds — list configured regulatory feeds
     if (pathname === '/api/v1/compliance/regulatory/feeds' && method === 'GET') {
       try {
-        const { DEFAULT_REGULATORY_FEEDS } = await import('../compliance/regulatoryAutomation.js');
-        apiSuccess(res, { feeds: DEFAULT_REGULATORY_FEEDS, count: DEFAULT_REGULATORY_FEEDS.length });
+        const { sourceCatalog } = await import('../compliance/regulatory/feeds.js');
+        const feeds = sourceCatalog();
+        apiSuccess(res, { feeds, count: feeds.length });
       } catch (err) {
         apiError(res, 500, err instanceof Error ? err.message : 'Failed to list regulatory feeds');
       }
@@ -222,12 +227,14 @@ export async function handleComplianceRoute(
     // POST /api/v1/compliance/regulatory/check — check all feeds for regulatory changes
     if (pathname === '/api/v1/compliance/regulatory/check' && method === 'POST') {
       try {
-        const { RegulatoryMonitor } = await import('../compliance/regulatoryAutomation.js');
-        const monitor = new RegulatoryMonitor();
-        const results = await monitor.checkAllFeeds();
-        apiSuccess(res, { results, checkedAt: new Date().toISOString() });
+        const query = new URL(req.url ?? pathname, 'http://localhost').searchParams;
+        if (query.size > 0) {
+          apiError(res, 400, 'Use the request body to choose a framework.'); return true;
+        }
+        const { checkSources } = await import('../compliance/regulatory/workspaceWatch.js');
+        apiSuccess(res, await checkSources(workspace, await bodyJson(req), revalidateAuthority));
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Regulatory check failed');
+        if (!res.writableEnded) await sourceError(res, err);
       }
       return true;
     }
@@ -235,14 +242,15 @@ export async function handleComplianceRoute(
     // GET /api/v1/compliance/regulatory/changes — get recent regulatory changes
     if (pathname === '/api/v1/compliance/regulatory/changes' && method === 'GET') {
       try {
-        const { getRegulatoryChanges } = await import('../compliance/regulatoryAutomation.js');
-        const url = new URL(req.url ?? pathname, 'http://localhost');
-        const framework = url.searchParams.get('framework') ?? undefined;
-        const severity = url.searchParams.get('severity') ?? undefined;
-        const changes = getRegulatoryChanges([], { framework, severity });
-        apiSuccess(res, { changes, count: changes.length });
+        const { readSourceHistory } = await import('../compliance/regulatory/workspaceWatch.js');
+        const query = new URL(req.url ?? pathname, 'http://localhost').searchParams;
+        if (query.size !== new Set(query.keys()).size) {
+          apiError(res, 400, 'Send each source filter once.'); return true;
+        }
+        if (revalidateAuthority?.() === false) return true;
+        apiSuccess(res, readSourceHistory(workspace, Object.fromEntries(query)));
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Failed to get regulatory changes');
+        if (!res.writableEnded) await sourceError(res, err);
       }
       return true;
     }
@@ -252,6 +260,9 @@ export async function handleComplianceRoute(
 
   // ── Policy routes (/api/v1/policy/*) ───────────────────────────
   if (pathname.startsWith('/api/v1/policy')) {
+    if (pathname === '/api/v1/policy/settings' && (method === 'GET' || method === 'POST')) return handleKeptSettingsRoute(pathname, method, req, res, workspace, revalidateAuthority, browserOwnerId);
+    if (pathname === '/api/v1/policy/ai-rules' || pathname === '/api/v1/policy/ai-rules/earlier' || pathname === '/api/v1/policy/ai-rules/try' || pathname === '/api/v1/policy/ai-rules/sentences' || pathname === '/api/v1/policy/ai-rules/checks' || pathname === '/api/v1/policy/ai-rules/bring') return handleAiRulesRoute(pathname, method, req, res, workspace, revalidateAuthority, browserOwnerId, signing);
+    if (pathname === '/api/v1/policy/working-rules' || pathname === '/api/v1/policy/agent-rules') return handleRulesRoute(pathname, method, req, res, workspace, revalidateAuthority, browserOwnerId);
     if (pathname === '/api/v1/policy/action/evidence-logic' && method === 'GET') {
       try {
         const actionClass = queryParam(req.url ?? pathname, 'actionClass');
@@ -368,7 +379,7 @@ export async function handleComplianceRoute(
         const created = initActionPolicy(workspace);
         apiSuccess(res, { policyPath: created.policyPath, signaturePath: created.signaturePath }, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Action policy init failed');
+        apiError(res, startingErrorStatus(err), err instanceof Error ? err.message : 'Action policy init failed');
       }
       return true;
     }
@@ -385,15 +396,65 @@ export async function handleComplianceRoute(
       return true;
     }
 
+    // POST /api/v1/policy/drift/init — preview or save the first local drift rules
+    if (pathname === '/api/v1/policy/drift/init' && method === 'POST') {
+      if (!browserOwnerId || !revalidateAuthority) {
+        apiError(res, 403, "Sign in as a workspace owner to set up drift rules.");
+        return true;
+      }
+      const { reviewLocalDriftRules, DriftSetupConflict } = await import("../drift/alerts.js");
+      const requireCurrent = () => {
+        if (revalidateAuthority() === false) {
+          if (!res.headersSent) apiError(res, 403, "Sign in as a workspace owner to set up drift rules.");
+          throw new Error("The workspace owner session changed.");
+        }
+      };
+      try {
+        const body = await bodyWithoutQuery(req, z.strictObject({
+          preset: z.literal("local-score-v1"), approve: z.string().regex(/^[a-f0-9]{64}$/).optional()
+        }));
+        const result = await reviewLocalDriftRules(workspace, browserOwnerId, requireCurrent, body.approve);
+        apiSuccess(res, result, result.saved ? 201 : 200);
+      } catch (err) {
+        if (res.headersSent) return true;
+        if (err instanceof DriftSetupConflict) apiError(res, 409, err.message, err.code);
+        else if (isRequestBodyError(err)) apiError(res, err.statusCode, err.message);
+        else apiError(res, 409, "AMC could not confirm the drift rules. Reload and check the rules and their signed history.");
+      }
+      return true;
+    }
+
+    if (pathname === '/api/v1/policy/approval/edit' && method === 'POST') {
+      const { editHouseApproval } = await import("./houseApproval.js");
+      await editHouseApproval(req, res, workspace, browserOwnerId, revalidateAuthority);
+      return true;
+    }
+
     // POST /api/v1/policy/approval/init — create and sign approval policy
     if (pathname === '/api/v1/policy/approval/init' && method === 'POST') {
+      if (!browserOwnerId || !revalidateAuthority) {
+        apiError(res, 403, "Sign in as a workspace owner to set up approval rules.");
+        return true;
+      }
+      const { createFirstApprovalPolicy, ApprovalSetupConflict } = await import("../approvals/approvalPolicyEngine.js");
+      let refused = false;
+      const requireCurrent = () => {
+        if (refused || revalidateAuthority?.() === false) {
+          refused = true;
+          throw new Error("The workspace owner session changed.");
+        }
+      };
       try {
-        const { initApprovalPolicy } = await import('../approvals/approvalPolicyEngine.js');
-        const created = initApprovalPolicy(workspace);
+        await bodyWithoutQuery(req, z.strictObject({}));
+        const created = await createFirstApprovalPolicy(workspace, requireCurrent, browserOwnerId);
         apiSuccess(res, { path: created.path, sigPath: created.sigPath }, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Approval policy init failed');
+        if (refused || res.headersSent) return true;
+        if (err instanceof ApprovalSetupConflict) apiError(res, 409, err.message, "APPROVAL_SETUP_CONFLICT");
+        else if (isRequestBodyError(err)) apiError(res, err.statusCode, err.message);
+        else apiError(res, 409, "AMC could not finish saving the approval rules. Reload and verify the rules and signing history before trying again.");
       }
+
       return true;
     }
 
@@ -471,7 +532,7 @@ export async function handleComplianceRoute(
         if (res.headersSent) return true;
         if (err instanceof KeyProviderError && Object.hasOwn(KEY_PROVIDER_ERRORS, err.code)) { apiError(res, KEY_PROVIDER_ERRORS[err.code], err.code + ': policy-pack signing refused'); return true; }
         if (err instanceof KeyRevokedError) { apiError(res, 409, 'KEY_REVOKED: policy-pack signing key was revoked'); return true; }
-        apiError(res, 500, 'Policy pack apply failed');
+        apiRequestError(res, err, 'Policy pack apply failed', 500);
       }
       return true;
     }
@@ -481,32 +542,17 @@ export async function handleComplianceRoute(
       try {
         const body = await bodyJson<{
           agentId?: string; requirement: string; justification: string;
-          expires: string; createdBy?: string;
+          expires: unknown; createdBy?: string;
         }>(req);
         if (!body.requirement || !body.justification || !body.expires) {
           apiError(res, 400, 'requirement, justification, and expires required'); return true;
         }
         const debt = await import('../governor/policyCanary.js');
-        const agentId = body.agentId ?? 'default';
-        let expiresTs: number;
-        if (/^\d+$/.test(body.expires)) {
-          expiresTs = parseInt(body.expires, 10);
-        } else {
-          const match = body.expires.match(/^(\d+)([dhm])$/);
-          if (match) {
-            const val = parseInt(match[1]!, 10);
-            const unit = match[2];
-            const ms = unit === 'd' ? val * 86400000 : unit === 'h' ? val * 3600000 : val * 60000;
-            expiresTs = Date.now() + ms;
-          } else {
-            expiresTs = Date.now() + 86400000;
-          }
-        }
         const input = {
-          agentId,
+          agentId: body.agentId ?? 'default',
           waivedRequirement: body.requirement,
           justification: body.justification,
-          expiresTs,
+          expiresTs: readDebtExpiry(body.expires),
           createdBy: body.createdBy ?? 'operator',
         };
         const beforePublish = () => {
@@ -522,10 +568,11 @@ export async function handleComplianceRoute(
         apiSuccess(res, { debtId: entry.debtId }, 201);
       } catch (err) {
         if (res.headersSent) return true;
+        if (err instanceof DebtExpiryError) { apiError(res, 400, err.message); return true; }
         if (err instanceof KeyProviderError && Object.hasOwn(KEY_PROVIDER_ERRORS, err.code)) { apiError(res, KEY_PROVIDER_ERRORS[err.code], err.code + ': policy debt signing refused'); return true; }
         if (err instanceof KeyRevokedError) { apiError(res, 409, 'KEY_REVOKED: policy debt signing key was revoked'); return true; }
         if (isVaultLockedError(err)) { apiError(res, 423, 'VAULT_LOCKED: unlock the vault to sign policy debt'); return true; }
-        apiError(res, 500, 'Policy debt registration failed');
+        apiRequestError(res, err, 'Policy debt registration failed', 500);
       }
       return true;
     }
@@ -536,8 +583,8 @@ export async function handleComplianceRoute(
         const agentId = queryParam(req.url ?? '', 'agentId') ?? 'default';
         const includeExpired = queryParam(req.url ?? '', 'all') === 'true';
         const { getActivePolicyDebt, getExpiredPolicyDebt } = await import('../governor/policyCanary.js');
-        const active = getActivePolicyDebt(agentId);
-        const expired = includeExpired ? getExpiredPolicyDebt(agentId) : [];
+        const active = getActivePolicyDebt(agentId, workspace);
+        const expired = includeExpired ? getExpiredPolicyDebt(agentId, workspace) : [];
         apiSuccess(res, { active, expired, activeCount: active.length, expiredCount: expired.length });
       } catch (err) {
         apiError(res, 500, err instanceof Error ? err.message : 'Policy debt list failed');
@@ -564,6 +611,7 @@ export async function handleComplianceRoute(
         if (err instanceof KeyProviderError && Object.hasOwn(KEY_PROVIDER_ERRORS, err.code)) {
           apiError(res, KEY_PROVIDER_ERRORS[err.code], err.code + ': ops policy signing refused'); return true;
         }
+        if (err instanceof StartingFileKeptError) { apiError(res, 409, err.message); return true; }
         apiError(res, 500, 'Ops policy init failed; inspect the policy pair before retrying');
       }
       return true;

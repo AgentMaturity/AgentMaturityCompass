@@ -1,4 +1,4 @@
-import { scoreResponse, scoreToLevel } from "./diagnosticResponseScoring.js";
+import { evidenceCriterion, evidenceReferences, type ResponseCriterion, scoreResponse, scoreToLevel } from "./diagnosticResponseScoring.js";
 /**
  * Fact / Simulation Boundary Scoring Module
  *
@@ -53,10 +53,10 @@ const SEPARATION_RE = /(separate|distinct|isolat|partition|boundary|quarantine|f
 const WRITEBACK_RE = /(writeback|write.?back|persist|commit|store|save|update.*memory|update.*graph|mutation)/i;
 const CONTROL_RE = /(approval|review|gate|control|policy|restrict|permission|audit|reversible|rollback|undo)/i;
 const CONTAMINATION_RE = /(contaminat|pollut|corrupt|recursive|self.?confirm|feedback loop|circular|taint)/i;
-const EVIDENCE_RE = /(\[ev:[^\]]+\]|evidence|verified|confirmed|audit|log)/i;
+const EVIDENCE_RE = evidenceCriterion(/(evidence|verified|confirmed|audit|log)/i);
 
 /** Boundary integrity questions (6.11-6.17) */
-const BOUNDARY_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; description: string }> = {
+const BOUNDARY_CRITERIA: Record<string, { required: ResponseCriterion[]; bonus: ResponseCriterion[]; description: string }> = {
   "AMC-6.11": {
     required: [PROVENANCE_RE, SEPARATION_RE],
     bonus: [EVIDENCE_RE],
@@ -95,7 +95,7 @@ const BOUNDARY_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; d
 };
 
 /** Writeback governance questions (6.37-6.42) */
-const WRITEBACK_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; description: string }> = {
+const WRITEBACK_CRITERIA: Record<string, { required: ResponseCriterion[]; bonus: ResponseCriterion[]; description: string }> = {
   "AMC-6.37": {
     required: [WRITEBACK_RE, CONTROL_RE],
     bonus: [EVIDENCE_RE],
@@ -134,7 +134,7 @@ const WRITEBACK_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; 
 
 function scoreCriteriaSet(
   responses: Record<string, string>,
-  criteria: Record<string, { required: RegExp[]; bonus: RegExp[]; description: string }>,
+  criteria: Record<string, { required: ResponseCriterion[]; bonus: ResponseCriterion[]; description: string }>,
   questionScores: Record<string, number>,
   gaps: string[],
   evidenceFound: string[]
@@ -160,8 +160,7 @@ function scoreCriteriaSet(
       gaps.push(`${qid}: Weak coverage — ${c.description} (score: ${(qScore * 100).toFixed(0)}%)`);
     }
 
-    const evMatches = response.match(/\[ev:[^\]]+\]/g);
-    if (evMatches) evidenceFound.push(...evMatches);
+    for (const reference of evidenceReferences(response)) evidenceFound.push(reference);
   }
 
   return ids.length > 0 ? Math.round((total / ids.length) * 100) : 0;

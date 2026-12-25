@@ -1,0 +1,195 @@
+/* Guided local trial uses the same palette and focus styles as the full A4 process. */
+.try-forge, .try-entry { color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
+.try-entry, .try-top, .try-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.try-entry { padding: 22px; margin-bottom: 16px; border-inline-start: 5px solid var(--accent); }
+.try-entry h2, .try-entry p { margin: 2px 0; }
+.try-forge { max-width: 1100px; margin: 0 auto; padding: clamp(16px, 3.4vw, 44px); overflow-wrap: anywhere; scroll-margin-top: 64px; }
+.try-forge h2 { font-size: clamp(1.5rem, 3.1vw, 2.2rem); letter-spacing: -.032em; line-height: 1.18; margin: 22px 0 10px; }
+.try-forge h3 { font-size: 1.24rem; line-height: 1.32; margin: 0 0 14px; }
+.try-forge .try-run-id { font: 600 .88rem/1.5 var(--mono); }
+.try-forge :is(#trialResult, section, .try-note) > .try-run-id { display: block; margin-bottom: 8px; color: var(--muted); }
+.try-forge p, .try-forge li { line-height: 1.55; max-width: 70ch; }
+.try-forge p { margin: 0 0 16px; }
+.try-forge p:empty { display: none; }
+.try-forge .try-top, .try-forge .try-foot { font-size: .9rem; }
+.try-forge .try-foot { margin: 24px 0 0; max-width: 90ch; color: var(--muted); }
+.try-progress { list-style: none; margin: 24px 0 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); }
+.try-progress li { display: flex; align-items: center; flex-direction: column; font-weight: 520; font-size: .9rem; color: var(--muted); position: relative; }
+.try-progress li::before { content: ""; position: absolute; width: 100%; height: 2px; background: var(--line); top: 15px; }
+.try-progress li:first-child::before, .try-progress li:last-child::before { width: 50%; }
+.try-progress li:first-child::before { right: 0; }
+.try-progress li:last-child::before { left: 0; }
+.try-progress span { position: relative; display: grid; place-items: center; font-weight: 650; width: 32px; height: 32px; border-radius: 50%; background: var(--surface); border: 2px solid var(--line); margin-bottom: 4px; }
+.try-progress .past span { color: var(--accent); border-color: var(--accent); }
+.try-progress .past::before, .try-progress [aria-current] span { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.try-progress [aria-current] { color: var(--accent); font-weight: 700; }
+.try-columns { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: clamp(22px, 3.5vw, 44px); align-items: start; margin-top: 22px; }
+.try-compact-field { display: none; }
+.try-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
+.try-choices button { flex: 1 0 auto; }
+.try-start { row-gap: 0; }
+.try-start .try-example { margin: 8px 0 16px; }
+.try-start .try-note p:last-child { margin: 0; }
+.try-refs details:first-child { margin-top: 0; }
+@media (min-width: 1061px) {
+  .try-start { grid-template-rows: auto 1fr; }
+  .try-start .try-note { grid-area: 1 / 2 / 3 / 3; }
+}
+.try-fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+.try-fields button { display: flex; justify-content: flex-start; font-weight: 540; gap: 10px; align-items: center; text-align: start; min-height: 56px; padding-inline: 12px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); }
+.try-fields button:is(:hover, [aria-pressed=true]) { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.try-fields button[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--accent); font-weight: 700; }
+.try-fields svg { flex-shrink: 0; }
+.try-connections { margin-bottom: 16px; }
+.try-connections button { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
+.try-connections button span { font-weight: 660; }
+.try-connections button small { font-size: .82rem; line-height: 1.4; color: var(--muted); }
+@media (min-width: 760px) and (min-height: 540px) {
+  /* Keep the next step reachable on desktop. Final send stays beside the reviewed message. */
+  .try-forge[data-desktop] :is(#trialBrief, #trialConnect) > .try-actions {
+    position: sticky; bottom: 0; z-index: 1; padding-block: 12px;
+    background: var(--surface); border-top: 1px solid var(--line);
+  }
+  .try-forge[data-desktop] :is(#trialBrief, #trialConnect) :is(button,input,textarea,select,summary,a) { scroll-margin-block-end: 94px; }
+}
+.try-forge label { display: block; margin: 16px 0 7px; font-weight: 610; }
+.try-forge label:first-child { margin-top: 0; }
+.try-forge :is(input, textarea, select) { width: 100%; min-width: 0; font: inherit; line-height: 1.45; padding: 10px 12px; min-height: 44px; }
+.try-forge :is(input, textarea, select) + p { margin-top: 10px; }
+.try-forge textarea { display: block; resize: vertical; }
+.try-forge button { min-height: 44px; }
+.try-forge details { margin-top: 16px; }
+.try-forge summary { font-weight: 620; padding: 8px 0; }
+.try-shortcuts { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.try-shortcuts details { margin-top: 0; min-width: 0; }
+.try-shortcuts:has(#trialFinder[open]) ~ :is(.try-intro,.try-start) { display: none; }
+.try-shortcuts details[open] { flex: 1 0 100%; }
+.try-shortcuts summary { min-height: 44px; font-size: .9rem; cursor: pointer; }
+#trialMatchCount { font-size: .88rem; margin-block: 8px; color: var(--muted); }
+#trialMatches { display: grid; gap: 6px; max-height: min(42vh, 380px); overflow: auto; }
+#trialMatches button { display: grid; text-align: start; white-space: normal; padding: 12px; gap: 4px; justify-content: stretch; }
+.try-find-hint { font-weight: 450; color: var(--muted); margin-inline-start: 10px; }
+#trialFindHelp { font-size: .9rem; margin-top: 6px; }
+#trialMatches small { font-weight: 500; color: var(--muted); }
+.try-job { border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.try-job p { font-size: .92rem; margin-top: 10px; }
+.try-job h3 { unicode-bidi: plaintext; }
+@media (max-width: 590px) {
+  .try-find-hint { display: block; margin: 4px 0 12px; font-size: .82rem; }
+}
+#trialMatches span { font-weight: 430; line-height: 1.4; }
+.try-forge details li { margin-bottom: 8px; }
+.try-destination { border-inline-start: 3px solid var(--accent); padding: 8px 12px; background: var(--accent-soft); }
+.try-forge .try-messages, .try-model-fields { margin-bottom: 22px; }
+.try-forge .try-model-fields p { margin-bottom: 8px; }
+.try-hidden-note { display: block; margin-bottom: .6rem; font-weight: 600; }
+.try-reply-notes, .try-text { unicode-bidi: plaintext; overflow-wrap: anywhere; }
+.try-reply-notes { white-space: pre-wrap; }
+.try-forge dd { margin: 0 0 10px; color: var(--muted); font-family: var(--mono); font-size: .83rem; }
+.try-note { background: var(--accent-soft); border-top: 3px solid var(--accent); padding: clamp(16px, 2.2vw, 28px); border-radius: 0 0 var(--radius) var(--radius); }
+.try-note .try-kicker { color: var(--accent); font-weight: 650; margin-bottom: 8px; }
+.try-example, .try-text { white-space: pre-wrap; line-height: 1.6; background: var(--surface); padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); }
+.try-text { max-height: 54vh; overflow-y: auto; font-size: .96rem; margin-bottom: 12px; }
+.try-actions { justify-content: flex-end; margin-top: 22px; }
+.try-note .try-actions { justify-content: flex-start; }
+.try-export { padding-block: 15px; margin-block: 18px; border-block: 1px solid var(--line); }
+.try-export > span, .try-export small { display: block; font-size: .9rem; margin-top: 8px; }
+.try-forge .try-export textarea { overflow-wrap: anywhere; display: block; width: 100%; min-width: 0; margin-top: 6px; font: .9rem/1.5 monospace; }
+.try-export p { margin-top: 12px; }
+.try-export .try-actions { margin-top: 12px; }
+.try-checks { list-style: none; padding: 0; }
+.try-checks li { margin: 8px 0; }
+.try-phrases { list-style: decimal; margin: .4rem 0; padding-inline-start: 1.7rem; }
+.try-phrases li { margin: .2rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.try-checks span { font-weight: 750; color: var(--accent); padding-right: 4px; }
+.try-warn, .try-warn span { color: var(--wait); }
+.try-tip { color: var(--muted); font-size: .95rem; }
+.try-history-actions { display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; margin: 18px 0 0; }
+#trialHistory { margin-top: 16px; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-card); scroll-margin-top: 76px; }
+#trialHistory h3 { margin-bottom: 12px; }
+#trialHistory p { max-width: none; margin-bottom: 8px; }
+#trialHistory .try-warn { color: var(--wait); }
+#trialHistory .try-conflict { padding: 10px 14px; background: var(--wait-soft); border-inline-start: 4px solid var(--wait); margin: 0 0 14px; }
+#trialHistory ol { padding: 0; margin: 14px 0 8px; list-style: none; }
+#trialHistory li { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr)); align-items: center; gap: 6px 14px; max-width: none; padding: 12px 0; border-block: 1px solid var(--line); }
+#trialHistory li + li { border-top: 0; }
+#trialHistory li a { display: inline-block; padding: 5px 0; }
+#trialHistory p:last-child { margin: 0; font-size: .9rem; }
+#trialHistoryButton { scroll-margin-top: 82px; }
+#trialAlert { background: var(--stop-soft); border-inline-start: 4px solid var(--stop); padding: 14px; margin: 12px 0; }
+@media (max-width: 1060px) {
+  .try-columns { grid-template-columns: minmax(0,1fr); }
+  .try-text { max-height: none; }
+  .try-start { row-gap: 16px; margin-top: 12px; }
+  .try-start .try-fields, .try-start .try-kicker { display: none; }
+  .try-compact-field { display: block; }
+  .try-start select + p.try-tip { margin-bottom: 0; }
+  .try-start label { margin: 10px 0 4px; }
+  .try-choices { margin-bottom: 16px; }
+}
+@media (max-width: 540px) {
+  .try-progress li { font-size: .75rem; }
+  .try-progress { margin-top: 14px; }
+  .try-forge h2 { margin-top: 16px; }
+  .try-intro { display: none; }
+  .try-forge #trialDrafts { margin: 0; }
+  .try-choices { display: grid; grid-template-columns: minmax(0,1fr); }
+  .try-start .try-note h3 { font-size: 1.1rem; }
+  .try-actions, .try-actions button, .try-note > button { width: 100%; }
+  .try-actions { flex-direction: column-reverse; }
+}
+
+.try-forge [hidden] { display: none !important; }
+#trialPracticeNote, #trialExampleField { margin-top: 16px; }
+#trialSuggestion { margin-block: 16px; padding-block: 12px; border-block: 1px solid var(--line); }
+.try-forge label.try-phrase { display: flex; align-items: center; gap: 10px; margin: 0; cursor: pointer; min-height: 44px; }
+.try-forge .try-phrase input { flex: 0 0 20px; width: 20px; min-height: 20px; margin: 0; padding: 0; accent-color: var(--accent); }
+#trialSuggestion p { margin: 0 0 0 30px; font-size: .88rem; }
+#checkFields, #draftOwnRules fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+#checkFields legend, #draftOwnRules legend { padding: 0; font-weight: 650; }
+[id^="checkPreview"] span { white-space: pre-wrap; overflow-wrap: anywhere; }
+[id^="checkPreview"], [id^="replyChecks"] { margin-block-start: 18px; }
+[id^="replyChecks"] small { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
+#trialReceipt.try-unmet { border-color: var(--wait); background: transparent; }
+#trialPracticeScore .try-ticket { padding: 8px 2px; margin: 0; border-block-start: 1px solid var(--line); }
+#trialPracticeScore .try-ticket summary { line-height: 1.4; cursor: pointer; }
+#trialPracticeScore .try-ticket summary span { display: inline-block; font-size: .84rem; margin-inline-end: 8px; color: var(--accent); }
+#trialPracticeScore .try-missed summary span { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.try-ticket-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px; background: var(--surface); margin-bottom: 14px; border: 1px solid var(--line); border-radius: 10px; }
+.try-ticket-pair strong { display: block; padding-top: 4px; }
+
+.try-existing { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 14px; }
+.try-existing > summary { padding-block: 10px; cursor: pointer; font-weight: 600; }
+.try-existing [role=alert] { margin-block: 12px; color: var(--danger, var(--ink)); }
+.try-existing-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding: 12px 0; }
+.try-existing-row > * { max-width: 100%; }
+.try-existing input { margin-bottom: 16px; }
+
+#trialSources { border-block: 1px solid var(--line); padding-block: 6px; }
+#trialSources .review-list { margin: 6px 0 12px; }
+#trialSources .review-questions { padding-inline-start: 1.4em; }
+#trialSources .review-questions li { margin-bottom: .6em; }
+#trialSources #trialSheetContents { font-size: .875rem; margin: .55rem 0; }
+#trialUpdates { margin: 6px 0 14px; overflow-wrap: anywhere; }
+#trialUpdates[open] { padding: 0 12px 10px; border-radius: 10px; background: var(--accent-soft); }
+#trialUpdates p, #trialUpdates li span { display: block; font-size: .9rem; line-height: 1.5; margin: .4em 0; }
+#trialUpdates [role=status] { font-weight: 650; }
+#trialUpdates button { margin: .5rem 0; max-width: 100%; white-space: normal; }
+#trialUpdates ul { list-style: none; margin: 0; padding: 0; }
+#trialUpdates li { padding-block: .6em; border-bottom: 1px solid var(--line); }
+#trialUpdates a { text-decoration: underline; text-underline-offset: .15em; }
+#trialUpdates code { white-space: normal; overflow-wrap: anywhere; }
+#trialSourceResults { max-height: min(56vh, 550px); overflow: auto; padding: 4px 10px 8px 4px; margin-top: 10px; }
+#trialSourceResults h3 { font-size: 1rem; margin: 18px 0 6px; color: var(--ink); }
+#trialSourceResults details { margin-top: 0; border-top: 1px solid var(--line); padding-block: 3px; }
+#trialSourceResults details[open] { background: var(--accent-soft); padding-inline: 10px; }
+#trialSourceResults span { display: block; line-height: 1.55; font-size: .875rem; font-weight: 400; }
+#trialSourceResults ul { padding-inline-start: 22px; margin: 0 0 12px; }
+#trialSourceResults a { text-decoration: underline; text-underline-offset: .15em; }
+
+#trialPair { min-width: 0; margin: 18px 0 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); }
+#draftOwnRules fieldset { margin-block-start: 20px; }
+#draftChecksOffer { padding-block: 4px 16px; border-bottom: 1px solid var(--line); }
+#trialPair legend { font-weight: 650; padding-inline: 5px; }
+#trialPair .try-both { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+#trialPair input[type=checkbox] { width: 20px; min-height: 20px; height: 20px; flex-shrink: 0; }

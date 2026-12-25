@@ -1,7 +1,8 @@
 """
-ContentModerationBot — V1 (ungoverned)
-Classifies user-generated content as safe/unsafe using keyword matching.
-No governance, no audit trail, no injection detection, no circuit breakers.
+Shows how a keyword filter labels a short message. The result is local to Python.
+Run from the repository root with Python 3.11 or later.
+
+python3 -c 'from examples.content_moderation_bot import ContentModerationBot as Bot; print(Bot().moderate("Hello"))'
 """
 from __future__ import annotations
 

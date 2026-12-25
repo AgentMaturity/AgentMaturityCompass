@@ -96,7 +96,7 @@ describe("approval decisions from the CLI", () => {
     await cli("approve", "--agent", "default", "--mode", "simulate", "--reason", "smoke", "--username", "ada", "--roles", "OWNER", f.id);
     const all = listApprovalDecisions({ workspace: f.workspace, agentId: "default", approvalRequestId: f.id, includeUncounted: true });
     expect(all.map((row) => [row.decision, row.authentication])).toEqual([["APPROVE_SIMULATE", "self-asserted"]]);
-    // What waiver publication, evidence fulfilment, authorization and the distinct-user check read: nothing.
+    // The counted decisions that waiver publication, authorization and the distinct-user check read leave it out.
     expect(listApprovalDecisions({ workspace: f.workspace, agentId: "default", approvalRequestId: f.id })).toHaveLength(0);
     // The forged "ada" row does not block the real ada (distinct-user check), and her approval is recorded authenticated.
     const { user, tokenFile } = f.login("ada");

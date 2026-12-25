@@ -1,11 +1,13 @@
 import { appendFileSync, chmodSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { getHookIntegrationStatus, installHookIntegration, removeHookIntegration } from "../src/adapters/hookIntegration.js";
 import { handleHookControlRequest } from "../src/bridge/hookControlRoute.js";
 import { HookControlError } from "../src/bridge/hookProviders.js";
 import { NOT_GOVERNED_NOTE, piGovernance } from "../src/bridge/piSessionRegistry.js";
 import { getPurposeKeyHistory } from "../src/keys/signingKeys.js";
+import { inspectHookHealth } from "../src/watch/hookHealthDiagnostics.js";
+import { projectOnboardingActivation, renderOnboardingActivationText } from "../src/setup/onboardingActivation.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyReceipt } from "../src/receipts/receipt.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -39,6 +41,26 @@ const route = (workspace: string, rawInput: string) =>
 const readPath = (workspace: string) => join(workspace, "workspace", "public.txt");
 
 describe("Pi session registration (a lease-holder attestation checked against disk)", () => {
+  test("Pi control needs a registration of the extension for this agent and folder, and it does not run out", () => {
+    const workspace = installed();
+    const other = installed();
+    const waiting = "Installed. Not seen in Pi yet.";
+    const health = (root: string) => inspectHookHealth({ workspace: root, provider: "pi" }).installation.governance;
+    const connect = () => renderOnboardingActivationText(projectOnboardingActivation({ workspace, agentId }));
+    expect(health(workspace)?.note).toContain(waiting);
+    expect(connect()).toContain(waiting);
+    route(workspace, registration());
+    expect(health(workspace)?.claim).toBe("enforced_at_pi_tool_call");
+    expect(connect()).not.toContain(waiting);
+    expect(health(other)?.note).toContain(waiting);
+    expect(piGovernance(workspace, "other").claim).toBe("not_governed");
+    const time = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 6 * 60 * 60_000);
+    try {
+      expect(health(workspace)).toMatchObject({ registeredSessions: 1, claim: "enforced_at_pi_tool_call" });
+      expect(connect()).not.toContain(waiting);
+    } finally { time.mockRestore(); }
+  });
+
   test("no registration: the call is denied as not governed, nothing reads enforced, and status says not governed", () => {
     const workspace = installed();
     const decision = route(workspace, piEnvelope("read", { path: readPath(workspace) }, { toolCallId: "unregistered" }));

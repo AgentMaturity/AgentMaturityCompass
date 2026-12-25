@@ -2,7 +2,6 @@ name: Nightly compatibility matrix
 
 # Platform lanes for docs/PLATFORM_MATRIX.md (P2-06). Each lane uploads lane.json (amc.platform-lane/1) with its
 # outputs; scripts/gen-platform-matrix.mjs turns one run's artifacts into the matrix. Nothing is typed by hand.
-# TODO(P2-06 follow-up): confirm the ubuntu-24.04-arm runner label in GitHub's runner documentation.
 
 on:
   schedule:
@@ -50,6 +49,10 @@ jobs:
 
   compatibility-matrix:
     runs-on: ${{ matrix.os }}
+    # Share Mac capacity with the installer. Keep both waiting jobs when one is running.
+    concurrency:
+      group: amc-nightly-${{ github.run_id }}-${{ matrix.os == 'macos-latest' && matrix.os || format('{0}-{1}', matrix.os, matrix.node-version) }}
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -93,8 +96,51 @@ jobs:
           path: tmp/platform-qualification/
           if-no-files-found: warn
 
+  # Separate from the portable installer. Exercise the real embedded runtime on its own CPU.
+  windows-preview:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, arch: x64 }
+          - { os: windows-11-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.23.1'
+          architecture: ${{ matrix.arch }}
+          cache: pnpm
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: scripts/desktop/windows/go.mod
+          architecture: ${{ matrix.arch }}
+          cache: false
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build and check the packaged preview on Windows
+        run: npm run qualify:windows-preview -- ${{ matrix.arch }}
+      - name: Keep only the qualification report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-preview-${{ matrix.arch }}
+          path: tmp/windows-preview/report.json
+          if-no-files-found: error
+
   desktop-installers:
     runs-on: ${{ matrix.os }}
+    # Match the Mac platform group. The Windows installer has its own group.
+    concurrency:
+      group: amc-nightly-${{ github.run_id }}-${{ matrix.os }}
+      queue: max
     strategy:
       fail-fast: false
       matrix:

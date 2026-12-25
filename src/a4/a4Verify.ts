@@ -35,6 +35,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { derivedRefCount, revisionDerivedProblems } from "./a4Derived.js";
 import { a4AlgorithmAllowed, ledgerRowAgent, resolveRefs } from "./a4Evidence.js";
+import { matchesA4Audit } from "./a4AuditReader.js";
 import {
   A4_ENVELOPE_KINDS, boundItemsFor, DEFAULT_A4_GATE_POLICY, storedBoundItems, a4EvidenceRefRowSchema, a4TransitionRowSchema, flatSlots, gatePolicyDigestOf, gateSupersededBy,
   ratchetedFromChain, type A4ChainLink, type A4EvidenceRefRow, type A4Stage
@@ -362,9 +363,7 @@ function recordChecks(ledger: Ledger, record: A4RecordV1, bundleAgentId: string 
   });
   for (const transition of record.tables.a4_transitions) {
     const event = events.get(String(transition.evidence_event_id));
-    const meta = event ? eventMeta(event) : null;
-    if (meta !== null && (meta.auditType !== "A4_STATE" || meta.source !== "a4-store" || meta.trustTier !== "SELF_REPORTED"
-      || meta.projectId !== record.projectId || meta.seq !== transition.seq)) {
+    if (!event || !matchesA4Audit(ledger, event, record.projectId, transition.seq)) {
       errors.push(`A4_AUDIT_ROW_UNBOUND: transition ${String(transition.seq)} is not backed by its own A4_STATE, a4-store, SELF_REPORTED audit row`);
     }
   }

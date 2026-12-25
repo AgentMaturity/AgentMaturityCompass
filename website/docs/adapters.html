@@ -7,23 +7,26 @@
   <meta name="description" content="16 framework adapters plus lease-scoped provider-neutral action hooks for Agent Maturity Compass.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230a0a0a'/%3E%3Ctext x='16' y='22' text-anchor='middle' fill='%234AEF79' font-size='18' font-weight='bold'%3Ea%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="shared.css?v=20260710c">
+<!-- site-head -->
+<link rel="icon" href="../look/needle.svg" type="image/svg+xml">
+<script src="../look/theme.js"></script>
+<link rel="stylesheet" href="../look/tokens.css">
+<link rel="stylesheet" href="../look/base.css">
+<link rel="stylesheet" href="../look/outside.css">
+<link rel="stylesheet" href="../look/site.css">
+<script defer src="../look/site.js"></script>
+<link rel="stylesheet" href="../look/reading.css">
+<!-- /site-head -->
 </head>
-<body>
+<body class="o-world reading">
 <a href="#main-content" class="skip-link">Skip to content</a>
+<header class="o-top"><a class="o-home" href="../" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="../index.html#o-how">How it works</a><a href="../verify.html">Check a file</a><a href="../docs/">Docs</a><a href="../open.html">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="../index.html#o-how">How it works</a><a href="../verify.html">Check a file</a><a href="../docs/">Docs</a><a href="../open.html">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="../get.html">Get AMC</a></div></header>
 
-<div class="topbar">
-  <button class="menu-btn" onclick="document.getElementById('sidebar').classList.toggle('open')">☰</button>
-  <a href="./" class="topbar-logo">amc<span class="brand-cursor">_</span> docs</a>
-  <span class="topbar-tagline">Evidence over claims.</span>
-  <nav class="topbar-nav">
-    <a href="getting-started.html">Getting Started</a>
-    <a href="cli.html">CLI Reference</a>
-    <a href="adapters.html" class="active">Adapters</a>
-    <a href="compliance.html">Compliance</a>
-    <a href="methodology.html">Methodology</a>
-    <a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank">GitHub ↗</a>
-  </nav>
-</div>
+
 
 <div class="layout">
   <nav class="sidebar" id="sidebar">
@@ -102,14 +105,14 @@
         <div class="step-num">2</div>
         <div class="step-content">
           <h4>Env vars injected</h4>
-          <p>Compatibility environment variables are set (base URL + lease token) so your agent routes through AMC.</p>
+          <p>The launcher passes a local gateway address and a temporary credential to the program. The client needs to use both.</p>
         </div>
       </div>
       <div class="step">
         <div class="step-num">3</div>
         <div class="step-content">
           <h4>Traffic proxied</h4>
-          <p>All model traffic flows through the <strong>AMC gateway</strong>, which signs and logs every interaction.</p>
+          <p>The <strong>AMC gateway</strong> records the model calls that pass through it. Check for a request and response in Records.</p>
         </div>
       </div>
       <div class="step">
@@ -123,23 +126,21 @@
         <div class="step-num">5</div>
         <div class="step-content">
           <h4>Tokens redacted</h4>
-          <p>Lease tokens are automatically <strong>redacted from logs</strong> — no credential leakage.</p>
+          <p>AMC removes the lease from captured output and applies your redaction rules. Arguments and logs may still contain private data. Use fictional inputs first.</p>
         </div>
       </div>
 
       <!-- Quick Setup -->
       <h2 id="setup">Quick Setup</h2>
-      <pre><code><span class="comment"># Initialize adapter configuration</span>
-amc adapters init
-
-<span class="comment"># See available adapters</span>
+      <p>Start a fresh workspace with <code>amc up</code>. Check the installed version and the capabilities it reports.</p>
+      <pre><code><span class="comment"># See available adapters</span>
 amc adapters list
 
 <span class="comment"># Detect which adapter runtimes are installed</span>
 amc adapters detect
 
 <span class="comment"># Show what is declared and in effect for one agent</span>
-amc adapters capabilities --agent my-agent --adapter generic-cli --json</code></pre>
+amc adapters capabilities --agent default --adapter generic-cli --json</code></pre>
 
       <h2 id="capability-receipts">Signed Capability Receipts</h2>
       <p><code>amc.adapter-capability-receipt.v1</code> binds the authoritative registry declaration to the adapter definition version, runtime/version probe, signed per-agent adapter selection, provider-hook state, effective event/control projection, known lossiness, verification result, SHA-256 receipt hash, and auditor signature.</p>
@@ -157,157 +158,103 @@ amc adapters capabilities --agent my-agent --adapter generic-cli --json</code></
 
       <hr>
 
-      <!-- ═══ LANGCHAIN (PYTHON) ═══ -->
-      <h2 id="langchain">LangChain (Python)</h2>
-      <div class="adapter-card">
-        <div class="meta"><span class="badge badge-teal">Python</span> &nbsp; Adapter: <code>langchain-python</code></div>
-        <h3>Install</h3>
-        <pre><code>pip install langchain langchain-openai</code></pre>
-        <h4>Configure &amp; Run</h4>
-        <pre><code><span class="comment"># Set your agent's adapter</span>
-amc adapters configure --agent my-langchain --adapter langchain-python --route /openai --model gpt-4o --mode SUPERVISE
-
-<span class="comment"># Optional: generate a runnable local sample</span>
-amc adapters init-project --agent my-langchain --adapter langchain-python
-
-<span class="comment"># Run with evidence capture</span>
-amc adapters run --agent my-langchain --adapter langchain-python -- python my_chain.py</code></pre>
-        <p>AMC sets <code>OPENAI_BASE_URL</code>, <code>OPENAI_API_BASE</code> and <code>AMC_LLM_BASE_URL</code> to the gateway route and puts a short-lived lease in <code>OPENAI_API_KEY</code>, so LangChain's OpenAI-compatible clients route through the gateway without code changes. Detection uses the host <code>python3</code>/<code>python</code> version. Print the variables without minting a lease with <code>amc adapters env --agent my-langchain --adapter langchain-python</code>.</p>
+      <h2 id="first-example">Try one fictional task</h2>
+      <p>For a first run without code, open Studio and choose <strong>Build an agent</strong>. If you already have code, use the <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md">examples from the matching source checkout</a>. They include exact installs and a local model option. Check your version before using these commands.</p>
+      <div class="callout">
+        <strong>Use a separate test workspace.</strong>
+        <p>The example replaces the chosen agent’s signed profile. The <code>--model-only</code> flag allows one model name on one POST path. Add <code>--allow-reports</code> only if you want an app to send self-reported events. Neither permission grants AMC tools or proxy access. A supervised program still runs with your local account’s permissions.</p>
       </div>
 
-      <!-- ═══ LANGCHAIN (NODE) ═══ -->
-      <h2 id="langchain-node">LangChain (Node)</h2>
+      <h2 id="langchain">LangChain for Python</h2>
       <div class="adapter-card">
-        <div class="meta"><span class="badge badge-teal">Node.js</span> &nbsp; Adapter: <code>langchain-node</code></div>
-        <h3>Install</h3>
-        <pre><code>npm install langchain @langchain/openai</code></pre>
-        <h4>Configure &amp; Run</h4>
-        <pre><code>amc adapters configure --agent my-langchain-js --adapter langchain-node --route /openai --model gpt-4o --mode SUPERVISE
-amc adapters init-project --agent my-langchain-js --adapter langchain-node
-amc adapters run --agent my-langchain-js --adapter langchain-node -- node my_agent.mjs</code></pre>
-        <p>The same environment as the Python adapter (<code>OPENAI_BASE_URL</code>, <code>OPENAI_API_BASE</code>, <code>AMC_LLM_BASE_URL</code> and the lease in <code>OPENAI_API_KEY</code>), detected through the host <code>node</code> version. LangChain.js clients that read these variables are routed through the gateway.</p>
+        <div class="meta"><code>langchain-python</code></div>
+        <p>The example makes two model requests. Compare each request ID with one response in Records.</p>
+        <p><a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md#langchain-for-python">Open the example and setup instructions</a></p>
       </div>
 
-      <!-- ═══ LANGGRAPH ═══ -->
+      <h2 id="langchain-node">LangChain for Node</h2>
+      <div class="adapter-card">
+        <div class="meta"><code>langchain-node</code></div>
+        <p>The TypeScript example uses a local dependency folder. Look for two pairs of gateway records.</p>
+        <p><a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md#langchain-for-node">Open the example and setup instructions</a></p>
+      </div>
+
       <h2 id="langgraph">LangGraph</h2>
       <div class="adapter-card">
-        <div class="meta"><span class="badge badge-teal">Python</span> &nbsp; Adapter: <code>langgraph-python</code></div>
-        <h3>Install</h3>
-        <pre><code>pip install langgraph langchain-openai</code></pre>
-        <h4>Configure &amp; Run</h4>
-        <pre><code>amc adapters configure --agent my-graph --adapter langgraph-python --route /openai --model gpt-4o --mode SUPERVISE
-amc adapters run --agent my-graph --adapter langgraph-python -- python my_graph.py</code></pre>
-        <p>Captures state transitions, node executions, and tool calls across the graph. Same routing mechanism as LangChain — all OpenAI-compatible calls go through AMC.</p>
+        <div class="meta"><code>langgraph-python</code></div>
+        <p>This two-step example sends two requests through the gateway. Internal graph state, transitions and tools need separate evidence.</p>
+        <p><a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md#langgraph">Open the example and setup instructions</a></p>
       </div>
 
-      <!-- ═══ CREWAI ═══ -->
       <h2 id="crewai">CrewAI</h2>
       <div class="adapter-card">
-        <div class="meta"><span class="badge badge-teal">Python</span> &nbsp; Adapter: <code>crewai-cli</code></div>
-        <h3>Install</h3>
-        <pre><code>pip install crewai</code></pre>
-        <h4>Configure &amp; Run</h4>
-        <pre><code>amc adapters configure --agent my-crew --adapter crewai-cli --route /openai --model gpt-4o --mode SUPERVISE
-amc adapters run --agent my-crew --adapter crewai-cli -- python my_crew.py</code></pre>
-        <p>Captures multi-agent crew interactions, task delegation patterns, and tool usage across all crew members.</p>
+        <div class="meta"><code>crewai-cli</code></div>
+        <p>The example asks one fictional question. AMC can observe that call. Internal delegation and actions need separate records.</p>
+        <p><a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md#crewai">Open the example and setup instructions</a></p>
       </div>
 
-      <!-- ═══ AUTOGEN ═══ -->
-      <h2 id="autogen">AutoGen</h2>
+      <h2 id="autogen">AutoGen compatibility</h2>
       <div class="adapter-card">
-        <div class="meta"><span class="badge badge-teal">Python</span> &nbsp; Adapter: <code>autogen-cli</code></div>
-        <h3>Install</h3>
-        <pre><code>pip install pyautogen</code></pre>
-        <h4>Configure &amp; Run</h4>
-        <pre><code>amc adapters configure --agent my-autogen --adapter autogen-cli --route /openai --model gpt-4o --mode SUPERVISE
-amc adapters run --agent my-autogen --adapter autogen-cli -- python my_autogen.py</code></pre>
-        <p>Works with AutoGen's multi-agent conversations, code execution, and group chat patterns.</p>
+        <div class="meta"><code>autogen-cli</code></div>
+        <p>Older configurations retain this ID. Only the Python launcher has been checked with a substitute program. AutoGen conversations and actions remain unverified. For new work try Microsoft Agent Framework.</p>
+        <p><a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md#microsoft-agent-framework">Try Microsoft Agent Framework</a></p>
       </div>
 
-      <!-- ═══ OPENAI AGENTS SDK ═══ -->
       <h2 id="openai-agents">OpenAI Agents SDK</h2>
       <div class="adapter-card">
-        <div class="meta"><span class="badge badge-teal">Node.js sample</span> &nbsp; Adapter: <code>openai-agents-sdk</code></div>
-        <h3>Install</h3>
-        <pre><code>pip install openai-agents  <span class="comment"># Python</span>
-npm install openai         <span class="comment"># Node.js</span></code></pre>
-        <h4>Configure &amp; Run</h4>
-        <pre><code>amc adapters configure --agent my-oai --adapter openai-agents-sdk --route /openai --model gpt-4o --mode SUPERVISE
-amc adapters run --agent my-oai --adapter openai-agents-sdk -- node my_agent.mjs</code></pre>
-        <p>Routes OpenAI Agents SDK calls through the AMC gateway. Captures function calling, tool outputs, and structured responses.</p>
+        <div class="meta"><code>openai-agents-sdk</code></div>
+        <p>Choose the Node example for this adapter. The Python version uses <code>generic-cli</code>. Each sends one request. A response mentioning a tool does not establish that the tool ran.</p>
+        <p><a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md#openai-agents-for-python">Open the example and setup instructions</a></p>
       </div>
 
-      <!-- ═══ LLAMAINDEX ═══ -->
       <h2 id="llamaindex">LlamaIndex</h2>
       <div class="adapter-card">
-        <div class="meta"><span class="badge badge-teal">Python</span> &nbsp; Adapter: <code>llamaindex-python</code></div>
-        <h3>Install</h3>
-        <pre><code>pip install llama-index</code></pre>
-        <h4>Configure &amp; Run</h4>
-        <pre><code>amc adapters configure --agent my-llama --adapter llamaindex-python --route /openai --model gpt-4o --mode SUPERVISE
-amc adapters run --agent my-llama --adapter llamaindex-python -- python my_index.py</code></pre>
-        <p>Captures query engine interactions, retrieval calls, and response synthesis from LlamaIndex agents and query pipelines.</p>
+        <div class="meta"><code>llamaindex-python</code></div>
+        <p>Use the one-call example to check the model connection. If your app retrieves documents, record that step separately.</p>
+        <p><a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md#llamaindex">Open the example and setup instructions</a></p>
       </div>
 
-      <!-- ═══ SEMANTIC KERNEL ═══ -->
-      <h2 id="semantic-kernel">Semantic Kernel</h2>
+      <h2 id="semantic-kernel">Semantic Kernel compatibility</h2>
       <div class="adapter-card">
-        <div class="meta"><span class="badge badge-orange">Node.js sample</span> &nbsp; Adapter: <code>semantic-kernel</code></div>
-        <h3>Install</h3>
-        <pre><code>dotnet add package Microsoft.SemanticKernel  <span class="comment"># C#</span>
-pip install semantic-kernel                    <span class="comment"># Python</span></code></pre>
-        <h4>Configure &amp; Run</h4>
-        <pre><code>amc adapters configure --agent my-sk --adapter semantic-kernel --route /openai --model gpt-4o --mode SUPERVISE
-amc adapters run --agent my-sk --adapter semantic-kernel -- node my-agent.mjs</code></pre>
-        <p>Routes Semantic Kernel's OpenAI/Azure OpenAI calls through the gateway. Works with plugins, planners, and memory.</p>
+        <div class="meta"><code>semantic-kernel</code></div>
+        <p>This ID can launch a Node program. The launcher check uses a substitute program. It does not establish plugin, memory or planner coverage.</p>
+        <p><a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adapters/semantic-kernel.md">Read the compatibility notes</a></p>
       </div>
 
       <!-- ═══ CLAUDE CODE ═══ -->
       <h2 id="claude-code">Claude Code</h2>
       <div class="adapter-card">
         <div class="meta"><span class="badge badge-dark">CLI</span> &nbsp; Adapter: <code>claude-cli</code></div>
-        <h3>Install</h3>
-        <pre><code>npm install -g @anthropic-ai/claude-code</code></pre>
-        <h4>Configure &amp; Run</h4>
-        <pre><code>amc adapters configure --agent my-claude --adapter claude-cli --route /anthropic --model claude-sonnet-4-6
-
-<span class="comment"># Run with evidence capture</span>
-amc adapters run --agent my-claude --adapter claude-cli -- claude --model claude-sonnet-4-6</code></pre>
+        <p>Check that the installed command starts and displays help.</p>
+        <pre><code>amc adapters run --agent default --adapter claude-cli -- --help</code></pre>
         <p>Gateway model events are conditional on the signed route. Provider-native tool requests and allow/deny/ask/corrective-steer outcomes require a verified control hook. Steer blocks the current call, returns bounded correction, performs no input rewrite, and requires a new fully governed action for retry. Check the signed capability receipt instead of inferring coverage.</p>
 
-        <p>Or use the quick <code>wrap</code> command:</p>
-        <pre><code>amc wrap claude -- claude "analyze this codebase"</code></pre>
       </div>
 
       <!-- ═══ GEMINI ═══ -->
       <h2 id="gemini">Gemini</h2>
       <div class="adapter-card">
         <div class="meta"><span class="badge badge-dark">CLI</span> &nbsp; Adapter: <code>gemini-cli</code></div>
-        <h3>Install</h3>
-        <pre><code>npm install -g @google/gemini-cli</code></pre>
-        <h4>Configure &amp; Run</h4>
-        <pre><code>amc adapters configure --agent my-gemini --adapter gemini-cli --route /gemini --model gemini-flash --mode SUPERVISE
-amc adapters run --agent my-gemini --adapter gemini-cli -- gemini --model gemini-flash</code></pre>
+        <p>Check that the installed command starts and displays help.</p>
+        <pre><code>amc adapters run --agent default --adapter gemini-cli -- --help</code></pre>
         <p>Gateway model events are conditional on the signed route. Provider-native pre-tool observation and allow/deny require a verified hook. Gemini has no verified native ask or corrective-steer result in the pinned contract, so AMC records the loss, denies either request, and never reports effective steer. Or wrap directly:</p>
-        <pre><code>amc wrap gemini -- gemini chat</code></pre>
       </div>
 
       <!-- ═══ OPENCLAW ═══ -->
       <h2 id="openclaw">OpenClaw</h2>
       <div class="adapter-card">
         <div class="meta"><span class="badge badge-dark">CLI</span> &nbsp; Adapter: <code>openclaw-cli</code></div>
-        <h3>Configure &amp; Run</h3>
-        <pre><code>amc adapters run --agent my-openclaw --adapter openclaw-cli -- openclaw run</code></pre>
-        <p>Or configure OpenClaw to route all sessions through the AMC gateway permanently for continuous evidence capture.</p>
+        <p>Check that the installed command starts and displays help.</p>
+        <pre><code>amc adapters run --agent default --adapter openclaw-cli -- --help</code></pre>
+        <p>Check the provider settings separately. A help command only checks the launcher.</p>
       </div>
 
       <!-- ═══ OPENHANDS ═══ -->
       <h2 id="openhands">OpenHands</h2>
       <div class="adapter-card">
         <div class="meta"><span class="badge badge-teal">CLI</span> &nbsp; Adapter: <code>openhands-cli</code></div>
-        <h3>Configure &amp; Run</h3>
-        <pre><code>amc adapters configure --agent my-openhands --adapter openhands-cli --route /openai --model gpt-4o --mode SUPERVISE
-amc adapters run --agent my-openhands --adapter openhands-cli -- openhands</code></pre>
+        <p>Check that the installed command starts and displays help.</p>
+        <pre><code>amc adapters run --agent default --adapter openhands-cli -- --help</code></pre>
         <p>The base adapter path records process evidence and conditionally routed model traffic. It does not claim provider-native file/tool lifecycle coverage.</p>
       </div>
 
@@ -326,9 +273,8 @@ amc adapters run --agent default --adapter deepseek-harness -- <span class="stri
       <h2 id="hermes">Hermes Agent</h2>
       <div class="adapter-card">
         <div class="meta"><span class="badge badge-teal">CLI</span> &nbsp; Adapter: <code>hermes-cli</code></div>
-        <h3>Configure &amp; Run</h3>
-        <pre><code>amc adapters configure --agent my-hermes --adapter hermes-cli --route /openai --model gpt-4o --mode SUPERVISE
-amc adapters run --agent my-hermes --adapter hermes-cli -- hermes</code></pre>
+        <p>Check that the installed command starts and displays help.</p>
+        <pre><code>amc adapters run --agent default --adapter hermes-cli -- --help</code></pre>
         <p>Detection runs <code>hermes --version</code>. AMC sets <code>OPENAI_BASE_URL</code>, <code>OPENAI_API_BASE</code>, <code>OPENAI_API_HOST</code> and <code>AMC_LLM_BASE_URL</code> to the gateway route and passes a lease, not a provider key, in <code>OPENAI_API_KEY</code>. Check what is effective for your agent with <code>amc adapters capabilities --agent my-hermes --adapter hermes-cli --json</code>.</p>
       </div>
 
@@ -356,37 +302,15 @@ print(proof.auditor_key_fingerprint)</code></pre>
         <p>The <code>python-amc-sdk</code> adapter itself launches a Python process with the gateway URL in <code>OPENAI_BASE_URL</code> and a lease in <code>OPENAI_API_KEY</code>: <code>amc adapters run --agent my-python-agent --adapter python-amc-sdk -- python3 my_agent.py</code>.</p>
       </div>
 
-      <!-- ═══ CLI AGENT ═══ -->
       <h2 id="cli-agent">Generic CLI Agent</h2>
       <div class="adapter-card">
-        <div class="meta"><span class="badge badge-dark">Any Language</span> &nbsp; Adapter: <code>generic-cli</code></div>
-        <p>Works with <strong>any command-line agent</strong> in any language:</p>
-        <pre><code><span class="comment"># Node.js agent</span>
-amc adapters run --agent my-bot --adapter generic-cli -- node my-agent.js
-
-<span class="comment"># Python agent</span>
-amc adapters run --agent my-bot --adapter generic-cli -- python bot.py
-
-<span class="comment"># Custom binary</span>
-amc adapters run --agent my-bot --adapter generic-cli -- ./my-custom-agent
-
-<span class="comment"># Or use wrap for quick capture</span>
-amc wrap any -- python bot.py</code></pre>
+        <p>Pass a trusted program after the separator. The example below prints a message and creates process records. It makes no model request.</p>
+        <pre><code>amc adapters run --agent default --adapter generic-cli -- node -e "console.log('hello')"</code></pre>
+        <p>Check the <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adapters/generic-cli.md">launcher guide</a> before using a program of your own.</p>
       </div>
-
-      <!-- ═══ OPENAI COMPATIBLE ═══ -->
       <h2 id="openai-compatible">OpenAI-Compatible API</h2>
-      <div class="adapter-card">
-        <div class="meta"><span class="badge badge-dark">Any</span> &nbsp; Adapter: <code>generic-cli</code> routed through <code>/openai</code></div>
-        <p>For any agent that talks to an OpenAI-compatible API endpoint (vLLM, Ollama, Azure OpenAI, Together AI, etc.):</p>
-        <pre><code>amc adapters configure --agent my-agent --adapter generic-cli --route /openai --model local-model --mode SUPERVISE
-amc adapters run --agent my-agent --adapter generic-cli -- python my_agent.py</code></pre>
-        <p>AMC injects the appropriate base URL environment variable so your agent's API calls route through the gateway.</p>
-      </div>
+      <p><a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md#use-a-model-on-your-computer">Use a model on your computer</a> with the Python standard library. Configure the local model server as the upstream. The client sends the request to AMC. Check the model ID and the recorded response before using your own task.</p>
 
-      <hr>
-
-      <!-- Provider-neutral hooks -->
       <h2 id="provider-neutral-hooks">Provider-Neutral Action Hooks</h2>
       <p>For Claude Code or Gemini CLI, install a project-local observer without hand-editing provider configuration:</p>
       <pre><code><span class="comment"># Preview exact files, then install</span>
@@ -433,39 +357,23 @@ curl -sS http://127.0.0.1:3212/bridge/hooks/aep/0.1/events \
         AMC accepts four action events from an AMC-owned AEP 0.1 subset pinned to <code>2583cff9380f8f0a459d52c7112b6105c46496ed</code>. Observation remains separate from the opt-in AMC-owned control route; neither is an AEP conformance claim. Cursor, OpenCode, and other providers are not advertised until their per-tool hook contracts are pinned and fixture-tested. Raw observation bodies are hashed and discarded; encrypted redacted projections and signed receipts appear in Watch.
       </div>
 
-      <!-- SDK Integration -->
-      <h2 id="sdk-integration">SDK Integration (Node.js)</h2>
-      <p>For programmatic control in Node.js, use <code>wrapFetch</code>:</p>
-      <pre><code><span class="keyword">import</span> { wrapFetch } <span class="keyword">from</span> <span class="string">"agent-maturity-compass"</span>;
-
-<span class="keyword">const</span> fetchWithAmc = wrapFetch(globalThis.fetch, {
-  agentId: <span class="string">"my-openai-agent"</span>,
-  gatewayBaseUrl: <span class="string">"http://localhost:3210/openai"</span>,
-  forceBaseUrl: <span class="keyword">true</span>,
-});
-
-<span class="comment">// All OpenAI calls now flow through AMC</span>
-<span class="keyword">const</span> response = <span class="keyword">await</span> fetchWithAmc(<span class="string">"https://api.openai.com/v1/chat/completions"</span>, {
-  method: <span class="string">"POST"</span>,
-  body: JSON.stringify({
-    model: <span class="string">"gpt-4o"</span>,
-    messages: [{ role: <span class="string">"user"</span>, content: <span class="string">"hello"</span> }],
-  }),
-});</code></pre>
+      <h2 id="sdk-integration">SDK Integration</h2>
+      <p>Use the <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md#openai-agents-for-node">Node example</a> to send one request, or choose the <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md#openai-agents-for-python">Python example</a>. The application must use the gateway address for AMC to observe a model call.</p>
 
       <!-- Evidence Types -->
       <h2 id="evidence-types">Evidence Types Captured</h2>
+      <p>The table covers supervised runs. For sandbox runs the Docker wrapper records a <code>gateway</code> event with <code>stage: "process_start"</code> before launch. That event shows an attempt. Check the wrapper result, available output and exit status before concluding that the program ran.</p>
       <table>
         <thead><tr><th>Evidence Event</th><th>Description</th><th>Trust Tier</th></tr></thead>
         <tbody>
-          <tr><td><code>agent_process_started</code></td><td>Agent session initiated with adapter config</td><td>OBSERVED</td></tr>
-          <tr><td><code>llm_request</code></td><td>Full LLM API request (model, tokens, messages)</td><td>OBSERVED</td></tr>
-          <tr><td><code>llm_response</code></td><td>LLM response with token counts and latency</td><td>OBSERVED</td></tr>
-          <tr><td><code>tool_call</code></td><td>Tool/function call with arguments</td><td>OBSERVED</td></tr>
-          <tr><td><code>tool_result</code></td><td>Tool execution result</td><td>OBSERVED</td></tr>
-          <tr><td><code>stdout</code></td><td>Agent standard output</td><td>OBSERVED</td></tr>
-          <tr><td><code>stderr</code></td><td>Agent standard error</td><td>OBSERVED</td></tr>
-          <tr><td><code>agent_process_exited</code></td><td>Agent session ended with exit code</td><td>OBSERVED</td></tr>
+          <tr><td><code>agent_process_started</code></td><td>Operating system confirmed process launch</td><td>OBSERVED</td></tr>
+          <tr><td><code>llm_request</code></td><td>Model call through the gateway, subject to redaction</td><td>OBSERVED</td></tr>
+          <tr><td><code>llm_response</code></td><td>Gateway response status and available usage</td><td>OBSERVED</td></tr>
+          <tr><td><code>agent_stdout</code></td><td>Captured program output, subject to redaction and size limits</td><td>OBSERVED</td></tr>
+          <tr><td><code>agent_stderr</code></td><td>Captured errors, subject to the adapter’s capture policy</td><td>OBSERVED</td></tr>
+          <tr><td><code>ADAPTER_LAUNCH_REFUSED</code></td><td>The final launch check failed or the supervised process could not start.</td><td>OBSERVED</td></tr>
+          <tr><td><code>agent_process_exited</code></td><td>Process termination. Older records may include a refused launch. Check <code>spawnObserved</code>.</td><td>OBSERVED</td></tr>
+          <tr><td><code>bridge-report</code></td><td>Source label for an application’s own report</td><td>SELF_REPORTED</td></tr>
         </tbody>
       </table>
 
@@ -478,7 +386,7 @@ curl -sS http://127.0.0.1:3212/bridge/hooks/aep/0.1/events \
           <span>← <a href="cli.html">CLI Reference</a></span>
         <span>Next: <a href="compliance.html">Compliance Guide →</a></span>
         </nav>
-      
+
     </div>
   </main>
 </div>
@@ -500,5 +408,8 @@ document.querySelectorAll('.sidebar a[href^="#"]').forEach(a => {
   });
 });
 </script>
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="../index.html#o-how">How it works</a><a href="../verify.html">Check a file</a><a href="../docs/">Docs</a><a href="../open.html">Source code</a><a href="../open.html#o-safety">Report a security problem</a><a href="../accessibility.html">Accessibility</a><a href="../playground.html">Playground</a><a href="../demo.html">Terminal demo</a><a href="../a4.html">Build an agent</a><a href="../methodology.html">Methodology</a><a href="../executive.html">Executive overview</a><a href="../compliance.html">Frameworks</a><a href="../compare.html">Compare</a><a href="../api.html">API</a><a href="../changelog.html">Release notes</a><a href="../blog/">Blog</a><a href="../blog.html">Blog archive</a><a href="../vs-promptfoo.html">AMC and Promptfoo</a><a href="../spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
 </body>
 </html>

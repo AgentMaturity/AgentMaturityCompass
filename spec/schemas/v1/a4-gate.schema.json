@@ -708,12 +708,58 @@
           "minimum": -9007199254740991,
           "type": "integer"
         },
+        "files": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "beforeSha256": {
+                "anyOf": [
+                  {
+                    "pattern": "^[a-f0-9]{64}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "op": {
+                "enum": [
+                  "create",
+                  "change",
+                  "delete"
+                ],
+                "type": "string"
+              },
+              "path": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "path",
+              "beforeSha256"
+            ],
+            "type": "object"
+          },
+          "maxItems": 200,
+          "minItems": 1,
+          "type": "array"
+        },
         "initiator": {
           "minLength": 1,
           "type": "string"
         },
         "intentId": {
           "minLength": 1,
+          "type": "string"
+        },
+        "planReview": {
+          "enum": [
+            "catalog",
+            "project"
+          ],
           "type": "string"
         },
         "requestedMode": {
@@ -779,6 +825,10 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "settles": {
+          "minLength": 1,
+          "type": "string"
         },
         "status": {
           "enum": [

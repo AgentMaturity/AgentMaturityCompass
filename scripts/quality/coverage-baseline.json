@@ -13397,7 +13397,7 @@
         "covered": 167
       }
     },
-    "src/claims/claimExpiry.ts": {
+    "src/claims/sqliteClaimExpiry.ts": {
       "lines": {
         "total": 83,
         "covered": 82
@@ -13505,7 +13505,7 @@
         "covered": 0
       }
     },
-    "src/claims/confidenceDrift.ts": {
+    "src/claims/sqliteConfidenceDrift.ts": {
       "lines": {
         "total": 69,
         "covered": 0
@@ -17575,20 +17575,20 @@
     },
     "src/eval/customAssertionEngine.ts": {
       "lines": {
-        "total": 114,
-        "covered": 109
+        "total": 75,
+        "covered": 72
       },
       "functions": {
-        "total": 28,
-        "covered": 25
+        "total": 24,
+        "covered": 22
       },
       "branches": {
-        "total": 64,
-        "covered": 56
+        "total": 44,
+        "covered": 40
       },
       "statements": {
-        "total": 123,
-        "covered": 117
+        "total": 83,
+        "covered": 78
       }
     },
     "src/eval/effectAutoAgentReplayCorpus.ts": {
@@ -20111,24 +20111,6 @@
         "covered": 45
       }
     },
-    "src/integrations/autogenAdapter.ts": {
-      "lines": {
-        "total": 12,
-        "covered": 0
-      },
-      "functions": {
-        "total": 5,
-        "covered": 0
-      },
-      "branches": {
-        "total": 6,
-        "covered": 0
-      },
-      "statements": {
-        "total": 12,
-        "covered": 0
-      }
-    },
     "src/integrations/automationBridge.ts": {
       "lines": {
         "total": 30,
@@ -20163,24 +20145,6 @@
       "statements": {
         "total": 93,
         "covered": 28
-      }
-    },
-    "src/integrations/crewaiAdapter.ts": {
-      "lines": {
-        "total": 12,
-        "covered": 0
-      },
-      "functions": {
-        "total": 5,
-        "covered": 0
-      },
-      "branches": {
-        "total": 5,
-        "covered": 0
-      },
-      "statements": {
-        "total": 12,
-        "covered": 0
       }
     },
     "src/integrations/integrationDeadLetters.ts": {
@@ -20325,24 +20289,6 @@
       "statements": {
         "total": 18,
         "covered": 3
-      }
-    },
-    "src/integrations/langchainAdapter.ts": {
-      "lines": {
-        "total": 12,
-        "covered": 0
-      },
-      "functions": {
-        "total": 5,
-        "covered": 0
-      },
-      "branches": {
-        "total": 8,
-        "covered": 0
-      },
-      "statements": {
-        "total": 12,
-        "covered": 0
       }
     },
     "src/integrations/noCodeGovernanceCli.ts": {
@@ -38831,7 +38777,7 @@
         "covered": 75
       }
     },
-    "src/adapters/hookForwarder.ts": {
+    "src/adapters/hookForward.ts": {
       "lines": {
         "total": 262,
         "covered": 192
@@ -38849,7 +38795,7 @@
         "covered": 208
       }
     },
-    "src/adapters/codex/codexObserveForwarder.ts": {
+    "src/adapters/codex/codexForward.ts": {
       "lines": {
         "total": 18,
         "covered": 7

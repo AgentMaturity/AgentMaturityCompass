@@ -10,7 +10,7 @@ import { bwrapCommandExit, bwrapLaunchEnv, bwrapReadMasks, linuxSocketDenyFilter
 describe("bwrapLaunchEnv: the confined command's whole environment", () => {
   test("git and pagers run non-interactively, and the egress token is set only with a proxy", () => {
     const base = { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8",
-      PAGER: "cat", GIT_PAGER: "cat", GIT_EDITOR: "true", GIT_TERMINAL_PROMPT: "0" };
+      PAGER: "cat", GIT_PAGER: "cat", GIT_EDITOR: "true", GIT_TERMINAL_PROMPT: "0", AMC_STARTED_BY_AI: "1" };
     expect(bwrapLaunchEnv()).toEqual(base);
     expect(bwrapLaunchEnv("tok")).toEqual({ ...base, AMC_EGRESS_TOKEN: "tok" });
   });
@@ -19,9 +19,9 @@ describe("bwrapLaunchEnv: the confined command's whole environment", () => {
 const KILL = 0x80000000, EPERM = 0x00050001, ALLOW = 0x7fff0000;
 const AUDIT_X64 = 0xc000003e, AUDIT_ARM64 = 0xc00000b7, AUDIT_I386 = 0x40000003;
 
-/** Minimal classic-BPF evaluator for the opcodes the filter emits, over seccomp_data {nr, arch}. */
-function evaluate(program: Buffer, arch: number, nr: number): number {
-  const word = (offset: number) => offset === 0 ? nr >>> 0 : offset === 4 ? arch >>> 0 : Number.NaN;
+/** Minimal classic-BPF evaluator for the opcodes the filter emits, over seccomp_data {nr, arch, args[0], args[1]}. */
+function evaluate(program: Buffer, arch: number, nr: number, family = 0, kind = 0): number {
+  const word = (offset: number) => offset === 0 ? nr >>> 0 : offset === 4 ? arch >>> 0 : offset === 16 ? family >>> 0 : offset === 24 ? kind >>> 0 : Number.NaN;
   let accumulator = 0;
   for (let pc = 0, steps = 0; pc * 8 < program.length && steps < 256; steps++) {
     const code = program.readUInt16LE(pc * 8), jt = program.readUInt8(pc * 8 + 2), jf = program.readUInt8(pc * 8 + 3);
@@ -29,6 +29,7 @@ function evaluate(program: Buffer, arch: number, nr: number): number {
     if (code === 0x20) { accumulator = word(k); pc += 1; }
     else if (code === 0x15) pc += 1 + (accumulator === k ? jt : jf);
     else if (code === 0x35) pc += 1 + (accumulator >= k ? jt : jf);
+    else if (code === 0x54) { accumulator = (accumulator & k) >>> 0; pc += 1; }
     else if (code === 0x06) return k;
     else throw new Error(`unexpected opcode ${code}`);
   }
@@ -53,6 +54,20 @@ describe("linuxSocketDenyFilter", () => {
     for (const nr of [198, 199, 203, 425, 426, 427]) expect(evaluate(filter, AUDIT_ARM64, nr)).toBe(EPERM);
     // 41/42/53 are unrelated syscalls on arm64; no x32 rule exists there.
     for (const nr of [41, 42, 53, 63, 64, 93]) expect(evaluate(filter, AUDIT_ARM64, nr)).toBe(ALLOW);
+  });
+});
+
+describe("the one socket call that passes: a connected pair with which Node reads from its own program", () => {
+  const UNIX = 1, INET = 2, STREAM = 1, DGRAM = 2, SEQPACKET = 5, NONBLOCK = 0x800, CLOEXEC = 0x80000;
+  test.each([["x64", AUDIT_X64, 53], ["arm64", AUDIT_ARM64, 199]] as const)("%s", (arch, audit, socketpair) => {
+    const verdict = (family: number, kind: number) => evaluate(linuxSocketDenyFilter(arch), audit, socketpair, family, kind);
+    for (const flags of [0, NONBLOCK, CLOEXEC, NONBLOCK | CLOEXEC]) {
+      expect(verdict(UNIX, STREAM | flags)).toBe(ALLOW);
+      expect(verdict(UNIX, DGRAM | flags)).toBe(EPERM);
+      expect(verdict(UNIX, SEQPACKET | flags)).toBe(EPERM);
+      expect(verdict(INET, STREAM | flags)).toBe(EPERM);
+    }
+    expect(verdict(UNIX, STREAM | 0x10)).toBe(EPERM);
   });
 });
 

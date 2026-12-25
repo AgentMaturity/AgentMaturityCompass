@@ -127,7 +127,7 @@ describe("executive brief artifact", () => {
   test("public docs expose the board brief path and audit marks the gap resolved", () => {
     const read = (path: string): string => readFileSync(join(process.cwd(), path), "utf8");
 
-    expect(read("README.md")).toContain("amc executive brief --run latest --out board-brief.html");
+    expect(read("docs/COMMANDS_BY_JOB.md")).toContain("amc executive brief --run latest --out board-brief.html");
     expect(read("docs/GETTING_STARTED.md")).toContain("Generate a board-ready one-page HTML brief");
     expect(read("docs/QUICKSTART.md")).toContain("Create a board one-pager");
     expect(read("docs/EXECUTIVE_OVERVIEW.md")).toContain("Board one-pager: amc executive brief");

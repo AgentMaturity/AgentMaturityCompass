@@ -1,14 +1,16 @@
 /** Admission refusals in a native task's words (split from nativeTaskService.ts for its line budget). */
+import { aiCodes, aiWords } from "../llm/aiFailures.js";
 import { z } from "zod";
 import { ACP_ERROR } from "../acp/acpErrors.js";
 import { UPDATE_POLICY_REFUSED } from "../lifecycle/updatePolicyEvidence.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 import { nativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
-import { residencyRouteWords, ROUTE_REFUSAL_START, storageAdmissionRefusal } from "../residency/admissionWords.js";
+import { AI_RULE_WORDS, residencyRouteWords, ROUTE_REFUSAL_START, storageAdmissionRefusal } from "../residency/admissionWords.js";
 import { EGRESS_CHANNELS, type EgressChannel } from "../residency/types.js";
 import { AMCNativeRefusedError, AMCNativeUnresponsiveError } from "../sdk/nativeAgentErrors.js";
-import { NativeTaskServiceError } from "./nativeTaskTypes.js";
-import { TRUST_LIST_NEXT_STEP } from "../session/startRefusal.js";
+import { NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError } from "./nativeTaskTypes.js";
+import { NEVER_CLOSED_FINDING, NEVER_CLOSED_NEXT_STEP, TRUST_LIST_NEXT_STEP } from "../session/startRefusal.js";
+import { SKILL_TOOLS_UNKNOWN } from "../skills/skillEvidence.js";
 
 /**
  * The check SessionService.open runs, asked first, so a refused start uses no task slot and names its reason in words
@@ -23,6 +25,7 @@ export function assertNativeStorageAdmission(workspace: string): void {
 export function nativeUpdateStartupRefusal(error: unknown): unknown {
   // A start refused because the history failed authentication: its code and the fixed next step (src/acp/acpConnection.ts).
   if (error instanceof AMCNativeRefusedError && (error.data as { code?: unknown } | null | undefined)?.code === "AMC_EVIDENCE_INTEGRITY") {
+    if ((error.data as { reason?: unknown }).reason === "RECORD_NEVER_CLOSED") return new NativeTaskServiceError("RECORD_NEVER_CLOSED", 409, `${NEVER_CLOSED_FINDING} ${NEVER_CLOSED_NEXT_STEP}`);
     const guidance = nativeFailureGuidance("AMC_EVIDENCE_INTEGRITY");
     return new NativeTaskServiceError("AMC_EVIDENCE_INTEGRITY", 409, `AMC_EVIDENCE_INTEGRITY: ${guidance.summary} Next: ${guidance.nextAction}`);
   }
@@ -31,12 +34,16 @@ export function nativeUpdateStartupRefusal(error: unknown): unknown {
   if (typeof trustList === "string" && /^(TRUST_LIST_[A-Z_]{1,40}|ROLLBACK_DETECTED|FORK_DETECTED)$/.test(trustList)) {
     return new NativeTaskServiceError(trustList, 409, `${trustList}: The AMC home trust list on this machine cannot be used, so the session did not start. Next: ${TRUST_LIST_NEXT_STEP}`);
   }
+  // The chat cannot go on, because AMC cannot read which tools a skill closed in it (src/session/sessionResume.ts).
+  if (error instanceof AMCNativeRefusedError && (error.data as { reason?: unknown } | null | undefined)?.reason === "SKILL_TOOLS_UNKNOWN") {
+    return new NativeTaskServiceError("SKILL_TOOLS_UNKNOWN", 409, SKILL_TOOLS_UNKNOWN);
+  }
   if (!(error instanceof AMCNativeRefusedError) || error.code !== ACP_ERROR.startupRefused) return error;
   if ((error.data as { reason?: unknown } | null)?.reason !== UPDATE_POLICY_REFUSED) return error;
   return new NativeTaskServiceError("UPDATE_POLICY_REFUSED", 409, oneLineText(error.message, 512));
 }
 
-const UNCLEAN = "The native turn did not complete cleanly. Inspect committed evidence; no automatic retry was sent.";
+const UNCLEAN = "AMC could not finish this answer. Check the chat record before sending your message again.";
 const FIXED = /^[a-z_]{1,64}$/;
 const fixed = (value: unknown): value is string => typeof value === "string" && FIXED.test(value);
 /** AMC's own budget refused the turn's next model request, as the runtime's ACP error data names it (P0-59). */
@@ -46,7 +53,7 @@ const BUDGET_GUIDANCE = nativeFailureGuidance("AMC_NATIVE_BUDGET_REFUSED");
  * Why the turn of one task revision failed, as Studio keeps it on the signed task descriptor so the words survive a restart:
  * fixed codes only (re-checked on every read), never a provider message or anything secret.
  */
-const HOOK_CODES = ["AMC_PROMPT_HOOK_UNTRUSTED", "AMC_PROMPT_HOOK_REFUSED"] as const;
+const HOOK_CODES = ["AMC_PROMPT_HOOK_UNTRUSTED", "AMC_PROMPT_HOOK_REFUSED", "AMC_AGENT_RULES_REFUSED", "AMC_ABOUT_YOU_REFUSED", "AMC_NO_CHANGE_TO_SHOW", "AMC_CHANGE_NOT_READ", "KILL_SWITCH_ACTIVE"] as const; // refusals whose fixed words say everything
 /**
  * Review M1-4: what Studio withdrew after the failed turn, from a fresh read of the session's approval rows: the ids
  * withdrawn (none is an empty list), or `withdrawalUnread` when they could not be read. A failure kept before this
@@ -54,12 +61,14 @@ const HOOK_CODES = ["AMC_PROMPT_HOOK_UNTRUSTED", "AMC_PROMPT_HOOK_REFUSED"] as c
  */
 const withdrawal = { withdrawn: z.array(z.string().min(1).max(256)).max(32).optional(), withdrawalUnread: z.literal(true).optional() };
 export type Withdrawal = { withdrawn?: string[]; withdrawalUnread?: true };
+const revision = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
 export const turnFailureSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("budget"), revision: z.number().int().min(1).max(32), ...withdrawal }).strict(),
-  z.object({ kind: z.literal("hook"), revision: z.number().int().min(1).max(32), code: z.enum(HOOK_CODES), ...withdrawal }).strict(),
-  z.object({ kind: z.literal("unresponsive"), revision: z.number().int().min(1).max(32), during: z.enum(["work", "person-wait", "person-wait-limit"]),
+  z.strictObject({ kind: z.literal("ai"), revision, code: z.enum(aiCodes), returnsAt: z.number().int().nonnegative().max(8640000000000000).optional(), ...withdrawal }),
+  z.object({ kind: z.literal("budget"), revision, ...withdrawal }).strict(),
+  z.object({ kind: z.literal("hook"), revision, code: z.enum(HOOK_CODES), ...withdrawal }).strict(),
+  z.object({ kind: z.literal("unresponsive"), revision, during: z.enum(["work", "person-wait", "person-wait-limit"]),
     limitMs: z.number().int().min(1).max(2_147_483_647), ...withdrawal }).strict(),
-  z.object({ kind: z.literal("residency"), revision: z.number().int().min(1).max(32), channel: z.enum(EGRESS_CHANNELS),
+  z.object({ kind: z.literal("residency"), revision, channel: z.enum(EGRESS_CHANNELS),
     reason: z.string().regex(FIXED), detail: z.string().regex(FIXED), ...withdrawal }).strict()
 ]);
 
@@ -88,14 +97,15 @@ export function nativeTurnFailure(error: unknown, revision: number): TurnFailure
 }
 
 /** A kept turn failure in words: which limit or which kind of destination, why and the next step. */
-export function turnFailureWords(failure: TurnFailure): string {
+export function turnFailureWords(failure: TurnFailure, plan = false, workspace?: string): string {
+  if (failure.kind === "ai") return withWithdrawal(aiWords(failure, plan), failure);
   if (failure.kind === "hook") { const guidance = nativeFailureGuidance(failure.code); return withWithdrawal(`${guidance.summary} ${guidance.nextAction}`, failure); }
   if (failure.kind === "unresponsive") {
     const withdrawn = withdrawalWords(failure) || "Check the signed approval inbox for any request left pending.";
     return `${new AMCNativeUnresponsiveError(failure.during, failure.limitMs).message} ${withdrawn} Refresh status, then resume the task to continue; nothing was retried.`;
   }
   return withWithdrawal(failure.kind === "budget" ? `${BUDGET_GUIDANCE.summary} No provider request was sent for it. ${BUDGET_GUIDANCE.nextAction}`
-    : `${residencyRouteWords(failure.channel, failure.reason, failure.detail)} No automatic retry was sent.`, failure);
+    : `${residencyRouteWords(failure.channel, failure.reason, failure.detail, workspace)} No automatic retry was sent.`, failure);
 }
 
 /**
@@ -109,4 +119,4 @@ export function nativeTurnFailureWords(error: unknown): string {
 }
 
 /** Whether a task's error is nativeTurnFailureWords' residency sentence (Studio writes it; A4 shows it on the project page). */
-export const isResidencyTurnWords = (error: string | null): error is string => error?.startsWith(ROUTE_REFUSAL_START) === true;
+export const isResidencyTurnWords = (error: string | null): error is string => error?.startsWith(ROUTE_REFUSAL_START) === true || error?.startsWith(AI_RULE_WORDS) === true;

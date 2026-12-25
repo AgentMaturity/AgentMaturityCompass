@@ -14,14 +14,14 @@ describe("renderSkillContext", () => {
   it("lists the skill's directory and supporting files with their sizes", () => {
     const text = renderSkillContext(skill({ directory: "/nowhere/review", siblings: [{ name: "checklist.md", bytes: 120 }, { name: "style.md", bytes: 9 }] }));
     expect(text).toContain("Skill directory: /nowhere/review");
-    expect(text).toContain("Supporting files beside SKILL.md (read them with fs.read when the instructions refer to them): checklist.md (120 bytes), style.md (9 bytes)");
+    expect(text).toContain("Other files of this skill (when the instructions refer to one, read it with skill.load: name review, file as written here): checklist.md (120 bytes), style.md (9 bytes)\n");
   });
 
   it("lists no supporting files for a directory without any", () => {
     for (const siblings of [{ siblings: [] }, {}]) {
       const text = renderSkillContext(skill({ directory: "/nowhere/review", ...siblings }));
       expect(text).toContain("Skill directory: /nowhere/review");
-      expect(text).not.toContain("Supporting files");
+      expect(text).not.toContain("Other files");
     }
   });
 

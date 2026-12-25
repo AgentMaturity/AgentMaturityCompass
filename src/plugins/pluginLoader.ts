@@ -122,7 +122,7 @@ function canUseId(params: {
 }
 
 export function loadInstalledPluginAssets(workspace: string): PluginLoadResult {
-  const integrity = verifyInstalledPluginsIntegrity(workspace);
+  const integrity = verifyInstalledPluginsIntegrity(workspace, { readonly: true });
   const lock = loadInstalledPluginsLock(workspace);
   const overridesSig = verifyPluginOverrides(workspace);
   const overrides = overridesSig.valid
@@ -143,6 +143,7 @@ export function loadInstalledPluginAssets(workspace: string): PluginLoadResult {
   };
 
   for (const installed of lock.installed) {
+    if (installed.off) continue;
     const packageFile = pluginInstalledPackagePath(workspace, installed.id, installed.version);
     const status: PluginLoadStatus = {
       id: installed.id,

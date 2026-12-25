@@ -18,25 +18,31 @@ test.describe("AMC Docs brand shell", () => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(docsUrl);
 
-    await expect(page.locator(".topbar-logo")).toHaveText(/amc_ docs/);
-    await expect(page.locator(".topbar-tagline")).toHaveText("Evidence over claims.");
-    await expect(page.locator(".welcome h1")).toContainText("Build an AI agent for work that gets audited");
+    await expect(page.locator(".o-home .word")).toHaveAttribute("aria-label", "AMC");
+    await expect(page.locator(".o-foot .small")).toContainText("Evidence over claims.");
+    await expect(page.locator("#sidebar-nav [data-doc='START_HERE']")).toHaveText("Start with AMC");
+    await expect(page.locator(".sidebar-section summary")).toHaveText([
+      /^Start \d+$/, /^Chat \d+$/, /^Work in a folder \d+$/, /^Connect AIs and tools \d+$/, /^Give rules \d+$/,
+      /^Build an agent \d+$/, /^Show an auditor \d+$/, /^Run AMC for a firm \d+$/, /^Everything else \d+$/
+    ]);
+    await expect(page.locator(".sidebar-section summary").first()).toHaveCSS("border-top-width", "0px");
+    await expect(page.locator("#o-start h1")).toHaveText("What do you want to do?");
+    await page.locator("#doc-content > details > summary").click();
     await expect(page.getByRole("heading", { name: "Evidence & Receipts" })).toBeVisible();
     await expect(page.getByText("OSS Adoption Roadmap", { exact: true })).toHaveCount(0);
 
     const layout = await page.evaluate(() => ({
       viewportWidth: window.innerWidth,
       documentWidth: document.documentElement.scrollWidth,
-      topbarHeight: document.querySelector(".topbar")?.getBoundingClientRect().height,
+      topbarHeight: document.querySelector(".o-top")?.getBoundingClientRect().height,
       mainLeft: document.querySelector(".main")?.getBoundingClientRect().left,
       publicGuideCount: Number(document.querySelector(".stat-card .num")?.textContent || "0"),
       sidebarGuideIds: Array.from(document.querySelectorAll("#sidebar-nav [data-doc]"), link => link.getAttribute("data-doc")),
       firstCategoryCount: Number(document.querySelector(".sidebar-section .sidebar-count")?.textContent || "0")
     }));
     expect(layout.documentWidth).toBe(layout.viewportWidth);
-    // The docs top bar is 56 px tall; the guide list is 280 px wide.
-    expect(layout.topbarHeight).toBe(56);
-    expect(layout.mainLeft).toBe(280);
+    expect(layout.topbarHeight).toBe(76);
+    expect(layout.mainLeft).toBeGreaterThan(254);
     expect(layout.publicGuideCount).toBeGreaterThan(0);
     expect(new Set(layout.sidebarGuideIds).size).toBe(layout.sidebarGuideIds.length);
     expect(layout.publicGuideCount).toBe(layout.sidebarGuideIds.length);
@@ -45,11 +51,37 @@ test.describe("AMC Docs brand shell", () => {
     await page.screenshot({ path: testInfo.outputPath("amc-docs-desktop.png"), fullPage: true });
   });
 
+  test("the guide menu stays reachable at 200 percent zoom on a 1440 pixel display", async ({ page }) => {
+    await page.setViewportSize({ width: 720, height: 450 });
+    await page.goto(docsUrl);
+    await page.locator("#menu-toggle").click();
+    const group = page.locator(".sidebar-section").filter({ hasText: "Everything else" });
+    await group.locator("summary").click();
+    await expect(group.locator("[data-doc]").first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(720);
+  });
+
+  test("the missing page gives its heading room at desktop and zoom widths", async ({ page }) => {
+    await page.route("https://amc.invalid/**", route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/404.html" || path === "/brand.css" || /^\/look\/[a-z-]+\.css$/.test(path)) {
+        return route.fulfill({ path: resolve(websiteDirectory, "." + path) });
+      }
+      return route.abort();
+    });
+    await page.goto("https://amc.invalid/404.html");
+    for (const width of [1440, 720]) {
+      await page.setViewportSize({ width, height: 900 });
+      const gap = await page.locator("main h1").evaluate(h => h.nextElementSibling!.getBoundingClientRect().top - h.getBoundingClientRect().bottom);
+      expect(gap).toBeGreaterThanOrEqual(14);
+    }
+  });
+
   test("keeps install commands and the sidebar usable on mobile", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(docsUrl);
 
-    const menu = page.getByRole("button", { name: "Toggle sidebar" });
+    const menu = page.locator("#menu-toggle");
     await expect(menu).toBeVisible();
     await expect(page.locator("#sidebar")).not.toHaveClass(/open/);
     await menu.click();
@@ -59,6 +91,7 @@ test.describe("AMC Docs brand shell", () => {
     await expect(page.locator("#sidebar")).not.toHaveClass(/open/);
     await expect(menu).toHaveAttribute("aria-expanded", "false");
 
+    await page.locator("#doc-content > details > summary").click();
     const layout = await page.evaluate(() => ({
       viewportWidth: window.innerWidth,
       documentWidth: document.documentElement.scrollWidth,
@@ -87,7 +120,7 @@ test.describe("AMC Docs brand shell", () => {
     await expect(page.locator(".doc-article")).toHaveCount(0);
     await expect(page.getByText("OSS Adoption Roadmap", { exact: true })).toHaveCount(0);
 
-    const search = page.getByRole("textbox", { name: "Search documentation" });
+    const search = page.getByRole("combobox", { name: "Search documentation" });
     await search.fill("OSS Adoption Roadmap");
     await expect(page.locator("#search-results")).toContainText("No results found");
   });
@@ -97,9 +130,9 @@ test.describe("AMC Docs brand shell", () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(`file://${resolve(websiteDirectory, `docs/${file}`)}`);
 
-      await expect(page.locator(".topbar-logo")).toHaveText(/amc_ docs/);
-      await expect(page.locator(".topbar-logo")).toHaveAttribute("href", "./");
-      await expect(page.locator(".topbar-tagline")).toHaveText("Evidence over claims.");
+      await expect(page.locator(".o-home .word")).toHaveAttribute("aria-label", "AMC");
+      await expect(page.locator(".o-home")).toHaveAttribute("href", "../");
+      await expect(page.locator(".o-foot .small")).toContainText("Evidence over claims.");
       const layout = await page.evaluate(() => ({
         viewportWidth: window.innerWidth,
         documentWidth: document.documentElement.scrollWidth

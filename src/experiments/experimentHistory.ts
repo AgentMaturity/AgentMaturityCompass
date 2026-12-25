@@ -18,6 +18,23 @@ export function listExperimentRunFiles(dir: string): string[] {
     .sort((a, b) => a.localeCompare(b));
 }
 
+/** The time a run report records, or -Infinity when the file names none or cannot be read. */
+function recordedTime(file: string): number {
+  try {
+    const { ts } = JSON.parse(readUtf8(file)) as { ts?: unknown };
+    return typeof ts === "number" ? ts : -Infinity;
+  } catch {
+    return -Infinity;
+  }
+}
+
+/** The newest run report of all experiments under `root`, by the time each records: experiment ids are random, so their order says nothing. */
+export function newestExperimentRunFile(root: string): string | null {
+  const files = (pathExists(root) ? readdirSync(root, { withFileTypes: true }) : []).filter((entry) => entry.isDirectory())
+    .flatMap((entry) => listExperimentRunFiles(join(root, entry.name, "runs")).slice(-1));
+  return files.map((file) => ({ file, ts: recordedTime(file) })).sort((a, b) => b.ts - a.ts || b.file.localeCompare(a.file))[0]?.file ?? null;
+}
+
 /** Why a stored run report may not be read as this experiment's current result, or null when it may. */
 function experimentReportProblem(workspace: string, agentId: string, experiment: ExperimentFile, runId: string, report: ExperimentReport, currentConfiguration = true): string | null {
   if (typeof report !== "object" || report === null || Array.isArray(report)) return "report is not an object";

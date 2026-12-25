@@ -1,0 +1,73 @@
+/* One row for every setting (preferences/rows.js): on the settings page, and in the box that tunes one chat. */
+
+.s-rows { margin-top: 22px; }
+.s-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, max-content); gap: 12px 32px; align-items: center; padding: 18px 0; border-top: 1px solid var(--line); scroll-margin-top: 110px; }
+[data-depth=pro] .s-row.pro { display: grid !important; }
+.s-row:focus { outline: 0; }
+.s-row:focus-visible, .s-row:target { outline: 2px solid var(--focus); outline-offset: 6px; border-radius: 12px; }
+.s-row h3 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+.s-row p { max-width: 62ch; color: var(--ink-2); font-size: 16px; line-height: 1.45; }
+.s-row h3 + p { margin-top: 3px; }
+.s-row .s-from { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: center; color: var(--ink-3); font-size: 14px; }
+.s-row .s-from:has(> *) { margin-top: 4px; }
+.s-back { min-height: 44px; margin-block: -8px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: .22em; }
+.s-row.wide { grid-template-columns: minmax(0, 1fr); }
+
+.s-row select, .s-row input, .s-row textarea { width: 100%; min-height: 48px; padding: 10px 16px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sunk); font-size: 16px; }
+.s-row select { width: auto; max-width: 100%; }
+.s-row :disabled { opacity: .62; cursor: default; }
+.s-number { display: flex; gap: 10px; align-items: center; color: var(--ink-2); white-space: nowrap; }
+.s-row .s-number input { width: 8.4em; font-variant-numeric: tabular-nums; }
+.s-words { display: flex; gap: 12px; align-items: end; }
+.s-words textarea { resize: vertical; line-height: 1.45; }
+.s-words .btn { flex: none; }
+
+.s-sw { display: inline-flex; align-items: center; gap: 10px; min-width: 92px; min-height: 44px; padding: 0; border: 0; background: none; font-weight: 600; }
+.s-sw i { position: relative; width: 46px; height: 28px; border-radius: 14px; background: color-mix(in srgb, var(--ink) 18%, transparent); box-shadow: inset 0 0 0 1.5px var(--edge); }
+.s-sw i::after { content: ""; position: absolute; left: 4px; top: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink-2); transition: transform var(--t-mid) var(--in); }
+.s-sw[aria-checked=true] i { background: var(--ink); box-shadow: none; }
+.s-sw[aria-checked=true] i::after { transform: translateX(18px); background: var(--ground); }
+.s-reads { margin-top: 6px; font-size: 15px; }
+.s-reads > summary { min-height: 32px; cursor: pointer; }
+.s-row .pill { gap: 8px; }
+.s-row .pill[aria-pressed=true] { border-color: var(--ink); background: var(--ink); color: var(--ground); }
+.s-row .s-note { margin-top: 6px; color: var(--ink); font-size: 15px; }
+
+/* In the box of a chat there is less room, so the control stands under the words. */
+.c-tune { width: min(500px, 100vw / var(--z) - 28px); }
+/* Rows are higher than a list of names. Without room above and below its button the box stands in the middle of the window. */
+@position-try --c-middle { position-area: none; inset: 14px; margin: auto; }
+@media (min-width: 861px) {
+  .c-tune { max-height: calc(100dvh / var(--z) - 28px); position-try-fallbacks: flip-block, --c-middle; position-try-order: normal; }
+  .c-tune .pop-in { max-height: calc(100dvh / var(--z) - 28px); }
+}
+.c-tune .menu-head { font-size: 17px; color: var(--ink); }
+.c-tune .s-rows { margin: 4px 12px 0; }
+.c-tune .s-row { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 16px 0; }
+.c-tune .s-row:first-child { border-top: 0; }
+.c-tune .s-row p { font-size: 15px; }
+.c-why { margin: 4px 12px; color: var(--ink-2); font-size: 15px; }
+.c-tuned { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 0 12px; padding: 14px 0 10px; border-top: 1px solid var(--line-2); color: var(--ink-2); font-size: 15px; }
+.c-tuned p { flex: 1 1 100%; }
+.c-tuned a { display: inline-flex; align-items: center; min-height: 44px; }
+/* The tool programs of a chat: the switch stands beside the name. */
+.c-programs { margin: 0 12px; padding: 16px 0 12px; border-top: 1px solid var(--line-2); color: var(--ink-2); font-size: 15px; }
+.c-programs > h3 { margin: 0; color: var(--ink); font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+.c-programs > p { margin-top: 3px; line-height: 1.45; }
+.c-programs > ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.c-programs .s-rows { margin: 4px 0 0; }
+.c-programs li { overflow-wrap: anywhere; }
+.c-programs .s-row { grid-template-columns: minmax(0, 1fr) max-content; padding: 12px 0; }
+.c-programs .s-row h3 { font-size: 16px; }
+.c-programs > p a { display: inline-flex; align-items: center; min-height: 44px; }
+/* A chat with its own settings: the button of the box carries a dot. */
+.c-round.on { position: relative; color: var(--ink); }
+.c-round.on::after { content: ""; position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--mark-2); }
+
+@media (max-width: 640px) {
+  .s-row { grid-template-columns: minmax(0, 1fr); }
+  .s-words { flex-direction: column; align-items: stretch; }
+}
+@media (forced-colors: active) {
+  .s-row .pill[aria-pressed=true], .s-sw[aria-checked=true] i { outline: 2px solid Highlight; }
+}

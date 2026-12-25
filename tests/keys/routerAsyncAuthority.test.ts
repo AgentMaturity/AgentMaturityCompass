@@ -14,7 +14,7 @@ import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
 import { initWorkspace, signAmcConfig } from "../../src/workspace.js";
 import { createHostUser, createWorkspaceRecord, disableHostUser, grantMembership, initHostDb, revokeMembershipRole } from "../../src/workspaces/hostDb.js";
-import { issueHostSessionToken } from "../../src/workspaces/hostAuth.js";
+import { issueTrackedHostSession } from "../../src/workspaces/hostSessionLink.js";
 import { hostWorkspaceDir } from "../../src/workspaces/workspacePaths.js";
 import { startWorkspaceRouter } from "../../src/workspaces/workspaceRouter.js";
 import { AWS_ARN, awsFake, fakeKey, publicPem } from "./providerFakes.js";
@@ -98,7 +98,7 @@ async function fixture() {
   expect(binding).toMatchObject({ algorithm: "ecdsa-p256-sha256", keyId: signingKeyId(publicPem(key)) });
   const port = await freePort(), router = await startWorkspaceRouter({ hostDir, host: "127.0.0.1", port, defaultWorkspaceId: "alpha" });
   closers.push(router.close);
-  const hostToken = issueHostSessionToken({ hostDir, userId: user.userId, username: user.username, isHostAdmin: false }).token;
+  const hostToken = issueTrackedHostSession({ hostDir, userId: user.userId, username: user.username, isHostAdmin: false }).token;
   const cookie = `amc_host_session=${encodeURIComponent(hostToken)}`;
   expect(records(workspace)).toEqual([]);
   const begin = (route: "explicit-login" | "automatic-console") => {

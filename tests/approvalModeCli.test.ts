@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -90,13 +90,27 @@ describe("amc agent-loop run --approval-mode", () => {
     const call = toolOutcomeAudits(summary!.sessionId).find(meta => meta["toolName"] === "fs.write");
     expect(call).toMatchObject({ effectiveMode: "SIMULATE" });
     expect(captured.errors.join("\n")).toContain("approval mode plan");
+    expect(captured.errors.join("\n")).not.toMatch(/approval mode none/i);
   });
 
   it("without a mode the same call executes (the control for the plan case)", async () => {
     const { captured, summary } = await runCli(scripted("fs.write", { path: "workspace/output/written.txt", content: "hello" }), ["--tools", "workspace"]);
     expect(captured.failed, captured.errors.join("\n")).toBe(false);
+    expect(captured.errors.filter(line => /approval mode none.*no human approval gate/i.test(line))).toHaveLength(1);
+    expect(captured.out).toHaveLength(1);
     expect(existsSync(join(workspace, "workspace", "output", "written.txt"))).toBe(true);
     expect(toolOutcomeAudits(summary!.sessionId).find(meta => meta["toolName"] === "fs.write")).toMatchObject({ effectiveMode: "EXECUTE" });
+  });
+
+  it("reports the effective approval class when a signed preset supplies the gate", async () => {
+    initPresets(workspace);
+    savePresets(workspace, [{ id: "gated", description: "ask before tools", model: STUB_PROVIDER_MODEL,
+      providerId: STUB_PROVIDER_ID, tools: "none", approveTools: "WRITE_HIGH" }]);
+    const { captured } = await runCli("hello", ["--preset", "gated"]);
+    expect(captured.failed, captured.errors.join("\n")).toBe(false);
+    expect(captured.errors.join("\n")).toMatch(/signed preset "gated".*WRITE_HIGH/);
+    expect(captured.errors.join("\n")).not.toContain("set by --approve-tools");
+    expect(captured.errors.join("\n")).not.toMatch(/approval mode none/i);
   });
 
   it("plan reaches a delegated child: the child's fs.write is simulated too", async () => {
@@ -219,7 +233,7 @@ describe("a mode under an active compiled policy", () => {
 
 describe("a mode's gate through the real composed turn", () => {
   const deny = { name: "test-denier", answer: async () => "deny" as const };
-  async function turn(prompt: string, mode: "default" | "accept-edits") {
+  async function turn(prompt: string, mode: "default" | "accept-edits" | "untrusted") {
     const sessionId = `mode-${mode}-${Date.now()}`;
     let writer: ComposedToolSession | undefined;
     const toolset = agentToolset({ workspace, agentId: "default", sessionId, recorder: { recordProjectedEvidence: row => writer!.recordProjectedEvidence(row) } });
@@ -247,9 +261,13 @@ describe("a mode's gate through the real composed turn", () => {
     expect(existsSync(join(workspace, "workspace", "output", "accepted.txt"))).toBe(true);
   });
 
-  it("neither default nor accept-edits asks about a READ_ONLY call", async () => {
-    const read = await turn(scripted("fs.read", { path: "README.md" }), "default");
-    expect(read.rows.filter(row => row.event_type === "approval/request")).toHaveLength(0);
-    expect(read.rows.filter(row => row.event_type === "tool/result")).toHaveLength(1);
+  it("untrusted asks about the same read that default and accept-edits run without a question", async () => {
+    mkdirSync(join(workspace, "workspace"), { recursive: true });
+    writeFileSync(join(workspace, "workspace", "x"), "fixture");
+    for (const mode of ["default", "accept-edits", "untrusted"] as const) {
+      const read = await turn(scripted("fs.read", { path: "workspace/x" }), mode);
+      expect(read.rows.filter(row => row.event_type === "approval/request")).toHaveLength(mode === "untrusted" ? 1 : 0);
+      expect(read.rows.filter(row => row.event_type === "tool/result")).toHaveLength(1);
+    }
   });
 });

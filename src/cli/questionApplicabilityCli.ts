@@ -3,8 +3,10 @@
  * applies to this folder's agent. Kept out of cli.ts (under a line cap).
  */
 import chalk from "chalk";
+import type { surveyScope } from "../diagnostic/surveyScope.js";
+import { withClaimFields, unverifiedClaim } from "./claimOutput.js";
 import { resolveAgentId } from "../fleet/paths.js";
-import { setQuestionApplicability } from "../diagnostic/questionApplicability.js";
+import { applicabilityLine, loadQuestionApplicability, setQuestionApplicability } from "../diagnostic/questionApplicability.js";
 import { toErrorMessage } from "../utils/errors.js";
 
 export function markQuestionApplicability(
@@ -16,6 +18,11 @@ export function markQuestionApplicability(
   const agentId = resolveAgentId(workspace, explicitAgentId);
   try {
     const result = setQuestionApplicability({ workspace, agentId, question: { id: question.questionId }, reason });
+    const state = loadQuestionApplicability(workspace, agentId, []);
+    if (state.status === "over_limit") {
+      console.log(chalk.yellow(`Change saved. ${applicabilityLine(state)} Use amc explain <questionId> --applicable to restore a question.`));
+      return;
+    }
     console.log(reason === null
       ? chalk.green(`${question.title} (${question.questionId}) counts in ${agentId}'s score again.`)
       : chalk.green(`${question.title} (${question.questionId}) is marked as not applying to ${agentId}. It is left out of the score and listed, with your reason, in every report.`));
@@ -27,4 +34,12 @@ export function markQuestionApplicability(
       : message));
     process.exit(1);
   }
+}
+
+export function printIncompleteSurvey(scope: ReturnType<typeof surveyScope>, json: boolean) {
+  if (!scope.incomplete) return false;
+  const result = { ...scope, overallScore: null, overallGrade: null, assessmentBasis: "self_reported", evidenceVerified: false };
+  if (json) console.log(JSON.stringify(withClaimFields(result, unverifiedClaim("diagnostic:survey", 0)), null, 2));
+  else console.log(chalk.yellow(scope.incompleteReason));
+  return true;
 }

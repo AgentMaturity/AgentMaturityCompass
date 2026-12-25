@@ -8,7 +8,7 @@ import { outcomeContractPath, verifyOutcomeContractFile } from "../outcomes/outc
 import { listToolhubTools } from "../toolhub/toolhubCli.js";
 import { loadTargetProfile } from "../targets/targetProfile.js";
 import { loadLatestTransformPlan } from "../transformation/transformTasks.js";
-import { loadCgxPolicy, loadCgxPolicyAttemptAsync, cgxPolicyPath, prepareCgxContextPackAsync, loadLatestCgxContextPack } from "./cgxStore.js";
+import { loadCgxPolicy, loadCgxPolicyAttemptAsync, cgxPolicyPath, cgxLatestPackPath, prepareCgxContextPackAsync, loadLatestCgxContextPack } from "./cgxStore.js";
 import YAML from "yaml";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { captureOrgPairsAuthority, captureOrgPairs, assertOrgPairsCurrent, orgPairBytes, type OrgPairsOptions } from "../org/preparedOrgPairs.js";
@@ -17,6 +17,22 @@ import { cgxContextPackSchema, cgxPolicySchema, type CgxContextPack } from "./cg
 
 function boolSort(values: string[]): string[] {
   return [...new Set(values)].sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * The stored pack when AMC signed it and it says the same as `built`; otherwise `built`. The time it was built is part of
+ * its fingerprint, and an approved prompt is bound to that fingerprint: building again with nothing changed must keep both.
+ */
+function storedUnlessChanged(workspace: string, agentId: string, built: CgxContextPack): CgxContextPack {
+  try {
+    const path = cgxLatestPackPath(workspace, agentId), pair = captureOrgPairs([path]);
+    const bytes = orgPairBytes(pair, path), signature = orgPairBytes(pair, `${path}.sig`);
+    if (bytes === null || signature === null || !verifyAuditorSignatureBytes(workspace, "BUNDLE", bytes, signature).valid) return built;
+    const stored = cgxContextPackSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);
+    return canonicalize({ ...stored, generatedTs: 0 }) === canonicalize({ ...built, generatedTs: 0 }) ? stored : built;
+  } catch {
+    return built; // a stored pack that cannot be read is replaced
+  }
 }
 
 function contextPackWithPolicy(params: { workspace: string; agentId?: string }, policy: ReturnType<typeof loadCgxPolicy>): CgxContextPack {
@@ -116,7 +132,7 @@ function contextPackWithPolicy(params: { workspace: string; agentId?: string }, 
     }
   };
 
-  return cgxContextPackSchema.parse(payload);
+  return storedUnlessChanged(params.workspace, agentId, cgxContextPackSchema.parse(payload));
 }
 
 export function buildCgxContextPack(params: { workspace: string; agentId?: string }): CgxContextPack {

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync, mkdirSyn
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { trustWorkspace } from "../src/security/workspaceTrust.js";
 import { initWorkspace } from "../src/workspace.js";
 import { gatewayConfigSchema, initGatewayConfig, type GatewayConfig } from "../src/gateway/config.js";
 import { startGateway } from "../src/gateway/server.js";
@@ -280,6 +281,7 @@ describe("zero-key, leases, budgets, drift, and BOM", () => {
       proxy: { enabled: false, port: 3211, allowlistHosts: [], denyByDefault: true }
     });
     initGatewayConfig(workspace, config);
+    trustWorkspace(workspace, "command");
     const gateway = await startGateway({ workspace });
 
     try {
@@ -443,7 +445,7 @@ describe("zero-key, leases, budgets, drift, and BOM", () => {
       extra: { windowStartTs: now - 86_400_000, windowEndTs: now } });
 
     const budgets = loadBudgetsConfig(workspace);
-    budgets.budgets.perAgent.default!.daily.maxToolExecutes.WRITE_LOW = 0;
+    budgets.budgets.perAgent.default!.daily.maxToolExecutes.WRITE_LOW = 1;
     writeFileSync(join(workspace, ".amc", "budgets.yaml"), JSON.stringify(budgets, null, 2));
     signBudgetsConfig(workspace);
 

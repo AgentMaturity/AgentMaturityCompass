@@ -8,4 +8,4 @@ Adds five native tools that refuse by default and stay unreachable until a signe
 
 Every executed call of the five tools leaves one ledger receipt (`NATIVE_WEB_FETCH`, `NATIVE_WEB_SEARCH`, `NATIVE_ASK_USER`, `NATIVE_TODO` or `NATIVE_PLAN`) with the tool, session, agent and decision (`allow`, `deny` or `fail`, with the reason). A receipt that cannot be written fails the call. `ask_user` records the question and answer digests, never the answer text. `todo` and `plan` keep monitor-signed records under `.amc/native-tools/<sessionId>/`, record each record's digest in the session ledger before writing it, and refuse a record that does not match the latest receipt (`native tool record does not match the session ledger`), so an older signed record put back in place is refused.
 
-freeze-exception: P1-43 — five deny-by-default native tools; no CLI command path, no pack question
+freeze-exception: P1-43 - five deny-by-default native tools; no CLI command path, no pack question

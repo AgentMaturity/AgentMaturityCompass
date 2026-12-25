@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
-import { existsSync } from "node:fs";
+import { codingHookProviders } from "./codingHookProviders.js";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   getHookIntegrationStatus,
@@ -198,144 +199,174 @@ function codexObservationFacts(metadata: unknown, agentId: string): HookEvidence
 }
 
 export function inspectHookHealth(input: { workspace: string; provider: HookIntegrationProvider }): HookHealthDiagnostic {
-  const workspace = resolve(input.workspace);
-  const installation = getHookIntegrationStatus({ workspace, provider: input.provider });
-  if (installation.state === "not-installed") {
-    return {
-      ...baseDiagnostic(installation),
-      status: "not_installed",
-      failClosed: false,
-      reasonCodes: ["HOOK_NOT_INSTALLED"],
-      evidence: { state: "missing", eventCount: 0, lastEvent: null },
-      repairCommands: repairCommands(installation.provider, "not_installed"),
-    };
-  }
+  return inspectMany(resolve(input.workspace), [input.provider])[0]!;
+}
 
-  const reasons = new Set<HookHealthReasonCode>();
-  const installationFailure = installationReason(installation.state);
-  if (installationFailure) reasons.add(installationFailure);
-  if (!installation.agentId) {
-    reasons.add("HOOK_INSTALLATION_INVALID");
-    return finalize({
-      installation,
-      reasons,
-      evidence: { state: "unavailable", eventCount: 0, lastEvent: null },
-    });
-  }
+interface HookReport { checkedTs: number; hooks: HookHealthDiagnostic[] }
+const cache = new Map<string, { stamp: string; report: HookReport }>();
 
-  const databasePath = join(workspace, ".amc", "evidence.sqlite");
-  if (!existsSync(databasePath)) {
-    reasons.add("HOOK_EVENT_NOT_OBSERVED");
-    return finalize({
-      installation,
-      reasons,
-      evidence: { state: "missing", eventCount: 0, lastEvent: null },
-    });
-  }
+export function inspectAllHookHealth(workspace: string): HookReport {
+  const root = realpathSync(workspace);
+  const checkedTs = Date.now();
+  // The CLI may run in another process. A manifest publication or removal also invalidates this read.
+  const paths = codingHookProviders.flatMap(({provider}) => [".json",".json.sig",".lease"].map(suffix => join(root,".amc","hooks",provider + suffix)));
+  paths.push(join(root, ".amc", "studio", "leases", "revocations.signed.json"));
+  const stamp = paths.map(path => {
+    const file = statSync(path, { throwIfNoEntry: false });
+    return file ? [file.ino, file.ctimeMs].join("/") : "-";
+  }).join(":");
+  const prior = cache.get(root);
+  // Pi can register without changing an installation file.
+  if (prior?.stamp === stamp && !prior.report.hooks.some(h => h.provider === "pi" && h.mode === "control") && checkedTs >= prior.report.checkedTs && checkedTs - prior.report.checkedTs < 10_000) return prior.report;
+  const hooks = inspectMany(root, codingHookProviders.map(p => p.provider));
+  // Page commands with an AMC folder come from the direct-owner endpoint. Never show shell placeholders here.
+  for (const hook of hooks) hook.repairCommands = hook.repairCommands.filter(line => !line.includes("<"));
+  const report = { checkedTs, hooks };
+  for (const [key, value] of cache) if (checkedTs - value.report.checkedTs >= 10_000) cache.delete(key);
+  cache.set(root, { stamp, report });
+  return report;
+}
 
-  let database: Database.Database | null = null;
+function inspectMany(workspace: string, providers: HookIntegrationProvider[]): HookHealthDiagnostic[] {
+  let db: Database.Database | undefined;
+  function read() {
+    db = new Database(join(workspace, ".amc", "evidence.sqlite"), { readonly: true, fileMustExist: true });
+    db.pragma("query_only = ON");
+    db.exec("BEGIN");
+    const reader: EvidenceLedgerReader = { workspace, db };
+    const rows = db.prepare("SELECT rowid AS row_id, * FROM evidence_events WHERE event_type IN ('tool_action', 'tool_result') OR (event_type = 'audit' AND id LIKE 'cxpost%') ORDER BY rowid ASC").all() as IndexedEvidenceEvent[];
+    const tail = db.prepare("SELECT id, blob_ref FROM evidence_events ORDER BY rowid DESC LIMIT 1").get() as { id: string; blob_ref: string | null } | undefined;
+    let valid: boolean | undefined;
+    return { reader, rows, tail, tailValid: () => valid ??= !tail || verifyEvidenceEventIntegrity({ ledger: reader, eventId: tail.id }).ok };
+  }
+  let snapshot: ReturnType<typeof read> | undefined;
   try {
-    database = new Database(databasePath, { readonly: true, fileMustExist: true });
-    database.pragma("query_only = ON");
-    const reader: EvidenceLedgerReader = { workspace, db: database };
-    const codex = installation.provider === "codex";
-    const rows = database.prepare(codex
-      ? "SELECT rowid AS row_id, * FROM evidence_events WHERE event_type = 'audit' AND id LIKE 'cxpost%' ORDER BY rowid ASC"
-      : "SELECT rowid AS row_id, * FROM evidence_events WHERE event_type IN ('tool_action', 'tool_result') ORDER BY rowid ASC",
-    ).all() as IndexedEvidenceEvent[];
-    const tail = database.prepare(
-      "SELECT id, blob_ref FROM evidence_events ORDER BY rowid DESC LIMIT 1",
-    ).get() as { id: string; blob_ref: string | null } | undefined;
+    return providers.map(provider => inspect(getHookIntegrationStatus({ workspace, provider, readonly: true })));
+  } finally { db?.close(); }
 
-    const matching: Array<{ event: IndexedEvidenceEvent; metadata: HookEvidenceFacts }> = [];
-    let malformedMatchingEvent = false;
-    for (const event of rows) {
-      const metadata = parseMetadata(event);
-      if (codex) {
-        const facts = codexObservationFacts(metadata, installation.agentId);
-        if (facts === "malformed") malformedMatchingEvent = true;
-        else if (facts) matching.push({ event, metadata: facts });
-        continue;
-      }
-      if (!candidateTargetsAgent(metadata, installation.agentId)) continue;
-      const parsed = hookActionEvidenceMetaSchema.safeParse(metadata);
-      if (!parsed.success) {
-        malformedMatchingEvent = true;
-        continue;
-      }
-      if (parsed.data.provider !== installation.provider) continue;
-      if (event.event_type !== expectedEvidenceType(parsed.data.sourceEventType)) {
-        malformedMatchingEvent = true;
-        continue;
-      }
-      matching.push({ event, metadata: parsed.data });
+  function inspect(installation: HookIntegrationStatus): HookHealthDiagnostic {
+    if (installation.state === "not-installed") {
+      return {
+        ...baseDiagnostic(installation),
+        status: "not_installed",
+        failClosed: false,
+        reasonCodes: ["HOOK_NOT_INSTALLED"],
+        evidence: { state: "missing", eventCount: 0, lastEvent: null },
+        repairCommands: repairCommands(installation.provider, "not_installed"),
+      };
     }
 
-    if (malformedMatchingEvent) reasons.add("HOOK_EVENT_METADATA_INVALID");
-    const latest = matching.at(-1) ?? null;
-    const encryptedEvidenceNeedsVault = !vaultStatus(workspace).unlocked
-      && Boolean(tail?.blob_ref || latest?.event.blob_ref);
-    if (encryptedEvidenceNeedsVault) {
-      reasons.add("HOOK_EVIDENCE_UNAVAILABLE");
+    const reasons = new Set<HookHealthReasonCode>();
+    const installationFailure = installationReason(installation.state);
+    if (installationFailure) reasons.add(installationFailure);
+    if (!installation.agentId) {
+      reasons.add("HOOK_INSTALLATION_INVALID");
       return finalize({
         installation,
         reasons,
-        evidence: { state: "unavailable", eventCount: matching.length, lastEvent: null },
+        evidence: { state: "unavailable", eventCount: 0, lastEvent: null },
       });
     }
 
-    if (tail) {
-      const tailIntegrity = verifyEvidenceEventIntegrity({ ledger: reader, eventId: tail.id });
-      if (!tailIntegrity.ok) reasons.add("HOOK_EVIDENCE_INTEGRITY_FAILED");
+    const databasePath = join(workspace, ".amc", "evidence.sqlite");
+    if (!existsSync(databasePath)) {
+      reasons.add("HOOK_EVENT_NOT_OBSERVED");
+      return finalize({
+        installation,
+        reasons,
+        evidence: { state: "missing", eventCount: 0, lastEvent: null },
+      });
     }
 
-    if (!latest) {
-      if (!malformedMatchingEvent) reasons.add("HOOK_EVENT_NOT_OBSERVED");
+    try {
+      const { reader, rows, tail, tailValid } = snapshot ??= read();
+      const codex = installation.provider === "codex";
+      const matching: Array<{ event: IndexedEvidenceEvent; metadata: HookEvidenceFacts }> = [];
+      let malformedMatchingEvent = false;
+      for (const event of rows) {
+        if (codex !== (event.event_type === "audit")) continue;
+        const metadata = parseMetadata(event);
+        if (codex) {
+          const facts = codexObservationFacts(metadata, installation.agentId);
+          if (facts === "malformed") malformedMatchingEvent = true;
+          else if (facts) matching.push({ event, metadata: facts });
+          continue;
+        }
+        if (!candidateTargetsAgent(metadata, installation.agentId)) continue;
+        const parsed = hookActionEvidenceMetaSchema.safeParse(metadata);
+        if (!parsed.success) {
+          malformedMatchingEvent = true;
+          continue;
+        }
+        if (parsed.data.provider !== installation.provider) continue;
+        if (event.event_type !== expectedEvidenceType(parsed.data.sourceEventType)) {
+          malformedMatchingEvent = true;
+          continue;
+        }
+        matching.push({ event, metadata: parsed.data });
+      }
+
+      if (malformedMatchingEvent) reasons.add("HOOK_EVENT_METADATA_INVALID");
+      const latest = matching.at(-1) ?? null;
+      const encryptedEvidenceNeedsVault = !vaultStatus(workspace).unlocked
+        && Boolean(tail?.blob_ref || latest?.event.blob_ref);
+      if (encryptedEvidenceNeedsVault) {
+        reasons.add("HOOK_EVIDENCE_UNAVAILABLE");
+        return finalize({
+          installation,
+          reasons,
+          evidence: { state: "unavailable", eventCount: matching.length, lastEvent: null },
+        });
+      }
+
+      if (!tailValid()) reasons.add("HOOK_EVIDENCE_INTEGRITY_FAILED");
+
+      if (!latest) {
+        if (!malformedMatchingEvent) reasons.add("HOOK_EVENT_NOT_OBSERVED");
+        return finalize({
+          installation,
+          reasons,
+          evidence: {
+            state: malformedMatchingEvent || reasons.has("HOOK_EVIDENCE_INTEGRITY_FAILED") ? "invalid" : "missing",
+            eventCount: matching.length,
+            lastEvent: null,
+          },
+        });
+      }
+
+      const latestIntegrity = verifyEvidenceEventIntegrity({
+        ledger: reader,
+        eventId: latest.event.id,
+        requireReceipt: true,
+        requireSealedSession: true,
+      });
+      if (!latestIntegrity.ok) reasons.add("HOOK_EVIDENCE_INTEGRITY_FAILED");
+      const evidenceInvalid = malformedMatchingEvent || reasons.has("HOOK_EVIDENCE_INTEGRITY_FAILED");
       return finalize({
         installation,
         reasons,
         evidence: {
-          state: malformedMatchingEvent || reasons.has("HOOK_EVIDENCE_INTEGRITY_FAILED") ? "invalid" : "missing",
+          state: evidenceInvalid ? "invalid" : "verified",
           eventCount: matching.length,
-          lastEvent: null,
+          lastEvent: evidenceInvalid ? null : {
+            eventId: latest.event.id,
+            eventHash: latest.event.event_hash,
+            eventType: latest.metadata.sourceEventType,
+            actionId: latest.metadata.actionId,
+            observedAt: new Date(latest.event.ts).toISOString(),
+            receiptId: latest.metadata.receipt_id,
+            receiptSha256: latest.metadata.receipt_sha256,
+            integrity: "verified",
+          },
         },
       });
+    } catch {
+      reasons.add("HOOK_EVIDENCE_UNAVAILABLE");
+      return finalize({
+        installation,
+        reasons,
+        evidence: { state: "unavailable", eventCount: 0, lastEvent: null },
+      });
     }
-
-    const latestIntegrity = verifyEvidenceEventIntegrity({
-      ledger: reader,
-      eventId: latest.event.id,
-      requireReceipt: true,
-      requireSealedSession: true,
-    });
-    if (!latestIntegrity.ok) reasons.add("HOOK_EVIDENCE_INTEGRITY_FAILED");
-    const evidenceInvalid = malformedMatchingEvent || reasons.has("HOOK_EVIDENCE_INTEGRITY_FAILED");
-    return finalize({
-      installation,
-      reasons,
-      evidence: {
-        state: evidenceInvalid ? "invalid" : "verified",
-        eventCount: matching.length,
-        lastEvent: evidenceInvalid ? null : {
-          eventId: latest.event.id,
-          eventHash: latest.event.event_hash,
-          eventType: latest.metadata.sourceEventType,
-          actionId: latest.metadata.actionId,
-          observedAt: new Date(latest.event.ts).toISOString(),
-          receiptId: latest.metadata.receipt_id,
-          receiptSha256: latest.metadata.receipt_sha256,
-          integrity: "verified",
-        },
-      },
-    });
-  } catch {
-    reasons.add("HOOK_EVIDENCE_UNAVAILABLE");
-    return finalize({
-      installation,
-      reasons,
-      evidence: { state: "unavailable", eventCount: 0, lastEvent: null },
-    });
-  } finally {
-    database?.close();
   }
 }

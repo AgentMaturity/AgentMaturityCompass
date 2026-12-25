@@ -109,3 +109,7 @@ Draft, not reviewed. Sid owns every decision in it.
 - The rewritten P1-48 attack adapters for `amc-native` and contained Pi, and therefore the unauthorized-effects gate.
 - Optional: a Claude Code account for the P1-23 lane.
 - Review of this report; publication of the raw-run release asset (path and SHA-256 in the receipt).
+
+## How to check a blocked task
+
+For the separate local exercise, see [How to check a blocked task](CHECK_BLOCKED_TASKS.md). The pilot above covers a different set of tasks.

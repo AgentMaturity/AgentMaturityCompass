@@ -17,8 +17,8 @@ type OtlpRuntime = (typeof OTLP_RUNTIMES)[number];
 export function otlpRuntimeRefusal(runtime: string): string | null {
   if (!(OTLP_RUNTIMES as readonly string[]).includes(runtime)) return `Unknown --runtime ${JSON.stringify(runtime)}. Use one of: ${OTLP_RUNTIMES.join(", ")}.`;
   if (runtime === "codex") {
-    return "Codex's own page documents only the binary (protobuf) form of OTLP over HTTP, and its telemetry is set in ~/.codex/config.toml, which AMC does not edit. "
-      + "AMC's receiver reads JSON only, so there is nothing to print for Codex yet. To watch Codex, run: amc connect hooks install --provider codex --mode observe";
+    return "Codex's telemetry is set in ~/.codex/config.toml, which AMC does not edit, so there is nothing to print for Codex. "
+      + "Observe hooks are the supported way to record a Codex session: amc connect hooks install --provider codex --mode observe";
   }
   return null;
 }
@@ -54,13 +54,16 @@ export function otlpConnectEnvLines(input: { workspace: string; agentId: string;
   const base = studioBase(input.workspace);
   const header = `x-amc-lease=${token}`;
   if (input.runtime === "gemini-cli") {
-    return ["# Gemini CLI's page does not say whether its http exporter sends JSON; if AMC answers 415, it sent protobuf, which AMC does not read yet.",
+    return ["# Gemini CLI's page does not say whether its http exporter sends JSON; if AMC answers 415, it sent protobuf, and AMC reads logs and metrics as JSON only (traces may be protobuf).",
       "export GEMINI_TELEMETRY_ENABLED=true", "export GEMINI_TELEMETRY_TARGET=local", "export GEMINI_TELEMETRY_OTLP_PROTOCOL=http",
       `export GEMINI_TELEMETRY_OTLP_ENDPOINT=${base}`, `export GEMINI_TELEMETRY_OTLP_HEADERS='${header}'`];
   }
-  const otel = ["export OTEL_METRICS_EXPORTER=otlp", "export OTEL_LOGS_EXPORTER=otlp", "export OTEL_EXPORTER_OTLP_PROTOCOL=http/json",
-    `export OTEL_EXPORTER_OTLP_ENDPOINT=${base}`, `export OTEL_EXPORTER_OTLP_HEADERS='${header}'`];
-  return input.runtime === "claude-code"
-    ? ["# Claude Code leaves prompt text out of its telemetry by default; AMC stores digests only either way.", "export CLAUDE_CODE_ENABLE_TELEMETRY=1", ...otel]
-    : ["export OTEL_TRACES_EXPORTER=otlp", ...otel];
+  const target = [`export OTEL_EXPORTER_OTLP_ENDPOINT=${base}`, `export OTEL_EXPORTER_OTLP_HEADERS='${header}'`];
+  if (input.runtime === "claude-code") {
+    return ["# Claude Code leaves prompt text out of its telemetry by default; AMC stores digests only either way.", "export CLAUDE_CODE_ENABLE_TELEMETRY=1",
+      "export OTEL_METRICS_EXPORTER=otlp", "export OTEL_LOGS_EXPORTER=otlp", "export OTEL_EXPORTER_OTLP_PROTOCOL=http/json", ...target];
+  }
+  // AMC reads protobuf for traces only; logs and metrics need an exporter that sends JSON.
+  return ["export OTEL_TRACES_EXPORTER=otlp", "export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "export OTEL_METRICS_EXPORTER=none", "export OTEL_LOGS_EXPORTER=none", ...target,
+    "# An exporter that can send JSON may also send logs and metrics to AMC: set OTEL_EXPORTER_OTLP_PROTOCOL=http/json, OTEL_LOGS_EXPORTER=otlp and OTEL_METRICS_EXPORTER=otlp."];
 }

@@ -1,24 +1,7 @@
-# AMC for CrewAI Users
+# Connect CrewAI to AMC
 
-You already use CrewAI. AMC wraps it — zero code changes.
+[Set up a fresh workspace](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md). Use a small fictional task and choose the guide for the program you have.
 
-## Get started
+- [Launcher and evidence](crewai.md)
 
-```bash
-amc adapters run --agent my-crew --adapter crewai-cli -- python crew.py
-amc
-amc fix
-```
-
-## What you get
-- Execution evidence from real CrewAI runs
-- Multi-agent trust scoring (Fleet workflows)
-- Adversarial assurance packs
-- CI gates for trust thresholds
-
-## Adapter docs
-- `docs/adapters/crewai.md`
-
-## Next steps
-- `docs/START_HERE.md`
-- `docs/AFTER_FIRST_SCORE.md`
+Open **Records** to see which requests reached AMC. A program can also act outside the gateway. See [version and control limits](../ADAPTER_COMPATIBILITY.md) before you rely on a record.

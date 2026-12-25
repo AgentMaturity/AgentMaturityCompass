@@ -25,7 +25,7 @@ async function cr2(ctx) {
     { node: placed, readyMs: back.ms }));
   const after = ledgerSnapshot(ctx);
   criteria.push(criterion("chain intact across the drain", isPrefix(before, after) && after.linked && after.integrity === "ok"));
-  const turn = governedTurn(ctx);
+  const turn = await governedTurn(ctx);
   criteria.push(criterion("governed turn passes after the drain", turn.ok, turn));
   return verdict(criteria, { podName: fullname(ctx) });
 }

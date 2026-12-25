@@ -21,23 +21,26 @@
     #cmd-search:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgba(74,239,121,0.1); }
     .highlight-match { background: var(--orange-pale); border-radius: 2px; }
   </style>
+<!-- site-head -->
+<link rel="icon" href="../look/needle.svg" type="image/svg+xml">
+<script src="../look/theme.js"></script>
+<link rel="stylesheet" href="../look/tokens.css">
+<link rel="stylesheet" href="../look/base.css">
+<link rel="stylesheet" href="../look/outside.css">
+<link rel="stylesheet" href="../look/site.css">
+<script defer src="../look/site.js"></script>
+<link rel="stylesheet" href="../look/reading.css">
+<!-- /site-head -->
 </head>
-<body>
+<body class="o-world reading">
 <a href="#main-content" class="skip-link">Skip to content</a>
+<header class="o-top"><a class="o-home" href="../" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="../index.html#o-how">How it works</a><a href="../verify.html">Check a file</a><a href="../docs/">Docs</a><a href="../open.html">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="../index.html#o-how">How it works</a><a href="../verify.html">Check a file</a><a href="../docs/">Docs</a><a href="../open.html">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="../get.html">Get AMC</a></div></header>
 
-<div class="topbar">
-  <button class="menu-btn" onclick="document.getElementById('sidebar').classList.toggle('open')">☰</button>
-  <a href="./" class="topbar-logo">amc<span class="brand-cursor">_</span> docs</a>
-  <span class="topbar-tagline">Evidence over claims.</span>
-  <nav class="topbar-nav">
-    <a href="getting-started.html">Getting Started</a>
-    <a href="cli.html" class="active">CLI Reference</a>
-    <a href="adapters.html">Adapters</a>
-    <a href="compliance.html">Compliance</a>
-    <a href="methodology.html">Methodology</a>
-    <a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank">GitHub ↗</a>
-  </nav>
-</div>
+
 
 <div class="layout">
   <nav class="sidebar" id="sidebar">
@@ -94,7 +97,7 @@
 
       <div class="callout callout-green">
         <strong>By the numbers</strong>
-        The AMC CLI currently registers 1,514 command paths. Every command supports <code>--help</code> for inline documentation.
+        The AMC CLI currently registers 1,635 command paths. Every command supports <code>--help</code> for inline documentation.
       </div>
 
       <!-- Common workflow commands -->
@@ -112,7 +115,7 @@
           <tr><td><code>amc up</code></td><td>Start Studio (gateway + dashboard)</td><td><code>amc up</code></td></tr>
           <tr><td><code>amc status</code></td><td>Show Studio and vault status</td><td><code>amc status</code></td></tr>
           <tr><td><code>amc evidence collect</code></td><td>Interactive evidence collection wizard</td><td><code>amc evidence collect</code></td></tr>
-          <tr><td><code>amc wrap</code></td><td>Wrap any agent CLI for evidence capture</td><td><code>amc wrap claude -- claude "hello"</code></td></tr>
+          <tr><td><code>amc wrap</code></td><td>Record a local command (legacy)</td><td><code>amc wrap any -- node agent.js</code></td></tr>
           <tr><td><code>amc adapters run</code></td><td>Run adapter with lease + gateway routing</td><td><code>amc adapters run --agent my-agent --adapter claude-cli -- claude</code></td></tr>
           <tr><td><code>amc adapters capabilities</code></td><td>Issue a signed declared/effective capability receipt</td><td><code>amc adapters capabilities --agent my-agent --adapter claude-cli --json</code></td></tr>
           <tr><td><code>amc policy controls</code></td><td>Inspect verified Scope, When, Then, and Status across existing signed controls</td><td><code>amc policy controls --json</code></td></tr>
@@ -160,7 +163,7 @@
             <tr><td><code>amc doctor [--strict]</code></td><td>Check install or workspace readiness; <code>--strict</code> requires an initialized healthy workspace</td></tr>
             <tr><td><code>amc doctor-fix</code></td><td>Auto-repair common setup issues</td></tr>
             <tr><td><code>amc quickstart</code></td><td>One-command setup wizard (legacy)</td></tr>
-            <tr><td><code>amc fix-signatures</code></td><td>Verify and re-sign gateway/fleet/agent configs</td></tr>
+            <tr><td><code>amc fix-signatures</code></td><td>Check the signatures of the settings that changed, and sign them as they stand</td></tr>
           </tbody>
         </table>
       </div>
@@ -230,7 +233,7 @@
         <table>
           <thead><tr><th>Command</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td><code>amc wrap &lt;name&gt; -- &lt;args&gt;</code></td><td>Wrap and capture evidence (claude, gemini, openclaw, any)</td></tr>
+            <tr><td><code>amc wrap &lt;runtime&gt; -- &lt;args&gt;</code></td><td>Wrap and capture evidence (claude, gemini, openclaw, any)</td></tr>
             <tr><td><code>amc supervise --route &lt;r&gt; -- &lt;cmd&gt;</code></td><td>Supervise with gateway routing</td></tr>
             <tr><td><code>amc sandbox run --agent &lt;id&gt; -- &lt;cmd&gt;</code></td><td>Run in a Docker sandbox</td></tr>
             <tr><td><code>amc monitor --stdin --runtime &lt;n&gt;</code></td><td>Record stdin stream as evidence</td></tr>
@@ -628,7 +631,7 @@
             <tr><td><code>amc release pack|verify|sbom</code></td><td>Release engineering</td></tr>
             <tr><td><code>amc host init|bootstrap</code></td><td>Multi-workspace host mode</td></tr>
             <tr><td><code>amc identity init</code></td><td>Enterprise identity config</td></tr>
-            <tr><td><code>amc sso configure oidc|saml</code></td><td>Discoverable SSO provider setup</td></tr>
+            <tr><td><code>amc sso configure oidc|saml</code></td><td>Choose OIDC for standards-based sign-in. The saml option reads only AMC&#39;s signed JSON and does not support SAML 2.0.</td></tr>
             <tr><td><code>amc scim init</code></td><td>Enable SCIM provisioning and optionally create first token</td></tr>
             <tr><td><code>amc org init|score|report</code></td><td>Org graph and scorecards</td></tr>
             <tr><td><code>amc bench init|registry publish</code></td><td>Benchmarking registry</td></tr>
@@ -695,7 +698,7 @@
           <span>← <a href="getting-started.html">Getting Started</a></span>
         <span>Next: <a href="adapters.html">Adapter Guides →</a></span>
         </nav>
-      
+
     </div>
   </main>
 </div>
@@ -748,5 +751,8 @@ document.querySelectorAll('.sidebar a[href^="#"]').forEach(a => {
   });
 });
 </script>
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="../index.html#o-how">How it works</a><a href="../verify.html">Check a file</a><a href="../docs/">Docs</a><a href="../open.html">Source code</a><a href="../open.html#o-safety">Report a security problem</a><a href="../accessibility.html">Accessibility</a><a href="../playground.html">Playground</a><a href="../demo.html">Terminal demo</a><a href="../a4.html">Build an agent</a><a href="../methodology.html">Methodology</a><a href="../executive.html">Executive overview</a><a href="../compliance.html">Frameworks</a><a href="../compare.html">Compare</a><a href="../api.html">API</a><a href="../changelog.html">Release notes</a><a href="../blog/">Blog</a><a href="../blog.html">Blog archive</a><a href="../vs-promptfoo.html">AMC and Promptfoo</a><a href="../spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
 </body>
 </html>

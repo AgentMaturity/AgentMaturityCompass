@@ -13,8 +13,8 @@ test.describe("AMC Playground brand shell", () => {
 
   test("renders the canonical browser lab and preserves the three workflows", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await expect(page.locator(".playground-wordmark")).toHaveText(/amc_playground/);
-    await expect(page.locator(".playground-tagline")).toHaveText("Evidence over claims.");
+    await expect(page.locator(".o-home .word")).toHaveAttribute("aria-label", "AMC");
+    await expect(page.locator(".o-foot .small")).toContainText("Evidence over claims.");
     await expect(page.locator(".question")).toHaveCount(15);
 
     await page.getByRole("tab", { name: "Scenario Lab" }).click();
@@ -48,19 +48,14 @@ test.describe("AMC Playground brand shell", () => {
   });
 
   test("persists an accessible canonical light theme", async ({ page }) => {
-    const toggle = page.locator("#themeToggle");
-    await expect(toggle).toHaveAttribute("aria-label", "Switch to light theme");
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
-
-    await toggle.click();
+    const toggle = page.getByRole("combobox", { name: "Appearance" });
+    await expect(toggle).toHaveValue("auto");
+    await toggle.selectOption("light");
     await expect(page.locator("body")).toHaveClass(/clean-theme/);
-    await expect(toggle).toHaveAttribute("aria-label", "Switch to dark theme");
-    await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(() => page.evaluate(() => localStorage.getItem("amc-theme"))).toBe("clean");
-
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("amc-theme"))).toBe("light");
     await page.reload();
     await expect(page.locator("body")).toHaveClass(/clean-theme/);
-    await expect(page.locator("#themeToggle")).toHaveAttribute("aria-label", "Switch to dark theme");
+    await expect(toggle).toHaveValue("light");
   });
 
   test("the skip link lands on the lab itself", async ({ page }) => {
@@ -97,7 +92,7 @@ test.describe("AMC Playground brand shell", () => {
   test("is accessible and bounded at 390px in both themes", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const theme of ["dark", "light"] as const) {
-      if (theme === "light") await page.locator("#themeToggle").click();
+      await page.locator("#o-theme").selectOption(theme);
 
       const layout = await page.evaluate(() => ({
         viewportWidth: innerWidth,

@@ -68,7 +68,7 @@ const liveRouterSessions = (workspace: string, now: number): SessionRecord[] | n
   routerSessions(workspace)?.filter((record) => !record.revoked && record.expiresTs > now) ?? null;
 
 /** A LOCAL_USER or WORKSPACE_ROUTER principal resolved from live records, or the reason it cannot be. */
-function livePrincipal(workspace: string, authSource: A4Principal["authSource"], userId: string, admission: A4Principal["admission"],
+export function livePrincipal(workspace: string, authSource: A4Principal["authSource"], userId: string, admission: A4Principal["admission"],
   now: number): A4Principal | A4Refusal {
   if (authSource === "WORKSPACE_ROUTER") {
     const sessions = liveRouterSessions(workspace, now);
@@ -166,17 +166,18 @@ export function assertMember(members: readonly A4Member[], principal: Pick<A4Pri
 }
 
 /**
- * Who can be added: ACTIVE users.yaml users plus live tracked host sessions, keyed by principal key. `limited` in host
+ * Who can be added: ACTIVE users.yaml users (with their workspace roles, so an owner is offered the ones who may decide)
+ * plus live tracked host sessions, keyed by principal key. `limited` in host
  * mode, or when users.yaml or the session records cannot be read: an unreadable source is not an empty one.
  */
 export function memberCandidates(workspace: string, hostMode: boolean, now = Date.now()): {
-  candidates: Array<{ principalKey: string; authSource: A4Principal["authSource"]; userId: string; username: string }>; limited: boolean;
+  candidates: Array<{ principalKey: string; authSource: A4Principal["authSource"]; userId: string; username: string; workspaceRoles?: UserRole[] }>; limited: boolean;
 } {
-  let local: Array<{ principalKey: string; authSource: A4Principal["authSource"]; userId: string; username: string }> = [];
+  let local: Array<{ principalKey: string; authSource: A4Principal["authSource"]; userId: string; username: string; workspaceRoles?: UserRole[] }> = [];
   let localUnreadable = false;
   try {
     local = listUsers(workspace).filter((user) => user.status === "ACTIVE")
-      .map((user) => ({ principalKey: `LOCAL_USER:${user.userId}`, authSource: "LOCAL_USER" as const, userId: user.userId, username: user.username }));
+      .map((user) => ({ principalKey: `LOCAL_USER:${user.userId}`, authSource: "LOCAL_USER" as const, userId: user.userId, username: user.username, workspaceRoles: user.roles }));
   } catch {
     localUnreadable = true;
   }
@@ -190,7 +191,12 @@ export function memberCandidates(workspace: string, hostMode: boolean, now = Dat
  * Distinct live host principals and the ACTIVE local user ids, the inputs `deriveSelfApprovalAllowed` reads, and those
  * holding the workspace role OWNER (implicit project owners, as assertMember admits them); null when unreadable.
  */
-export function principalPopulation(workspace: string, now = Date.now()): { activeLocal: string[] | null; localOwners: string[] | null; hostPrincipals: number | null } {
+export function principalPopulation(workspace: string, now = Date.now()): {
+  activeLocal: string[] | null;
+  localOwners: string[] | null;
+  localRoles: ReadonlyMap<string, readonly UserRole[]> | null;
+  hostPrincipals: number | null;
+} {
   let active: ReturnType<typeof listUsers> | null;
   try {
     active = listUsers(workspace).filter((user) => user.status === "ACTIVE");
@@ -199,6 +205,7 @@ export function principalPopulation(workspace: string, now = Date.now()): { acti
   }
   const sessions = liveRouterSessions(workspace, now);
   return { activeLocal: active?.map((user) => user.userId) ?? null, localOwners: active?.filter((user) => user.roles.includes("OWNER")).map((user) => user.userId) ?? null,
+    localRoles: active === null ? null : new Map(active.map((user) => [`LOCAL_USER:${user.userId}`, user.roles])),
     hostPrincipals: sessions === null ? null : new Set(sessions.map((record) => record.userId)).size };
 }
 

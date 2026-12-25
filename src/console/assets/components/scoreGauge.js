@@ -21,11 +21,15 @@ export function renderScoreGauge(params) {
   const label = params?.label || "Risk Assurance Score";
   const score = params?.score;
   const status = String(params?.status || "UNKNOWN").toUpperCase();
+  if (status === "INSUFFICIENT_EVIDENCE") {
+    return `<div class="card status-warn"><strong>${escapeHtml(label)}</strong>
+      <p>Not evaluated. This run did not collect enough evidence for a score.</p></div>`;
+  }
   if (score === null || score === undefined || !Number.isFinite(Number(score))) {
     return `
-      <div class="card status-warn">
+      <div class="card empty-state">
         <div><strong>${escapeHtml(label)}</strong></div>
-        <div class="muted">${plainCodeHtml(status)} (numeric score unavailable)</div>
+        <div class="muted">${status === "UNKNOWN" ? "Not measured yet" : plainCodeHtml(status)}</div>
       </div>
     `;
   }

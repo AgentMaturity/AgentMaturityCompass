@@ -1,3 +1,4 @@
+import { CATALOG_AS_OF } from "../../assessmentDate.js";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
@@ -17,7 +18,7 @@ describe("Mobility experimental catalog overlay (P3-17)", () => {
     const catalog = loadCatalog();
     expect(validateCatalog(catalog).errors).toEqual([]);
     const pack = catalog.packs.get("overlay.mobility")?.manifest;
-    expect(pack).toMatchObject({ support: "experimental", version: "0.1.0", layer: 1 });
+    expect(pack).toMatchObject({ support: "experimental", version: "0.1.1", layer: 1 });
     expect(pack?.controls.slice().sort()).toEqual(ids);
     for (const id of ids) {
       const control = catalog.controls.get(id);
@@ -92,7 +93,7 @@ describe("Mobility experimental catalog overlay (P3-17)", () => {
       const profile = parseDeploymentProfile(JSON.parse(read(path)));
       expect(profile.primaryStation).toMatchObject({ value: "mobility", provenance: "asserted", reviewedBy: null });
       expect(profile.riskClass).toMatchObject({ value: null, reviewedBy: null });
-      const plan = compilePlan({ catalog, profile, asOf: "2026-10-19T00:00:00Z" });
+      const plan = compilePlan({ catalog, profile, asOf: CATALOG_AS_OF });
       expect(plan.requirements.some((row) => row.controlId.startsWith("L1-MOB-") && row.applicability === "applicable")).toBe(true);
       if (name === "fleet-software") {
         expect(profile.stations.value?.slice().sort()).toEqual(["mobility", "technology"]);

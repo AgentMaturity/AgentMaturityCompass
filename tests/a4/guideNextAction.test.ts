@@ -15,7 +15,7 @@ import { deploymentPlan } from "../../src/a4/a4Deploy.js";
 import { proposeNextAction, readinessHeadline } from "../../src/a4/a4Readiness.js";
 import { defaultApprovalPolicy, initApprovalPolicy } from "../../src/approvals/approvalPolicyEngine.js";
 import { registerNativeApprovalLoginCommands } from "../../src/approvals/nativeApprovalLoginCli.js";
-import { addUser, revokeUser } from "../../src/auth/authApi.js";
+import { addUser, revokeUser, setUserRoles } from "../../src/auth/authApi.js";
 import { registerA4Commands } from "../../src/cli-a4-commands.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
 import { A4Project, a4Workspace, aspireAnswers, refusal, routerSession, type Who } from "./a4Harness.js";
@@ -194,7 +194,7 @@ describe("A-4: who may decide; the members hint", () => {
     expect(login).toEqual(expect.arrayContaining(["--username", "--token-file"]));
     const ws = oneOwner();
     const p = await A4Project.create(ws.workspace, ws.owner);
-    const docLines = (needle: string) => ["README.md", "docs/A4_FORGE.md"]
+    const docLines = (needle: string) => ["docs/COMMANDS_BY_JOB.md", "docs/A4_FORGE.md"]
       .flatMap((file) => readFileSync(file, "utf8").split("\n").filter((line) => line.includes(needle)));
     const memberLines = [itemOf(await readiness(p, ws.owner), "members.candidates").nextAction!.command!, ...docLines("amc a4 members ")];
     const loginLines = docLines("amc approvals login --");
@@ -212,6 +212,22 @@ describe("A-5: a gate whose quorum cannot be reached says so, and never refuses"
     policy.approvalPolicy.actionClasses.WRITE_LOW = { ...writeLow, requiredApprovals: 2, requireDistinctUsers: true };
     initApprovalPolicy(workspace, policy);
   }
+
+  test("a regulated membership shortfall keeps its hold and counts only eligible local reviewers", async () => {
+    const { workspace, owner, alice } = a4Workspace();
+    twoApprovalsForWriteLow(workspace);
+    const p = await A4Project.create(workspace, owner);
+    await p.addMember(owner, alice);
+    await p.proposeAspire(aspireAnswers({ riskTier: "high", governance: "regulated" }));
+    await p.ok(owner, "/acknowledge", { stage: "aspire", itemId: "sod.self_provisioned", reason: "Local reviewers on fictional data" });
+    await p.openGate(owner);
+    const shortfall = async () => itemOf(await readiness(p, owner), "sod");
+    expect((await shortfall()).reasonCodes).toContain("ELIGIBLE:1");
+    setUserRoles({ workspace, username: "alice", roles: ["OPERATOR"] });
+    expect(await shortfall()).toMatchObject({ status: "WAITING", reasonCodes: ["SOD_VIOLATION", "ELIGIBLE:0", "REQUIRED:2"] });
+    revokeUser({ workspace, username: "alice" });
+    expect((await shortfall()).reasonCodes).toContain("ELIGIBLE:0");
+  });
 
   test("a non-member workspace OWNER decides as an implicit owner: no warning, and the met quorum completes", async () => {
     const ws = a4Workspace();
@@ -269,6 +285,23 @@ describe("A-5: a gate whose quorum cannot be reached says so, and never refuses"
     expect((await p.gate(ws.owner, gate.gateId)).status).toBe("QUORUM_MET");
     expect(itemOf(await readiness(p, ws.owner), "sod")).toMatchObject({ status: "READY" });
     expect((await p.post(ws.owner, "/stages/aspire/complete", { gateId: gate.gateId })).status).toBe(200);
+  });
+
+  test("an earlier host approval never lets local counts stand in for unknown host reviewers", async () => {
+    const ws = oneOwner();
+    twoApprovalsForWriteLow(ws.workspace);
+    const hosted = routerSession(ws.workspace, "router-dave", "dave", ["OWNER"]);
+    const p = await A4Project.create(ws.workspace, ws.owner);
+    await p.proposeAspire();
+    const gate = await p.openGate(ws.owner);
+    expect((await p.decide(hosted, gate)).status).toBe(201);
+    try {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() + 3_601_000);
+      const report = await readiness(p, ws.owner);
+      expect(itemOf(report, "gate.direction").reasonCodes).toContain("GATE_PENDING");
+      expect(itemOf(report, "sod").reasonCodes).not.toContain("QUORUM_UNREACHABLE");
+    } finally { vi.useRealTimers(); }
   });
 
   test("a live host session may be a host OWNER readiness cannot see the roles of, so no warning is given", async () => {

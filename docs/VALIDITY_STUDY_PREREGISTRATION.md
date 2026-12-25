@@ -6,6 +6,10 @@
 **Validator & Admission Guard:** [`src/score/validityPreregistration.ts`](../src/score/validityPreregistration.ts)
 **Snapshot re-pin (2026-12-10, before sign-off):** this protocol was authored on 2026-12-01 against `2026.11.16-r227`. Section 1 now pins `2026.12.04-r229`, the live methodology when the protocol was merged, because the validator admits only the live methodology. `2026.12.01-r228` gave `AMC-5.29` evaluated `L3`, `L4` and `L5` gates; `2026.12.04-r229` renamed trace-evaluation identifiers and kept thresholds and formulas. The canonical digest changed with the pin. No sign-off existed and no outcome had been observed.
 
+**December 14, 2026 update before sign-off.** The local r230 snapshot now includes the ledger writer signature requirement above L1, same-run penalties, selection of the newest measured assurance result, and limits on excluded questions. The hash update does not constitute study approval or a result.
+
+**Snapshot re-pin (2026-12-13, before sign-off):** Section 1 now pins `2026.12.13-r230`, again because the validator admits only the live methodology. `2026.12.13-r230` counts level evidence above `L1` only for the agent it was recorded for, outside the workspace system session; thresholds, formulas and the level ceiling are unchanged. The manifest hash and the canonical digest changed with the pin. No sign-off existed and no outcome had been observed.
+
 > **Status: PREREGISTERED — AWAITING INDEPENDENT STATISTICIAN SIGN-OFF AND RECRUITMENT.**
 > No empirical validity study has been executed under this protocol. Independent statistician sign-off (`statisticianSignOff.status: "pending"`), independent rater recruitment (`P2-21`), and enterprise cohort recruitment (`P3-18`) are open human-gated actions. Gap `G11` remains **open** in [`docs/program/gaps.json`](program/gaps.json) until independent sign-off and empirical execution receipts (V2 and V3) are completed.
 
@@ -18,9 +22,9 @@ Every study executed under this preregistration binds to an exact, immutable sco
 | Field | Pinned Value |
 |---|---|
 | Methodology ID | `amc-public-scoring-methodology` |
-| Methodology Version | `2026.12.04-r229` |
-| Release Date | `2026-12-04` |
-| Manifest SHA-256 | `6574b0548acd12b8cee5a15599064b192ba166623a2712f3329e30c9ff090179` |
+| Methodology Version | `2026.12.13-r230` |
+| Release Date | `2026-12-13` |
+| Manifest SHA-256 | `ae02532e920668fa4ebef52346c11ad9eaea9ec91b02b3e055b635d664e68a31` |
 | Versioning Assurance SHA-256 | `a3f1538965ccd92421a14d5c0924a1499ced4eb7ed651eb4b74b4b8d7b8eabc7` |
 | Default Question Set | `amc-legacy-240-v1` (244 default diagnostic questions) |
 | Lifecycle Expansion Set | `amc-lifecycle-2026-v1` (264 questions: 244 default + 20 lifecycle expansion) |
@@ -28,7 +32,7 @@ Every study executed under this preregistration binds to an exact, immutable sco
 ### Scope and Naming Dispositions
 - **`amc-legacy-240-v1` (G5-04):** The identifier `amc-legacy-240-v1` is preserved as a stable reference token for backward hash verification while the compiled default question bank holds **244** diagnostic questions. Public prose must state `244 default diagnostic questions`, never `240`.
 - **Lifecycle Expansion (G5-06):** The optional lifecycle set expands the 244-question default bank by 20 questions to **264** total questions.
-- **Evaluable Level Ceiling (r228/r229):** Under cumulative level gates (`docs/SCORING_METHODOLOGY.md`), self-reported and attested inputs cap at `L1`; only 4 of 244 default questions have `L2` emitter maps; 1 of 244 (`AMC-5.29`) has evaluated `L3`, `L4` and `L5` gates; no other question is evaluated above `L2`. Any change to the rubric, emitter registry, or level ceiling before study lock requires a prospective protocol amendment and new canonical digest.
+- **Evaluable Level Ceiling (r228 to r230):** Under cumulative level gates (`docs/SCORING_METHODOLOGY.md`), self-reported and attested inputs cap at `L1`; only 4 of 244 default questions have `L2` emitter maps; 1 of 244 (`AMC-5.29`) has evaluated `L3`, `L4` and `L5` gates; no other question is evaluated above `L2`. Any change to the rubric, emitter registry, or level ceiling before study lock requires a prospective protocol amendment and new canonical digest.
 - **Cross-Gap Dependencies:**
   - `G5`: Final confirmation of score semantics and level-ceiling scope before locking cohort scoring.
   - `G9`: Reviewed regulatory citations before claiming regulatory-aligned construct validity.
@@ -76,7 +80,7 @@ Every study executed under this preregistration binds to an exact, immutable sco
 - **Observation Windows:** `T+90`, `T+180`, and `T+365` days post-`T0` baseline.
 
 ### Matched Baseline & Confounders
-- Every cohort participant receives a pinned `T0` assessment under `2026.12.04-r229`.
+- Every cohort participant receives a pinned `T0` assessment under `2026.12.13-r230`.
 - Higher-maturity and lower-maturity baseline strata are matched prior to outcome observation on: industry sector, agent autonomy tier, organization/team size, and baseline production request volume.
 - **Preregistered Confounders:** team size, industry sector / regulatory regime, agent complexity and autonomy tier, production request volume and exposure hours, underlying model provider/version changes during the window, and concurrent security/observability tooling changes.
 

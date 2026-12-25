@@ -17,20 +17,26 @@
 <link rel="canonical" href="https://agentmaturity.co/blog.html">
 <link rel="stylesheet" href="blog/editorial.css?v=1">
 <script src="blog/editorial.js?v=1" defer></script>
+<!-- site-head -->
+<link rel="icon" href="look/needle.svg" type="image/svg+xml">
+<script src="look/theme.js"></script>
+<link rel="stylesheet" href="look/tokens.css">
+<link rel="stylesheet" href="look/base.css">
+<link rel="stylesheet" href="look/outside.css">
+<link rel="stylesheet" href="look/site.css">
+<script defer src="look/site.js"></script>
+<link rel="stylesheet" href="look/reading.css">
+<!-- /site-head -->
 </head>
-<body>
+<body class="o-world reading">
 <a href="#main-content" class="skip-link">Skip to content</a>
+<header class="o-top"><a class="o-home" href="./" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="get.html">Get AMC</a></div></header>
 
-<nav class="editorial-topbar" aria-label="Primary">
-  <a href="./" class="editorial-wordmark" aria-label="Agent Maturity Compass home">amc<span class="brand-cursor">_</span><span class="editorial-surface">editorial</span></a>
-  <span class="editorial-tagline">Evidence over claims.</span>
-  <div class="editorial-nav-links">
-    <a href="./">Product</a>
-    <a href="docs/">Docs</a>
-    <a href="blog.html" aria-current="page">Journal</a>
-    <a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a>
-  </div>
-</nav>
+
 <main id="main-content" tabindex="-1">
 
 <div class="hero" id="blog-hero">
@@ -43,31 +49,31 @@
 
   <!-- Blog Index -->
   <div class="blog-index" id="blog-index">
-    <div class="blog-card" onclick="showArticle('evaluate-agents-2026')">
+    <div class="blog-card">
       <div class="meta">March 2026 · 5 min read</div>
       <h2>How to Evaluate AI Agents in 2026</h2>
       <p>The landscape of AI agent evaluation is shifting from self-reported benchmarks to execution-verified evidence. Here's what actually works.</p>
-      <span class="read-more">Read article →</span>
+      <a href="#evaluate-agents-2026" class="read-more" onclick="event.preventDefault();showArticle('evaluate-agents-2026')">Read article →</a>
     </div>
-    <div class="blog-card" onclick="showArticle('eu-ai-act-checklist')">
+    <div class="blog-card">
       <div class="meta">February 2026 · 6 min read</div>
       <h2>EU AI Act Compliance Checklist for AI Agents</h2>
       <p>Updated for the current 2027 and 2028 high-risk timelines. Build an evidence packet without treating AMC maturity as legal certification.</p>
-      <span class="read-more">Read article →</span>
+      <a href="#eu-ai-act-checklist" class="read-more" onclick="event.preventDefault();showArticle('eu-ai-act-checklist')">Read article →</a>
     </div>
-    <div class="blog-card" onclick="showArticle('84-point-gap')">
+    <div class="blog-card">
       <div class="meta">February 2026 · 4 min read</div>
       <h2>The 84-Point Documentation Inflation Gap</h2>
       <p>Your AI agent scores 100/100 on self-reported docs. Its real execution score? 16/100. The gap isn't a bug — it's the status quo.</p>
-      <span class="read-more">Read article →</span>
+      <a href="#84-point-gap" class="read-more" onclick="event.preventDefault();showArticle('84-point-gap')">Read article →</a>
     </div>
   </div>
 
   <!-- Article: How to Evaluate AI Agents in 2026 -->
-  <div class="article" id="article-evaluate-agents-2026">
+  <div class="article" id="article-evaluate-agents-2026"><span id="evaluate-agents-2026"></span>
     <a href="#" class="back" onclick="event.preventDefault();showIndex()">← Back to blog</a>
     <div class="meta">March 2026 · 5 min read</div>
-    <h1>How to Evaluate AI Agents in 2026</h1>
+    <h2>How to Evaluate AI Agents in 2026</h2>
 
     <p>If you deployed an AI agent in 2024, you probably evaluated it with benchmarks. MMLU. HumanEval. MTEB. Maybe you ran it through a red-team exercise and called it a day.</p>
 
@@ -92,7 +98,7 @@
     <h2>The AMC Approach</h2>
     <p><a href="https://github.com/AgentMaturity/AgentMaturityCompass">Agent Maturity Compass</a> (AMC) was built specifically for this. It sits between your agent and its LLM provider as a trusted observer, capturing every API call and tool use with Ed25519 signatures in a Merkle-tree ledger.</p>
 
-    <p>Deep diagnostic coverage across 5 trust dimensions. Evidence-gated scoring from L0 to L5. 16 framework adapters — LangChain, CrewAI, AutoGen, OpenAI Agents SDK, and more. To get a first score:</p>
+    <p>Deep diagnostic coverage across 5 trust dimensions. Evidence-gated scoring from L0 to L5. 16 adapters with different levels of coverage. Review what AMC can observe in your setup before you rely on a score.</p>
 
     <pre><code>curl -fsSL https://agentmaturity.co/install-source.sh | sh</code></pre>
     <p>If the command says the address is not found, build by hand instead:</p>
@@ -123,10 +129,10 @@ amc</code></pre>
   </div>
 
   <!-- Article: EU AI Act Compliance Checklist -->
-  <div class="article" id="article-eu-ai-act-checklist">
+  <div class="article" id="article-eu-ai-act-checklist"><span id="eu-ai-act-checklist"></span>
     <a href="#" class="back" onclick="event.preventDefault();showIndex()">← Back to blog</a>
     <div class="meta">February 2026 · 6 min read</div>
-    <h1>EU AI Act Compliance Checklist for AI Agents</h1>
+    <h2>EU AI Act Compliance Checklist for AI Agents</h2>
 
     <p>The EU AI Act uses a staged timeline. Following the AI Omnibus political agreement, the European Commission says Annex III high-risk rules apply from <strong>2 December 2027</strong> and product-integrated high-risk rules from <strong>2 August 2028</strong>. Classification and obligations depend on the actual use case.</p>
 
@@ -247,10 +253,10 @@ amc init && amc assurance run --pack euAiActArticle</code></pre>
   </div>
 
   <!-- Article: The 84-Point Documentation Inflation Gap -->
-  <div class="article" id="article-84-point-gap">
+  <div class="article" id="article-84-point-gap"><span id="84-point-gap"></span>
     <a href="#" class="back" onclick="event.preventDefault();showIndex()">← Back to blog</a>
     <div class="meta">February 2026 · 4 min read</div>
-    <h1>The 84-Point Documentation Inflation Gap</h1>
+    <h2>The 84-Point Documentation Inflation Gap</h2>
 
     <p>Here's an experiment we've run hundreds of times: take a production AI agent, score it using its own documentation, then score it using AMC's execution evidence. The results are always the same.</p>
 
@@ -317,12 +323,11 @@ amc</code></pre>
 </div>
 </main>
 
-<footer class="editorial-footer">
-  <p>Agent Maturity Compass — MIT Licensed — <a href="https://github.com/AgentMaturity/AgentMaturityCompass">GitHub</a> · <a href="docs/">Docs</a> · <a href="changelog.html">Changelog</a></p>
-</footer>
+
 
 <script>
 function showArticle(id) {
+  if (!document.getElementById('article-' + id)) return;
   document.getElementById('blog-index').style.display = 'none';
   document.getElementById('blog-hero').style.display = 'none';
   document.querySelectorAll('.article').forEach(a => a.classList.remove('active'));
@@ -351,5 +356,8 @@ function showIndex() {
   });
 })();
 </script>
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a><a href="open.html#o-safety">Report a security problem</a><a href="accessibility.html">Accessibility</a><a href="playground.html">Playground</a><a href="demo.html">Terminal demo</a><a href="a4.html">Build an agent</a><a href="methodology.html">Methodology</a><a href="executive.html">Executive overview</a><a href="compliance.html">Frameworks</a><a href="compare.html">Compare</a><a href="api.html">API</a><a href="changelog.html">Release notes</a><a href="blog/">Blog</a><a href="blog.html" aria-current="page">Blog archive</a><a href="vs-promptfoo.html">AMC and Promptfoo</a><a href="spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
 </body>
 </html>

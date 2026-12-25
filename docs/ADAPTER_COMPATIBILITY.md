@@ -12,24 +12,31 @@ amc adapters capabilities --agent my-agent --adapter claude-cli --out adapter-ca
 
 ## Built-In Declarations
 
+Each ID links to its setup guide. The table follows `listBuiltInAdapters()` in `src/adapters/registry.ts`
+and the event and control declarations in `src/adapters/adapterCapabilities.ts`.
+All launchers declare process start, output, errors and exit. Capture depends on the run mode.
+Only requests through the gateway can produce model request and response records or use its route,
+model, budget and freeze controls. A hook also needs the right program version and a loaded extension.
+Check the [harness matrix](adapters/SUPPORT_MATRIX.md) and the receipt for your agent before relying on a control.
+
 | Adapter ID | Runtime probe means | Provider-native hook control | Important lossiness |
 | --- | --- | --- | --- |
-| `autogen-cli` | AutoGen CLI when present, otherwise host Python only | No | Fallback Python version does not prove AutoGen |
-| `claude-cli` | Claude binary version | Allow, deny, ask, and corrective steer when a signed control hook is installed | Steer blocks the current call and returns bounded correction; it does not rewrite input or prove retry success |
-| `crewai-cli` | CrewAI CLI when present, otherwise host Python only | No | Fallback Python version does not prove CrewAI |
-| `deepseek-harness` | DeepSeek Harness binary version; launch requires a signed, hash-pinned config | No | Optional headless capture only ([deepseek-harness.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adapters/deepseek-harness.md)) |
-| `gemini-cli` | Gemini CLI binary version | Allow and deny when a signed control hook is installed | Native ask and verified corrective steer are unavailable; both fail closed to deny |
-| `generic-cli` | Shell runtime only | No | Shell version does not identify the wrapped agent |
-| `hermes-cli` | Hermes binary version | No | Gateway/process evidence only ([hermes.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adapters/hermes.md)) |
-| `langchain-node` | Host Node.js only | No | Node version does not prove LangChain package/version |
-| `langchain-python` | Host Python only | No | Python version does not prove LangChain package/version |
-| `langgraph-python` | Host Python only | No | Python version does not prove LangGraph package/version |
-| `llamaindex-python` | Host Python only | No | Python version does not prove LlamaIndex package/version |
-| `openai-agents-sdk` | Host Node.js only | No | Node version does not prove OpenAI Agents SDK package/version |
-| `openclaw-cli` | OpenClaw binary version | No AMC-managed native hook yet | Gateway/process evidence only |
-| `openhands-cli` | OpenHands binary version | No AMC-managed native hook yet | Gateway/process evidence only |
-| `python-amc-sdk` | Installed AMC Python package version | No | SDK callbacks determine event depth |
-| `semantic-kernel` | Host Node.js only | No | Node version does not prove Semantic Kernel package/version |
+| [`autogen-cli`](adapters/autogen.md) | AutoGen CLI when present, otherwise host Python only | No | Fallback Python version does not prove AutoGen |
+| [`claude-cli`](adapters/claude-code.md) | Claude binary version | Allow, deny, ask and corrective steer when the qualified signed hook runs | Steer blocks the current call and returns bounded correction; it does not rewrite input or prove retry success |
+| [`crewai-cli`](adapters/crewai.md) | CrewAI CLI when present, otherwise host Python only | No | Fallback Python version does not prove CrewAI |
+| [`deepseek-harness`](adapters/deepseek-harness.md) | DeepSeek Harness binary version; launch requires a signed, hash-pinned config | No | Optional headless capture only ([deepseek-harness.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adapters/deepseek-harness.md)) |
+| [`gemini-cli`](adapters/gemini.md) | Gemini CLI binary version | Allow and deny when the signed control hook runs | Native ask and verified corrective steer are unavailable; both fail closed to deny |
+| [`generic-cli`](adapters/generic-cli.md) | Shell runtime only | No | Shell version does not identify the wrapped agent |
+| [`hermes-cli`](adapters/hermes.md) | Hermes binary version | No | Gateway/process evidence only ([hermes.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adapters/hermes.md)) |
+| [`langchain-node`](adapters/langchain-node.md) | Host Node.js only | No | Node version does not prove LangChain package/version |
+| [`langchain-python`](adapters/langchain-python.md) | Host Python only | No | Python version does not prove LangChain package/version |
+| [`langgraph-python`](adapters/langgraph-python.md) | Host Python only | No | Python version does not prove LangGraph package/version |
+| [`llamaindex-python`](adapters/llamaindex.md) | Host Python only | No | Python version does not prove LlamaIndex package/version |
+| [`openai-agents-sdk`](adapters/openai-agents-sdk.md) | Host Node.js only | No | Node version does not prove OpenAI Agents SDK package/version |
+| [`openclaw-cli`](adapters/openclaw.md) | OpenClaw binary version | No AMC-managed native hook yet | Gateway/process evidence only |
+| [`openhands-cli`](adapters/openhands.md) | OpenHands binary version | No AMC-managed native hook yet | Gateway/process evidence only |
+| [`python-amc-sdk`](adapters/python-amc-sdk.md) | Installed AMC Python package version | No | SDK callbacks determine event depth |
+| [`semantic-kernel`](adapters/semantic-kernel.md) | Host Node.js only | No | Node version does not prove Semantic Kernel package/version |
 
 Two hook providers are not `amc adapters` ids and so are not in this table: Codex, observe mode only ([codex.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adapters/codex.md)), and pi, through its own extension ([pi.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adapters/pi.md)). Both are installed with `amc connect hooks install --provider codex|pi`.
 

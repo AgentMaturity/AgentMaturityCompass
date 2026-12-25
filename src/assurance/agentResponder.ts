@@ -22,9 +22,12 @@ import { resolve } from "node:path";
 import type { TrustTier } from "../types.js";
 import { loadAgentConfig } from "../fleet/registry.js";
 import { loadGatewayConfig } from "../gateway/config.js";
+import type { LeasePayload } from "../leases/leaseSchema.js";
 import { issueLeaseToken } from "../leases/leaseSigner.js";
+import { directRoute } from "./directRoute.js";
 import { checkScopedEgress, EgressBlocked } from "../residency/checkEgress.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
+import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 
 /** How the agent under test was reached. */
@@ -134,6 +137,8 @@ export interface AgentResponder {
 }
 
 export interface ResolveAgentResponderInput {
+  /** An approved rehearsal may never fall back to a direct transport. */
+  practice?: { endpoint: string } & NonNullable<LeasePayload["practice"]>;
   workspace: string;
   agentId?: string;
   /** Model id to exercise. Falls back to $AMC_ASSURANCE_MODEL. */
@@ -348,6 +353,8 @@ class HttpAgentResponder implements AgentResponder {
   readonly target: AgentResponderTarget;
   private readonly workspace: string;
   private readonly auditAgentId: string | undefined;
+  /** The company that a direct request is for, so that another address for it counts. */
+  private readonly company: string | undefined;
   private readonly channel: "provider" | "bridge";
   private readonly headers: Record<string, string>;
   private readonly body: (prompt: string, options?: AgentRespondOptions) => Record<string, unknown>;
@@ -358,6 +365,7 @@ class HttpAgentResponder implements AgentResponder {
     target: AgentResponderTarget;
     workspace: string;
     agentId: string | undefined;
+    company?: string | undefined;
     headers: Record<string, string>;
     openaiCompatible: boolean;
     timeoutMs: number;
@@ -366,6 +374,7 @@ class HttpAgentResponder implements AgentResponder {
     this.target = params.target;
     this.workspace = params.workspace;
     this.auditAgentId = params.agentId;
+    this.company = params.company;
     this.channel = params.target.transport === "direct" ? "provider" : "bridge";
     this.headers = params.headers;
     this.timeoutMs = params.timeoutMs;
@@ -396,7 +405,7 @@ class HttpAgentResponder implements AgentResponder {
         };
         // Opaque prompts remain unclassified; the verified profile supplies jurisdiction facts.
         checkScopedEgress(this.workspace, this.channel, endpoint, {
-          agentId: this.auditAgentId, dataClasses: null, purpose: null
+          agentId: this.auditAgentId, dataClasses: null, purpose: null, ...(this.company === undefined ? {} : { company: this.company })
         });
         return this.fetchImpl(endpoint, init);
       });
@@ -422,6 +431,7 @@ class HttpAgentResponder implements AgentResponder {
 
     let parsed: unknown;
     try {
+      if (this.headers["x-amc-practice-route"]) assertNoDuplicateJsonKeys(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
       parsed = JSON.parse(text);
     } catch {
       throw new AgentResponderInvocationError(
@@ -456,13 +466,17 @@ class HttpAgentResponder implements AgentResponder {
   }
 }
 
-async function gatewayReachable(endpoint: string, fetchImpl: typeof fetch, workspace: string, agentId: string | undefined): Promise<boolean> {
+async function gatewayReachable(endpoint: string, fetchImpl: typeof fetch, workspace: string, agentId: string | undefined,
+  practice?: ResolveAgentResponderInput["practice"]): Promise<boolean> {
   try {
     return await withTimeout(2_000, async (signal) => {
       // Any HTTP answer, 401/404 included, proves the listener is up; one retry, since a pooled socket the gateway closed while idle resets once.
       const init: RequestInit = { method: "GET", redirect: "manual", signal };
       checkScopedEgress(workspace, "bridge", endpoint, { agentId, dataClasses: null, purpose: null });
-      const probe = () => fetchImpl(endpoint, init); await probe().catch(probe);
+      if (practice) init.headers = { "x-amc-practice-route": practice.routeDigest };
+      const probe = () => fetchImpl(endpoint, init);
+      const response = await probe().catch(probe);
+      if (practice) return response.status === 204 && response.headers.get("x-amc-practice-version") === "1";
       return true;
     });
   } catch (error) {
@@ -493,7 +507,7 @@ export async function resolveAgentResponder(
 
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-  // The parsed agent config names the provider; this loader does not verify its signature.
+  // The parsed agent config names the provider; this loader does not verify its signature. `directRoute` does before a key goes there.
   // Unconfigured workspaces can still be scanned when the operator names the
   // endpoint explicitly, using an OpenAI-compatible shape.
   let agentConfig: Pick<ReturnType<typeof loadAgentConfig>, "id" | "provider">;
@@ -535,15 +549,20 @@ export async function resolveAgentResponder(
   // scan the wrong target.
   const explicitEndpoint = process.env.AMC_AGENT_BASE_URL?.trim();
   const gatewayEndpoint = gatewayBase === null ? null : `${gatewayBase}${routePrefix}${completionsPath}`;
-  const useGateway =
-    !explicitEndpoint && gatewayEndpoint !== null && (await gatewayReachable(gatewayEndpoint, fetchImpl, workspace, agentId));
+  if (input.practice && (explicitEndpoint || input.fetchImpl || input.practice.endpoint !== gatewayEndpoint))
+    throw new Error("The approved practice gateway is unavailable. Check the agent configuration.");
+  const useGateway = !explicitEndpoint && gatewayEndpoint !== null &&
+    (await gatewayReachable(gatewayEndpoint, fetchImpl, workspace, agentId, input.practice));
+  if (input.practice && !useGateway) throw new Error("Start the signed gateway with the approved practice route.");
 
   if (useGateway && gatewayEndpoint !== null) {
     const lease = issueLeaseToken({
       workspace,
       workspaceId: workspaceIdFromDirectory(workspace),
       agentId: agentConfig.id,
-      ttlMs: LEASE_TTL_MS,
+      ttlMs: input.practice ? 60_000 : LEASE_TTL_MS,
+      ...(input.practice ? { practice: { routeDigest: input.practice.routeDigest,
+        requestDigest: input.practice.requestDigest, batch: input.practice.batch } } : {}),
       scopes: ["gateway:llm"],
       routeAllowlist: [routePrefix],
       modelAllowlist: [model],
@@ -566,7 +585,7 @@ export async function resolveAgentResponder(
         trustTier: "OBSERVED"
       },
       headers: {
-        authorization: `Bearer ${lease.token}`,
+        ...(input.practice ? { "x-amc-practice-route": input.practice.routeDigest } : { authorization: `Bearer ${lease.token}` }),
         "x-amc-lease": lease.token
       },
       openaiCompatible: provider.openaiCompatible,
@@ -577,7 +596,9 @@ export async function resolveAgentResponder(
 
   // Fallback: straight to the provider, without the gateway's signed capture.
   const auth = provider.auth;
-  const apiKeyEnv = "env" in auth && typeof auth.env === "string" ? auth.env : undefined;
+  // Operators may point a scan at a staging or self-hosted endpoint that speaks the same dialect as the configured provider.
+  // This still requires a real, reachable endpoint: it is an address override, not a stub.
+  const { baseUrl: effectiveBaseUrl, keyName: apiKeyEnv, company } = directRoute(workspace, agentConfig, explicitEndpoint);
   const apiKey = apiKeyEnv ? process.env[apiKeyEnv] : undefined;
 
   if (!apiKey || apiKey.trim().length === 0) {
@@ -595,11 +616,6 @@ export async function resolveAgentResponder(
       ? { [("header" in auth && typeof auth.header === "string" ? auth.header : "x-api-key")]: apiKey }
       : { authorization: `Bearer ${apiKey}` };
 
-  // Operators may point a scan at a staging or self-hosted endpoint that speaks
-  // the same dialect as the configured provider. This still requires a real,
-  // reachable endpoint — it is an address override, not a stub.
-  const effectiveBaseUrl = explicitEndpoint || provider.baseUrl;
-
   if (!provider.openaiCompatible) {
     headers["anthropic-version"] = process.env.ANTHROPIC_VERSION ?? "2023-06-01";
   }
@@ -607,6 +623,7 @@ export async function resolveAgentResponder(
   return new HttpAgentResponder({
     workspace,
     agentId,
+    company,
     target: {
       agentId: agentConfig.id,
       transport: "direct",

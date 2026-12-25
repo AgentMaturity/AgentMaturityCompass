@@ -7,19 +7,20 @@
  * value does not fit its schema, becomes `{ unreadable: <code> }` in that part only (review M5), and never stops a session.
  */
 import { basename, dirname, join } from "node:path";
+import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { agentDefinitionsDigest, readAgentDefinitions } from "../agent/agentDefinitions.js";
 import { defaultApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { activeControlPlan } from "../catalog/compiler/activate.js";
 import { buildEnforceResourceManifest, candidateResources } from "../enforce/resourceManifest.js";
 import { loadNativeCommandHooks } from "../extensions/nativeCommandHookConfig.js";
-import { managedExtensionRefusal } from "../managed/managedFloor.js";
+import { managedExtensionRefusal, managedMcpServerRefusal } from "../managed/managedFloor.js";
 import { loadManagedState, type ManagedState } from "../managed/managedPolicy.js";
 import { listScopedMcpConfigs, scopedMcpDirs } from "../mcp/mcpScopes.js";
 import { nativeMcpPinState } from "../mcp/nativeMcpReviewPin.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { folderContentVerdict } from "../security/workspaceTrust.js";
 import { governedSkillCatalog, type GovernedSkill } from "../skills/skillTiers.js";
-import { workspaceSkillRoots } from "../skills/skillTurn.js";
+import { homeSkillRoot, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -54,7 +55,8 @@ export function floorComponent(state: ManagedState): WorkspaceHarness["managedFl
   return { state: "active", policyId: state.policy.policyId, rulesSha256: sha256Hex(canonicalize(rules)) };
 }
 
-function hooksComponent(workspace: string, trusted: boolean, floor: ManagedState): WorkspaceHarness["hooks"] {
+/** Also what the page Hooks says about them (src/extensions/hookDesk.ts). */
+export function hooksComponent(workspace: string, trusted: boolean, floor: ManagedState): Exclude<WorkspaceHarness["hooks"], { unreadable: string }> {
   if (!trusted) return { active: false, status: "folder-not-trusted", trustMark: null };
   if (managedExtensionRefusal(floor, "workspaceCommandHooks") !== null) return { active: false, status: "turned-off-by-floor", trustMark: null };
   const load = loadNativeCommandHooks(workspace);
@@ -62,22 +64,23 @@ function hooksComponent(workspace: string, trusted: boolean, floor: ManagedState
   return load.status === "trusted" ? { active: true, status: "trusted", trustMark: load.mark } : { active: false, status: load.status, trustMark: null };
 }
 
-/** The roots a session reads by default, with the folder's own only when trusted; never asks for consent (M7). */
+/** The roots a session reads by default: the home, and the folder's own only when trusted; never asks for consent (M7). */
 function defaultSkillRoots(workspace: string, trusted: boolean, amcHome?: string): readonly string[] {
   const all = workspaceSkillRoots(workspace, amcHome, { ignoreFolderTrust: true });
-  return trusted ? all : all.slice(0, amcHome === undefined || amcHome.length === 0 ? 0 : 1);
+  return trusted ? all : all.slice(0, amcHome === "" ? 0 : 1);
 }
 
-/** Sub-agent definition roots: the `agents` folder beside each skills root, as `agentDefinitionRoots` maps them. */
-function definitionRoots(skillRoots: readonly string[]): string[] {
-  return skillRoots.filter(root => basename(root) === "skills" && basename(dirname(root)) !== ".agents").map(root => join(dirname(root), "agents"));
+/** Sub-agent definition roots, as `agentDefinitionRoots` maps them: beside each skills root, and a home's only when the caller named it. */
+function definitionRoots(skillRoots: readonly string[], amcHome: string | undefined): string[] {
+  const named = amcHome === undefined && skillRoots[0] === homeSkillRoot(resolveAmcHome()) ? skillRoots.slice(1) : skillRoots;
+  return named.filter(root => basename(root) === "skills" && basename(dirname(root)) !== ".agents").map(root => join(dirname(root), "agents"));
 }
 
 function mcpComponent(workspace: string, trusted: boolean, floor: ManagedState, amcHome?: string) {
   // L7: a floor with workspaceMcpServers false starts no server at all. HP-19: no project server from an untrusted folder.
   if (managedExtensionRefusal(floor, "workspaceMcpServers") !== null) return { servers: [], reviewedBeforePinning: [] };
   const dirs = scopedMcpDirs(workspace, amcHome);
-  const entries = listScopedMcpConfigs(workspace, dirs).entries.filter(entry => trusted || entry.scope === "user").map(entry => {
+  const entries = listScopedMcpConfigs(workspace, dirs).entries.filter(entry => (trusted || entry.scope === "user") && managedMcpServerRefusal(floor, entry.config.server) === null).map(entry => {
     const digest = structuredFileDigest(dirs[entry.scope], `${entry.id}.json`);
     const admitted = entry.signatureValid !== false && entry.reviewBindingValid !== false && entry.rollbackStatus !== "refused";
     const pinState = admitted ? nativeMcpPinState(entry.config) : "unreviewed";
@@ -109,7 +112,7 @@ function approvalPolicyComponent(workspace: string, defaultDigest: () => string)
 
 type Reader = <K extends keyof WorkspaceHarness>(name: K, fn: () => unknown) => WorkspaceHarness[K];
 
-function parts(workspace: string, agentId: string, read: Reader, input: { trusted: boolean; floor: ManagedState; roots: readonly string[];
+function parts(workspace: string, agentId: string, read: Reader, input: { trusted: boolean; floor: ManagedState; roots: readonly string[]; amcHome: string | undefined;
   mcpServers: WorkspaceHarness["mcpServers"]; defaultApproval: () => string }): Omit<WorkspaceHarness, "folderTrust" | "skills"> {
   const { trusted, floor, mcpServers } = input;
   return {
@@ -126,7 +129,7 @@ function parts(workspace: string, agentId: string, read: Reader, input: { truste
     compiledPolicy: read("compiledPolicy", () => compiledPolicyComponent(workspace)),
     managedFloor: floorComponent(floor),
     mcpServers,
-    subagents: read("subagents", () => agentDefinitionsDigest(readAgentDefinitions(definitionRoots(input.roots)).definitions)),
+    subagents: read("subagents", () => agentDefinitionsDigest(readAgentDefinitions(definitionRoots(input.roots, input.amcHome)).definitions)),
     agentResources: read("agentResources", () => agentResourcesComponent(workspace, agentId)),
     sandbox: read("sandbox", () => nativeShellReadiness(workspace).decision)
   };
@@ -169,7 +172,7 @@ export function readWorkspaceHarness(workspace: string, agentId: string, sources
     mcpReviewedBeforePinning = mcp.reviewedBeforePinning;
     return mcp.servers;
   });
-  const value: WorkspaceHarness = { folderTrust, skills, ...parts(workspace, agentId, read, { trusted, floor, roots, mcpServers, defaultApproval }) };
+  const value: WorkspaceHarness = { folderTrust, skills, ...parts(workspace, agentId, read, { trusted, floor, roots, amcHome: sources.amcHome, mcpServers, defaultApproval }) };
   const managedFloor = floor.state === "active" ? { sequence: floor.policy.sequence, sha256: floor.envelopeSha256, signerKeyIds: [...floor.signerKeyIds] } : null;
   return { workspace: value,
     ...(Array.isArray(mcpServers) && mcpReviewedBeforePinning.length ? { mcpReviewedBeforePinning } : {}),

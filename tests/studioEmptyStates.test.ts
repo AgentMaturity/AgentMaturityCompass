@@ -1,10 +1,11 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
-import { ensureAgentToken } from "../src/studio/studioState.js";
+import { issueAgentToken } from "../src/studio/studioState.js";
 import { initWorkspace } from "../src/workspace.js";
 
 // Coordinator section 9 (P1): on a fresh signed-in workspace the console's calls answered 500, 403 and 404. A missing
@@ -24,8 +25,8 @@ async function freshStudio(): Promise<{ url: string; cookie: string; agentToken:
   const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "admin-token-empty-states" });
   closers.push(() => api.close());
   const login = await fetch(`${api.url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ username: "owner", password: "owner-password" }) });
-  return { url: api.url, cookie: String(login.headers.get("set-cookie") ?? "").split(";", 1)[0]!, agentToken: ensureAgentToken(workspace, "default").token };
+    body: JSON.stringify({ username: "owner", password: "owner-password", ...fixtureLogin(workspace) }) });
+  return { url: api.url, cookie: String(login.headers.get("set-cookie") ?? "").split(";", 1)[0]!, agentToken: issueAgentToken(workspace, "default").token };
 }
 
 const call = async (url: string, headers: Record<string, string>, method = "GET", body?: unknown) => {
@@ -34,6 +35,18 @@ const call = async (url: string, headers: Record<string, string>, method = "GET"
 };
 
 describe("fresh workspace empty states", () => {
+  test("console reads distinguish an empty collection from a bad request without creating data", async () => {
+    const { url, cookie } = await freshStudio();
+    for (const route of ["/value/snapshot/latest", "/value/contracts", "/org/scorecards/latest", "/diagnostic/auto-answer", "/mechanic/gap"]) {
+      const empty = await call(url + route + "?empty=ok", { cookie });
+      expect(empty.status, route).toBe(200);
+      expect(empty.json).toMatchObject({ empty: true, code: expect.any(String) });
+      expect((await call(url + route, { cookie })).status).toBe(404);
+    }
+    expect((await call(url + "/value/contracts?empty=ok&scope=agent&id=..%2Fusers", { cookie })).status).toBe(400);
+    expect((await call(url + "/value/report?empty=ok", { cookie })).status).toBe(404);
+  }, 60000);
+
   test("value routes answer 404 VALUE_CONTRACT_MISSING, never 500; an unsafe agent id is 400", async () => {
     const { url, cookie } = await freshStudio();
     for (const path of ["/value/snapshot/latest", "/value/report", "/value/contracts", "/value/contracts?scope=agent&id=default"]) {

@@ -356,11 +356,11 @@ describe("which tools may start their repeat count again (HL-28)", () => {
     expect(eight(name, actionClass, content)).toEqual({ refusedAt: 3, stoppedAt: 5 });
   });
 
-  it.each(["fs.read", "ls", "glob", "grep"])("B: %s whose result differs on every call is never refused", name => {
+  it.each(["fs.read", "ls", "glob", "grep", "memory_search"])("B: %s whose result differs on every call is never refused", name => {
     expect(eight(name, "READ_ONLY", n => "listing " + n)).toEqual({ refusedAt: null, stoppedAt: null });
   });
 
-  it.each(["fs.read", "ls", "glob", "grep"])("C: %s whose result never changes is refused at 3 and stopped at 5", name => {
+  it.each(["fs.read", "ls", "glob", "grep", "memory_search"])("C: %s whose result never changes is refused at 3 and stopped at 5", name => {
     expect(eight(name, "READ_ONLY", () => "listing")).toEqual({ refusedAt: 3, stoppedAt: 5 });
   });
 
@@ -370,7 +370,7 @@ describe("which tools may start their repeat count again (HL-28)", () => {
 
   it("D: every built-in is on a named side", () => {
     const all = [...NATIVE_BUILTIN_CAPABILITIES, ...NATIVE_DELEGATION_CAPABILITIES];
-    expect(all.filter(c => c.readsWorkspace === true).map(c => c.name).sort()).toEqual(["fs.read", "glob", "grep", "ls"]);
+    expect(all.filter(c => c.readsWorkspace === true).map(c => c.name).sort()).toEqual(["folder_read", "fs.read", "glob", "grep", "ls", "memory_search"]);
     expect(all.filter(c => c.actionClass === "READ_ONLY" && c.readsWorkspace !== true && c.polls !== true).map(c => c.name).sort()).toEqual([
       "ask_user", "delegate", "delegate_continue", "get_goal", "job_kill", "plan", "plan_exit", "session.spill_inspect", "session.spill_query", "session.spill_read", "skill.load", "todo", "tool_search", "workflow"
     ]);
@@ -428,14 +428,14 @@ describe("run limits: cost and stricter-only guard forms", () => {
     expect(canonicalTurnCancelCause({ kind: "limit", condition: "denials", bound: 5, tools: ["b", "a", "b"] })).toEqual({ kind: "limit", condition: "denials", bound: 5, tools: ["a", "b"] });
   });
 
-  it("guard-only --stop with --goal-rounds or --workflow-plan is refused with words that say why", async () => {
+  it("guard-only --stop with --workflow-plan is refused with words that say why; the rounds of a goal take it", async () => {
     const { resolveContinuityRun } = await import("../src/cli/agentLoopContinuityOptions.js");
-    for (const extra of [{ goalRounds: "3" }, { workflowPlan: "plan.json" }]) {
+    for (const [extra, refused] of [[{ goalRounds: "3" }, false], [{ workflowPlan: "plan.json" }, true]] as const) {
       const errors: string[] = [];
       const io = { log: () => undefined, error: (line: string) => { errors.push(line); }, fail: () => undefined };
-      const run = resolveContinuityRun(io, { stop: ["denials:2"], ...extra } as never, { workspace: "/w", agentId: "a", wantsDelegation: false, toolMode: "workspace" });
-      expect(run).toBeNull();
-      expect(errors.join(" ")).toMatch(/make the root turn's guards stricter.*runs no root turn.*keeps the default guards/);
+      const run = resolveContinuityRun(io, { stop: ["denials:2"], ...extra } as never, { workspace: "/w", agentId: "a", wantsDelegation: false, toolMode: "workspace", namedByPreset: false, checks: undefined });
+      expect(run === null).toBe(refused);
+      if (refused) expect(errors.join(" ")).toMatch(/make the root turn's guards stricter.*runs no root turn.*keeps the default guards/);
     }
   });
 

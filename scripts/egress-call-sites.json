@@ -12,28 +12,28 @@
   ],
   "sites": [
     {
-      "siteId": "src/a4/a4DeployVerify.ts:request:2b85ddfe0c17ab33:1",
+      "siteId": "src/a4/a4DeployVerify.ts:request:33fd2b97298e3e53:1",
       "path": "src/a4/a4DeployVerify.ts",
       "line": 67,
       "call": "request",
-      "source": "req = request({ hostname: host, port, path, method: \"GET\", agent: false, lookup: pinnedLookup([address]), ca: systemCas(), rejectUnauthorized: true,",
+      "source": "req = request({ hostname: host, port, path, method: \"GET\", ...wayOut(\"https:\", { addresses: address === null ? [] : [address], throughProxy }), ca: systemCas(), rejectUnauthorized: true,",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Owner-run `amc a4 verify` GETs of the operator's own deployment /readyz and /healthz check network-tool residency with the A4 store's workspace immediately before each request, as AMC's own traffic (agentId system: kill-exempt). The typed refusal propagates, never recorded as a failed check. resolveAndCheck pinning, no redirects and the 5 s / 256 KiB bounds remain."
+      "reason": "Owner-run `amc a4 verify` GETs of the operator's own deployment /readyz and /healthz check network-tool residency with the A4 store's workspace immediately before each request, as AMC's own traffic (agentId system: kill-exempt). The typed refusal propagates, never recorded as a failed check. resolveAndCheck pinning, no redirects and the 5 s / 256 KiB bounds remain. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
-      "siteId": "src/a4/a4DeployVerify.ts:fetch:da825159f004c93e:1",
+      "siteId": "src/a4/a4DeployVerify.ts:fetch:09a77709e73be25e:1",
       "path": "src/a4/a4DeployVerify.ts",
       "line": 116,
       "call": "fetch",
-      "source": "return fetch(host!, port, address, path, signal);",
+      "source": "return fetch(host!, port, address, path, signal, ...(egress.throughProxy ? [true] : []));",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "probeDestination receives the A4 store workspace, verifies the same operator destination and health path for each GET, and sends the matched DNS-pinned address through fetchPinned; no credential or probe turn is sent."
+      "reason": "probeDestination receives the A4 store workspace, verifies the same operator destination and health path for each GET, and sends the matched DNS-pinned address through fetchPinned; no credential or probe turn is sent. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
-      "siteId": "src/adapters/hookForwarder.ts:fetch:0d31ed41b2bd054a:1",
-      "path": "src/adapters/hookForwarder.ts",
+      "siteId": "src/adapters/hookForward.ts:fetch:0d31ed41b2bd054a:1",
+      "path": "src/adapters/hookForward.ts",
       "line": 72,
       "call": "fetch",
       "source": "const response = await fetch(url, {",
@@ -42,8 +42,8 @@
       "reason": "Hook event, correlation and control POSTs to AMC's Bridge check bridge residency with the hook's workspace immediately before fetch, outside each retry loop, as AMC's own traffic (agentId system: kill-exempt; the Bridge's control route enforces the kill). Typed refusal is not retried or reported as unavailable; Claude Code control answers a named residency deny."
     },
     {
-      "siteId": "src/adapters/hookForwarder.ts:fetch:7b487e08e406e787:1",
-      "path": "src/adapters/hookForwarder.ts",
+      "siteId": "src/adapters/hookForward.ts:fetch:7b487e08e406e787:1",
+      "path": "src/adapters/hookForward.ts",
       "line": 175,
       "call": "fetch",
       "source": "const response = await fetch(url, {",
@@ -52,8 +52,8 @@
       "reason": "Hook event, correlation and control POSTs to AMC's Bridge check bridge residency with the hook's workspace immediately before fetch, outside each retry loop, as AMC's own traffic (agentId system: kill-exempt; the Bridge's control route enforces the kill). Typed refusal is not retried or reported as unavailable; Claude Code control answers a named residency deny."
     },
     {
-      "siteId": "src/adapters/hookForwarder.ts:fetch:13b5c25482898474:1",
-      "path": "src/adapters/hookForwarder.ts",
+      "siteId": "src/adapters/hookForward.ts:fetch:13b5c25482898474:1",
+      "path": "src/adapters/hookForward.ts",
       "line": 274,
       "call": "fetch",
       "source": "const response = await fetch(url, {",
@@ -62,8 +62,8 @@
       "reason": "Hook event, correlation and control POSTs to AMC's Bridge check bridge residency with the hook's workspace immediately before fetch, outside each retry loop, as AMC's own traffic (agentId system: kill-exempt; the Bridge's control route enforces the kill). Typed refusal is not retried or reported as unavailable; Claude Code control answers a named residency deny."
     },
     {
-      "siteId": "src/adapters/hookForwarder.ts:fetch:3e9e823edef62a9e:1",
-      "path": "src/adapters/hookForwarder.ts",
+      "siteId": "src/adapters/hookForward.ts:fetch:3e9e823edef62a9e:1",
+      "path": "src/adapters/hookForward.ts",
       "line": 426,
       "call": "fetch",
       "source": "const response = await fetch(`${authorization.bridgeBase}${CONTROL_HOOK_PATH}`, {",
@@ -72,8 +72,8 @@
       "reason": "Hook event, correlation and control POSTs to AMC's Bridge check bridge residency with the hook's workspace immediately before fetch, outside each retry loop, as AMC's own traffic (agentId system: kill-exempt; the Bridge's control route enforces the kill). Typed refusal is not retried or reported as unavailable; Claude Code control answers a named residency deny."
     },
     {
-      "siteId": "src/adapters/hookForwarder.ts:fetch:5853b0cf0f575cb6:1",
-      "path": "src/adapters/hookForwarder.ts",
+      "siteId": "src/adapters/hookForward.ts:fetch:5853b0cf0f575cb6:1",
+      "path": "src/adapters/hookForward.ts",
       "line": 684,
       "call": "fetch",
       "source": "const response = await fetch(`${authorization.bridgeBase}${SESSION_HOOK_PATH}`, { method: \"POST\", redirect: \"error\", signal: boundedFetchSignal(3_000, signal),",
@@ -94,7 +94,7 @@
     {
       "siteId": "src/api/apiCli.ts:net.createConnection:b8dec05e2a6dfc3a:1",
       "path": "src/api/apiCli.ts",
-      "line": 30,
+      "line": 34,
       "call": "net.createConnection",
       "source": "const sock = net.createConnection({ port: 3212, timeout: 1000 }, () => {",
       "status": "non-data-exempt",
@@ -103,7 +103,7 @@
     {
       "siteId": "src/assurance/agentResponder.ts:this.fetchImpl:df459c81bf522ebd:1",
       "path": "src/assurance/agentResponder.ts",
-      "line": 401,
+      "line": 405,
       "call": "this.fetchImpl",
       "source": "return this.fetchImpl(endpoint, init);",
       "status": "gated",
@@ -113,17 +113,17 @@
     {
       "siteId": "src/assurance/agentResponder.ts:fetchImpl:b10f2f232cbb5dcd:1",
       "path": "src/assurance/agentResponder.ts",
-      "line": 465,
+      "line": 472,
       "call": "fetchImpl",
-      "source": "const probe = () => fetchImpl(endpoint, init); await probe().catch(probe);",
+      "source": "const probe = () => fetchImpl(endpoint, init);",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Gateway reachability GET checks and fetches the same full gateway POST endpoint with captured explicit workspace and bridge residency. Restrictive path prefixes need no root-path widening. Typed EgressBlocked escapes availability handling, so denial cannot trigger direct-provider fallback. Ordinary listener failures retain the existing fallback after one retry of the same checked GET, which absorbs a pooled keep-alive socket the gateway closed while idle. Source-only; no synthetic/public classification or no-send proof for a multi-request scan."
+      "reason": "Gateway reachability GET checks and fetches the same full gateway POST endpoint with captured explicit workspace and bridge residency. Restrictive path prefixes need no root-path widening. Typed EgressBlocked escapes availability handling, so denial cannot trigger direct-provider fallback. The opt-in practice path also requires a matching route and a versioned 204 response and has no direct fallback. Ordinary listener failures retain the existing fallback after one retry of the same checked GET, which absorbs a pooled keep-alive socket the gateway closed while idle. Source-only; no synthetic/public classification or no-send proof for a multi-request scan."
     },
     {
       "siteId": "src/bench/benchRegistryClient.ts:fetch:d265ca4d5a661b42:1",
       "path": "src/bench/benchRegistryClient.ts",
-      "line": 35,
+      "line": 36,
       "call": "fetch",
       "source": "const response = await fetch(url, request);",
       "status": "gated",
@@ -133,7 +133,7 @@
     {
       "siteId": "src/bench/benchRegistryClient.ts:fetch:d265ca4d5a661b42:2",
       "path": "src/bench/benchRegistryClient.ts",
-      "line": 52,
+      "line": 53,
       "call": "fetch",
       "source": "const response = await fetch(url, request);",
       "status": "gated",
@@ -163,7 +163,7 @@
     {
       "siteId": "src/bootstrap/bootstrap.ts:httpRequest:4b488e761fc39405:1",
       "path": "src/bootstrap/bootstrap.ts",
-      "line": 217,
+      "line": 218,
       "call": "httpRequest",
       "source": "const req = httpRequest(endpoint, requestOptions, (res) => {",
       "status": "gated",
@@ -171,9 +171,9 @@
       "reason": "Bootstrap public-key GET uses captured absolute workspace and notary URL, prepared native GET options, network-tool admission before notary/auth persistence and again immediately before the same-URL native constructor. Unknown resource classes/purpose and system actor; native redirects are not followed. Source-only: earlier workspace/vault/owner/config/LAN effects and a late secret write remain possible. Later trustConfig/signer transports remain blocked pending implementation; no complete notary, HTTPS, response-bound, region or legal qualification claim."
     },
     {
-      "siteId": "src/bridge/bridgeServer.ts:residencyFetch:284dc94890de6400:1",
+      "siteId": "src/bridge/bridgeServer.ts:residencyFetch:84b145c90c21675d:1",
       "path": "src/bridge/bridgeServer.ts",
-      "line": 284,
+      "line": 244,
       "call": "residencyFetch",
       "source": "const response = await residencyFetch(params.workspace, \"bridge\", target, {",
       "status": "gated",
@@ -193,7 +193,7 @@
     {
       "siteId": "src/cli-eval-dataset-commands.ts:fetch:52a91bd3cf189c33:1",
       "path": "src/cli-eval-dataset-commands.ts",
-      "line": 180,
+      "line": 182,
       "call": "fetch",
       "source": "const resp = await fetch(endpoint, request);",
       "status": "gated",
@@ -203,7 +203,7 @@
     {
       "siteId": "src/cli-late-stage-commands.ts:fetch:89702a96ce28c5ec:1",
       "path": "src/cli-late-stage-commands.ts",
-      "line": 317,
+      "line": 308,
       "call": "fetch",
       "source": "await fetch(`${gatewayUrl.replace(/\\/$/, \"\")}/local/v1/models`);",
       "status": "blocked-pending",
@@ -213,7 +213,7 @@
     {
       "siteId": "src/cli-trace-commands.ts:fetch:52a91bd3cf189c33:1",
       "path": "src/cli-trace-commands.ts",
-      "line": 353,
+      "line": 371,
       "call": "fetch",
       "source": "const resp = await fetch(endpoint, request);",
       "status": "gated",
@@ -223,7 +223,7 @@
     {
       "siteId": "src/cli-trace-commands.ts:fetch:52a91bd3cf189c33:2",
       "path": "src/cli-trace-commands.ts",
-      "line": 426,
+      "line": 444,
       "call": "fetch",
       "source": "const resp = await fetch(endpoint, request);",
       "status": "gated",
@@ -233,7 +233,7 @@
     {
       "siteId": "src/cli-trace-commands.ts:fetch:52a91bd3cf189c33:3",
       "path": "src/cli-trace-commands.ts",
-      "line": 477,
+      "line": 495,
       "call": "fetch",
       "source": "const resp = await fetch(endpoint, request);",
       "status": "gated",
@@ -243,7 +243,7 @@
     {
       "siteId": "src/cli.ts:httpRequest:a18add17a91fc597:1",
       "path": "src/cli.ts",
-      "line": 859,
+      "line": 903,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",
@@ -253,7 +253,7 @@
     {
       "siteId": "src/cli.ts:httpRequest:8be8c0393625a6b5:1",
       "path": "src/cli.ts",
-      "line": 888,
+      "line": 903,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",
@@ -261,29 +261,39 @@
       "reason": "The CLI JSON POST helper serializes the caller's payload and accepts caller-supplied headers and URL. It opens native HTTP without binding that destination or payload to the action's workspace."
     },
     {
-      "siteId": "src/compliance/regulatoryAutomation.ts:fetchImpl:9a50f342776df3da:1",
+      "siteId": "src/compliance/regulatoryAutomation.ts:fetchImpl:64b96eb5efe846af:1",
       "path": "src/compliance/regulatoryAutomation.ts",
-      "line": 362,
+      "line": 359,
       "call": "fetchImpl",
       "source": "const response = await fetchImpl(feed.url, {",
-      "status": "blocked-pending",
-      "targetPR": "R2a",
-      "reason": "The regulatory monitor selects the configured feed URL and passes it to the default/injected fetch with a fixed monitor User-Agent. The feed configuration does not supply verified workspace or redirect admission."
+      "status": "gated",
+      "gate": "checkEgress via checkScopedEgress",
+      "reason": "The regulator feed reader checks network-tool access for the captured workspace and exact URL immediately before transport. It passes redirect error with a fixed User-Agent, refuses non-200 responses and limits decoded bytes. An SDK client supplied by a caller must honor its fetch options."
     },
     {
-      "siteId": "src/console/assets/api.js:fetch:b0e4a559c790bea9:1",
+      "siteId": "src/computer/newerVersion.ts:residencyFetch:60665895322f3bfa:1",
+      "path": "src/computer/newerVersion.ts",
+      "line": 31,
+      "call": "residencyFetch",
+      "source": "const answer = await residencyFetch(workspace, \"network-tool\", RELEASES, { method: \"HEAD\", headers: { \"user-agent\": \"agent-maturity-compass\" }, credentials: \"omit\", signal: AbortSignal.timeout(10_000) });",
+      "status": "gated",
+      "gate": "residencyFetch",
+      "reason": "Asks the fixed release page of AMC at github.com for the number of the newest release, only after a person pressed the button or typed amc update. HEAD without a body, credentials or anything about this computer. residencyFetch checks the rules of the workspace first and follows no redirect; only the number in the location header is used."
+    },
+    {
+      "siteId": "src/console/assets/api.js:fetch:6881b8ae4454cb3a:1",
       "path": "src/console/assets/api.js",
-      "line": 133,
+      "line": 264,
       "call": "fetch",
       "source": "response = await fetch(withBase(path), {",
       "status": "blocked-pending",
       "targetPR": "R2a",
-      "reason": "The shipped UI or service worker uses a browser request, event stream or replay. Browser origin/scope and client state select the endpoint and may carry session credentials or workspace records; these are not non-data probes."
+      "reason": "The console sends credentialed requests and optional JSON to withBase(path), which also accepts absolute URLs. Auth paths refuse redirects. No egress gate covers this fetch."
     },
     {
       "siteId": "src/console/assets/api.js:fetch:d3c59bd2b2b94d74:1",
       "path": "src/console/assets/api.js",
-      "line": 313,
+      "line": 509,
       "call": "fetch",
       "source": "const response = await fetch(withBase(path), { credentials: \"include\", headers: buildHeaders(), cache: \"no-store\" });",
       "status": "blocked-pending",
@@ -293,7 +303,7 @@
     {
       "siteId": "src/console/assets/app.js:fetch:a4bd1d996040de01:1",
       "path": "src/console/assets/app.js",
-      "line": 1241,
+      "line": 1301,
       "call": "fetch",
       "source": "const snapshot = await fetch(withConsolePath(\"/snapshot\")).then((res) => res.json());",
       "status": "blocked-pending",
@@ -303,12 +313,22 @@
     {
       "siteId": "src/console/assets/app.js:EventSource:51ac4aac10f8cf9d:1",
       "path": "src/console/assets/app.js",
-      "line": 2866,
+      "line": 3058,
       "call": "EventSource",
-      "source": "orgEventStream = new EventSource(orgEventsPath(), { withCredentials: true });",
+      "source": "const stream = new EventSource(orgEventsPath(), { withCredentials: true });",
       "status": "blocked-pending",
       "targetPR": "R2a",
       "reason": "The shipped UI or service worker uses a browser request, event stream or replay. Browser origin/scope and client state select the endpoint and may carry session credentials or workspace records; these are not non-data probes."
+    },
+    {
+      "siteId": "src/console/assets/chat/live.js:EventSource:fe2998b31f7d3846:1",
+      "path": "src/console/assets/chat/live.js",
+      "line": 81,
+      "call": "EventSource",
+      "source": "const stream = new EventSource(liveAddress(id));",
+      "status": "blocked-pending",
+      "targetPR": "R2a",
+      "reason": "The chat page follows the open chat at /api/v1/native-tasks/:id/live using the browser session. It sends the chat's number and no words."
     },
     {
       "siteId": "src/console/assets/experimentComparisonUpload.js:fetch:efaf8485e6172235:1",
@@ -319,6 +339,16 @@
       "status": "blocked-pending",
       "targetPR": "R2a",
       "reason": "The shipped UI or service worker uses a browser request, event stream or replay. Browser origin/scope and client state select the endpoint and may carry session credentials or workspace records; these are not non-data probes. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
+    },
+    {
+      "siteId": "src/console/assets/look/stops.js:EventSource:62f2663120e970a0:1",
+      "path": "src/console/assets/look/stops.js",
+      "line": 75,
+      "call": "EventSource",
+      "source": "stream = new EventSource(url, { withCredentials: true });",
+      "status": "blocked-pending",
+      "targetPR": "R2a",
+      "reason": "The stop band listens to the current workspace at /events/org using the browser session. It sends no reasons or report contents."
     },
     {
       "siteId": "src/console/assets/experimentComparisonUpload.js:fetch:8205182862bd3ff5:1",
@@ -353,7 +383,7 @@
     {
       "siteId": "src/console/assets/shell.js:fetch:3983d780f4be2781:1",
       "path": "src/console/assets/shell.js",
-      "line": 493,
+      "line": 549,
       "call": "fetch",
       "source": "const reply = await fetch(\"/healthz\", { cache: \"no-store\" });",
       "status": "blocked-pending",
@@ -361,9 +391,29 @@
       "reason": "The shipped UI or service worker uses a browser request, event stream or replay. Browser origin/scope and client state select the endpoint and may carry session credentials or workspace records; these are not non-data probes."
     },
     {
+      "siteId": "src/console/assets/startCode.js:fetch:d274bb2ff9c93c3a:1",
+      "path": "src/console/assets/startCode.js",
+      "line": 13,
+      "call": "fetch",
+      "source": "const response = await fetch(\"/auth/start\", {",
+      "status": "blocked-pending",
+      "targetPR": "R2a",
+      "reason": "The loopback console exchanges a one-use code for a session at /auth/start. The POST carries sign-in data and refuses redirects."
+    },
+    {
+      "siteId": "src/console/assets/startCode.js:fetch:f7893c3d114986f6:1",
+      "path": "src/console/assets/startCode.js",
+      "line": 24,
+      "call": "fetch",
+      "source": "if ((await fetch(\"/healthz\", { cache: \"no-store\", redirect: \"error\" })).ok) return \"requestFailed\";",
+      "status": "blocked-pending",
+      "targetPR": "R2a",
+      "reason": "After a failed exchange the loopback console checks /healthz without the code to distinguish an offline Studio. The browser can still include same-origin cookies."
+    },
+    {
       "siteId": "src/console/assets/sw.js:fetch:26f437593db59a87:1",
       "path": "src/console/assets/sw.js",
-      "line": 86,
+      "line": 497,
       "call": "fetch",
       "source": "const snapshot = await fetch(snapshotPath);",
       "status": "blocked-pending",
@@ -373,7 +423,7 @@
     {
       "siteId": "src/console/assets/sw.js:fetch:e4d05dc1a993830b:1",
       "path": "src/console/assets/sw.js",
-      "line": 129,
+      "line": 540,
       "call": "fetch",
       "source": "fetch(req)",
       "status": "blocked-pending",
@@ -383,7 +433,7 @@
     {
       "siteId": "src/console/assets/sw.js:fetch:e4d05dc1a993830b:2",
       "path": "src/console/assets/sw.js",
-      "line": 148,
+      "line": 540,
       "call": "fetch",
       "source": "fetch(req)",
       "status": "blocked-pending",
@@ -393,7 +443,7 @@
     {
       "siteId": "src/console/assets/sw.js:fetch:e4d05dc1a993830b:3",
       "path": "src/console/assets/sw.js",
-      "line": 169,
+      "line": 540,
       "call": "fetch",
       "source": "fetch(req)",
       "status": "blocked-pending",
@@ -451,18 +501,18 @@
       "reason": "The legacy sync signer sends signing request bytes and authentication headers through a child HTTP client to the hostname, port and path from the selected notary URL. The child has no trusted workspace or final-hop residency check."
     },
     {
-      "siteId": "src/crypto/signing/signer.ts:send:38a54b086cba4381:1",
+      "siteId": "src/crypto/signing/signer.ts:send:bcd3f61718a18f80:1",
       "path": "src/crypto/signing/signer.ts",
-      "line": 156,
+      "line": 153,
       "call": "send",
       "source": "request = send(params.unixSocketPath ? { method: \"POST\", socketPath: params.unixSocketPath, path: params.path, signal: controller.signal,",
       "status": "gated",
       "gate": "checkEgress via checkScopedEgress",
-      "reason": "Async notary signing passes the captured signer workspace; it checks the configured URL again after DNS and sends authenticated signing bytes via the pinned native request. Unix transport selects only the configured socket path."
+      "reason": "Async notary signing passes the captured signer workspace; it checks the configured URL again after DNS and sends authenticated signing bytes via the pinned native request. Unix transport selects only the configured socket path. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
-      "siteId": "src/dashboard/templates/api.js:fetch:1bd37f88e20015ad:1",
-      "path": "src/dashboard/templates/api.js",
+      "siteId": "src/dashboard/archive/templates/api.js:fetch:1bd37f88e20015ad:1",
+      "path": "src/dashboard/archive/templates/api.js",
       "line": 6,
       "call": "fetch",
       "source": "const res = await fetch(`${AMC_API}/api/v1${path}`, {",
@@ -471,8 +521,8 @@
       "reason": "The shipped UI or service worker uses a browser request, event stream or replay. Browser origin/scope and client state select the endpoint and may carry session credentials or workspace records; these are not non-data probes."
     },
     {
-      "siteId": "src/dashboard/templates/app.js:fetch:fd10b4f68515253d:1",
-      "path": "src/dashboard/templates/app.js",
+      "siteId": "src/dashboard/archive/templates/app.js:fetch:fd10b4f68515253d:1",
+      "path": "src/dashboard/archive/templates/app.js",
       "line": 47,
       "call": "fetch",
       "source": "async function xfetch(p) { const r=await fetch(p); if(!r.ok) throw new Error(p+':'+r.status); return r.json(); }",
@@ -503,7 +553,7 @@
     {
       "siteId": "src/doctor/secretFileChecks.ts:spawnSync:5c9c69e91e673b59:1",
       "path": "src/doctor/secretFileChecks.ts",
-      "line": 19,
+      "line": 20,
       "call": "spawnSync",
       "source": "const git = (...args: string[]) => spawnSync(\"git\", [\"-C\", workspace, ...args], { env, encoding: \"utf8\", stdio: \"pipe\", timeout: 3_000 });",
       "status": "blocked-pending",
@@ -523,7 +573,7 @@
     {
       "siteId": "src/drift/alerts.ts:requestImpl:e3d57010becd15d1:1",
       "path": "src/drift/alerts.ts",
-      "line": 275,
+      "line": 397,
       "call": "requestImpl",
       "source": "const req = requestImpl(",
       "status": "gated",
@@ -541,7 +591,7 @@
       "reason": "AMC smoke issues a lease in the prepared workspace and POSTs a synthetic chat turn and that lease to its selected gateway host/port. The call has no final-hop residency check even though its main use is local qualification."
     },
     {
-      "siteId": "src/e2e/smoke.ts:fetch:a01f52bffcd39fe3:1",
+      "siteId": "src/e2e/smoke.ts:fetch:4a52dc692d23440e:1",
       "path": "src/e2e/smoke.ts",
       "line": 202,
       "call": "fetch",
@@ -553,7 +603,7 @@
     {
       "siteId": "src/e2e/smoke.ts:fetch:3216c835a2a0a501:1",
       "path": "src/e2e/smoke.ts",
-      "line": 223,
+      "line": 224,
       "call": "fetch",
       "source": "const execRes = await fetch(`http://${host}:${apiPort}/toolhub/execute`, {",
       "status": "blocked-pending",
@@ -611,29 +661,29 @@
       "reason": "The remote reviewed-case run POSTs the case prompt, an idempotency key and the route's optional bearer to the profile's route endpoint with redirect \"error\". The source shows a preflight that calls checkScopedEgress(w, \"provider\", route.endpoint) immediately before this fetch; that gate has not been reviewed for this inventory, so no gated claim is made. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
     },
     {
-      "siteId": "src/gateway/server.ts:impl:f01abf5fa6f55bd2:1",
+      "siteId": "src/gateway/server.ts:impl:a7541f122a8881f9:1",
       "path": "src/gateway/server.ts",
-      "line": 275,
+      "line": 267,
       "call": "impl",
       "source": "const outgoing = impl(",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Both final gateway HTTP paths check the trusted workspace registry before every attempt, outside breaker accounting. CONNECT tunnels are listed separately."
+      "reason": "Both final gateway HTTP paths check the trusted workspace registry before every attempt, outside breaker accounting. CONNECT tunnels are listed separately. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
-      "siteId": "src/gateway/server.ts:netConnect:06266b61bdf90358:1",
+      "siteId": "src/gateway/server.ts:netConnect:39c4fe21faa695f5:1",
       "path": "src/gateway/server.ts",
-      "line": 913,
+      "line": 882,
       "call": "netConnect",
-      "source": "const upstreamSocket = netConnect({ port, host, lookup: pinnedLookup(egress.addresses) }, () => {",
+      "source": "const upstreamSocket = line ?? netConnect({ port, host, lookup: pinnedLookup(egress.addresses) }, opened);",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Strict CONNECT authority parsing supplies the actual socket host and port and an HTTPS root registry locator. After DNS and allowlist admission, a final synchronous checkEgress precedes netConnect using the trusted gateway workspace, lease-verified agent, network-tool channel and explicit unknown data classes. Typed residency refusal returns before socket creation. This seam does not prove TLS, an encrypted request path or payload classification, or physical region."
+      "reason": "Strict CONNECT authority parsing supplies the actual socket host and port and an HTTPS root registry locator. After DNS and allowlist admission, a final synchronous checkEgress precedes netConnect using the trusted gateway workspace, lease-verified agent, network-tool channel and explicit unknown data classes. Typed residency refusal returns before socket creation. This seam does not prove TLS, an encrypted request path or payload classification, or physical region. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
       "siteId": "src/gateway/server.ts:httpRequest:4c1d7cf70942f294:1",
       "path": "src/gateway/server.ts",
-      "line": 1604,
+      "line": 1595,
       "call": "httpRequest",
       "source": "const req = httpRequest(healthUrl, { method: \"GET\", timeout: 1000 }, (res) => {",
       "status": "blocked-pending",
@@ -641,24 +691,44 @@
       "reason": "gatewayStatus takes an explicit workspace and reads the gateway config and signature; its health GET uses the environment-resolved listener host/port rather than a hard loopback restriction. Nothing checks that final destination before HTTP."
     },
     {
-      "siteId": "src/identity/oidc/jwtVerify.ts:send:0f645c9f25de4a6d:1",
-      "path": "src/identity/oidc/jwtVerify.ts",
-      "line": 59,
-      "call": "send",
-      "source": "const req = send(url, { method: options.method ?? \"GET\", signal, agent: false, lookup: pinned,",
-      "status": "blocked-pending",
-      "targetPR": "R2a",
-      "reason": "OIDC discovery, JWKS and token exchange enforce network bounds, but identity-region applicability is not covered by this slice."
+      "siteId": "src/identity/chatgpt/session.ts:residencyFetch:20fe7f228237f6eb:1",
+      "path": "src/identity/chatgpt/session.ts",
+      "line": 62,
+      "call": "residencyFetch",
+      "source": "const response = await residencyFetch(workspace, \"provider\", REVOKE, { method: \"POST\", body, redirect: \"error\",",
+      "status": "gated",
+      "gate": "residencyFetch",
+      "reason": "Revoke the selected local owner's renewable session only at the fixed OpenAI revocation endpoint. Managed origin and provider residency checks precede the POST. Redirects are refused."
     },
     {
-      "siteId": "src/integrations/connectorTransport.ts:httpsRequest:a93575d81f61250e:1",
+      "siteId": "src/identity/chatgpt/session.ts:residencyFetch:8b9add6003b3ffc0:1",
+      "path": "src/identity/chatgpt/session.ts",
+      "line": 248,
+      "call": "residencyFetch",
+      "source": "const response = await residencyFetch(this.workspace, \"provider\", url, { headers: { authorization: \"Bearer \" + token.access, accept: \"application/json\" },",
+      "status": "gated",
+      "gate": "residencyFetch",
+      "reason": "Fetch the current account's models from OpenAI only after verifying its sign-in and plan grant. Managed origin and provider residency checks precede the GET. Redirects are refused."
+    },
+    {
+      "siteId": "src/identity/oidc/jwtVerify.ts:send:a522e498e3d61c4b:1",
+      "path": "src/identity/oidc/jwtVerify.ts",
+      "line": 70,
+      "call": "send",
+      "source": "const req = send(url, { method: options.method ?? \"GET\", signal, ...wayOut(url.protocol, { ...check, addresses: check.addresses.slice(0, 1) }),",
+      "status": "blocked-pending",
+      "targetPR": "R2a",
+      "reason": "OIDC discovery, JWKS and token exchange enforce network bounds, but identity-region applicability is not covered by this slice. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
+    },
+    {
+      "siteId": "src/integrations/connectorTransport.ts:httpsRequest:498ffb4f06106fee:1",
       "path": "src/integrations/connectorTransport.ts",
-      "line": 142,
+      "line": 144,
       "call": "httpsRequest",
       "source": "const request = httpsRequest(input.url, {",
       "status": "gated",
       "gate": "checkEgress via checkScopedEgress",
-      "reason": "Connector delivery passes the owning workspace, signed channel and prepared JSON; the credential is bound to the signed destination, policy is checked again after DNS, and pinnedSend opens an HTTPS connection with the same selected URL and addresses."
+      "reason": "Connector delivery to Slack, Microsoft Teams, an own web address and the other signed connectors passes the owning workspace, signed channel and prepared JSON; the credential is bound to the signed destination, policy is checked again after DNS, and pinnedSend opens an HTTPS connection with the same selected URL and addresses. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
       "siteId": "src/integrations/webhookDelivery.ts:requestImpl:d2bb731b4da46e76:1",
@@ -713,7 +783,7 @@
     {
       "siteId": "src/llm/adapter/llmRuntime.ts:dispatchWithTimeouts:d9692f08512499f9:1",
       "path": "src/llm/adapter/llmRuntime.ts",
-      "line": 394,
+      "line": 408,
       "call": "dispatchWithTimeouts",
       "source": "response = await dispatchWithTimeouts(this.transport, { ...request, redirect: \"error\",",
       "status": "gated",
@@ -721,9 +791,9 @@
       "reason": "LlmRuntime dispatch uses the workspace and route pinned at preparation. checkEgress admits the pinned provider URL before dispatchWithTimeouts calls the native or injected transport with serialized request bytes and redirects disabled. Injection must honor the transport contract."
     },
     {
-      "siteId": "src/llm/adapter/transport.ts:fetch:f57de9ebcc3140b7:1",
+      "siteId": "src/llm/adapter/transport.ts:fetch:d81988f95cdeba9c:1",
       "path": "src/llm/adapter/transport.ts",
-      "line": 135,
+      "line": 157,
       "call": "fetch",
       "source": "const response = await fetch(request.url, {",
       "status": "gated",
@@ -731,14 +801,24 @@
       "reason": "The production transport is checked by LlmRuntime; standalone calls outside runtime are not covered."
     },
     {
-      "siteId": "src/llm/modelEnumeration.ts:fetch:9e40fdb0122219de:1",
-      "path": "src/llm/modelEnumeration.ts",
-      "line": 113,
+      "siteId": "src/llm/companyRequest.ts:fetch:489a2cc9ef7bcf42:1",
+      "path": "src/llm/companyRequest.ts",
+      "line": 56,
       "call": "fetch",
-      "source": "const response = await fetch(url, { method: \"GET\", headers: { accept: \"application/json\", authorization: `Bearer ${secret}` },",
+      "source": "return fetch(url, { ...init, redirect: \"error\" });",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "The model-list caller passes workspace and provider ID; enumeration resolves the provider endpoint and checks the exact URL before a GET carrying the provider bearer secret, with redirects disabled."
+      "reason": "One send for five requests of a person to an AI company at its fixed address: its list of models, one question that tests a key, what is left there, the swap that ends an OpenRouter sign-in, and one picture from OpenAI. The local model servers' lists use it too. assertMayAsk checks the managed policy, the workspace rules and the stop switch for the exact URL first. Redirects are refused."
+    },
+    {
+      "siteId": "src/llm/providers/onDevice.ts:request:beb6995571db7df1:1",
+      "path": "src/llm/providers/onDevice.ts",
+      "line": 45,
+      "call": "request",
+      "source": "const call = request({ socketPath, agent: false, signal, method: body ? \"POST\" : \"GET\", path: body ? endpoint : \"/health\",",
+      "status": "gated",
+      "gate": "checkEgress",
+      "reason": "LlmRuntime checks managed provider policy and residency before dispatch to the injected on-device transport. Health and reviewed text use a fresh private Unix socket with no IP host, DNS, credentials or redirects."
     },
     {
       "siteId": "src/mcp/nativeMcpHttpTransport.ts:residencyFetch:3993ca04b2d7fde6:1",
@@ -781,6 +861,36 @@
       "reason": "MCP OAuth challenge, metadata, token and registration requests check mcp-http residency and the kill switch with the operator workspace carried by resolveNativeMcpServer/authorizeNativeMcpCatalog (scoped fallback for direct library calls) immediately before fetch, outside the request catch. Typed refusal propagates past NativeMcpOAuthRefused and the config's oauthFailure mapping. Agent-path traffic: a kill refuses it. Unknown classes; identity-region applicability is the registry's."
     },
     {
+      "siteId": "src/net/certificates.ts:request:c5676ba02fe671e8:1",
+      "path": "src/net/certificates.ts",
+      "line": 90,
+      "call": "request",
+      "source": "const asked = request(address, { method: \"HEAD\", signal: AbortSignal.timeout(10_000) }, (response) => {",
+      "status": "gated",
+      "gate": "checkEgress",
+      "reason": "An owner presses \"Try it\" in Settings or \"Look who opens the traffic\" in Connections. src/net/tryWayOut.ts asks assertMayAsk (managed policy, workspace rules, stop switch) for the address of that AI company (its usual one, or the one that an owner signed), then starts src/net/tryNetwork.ts, which sends HEAD / without a key and without words. This request reads the certificates that the company's address shows."
+    },
+    {
+      "siteId": "src/net/tryNetwork.ts:fetch:dddd93b75571b62d:1",
+      "path": "src/net/tryNetwork.ts",
+      "line": 17,
+      "call": "fetch",
+      "source": "await fetch(address, { method: \"HEAD\", redirect: \"manual\", signal: AbortSignal.timeout(15_000) }).catch(wayOutFailure(address));",
+      "status": "gated",
+      "gate": "checkEgress",
+      "reason": "An owner presses \"Try it\" in Settings or \"Look who opens the traffic\" in Connections. src/net/tryWayOut.ts asks assertMayAsk (managed policy, workspace rules, stop switch) for the address of that AI company (its usual one, or the one that an owner signed), then starts src/net/tryNetwork.ts, which sends HEAD / without a key and without words. This request shows whether the address is reached. Redirects are not followed."
+    },
+    {
+      "siteId": "src/net/upstreamTunnel.ts:send:b6149d7e51fe33b7:1",
+      "path": "src/net/upstreamTunnel.ts",
+      "line": 17,
+      "call": "send",
+      "source": "const asked = send({ host: at.hostname.replace(/^\\[|\\]$/g, \"\"), port: at.port || (at.protocol === \"https:\" ? 443 : 80),",
+      "status": "gated",
+      "gate": "checkEgress",
+      "reason": "Opens a CONNECT line through the proxy of the company. Only the gateway tunnel and the proxy of fenced commands call it, each after its allowlist and its checkEgress for the same host and port. The proxy's own name and password go to that proxy only."
+    },
+    {
       "siteId": "src/observability/otelExportTransport.ts:fetch:c21cb4233d507042:1",
       "path": "src/observability/otelExportTransport.ts",
       "line": 75,
@@ -793,7 +903,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:78583a58bcda1c6c:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 172,
+      "line": 165,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(encryptedPath, encrypted.encrypted, 0o600);",
       "status": "blocked-pending",
@@ -803,7 +913,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:53d79c3681863da2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 174,
+      "line": 167,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"payload.sha256\"), `${payloadSha}\\n`, 0o644);",
       "status": "blocked-pending",
@@ -813,7 +923,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:1138789a59b63af3:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 216,
+      "line": 209,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(manifestPath, JSON.stringify(manifest, null, 2), 0o644);",
       "status": "blocked-pending",
@@ -823,7 +933,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:1d7c4b5195c727d8:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 231,
+      "line": 225,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"manifest.sig\"), JSON.stringify(sig, null, 2), 0o644);",
       "status": "blocked-pending",
@@ -833,7 +943,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:7dc48af7c9836c6b:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 232,
+      "line": 226,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(keysDir, \"auditor.pub\"), Buffer.from(policySigner.publicKeyPem, \"utf8\"), 0o644);",
       "status": "blocked-pending",
@@ -843,7 +953,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:bfb05e3751425039:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 243,
+      "line": 238,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(outFile, archiveBytes, output.before?.mode ?? 0o600);",
       "status": "blocked-pending",
@@ -853,7 +963,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:f2b65572b1cb2598:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 443,
+      "line": 440,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(payloadSrc, path), state.bytes, state.mode);",
       "status": "blocked-pending",
@@ -863,7 +973,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:6b55100d298f1973:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 448,
+      "line": 445,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"payload\", \"workspace.tar.gz.enc\"), encrypted.encrypted, 0o600);",
       "status": "blocked-pending",
@@ -873,7 +983,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:53d79c3681863da2:2",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 449,
+      "line": 446,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"payload.sha256\"), `${payloadSha}\\n`, 0o644);",
       "status": "blocked-pending",
@@ -883,7 +993,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:4a78eff785764991:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 460,
+      "line": 457,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"manifest.json\"), manifestBytes, 0o644);",
       "status": "blocked-pending",
@@ -893,7 +1003,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:1d7c4b5195c727d8:2",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 465,
+      "line": 462,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"manifest.sig\"), JSON.stringify(sig, null, 2), 0o644);",
       "status": "blocked-pending",
@@ -903,7 +1013,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:ce8ce8286765a60e:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 466,
+      "line": 463,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(join(bundleRoot, \"keys\", \"auditor.pub\"), policySigner.publicKeyPem, 0o644);",
       "status": "blocked-pending",
@@ -913,7 +1023,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:06056bc8a9c71ed2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 483,
+      "line": 481,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(outFile, archiveBytes, mode); progress.archiveWriteReturned = true;",
       "status": "blocked-pending",
@@ -923,7 +1033,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:c8ecda9d6080c2fe:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 703,
+      "line": 704,
       "call": "writeFileAtomic",
       "source": "for (const [path, file] of files) writeFileAtomic(join(stage, path), file.bytes, file.mode);",
       "status": "blocked-pending",
@@ -931,9 +1041,19 @@
       "reason": "Backup creation/restore takes the owner-selected workspace and sources. This copy, SQLite snapshot, archive publication or restore step writes workspace data to local staging, the selected output, or restore destination. Path/identity checks and signatures do not bind that filesystem (including mounts) to signed storage admission. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:0af1b27a785d6407:1",
-      "path": "src/ops/backup/backupEngine.ts",
-      "line": 758,
+      "siteId": "src/ops/backup/copyDesk.ts:renameSync:2387a04c249c4212:1",
+      "path": "src/ops/backup/copyDesk.ts",
+      "line": 106,
+      "call": "renameSync",
+      "source": "renameSync(place, `${place}.broken`); // Off the list, so nobody and no plan counts on it.",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "A copy that AMC could not read back gets another name in the same folder of this computer, so nobody counts on it. The words in it do not change and no other place gets them. Like the other steps that write a copy, it is not yet bound to signed storage admission."
+    },
+    {
+      "siteId": "src/ops/backup/sealRestore.ts:writeFileAtomic:0af1b27a785d6407:1",
+      "path": "src/ops/backup/sealRestore.ts",
+      "line": 44,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(",
       "status": "blocked-pending",
@@ -943,7 +1063,7 @@
     {
       "siteId": "src/ops/backup/backupInputs.ts:writeFileAtomic:18d7c61da285e522:1",
       "path": "src/ops/backup/backupInputs.ts",
-      "line": 76,
+      "line": 104,
       "call": "writeFileAtomic",
       "source": "if (snapshot) writeFileAtomic(dest, snapshot.bytes, snapshot.mode);",
       "status": "blocked-pending",
@@ -953,7 +1073,7 @@
     {
       "siteId": "src/ops/backup/backupInputs.ts:copyFileSync:d7de43af26b3d8e4:1",
       "path": "src/ops/backup/backupInputs.ts",
-      "line": 77,
+      "line": 105,
       "call": "copyFileSync",
       "source": "else copyFileSync(source, dest);",
       "status": "blocked-pending",
@@ -973,7 +1093,7 @@
     {
       "siteId": "src/ops/backup/restoreCommit.ts:renameSync:1b9f6948e055c34d:1",
       "path": "src/ops/backup/restoreCommit.ts",
-      "line": 11,
+      "line": 109,
       "call": "renameSync",
       "source": "renameSync(stage, target);",
       "status": "blocked-pending",
@@ -983,7 +1103,7 @@
     {
       "siteId": "src/ops/backup/restoreCommit.ts:renameSync:6c1a76085347d3ef:1",
       "path": "src/ops/backup/restoreCommit.ts",
-      "line": 21,
+      "line": 119,
       "call": "renameSync",
       "source": "renameSync(live, join(aside, name));",
       "status": "blocked-pending",
@@ -993,7 +1113,7 @@
     {
       "siteId": "src/ops/backup/restoreCommit.ts:renameSync:a2c5bbe305769365:1",
       "path": "src/ops/backup/restoreCommit.ts",
-      "line": 24,
+      "line": 122,
       "call": "renameSync",
       "source": "renameSync(join(stage, name), live);",
       "status": "blocked-pending",
@@ -1003,7 +1123,7 @@
     {
       "siteId": "src/ops/backup/restoreCommit.ts:renameSync:f6d0a58d31ba6160:1",
       "path": "src/ops/backup/restoreCommit.ts",
-      "line": 29,
+      "line": 127,
       "call": "renameSync",
       "source": "for (const [from, to] of moved.reverse()) renameSync(from, to);",
       "status": "blocked-pending",
@@ -1013,7 +1133,7 @@
     {
       "siteId": "src/ops/backup/sqliteSnapshot.ts:storage SQL:9521d9d7bb23971a:1",
       "path": "src/ops/backup/sqliteSnapshot.ts",
-      "line": 42,
+      "line": 87,
       "call": "storage SQL",
       "source": "db.prepare(\"VACUUM INTO ?\").run(dest);",
       "status": "blocked-pending",
@@ -1123,7 +1243,7 @@
     {
       "siteId": "src/ops/retention/wormExport.ts:target.putObject:a7bfc5232a8c274e:1",
       "path": "src/ops/retention/wormExport.ts",
-      "line": 118,
+      "line": 119,
       "call": "target.putObject",
       "source": "stored = await target.putObject(key, body, { retainUntil, mode: \"COMPLIANCE\" });",
       "status": "blocked-pending",
@@ -1133,7 +1253,7 @@
     {
       "siteId": "src/ops/retention/wormExport.ts:writeFileSync:b4f3edb25160b0c6:1",
       "path": "src/ops/retention/wormExport.ts",
-      "line": 123,
+      "line": 124,
       "call": "writeFileSync",
       "source": "writeFileSync(localStatePath(workspace, target.kind), JSON.stringify(state, null, 2));",
       "status": "blocked-pending",
@@ -1143,7 +1263,7 @@
     {
       "siteId": "src/ops/retention/wormExport.ts:writeFileSync:46e9fd00da1df7ef:1",
       "path": "src/ops/retention/wormExport.ts",
-      "line": 168,
+      "line": 169,
       "call": "writeFileSync",
       "source": "writeFileSync(localIndexPath, signed);",
       "status": "blocked-pending",
@@ -1203,7 +1323,7 @@
     {
       "siteId": "src/packs/packCli.ts:fetch:522c8fb24bf62dc9:1",
       "path": "src/packs/packCli.ts",
-      "line": 302,
+      "line": 303,
       "call": "fetch",
       "source": "const response = await fetch(publishUrl, publishOptions);",
       "status": "gated",
@@ -1213,7 +1333,7 @@
     {
       "siteId": "src/persistence/jsonl/jsonlEventLog.ts:openSync:d9f71e80f6fc4154:1",
       "path": "src/persistence/jsonl/jsonlEventLog.ts",
-      "line": 237,
+      "line": 233,
       "call": "openSync",
       "source": "this.fd = openSync(path, constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);",
       "status": "blocked-pending",
@@ -1223,7 +1343,7 @@
     {
       "siteId": "src/persistence/jsonl/jsonlEventLog.ts:writeSync:c1c112e98a5dcca1:1",
       "path": "src/persistence/jsonl/jsonlEventLog.ts",
-      "line": 257,
+      "line": 253,
       "call": "writeSync",
       "source": "const written = writeSync(this.fd, bytes, offset, bytes.length - offset);",
       "status": "blocked-pending",
@@ -1243,7 +1363,7 @@
     {
       "siteId": "src/persistence/postgres/postgresHead.ts:writeFileAtomic:1eb1da39d2bf55fd:1",
       "path": "src/persistence/postgres/postgresHead.ts",
-      "line": 75,
+      "line": 76,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(headPath(workspace, stream), `${JSON.stringify(record, null, 2)}\\n`, 0o644);",
       "status": "blocked-pending",
@@ -1603,7 +1723,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:writeFileAtomic:21a03b931c3aad8b:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 90,
+      "line": 92,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(chainIdPath(workspace), `${JSON.stringify({ v: 1, chainId }, null, 2)}\\n`, 0o644);",
       "status": "blocked-pending",
@@ -1613,7 +1733,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:SyncPgClient:ba241f6a9e623276:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 136,
+      "line": 161,
       "call": "SyncPgClient",
       "source": "this.client = new SyncPgClient(readPostgresUrl(), options.pg);",
       "status": "blocked-pending",
@@ -1623,7 +1743,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:d0770d609f2932ee:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 140,
+      "line": 170,
       "call": "this.client.query",
       "source": "this.client.query(",
       "status": "blocked-pending",
@@ -1633,7 +1753,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:65f73ad2fdb79311:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 165,
+      "line": 194,
       "call": "this.client.query",
       "source": "this.client.query(",
       "status": "blocked-pending",
@@ -1643,7 +1763,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:362d6db308590980:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 188,
+      "line": 217,
       "call": "this.client.query",
       "source": "const head = this.client.query(\"SELECT head_hash, head_seq FROM amc_chain_heads WHERE chain_id = $1 FOR UPDATE\", [this.chainId]).rows[0];",
       "status": "blocked-pending",
@@ -1653,7 +1773,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:729b51409ff08d9e:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 191,
+      "line": 220,
       "call": "this.client.query",
       "source": "if (this.client.query(\"SELECT 1 AS hit FROM evidence_events WHERE id = $1 AND chain_id <> $2 LIMIT 1\", [id, this.chainId]).rows.length > 0) {",
       "status": "blocked-pending",
@@ -1663,9 +1783,9 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:36bfdbd2e03321b1:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 194,
+      "line": 226,
       "call": "this.client.query",
-      "source": "const existing = this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND id = $2`, [this.chainId, id]).rows[0];",
+      "source": "const retry = this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND id = $2`, [this.chainId, id]).rows.length > 0;",
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "Workspace-selected session event store, migration or ledger mirror hands SQL and record parameters to SyncPgClient. Its worker opens the optional pg driver on the URL read from AMC_POSTGRES_URL_FILE, not the signed storage destination; verify-full TLS checks identity, not residency."
@@ -1673,7 +1793,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:4fec2d95ff2f03b0:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 196,
+      "line": 234,
       "call": "this.client.query",
       "source": "const last = this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND session_id = $2 ORDER BY chain_seq DESC LIMIT 1`,",
       "status": "blocked-pending",
@@ -1683,7 +1803,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:39ab75275894dfe1:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 204,
+      "line": 246,
       "call": "this.client.query",
       "source": "this.client.query(",
       "status": "blocked-pending",
@@ -1693,7 +1813,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:575769b04205d2ce:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 208,
+      "line": 250,
       "call": "this.client.query",
       "source": "const moved = this.client.query(",
       "status": "blocked-pending",
@@ -1703,7 +1823,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:0f6bba6a1d509c46:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 225,
+      "line": 269,
       "call": "this.client.query",
       "source": "return this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND session_id = $2 ORDER BY chain_seq ASC`, [this.chainId, sessionId]).rows.map(toEvent);",
       "status": "blocked-pending",
@@ -1713,7 +1833,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:16c660bb42cc9d85:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 231,
+      "line": 275,
       "call": "this.client.query",
       "source": "return this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 ORDER BY chain_seq ASC`, [this.chainId]).rows.map(toEvent);",
       "status": "blocked-pending",
@@ -1723,7 +1843,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:05ec7a3ba7d05c85:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 237,
+      "line": 281,
       "call": "this.client.query",
       "source": "const row = this.client.query(`${SESSION_SELECT} WHERE chain_id = $1 AND session_id = $2`, [this.chainId, sessionId]).rows[0];",
       "status": "blocked-pending",
@@ -1733,7 +1853,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:fc10742a3c3c599e:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 244,
+      "line": 288,
       "call": "this.client.query",
       "source": "const record = this.client.query(`${SESSION_SELECT} WHERE chain_id = $1 AND session_id = $2 FOR UPDATE`, [this.chainId, sessionId]).rows[0];",
       "status": "blocked-pending",
@@ -1743,7 +1863,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:8835d6bad83d2b61:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 247,
+      "line": 291,
       "call": "this.client.query",
       "source": "const last = this.client.query(`SELECT event_hash FROM evidence_events WHERE chain_id = $1 AND session_id = $2 ORDER BY chain_seq DESC LIMIT 1`,",
       "status": "blocked-pending",
@@ -1753,7 +1873,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:619a61bb08f0e0ba:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 254,
+      "line": 298,
       "call": "this.client.query",
       "source": "const sealed = this.client.query(",
       "status": "blocked-pending",
@@ -1763,7 +1883,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:6305b2d811488a17:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 280,
+      "line": 352,
       "call": "this.client.query",
       "source": "const head = this.client.query(\"SELECT head_hash, head_seq FROM amc_chain_heads WHERE chain_id = $1\", [chainId]).rows[0];",
       "status": "blocked-pending",
@@ -1773,7 +1893,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:31df429376ad0734:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 281,
+      "line": 353,
       "call": "this.client.query",
       "source": "const events = this.client.query(`SELECT chain_seq, ${EVENT_READ_COLUMNS.join(\", \")} FROM evidence_events WHERE chain_id = $1 ORDER BY chain_seq ASC`, [chainId])",
       "status": "blocked-pending",
@@ -1783,7 +1903,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:46e7cb4c5ede0540:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 283,
+      "line": 355,
       "call": "this.client.query",
       "source": "const sessions = this.client.query(`${SESSION_SELECT} WHERE chain_id = $1`, [chainId]).rows.map(toSession);",
       "status": "blocked-pending",
@@ -1793,7 +1913,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:12374044a691aa0e:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 298,
+      "line": 375,
       "call": "this.client.query",
       "source": "this.client.query(begin);",
       "status": "blocked-pending",
@@ -1803,7 +1923,7 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:f19d0b1edb4fcb31:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 301,
+      "line": 378,
       "call": "this.client.query",
       "source": "this.client.query(\"COMMIT\");",
       "status": "blocked-pending",
@@ -1813,12 +1933,22 @@
     {
       "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:81e94b3e2a53181d:1",
       "path": "src/persistence/postgres/postgresSessionEventStore.ts",
-      "line": 305,
+      "line": 382,
       "call": "this.client.query",
       "source": "this.client.query(\"ROLLBACK\");",
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "Workspace-selected session event store, migration or ledger mirror hands SQL and record parameters to SyncPgClient. Its worker opens the optional pg driver on the URL read from AMC_POSTGRES_URL_FILE, not the signed storage destination; verify-full TLS checks identity, not residency."
+    },
+    {
+      "siteId": "src/persistence/postgres/postgresSessionEventStore.ts:this.client.query:1fab6fee32b22c0e:1",
+      "path": "src/persistence/postgres/postgresSessionEventStore.ts",
+      "line": 337,
+      "call": "this.client.query",
+      "source": "const tip = this.client.query(\"SELECT chain_seq, event_hash FROM evidence_events WHERE chain_id = $1 ORDER BY chain_seq DESC LIMIT 1\", [chainId]).rows[0];",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "The locked-head check sends a parameterized SELECT with the chain ID to the configured SyncPgClient. It requires the same destination review as other PostgreSQL operations. TLS verification alone does not establish residency."
     },
     {
       "siteId": "src/persistence/postgres/syncPgClient.ts:embedded:c.connect:19e324ac63d4692a:1",
@@ -1873,7 +2003,7 @@
     {
       "siteId": "src/persistence/sqliteSessionEventStore.ts:openLedger:bea1210af1163598:1",
       "path": "src/persistence/sqliteSessionEventStore.ts",
-      "line": 51,
+      "line": 54,
       "call": "openLedger",
       "source": "this.ledger = openLedger(workspace, { readonly: this.readOnly });",
       "status": "blocked-pending",
@@ -1883,7 +2013,7 @@
     {
       "siteId": "src/plugins/pluginRegistryClient.ts:fetch:d265ca4d5a661b42:1",
       "path": "src/plugins/pluginRegistryClient.ts",
-      "line": 65,
+      "line": 72,
       "call": "fetch",
       "source": "const response = await fetch(url, request);",
       "status": "gated",
@@ -1893,7 +2023,7 @@
     {
       "siteId": "src/plugins/pluginRegistryClient.ts:fetch:d265ca4d5a661b42:2",
       "path": "src/plugins/pluginRegistryClient.ts",
-      "line": 83,
+      "line": 72,
       "call": "fetch",
       "source": "const response = await fetch(url, request);",
       "status": "gated",
@@ -1933,7 +2063,7 @@
     {
       "siteId": "src/residency/checkEgress.ts:fetch:1ef20d049ac676f9:1",
       "path": "src/residency/checkEgress.ts",
-      "line": 165,
+      "line": 191,
       "call": "fetch",
       "source": "return fetch(url, { ...init, redirect: init.redirect === \"error\" ? \"error\" : \"manual\", signal: init.signal ?? AbortSignal.timeout(30_000) });",
       "status": "gated",
@@ -1961,24 +2091,33 @@
       "reason": "wrapFetch's ordinary dispatch checks provider residency and the kill switch (wrapFetch's configured workspace or the scoped fallback; agent from its configured agentId) synchronously before every attempt, outside the retry try block, so a typed refusal is never retried, caught or turned into a fallback, and a kill landing between attempts refuses the retry. Redirects are returned, never followed (redirect manual unless the caller asked for error), so a 3xx cannot reach an unchecked host."
     },
     {
-      "siteId": "src/sandbox/egress/shellEgressProxy.ts:httpRequest:1e2b1e2ca6ad10a5:1",
+      "siteId": "src/sandbox/egress/shellEgressProxy.ts:httpRequest:719886dee28e64d1:1",
       "path": "src/sandbox/egress/shellEgressProxy.ts",
-      "line": 215,
+      "line": 235,
       "call": "httpRequest",
-      "source": "const upstream = httpRequest({ host: destination.host, lookup: pinnedLookup(addresses), port: destination.port, method: request.method, path: `${url.pathname}${url.search}`, headers, setHost: false }, reply => {",
+      "source": "const upstream = httpRequest({ host: destination.host, ...wayOut(\"http:\", check), port: destination.port, method: request.method, path: `${url.pathname}${url.search}`, headers, setHost: false }, reply => {",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Each allowlist-admitted proxied HTTP request and CONNECT tunnel checks network-tool residency and the kill switch with the composition's trusted workspace and the executing agent (from the tool execution, never the proxied request) after DNS and allowlist admission, immediately before the socket. Refusal is a recorded deny row and 403; a running command is not interrupted and an open tunnel stays open. CONNECT uses the HTTPS root locator, as the gateway does."
+      "reason": "Each allowlist-admitted proxied HTTP request and CONNECT tunnel checks network-tool residency and the kill switch with the composition's trusted workspace and the executing agent (from the tool execution, never the proxied request) after DNS and allowlist admission, immediately before the socket. Refusal is a recorded deny row and 403; a running command is not interrupted and an open tunnel stays open. CONNECT uses the HTTPS root locator, as the gateway does. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
-      "siteId": "src/sandbox/egress/shellEgressProxy.ts:connect:016235b296d79ed0:1",
+      "siteId": "src/sandbox/egress/shellEgressProxy.ts:connect:4506fb4f11489604:1",
       "path": "src/sandbox/egress/shellEgressProxy.ts",
-      "line": 237,
+      "line": 275,
       "call": "connect",
-      "source": "const upstream = connect({ host: destination.host, port: destination.port, lookup: pinnedLookup(addresses) }, () => {",
+      "source": "const upstream = line ?? connect({ host: destination.host, port: destination.port, lookup: pinnedLookup(check.addresses) }, opened);",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Each allowlist-admitted proxied HTTP request and CONNECT tunnel checks network-tool residency and the kill switch with the composition's trusted workspace and the executing agent (from the tool execution, never the proxied request) after DNS and allowlist admission, immediately before the socket. Refusal is a recorded deny row and 403; a running command is not interrupted and an open tunnel stays open. CONNECT uses the HTTPS root locator, as the gateway does."
+      "reason": "Each allowlist-admitted proxied HTTP request and CONNECT tunnel checks network-tool residency and the kill switch with the composition's trusted workspace and the executing agent (from the tool execution, never the proxied request) after DNS and allowlist admission, immediately before the socket. Refusal is a recorded deny row and 403; a running command is not interrupted and an open tunnel stays open. CONNECT uses the HTTPS root locator, as the gateway does. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
+    },
+    {
+      "siteId": "src/sandbox/fenceTry.ts:connect:58f8312936548ef6:1",
+      "path": "src/sandbox/fenceTry.ts",
+      "line": 43,
+      "call": "connect",
+      "source": "const socket = connect(port, \"127.0.0.1\", () => { socket.destroy(); done(true); });",
+      "status": "non-data-exempt",
+      "reason": "Try the fence opens and closes one connection to the server that the same try started on 127.0.0.1, to see whether it answers without the fence. No byte is sent, and nothing leaves this computer."
     },
     {
       "siteId": "src/scanner/endpointProbe.ts:fetch:fb7ce5db2a106539:1",
@@ -2041,24 +2180,24 @@
       "reason": "Caller-owned createA4Client binds its base URL and credentials, then sends the session cookie or admin token and serialized A4 records. No verified AMC workspace is available to the client; disabling redirects alone does not admit the destination."
     },
     {
-      "siteId": "src/sdk/amcClient.ts:this.fetchImpl:e93bebf26db4f5e5:1",
+      "siteId": "src/sdk/amcClient.ts:this.fetchImpl:f53fb611db43bdd5:1",
       "path": "src/sdk/amcClient.ts",
-      "line": 123,
+      "line": 128,
       "call": "this.fetchImpl",
       "source": "response = await this.fetchImpl(`${this.bridgeUrl}${path}`, {",
       "status": "blocked-pending",
       "targetPR": "R2a",
-      "reason": "The AMC SDK resolves caller configuration for the Bridge URL, token and optional workspace ID. It POSTs JSON plus the bearer token through the default or injected fetch; caller-supplied workspace ID is not product workspace authority."
+      "reason": "The SDK checks the Bridge URL, disables redirects and sends JSON and any bearer token by default or injected fetch. A caller-provided workspace ID cannot establish workspace authority for network policy."
     },
     {
-      "siteId": "src/sdk/amcTelemetry.ts:fetchImpl:e3d50be8a97a7a30:1",
+      "siteId": "src/sdk/amcTelemetry.ts:fetchImpl:4d2cec0c1ad0ee0a:1",
       "path": "src/sdk/amcTelemetry.ts",
-      "line": 27,
+      "line": 31,
       "call": "fetchImpl",
-      "source": "response = await fetchImpl(`${params.bridgeUrl.replace(/\\/+$/, \"\")}/bridge/telemetry`, {",
+      "source": "response = await fetchImpl(`${bridgeUrl}/bridge/telemetry`, {",
       "status": "blocked-pending",
       "targetPR": "R2a",
-      "reason": "The telemetry SDK sends event JSON and the caller's bearer token to the Bridge URL's /bridge/telemetry route via the default or injected fetch. It does not establish verified workspace or final-hop policy."
+      "reason": "Telemetry checks the Bridge URL and disables redirects before posting to /bridge/telemetry. A caller-provided URL and optional bearer token do not prove the workspace or its final destination policy."
     },
     {
       "siteId": "src/sdk/decisionReadClient.ts:fetch:4d2b1610ffb343a0:1",
@@ -2071,9 +2210,9 @@
       "reason": "Caller-owned createDecisionReader accepts an HTTPS Studio base URL or loopback HTTP and an optional session cookie, then sends GET or POST JSON to /api/v1/ routes with redirect \"error\". No verified AMC workspace is available to the client and the destination is not admitted here. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
     },
     {
-      "siteId": "src/sdk/mobileFetch.ts:fetchImpl:2938a246382da3d3:1",
+      "siteId": "src/sdk/mobileFetch.ts:fetchImpl:ba5ba34e3d78e289:1",
       "path": "src/sdk/mobileFetch.ts",
-      "line": 168,
+      "line": 165,
       "call": "fetchImpl",
       "source": "return await fetchImpl(targetUrl, {",
       "status": "blocked-pending",
@@ -2141,11 +2280,20 @@
       "reason": "HL-20 scratch file for a kept shell capture (openUnlinkedSessionScratch): created owner-only with O_EXCL and O_NOFOLLOW in the session's checked spill folder under the owning workspace or supplied spill root, and unlinked before its descriptor is returned. As with the other spill store writes, the actual filesystem/mount is not bound to signed storage admission. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
     },
     {
-      "siteId": "src/skills/pluginGitFetch.ts:spawnSync:de175d9ee7567e9c:1",
+      "siteId": "src/setup/openPrivately.ts:request:97dc82d2d6e89756:1",
+      "path": "src/setup/openPrivately.ts",
+      "line": 21,
+      "call": "request",
+      "source": "const probe = request({ host:\"127.0.0.1\", port, path:\"/healthz\", agent:false,",
+      "status": "non-data-exempt",
+      "reason": "Studio discovery sends only a random challenge to /healthz on 127.0.0.1 at the recorded port. The admin token stays local and the response is checked against the process and port."
+    },
+    {
+      "siteId": "src/skills/pluginGitFetch.ts:execFile:1ec58a8ec4e633cf:1",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 44,
-      "call": "spawnSync",
-      "source": "const out = spawnSync(\"git\", [...gitConfig(protocol), ...args], { cwd, env, shell: false, encoding: \"utf8\", timeout: timeoutMs,",
+      "line": 52,
+      "call": "execFile",
+      "source": "const child = execFile(\"git\", [...gitConfig(protocol), ...args], { cwd, env, shell: false, encoding: \"utf8\", timeout: timeoutMs,",
       "status": "blocked-pending",
       "targetPR": "R2a",
       "reason": "A shipped tool/plugin Git command dispatches with a selected repository/worktree and environment. The child decides whether it opens a remote/redirect; this call does not bind workspace policy to the native transport."
@@ -2191,6 +2339,46 @@
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
     },
     {
+      "siteId": "src/storage/blobs/blobIndexTail.ts:openSync:b37de1e7ce21bd08:1",
+      "path": "src/storage/blobs/blobIndexTail.ts",
+      "line": 40,
+      "call": "openSync",
+      "source": "const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW | constants.O_NONBLOCK);",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "The append handle is restricted to an unchanged regular file with one link. The workspace destination could still be a mount. The final open needs signed storage admission."
+    },
+    {
+      "siteId": "src/storage/blobs/blobIndexTail.ts:writeSync:40ac36a407bcc6cf:1",
+      "path": "src/storage/blobs/blobIndexTail.ts",
+      "line": 51,
+      "call": "writeSync",
+      "source": "if (writeSync(fd, bytes) !== bytes.length) throw new Error(\"The blob index write was incomplete. Check storage and restore its last intact record.\");",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "The index append checks the descriptor and path identities before and after writing evidence metadata. Those checks leave storage destination authorization unresolved."
+    },
+    {
+      "siteId": "src/storage/blobs/blobIndexTail.ts:writeFileAtomic:7e608c715064424f:1",
+      "path": "src/storage/blobs/blobIndexTail.ts",
+      "line": 92,
+      "call": "writeFileAtomic",
+      "source": "if (!appended) writeFileAtomic(path, bytes, unsigned ? 0o600 : 0o644);",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "First publication writes an index for signed evidence or separate unsigned development captures. Neither final destination has a signed mount authorization here."
+    },
+    {
+      "siteId": "src/storage/blobs/blobIndexTail.ts:writeFileAtomic:b1b1dc219de13d91:1",
+      "path": "src/storage/blobs/blobIndexTail.ts",
+      "line": 95,
+      "call": "writeFileAtomic",
+      "source": "writeFileAtomic(join(workspace, sidecar), JSON.stringify(signature, null, 2), 0o644);",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "This publishes the auditor signature for a signed index. Verification of the previous signature does not authorize the filesystem destination."
+    },
+    {
       "siteId": "src/storage/blobs/blobKeys.ts:writeFileAtomic:31cc85843e81b1ed:1",
       "path": "src/storage/blobs/blobKeys.ts",
       "line": 56,
@@ -2221,31 +2409,11 @@
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
     },
     {
-      "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:a433002c865721fb:1",
-      "path": "src/storage/blobs/blobStore.ts",
-      "line": 92,
-      "call": "writeFileAtomic",
-      "source": "writeFileAtomic(blobIndexSigPath(workspace), JSON.stringify(payload, null, 2), 0o644);",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
-    },
-    {
-      "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:aff6964e6a4ea772:1",
-      "path": "src/storage/blobs/blobStore.ts",
-      "line": 143,
-      "call": "writeFileAtomic",
-      "source": "writeFileAtomic(path, `${current}${JSON.stringify(full)}\\n`, 0o644);",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
-    },
-    {
       "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:a937a8ca0d937a01:1",
       "path": "src/storage/blobs/blobStore.ts",
-      "line": 282,
+      "line": 194,
       "call": "writeFileAtomic",
-      "source": "writeFileAtomic(fullPath, encoded, 0o600);",
+      "source": "publishDefaultBlob(workspace, row(), privateKeyPem!, postgres, () => writeFileAtomic(fullPath, encoded, 0o600));",
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
@@ -2253,7 +2421,7 @@
     {
       "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:a937a8ca0d937a01:2",
       "path": "src/storage/blobs/blobStore.ts",
-      "line": 287,
+      "line": 198,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(fullPath, encoded, 0o600); published.push(storedPath);",
       "status": "blocked-pending",
@@ -2263,7 +2431,7 @@
     {
       "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:09418f280a6554cf:1",
       "path": "src/storage/blobs/blobStore.ts",
-      "line": 288,
+      "line": 199,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(blobIndexPath(workspace), `${final.indexBytes?.toString(\"utf8\") ?? \"\"}${JSON.stringify(final.row)}\\n`, 0o644); published.push(\".amc/blobs/index.jsonl\");",
       "status": "blocked-pending",
@@ -2273,7 +2441,7 @@
     {
       "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:e1a5aea3285aa835:1",
       "path": "src/storage/blobs/blobStore.ts",
-      "line": 289,
+      "line": 200,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(blobIndexSigPath(workspace), JSON.stringify(final.signature, null, 2), 0o644); published.push(\".amc/blobs/index.jsonl.sig\");",
       "status": "blocked-pending",
@@ -2283,7 +2451,7 @@
     {
       "siteId": "src/storage/blobs/blobVerify.ts:openLedger:defdd81fa6a3a746:1",
       "path": "src/storage/blobs/blobVerify.ts",
-      "line": 34,
+      "line": 71,
       "call": "openLedger",
       "source": "const ledger = openLedger(workspace);",
       "status": "blocked-pending",
@@ -2351,11 +2519,11 @@
       "reason": "rememberGood writes the Node ABI, size and mtime stamp .amc-abi-ok next to the installed better-sqlite3 binding (the package install directory, not a workspace) so later runs skip the child probe; a failed write is ignored. It is listed because the storage-path rule recognizes it; no non-data exemption has been reviewed. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
     },
     {
-      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:605962d5f32b5ea9:1",
+      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:cd35e8f07d392168:1",
       "path": "src/storage/workspaceRecordStore.ts",
-      "line": 208,
+      "line": 211,
       "call": "writeFileAtomic",
-      "source": "writeFileAtomic(headAnchorPath(workspace, at), prepared.bytes, 0o644);",
+      "source": "writeFileAtomic(headAnchorPath(workspace, at), prepared.bytes, at.privateFiles ? 0o600 : 0o644);",
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
@@ -2363,7 +2531,7 @@
     {
       "siteId": "src/storage/workspaceRecordStore.ts:openLedger:d793028d8418743a:1",
       "path": "src/storage/workspaceRecordStore.ts",
-      "line": 222,
+      "line": 225,
       "call": "openLedger",
       "source": "const ledger = openLedger(workspace, { readonly: true });",
       "status": "blocked-pending",
@@ -2371,34 +2539,43 @@
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
     },
     {
-      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:9fdf4a451586bde5:1",
+      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:78ff97717e3ec62b:1",
       "path": "src/storage/workspaceRecordStore.ts",
-      "line": 297,
+      "line": 300,
       "call": "writeFileAtomic",
-      "source": "writeFileAtomic(join(recordDir(workspace, at), REVISIONS_DIR, `${id}.${sha256Hex(previous).slice(0, 16)}.json`), previous, 0o644);",
+      "source": "writeFileAtomic(join(recordDir(workspace, at), REVISIONS_DIR, `${id}.${sha256Hex(previous).slice(0, 16)}.json`), previous, at.privateFiles ? 0o600 : 0o644);",
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
     },
     {
-      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:f7a994f369d1481b:1",
+      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:123f77f6120361dd:1",
       "path": "src/storage/workspaceRecordStore.ts",
-      "line": 516,
+      "line": 528,
       "call": "writeFileAtomic",
-      "source": "writeFileAtomic(before.file, bytes, 0o644);",
+      "source": "writeFileAtomic(before.file, bytes, location.privateFiles ? 0o600 : 0o644);",
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
     },
     {
-      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:f7a994f369d1481b:2",
+      "siteId": "src/storage/workspaceRecordStore.ts:writeFileAtomic:123f77f6120361dd:2",
       "path": "src/storage/workspaceRecordStore.ts",
-      "line": 568,
+      "line": 580,
       "call": "writeFileAtomic",
-      "source": "writeFileAtomic(before.file, bytes, 0o644);",
+      "source": "writeFileAtomic(before.file, bytes, location.privateFiles ? 0o600 : 0o644);",
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
+    },
+    {
+      "siteId": "src/studio/studioSupervisor.ts:fetch:547b442cf5ef458c:1",
+      "path": "src/studio/studioSupervisor.ts",
+      "line": 596,
+      "call": "fetch",
+      "source": "const reply = await fetch(`http://${host}:${state.apiPort}/healthz`, {",
+      "status": "non-data-exempt",
+      "reason": "The local demo checks an existing Studio instance with a credential-free HEAD to /healthz on a fixed loopback host and validated port. LAN mode is refused. The request has no workspace payload or agent data, and redirects are disabled."
     },
     {
       "siteId": "src/time/tsaClient.ts:(https ? httpsRequest : httpRequest):7cd1870c4962354f:1",
@@ -2409,6 +2586,15 @@
       "status": "gated",
       "gate": "checkEgress",
       "reason": "Shared TSA/Rekor POST carries known timestampDigest/anchorCheckpoint workspace through backward-compatible trailing arguments, or captures existing ALS for library calls. URL/Buffer/expectation are copied before DNS; prepared pinned options retain checked address, Host/TLS, timeout/type/status/cap and no redirects. Adjacent network-tool check precedes native constructor with null facts/system actor. Every configured alternative is independently gated; all-denied TSA/selected-anchor sets surface original typed refusal, scheduler logs/catches it and clears inFlight. Source-only; DNS queries/local notes/checkpoints/earlier posts may predate refusal, external scope and best-effort audit/transport/trust limits remain."
+    },
+    {
+      "siteId": "src/toolhub/personCommit.ts:execFile:e605e9e9195b8f7b:1",
+      "path": "src/toolhub/personCommit.ts",
+      "line": 75,
+      "call": "execFile",
+      "source": "execFile(\"git\", [\"config\", \"--global\", \"--includes\", \"-z\", \"--get-regexp\", KEYS], { cwd: HOME, timeout: 10_000, maxBuffer: 64 * 1024,",
+      "status": "non-data-exempt",
+      "reason": "Git reads four settings of the person's own global Git file (name, address, signing, hooks folder) with fixed arguments, outside the workspace. git config opens no connection, and no workspace data goes into the call."
     },
     {
       "siteId": "src/toolhub/toolhubClient.ts:fetch:3874533ecab0708d:1",
@@ -2441,19 +2627,19 @@
       "reason": "The executor checks trusted workspace or ALS scope before socket construction; both AMC callers supply workspace. Preflight denials are definite failures, not unknown effects."
     },
     {
-      "siteId": "src/tools/builtin/nativeToolBreadth/governedFetch.ts:send:9d50f9da9d70fd85:1",
+      "siteId": "src/tools/builtin/nativeToolBreadth/governedFetch.ts:send:c1fefa4ecab02693:1",
       "path": "src/tools/builtin/nativeToolBreadth/governedFetch.ts",
-      "line": 153,
+      "line": 154,
       "call": "send",
-      "source": "const request = send(url, { method: \"GET\", headers: REQUEST_HEADERS, signal, agent: false, lookup: pinned }, (response) => {",
+      "source": "const request = send(url, { method: \"GET\", headers: authorization ? { ...REQUEST_HEADERS, authorization } : REQUEST_HEADERS, signal, ...wayOut(url.protocol, check) }, (response) => {",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Native web_fetch and each web_search GET carry captured execution workspace/agent and authorization resource facts. checkScopedEgress rechecks after DNS/allowlist admission immediately before the pinned socket. Existing no-redirect, fixed-header and byte-cap constraints remain. Legacy direct-helper scope follows the conservative scoped fallback; a search refusal can follow earlier dispatched GETs, so composition uncertainty is retained. Source-only, not physical-region or legal approval evidence."
+      "reason": "Native web_fetch, each web_search GET and a page that a person pasted into a chat carry captured workspace, agent and authorization scope. checkScopedEgress runs after DNS and again at private dispatch. The address is pinned, redirects refused and bytes capped. Only web_search with an active signed grant may add a destination-bound bearer after a recorded decision. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
       "siteId": "src/trust/trustConfig.ts:httpRequest:440b5f760cfe913f:1",
       "path": "src/trust/trustConfig.ts",
-      "line": 211,
+      "line": 212,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",
@@ -2473,7 +2659,7 @@
     {
       "siteId": "src/watch/otlpSetup.ts:fetch:f9c6621c36602479:1",
       "path": "src/watch/otlpSetup.ts",
-      "line": 72,
+      "line": 77,
       "call": "fetch",
       "source": "response = await fetch(studioBase(scope.workspace) + \"/v1/traces\", { method: \"POST\", redirect: \"error\", signal: AbortSignal.timeout(5000),",
       "status": "blocked-pending",
@@ -2492,7 +2678,7 @@
     {
       "siteId": "src/wire/wireListener.ts:connect:b09672751b099209:1",
       "path": "src/wire/wireListener.ts",
-      "line": 243,
+      "line": 244,
       "call": "connect",
       "source": "const probe = connect(socketPath);",
       "status": "non-data-exempt",
@@ -2501,7 +2687,7 @@
     {
       "siteId": "src/workspaces/workspaceStudioProxy.ts:httpRequest:1f2a7199b165acd4:1",
       "path": "src/workspaces/workspaceStudioProxy.ts",
-      "line": 33,
+      "line": 44,
       "call": "httpRequest",
       "source": "const upstream = httpRequest({",
       "status": "blocked-pending",

@@ -12,7 +12,7 @@ After months of building AI agents and having no reliable way to know if they we
 - Scores agents L0 (dangerous) → L5 (production-ready) across 5 dimensions
 - <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered adversarial assurance packs (prompt injection, exfiltration, alignment faking, sandbagging)
 - Evidence is cryptographically signed — tamper-evident proof chains
-- Works with any framework: LangChain, CrewAI, AutoGen, local models, etc.
+- Try a small example with LangChain, CrewAI or a local model.
 - `curl -fsSL https://agentmaturity.co/install.sh | sh && amc` — 60 seconds, no account
 
 **Why not just use Promptfoo?**
@@ -22,7 +22,7 @@ Different tools for different jobs. Promptfoo evaluates prompt quality. AMC answ
 
 **What's paid:** Nothing. The 41 industry-specific domain packs for regulated verticals (healthcare, finance, education, logistics) are free too in the current source build: experimental, self-reported questionnaires, with no licence or account (the 1.1.1 release that the install script fetches still asks for a licence for them).
 
-3,116 Vitest test source files. Would love feedback from this community.
+3,917 Vitest test source files. Would love feedback from this community.
 
 GitHub: https://github.com/AgentMaturity/AgentMaturityCompass
 
@@ -46,7 +46,7 @@ Sharing a project I've been working on: an open-source framework for evaluating 
 
 The framework generates compliance mappings for EU AI Act, ISO 42001, NIST AI RMF, and OWASP LLM Top 10.
 
-MIT licensed, 3,116 Vitest test source files, TypeScript.
+MIT licensed, 3,917 Vitest test source files, TypeScript.
 
 Paper references and methodology: https://agentmaturity.co/methodology.html
 GitHub: https://github.com/AgentMaturity/AgentMaturityCompass

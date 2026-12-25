@@ -79,13 +79,16 @@ describe("prepareSkillTurn in a trusted folder", () => {
   it("lists what the workspace has for an unknown name", () => {
     const root = trusted();
     skill(root, "deploy", "Deploy");
-    expect(prepareSkillTurn({ workspace: root, prompt: "/lnit" })).toEqual({ ok: false, reason: "no skill named \"lnit\"; this workspace has: deploy" });
+    expect(prepareSkillTurn({ workspace: root, prompt: "/lnit" })).toEqual({
+      ok: false, unknown: { name: "lnit", known: ["deploy", "init", "review", "security-review", "simplify"] },
+      reason: "no skill named \"lnit\"; this workspace has: deploy, init, review, security-review, simplify"
+    });
   });
 });
 
 describe("applySkillToolRestriction", () => {
   const turn: PreparedSkillTurn = { ok: true, prompt: "p", contextPlugins: [], disallowedTools: ["bash"], loaded: { name: "deploy" } as never };
-  const registry = (restrict: () => unknown) => ({ visible: () => new Map([["bash", {}]]), restrict });
+  const registry = (restrict: () => unknown) => ({ defines: () => true, restrict });
 
   it("turns a refused restriction into a refusal string, never a throw", () => {
     expect(applySkillToolRestriction(registry(() => { throw new Error("frozen registry"); }), turn, "a"))

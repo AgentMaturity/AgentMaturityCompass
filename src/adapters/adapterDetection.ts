@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { stripProviderKeys } from "../utils/providerKeys.js";
+import { commandEnv } from "../utils/providerKeys.js";
 import { accessSync, constants as fsConstants } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import type { AdapterDefinition } from "./adapterTypes.js";
@@ -32,14 +32,14 @@ interface ProbeResult {
  * foreign-binary surface in the product.
  *
  * The fence is the same one `probeBinaryVersion` in ../ledger/monitor.ts already
- * documents: strip the provider keys, and give the probe no stdin it could read
+ * documents. Allow only basic process variables and give the probe no stdin it could read
  * from. This function had neither, so a probe leaked every provider key in the
  * environment to a program AMC had not yet identified.
  */
 function probeVersion(command: string, args: string[], timeoutMs: number): ProbeResult {
   const out = spawnSync(command, args, {
     encoding: "utf8",
-    env: stripProviderKeys(process.env),
+    env: commandEnv(process.env),
     timeout: timeoutMs,
     stdio: ["ignore", "pipe", "pipe"]
   });

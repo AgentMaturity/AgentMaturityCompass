@@ -1,29 +1,11 @@
-import { createHash } from "node:crypto";
+import { piiRules, scanPii } from "../utils/piiScan.js";
 import { passportPiiScanSchema, type PassportJson } from "./passportSchema.js";
 
-interface Rule {
-  severity: "HIGH" | "MEDIUM" | "LOW";
-  type: "EMAIL" | "URL" | "FILE_PATH" | "TOKEN" | "PRIVATE_KEY" | "FREE_TEXT";
-  pattern: RegExp;
-}
-
-const RULES: Rule[] = [
-  { severity: "HIGH", type: "PRIVATE_KEY", pattern: /BEGIN (?:RSA |EC |OPENSSH |)PRIVATE KEY/g },
-  { severity: "HIGH", type: "EMAIL", pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
+const RULES = piiRules([
   { severity: "HIGH", type: "URL", pattern: /\bhttps?:\/\/[^\s"'`]+/gi },
   { severity: "HIGH", type: "FILE_PATH", pattern: /(?:^|[\s"'`])\/(?:Users|home|var|tmp|etc)\/[^\s"'`]+/g },
   { severity: "HIGH", type: "FILE_PATH", pattern: /(?:^|[\s"'`])[A-Za-z]:\\[^\s"'`]+/g },
-  { severity: "HIGH", type: "TOKEN", pattern: /\b(?:sk-[A-Za-z0-9]{10,}|AIza[0-9A-Za-z\-_]{20,}|Bearer\s+[A-Za-z0-9._\-]{10,})\b/g },
-  { severity: "HIGH", type: "TOKEN", pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
-  { severity: "MEDIUM", type: "TOKEN", pattern: /\b[A-Za-z0-9+/_-]{100,}={0,2}\b/g }
-];
-
-function redactSnippet(value: string): string {
-  if (value.length <= 8) {
-    return "<REDACTED>";
-  }
-  return `${value.slice(0, 3)}***${value.slice(-3)}`;
-}
+]);
 
 function isEnumPath(path: string, value: string): boolean {
   const map: Array<{ path: RegExp; values: Set<string> }> = [
@@ -61,67 +43,8 @@ function allowsLongText(path: string): boolean {
     || /^maturity\.questionExplainabilitySummary\.rows\[\d+\]\.(repairHint|rejectedEvidenceReasons\[\d+\]\.reason)$/.test(path);
 }
 
-function walk(
-  path: string,
-  value: unknown,
-  findings: Array<{
-    severity: "HIGH" | "MEDIUM" | "LOW";
-    type: "EMAIL" | "URL" | "FILE_PATH" | "TOKEN" | "PRIVATE_KEY" | "FREE_TEXT";
-    path: string;
-    snippetRedacted: string;
-  }>
-): void {
-  if (typeof value === "string") {
-    if (!(isEnumPath(path, value) || looksLikeHash(value))) {
-      for (const rule of RULES) {
-        for (const match of value.matchAll(rule.pattern)) {
-          findings.push({
-            severity: rule.severity,
-            type: rule.type,
-            path,
-            snippetRedacted: redactSnippet(match[0] ?? value)
-          });
-        }
-      }
-      if (!allowsLongText(path) && /\s/.test(value) && value.length > 40) {
-        findings.push({
-          severity: "HIGH",
-          type: "FREE_TEXT",
-          path,
-          snippetRedacted: redactSnippet(value)
-        });
-      }
-    }
-    return;
-  }
-  if (Array.isArray(value)) {
-    value.forEach((row, index) => walk(`${path}[${index}]`, row, findings));
-    return;
-  }
-  if (value && typeof value === "object") {
-    for (const [key, row] of Object.entries(value as Record<string, unknown>)) {
-      walk(path ? `${path}.${key}` : key, row, findings);
-    }
-  }
-}
-
-export function scanPassportForPii(passport: PassportJson): {
-  v: 1;
-  status: "PASS" | "FAIL";
-  findings: Array<{
-    severity: "HIGH" | "MEDIUM" | "LOW";
-    type: "EMAIL" | "URL" | "FILE_PATH" | "TOKEN" | "PRIVATE_KEY" | "FREE_TEXT";
-    path: string;
-    snippetRedacted: string;
-  }>;
-} {
-  const findings: Array<{
-    severity: "HIGH" | "MEDIUM" | "LOW";
-    type: "EMAIL" | "URL" | "FILE_PATH" | "TOKEN" | "PRIVATE_KEY" | "FREE_TEXT";
-    path: string;
-    snippetRedacted: string;
-  }> = [];
-  walk("", passport, findings);
+export function scanPassportForPii(passport: PassportJson): ReturnType<typeof passportPiiScanSchema.parse> {
+  const findings = scanPii(passport, RULES, (path, text) => isEnumPath(path, text) || looksLikeHash(text), allowsLongText);
   const high = findings.some((row) => row.severity === "HIGH");
   return passportPiiScanSchema.parse({
     v: 1,
@@ -130,8 +53,4 @@ export function scanPassportForPii(passport: PassportJson): {
   });
 }
 
-export function hashPassportId(input: string, truncBytes = 8): string {
-  const digest = createHash("sha256").update(input).digest("hex");
-  const take = Math.max(4, Math.min(32, truncBytes)) * 2;
-  return digest.slice(0, take);
-}
+export { hashId as hashPassportId } from "../utils/hash.js";

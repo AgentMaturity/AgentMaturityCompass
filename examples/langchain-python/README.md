@@ -1,52 +1,17 @@
-# LangChain Python + AMC
+# LangChain for Python through AMC
 
-A LangChain Python agent that routes all LLM calls through the AMC Gateway for transparent evidence collection.
+Follow the two model calls in the record. The chain can include additional work that the gateway never sees.
 
-## What It Does
+First follow [the setup guide](../frameworks/README.md) to start AMC in a fresh workspace and set `AMC_EXAMPLES` to this checkout's `examples` folder. Use fictional data and keep provider credentials in the gateway process. Use a fresh Python environment for each dependency set.
 
-- Creates a simple LLM chain and an agent with a calculator tool
-- All OpenAI API calls are automatically proxied through the AMC Gateway
-- AMC collects evidence of tool use, reasoning patterns, and response quality
+## LangChain for Python
 
-## Prerequisites
-
-- Python ≥ 3.10
-- AMC CLI installed with the checksum-verified GitHub Release installer (npm is not public yet; see the root README)
-- An OpenAI API key (or any OpenAI-compatible provider)
-
-## Install
+[Read the program](../langchain-python/main.py). The local protocol check recorded two model requests and two responses.
 
 ```bash
-cd examples/langchain-python
-pip install -r requirements.txt
+python3 -m pip install -r "$AMC_EXAMPLES/langchain-python/requirements.txt"
+amc adapters configure --agent default --adapter langchain-python --route /openai --model gpt-4o-mini --model-only
+amc adapters run --agent default --adapter langchain-python -- python3 "$AMC_EXAMPLES/langchain-python/main.py"
 ```
 
-## Run with AMC
-
-```bash
-# Start AMC Gateway
-amc up
-
-# Run the agent through AMC (captures evidence automatically)
-amc wrap langchain-python -- python main.py
-
-# Or run standalone (no evidence capture)
-OPENAI_API_KEY=sk-... python main.py
-```
-
-## Expected Output
-
-```
-[AMC] Routing LLM calls through gateway: http://localhost:3700/v1
-=== Simple Chain ===
-Response: 42 × 17 = 714
-=== Agent with Tools ===
-Agent result: 123 × 456 = 56,088
-[AMC] All LLM calls captured as evidence via gateway proxy.
-```
-
-## How AMC Integrates
-
-AMC sets `OPENAI_BASE_URL` and `OPENAI_API_KEY` environment variables to point at the AMC Gateway. The LangChain `ChatOpenAI` client reads these automatically — **zero code changes required**.
-
-The adapter definition is in `src/adapters/builtins/langchainPython.ts`.
+The launcher records the program starting and stopping and can record output. Check **Records** for the request and response. AMC can observe traffic that crosses its gateway. A successful exit alone tells you only that the program finished.

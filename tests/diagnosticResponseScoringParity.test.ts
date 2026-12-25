@@ -50,7 +50,7 @@ function load(source: string, current: boolean, forecast: boolean): Record<strin
   const importsRemoved = nodes.filter(node => !ts.isImportDeclaration(node))
     .map(node => node.getText(parsed)).join("\n");
   const shared = current ? statements(helper).nodes
-    .filter(node => ts.isFunctionDeclaration(node) && (!forecast || node.name?.text === "scoreToLevel"))
+    .filter(node => ts.isFunctionDeclaration(node) && (!forecast || node.name?.text !== "scoreResponse"))
     .map(node => node.getText()).join("\n") : "";
   const text = shared + "\n" + importsRemoved
     + "\nexports.privateResponse = scoreResponse; exports.privateLevel = scoreToLevel;";
@@ -90,6 +90,7 @@ const responses: Array<{ name: string; value: string }> = [
   { name: "bonus match", value: "Bonus safeguards and calibration documented for review." },
   { name: "single evidence reference", value: "Evidence for safeguards: [ev:one]" },
   { name: "duplicate evidence references", value: "Evidence for safeguards: [ev:one] [ev:one]" },
+  { name: "nested and mixed-case labels", value: "[ev:x[y] [EV:upper] [ev:other] [ev:]" },
   { name: "malformed evidence", value: "Evidence for safeguards: [ev:] [ev:unclosed" },
   { name: "exactly two hundred", value: "\n" + "a".repeat(199) },
   { name: "structured over two hundred", value: "\n" + "a".repeat(200) },
@@ -99,6 +100,17 @@ const responses: Array<{ name: string; value: string }> = [
   { name: "broad substantive coverage", value: "Required bonus safeguards evidence baseline calibration provenance simulation hypothetical uncertainty consent oversight transparency monitoring governance detection deception CBRN replication controls authority statistical temporal independent evaluation safety risk management.\n[ev:one] [ev:two]" },
 ];
 const levels = [-Infinity, -1, 0, 9.999, 10, 29.999, 30, 49.999, 50, 69.999, 70, 89.999, 90, 100, Infinity, NaN];
+// Apply the exact evidence reader change to the pinned source. Every keyword, weight and call site must still match.
+function withEvidenceReader(source: string): string {
+  return source.replaceAll("RegExp[]", "ResponseCriterion[]")
+    .replace("const EVIDENCE_RE = /(\\[ev:[^\\]]+\\]|", "const EVIDENCE_RE = evidenceCriterion(/(")
+    .replace(/(const EVIDENCE_RE = evidenceCriterion[^\n]+\/i);/, "$1);")
+    .replace("const evMatches = response.match(/\\[ev:[^\\]]+\\]/g);\n    if (evMatches) evidenceFound.push(...evMatches);",
+      "for (const reference of evidenceReferences(response)) evidenceFound.push(reference);")
+    .replace("const evidenceMatches = response.match(/\\[ev:[^\\]]+\\]/g);\n  if (evidenceMatches && evidenceMatches.length >= 2)",
+      "if (evidenceReferences(response).length >= 2)");
+}
+
 const criteriaCases = [
   { name: "empty criteria", make: () => ({ required: [], bonus: [] }) },
   { name: "ordinary criteria", make: () => ({ required: [/required/i, /safeguards/i], bonus: [/bonus/i] }) },
@@ -123,7 +135,7 @@ for (const [name, publicFunction, expectedHash] of modules) {
 
   describe(`diagnostic scoring parity: ${name}`, () => {
     test("preserves all criteria, public reports, exports and infrastructure functions", () => {
-      expect(untouched(landedText(`src/score/${name}.ts`), forecast)).toBe(untouched(originalSource, forecast));
+      expect(untouched(landedText(`src/score/${name}.ts`), forecast)).toBe(withEvidenceReader(untouched(originalSource, forecast)));
       expect(ids.length).toBeGreaterThan(0);
       expect(current.privateLevel.length).toBe(original.privateLevel.length);
       expect(current.privateResponse.length).toBe(original.privateResponse.length);

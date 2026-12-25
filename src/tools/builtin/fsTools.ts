@@ -8,10 +8,14 @@ import { closestMatchHint } from "./editHint.js";
 import { FORM_WORDS } from "./editMatch.js";
 import { EditPlanError, planLiteralEdits, type LiteralEdit } from "./fsEditPlan.js";
 import { scanRegularFile } from "./fsRegularFile.js";
-import { commitOne, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, staleReadNote, strictJsonNote, utf8, writeTarget } from "./fsWritePrimitives.js";
+import { reviewedRead } from "./fileApproval.js";
+import { commitOne, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, staleReadNote, strictJsonNote, utf8 } from "./fsWritePrimitives.js";
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
 import { readPinnedPresentation } from "../../toolhub/toolhubExecutors/pinnedRead.js";
 import { readPresentation } from "./fsReadPresentation.js";
+import { readOfficePresentation } from "./fsOfficeRead.js";
+import { recordCheckedDigest } from "./fileAcceptance.js";
+import { pictureOf } from "./toolPicture.js";
 import { confinedRoot, insideWorkspace } from "./workspacePath.js";
 
 export { insideWorkspace } from "./workspacePath.js";
@@ -86,7 +90,9 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
       actionClass: "READ_ONLY",
       description:
         "Read a regular file from the workspace, with file content capped at maxBytes on UTF-8 character boundaries. " +
-        "Binary content (a NUL byte in the first 8 KB) is described by media type, size and sha256, not shown. " +
+        "A picture (PNG, JPEG, GIF or WebP) comes to you with your next message, when you can look at pictures. " +
+        "Other binary content (a NUL byte in the first 8 KB) is described by media type, size and sha256, not shown. " +
+        "Of a Word, Excel, PowerPoint or OpenDocument file the words are shown, as Markdown or comma-separated rows. " +
         "With offset or limit, returns numbered UTF-8 lines: each line is its number " +
         "right-aligned in 6 columns, a tab, then the text. The number and tab are not part of the file; leave them out " +
         "of fs.edit find text.",
@@ -108,11 +114,22 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
           : { offset: args.offset ?? 1, limit: args.limit ?? DEFAULT_LINE_LIMIT };
         // HP-36 fifth review: a confined read is presented inside the held attempt folder by the pinned reader's child,
         // streaming as the native read does (bounded memory, the same output and digest).
-        const shown = execution.fileBoundary === undefined ? readPresentation((consume) => scanRegularFile(full, consume), args.path, args.maxBytes, range)
-          : readPinnedPresentation(confinedRoot(execution.fileBoundary), full, { path: args.path, maxBytes: args.maxBytes, range });
+        const office = execution.fileBoundary === undefined ? readOfficePresentation(full, args.path, args.maxBytes, range) : null;
+        const shown = office ?? (execution.fileBoundary === undefined ? readPresentation((consume) => scanRegularFile(full, consume), args.path, args.maxBytes, range)
+          : readPinnedPresentation(confinedRoot(execution.fileBoundary), full, { path: args.path, maxBytes: args.maxBytes, range }));
         // The streamed digest covers bytes outside the retained prefix/range too.
-        ledger.recordReadDigest(execution.agentId, full, shown.digest, shown.seen);
-        return { ok: true, output: shown.output, bytes: shown.retainedBytes };
+        if (recordCheckedDigest(execution, args.path, shown.digest)) {
+          // A validation read reveals no content and grants no read-before-edit authority.
+          return { ok: true, output: "Read the file for an operator comparison.", bytes: 0 };
+        }
+        if (office === null) ledger.recordReadDigest(execution.agentId, full, shown.digest, shown.seen);
+        // Nothing kept of a file that has bytes: it is no text.
+        const picture = office === null && range === null && execution.fileBoundary === undefined && shown.retainedBytes === 0 && shown.bytes > 0 ? pictureOf(args.path, shown.bytes, () => {
+          const parts: Buffer[] = [], { digest } = scanRegularFile(full, chunk => { parts.push(Buffer.from(chunk)); }, undefined, shown.bytes);
+          if (digest !== shown.digest) throw new Error(`"${args.path}" changed while being read. Read it again.`);
+          return Buffer.concat(parts);
+        }) : null;
+        return { ok: true, output: `${shown.output}${picture?.note ?? ""}`, bytes: shown.retainedBytes, ...(picture?.pictures !== undefined && { pictures: picture.pictures }) };
       }
     }),
 
@@ -133,8 +150,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
       body: (execution) => {
         const args = writeArgs.parse(execution.arguments);
         refuseRedactionPlaceholder(args.content, "fs.write");
-        const { full, rel } = writeTarget(execution.workspace, args.path, execution.fileBoundary);
-        const before = readBeforeWrite(full, args.path, execution.fileBoundary);
+        const { full, rel, before } = reviewedRead(execution)(args.path);
         // HP-36 sixth review: a confined call decides on the snapshot its held read verified; nothing is read by path.
         const live = execution.fileBoundary === undefined ? undefined : { current: before === null ? null : sha256Hex(before) };
         const verdict = ledger.mayWrite(execution.agentId, full, before === null ? undefined : sha256Hex(before), live);
@@ -197,10 +213,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         // SH-SANDBOX-06: an argument check, so it comes before any policy verdict names another reason.
         const edits = editsOf(args);
         for (const edit of edits) refuseRedactionPlaceholder(edit.replace, "fs.edit");
-        const { full, rel } = writeTarget(execution.workspace, args.path, execution.fileBoundary);
-        // Read before the policy check, and write only if the file still holds
-        // these bytes: the plan, the diff and the evidence all describe them.
-        const raw = readBeforeWrite(full, args.path, execution.fileBoundary);
+        const { full, rel, before: raw } = reviewedRead(execution)(args.path, "change");
         const verdict = ledger.mayEdit(execution.agentId, full, raw === null ? undefined : sha256Hex(raw),
           execution.fileBoundary === undefined ? undefined : { current: raw === null ? null : sha256Hex(raw) });
         if (!verdict.ok) throw refuseBeforeWrite(verdict.reason);

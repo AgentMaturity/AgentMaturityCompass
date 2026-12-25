@@ -43,7 +43,7 @@ export function parseNativeChatResult(input: {
   const invalid = (): NativeChatResult => input.childVaultLocked === true
     ? { ok: false, code: "VAULT_LOCKED", message: "The vault is locked, so the turn could not be signed. Run chat from your own terminal "
       + "(it uses the passphrase `amc setup` or `amc up` remembered, or asks for it), or export AMC_VAULT_PASSPHRASE for this shell." }
-    : { ok: false, code: "RESULT_INVALID", message: "The child returned a malformed or unsupported recorded-run summary." };
+    : { ok: false, code: "RESULT_INVALID", message: "AMC got no summary of this answer that it can read, so it cannot tell how the answer ended." };
   let row: Record<string, unknown> | null;
   try { row = object(JSON.parse(input.stdout)); } catch { return invalid(); }
   if (!row || typeof row.sessionId !== "string" || !row.sessionId.trim() || row.sessionId.trim() !== row.sessionId

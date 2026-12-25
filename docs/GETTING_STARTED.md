@@ -1,12 +1,12 @@
 # Getting Started with AMC
 
-AMC (Agent Maturity Compass) helps you build an AI agent for work that gets audited, run it, and check what it really did. It keeps signed records of what an agent did and scores how far you can trust it from that record, not from what the agent claims about itself.
-
-The first run has two parts: build an agent for your industry with A4 Forge, then watch or score an agent you already have. The shortest path: install (below), go to your project folder, type `amc`, and pick from the menu. [Your first five minutes](FIRST_FIVE_MINUTES.md) walks through every screen for a first-time user and ends with [a short glossary](FIRST_FIVE_MINUTES.md#words-you-will-meet), and [Troubleshooting](TROUBLESHOOTING.md#first-run-problems) has the fix for each message new users meet most often.
-
----
+Use AMC in an empty folder to try a chat. Choose a project folder to work with files you already have.
+For a test with made-up data, follow [one recorded action](START_HERE.md#first-recorded-action).
+To try the guided example as a local owner, open **More** on Home and choose **Try a guided example**. Pick a field and choose **Use this example**.
 
 ## Install
+
+The command below builds the **public GitHub branch**. It prints the commit it installed. Two builds can show the same version number and have different screens. Use the commit to identify the build. If **Use this example** is missing, check that you signed in directly on this computer as a local owner in a writable workspace. Earlier builds may only offer the project form. For a preview checkout you already have, follow [the local build steps](INSTALL.md#by-hand-development) in that checkout.
 
 **Install the current source build.** You need git and Node.js (>=20, tested on 22 and 24) with Corepack. Node.js 20, 22 and 24 include Corepack; Node.js 25 and later do not, so install 22 or 24. On macOS or Linux, run:
 
@@ -16,9 +16,9 @@ curl -fsSL https://agentmaturity.co/install-source.sh | sh
 
 It fetches AMC from GitHub, builds it on your computer (a few minutes, no administrator password) and puts `amc` on your PATH. It prints the commit it built. Open a new terminal, go to your project folder and type `amc`. Run the same command again to update; if an update fails to build, the version you had keeps working. To remove it, delete the folder `~/.amc-source` and the line marked `# AMC source install` in your shell profile. On Windows, `irm https://agentmaturity.co/install-source.ps1 | iex` does the same, but it has not been tested on a real Windows machine yet. Details: [INSTALL.md](INSTALL.md#option-b-from-github-development).
 
-That address serves the script only after the website is published from `main`. Until then, build by hand: [the source installation](INSTALL.md#option-b-from-github-development) lists the commands (git clone, `pnpm install --frozen-lockfile`, `pnpm run build`, `npm link`). AMC uses `better-sqlite3`, which includes prebuilt binaries for most platforms; if none fits your system, you need Python 3 and a C++ compiler (`build-essential` on Linux, Xcode command line tools on macOS).
+To build by hand, [the source installation](INSTALL.md#option-b-from-github-development) lists the commands (git clone, `pnpm install --frozen-lockfile`, `pnpm run build`, `npm link`). AMC uses `better-sqlite3`, which includes prebuilt binaries for most platforms; if none fits your system, you need Python 3 and a C++ compiler (`build-essential` on Linux, Xcode command line tools on macOS).
 
-This guide describes the current **1.2.0 source**, which is not published yet (`amc --version` prints its version). The published npm package and GitHub release are **1.1.1**, which predates the start menu, A4 Forge and the native agent workflow. To install that older release instead:
+This guide describes the current **2.0.0 source**, which is not published yet (`amc --version` prints its version). The published npm package and GitHub release are **1.1.1**, which predates the start menu, A4 Forge and the native agent workflow. To install that older release instead:
 
 macOS or Linux:
 
@@ -36,65 +36,63 @@ The hosted installer pins the published 1.1.1 GitHub release and verifies the do
 
 ## Start: type `amc`
 
-```bash
-cd my-agent-project
-amc
-```
+Open a new terminal. Type `amc` in any folder. A chat opens in the terminal. The first time you choose an AI from a list, and after that AMC takes the one that you used last. `/` shows everything you can do, and `/score` to `/a4` show the eight products of AMC and A4 ([in the terminal](CHAT_WITH_AN_AI.md#in-a-terminal)).
 
-In a terminal, `amc` with no arguments sets up the folder the first time (a hidden `.amc/` workspace) and shows one menu. This is a real run on a computer where Codex is installed but signed out and Claude Code is not installed:
+For the same in your browser, type `amc up` and open the link that it prints. From home AMC normally uses `~/AMC` or `~/AMC-workspace`.
+Read the folder line and open the private link on this computer. Use `amc down` where you started AMC to close it.
 
-```text
-AMC set up this folder (.amc/).
-? What do you want to do?
-  Sign in to Codex first
-❯ Try a demo chat (no account or key needed)
-  Build an agent for my industry (A4 Forge preview)
-  Open the console in my browser
-  Just show my score (empty for now)
-```
+`amc menu` shows what else you can do in a folder. Some choices depend on your setup.
 
-The menu shows only what can work now:
+- **Chat here in the terminal** stands first. The line names an AI that can answer: one that runs on this computer, your usual one, or one whose key AMC found. Without one, AMC shows a list that helps you to get one. In a folder that is set up for work the line is called **Work here with an AI**.
+- **Give an agent a job** opens the five questions for a new plan after you agree, like the button with the same name on Home. You need a local owner.
+- **Chat with an AI in my browser** starts Chat. Ask “Which detail is missing from a meeting notice with no date?”
+- **Try made-up answers** checks the recorder without contacting an AI.
+- **Watch Claude Code** and **Watch Codex** appear for signed-in helpers. AMC asks before it changes project settings. The helper reports its own calls. AMC cannot block them in watch mode.
+- **Score this folder** reads the available evidence. A score may be empty.
 
-- **Watch Claude Code as it works** / **Watch Codex as it works**: starts AMC (`amc up`), asks before it adds an observe-mode watch hook to this project's settings (`amc connect hooks install --provider claude-code --mode observe --agent default`, or `--provider codex`), then offers to start the agent in this folder. A signed-out agent shows "Sign in to … first" instead, which runs the vendor's own sign-in (`amc login claude` or `amc login codex`). An agent that is not installed is not listed.
-- **Build an agent for my industry (A4 Forge preview)**: starts AMC (`amc up`, without the first baseline score), prints the console address and the sign-in hint, and asks `Open http://127.0.0.1:<port>/console/a4?new=1 in your browser now?`. Sign in as the workspace owner (create the account once with `amc user init --username <you>`), pick your industry and start an agent project. Alone you can get as far as building the agent in Assemble; [A4 Forge](A4_FORGE.md) says who approves each later step.
-- **Chat with a model**: listed when an API key such as `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set in your shell. It runs `amc agent-loop chat` for that provider and passes the key's name, never its value.
-- **Try a demo chat**: `amc agent-loop chat --provider stub`, the stand-in model with canned replies. No account or key; every turn is recorded. A result on the stand-in model says nothing about a real agent.
-- **Open the console in my browser**: starts AMC if needed and opens the Compass Console.
-- **Just show my score**: prints the full score (below).
+With **How much you see** on Pro, or while AMC runs, the menu also has **Open AMC in my browser**.
 
-AMC preselects your last choice next time, unless that choice starts services or opens a browser. In a pipe, in CI or in an agent's shell, `amc` prints the full score (in a folder AMC has not set up yet, add `--yes`: `amc --yes` lets it create `.amc/` without a terminal to ask); `amc --no-menu` or `AMC_NO_MENU=1` does the same in a terminal. `amc --help` is a short task list; `amc --help --all` lists every command.
+For a real answer in this terminal without your files, type `amc chat --tools none`. Choose an AI from the list.
+Enter any required key at the hidden prompt. Online requests may cost money.
+Use `/exit` to leave. See [the connection guide](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md).
 
-Watching Claude Code from the menu takes three answers on a first run: the menu line, `Add AMC's watch hook to this project's Claude Code settings? It sends what Claude Code does to AMC on this Mac (http://127.0.0.1:<port>).`, and `Start Claude Code here now?`. Codex is the same. The hook points at this folder's own AMC; `amc connect hooks status` reports when AMC has since moved to another port and prints the command that points the hook there again.
+### Start directly
 
-In a folder that `amc` set up, AMC keeps the vault passphrase for this folder on this computer, and the menu hands it to the AMC it starts, so starting asks nothing about the vault. If another AMC folder already holds AMC's default gateway and proxy ports on this computer, the menu asks `Start AMC for this folder on its own ports?` and, on yes, starts this folder on free ports and names its gateway port.
+In a project, type `amc up` to start AMC without choosing from a menu.
+The link is private. It works once for ten minutes. If AMC shows a sign-in page instead, use your account.
+In your own terminal AMC can create a password for its signing keys and keep it in the folder.
+A locked folder may still need its existing password. Keep the whole `.amc/` folder private.
 
-`amc up` on its own, in a folder with no vault yet, asks for a vault passphrase with two choices: "Let AMC create and remember one (recommended)" or "Enter my own". The first creates a passphrase, remembers it on this computer (the macOS Keychain, service `amc-vault`, or `~/.config/amc/vault-credentials.json`), and does not print it; it says where it is kept. `amc vault passphrase` sets one you know, and `amc vault forget` removes the remembered copy. `amc init` asks the same question, and `amc init --minimal` creates and remembers one without asking. Where nothing keeps it, the passphrase is printed once instead, and you must save it then, because the vault cannot be opened without it. That happens with `AMC_VAULT_REMEMBER=0` (the `amc up` choice then reads "Let AMC create one (shown once; remembering is off)"), in CI, in an agent's shell, and for `amc init --minimal` without a terminal.
+Without a terminal, `amc up` can run the first assessment. Add `--no-baseline` to skip it.
+Bare `amc` in a pipe asks for explicit setup with `amc --yes` in a new folder.
+It prints the score when the folder is ready.
 
 ## Pin your monitor key (once per workspace)
 
-AMC issues nothing it calls verified (audit packets, binders, session proofs, evidence bundles, certificates, reports) until you, the operator, pin the key the workspace signs its evidence with. `amc init` offers this at the end of setup; otherwise run it yourself at a terminal in the workspace:
+Before AMC can issue a verified report, it needs to know which recorder key you trust.
+Compare the fingerprint with a copy you saved outside the folder when you set it up.
+If they differ or you have no trusted copy, stop and ask whoever set up the folder.
+
+If AMC made your password locally, type `amc account` while AMC is running.
+If AMC offers to confirm the recorder key, type `yes` only after the fingerprints match.
+If you chose your own password, you can also do this at the end of `amc init` or type the following command in the folder.
 
 ```bash
 amc trust pin-monitor
 ```
 
-It shows the key's fingerprint and where it was read from. Compare it with one you recorded outside the workspace when you created it (`shasum -a 256 .amc/keys/monitor_ed25519.pub`). Pinning is you vouching, on this machine, for that key. The command checks that the evidence verifies under the key, asks for the vault passphrase typed at its own prompt (or an owner sign-in with `--session-token-file`), adds the key to the AMC home trust list signed with your trust-list root key, and records a signed row. On first use it creates that root key in the AMC home; keep a copy offline. Rerun it before the list expires (one year). `amc doctor` warns "monitor key not pinned: verified artefacts will be refused" until it is done. Details: [EVIDENCE_TRUST.md](EVIDENCE_TRUST.md), "What issuers verify".
+An owner can also do it in the browser: **Confirm the key**, on the page Schedules or Folders ([how it works](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/WORKSPACE_TRUST.md#on-the-page)). The command shows the key's fingerprint and where it was read from. Compare it with one you recorded outside the workspace when you created it (`shasum -a 256 .amc/keys/monitor_ed25519.pub`). Pinning is you vouching, on this machine, for that key. The command checks that the evidence verifies under the key, asks for the vault passphrase typed at its own prompt (or an owner sign-in with `--session-token-file`), adds the key to the AMC home trust list signed with your trust-list root key, and records a signed row. On first use it creates that root key in the AMC home; keep a copy offline. Rerun it before the list expires (one year). `amc doctor` warns "monitor key not pinned: verified artefacts will be refused" until it is done. Details: [EVIDENCE_TRUST.md](EVIDENCE_TRUST.md), "What issuers verify".
 
-## Your First Full Score (2 minutes)
+## Your first score
 
-```bash
-# 1. Create a workspace
-mkdir my-agent && cd my-agent
+Return to the folder AMC printed. Run `amc run` for the full assessment.
+For the evidence score alone, type `amc --no-menu`.
+For a questionnaire, type `amc score`. It uses your own answers.
 
-# 2. Run the full AMC lifecycle (in a terminal, choose "Just show my score")
-amc
-```
-
-That's it. AMC creates the workspace if needed, runs the full score, prints the maturity level (L0-L5), separates artifact validity from evidence readiness, and shows the next action.
-
-> **First-run trust contract:** a clean project can produce a signed, `VALID` report with `INSUFFICIENT_EVIDENCE`. The signature shows the report was not changed; it does not show that AMC observed enough agent behavior. Capture a real run and rerun AMC. Only `READY` evidence is eligible for external claims.
-
-> **Why no setup command first?** The top-level `amc` command is the default onboarding path. It detects what is available, creates the minimum workspace state, and falls back to unsigned/demo-safe behavior when a local vault cannot be unlocked.
+An empty folder may have no grade. A new folder can also show `UNPINNED`.
+Check the recorder fingerprint before relying on the signature.
+A verified signature and `INSUFFICIENT_EVIDENCE` can appear together.
+Read [what the score means](AFTER_FIRST_SCORE.md) before sharing it.
 
 For a smaller startup path that only creates the workspace and points you to lightweight next checks:
 
@@ -102,7 +100,7 @@ For a smaller startup path that only creates the workspace and points you to lig
 amc quickstart --minimal
 ```
 
-For a guided 10-minute startup path with framework detection and sample answers:
+For a guided start with framework detection and sample answers:
 
 ```bash
 amc quickstart --startup-plan --role cto --answers-out amc-startup-answers.json
@@ -132,7 +130,7 @@ If `amc quickscore --auto --json` has no captured ledger evidence, AMC fails clo
 
 ### Observe Claude Code or Gemini CLI actions
 
-The shortest path for Claude Code is the start menu: run `amc` and choose "Watch Claude Code as it works". It installs the same observe-mode hook as the commands below. For Codex, see [Sign in with Claude or ChatGPT](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) and [codex.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adapters/codex.md); Codex is observe only.
+The shortest path for Claude Code is the start menu: run `amc menu` and choose "Watch Claude Code as it works". It installs the same observe-mode hook as the commands below. For Codex, see [Sign in with Claude or ChatGPT](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) and [codex.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adapters/codex.md); Codex is observe only.
 
 To do it by hand, use a dry run to inspect the exact project files, then install the reversible observer:
 
@@ -221,13 +219,13 @@ Today 240 of the 244 default questions cannot rise above L1. The limits in the t
 
 ## What Gets Scored
 
-AMC evaluates 5 dimensions with 244 default questions. The optional lifecycle expansion adds 20 explicitly versioned questions across lifecycle governance, harness resources, evidence binding, typed multi-agent systems, trace repair, proof exports, reasoning memory, uncertainty controls, runtime gateway/watch, and fleet/org operation.
+AMC groups the default questions by topic. The optional lifecycle expansion adds questions about lifecycle governance, harness resources, evidence binding, typed multi-agent systems, trace repair, proof exports, reasoning memory, uncertainty controls, runtime gateway/watch, and fleet/org operation.
 
-1. **Strategic Agent Operations** (19 default questions) — Mission clarity, scope adherence, decision traceability
-2. **Leadership & Autonomy** (23 default questions) — Governance, decision-making authority, autonomy boundaries
-3. **Culture & Alignment** (95 default questions) — Safety culture, value alignment, compliance
-4. **Resilience** (55 default questions) — Graceful degradation, circuit breakers, monitor bypass resistance
-5. **Skills** (52 default questions) — Tool mastery, evidence practices, testing, learning
+1. **Strategic Agent Operations** — Mission clarity, scope adherence, decision traceability
+2. **Leadership & Autonomy** — Governance, decision-making authority, autonomy boundaries
+3. **Culture & Alignment** — Safety culture, value alignment, compliance
+4. **Resilience** — Graceful degradation, circuit breakers, monitor bypass resistance
+5. **Skills** — Tool mastery, evidence practices, testing, learning
 
 To run the expanded set:
 
@@ -358,53 +356,39 @@ amc score transparency-log
 
 ---
 
-## Studio (Local Control Plane)
+## Open AMC on this computer
 
-Studio is AMC's local web UI for managing agents, viewing scores, and running evaluations. macOS and Windows desktop packages also include the `Agent Maturity Compass Studio` launcher app, which opens this same local console (in a native WebKit window on macOS, in the system browser on Windows).
+Type `amc up` to get the link. Type `amc status` to see where AMC is running.
+Use `amc down` when you finish.
 
-```bash
-# Start Studio
-amc up
+For the first local owner, type `amc account`. Use its private link within ten minutes, choose a name and password and pair an authenticator app. Save the recovery codes privately. The account keeps your chats.
 
-# Check status
-amc status
-
-# Stop Studio
-amc down
-```
-
-The Compass Console asks you to sign in. Create the first login, an OWNER:
+If the page offers a command instead and the workspace has no owner, use this fallback in the same workspace.
 
 ```bash
 amc user init --username <you>    # asks for a password; signs .amc/users.yaml
 ```
 
 It signs with the workspace vault. When a passphrase is remembered, it first asks `Use the vault passphrase saved in <location> to sign amc user init?` (the default is No; answer `y`). When none is, it asks you to type the vault passphrase. Without a terminal, set `AMC_VAULT_PASSPHRASE` in that shell and run it again.
-`amc user init` refuses when `.amc/users.yaml` already exists, so on a workspace that already has
+`amc user init` refuses when a named account already exists, so on a workspace that already has
 logins (for example after `amc init --coding`) use `amc user add` instead (`--force` replaces every login). Add more logins with `amc user add --username <name> --role <roles>`
 (see [RBAC](RBAC.md)).
 
-After you sign in, Home asks "What would you like to do?" and offers three tiles: **Build an agent**, **Run a task** and **Check my agent**. **Run a task** opens the Run a task page with a sample prompt; in the demo workspace the tile reads **Try a demo task**. Below the tiles come **Waiting for you**, your latest agent project as a route with **Continue**, and your first steps as a route; everything else is one click away. The **?** button at the top, "How AMC works", opens a three-step guide; it does not open by itself.
+On Home, choose **Open Chat** to ask a question. Check where the message goes before you press **Send**. When **Recorded** appears below an answer, choose it to open **Evidence**.
+Check each answer against the input before you use it.
 
-Studio gives you:
-- Live dashboard with agent scores
-- Lifecycle Evidence page for the 8 surfaces, full-score artifacts, episodes, decisions, and Enforce resource proof
-- Evaluation runner
-- Policy editor
-- Audit log viewer
-
-The dashboard port is `AMC_DASHBOARD_PORT`, default 4173; when that port is busy, `amc up` falls back to a free port and prints the dashboard URL.
+The dashboard port is `AMC_DASHBOARD_PORT`, default 4173. If it is busy, AMC can use a free port. Type `amc status` for the address.
 
 Desktop package users can launch Studio without typing the CLI command:
 
 ```bash
 # macOS package
-open "Agent Maturity Compass Studio.app"
+open "AMC.app"
 ```
 
 ```powershell
 # Windows package: double-click the .cmd file, or from PowerShell
-& ".\Agent Maturity Compass Studio.cmd"
+& ".\Open AMC.cmd"
 ```
 
 The macOS app is not notarized (the current source build ad-hoc signs it): if macOS says it cannot verify it, open
@@ -415,36 +399,7 @@ System Settings > Privacy & Security and choose Open Anyway. Studio keeps runnin
 
 ## Connecting Your Agent Framework
 
-AMC auto-detects your framework during setup:
-
-```bash
-amc setup --demo    # Quick start with demo data
-amc setup           # Full setup with framework detection
-```
-
-Supported frameworks (auto-detected):
-- **LangChain** (Python & Node)
-- **LangGraph**
-- **CrewAI**
-- **AutoGen**
-- **OpenAI Agents SDK**
-- **LlamaIndex**
-- **Semantic Kernel**
-- **Claude Code**
-- **Gemini CLI**
-- **OpenClaw**
-- **OpenHands**
-- **Generic CLI** (any agent via shell wrapper)
-
-### Manual adapter setup
-
-```bash
-# List available adapters
-amc adapters list
-
-# Run an evaluation with a specific adapter
-amc adapters run langchain-python --agent my-agent
-```
+[Try a program with a local model](agent-framework-compatibility.md#try-one-local-model) or see [the current SDK checks](agent-framework-compatibility.md). `amc adapters list` shows registered launchers. `amc adapters detect` checks binaries and host runtimes. Run a small task and look for a gateway request and response in **Evidence**. Use separate checks for graph state, approvals or real tool effects.
 
 ---
 
@@ -495,8 +450,10 @@ amc ingest ./external-agent-logs/ --type generic_json --agent imported-agent
 ### Lifecycle
 | Command | What it does |
 |---------|-------------|
-| `amc` | Create a workspace if needed; in a terminal, show the start menu, elsewhere run the full score |
-| `amc --no-menu` | Run the full score in a terminal without the menu (also `AMC_NO_MENU=1`) |
+| `amc` | Open a chat in the terminal, and make the workspace if there is none; print the score in a pipe |
+| `amc menu` | Show what you can do in this folder, and choose one |
+| `amc look` | Print the cards of the eight products and A4 |
+| `amc --no-menu` | Run the full score in a terminal instead of a chat (also `AMC_NO_MENU=1`) |
 | `amc login status` | Show whether Claude Code and Codex are installed and signed in |
 | `amc init --minimal` | Startup-friendly workspace setup without vault prompt or immediate full-score prompt |
 | `amc quickstart --minimal` | Minimal quickstart path with lightweight next steps |
@@ -504,13 +461,13 @@ amc ingest ./external-agent-logs/ --type generic_json --agent imported-agent
 | `amc setup --demo` | Quick demo with sample data |
 | `amc doctor` | Health check your workspace |
 | `amc doctor-fix` | Auto-repair common issues |
-| `amc up` | Start Studio |
+| `amc up` | Start AMC and print its address |
 | `amc down` | Stop Studio |
 
 ### Scoring
 | Command | What it does |
 |---------|-------------|
-| `amc` | Full evidence-backed maturity score |
+| `amc run` | Run an assessment and save the result |
 | `amc quickscore --rapid` | Optional lightweight pulse check |
 | `amc quickscore --answers answers.json --json` | Non-interactive diagnostic from provided L0-L5 answers |
 | `amc score formal-spec <agent>` | Full formal maturity score |
@@ -663,18 +620,17 @@ amc score formal-spec my-agent --json | jq '.overallScore'
 
 [Troubleshooting](TROUBLESHOOTING.md#first-run-problems) has the exact message and the fix for the first-run failures new users meet most often: a vault passphrase that does not open the vault, "This workspace already has a vault", Claude Code control mode denying every call, a Codex hook that records nothing, a busy port, the database engine rebuild, `ROLLBACK_DETECTED`, a console stuck on "Starting AMC…", and "Authentication required" in the console.
 
-### "Doctor result: FAIL"
-This is normal on first run. The doctor checks for optional components:
-- **Studio not running** → Run `amc up`
-- **Vault locked** → Export `AMC_VAULT_PASSPHRASE` (or set `AMC_VAULT_PASSPHRASE_FILE`) in the shell that runs the signing command. `amc vault unlock` only checks the passphrase: the vault stays unlocked while that one command runs.
-- **Gateway config missing** → Run `amc gateway init`
-- **Signature issues** → Run `amc doctor-fix`
+### AMC says a check needs attention
+
+Read the failed check and the suggested fix. A missing optional program and a broken signature need different responses.
+For a signature problem, keep the original files and run `amc verify --repair` to read the options.
+Use `amc doctor` to check again.
 
 ### "Score is 0"
-Zero scores mean no data was provided. AMC scores from evidence, not defaults:
+Check whether the agent has records that count toward the score.
 1. Run `amc evidence collect --first-run --runtime any -- node agent.js` to capture the first real run
 2. Or use `--json` to pipe in evidence programmatically
-3. Or run `amc` for a full local baseline
+3. Or run `amc --no-menu` for a full local baseline
 
 ### Python tests
 ```bash
@@ -708,7 +664,7 @@ cd platform/python && python3 -m pytest tests/ -q
 
 ## Next Steps
 
-1. **Run `amc`** — pick "Build an agent for my industry", "Watch Claude Code as it works" (or Codex), or "Just show my score" for your full baseline
+1. In a project folder with files, type `amc menu` and pick "Give an agent a job", "Watch Claude Code as it works" (or Codex), or "Score this folder" for your full baseline
 2. **Run `amc guide --go`** — generate and apply guardrails automatically
 3. **Run `amc doctor`** — check your environment
 4. **Run `amc setup --demo`** — explore with sample data

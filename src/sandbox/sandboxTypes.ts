@@ -37,6 +37,8 @@ export interface SandboxPolicy {
   readonly writableRoots: readonly string[];
   /** Wall-clock limit for the confined command. */
   readonly timeoutMs: number;
+  /** How much of each output is kept, head and tail; 64,000 bytes without it. */
+  readonly outputBytes?: number;
   /** Confined commands have no direct network; `allowHosts` is the only, proxied exception. */
   readonly network?: "deny";
   readonly signal?: AbortSignal;
@@ -45,8 +47,22 @@ export interface SandboxPolicy {
   readonly sourcePolicySha256?: string;
   /** Exact paths the command may neither read nor write; real paths where they exist. */
   readonly readDeny?: readonly string[];
+  /** On a Mac: the command reads nothing else of the home folder (homeReading.ts). */
+  readonly homeReading?: "closed";
+  /** Folders that the command may only read, although they lie in a writable one (closedPlaces.ts). Real paths. */
+  readonly readOnly?: readonly string[];
+  /** Names of files and folders in the workspace that the command may neither read nor write (hiddenNames.ts). */
+  readonly hiddenNames?: readonly string[];
+  /** The home folder that stays for the commands of this workspace (commandHome.ts). Without it a command gets a new, empty one. */
+  readonly home?: string;
+  /** Places outside of the workspace that the command may read and not change (toolHomes.ts). Real paths. */
+  readonly readAlso?: readonly string[];
+  /** Names that lead to programs of the person, such as NVM_DIR, with their real places (toolHomes.ts). */
+  readonly toolNames?: Readonly<Record<string, string>>;
   /** Present only with a signed egress allowlist: hosts reachable through AMC's per-call proxy. */
   readonly allowHosts?: readonly string[];
+  /** On a Mac: the command may start servers on this computer, and use these ports of other programs (localPorts.ts). */
+  readonly localServers?: { readonly reach: readonly number[] };
   /** Processes the command may add to the user's kernel-charged count at launch (RLIMIT_NPROC); absent applies no cap. */
   readonly maxProcesses?: number;
   /** Receives every egress proxy decision before it takes effect; a throw denies that connection. */
@@ -67,6 +83,8 @@ export interface ShellEgressRow {
   readonly reason: string;
   /** On the row a tunnel records once open: the checked address it reached. */
   readonly connectedAddress?: string | null;
+  /** Only for a connection that the proxy of the company carries. */
+  readonly lookedUp?: "checked here" | "looked up by the proxy";
 }
 
 /**
@@ -94,6 +112,8 @@ export interface SandboxOutcome {
   /** The writable roots that were in force, as the backend saw them. */
   readonly writableRoots: readonly string[];
   readonly treeExitProven?: boolean;
+  /** AMC refused before it launched anything, so nothing of the command ran. Absent when that is not certain. */
+  readonly notStarted?: true;
   readonly leftoverCleanup?: import("../exec/processTypes.js").ShellProcessCleanup;
   readonly cancelled?: boolean;
   readonly droppedBytes?: number;
@@ -102,10 +122,19 @@ export interface SandboxOutcome {
   readonly enforcement?: {
     readonly boundary: "linux-bwrap" | "macos-seatbelt";
     readonly hostWrites: "declared-roots-only";
-    readonly reads: "workspace-ro-and-runtime" | "open-except-denylist";
+    readonly reads: "workspace-ro-and-runtime" | "open-except-denylist" | "home-closed";
     readonly network: "denied" | "proxy-allowlist";
     readonly allowHosts: readonly string[];
     readonly processLimit: { readonly mechanism: "rlimit-nproc"; readonly max: number } | null;
+    /** The command could start servers on this computer. How many ports of other programs were closed for it, and not which. */
+    readonly localServers?: { readonly closedPorts: number };
+    /** Files and folders of the write grants that AMC closed, because they share content with a file outside (writeGrant.ts). */
+    readonly closed?: { readonly files: number; readonly folders: readonly string[]; readonly folderCount: number };
+    /** Places where programs of the person start what stands there: Git's hooks and settings, folders of editors (closedPlaces.ts). */
+    readonly closedPlaces?: { readonly git: boolean; readonly places: number; readonly names: number; readonly renamed: number };
+    /** Whether the command had the home folder that stays, and the names that AMC added for programs of the person. Never a value. */
+    readonly keptHome?: boolean;
+    readonly toolNames?: readonly string[];
     readonly readonlyRoots: readonly string[];
     readonly privateWritableRoots: readonly string[];
     readonly launcherStatus: "command-exited";

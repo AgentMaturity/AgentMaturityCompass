@@ -6,9 +6,13 @@
  * prompt, or non-interactive generation — then run the first 8-surface
  * baseline when the workspace has no prior assessment.
  */
+import { ensureInstantVaultMode } from "../cli/instantVaultMode.js";
+import { peopleState } from "../auth/firstPerson.js";
 import { existsSync } from "node:fs";
 import chalk from "chalk";
 import inquirer from "inquirer";
+import { trustForUpstreams, waitingUpstreams } from "../gateway/folderUpstreams.js";
+import { loadGatewayConfig } from "../gateway/config.js";
 import { usersConfigPath } from "../auth/authApi.js";
 import { buildDashboard } from "../dashboard/build.js";
 import { agentMarker } from "../vault/operatorContext.js";
@@ -20,8 +24,10 @@ import { pathExists, readUtf8 } from "../utils/fs.js";
 import { keysetAnchoring } from "../keys/keyset.js";
 import { getMode } from "../mode/mode.js";
 import { newVaultPassphraseChoices, promptNewSecret, rememberOrShowOnce, shownOncePassphraseLines } from "../cli/initPassphrase.js";
+import { offerMonitorPin, pinPromptAllowed } from "../cli-trust-pin-command.js";
 
-export async function ensureUpVaultPassphrase(workspace: string, rememberRequested: boolean): Promise<void> {
+/** True when the person typed the passphrase in this command (amc up asks about the monitor pin by that, as amc init does). */
+export async function ensureUpVaultPassphrase(workspace: string, rememberRequested: boolean, simple = false): Promise<boolean> {
   // LIVE-VAULT-03: AMC_VAULT_REMEMBER=0 turns the stores off, so nothing below reads, offers or writes one.
   const envOptOut = !rememberEnabled();
   const remember = rememberRequested && !envOptOut;
@@ -30,7 +36,7 @@ export async function ensureUpVaultPassphrase(workspace: string, rememberRequest
   if (!process.env.AMC_VAULT_PASSPHRASE && (process.env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim()) {
     const fromFile = vaultPassphraseFromEnv(); // throws VaultPassphraseFileError when the file is refused or unreadable
     if (fromFile) process.env.AMC_VAULT_PASSPHRASE = fromFile;
-    return;
+    return false;
   }
   if (!process.env.AMC_VAULT_PASSPHRASE && remember) {
     // LIVE-VAULT-01 (D3): an agent harness's shell never starts a Studio daemon holding the remembered passphrase.
@@ -45,18 +51,24 @@ export async function ensureUpVaultPassphrase(workspace: string, rememberRequest
     if (stale) console.log(chalk.yellow(`The passphrase remembered in ${rememberedLocation(remembered.backend)} does not open this workspace's vault, so it is not used.`));
     if (remembered && !stale) {
       process.env.AMC_VAULT_PASSPHRASE = remembered.passphrase;
-      console.log(chalk.gray(`Vault passphrase loaded from ${rememberedLocation(remembered.backend)} (run \`amc vault forget\` to remove).`));
-      return;
+      if (!simple) console.log(chalk.gray(`Vault passphrase loaded from ${rememberedLocation(remembered.backend)} (run \`amc vault forget\` to remove).`));
+      return false;
     }
   }
   if (process.env.AMC_VAULT_PASSPHRASE) {
-    return;
+    return false;
   }
   if (process.stdin.isTTY) {
+    // Use bare AMC's local setup only for the same trusted terminal. A locked vault still asks.
+    if (simple && remember && (!vaultExists(workspace) || pathExists(localVaultPassphrasePath(workspace)))) {
+      if (!ensureInstantVaultMode(workspace).noSign) return false;
+    }
     // A vault that exists opens only with its own passphrase: offering a new one here would fail the unlock and, once
     // remembered, replace nothing useful with a wrong entry.
     // A passphrase AMC created was remembered (or shown once) as it was chosen, so only an entered or existing one is asked about.
-    const created = vaultExists(workspace) ? (await askExistingVaultPassphrase(workspace), false) : await askNewVaultPassphrase(workspace, remember);
+    const exists = vaultExists(workspace);
+    const typed = exists ? await askExistingVaultPassphrase(workspace) : !(await askNewVaultPassphrase(workspace, remember));
+    const created = !exists && !typed;
     if (remember && !created) {
       const { rememberChoice } = await inquirer.prompt([{
         type: "confirm",
@@ -69,7 +81,7 @@ export async function ensureUpVaultPassphrase(workspace: string, rememberRequest
         console.log(chalk.gray(`  Passphrase remembered in ${saved.location}. Run \`amc vault forget\` to remove it.`));
       }
     }
-    return;
+    return typed;
   }
   if ((remember || envOptOut) && vaultExists(workspace)) {
     // A new passphrase cannot open the vault that exists; remembering one would only replace the right one.
@@ -90,7 +102,7 @@ export async function ensureUpVaultPassphrase(workspace: string, rememberRequest
     const saved = rememberVaultPassphrase(workspace, generated);
     console.log(chalk.yellow(`It is remembered in ${saved.location}. Run \`amc vault forget\` to remove it, or set AMC_VAULT_PASSPHRASE to manage it yourself.`));
     console.log(chalk.yellow("Your own terminal (same user, same AMC_HOME) unlocks from that store; export AMC_VAULT_PASSPHRASE for other hosts."));
-    return;
+    return false;
   }
   throw nonInteractivePassphraseError();
 }
@@ -114,7 +126,7 @@ async function askNewVaultPassphrase(workspace: string, remember: boolean): Prom
     } else {
       const [lead, value] = shownOncePassphraseLines(created);
       console.log(chalk.yellow(`\n  ⚠ ${lead}`));
-      console.log(chalk.bold.white(`${value}\n`));
+      console.log(chalk.bold(`${value}\n`));
     }
     return true;
   } else {
@@ -126,8 +138,9 @@ async function askNewVaultPassphrase(workspace: string, remember: boolean): Prom
 /**
  * The passphrase of a vault that already exists, checked against the vault before it is used. The file bare `amc` kept
  * (`.amc/local-vault-passphrase`) is offered, never taken silently: a copied or cloned folder can ship one (SH-SANDBOX-07).
+ * True when the person typed it.
  */
-async function askExistingVaultPassphrase(workspace: string): Promise<void> {
+async function askExistingVaultPassphrase(workspace: string): Promise<boolean> {
   console.log(chalk.bold("\n🔐 This workspace already has a vault"));
   console.log(chalk.gray("  AMC needs that vault's passphrase. A new one cannot open it.\n"));
   const file = localVaultPassphrasePath(workspace);
@@ -144,7 +157,7 @@ async function askExistingVaultPassphrase(workspace: string): Promise<void> {
     }]);
     if (useSaved) {
       process.env.AMC_VAULT_PASSPHRASE = saved;
-      return;
+      return false;
     }
   }
   const { entered } = await inquirer.prompt([{
@@ -155,6 +168,7 @@ async function askExistingVaultPassphrase(workspace: string): Promise<void> {
     validate: (v: string) => vaultOpensWith(workspace, v) || "That passphrase does not open this vault."
   }]);
   process.env.AMC_VAULT_PASSPHRASE = entered;
+  return true;
 }
 
 function nonInteractivePassphraseError(lead?: string): Error {
@@ -175,15 +189,73 @@ function nonInteractivePassphraseError(lead?: string): Error {
   ].join("\n"));
 }
 
+/** Keep the displayed score on the same evidence rules as Studio. Never fall back to an older level. */
+export async function printUpSummary(workspace: string, state: import("./studioState.js").StudioState,
+  linked: boolean, alreadyRunning: boolean): Promise<boolean> {
+  const { currentAgent: agentId } = state;
+  if (!linked) {
+    const host = state.host === "::1" ? "[::1]" : state.host;
+    const message = alreadyRunning ? "AMC is already running in this folder." : "AMC is running.";
+    process.stdout.write(`${message} Open http://${host}:${state.apiPort}/console\n`);
+  }
+  try {
+    const waiting = waitingUpstreams(workspace, loadGatewayConfig(workspace));
+    if (waiting.size > 0) process.stderr.write(`${trustForUpstreams(waiting)}\n`);
+  } catch { /* A file that AMC cannot read is told below, with the other signed settings. */ }
+  const { latestRunSummary } = await import("../diagnostic/runReportResolution.js");
+  const latest = latestRunSummary(workspace, agentId);
+  if (state.untrustedConfig) {
+    process.stderr.write("AMC could not check some signed settings. Type amc doctor.\n");
+  } else {
+    try {
+      const { listApprovalInbox } = await import("../approvals/approvalInbox.js");
+      let incomplete = false;
+      const rows = listApprovalInbox({ workspace, agentId, status: "PENDING",
+        // After a change of the rules, AMC cannot check a finished question any more. It waits for nobody.
+        onInvalidContext: ({ status, expiresTs }) => { incomplete ||= (status === "PENDING" || status === "QUORUM_MET") && expiresTs > Date.now(); } });
+      if (incomplete) throw new Error();
+      process.stdout.write(`${agentId} has ${rows.length || "no"} ${rows.length === 1 ? "request" : "requests"} waiting for approval.\n`);
+    } catch { process.stdout.write("AMC could not check which requests need approval. Open Approvals.\n"); }
+    let score = "not checked yet.";
+    let step = latest ? "" : " To score this folder: amc run";
+    if (latest) {
+      const { agentAssessmentStatus } = await import("./agentAssessment.js");
+      const assessment = agentAssessmentStatus(workspace, agentId);
+      const result = assessment.latest;
+      if (result && result.runId === latest.runId && result.level !== null) {
+        score = `L${result.level} (${result.claimKind === "independently_reviewed" ? "checked by an outsider" : "recorded by AMC"})`;
+      } else if ("reason" in assessment && assessment.reason === "MONITOR_UNPINNED") {
+        if (linked) step = " Check the signing key with amc trust pin-monitor.";
+      } else if (!result || result.runId !== latest.runId || !result.reasons.includes("NO_ACCEPTED_EVIDENCE")) {
+        score = "unavailable. Check the records with amc verify";
+      } else step = " To score this folder: amc run";
+    }
+    process.stdout.write(`Latest score for ${agentId}: ${score}${step}\n`);
+  }
+  if (!linked) process.stdout.write("To stop AMC, type amc down. More addresses: amc status.\n");
+  return !!latest;
+}
+
 /**
- * The Compass Console signs people in with users.yaml accounts; until the first exists, `amc up` ends by saying how to make
+ * AMC in the browser signs people in with users.yaml accounts; until the first exists, `amc up` ends by saying how to make
  * it. Without a terminal the remembered passphrase is not used (operatorContext.ts), so that shell needs the passphrase too.
  */
-export function printConsoleSignInStep(workspace: string, consoleUrl: string): void {
-  if (existsSync(usersConfigPath(workspace))) return;
-  console.log(`\n  ${chalk.bold("Sign in to the Compass Console")} (${consoleUrl}): create your owner account once with `
+export function printConsoleSignInStep(workspace: string, consoleUrl: string, linked = false): void {
+  if (linked) return;
+  if (existsSync(usersConfigPath(workspace))) {
+    try { if (peopleState(workspace) !== "first") return; }
+    catch { return; }
+  }
+  console.log(`${chalk.bold("Sign in to AMC")} (${consoleUrl}): create your owner account once with `
     + `${chalk.bold("amc user init --username <you>")}; it asks for the password you will sign in with. Without a terminal, export `
     + "AMC_VAULT_PASSPHRASE (or set AMC_VAULT_PASSPHRASE_FILE) first, then run amc user init --username <you> --password-file <file>.");
+}
+
+/** The end of a fresh amc up: the sign-in step, then the monitor pin offer last, because the offer clears AMC_VAULT_PASSPHRASE. */
+export async function finishUp(workspace: string, consoleUrl: string, typedPassphrase: boolean, linked = false): Promise<void> {
+  if (linked) return;
+  printConsoleSignInStep(workspace, consoleUrl);
+  await offerMonitorPin(workspace, pinPromptAllowed(typedPassphrase), true);
 }
 
 export interface BaselineWorkspaceState {

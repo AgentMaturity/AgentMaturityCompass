@@ -28,6 +28,7 @@ import { canonicalize } from "../utils/json.js";
 import { signHexDigest, getSigningKey, getSigningPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
 import { captureRunHashAuthority, runHashVerificationKeys } from "../ledger/runHashSignature.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { assertDistinctPath, childPath } from "../utils/pathSafety.js";
 import { openLedger } from "../ledger/ledger.js";
 import { inlinePlaintextOrNull, isEncryptedField } from "../ledger/encryption/ledgerCipher.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
@@ -49,6 +50,8 @@ export interface RecordLocation {
   kind: string;
   /** The body field that holds the id a record is filed under (`<id>.json`); a record filed under another name is refused. */
   idField?: string;
+  /** Limit the record, previous revisions and head to the local account. */
+  privateFiles?: boolean;
 }
 
 /** Chain and signature fields appended to every stored record. */
@@ -205,7 +208,7 @@ export function anchorWorkspaceRecordHead(workspace: string, at: RecordLocation,
   }
   if (prepared.verified && anchoredBefore(workspace, at) !== true) recordHeadAnchored(workspace, at, prepared.head, prepared.adopted);
   writeRecord();
-  writeFileAtomic(headAnchorPath(workspace, at), prepared.bytes, 0o644);
+  writeFileAtomic(headAnchorPath(workspace, at), prepared.bytes, at.privateFiles ? 0o600 : 0o644);
 }
 
 function recordHeadAnchored(workspace: string, at: RecordLocation, recordHash: string, adopted: boolean): void {
@@ -294,7 +297,7 @@ function genesisHashes(at: RecordLocation): Set<string> {
 /** Keeps the bytes an update is about to replace; called under the publication lock, before the overwrite. */
 function keepRevision(workspace: string, at: RecordLocation, id: string, previous: Buffer | null): void {
   if (previous === null) return;
-  writeFileAtomic(join(recordDir(workspace, at), REVISIONS_DIR, `${id}.${sha256Hex(previous).slice(0, 16)}.json`), previous, 0o644);
+  writeFileAtomic(join(recordDir(workspace, at), REVISIONS_DIR, `${id}.${sha256Hex(previous).slice(0, 16)}.json`), previous, at.privateFiles ? 0o600 : 0o644);
 }
 
 export interface WorkspaceRecordFinding {
@@ -437,9 +440,17 @@ const RECORD_REFUSALS: ReadonlySet<WorkspaceRecordFinding["code"]> = new Set(["H
  * An unsigned record stays in only where the workspace has no artifact-seal verification key (a keyless workspace
  * writes nothing else); with a key, a stripped signature must not downgrade a record to "reported but kept".
  */
-export function readTrustedWorkspaceRecords<T>(workspace: string, at: RecordLocation): { records: T[]; unverified: string[]; findings: WorkspaceRecordFinding[] } {
+export function readTrustedWorkspaceRecords<T>(workspace: string, at: RecordLocation,
+  options: { requireEmptyHistoryProof?: boolean } = {}): { records: T[]; unverified: string[]; findings: WorkspaceRecordFinding[] } {
   // The rows returned are the rows verified: a file swapped after its check is never what a report reads (WP37 review).
-  const { current, findings, keyed } = verifyStoredRecords(workspace, at);
+  const { current, revisions, findings, keyed } = verifyStoredRecords(workspace, at);
+  // A comparison that signs a first reading must distinguish a new store from a
+  // missing current record and head. An unreadable ledger cannot prove first use.
+  if (options.requireEmptyHistoryProof && !current.length && !findings.length &&
+      (revisions.length || anchoredBefore(workspace, at) !== false)) {
+    findings.push({ file: headAnchorPath(workspace, at), code: "HEAD_MISSING",
+      detail: "cannot confirm an empty store against the ledger and prior revisions" });
+  }
   const refused = new Set(findings.filter((row) => RECORD_REFUSALS.has(row.code) || (keyed && row.code === "UNSIGNED")).map((row) => row.file));
   return { records: current.filter((row) => !refused.has(row.file)).map((row) => row.record as unknown as T),
     unverified: findings.map((row) => `UNVERIFIED: ${at.kind} ${row.code} ${basename(row.file)}: ${row.detail}`), findings };
@@ -464,7 +475,8 @@ interface WorkspaceRecordPredecessor {
   readonly target: Buffer | null;
 }
 export function captureWorkspaceRecordPredecessor(workspace: string, at: RecordLocation, id: string): WorkspaceRecordPredecessor {
-  const file = resolve(join(recordDir(workspace, at), `${id}.json`));
+  const file = resolve(childPath(recordDir(workspace, at), "the records folder", `${id}.json`));
+  assertDistinctPath(recordDir(workspace, at), file);
   return Object.freeze({ file, head: lastRecordHash(workspace, at), target: pathExists(file) ? readFileSync(file) : null });
 }
 
@@ -498,7 +510,7 @@ export function saveWorkspaceRecord<T extends Record<string, unknown>>(
   body: T,
   now: number
 ): T & RecordEnvelope {
-  const location = { area: [...at.area], kind: at.kind }, before = captureWorkspaceRecordPredecessor(workspace, location, id);
+  const location = { area: [...at.area], kind: at.kind, privateFiles: at.privateFiles }, before = captureWorkspaceRecordPredecessor(workspace, location, id);
   const hash = sha256Hex(canonicalize({ ...body, prev_record_hash: before.head }));
   let signature = "unsigned";
   try {
@@ -513,7 +525,7 @@ export function saveWorkspaceRecord<T extends Record<string, unknown>>(
     ensureDir(recordDir(workspace, location));
     anchorWorkspaceRecordHead(workspace, location, head, () => {
       keepRevision(workspace, location, id, before.target);
-      writeFileAtomic(before.file, bytes, 0o644);
+      writeFileAtomic(before.file, bytes, location.privateFiles ? 0o600 : 0o644);
     });
     return record;
   });
@@ -536,7 +548,7 @@ export async function prepareWorkspaceRecordAsync<T extends Record<string, unkno
   predecessor?: WorkspaceRecordPredecessor,
   options: { beforePublish?: () => void } = {}
 ): Promise<{ assertCurrent(): void; publish(): T & RecordEnvelope }> {
-  const root = resolve(workspace), location = { area: [...at.area], kind: at.kind }, ownId = id, ownBody = structuredClone(body), storedTs = now;
+  const root = resolve(workspace), location = { area: [...at.area], kind: at.kind, privateFiles: at.privateFiles }, ownId = id, ownBody = structuredClone(body), storedTs = now;
   const prior = predecessor ?? captureWorkspaceRecordPredecessor(root, location, ownId);
   const before = { file: prior.file, head: prior.head, target: prior.target === null ? null : Buffer.from(prior.target) };
   if (before.file !== resolve(join(recordDir(root, location), `${ownId}.json`))) throw new Error("workspace record predecessor names another destination");
@@ -565,7 +577,7 @@ export async function prepareWorkspaceRecordAsync<T extends Record<string, unkno
     ensureDir(recordDir(root, location));
     anchorWorkspaceRecordHead(root, location, head, () => {
       keepRevision(root, location, ownId, before.target);
-      writeFileAtomic(before.file, bytes, 0o644);
+      writeFileAtomic(before.file, bytes, location.privateFiles ? 0o600 : 0o644);
     });
     return record;
   } });

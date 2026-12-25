@@ -6,11 +6,35 @@ dispatched. The manual fallback below works when AMC itself is down.
 
 ## 1. Activate through AMC (OWNER)
 
+These steps use single-workspace Studio and a named OWNER. Pair an authenticator
+in advance with `amc user protect <owner>`. On the Studio machine use loopback.
+For remote administration use HTTPS.
+
+Set `$LOGIN_FILE` and `$COOKIES` to private files readable and writable only
+by you (mode 0600). Start with an empty cookie file. In the login file put
+`{"username":"<owner>","password":"<password>","oneTimeCode":"<fresh six digits>"}`.
+Use a fresh code from the paired authenticator and keep leading zeroes. Keep the
+file and cookies out of the incident record. A 202 response asks for another
+sign-in step. Only a 200 response with the session cookie permits this procedure
+to continue.
+
 ```bash
-curl -s -X POST "$AMC_URL/api/v1/runtime/kill-switch" \
-  -H "authorization: Bearer $OWNER_TOKEN" -H "content-type: application/json" \
+status=$(curl --silent --show-error --fail -c "$COOKIES" -o /dev/null \
+  --write-out '%{http_code}' -X POST "$AMC_URL/auth/login" \
+  -H "content-type: application/json" --data-binary @"$LOGIN_FILE") || exit 1
+if [ "$status" != 200 ] || ! grep -q -E '[[:space:]]amc_session(_[0-9a-f]{10})?[[:space:]]' "$COOKIES"; then
+  echo "Sign-in incomplete. Use the emergency stop or manual fallback." >&2
+  exit 1
+fi
+
+curl --silent --show-error --fail -b "$COOKIES" -X POST "$AMC_URL/api/v1/runtime/kill-switch" \
+  -H "content-type: application/json" \
   -d '{"scope":{"kind":"workspace","id":"workspace"},"mode":"stop_new_effects","reason":"<why>","incidentId":"<incident id or null>"}'
 ```
+
+The Studio admin token (`-H "x-amc-admin-token: <token>"` in place of
+`-b "$COOKIES"`) can also activate a kill switch, because activating only
+stops actions.
 
 - `scope.kind`: `workspace`, `agent` (id = agent id), `tool_class` (id = an
   action class such as `FINANCIAL`) or `provider` (id = a gateway upstream id).
@@ -57,11 +81,26 @@ says so (`unsigned.unreadable`).
 
 ## 2. Release (OWNER)
 
+Find the automatic report in `GET /api/v1/incidents?agent=*` by matching
+`triggerId` to `kill_switch:<killId>`. If the stop already names a report,
+use that report for release. Include an optional `reason` of 1 to 500 characters
+on one line. Signed-in readers can see those words. Leave out keys and private
+information. `GET /api/v1/runtime/kill-switch?ended=20` returns the latest
+20 released stops with the two names and times. Older releases may have no
+`releaseReason`. The limit can be 1 to 100.
+
+Use the session cookie from step 1 (sign in again if the session has
+expired):
+
 ```bash
-curl -s -X POST "$AMC_URL/api/v1/runtime/kill-switch/release" \
-  -H "authorization: Bearer $OWNER_TOKEN" -H "content-type: application/json" \
+curl -s -b "$COOKIES" -X POST "$AMC_URL/api/v1/runtime/kill-switch/release" \
+  -H "content-type: application/json" \
   -d '{"killId":"<killId>","incidentId":"<the kill'"'"'s incident>"}'
 ```
+
+Studio refuses a release sent with the admin token (403, code
+`ADMIN_TOKEN_REFUSED`): a release is signed in the name of the person who
+makes it, and the admin token names no person.
 
 The release is signed and must name the kill's incident, so under
 `AMC_NO_SIGN=1` it is refused; release from a signing session. Break-glass never

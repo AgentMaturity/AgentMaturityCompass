@@ -44,14 +44,14 @@ import {
   operatingProfileActivationSha256, operatingProfileSha256, permissionItems, permissionsDryRun, permissionsOf, profileGeneratedAt, profileStation
 } from "../adaptPermissions.js";
 import {
-  activateBoundPlan, activationExecutionId, activationWeakenings, activePlanRecord, dataClassEnforcement, boundPlanOf, openPlanReview, proposalDiff, shippedLockDigest, signAdaptPlan,
+  activateBoundPlan, activationExecutionId, activationWeakenings, activationStorage, activePlanRecord, dataClassEnforcement, boundPlanOf, openPlanReview, proposalDiff, shippedLockDigest, signAdaptPlan,
   understandAdapt
 } from "../adaptPolicy.js";
 import {
   ACTIVATE_PLAN_EFFECT_ID, ADAPT_CLAIM_BOUNDARY, ADAPT_SPEC_SCHEMA, CARRIED, CATALOG_EXPERIMENTAL_NOTICE, NATIVE_LEASE_KEY, QUESTIONS, RUN_LEASE_KEY, adaptItems, adaptSpecOf,
   answerGaps, buildOf, carriedValues, currentPlan, factAnswer, factList, profileIdOf, proposedFor, proposedPlan, understandingOf, type AdaptBuild
 } from "../spec/adapt.js";
-import { answersDigestOf, answerValues, askGapCodes, listValue, mergeCarried, textValue, understandingCurrent } from "../spec/aspire.js";
+import { answersDigestOf, answerValues, askGapCodes, aspireSpecOf, listValue, mergeCarried, textValue, understandingCurrent } from "../spec/aspire.js";
 import { assertUnderstood, explanationResult, fail, relPath } from "./common.js";
 
 /**
@@ -98,8 +98,11 @@ export function register(registry: A4StageRegistry): void {
 const ACTIVATE_PLAN_EFFECT: A4EffectDef = {
   id: ACTIVATE_PLAN_EFFECT_ID, toolName: CONTROL_PLAN_REVIEW_TOOL, actionClass: "SECURITY", consumes: "executor", optional: true, completes: "adapt.completion",
   executionId: (state, gate) => activationExecutionId(boundPlanOf(state, gate).plan),
-  intent: (state, gate) => planReviewIntent(boundPlanOf(state, gate).plan).intentPayload,
-  openRequest: ({ workspace, state, gate, quorumFloor }) => openPlanReview({ workspace, state, gate, quorumFloor }),
+  intent: (state, gate, workspace) => {
+    const { plan } = boundPlanOf(state, gate);
+    return planReviewIntent(plan, activationStorage(workspace, plan)).intentPayload;
+  },
+  openRequest: ({ workspace, state, gate, quorumFloor, intentPayload }) => openPlanReview({ workspace, state, gate, quorumFloor, intentPayload }),
   run: async ({ workspace, state, gate, approvalRequestId }) => activateBoundPlan({ workspace, state, gate, approvalRequestId })
 };
 
@@ -152,7 +155,7 @@ export function adaptFacts(spec: Record<string, unknown>, answers: readonly A4An
   const reviews = gatePolicyOf(chain).gates["adapt.completion"].requiredReviews;
   const register = (Array.isArray(facts?.register) ? facts.register : []) as Array<{ id: string; verified: boolean }>;
   const clocks = facts?.clocks ?? [];
-  const jurisdictions = factList(factAnswer(answers, "jurisdictions")?.value);
+  const jurisdictions = factList(factAnswer(answers, "jurisdictions")?.value, "jurisdictions");
   const memory = memoryPolicyFields(answerValues(answers)).fields;
   const permissions = understandingCurrent(spec, answers) ? permissionsOf(spec) : null;
   return [
@@ -271,7 +274,7 @@ function propose(ctx: A4ProducerContext): A4ProducerResult {
   if (plan === null) throw fail(409, "A4_NOT_READY", "The answers did not compile into a plan; change them and run Understand again.",
     { reasonCodes: ["PLAN_MISSING", `COMPILE_ERROR:${facts.compileError?.code ?? "UNKNOWN"}`] });
   const values = answerValues(answers);
-  const fact = (name: Parameters<typeof factAnswer>[1]) => factList(factAnswer(answers, name)?.value);
+  const fact = (name: Parameters<typeof factAnswer>[1]) => factList(factAnswer(answers, name)?.value, name);
   const diff = proposalDiff(ctx.state, plan);
   const { build: _build, review: _review, ...carried } = spec;
   const next = { ...carried, answers, schema: ADAPT_SPEC_SCHEMA, answersDigest: answersDigestOf(answers), profile: facts.profile, plan, diff,
@@ -431,7 +434,7 @@ function build(ctx: A4ProducerContext): A4ProducerResult {
   const source = `a4:${project.project_id}@r${project.revision_no}`;
   const memory = memoryPolicyDraft({ workspace, agentId: project.agent_id, source, values });
   const context = contextPluginDraft({ workspace, agentId: project.agent_id, projectId: project.project_id, revisionNo: project.revision_no,
-    answers, clocks: understandingOf(spec)?.facts.clocks ?? [] });
+    answers, job: aspireSpecOf(ctx.state).answers, clocks: understandingOf(spec)?.facts.clocks ?? [] });
   const manifestPath = latestEnforceResourceManifestPath(workspace, project.agent_id);
   const record = (manifest: NonNullable<AdaptBuild["manifest"]>): AdaptBuild => ({ ...signed,
     memoryPolicy: { path: relPath(workspace, memory.path), sha256: memory.sha256, policy: memory.policy }, context: context.record, manifest });

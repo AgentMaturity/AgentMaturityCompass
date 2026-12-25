@@ -29,7 +29,7 @@
 
 ### Day 2: The Evidence Thesis  
 - Thread: "Your agent says it's safe. Can it prove it?"
-- Screenshot of `amc full score` output
+- Screenshot of `amc run --score-only` output
 
 ### Day 3: Compliance
 - Thread: "EU AI Act enforcement starts Aug 2026. Here's how to be ready in 60 seconds."

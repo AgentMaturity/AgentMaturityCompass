@@ -10,6 +10,7 @@ import { lockVault } from "../../src/vault/vault.js";
 import { awsKmsProvider } from "../../src/keys/providers/awsKms.js";
 import { bindPurposeProviderKey } from "../../src/keys/purposeProviders.js";
 import { getSigningKey } from "../../src/keys/signingKeys.js";
+import { createWriterSignatureVerifier } from "../../src/diagnostic/writerSignature.js";
 import { operationalEvidenceProblems } from "../../src/keys/operationalLedgerReader.js";
 import { DELEGATION_META } from "../../src/keys/delegationScope.js";
 import { openLedger, verifyLedgerIntegrity, type Ledger, canonicalMetadataForHash } from "../../src/ledger/ledger.js";
@@ -77,6 +78,48 @@ function append(ledger: Ledger, sessionId: string): EvidenceEvent {
 }
 
 describe("public selected-row readers admit issuer and global authority before projecting bytes", () => {
+  test("portable receipts and their source follow the independently pinned delegated monitor", async () => {
+    const { exportPortableSession, readPortableSource } = await import("../../src/attest/portableSession.js");
+    const { verifyPortableSession } = await import("../../src/attest/portableSessionVerification.js");
+    const { getSigningPublicKeyPem, getPublicKeyPem } = await import("../../src/crypto/keys.js");
+    const f = await fixture(), session = "portable-provider";
+    const { acceptHeadAsPerson } = await import("../helpers/acceptHeadAsPerson.js");
+    await acceptHeadAsPerson(f.workspace, "Test owner confirms the key bound to this disposable workspace");
+    append(f.ledger, session);
+    const monitor = f.description.keyId;
+    const key = sha256Hex(getSigningPublicKeyPem(f.workspace, "artifact-seal"));
+    const local = sha256Hex(getPublicKeyPem(f.workspace, "monitor"));
+    expect(monitor).not.toBe(local);
+    const artifact = exportPortableSession(f.workspace, session, monitor, f.trust);
+    const verified = verifyPortableSession(Buffer.from(JSON.stringify(artifact)), key,
+      () => readPortableSource(f.workspace, session, monitor, f.trust));
+    expect(verified).toMatchObject({ sourceVerified: true, eventCount: 1 });
+    expect(sha256Hex(verified.monitorPem!)).toBe(monitor);
+    expect(() => readPortableSource(f.workspace, session, local, f.trust)).toThrow();
+    expect(() => readPortableSource(f.workspace, session, monitor, f.absent)).toThrow();
+  });
+
+  test("diagnostics verify delegated authority for the chain and reject a raw signature after cutover", async () => {
+    const f = await fixture(), row = append(f.ledger, "verified-level");
+    const verifier = () => createWriterSignatureVerifier(f.workspace, f.ledger, false, f.trust);
+    expect(verifier()(row)).toBe("verified");
+    expect(createWriterSignatureVerifier(f.workspace, f.ledger, false, f.absent)(row)).toBe("delegation-unverified");
+    const original = append(f.ledger, "wrong-authority");
+    expect(JSON.parse(original.meta_json)[DELEGATION_META]).toBeDefined();
+    const changed = { ...original, meta_json: "{}" };
+    changed.event_hash = evidenceHash(changed);
+    const local = getSigningKey(f.workspace, "ledger-row");
+    const digest = Buffer.from(changed.event_hash, "hex");
+    changed.writer_sig = sign(null, digest, local).toString("base64");
+    expect(verify(null, digest, createPublicKey(local), Buffer.from(changed.writer_sig, "base64"))).toBe(true);
+    f.ledger.db.exec("DROP TRIGGER protect_evidence_immutable");
+    f.ledger.db.prepare("UPDATE evidence_events SET meta_json = ?, event_hash = ?, writer_sig = ? WHERE id = ?")
+      .run(changed.meta_json, changed.event_hash, changed.writer_sig, changed.id);
+    const after = verifier();
+    expect(after(changed)).toBe("delegation-unverified");
+    expect(after(row)).toBe("delegation-unverified");
+  });
+
   test("the selected helper refuses a real pinned-archive symlink without disclosing host paths", async () => {
     const f = await fixture(), row = append(f.ledger, "selected-redaction"), options = { ledger: f.ledger, trust: f.trust };
     expect(operationalEvidenceProblems(f.workspace, [row], options)).toEqual([]);
@@ -237,6 +280,9 @@ describe("public selected-row readers admit issuer and global authority before p
     expect(() => budgetUsageSnapshot(f.workspace, "default", now)).toThrow(/issuer|delegation/);
     expect(() => evaluateBudgetStatus(f.workspace, "default", now)).toThrow(/issuer|delegation/);
     mkdirSync(join(f.workspace, "workspace")); writeFileSync(join(f.workspace, "workspace", "owned.txt"), "owned fixture");
+    // The new key gave the store another identity. Nothing runs for an agent until a person accepts it.
+    const { acceptHeadAsPerson } = await import("../helpers/acceptHeadAsPerson.js");
+    await acceptHeadAsPerson(f.workspace, "Test owner confirms the key bound to this disposable workspace");
     const service = new ToolHubService(f.workspace);
     try {
       const intent = service.createIntent({ agentId: "default", initiator: "owned operator", toolName: "fs.read", args: { path: "workspace/owned.txt" }, requestedMode: "SIMULATE" });

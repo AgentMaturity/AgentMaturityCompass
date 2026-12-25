@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { applyToolRouting, switchCompositionProblem, type HarnessSwitchName } from "./harnessSwitches.js";
 import type { CompactionRule } from "./compaction/promptPressure.js";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
+import { describeRunLimit, wayOnFrom } from "./runLimits.js";
 import type { AgentDriver, AgentShutdownResult } from "./agentDriver.js";
 import { shutdownTimeoutMs } from "./agentShutdown.js";
 import { composeNativeAgent, settleFailedComposition, type NativeAgent } from "./nativeAgentComposition.js";
@@ -15,14 +16,16 @@ import { materializeNativeInputParts, snapshotNativeInputParts, type NativeInput
 import { materializeNativeAudioParts, snapshotNativeAudioParts, type NativeAudioPart } from "../attachments/nativeAudioInput.js";
 import { agentToolset, type AgentToolset, type AgentToolsetOptions } from "./agentToolset.js";
 import type { NativeToolCapability } from "./nativeToolCapabilities.js";
+import type { CommandLimits } from "./commandLimits.js";
 import type { ExplicitShellOptIn } from "../sandbox/nativeShellGate.js";
 import type { NativeValidationPlan, NativeValidationResult } from "./nativeValidation.js";
 import { nativeFailureGuidance, type NativeRunDiagnostic } from "./nativeFailureGuidance.js";
-import { EMPTY_TOOL_SEAM, type AgentToolSeam } from "./toolSeam.js";
-import type { AgentStatus, CompactionConfig, InboxReceipt } from "./loopTypes.js";
+import { EMPTY_TOOL_SEAM, keepToolsClosed, type AgentToolSeam } from "./toolSeam.js";
+import type { AgentStatus, CompactionConfig, InboxReceipt, LoopHookControl } from "./loopTypes.js";
 import { resolveCompactionConfig } from "./compaction/promptPressure.js";
 import { readAgentRunSummary } from "./runReport.js";
 import type { LoopLlm, LoopRoute } from "./stepRunner.js";
+import { sessionRowStamp } from "../session/sessionOpenMeta.js";
 import type { SessionOpenParams } from "../session/sessionApiTypes.js";
 import type { TurnCancelCause, TurnEndReason } from "../session/sessionTypes.js";
 import type { EvidenceEvent } from "../types.js";
@@ -34,16 +37,23 @@ import { reconcileInterruptedCalls } from "../session/resumeRules.js";
 import { defaultResumeAdapters } from "../lighthouse/finance/financeResumeAdapter.js";
 import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
 import { runLease } from "../leases/runLease.js";
+import { nativeLeaseFields } from "../leases/nativeRunIdentity.js";
 import { refuseRetired } from "../lifecycle/reassessment.js";
 import { nativeSessionManifest } from "../lifecycle/versionManifest.js";
 import type { RecoveryClaimant } from "../session/sessionRecovery.js";
 import { admitNativeSessionAtOpen } from "../lifecycle/admitNativeUpdate.js";
 import { projectNativeResourceStatus, type NativeResourceStatus } from "../prompt/context/nativeResourceStatus.js";
 import type { CompositionSource } from "../prompt/context/compositionProvenance.js";
+import { recordSkillStart } from "../skills/skillEvidence.js";
+import { withItsChange } from "../skills/ready/change.js";
 import { applySkillToolRestriction, prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { activeSkillGuard } from "../skills/skillSessionGuard.js";
 import type { GovernedSkill } from "../skills/skillTiers.js";
 import type { ContextPlugin } from "../prompt/context/contextTypes.js";
+import { organisationContext } from "../prompt/context/organisationContext.js";
+import { handOver } from "./handOver.js";
+import { commandsOff } from "../rules/commandsWanted.js";
+import { planModePreStep } from "./planMode.js";
 import { SKILL_CONTEXT_ORDER } from "../skills/skillPrompt.js";
 import { promptHookRefusal } from "../extensions/nativeCommandHooks.js";
 import { consentedToolsDigest, requireWorkspaceTrust, suppliedTrustConsent, type TrustConsentSource } from "../security/workspaceTrust.js";
@@ -88,6 +98,8 @@ export interface AgentSessionInit {
   readonly fileBoundary?: FileBoundary;
   /** HP-36 third/fourth review: the system prompt is the whole context, sent literally: no identity, no runtime context, no variables (the eval judge). */
   readonly fixedContext?: boolean;
+  /** With `fixedContext`: the text of the organisation goes along all the same, because a person gave this work, and no test. */
+  readonly organisationText?: true;
   /** Minted when absent, so a caller that has no id of its own need not invent one. */
   readonly sessionId?: string;
   readonly acceptedWork?: SessionOpenParams["acceptedWork"];
@@ -101,16 +113,28 @@ export interface AgentSessionInit {
    * guardrail exists (see agentPromptProfile).
    */
   readonly approvalGated?: boolean;
+  /** The mode selected by the launcher, whose gate bindTools installs on this session. */
+  readonly composedApproval?: ReturnType<typeof import("../approvals/approvalModes.js").composeApprovalMode>;
   /** Include the agent's validated mission and constraints as attributed runtime context. */
   readonly missionContext?: boolean;
+  /** What the person of an ordinary chat told AMC about themselves (src/you/aboutYouChat.ts). Never with `fixedContext`. */
+  readonly aboutYou?: { readonly part?: ContextPlugin; readonly stops: (rows: readonly EvidenceEvent[]) => boolean };
   readonly harnessVersion: string;
   readonly compositionDigest: string;
   readonly policyDigest: string;
   /** ACP explicitly defaults to none; existing direct callers retain workspace tools. */
   readonly tools?: "none" | "workspace";
   readonly expectedToolsDigest?: string;
+  readonly toolNames?: readonly string[];
+  /** A detached writer must journal even low impact writes and reads. */
+  readonly journalAllCalls?: true;
+  /** Every answer of this session object only reads (./planMode.ts). "read": without a plan at the end. */
+  readonly planMode?: true | "read";
+  /** A question of the AI ends its answer, and the reply is the next message (./handOver.ts). */
+  readonly questionsEndAnswer?: true;
   /** Explicit acceptance of an unconfined macOS shell; see `AgentToolsetOptions.unconfinedShell`. */
   readonly unconfinedShell?: ExplicitShellOptIn;
+  readonly commandLimits?: CommandLimits | undefined;
   /**
    * SH-SANDBOX-07: the host's consent for this workspace's signed configuration, recorded under its source (`true` is
    * the SDK option; `amc acp --trust-workspace` passes "acp-flag"); a headless host may set AMC_TRUST_WORKSPACE=1 instead.
@@ -124,11 +148,17 @@ export interface AgentSessionInit {
   readonly leaseToken?: string;
   /** Server-composed, reviewed mounts; not a browser or wire-provided capability grant. */
   readonly additionalCapabilities?: readonly NativeToolCapability[];
+  /** See `AgentToolsetOptions.chosenBesideList`. */
+  readonly chosenBesideList?: readonly string[];
+  /** Told once, before the first turn: the prompt and the control of this session, for helpers that work under both. */
+  readonly onComposed?: (composed: { readonly systemPrompt: string; readonly hooks: LoopHookControl }) => void;
   /** WP40 seam: a surface's signed ask_user answerer and operator-configured web_search provider, passed to the toolset. */
   readonly askUser?: AgentToolsetOptions["askUser"];
   readonly webSearchProvider?: AgentToolsetOptions["webSearchProvider"];
   readonly nativeTerminal?: AgentToolsetOptions["nativeTerminal"];
   readonly maxSteps?: number;
+  /** Limits of this run, and what the session used before it. In no digest. */
+  readonly runLimits?: import("./agentDriver.js").AgentDriverInit["runLimits"];
   /** Automatic compaction defaults to reviewed route metadata; an explicit null window disables it. */
   readonly compaction?: Partial<CompactionConfig>;
   readonly validation?: NativeValidationPlan;
@@ -140,7 +170,7 @@ export interface AgentSessionInit {
   readonly untrustedFindings?: () => readonly UntrustedSourceFindings[];
   /** Bind approvals/extensions to the real owning session and its existing pipeline. */
   readonly bindTools?: (context: { readonly session: SessionService; readonly toolset: AgentToolset | null }) => AgentToolSeam;
-  /** Merged over every row of a new session (an experiment trial's case execution identity, GAP-WP04); refused on resume. */
+  /** A new experiment session can stamp its matching agentId and caseExecution on every row. Refused on resume. */
   readonly rowStamp?: Readonly<Record<string, unknown>>;
 }
 
@@ -235,8 +265,8 @@ export interface OrderedAgentSession extends AgentSession {
   promptAudioParts(parts: readonly NativeAudioPart[], options?: AgentPromptOptions): Promise<AgentPromptResult>;
 }
 
-/** A prompt a UserPromptSubmit hook refused, by its fixed code (src/agent/nativeFailureGuidance.ts). */
-class PromptHookRefused { constructor(readonly code: "AMC_PROMPT_HOOK_UNTRUSTED" | "AMC_PROMPT_HOOK_REFUSED") {} }
+/** A prompt a UserPromptSubmit hook or a missing change refused, by its fixed code (src/agent/nativeFailureGuidance.ts). */
+class PromptHookRefused { constructor(readonly code: "AMC_PROMPT_HOOK_UNTRUSTED" | "AMC_PROMPT_HOOK_REFUSED" | "AMC_ABOUT_YOU_REFUSED" | "AMC_NO_CHANGE_TO_SHOW" | "AMC_CHANGE_NOT_READ") {} }
 
 export function openAgentSession(init: AgentSessionInit): OrderedAgentSession {
   refuseTrialKeys(init);
@@ -269,38 +299,47 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       throw new Error("The native tool policy pin does not match the consented workspace policy.");
     }
     const expectedToolsDigest = init.expectedToolsDigest ?? consentedDigest ?? undefined;
+    if (init.toolNames !== undefined && (init.tools !== "workspace" || !expectedToolsDigest))
+      throw new Error("Named tools require the signed workspace tools policy.");
+    const toolNames = init.toolNames === undefined ? undefined : [...init.toolNames];
     if (init.maxSteps !== undefined && (!Number.isSafeInteger(init.maxSteps) || init.maxSteps < 1 || init.maxSteps > 1024)) throw new Error("Native maxSteps must be an integer from 1 through 1024.");
     if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
     const compaction = init.compaction;
     refuseRetired(workspace, init.agentId); // P2-23: a retired agent opens no session
+    const stamp = init.rowStamp === undefined ? undefined : sessionRowStamp(init.rowStamp, init.agentId);
+    if (stamp && claimant !== undefined) throw new Error("A row stamp covers a whole new session; a resumed session cannot take one.");
     // P1-79: the caller's lease, or the run's (LeasePrincipalRefused before any session row or recovery).
     const lease = runLease({ workspace, agentId: init.agentId, model: init.route.model || init.route.providerId, tools: init.tools ?? "workspace",
       ...(init.leaseToken === undefined ? {} : { leaseToken: init.leaseToken }) });
     const sessionId = init.sessionId ?? randomUUID();
     // P2-02: in an opted-in workspace, messages and tool results are tokenized before any row is committed.
-    if (init.rowStamp !== undefined && claimant !== undefined) throw new Error("A row stamp covers a whole new session; a resumed session cannot take one.");
     const resumed = claimant === undefined ? null : resumeSession({
       workspace, sessionId, agentId: init.agentId,
       harnessVersion: init.harnessVersion, compositionDigest: init.compositionDigest,
       policyDigest: init.policyDigest, claimant
     });
     const raw = resumed?.service ?? createNativeSessionService(workspace, sessionId);
-    if (init.rowStamp !== undefined) raw.stampEveryRow(init.rowStamp);
+    if (stamp) raw.stampEveryRow(stamp);
     const session = redactingSessionFor(raw);
     // The toolset writes its tool evidence into THIS session rather than into
     // `agentToolset`'s default `toolset-<agentId>`, which nothing ever starts --
     // so a run that actually called a tool left rows referencing a session with no
     // row of its own, and `amc verify` reported "references missing session". Tool
     // evidence also simply belongs to the session whose turn caused it.
+    const questions = init.questionsEndAnswer ? handOver([...(commandsOff(workspace) ? ["command"] as const : []), "page"], init.toolNames?.includes("web_fetch") !== false) : undefined;
     const makeToolset = () => agentToolset({
       workspace,
       agentId: init.agentId,
       sessionId,
+      ...(init.composedApproval ? { approvalMode: init.composedApproval.mode } : {}),
+      ...(init.journalAllCalls ? { journalAllCalls: true } : {}), ...(init.planMode ? { planMode: init.planMode } : {}),
       ...(init.fileBoundary === undefined ? {} : { fileBoundary: init.fileBoundary }),
       ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }),
+      ...(init.chosenBesideList === undefined ? {} : { chosenBesideList: init.chosenBesideList }),
       ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
-      ...(init.unconfinedShell === undefined ? {} : { unconfinedShell: init.unconfinedShell }),
-      ...(init.askUser === undefined ? {} : { askUser: init.askUser }),
+      ...(toolNames === undefined ? {} : { toolNames }),
+      ...(init.unconfinedShell === undefined ? {} : { unconfinedShell: init.unconfinedShell }), commandLimits: init.commandLimits,
+      ...(init.askUser === undefined ? {} : { askUser: init.askUser }), ...(questions ? { questions: questions.tool } : {}),
       ...(init.webSearchProvider === undefined ? {} : { webSearchProvider: init.webSearchProvider }),
       ...(init.nativeTerminal === undefined ? {} : { nativeTerminal: init.nativeTerminal }),
       ...lease,
@@ -377,20 +416,28 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       }
       // GAP-WP39: the same prompt profile and context pre-step as `amc agent-loop` -- workspace instruction files, time
       // and governance reach this session too. The caller's system prompt is the deployment's persona.
-      const profile = agentPromptProfile({ workspace, agentId: init.agentId, persona: init.systemPrompt, approvalGated: init.approvalGated === true,
+      const profile = agentPromptProfile({ workspace, agentId: init.agentId, persona: init.systemPrompt,
+        chatWithoutTools: init.aboutYou !== undefined && init.tools === "none", approvalGated: init.approvalGated === true, planMode: init.planMode ?? false,
         ...(trial.switches === undefined || trial.switches.length === 0 ? {} : { switches: trial.switches }),
         ...(init.missionContext === true ? { missionContext: true } : {}), ...(trial.instructionFiles === false ? { instructionFiles: false as const } : {}),
         ...(init.fixedContext === true ? { contextPlugins: [], literalSystemText: true } : {}),
-        extraContextPlugins: init.fixedContext === true ? [] : [{ name: "context:operator-skill", order: SKILL_CONTEXT_ORDER,
+        extraContextPlugins: init.fixedContext === true ? init.organisationText === true ? organisationContext() : [] : [{ name: "context:operator-skill", order: SKILL_CONTEXT_ORDER,
           collect: async (context) => activeSkill === undefined ? "" : activeSkill.collect(context),
-          findings: () => [...(activeSkill?.findings?.() ?? []), ...(init.untrustedFindings?.() ?? [])] }] });
+          findings: () => [...(activeSkill?.findings?.() ?? []), ...(init.untrustedFindings?.() ?? [])] },
+        ...(init.aboutYou?.part === undefined ? [] : [init.aboutYou.part])] });
       composing = true;
       composed = composeNativeAgent({
         session,
         ...(claimant === undefined ? { open: { sessionId, agentId: init.agentId, harnessVersion: init.harnessVersion,
           compositionDigest: init.compositionDigest, policyDigest: init.policyDigest,
+          ...nativeLeaseFields(workspace, init.agentId, lease.leaseToken),
           ...(init.acceptedWork === undefined ? {} : { acceptedWork: init.acceptedWork }) } } : {}),
         prompt: { profile },
+        approvalSettings: { ...(init.composedApproval ? { approvalMode: init.composedApproval.mode, approvalGate: init.composedApproval.gate } : {}), ...(init.planMode ? { planMode: { withheldTools: [] } } : {}) },
+        aroundPreStep: (inner) => {
+          const planned = init.planMode ? planModePreStep(session, { withheldTools: toolset?.planModeWithheld ?? [], ...(init.planMode === "read" ? { way: "read" as const } : {}) }, inner) : inner;
+          return questions?.preStep(planned) ?? planned;
+        },
         makeLlm: init.makeLlm,
         route: init.route,
         resourceStatus: init.resourceStatus ?? (() => projectNativeResourceStatus({ skillRoots: workspaceSkillRoots(workspace) })),
@@ -411,11 +458,12 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         hasOwnedWork: () => toolset?.hasOwnedWork() ?? false,
         // P2-23 reassessment triggers and P2-26 change envelopes run on the composed tool surface, before the first turn;
         // an out-of-envelope change throws here and the session is settled as a failed composition.
-        admit: ({ systemPrompt, tools, harnessDigest }) => admitNativeSessionAtOpen({ workspace, agentId: init.agentId, harnessDigest, sessionId: session.sessionId, priorRows: () => session.readEvents(), recordUpdate: row => session.recordProjectedEvidence(row), manifest: () => nativeSessionManifest({ workspace, agentId: init.agentId,
+        admit: ({ systemPrompt, tools, hooks, harnessDigest }) => { init.onComposed?.({ systemPrompt, hooks }); admitNativeSessionAtOpen({ workspace, agentId: init.agentId, harnessDigest, sessionId: session.sessionId, priorRows: () => session.readEvents(), recordUpdate: row => session.recordProjectedEvidence(row), manifest: () => nativeSessionManifest({ workspace, agentId: init.agentId,
           providerId: init.route.providerId, model: init.route.model, systemPrompt, harnessVersion: init.harnessVersion,
           compositionDigest: init.compositionDigest, tools: init.tools ?? "workspace", surface: tools,
-          ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }) }) }),
+          ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }) }) }); },
         driver: {
+          ...(init.runLimits === undefined ? {} : { runLimits: init.runLimits }),
           ...(init.validation === undefined ? {} : { validation: init.validation }),
           ...(init.verifyOnStop === false ? { verifyOnStop: false as const } : {}),
           ...(trial.compactionRule === undefined ? {} : { compactionRule: trial.compactionRule }),
@@ -423,6 +471,8 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         }
       });
       driver = composed.driver;
+      // After the admission above, so the record shows the chat's own tools; before any request, as the driver starts none.
+      if (resumed !== null) keepToolsClosed(toolset?.seam, resumed.closedTools);
       if (init.steeringOwner) driver.bindSteeringOwner(init.steeringOwner);
     } catch (error) {
       // composeNativeAgent settled the session (never as `completed`); before it ran, nothing was opened here.
@@ -437,6 +487,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
      * hooks see the submitted text (every text part, as typed) and the skill it names, and may refuse it before it is queued.
      */
     const promptRefusal = async (submitted: string, skill?: string): Promise<PromptHookRefused | undefined> => {
+      if (init.aboutYou?.stops(session.readEvents()) === true) return new PromptHookRefused("AMC_ABOUT_YOU_REFUSED"); // before a hook sees the text
       const refused = await promptHookRefusal({ workspace, prompt: submitted, ...(skill === undefined ? {} : { skill }), sessionId,
         record: row => session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row }) }); // HP-28 row
       return refused === undefined ? undefined : new PromptHookRefused(refused.kind === "untrusted" ? "AMC_PROMPT_HOOK_UNTRUSTED" : "AMC_PROMPT_HOOK_REFUSED");
@@ -445,16 +496,22 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
 
     /** A refused skill command is a string; an admitted prompt is the inbox receipt. */
     const queueSkill = async (text: string, enqueue: (prompt: string) => InboxReceipt, submitted = text): Promise<InboxReceipt | string | PromptHookRefused> => {
+      if (init.fixedContext) return (await promptRefusal(submitted)) ?? enqueue(text);
       // HP-29 review M1: checked against the session's skill baseline at use; a person's load is recorded with its tier.
       const guard = toolset?.skillGuard ?? activeSkillGuard(workspace);
-      const prepared = prepareSkillTurn({ workspace, prompt: text, ...(guard === undefined ? {} : { guard }) });
-      if (!prepared.ok) return prepared.reason;
-      if (prepared.loaded !== undefined) toolset?.recordSkillLoad?.(prepared.loaded as GovernedSkill);
+      const loaded = prepareSkillTurn({ workspace, prompt: text, ...(guard === undefined ? {} : { guard }) });
+      const prepared = await withItsChange(loaded, { workspace, chat: sessionId, folder: init.tools !== "none", page: true });
+      if (!prepared.ok) return loaded.ok ? new PromptHookRefused(prepared.unread ? "AMC_CHANGE_NOT_READ" : "AMC_NO_CHANGE_TO_SHOW") : prepared.reason;
       const refused = await promptRefusal(submitted, prepared.loaded?.name);
       if (refused !== undefined) return refused;
       // SH-EXT-05: the skill's disallowed-tools narrows this session's registry for the rest of the session.
       const restricted = toolset === undefined ? undefined : applySkillToolRestriction(toolset.registry, prepared, init.agentId);
       if (restricted !== undefined) return restricted;
+      // Written before the line that carries the skill's text: a chat that stops between the two still knows what is closed.
+      if (prepared.loaded !== undefined) {
+        const skill = prepared.loaded as GovernedSkill;
+        if (toolset?.recordSkillLoad === undefined) recordSkillStart(skill, session, prepared.nameAlone); else toolset.recordSkillLoad(skill, "now", prepared.nameAlone);
+      }
       activeSkill = prepared.contextPlugins[0];
       return enqueue(prepared.prompt);
     };
@@ -480,6 +537,8 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         running = true;
         try {
           if (resumed !== null) await reconcileOnResume();
+          const limit = driver.runLimitEnding;
+          if (limit !== null) return { ok: false, reason: `the session reached its limit ${describeRunLimit(limit)}. ${wayOnFrom(limit, session.sessionId)}` };
           const previous = clientRequestId === undefined ? undefined : driver.inbox.requestReceipt(clientRequestId);
           const receipt = await enqueue();
           if (typeof receipt === "string") return { ok: false, reason: receipt };

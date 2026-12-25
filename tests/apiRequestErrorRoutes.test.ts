@@ -6,6 +6,7 @@ import { setApiLogSink, type ApiErrorLogLine } from "../src/api/requestContext.j
 import { handleVaultRoute } from "../src/api/vaultRouter.js";
 import { handleEnforceRoute } from "../src/api/enforceRouter.js";
 import { handleShieldRoute } from "../src/api/shieldRouter.js";
+import { STORE_ID_REFUSED } from "../src/utils/pathSafety.js";
 
 type Handler = (pathname: string, method: string, req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -104,6 +105,15 @@ for (const [handler, pathname, fallbackStatus, fallback] of routes) {
     });
   });
 }
+
+test("an id or a new name that a store refused answers 400 in the same words, whatever the route's fallback is", async () => {
+  const taken = '"ops" and "Ops" differ only in upper and lower case. A Mac or Windows disk reads them as one name. Choose another name.';
+  for (const [handler, pathname] of [[product, "/api/v1/product/batch/create"], [handleShieldRoute, "/api/v1/shield/exploit-confirmation/scopes"]] as const) {
+    for (const [message, words] of [[`path escapes the test scopes folder: "made-up"`, STORE_ID_REFUSED], [taken, taken]] as const) {
+      expect(await requestError(handler, pathname, { error: new Error(message) }), pathname).toEqual({ status: 400, body: { ok: false, error: words, code: "BAD_INPUT" } });
+    }
+  }
+});
 
 // P0-55: a certificate with no proof tree is a malformed request (400), never a 500 from inside the verifier.
 test("formal/certificate refuses { proof: true } as an invalid request body", async () => {

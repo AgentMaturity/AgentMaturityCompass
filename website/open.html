@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open source | Agent Maturity Compass</title>
+<meta name="description" content="Read AMC’s source, check the limits of its scores and report a security problem.">
+<meta property="og:title" content="Open source"><meta property="og:description" content="Read AMC’s source, check the limits of its scores and report a security problem.">
+<meta property="og:image" content="https://agentmaturity.co/og-card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://agentmaturity.co/open.html">
+<link rel="icon" href="look/needle.svg" type="image/svg+xml">
+<script src="look/theme.js"></script>
+<link rel="stylesheet" href="look/tokens.css">
+<link rel="stylesheet" href="look/base.css">
+<link rel="stylesheet" href="look/outside.css">
+<link rel="stylesheet" href="look/site.css">
+<script defer src="look/site.js"></script>
+<script defer src="look/open.js"></script>
+</head>
+<body id="app" class="world o-world">
+<a href="#main-content" class="skip-link">Skip to content</a>
+<div class="sky"></div><canvas class="field" aria-hidden="true"></canvas>
+<header class="o-top"><a class="o-home" href="./" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html" aria-current="page">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html" aria-current="page">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="get.html">Get AMC</a></div></header>
+<main class="page" id="main-content" tabindex="-1">
+
+<section class="o-hero o-code-in"><h1 tabindex="-1"><span>Read</span> <span>every line.</span></h1>
+<div class="o-code-say"><p class="sub">The MIT licence lets you use, change and share AMC for free. These are its real lines.</p>
+<a class="btn big go" href="https://github.com/AgentMaturity/AgentMaturityCompass">Open the code on GitHub</a></div>
+<div class="o-lens" data-lamp="1.1" aria-hidden="true"><div class="o-source paper" data-on="join"><p>src/ledger/ledger.ts</p><code data-line="525"><small>525</small>    <b>const</b> canonicalMetadata = canonicalMetadataForHash({</code>
+<code data-line="526"><small>526</small>      id,</code>
+<code data-line="527"><small>527</small>      ts,</code>
+<code data-line="528"><small>528</small>      sessionId: input.sessionId,</code>
+<code data-line="529"><small>529</small>      runtime: input.runtime,</code>
+<code data-line="530"><small>530</small>      eventType: input.eventType,</code>
+<code data-line="531"><small>531</small>      payloadPath,</code>
+<code data-line="532"><small>532</small>      payloadInline,</code>
+<code data-line="533"><small>533</small>      metaJson</code>
+<code data-line="534"><small>534</small>    });</code>
+<code data-line="535"><small>535</small>    <b>const</b> eventHash = sha256Hex(<i>`${prevHash}${canonicalMetadata}${payloadSha256}`</i>);</code>
+<code data-line="536"><small>536</small>    <b>const</b> writerSig = <b>this</b>.signMonitorDigest(eventHash);</code><p>src/ledger/ledgerVerification.ts</p><code data-line="256"><small>256</small>  <b>let</b> previousHash = <i>"GENESIS"</i>;</code>
+<code data-line="257"><small>257</small>  <b>for</b> (<b>const</b> prefixEvent <b>of</b> prefix) {</code>
+<code data-line="258"><small>258</small>    <b>if</b> (prefixEvent.prev_event_hash !== previousHash) {</code>
+<code data-line="259"><small>259</small>      errors.push(<i>`Event ${prefixEvent.id} previous hash mismatch`</i>);</code>
+<code data-line="260"><small>260</small>    }</code>
+<code data-line="261"><small>261</small>    <b>const</b> recalculated = recomputeEventHash(input.ledger.workspace, prefixEvent, errors);</code>
+<code data-line="262"><small>262</small>    <b>if</b> (recalculated !== prefixEvent.event_hash) errors.push(<i>`Event ${prefixEvent.id} event_hash mismatch`</i>);</code>
+<code data-line="263"><small>263</small>    <b>if</b> (!verifyHexDigestAny(prefixEvent.event_hash, prefixEvent.writer_sig, monitorKeys)) {</code>
+<code data-line="264"><small>264</small>      errors.push(<i>`Event ${prefixEvent.id} writer signature invalid`</i>);</code>
+<code data-line="265"><small>265</small>    }</code>
+<code data-line="266"><small>266</small>    previousHash = prefixEvent.event_hash;</code>
+<code data-line="267"><small>267</small>  }</code></div></div>
+<div class="o-places" role="group" aria-label="Show a place in the code"><button disabled data-val="join" data-line="535" aria-pressed="true"><strong>It joins each record to the one before.</strong><span>A record’s fingerprint includes the previous fingerprint.</span></button>
+<button disabled data-val="sign" data-line="536" aria-pressed="false"><strong>It signs the record.</strong><span>AMC signs that fingerprint with a key of its own.</span></button>
+<button disabled data-val="find" data-line="262" aria-pressed="false"><strong>It finds a change.</strong><span>A changed record no longer matches its fingerprint. The check fails and names the record.</span></button></div>
+<ul class="pane o-three"><li><span>Get it</span><code>curl -fsSL https://agentmaturity.co/install-source.sh | sh</code><button class="btn" hidden data-copy>Copy</button><small role="status"></small></li><li><span>Start it</span><code>amc</code><button class="btn" hidden data-copy>Copy</button><small role="status"></small></li><li><span>Check records</span><code>amc verify</code><button class="btn" hidden data-copy>Copy</button><small role="status"></small></li></ul></section>
+<section class="o-band on-paper o-inside"><h2 class="o-h">Inside AMC.</h2><div class="o-comb">
+<p data-part="code" style="--n:41"><i aria-hidden="true"></i><strong><!-- amc:count:cliCommandPaths -->1,635<!-- /amc:count --></strong><span>CLI command paths</span></p><p data-part="tests" style="--n:97"><i aria-hidden="true"></i><strong><!-- amc:count:testFiles -->3,917<!-- /amc:count --></strong><span>test source files</span></p></div>
+<p class="sub">These are inventory counts. See <a href="https://github.com/AgentMaturity/AgentMaturityCompass/actions">test results</a> for each build.</p></section>
+<section class="o-band o-black o-measured" data-theme="dark"><div class="o-two"><h2 class="o-h">What is measured, and what is not.</h2>
+<p class="sub">AMC asks <!-- amc:count:diagnosticQuestions -->244<!-- /amc:count --> questions in the default score. A self-reported answer can reach level 1 at most. Recorded work can raise some answers higher. <a href="methodology.html">Read the scoring rules</a>.</p></div>
+<div class="o-dots" aria-hidden="true"><b></b><b></b><b></b><b></b><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<p class="o-key"><span><b></b>4 can rise above level 1</span><span><i></i>240 cannot rise yet</span></p>
+<p class="o-plain">Guardrail text detectors use pattern checks. Accuracy not measured.</p>
+<p class="o-plain">The examples were drafted by AI. No expert has checked them, and they are not legal advice.</p></section>
+<section class="o-band on-paper o-help"><div><h2 class="o-h">Help build it.</h2><ul>
+<li><h3>Fix a small bug.</h3><a href="https://github.com/AgentMaturity/AgentMaturityCompass/issues?q=is%3Aopen%20label%3A%22good%20first%20issue%22">See the small bugs</a></li>
+<li><h3>Make a document clearer.</h3><a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/CONTRIBUTING.md">Read how to contribute</a>.</li>
+<li><h3>Ask a question.</h3><a href="https://github.com/AgentMaturity/AgentMaturityCompass/discussions">GitHub Discussions</a></li></ul></div>
+<div class="o-build"><pre class="o-shell"><code>git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
+cd AgentMaturityCompass
+pnpm install --frozen-lockfile
+pnpm run build
+npm test</code></pre><button class="btn" hidden data-copy>Copy</button><small role="status"></small></div></section>
+<section class="o-band deep o-private"><div><h2 class="o-h" id="o-safety" tabindex="-1">A security problem? Report it in private.</h2>
+<p class="sub">Use “Report a vulnerability” on GitHub. Keep details out of public issues. <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/SECURITY.md">Read the security policy</a>.</p>
+<a class="btn big" href="https://github.com/AgentMaturity/AgentMaturityCompass/security/advisories/new">Open the private form</a></div>
+<div class="o-letter" aria-hidden="true"><svg viewBox="0 0 640 430"><defs><linearGradient id="o-e1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#dfe7e2"/></linearGradient><filter id="o-e2" x="-10%" y="-10%" width="120%" height="140%"><feGaussianBlur stdDeviation="9"/></filter></defs><rect width="640" height="430" rx="10" fill="#cfdad4"/><path d="M0 10 310 238 0 424Z" fill="#e6ece8"/><path d="M640 10 330 238 640 424Z" fill="#dce5e0"/><path d="M4 428 292 222Q320 204 348 222L636 428Q636 430 630 430H10Q4 430 4 428Z" fill="#f7faf8"/><path d="M0 10 298 262Q320 280 342 262L640 10Z" fill="#0a2a18" opacity=".34" filter="url(#o-e2)"/><path d="M0 9Q1 0 10 0H630Q639 0 640 9L346 238Q320 258 294 238Z" fill="url(#o-e1)"/></svg><b><svg class="ico" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.6 10.6h12.8v9.6H5.6Z"/><path d="M8.4 10.6V7.4a3.6 3.6 0 0 1 7.2 0v3.2"/></svg></b></div></section>
+</main>
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html" aria-current="page">Source code</a><a href="open.html#o-safety">Report a security problem</a><a href="accessibility.html">Accessibility</a><a href="playground.html">Playground</a><a href="demo.html">Terminal demo</a><a href="a4.html">Build an agent</a><a href="methodology.html">Methodology</a><a href="executive.html">Executive overview</a><a href="compliance.html">Frameworks</a><a href="compare.html">Compare</a><a href="api.html">API</a><a href="changelog.html">Release notes</a><a href="blog/">Blog</a><a href="blog.html">Blog archive</a><a href="vs-promptfoo.html">AMC and Promptfoo</a><a href="spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
+</body></html>

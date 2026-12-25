@@ -1,12 +1,21 @@
 import { test, expect } from './fixtures.js';
 import { AxeBuilder } from '@axe-core/playwright';
+import { readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { INDEX_URL, LITE_URL, PLAYGROUND_URL } from './urls.js';
+
+const SITE = dirname(fileURLToPath(INDEX_URL));
+/** The old short pages forward at once; the API page needs its renderer and has its own test. */
+const ELSEWHERE = ['lite.html', 'install.html', 'api.html'];
+const PAGES = ['', 'blog', 'docs', 'verify']
+  .flatMap(folder => readdirSync(join(SITE, folder)).filter(name => name.endsWith('.html')).map(name => join(folder, name)))
+  .filter(name => !ELSEWHERE.includes(name));
 
 test.describe('Accessibility', () => {
   test('index.html passes axe-core checks', async ({ page }) => {
     await page.goto(INDEX_URL);
     const results = await new AxeBuilder({ page })
-      .disableRules(['color-contrast']) // We handle contrast manually via WCAG fixes
       .analyze();
     expect(results.violations).toEqual([]);
   });
@@ -17,12 +26,9 @@ test.describe('Accessibility', () => {
     expect(results.violations).toEqual([]);
   });
 
-  test('lite.html passes axe-core checks', async ({ page }) => {
+  test('the old short page leads to the first page', async ({ page }) => {
     await page.goto(LITE_URL);
-    const results = await new AxeBuilder({ page })
-      .disableRules(['color-contrast'])
-      .analyze();
-    expect(results.violations).toEqual([]);
+    await expect(page).toHaveURL(INDEX_URL);
   });
 
   test('keyboard navigation works through playground', async ({ page }) => {
@@ -85,4 +91,20 @@ test.describe('Accessibility', () => {
     // At least nav should exist
     expect(await nav.count()).toBeGreaterThan(0);
   });
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`every page can be read in ${colorScheme}`, async ({ page }) => {
+      test.setTimeout(180_000);
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      const pale: string[] = [];
+      for (const name of PAGES) {
+        await page.goto(pathToFileURL(join(SITE, name)).href);
+        // The tilted drawing of the source code lays its lines over each other for the measuring tool.
+        const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).exclude('.o-lens').analyze();
+        for (const node of violations.flatMap(issue => issue.nodes)) pale.push(`${name}: ${node.target.join(' ')}`);
+      }
+      expect(PAGES.length).toBeGreaterThan(30);
+      expect(pale).toEqual([]);
+    });
+  }
 });

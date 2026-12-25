@@ -4,25 +4,30 @@
 // Unified Clarity placeholder stays hidden until app.js writes real content into it. The pages' static markup stays as
 // the no-JavaScript fallback.
 
+import { desktopPreview, windowsPreview } from "./a4Html.js";
+import { dial, startSheet, startWords } from "./look/parts/start.js";
 import { icon } from "./iconSet.js";
+import { experimentalPages } from "./pageTiers.js";
+import { supportPage } from "./workspaceControls.js";
 
 const normalizeHref = (href) => String(href || "").replace(/^\.\//, "").replace(/\.html$/, "");
 const esc = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
 /**
- * The console's menu, in plain words, drawn as the rail: Home, Build an agent, Run a task, My agent, Approvals, Records,
- * then Industry Packs and Live runs, then "More" (every other page, grouped under short headings), and the person at the
- * bottom. On a phone the first five are the tab bar. Every href names a page in src/console/pages
- * (tests/console/shell.test.ts). The A4 link ("Build an agent") is shown: A4 Forge is a preview that is on by default,
- * and a4.js hides it where Studio reports the preview off (AMC_A4_PREVIEW=0).
+ * The console's menu, in plain words, drawn as the rail: Home, Chat, Build an agent, My agent, Approvals,
+ * Records, then Industry Packs and Live runs, then "More" (every other page, grouped under short headings), and the
+ * person at the bottom. On a phone the five with `tab` are the tab bar. Every href names a page in src/console/pages
+ * (tests/console/shell.test.ts); after a change here run npm run gen:console-menu. The A4 link ("Build an agent") is
+ * shown: A4 Forge is a preview that is on by default, and a4.js hides it where Studio reports the preview off
+ * (AMC_A4_PREVIEW=0).
  */
 export const CANONICAL_NAV = [
   { href: "./home", label: "Home", icon: "home", tab: true },
+  { href: "./chat", label: "Chat", icon: "chat", tab: true },
   { href: "./a4", label: "Build an agent", id: "a4NavLink", icon: "build", tab: true, short: "Build" },
-  { href: "./native-tasks", label: "Run a task", icon: "run", tab: true, short: "Run" },
-  { href: "./agent", label: "My agent", icon: "agent", tab: true },
-  { href: "./approvals", label: "Approvals", icon: "approvals", tab: true },
+  { href: "./agent", label: "My agent", icon: "agent", tab: true, short: "Agent" },
+  { href: "./approvals", label: "Approvals", icon: "approvals", tab: true, short: "Review", name: "Review approvals" },
   { href: "./evidence", label: "Records", icon: "records" },
   { href: "./industrypacks", label: "Industry Packs", icon: "packs", divide: true },
   { href: "./runtime", label: "Live runs", icon: "live" },
@@ -31,19 +36,19 @@ export const CANONICAL_NAV = [
   ...[["Rules and limits", "lock", [["./firewall", "Firewall", "Checks risky actions and can stop them."],
     ["./governor", "Governor", "What your agent may do on its own, by action type."],
     ["./toolhub", "Tools (ToolHub)", "The tools your agent is allowed to use."],
-    ["./leases", "Leases", "Short-lived permission slips for tools."],
+    ["./leases", "Passes", "Short-lived permission slips for tools."],
     ["./budgets", "Budgets", "Limits on spend and activity."],
     ["./equalizer", "Target levels", "Set the target level you want, per area."],
     ["./policypacks", "Policy packs", "Ready-made rule sets for guardrails."],
     ["./northstar", "Northstar prompts", "The signed instructions AMC adds to your agent's model calls."],
     ["./harness", "Harness record", "Every part that shapes how an agent behaves, and what changed."]]],
-  ["Scores and reports", "score", [["./score", "Maturity score", "The commands that score your agent."],
+  ["Scores and reports", "score", [["./score.html", "Maturity score", "The commands that score your agent."],
     ["./compass", "Compass", "Your agent's levels by area, with its gaps."],
     ["./assurance", "Assurance", "Attack-style tests and how well your agent holds up."],
     ["./audit", "Audit", "Binders and evidence requests for an auditor."],
     ["./validation", "Validation packages", "Signed evidence packages for a review, to download."],
     ["./signatures", "Signatures", "Electronic signatures on approvals and records, checked."],
-    ["./trust", "Trust", "How this workspace signs and checks its settings."],
+    ["./trust", "Keys for signing", "How this workspace signs and checks its settings."],
     ["./passport", "Passport", "A signed summary of your agent to hand to someone."],
     ["./standard", "Open Standard", "The record formats AMC publishes, and a format check."],
     ["./forecast", "Forecast", "Where the score is heading, and early warnings."],
@@ -64,12 +69,27 @@ export const CANONICAL_NAV = [
     ["./compare", "Compare teams", "Two teams or groups side by side."],
     ["./systemic", "Shared risks", "Risks that touch many agents at once."],
     ["./commitments-org", "Team commitments", "Plan what each team commits to improve."],
-    ["./fleet", "Fleet", "Many agents and how they work together."]]],
-  ["Workspace", "person", [["./users", "Users", "Who can sign in, and their roles."],
+    ["./fleet", "All agents", "Fleet status and how your agents work together."]]],
+  ["Workspace", "person", [["./settings", "Workspace settings", "People, trust, connections and upkeep."],
+    ["./profile", "Your profile", "Your account and how you sign in."],
+    ["./about-you", "About you", "Choose what AIs may read about you."],
+    ["./folder-instructions", "What this folder tells the AI", "Read and change the files that every AI here reads first."],
+    ["./skills", "Skills", "Write and review instructions for chats."],
+    ["./hooks", "Hooks", "Let your own program check what an AI does."],
+    ["./bring", "Bring your things", "Choose what to copy from other assistants."],
+    ["./old-chats", "Old chats", "Read chats that you had with other assistants."],
+    ["./folders", "Folders", "Which folders AMC trusts on this computer."],
+    ["./organisation", "Rules for an organisation", "Write a draft of the rules that nobody on a computer can loosen."],
+    ["./house-rules", "House rules", "Daily limits and tools for agents."],
+    ["./toolbox", "All tools", "Find any page by its name or what it does."],
+    ["./users", "Users", "Who can sign in, and their roles."],
     ["./integrations", "Connections", "Connect AMC to the tools you already use."],
-    ["./plugins", "Plugins", "Add-ons installed into this workspace."],
+    ["./plugins", "Add-ons", "Parts that others wrote, for your AIs and for AMC."],
     ["./ops", "Maintenance", "Readiness, how long records are kept, clean-up and backups."]]]]
-    .flatMap(([section, iconName, links]) => links.map(([href, label, desc]) => ({ href, label, desc, section, icon: iconName, group: "features" })))
+    .flatMap(([section, iconName, links]) => links.map(([href, label, desc]) => ({
+      href, label, desc, section: experimentalPages.has(normalizeHref(href)) ? "Experimental" : section,
+      icon: iconName, group: "features"
+    })))
 ];
 
 const pathOf = (href) => normalizeHref(String(href || "").split(/[?#]/)[0]);
@@ -79,17 +99,23 @@ const pathOf = (href) => normalizeHref(String(href || "").split(/[?#]/)[0]);
  * it, tests/console/shell.test.ts) and "More pages" uses it, whatever words the page's own static menu has.
  */
 export const PAGE_NAMES = {
+  "agent-rules": "Rules",
+  "agent-runs": "What it did",
+  "tune": "Tests",
+  "stop-all": "Stop every agent",
+  "incident": "Something went wrong",
   advisories: "Advisories",
   assuranceCert: "Assurance certificate",
   assuranceRun: "Assurance run",
-  auditBinder: "Audit binder",
   auditRequests: "Evidence requests",
   benchCompare: "Compare benchmarks",
   benchPortfolio: "Benchmark portfolio",
   benchRegistry: "Benchmark registries",
+  connect: "Connect something",
   contextGraph: "Context graph",
   diagnosticView: "Diagnostic",
   evidenceDrilldown: "Evidence drilldown",
+  example: "North Clinic, an example",
   forecastAgent: "Agent forecast",
   forecastNode: "Team forecast",
   mechanic: "Mechanic",
@@ -104,7 +130,9 @@ const navLink = (link) => {
   const { href, label, id, hidden, desc } = link;
   const classes = linkClass(link);
   return `<a href="${esc(href)}"${id ? ` id="${esc(id)}"` : ""}${classes ? ` class="${classes}"` : ""}${hidden ? " hidden" : ""}`
+    + (link.name ? ` aria-label="${esc(link.name)}"` : "")
     + ` title="${esc(desc || label)}">${icon(link.icon || "file")}<span class="nav-label">${esc(label)}</span>`
+    + (link.id === "a4NavLink" ? '<span class="nav-a4" aria-hidden="true">A4</span>' : "")
     + `${link.short ? `<span class="nav-short" aria-hidden="true">${esc(link.short)}</span>` : ""}`
     + `${desc ? `<small class="nav-desc">${esc(desc)}</small>` : ""}</a>`;
 };
@@ -125,7 +153,7 @@ export function canonicalNavHtml(extra = []) {
   const own = extra.filter((link) => !seen.has(pathOf(link.href)) && seen.add(pathOf(link.href)))
     .map((link) => ({ ...link, label: PAGE_NAMES[pathOf(link.href)] || link.label }));
   const features = CANONICAL_NAV.filter((link) => link.group === "features");
-  const sections = [...new Set(features.map((link) => link.section))];
+  const sections = [...new Set(features.map((link) => link.section).filter(section => section !== "Experimental")), "Experimental"];
   const more = `<details class="nav-features nav-more"><summary>${icon("more")}<span class="nav-label">More</span></summary>`
     + `<div class="more-panel"><input type="search" class="more-filter" placeholder="Find a page" aria-label="Find a page" />${sections.map((section) =>
       `<div class="more-group"><p class="nav-section">${esc(section)}</p>${features.filter((link) => link.section === section).map(navLink).join("")}</div>`).join("")}</div></details>`;
@@ -204,7 +232,7 @@ export function renderNavSession(doc, me, onSignOut) {
   link.innerHTML = signedIn
     ? `<span class="nav-avatar" aria-hidden="true">${esc(name.slice(0, 1).toUpperCase() || "?")}</span><span class="nav-label">Sign out</span><small class="nav-desc">Signed in as ${esc(name)}${viewOnly}</small>`
     : `${icon("sign-in")}<span class="nav-label">Sign in</span>`;
-  link.title = signedIn ? `Signed in as ${name}. Sign out of the Compass Console.` : "Sign in";
+  link.title = signedIn ? `Signed in as ${name}. Sign out of AMC.` : "Sign in";
   link.onclick = signedIn ? (event) => { event.preventDefault(); onSignOut?.(); } : null;
 }
 
@@ -213,8 +241,8 @@ export function setNavBadge(doc, href, count) {
   const link = doc?.querySelector?.(`nav a[href="${href}"]`);
   if (!link) return;
   link.querySelector(".nav-badge")?.remove();
-  if (!(count > 0)) return;
-  const shown = count >= 50 ? "50+" : String(count); // the inbox reads stop at 50 (api.js OPEN_LIMIT)
+  if (!Number.isSafeInteger(count) || count <= 0) return;
+  const shown = count >= 50 ? "50+" : String(count); // a menu has room for two digits
   link.insertAdjacentHTML("beforeend", `<span class="nav-badge"><span aria-hidden="true">${shown}</span><span class="visually-hidden">, ${shown} open</span></span>`);
 }
 
@@ -222,7 +250,7 @@ export function setNavBadge(doc, href, count) {
 export const primaryActionLabel = (demoMode) => demoMode ? "Try a demo task" : "Run a task";
 
 /** Where that action goes: Native Tasks for the agent, with a sample prompt filled in (?sample=1). */
-export const primaryActionHref = (agent = "default") => `./native-tasks?agent=${encodeURIComponent(agent)}&sample=1`;
+export const primaryActionHref = (agent = "default") => `./chat?agent=${encodeURIComponent(agent)}&sample=1`;
 
 /**
  * The page top bar, one slim row: the page's name, the workspace status as a dot and two words (it opens the full status
@@ -231,7 +259,7 @@ export const primaryActionHref = (agent = "default") => `./native-tasks?agent=${
  */
 export function topbarHtml({ workspace = "local", demoMode = false, agent = "default", title = "" } = {}) {
   return `
-    <div class="topbar-title">${esc(title || "Compass Console")}</div>
+    <h2 class="topbar-title">${esc(title || "AMC")}</h2>
     <div class="topbar-actions">
       ${demoMode ? '<span class="pill">local demo session</span>' : ""}
       <span class="topbar-workspace muted">${workspace === "local" ? "Local workspace" : `${esc(workspace)} workspace`}</span>
@@ -242,7 +270,7 @@ export function topbarHtml({ workspace = "local", demoMode = false, agent = "def
   `;
 }
 
-/** The page's own name, from its title ("Approvals · Compass Console" reads "Approvals"). */
+/** The page's own name, from its title ("Approvals · AMC" reads "Approvals"). */
 const pageTitle = (doc) => String(doc?.title || "").split(" · ")[0].trim();
 
 /**
@@ -258,10 +286,15 @@ export function renderTopbar(doc, me, onSignOut, agent) {
     bar.className = "topbar";
     main.insertBefore(bar, main.firstChild);
   }
+  const finder = bar.querySelector("#a4FindButton");
   const prefix = String(doc.location?.pathname || "").match(/^\/w\/([^/]+)\//)?.[1];
   const workspace = prefix ? decodeURIComponent(prefix) : "local";
   bar.innerHTML = topbarHtml({ workspace, demoMode: workspace === "demo", agent: agent || bar.dataset.agent || "default", title: pageTitle(doc) });
   if (agent) bar.dataset.agent = agent;
+  if (finder) {
+    const actions = bar.querySelector(".topbar-actions");
+    actions?.insertBefore(finder, actions.firstChild ?? null);
+  }
   bar.querySelector("#topbarStatus")?.addEventListener("click", () => toggleStatus(doc));
   syncStatus(doc);
 }
@@ -304,6 +337,8 @@ function toggleStatus(doc) {
 
 /** Runs once per page load. A page without a <nav> (ops, score) still gets the status role. */
 export function initShell(doc) {
+  // A page of the new look draws its own bars and menus (look/frame.js).
+  if (doc.body?.dataset?.look === "new") return;
   const status = doc.getElementById("status");
   if (status && !status.hasAttribute("role")) status.setAttribute("role", "status");
   // app.js unhides the banner when it writes content (refreshUnifiedBanner); pages that never load it keep it hidden.
@@ -314,10 +349,17 @@ export function initShell(doc) {
   const nav = doc.querySelector("nav");
   renderCanonicalNav(nav);
   decorateNav(nav, currentPage(doc));
+  if (currentPage(doc) === "trace" && nav) {
+    for (const link of nav.querySelectorAll("a")) {
+      const path = link.getAttribute("href");
+      if (path?.startsWith("./") && !path.startsWith("./console/")) link.setAttribute("href", "./console/" + path.slice(2));
+    }
+  }
   addSkipLink(doc);
   closeOnEscape(doc);
   fillIcons(doc);
   bindRail(doc);
+  supportPage(doc);
 }
 
 /** Static markup asks for an icon with <span class="js-icon" data-icon="name">; the shell draws it. */
@@ -327,11 +369,21 @@ function fillIcons(doc) {
   }
 }
 
-const store = (key, value) => {
+/** Keeps a choice of this person in this browser. null forgets it. */
+export const store = (key, value) => {
   try {
     if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
   } catch { /* no storage (private window, blocked): the choice holds for this page only */ }
 };
+
+/** Sets the colour theme on this page and keeps it for the next one. "auto" keeps nothing, so the system decides. */
+export function chooseTheme(choice) {
+  store("amc-theme", choice === "auto" ? null : choice);
+  globalThis.amcUseTheme?.(choice);
+}
+/** What this person chose: "light", "dark" or "auto". */
+/** @param {{ readonly theme?: string, readonly themeAuto?: string }} marks */
+export const themeChoice = ({ theme, themeAuto }) => themeAuto === undefined ? theme ?? "auto" : "auto";
 
 /** The theme switch, the fold button, More's page filter and closing More on a click outside it (browser only). */
 function bindRail(doc) {
@@ -339,15 +391,12 @@ function bindRail(doc) {
   if (!root || doc.body?.dataset?.railBound === "1") return;
   doc.body.dataset.railBound = "1";
   const showTheme = () => {
-    const current = root.dataset.theme || "auto";
+    const current = themeChoice(root.dataset);
     for (const option of doc.querySelectorAll(".theme-option")) option.setAttribute("aria-pressed", String(option.getAttribute("data-theme-choice") === current));
   };
   for (const option of doc.querySelectorAll(".theme-option")) {
     option.addEventListener("click", () => {
-      const choice = option.getAttribute("data-theme-choice");
-      if (choice === "light" || choice === "dark") root.dataset.theme = choice; else delete root.dataset.theme;
-      store("amc-theme", choice === "auto" ? null : choice);
-      globalThis.amcThemeBar?.();
+      chooseTheme(option.getAttribute("data-theme-choice"));
       showTheme();
     });
   }
@@ -460,7 +509,7 @@ export function showShellNotice(kind, doc = typeof document === "undefined" ? nu
   const main = doc?.querySelector("main");
   if (!main) return;
   let notice = doc.getElementById("shellNotice");
-  if (notice?.dataset.kind === kind) return;
+  if (notice?.dataset.kind === kind || (notice?.dataset.kind === "linkDone" && kind === "signedOut")) return;
   if (!notice) {
     notice = doc.createElement("section");
     notice.id = "shellNotice";
@@ -469,10 +518,16 @@ export function showShellNotice(kind, doc = typeof document === "undefined" ? nu
   }
   notice.dataset.kind = kind;
   notice.className = "card banner shell-notice";
+  const words = startWords(kind, desktopPreview() && !windowsPreview());
+  if (kind === "linkDone" || kind === "limited") {
+    notice.innerHTML = `<p><strong>${words.title}</strong> ${words.line}</p>
+      <p><a class="button" href="./login">Sign in</a></p>`;
+    return;
+  }
   if (kind === "signedOut") {
     doc.body.dataset.session = "none";
     const next = `${(doc.location?.pathname || "").split("/").pop() || "home"}${doc.location?.search || ""}`;
-    notice.innerHTML = `<p><strong>You are signed out.</strong> Sign in again to go on; you come back to this page.</p>
+    notice.innerHTML = `<p><strong>You are signed out.</strong> Sign in to go on. Then you come back to this page.</p>
       <p><a class="button" href="./login?next=${encodeURIComponent(next)}">Sign in</a></p>`;
     return;
   }
@@ -484,12 +539,18 @@ export function showShellNotice(kind, doc = typeof document === "undefined" ? nu
     notice.querySelector(".shell-close").addEventListener("click", () => notice.remove());
     return;
   }
-  notice.innerHTML = `<p><strong>AMC is not running.</strong> This page cannot load or save anything until it is back.
-    Start it again with <code>amc up</code> in the workspace folder (or open the AMC app).</p>
-    <p class="row wrap"><button type="button" class="shell-retry">Retry</button><span class="muted shell-state">Checking every few seconds…</span></p>`;
+  const first = doc.body?.dataset.look === "new" && main.querySelector(".trouble, .w-unavailable");
+  if (first) {
+    startSheet(doc);
+    notice.className = "w-start";
+  }
+  notice.innerHTML = `${first ? '<div class="w-sun" data-lamp="1.5">' + dial(0, 340) + '</div>' : ""}
+    <p><strong>${words.title}</strong> ${words.line}</p>
+    <p class="row wrap"><button type="button" class="shell-retry${first ? " btn go" : ""}">Retry</button><span class="muted shell-state">Checking every few seconds…</span></p>`;
   notice.querySelector(".shell-retry").addEventListener("click", () => doc.defaultView?.location.reload());
   const timer = setInterval(async () => {
     try {
+      if (!notice.isConnected || notice.dataset.kind !== "offline") return clearInterval(timer);
       const reply = await fetch("/healthz", { cache: "no-store" });
       if (!reply.ok) return;
       clearInterval(timer);

@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Command } from "commander";
 import {
   buildCommandInventory,
@@ -13,6 +13,8 @@ import {
   renderCommandInventoryMarkdown,
   suggestCommandPaths
 } from "../src/cliUx.js";
+import { registerCompletionCommand } from "../src/cli-agent-completion.js";
+import type { AgentLoopCliIo } from "../src/cli-agent-options.js";
 
 describe("cliUx", () => {
   it("flattens nested command paths", () => {
@@ -104,6 +106,13 @@ describe("the built CLI with an unknown top-level command (run `npm run build` f
   const amc = (...args: string[]) => spawnSync(process.execPath, [join(process.cwd(), "dist", "cli.js"), ...args],
     { cwd: mkdtempSync(join(tmpdir(), "amc-unknown-command-")), encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
 
+  it("eval run names the workspace configuration it reads", () => {
+    const result = amc("eval", "run", "--help");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(".amc/amc.config.yaml");
+    expect(result.stdout).not.toContain("amcconfig.yaml");
+  });
+
   it.each([["scor", "score"], ["frobnicate", null]])("amc %s names the unknown command, suggests, and exits non-zero", (token, suggestion) => {
     const result = amc(token);
     expect(result.status).not.toBe(0);
@@ -112,8 +121,8 @@ describe("the built CLI with an unknown top-level command (run `npm run build` f
     if (suggestion) expect(result.stderr).toContain(`amc ${suggestion}`);
   });
 
-  // CLI-16: verify, user init and connect gave "FAILED", "Vault locked" and a raw "Gateway config not found" here.
-  it.each([["evidence", "verify"], ["verify", "all"], ["vault", "unlock"], ["verify"], ["user", "init"], ["connect", "--mode", "supervise"]])(
+  // CLI-16: verify, user init, lite-score and connect gave "FAILED", "Vault locked" and a raw "Gateway config not found" here.
+  it.each([["evidence", "verify"], ["verify", "all"], ["vault", "unlock"], ["verify"], ["user", "init"], ["connect", "--mode", "supervise"], ["lite-score"]])(
     "amc %s %s in a directory with no workspace says so and names amc", (...args) => {
       const result = amc(...args);
       expect(result.status).toBe(1);
@@ -130,7 +139,8 @@ describe("the built CLI with an unknown top-level command (run `npm run build` f
 });
 
 describe("shell completion scripts", () => {
-  const paths = ["adapters list", "adapters run", "run", "adapters", "run"];
+  // "runs list" begins with the letters of "run" and does not belong to it.
+  const paths = ["adapters list", "adapters run", "run", "adapters", "run", "runs list"];
 
   it("bash completes top-level commands and the children of the typed parent", () => {
     const script = generateCompletionScript("bash", paths);
@@ -141,7 +151,8 @@ describe("shell completion scripts", () => {
       expect(result.status, result.stderr).toBe(0);
       return result.stdout.split("\n").filter(Boolean).sort();
     };
-    expect(complete("amc", "")).toEqual(["adapters", "run"]);
+    expect(complete("amc", "")).toEqual(["adapters", "run", "runs"]);
+    expect(complete("amc", "run", "")).toEqual([]);
     expect(complete("amc", "adapters", "r")).toEqual(["run"]);
     expect(complete("amc", "adapters", "")).toEqual(["list", "run"]);
     expect(complete("amc", "nothing", "")).toEqual([]);
@@ -152,15 +163,58 @@ describe("shell completion scripts", () => {
     expect(script.startsWith("#compdef amc")).toBe(true);
     expect(script).toContain("compdef _amc_complete amc");
     const listed = script.split("<<'__AMC_COMMANDS__'\n")[1]!.split("\n__AMC_COMMANDS__")[0]!.split("\n");
-    expect(listed).toEqual(["adapters", "adapters list", "adapters run", "run"]);
+    expect(listed).toEqual(["adapters", "adapters list", "adapters run", "run", "runs list"]);
+    const offered = (...words: string[]) => {
+      // Outside of its own line editor zsh has no compadd and no compdef, so stand-ins print what they get.
+      const program = `compdef() { : }; compadd() { shift; print -l -- "$@" }\n${script}\nwords=(${words.map(word => `'${word}'`).join(" ")}); CURRENT=${words.length}; _amc_complete`;
+      const result = spawnSync("zsh", ["-f", "-c", program], { encoding: "utf8" });
+      expect(result.status, result.stderr).toBe(0);
+      return result.stdout.split("\n").filter(Boolean).sort();
+    };
+    if (spawnSync("zsh", ["-f", "-c", "true"]).status !== 0) return; // not on this computer
+    expect(offered("amc", "")).toEqual(["adapters", "run", "runs"]);
+    expect(offered("amc", "adapters", "")).toEqual(["list", "run"]);
+    expect(offered("amc", "run", "")).toEqual([]);
   });
 
   it("fish completes top-level commands and each parent's children", () => {
-    expect(generateCompletionScript("fish", [...paths, "", "adapters run fast"]).split("\n")).toEqual([
-      'complete -c amc -f -a "adapters run"',
-      'complete -c amc -f -n "__fish_seen_subcommand_from adapters" -a "list run"',
-      'complete -c amc -f -n "__fish_seen_subcommand_from adapters run" -a "fast"'
+    expect(generateCompletionScript("fish", [...paths, "", "adapters run fast"]).split("\n").slice(5)).toEqual([
+      'complete -c amc -f -n "__amc_at" -a "adapters run runs"',
+      'complete -c amc -f -n "__amc_at adapters" -a "list run"',
+      'complete -c amc -f -n "__amc_at runs" -a "list"',
+      'complete -c amc -f -n "__amc_at adapters run" -a "fast"'
     ]);
+  });
+
+  it("PowerShell gets every command path once, between quotes that keep each letter", () => {
+    const script = generateCompletionScript("powershell", paths);
+    expect(script.startsWith("Register-ArgumentCompleter -Native -CommandName amc -ScriptBlock {")).toBe(true);
+    expect(script.split("@'\n")[1]!.split("\n'@")[0]!.split("\n")).toEqual(["adapters", "adapters list", "adapters run", "run", "runs list"]);
+    expect(script).toContain("-split '\\r?\\n'");
+  });
+
+  it("amc completion prints the text for the shell a person names, says where it goes, and writes no file", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "amc-completion-")), said: string[] = [], problems: string[] = [];
+    const run = async (...words: string[]) => {
+      said.length = 0; problems.length = 0;
+      const program = new Command().name("amc").exitOverride().configureOutput({ writeOut: text => { said.push(text); } });
+      program.command("run"); program.command("hidden", { hidden: true });
+      registerCompletionCommand(program, { log: line => { said.push(line); }, error: line => { problems.push(line); }, fail: () => { problems.push("failed"); } } as AgentLoopCliIo);
+      await program.parseAsync(["completion", ...words], { from: "user" }).catch(() => {});
+      return said.join("\n");
+    };
+    vi.stubEnv("HOME", folder);
+    try {
+      for (const shell of ["zsh", "bash", "fish", "powershell"]) expect(await run(shell)).toMatch(/completion[ "]/);
+      expect(await run("PowerShell")).toContain("Register-ArgumentCompleter");
+      for (const words of [["tcsh"], []]) {
+        expect(await run(...words)).toBe("");
+        expect(problems).toEqual(["AMC writes this for zsh, bash, fish and PowerShell. For example: amc completion zsh", "failed"]);
+      }
+      const help = await run("--help");
+      for (const words of ["~/.zshrc", "~/.bashrc", "~/.config/fish/completions/amc.fish", "$PROFILE", "AMC only prints the text."]) expect(help).toContain(words);
+      expect(readdirSync(folder)).toEqual([]);
+    } finally { vi.unstubAllEnvs(); rmSync(folder, { recursive: true, force: true }); }
   });
 
   it("suggestions handle an empty query and an empty candidate", () => {

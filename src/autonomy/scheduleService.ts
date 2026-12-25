@@ -24,7 +24,7 @@ export function assertNativeScheduleAdmission(init: NativeScheduleAdmission): vo
   }
   // The existing approval seam selects ONE class. Do not mislabel a different
   // class's scheduled tools as lower-risk merely to reuse that seam.
-  for (const schedule of read.schedules.filter(item => item.enabled)) {
+  for (const schedule of read.schedules.filter(item => item.enabled && !item.dispatch)) {
     if (schedule.scope === undefined || schedule.scope.length === 0
       || schedule.scope.some(actionClass => actionClass !== init.approvalClass)) {
       throw new Error(`Schedule ${schedule.id} must declare a signed scope containing only the explicitly selected approval class ${init.approvalClass}. Use separate reviewed owners/configurations for different classes.`);

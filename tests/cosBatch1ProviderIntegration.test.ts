@@ -22,7 +22,7 @@ const acpOptions = (extra: Partial<AcpStdioInit> = {}): AcpStdioInit => ({
   workspace: "/batch1-no-workspace-created", agentId: "default", providerId: "ollama", model: MODEL,
   systemPrompt: "Selector regression only.", ...extra
 });
-/** The one deliberate difference: `amc acp` bounds provider waits by the local ceiling (its clients' deadlines are invisible to it). */
+/** For the same route settings, `amc acp` bounds provider waits by the local ceiling (its clients' deadlines are invisible to it). */
 const viaAcp = <T extends object>(cli: T) => ({ ...cli, retry: { mode: "normal", backoff: { maxProviderDelayMs: 10_000 } } });
 function commands(positionalOptions = false) {
   const output = io(), program = new Command("amc").enablePositionalOptions(positionalOptions).exitOverride();
@@ -41,8 +41,11 @@ describe("P01 native CLI/ACP selectors", () => {
     const cli = routeFor(output, providerId, extra, model);
     const acp = acpRouteFor(acpOptions({ providerId, model, ...extra }));
     expect(cli).not.toBeNull();
-    expect(acp).toEqual(cli === null ? cli : viaAcp(cli));
     if (cli === null || "error" in acp) throw new Error("Expected a native route");
+    const base = nativeRouteFor(providerId, extra, model);
+    const wait = ["ollama", "lmstudio", "vllm", "llamacpp"].includes(providerId) ? 900_000 : 300_000;
+    expect(cli).toEqual({ ...base, connectTimeoutMs: wait, firstByteTimeoutMs: wait, streamIdleTimeoutMs: wait });
+    expect(acp).toEqual(viaAcp(base));
     const registry = new AdapterRegistry(); registry.register(cli);
     const described = discoverNativeProviders(providerId).providers[0]!;
     const registered = registry.describe()[0]!;
@@ -132,16 +135,20 @@ describe("P01 native CLI/ACP selectors", () => {
     expect(() => paramsFor("ollama", limit)).toThrow();
   });
 
-  // SH-PROVIDERS-02: Ollama now has its own `think` mapping; the provider without a decoded reasoning wire is OpenAI, which
-  // is refused with the limit named instead of silently reinterpreting the flag.
-  it.each([{ thinking: "enabled" }, { reasoningEffort: "high" }])("does not silently reinterpret reasoning controls for a provider without a reasoning wire: %j", options => {
-    expect(() => paramsFor("openai", 32, options)).toThrow(/not admitted for provider "openai"/);
-    // Startup rejects before a credential store, session, transport or stdio listener is created.
-    expect(() => startAcpStdio({ ...acpOptions(options), providerId: "openai", model: "fixture-model", credential: "OPENAI_API_KEY" })).toThrow(/not admitted for provider "openai"/);
+  it("sends OpenAI effort as a level", () => {
+    expect(paramsFor("openai", 32, { reasoningEffort: "high" })).toEqual({ max_completion_tokens: 32, reasoning_effort: "high" });
+  });
+
+  it.each([
+    { options: { thinking: "enabled" }, reason: "openai has no switch that turns thinking on" },
+    { options: { reasoningEffort: "max" }, reason: "--reasoning-effort for openai must be one of" }
+  ])("refuses unsupported OpenAI reasoning controls before startup %j", ({ options, reason }) => {
+    expect(() => paramsFor("openai", 32, options)).toThrow(reason);
+    expect(() => startAcpStdio({ ...acpOptions(options), providerId: "openai", model: "fixture-model", credential: "OPENAI_API_KEY" })).toThrow(reason);
   });
 
   it("retains the existing provider-specific parameter shapes", () => {
-    expect(paramsFor("openai", 32)).toEqual({ max_tokens: 32 });
+    expect(paramsFor("openai", 32)).toEqual({ max_completion_tokens: 32 });
     expect(paramsFor("openai-responses", 32)).toEqual({ max_output_tokens: 32 });
     expect(paramsFor("anthropic", 32)).toEqual({ max_tokens: 32, stream: true });
     expect(paramsFor("stub", 32)).toEqual({ max_tokens: 32, stream: true });

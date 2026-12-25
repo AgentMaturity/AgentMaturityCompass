@@ -1,4 +1,6 @@
 import { collectTraceError, traceErrorSchema } from "./traceErrorCategory.js";
+import { sourceSessionSchema } from "./traceSessionLink.js";
+import { declaredOperationKind } from "./traceOperation.js";
 /** The signed observe lease may explicitly select one strict project profile. Reads are for the local workspace operator. */
 import { collectRetrievalRanks, collectStructuredRetrievalRanks, isStructuredRetriever, retrievalRankSchema, type RetrievalRankMode } from "./retrievalRanks.js";
 import { z } from "zod";
@@ -7,6 +9,8 @@ import { readContained, readContainedOrNull, writeContained } from "../utils/con
 import { openLedger, type Ledger } from "../ledger/ledger.js";
 import { inlinePlaintextOrNull, evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { verifyEvidenceEventIntegrity } from "../ledger/ledgerVerification.js";
+import { verifyEventRetentionState } from "../ledger/retentionVerification.js";
+import { buildRetentionProofIndex, type RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { verifyRowIntegrity } from "../persistence/sessionStoreVerification.js";
 import { verifyLiveSessionSeal } from "../session/liveSessionSealVerification.js";
@@ -46,7 +50,9 @@ export const TRACE_PROJECTION_POLICY_SHA256 = sha256Hex(canonicalize({
   admission: "direct-signed-lease-route-marker", trustTier: "SELF_REPORTED",
 }));
 
-const storedBody = bodySchema.extend({ retrieval: retrievalRankSchema.optional(), errorCause: traceErrorSchema.optional() });
+const storedBody = bodySchema.extend({
+  retrieval: retrievalRankSchema.optional(), errorCause: traceErrorSchema.optional(), sourceSession: sourceSessionSchema.optional()
+});
 export type ProjectionBody = z.infer<typeof storedBody>;
 export type ProjectionScope = z.infer<typeof scopeSchema>;
 export type ProjectedSpan = ProjectionBody & {
@@ -58,29 +64,45 @@ export type ProjectionListItem = ProjectedSpan & {
   displayParentSpanId: string | null; displayParentEventId: string | null; parentState: "root" | "present" | "unavailable" | "ambiguous" | "cycle";
 };
 
-/** Keep the region inside the strict marker: an older receiver refuses the unknown suffix. */
-export function projectionLeaseRoute(projectId: string, region?: string, retrievalRanks: RetrievalRankMode = false, errorCategories = false): string {
+type Enrollment = { projectId: string; region?: string; retrievalRanks?: RetrievalRankMode; errorCategories?: boolean; operationKinds: boolean; sessionKeyId?: string };
+const rankProfile = "projection-v1-with-retrieval-ranks";
+const structuredRankProfile = "projection-v2-structured-retrieval-ranks";
+const sessionSuffix = "-sessions-v1-";
+const OPERATION_SUFFIX = "-operations";
+
+/** Keep the interpretation on the signed lease. Earlier leases must replay to the same event ID. */
+export function projectionLeaseRoute(projectId: string, options: Omit<Enrollment, "projectId" | "operationKinds"> = {}): string {
+  return enrollmentMarker({ ...options, projectId, operationKinds: true });
+}
+function enrollmentMarker({ projectId, region, retrievalRanks, errorCategories, operationKinds, sessionKeyId }: Enrollment): string {
   if (!PROJECT.test(projectId)) throw new Error("Invalid projection project ID.");
   if (region !== undefined && !validProjectionRegion(region)) throw new Error("Invalid OTLP routing region.");
-  return MARKER + projectId + (retrievalRanks === "structured" ? "/projection-v2-structured-retrieval-ranks" : retrievalRanks ? "/projection-v1-with-retrieval-ranks" : "/projection-v1") + (errorCategories ? "-error-categories" : "") + (region === undefined ? "" : "/regions/" + region);
+  if (sessionKeyId !== undefined && (!operationKinds || !/^[a-f0-9]{64}$/.test(sessionKeyId))) throw new Error("Invalid conversation key ID.");
+  const base = retrievalRanks === "structured" ? structuredRankProfile : retrievalRanks ? rankProfile : "projection-v1";
+  return MARKER + projectId + "/" + base + (errorCategories ? "-error-categories" : "") +
+    (operationKinds ? OPERATION_SUFFIX : "") + (sessionKeyId ? sessionSuffix + sessionKeyId : "") +
+    (region === undefined ? "" : "/regions/" + region);
 }
 export function validProjectionRegion(value: unknown): value is string {
   return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(value);
 }
-export function projectionEnrollment(lease: LeasePayload): { projectId: string; region?: string; retrievalRanks?: true | "structured"; errorCategories?: true } | null {
+export function projectionEnrollment(lease: LeasePayload): Enrollment | null {
   const markers = lease.routeAllowlist.filter(route => route.startsWith(MARKER));
   if (!markers.length) return null;
   const pieces = markers[0]!.slice(MARKER.length).split("/");
   const projectId = pieces[0]!;
-  const marker = pieces[1] ?? "";
+  const [profile = "", sessionKeyId] = (pieces[1] ?? "").split(sessionSuffix);
+  const operationKinds = profile.endsWith(OPERATION_SUFFIX);
+  const marker = operationKinds ? profile.slice(0, -OPERATION_SUFFIX.length) : profile;
   const errorCategories = marker.endsWith("-error-categories");
   const base = errorCategories ? marker.slice(0, -"-error-categories".length) : marker;
-  const retrievalRanks = base === "projection-v2-structured-retrieval-ranks" ? "structured" : base === "projection-v1-with-retrieval-ranks";
+  const retrievalRanks = base === structuredRankProfile ? "structured" : base === rankProfile;
   const region = pieces.length === 4 ? pieces[3] : undefined;
-  if (lease.v !== 1 || markers.length !== 1 || markers[0] !== projectionLeaseRoute(projectId, region, retrievalRanks, errorCategories)) {
+  const enrollment: Enrollment = { projectId, region, retrievalRanks, errorCategories, operationKinds, sessionKeyId };
+  if (lease.v !== 1 || markers.length !== 1 || markers[0] !== enrollmentMarker(enrollment)) {
     throw new Error("Invalid projection lease binding.");
   }
-  return { projectId, region, ...(errorCategories ? { errorCategories } : {}), ...(retrievalRanks ? { retrievalRanks } : {}) };
+  return enrollment;
 }
 
 function wireId(value: unknown, re: RegExp): string | null {
@@ -95,13 +117,15 @@ function millis(value: unknown): number | null {
   return n <= 18_446_744_073_709_551_615n ? Number(n / 1_000_000n) : null;
 }
 
-export function minimizeTraceSpan(span: Record<string, unknown>, lease: LeasePayload, projectId: string, retrievalRanks: RetrievalRankMode = false, errorCategories = false): ProjectionBody | null {
+export function minimizeTraceSpan(span: Record<string, unknown>, lease: LeasePayload, enrollment: Enrollment): ProjectionBody | null {
+  const { projectId, retrievalRanks, errorCategories, operationKinds } = enrollment;
   const traceId = wireId(span.traceId, TRACE_ID);
   const spanId = wireId(span.spanId, SPAN_ID);
   const parentSpanId = wireId(span.parentSpanId, SPAN_ID);
   if (!traceId || !spanId || (span.parentSpanId != null && span.parentSpanId !== "" && !parentSpanId)) return null;
   const attributes = Array.isArray(span.attributes) ? span.attributes : [];
-  const field = attributes.find(a => a?.key === "openinference.span.kind");
+  const fields = attributes.filter(a => a?.key === "openinference.span.kind");
+  const operations = operationKinds && !fields.length ? attributes.filter(a => a?.key === "gen_ai.operation.name") : [];
   const count = (...keys: string[]): number | null => {
     for (const key of keys) {
       const raw = attributes.find(a => a?.key === key)?.value?.intValue;
@@ -111,7 +135,8 @@ export function minimizeTraceSpan(span: Record<string, unknown>, lease: LeasePay
     }
     return null;
   };
-  const semantic = kind.safeParse(field?.value?.stringValue);
+  const semantic = kind.safeParse(operationKinds && fields.length > 1 ? undefined : fields[0]?.value?.stringValue);
+  const reported = operations.length === 1 ? declaredOperationKind(operations[0]?.value?.stringValue) : undefined;
   const structuredRetriever = retrievalRanks === "structured" && isStructuredRetriever(attributes);
   const retrieval = structuredRetriever ? collectStructuredRetrievalRanks(attributes)
     : retrievalRanks === true && semantic.success && semantic.data === "RETRIEVER" ? collectRetrievalRanks(attributes) : undefined;
@@ -120,7 +145,7 @@ export function minimizeTraceSpan(span: Record<string, unknown>, lease: LeasePay
   return { schema: SCHEMA, policySha256: TRACE_PROJECTION_POLICY_SHA256, workspaceId: lease.workspaceId,
     projectId, agentId: lease.agentId, leaseId: lease.leaseId, traceId, spanId, parentSpanId,
     ...(retrieval ? {retrieval} : {}), ...(errorCause ? {errorCause} : {}),
-    kind: structuredRetriever ? "RETRIEVER" : semantic.success ? semantic.data : "UNKNOWN", status: code === 1 ? "ok" : code === 2 ? "error" : "unset",
+    kind: structuredRetriever ? "RETRIEVER" : semantic.success ? semantic.data : reported ?? "UNKNOWN", status: code === 1 ? "ok" : code === 2 ? "error" : "unset",
     inputTokens: count("gen_ai.usage.input_tokens", "llm.token_count.prompt"),
     outputTokens: count("gen_ai.usage.output_tokens", "llm.token_count.completion"),
     reportedTotalTokens: count("gen_ai.usage.total_tokens", "llm.token_count.total"),
@@ -144,10 +169,18 @@ export function projectionEventId(body: ProjectionBody): string {
 type Row = EvidenceEvent & { row_id: number };
 const checkedHeads = new WeakMap<Ledger, { hash: string; ok: boolean } | null>();
 
+/** The signed archive, read once in one read snapshot, as the checked head above. */
+const retained = new WeakMap<Ledger, RetentionProofIndex>();
+function retentionProofs(ledger: Ledger): RetentionProofIndex {
+  const index = retained.get(ledger) ?? buildRetentionProofIndex(ledger.workspace);
+  if (checkedHeads.has(ledger)) retained.set(ledger, index);
+  return index;
+}
+
 export function withProjectionRead<T>(ledger: Ledger, operation: () => T): T {
   return ledger.db.transaction(() => {
     checkedHeads.set(ledger, null);
-    try { return operation(); } finally { checkedHeads.delete(ledger); }
+    try { return operation(); } finally { checkedHeads.delete(ledger); retained.delete(ledger); }
   })();
 }
 
@@ -159,7 +192,7 @@ export async function withAsyncProjectionRead<T>(workspace: string, operation: (
     checkedHeads.set(ledger, null);
     return await operation(ledger);
   } finally {
-    checkedHeads.delete(ledger);
+    checkedHeads.delete(ledger); retained.delete(ledger);
     ledger.close();
   }
 }
@@ -189,21 +222,27 @@ function verifiedProjectionFields(ledger: Ledger, scope: ProjectionScope, row: R
   if (body.workspaceId !== workspaceIdFromDirectory(ledger.workspace) || body.policySha256 !== TRACE_PROJECTION_POLICY_SHA256
       || body.agentId !== scope.agentId || body.projectId !== scope.projectId || projectionEventId(body) !== row.id
       || (meta.retrievalRankPolicy !== body.retrieval?.policySha256)
+      || meta.sourceSessionPolicy !== body.sourceSession?.policySha256
       || meta.errorCategoryPolicy !== body.errorCause?.policySha256 || (body.errorCause !== undefined && body.status !== "error")
       || meta.projectionPolicySha256 !== body.policySha256 || meta.leaseId !== body.leaseId || meta.agentId !== body.agentId
       || meta.workspaceId !== body.workspaceId || meta.projectId !== body.projectId || meta.auditType !== "OTLP_RECEIVED"
-      || meta.receiver !== "otlp-http-json" || meta.rawPayloadStored !== false || meta.signal !== "traces" || meta.trustTier !== "SELF_REPORTED") return null;
+      || (meta.receiver !== "otlp-http-json" && meta.receiver !== "otlp-http-protobuf") || meta.rawPayloadStored !== false || meta.signal !== "traces" || meta.trustTier !== "SELF_REPORTED") return null;
   return body;
 }
 
 export function readProjectedSpanRow(ledger: Ledger, scope: ProjectionScope, row: Row, select?: (body: Readonly<ProjectionBody>) => boolean): ProjectedSpan | null {
-  if (row.payload_pruned || row.archived) return null;
+  if (row.payload_pruned) return null;
   const body = verifiedProjectionFields(ledger, scope, row, row.payload_inline);
   if (!body) return null;
   if (select && !select(body)) return null;
   if (!admittedScan(ledger)) return null;
   const keys = legacyLedgerRowKeys(ledger.workspace);
   const errors: string[] = [];
+  if (row.archived) {
+    const proofs = retentionProofs(ledger);
+    if (!proofs.ok) return null;
+    verifyEventRetentionState(row, ledger.workspace, errors, proofs);
+  }
   verifyRowIntegrity(keys, row, errors, ledger.workspace, true);
   const session = ledger.getSessionById(row.session_id);
   const tail = ledger.db.prepare("SELECT event_hash FROM evidence_events WHERE session_id = ? ORDER BY rowid DESC LIMIT 1")
@@ -269,6 +308,7 @@ export function projectedSpanAvailability(workspace: string, source: ProjectionS
 
 export const projectionFilters = scopeSchema.extend({
   leaseId: z.string().min(1).optional(), traceId: id(TRACE_ID).optional(),
+  conversationDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   fromMs: z.number().int().nonnegative().safe().optional(), untilMs: z.number().int().nonnegative().safe().optional(),
   status: status.optional(), kind: kind.optional(), limit: z.number().int().min(1).max(100).default(25),
   cursor: z.string().max(8192).optional(),
@@ -331,6 +371,7 @@ function parentDisplay(ledger: Ledger, span: ProjectedSpan, watermark: number): 
     if (matches.length > 1) return hidden("ambiguous");
     const parent = matches[0] ? readProjectedSpanRow(ledger, span, matches[0]) : null;
     if (!parent) return seen.size === 2 ? hidden("unavailable") : { parentState: "present", displayParentSpanId: span.parentSpanId, displayParentEventId };
+    if (parent.sourceSession?.digest !== span.sourceSession?.digest) return hidden("unavailable");
     displayParentEventId ??= parent.eventId;
     next = parent.parentSpanId;
   }
@@ -351,6 +392,7 @@ export function listProjectedSpans(workspace: string, input: ProjectionQuery): P
   const matches = (s: Readonly<ProjectionBody>) => (!query.leaseId || s.leaseId === query.leaseId)
     && (!query.traceId || s.traceId === query.traceId) && (!query.status || s.status === query.status)
     && (!query.kind || s.kind === query.kind)
+    && (!query.conversationDigest || s.sourceSession?.digest === query.conversationDigest)
     && (query.fromMs === undefined || (s.observedMs !== null && s.observedMs >= query.fromMs))
     && (query.untilMs === undefined || (s.observedMs !== null && s.observedMs < query.untilMs));
   const ledger = openLedger(workspace, { readonly: true });

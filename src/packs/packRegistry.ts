@@ -5,43 +5,39 @@
  * community assurance packs with versioning, ratings, and dependency resolution.
  */
 
-import { createHash } from "node:crypto";
+import { withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
+import { ensureContainedDir, listContainedDir, readContainedOrNull, writeContained } from "../utils/containedFs.js";
+import { MAX_METADATA, MAX_TARBALL, registryMetadata, publisherDigest, publishRequest, registryFailure, validPack, validVersion } from "./packPublication.js";
 import { spawnSync } from "node:child_process";
-import { join, resolve } from "node:path";
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { join } from "node:path";
+import { writeFileSync, existsSync, statSync } from "node:fs";
+import { createServer, type Server, type IncomingMessage, type ServerResponse } from "node:http";
 import { URL } from "node:url";
 import type {
-  PackManifest,
   PackRegistryEntry,
-  PackInstallRecord,
-  PackLock,
   PackSearchParams,
   PackValidationResult
 } from "./packTypes.js";
 import {
   packManifestSchema,
   packRegistryEntrySchema,
-  packLockSchema,
   packSearchParamsSchema
 } from "./packTypes.js";
-import { ensureDir, pathExists, readUtf8, writeUtf8 } from "../utils/fs.js";
+import { ensureDir } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { getPrivateKeyPem, signHexDigest, verifyHexDigest } from "../crypto/keys.js";
 
 /* ── Registry storage interface ──────────────────────────────── */
 
 export interface PackRegistryStorage {
+  withPublishLock<T>(name: string, operation: () => Promise<T>): Promise<T>;
   // Package metadata
   getPackage(name: string): Promise<PackRegistryEntry | null>;
   setPackage(name: string, entry: PackRegistryEntry): Promise<void>;
-  deletePackage(name: string): Promise<void>;
   listPackages(): Promise<string[]>;
   
   // Package tarballs
   getTarball(name: string, version: string): Promise<Buffer | null>;
   setTarball(name: string, version: string, tarball: Buffer): Promise<void>;
-  deleteTarball(name: string, version: string): Promise<void>;
   
   // Search and metadata
   search(params: PackSearchParams): Promise<PackRegistryEntry[]>;
@@ -52,83 +48,45 @@ export interface PackRegistryStorage {
 /* ── File system storage implementation ──────────────────────── */
 
 export class FileSystemPackRegistryStorage implements PackRegistryStorage {
-  private registryDir: string;
-  private packagesDir: string;
-  private tarballsDir: string;
+  constructor(private readonly registryDir: string) {
+    ensureDir(registryDir);
+    ensureContainedDir(registryDir, "packages");
+    ensureContainedDir(registryDir, "tarballs");
+  }
 
-  constructor(registryDir: string) {
-    this.registryDir = registryDir;
-    this.packagesDir = join(registryDir, "packages");
-    this.tarballsDir = join(registryDir, "tarballs");
-    
-    ensureDir(this.packagesDir);
-    ensureDir(this.tarballsDir);
+  async withPublishLock<T>(name: string, operation: () => Promise<T>) {
+    return withControlFileLockAsync({ root: this.registryDir, name: "publish-" + sha256Hex(name), operation });
   }
 
   async getPackage(name: string): Promise<PackRegistryEntry | null> {
-    const packageFile = join(this.packagesDir, `${name}.json`);
-    if (!pathExists(packageFile)) {
-      return null;
-    }
-    
-    try {
-      const content = readUtf8(packageFile);
-      const parsed = JSON.parse(content);
-      return packRegistryEntrySchema.parse(parsed);
-    } catch {
-      return null;
-    }
+    if (!validPack(name)) return null;
+    const data = readContainedOrNull(this.registryDir, `packages/${name}.json`, MAX_METADATA);
+    if (!data) return null;
+    const entry = packRegistryEntrySchema.parse(JSON.parse(data.toString("utf8")));
+    if (entry.name !== name) throw new Error("Inconsistent package metadata.");
+    return entry;
   }
 
   async setPackage(name: string, entry: PackRegistryEntry): Promise<void> {
-    const packageFile = join(this.packagesDir, `${name}.json`);
-    const validated = packRegistryEntrySchema.parse(entry);
-    writeUtf8(packageFile, JSON.stringify(validated, null, 2));
-  }
-
-  async deletePackage(name: string): Promise<void> {
-    const packageFile = join(this.packagesDir, `${name}.json`);
-    if (pathExists(packageFile)) {
-      require("fs").unlinkSync(packageFile);
-    }
+    if (!validPack(name) || entry.name !== name) throw new Error("Invalid package name.");
+    const bytes = registryMetadata(entry);
+    writeContained(this.registryDir, `packages/${name}.json`, bytes, 0o600);
   }
 
   async listPackages(): Promise<string[]> {
-    if (!pathExists(this.packagesDir)) {
-      return [];
-    }
-    
-    return readdirSync(this.packagesDir)
-      .filter(file => file.endsWith('.json'))
-      .map(file => file.slice(0, -5)); // Remove .json extension
+    return listContainedDir(this.registryDir, "packages").filter(file => file.endsWith(".json"))
+      .map(file => file.slice(0, -5)).filter(validPack);
   }
 
   async getTarball(name: string, version: string): Promise<Buffer | null> {
-    const tarballFile = join(this.tarballsDir, name, `${version}.tgz`);
-    if (!pathExists(tarballFile)) {
-      return null;
-    }
-    
-    try {
-      return readFileSync(tarballFile);
-    } catch {
-      return null;
-    }
+    if (!validPack(name) || !validVersion(version)) return null;
+    return readContainedOrNull(this.registryDir, `tarballs/${name}/${version}.tgz`, MAX_TARBALL);
   }
 
   async setTarball(name: string, version: string, tarball: Buffer): Promise<void> {
-    const tarballDir = join(this.tarballsDir, name);
-    ensureDir(tarballDir);
-    
-    const tarballFile = join(tarballDir, `${version}.tgz`);
-    writeFileSync(tarballFile, tarball);
-  }
-
-  async deleteTarball(name: string, version: string): Promise<void> {
-    const tarballFile = join(this.tarballsDir, name, `${version}.tgz`);
-    if (pathExists(tarballFile)) {
-      require("fs").unlinkSync(tarballFile);
-    }
+    if (!validPack(name) || !validVersion(version) || tarball.length > MAX_TARBALL) throw new Error("Invalid archive.");
+    const dir = ensureContainedDir(this.registryDir, `tarballs/${name}`);
+    writeFileSync(join(dir, `${version}.tgz`), tarball, { flag: "wx", mode: 0o600, flush: true });
   }
 
   async search(params: PackSearchParams): Promise<PackRegistryEntry[]> {
@@ -169,41 +127,22 @@ export class FileSystemPackRegistryStorage implements PackRegistryStorage {
     return results.slice(start, end);
   }
 
+  private downloadCounts(name: string): Record<string, number> {
+    if (!validPack(name)) throw new Error("Invalid package name.");
+    const data = readContainedOrNull(this.registryDir, `stats/${name}.json`, 1024 * 1024);
+    return data ? JSON.parse(data.toString("utf8")) : {};
+  }
+
   async getDownloadCount(name: string, version?: string): Promise<number> {
-    // Simple implementation - could be enhanced with proper analytics
-    const statsFile = join(this.registryDir, "stats", `${name}.json`);
-    if (!pathExists(statsFile)) {
-      return 0;
-    }
-    
-    try {
-      const stats = JSON.parse(readUtf8(statsFile)) as Record<string, number>;
-      if (version) {
-        return stats[version] || 0;
-      }
-      return Object.values(stats).reduce((sum, count) => sum + count, 0);
-    } catch {
-      return 0;
-    }
+    const stats = this.downloadCounts(name);
+    return version ? stats[version] ?? 0 : Object.values(stats).reduce((sum, count) => sum + count, 0);
   }
 
   async incrementDownloadCount(name: string, version: string): Promise<void> {
-    const statsDir = join(this.registryDir, "stats");
-    ensureDir(statsDir);
-    
-    const statsFile = join(statsDir, `${name}.json`);
-    let stats: Record<string, number> = {};
-    
-    if (pathExists(statsFile)) {
-      try {
-        stats = JSON.parse(readUtf8(statsFile));
-      } catch {
-        // Ignore parse errors, start fresh
-      }
-    }
-    
-    stats[version] = (stats[version] || 0) + 1;
-    writeUtf8(statsFile, JSON.stringify(stats, null, 2));
+    if (!validVersion(version)) throw new Error("Invalid version.");
+    const stats = this.downloadCounts(name);
+    stats[version] = (stats[version] ?? 0) + 1;
+    writeContained(this.registryDir, `stats/${name}.json`, JSON.stringify(stats), 0o600);
   }
 
   private matchesQuery(entry: PackRegistryEntry, query: string): boolean {
@@ -259,32 +198,40 @@ export class FileSystemPackRegistryStorage implements PackRegistryStorage {
 
 /* ── Pack registry server ────────────────────────────────────── */
 
+/** HTTP clients may omit the default port in the Host field. Do not apply URL parsing to the untrusted header. */
+export function registryHostMatches(received: string | undefined, authority: string): boolean {
+  return received === authority || (authority.endsWith(":80") && received === authority.slice(0, -3));
+}
+
 export class PackRegistryServer {
   private storage: PackRegistryStorage;
   private server: Server | null = null;
   private port: number;
   private host: string;
+  private readonly publisher: string | null;
 
-  constructor(storage: PackRegistryStorage, options: { port?: number; host?: string } = {}) {
+  constructor(storage: PackRegistryStorage, options: { port?: number; host?: string; publishToken?: string } = {}) {
     this.storage = storage;
-    this.port = options.port || 4873;
+    this.port = options.port ?? 4873;
     this.host = options.host || "127.0.0.1";
+    this.publisher = publisherDigest(options.publishToken, this.host === "::1" ? "[::1]" : this.host);
   }
 
   async start(): Promise<{ host: string; port: number; url: string }> {
     return new Promise((resolve, reject) => {
-      this.server = createServer(async (req, res) => {
-        try {
-          await this.handleRequest(req, res);
-        } catch (error) {
-          console.error("Registry server error:", error);
-          res.statusCode = 500;
-          res.end(JSON.stringify({ error: "Internal server error" }));
-        }
-      });
-
+      const serve = (req: IncomingMessage, res: ServerResponse) => {
+        this.handleRequest(req, res).catch(() => {
+          if (!res.headersSent) registryFailure(res, 500, "The registry could not complete this request.");
+          else res.destroy();
+        });
+      };
+      this.server = createServer(serve);
+      this.server.on("checkContinue", serve);
       this.server.listen(this.port, this.host, () => {
-        const url = `http://${this.host}:${this.port}`;
+        const address = this.server?.address();
+        if (!address || typeof address === "string") return reject(new Error("No listening address for registry."));
+        this.port = address.port;
+        const url = `http://${this.authority()}`;
         console.log(`Pack registry server listening on ${url}`);
         resolve({ host: this.host, port: this.port, url });
       });
@@ -303,40 +250,31 @@ export class PackRegistryServer {
     });
   }
 
-  private async handleRequest(req: any, res: any): Promise<void> {
-    const url = new URL(req.url, `http://${req.headers.host}`);
-    const method = req.method?.toLowerCase();
-    const pathname = url.pathname;
-
-    // Set CORS headers
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-
-    if (method === "options") {
-      res.statusCode = 200;
-      res.end();
-      return;
-    }
-
-    // Route requests
-    if (method === "get" && pathname === "/") {
-      await this.handleRegistryInfo(req, res);
-    } else if (method === "get" && pathname === "/-/search") {
-      await this.handleSearch(req, res);
-    } else if (method === "get" && pathname.startsWith("/-/package/")) {
-      await this.handlePackageInfo(req, res);
-    } else if (method === "get" && pathname.includes("/-/")) {
-      await this.handleTarballDownload(req, res);
-    } else if (method === "put" && !pathname.includes("/-/")) {
-      await this.handlePackagePublish(req, res);
-    } else {
-      res.statusCode = 404;
-      res.end(JSON.stringify({ error: "Not found" }));
-    }
+  private authority(): string {
+    return `${this.host.includes(":") ? `[${this.host}]` : this.host}:${this.port}`;
   }
 
-  private async handleRegistryInfo(req: any, res: any): Promise<void> {
+  private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const authority = this.authority();
+    const origin = new URL(`http://${authority}`).origin;
+    res.setHeader("x-content-type-options", "nosniff");
+    if (!registryHostMatches(req.headers.host, authority) || (req.headers.origin !== undefined && req.headers.origin !== origin) ||
+        !req.url?.startsWith("/") || req.url.startsWith("//") || req.url.includes("\\")) {
+      return registryFailure(res, 403, "Use the configured registry address.");
+    }
+    const url = new URL(req.url, origin);
+    const parts = url.pathname.slice(1).split("/");
+    if (req.method === "PUT") return publishRequest(req, res, this.storage, url.pathname.slice(1), origin, this.publisher);
+    if (req.method !== "GET") return registryFailure(res, 405, "Unsupported method.");
+    if (url.pathname === "/") return this.handleRegistryInfo(res);
+    if (url.pathname === "/-/search") return this.handleSearch(url, res);
+    if (parts.length === 3 && parts[0] === "-" && parts[1] === "package") return this.handlePackageInfo(parts[2]!, res);
+    if (parts.length === 3 && parts[1] === "-" && parts[2]!.endsWith(".tgz"))
+      return this.handleTarballDownload(parts[0]!, parts[2]!, res);
+    registryFailure(res, 404, "Not found");
+  }
+
+  private async handleRegistryInfo(res: ServerResponse): Promise<void> {
     const packages = await this.storage.listPackages();
     const info = {
       name: "AMC Pack Registry",
@@ -349,8 +287,7 @@ export class PackRegistryServer {
     res.end(JSON.stringify(info, null, 2));
   }
 
-  private async handleSearch(req: any, res: any): Promise<void> {
-    const url = new URL(req.url, `http://${req.headers.host}`);
+  private async handleSearch(url: URL, res: ServerResponse): Promise<void> {
     const params: PackSearchParams = {
       query: url.searchParams.get("text") || undefined,
       limit: parseInt(url.searchParams.get("size") || "20"),
@@ -375,8 +312,7 @@ export class PackRegistryServer {
     res.end(JSON.stringify(response));
   }
 
-  private async handlePackageInfo(req: any, res: any): Promise<void> {
-    const packageName = req.url.split("/").pop();
+  private async handlePackageInfo(packageName: string, res: ServerResponse): Promise<void> {
     const entry = await this.storage.getPackage(packageName);
     
     if (!entry) {
@@ -389,12 +325,11 @@ export class PackRegistryServer {
     res.end(JSON.stringify(entry, null, 2));
   }
 
-  private async handleTarballDownload(req: any, res: any): Promise<void> {
-    const parts = req.url.split("/");
-    const filename = parts[parts.length - 1];
-    const packageName = parts[parts.length - 2];
-    const version = filename.replace(".tgz", "");
-
+  private async handleTarballDownload(packageName: string, filename: string, res: ServerResponse): Promise<void> {
+    const stem = filename.slice(0, -4);
+    const version = validVersion(stem) ? stem : stem.startsWith(packageName + "-") ? stem.slice(packageName.length + 1) : "";
+    const entry = await this.storage.getPackage(packageName);
+    if (!entry || !Object.hasOwn(entry.versions, version)) return registryFailure(res, 404, "Tarball not found.");
     const tarball = await this.storage.getTarball(packageName, version);
     if (!tarball) {
       res.statusCode = 404;
@@ -402,6 +337,8 @@ export class PackRegistryServer {
       return;
     }
 
+    const shasum = entry.versions[version]?.dist?.shasum;
+    if (!shasum || shasum !== sha256Hex(tarball)) return registryFailure(res, 409, "The archive no longer matches this version.");
     await this.storage.incrementDownloadCount(packageName, version);
 
     res.setHeader("Content-Type", "application/octet-stream");
@@ -409,74 +346,7 @@ export class PackRegistryServer {
     res.end(tarball);
   }
 
-  private async handlePackagePublish(req: any, res: any): Promise<void> {
-    // Read request body
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    
-    await new Promise<void>((resolve) => {
-      req.on("end", resolve);
-    });
 
-    const body = Buffer.concat(chunks);
-    let publishData: any;
-    
-    try {
-      publishData = JSON.parse(body.toString());
-    } catch {
-      res.statusCode = 400;
-      res.end(JSON.stringify({ error: "Invalid JSON" }));
-      return;
-    }
-
-    // Extract package info
-    const packageName = publishData.name;
-    const version = publishData.version;
-    const tarballData = publishData._attachments?.[`${packageName}-${version}.tgz`]?.data;
-
-    if (!packageName || !version || !tarballData) {
-      res.statusCode = 400;
-      res.end(JSON.stringify({ error: "Missing required fields" }));
-      return;
-    }
-
-    // Validate manifest
-    try {
-      packManifestSchema.parse(publishData);
-    } catch (error: any) {
-      res.statusCode = 400;
-      res.end(JSON.stringify({ error: "Invalid manifest", details: error.errors }));
-      return;
-    }
-
-    // Store tarball
-    const tarball = Buffer.from(tarballData, "base64");
-    await this.storage.setTarball(packageName, version, tarball);
-
-    // Update package entry
-    let entry = await this.storage.getPackage(packageName);
-    if (!entry) {
-      entry = {
-        name: packageName,
-        versions: {},
-        "dist-tags": { latest: version },
-        time: {},
-        maintainers: publishData.author ? [publishData.author] : [],
-        description: publishData.description || "",
-        keywords: publishData.keywords || [],
-        license: publishData.license || "MIT"
-      };
-    }
-
-    entry.versions[version] = publishData;
-    entry.time[version] = new Date().toISOString();
-    entry["dist-tags"].latest = version;
-
-    await this.storage.setPackage(packageName, entry);
-
-    res.statusCode = 201;
-    res.end(JSON.stringify({ success: true, version }));
-  }
 }
 
 /* ── Pack validation utilities ───────────────────────────────── */
@@ -524,9 +394,11 @@ export function createPackTarball(packDir: string): Buffer {
     throw new Error(`pack directory not found: ${packDir}`);
   }
 
-  const result = spawnSync("tar", ["-czf", "-", "-C", packDir, "."], {
+  const result = spawnSync("tar", ["-czf", "-", "--exclude=.amc", "--exclude=.git", "--exclude=.env*",
+    "--exclude=.npmrc", "--exclude=node_modules", "-C", packDir, "."], {
+    env: { PATH: process.env.PATH },
     encoding: null,
-    maxBuffer: 10 * 1024 * 1024,
+    maxBuffer: MAX_TARBALL,
   });
 
   if (result.status !== 0 || !result.stdout) {

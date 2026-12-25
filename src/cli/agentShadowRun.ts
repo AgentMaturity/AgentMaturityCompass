@@ -35,7 +35,7 @@ const SHADOW_READS: ReadonlySet<string> = new Set(["fs.read", "ls", "glob", "gre
  */
 const SHADOW_SAFE_OPTIONS: ReadonlySet<string> = new Set(["agent", "stream", "provider", "model", "baseUrl", "credential", "credentialsHome",
   "credentialsFile", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget", "cacheRetention", "maxRetries", "retryMaxDelay",
-  "retryMaxProviderDelay", "maxSteps", "contextWindow", "compactThreshold", "autoSummary", "autoCompact", "tools", "toolMode", "preset",
+  "retryMaxProviderDelay", "patience", "maxSteps", "contextWindow", "compactThreshold", "keepRecentSteps", "autoSummary", "autoCompact", "tools", "toolMode", "preset",
   "presetCompositionSha256", "failFirst", "thinkMs", "cancelAfter", "persona", "missionContext", "approveTools", "approveRisk", "approvalMode",
   "outputFormat", "verifyOnStop", "plan", "stop", "leaseFile", "json"]);
 const flagOf = (key: string): string => key === "delegate" ? "--delegate (or a preset that delegates)"
@@ -86,9 +86,9 @@ export function shadowRunFor(prepared: PreparedShadow): ShadowRun {
       if (toolMode !== "workspace" || toolset === null || seam === null) {
         throw new Error(`A shadow run needs --tools workspace or none; ${toolMode} tools are not governed by the tool pipeline guard. Nothing was run.`);
       }
-      // Reads a configured approval gate would put to a person are denied too: nothing in a shadow run asks anyone.
+      // Reads that a configured approval gate or the agent's own rules would put to a person are denied too: nothing in a shadow run asks anyone.
       const allowed = (name: string, actionClass: ActionClass | null): boolean => SHADOW_READS.has(name) && actionClass === "READ_ONLY"
-        && (gate === undefined || !isGated(gate, name, actionClass));
+        && (gate === undefined || !isGated(gate, name, actionClass)) && (seam.needsPerson?.(name) ?? null) === null;
       // Backstop for every pipeline dispatch, sub-calls from a program included.
       toolset.registry.guard(SHADOW_GUARD, execution => allowed(execution.name, execution.actionClass) ? undefined : REFUSAL);
       const denial = (request: ToolCallRequest): ToolDenial | null =>

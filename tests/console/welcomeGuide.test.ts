@@ -39,6 +39,14 @@ describe("welcome guide steps", () => {
     expect(guideStepHtml(1)).toContain('"Try a demo task"');
   });
 
+  test("How AMC works explains the A4 loop and when to withhold a claim", () => {
+    const text = GUIDE_STEPS.map(step => step.body).join(" ");
+    for (const term of ["A4", "Try the example", "Test", "Score", "Tune", "Deploy", "approval", "withhold", "fictional"]) {
+      expect.soft(text).toContain(term);
+    }
+    expect(text).not.toContain("Every action goes into");
+  });
+
   test("the glossary names the seven words", () => {
     expect(GLOSSARY.map(([term]) => term)).toEqual(["Evidence", "Claim", "Vault", "Lease", "Signed", "Freeze", "Trust label"]);
   });
@@ -60,8 +68,9 @@ describe("plain-language help", () => {
     expect(activationHelpHtml({ id: "connected_agent", status: "COMPLETE" }, "a")).not.toContain("What to do:");
     expect(activationHelpHtml({ id: "signed_proof", status: "BLOCKED" }, "a")).toContain("amc doctor --strict --json");
     expect(activationHelpHtml({ id: "unknown", status: "WAITING" }, "a")).toBe("");
-    expect(activationHelpHtml({ id: "observed_action", status: "WAITING" }, "a b")).toContain("./native-tasks?agent=a%20b");
-    expect(activationHelpHtml({ id: "observed_action", status: "WAITING" }, "a")).toContain("a task on the stand-in model does not");
+    expect(activationHelpHtml({ id: "observed_action", status: "WAITING" }, "a b")).toContain("./chat?agent=a%20b");
+    expect(activationHelpHtml({ id: "observed_action", status: "WAITING" }, "a")).toContain("A console task counts once its turn completes and is sealed, on the stand-in model too");
+    expect(activationHelpHtml({ id: "observed_action", status: "COMPLETE" }, "a")).not.toContain("real action");
   });
 
   test("every banner label has a tooltip and the help list names them", () => {

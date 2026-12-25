@@ -26,11 +26,19 @@ Auth and stability:
 | Owner control | `OWNER` | secrets, vault/key changes, identity, signing, policy, certificates, and control-plane configuration |
 
 - A4 Forge routes (`/api/v1/a4`, a preview served unless `AMC_A4_PREVIEW=0`) add pattern-matched classes beside these sets (`src/api/accessPolicy.ts`). `POST …/comments` and `POST …/presence` take the read roles, and the A4 router then requires project membership. `POST …/gates/:gateId/request-changes` takes `APPROVER`, `AUDITOR` or `OWNER`. `POST …/gates/:gateId/approve` and `…/deny` take `APPROVER`, `AUDITOR` or `OWNER`, and the gate's own `rolesAllowed` then limits `AUDITOR` to the action classes whose signed rule admits it (by default `SECURITY`, `FINANCIAL`, `DATA_EXPORT` and `IDENTITY`). Hold, resume, reopen, tune, members, gate-policy, acknowledge, effect open and retry, releases, and Adapt or Activate completion take `OWNER`. Retire takes `OPERATOR` or `OWNER`, and the router then requires a workspace `OWNER` or the creator of a project that never reached `proposed`.
+- `/api/v1/about-you` takes the read roles for every method, because everybody may change what AMC keeps about themselves. The router opens only the signed-in person's own file, and every change needs the session proof of the open Studio page ([About you](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/ABOUT_YOU.md))
+- `/api/v1/settings` takes the read roles for every method in the same way: everybody may change how AMC looks and works for themselves. The router opens only the signed-in person's own file, and every change needs the session proof of the open Studio page ([Settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS.md))
+- a program with a pass (`x-amc-program-pass`) gets the read role for `GET` and `HEAD` on a closed list of score, record and state addresses, and for nothing else. The pass comes alone, without a cookie or another credential. `/api/v1/program-passes`, where an owner makes and ends passes, takes `OWNER` on the computer that runs AMC ([Passes for programs](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PROGRAM_PASS.md))
+- `/api/v1/surfaces` answers the nine small cards of the chat (Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport and A4), `/api/v1/surfaces/{name}` one of them. An `OWNER` and an `AUDITOR` read what stands on the card. Every other reader, also a browser of this computer without an account, gets numbers and the names of agents only. Reading a card measures, signs and writes nothing
+- `/api/v1/leaves` answers which ways out of the computer are open and names the places only to an `OWNER`. `/api/v1/leaves/went` tells about the chats of others, so it requires `AUDITOR` or `OWNER` ([What leaves this computer](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/WHAT_LEAVES.md))
+- `/api/v1/days-summary` requires `AUDITOR` or `OWNER` and answers one HTML page without words of chats ([A summary of some days](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/EVIDENCE_SUMMARY.md))
+- `/api/v1/signing-keys` requires `AUDITOR` or `OWNER` and answers public halves only ([Key lifecycle](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/KEY_LIFECYCLE.md))
 - sensitive read exceptions also fail closed: vault secret values require `OWNER`, while Studio logs require `OPERATOR`, `AUDITOR`, or `OWNER`
+- a field that names a file or folder (`file`, `outFile`, `outDir`, `inputPath`, `policyPath` and so on) is looked up from the workspace folder and has to lie in it. AMC answers 400 for a place outside the workspace, for a link that leads outside, and, where a route writes the file or gives its content out again, for AMC's own folder and for files that hold keys. Exports, packages and proofs under `.amc` stay open for writing. The commands in the terminal take any file
 - unsupported HTTP methods require `OWNER` before normal route handling, and unknown state-changing routes default to `OPERATOR`/`OWNER`
 - only the explicit public compatibility paths in `PUBLIC_API_V1_PATHS` bypass Studio auth
 - treat the surface as internal and keep Studio network-restricted
-- `amc api key create`, `amc api key list`, and `amc api key revoke` manage a local hashed key lifecycle, but those keys are not an accepted Studio HTTP auth carrier in the current runtime
+- Studio does not accept an API key from the legacy local store. A protected `/api/v1` route requires a console session (the cookie of the sign-in) or, where permitted, an `x-amc-admin-token` header or a pass for programs. The local commands remain available to existing scripts and are hidden from normal help. A model connection can use the provider’s own key. Keep it separate from Studio access.
 
 Response envelope:
 - most `/api/v1` routes return success as `{ "ok": true, "data": ... }`
@@ -39,7 +47,7 @@ Response envelope:
 - every `/api/v1` response from Studio and the dashboard carries an `X-Request-Id` header; an error body's `requestId` is the same value
 - the id is a fresh random UUID. Studio uses an inbound `X-Request-Id` only on a request a trusted proxy forwarded (`AMC_TRUSTED_PROXY_HOPS` above 0 and a peer in `AMC_TRUSTED_PROXY_CIDRS` that sent `X-Forwarded-For`) and only when it matches `^[A-Za-z0-9._:-]{8,128}$`; the dashboard and every other caller ignore it. The id is a correlation hint, never an authorization, deduplication or idempotency key
 - each error response writes one JSON line to stderr: `ts`, `level` (`warn` for 4xx, `error` for 5xx), `requestId`, `method`, `path` (the pathname, never the query string), `status`, `durationMs` and `error`. A 500 line adds `detail` (name, message capped at 2,000 characters, stack capped at 10 lines), with secrets redacted by the shared redaction table. Headers, bodies, tokens and cookies are never logged
-- a 500 body is always `{ "ok": false, "error": "Internal server error", "requestId": "..." }`: it never contains exception text, file paths or storage errors. Look the id up in the log line for the detail. Deliberate 503 texts keep their message
+- a 500 body is `{ "ok": false, "error": "Internal server error", "requestId": "..." }`: it never contains exception text, file paths or storage errors. The chat routes under `/api/v1/native-tasks` answer with one fixed sentence instead: "AMC could not finish this request. Check the chat before you try again." Look the id up in the log line for the detail. Deliberate 503 texts keep their message
 - a request body over 1,048,576 bytes is 413 `JSON body exceeds 1048576 bytes` on every route: a declared `Content-Length` over the limit is refused before the route runs, and a streamed body without a length is cut off at the limit (413) when the route reads it
 - not covered yet: Studio's own 401, 403 and 429 replies inside `/api/v1` carry the header but no `requestId` in the body; A4 routes keep their own error body (header only); Studio's IP-allowlist 403 and write-rate-limit 429, answered before the `/api/v1` branch, and the dashboard's mutation 403 carry neither
 
@@ -136,6 +144,10 @@ Required request fields (per route family):
 | `GET /api/v1/score/run/:runId` | path `runId` | `agentId` |
 | `GET /api/v1/score/report/:runId` | path `runId` | `agentId`, `format=json\|md` |
 | `GET /api/v1/score/evidence-drilldown/:runId/:questionId` | path `runId`, `questionId` | `agentId` |
+| `POST /api/v1/score/run`, `score/formal-spec`, `score/adversarial` | none | `agentId` (see below) |
+| `GET /api/v1/score/latest`, `score/runs`, `score/history` | none | `agentId` (see below), `limit` |
+| `GET /api/v1/evidence/gaps` | none | `agentId` (see below), `runId` |
+| `POST /api/v1/bom/generate` | `runId` (or `latest`), `outFile` | `agentId` (see below), `bundleId`, `certId` |
 | `POST /api/v1/score/live-drift` | `baselineWindow.rows`, `liveWindow.rows` | `agentId`, `thresholds`, `sourceRefs` |
 | `POST /api/v1/score/judge-calibration` | `rubric`, `calibrationSet.rows`, `judgments` | `agentId`, `runId`, `generatedAt`, `mode`, `thresholds`, `stabilityChecks`, `graphProof`, `agentStockBenchmarkProof`, `appeals`, `sourceRefs` |
 | `POST /api/v1/score/session` | `agentId` | — |
@@ -172,6 +184,19 @@ Required request fields (per route family):
 | `POST /api/v1/benchmarks/provider-drift` | `baseline`, `candidate` | `agentId`, `thresholds`, `waivers`, `packId`, `datasetHash`, `sourceRefs`, `gateMode` |
 | `POST /api/v1/benchmarks/replay-corpus` | `rows`, `corpusId`, `corpusVersion`, `baselineRunId`, `candidateRunId` | `agentId`, `thresholds`, `sourceRefs`, `gateMode` |
 
+**An `agentId` you leave out.** AMC then takes the agent in `AMC_AGENT_ID`, the one chosen for the folder, or the only
+one there is. When the folder holds several agents and none of these says which one you mean, the answer is 409 with
+`"code": "AGENT_NOT_NAMED"` and the names in `error`, and nothing is scored. Studio's own `GET /diagnostic/auto-answer` and
+`POST /diagnostic/run` answer the same way. A request that names a run by its id (`score/run/:runId`, `score/report`,
+`score/compare`, `score/evidence-drilldown`) needs no agent. `score/history` returns one agent's runs and
+names it: `{ "agentId": "…", "runs": [ … ], "total": 3 }`. When the report file of a run
+is gone, AMC cannot say whose run it was, and `withoutReport` lists its id. The order of the choice is in [Fleet Mode](FLEET.md#which-agent-a-command-means).
+
+**A run that measured nothing.** A run that accepted no evidence saves level 0 for every question, and an older report can hold no question
+levels at all. In `observe/timeline` and `agents/:id/timeline` the `score`, `scorePercent` and `deltaPercent` of such a run are `null`,
+which means not measured. The next change then counts from the last measured run. `integrityIndex` is `null` when the run accepted no evidence
+or its report has none.
+
 Webhook contract notes:
 - Public OpenAPI schemas live in `website/openapi.yaml` under `WebhookSignatureHeaders`, `WebhookEventEnvelope`, `WebhookDeliveryRequest`, `WebhookAttemptReceipt`, `WebhookDeliveryReceipt`, `PortalWebhookPayload`, `OutcomeWebhookPayload`, and `ValueWebhookPayload`.
 - `POST /api/v1/product/portal/submit` accepts `payload` as one of the portal, outcome, value, or generic webhook envelope schemas and includes examples in the OpenAPI file.
@@ -180,7 +205,7 @@ Webhook contract notes:
 - `amc alert send` and `amc alert test` use the simple alert dispatcher and fail fast on non-2xx webhook responses.
 - The integration dispatcher supports channel-level retry policy and dead-letter behavior for deterministic integration events; configure that path when delivery retries are required.
 - Value KPI ingestion is a Studio-root route family, not an `/api/v1` module route. Single-workspace Studio accepts `POST /value/ingest/webhook`; host mode accepts `POST /w/:workspaceId/value/ingest/webhook`.
-- Value webhook auth accepts an OWNER/OPERATOR Studio session, `x-amc-admin-token`, or `x-amc-webhook-token`.
+- Single-workspace Studio accepts an OWNER/OPERATOR Studio session, `x-amc-admin-token` or `x-amc-webhook-token`. On a workspace host, use an OWNER or OPERATOR session for that workspace. A webhook token alone cannot open a hosted workspace. The router removes the client admin header.
 - `x-amc-webhook-token` must match the vault secret stored at `value/webhook/token`. It is a bearer-style shared token compared with timing-safe equality; it is not an HMAC request signature and should not be sent in the query string or JSON body.
 - Integration webhook helpers that are not listed above remain CLI/helper surfaces unless and until their route families are added to `API_ROUTE_REGISTRY`.
 
@@ -536,6 +561,33 @@ SSE reconnect contract:
 - Org realtime updates are available at `GET /events/org` and documented in `docs/REALTIME.md`.
 - The org stream sends `retry: 15000`, emits events with `id: <summaryHash>`, and uses named event types such as `ORG_SCORECARD_UPDATED`.
 - `/events/org` is a live-update stream, not a replay log. `Last-Event-ID` may be sent by clients for their own continuity logging, but missed org events are not replayed from that header today; reconnecting clients should refresh current state from a snapshot/read route.
+- `GET /api/v1/native-tasks/{taskId}/live` sends the words of a task's answer while they are written ([Studio tasks](NATIVE_STUDIO_TASKS.md#live-words-of-an-answer)). It sends `retry: 3000` and no event IDs. A client that comes back gets everything so far in one `words` event with `from: 0`.
+
+### Reported activity
+
+Use this when an operator wants to review observations from another system. A workspace signature protects what AMC saved. A caller can omit or misstate events. This report never raises a maturity score, grants a permission or clears an A4 release gate. Native A4 run receipts and live drift checks remain separate.
+
+1. In an initialized workspace, use `amc watch profiler-start --agent example --sensitivity medium` to save a preference. The command starts no background process. This step is optional. Low, medium and high sensitivity use thresholds of 3.5, 2.5 and 1.5 standard deviations.
+2. Submit observations to `POST /api/v1/watch/profiler/event`. Use a writable owner session or the admin token. The `x-amc-native-intent` header must contain `task-workspace-v1`. A cookie request also needs the Studio origin and the current session’s `x-amc-native-csrf` proof. The server assigns receipt times. Send only short, non-sensitive labels. Keep names, private prompts, personal data, credentials and records about real people out of the samples. The old metadata field on single events is ignored.
+3. Read the result with `amc watch profiler-status --agent example` and `amc watch profiler-anomalies --agent example --limit 20`. Add `--json` for scripts. The same report is available at `GET /api/v1/watch/profiler/profile/example` and `GET /api/v1/watch/profiler/anomalies/example`. A read leaves the observations unchanged. Any human reader with workspace access can inspect the report.
+
+A small batch in a test workspace can look like this.
+
+```json
+{
+  "agentId": "example",
+  "events": [
+    { "eventType": "tool_call", "toolName": "list", "latencyMs": 24 },
+    { "eventType": "decision", "decision": "held" }
+  ]
+}
+```
+
+This batch leaves the summary in `collecting`. It takes 50 samples in one hour to build a profile. Compare latency only with 50 timed samples. A zero millisecond value with `latencySamples` equal to zero means no measurement. An empty alert list never establishes safety.
+
+The report includes at most 256 samples from the past hour. A full window can still be incomplete. Check `sampleCount`, `latencySamples`, `truncated` and `state` before interpreting `profile`. The read commands exit with 2 when the summary is unavailable or truncated, 1 on errors and 0 for a complete read. Inspect `anomaliesDetected` even on exit 0. The newest alerts come first.
+
+The time window limits analysis. Signed revisions remain in the workspace under `.amc/watch/reported`. Plan storage and retention before sending events. Batch infrequent observations for review. The endpoint is unsuitable for continuous high-rate telemetry. An unverified record, lost history or a conflicting writer can cause a 409. Read the latest `historyHash` and reconcile the submitted batch before retrying. A duplicate submission counts again. Keep independent backups and hashes if you need to detect replacement of the whole workspace.
 
 ## 2) Studio Control Plane API (`/*`)
 
@@ -550,9 +602,9 @@ ToolHub context:
 
 Outcome-based onboarding:
 - `GET /onboarding/status?agentId=<id>` returns existing workspace setup detail separately from a read-only four-milestone activation projection.
-- The activation milestones are connected agent, first observed action, first control decision, and first signed proof. Signed configuration can report `READY`; only verified runtime receipts can report a milestone `COMPLETE`.
+- The activation milestones are connected agent, first observed action, first control decision, and first signed proof. Signed configuration can report `READY`; only verified runtime evidence can report a milestone `COMPLETE`. That evidence is a verified runtime receipt (gateway, hook or ToolHub), or, for the first two milestones only, a turn of a native session of this agent (a console task or a terminal chat) that completed, ran a model step and was sealed, in a session history that passed its hash-chain and signature checks. A native session never completes the control decision or the signed proof. A native session has no ledger receipt, so its evidence reference sets `receiptId` and `receiptSha256` to null and names the session, the seal row and its hash (`sessionId`, `sealEventId`, `sealEventHash`). A session history that fails its checks blocks the projection. The session store is read only when no receipt-backed action exists, and a Postgres session store is not read here.
 - Agent credentials may inspect only their own agent ID. Admin and authenticated Studio sessions retain their existing workspace scope.
-- The response contains bounded event/receipt identifiers, receipt hash, timestamp, source, and an authenticated relative evidence path. It excludes payloads, prompts, tool arguments, lease/auth credentials, provider secrets, and absolute filesystem paths.
+- The response contains bounded event/receipt identifiers (or, for a native session, the session and seal identifiers), receipt hash, timestamp, source, and an authenticated relative evidence path. It excludes payloads, prompts, tool arguments, lease/auth credentials, provider secrets, and absolute filesystem paths.
 - Status inspection does not mint a lease, call a provider, generate traffic, append evidence, or create an onboarding event store. Invalid signatures, malformed candidate metadata, missing receipts, lifecycle ambiguity, and ledger tampering fail closed with bounded reason codes.
 
 Canonical approval routes:
@@ -561,7 +613,7 @@ Canonical approval routes:
 - Request-ID search is the only text search. Tool names, intent/work-order IDs, reviewer identities, reasons, commands, MCP servers, prompts, and payloads are not query fields or list output.
 - `GET /approvals/requests/:id` returns request, decision, quorum, request/chain/context integrity, and execution-readiness state.
 - `GET /approvals/requests/:id/view` returns the same without observing the request's expiry, so it writes nothing (the console's approvals list reads it).
-- `POST /approvals/requests/:id/decide` accepts only `APPROVE_EXECUTE`, `APPROVE_SIMULATE`, or `DENY` plus an optional bounded reason, the reviewed `expectedRequestDigestSha256`, and an optional `esign: { meaning, statementSha256, password }` that signs the decision as the signed-in user (HP-40; loopback or TLS only, under the login throttle).
+- `POST /approvals/requests/:id/decide` accepts only `APPROVE_EXECUTE`, `APPROVE_SIMULATE`, or `DENY` plus an optional bounded reason, the reviewed `expectedRequestDigestSha256`, and an optional `esign: { meaning, statementSha256, password }` that signs the decision as the signed-in user (loopback or TLS only, under the login throttle). The admin token may send only `DENY`; Studio answers 403 to its approvals and records nothing.
 - `GET /api/approvals/:agentId/:approvalId/signing-statement?meaning=<id>&decision=<kind>&reason=<text>` returns the exact signing statement, its digest, the request binding digest and the request's signature requirement for the signed-in user.
 - `POST /approvals/requests/:id/cancel` permits an `OWNER` to cancel only a pending request.
 - `GET /agent/approvals/:id/status` remains the lease-scoped agent polling route.
@@ -571,7 +623,7 @@ Decision and cancel contracts document `403` role/policy denials separately from
 Auth:
 - session cookie or admin token
 - RBAC enforced for protected actions
-- `amc_session` is HttpOnly and SameSite=Strict; it is also Secure when Studio receives HTTPS directly or through `x-forwarded-proto: https`
+- the session cookie is named `amc_session_` and ten letters that stand for the folder, so two folders on one computer do not end each other's sign-in. `amc_session` of an older version still counts in the folder that made it. The cookie is HttpOnly and SameSite=Strict; it is also Secure when Studio receives HTTPS directly or through `x-forwarded-proto: https`
 
 This is the largest API surface today and should be treated as internal operational contract.
 
@@ -591,10 +643,13 @@ Auth:
 
 Implemented non-provider endpoints:
 - `GET /bridge/health`
-- `POST /bridge/lease/verify` (body: `{ "token": "<lease>" }`)
+- `POST /bridge/lease/verify` checks only the `gateway:llm` credential in `{ "token": "<lease>" }`. Success describes the lease. Every model call still needs its own authorization.
 - `POST /bridge/evidence` (body: `{ "event_type": "...", "session_id": "...", "payload": {...} }`)
-- `POST /bridge/telemetry` (body: telemetry event object validated by bridge schema)
+- `POST /bridge/telemetry` (body: telemetry event object validated by bridge schema). For evidence and telemetry, use `bridge:report`. Existing `gateway:llm` leases with a wildcard model can also submit both reports.
 - `POST /bridge/hooks/aep/0.1/events` (AMC-owned observed subset of four AEP `0.1` action events)
+- `POST /bridge/hooks/aep/0.1/correlation` looks up one matching open request. Submit the terminal event separately.
+- `POST /bridge/hooks/codex/v1` and `POST /bridge/hooks/session/v1` accept local observations with `hook:observe`. On the session endpoint, send `x-amc-hook-provider: codex` for Codex. The default is `claude-code`.
+- `POST /bridge/hooks/control/v1` and `POST /bridge/hooks/acs/v0.1` return local decisions with `hook:control`.
 
 Provider-neutral hook boundary:
 
@@ -612,6 +667,7 @@ Provider-neutral hook boundary:
 Implemented provider endpoints:
 - `POST /bridge/openai/v1/chat/completions`
 - `POST /bridge/openai/v1/responses`
+- `POST /bridge/openai/v1/batches`
 - `POST /bridge/openai/v1/embeddings`
 - `POST /bridge/openai/v1/images/generations`
 - `POST /bridge/openai/v1/audio/speech`

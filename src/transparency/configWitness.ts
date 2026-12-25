@@ -19,6 +19,10 @@
  * unwitnessed parts read SKIP until an explicit save of each part witnesses it. A4 projects need no marker: A4 is new in 2.0 and
  * every shipped create writes its pair, so both verified records holding none proves no project was created.
  *
+ * `amc verify --repair --apply` moves a broken ledger, and the marker in it, into an archive. It then starts the next ledger
+ * with an EVIDENCE_STORE_ARCHIVED row and adds the same entry to the log, both naming the signed receipt (witnessLedgerRestart).
+ * From there the ledger has to hold the newest of these instead of the marker, so a ledger that was replaced again is found.
+ *
  * Every explicit writer of the three files witnesses, sync and async, SDK exports included. Deliberately unwitnessed:
  * - the default passport policy an async reader creates lazily (loadPassportPolicyAttemptAsync): it is only the default
  *   and the next read recreates it; every explicit init witnesses it afterwards;
@@ -42,11 +46,13 @@ export const PROMPT_PACK_CREATED = "PROMPT_PACK_CREATED";
 export const A4_PROJECT_CREATED = "A4_PROJECT_CREATED";
 /** Written at workspace creation: witnesses were recorded from the start, so a missing witness means never configured. */
 export const WITNESSING_ENABLED = "WITNESSING_ENABLED";
+/** A repair moved the evidence ledger into an archive: the ledger that follows and the log both name the archive's receipt. */
+export const EVIDENCE_STORE_ARCHIVED = "EVIDENCE_STORE_ARCHIVED";
 /** Types that show the passport policy was configured: the witness, or an applied policy (logged, and audited by Studio). */
 export const PASSPORT_POLICY_WITNESSES = [PASSPORT_POLICY_CONFIGURED, "PASSPORT_POLICY_APPLIED"] as const;
 /** One group per part: when the ledger holds a type of a group, verify all requires the log to hold a type of it too. */
 export const WITNESS_GROUPS: readonly (readonly string[])[] = [PASSPORT_POLICY_WITNESSES, [PROMPT_SCHEDULER_CONFIGURED], [FORECAST_SCHEDULER_CONFIGURED], [PROMPT_PACK_CREATED],
-  [A4_PROJECT_CREATED], [WITNESSING_ENABLED]];
+  [A4_PROJECT_CREATED], [WITNESSING_ENABLED], [EVIDENCE_STORE_ARCHIVED]];
 
 /** Whether the ledger holds a `type` audit row for `agentId` (and `subjectId`, or none). A forged row would fail ledger verification. */
 function ledgerHolds(workspace: string, type: string, agentId: string, subjectId?: string): boolean {
@@ -109,6 +115,11 @@ function witnessRecords(workspace: string, type: string, agentId: string, artifa
   const log = existsSync(transparencyLogPath(workspace)) ? verifiedTransparencyLog(workspace, { readOnly: true }) : null;
   if (log?.ok === true && log.entries.some((entry) => entry.type === type && entry.agentId === agentId && (subjectId === undefined || entry.artifact.id === subjectId))) return;
   appendTransparencyEntry({ workspace, type, agentId, artifact });
+}
+
+/** The EVIDENCE_STORE_ARCHIVED pair, written by the repair right after its archive: it starts the next evidence ledger. */
+export function witnessLedgerRestart(workspace: string, archiveId: string, receiptSha256: string): void {
+  witnessRecords(workspace, EVIDENCE_STORE_ARCHIVED, "workspace", { kind: "policy", id: archiveId, sha256: receiptSha256 }, { archiveId, sha256: receiptSha256 }, true);
 }
 
 /** The A4_PROJECT_CREATED pair of a created or replayed project (preview only), per project; idempotent, so a replay completes it. */

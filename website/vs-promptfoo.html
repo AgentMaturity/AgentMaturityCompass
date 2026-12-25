@@ -30,7 +30,7 @@ a{color:var(--green);text-decoration:none}a:hover{text-decoration:underline}
 .hero h1{font-family:var(--mono);font-size:2.2rem;color:var(--green);margin-bottom:12px}
 .hero p{color:var(--fg2);font-size:1.1rem;max-width:650px;margin:0 auto}
 .fair{background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:24px;margin:40px auto;max-width:700px;text-align:center}
-.fair h3{color:var(--amber);font-family:var(--mono);margin-bottom:8px}
+.reading .fair h2{font-size:20px;color:var(--amber);font-family:var(--mono);margin-bottom:8px}
 .fair p{color:var(--fg2);font-size:.95rem}
 table{display:block;width:100%;max-width:100%;border-collapse:collapse;margin:32px 0;font-size:.9rem;overflow-x:auto;-webkit-overflow-scrolling:touch}
 th{text-align:left;padding:12px 16px;background:var(--bg2);color:var(--green);font-family:var(--mono);font-size:.8rem;text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--border2)}
@@ -46,7 +46,7 @@ tr:hover td{background:rgba(0,255,65,.03)}
 .verdict li{padding:8px 0;color:var(--fg2)}
 .verdict li::before{content:"→ ";color:var(--green)}
 .cta{text-align:center;padding:48px 0}
-.btn{display:inline-block;padding:12px 28px;background:var(--green);color:#000;font-weight:600;border-radius:6px;font-family:var(--mono);transition:all .2s}
+.btn{display:inline-block;padding:12px 28px;background:var(--green);color:var(--ground);font-weight:600;border-radius:6px;font-family:var(--mono);transition:all .2s}
 .btn:hover{background:var(--green2);text-decoration:none}
 @media(max-width:600px){.nav{gap:12px;padding:12px 16px;flex-wrap:wrap}.container{padding:0 16px}.hero{padding:56px 16px 24px}.hero h1{font-size:1.8rem}.fair,.verdict{padding:20px}}
 </style>
@@ -55,16 +55,25 @@ tr:hover td{background:rgba(0,255,65,.03)}
 .skip-link:focus,.skip-link:focus-visible{left:12px}
 :where(a,button,input,select,textarea,[tabindex]:not([tabindex="-1"])):focus-visible{outline:2px solid #4AEF79;outline-offset:3px}
 </style>
+<!-- site-head -->
+<link rel="icon" href="look/needle.svg" type="image/svg+xml">
+<script src="look/theme.js"></script>
+<link rel="stylesheet" href="look/tokens.css">
+<link rel="stylesheet" href="look/base.css">
+<link rel="stylesheet" href="look/outside.css">
+<link rel="stylesheet" href="look/site.css">
+<script defer src="look/site.js"></script>
+<link rel="stylesheet" href="look/reading.css">
+<!-- /site-head -->
 </head>
-<body>
+<body class="o-world reading">
 <a href="#main-content" class="skip-link">Skip to content</a>
-<nav class="nav">
-<a href="index.html" class="logo">AMC</a>
-<a href="index.html">Home</a>
-<a href="compare.html">Compare</a>
-<a href="methodology.html">Methodology</a>
-<a href="docs/index.html">Docs</a>
-</nav>
+<header class="o-top"><a class="o-home" href="./" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="get.html">Get AMC</a></div></header>
+
 <main id="main-content" tabindex="-1">
 
 <div class="hero">
@@ -75,7 +84,7 @@ tr:hover td{background:rgba(0,255,65,.03)}
 <div class="container">
 
 <div class="fair">
-<h3>⚖️ How we wrote this</h3>
+<h2>How this page was written</h2>
 <p>Promptfoo is an open-source tool, and we respect it. What this page says about AMC was checked against the AMC source. What it says about Promptfoo comes from its public description and was not re-checked for this page; read <a href="https://www.promptfoo.dev/docs/intro/" target="_blank" rel="noopener">Promptfoo's own documentation</a> before you decide.</p>
 </div>
 
@@ -132,10 +141,13 @@ tr:hover td{background:rgba(0,255,65,.03)}
 
 <div class="cta">
 <p style="color:var(--fg2);margin-bottom:16px">Try AMC. No account required.</p>
-<a href="index.html#install" class="btn">get AMC -&gt;</a>
+<a href="get.html" class="btn">get AMC -&gt;</a>
 </div>
 
 </div>
 </main>
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a><a href="open.html#o-safety">Report a security problem</a><a href="accessibility.html">Accessibility</a><a href="playground.html">Playground</a><a href="demo.html">Terminal demo</a><a href="a4.html">Build an agent</a><a href="methodology.html">Methodology</a><a href="executive.html">Executive overview</a><a href="compliance.html">Frameworks</a><a href="compare.html">Compare</a><a href="api.html">API</a><a href="changelog.html">Release notes</a><a href="blog/">Blog</a><a href="blog.html">Blog archive</a><a href="vs-promptfoo.html" aria-current="page">AMC and Promptfoo</a><a href="spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
 </body>
 </html>

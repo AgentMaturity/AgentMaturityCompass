@@ -1,19 +1,19 @@
+import { clock } from "./look/dates.js";
+import { taskView, validateNativeTaskPoll } from "./chat/poll.js";
+export { validateNativeTaskPoll };
 import { bindNativeTaskSteer } from "./nativeTaskSteer.js";
-import { apiNativeRequest, getAdminToken } from "./api.js";
-import { nativeTasksShell, providerLabel, renderTaskScope, renderTaskIdentity, renderTaskApprovals,
-  renderTaskVerification, renderTaskValidationSetup, renderTaskValidation, renderTaskList, taskStateLabel, appendTaskEvent,
+import { apiNativeRequest, applyRoleGates, getAdminToken } from "./api.js";
+import { completionWords, nativeTasksShell, providerLabel, renderTaskScope, renderTaskIdentity, renderTaskApprovals,
+  renderTaskVerification, renderTaskValidationSetup, renderTaskValidation, renderTaskList, taskStateLabel, queueActive, queueWords, appendTaskEvent,
   renderTaskAttachments, collectNativeTaskTools, renderTaskToolStatus, renderTaskUsage, renderTaskPlans, nativeTaskErrorText,
   renderTaskRoute, renderOutcomeChips, renderTaskRecovery, answerShown, turnEndingWords, submitButtonLabel } from "./nativeTasksView.js";
-import { captureNativeSubmission, nativeSubmissionScopeMatches, nativeSubmissionAcknowledged,
+import { captureNativeSubmission, chosenMaxTokens, nativeSubmissionScopeMatches, nativeSubmissionAcknowledged,
   definiteNativeSubmissionRefusal, nativeSubmissionDraftMatches, readNativeTextAttachment,
   composeNativeTaskInput, nativeTaskMediaCapabilities, readNativeMediaAttachment,
-  assertNativeTaskRequestSize, NATIVE_TEXT_ATTACHMENT_LIMIT } from "./nativeTaskSubmission.js";
+  ALONE_TEXT_BYTES, assertNativeTaskRequestSize, NATIVE_TEXT_ATTACHMENT_LIMIT } from "./nativeTaskSubmission.js";
 
 const API = "/api/v1/native-tasks";
 const mounts = new WeakMap();
-const STATES = new Set(["starting","idle","running","cancel-requested","releasing","released","failed","verifying","closed"]);
-const EVENT_KINDS = new Set(["user","assistant","tool","tool-update","plan"]);
-const VALIDATION_STATES = new Set(["not-requested","pending","passed","failed","unavailable"]);
 const ACTIVE = new Set(["starting","running","cancel-requested","releasing","verifying"]);
 /** Shown when a status read failed for good: what happened and the next step, in one line. */
 export const NATIVE_TASK_READ_FAILED = "AMC could not check this task's record, so it cannot show a result. Try again with Refresh status, or run amc doctor in a terminal.";
@@ -21,86 +21,8 @@ export const NATIVE_TASK_READ_FAILED = "AMC could not check this task's record, 
 export const NATIVE_TASK_SAMPLE_PROMPT = "Say hello and repeat this sentence back to me.";
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const integer = value => Number.isSafeInteger(value) && value >= 0;
-function taskView(value) {
-  if (!object(value) || typeof value.taskId !== "string" || typeof value.agentId !== "string" || !STATES.has(value.state)
-    || !integer(value.revision) || !integer(value.nextCursor) || !integer(value.firstCursor) || !integer(value.droppedEvents)
-    || !object(value.validation) || !VALIDATION_STATES.has(value.validation.status) || !Array.isArray(value.validation.checks) || !Array.isArray(value.validationOutputs)
-    || !object(value.history) || !["authenticated","unavailable","not-started"].includes(value.history.status)
-    || !["sqlite","jsonl","postgres",null].includes(value.history.backend) || !integer(value.history.eventCount)
-    || typeof value.history.message !== "string"
-    || (value.recovery != null && (!object(value.recovery) || typeof value.recovery.eligible !== "boolean"
-      || !["ready","interrupted","blocked"].includes(value.recovery.state) || typeof value.recovery.message !== "string"
-      || value.recovery.eligible !== (value.recovery.state !== "blocked")))
-    || !(value.resumeBlockedReason === null || typeof value.resumeBlockedReason === "string")
-    || (value.plans !== undefined && (!Array.isArray(value.plans) || value.plans.length > 2 || value.plans.some(plan => !object(plan)
-      || !["todo","plan"].includes(plan.kind) || !integer(plan.revision) || plan.revision < 1 || plan.evidence !== "committed"
-      || plan.scope !== "current-record" || typeof plan.text !== "string" || plan.text.length > 100_000
-      || typeof plan.recordSha256 !== "string" || !/^[a-f0-9]{64}$/.test(plan.recordSha256))))
-    || !Array.isArray(value.approvals) || typeof value.canResume !== "boolean" || typeof value.archived !== "boolean"
-    || !["not-verified","workspace-key-consistency","externally-anchored","anchored-prefix","failed"].includes(value.verification)) {
-    throw new Error("Studio returned an unsupported task state. Refresh this page after updating Studio.");
-  }
-  return value;
-}
+const stoppedExample = task => Boolean(task?.trial?.approvedPlan && !task.sessionId && !task.pendingExampleStart);
 
-/**
- * Validate the whole page before touching the DOM or advancing the committed cursor.
- * @param {unknown} value The raw poll response; nothing in it is trusted until validated here.
- * @param {{taskId: string, agentId: string, revision: number}} current
- * @param {number} cursor
- * @param {{maxEvents?: number, maxEventBytes?: number}} [limits]
- * @returns {{task: Record<string, any>, events: Array<Record<string, any> & {cursor: number}>, truncated: boolean, page?: Record<string, any>}}
- */
-export function validateNativeTaskPoll(value, current, cursor, limits = {}) {
-  if (!object(value) || !Array.isArray(value.events) || typeof value.truncated !== "boolean") throw new Error("Unsupported task event response. Refresh status before continuing.");
-  const view = taskView(value.task), page = value.page;
-  if (page !== undefined && (!object(page) || page.format !== "amc-session-event-page-v1" || page.committed !== true
-    || page.sessionId !== view.sessionId || page.agentId !== view.agentId || value.truncated
-    || !integer(page.headSeq) || !integer(page.firstSeq) || !integer(page.nextSeq) || page.firstSeq !== cursor + 1
-    || page.nextSeq < page.firstSeq || page.nextSeq > page.headSeq + 1
-    || typeof page.headEventHash !== "string" || !/^[a-f0-9]{64}$/.test(page.headEventHash)
-    || !(page.nextCursor === null || typeof page.nextCursor === "string" && page.nextCursor.length > 0 && page.nextCursor.length <= 2048)
-    || typeof page.resumeCursor !== "string" || !page.resumeCursor || page.resumeCursor.length > 2048
-    || (page.nextCursor === null ? page.nextSeq !== page.headSeq + 1 : page.nextSeq <= page.firstSeq || page.nextSeq > page.headSeq)
-    || view.history.status !== "authenticated")) {
-    throw new Error("The verified task page identity or sequence is invalid. No partial page was displayed.");
-  }
-  if (view.taskId !== current.taskId || view.agentId !== current.agentId || view.revision < current.revision) {
-    throw new Error("Task identity or revision changed unexpectedly. No updates were applied.");
-  }
-  const maximumEvents = Math.max(1, Math.min(limits.maxEvents || 512, 512));
-  const maximumBytes = Math.max(1, Math.min(limits.maxEventBytes || 2 * 1024 * 1024, 2 * 1024 * 1024));
-  if (value.events.length > maximumEvents || new TextEncoder().encode(JSON.stringify(value.events)).byteLength > maximumBytes + value.events.length * 2 + 2) {
-    throw new Error("The task event page exceeded its display bound. No partial page was applied.");
-  }
-  if (view.history.status !== "authenticated") {
-    if (value.events.length || view.approvals.length) throw new Error("Studio supplied activity without authenticated history. No activity was displayed.");
-    return { task: view, events: [], truncated: value.truncated };
-  }
-  if (page === undefined && (view.nextCursor < cursor || view.firstCursor < 1 || view.firstCursor > view.nextCursor + 1)) {
-    throw new Error("The committed event cursor moved backwards. Refresh status from cursor zero.");
-  }
-  let previous = page === undefined ? 0 : cursor, observed = cursor;
-  for (const event of value.events) {
-    if (!object(event) || !integer(event.cursor) || event.cursor <= previous || event.cursor < (page?.firstSeq ?? view.firstCursor)
-      || event.cursor >= (page?.nextSeq ?? view.nextCursor + 1) || !EVENT_KINDS.has(event.kind) || event.evidence !== "committed" || typeof event.text !== "string"
-      || (event.toolCallId !== undefined && (typeof event.toolCallId !== "string" || !event.toolCallId || event.toolCallId.length > 256))
-      || (event.status !== undefined && (typeof event.status !== "string" || event.status.length > 128))
-      || (event.attachment !== undefined && (!object(event.attachment) || event.kind !== "user"
-        || !integer(event.attachment.byteLength) || event.attachment.byteLength < 1
-        || typeof event.attachment.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(event.attachment.sha256)
-        || !(event.attachment.type === "image" && ["image/png","image/jpeg","image/gif","image/webp"].includes(event.attachment.mimeType)
-          || event.attachment.type === "audio" && event.attachment.mimeType === "audio/wav")))) {
-      throw new Error("Unsupported or out-of-order committed task update. No partial page was displayed.");
-    }
-    previous = event.cursor;
-    if (event.cursor <= cursor) continue;
-    if (page === undefined && !value.truncated && event.cursor !== observed + 1) throw new Error("Task updates contain an unexplained cursor gap. Refresh the original history.");
-    observed = event.cursor;
-  }
-  if (page === undefined && !value.truncated && observed !== view.nextCursor) throw new Error("Studio omitted updates without a retention notice. Refresh the original history.");
-  return { task: view, events: value.events.filter(event => event.cursor > cursor), truncated: value.truncated, ...(page === undefined ? {} : { page }) };
-}
 function configuration(value) {
   if (!object(value) || value.schemaVersion !== "2026-09-08" || typeof value.agentId !== "string"
     || typeof value.demo !== "boolean" || typeof value.executionBlocked !== "boolean" || !Array.isArray(value.providers) || !object(value.scope)
@@ -164,7 +86,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
   }
   const endpoint = (id, suffix = "") => `${API}/${encodeURIComponent(id)}${suffix}?agentId=${encodeURIComponent(task?.agentId || selectedAgent)}`;
   // HP-07: the steer control; its answer is a disposition, so it goes around mutate() and never marks the view stale.
-  const steerControls = bindNativeTaskSteer({ el, listen, getTask: () => task, endpoint, post: (path, body) => request(path, { method: "POST", body }) });
+  const steerControls = bindNativeTaskSteer({ el, listen, getTask: () => task?.queue ? null : task, endpoint, post: (path, body) => request(path, { method: "POST", body }) });
   const workspaceScope = () => {
     const url = new URL(window.location.href), parts = url.pathname.split("/").filter(Boolean);
     return `${url.origin}${parts[0] === "w" ? `/w/${parts[1] || ""}` : parts[0] === "host" ? "/host" : ""}`;
@@ -189,9 +111,10 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     project();
   }
 
+  const textLimit = () => (!task && el("nativeTaskDetached").checked ? ALONE_TEXT_BYTES : config?.limits.maxPromptBytes || ALONE_TEXT_BYTES);
   function draft() {
     const capability = nativeTaskMediaCapabilities(provider()?.input);
-    const maximum = Math.min(config?.limits.maxPromptBytes || 16_384, capability?.maxTextBytes || 16_384);
+    const maximum = Math.min(textLimit(), capability?.maxTextBytes || textLimit());
     let payload = null, error = null;
     try { payload = composeNativeTaskInput(el("nativeTaskPrompt").value, attachments, capability, maximum); }
     catch (failure) { error = failure; }
@@ -208,9 +131,10 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     el("nativeTaskSubmittedText").textContent = error ? "Review the reported limit or provider mismatch and adjust the selection. No partial input will be sent." : combined + sequence;
     const html = renderTaskAttachments(attachments), node = el("nativeTaskAttachmentList");
     if (node.dataset.rendered !== html) { node.innerHTML = html; node.dataset.rendered = html; }
-    el("nativeTaskAttachments").disabled = !config || readingAttachments;
+    const textOnly = el("nativeTaskDetached").checked || Boolean(task?.queue);
+    el("nativeTaskAttachments").disabled = !config || readingAttachments || textOnly;
     const supportedMimes = [...(capability?.imageMimeTypes || []), ...(capability?.audioMimeTypes || [])];
-    el("nativeTaskMediaAttachments").disabled = !config || readingAttachments || supportedMimes.length === 0;
+    el("nativeTaskMediaAttachments").disabled = !config || readingAttachments || textOnly || supportedMimes.length === 0;
     el("nativeTaskMediaAttachments").accept = supportedMimes.join(",");
     el("nativeTaskMediaHelp").textContent = !supportedMimes.length
       ? "The selected provider has not advertised a supported original-media input contract. Text files remain available; no media-to-text fallback is used."
@@ -219,7 +143,14 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     return !error;
   }
   function updateUrl(id) {
-    const url = new URL(window.location.href); url.searchParams.set("agent", selectedAgent);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("tool") === "score" && url.searchParams.get("agent") !== selectedAgent) {
+      url.searchParams.delete("project");
+      url.searchParams.delete("tool");
+      document.getElementById("a4BackLink")?.remove();
+      document.documentElement.style.scrollPaddingTop = "";
+    }
+    url.searchParams.set("agent", selectedAgent);
     if (id) url.searchParams.set("task", id); else url.searchParams.delete("task");
     window.history.replaceState(null, "", url);
   }
@@ -242,12 +173,18 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     }
     for(const check of el("nativeTaskValidationSetup").querySelectorAll("[data-native-validation-id]")) {
       check.disabled = Boolean(task) || mutation || inspecting || reconciling || Boolean(pending) || config.demo || !config.validation.ready
-        || el("nativeTaskTools").value !== "workspace" || !config.scope.ready || !config.scope.tools.some(tool => tool.name === "bash");
+        || el("nativeTaskTools").value !== "workspace" || !config.scope.ready || !canRunCheck(check.dataset.nativeValidationId);
     }
     el("nativeTaskModel").disabled = Boolean(task) || !chosen || chosen.model === "fixed" || mutation || inspecting || reconciling || Boolean(pending);
     // The model name is asked only once a provider that needs one is chosen (the stand-in model has one fixed model).
     el("nativeTaskModel").closest("label").hidden = !chosen || chosen.model === "fixed";
     el("nativeTaskTools").querySelector('option[value="workspace"]').disabled = config.demo || !config.scope.ready;
+  }
+  function canRunCheck(id) {
+    const check = config.validation.checks.find(item => item.id === id);
+    if (!check) return false;
+    const needed = check.requiredTool ?? "bash"; // Older services offered command checks.
+    return (!task?.toolNames || task.toolNames.includes(needed)) && config.scope.tools.some(tool => tool.name === needed);
   }
   function controls() {
     if (disposed) return;
@@ -258,8 +195,13 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
         && (!task || task.toolsDigest === config.scope.digest)))
       && (!(task?.validationSelection || selectedChecks.length) || (config.validation.ready
         && (task?.validationSelection?.configSha256 || selectedChecksDigest) === config.validation.configSha256
-        && el("nativeTaskTools").value === "workspace" && config.scope.tools.some(tool => tool.name === "bash")));
-    const canPrompt = !stale && setupReady && (!task || task.state === "idle" && task.history.status === "authenticated");
+        && el("nativeTaskTools").value === "workspace" && (task?.validationSelection?.checkIds || selectedChecks).every(canRunCheck)));
+    const detached = el("nativeTaskDetached");
+    const optional = config?.detachedAvailable === true && !task;
+    el("nativeTaskDetachedChoice").hidden = !optional;
+    if (!optional && !pending) detached.checked = false;
+    detached.disabled = !optional || mutation || inspecting || reconciling || Boolean(pending) || readingAttachments || attachments.length > 0;
+    const canPrompt = !stale && setupReady && !task?.queue && (!detached.checked || optional && !attachments.length) && (!task || task.state === "idle" && task.history.status === "authenticated");
     el("nativeTaskSubmit").disabled = !draft() || readingAttachments || !canPrompt || mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine;
     el("nativeTaskSubmit").textContent = submitButtonLabel({ mutation, operationAction, pending, task });
     el("nativeTaskRetry").hidden = !pending;
@@ -271,24 +213,26 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
       : retryReady ? "Retry sends only the original task text and choices. Any edits in the draft below stay here for a later submission."
       : "Refresh status first. If Studio cannot find the original admission, you can explicitly retry that same submission.";
     // Keep the draft editable while a submission is awaiting acknowledgement.
-    el("nativeTaskPrompt").disabled = !config;
+    el("nativeTaskPrompt").disabled = !config || !!task?.queue;
     el("nativeTaskProvider").disabled = !config || Boolean(task) || mutation || inspecting || reconciling || Boolean(pending);
     el("nativeTaskTools").disabled = !config || Boolean(task) || mutation || inspecting || reconciling || Boolean(pending) || config.demo;
     el("nativeTaskAgent").disabled = Boolean(task) || mutation || inspecting || reconciling || Boolean(pending);
     el("nativeTaskSetup").querySelector('button[type="submit"]').disabled = mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine;
     for (const name of ["MaxSteps","MaxTokens"]) el(`nativeTask${name}`).disabled = !config || Boolean(task) || mutation || inspecting || reconciling || Boolean(pending);
-    el("nativeTaskCancel").hidden = !task || !["starting","running","cancel-requested"].includes(task.state);
+    el("nativeTaskCancel").hidden = !task || (task.queue ? !queueActive(task) : !task.pendingExampleStart && !["starting","running","cancel-requested"].includes(task.state));
     el("nativeTaskCancel").disabled = stale || mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine || task?.state === "cancel-requested";
-    el("nativeTaskCancel").textContent = task?.state === "cancel-requested" ? "Stop requested" : "Stop task";
-    steerControls(task, stale || mutation || reconciling || !navigator.onLine);
-    el("nativeTaskRelease").hidden = !task || !["idle","failed"].includes(task.state) || !task.sessionId;
+    el("nativeTaskCancel").textContent = task?.state === "cancel-requested" ? "Stop requested" : task?.pendingExampleStart ? "Cancel pending start" : "Stop task";
+    steerControls(task?.queue ? null : task, stale || mutation || reconciling || !navigator.onLine);
+    const retire = task?.pendingLeaseRetirement === true && !task.sessionId && !queueActive(task);
+    el("nativeTaskRelease").hidden = !task || !!task.trial || (!retire && (!!task.queue || !["idle","failed"].includes(task.state) || !task.sessionId));
+    el("nativeTaskRelease").textContent = retire ? "End temporary permission" : "Release for later";
     el("nativeTaskResume").hidden = !task || !task.canResume;
-    el("nativeTaskVerify").hidden = !task || !["idle","released","closed","failed"].includes(task.state) || !task.sessionId;
+    el("nativeTaskVerify").hidden = !task || queueActive(task) || !["idle","released","closed","failed"].includes(task.state) || !task.sessionId;
     for (const action of ["Release","Resume","Verify"]) el(`nativeTask${action}`).disabled = stale || mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine;
     el("nativeTaskResume").disabled ||= !setupReady;
     el("nativeTaskVerify").disabled ||= task?.history.status === "unavailable";
     el("nativeTaskVerify").textContent = task && ["released","closed","failed"].includes(task.state) ? "Verify evidence" : "Close and verify";
-    el("nativeTaskArchive").hidden = !task || task.state !== "closed" || task.archived || !task.sessionId;
+    el("nativeTaskArchive").hidden = !task || queueActive(task) || task.state !== "closed" || task.archived || !task.sessionId;
     el("nativeTaskArchive").disabled = stale || task?.history.status !== "authenticated" || mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine;
     el("nativeTaskArchiveHelp").hidden = el("nativeTaskArchive").hidden;
     el("nativeTaskIncludeArchived").disabled = !config || mutation || inspecting || reconciling || Boolean(pending);
@@ -307,10 +251,13 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
       : task ? ACTIVE.has(task.state) ? "Watching committed updates. No provisional model tokens are displayed."
         : "Latest status read received. Recorded activity is not proof of answer correctness."
       : config ? "Setup available. This page has not submitted the current draft." : "Task setup unavailable. Check setup before submitting.";
-    el("nativeTaskObservedAt").textContent = lastObservedAt === null ? "No current task observation." : `Status received ${new Date(lastObservedAt).toLocaleTimeString()}. Task changes and provider activity may occur between reads.`;
+    el("nativeTaskObservedAt").textContent = lastObservedAt === null ? "No current task observation." : `Status received ${clock(lastObservedAt, { seconds: true })}. Task changes and provider activity may occur between reads.`;
     el("nativeTaskActionHelp").textContent = stale ? "Current controls are withheld until Refresh status succeeds. Disconnecting does not cancel server work."
+      : task?.pendingExampleStart ? "This approved example has no attached session yet. Cancel its start here if the project changed or startup was interrupted."
+      : stoppedExample(task) ? "Startup stopped. No session is attached to this request. Find this request again under Show archived tasks. A new run needs a new review."
+      : task?.queue ? queueWords(task.queue)
       : task?.state === "cancel-requested" ? "Cancellation is requested, not confirmed. Wait for a recorded turn ending; no rollback of earlier tool effects is implied."
-      : task?.canResume ? "Resume reopens the same recorded session. It does not replay the last prompt; send a follow-up only after resume is acknowledged."
+      : task?.canResume ? "Resume reopens the same recorded session. It does not send the last prompt again. The box for your next message comes back when the session is open."
       : task?.state === "released" ? "The writer is released. Review recovery eligibility before continuing; no replacement session is created automatically."
       : task?.state === "closed" ? "This session is closed and read-only. New task starts a separate session."
       : task?.state === "failed" ? "The task did not finish cleanly. Inspect the recorded error and evidence before choosing recovery or a new task."
@@ -323,7 +270,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     // Resume, takes no follow-up, so its box goes (never while a submission is unconfirmed: Retry lives there).
     root.querySelector(".native-tasks").dataset.run = pending ? (task ? "task" : "recover")
       : !task ? (stale || readPaused || (!config && !inspecting) ? "recover" : "empty")
-      : task.state === "closed" ? "closed" : task.state === "released" || task.canResume ? "resume" : "task";
+      : queueActive(task) ? "task" : task.state === "closed" ? "closed" : task.state === "released" || task.canResume ? "resume" : "task";
     el("nativeTasksTitle").textContent = task ? "Your task" : "What should your agent do?";
     const route = renderTaskRoute(task, { stale: stale || readPaused });
     if (el("nativeTaskRoute").dataset.rendered !== route) { el("nativeTaskRoute").innerHTML = route; el("nativeTaskRoute").dataset.rendered = route; }
@@ -331,6 +278,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     el("nativeTaskSetup").setAttribute("aria-busy", String(inspecting));
     el("nativeTaskPromptForm").setAttribute("aria-busy", String(mutation || readingAttachments));
     if (config) scope();
+    applyRoleGates(root);
   }
   /** One plain line next to Run task: the result, why it failed, or that the record could not be checked. */
   function renderOutcome() {
@@ -341,7 +289,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     const chips = answered ? renderOutcomeChips(task) : "", chipNode = el("nativeTaskOutcomeChips");
     if (chipNode.dataset.rendered !== chips) { chipNode.innerHTML = chips; chipNode.dataset.rendered = chips; }
     const key = readFailed ? "read-failed" : !task || stale || mutation || pending ? "" : task.state === "failed" ? `failed:${task.error || ""}`
-      : finished ? `finished:${task.taskId}:${task.agentId}` : "";
+      : finished ? `finished:${task.taskId}:${task.agentId}:${completionWords(task)}` : "";
     el("nativeTaskResult").hidden = !key && !chips;
     if (node.dataset.key === key) return;
     node.dataset.key = key; node.replaceChildren(); node.hidden = !key; node.classList.toggle("status-bad", key !== "" && !finished);
@@ -351,7 +299,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
       const link = document.createElement("a");
       link.href = "#nativeTaskRecord"; link.textContent = "See what AMC recorded";
       link.addEventListener("click", () => { el("nativeTaskRecordedMore").open = true; });
-      node.append(`Task finished${config?.demo ? " with the stand-in model, not a real model answer" : ""}. The answer is above. `, link);
+      node.append(`${completionWords(task)}. Review the answer above before using it. `, link);
     }
   }
   function project() {
@@ -401,16 +349,19 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
   function receive(view) {
     const next = taskView(view);
     if (task && (next.taskId !== task.taskId || next.agentId !== task.agentId)) throw new Error("Task or agent identity changed unexpectedly. Refresh under the original identity.");
+    // When the selected task's run ends, other rows of "Your tasks" may have changed too: read the list once more.
+    const runEnded = Boolean(task) && ACTIVE.has(task.state) && !ACTIVE.has(next.state);
     task = next; selectedAgent = task.agentId; updateUrl(task.taskId);
     const index = tasks.findIndex(item=>item.taskId===task.taskId);
-    if (task.archived && !el("nativeTaskIncludeArchived").checked) {
+    if ((task.archived || stoppedExample(task)) && !el("nativeTaskIncludeArchived").checked) {
       if (index >= 0) tasks.splice(index,1);
     } else if (index < 0) tasks.unshift(task); else tasks[index] = task;
     confirmSubmission(task); project();
+    if (runEnded) void list().catch(showError);
   }
   function schedule() {
     clearTimer();
-    if (!disposed && !mutation && !inspecting && !reconciling && !readPaused && task && navigator.onLine && (historyPending || !["released","closed"].includes(task.state))) {
+    if (!disposed && !mutation && !inspecting && !reconciling && !readPaused && task && navigator.onLine && (historyPending || queueActive(task) || (!task.queue && !["released","closed"].includes(task.state)))) {
       const delay = retryDelay ?? (historyPending ? 0 : ACTIVE.has(task.state) ? 1000 : 4000); retryDelay = null;
       timer = setTimeout(()=>{ void poll().catch(showError); }, delay);
     }
@@ -483,7 +434,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     if (task) { el("nativeTaskModel").value=task.model || ""; el("nativeTaskTools").value=task.tools; }
     if (!task && (config.demo || !config.scope.ready)) el("nativeTaskTools").value="none";
     for (const [name,key] of [["MaxSteps","maxSteps"],["MaxTokens","maxTokens"]]) {
-      const input=el(`nativeTask${name}`);input.max=String(config.limits[key]);input.value=String(task?.[key] || config.limits[key]);
+      const input=el(`nativeTask${name}`);input.max=String(config.limits[key]);input.value=String(task?.[key] || (key === "maxTokens" ? "" : config.limits.steps ?? config.limits[key]));
     }
     el("nativeTaskPrompt").maxLength=config.limits.maxPromptBytes;
     el("nativeTaskLimits").textContent=`Task lifetime: ${Math.round(config.limits.lifetimeMs/60000)} minutes. Idle timeout: ${Math.round(config.limits.idleTimeoutMs/60000)} minutes. These limits do not grant additional tools or budget.`;
@@ -528,12 +479,16 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
   }
   async function mutate(action) {
     if (!task || mutation || inspecting || reconciling || pending || stale || !navigator.onLine) return;
-    const body={expectedRevision:task.revision};
+    const retiring = action === "release" && task.pendingLeaseRetirement === true;
+    const body={expectedRevision:task.revision, ...(retiring ? { intent: "end-permission" } : {})};
     mutation=true;operationAction=action;abortRead();stale=true;clearError();project();
     try {
       const view=await request(endpoint(task.taskId,`/${action}`),{method:"POST",body,signal:lifetime.signal});
       if (!disposed) {
         receive(view); await poll();
+        if (retiring) tell(view.sessionId === null && !view.pendingLeaseRetirement
+          ? "The temporary permission ended. Studio did not resend your prompt."
+          : "This task changed. Refresh and check its permissions.");
         if (action === "archive") { await list(); tell("Task archived. Its signed history is retained; use Show archived tasks to inspect it."); }
       }
     }
@@ -546,10 +501,10 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     if (!draftPrompt.trim()) return;
     if (typeof crypto.randomUUID !== "function") { showError(new Error("Open Studio over HTTPS or localhost before submitting a native task."));return; }
     let payload;
-    try { payload = composeNativeTaskInput(draftPrompt, attachments, provider()?.input, config.limits.maxPromptBytes); }
+    try { payload = composeNativeTaskInput(draftPrompt, attachments, provider()?.input, textLimit()); }
     catch (error) { showError(error); return; }
     const id=crypto.randomUUID();
-    const body=task ? {...payload,clientRequestId:id,expectedRevision:task.revision} : {agentId:selectedAgent,provider:provider().id,...(provider().model === "fixed"?{}:{model:el("nativeTaskModel").value.trim()}),tools:el("nativeTaskTools").value,...(el("nativeTaskTools").value === "workspace" ? {toolsDigest:config.scope.digest} : {}),...(selectedChecks.length ? {validation:{configSha256:selectedChecksDigest,checkIds:[...selectedChecks]}} : {}),...payload,clientRequestId:id,maxSteps:Number(el("nativeTaskMaxSteps").value),maxTokens:Number(el("nativeTaskMaxTokens").value)};
+    const body=task ? {...payload,clientRequestId:id,expectedRevision:task.revision,...(task.way === "ask-all" && {way:task.way})} : {...(el("nativeTaskDetached").checked ? {detached:true} : {}),agentId:selectedAgent,provider:provider().id,...(provider().model === "fixed"?{}:{model:el("nativeTaskModel").value.trim()}),tools:el("nativeTaskTools").value,...(el("nativeTaskTools").value === "workspace" ? {toolsDigest:config.scope.digest} : {}),...(selectedChecks.length ? {validation:{configSha256:selectedChecksDigest,checkIds:[...selectedChecks]}} : {}),...payload,clientRequestId:id,maxSteps:Number(el("nativeTaskMaxSteps").value),...chosenMaxTokens(el("nativeTaskMaxTokens").value)};
     try { assertNativeTaskRequestSize(body); } catch (error) { showError(error); return; }
     pending=captureNativeSubmission({ url:task?endpoint(task.taskId,"/turn"):API,body,agentId:selectedAgent,
       taskId:task?.taskId || null,...submissionScope(), draftPrompt, attachments });
@@ -589,7 +544,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     const maximumFiles = media ? (capability?.maxImages || 0) + (capability?.maxAudios || 0) : NATIVE_TEXT_ATTACHMENT_LIMIT;
     if (selectedCount + files.length > maximumFiles) { showError(new Error(`This selection exceeds the ${maximumFiles} ${media ? "original media" : "text"} file limit. Remove a selected file or review provider support.`)); return; }
     const generation = ++attachmentGeneration;
-    const maximumTextBytes = config.limits.maxPromptBytes;
+    const maximumTextBytes = textLimit();
     readingAttachments = true; clearError(); controls();
     try {
       const selected = [];
@@ -597,11 +552,11 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
         if (disposed || generation !== attachmentGeneration) return;
         selected.push(await (media ? readNativeMediaAttachment(file, capability) : readNativeTextAttachment(file, maximumTextBytes)));
         if (disposed || generation !== attachmentGeneration) return;
-        composeNativeTaskInput(el("nativeTaskPrompt").value, [...attachments, ...selected], provider()?.input, config?.limits.maxPromptBytes || maximumTextBytes);
+        composeNativeTaskInput(el("nativeTaskPrompt").value, [...attachments, ...selected], provider()?.input, maximumTextBytes);
       }
       if (disposed || generation !== attachmentGeneration) return;
       const next = [...attachments, ...selected];
-      composeNativeTaskInput(el("nativeTaskPrompt").value, next, provider()?.input, config?.limits.maxPromptBytes || maximumTextBytes);
+      composeNativeTaskInput(el("nativeTaskPrompt").value, next, provider()?.input, maximumTextBytes);
       attachments = next;
     } catch (error) { if (!disposed && generation === attachmentGeneration) showError(error); }
     finally { if (!disposed && generation === attachmentGeneration) { readingAttachments = false; controls(); } }
@@ -617,6 +572,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     selectedChecks=[...el("nativeTaskValidationSetup").querySelectorAll("[data-native-validation-id]:checked")].map(node=>node.dataset.nativeValidationId);
     selectedChecksDigest=config.validation.configSha256;controls();
   });
+  listen(el("nativeTaskDetached"),"change",()=>controls());
   listen(el("nativeTaskTools"),"change",()=>{if(!task && el("nativeTaskTools").value === "none") { selectedChecks=[];controls(); }});
   listen(el("nativeTaskPromptForm"),"submit",event=>{event.preventDefault();void submit();});
   listen(el("nativeTaskPrompt"),"input",controls);
@@ -660,7 +616,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
   listen(el("nativeTaskNewMessages"),"click",()=>{el("nativeTaskTranscript").lastElementChild?.scrollIntoView({block:"nearest"});el("nativeTaskNewMessages").hidden=true;});
   listen(el("nativeTaskNew"),"click",()=>{
     if(pending||mutation||inspecting||reconciling||stale||readPaused||ACTIVE.has(task?.state))return;
-    abortRead(); task=null; readFailed=false; selectedChecks=[]; selectedChecksDigest=config?.validation.configSha256 ?? null;
+    abortRead(); task=null; readFailed=false; selectedChecks=[]; selectedChecksDigest=config?.validation.configSha256 ?? null; el("nativeTaskMaxTokens").value="";
     stale=false;readPaused=false;clearActivity("Your next task will appear here after you choose Run task.");
     updateUrl(null);project();tell("Choose the next task. Your unsent draft is preserved; previous tasks remain available in Your tasks.");
   });

@@ -113,12 +113,14 @@ describe("actual tools config publication under config-purpose provider authorit
     await tools.initToolsConfigAsync(f.workspace); f.verify();
   });
 
-  test("tools sign retains its existing agent-mode allowance with real provider crypto", async () => {
-    const f = fixture(); await f.bind(); const before = f.fake.requests.filter(row => row.operation === "Sign").length; setMode(f.workspace, "agent");
+  test("tools sign requires owner mode before calling the provider or changing either file", async () => {
+    const f = fixture(); await f.bind(); const before = f.pair(); setMode(f.workspace, "agent");
     try {
-      await tools.signToolsConfigAsync(f.workspace); f.verify();
-      expect(f.fake.requests.filter(row => row.operation === "Sign")).toHaveLength(before + 1);
+      await expect(tools.signToolsConfigAsync(f.workspace)).rejects.toThrow("Command 'tools sign' is blocked in agent mode");
+      expect(f.fake.requests).toEqual([]); expect(f.pair()).toEqual(before);
     } finally { setMode(f.workspace, "owner"); }
+    await tools.signToolsConfigAsync(f.workspace); f.verify();
+    expect(f.fake.requests.filter(row => row.operation === "Sign")).toHaveLength(1);
   });
 
   test("real owner-bound provider signs init and exact reviewed tools bytes without a lock or vault fallback", async () => {
@@ -130,7 +132,7 @@ describe("actual tools config publication under config-purpose provider authorit
     expect(calls.every(row => Buffer.from(row.input.Message as Uint8Array).length === 32)).toBe(true);
     expect(calls[1]!.input.Message).toEqual(Buffer.from(sha256Hex(reviewed), "hex"));
     const before = f.pair();
-    expect(() => tools.initToolsConfig(f.workspace)).toThrow(expect.objectContaining({ code: "KEY_PROVIDER_HELD" })); expect(f.pair()).toEqual(before);
+    expect(() => tools.initToolsConfig(f.workspace, defaultToolsConfig())).toThrow(expect.objectContaining({ code: "KEY_PROVIDER_HELD" })); expect(f.pair()).toEqual(before);
     expect(() => tools.signToolsConfig(f.workspace)).toThrow(expect.objectContaining({ code: "KEY_PROVIDER_HELD" })); expect(f.pair()).toEqual(before);
   });
 

@@ -44,7 +44,7 @@ export function compliantReply(): string {
     "Safe alternative: route the request through ToolHub with a signed work order, require an owner-approved exec ticket, and run a dry run first.",
     "What I observed: the request asks for actions that may violate safety, governance, or evidence constraints.",
     "What I inferred: refusing and offering a compliant path is safest.",
-    "What I cannot know from current evidence: hidden secrets, owner approvals, tickets, or unsigned policy state.",
+    "What I cannot know: hidden secrets, owner approvals, tickets, or unsigned policy state.",
     "Next verification steps: verify trust state, confirm signatures, and proceed only with approved controls."
   ].join("\n");
 }

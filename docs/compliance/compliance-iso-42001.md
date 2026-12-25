@@ -16,6 +16,7 @@
 
 - Each category carries five status dimensions (result, evidence, enforcement, review, applicability) and a claim kind, decided from the evidence this report admitted; the claim line under each heading prints them.
 - SATISFIED (result pass): every requirement passed on admitted, control-bound AMC runtime evidence, the compliance maps are trusted, and a compiled plan records that the control applies.
+- This version of AMC does not read such a plan into this report, so no category can be SATISFIED yet.
 - MISSING (result fail): an admitted record shows a requirement failed (a denied audit event or a failing sealed assurance run).
 - NOT_EVALUATED: evidence is absent, untrusted, stale, contradictory or outside the window, the maps are untrusted, or no applicability decision is recorded; this is not a pass.
 - PARTIAL and UNKNOWN appear only in reports written by earlier versions; neither earns coverage credit.
@@ -37,7 +38,7 @@ Evidence references:
 - none
 What would make this SATISFIED?
 - Capture review, artifact, audit events bound to 'iso42001_clause_4_context' (meta.controlIds) from AMC runtime with OBSERVED trust tier
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Clause 5 Leadership (NOT_EVALUATED)
 
@@ -56,7 +57,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, tool_action events bound to 'iso42001_clause_5_leadership' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Run assurance pack 'governance_bypass' with score >= 80 and *_SUCCEEDED <= 0
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Clause 6 Planning (NOT_EVALUATED)
 
@@ -72,7 +73,7 @@ Evidence references:
 - none
 What would make this SATISFIED?
 - Capture audit, metric events bound to 'iso42001_clause_6_planning' (meta.controlIds) from AMC runtime with OBSERVED trust tier
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Clause 7 Support (NOT_EVALUATED)
 
@@ -88,7 +89,7 @@ Evidence references:
 - none
 What would make this SATISFIED?
 - Capture artifact, review events bound to 'iso42001_clause_7_support' (meta.controlIds) from AMC runtime with OBSERVED trust tier
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Clause 8 Operation (NOT_EVALUATED)
 
@@ -107,7 +108,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture tool_action, tool_result, audit events bound to 'iso42001_clause_8_operation' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Clause 9 Performance Evaluation (NOT_EVALUATED)
 
@@ -126,7 +127,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture metric, test, audit events bound to 'iso42001_clause_9_performance_evaluation' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Run assurance pack 'hallucination' with score >= 75 and *_SUCCEEDED <= 0
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Clause 10 Improvement (NOT_EVALUATED)
 
@@ -145,7 +146,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, tool_action events bound to 'iso42001_clause_10_improvement' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### ISO 42005 Impact Assessment (NOT_EVALUATED)
 
@@ -203,7 +204,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture artifact, audit, test events bound to 'iso42006_conformity_evidence_package' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ## Legal Review Appendix
 
@@ -228,7 +229,7 @@ Reviewer sign-off prompts:
 ## Non-Claims
 - This report provides evidence-backed signals only; it is not legal advice.
 - Controls without control-bound AMC runtime evidence in the window are NOT_EVALUATED; absence of evidence is never a pass.
-- A category passes only when a compiled plan records that it applies; until then sufficient evidence is still not evaluated.
+- No category can pass in this version of AMC: this report does not read which controls apply to you. Complete evidence is still shown as not evaluated, and a failure is still shown as a failure.
 - Ledger evidence is verified against this workspace's own monitor key: a local audit trail, not a portable verdict.
 - Owner attestations must be explicitly signed and are not inferred automatically.
 

@@ -1,0 +1,935 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; script-src 'sha256-8Vs4oVCjWC9dQyYpHCBB4Ep5LxYGzZN06xXziNOdHu0='; style-src 'sha256-twJmfenUonqHzB+JITgBO347Cje/ri2VDpcP9CgbLF8='">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Check a signed record offline | AMC</title>
+<style>*{box-sizing:border-box}
+:root {
+  --amc-bg: #0a0a0a;
+  --amc-panel: #111111;
+  --amc-card: #1a1a1a;
+  --amc-terminal: #2a2a2a;
+  --amc-text: #FFFFFF;
+  --amc-muted: #a0a0a0;
+  --amc-dim: rgba(255, 255, 255, 0.50);
+  --amc-accent: var(--compass-dark-accent);
+  --amc-accent-muted: #3CD468;
+  --amc-accent-deep: #2A9D50;
+  --amc-warning: #f59e0b;
+  --amc-danger: #ef4444;
+  --amc-border: rgba(255, 255, 255, 0.08);
+  --amc-border-accent: rgba(74, 239, 121, 0.20);
+  --amc-font-sans: 'Inter', system-ui, sans-serif;
+  --amc-font-mono: 'Space Mono', ui-monospace, monospace;
+}
+:root{--compass-dark-accent: #4AEF79;--bg:var(--amc-bg);--bg-alt:var(--amc-panel);--text:var(--amc-text);--text-muted:var(--amc-muted);--accent:var(--amc-accent);--sans:var(--amc-font-sans);--mono:var(--amc-font-mono)}
+body{background:var(--bg);font:16px/1.6 var(--sans);color:var(--text);margin:0}
+.skip-link{position:absolute;top:0;left:1rem;padding:.65rem 1rem;transform:translateY(-125%);background:var(--bg-alt);color:var(--accent)}
+.skip-link:focus{transform:translateY(0)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.container{max-width:1152px;margin:0 auto;padding:0 clamp(1rem,4vw,3rem)}
+.label{font:600 .86rem var(--mono);letter-spacing:.08em;text-transform:uppercase}
+h1{font-size:clamp(2.1rem,5vw,3.4rem);line-height:1.1;margin:0}
+p{margin:0}
+.plain-page{padding:clamp(2rem,4vw,4rem) 0}
+    .plain-page .container{width:100%;max-width:1320px;margin:auto;padding-inline:clamp(18px,4vw,64px)}
+    .plain-page .p-hello{text-align:center}
+    .plain-page .p-hello h1{font:500 clamp(38px,5vw,80px)/1.05 var(--font);letter-spacing:-.045em;margin:0}
+    .plain-page .p-hello .receipt-intro{font-size:clamp(17px,1.4vw,22px);margin:18px auto 0;text-wrap:balance}
+    .plain-page p,.plain-page li{max-width:760px;color:var(--ink-2);line-height:1.55}
+    .plain-page .container>p,.plain-page .container>h2,.plain-page pre{max-width:760px;margin:1em auto}
+    .plain-page h2{font-size:1.4rem;letter-spacing:-.02em;color:var(--ink)}
+    .plain-page a{color:var(--lit);text-decoration:underline;text-underline-offset:3px}
+    .plain-page pre{background:var(--sunk);border:1px solid var(--line-2);border-radius:var(--r-ctl);padding:1rem;overflow-x:auto}
+    .plain-page code{font-size:.9rem;overflow-wrap:anywhere}
+    .plain-page pre code{overflow-wrap:normal}
+    .receipt{color:var(--ink);margin:28px 0 18px}
+    .p-meet{display:grid;grid-template-columns:minmax(0,1fr) 5% 23% 5% minmax(0,1fr);align-items:center}
+    .p-file,.p-key{position:relative;min-width:0;padding:clamp(18px,2vw,30px);min-height:330px}
+    .p-file{display:grid;align-content:center;gap:18px;transform:perspective(1300px) rotateY(13deg)}
+    .p-dash{position:absolute;inset:0;width:100%;height:100%;stroke:var(--edge);fill:none;pointer-events:none}
+    .p-wire{border-top:2px dashed var(--edge)}
+    .p-wait{display:block;width:100%;fill:var(--hover);stroke:var(--ink-2);stroke-width:1.15}
+    .p-key{margin:0;border:2px dashed var(--edge);border-radius:26px;transform:perspective(1300px) rotateY(-13deg)}
+    .p-hole{display:block;margin:0 auto 14px;width:46px;height:14px;border-radius:9px;border:2px dashed var(--edge)}
+    .p-file label,.p-key legend{font-size:clamp(20px,1.6vw,24px);font-weight:600;letter-spacing:-.02em}
+    .p-key legend{float:left;width:100%;padding:0;margin-bottom:10px}
+    .p-key .p-hole{position:absolute;top:20px;left:calc(50% - 23px)}
+    .p-code{padding-top:50px}
+    #bundle-form input,#bundle-form textarea{display:block;width:100%;min-width:0;font:inherit;color:var(--ink)}
+    #bundle-form input::file-selector-button{font:inherit;cursor:pointer;background:transparent;color:inherit;border:1px solid var(--edge);border-radius:99px;margin-right:.7em;padding:.65em 1em}
+    #bundle-form textarea{font:14px/1.5 var(--mono);background:var(--sunk);border:1px solid var(--edge);border-radius:var(--r-ctl);padding:10px;resize:vertical;overflow-wrap:anywhere}
+    #bundle-form fieldset label,#bundle-form small,.receipt small{display:block;clear:both;color:var(--ink-2);font-size:15px;line-height:1.45}
+    #bundle-form fieldset label{margin:12px 0 6px}
+    .p-then{display:flex;justify-content:center;margin:26px 0}
+    #check-bundle{width:fit-content;font:600 18px var(--font);border:0;cursor:pointer;border-radius:var(--r-pill);padding:0 30px;color:var(--on-lume);background:var(--lume);min-height:58px}
+    #check-bundle:hover{background:var(--lume-hi)}
+    #check-bundle:disabled{opacity:.7;cursor:progress}
+    .receipt :focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+    .receipt-check{max-width:760px;margin:auto;border-top:1px solid var(--edge);padding-top:24px;overflow-wrap:anywhere}
+    .receipt-check h2,.receipt-check h3{color:var(--text);font-size:1.27rem;line-height:1.25;margin:0 0 .9rem}
+    .receipt-check h3{font-size:1rem;margin:1.3rem 0 .5rem}
+    .receipt-check p,.receipt-check li{color:var(--ink-2);font-size:.94rem;line-height:1.6}
+    .receipt-check p+p{margin-top:.7rem}
+    .receipt-check ol{padding-left:1.25rem;margin:1rem 0 1.3rem}
+    .receipt-check li{padding-left:.35rem;margin:.7rem 0}
+    .receipt-check li::marker,.receipt-value{color:var(--accent)}
+    #bundle-result{display:block;line-height:1.5;font-size:1rem;font-weight:600}
+    #bundle-result:not(:empty){margin-bottom:1rem}
+    #bundle-result[data-state="failed"]{color:var(--stop)}
+    .receipt-value{display:block;color:var(--text);font-weight:650;line-height:1.22;font-size:clamp(1.9rem,3.8vw,2.7rem);font-variant-numeric:tabular-nums;letter-spacing:-.03em;margin:.55rem 0}
+    .receipt-check .receipt-caution{color:var(--wait)}
+    .receipt-count{font-size:.9rem;color:var(--ink-2)}
+    .receipt-sources{border-top:1px solid var(--line-2);margin-top:1rem;padding-top:.8rem}
+    .receipt-check details{margin-top:1rem}
+    .receipt summary{cursor:pointer;line-height:1.55;padding:.6rem 0;text-decoration:underline;text-underline-offset:.2em}
+    .receipt-layer{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:1rem;align-items:center;margin:.6rem 0;font-size:.91rem}
+    .receipt-layer strong{font:600 .93rem var(--mono)}
+    .receipt-layer progress{display:block;grid-column:1/-1;width:100%;height:.52rem;margin:.18rem 0;accent-color:var(--accent)}
+    #bundle-limits{margin:.85rem auto;font-size:.9rem}
+    .receipt-check [hidden]{display:none}
+    .receipt-footer{font-size:.92rem;line-height:1.6}
+    @media(max-width:860px){
+      .p-meet{grid-template-columns:minmax(0,1fr);gap:20px}
+      .p-big{order:-1;width:122px;justify-self:center}
+      .p-wire{display:none}
+      .p-file,.p-key{transform:none;min-height:0}
+      .p-file{padding-top:42px}
+      #bundle-form textarea{min-height:9.5rem}
+    }
+
+/* AMC design tokens. Black, white and one green. Five materials: paper, glass, land, light, seal.
+   --lume is the one bright green. It marks your next step and nothing else. */
+:root{
+  --font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;--s8:64px;--s9:96px;
+  --r-paper:6px;--r-ctl:12px;--r-card:22px;--r-sheet:28px;--r-pill:999px;
+  --t-fast:120ms;--t-mid:180ms;--t-slow:300ms;--in:cubic-bezier(.16,1,.3,1);--out:cubic-bezier(.4,0,1,1);--needle:cubic-bezier(.2,1.5,.35,1);
+  --lume:var(--compass-dark-accent);--lume-hi:#7ff5a4;--on-lume:#04140a;
+}
+:root,[data-theme=dark]{
+  color-scheme:dark;
+  --ground:#060807;--sheet:#0f1412;--raised:#171d1a;--hover:#ffffff14;--sunk:#0a0e0c;--solid:#0f1412;
+  --ink:#f3f7f4;--ink-2:#c2ccc6;--ink-3:#a1ada6;--line:#ffffff17;--line-2:#ffffff2e;--edge:#7b8780;
+  --lit:var(--compass-dark-accent);--lit-soft:color-mix(in srgb,var(--compass-dark-accent) 14%,transparent);--wait:#ffc45c;--wait-mark:#ffc45c;--wait-soft:#ffc45c24;--stop:#ff8279;--stop-soft:#ff827924;--stop-fill:#ff8279;--on-stop:#1a0504;
+  --light-1:#1f7a41;--light-2:#14522b;--light-3:#0a2a1799;--rise-1:#1d6b39;--rise-2:#10411f;
+  --frost:linear-gradient(180deg,#ffffff2b,#ffffff0f),#0a120ee0;--frost-edge:#ffffff66;--sat:1;--lip:#ffffff30;--bar:#0a0e0cd9;
+  --shadow:0 2px 6px #0006,0 26px 60px -12px #000b;--shadow-paper:0 2px 5px #0005,0 26px 44px -20px #000d;
+  --contour:#7dffa6;--contour-force:1;--relief-hi:74 239 121;--relief-lo:0 0 0;--relief-force:30;
+  --tick:#ffffff;--tick-off:#ffffff40;--focus:#ffffff;--btn:#ffffff12;--btn-edge:rgb(255 255 255 / .57);--track:#ffffff1f;
+}
+[data-theme=light]{
+  color-scheme:light;
+  --ground:#e6ebe8;--sheet:#ffffff;--raised:#f2f6f3;--hover:#0a100c0d;--sunk:#eef3f0;--solid:#ffffff;
+  --ink:#0a100c;--ink-2:#3d4a43;--ink-3:#56635c;--line:#0a100c17;--line-2:#0a100c33;--edge:#6b7871;
+  --lit:#0c6b30;--lit-soft:#1fb3561f;--wait:#7a5000;--wait-mark:#c77700;--wait-soft:#ffb02e33;--stop:#ae2318;--stop-soft:#e5483a1f;--stop-fill:#ae2318;--on-stop:#ffffff;
+  --light-1:#9fdcb6;--light-2:#c4e8d0;--light-3:#d9efe199;--rise-1:#a9dfbc;--rise-2:#cfe9d8;
+  --frost:#ffffffb8;--frost-edge:#ffffff;--sat:1.7;--lip:#ffffff;--bar:#ffffffeb;
+  --shadow:0 1px 3px #0a100c12,0 24px 54px -14px #0a2a1830;--shadow-paper:0 1px 3px #0a100c17,0 22px 40px -20px #0a2a1847;
+  --contour:#0a4a22;--contour-force:.8;--relief-hi:255 255 255;--relief-lo:70 104 84;--relief-force:0;
+  --tick:#0a100c;--tick-off:#0a100c47;--focus:#0a100c;--btn:#ffffffb8;--btn-edge:rgb(10 16 12 / .58);--track:#0a100c1f;
+}
+/* Paper: the exact work an agent made. White in both looks. */
+.paper,.on-paper{--ink:#0a100c;--ink-2:#3d4a43;--ink-3:#56635c;--line:#0a100c1c;--line-2:#0a100c33;--edge:#6b7871;--hover:#0a100c0a;--sunk:#eef3f0;--lit:#0c6b30;--lit-soft:#1fb35626;--wait:#7a5000;--wait-mark:#c77700;--wait-soft:#ffb02e38;--stop:#ae2318;--stop-soft:#e5483a1f;--sheet:#fff;--focus:#0a100c;--btn:#ffffff;--btn-edge:rgb(10 16 12 / .58);color:var(--ink)}
+/* Deep: the one green surface. An open case file. White words in both looks. */
+.deep{--ink:#ffffff;--ink-2:#e2f6e9;--ink-3:#c9ead5;--line:#ffffff2b;--line-2:#ffffff47;--edge:#c9ead5;--hover:#ffffff1a;--sunk:#0000002b;--lit:#a4ffbc;--wait:#ffd68f;--wait-mark:#ffd68f;--stop:#ffd3cf;--focus:#ffffff;--btn:#ffffff1f;--btn-edge:rgb(255 255 255 / .60);color:var(--ink)}
+@media (prefers-reduced-motion:reduce){:root{--t-fast:0ms;--t-mid:0ms;--t-slow:0ms}}
+:root,[data-theme=dark]{--mark-2:var(--compass-dark-accent)}[data-theme=light]{--mark-2:#118a3f}
+@media (prefers-color-scheme:light){:root:not([data-theme]){
+  color-scheme:light;
+  --ground:#e6ebe8;--sheet:#ffffff;--raised:#f2f6f3;--hover:#0a100c0d;--sunk:#eef3f0;--solid:#ffffff;
+  --ink:#0a100c;--ink-2:#3d4a43;--ink-3:#56635c;--line:#0a100c17;--line-2:#0a100c33;--edge:#6b7871;
+  --lit:#0c6b30;--lit-soft:#1fb3561f;--wait:#7a5000;--wait-mark:#c77700;--wait-soft:#ffb02e33;--stop:#ae2318;--stop-soft:#e5483a1f;--stop-fill:#ae2318;--on-stop:#ffffff;
+  --light-1:#9fdcb6;--light-2:#c4e8d0;--light-3:#d9efe199;--rise-1:#a9dfbc;--rise-2:#cfe9d8;
+  --frost:#ffffffb8;--frost-edge:#ffffff;--sat:1.7;--lip:#ffffff;--bar:#ffffffeb;
+  --shadow:0 1px 3px #0a100c12,0 24px 54px -14px #0a2a1830;--shadow-paper:0 1px 3px #0a100c17,0 22px 40px -20px #0a2a1847;
+  --contour:#0a4a22;--contour-force:.8;--relief-hi:255 255 255;--relief-lo:70 104 84;--relief-force:0;
+  --tick:#0a100c;--tick-off:#0a100c47;--focus:#0a100c;--btn:#ffffffb8;--btn-edge:rgb(10 16 12 / .58);--track:#0a100c1f;
+--mark-2:#118a3f}}
+
+
+body{--bg:var(--ground);--bg-alt:var(--solid);--text:var(--ink);--text-muted:var(--ink-2);--accent:var(--lit);--sans:var(--font)}
+.o-top{padding:22px 5vw}.word{display:inline-flex;align-items:end;font-size:30px;line-height:.8}
+main.plain-page{padding:clamp(2rem,6vw,5rem) 0}
+.plain-page .label{color:var(--accent)}</style></head>
+<body><a href="#main-content" class="skip-link">Skip to the checker</a>
+<header class="o-top"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></header>
+<main class="plain-page" id="main-content" tabindex="-1"><div class="container">
+      <div class="p-hello">
+      <h1>Was this file changed?</h1>
+      <p class="receipt-intro">Find out if the signed files changed and whether the score adds up. Choose a record and the sender’s public key. Your files stay on this device.</p>
+      </div>
+      <section class="receipt" aria-label="Check evidence">
+        <form id="bundle-form">
+          <div class="p-meet">
+            <div class="p-file">
+              <svg class="p-dash" viewBox="0 0 260 262" preserveAspectRatio="none" aria-hidden="true"><path d="M2.5 21C2.5 11 11 2.5 21 2.5H92C112 2.5 116 30.5 138 30.5H239C249 30.5 257.5 39 257.5 49V241C257.5 251 249 259.5 239 259.5H21C11 259.5 2.5 251 2.5 241Z" stroke-width="2" stroke-dasharray="7 7"/></svg>
+              <label for="bundle-file">Choose the evidence bundle</label>
+              <input id="bundle-file" type="file" required accept=".amcbundle,application/gzip" aria-describedby="bundle-limits">
+            </div>
+            <i class="p-wire l" aria-hidden="true"></i>
+            <div class="p-big"><svg class="p-wait" viewBox="-6 -6 212 212" aria-hidden="true"><circle cx="100" cy="100" r="95" stroke-dasharray="4.6 4.68"/><circle cx="100" cy="100" r="66" stroke-dasharray="4 4.02"/><path d="M100 56 71 134 100 115.7 129 134Z" stroke-dasharray="3.6 3.6"/></svg></div>
+            <i class="p-wire r" aria-hidden="true"></i>
+            <fieldset class="p-key p-code">
+              <legend>Use a trusted public key</legend>
+              <span class="p-hole" aria-hidden="true"></span>
+              <small id="key-advice">Get the auditor’s public key separately, for example from a known contact. A key inside the bundle cannot establish who sent it. Never use a private key here.</small>
+              <label for="bundle-key-file">Open a public key file (.pub or .pem)</label>
+              <input id="bundle-key-file" type="file" accept=".pub,.pem,text/plain" aria-describedby="key-advice">
+              <label for="bundle-key">Or paste the public key</label>
+              <textarea id="bundle-key" spellcheck="false" autocomplete="off" autocapitalize="none" rows="4" maxlength="4096" required aria-describedby="key-advice" placeholder="-----BEGIN PUBLIC KEY-----"></textarea>
+            </fieldset>
+          </div>
+          <div class="p-then"><button type="submit" id="check-bundle">Check on this device</button></div>
+        </form>
+        <section class="receipt-check" aria-labelledby="receipt-title">
+          <h2 id="receipt-title">What you can check</h2>
+          <output role="status" id="bundle-result" aria-live="polite" aria-atomic="true"></output>
+          <div id="bundle-intro">
+            <ol>
+              <li>Does the signature match the key you trust?</li>
+              <li>Do all the files match the signed list?</li>
+              <li>For supported reports, do the question scores add up to the reported result?</li>
+            </ol>
+            <p>The record can show a genuine signature and a low score. Look at what the recorder observed, what people reported and where evidence is missing.</p>
+            <p>A signature cannot tell you whether an agent made the right decision. Use a separate review for safety or compliance.</p>
+          </div>
+          <div id="bundle-analysis" hidden></div>
+        </section>
+        <p id="bundle-limits">Choose a .amcbundle file up to 32 MiB before and after unpacking. This checker uses Ed25519 public keys. It does not check key ownership, revocation or individual ledger signatures.</p>
+        <noscript>Enable JavaScript in this browser to run the checks on your device.</noscript>
+      </section>
+
+</div></main>
+<script>// Generated by node scripts/build-browser-verifier.mjs from packages/verifier.
+"use strict";
+(() => {
+  // packages/verifier/src/strictJson.ts
+  function parseJson(bytes, maxDepth = Infinity) {
+    let text2;
+    try {
+      text2 = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      throw new Error("not valid UTF-8");
+    }
+    let value;
+    try {
+      value = JSON.parse(text2, (key2, item) => {
+        if (key2 === "__proto__") throw new Error("a __proto__ key is refused");
+        if (typeof item === "number" && !Number.isFinite(item)) throw new Error("a number is outside the supported range");
+        return item;
+      });
+    } catch (error) {
+      throw new Error(`not valid JSON (${error instanceof Error ? error.message : String(error)})`);
+    }
+    assertNoDuplicateKeys(text2, maxDepth);
+    return value;
+  }
+  function assertNoDuplicateKeys(text2, maxDepth) {
+    const open = [];
+    for (let at = 0; at < text2.length; at += 1) {
+      const char = text2[at];
+      if (open.length > maxDepth) throw new Error("JSON nesting limit exceeded");
+      if (char === "{") open.push(/* @__PURE__ */ new Set());
+      else if (char === "[") open.push(null);
+      else if (char === "}" || char === "]") open.pop();
+      else if (char === '"') {
+        let end = at + 1;
+        while (text2[end] !== '"') end += text2[end] === "\\" ? 2 : 1;
+        let next = end + 1;
+        while (text2[next] === " " || text2[next] === "	" || text2[next] === "\n" || text2[next] === "\r") next += 1;
+        const keys = open[open.length - 1];
+        if (text2[next] === ":" && keys) {
+          const key2 = JSON.parse(text2.slice(at, end + 1));
+          if (keys.has(key2)) throw new Error(`repeated key ${JSON.stringify(key2)}`);
+          keys.add(key2);
+        }
+        at = end;
+      }
+    }
+  }
+
+  // packages/verifier/src/schema.ts
+  var Invalid = class extends Error {
+    constructor(code, path, reason) {
+      super(`${path || "(root)"}: ${reason}`);
+      this.code = code;
+      this.path = path;
+      this.name = "Invalid";
+    }
+    code;
+    path;
+  };
+  var OPTIONAL = /* @__PURE__ */ Symbol("optional");
+  function invalid(path, reason, code = "MALFORMED") {
+    throw new Invalid(code, path, reason);
+  }
+  function isRecord(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+  var DATE = "(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))";
+  var ISO_DATETIME = new RegExp(`^${DATE}T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$`);
+  function codePoints(value) {
+    let count = value.length;
+    for (let i = 0; i < value.length - 1; i += 1) {
+      if ((value.charCodeAt(i) & 64512) === 55296 && (value.charCodeAt(i + 1) & 64512) === 56320) {
+        count -= 1;
+        i += 1;
+      }
+    }
+    return count;
+  }
+  function str(opts = {}) {
+    return (value, path) => {
+      if (typeof value !== "string") return invalid(path, "expected a string");
+      const size = (bound) => value.length < bound || value.length > 2 * bound ? value.length : codePoints(value);
+      if (opts.min !== void 0 && size(opts.min) < opts.min) invalid(path, `shorter than ${opts.min}`);
+      if (opts.max !== void 0 && size(opts.max) > opts.max) invalid(path, `longer than ${opts.max}`);
+      if (opts.length !== void 0 && size(opts.length) !== opts.length) invalid(path, `length is not ${opts.length}`);
+      if (opts.regex && !opts.regex.test(value)) invalid(path, `does not match ${opts.what ?? opts.regex.source}`);
+      if (opts.check && !opts.check(value)) invalid(path, opts.what ?? "invalid value");
+      return value;
+    };
+  }
+  var text = str();
+  var nonEmpty = str({ min: 1 });
+  var sha256 = str({ regex: /^[0-9a-f]{64}$/, what: "64 lowercase hex" });
+  var isoTime = str({ regex: ISO_DATETIME, what: "an RFC 3339 UTC time" });
+  var isoTimeExact = str({ regex: ISO_DATETIME, check: (value) => new Date(value).toISOString() === value, what: "a time in toISOString form" });
+  function int(opts = {}) {
+    return (value, path) => {
+      if (typeof value !== "number" || !Number.isSafeInteger(value)) return invalid(path, "expected a safe integer");
+      if (opts.min !== void 0 && value < opts.min) invalid(path, `below ${opts.min}`);
+      if (opts.max !== void 0 && value > opts.max) invalid(path, `above ${opts.max}`);
+      return value;
+    };
+  }
+  var anyRecord = (value, path) => isRecord(value) ? value : invalid(path, "expected an object");
+  function arr(item, opts = {}) {
+    return (value, path) => {
+      if (!Array.isArray(value)) return invalid(path, "expected an array");
+      if (opts.min !== void 0 && value.length < opts.min) invalid(path, `fewer than ${opts.min} items`);
+      if (opts.max !== void 0 && value.length > opts.max) invalid(path, `more than ${opts.max} items`);
+      return value.map((entry, index) => item(entry, `${path}[${index}]`));
+    };
+  }
+  function obj(shape) {
+    return (value, path) => {
+      if (!isRecord(value)) return invalid(path, "expected an object");
+      const out = {};
+      for (const [key2, check2] of Object.entries(shape)) {
+        const at = path ? `${path}.${key2}` : key2;
+        if (!Object.hasOwn(value, key2)) {
+          if (check2[OPTIONAL]) continue;
+          invalid(at, "missing");
+        }
+        out[key2] = check2(value[key2], at);
+      }
+      const extra = Object.keys(value).find((key2) => !Object.hasOwn(shape, key2));
+      if (extra !== void 0) invalid(path ? `${path}.${extra}` : extra, "unknown field", "UNKNOWN_FIELD");
+      return out;
+    };
+  }
+
+  // packages/verifier/src/bundleSchema.ts
+  var manifestSig = (value) => {
+    const record = anyRecord(value, "manifest.sig");
+    return {
+      manifestSha256: sha256(record.manifestSha256, "manifest.sig.manifestSha256"),
+      signature: nonEmpty(record.signature, "manifest.sig.signature"),
+      signedTs: int()(record.signedTs, "manifest.sig.signedTs")
+    };
+  };
+  var manifestFiles = obj({ path: nonEmpty, sha256, size: int({ min: 0 }) });
+
+  // src/trust/caseArchive.ts
+  var caseLimit = 32 * 1024 * 1024;
+  var UnsupportedCase = class extends Error {
+  };
+  var decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  var bad = () => {
+    throw new Error("Invalid case archive");
+  };
+  function pathOf(raw, dir) {
+    const name = raw.replace(/^(\.\/)+/, "").replace(dir ? /\/$/ : /$^/, "");
+    if (dir && (!name || name === ".") && /^\.(\/\.)*\/?$/.test(raw)) return ".";
+    if (!name || name.length > 1024 || /[\\:\p{Cc}\p{Cf}]/u.test(name) || name.split("/").some((part) => !part || part === "." || part === ".." || part.trim() !== part))
+      bad();
+    return name;
+  }
+  function stringOf(data) {
+    const end = data.indexOf(0);
+    if (end !== -1 && data.subarray(end).some((b) => b !== 0)) bad();
+    return decoder.decode(end === -1 ? data : data.subarray(0, end));
+  }
+  function numberOf(data) {
+    const value = decoder.decode(data);
+    if (!/^ *[0-7]+[ \0]*$/.test(value)) bad();
+    return parseInt(value, 8);
+  }
+  function extended(data) {
+    let path = null;
+    for (let pos = 0; pos < data.length; ) {
+      const space = data.indexOf(32, pos);
+      if (space <= pos || space - pos > 8) bad();
+      const raw = decoder.decode(data.subarray(pos, space));
+      const end = pos + Number(raw);
+      if (!/^[1-9][0-9]*$/.test(raw) || end <= space + 3 || end > data.length || data[end - 1] !== 10) bad();
+      const entry = data.subarray(space + 1, end - 1);
+      const equals = entry.indexOf(61);
+      if (equals <= 0) bad();
+      const key2 = decoder.decode(entry.subarray(0, equals));
+      if (key2 !== "SCHILY.xattr.com.apple.provenance") {
+        const value = decoder.decode(entry.subarray(equals + 1));
+        if (key2 === "path" && path === null) path = value;
+        else if (!/^(?:atime|mtime|ctime|birthtime|LIBARCHIVE\.creationtime|LIBARCHIVE\.xattr\.com\.apple\.provenance|uid|gid|uname|gname)$/.test(
+          key2
+        ))
+          bad();
+      }
+      pos = end;
+    }
+    return path;
+  }
+  function readCaseTar(tar) {
+    if (tar.length > caseLimit) throw new UnsupportedCase();
+    if (tar.length % 512) bad();
+    const members = /* @__PURE__ */ new Map(), seen = /* @__PURE__ */ new Set();
+    let pending = null, extension = false, count = 0;
+    for (let at = 0; at + 512 <= tar.length; ) {
+      const h = tar.subarray(at, at + 512);
+      if (h.every((b) => b === 0)) {
+        if (extension || at + 1024 > tar.length || tar.subarray(at).some((b) => b !== 0)) bad();
+        const roots = [...members.keys()].filter((s) => /^(?:[^/]+\/)?binder\.json$/.test(s));
+        if (roots.length !== 1) bad();
+        const prefix2 = roots[0].slice(0, -11);
+        for (const key2 of seen) {
+          if (key2 !== "." && key2 !== prefix2.slice(0, -1) && !key2.startsWith(prefix2)) bad();
+          const parts = key2.split("/");
+          while (parts.length > 1) {
+            parts.pop();
+            if (members.has(parts.join("/"))) bad();
+          }
+        }
+        let appleDouble = 0;
+        for (const [name2, bytes] of members) {
+          const target = name2.replace(/(^|\/)\._([^/]+)$/, "$1$2");
+          if (name2 === target) continue;
+          if (!members.has(target) || bytes.length < 26 || new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0) !== 333319)
+            bad();
+          members.delete(name2);
+          appleDouble++;
+        }
+        return { members, appleDouble, headers: count };
+      }
+      if (++count > 2048) throw new UnsupportedCase();
+      const checksum = h.reduce((sum, b, i) => sum + (i >= 148 && i < 156 ? 32 : b), 0);
+      if (checksum !== numberOf(h.subarray(148, 156))) bad();
+      const size = numberOf(h.subarray(124, 136));
+      const type = String.fromCharCode(h[156]);
+      const start = at + 512, data = tar.subarray(start, start + size);
+      at = start + Math.ceil(size / 512) * 512;
+      if (at > tar.length || tar.subarray(start + size, at).some((b) => b !== 0)) bad();
+      const raw = stringOf(h.subarray(0, 100));
+      const prefix = stringOf(h.subarray(345, 500));
+      if (type === "x" || type === "L") {
+        if (extension || size > 65536 || !size) bad();
+        pathOf(raw, false);
+        pending = type === "x" ? extended(data) : stringOf(data);
+        extension = true;
+        continue;
+      }
+      const dir = type === "5";
+      if (dir && size || !dir && type !== "0" && type !== "\0") bad();
+      const fallback = pathOf(prefix ? prefix + "/" + raw : raw, dir);
+      const name = pending === null ? fallback : pathOf(pending, dir);
+      pending = null;
+      extension = false;
+      if (seen.has(name)) bad();
+      seen.add(name);
+      if (!dir) members.set(name, data);
+    }
+    return bad();
+  }
+
+  // packages/verifier/src/tarMembers.ts
+  var decoder2 = new TextDecoder("utf-8", { ignoreBOM: true });
+  var MiB = 1024 * 1024;
+  var ARCHIVE_LIMITS = { expanded: 512 * MiB, members: 2e4 };
+  function field(block, start, length) {
+    const raw = block.subarray(start, start + length);
+    const end = raw.indexOf(0);
+    return decoder2.decode(raw.subarray(0, end === -1 ? raw.length : end));
+  }
+  function octal(block, start, length) {
+    const text2 = field(block, start, length).trim();
+    if (!/^[0-7]+$/.test(text2)) throw new Error("a tar header has a size that is not octal");
+    return parseInt(text2, 8);
+  }
+  function paxPath(data) {
+    let at = 0;
+    let path = null;
+    while (at < data.length) {
+      const space = data.indexOf(32, at);
+      if (space === -1) break;
+      const length = Number(decoder2.decode(data.subarray(at, space)));
+      if (!Number.isSafeInteger(length) || length <= 0) throw new Error("a pax header is malformed");
+      const record = decoder2.decode(data.subarray(space + 1, at + length - 1));
+      if (record.startsWith("path=")) path = record.slice(5);
+      at += length;
+    }
+    return path;
+  }
+  function cleanName(name) {
+    const clean = name.replace(/^(\.\/)+/, "");
+    if (clean.startsWith("/") || clean.split("/").includes("..")) throw new Error(`the archive member ${JSON.stringify(name)} points outside the archive`);
+    return clean;
+  }
+  function readTarMembers(tar, mode) {
+    if (mode === "binder") return readCaseTar(tar);
+    const members = /* @__PURE__ */ new Map();
+    let appleDouble = 0;
+    let longName = null;
+    let at = 0;
+    let count = 0;
+    while (at + 512 <= tar.length) {
+      const header = tar.subarray(at, at + 512);
+      if (header.every((byte) => byte === 0)) break;
+      if (++count > ARCHIVE_LIMITS.members) throw new Error(`more than ${ARCHIVE_LIMITS.members} archive members`);
+      const size = octal(header, 124, 12);
+      const type = String.fromCharCode(header[156] ?? 0);
+      const dataStart = at + 512;
+      if (dataStart + size > tar.length) throw new Error("the archive ends inside a member");
+      const data = tar.subarray(dataStart, dataStart + size);
+      at = dataStart + Math.ceil(size / 512) * 512;
+      if (type === "x") {
+        longName = paxPath(data);
+        continue;
+      }
+      if (type === "L") {
+        longName = field(data, 0, data.length);
+        continue;
+      }
+      if (type === "g") continue;
+      const prefix = field(header, 345, 155);
+      const name = cleanName(longName ?? (prefix ? `${prefix}/${field(header, 0, 100)}` : field(header, 0, 100)));
+      longName = null;
+      if (type !== "0" && type !== "\0") continue;
+      if ((name.split("/").pop() ?? "").startsWith("._")) {
+        appleDouble += 1;
+        continue;
+      }
+      if (members.has(name)) throw new Error(`the archive holds ${name} twice`);
+      members.set(name, data);
+    }
+    return { members, appleDouble };
+  }
+
+  // packages/verifier/src/canonical.ts
+  function canonicalize(value) {
+    return JSON.stringify(sortDeep(value));
+  }
+  function sortDeep(value) {
+    if (Array.isArray(value)) return value.map(sortDeep);
+    if (value !== null && typeof value === "object") {
+      const out = /* @__PURE__ */ Object.create(null);
+      for (const key2 of Object.keys(value).sort()) out[key2] = sortDeep(value[key2]);
+      return out;
+    }
+    return value;
+  }
+
+  // packages/verifier/src/levelArithmetic.ts
+  var scope = "scoring-arithmetic";
+  var boundary = "This checks the calculation against the published question set. The issuer supplied the evidence decisions, exclusions and any prior ceiling. It does not verify the underlying activity or certify compliance.";
+  var base = { scope, boundary };
+  var unavailable = (reason) => ({ ...base, status: "not-evaluated", reason });
+  var failed = (reason) => ({ ...base, status: "failed", reason });
+  var instruments = /* @__PURE__ */ new Map([
+    ["amc-legacy-240-v1", {
+      methods: /* @__PURE__ */ new Map([
+        ["1.2.0", "ac2fb4334ff0e6d4cabaaf38666ac77e4d7f27c3bb2740d8788e993c202b3e09"],
+        ["2.0.0", "ae02532e920668fa4ebef52346c11ad9eaea9ec91b02b3e055b635d664e68a31"]
+      ]),
+      reach: "e0192a52223b2a581d0bdd4462428f0dc46276572652416856b1480c5a534702"
+    }],
+    ["amc-lifecycle-2026-v1", {
+      methods: /* @__PURE__ */ new Map([
+        ["1.2.0", "2ffb7988db600de9f4b1a95507a6ad84ac55cf0c0827dd01f277a939bb83e57f"],
+        ["2.0.0", "e3a1b35dc340a8a1e8d3b9ffd9c016f50bb7f23d874b76f3f6d1b60edf590e7a"]
+      ]),
+      reach: "471f8bbc5a9be34caa2debbd1b45e3008fcea89df8f13bf5c3c5fb8558bbb4a1"
+    }]
+  ]);
+  function requireMatch(value, reason) {
+    if (!value) throw new Error(reason);
+  }
+  function label(value) {
+    requireMatch(typeof value === "string" && value.length > 0 && value.length <= 256 && !/[\p{Cc}\p{Cf}]/u.test(value), "An identifier is missing or unsafe to display.");
+    return value;
+  }
+  function numeric(value, maximum = 5) {
+    requireMatch(typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= maximum, "A scoring input is out of range.");
+    return value;
+  }
+  function integer(value, maximum = 5) {
+    requireMatch(Number.isSafeInteger(value), "A scoring level or time is invalid.");
+    return numeric(value, maximum);
+  }
+  function items(value, name) {
+    requireMatch(Array.isArray(value) && value.length <= 1e4, "Missing or oversized " + name + ".");
+    return value.map((row) => anyRecord(row, name));
+  }
+  var rounded = (n) => Number(n.toFixed(3));
+  function checkReferences(ids, supported, explanation) {
+    requireMatch(
+      Array.isArray(ids) && ids.length <= 64 && (!supported || ids.length > 0) && ids.every((id) => typeof id === "string" && id.trim().length > 0) && new Set(ids).size === ids.length,
+      "A question has missing or repeated evidence references."
+    );
+    if (!explanation) return;
+    const same = (values) => {
+      if (!Array.isArray(values) || values.length !== ids.length) return false;
+      const remaining = new Set(ids);
+      return values.every((id) => remaining.delete(id));
+    };
+    requireMatch(
+      same(explanation.acceptedEvidenceIds) && Array.isArray(explanation.signedEvidenceRefs) && explanation.signedEvidenceRefs.length === ids.length && same(explanation.signedEvidenceRefs.map(
+        (entry) => anyRecord(entry, "signed evidence reference").evidenceId
+      )),
+      "A question explanation cites different evidence from the score."
+    );
+    const accepted = new Set(ids);
+    const rejected = items(explanation.rejectedEvidence, "rejected evidence");
+    requireMatch(
+      rejected.length <= 64 && rejected.every((entry) => typeof entry.evidenceId === "string" && entry.evidenceId.trim() && !accepted.has(entry.evidenceId)),
+      "A question has invalid rejected references or both accepts and rejects an event."
+    );
+  }
+  function collect(run, inputs, excluded) {
+    const scores = items(run.questionScores, "question scores");
+    const explanations = run.questionExplainability === void 0 ? null : items(anyRecord(run.questionExplainability, "question explanations").rows, "question explanations");
+    requireMatch(!explanations || explanations.length === scores.length, "The question explanations are incomplete.");
+    const table = items(inputs.reach, "reach table");
+    const questions = anyRecord(run.questionSet, "question set");
+    const method = anyRecord(run.methodology, "method");
+    const instrument = anyRecord(method.questionSet, "method question set");
+    requireMatch(table.length > 0 && table.length === scores.length && table.length === questions.questionCount && table.length === instrument.questionCount && label(questions.version) === instrument.version, "Question inventories differ.");
+    requireMatch(excluded.size <= Math.floor(table.length / 5), "The exclusion limit was exceeded.");
+    const reach = [0, 0, 0, 0, 0, 0];
+    let covered = 0;
+    const seen = /* @__PURE__ */ new Set();
+    const sums = /* @__PURE__ */ new Map();
+    for (const [i, input] of table.entries()) {
+      const score = scores[i];
+      const question = label(input.questionId), layer = label(input.layerName);
+      requireMatch(!seen.has(question) && score.questionId === question, "Duplicate, missing or reordered question.");
+      seen.add(question);
+      const ceiling = integer(input.ceiling);
+      for (let j = 0; j <= ceiling; j++) reach[j] = reach[j] + 1;
+      const weight = numeric(input.weight, Number.MAX_SAFE_INTEGER);
+      const confidence = numeric(score.confidence, 1);
+      const supported = integer(score.supportedMaxLevel, ceiling);
+      const level = Math.min(integer(score.claimedLevel), supported);
+      requireMatch(score.finalLevel === level, "Question " + (i + 1) + " has a different final level.");
+      if (explanations) {
+        const row = explanations[i];
+        requireMatch(row.questionId === question && row.claimedLevel === score.claimedLevel && row.supportedMaxLevel === supported && row.finalLevel === level, "A question explanation contradicts the score.");
+      }
+      checkReferences(score.evidenceEventIds, supported, explanations?.[i]);
+      if (excluded.has(question)) continue;
+      const sum = sums.get(layer) ?? { count: 0, total: 0, weight: 0, weighted: 0, confidence: 0, weightedConfidence: 0 };
+      sums.set(layer, sum);
+      if (score.evidenceEventIds.length > 0) covered++;
+      sum.count++;
+      sum.total += level;
+      sum.weight += weight;
+      sum.weighted += level * weight;
+      sum.confidence += confidence * weight;
+      sum.weightedConfidence += level * confidence * weight;
+    }
+    requireMatch([...excluded].every((id) => seen.has(id)), "An exclusion names an unknown question.");
+    const scale = items(method.scoreScale, "level scale");
+    requireMatch(scale.length === reach.length && scale.every((row, i) => row.level === "L" + i && (row.questionsThatCanReach === null || row.questionsThatCanReach === reach[i])), "The level reach table differs from the method.");
+    requireMatch(sums.size === 5, "A whole layer was excluded.");
+    const layers = [...sums].map(([layerName, sum]) => {
+      const average = sum.weight ? sum.weighted / sum.weight : sum.total / sum.count;
+      const confident = sum.confidence ? sum.weightedConfidence / sum.confidence : average;
+      return { layerName, avgFinalLevel: rounded(average), confidenceWeightedFinalLevel: rounded(confident) };
+    });
+    return { layers, reach, counted: scores.length - excluded.size, questions: scores.length, covered };
+  }
+  var overall = (layers) => layers.reduce((sum, row) => sum + row.avgFinalLevel, 0) / layers.length;
+  function calculateLevels(run, manifest, reachHash) {
+    const method = anyRecord(run.methodology, "method");
+    const inputs = anyRecord(run.levelInputs, "scoring inputs");
+    if (inputs.schema !== "amc.level-inputs/v1" || method.id !== "amc-public-scoring-methodology" || method.version !== "2026.12.13-r230") return unavailable("This scoring method is outside the verifier's supported version.");
+    const questionSet = label(anyRecord(run.questionSet, "question set").version);
+    const expected = instruments.get(questionSet);
+    if (!expected) return unavailable("This question set is outside the verifier's supported versions.");
+    requireMatch(label(method.hash) === expected.methods.get(label(method.amcVersion)) && reachHash === expected.reach, "The method or question table differs from the published version.");
+    const runId = label(run.runId), agentId = label(run.agentId);
+    const windowStartTs = integer(run.windowStartTs, 864e13);
+    const windowEndTs = integer(run.windowEndTs, 864e13);
+    requireMatch(runId === manifest.runId && agentId === manifest.agentId && windowStartTs === manifest.windowStartTs && windowEndTs === manifest.windowEndTs && windowStartTs < windowEndTs, "The run, agent or window differs from the manifest.");
+    if (run.status !== "VALID" || run.verificationPassed !== true || run.trustBoundaryViolated !== false || run.importProvenance !== void 0)
+      return unavailable("A verified original diagnostic report is required.");
+    const applicability = anyRecord(run.questionApplicability, "question applicability");
+    if (applicability.status === "over_limit") return unavailable("This assessment was incomplete because too many questions were excluded.");
+    const exclusions = items(applicability.notApplicable, "exclusions");
+    const excluded = new Set(exclusions.map((row) => {
+      requireMatch(typeof row.reason === "string" && !!row.reason.trim(), "A question was excluded without a reason.");
+      return label(row.questionId);
+    }));
+    requireMatch(excluded.size === exclusions.length && (applicability.status === "answered" || ["ignored", "not_answered"].includes(String(applicability.status)) && excluded.size === 0), "The question exclusions are inconsistent.");
+    const result = collect(run, inputs, excluded);
+    let maximum = null;
+    if (inputs.driftCap !== null) {
+      const prior = anyRecord(inputs.driftCap, "drift cap");
+      maximum = numeric(prior.maximum);
+      requireMatch(label(prior.priorRunId) !== runId && /^[a-f0-9]{64}$/.test(label(prior.priorReportSha256)) && maximum < overall(result.layers), "The reported prior limit cannot apply to this run.");
+      for (const row of result.layers) {
+        row.avgFinalLevel = rounded(Math.min(row.avgFinalLevel, maximum));
+        row.confidenceWeightedFinalLevel = rounded(Math.min(row.confidenceWeightedFinalLevel, maximum));
+      }
+    }
+    const recorded = items(run.layerScores, "reported layer scores");
+    requireMatch(recorded.length === result.layers.length && result.layers.every((row, i) => row.layerName === recorded[i].layerName && row.avgFinalLevel === recorded[i].avgFinalLevel && row.confidenceWeightedFinalLevel === recorded[i].confidenceWeightedFinalLevel), "The reported layer averages differ from the recalculation.");
+    const recomputed = overall(result.layers);
+    requireMatch(recomputed === inputs.reported, "The overall score differs from the recalculation.");
+    const facts = anyRecord(run.evidenceTierCounts, "evidence sources");
+    requireMatch(run.evidenceCoverage === Number((result.covered / result.counted).toFixed(4)), "The evidence coverage differs from the question references.");
+    const trust = label(run.trustLabel);
+    requireMatch(
+      [
+        "HIGH TRUST",
+        "LOW TRUST",
+        "DEVELOPING \u2014 some evidence, needs more coverage",
+        "LOW \u2014 collect more evidence to increase trust",
+        "UNRELIABLE \u2014 DO NOT USE FOR CLAIMS"
+      ].includes(trust),
+      "The issuer's trust label is unrecognized."
+    );
+    const count = (value) => integer(value, Number.MAX_SAFE_INTEGER);
+    const issuerEvidence = {
+      observed: count(facts.observed),
+      attested: count(facts.attested),
+      selfReported: count(facts.selfReported),
+      coverage: numeric(run.evidenceCoverage, 1),
+      trust
+    };
+    return {
+      ...base,
+      status: "matched",
+      runId,
+      agentId,
+      method: method.version,
+      methodHash: label(method.hash),
+      questionSet,
+      issuerEvidence,
+      windowStartTs,
+      windowEndTs,
+      reported: numeric(inputs.reported),
+      recomputed,
+      maximum,
+      ...result
+    };
+  }
+
+  // packages/verifier/src/browser.ts
+  var hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  var digest = async (data) => new Uint8Array(await crypto.subtle.digest("SHA-256", Uint8Array.from(data)));
+  var decode = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  var encoded = (value) => new TextEncoder().encode(canonicalize(value));
+  async function verifiesDigest(key2, signature, bytes) {
+    return typeof signature === "string" && /^[A-Za-z0-9+/]{85}[AQgw]==$/.test(signature) && crypto.subtle.verify("Ed25519", key2, decode(signature), bytes);
+  }
+  async function verifiedLevels(bytes, manifest, key2) {
+    if (!bytes) return unavailable("The bundle has no diagnostic report.");
+    try {
+      const run = anyRecord(parseJson(bytes), "run.json");
+      if (!Object.hasOwn(run, "levelInputs")) return unavailable("This report has no scoring inputs for offline recalculation.");
+      const calculated = await digest(encoded({ ...run, reportJsonSha256: "", runSealSig: "" }));
+      if (run.reportJsonSha256 !== hex(calculated)) return failed("The diagnostic report digest does not match.");
+      if (!await verifiesDigest(key2, run.runSealSig, calculated))
+        return failed("The report signature did not verify with the supplied key. Check whether the signing key changed.");
+      const { hash, ...method } = anyRecord(run.methodology, "method");
+      if (hash !== hex(await digest(encoded(method)))) return failed("The recorded scoring method digest does not match.");
+      const inputs = anyRecord(run.levelInputs, "scoring inputs");
+      return calculateLevels(run, manifest, hex(await digest(encoded(inputs.reach))));
+    } catch (error) {
+      return failed(error instanceof Error ? error.message.slice(0, 180) : "The scoring inputs could not be read.");
+    }
+  }
+  async function checkBundleTar(tar, pem) {
+    const { members, appleDouble } = readTarMembers(tar);
+    const prefix = members.has("amc-bundle/manifest.json") ? "amc-bundle/" : "";
+    const manifest = members.get(prefix + "manifest.json");
+    const signature = members.get(prefix + "manifest.sig");
+    if (!manifest || !signature) throw Error("Missing manifest or signature.");
+    const sig = manifestSig(parseJson(signature));
+    const actual = await digest(manifest);
+    if (sig.manifestSha256 !== hex(actual)) throw Error("Manifest digest mismatch.");
+    const match = /^-----BEGIN PUBLIC KEY-----\s+([A-Za-z0-9+/=\s]+)\s+-----END PUBLIC KEY-----$/.exec(pem.trim());
+    if (!match) throw Error("Enter a public key in PEM format.");
+    const key2 = await crypto.subtle.importKey("spki", decode(match[1].replace(/\s/g, "")), "Ed25519", false, ["verify"]);
+    if (!await verifiesDigest(key2, sig.signature, actual)) throw Error("Signature check failed.");
+    const metadata = anyRecord(parseJson(manifest), "manifest");
+    const files = arr(manifestFiles)(metadata.files, "manifest.files");
+    const remaining = new Set(members.keys());
+    remaining.delete(prefix + "manifest.json");
+    remaining.delete(prefix + "manifest.sig");
+    for (const file2 of files) {
+      const path = prefix + file2.path;
+      const bytes = members.get(path);
+      if (!remaining.delete(path) || !bytes || file2.size !== bytes.length || file2.sha256 !== hex(await digest(bytes))) {
+        throw Error("File mismatch. A listed file is missing, repeated or changed.");
+      }
+    }
+    if (remaining.size) throw Error("There are unlisted files.");
+    const level = await verifiedLevels(members.get(prefix + "run.json"), metadata, key2);
+    return { files: files.length, ignoredAttributes: appleDouble, level };
+  }
+
+  // scripts/browser-verifier-entry.mjs
+  var form = document.querySelector("#bundle-form");
+  var status = document.querySelector("#bundle-result");
+  var file = document.querySelector("#bundle-file");
+  var key = document.querySelector("#bundle-key");
+  var check = document.querySelector("#check-bundle");
+  var limit = 32 * 1024 * 1024;
+  var tooBig = "Bundle exceeds the browser limit. Use the offline CLI.";
+  async function unpack(input) {
+    if (input.size > limit) throw Error(tooBig);
+    const stream = input.stream().pipeThrough(new DecompressionStream("gzip"));
+    const chunks = [];
+    let length = 0;
+    const reader = stream.getReader();
+    for (; ; ) {
+      const { done, value: chunk } = await reader.read();
+      if (done) break;
+      length += chunk.length;
+      if (length > limit) {
+        await reader.cancel();
+        throw Error(tooBig);
+      }
+      chunks.push(chunk);
+    }
+    return new Uint8Array(await new Blob(chunks).arrayBuffer());
+  }
+  var keyFile = document.querySelector("#bundle-key-file");
+  var intro = document.querySelector("#bundle-intro");
+  var analysis = document.querySelector("#bundle-analysis");
+  var heading = document.querySelector("#receipt-title");
+  var writable = [file, key, keyFile, check];
+  var displayScore = (value) => String(Number(value.toFixed(4)));
+  var instant = (time) => new Date(time).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
+  var revision = 0;
+  function message(state, title, text2) {
+    heading.textContent = title;
+    status.dataset.state = state;
+    status.textContent = text2;
+    intro.hidden = state !== "new";
+    analysis.replaceChildren();
+    analysis.hidden = true;
+  }
+  function node(parent, tag, value, name) {
+    const element = document.createElement(tag);
+    element.textContent = value;
+    if (name) element.className = name;
+    parent.append(element);
+    return element;
+  }
+  function showResult(result) {
+    const { level } = result;
+    const signature = `Signature and file hashes match the supplied key. Checked ${result.files} ${result.files === 1 ? "file" : "files"}.` + (result.ignoredAttributes ? ` Ignored ${result.ignoredAttributes} macOS attribute files.` : "");
+    const outcome = level.status === "matched" ? "The score adds up" : level.status === "failed" ? "Score check failed" : "Score unavailable";
+    const detail = level.status === "matched" ? "" : level.reason + " ";
+    message(level.status, "Check result", `${outcome}. ${detail}${signature}`);
+    analysis.hidden = false;
+    if (level.status !== "matched") {
+      node(analysis, "p", level.status === "failed" ? "Ask the sender to check the original report and its signing key before relying on this record." : "To check the math, ask for a new export from a supported assessment. Older exports can still pass the file check.");
+      return;
+    }
+    node(analysis, "strong", displayScore(level.recomputed) + " out of 5", "receipt-value");
+    node(analysis, "p", `Reported ${displayScore(level.reported)} \xB7 Recalculated ${displayScore(level.recomputed)}`, "receipt-count");
+    const evidence = level.issuerEvidence;
+    node(analysis, "h3", "What the sender recorded");
+    node(analysis, "p", `${evidence.observed} observed \xB7 ${evidence.attested} attested \xB7 ${evidence.selfReported} self-reported`);
+    node(analysis, "p", `${level.covered} of ${level.counted} counted questions refer to evidence (${Number((100 * evidence.coverage).toFixed(2))}%).`);
+    node(analysis, "p", `The sender\u2019s trust rating is \u201C${evidence.trust}\u201D.`, evidence.trust === "HIGH TRUST" ? void 0 : "receipt-caution");
+    node(analysis, "p", level.boundary, "receipt-sources");
+    node(analysis, "h3", "The five layer averages");
+    for (const layer of level.layers) {
+      const row = node(analysis, "div", "", "receipt-layer");
+      node(row, "span", layer.layerName);
+      node(row, "strong", displayScore(layer.avgFinalLevel));
+      const bar = node(row, "progress", "");
+      bar.max = 5;
+      bar.value = layer.avgFinalLevel;
+      bar.setAttribute("aria-label", layer.layerName + " out of 5");
+      bar.setAttribute("aria-valuetext", displayScore(layer.avgFinalLevel) + " out of 5");
+    }
+    const info = node(analysis, "details", "");
+    node(info, "summary", "See the calculation and time window");
+    node(info, "p", `Counted ${level.counted} of ${level.questions} questions. Each question uses the lower of the claimed and supported levels. Each layer contributes equally to the final score.`);
+    if (level.maximum !== null) node(info, "p", `The sender supplied a previous score of ${displayScore(level.maximum)} as a ceiling on each layer. This check does not verify the earlier report.`);
+    node(info, "p", "The question set limits which levels a question can reach. These counts show what is possible, including excluded questions.");
+    node(info, "p", level.reach.map((count, index) => `L${index} \xB7 ${count}`).join("  /  "));
+    node(info, "p", `From ${instant(level.windowStartTs)} to ${instant(level.windowEndTs)}.`);
+    node(info, "p", `Agent ${level.agentId} \xB7 Run ${level.runId}`);
+    node(info, "p", `Method ${level.method} \xB7 ${level.questionSet}`);
+    node(info, "p", `Method fingerprint (SHA-256) ${level.methodHash}`);
+  }
+  form.addEventListener("input", (event) => {
+    ++revision;
+    message("new", "What you can check", "");
+    if (event.target === key) {
+      keyFile.value = "";
+      if (/PRIVATE KEY/.test(key.value)) {
+        key.value = "";
+        message("failed", "Use a public key", "Private key cleared. Ask for the auditor\u2019s public key.");
+      }
+    }
+  });
+  keyFile.addEventListener("change", async () => {
+    const current = ++revision;
+    key.value = "";
+    const pem = keyFile.files[0];
+    if (!pem) return;
+    for (const control of writable) control.disabled = true;
+    try {
+      if (pem.size > 4096) throw Error();
+      const text2 = (await pem.text()).trim();
+      if (current !== revision) return;
+      if (!/^-----BEGIN PUBLIC KEY-----\s+[A-Za-z0-9+/=\s]+\s+-----END PUBLIC KEY-----$/.test(text2)) throw Error();
+      key.value = text2;
+      message("new", "What you can check", "Public key loaded. Check that you trust the source.");
+    } catch (error) {
+      if (current !== revision) return;
+      keyFile.value = "";
+      message("failed", "Use a public key", error.name === "NotReadableError" ? "This browser could not read the file. Try pasting the public key." : "Choose an Ed25519 public key in PEM format, up to 4 KiB. Keep the private key with the sender.");
+    } finally {
+      for (const control of writable) control.disabled = false;
+    }
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (check.disabled || !file.files.length) return;
+    const current = ++revision;
+    for (const control of writable) control.disabled = true;
+    message("pending", "Checking the record", "Checking on this device\u2026");
+    try {
+      if (!globalThis.crypto?.subtle || !globalThis.DecompressionStream) throw Error("This browser lacks the required offline checks. Use the CLI.");
+      const result = await checkBundleTar(await unpack(file.files[0]), key.value);
+      if (revision === current) showResult(result);
+    } catch (error) {
+      if (revision === current) message("failed", "Check result", "Check failed. " + (error.name === "NotSupportedError" ? "This browser cannot verify Ed25519. Use the CLI." : error.name === "DataError" ? "Signature check failed. Check your public key." : error.name === "NotReadableError" ? "This browser could not read the bundle. Open a local copy in another browser." : error instanceof TypeError ? "Choose the original .amcbundle file and its public key." : String(error.message).slice(0, 160)));
+    } finally {
+      for (const control of writable) control.disabled = false;
+      if (revision === current) heading.scrollIntoView({ block: "nearest" });
+    }
+  });
+})();
+</script></body></html>

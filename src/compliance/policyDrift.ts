@@ -1,3 +1,4 @@
+import { markdownTableText } from "../utils/markdownTableText.js";
 import {
   isAuditEvidenceSha256 as isSha256,
   auditTimestampPresent as timestampPresent,
@@ -416,7 +417,7 @@ export function renderPolicyDriftImpactAuditExport(receipt: PolicyDriftImpactRec
       row.rolloutId || "MISSING",
       `Evidence chain ${row.evidenceChainHash}`,
     ];
-    lines.push(`| ${values.map((value) => value.replace(/\|/g, "\\|")).join(" | ")} |`);
+    lines.push(`| ${values.map(markdownTableText).join(" | ")} |`);
   }
   return finalizeAuditEvidenceExport(lines, receipt);
 }

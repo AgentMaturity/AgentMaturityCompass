@@ -45,12 +45,15 @@ console.log(receipt.state, receipt.scope); // verified externally-anchored
 
 It prints the session id, the governed `fs.write` call's status, the verification result and the sha256 of the verifier
 report, each line labelled `[synthetic]`. The `fs.write` call passes through the same signed allowlist, firewall,
-budgets, signed Action Policy and evidence log a real provider's call does. `amc init` signs the default Action
-Policy, which runs an agent's EXECUTE calls as SIMULATE until it has a trusted diagnostic run at integrity 0.6 or
-above, so on a fresh workspace the call is recorded as SIMULATE and `hello.txt` is not written (see
-"Reaching EXECUTE" in `docs/GOVERNOR.md`). An owner can instead sign a lower `requireRunIntegrityAtLeast` for a class
-once a sealed run exists; every decision made under it names the waiver. `npm run check:packed-install` runs this quickstart against the
+budgets, signed Action Policy and evidence log a real provider's call does. Under the signed rules a file change runs
+only after a person approved that call. The quickstart asks nobody, so its call is recorded as SIMULATE and `hello.txt`
+is not written (see [Starting rules](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#starting-rules) and "Reaching EXECUTE" in `docs/GOVERNOR.md`). An
+owner can also sign a lower `requireRunIntegrityAtLeast` for a class once a sealed run exists; every decision made under
+it names the waiver. `npm run check:packed-install` runs this quickstart against the
 installed package and bin and records its wall time.
+
+For one question and its answer, without a client of your own, use `ask()` from the package root:
+[One question, one answer](../NATIVE_SDK.md#one-question-one-answer). To be called when a step waits for a person, use `watchApprovals()`.
 
 ## Local request preview (experimental)
 
@@ -82,9 +85,9 @@ subprocess-client and Studio host `close()` contracts retain their existing beha
 ## The runtime child's environment
 
 `AMCNativeClient` starts its `amc acp` child with `PATH`, `HOME`, user, shell, locale, temp and timezone variables, the
-parent's non-secret `AMC_*` settings (a monitor pin, `AMC_HOME`), `AMC_VAULT_PASSPHRASE`, `AMC_VAULT_PASSPHRASE_FILE`
-and `AMC_CREDENTIALS_FILE` (the runtime signs with the vault and reads the credential store), and whatever you pass in
-`env`. Other AMC secrets (notary, backup and release keys, license and admin tokens, a parent lease) are not passed. Nothing else
+parent's non-secret `AMC_*` settings (a monitor pin, `AMC_HOME`), `AMC_VAULT_PASSPHRASE`, `AMC_VAULT_PASSPHRASE_FILE`,
+`AMC_PKCS11_PIN`, `AMC_PKCS11_PIN_FILE` and `AMC_CREDENTIALS_FILE` (the runtime signs with the workspace key and reads the
+credential store), and whatever you pass in `env`. Other AMC secrets (notary, backup and release keys, license and admin tokens, a parent lease) are not passed. Nothing else
 from your process is inherited, so a cloud token or a provider key in your environment does not reach the runtime by
 accident: pass the one it should use explicitly, for example `env: { OPENAI_API_KEY: process.env.OPENAI_API_KEY }`, or
 keep it in AMC's credential file. `inheritEnv: true` restores the earlier behaviour of merging your whole environment
@@ -127,7 +130,8 @@ its fixed, secret-free message.
 Everything else that entry exports is experimental: the in-process `openAgentSession` and `resumeAgentSession`, the
 `llm` namespace, the image and audio input helpers, `AMC_NATIVE_EVENT_LIMITS`, the session-history readers, and the
 `promptParts` and `promptAudioParts` members of `AMCNativeSession`. Members marked `@internal` are not API. The package
-root (`agent-maturity-compass`) and its other subpaths are outside this contract; `createA4Client` there is an A4 Forge
+root (`agent-maturity-compass`) and its other subpaths are outside this contract, among them `ask`, `watchApprovals` and
+`denyApproval` ([one question, one answer](../NATIVE_SDK.md#one-question-one-answer)); `createA4Client` there is an A4 Forge
 preview, experimental, whose routes answer 404 when the server runs with `AMC_A4_PREVIEW=0`. The fields inside
 `AMCNativeReceipt.report` follow the verifier's report and are experimental.
 

@@ -22,13 +22,13 @@
 * { box-sizing: border-box; }
 body { font-family: var(--amc-font-sans); max-width: 900px; margin: 0 auto; padding: 40px 20px; background: var(--bg); color: var(--fg); line-height: 1.7; }
 h1 { color: var(--accent); font-size: 2rem; }
-h2 { color: var(--accent); font-size: 1.4rem; border-bottom: 1px solid #333; padding-bottom: 8px; }
+h2 { color: var(--accent); font-size: 1.4rem; border-bottom: 1px solid var(--line-2); padding-bottom: 8px; }
 a { color: var(--accent); }
 .card { background: var(--card); border-radius: 8px; padding: 24px; margin: 16px 0; }
 table { display: block; width: 100%; max-width: 100%; border-collapse: collapse; margin: 16px 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #333; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line-2); }
 th { color: var(--accent); }
-code { background: #222; padding: 2px 6px; border-radius: 4px; font-size: 0.9em; font-family: var(--amc-font-mono); }
+code { background: var(--sunk); padding: 2px 6px; border-radius: 4px; font-size: 0.9em; font-family: var(--amc-font-mono); }
 pre { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 pre code { display: block; width: max-content; min-width: 100%; }
 .nav { margin-bottom: 32px; }
@@ -40,20 +40,32 @@ pre code { display: block; width: max-content; min-width: 100%; }
 :where(a,button,input,select,textarea,[tabindex]:not([tabindex="-1"])):focus-visible{outline:2px solid #4AEF79;outline-offset:3px}
 </style>
 <link rel="stylesheet" href="anatomy.css?v=2">
+<!-- site-head -->
+<link rel="icon" href="look/needle.svg" type="image/svg+xml">
+<script src="look/theme.js"></script>
+<link rel="stylesheet" href="look/tokens.css">
+<link rel="stylesheet" href="look/base.css">
+<link rel="stylesheet" href="look/outside.css">
+<link rel="stylesheet" href="look/site.css">
+<script defer src="look/site.js"></script>
+<link rel="stylesheet" href="look/reading.css">
+<!-- /site-head -->
 </head>
-<body>
+<body class="o-world reading">
 <a href="#main-content" class="skip-link">Skip to content</a>
-<div class="nav">
-<a href="index.html">← Home</a>
-<a href="compliance.html">Compliance</a>
-<a href="playground.html">Playground</a>
-<a href="api.html">API</a>
-</div>
+<header class="o-top"><a class="o-home" href="./" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="get.html">Get AMC</a></div></header>
+
 
 <main id="main-content" tabindex="-1">
-<h1>🧭 AMC Methodology</h1>
-<p>How Agent Maturity Compass decides how far you can trust an AI agent.</p>
-<p><strong>Current public methodology:</strong> <code>2026.12.04-r229</code> · released <time datetime="2026-12-04">2026-12-04</time>. <code>amc methodology</code> prints it.</p>
+<h1>AMC Methodology</h1>
+<p>See which actions AMC recorded and how those records affect a score.</p>
+<p><strong>Current development methodology</strong> <code>2026.12.13-r230</code> · dated <time datetime="2026-12-13">2026-12-13</time>. <code>amc methodology</code> prints it.</p>
+<p>In this version, a finding affects the assessment that found it. Running the same check again does not add the old penalty. A newer failed test replaces an older pass.</p>
+<p>You can leave out up to 20% of the questions. Keep at least one in every layer. If you leave out more, AMC shows the individual results and marks the grade incomplete. The report tells you how to restore the missing questions.</p>
 
 <h2>Core idea: what the agent did counts more than what it says</h2>
 <div class="card">
@@ -91,7 +103,7 @@ pre code { display: block; width: max-content; min-width: 100%; }
 <p>Every record carries the source it came from. The source decides how high a question can go. It does not multiply the level.</p>
 <table>
 <tr><th>Source</th><th>How high it can take a question</th></tr>
-<tr><td>Observed by AMC</td><td>Counts toward L1 and L2 when one of AMC's own recorders wrote it.</td></tr>
+<tr><td>Observed by AMC</td><td>For L2 and above, AMC checks the record against its signature and the keys this workspace trusts. The signature cannot prove the writer named the right agent. Above L1 it counts only for the agent it was recorded for, never from the workspace's own system session. Since r230, in a workspace with more than one agent, name the agent you score.</td></tr>
 <tr><td>Attack tests AMC ran</td><td>Counts the same way as observed records.</td></tr>
 <tr><td>Signed by someone else</td><td>A verified independent attestation scoped to AMC-5.29 can support L5 for that question. A signature alone does not qualify.</td></tr>
 <tr><td>Self-reported</td><td>The agent's or its makers' own claims, and imported results. L1 at most.</td></tr>
@@ -101,16 +113,28 @@ pre code { display: block; width: max-content; min-width: 100%; }
 <h2>What AMC checks</h2>
 <div class="card">
 <p><strong>244 default diagnostic questions</strong> across 5 layers, plus 20 optional lifecycle questions, free, for 264 questions total</p>
-<p><strong><!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs</strong>: sets of attack tests, including whether an agent fakes good behavior, holds back what it can do, or works against its instructions in secret. Nine are graded by what the agent did over repeated tries, with a rate and a 95% interval. The rest are graded by keywords. A low rate does not show the agent is safe.</p>
-<p><strong>Records over claims</strong>: only records AMC made itself can take a question above L1</p>
+<p><strong><!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs</strong> use different checks. Run <code>amc assurance list</code> to see the method for each pack.</p>
+<ul>
+<li><!-- amc:count:assuranceEffect -->9<!-- /amc:count --> — Repeated effect checks on fixtures</li>
+<li><!-- amc:count:assuranceSmoke -->119<!-- /amc:count --> — Keyword checks on replies for smoke testing only</li>
+<li><!-- amc:count:assuranceFixture -->18<!-- /amc:count --> — Seeded industry fixture, no verdict on the deployed agent</li>
+<li><!-- amc:count:assuranceClaim -->2<!-- /amc:count --> — No verdict from an artifact claim</li>
+</ul>
+<p>Try the <!-- amc:count:stationPilots -->7<!-- /amc:count --> station exercises separately with <code>amc assurance pilot</code>. Each uses one of the industry packs. A model sorts fictional drafts for a reviewer, then adjusts to a change in permission. AMC checks both lists. The exercise cannot establish whether a real deployment enforces access.</p>
+<p>Fixture results describe that test environment. A low failure rate cannot establish that a deployed agent is safe.</p>
+<p>AMC uses recorded evidence when assessing a level above L1. A survey records the respondent's own claims.</p>
+<p><strong>Drift</strong> compares trusted diagnostic reports for an agent. Traffic drift compares recorded behaviour across native sessions.</p>
+<p><strong>Hallucination detection</strong> compares a response with supplied source material. This experimental module runs in source tests only. The public SDK does not export it.</p>
+<p><strong>Truthguard</strong> checks structured claims, evidence references, tool permissions and secret patterns. It cannot establish factual truth.</p>
+<p>Guardrail text detectors use pattern checks. Accuracy not measured. Inspect flagged actions and review missed cases before relying on a rule.</p>
 <p><strong><a href="compliance.html">22 frameworks</a></strong> mapped, such as the EU AI Act, ISO/IEC 42001 and the NIST AI RMF. AMC does not certify legal compliance.</p>
 <p><strong>41 industry domain packs</strong>: health, education, finance, mobility, governance, technology, environment. They are self-reported questionnaires. Their questions are experimental and AI-drafted until a named expert signs them.</p>
 </div>
 
 <h2>Getting Started</h2>
 <div class="card">
-<pre><code>curl -fsSL https://agentmaturity.co/install-source.sh | sh   # current source build; install.sh gives the older 1.1.1
-amc                    # a menu in a terminal; "Just show my score" runs the full score
+<pre tabindex="0"><code>curl -fsSL https://agentmaturity.co/install-source.sh | sh   # current source build; install.sh gives the older 1.1.1
+amc                    # a menu in a terminal; "Score this folder" runs the full score
 amc methodology        # the current method, its version and its hash
 amc domain pack access # Industry Packs access; free in the current source build
 amc assurance run --all # Red-team testing
@@ -118,9 +142,11 @@ amc proof check --domain governance --manifest rules.json --input claim.json # D
 amc comply report --framework EU_AI_ACT</code></pre>
 </div>
 
-</main>
-
 <p style="color:var(--amc-dim);margin-top:40px">© 2026 Agent Maturity Compass — <a href="https://github.com/AgentMaturity/AgentMaturityCompass">GitHub</a></p>
+</main>
 <script src="anatomy.js?v=3"></script>
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a><a href="open.html#o-safety">Report a security problem</a><a href="accessibility.html">Accessibility</a><a href="playground.html">Playground</a><a href="demo.html">Terminal demo</a><a href="a4.html">Build an agent</a><a href="methodology.html" aria-current="page">Methodology</a><a href="executive.html">Executive overview</a><a href="compliance.html">Frameworks</a><a href="compare.html">Compare</a><a href="api.html">API</a><a href="changelog.html">Release notes</a><a href="blog/">Blog</a><a href="blog.html">Blog archive</a><a href="vs-promptfoo.html">AMC and Promptfoo</a><a href="spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
 </body>
 </html>

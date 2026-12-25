@@ -69,7 +69,7 @@ export function shownOncePassphraseLines(passphrase: string): string[] {
 
 /** A masked prompt that re-asks until `validate` returns true. */
 export type SecretPrompt = (message: string, validate: (value: string) => true | string) => Promise<string>;
-const maskedPrompt: SecretPrompt = async (message, validate) =>
+export const maskedPrompt: SecretPrompt = async (message, validate) =>
   (await inquirer.prompt<{ value: string }>([{ type: "password", name: "value", message, mask: "*", validate }])).value;
 
 /**

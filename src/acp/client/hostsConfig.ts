@@ -12,18 +12,19 @@ import { isAbsolute, join } from "node:path";
 import { tmpdir } from "node:os";
 import YAML from "yaml";
 import { z } from "zod";
-import { captureRawConfigPairForAsync, verifyRawConfigSignature } from "../../config/configSignaturePair.js";
+import { captureRawConfigPairForAsync, verifyRawConfigSignature, type ConfigSignaturePairOptions } from "../../config/configSignaturePair.js";
+import { networkNames, proxyHasPassword } from "../../net/companyNetwork.js";
 import { mcpExecutablePinSchema, reviewMcpExecutable, McpExecutableRefused, type McpExecutablePin } from "../../mcp/mcpExecutablePin.js";
 import { assertOwnerMode } from "../../mode/mode.js";
 import { admitFolderContent, FOLDER_NOT_TRUSTED_WORDS } from "../../security/workspaceTrust.js";
 import { ACTION_CLASSES } from "../../governor/actionCatalog.js";
 import type { ActionClass } from "../../types.js";
 import { sha256Hex } from "../../utils/hash.js";
-import { commandEnv, PROVIDER_KEY_ENV_NAMES } from "../../utils/providerKeys.js";
+import { commandEnv, isAiKeyName } from "../../utils/providerKeys.js";
 import { openAuditLog } from "./auditLog.js";
 
 const plainText = (max: number) => z.string().min(1).max(max).refine(value => !/[\u0000-\u001f\u007f]/.test(value), "control characters are not allowed");
-const forbiddenEnv = (name: string): boolean => /^AMC_/i.test(name) || (PROVIDER_KEY_ENV_NAMES as readonly string[]).includes(name);
+const forbiddenEnv = (name: string): boolean => /^AMC_/i.test(name) || isAiKeyName(name);
 
 const delegateSchema = z.strictObject({
   id: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/),
@@ -73,13 +74,13 @@ export type LoadedHosts =
   | { readonly ok: true; readonly config: HostsConfig; readonly digest: string; readonly path: string }
   | { readonly ok: false; readonly reason: string; readonly path: string };
 
-function hostsConfigPath(workspace: string): string {
+export function hostsConfigPath(workspace: string): string {
   return join(workspace, ".amc", "hosts.yaml");
 }
 
 const signatureFileSchema = z.object({ digestSha256: z.string().length(64), signature: z.string().min(1) }).passthrough();
 
-function parseHosts(bytes: Buffer): HostsConfig {
+export function parseHosts(bytes: Buffer): HostsConfig {
   return hostsSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown);
 }
 
@@ -109,9 +110,16 @@ export function loadVerifiedHosts(workspace: string): LoadedHosts {
   catch (error) { return refuse(`.amc/hosts.yaml is not valid: ${error instanceof z.ZodError ? error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`).join("; ") : String(error)}`); }
 }
 
-/** The program's environment: the shells' allow-list plus the signed extras. Never AMC secrets or provider keys. */
+const namesProxy = (delegate: HostsDelegate): boolean => Object.keys(delegate.env).some(name => /^(?:https?|all)_proxy$/i.test(name));
+/** A helper has a way out of its own, so it gets the proxy too, but never a password in it: its output goes back to an AI. */
+export function helperNetworkRefusal(delegate: HostsDelegate): string | null {
+  return !proxyHasPassword(process.env) || namesProxy(delegate) ? null
+    : "Your proxy wants a password, and AMC does not hand it to another program. An owner can name a proxy for this helper in .amc/hosts.yaml.";
+}
+
+/** The program's environment: the shells' allow-list, the names of the network and the signed extras. Never AMC secrets or provider keys. */
 function delegateEnv(delegate: HostsDelegate): Record<string, string> {
-  return { ...commandEnv(process.env), ...Object.fromEntries(Object.entries(delegate.env).filter(([name]) => !forbiddenEnv(name))) };
+  return { ...commandEnv(process.env), ...(proxyHasPassword(process.env) || namesProxy(delegate) ? {} : networkNames(process.env)), ...Object.fromEntries(Object.entries(delegate.env).filter(([name]) => !forbiddenEnv(name))) };
 }
 
 /** The launch the pin is taken over. `cwd` is where relative paths resolve; review uses the system temporary folder. */
@@ -152,14 +160,18 @@ export async function signHostsConfig(workspace: string, allowUnpinned: boolean)
     document.setIn(["hosts", "delegates", index, "executablePin"], pin);
     lines.push({ id: delegate.id, command: delegate.command, args: delegate.args, pin: pinLabel(pin), vendor: delegate.vendor ?? null });
   }
-  const bytes = Buffer.from(document.toString(), "utf8");
+  return { path, digest: await publishHosts(workspace, Buffer.from(document.toString(), "utf8"), lines), lines };
+}
+
+/** Signs these bytes as the hosts file and writes the event. The pins in them were taken by the caller's review. */
+export async function publishHosts(workspace: string, bytes: Buffer, lines: readonly Pick<HostsReviewLine, "id" | "pin">[], options: ConfigSignaturePairOptions = {}): Promise<string> {
   parseHosts(bytes); // never sign bytes that do not parse
-  const pair = captureRawConfigPairForAsync(workspace, path, bytes);
+  const pair = captureRawConfigPairForAsync(workspace, hostsConfigPath(workspace), bytes, options);
   const prepared = await pair.prepare();
   prepared.publish();
   prepared.assertCurrent();
   const log = openAuditLog(workspace, "amc-acp-hosts");
   try { log.append({ auditType: "ACP_HOSTS_SIGNED", digest: pair.digestSha256, delegates: lines.map(line => ({ id: line.id, pin: line.pin })) }); }
   finally { log.close(); }
-  return { path, digest: pair.digestSha256, lines };
+  return pair.digestSha256;
 }

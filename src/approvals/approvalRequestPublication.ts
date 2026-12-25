@@ -9,11 +9,11 @@ import { signDigestWithPurpose } from "../crypto/signing/signerPurpose.js";
 import { withConfigSignaturePairLock } from "../config/configSignaturePair.js";
 import { captureOrgFiles, captureOrgPairs, assertOrgPairsCurrent, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
-import { readContained } from "../utils/containedFs.js";
+import { containedExists, readContained } from "../utils/containedFs.js";
 import { pathExists, writeFileAtomic } from "../utils/fs.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { workOrderSchema } from "../workorders/workorderSchema.js";
-import { loadWorkOrder, workOrderDigest } from "../workorders/workorderEngine.js";
+import { loadWorkOrder, workOrderDigest, workOrderPath as orderPath, workOrderRevokePath } from "../workorders/workorderEngine.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { vaultStatus } from "../vault/vault.js";
@@ -24,15 +24,23 @@ const INPUT_LIMIT = 1024 * 1024;
 const enabled = () => { if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize policy signing"); };
 interface InputObservation {
   path: string; kind: "bytes" | "absent" | "failed"; bytes: Buffer | null; identity: string | null; mode: number | null;
+  stamp?: string;
   failureClass: string | null; strictFailure: boolean; cause: unknown;
 }
-function observeInput(root: string, path: string): InputObservation {
+function observeInput(root: string, path: string, previous?: InputObservation): InputObservation {
   try {
-    const first = lstatSync(path), bytes = readContained(root, relative(root, path).split(sep).join("/"), INPUT_LIMIT), last = lstatSync(path);
-    if (first.dev !== last.dev || first.ino !== last.ino || first.size !== last.size || first.mtimeMs !== last.mtimeMs
-      || first.ctimeMs !== last.ctimeMs || bytes.length !== last.size)
+    const rel = relative(root, path).split(sep).join("/");
+    const contained = previous?.stamp !== undefined && containedExists(root, rel);
+    const first = lstatSync(path, { bigint: true });
+    const stamp = `${first.dev}:${first.ino}:${first.size}:${first.mtimeNs}:${first.ctimeNs}:${first.mode}`;
+    // Still walk the parents and enforce the regular, single-link rule. An identity change needs
+    // the original bounded read and byte comparison even when only a timestamp changed.
+    if (contained && first.nlink === 1n && previous?.stamp === stamp) return previous;
+    const bytes = readContained(root, rel, INPUT_LIMIT), last = lstatSync(path, { bigint: true });
+    if (first.dev !== last.dev || first.ino !== last.ino || first.size !== last.size || first.mtimeNs !== last.mtimeNs
+      || first.ctimeNs !== last.ctimeNs || BigInt(bytes.length) !== last.size)
       throw new Error("approval input changed during its bounded read");
-    return { path, kind: "bytes", bytes, identity: `${last.dev}:${last.ino}`, mode: last.mode & 0o777,
+    return { path, kind: "bytes", bytes, stamp, identity: `${last.dev}:${last.ino}`, mode: Number(last.mode) & 0o777,
       failureClass: null, strictFailure: false, cause: null };
   } catch (cause) {
     const code = (cause as NodeJS.ErrnoException | null)?.code;
@@ -53,7 +61,7 @@ export function captureApprovalBoundInputs(inputWorkspace: string, inputAgentId:
   const workspace = resolve(inputWorkspace), agentId = resolveAgentId(workspace, inputAgentId);
   const agentPaths = getAgentPaths(workspace, agentId), agentSelection = canonicalize(agentPaths);
   const bodies = ["action-policy.yaml", "tools.yaml", "budgets.yaml"].map(name => join(workspace, ".amc", name));
-  const workOrderPath = !workOrderId ? null : join(agentPaths.rootDir, "workorders", `${workOrderId}.json`);
+  const workOrderPath = !workOrderId ? null : orderPath(workspace, agentId, workOrderId);
   const paths = [...bodies.flatMap(path => [path, `${path}.sig`]), ...(workOrderPath === null ? [] : [workOrderPath, `${workOrderPath}.sig`])];
   const original = paths.map(path => observeInput(workspace, path));
   const workOrderBytes = workOrderPath === null ? null : original.find(row => row.path === workOrderPath)!.bytes;
@@ -62,7 +70,7 @@ export function captureApprovalBoundInputs(inputWorkspace: string, inputAgentId:
     try { selectedWorkOrder = workOrderSchema.parse(JSON.parse(workOrderBytes.toString("utf8")) as unknown); }
     catch { /* Preserve the actual later load/hash recipe's error or caught-null classification. */ }
   }
-  const revokePath = selectedWorkOrder === null ? null : join(agentPaths.rootDir, "workorders", `${selectedWorkOrder.workOrderId}.revocation.json`);
+  const revokePath = selectedWorkOrder === null ? null : workOrderRevokePath(workspace, agentId, workOrderId!);
   const revoked = revokePath === null ? null : pathExists(revokePath);
   let positiveWorkOrderDigest: string | null = null;
   const assertCurrent = inCheckPass(() => {
@@ -70,13 +78,13 @@ export function captureApprovalBoundInputs(inputWorkspace: string, inputAgentId:
       || canonicalize(getAgentPaths(workspace, agentId)) !== agentSelection) throw new Error("original approval input location changed");
     for (const old of original) {
       if (old.strictFailure) throw new Error("approval input bounded snapshot refused", { cause: old.cause });
-      if (!sameObservation(old, observeInput(workspace, old.path))) throw new Error("original approval input bytes or read classification changed");
+      if (!sameObservation(old, observeInput(workspace, old.path, old))) throw new Error("original approval input bytes or read classification changed");
     }
     if (revokePath !== null && pathExists(revokePath) !== revoked) throw new Error("original work-order revocation presence changed");
     if (positiveWorkOrderDigest !== null) {
       const live = loadWorkOrder({ workspace, agentId, workOrderId: workOrderId!, requireValidSignature: true });
       if (workOrderDigest(live) !== positiveWorkOrderDigest) throw new Error("original approval work-order admission changed");
-      for (const old of original) if (!sameObservation(old, observeInput(workspace, old.path)))
+      for (const old of original) if (!sameObservation(old, observeInput(workspace, old.path, old)))
         throw new Error("original approval input changed during actual work-order admission");
     }
   });

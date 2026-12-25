@@ -10,6 +10,7 @@ import {
   validateToolRequest,
   type VerifiedToolsConfigSnapshot
 } from "../../toolhub/toolhubValidators.js";
+import { listFits } from "../../toolhub/listFits.js";
 import { BLOCK_CONFIDENCE, matchInjection } from "../../shield/injection/injectionMatcher.js";
 import { parsePatch, patchPaths } from "../builtin/applyPatchParse.js";
 import { KEY_SHAPED_SECRET_TYPES, lineFinder, secretRegions, type Region } from "../../shield/redaction/redactSecrets.js";
@@ -45,11 +46,15 @@ export type GovernedArguments = (execution: ToolExecution) => Readonly<Record<st
  * so the declared path policy sees every file (SH-TOOLS-01). `apply_patch` names its files inside `patch`; a patch
  * that does not parse projects no path, and a tool with a path policy then denies "path is required": fail closed.
  * Pure, so every plane (native pipeline, ToolHub, hook control) projects the same way.
+ * A search or a list of AMC that names no path takes the whole workspace, so the rules are asked about the whole workspace. Hook
+ * control asks with the arguments as they came first: there a search without a path means the folder of that program.
  */
 export const governedToolArguments: GovernedArguments = (execution) =>
   execution.name === "apply_patch"
     ? { ...execution.arguments, path: patchPaths(execution.arguments.patch) }
-    : execution.arguments;
+    : ["grep", "glob", "ls"].includes(execution.name) && execution.arguments.path === undefined
+      ? { ...execution.arguments, path: "." }
+      : execution.arguments;
 const ownArguments: GovernedArguments = governedToolArguments;
 
 /**
@@ -132,8 +137,8 @@ export function toolhubAllowlistGuard(workspace: string,
     }
     // This synchronous guard runs after approval and immediately before the
     // selected body. Compare the exact snapshot also used for allowlist and
-    // sandbox admission; a later signed policy cannot widen this task's pin.
-    if (expectedToolsDigest !== undefined && snapshot.digestSha256 !== expectedToolsDigest) return "signed tool policy differs from the native task's reviewed digest";
+    // sandbox admission; a later signed policy cannot widen this task's pin. Only its rules about questions may move (listFits.ts).
+    if (expectedToolsDigest !== undefined && !listFits(workspace, expectedToolsDigest, snapshot)) return "signed tool policy differs from the native task's reviewed digest";
     if (execution.name === RUN_CODE_TOOL) return undefined;
     const definition = findToolDefinition(snapshot.config, execution.name);
     const unread = unreadShellCommand(execution, definition);

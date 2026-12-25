@@ -13,17 +13,18 @@ import { dirname, join, relative, sep } from "node:path";
 import type { SignedDigest } from "../crypto/signing/signerTypes.js";
 import { readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
 import { writeFileAtomic } from "../utils/fs.js";
-import { listContainedDir, readContainedOrNull, ensureContainedDir } from "../utils/containedFs.js";
+import { isPlainRelativePath, listContainedDir, readContainedOrNull, ensureContainedDir } from "../utils/containedFs.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { sha256Hex } from "../utils/hash.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { amcVersion } from "../version.js";
 import { verifyLedgerIntegrity } from "./ledgerVerification.js";
 import { openLedger } from "./ledger.js";
 import { sealableInterruptedSessions, sealInterruptedSessions, type InterruptedSession } from "./interruptedSessions.js";
-import { checkpointSealRefusals } from "./sealRefusals.js";
+import { checkpointComparisonErrors, checkpointSealRefusals, checkpointsWithoutLedger, compareLedgerWithCheckpoints } from "./sealRefusals.js";
 
 export type RepairErrorClass = "missing_blob" | "payload_mismatch" | "signature_invalid"
-  | "trust_root" | "ledger_missing" | "other_chain" | "governance";
+  | "trust_root" | "ledger_missing" | "other_chain" | "governance" | "checkpoint_contradiction";
 /** A file `--apply` would move: workspace-relative POSIX path, size and SHA-256 at plan time. */
 export interface StoreFile { path: string; bytes: number; sha256: string }
 export interface RepairPlan {
@@ -38,8 +39,16 @@ export interface RepairPlan {
   sessions?: InterruptedSession[];
   /** SR-I1: why every failure was a missing seal and still none is sealed (a signed ledger checkpoint forbids it). */
   sealRefused?: string[];
+  /** Verified under this ID, with a matching checkpoint position. Still fails here. */
+  checkpointsMovedFrom?: string;
+  /** The folder was moved and no record failed its check: nothing is archived, and the folder goes back. */
+  movedFrom?: string;
+  /** The move is the only finding: no signed setting failed its check either. */
+  onlyMoved?: true;
   /** CLI-03: payloads whose key a locked vault (or an unreachable key provider) holds; while any exist, nothing is proposed. */
   payloadsNotEvaluated?: number;
+  /** Entries the archive cannot safely read or move. A person must review them before applying the plan. */
+  byHand?: string[];
 }
 export interface RepairReceipt {
   v: 1; type: "amc.verify-repair"; id: string; createdAt: string; amcVersion: string;
@@ -73,33 +82,72 @@ function classify(message: string): RepairErrorClass {
   return CLASS_BY_TEXT.find(([text]) => message.includes(text))?.[1] ?? "other_chain";
 }
 
-function hashFile(workspace: string, path: string): StoreFile {
-  const bytes = fs.readFileSync(join(workspace, path));
-  return { path, bytes: bytes.byteLength, sha256: sha256Hex(bytes) };
+/** A plan can report unsafe paths for review. Applying that plan must reject them. */
+function containedTree(workspace: string, dir: string, byHand?: string[]): string[] {
+  let names: string[];
+  try { names = listContainedDir(workspace, dir).sort(); }
+  catch (error) {
+    if (!byHand) throw error;
+    byHand.push(dir);
+    return [];
+  }
+  return names.flatMap(name => {
+    const path = `${dir}/${name}`;
+    if (!isPlainRelativePath(path)) {
+      if (!byHand) throw new RepairRefused("The evidence store contains an unsafe filename. Review the repair plan.");
+      byHand.push(path);
+      return [];
+    }
+    const stat = fs.lstatSync(join(workspace, path));
+    return stat.isDirectory() ? containedTree(workspace, path, byHand) : [path];
+  }).sort();
 }
 
-function filesUnder(workspace: string, dir: string): string[] {
-  const full = join(workspace, dir);
-  if (!fs.existsSync(full)) return [];
-  return fs.readdirSync(full, { recursive: true }).map(String).sort()
-    .filter((rel) => fs.statSync(join(full, rel)).isFile())
-    .map((rel) => `${dir}/${posix(rel)}`);
+function describeFiles(workspace: string, paths: string[], byHand?: string[]): StoreFile[] {
+  const files: StoreFile[] = [];
+  for (const path of paths) {
+    let bytes: Buffer | null;
+    try { bytes = readContainedOrNull(workspace, path, Number.MAX_SAFE_INTEGER); }
+    catch (error) {
+      if (!byHand) throw error;
+      byHand.push(path);
+      continue;
+    }
+    if (bytes !== null) files.push({ path, bytes: bytes.length, sha256: sha256Hex(bytes) });
+  }
+  return files;
 }
 
-/** The evidence store and nothing else: the SQLite ledger with its sidecars, the blob store, and JSONL session logs. */
-function evidenceStoreFiles(workspace: string): StoreFile[] {
-  const ledger = [".amc/evidence.sqlite", ".amc/evidence.sqlite-wal", ".amc/evidence.sqlite-shm"]
-    .filter((path) => fs.existsSync(join(workspace, path)));
-  const jsonl = readSessionStoreMarker(workspace) === "jsonl"
-    ? filesUnder(workspace, ".amc/jsonl").filter((path) => path.endsWith(".jsonl"))
-    : [];
-  return [...ledger, ...filesUnder(workspace, ".amc/blobs"), ...jsonl].map((path) => hashFile(workspace, path));
+/**
+ * The signed ledger checkpoints (with their time tokens) and the public log anchors describe one ledger, so they move
+ * with it: left behind, they would name a head the next ledger cannot hold. Both file lists below end with these folders.
+ */
+const LEDGER_RECORD_DIRS = [".amc/time/checkpoints", ".amc/transparency/anchors"] as const;
+
+/** How many signed checkpoints and public log anchor receipts a plan's files hold, for the sentence the CLI prints. */
+export function archivedRecordCounts(files: ReadonlyArray<Pick<StoreFile, "path">>): { checkpoints: number; anchors: number } {
+  const count = (pattern: RegExp) => files.filter((file) => pattern.test(file.path)).length;
+  return { checkpoints: count(/^\.amc\/time\/checkpoints\/[1-9][0-9]*\.json$/), anchors: count(/^\.amc\/transparency\/anchors\/[1-9][0-9]*\.[^/]+\.json$/) };
+}
+
+/** The evidence store and the records that describe it: the SQLite ledger with its sidecars, the blob store, JSONL session logs, and LEDGER_RECORD_DIRS. */
+function evidenceStoreFiles(workspace: string, byHand: string[]): StoreFile[] {
+  const backend = readSessionStoreMarker(workspace);
+  return describeFiles(workspace, evidencePaths(workspace, backend === "jsonl", byHand), byHand);
+}
+
+function evidencePaths(workspace: string, jsonl: boolean, byHand?: string[]): string[] {
+  return [".amc/evidence.sqlite", ".amc/evidence.sqlite-wal", ".amc/evidence.sqlite-shm",
+    ...containedTree(workspace, ".amc/blobs", byHand),
+    ...(jsonl ? containedTree(workspace, ".amc/jsonl", byHand).filter(path => path.endsWith(".jsonl")) : []),
+    ...LEDGER_RECORD_DIRS.flatMap(dir => containedTree(workspace, dir, byHand))];
 }
 
 /** Runs the read-only verifier and says what `--apply` would do. Changes nothing. */
 export function planVerifyRepair(workspace: string, options: { expectedMonitorFingerprint?: string } = {}): RepairPlan {
   // CLI-03: a payload the vault keeps closed is not evaluated, as plain `amc verify` reports it, never "authentication failed".
-  const result = verifyLedgerIntegrity(workspace, { ...options, blobKeyOptional: true });
+  // Repair compares the ledger with its signed checkpoints itself, below, so that it can plan for a contradiction.
+  const result = verifyLedgerIntegrity(workspace, { ...options, blobKeyOptional: true, checkpointComparison: false });
   const governance = new Set(result.governance.errors);
   const errorCounts: RepairPlan["errorCounts"] = {};
   for (const message of result.errors) {
@@ -116,17 +164,40 @@ export function planVerifyRepair(workspace: string, options: { expectedMonitorFi
   if (interrupted && "sessions" in interrupted) {
     return { verified: false, chainOk: false, errorCounts, errors: result.errors.slice(0, MAX_PLAN_ERRORS), action: "seal_interrupted_sessions", files: [], sessions: interrupted.sessions };
   }
+  // A chain that verifies while the ledger contradicts its own signed checkpoints: every verify command fails on it, and
+  // the archive, which carries those checkpoints, is the signed way out when the missing rows cannot be restored.
+  const { errors: contradictions, movedFrom } = result.chain.ok ? checkpointContradictions(workspace) : { errors: [] };
+  if (contradictions.length > 0) errorCounts.checkpoint_contradiction = contradictions.length;
+  const errors = [...contradictions, ...result.errors];
+  const chainOk = result.chain.ok && contradictions.length === 0;
+  // A moved folder whose records hold: no key works at this path, so nothing could be archived here, and nothing needs it.
+  const recordsHold = result.movedFrom !== undefined && result.chain.ok && (chainOk || movedFrom === result.movedFrom);
   // Nothing to archive when the evidence verified (governance-only failures need configs re-signed) or is already gone.
-  const archive = !result.ok && !result.chain.ok && !errorCounts.ledger_missing;
+  const archive = !chainOk && !recordsHold && !errorCounts.ledger_missing;
+  const byHand: string[] = [];
+  const files = archive ? evidenceStoreFiles(workspace, byHand) : [];
   return {
-    verified: result.ok,
-    chainOk: result.chain.ok,
+    verified: result.ok && chainOk,
+    chainOk,
     errorCounts,
-    errors: result.errors.slice(0, MAX_PLAN_ERRORS),
+    errors: errors.slice(0, MAX_PLAN_ERRORS),
     action: archive ? "archive_evidence_store" : "none",
-    files: archive ? evidenceStoreFiles(workspace) : [],
-    ...(interrupted ? { sealRefused: interrupted.refused } : {})
+    files,
+    ...(byHand.length ? { byHand: byHand.sort() } : {}),
+    ...(interrupted ? { sealRefused: interrupted.refused } : {}),
+    ...(recordsHold ? { movedFrom: result.movedFrom, ...(result.onlyMoved ? { onlyMoved: true } : {}) } : {}),
+    ...(movedFrom === undefined ? {} : { checkpointsMovedFrom: movedFrom })
   };
+}
+
+/** What the checkpoint comparison every verify command runs reports here, under the workspace's own keys as the seal refusals use. */
+function checkpointContradictions(workspace: string): { errors: string[]; movedFrom?: string } {
+  if (!fs.existsSync(join(workspace, ".amc", "evidence.sqlite"))) return { errors: checkpointsWithoutLedger(workspace) };
+  const ledger = openLedger(workspace, { readonly: true });
+  try {
+    const checked = compareLedgerWithCheckpoints(workspace, ledger.db, undefined);
+    return { errors: checkpointComparisonErrors(checked), ...(checked.movedFrom ? { movedFrom: checked.movedFrom } : {}) };
+  } finally { ledger.close(); }
 }
 
 /** The SQLite ledger only: a JSONL or Postgres session store keeps its session lifecycle elsewhere. */
@@ -238,12 +309,8 @@ function holdClear(legalHolds: () => HoldState): void {
   if (hold.state === "unknown") throw new RepairRefused(`legal hold state unknown: ${hold.reason}`);
   if (hold.state === "active") throw new RepairRefused(`legal hold active: ${hold.holdIds.join(", ")}`);
 }
-function containedTree(workspace: string, dir: string): string[] {
-  return listContainedDir(workspace, dir).sort().flatMap(name => {
-    const path = `${dir}/${name}`, stat = fs.lstatSync(join(workspace, path));
-    return stat.isDirectory() && !stat.isSymbolicLink() ? containedTree(workspace, path) : [path];
-  }).sort();
-}
+
+
 function currentStore(workspace: string) {
   const marker = readContainedOrNull(workspace, ".amc/session-store.json", 64 * 1024);
   let backend: "sqlite" | "jsonl" | null = null;
@@ -255,15 +322,9 @@ function currentStore(workspace: string) {
     if (!parsed || typeof parsed !== "object" || !("backend" in parsed) || (parsed.backend !== "sqlite" && parsed.backend !== "jsonl")) throw new RepairRefused("session-store marker is invalid");
     backend = parsed.backend;
   }
-  const files: StoreFile[] = [];
-  const paths = [".amc/evidence.sqlite", ".amc/evidence.sqlite-wal", ".amc/evidence.sqlite-shm",
-    ...containedTree(workspace, ".amc/blobs"), ...(backend === "jsonl" ? containedTree(workspace, ".amc/jsonl").filter(path => path.endsWith(".jsonl")) : [])];
-  for (const path of paths) {
-    const bytes = readContainedOrNull(workspace, path, Number.MAX_SAFE_INTEGER);
-    if (bytes !== null) files.push({ path, bytes: bytes.length, sha256: sha256Hex(bytes) });
-  }
-  return { marker, files };
+  return { marker, files: describeFiles(workspace, evidencePaths(workspace, backend === "jsonl")) };
 }
+
 function prepareRepair(workspace: string, input: RepairPlan, deps: RepairDependencies) {
   const legalHolds = deps.legalHolds, now = deps.now ?? (() => new Date());
   // Capture nested arguments before a signer can yield; no later caller mutation supplies the receipt.
@@ -355,7 +416,26 @@ export async function prepareVerifyRepairAsync(workspace: string, input: RepairP
   return Object.freeze({ apply: () => publishRepair(plan, signatureBytes, () => { firstCurrent(); secondCurrent(); }) });
 }
 
-/** Receipts of archived stores (oldest first) and quarantine folders holding a plan but no receipt (interrupted). */
+/** Report discovered files. Only a separate signature and content check can establish what was archived. */
+export function repairArchiveNote(workspace: string): string | undefined {
+  try {
+    const { receipts, interrupted } = archivedStores(workspace);
+    const last = receipts.at(-1);
+    const notes = [];
+    if (last !== undefined) {
+      notes.push(`Found ${receipts.length} unverified repair receipt file${receipts.length === 1 ? "" : "s"}. `
+        + `Check the contents and signature separately. Last path in name order: ${oneLineText(last, 512)}`);
+    }
+    for (const dir of interrupted) {
+      notes.push(`${oneLineText(dir, 512)} holds a repair plan but no receipt. Check repair-plan.json for interrupted work.`);
+    }
+    return notes.join(" ") || undefined;
+  } catch {
+    return "AMC could not inspect the quarantine directory. Repair history is unverified.";
+  }
+}
+
+/** Receipt filenames and quarantine folders holding a plan but no receipt, in name order. */
 export function archivedStores(workspace: string): { receipts: string[]; interrupted: string[] } {
   const root = join(workspace, QUARANTINE_DIR);
   if (!fs.existsSync(root)) return { receipts: [], interrupted: [] };

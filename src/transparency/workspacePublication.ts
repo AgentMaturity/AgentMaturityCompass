@@ -41,13 +41,16 @@ export function stateBytes(state: TransparencyState, path: string): Buffer | nul
   return value;
 }
 
+/** A concurrent publication invalidated the captured bytes. Never publish from this snapshot. */
+export class TransparencyStateChangedError extends Error {}
+
 export function assertTransparencyStateCurrent(state: TransparencyState): void {
   for (const [path, expected] of state) {
     const current = readStateValue(path);
     const matches = expected === null ? current === null : Buffer.isBuffer(expected)
       ? Buffer.isBuffer(current) && expected.equals(current)
       : current !== null && !Buffer.isBuffer(current) && expected.device === current.device && expected.inode === current.inode;
-    if (!matches) throw new Error("transparency state changed while signing was prepared; retry the operation");
+    if (!matches) throw new TransparencyStateChangedError("transparency state changed while signing was prepared; retry the operation");
   }
 }
 

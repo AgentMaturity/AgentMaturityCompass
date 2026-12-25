@@ -1,4 +1,4 @@
-import { MODEL_PRICING as SHARED_MODEL_PRICING } from './modelPricing.js';
+import { MODEL_PRICING, lookupModelPrice, type ModelPrice } from './modelPricing.js';
 /**
  * toolCostEstimator.ts — Model-specific pricing registry with batch
  * cost estimation and budget tracking.
@@ -9,6 +9,7 @@ export interface CostEstimate {
   estimatedTokens: number;
   /** Null when the explicitly selected model has no indicative pricing. */
   estimatedCost: number | null;
+  reason?: "model-price-unavailable";
   currency: 'USD';
   model?: string;
 }
@@ -18,6 +19,8 @@ export interface ModelPricing {
   inputPer1kTokens: number;
   outputPer1kTokens: number;
   contextWindow: number;
+  tiers?: ModelPrice["tiers"];
+  peak?: ModelPrice["peak"];
 }
 
 export interface BatchCostEstimate {
@@ -32,8 +35,6 @@ export interface BatchCostEstimate {
 
 // Pricing comes from the shared table; a second copy previously disagreed with
 // costLatencyRouter about the same model. See ./modelPricing.ts.
-const MODEL_PRICING: Record<string, ModelPricing> = SHARED_MODEL_PRICING;
-
 const customPricing = new Map<string, ModelPricing>();
 
 export function registerModelPricing(pricing: ModelPricing): void {
@@ -41,11 +42,11 @@ export function registerModelPricing(pricing: ModelPricing): void {
 }
 
 export function getModelPricing(model: string): ModelPricing | undefined {
-  return customPricing.get(model) ?? (Object.hasOwn(MODEL_PRICING, model) ? MODEL_PRICING[model] : undefined);
+  return customPricing.get(model) ?? lookupModelPrice(model) ?? undefined;
 }
 
 export function listModels(): string[] {
-  return [...new Set([...Object.keys(MODEL_PRICING), ...customPricing.keys()])];
+  return [...new Set([...Object.keys(MODEL_PRICING).filter(model => lookupModelPrice(model)), ...customPricing.keys()])];
 }
 
 /* ── Tool cost table ─────────────────────────────────────────────── */
@@ -69,12 +70,14 @@ export function estimateCost(toolName: string, args: Record<string, unknown>, mo
   if (model !== undefined) {
     const pricing = getModelPricing(model);
     const estimatedTokens = argTokens + 100; // base overhead
-    if (pricing) {
-      const inputCost = (argTokens / 1000) * pricing.inputPer1kTokens;
-      const outputCost = (100 / 1000) * pricing.outputPer1kTokens;
+    const rates = pricing?.tiers
+      ? pricing.tiers.find(tier => tier.upToInputTokens === null || argTokens <= tier.upToInputTokens) : pricing;
+    if (!pricing?.peak && rates?.inputPer1kTokens != null && rates.outputPer1kTokens != null) {
+      const inputCost = (argTokens / 1000) * rates.inputPer1kTokens;
+      const outputCost = (100 / 1000) * rates.outputPer1kTokens;
       return { toolName, estimatedTokens, estimatedCost: inputCost + outputCost, currency: 'USD', model };
     }
-    return { toolName, estimatedTokens, estimatedCost: null, currency: 'USD', model };
+    return { toolName, estimatedTokens, estimatedCost: null, reason: "model-price-unavailable", currency: 'USD', model };
   }
 
   const info = TOOL_COST_TABLE[toolName] ?? DEFAULT_TOOL_COST;

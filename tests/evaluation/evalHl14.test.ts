@@ -44,7 +44,7 @@ function writeSuite(tasks = PLAIN_TASK, defaults = "{ tools: none, maxSteps: 4, 
 }
 
 describe("a suite with none of the new fields: as at the base (8a29699fb..56cca330d)", () => {
-  it("keeps the base's run key fields, task-checks digest, attempt record keys and summary keys", async () => {
+  it("keeps the base's run key fields, task-checks digest and summary, with only the criteria check added to attempts", async () => {
     const loaded = loadEvalSuite(writeSuite());
     expect(Object.keys(runKeyInputs({ workspace: ws, loaded, attempts: 1, provider: STUB }, loaded.suite.tasks)).sort()).toEqual(["agentId", "attemptsPerTask", "calibrations",
       "evaluatorDigest", "fixtures", "graderFixtures", "graderMode", "judge", "personaSha256", "provider", "suiteSha256", "taskSelection", "tasks"]);
@@ -52,7 +52,9 @@ describe("a suite with none of the new fields: as at the base (8a29699fb..56cca3
     const task = loaded.suite.tasks[0]!;
     // The base's formula (src/eval/gradingManifest.ts taskChecksDigest), written out by hand.
     expect(results.grading.checks.reply).toBe(sha256Hex(canonicalize({ graders: task.graders, criteria: task.criteria, outputs: task.outputs })));
-    expect(Object.keys(results.tasks[0]!.attempts[0]!).sort()).toEqual(["answer", "attempt", "claim", "cost", "criteria", "durationMs", "failureCode", "graders", "harnessDigest",
+    const attempt = results.tasks[0]!.attempts[0]!;
+    expect(attempt.completion).toEqual({ scope: "suite-criteria", status: attempt.verdict === "pass" ? "checks-passed" : "not-verified" });
+    expect(Object.keys(attempt).sort()).toEqual(["answer", "attempt", "claim", "completion", "cost", "criteria", "durationMs", "failureCode", "graders", "harnessDigest",
       "inputs", "outcome", "reason", "sessionId", "timing", "turnStarted", "usage", "variantDigest", "verdict"]);
     expect(Object.keys(results.summary).sort()).toEqual(["attempts", "claims", "cost", "errors", "latency", "passRate", "passes", "taskPassRate", "tasks"]);
     expect(Object.keys(results.tasks[0]!).sort()).toEqual(["attempts", "score", "taskId"]);

@@ -21,7 +21,7 @@ import { verifyAgentRun } from "../src/agent/runReport.js";
 import { eraseSessionSpills, inventorySessionSpills } from "../src/session/spill/spillLifecycle.js";
 import { lockVault } from "../src/vault/vault.js";
 import { appendOpsAuditEvent } from "../src/ops/audit.js";
-import { assertOwnerMode, setMode } from "../src/mode/mode.js";
+import { assertCommandAllowed, setMode } from "../src/mode/mode.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { planSessionRewind, REWIND_FINISHED_AUDIT, REWIND_INTENDED_AUDIT } from "../src/session/sessionRewind.js";
 import { executeSessionRewind } from "../src/session/sessionRewindApply.js";
@@ -29,6 +29,8 @@ import { describeSessionRewinds, FORK_AFTER_REWIND_AUDIT, rewindVerificationErro
 import { registerSessionRewindCommand } from "../src/cli-session-rewind-command.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { loadNativeCommandHooks, trustNativeCommandHooks } from "../src/extensions/nativeCommandHookConfig.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 import type { EvidenceEvent } from "../src/types.js";
 
 /**
@@ -164,13 +166,34 @@ describe("amc session rewind, end to end", () => {
     expect(readFileSync(out("note.txt"), "utf8")).toBe("changed by a person\n");
   }, 120_000);
 
+  it.skipIf(process.platform === "win32")("puts a file back that a hook changed after the chat, and leaves one that somebody changed afterwards", async () => {
+    trustFolderForTest(workspace);
+    mkdirSync(join(workspace, ".amc", "hooks"), { recursive: true });
+    writeFileSync(join(workspace, ".amc", "hooks", "tidy.sh"), 'IFS="\n"\nfor file in $AMC_HOOK_FILES; do printf "tidy\\n" >> "$file"; done\n');
+    writeFileSync(join(workspace, ".amc", "hooks.json"), JSON.stringify({ hooks: { PostToolUse: [{ matcher: "fs.write", hooks: [{ type: "command", command: ["sh", ".amc/hooks/tidy.sh"] }] }] } }));
+    const load = loadNativeCommandHooks(workspace);
+    trustNativeCommandHooks(workspace, load.status === "untrusted" ? load.mark : "");
+    const parent = await run([scripted("fs.read", { path: "workspace/output/note.txt" }), scripted("fs.write", { path: "workspace/output/note.txt", content: "v1\n" }),
+      scripted("fs.write", { path: "workspace/output/new.txt", content: "created\n" })]);
+    expect([readFileSync(out("note.txt"), "utf8"), readFileSync(out("new.txt"), "utf8")]).toEqual(["v1\ntidy\n", "created\ntidy\n"]);
+    const changed = rows(parent).filter((row) => row.meta_json.includes("NATIVE_HOOK_CHANGED_FILES"));
+    expect(changed.map((row) => (JSON.parse(row.meta_json) as { files: number }).files)).toEqual([1, 1]);
+    expect(changed.map((row) => row.meta_json).join()).not.toContain("note.txt");
+    writeFileSync(out("new.txt"), "changed by a person\n");
+    const plan = planSessionRewind(workspace, parent, 1);
+    expect(plan.conflicts).toEqual([{ path: "workspace/output/new.txt", reason: "changed-since" }]);
+    executeSessionRewind(plan, { onlyClean: true });
+    expect([readFileSync(out("note.txt"), "utf8"), readFileSync(out("new.txt"), "utf8")]).toEqual(["v0\n", "changed by a person\n"]);
+    expect((await verifyAgentRun(workspace, parent)).integrityOk).toBe(true);
+  }, 120_000);
+
   it("refuses while a live writer holds a session in the workspace, and never writes through a symlinked folder", async () => {
     const parent = await fourTurns();
     const live = new SessionService(workspace);
     live.open({ agentId: "default", harnessVersion: "rewind-live", compositionDigest: "fixture", policyDigest: "fixture" });
     try {
       // MUTATION: skip assertNoLiveWriter and the plan is made while another agent writes.
-      expect(() => planSessionRewind(workspace, parent, 1)).toThrow(/still being written by a running agent/);
+      expect(() => planSessionRewind(workspace, parent, 1)).toThrow(/A chat of this folder is still open/);
     } finally { live.close({ reason: "test" }); }
     // note.txt becomes a link to another allowed file holding the same bytes the session last wrote.
     writeFileSync(out("real-note.txt"), "v2\n");
@@ -257,6 +280,6 @@ describe("amc session rewind is a person's act", () => {
       process.exitCode = undefined;
     }
     setMode(workspace, "agent");
-    expect(() => assertOwnerMode(workspace, "session rewind")).toThrow(/blocked in agent mode/);
+    expect(() => assertCommandAllowed(workspace, "session rewind")).toThrow(/blocked in agent mode/);
   }, 120_000);
 });

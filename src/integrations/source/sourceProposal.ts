@@ -21,7 +21,7 @@ import type { ApprovalClassPolicy } from "../../approvals/approvalPolicySchema.j
 import { ACTION_CLASSES } from "../../governor/actionCatalog.js";
 import type { UserRole } from "../../auth/roles.js";
 import type { ActionClass } from "../../types.js";
-import { loadWorkOrder } from "../../workorders/workorderEngine.js";
+import { loadWorkOrder, WorkOrderBindingError } from "../../workorders/workorderEngine.js";
 import { releaseProposal, reserveProposal, settleProposal } from "./sourceIntakeStore.js";
 import type { SourceObservation } from "./sourceObservationSchema.js";
 import type { SourcePolicySource } from "./sourcePolicySchema.js";
@@ -43,12 +43,14 @@ export function sourceIntentId(observationId: string): string {
 /** The source's bound work order, verified as `admit` requires it (signed, unexpired, unrevoked, the source's agent). */
 export function verifyBoundWorkOrder(workspace: string, source: SourcePolicySource): { ok: true; workOrder: ReturnType<typeof loadWorkOrder> } | { ok: false; reason: WorkOrderRefusal; detail: string } {
   let workOrder: ReturnType<typeof loadWorkOrder>;
+  const mismatch = (owner: string) => ({ ok: false, reason: "work_order_agent_mismatch", detail: `work order belongs to ${owner}, source names ${source.agentId}` } as const);
   try {
     workOrder = loadWorkOrder({ workspace, agentId: source.agentId, workOrderId: source.workOrderId, requireValidSignature: true });
   } catch (error) {
+    if (error instanceof WorkOrderBindingError && error.agentId !== source.agentId) return mismatch(error.agentId);
     return { ok: false, reason: "work_order_unavailable", detail: String(error) };
   }
-  if (workOrder.agentId !== source.agentId) return { ok: false, reason: "work_order_agent_mismatch", detail: `work order belongs to ${workOrder.agentId}, source names ${source.agentId}` };
+  if (workOrder.agentId !== source.agentId) return mismatch(workOrder.agentId);
   return { ok: true, workOrder };
 }
 

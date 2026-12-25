@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { markSkillWrites, skillDiscoveryRow, skillLoadRow } from "../skills/skillEvidence.js";
+import type { Skill } from "../skills/skillCatalog.js";
 import { skillLoadTool, type TouchedFiles } from "../skills/skillLoadTool.js";
 import { activeSkillGuard, openSkillSessionGuard, refusingSkillGuard, type SkillSessionGuard } from "../skills/skillSessionGuard.js";
 import { snapshotSkills } from "../skills/skillRootWalk.js";
@@ -22,7 +23,10 @@ export interface ToolsetSkills {
   afterStep(record: (row: Record<string, unknown>) => unknown): void;
   /** After delegates and background work have stopped: the full close check, then the rows. */
   close(record: (row: Record<string, unknown>) => unknown): void;
-  recordSkillLoad(skill: GovernedSkill): void;
+  /** A person's `/name`. Its row waits for the writer like the others. */
+  recordSkillLoad(skill: GovernedSkill, nameAlone?: boolean): void;
+  /** Write the waiting rows now, before the prompt that carries a skill's text; throws when one cannot be written. */
+  writeWaiting(record: (row: Record<string, unknown>) => unknown): void;
   /** HP-35: the skills this toolset offers (its catalog, narrowed by `allow`), for the harness record. */
   offered(): readonly GovernedSkill[];
 }
@@ -36,6 +40,8 @@ export interface ToolsetSkillsInit {
   readonly record: NativeReceiptRecorder;
   readonly touched: TouchedFiles;
   readonly allow?: readonly string[];
+  /** Close a skill's `disallowed-tools` in this toolset's registry. Absent, the model can start no skill that closes tools. */
+  readonly narrow?: (skill: Skill) => string | undefined;
   readonly events?: () => readonly { readonly meta_json: string | null }[];
 }
 
@@ -56,6 +62,7 @@ export function composeToolsetSkills(init: ToolsetSkillsInit): ToolsetSkills {
   // Rows are built when written: the session id is known only once the writer is bound.
   type Pending = Record<string, unknown> | (() => Record<string, unknown>);
   const queue: Pending[] = [];
+  const startedByPerson = new Set<string>();
   const open = (): { guard: SkillSessionGuard; borrowed: boolean } => {
     if (opened !== null) return opened;
     if (parent === null || parent?.closed === true) {
@@ -74,17 +81,20 @@ export function composeToolsetSkills(init: ToolsetSkillsInit): ToolsetSkills {
     if (parent === undefined && (guard.watchedCount() > 0 || catalog.skills.length + catalog.held.length > 0)) queue.unshift(guard.baselineRow(), skillDiscoveryRow(catalog, init.sessionId()));
     return opened;
   };
-  const flush = (record: (row: Record<string, unknown>) => unknown): void => {
-    queue.push(...open().guard.takeRows());
+  const write = (record: (row: Record<string, unknown>) => unknown): void => {
     while (queue.length > 0) {
-      // A writer not bound yet (or refusing) keeps the rows queued for the next pass; the receipt pass reports a refusal.
       const head = queue[0]!;
-      try { record(typeof head === "function" ? head() : head); } catch { return; }
+      record(typeof head === "function" ? head() : head);
       queue.shift();
     }
   };
+  const flush = (record: (row: Record<string, unknown>) => unknown): void => {
+    queue.push(...open().guard.takeRows());
+    // A writer not bound yet (or refusing) keeps the rows queued for the next pass; the receipt pass reports a refusal.
+    try { write(record); } catch { return; }
+  };
   return {
-    tool: skillLoadTool({ roots: init.skillRoots, initial: catalog, record: init.record, touched: init.touched, guard: () => open().guard,
+    tool: skillLoadTool({ roots: init.skillRoots, initial: catalog, record: init.record, touched: init.touched, guard: () => open().guard, startedByPerson: name => startedByPerson.has(name), ...(init.narrow === undefined ? {} : { narrow: init.narrow }),
       ...(init.allow === undefined ? {} : { allow: new Set(init.allow) }) }),
     get guard() { return open().guard; },
     wrapCheckpoint: inner => markSkillWrites(inner, () => open().guard.watchedRoots()),
@@ -94,7 +104,8 @@ export function composeToolsetSkills(init: ToolsetSkillsInit): ToolsetSkills {
       if (opened.borrowed) opened.guard.checkAll(false); else opened.guard.close();
       flush(record);
     },
-    recordSkillLoad: skill => { queue.push(() => skillLoadRow(skill, init.sessionId())); },
+    recordSkillLoad: (skill, nameAlone) => { startedByPerson.add(skill.name); queue.push(() => skillLoadRow(skill, init.sessionId(), nameAlone)); },
+    writeWaiting: record => { queue.push(...open().guard.takeRows()); write(record); },
     offered: () => init.allow === undefined ? catalog.skills : catalog.skills.filter(skill => init.allow!.includes(skill.name))
   };
 }

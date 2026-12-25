@@ -1,4 +1,5 @@
 import { projectNativeRunUsage, type NativeRunUsage } from "../agent/nativeRunUsage.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { projectNativeValidation } from "../agent/nativeValidationProjection.js";
 import { readApprovalAnswerMeta, readApprovalRequestMeta } from "../session/approvalEventMeta.js";
 import { readTurnEndMeta, type TurnEndMeta } from "../session/turnLifecycleMeta.js";
@@ -50,7 +51,8 @@ export function projectAcpTurnState(rows: readonly EvidenceEvent[]): AcpSessionP
 }
 
 /** Fold only the authenticated fixed snapshot. No extra history or journal is opened. */
-export function projectAcpSessionPageState(workspace: string, sessionId: string, rows: readonly EvidenceEvent[]): AcpSessionPageState {
+export function projectAcpSessionPageState(workspace: string, sessionId: string, stored: readonly EvidenceEvent[]): AcpSessionPageState {
+  const rows = stored.map(row => evidenceWithOpenedMetadata(workspace, row));
   const approvals = new Map<string, "pending" | "allow" | "deny" | "unavailable">();
   let unknown = 0, unavailable = 0;
   for (const row of rows) {
@@ -71,7 +73,7 @@ export function projectAcpSessionPageState(workspace: string, sessionId: string,
   const usage = projectNativeRunUsage(rows, sessionId);
   const { requestReports: _reports, cost: _cost, issues, ...aggregate } = usage;
   const outcomes = [...approvals.values()];
-  return { validation: projectNativeValidation(workspace, rows), usage: { ...aggregate, issueCount: issues.length },
+  return { validation: projectNativeValidation(workspace, stored), usage: { ...aggregate, issueCount: issues.length },
     turn: projectAcpTurnState(rows),
     approvals: { pending: outcomes.filter(value => value === "pending").length,
       answered: outcomes.filter(value => value !== "pending").length,

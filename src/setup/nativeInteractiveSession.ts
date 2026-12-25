@@ -1,147 +1,127 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { runtimeChildEnv } from "../utils/providerKeys.js";
+import type { ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import { readApprovalAnswer } from "./nativeApprovalAnswer.js";
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { readWorkspaceAgentDefinitions } from "../agent/agentDefinitions.js";
 import { admitWorkspaceTrust } from "../cli-agent-options.js";
-import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
-import { renderNativeRunUsage } from "../agent/nativeRunUsage.js";
-import { renderNativeRunDiagnostics } from "../agent/nativeFailureGuidance.js";
+import { sessionDetailLines, whyNoAnswer } from "./nativeChatFailure.js";
 import { parseNativeChatResult, type NativeChatChildSummary } from "./nativeChatResult.js";
-import { isActionClass } from "../governor/actionCatalog.js";
-import { approvalModeGatedClasses, parseApprovalMode } from "../approvals/approvalModes.js";
-import { chatPlanRefusal, initialPlanMode, PLAN_MODE_ON, PLAN_MODE_RESTORED, togglePlanMode } from "./nativeChatPlanMode.js";
-import { reviewNativeMcpConfigurations, NativeMcpConfigError } from "./nativeMcpConfig.js";
-import { mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
-import { renderNativeFirstUseGuide, renderNativeGuideCommand, renderNativeVerifyHint } from "./nativeFirstUseGuide.js";
-import { resolveNativeChatProfile, nativeChatProfileArgv, assertNativeChatProfileCurrent, type NativeChatProfileOptions } from "./nativeChatProfile.js";
+import { askAboutPlan, planReady } from "./nativeChatPlanReady.js";
+import { chatPlanRefusal, initialPlanMode, PLAN_MODE_ON, PLAN_MODE_RESTORED } from "./nativeChatPlanMode.js";
+import { inspectNativeFirstUse, renderNativeFirstUseGuide, renderNativeGuideCommand, renderNativeVerifyHint, type NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
+import type { NativeChatIo, NativeChatOptions } from "./nativeChatOptions.js";
+import { resolveNativeChatProfile, nativeChatProfileArgv, assertNativeChatProfileCurrent } from "./nativeChatProfile.js";
 import { createNativeInteractiveApprovals } from "./nativeInteractiveApprovals.js";
 import { createNativeInteractiveAskUser } from "./nativeInteractiveAskUser.js";
-import { createNativeInteractiveSteering } from "./nativeInteractiveSteering.js";
-import { interactiveOperator } from "../vault/operatorContext.js";
+import { createNativeInteractiveSteering, type ChatSteering } from "./nativeInteractiveSteering.js";
 import { renderSessionLists } from "../tools/builtin/todoTool.js";
 import { loadNativeExtensions, nativeExtensionRunArgv, type NativeExtensionManager } from "../extensions/nativeExtensionRuntime.js";
+import { withItsChange } from "../skills/ready/change.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { openSkillSessionGuard } from "../skills/skillSessionGuard.js";
 import { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
-import { describeTurnCheck, needsCheckWarning } from "../agent/turnVerification.js";
-import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
-import { NATIVE_INTERACTIVE_COMMANDS, nativeInteractiveCompleter } from "./nativeInteractiveCommands.js";
-import { listNativeInteractiveSessions, renderNativeInteractiveSession, assertNativeInteractiveSelection, type NativeInteractiveSessionSummary } from "./nativeInteractiveNavigation.js";
-import { createNativeInteractiveBookmark, listNativeInteractiveBookmarks, navigateNativeInteractiveBookmark } from "./nativeInteractiveBookmarks.js";
+import { describeTurnCheck, needsCheckWarning, onlyUnchecked } from "../agent/turnVerification.js";
+import { NATIVE_INTERACTIVE_NAMES } from "./nativeInteractiveCommands.js";
+import { callHelpers, chatExtras, type TakenExtras } from "./nativeChatExtras.js";
+import { MCP_NEEDED_WORDS } from "../mcp/mcpNeeds.js";
+import { assertNativeInteractiveSelection, lastWords, type NativeChatRow, type NativeInteractiveSessionSummary } from "./nativeInteractiveNavigation.js";
+import type { ChatChange, ChatCommandView } from "./chat-commands/command.js";
+import type { ChatAiChange } from "./chat-commands/own.js";
+import { chatCopyFor, copyFlags, nothingWasSent, recordGone, refusedInWords, type ChatCopy } from "./nativeChatCopies.js";
+import { BROWSER_COPY, chatBegun, openingOf, type ChatOpening } from "./nativeChatOpening.js";
+import { readLine, refusedWords, unknownCommand } from "./chat-commands/find.js";
+import { CHAT_COMMANDS } from "./chat-commands/index.js";
+import { mode } from "./chat-commands/mode.js";
+import { hasAnswer } from "./chat-commands/copy.js";
+import { companyName } from "../you/aboutYouCompanies.js";
 import { runNativeInteractiveCommand } from "./nativeInteractiveCommandAudit.js";
 import { createNativeInteractiveMcpView } from "./nativeInteractiveMcp.js";
 import { renderNativeInteractiveToolResults } from "./nativeInteractiveResults.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
-import { listNativeQueuedSubmissions, withdrawNativeQueuedSubmission } from "./nativeInteractiveWithdraw.js";
 import { nativeUnknownUsageNotice } from "../budgets/nativeBudgetAdmission.js";
 import { VAULT_LOCKED_PREFIX } from "../vault/vaultLockedError.js";
 import { chatVaultPassphrase } from "./nativeChatVault.js";
+import { proxyProblem } from "../studio/firmProxy.js";
 import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
+import { learnLocalModel } from "../llm/companyRequest.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
-import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
-import { chatApprovalMode, chatDefaults } from "./nativeChatDefaults.js";
+import { presetChoices } from "../presets/agentPresets.js";
+import { goalParts } from "./nativeChatGoal.js";
+import { assertForOneStart } from "../cli/ask/forOneStart.js";
+import { readChatRoute, stopsThisMonth, type ChatRoute } from "./nativeChatRoute.js";
+import { aboutYouEnvOf, askAllAtStart, leaveUnfit, NOT_ABOUT_ME, startNotes, toldInChat, type ChatTold } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
-import { createChatDisplay } from "./nativeChatDisplay.js";
-import { renderExitSummary, renderTurnFooter, renderStatusLines, renderCostLines } from "./nativeChatSummary.js";
-import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, type ChatSettings } from "./nativeChatInput.js";
-import { renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
+import { otherAddress } from "./nativeChatScope.js"; import { createChatBox } from "./nativeChatBox.js"; import { inWords, keysFor, readChatKeys } from "./nativeChatKeys.js";
+import { createChatDisplay, isSetupLine, RUN_LIMIT } from "./nativeChatDisplay.js";
+import { lastThoughts, thoughtLines } from "./nativeChatSteps.js";
+import { createChatClipboard } from "./nativeChatClipboard.js";
+import { createNextRun } from "./nativeChatNextRun.js";
+import { chatProgram, type ChatProgramDisplay } from "./nativeChatProgram.js";
+import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
+import { earlierQuestions, searchList, searchQuestions, searchQuestionsInLines } from "./nativeChatHistory.js";
+import { editWords } from "./nativeChatEditor.js";
+import { droppedPicture, picturesRefusal } from "./nativeChatFiles.js";
+import { createChatNotice, type ChatNotice } from "./nativeChatNotice.js";
+import { receiptOf } from "./nativeChatReceipt.js";
+import { chatOwnCommands } from "./nativeChatOwnCommand.js";
+import { renderExitSummary, renderTurnFooter, renderStatusLines, toolsetNotes } from "./nativeChatSummary.js";
+import { comesBackByItself, shortCommands, shortEnd, shortStatus, type StatusLine } from "./starterStatus.js";
+import { costsNothing, factLines, fenceMatters, keyLines, type ChatFacts } from "./starterWords.js";
+import { plainLines, seesAll } from "./terminalChoices.js";
+import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
+import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
+import { isLoopbackHttp } from "../llm/loopbackHttp.js";
+export type { NativeChatOptions };
 
-export interface NativeChatOptions extends NativeChatProfileOptions {
-  readonly validationConfig?: string;
-  readonly validationConfigSha256?: string;
-  readonly validationRepair?: string;
-  readonly validate?: readonly string[];
-  readonly verifyOnStop?: boolean;
-  readonly extension?: readonly string[];
-  readonly extensionPin?: readonly string[];
-  /** One reviewed config per server; each grant keeps its signed action class. */
-  readonly mcpConfig?: readonly string[];
-  readonly mcpConfigSha256?: readonly string[];
-  /** Scoped server ids (SH-EXT-02), resolved to paths and pins before the review. */
-  readonly mcp?: readonly string[];
-  readonly approveTools?: string;
-  readonly approveRisk?: string;
-  /** SH-SANDBOX-04: forwarded verbatim to every turn's child run, which validates and composes it. */
-  readonly approvalMode?: string;
-  readonly tools?: string;
-  readonly unsafeUnconfinedShell?: boolean;
-  readonly trustWorkspace?: boolean;
-  readonly webSearchSearxng?: string;
-  readonly maxTokens?: string;
-  readonly thinking?: string;
-  readonly reasoningEffort?: string;
-  readonly thinkingBudget?: string;
-  readonly effort?: string;
-  readonly cacheRetention?: string;
-  readonly maxRetries?: string;
-  readonly retryMaxDelay?: string;
-  readonly retryMaxProviderDelay?: string;
-  readonly maxSteps?: string;
-  readonly contextWindow?: string;
-  readonly compactThreshold?: string;
-  readonly autoSummary?: boolean;
-  readonly autoCompact?: boolean;
-  readonly session?: string;
-  readonly forkFrom?: string;
-  /** HP-08: start in plan mode; /plan turns it on or off for the next task. */
-  readonly plan?: boolean;
-}
-export interface NativeChatIo {
-  readonly log: (line: string) => void;
-  readonly error: (line: string) => void;
-  readonly fail: () => void;
-}
+/** What a line of the person brings along beside its words. */
+type Sent = Pick<WaitingMessage, "whole" | "pictures" | "back">;
 
-/** /status lines about the workspace tools, from this process's own readiness check. */
-function toolsetNotes(readiness: ToolsetReadiness): string[] {
-  const confinement = toolsetConfinementNotice(readiness);
-  return [`Tool writes are scoped to: ${readiness.writeScope.length > 0 ? readiness.writeScope.join(", ") : "(nothing)"}.`,
-    `Action policy: ${readiness.actionPolicy}.`, ...(confinement === null ? [] : [confinement])];
-}
-
-/** The per-session detail blocks: usage and cost, diagnostics, and the public validation status. */
-function sessionDetailLines(summary: NativeChatChildSummary): string[] {
-  return [renderNativeRunUsage(summary.usage, { requestWindow: "latest" }), renderNativeRunDiagnostics(summary.diagnostics),
-    `Public task validation: ${summary.validation?.status ?? "unavailable"}. Passing the selected checks does not show the work is correct.`];
-}
+/** A second Ctrl+C within this time leaves the chat. */
+const LEAVE_MS = 2000;
 
 /** Interactive input only; every turn runs through the existing CLI boundary. */
 export async function runNativeInteractiveSession(options: NativeChatOptions, io: NativeChatIo): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    io.error("Interactive chat requires a terminal. Use amc agent-loop guide --json for setup or amc agent-loop run for a scripted turn.");
+    io.error('Interactive chat requires a terminal. For one answer in a script, type: amc ask "your question"');
     io.fail();
     return;
   }
   if (options.session !== undefined && options.forkFrom !== undefined) {
     io.error("Choose --session or --fork-from, not both."); io.fail(); return;
   }
-  const chatDisplay = createChatDisplay({ write: text => { process.stdout.write(text); }, writeError: text => { process.stderr.write(text); },
-    columns: () => process.stdout.columns ?? null, spinner: process.env.TERM !== "dumb" });
+  const plain = plainLines(options.workspace);
+  /** What the person allowed for a chat that has no record yet. It is written down as soon as the program names the chat, before the AI asks for its first step. */
+  let smallAhead: ((sessionId: string) => Promise<void>) | null = null;
+  const chatDisplay = createChatDisplay({ named: id => { const give = smallAhead; smallAhead = null; if (give !== null) void give(id); },
+    write: text => { process.stdout.write(text); }, writeError: text => { process.stderr.write(text); },
+    columns: () => process.stdout.columns ?? null, spinner: !plain });
   const plainIo = io;
-  io = { ...io, log: line => { chatDisplay.clear(); plainIo.log(line); }, error: line => { chatDisplay.clear(); plainIo.error(line); } };
+  // What AMC says stands above the message box, once there is one.
+  let above = (write: () => void) => { write(); };
+  io = { ...io, log: line => { above(() => { chatDisplay.aside(() => { plainIo.log(line); }); }); }, error: line => { above(() => { chatDisplay.aside(() => { plainIo.error(line); }); }); } };
   const trust = admitWorkspaceTrust(io, options, options.workspace);
   if (trust === undefined) return;
   // Only after trust: a resumed session's saved choices fill in what the person did not pass (nativeChatInput.ts). Address,
   // credential and approval settings are never among them; the person's own flags for those go on the resume line.
-  const saved = options.session === undefined ? null : loadChatSettings(resolve(options.workspace), options.session);
-  if (saved !== null) options = withChatSettings(options, saved);
-  const passedFlags = ([["--base-url", options.baseUrl], ["--credential", options.credential], ["--credentials-file", options.credentialsFile],
-    ["--credentials-home", options.credentialsHome], ["--approval-mode", options.approvalMode], ["--approve-tools", options.approveTools],
-    ["--approve-risk", options.approveRisk]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]);
+  let opening: ChatOpening;
+  try { ({ options } = opening = openingOf(options, resolve(options.workspace))); } catch (error) { io.error((error as Error).message); io.fail(); return; }
+  const { saved } = opening, { stop, maxSteps } = options;
+  options = saved === null ? askAllAtStart(options) : withChatSettings(options, saved);
+  const begun = options;
   let profile: ReturnType<typeof resolveNativeChatProfile>;
   let validation: ReturnType<typeof resolveNativeValidationSelection>;
   // Captured before the preset's values merge in: an explicit --approve-tools/--approve-risk beside a mode is refused, a preset's is replaced.
   const explicitApproval = { tools: options.approveTools, risk: options.approveRisk };
   try {
     profile = resolveNativeChatProfile(options, trust.presetsDigest);
-    options = { ...options, ...profile.effectiveOptions };
+    options = { ...options, ...profile.effectiveOptions, ...presetChoices(options, profile.presetSnapshot) };
     validation = resolveNativeValidationSelection(options);
   } catch (error) {
-    io.error(error instanceof Error ? error.message : "Native chat composition could not be resolved."); io.fail(); return;
+    io.error(error instanceof Error ? error.message : "AMC could not set up this chat. Type amc chat --help."); io.fail(); return;
   }
   const entry = process.argv[1];
   if (entry === undefined) { io.error("The AMC CLI entrypoint is unavailable."); io.fail(); return; }
@@ -156,28 +136,64 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   };
   // Asked before the line editor exists: a readline left on stdin would also take the keys of a masked question (the
   // credential, the vault passphrase) into its line and history.
+  const vaultPassphrase = await chatVaultPassphrase(cwd);
+  const openVault = (): void => { if (vaultPassphrase !== null && !vaultStatus(cwd).unlocked) unlockVault(cwd, vaultPassphrase); }; openVault();
   const setup = await resolveChatSetup({ ...options, workspace: cwd }, chatSetupDeps(io));
   if (setup === null) return;
-  const vaultPassphrase = await chatVaultPassphrase(cwd);
   let extensions: NativeExtensionManager;
   try {
     extensions = loadNativeExtensions({ workspace: cwd, manifestPaths: options.extension, expectedDigests: options.extensionPin,
-      reservedCommands: [...NATIVE_INTERACTIVE_COMMANDS.map(command => command.name), ...skillNames()] });
+      reservedCommands: [...NATIVE_INTERACTIVE_NAMES, ...skillNames()] });
   } catch (error) {
     io.error(error instanceof Error ? error.message : "Native extensions could not be loaded."); io.fail(); return;
   }
-  const terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: true, historySize: 50,
-    completer: (line: string) => {
-      try { return nativeInteractiveCompleter(line, [...skillNames(), ...extensions.prepareTurn().commands.map(command => command.name)]); }
-      catch { return nativeInteractiveCompleter(line); }
+  let mcpNow = (): ChatRoute["mcp"] | null => null;
+  // A file of the same name goes first.
+  const helpers = (): string[] => { try { return options.delegate === true ? [...readWorkspaceAgentDefinitions(cwd, options.credentialsHome).definitions.keys()].filter(name => !existsSync(join(cwd, name))) : []; } catch { return []; } };
+  const extras = chatExtras({ workspace: cwd, helpers, home: options.credentialsHome, servers: () => mcpNow()?.kept.map(({ name }) => name) ?? [], say: line => { io.log(line); }, error: line => { io.error(line); },
+    question: prompt => question(prompt), names: () => { try { return [...skillNames(), ...extensions.prepareTurn().commands.map(command => command.name)]; } catch { return []; } } });
+  const terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: true, historySize: 500, escapeCodeTimeout: 100, completer: extras.complete });
+  let asksMessage = false, stopping = false;
+  let talk: ChatSteering | null = null;
+  const waiting = createChatWaiting();
+  /** Words that go back into the box, or are named when this terminal has none. */
+  let returned: readonly string[] = [];
+  const clipboard = createChatClipboard(), box = createChatBox({ terminal, keys: () => readChatKeys(cwd), output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: plain ? searchQuestionsInLines : searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
+    completes: extras.completes, picture: droppedPicture, clipboard: clipboard.picture, nextWay: () => { nextWay(); }, thoughts: () => { toggleThoughts(); },
+    // Ctrl+C belongs to the editor while it is open.
+    edit: async words => { const cancelled = cancelActiveCommand; cancelActiveCommand = () => {}; try { return await editWords(words); } finally { cancelActiveCommand = cancelled; } },
+    writing: () => pendingAnswer === null ? "between" : asksMessage ? "message" : null,
+    shown: chatDisplay.hold, kept: () => chatDisplay.held() ? chatDisplay.flush : null,
+    takeBack: () => waiting.takeBack()?.back(), stop: () => { cancelActiveCommand?.(); },
+    earlier: () => {
+      try { return earlierQuestions(cwd, selectedAgentId ?? "default", chatId()); }
+      catch { io.log("AMC could not check the record of this folder, so only the questions of this chat come back."); return []; }
     } });
+  above = box.above;
+  const thinkingKey = (): string => inWords(keysFor("thinking", readChatKeys(cwd)));
+  const toggleThoughts = (): void => {
+    chatDisplay.aside(() => {
+      const fresh = chatDisplay.unseenThoughts() !== null, on = chatDisplay.toggleThoughts(), id = child === null ? chatId() : null;
+      let kept = "";
+      // The answer that stands above, or the last one of an old chat.
+      if (on && !fresh && id !== null) try { kept = lastThoughts(cwd, id); } catch { /* the line below is enough */ }
+      if (kept !== "") plainIo.log(thoughtLines(kept, process.stdout.columns ?? null).join("\n"));
+      wrapLine(on ? `What the AI thinks shows from now on${fresh || kept !== "" ? "" : ", when it writes it down"}. ${thinkingKey()} hides it.` : `What the AI thinks is hidden. ${thinkingKey()} shows it.`, process.stdout.columns ?? null).forEach(line => { plainIo.log(chalk.dim(line)); });
+    });
+  };
+  /** Shift+Tab. A question waits until the change counts. */
+  let nextWay = (): void => {}, turning: Promise<void> = Promise.resolve();
+  let chatId = (): string | null => null;
   let mcpView = createNativeInteractiveMcpView();
-  let closed = false;
-  let child: ChildProcess | null = null;
+  let closed = false, child: ChildProcess | null = null;
   let cancelActiveCommand: (() => void) | null = null;
   let pendingAnswer: ((answer: string | null) => void) | null = null;
+  let notice: ChatNotice | null = null;
   const question = (prompt: string, signal?: AbortSignal): Promise<string | null> => {
     if (closed || signal?.aborted || pendingAnswer !== null) return Promise.resolve(null);
+    // Words that the person had begun are no answer to this question. New text of the AI stays back first, so none comes between.
+    if (!asksMessage) { chatDisplay.hold(true, "question"); notice?.asks(); }
+    const restore = asksMessage ? () => {} : box.stash();
     return new Promise(resolveAnswer => {
       const controller = new AbortController();
       let settled = false;
@@ -187,59 +203,63 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         signal?.removeEventListener("abort", aborted);
         if (pendingAnswer === finish) pendingAnswer = null;
         controller.abort();
+        chatDisplay.hold(false, "question"); notice?.answered();
+        if (!closed) restore();
         resolveAnswer(answer);
       };
       const aborted = () => finish(null);
       pendingAnswer = finish;
       chatDisplay.clear();
       signal?.addEventListener("abort", aborted, { once: true });
-      try { terminal.question(prompt, { signal: controller.signal }, finish); }
+      try { terminal.question(ownSentence(prompt), { signal: controller.signal }, finish); }
       catch { finish(null); }
     });
   };
-  // An approval's y or n, typed after the prompt and then Enter; typed-ahead and pasted text never answer (nativeApprovalAnswer.ts).
-  const answer = (prompt: string, signal: AbortSignal): Promise<string | null> => {
+  // An approval's letter, typed after the prompt and then Enter; typed-ahead and pasted text never answer (nativeApprovalAnswer.ts).
+  const answer = (prompt: string, signal: AbortSignal, letters: readonly string[]): Promise<string | null> => {
     if (closed || signal.aborted || pendingAnswer !== null) return Promise.resolve(null);
-    return readApprovalAnswer({ terminal, input: process.stdin, output: process.stdout, question }, prompt, signal);
+    chatDisplay.hold(true, "answer");
+    const restore = box.stash();
+    return readApprovalAnswer({ terminal, input: process.stdin, output: process.stdout, question }, prompt, signal, letters)
+      .finally(() => { box.listen(); chatDisplay.hold(false, "answer"); if (!closed) restore(); }); // the answer switched the codes for pasting off
   };
   const cancel = () => {
     if (cancelActiveCommand !== null) cancelActiveCommand();
     else terminal.close();
   };
-  terminal.on("SIGINT", cancel);
+  let leaveUntil = 0;
+  // The key alone: a signal from outside ends the chat at once.
+  terminal.on("SIGINT", () => {
+    if (cancelActiveCommand !== null || Date.now() < leaveUntil) { cancel(); return; }
+    // Out of a question of AMC, and back to the box.
+    if (pendingAnswer !== null && !asksMessage) { process.stdout.write("\n"); pendingAnswer(null); return; }
+    leaveUntil = Date.now() + LEAVE_MS;
+    wrapLine("Press Ctrl+C again to leave. AMC keeps this chat.", process.stdout.columns ?? null).forEach(io.log);
+  });
   terminal.on("close", () => {
     closed = true;
     pendingAnswer?.(null); pendingAnswer = null;
     cancelActiveCommand?.();
   });
   process.on("SIGINT", cancel);
-
-  // The child sees exactly the same installed/source CLI, environment and cwd.
-  // No shell, alternate runner, approval bypass, or background session writer.
+  /** This message goes out when the answer is there. */
+  const wait = (message: WaitingMessage, why?: string): void => {
+    waiting.add(message);
+    if (!stopping) wrapLine(`${why === undefined ? "" : `${why} `}It waits until the answer is there.`, process.stdout.columns ?? null).forEach(io.log);
+  };
+  const programFor = (args: readonly string[], display: ChatProgramDisplay) => chatProgram(args, display, { workspace: cwd, entry, agentId: selectedAgentId, passphrase: vaultPassphrase, about: aboutYouEnvOf(told),
+    needs: display.stream === true && mcpNow()?.needs ? JSON.stringify(mcpNow()!.needs) : null });
+  const nextRun = createNextRun();
   // `display.stdin` is written to the child's stdin and closed (the turn prompt: `run -` reads it, so the entered text
   // is never an argv word and a bare "-" is a prompt, not a flag); without it the child's stdin is closed from the start.
-  const execute = (args: readonly string[], display: { interactiveApprovals?: boolean; askUser?: boolean; stream?: boolean; stdin?: string } = {}): Promise<{ code: number | null; stdout: string; truncated: boolean; cancelRequested: boolean; vaultLocked: boolean }> => new Promise(resolveResult => {
-    let vaultLocked = false;
-    let stdout = "";
-    let truncated = false;
-    let cancelRequested = false;
-    const interactiveApprovals = display.interactiveApprovals === true;
-    const stream = display.stream === true;
-    const steer = stream && interactiveOperator({ workspace: cwd }).ok;
-    const ipc = interactiveApprovals || display.askUser === true || steer;
+  const execute = (args: readonly string[], display: ChatProgramDisplay = {}): Promise<{ code: number | null; stdout: string; truncated: boolean; cancelRequested: boolean; vaultLocked: boolean; serverNeeded: boolean }> => new Promise(resolveResult => {
+    let vaultLocked = false, serverNeeded = false, truncated = false, cancelRequested = false, stdout = "";
+    const interactiveApprovals = display.interactiveApprovals === true, stream = display.stream === true;
     let running: ChildProcess;
     try {
-      // Consent is recorded at chat admission. Later turns must never approve a changed workspace themselves.
-      // The piped child follows this terminal's colour decision (chalk honours NO_COLOR, --no-color, TERM=dumb).
-      const env: NodeJS.ProcessEnv = { ...runtimeChildEnv(process.env, true), ...(vaultPassphrase === null ? {} : { AMC_VAULT_PASSPHRASE: vaultPassphrase }),
-        ...(chalk.level > 0 ? { FORCE_COLOR: String(chalk.level) } : {}), ...(stream ? { [LIVE_FRAME_ENV]: "1" } : {}) };
-      if (args[0] === "agent-loop" && args[1] === "run") delete env[TRUST_WORKSPACE_ENV];
-      const command = steer ? [...args.slice(0, 2), "--interactive-steer", ...args.slice(2)] : args;
-      running = spawn(process.execPath, [...process.execArgv, resolve(entry), ...(selectedAgentId === null ? [] : ["--agent", selectedAgentId]), ...command], {
-        cwd, env, shell: false,
-        stdio: [display.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe", ...(ipc ? ["ipc" as const] : [])]
-      });
-    } catch { io.error("Could not start the AMC command."); resolveResult({ code: 1, stdout, truncated, cancelRequested, vaultLocked }); return; }
+      const { key, start } = programFor(args, display);
+      running = (stream ? nextRun.take(key) : null) ?? start();
+    } catch { io.error("Could not start the AMC command."); resolveResult({ code: 1, stdout, truncated, cancelRequested, vaultLocked, serverNeeded }); return; }
     child = running;
     if (display.stdin !== undefined) {
       // A child that exits before reading (a refused flag) closes the pipe; that EPIPE is not this turn's outcome.
@@ -251,17 +271,19 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const onMcpReceipt = (value: unknown) => currentMcpView.accept(value);
     if (display.stream) running.on("message", onMcpReceipt);
     const approvals = interactiveApprovals ? createNativeInteractiveApprovals({
-      child: running, workspace: cwd, entry, agentId: selectedAgentId ?? "default", question, answer, log: io.log, error: io.error,
-      unlockVault: () => { if (vaultPassphrase !== null && !vaultStatus(cwd).unlocked) unlockVault(cwd, vaultPassphrase); }
+      child: running, workspace: cwd, entry, agentId: selectedAgentId ?? "default", question, answer, ready: box.paused, log: io.log, error: io.error,
+      unlockVault: openVault
     }) : null;
-    const askUser = display.askUser === true ? createNativeInteractiveAskUser({ child: running, workspace: cwd, question, log: io.log, error: io.error }) : null;
-    const closeSteering = stream ? createNativeInteractiveSteering({
-      child: running, terminal, workspace: cwd, answeringQuestion: () => pendingAnswer !== null, cancelling: () => cancelRequested, log: io.log, error: io.error
-    }) : null;
+    const askUser = display.askUser === true ? createNativeInteractiveAskUser({ child: running, workspace: cwd, question, ready: box.paused, log: io.log, error: io.error, unlockVault: openVault, opened: words => { returned = [...returned, words]; } }) : null;
+    stopping = false;
+    const steering = stream ? createNativeInteractiveSteering({ child: running, workspace: cwd, log: io.log, error: io.error, missed: wait,
+      refused: (message, why) => { wrapLine(`${why} Your words stand in the box when the answer is there.`, process.stdout.columns ?? null).forEach(io.error); returned = [...returned, message.back()]; } }) : null;
+    talk = steering;
     const requestCancel = () => {
       if (cancelRequested) return;
-      cancelRequested = true;
-      io.error("Cancelling the active command; waiting for its recorded outcome… Approval input is stopped; any already-recorded decision is not revoked.");
+      cancelRequested = true; stopping = true;
+      if (pendingAnswer !== null) process.stdout.write("\n"); // the question ends its line
+      io.error("Stopping. A decision that is already recorded stays as it is.");
       // Abort the reviewer question synchronously, rather than waiting for close.
       // Do not force-kill the writer or automatically resubmit this task.
       pendingAnswer?.(null);
@@ -269,8 +291,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       else running.kill("SIGINT");
     };
     cancelActiveCommand = requestCancel;
-    running.stdout!.setEncoding("utf8");
-    running.stderr!.setEncoding("utf8");
+    running.stdout!.setEncoding("utf8"); running.stderr!.setEncoding("utf8");
     running.stdout!.on("data", (text: string) => {
       if (truncated) return;
       if (Buffer.byteLength(stdout) + Buffer.byteLength(text) > 8 * 1024 * 1024) {
@@ -280,406 +301,283 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     });
     running.stderr!.on("data", (text: string) => {
       if (text.includes(VAULT_LOCKED_PREFIX)) vaultLocked = true;
+      if (stream && text.includes(MCP_NEEDED_WORDS)) serverNeeded = true;
       if (stream) chatDisplay.child(text);
-      else io.error(text.trimEnd());
+      else { const said = text.trimEnd().split("\n").filter(line => !isSetupLine(line)).join("\n"); if (said !== "") io.error(said); }
     });
     running.once("error", () => { io.error("Could not start the AMC command."); });
     running.once("close", code => {
       void (async () => {
         let finalCode = code;
         running.removeListener("message", onMcpReceipt);
-        closeSteering?.();
+        steering?.close();
+        if (talk === steering) talk = null;
         if (display.stream) currentMcpView.settled();
         askUser?.close();
         try { await approvals?.close(); }
         catch { io.error("Native approval cleanup did not complete cleanly; inspect the recorded request before continuing."); finalCode = 1; }
         finally {
-          if (stream) chatDisplay.end();
+          if (stream) above(chatDisplay.end);
           if (child === running) child = null;
           if (cancelActiveCommand === requestCancel) cancelActiveCommand = null;
-          resolveResult({ code: finalCode, stdout, truncated, cancelRequested, vaultLocked });
+          resolveResult({ code: finalCode, stdout, truncated, cancelRequested, vaultLocked, serverNeeded });
         }
       })();
     });
   });
 
-  let sessionId = options.session ?? null;
-  let forkFrom = options.forkFrom ?? null;
-  let previousSummary: NativeChatChildSummary | null = null;
-  let unresolvedOutcome = false;
+  let sessionId = options.session ?? null, told: ChatTold = { style: null, aboutMe: true };
+  let forkFrom = options.forkFrom ?? null, forkCopy = "whole" as ChatCopy | { readonly note: string };
+  let previousSummary: NativeChatChildSummary | null = null, unresolvedOutcome = false;
   let selectedHistory: NativeInteractiveSessionSummary | null = null;
+  chatId = () => sessionId ?? forkFrom;
+  const fixedTools = profile.presetSnapshot?.toolNames !== undefined;
   try {
-    const { provider, guide } = setup;
+    const guide: NativeFirstUseGuide = { ...setup.guide, provider: setup.provider as NativeFirstUseGuide["provider"] };
     if (guide.status !== "ready" || guide.nextAction === null) {
       io.log(renderNativeFirstUseGuide(guide));
       io.fail();
       return;
     }
     selectedAgentId = guide.agentId;
-    const computed = chatDefaults(cwd, provider!, guide.model);
-    // A saved tool level stands in for the default, never for the person's choice, so chatApprovalMode still gates it.
-    const defaults = saved?.tools === undefined ? computed : { ...computed, tools: saved.tools };
-    const tools = options.tools ?? defaults.tools;
-    if (!["none", "echo", "workspace"].includes(tools)) {
-      io.error("Choose --tools none, echo, or workspace."); io.fail(); return;
-    }
-    const planRefusal = chatPlanRefusal({ tools, delegate: options.delegate === true, validating: validation !== undefined });
-    const planStart = initialPlanMode(cwd, options, planRefusal);
-    let planMode = planStart.on;
-    if (options.plan === true && planRefusal !== null) { io.error(planRefusal); io.fail(); return; }
-    let maxTokens = options.maxTokens ?? defaults.maxTokens;
-    let model = guide.model!;
-    const defaultedMode = chatApprovalMode(options, defaults);
-    if (defaultedMode !== undefined) options = { ...options, approvalMode: defaultedMode };
-    const maxSteps = options.maxSteps ?? (provider === "stub" ? "2" : "8");
-    if (![maxTokens, maxSteps].every(value => /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value)))) {
-      io.error("--max-tokens and --max-steps must be positive integers."); io.fail(); return;
-    }
+    /** What the person chose, without the defaults: another AI gets its own. */
+    const own = { stop, maxSteps: saved?.maxSteps === undefined ? options.maxSteps : maxSteps }; // no limit of an old chat follows into the next one
+    let typed: NativeChatOptions = { ...options, ...own, provider: guide.provider ?? undefined, ...(guide.provider === "stub" ? {} : { model: guide.model ?? undefined }) };
+    let route: ChatRoute;
+    // What was typed with --set counts for new chats and for the copy that this start makes.
+    const toldOf = (goesOn: string | null): ChatTold => toldInChat(cwd, guide.agentId, goesOn, profile.presetSnapshot?.persona !== undefined, goesOn === null || goesOn === options.forkFrom ? options.set : undefined);
     try {
-      // Each turn's run child applies the same rules; checked here so a refusal comes before the first turn, not during it.
-      paramsFor(provider, Number(maxTokens), { ...options, tools });
-      nativeRouteFor(provider, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }),
-        ...(guide.credential === null ? {} : { credential: guide.credential.ref }) }, guide.model ?? undefined);
-      if (provider === "deepseek" && tools === "none" && options.thinking !== "disabled" && options.effort !== "off") {
-        throw new Error("Tools-free DeepSeek chat requires --thinking disabled from its first turn. Signed reasoning is never discarded; select tools explicitly for thinking replay.");
-      }
+      told = toldOf(sessionId ?? forkFrom);
+      await learnLocalModel(cwd, guide.provider!, guide.model);
+      route = readChatRoute({ workspace: cwd, options: typed, guide, savedTools: saved?.tools, explicitApproval, validation, fixedTools, servers: sessionId === null && !opening.copy ? undefined : saved?.servers ?? null });
+      if (opening.copy) forkCopy = chatCopyFor(cwd, forkFrom!, { provider: route.provider, tools: route.tools }, "Go on with it in the browser.");
+      const thinking = [options.effort, options.thinking, options.reasoningEffort, options.thinkingBudget].some(given => given !== undefined);
+      assertForOneStart(options.set, { ...(options.session === undefined ? {} : { session: options.session }), thinking }, { provider: route.provider, tools: route.tools, model: guide.model, workspace: cwd, agentId: guide.agentId, ownInstruction: told.style === null });
     } catch (error) { io.error(error instanceof Error ? error.message : "Invalid reasoning or route options."); io.fail(); return; }
-    const approvalMode = options.approvalMode === undefined ? undefined : parseApprovalMode(options.approvalMode);
-    if (approvalMode !== undefined && !approvalMode.ok) { io.error(approvalMode.reason); io.fail(); return; }
-    if (approvalMode !== undefined && (explicitApproval.tools !== undefined || explicitApproval.risk !== undefined)) {
-      io.error("--approval-mode composes its own gate; it cannot be combined with --approve-tools or --approve-risk."); io.fail(); return;
-    }
-    // As `agent-loop run`: an explicit mode replaces a preset's approveTools gate (docs/APPROVALS.md precedence).
-    const approvalClass = approvalMode === undefined ? options.approveTools?.trim().toUpperCase() : undefined;
-    const approvalRisk = (approvalMode === undefined ? options.approveRisk ?? "high" : "high").trim().toLowerCase();
-    if (approvalMode !== undefined && options.approveTools !== undefined) io.log(`Approval mode ${approvalMode.ok ? approvalMode.mode : ""} replaces the preset's approveTools ${options.approveTools}.`);
-    // A mode other than plan composes a gate in the child run, so this terminal reviews its requests too.
-    const modeGated = approvalMode !== undefined && approvalMode.ok && approvalModeGatedClasses(approvalMode.mode) !== null;
-    // plan simulates every call outside READ_ONLY; a mode or class gate asks a person first.
-    const gateActive = modeGated || approvalClass !== undefined || (approvalMode !== undefined && approvalMode.ok && approvalMode.mode === "plan");
-    if ((approvalClass !== undefined && !isActionClass(approvalClass)) ||
-        !["low", "medium", "high", "critical"].includes(approvalRisk) ||
-        (options.approveRisk !== undefined && approvalClass === undefined)) {
-      io.error("Choose a valid --approve-tools action class and --approve-risk low, medium, high, or critical."); io.fail(); return;
-    }
-    try { options = mergeScopedMcpSelection(options, cwd); }
-    catch (error) { io.error(error instanceof Error ? error.message : "MCP scope resolution refused."); io.fail(); return; }
-    if (options.mcpConfigSha256 !== undefined && options.mcpConfig === undefined) {
-      io.error("--mcp-config-sha256 requires --mcp-config."); io.fail(); return;
-    }
-    let mcpArgs: string[] = [];
-    if (options.mcpConfig !== undefined) {
-      if (options.tools !== "workspace" || approvalClass === undefined || !isActionClass(approvalClass)) {
-        io.error("MCP chat requires explicit --tools workspace and --approve-tools. Catalog discovery and grant review are separate explicit steps."); io.fail(); return;
-      }
-      try {
-        // The run child repeats this review against the forwarded pins before any server starts.
-        mcpArgs = reviewNativeMcpConfigurations(options.mcpConfig, options.mcpConfigSha256, cwd, approvalClass)
-          .flatMap(({ config }) => ["--mcp-config", config.path, "--mcp-config-sha256", config.sha256]);
-      } catch (error) {
-        io.error(error instanceof NativeMcpConfigError ? error.message : "MCP chat preflight refused before server startup."); io.fail(); return;
-      }
-    }
-    // Checked before the first task: each turn's run refuses a workspace that is not ready, and chat would stop there. MCP and
-    // delegation add tools only the run knows, so those chats are left to the run's own check.
-    const readiness = tools === "workspace" && mcpArgs.length === 0 && options.delegate !== true ? checkToolsetReadiness(cwd) : null;
-    if (readiness !== null && !readiness.ready) {
-      io.error(["Workspace tools are not ready in this folder, so chat did not start:", ...readiness.blockers.map(line => `  - ${line}`),
-        "Run the command on each line above, then start chat again (a new folder set up with `amc init --coding` has all of these). To chat without tools, start again with --tools none."].join("\n"));
-      io.fail(); return;
-    }
-    const credentialFile = guide.nextAction.argv[guide.nextAction.argv.indexOf("--credentials-file") + 1]!;
-    // The file pin preserves credential lookup, not the independently selected
-    // shared skill root. Keep both on every child and on the printed resume.
-    const validationArgs = validation === undefined ? [] : ["--validation-config", resolve(options.validationConfig!), "--validation-config-sha256", validation.configSha256,
-      ...validation.checks.flatMap(check => ["--validate", check.id]), ...(validation.repair === undefined ? [] : ["--validation-repair", JSON.stringify(validation.repair)])];
-    const routeBaseArgs = () => ["--agent", guide.agentId, "--provider", provider!, ...(guide.baseUrl === null ? [] : ["--base-url", guide.baseUrl]), "--model", model,
-      ...(options.credentialsHome === undefined ? [] : ["--credentials-home", options.credentialsHome]), "--credentials-file", credentialFile,
-      ...(guide.credential === null ? [] : ["--credential", guide.credential.ref]),
-      "--tools", tools, "--max-steps", maxSteps, "--max-tokens", maxTokens, ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
-      ...(options.webSearchSearxng === undefined ? [] : ["--web-search-searxng", options.webSearchSearxng]),
-      ...([["--effort", options.effort], ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
-        ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelay],
-        ["--retry-max-provider-delay", options.retryMaxProviderDelay]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]),
-      // Each turn's child run validates these; they are forwarded verbatim, never defaulted here.
-      ...(options.contextWindow === undefined ? [] : ["--context-window", options.contextWindow]),
-      ...(options.compactThreshold === undefined ? [] : ["--compact-threshold", options.compactThreshold]),
-      ...(options.autoSummary === false ? ["--no-auto-summary"] : []), ...(options.autoCompact === false ? ["--no-auto-compact"] : []),
-      ...(approvalClass === undefined ? [] : ["--approve-tools", approvalClass, "--approve-risk", approvalRisk]),
-      ...(approvalMode === undefined || !approvalMode.ok ? [] : ["--approval-mode", approvalMode.mode]), ...mcpArgs, ...validationArgs,
-      ...(options.verifyOnStop === false ? ["--no-verify-on-stop"] : [])];
-    const routeArgs = () => [...routeBaseArgs(), ...nativeChatProfileArgv(profile)];
+    route.notes.forEach(io.log);
+    mcpNow = () => route.mcp;
+    // A chat is bound to the programs that it began with.
+    if (route.mcp.copy && sessionId !== null) { forkFrom = sessionId; sessionId = null; }
+    const planRefusal = () => chatPlanRefusal({ tools: route.tools, delegate: options.delegate === true, validating: validation !== undefined });
+    const planStart = initialPlanMode(cwd, options, planRefusal());
+    let planMode = planStart.on, leaving = false;
+    if (options.plan === true && planRefusal() !== null) { io.error(planRefusal()!); io.fail(); return; }
+    const routeArgs = (switches = route.args) => [...switches, ...route.mcp.args, ...nativeChatProfileArgv(profile, "run", told.style)];
     const chatProfileArgs = [...(options.trustWorkspace === true ? ["--trust-workspace"] : []), ...nativeChatProfileArgv(profile, "chat")];
-    // What `--session`/`--continue` restores from the saved settings (nativeChatInput.ts); the rest stays on the resume line.
-    // The stand-in model takes no --model, --base-url or --credential (its guide refuses them).
-    const chatSettings = (): ChatSettings => Object.fromEntries(Object.entries({ provider, ...(provider === "stub" ? {} : { model }), tools, maxSteps, maxTokens,
-      effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, cacheRetention: options.cacheRetention,
-      maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay,
-      contextWindow: options.contextWindow, compactThreshold: options.compactThreshold,
-      autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined
-    }).filter(([, value]) => value !== undefined)) as ChatSettings;
+    /** Address, key and way of asking as they count now. What a preset brought in is left to the preset. */
+    const passedFlags = (): string[] => {
+      const now = (key: "baseUrl" | "credential" | "approvalMode") => typed[key] === options[key] ? begun[key] : typed[key];
+      return ([["--base-url", now("baseUrl")], ["--credential", now("credential")], ["--credentials-file", begun.credentialsFile], ["--credentials-home", begun.credentialsHome],
+        ["--approval-mode", now("approvalMode")], ["--approve-tools", begun.approveTools], ["--approve-risk", begun.approveRisk]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]);
+    };
     const resumeCommand = (id: string, full = false) => renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat",
-      ...(full ? routeBaseArgs() : ["--agent", guide.agentId, ...passedFlags, ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
-        ...(options.webSearchSearxng === undefined ? [] : ["--web-search-searxng", options.webSearchSearxng]), ...mcpArgs, ...validationArgs]),
+      ...(full ? [...route.args, ...(loadChatSettings(cwd, id) === null ? route.mcp.args : [])] : ["--agent", guide.agentId, ...passedFlags(), ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
+        ...(options.webSearchSearxng === undefined ? [] : ["--web-search-searxng", options.webSearchSearxng]), ...route.mcpArgs, ...route.validationArgs]),
       ...chatProfileArgs, ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions), "--session", id] });
+    /** Short when the next start finds every choice of this one by itself, else with every switch. */
+    const commandsFor = (id: string): ReturnType<typeof shortCommands> => {
+      const typedNow = [...passedFlags(), ...(planMode ? ["--plan"] : [])], short = shortCommands(cwd, guide.agentId, id, typedNow);
+      const comesBack = !options.set?.length && comesBackByItself([...route.args, ...chatProfileArgs, ...nativeExtensionRunArgv(extensions)], typedNow, loadChatSettings(cwd, id));
+      return comesBack ? short : { ...short, resume: resumeCommand(id, true) };
+    };
     const toolsetNow = () => checkToolsetReadiness(cwd, options.unsafeUnconfinedShell === true ? { unconfinedShell: "cli-flag" } : {});
-    let confinementShown = false;
+    let confinementShown = false, endShown = "";
+    /** The last question and answer of an old chat, so its answers are not repeated with the next one. */
+    const showEnd = (id: string): void => {
+      let lines: string[];
+      try { lines = lastWords(cwd, id, process.stdout.columns ?? null); }
+      catch { io.error("AMC could not read the last words of this chat."); return; }
+      lines.forEach(io.log);
+      if (lines.length > 0) endShown = id;
+      say("/inspect shows all of it. Your next question goes on from here.");
+    };
     const say = (line: string) => { for (const part of wrapLine(line, process.stdout.columns ?? null)) io.log(part); };
-    const showScope = () => {
-      say(`Native chat · agent ${guide.agentId} · provider ${provider} · model ${model}`);
-      if (guide.baseUrl !== null) say(`Provider origin: ${guide.baseUrl}`);
-      if (guide.credential !== null) say(`Credential reference: ${guide.credential.ref}; local source ${guide.credential.source ?? "unavailable"}. This setup snapshot is not remote authentication proof.`);
-      if (profile.presetId !== null) say(`Signed native preset: ${profile.presetId}; changes require a new reviewed chat.`);
-      if (options.delegate) say("Native in-process delegation enabled under the signed tool grant, configured scope and depth bound.");
-      say(provider === "stub" ? "Local demonstration: canned replies, no real model answer." : "Real provider: requests may incur charges; local setup does not prove authentication or model access.");
-      say(tools === "workspace"
-        ? `Workspace tools on${options.tools === undefined ? " (this workspace is set up for them; --tools none turns them off)" : ""}. The signed allowlist and Action Policy still decide what runs; ${gateActive ? "an approval gate is active." : "no approval gate is active, so a call the Action Policy allows runs without asking anyone."}`
-        : tools === "echo" ? "Echo demonstration tool only; no workspace editing tool is offered."
-          : "No tools offered; model replies cannot edit workspace files through this session.");
-      const asks = "Before a gated call runs, this terminal shows what it would do and asks you; where the approval policy lets one person decide, you type y or n and press Enter, otherwise a signed-in reviewer decides.";
-      if (approvalMode !== undefined && approvalMode.ok) say(`Approval mode: ${approvalMode.mode}${modeGated ? `. ${asks}` : " (nothing executes: every call outside READ_ONLY is simulated)."}`);
-      if (approvalClass !== undefined) say(`Tool approval gate: ${approvalClass}, risk ${approvalRisk}. ${asks}`);
-      if (mcpArgs.length > 0) say("MCP tools use each reviewed catalog and pinned config. Each turn starts and disposes its own configured servers; a changed catalog or config refuses the run. /mcp shows each mount.");
-      if (extensions.list().length > 0) say(`Signed native extensions: ${extensions.list().map(item => item.id).join(", ")}. /extensions lists their commands and reviewed digests.`);
-      if (validation) say(`Public task checks: ${validation.checks.map(check => check.title).join(", ")}. Existing shell permissions and approvals still apply.`);
-      say(`Every turn writes AMC session evidence. Limit: ${maxSteps} model steps per turn, ${maxTokens} output tokens per request.`);
-      if (planMode) say(planStart.restored ? PLAN_MODE_RESTORED : PLAN_MODE_ON);
-      say(`Session: ${sessionId ?? "created on first task"}${forkFrom === null ? "" : `; next task forks ${forkFrom}`}`);
+    const pro = seesAll(cwd);
+    const facts = (): ChatFacts => ({ workspace: cwd, route, typedTools: options.tools, preset: profile.presetId, delegate: options.delegate === true, unconfined: options.unsafeUnconfinedShell === true, sessionId, forkFrom,
+      extensions: extensions.list().map(item => item.id), checks: validation?.checks.map(check => check.title) ?? [], plan: !planMode ? null : planStart.restored ? PLAN_MODE_RESTORED : PLAN_MODE_ON });
+    factLines(facts(), pro).forEach((line, at) => { say(at === 0 ? chalk.bold(line) : line); });
+    route.mcp.says.forEach(say);
+    if (opening.words !== null) say(opening.words);
+    else if (forkFrom !== null) io.log("AMC copies the checked chat into a new one. If it cannot read the history, it refuses the copy.");
+    if (route.thinkingNote !== undefined) say(route.thinkingNote);
+    startNotes(cwd, route.tools, told, options.credentialsHome).forEach(say);
+    const old = options.session ?? options.forkFrom;
+    if (old !== undefined) showEnd(old);
+    keyLines(pro, process.env.TERM === "dumb" ? null : inWords(keysFor("line", readChatKeys(cwd)))).forEach(line => { say(chalk.dim(line)); });
+    interface Place { readonly route: ChatRoute; readonly typed: NativeChatOptions; readonly sessionId: string | null; readonly selectedHistory: NativeInteractiveSessionSummary | null; readonly previousSummary: NativeChatChildSummary | null; readonly planMode: boolean; readonly forkFrom: string | null; readonly forkCopy: typeof forkCopy; readonly told: ChatTold }
+    const here = (): Place => ({ route, typed, sessionId, selectedHistory, previousSummary, planMode, forkFrom, forkCopy, told });
+    /** The chat before the copy that waits, or before the old chat that was opened. It goes on when nothing comes of that. */
+    let before: Place | null = null;
+    const copyOf = (id: string, was: Place, copy: typeof forkCopy): void => { if (before === null || forkFrom === null) before = was; forkFrom = id; forkCopy = copy; };
+    const back = (): void => {
+      smallAhead = null;
+      if (before === null) forkFrom = null;
+      else ({ route, typed, sessionId, selectedHistory, previousSummary, planMode, forkFrom, forkCopy, told } = before);
+      before = null;
     };
-    showScope();
-    if (forkFrom !== null) io.log("The fork copies the verified parent conversation into a new signed session; unsupported history refuses before creating a child.");
-    say(process.env.TERM === "dumb"
-      ? "Type a task. /help lists commands. Ctrl-C requests cancellation during a command or exits at the prompt."
-      : "Type a task. /help lists commands; Tab completes them. Up/Down recalls input in this terminal only. Ctrl-C requests cancellation during a command or exits at the prompt.");
-    say("Write @path to attach a file from this folder. Replies stream as they arrive; the line under each reply says whether it was recorded.");
-    if (saved !== null) say(`Resuming session ${sessionId} with the settings it was started with.`);
-    if (options.session !== undefined) io.log("The first reply also displays prior recorded assistant text from the resumed session.");
-    const handleBuiltin = async (text: string): Promise<boolean> => {
-      if (text === "/exit") return true;
-      if (text === "/help") {
-        showScope();
-        for (const command of NATIVE_INTERACTIVE_COMMANDS) io.log(`/${command.name} — ${command.description}`);
-        const available = extensions.prepareTurn().commands;
-        if (available.length) io.log("Signed extension commands: " + available.map(command => `/${command.name}`).join(", "));
-        const skills = [...skillNames()];
-        if (skills.length) io.log("Installed skill names (resolved on use): " + skills.map(name => `/${escapeTerminalControls(name)}`).join(", "));
-        return false;
-      }
-      if (text === "/mcp") { for (const line of mcpView.render()) io.log(line); return false; }
-      if (text === "/plan") { const next = togglePlanMode(planMode, planRefusal); planMode = next.on; (next.refused ? io.error : say)(next.message); return false; }
-      if (text === "/cost") { for (const line of renderCostLines(previousSummary)) say(line); return false; }
-      if (text === "/status") {
-        const scope: string[] = [];
-        const toolset = tools === "workspace" ? toolsetNow() : null;
-        const shell = toolset === null ? null : `Shell: ${toolset.shell.offered ? `offered, ${toolset.shell.boundary ?? "UNCONFINED"}` : "not offered"}${toolset.shell.reason ? ` (${toolset.shell.reason})` : ""}. File tools: limited by policy; process confinement: ${toolset.sandboxReason ?? "unknown"}.`;
-        const capture = { ...io, log: (line: string) => { scope.push(line); } };
-        const keep = io; io = capture; try { showScope(); } finally { io = keep; }
-        const known = sessionId ?? forkFrom;
-        // Commands stay on one line so they can be copied; the prose wraps.
-        for (const line of renderStatusLines({ scope, notes: toolset === null ? [] : toolsetNotes(toolset), shell, summary: previousSummary,
-          resume: sessionId === null ? null : resumeCommand(sessionId, true), verify: known === null ? null : renderNativeVerifyHint(cwd, known) })) {
-          if (/^(Resume in this workspace|Check the record):/.test(line)) io.log(line); else say(line);
-        }
-        return false;
-      }
-      if (text === "/model" || text.startsWith("/model ")) {
-        const next = text.slice("/model".length).trim();
-        if (provider === "stub") { say(`Model: ${provider}/${model}, the stand-in model. It has no other models; start chat with a real provider to choose one.`); return false; }
-        if (next === "") { say(`Model: ${provider}/${model}. To use another model of this provider from the next task: /model <name>.`); return false; }
-        try { nativeRouteFor(provider!, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }) }, next); }
-        catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "That model cannot be used with this provider.")); return false; }
-        model = next;
-        if (options.maxTokens === undefined) maxTokens = chatDefaults(cwd, provider!, next).maxTokens;
-        // A session keeps the model it was started with, so the conversation continues in a new session (a fork).
-        if (sessionId !== null && forkFrom === null) forkFrom = sessionId;
-        say(`Model set to ${escapeTerminalControls(next)}.${forkFrom === null ? "" : ` Your next task continues this conversation in a new session that uses it; session ${forkFrom} is kept as it is.`}`);
-        return false;
-      }
-      if (text === "/clear") {
-        if (process.stdout.isTTY && process.env.TERM !== "dumb") process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
-        const earlier = sessionId;
-        sessionId = null; forkFrom = null; previousSummary = null; selectedHistory = null;
-        say(`Cleared. Your next task starts a new conversation.${earlier === null ? "" : ` The earlier session is kept: ${earlier} (resume it with /resume).`}`);
-        return false;
-      }
-      if (text === "/sessions" || text === "/resume") {
-        try {
-          const rows = listNativeInteractiveSessions(cwd, guide.agentId);
-          io.log("Recent sessions (metadata checked; payloads not read; no writer acquired):");
-          rows.forEach((row, at) => io.log(`${at + 1}. ${renderNativeInteractiveSession(row)}`));
-          if (!rows.length) { io.log("No recorded conversations are available."); return false; }
-          if (text === "/sessions") return false;
-          const choice = await question("Session number to inspect (blank cancels): ");
-          if (!choice?.trim()) { io.log("Session selection cancelled; no writer acquired."); return false; }
-          const selected = /^[1-9][0-9]*$/.test(choice.trim()) ? rows[Number(choice.trim()) - 1] : undefined;
-          if (!selected) { io.error("Choose a listed session number; no writer acquired."); return false; }
-          io.log(renderNativeInteractiveSession(selected));
-          const report = await execute(["session", "show", "--", selected.sessionId]);
-          if (report.stdout.trim()) io.log(escapeTerminalControls(report.stdout.trimEnd()));
-          if (report.code !== 0 || report.truncated || report.cancelRequested) { io.error("Session inspection did not settle completely; no selection was changed."); return false; }
-          assertNativeInteractiveSelection(cwd, guide.agentId, selected);
-          const confirm = await question("Type resume to select this session (blank cancels): ");
-          if (confirm !== "resume") { io.log("Session selection cancelled; no writer acquired."); return false; }
-          selectedHistory = assertNativeInteractiveSelection(cwd, guide.agentId, selected);
-          sessionId = selected.sessionId; forkFrom = null; previousSummary = null;
-          io.log(`Session selected: ${sessionId}. The next explicit task verifies history before acquiring its writer.`);
-        } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session navigation unavailable; no writer acquired.")); }
-        return false;
-      }
-      if (text === "/bookmark") {
-        if (sessionId === null || forkFrom !== null) throw new Error("Run a task or select its recorded session before bookmarking a turn.");
-        const name = await question("Bookmark name (blank cancels): ");
-        if (!name?.trim()) return false;
-        const turn = await question("Sealed turn number (blank selects latest sealed turn): ");
-        if (turn === null) return false;
-        if (turn.trim() && !/^[1-9][0-9]*$/.test(turn.trim())) throw new Error("Choose a positive sealed turn number.");
-        const bookmark = await createNativeInteractiveBookmark(cwd, { name, sessionId, ...(turn.trim() ? { turn: Number(turn.trim()) } : {}) });
-        io.log(escapeTerminalControls(`Bookmark saved: ${bookmark.name} · session ${bookmark.sessionId} · turn ${bookmark.turn} · seal ${bookmark.sealEventHash}`));
-        return false;
-      }
-      if (text === "/bookmarks") {
-        const bookmarks = listNativeInteractiveBookmarks(cwd);
-        io.log("Signed bookmarks (target evidence checked on navigation; no writer acquired):");
-        bookmarks.forEach((bookmark, at) => io.log(escapeTerminalControls(`${at + 1}. ${bookmark.name} · session ${bookmark.sessionId} · turn ${bookmark.turn}`)));
-        if (!bookmarks.length) return false;
-        const choice = await question("Bookmark number to inspect (blank cancels): ");
-        if (!choice?.trim()) return false;
-        const selected = /^[1-9][0-9]*$/.test(choice.trim()) ? bookmarks[Number(choice.trim()) - 1] : undefined;
-        if (!selected) throw new Error("Choose a listed bookmark number.");
-        const target = navigateNativeInteractiveBookmark(cwd, selected.name, selected);
-        io.log(escapeTerminalControls(`Verified bookmark: ${target.bookmark.name} · session ${target.bookmark.sessionId} · turn ${target.bookmark.turn} · seal ${target.bookmark.sealEventHash}`));
-        for (const event of target.events) io.log(escapeTerminalControls(`  ${event.event_type} · ${event.id} · ${event.event_hash}`));
-        io.log("Bookmark inspection complete; no writer acquired. Use /resume to select a session for a new task.");
-        return false;
-      }
-      if (text === "/extensions") {
-        try { io.log(JSON.stringify({ loaded: extensions.inspect(), commands: extensions.listCommands() }, null, 2)); }
-        catch (error) { io.error(error instanceof Error ? error.message : "An extension no longer verifies."); }
-        return false;
-      }
-      if (text === "/load") {
-        const path = await question("Already signed extension manifest path (blank cancels): ");
-        if (!path?.trim()) return false;
-        try {
-          const loaded = extensions.load(resolve(cwd, path.trim()));
-          io.log(`Loaded ${loaded.id}; pinned manifest ${loaded.manifestDigest}. Its context and commands apply to the next turn.`);
-        } catch (error) { io.error(error instanceof Error ? error.message : "Extension load refused."); }
-        return false;
-      }
-      if (text === "/unload") {
-        const id = await question("Loaded extension ID to unload (blank cancels): ");
-        if (!id?.trim()) return false;
-        io.log(extensions.unload(id.trim()) ? "Extension unloaded for future turns. Existing conversation and evidence remain." : "No loaded extension has that ID.");
-        return false;
-      }
-      if (text === "/compact") {
-        if (sessionId === null || forkFrom !== null) { io.error("Run a task in the current session before compacting it."); return false; }
-        const listed = await execute(["session", "compact", sessionId, "--list", "--json"]);
-        let head: string;
-        try {
-          const plan = JSON.parse(listed.stdout) as { ok?: boolean; headEventHash?: string; entries?: unknown[]; error?: unknown };
-          if (listed.code !== 0 && !listed.truncated && plan.ok === false && typeof plan.error === "string") {
-            io.error(escapeTerminalControls(plan.error));
-            return false;
-          }
-          if (listed.code !== 0 || listed.truncated || plan.ok !== true || typeof plan.headEventHash !== "string" || !Array.isArray(plan.entries)) throw new Error("Invalid compaction listing");
-          head = plan.headEventHash;
-          io.log(JSON.stringify(plan.entries, null, 2));
-        } catch { io.error("Could not read a valid compaction plan. The session was not changed."); return false; }
-        const origins = await question("Ordered origin event IDs to summarize (comma separated; blank cancels): ");
-        if (!origins?.trim()) return false;
-        const summary = await question("UTF-8 summary file path (blank cancels): ");
-        if (!summary?.trim()) return false;
-        const reason = await question("Reason for this compaction (blank cancels): ");
-        if (!reason?.trim()) return false;
-        const compacted = await execute(["session", "compact", sessionId, "--origins", origins.trim(),
-          "--summary-file", resolve(cwd, summary.trim()), "--reason", reason.trim(), "--expect-head", head, "--json"]);
-        if (compacted.stdout.trim()) io.log(compacted.stdout.trimEnd());
-        if (compacted.code !== 0 || compacted.truncated) io.error("Compaction refused or did not return a complete receipt. Inspect the session before continuing.");
-        else io.log("Compaction recorded; original evidence is retained. /verify checks reconstruction separately.");
-        return false;
-      }
-      if (text === "/withdraw") {
-        if (sessionId === null || forkFrom !== null) throw new Error("Run a task or select its recorded session before withdrawing a queued submission.");
-        const queued = listNativeQueuedSubmissions(cwd, sessionId);
-        io.log(queued.pending.length ? "Queued submissions not yet dispatched to a turn:" : "No queued submission is pending in this session.");
-        for (const item of queued.pending) io.log(escapeTerminalControls(`  ${item.messageId} · ${item.target} · from ${item.origin}`));
-        const id = await question("Message ID to withdraw (blank cancels): ");
-        if (!id?.trim()) return false;
-        const outcome = withdrawNativeQueuedSubmission(cwd, sessionId, id.trim(), queued.headEventId);
-        const shown = escapeTerminalControls(outcome.messageId);
-        io.log(outcome.status === "withdrawn" ? `Withdrawn: ${shown} was removed from the queue by a signed cancel row; other queued work is unchanged.`
-          : outcome.status === "in-flight" ? `Not withdrawn: ${shown} was already dispatched to a turn that has no recorded ending; it is in flight or its outcome is TOOL_OUTCOME_UNKNOWN. /inspect shows what was recorded.`
-            : outcome.status === "dispatched" ? `Not withdrawn: ${shown} was already dispatched to a recorded turn. /inspect shows its outcome.`
-              : outcome.status === "already-withdrawn" ? `Not changed: ${shown} was already withdrawn.` : `Not withdrawn: no queued submission ${shown} exists in this session.`);
-        return false;
-      }
-      if (text === "/fork cancel") {
-        if (forkFrom === null) io.log("No fork is queued.");
-        else {
-          forkFrom = null;
-          io.log(sessionId === null ? "Queued fork cleared. The next task starts a new independent session; no existing history was changed."
-            : `Queued fork cleared. The next task resumes ${sessionId}; no existing history was changed.`);
-        }
-        return false;
-      }
-      if (text === "/fork") {
-        if (sessionId === null) io.error("Run a task or resume a session before forking.");
-        else { forkFrom = sessionId; io.log(`Fork queued from ${sessionId}. Your next task copies the verified conversation into a new signed session; unsupported history refuses. No child has been created yet.`); }
-        return false;
-      }
-      if (text === "/inspect" || text === "/verify") {
-        const target = sessionId ?? forkFrom;
-        if (target === null) { io.error("There is no recorded session yet."); return false; }
-        const report = await execute(text === "/inspect" ? ["session", "show", "--", target] : ["agent-loop", "verify", "--", target]);
-        if (report.stdout.trim()) io.log(report.stdout.trimEnd());
-        // /verify runs agent-loop verify with the operator's trust (AMC home trust list, AMC_EXPECTED_MONITOR_FINGERPRINT);
-        // a refusal there includes an unpinned monitor key, so say "not verified", not that the command broke (P0-51).
-        if (report.code !== 0 || report.truncated) {
-          io.error(text === "/verify" && !report.truncated
-            ? "Not verified: the report above is failed or untrusted. No verified result is claimed."
-            : "The inspection command failed or its output exceeded the display limit.");
-          io.fail();
-        }
-        return false;
-      }
-      return false;
+    const aiNow = () => route.provider === "stub" ? "made-up answers" : `${escapeTerminalControls(route.model)} (${companyName(route.provider)})`;
+    /** A new chat passes undefined to read the folder's current tool programs. A change of AI keeps the chat's list. */
+    const choose = (choices: NativeChatOptions, ai: NativeFirstUseGuide, savedTools: string, servers: ChatRoute["servers"] | null | undefined): void => {
+      route = readChatRoute({ workspace: cwd, options: choices, guide: ai, savedTools, explicitApproval, validation, fixedTools, servers }); typed = choices;
     };
-    while (!closed) {
-      const entered = await question("you> ");
-      if (entered === null) break;
-      const text = entered.trim();
-      if (text.length === 0) continue;
-      if (text.startsWith("/") && (entered[0] !== "/" || !/^\/[a-z][a-z0-9_-]{0,63}(?::[a-z0-9][a-z0-9_-]{0,63})?(?:[ \t]+[\s\S]*)?$/.test(text))) {
-        io.error("Slash commands must start at the first character and use lowercase names (ns:name for a namespaced command). /help lists commands."); continue;
+    /** The address and the key that the person began with. They count only for that company. */
+    const placeOf = (provider: string | null | undefined) => provider === guide.provider ? { baseUrl: options.baseUrl, credential: options.credential } : { baseUrl: undefined, credential: undefined };
+    /** The address and the key for these choices. Asks nothing. */
+    const guideFor = async (choices: NativeChatOptions): Promise<NativeFirstUseGuide> => {
+      if (choices.provider && choices.model) await learnLocalModel(cwd, choices.provider, choices.model);
+      const known = [route.guide, guide].find(one => one.provider === choices.provider);
+      if (known !== undefined) return { ...known, model: choices.model ?? known.model };
+      const found = await inspectNativeFirstUse({ ...choices, workspace: cwd, agentId: guide.agentId, baseUrl: undefined, credential: undefined });
+      if (found.status === "needs-credential" && found.credential !== null) throw new Error(`No key for ${companyName(found.provider ?? "")} is saved. This command saves it: amc credentials set ${found.credential.ref}`);
+      if (found.status !== "ready") throw new Error(found.message);
+      return found;
+    };
+    const openChat = async ({ chat }: NativeChatRow, asked: boolean): Promise<void> => {
+      const { settings: kept, browser, asks } = chatBegun(cwd, chat.sessionId), copy = asked || browser, now = here(), was = forkFrom !== null && before !== null ? before : now;
+      if (!copy) assertNativeInteractiveSelection(cwd, guide.agentId, chat);
+      if (browser) say(BROWSER_COPY);
+      const choices = { ...(kept === null ? typed : withChatSettings({ ...withoutChatSettings(typed), stop: own.stop }, kept)), ...(copy ? { session: undefined, forkFrom: chat.sessionId } : { session: chat.sessionId, forkFrom: undefined, approvalMode: options.approvalMode }), ...(options.approvalMode === undefined && options.approveTools === undefined ? asks : {}) };
+      const found = await guideFor(choices);
+      const tools = kept?.tools ?? route.tools, how = copy ? chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, tools }) : null;
+      choose(found.provider === route.provider ? choices : { ...choices, ...placeOf(found.provider) }, found, tools, kept?.servers ?? null);
+      let its = how;
+      if (its === null && route.mcp.copy) try { its = chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, tools }); } catch (error) { ({ route, typed } = now); throw error; }
+      smallAhead = null;
+      selectedHistory = its === null ? chat : null; sessionId = its === null ? chat.sessionId : null; previousSummary = null; forkFrom = null; told = toldOf(chat.sessionId);
+      before = was;
+      if (its !== null) { forkFrom = chat.sessionId; forkCopy = its; }
+      const planned = initialPlanMode(cwd, { session: chat.sessionId }, planRefusal()).on;
+      planMode = planRefusal() === null && (planned || planMode);
+      say(`${kept === null ? "AMC does not know which AI this chat was begun with. It" : "This chat"} goes on with ${aiNow()}${route.tools === "workspace" ? ` and the tools for this folder. AMC ${route.approvalMode === "refuse" ? "refuses what needs a yes" : `asks ${route.approvalMode === "untrusted" ? "before everything" : "as usual"}`} here` : ""}.`);
+      if (planMode) say(planned ? PLAN_MODE_RESTORED : PLAN_MODE_ON);
+      route.mcp.says.forEach(say);
+      if (!told.aboutMe) say(NOT_ABOUT_ME);
+      showEnd(chat.sessionId);
+    };
+    const goOnWith = async (next: ChatAiChange, agree?: (stepsStay: boolean) => Promise<boolean>): Promise<boolean> => {
+      const was = here(), id = sessionId ?? forkFrom, provider = next.provider ?? route.provider, other = provider !== route.provider;
+      // The limits and the thinking of one company's AI say nothing about another's. With tools, DeepSeek reads earlier steps only with its own thoughts beside them.
+      const fresh = { ...withoutChatSettings(typed), tools: typed.tools, onlyTools: typed.onlyTools, maxSteps: typed.maxSteps, stop: typed.stop, commandMinutes: route.options.commandMinutes, commandOutputKb: route.options.commandOutputKb, ...placeOf(provider), ...(provider === "deepseek" && id !== null && route.tools !== "none" ? { effort: "off" } : {}) };
+      const { options: choices, notes }: { readonly options: NativeChatOptions; readonly notes: readonly string[] } = leaveUnfit({ ...(other ? fresh : typed), ...(next.effort === undefined ? {} : { thinking: undefined, reasoningEffort: undefined, thinkingBudget: undefined }), ...next, provider }, provider, next.model ?? route.model, other ? null : { tools: route.tools, workspace: cwd, agentId: guide.agentId });
+      const found = await guideFor(choices), copy = id === null ? null : forkFrom !== null && typeof forkCopy === "object" ? forkCopy : chatCopyFor(cwd, id, { provider, tools: route.tools, ...(agree && { written: true }) });
+      if (agree !== undefined && !await agree(copy === "written")) return false;
+      choose(choices, found, route.tools, route.servers);
+      // With another way of asking the tool programs can stay out, or come back.
+      if (JSON.stringify(was.route.mcp.kept) !== JSON.stringify(route.mcp.kept)) route.mcp.says.filter(line => !line.startsWith("This chat began")).forEach(say);
+      notes.forEach(say);
+      const address = other ? otherAddress(route) : null;
+      if (address !== null) say(address);
+      if (id !== null) { copyOf(id, was, copy!); say(`Your next question goes on ${typeof copy === "object" ? "from the short form" : `in a copy${copy === "whole" ? "" : " of the words"} of this chat`}. The chat until now stays as it is.`); }
+      if (route.thinkingNote !== undefined && next.model !== undefined) say(route.thinkingNote);
+      return true;
+    };
+    /** What counts from the next question on. What a recorded chat was begun with changes only in a copy of it. */
+    const change = (next: ChatChange): readonly string[] => {
+      // A refused copy and refused choices leave everything as it was.
+      const was = here(), copy = sessionId !== null && forkFrom === null && (next.servers !== undefined || next.copy) ? chatCopyFor(cwd, sessionId, { provider: route.provider, tools: route.tools, ...(next.copy === "written" && { written: true }) }) : null;
+      const goOnInCopy = () => { if (sessionId !== null && copy !== null && forkFrom === null) copyOf(sessionId, was, copy); };
+      if (next.servers !== undefined) {
+        choose({ ...typed, mcp: typed.mcp === false ? undefined : typed.mcp }, route.guide, route.tools, next.servers);
+        if (JSON.stringify(was.route.mcp.kept) !== JSON.stringify(route.mcp.kept)) goOnInCopy();
       }
-      const name = /^\/([^ \t]+)/.exec(text)?.[1];
-      if (name === "steer") { io.error("Steering needs a running task. Type /steer followed by your message while the task is working."); continue; }
-      if (NATIVE_INTERACTIVE_COMMANDS.some(command => command.name === name)) {
-        if (text !== `/${name}` && text !== "/fork cancel" && name !== "model") { io.error(`/${name} prompts for its inputs; use /help.`); continue; }
-        try {
-          if (await runNativeInteractiveCommand({ workspace: cwd, command: name!, sessionId }, () => handleBuiltin(text))) break;
-        } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Native command refused.")); io.fail(); }
-        continue;
+      if (next.plan !== undefined) planMode = next.plan;
+      if (next.style !== undefined) told = { ...told, style: next.style };
+      if (next.chat !== undefined) {
+        smallAhead = null;
+        choose({ ...typed, ...own, session: next.chat?.sessionId, ...(next.chat === null ? { forkFrom: undefined } : {}) }, route.guide, route.tools, next.chat === null ? undefined : loadChatSettings(cwd, next.chat.sessionId)?.servers ?? null);
+        selectedHistory = next.chat; sessionId = next.chat?.sessionId ?? null; forkFrom = null; before = null; previousSummary = null; told = toldOf(sessionId);
       }
-      let prompt = entered;
-      if (!text.startsWith("/")) {
-        const attached = attachMentionedFiles(cwd, entered);
-        for (const note of attached.notes) say(note);
-        prompt = attached.prompt;
+      if (next.copy) goOnInCopy();
+      if (next.copy === false && forkFrom !== null) back();
+      return next.servers === undefined && next.chat === undefined ? [] : route.mcp.says;
+    };
+    const statusLines = (all: boolean): StatusLine[] => {
+      const toolset = route.tools === "workspace" ? toolsetNow() : null;
+      if (!all && !pro) return shortStatus({ facts: facts(), toolset, summary: previousSummary, context: chatDisplay.context(), commands: sessionId === null ? null : commandsFor(sessionId) });
+      const shell = toolset === null ? null : `Shell: ${toolset.shell.offered ? `offered, ${toolset.shell.boundary ?? "UNCONFINED"}` : "not offered"}${toolset.shell.reason ? ` (${toolset.shell.reason})` : ""}. File tools: limited by policy; process confinement: ${toolset.sandboxReason ?? "unknown"}.`;
+      const known = sessionId ?? forkFrom;
+      return renderStatusLines({ scope: factLines(facts(), true), notes: toolset === null ? [] : toolsetNotes(toolset), shell, summary: previousSummary,
+        resume: sessionId === null ? null : resumeCommand(sessionId, true), verify: known === null ? null : renderNativeVerifyHint(cwd, known) }).map(line => /^(Continue in this folder|Check the record):/.test(line) ? { copy: line } : { say: line });
+    };
+    const commandView: ChatCommandView = { workspace: cwd, agentId: guide.agentId,
+      get provider() { return route.provider; }, get tools() { return route.tools; }, get style() { return told.style; }, get aboutMe() { return told.aboutMe; }, get model() { return route.model; }, get sessionId() { return sessionId ?? forkFrom; }, get copyWaits() { return forkFrom !== null; }, get summary() { return previousSummary; },
+      say, log: io.log, error: io.error, question, switches: () => routeArgs(), change,
+      servers: { home: options.credentialsHome, get now() { return route.mcp.kept; }, get named() { return route.namedMcp; }, last: () => mcpView.render() },
+      ...goalParts({ workspace: cwd, validation, verifyOnStop: options.verifyOnStop, current: () => { assertNativeChatProfileCurrent(profile); }, asks: () => asksHere(), switches: () => [...routeArgs(route.argsWith(stopsThisMonth(cwd, route, null))), ...nativeExtensionRunArgv(extensions)], execute }),
+      amc: async (words, input) => {
+        if (child !== null) throw new Error("This has to wait until the answer is there.");
+        if (!plain) chatDisplay.busy("Working");
+        return execute(words, input === undefined ? {} : { stdin: input }).finally(chatDisplay.clear);
+      },
+      pick: async (message, rows) => {
+        chatDisplay.clear();
+        const chosen = plain ? null : box.choose(signal => searchList(message, rows.map(row => row.name), signal));
+        if (chosen !== null) return rows[await chosen ?? -1]?.value ?? null;
+        rows.slice(0, 20).forEach((row, at) => { say(`${at + 1}. ${escapeTerminalControls(row.name)}`); });
+        if (rows.length > 20) io.log(`The list has ${rows.length - 20} more. Their numbers count too.`);
+        const taken = (await question(`${message} Type a number (Enter cancels): `))?.trim();
+        if (!taken) return null;
+        const row = /^[1-9][0-9]*$/.test(taken) ? rows[Number(taken) - 1] : undefined;
+        if (row === undefined) throw new Error("This number is not in the list.");
+        return row.value;
+      },
+      send: async (words, extra) => {
+        if (closed || leaving) throw new Error("This chat has ended.");
+        await ask(words, false, extra);
+      },
+      later: words => { waiting.add(plainMessage(words)); },
+      own: { commands: CHAT_COMMANDS, skills: () => [...skillNames()], extensions, get plan() { return { on: planMode, refusal: planRefusal() }; },
+        scope: () => factLines(facts(), pro), status: statusLines, free: () => costsNothing(cwd, route), waiting: waiting.show, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, openVault, small: { get waits() { return smallAhead !== null; }, wait: give => { smallAhead = give; } }, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith,
+        until: async (label, work) => {
+          const held = cancelActiveCommand;
+          if (plain) say(`${label}.`); else chatDisplay.busy(label);
+          try { return await Promise.race([work, new Promise<null>(stop => { cancelActiveCommand = () => { stop(null); }; })]); }
+          finally { cancelActiveCommand = held; chatDisplay.clear(); }
+        },
+        fill: chatDisplay.context, goOnFrom: note => { const id = sessionId ?? forkFrom; if (id !== null) copyOf(id, here(), { note }); },
+        get asking() { return { mode: route.approvalMode, refusal: explicitApproval.tools !== undefined || explicitApproval.risk !== undefined ? "This chat was started with --approve-tools, so what asks first stays as it is. Start a new chat to change it."
+          : profile.presetId !== null ? "This chat follows a signed preset, so what asks first stays as it is. Start a new chat to change it." : null }; },
+        write: async words => { if (process.env.TERM === "dumb") throw new Error("This terminal cannot put the words back into the box, so AMC opens no editor here."); returned = [await box.write(words)]; },
+        leave: () => { leaving = true; } } };
+    const asksHere = () => route.approvalClass !== undefined || route.modeGated;
+    const runDisplay = (): ChatProgramDisplay => ({ interactiveApprovals: asksHere(), askUser: route.tools === "workspace", stream: true });
+    const runArgs = (extra: readonly string[] = []): string[] => ["agent-loop", "run", ...routeArgs(route.argsWith(stopsThisMonth(cwd, route, forkFrom === null ? sessionId : null))), ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions),
+      ...(asksHere() ? ["--interactive-approvals"] : []), ...(route.tools === "workspace" ? ["--interactive-ask-user"] : []),
+      "--keep-open", "--json", "--stream", ...extra,
+      ...(forkFrom !== null ? typeof forkCopy === "object" ? ["--continue-from", forkFrom, "--note", forkCopy.note] : ["--fork-from", forkFrom, ...copyFlags(forkCopy)] : sessionId === null ? [] : ["--session", sessionId]), "--", "-"];
+    /**
+     * One question to the AI and its answer. `named`: the words begin with the /name of a skill or of an add-on. `sent`
+     * puts pasted text in place of its marks, after the files that the person named are attached.
+     */
+    const ask = async (words: string, named: boolean, extra: readonly string[] = [], sent: Sent = plainMessage(words), taken?: TakenExtras): Promise<void> => {
+      const called = named ? [] : helpers();
+      let prompt = sent.whole(callHelpers(words, called)), pictures = sent.pictures ?? [], notes: readonly string[] = [];
+      if (!named) {
+        // The program that answers would take these words for the /name of a skill.
+        if (sent.whole(words) !== words && /^\s*\//.test(prompt)) prompt = `Pasted text:\n${prompt}`;
+        const attached = attachMentionedFiles(cwd, words, [], new Set([...taken?.pages ?? [], ...called]));
+        prompt = [prompt + attached.prompt.slice(words.length), ...(taken?.texts ?? [])].join("\n\n");
+        pictures = [...pictures, ...attached.pictures]; ({ notes } = attached);
       }
+      const blind = picturesRefusal(pictures, route.sees);
+      if (blind !== null) { wrapLine(blind, process.stdout.columns ?? null).forEach(io.error); returned = [...returned, sent.back()]; return; }
+      notes.forEach(say);
       try {
         assertNativeChatProfileCurrent(profile);
         const extensionTurn = extensions.prepareTurn();
         const skills = skillNames();
-        if (extensionTurn.commands.some(command => skills.has(command.name))) {
-          io.error("An extension command now conflicts with an installed skill. Unload the conflicting extension before continuing."); continue;
-        }
-        if (text.startsWith("/")) {
-          const expanded = extensions.expandCommand(text);
+        if (extensionTurn.commands.some(command => skills.has(command.name))) { io.error("An extension command now conflicts with an installed skill. Unload the conflicting extension before continuing."); return; }
+        if (named) {
+          const expanded = extensions.expandCommand(prompt.trim());
           if (expanded === null) {
-            const skill = prepareSkillTurn({ workspace: cwd, prompt: text, amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills });
-            if (!skill.ok) { io.error(skill.reason); continue; }
+            const skill = await withItsChange(prepareSkillTurn({ workspace: cwd, prompt: prompt.trim(), amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills }), { workspace: cwd, chat: sessionId ?? forkFrom ?? undefined, folder: route.tools === "workspace" });
+            if (!skill.ok) {
+              const name = words.trim().slice(1).split(/\s/, 1)[0]!;
+              // "*" stands for skills that could not be looked up, so then the reason of the skills counts.
+              io.error(skills.has(name) || [...skills].some(one => one.startsWith("*")) ? skill.reason
+                : unknownCommand(name, [...NATIVE_INTERACTIVE_NAMES, ...skills, ...extensionTurn.commands.map(one => one.name)]));
+              return;
+            }
             // Preserve the slash command: the child resolves and records its own
             // skill context alongside workspace instructions and extensions.
           } else {
@@ -687,44 +585,56 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
             io.log(`Using signed command ${expanded.extensionId}/${expanded.command}; manifest ${expanded.manifestDigest}.`);
           }
         }
-      } catch (error) { io.error(error instanceof Error ? error.message : "The selected native composition changed."); io.fail(); continue; }
+      } catch (error) { io.error(error instanceof Error ? error.message : "The selected native composition changed."); io.fail(); return; }
       if (selectedHistory !== null) {
         try { assertNativeInteractiveSelection(cwd, guide.agentId, selectedHistory); }
-        catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session selection changed; use /resume again.")); continue; }
+        catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session selection changed; use /resume again.")); return; }
       }
+      const around = proxyProblem(cwd, process.env, route.provider);
+      if (around !== null) { io.error(around); return; }
+      let args: string[];
+      try { args = runArgs([...extra, ...pictures.flatMap(path => ["--image", path])]); }
+      catch (error) { wrapLine((error as Error).message, process.stdout.columns ?? null).forEach(io.error); returned = [...returned, sent.back()]; return; } // the month is used up
       chatDisplay.beginTurn();
       // Once per chat, from this process's own readiness check (never from the child's output); not on a resumed session.
-      if (!confinementShown && tools === "workspace" && options.session === undefined) {
+      if (!confinementShown && route.tools === "workspace" && options.session === undefined) {
         confinementShown = true;
-        const notice = toolsetConfinementNotice(toolsetNow());
+        const toolset = toolsetNow(), notice = fenceMatters(pro, toolset) ? toolsetConfinementNotice(toolset) : null;
         // A notice, not an error: written to the terminal's error stream as the child's own notice used to be.
-        if (notice !== null) for (const part of wrapLine(notice, process.stdout.columns ?? null)) process.stderr.write(`${chalk.dim(part)}\n`);
+        if (notice !== null) above(() => { for (const part of wrapLine(notice, process.stdout.columns ?? null)) process.stderr.write(`${chalk.dim(part)}\n`); });
       }
-      if (process.env.TERM === "dumb") io.log(`Working (${provider}/${model}); Ctrl-C cancels.`);
-      else chatDisplay.busy(`Working · ${provider}/${model}`);
-      const priorSession = sessionId;
-      const pendingFork = forkFrom;
-      const outcome = await execute(["agent-loop", "run", ...routeArgs(), ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions),
-        ...(approvalClass === undefined && !modeGated ? [] : ["--interactive-approvals"]), ...(tools === "workspace" ? ["--interactive-ask-user"] : []),
-        "--keep-open", "--json", "--stream",
-        ...(forkFrom !== null ? ["--fork-from", forkFrom] : sessionId === null ? [] : ["--session", sessionId]), "--", "-"],
-        { interactiveApprovals: approvalClass !== undefined || modeGated, askUser: tools === "workspace", stream: true, stdin: prompt });
+      if (plain) io.log(`Working (${route.provider}/${route.model}); Ctrl+C cancels.`);
+      else chatDisplay.busy(`Working · ${route.provider}/${route.model}`);
+      const priorSession = sessionId, pendingFork = forkFrom, asked = Date.now();
+      notice?.works();
+      const outcome = await execute(args, { ...runDisplay(), stdin: named ? prompt : typedCommands.goAlong(prompt) }).finally(() => { notice?.ends(); });
+      if (outcome.code !== 0 && !outcome.vaultLocked && (before !== null || outcome.stdout.trim() === "") && nothingWasSent(cwd, asked, pendingFork === null ? priorSession : null, chatDisplay.failure())) {
+        if (!outcome.cancelRequested) {
+          const other = before !== null, why = refusedInWords(cwd, pendingFork ?? priorSession, chatDisplay.failure(), other || pendingFork !== null);
+          if (other) back();
+          io.error(ownSentence(other ? `${why} ${sessionId === null && forkFrom === null ? "Your next question starts a new chat" : "The chat before it goes on"} with ${aiNow()}.` : why));
+          if (!other) io.fail();
+          else if (pendingFork === null) { say("A copy of the old chat can go on:"); io.log(`  ${renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat", "--fork-from", priorSession!] })}`); }
+        }
+        returned = [...returned, sent.back()]; return;
+      }
       const result = parseNativeChatResult({ stdout: outcome.stdout, truncated: outcome.truncated,
         requestedSessionId: priorSession, forkFrom: pendingFork, previousSummary, childVaultLocked: outcome.vaultLocked });
       if (!result.ok) {
-        unresolvedOutcome = true;
-        if (result.code === "VAULT_LOCKED") { io.error(result.message); io.fail(); break; }
-        io.error(`${result.code}: ${result.message} Chat has stopped without guessing a session ID or retrying the task. Inspect AMC's session evidence before continuing.`);
-        io.fail(); break;
+        const old = pendingFork ?? priorSession, gone = old !== null && outcome.code !== 0 && outcome.stdout.trim() === "" && result.code === "RESULT_INVALID" ? recordGone(cwd, old) : null;
+        // The program could not begin: there is nothing to guess about, and the words are not lost.
+        if (gone !== null) { if (before !== null) back(); io.error(ownSentence(gone)); returned = [...returned, sent.back()]; return; }
+        unresolvedOutcome = true; leaving = true; io.fail();
+        if (!outcome.serverNeeded) io.error(result.code === "VAULT_LOCKED" ? result.message : ownSentence(`${result.message} This chat stops here, and AMC asks nothing again by itself. What AMC recorded: amc sessions list (${result.code})`));
+        return; // For a tool program that is needed, the line above names it and the way on.
       }
       const summary = result.summary;
       const previous = pendingFork === null && previousSummary?.sessionId === summary.sessionId ? previousSummary : null;
       const freshEndings = summary.endings.slice(previous?.endings.length ?? 0);
       sessionId = summary.sessionId;
-      selectedHistory = null;
-      forkFrom = null;
-      saveChatSettings(cwd, sessionId, chatSettings());
-      for (const line of renderNativeInteractiveToolResults(cwd, sessionId)) io.log(line);
+      selectedHistory = null; forkFrom = null; before = null;
+      saveChatSettings(cwd, sessionId, { ...route.settings, ...(told.style === null ? {} : { style: told.style }), ...(told.aboutMe ? {} : { aboutMe: "off" }) });
+      for (const line of renderNativeInteractiveToolResults(cwd, sessionId, chatDisplay.steps())) io.log(line);
       // The live text already shown is the reply when it matches the recorded one; otherwise the recorded reply is shown.
       const fresh = summary.assistantText.slice(previous?.assistantText.length ?? 0);
       const flat = (value: string) => value.replace(/\s+/g, " ").trim();
@@ -732,48 +642,153 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // A resumed session's first summary also carries its earlier replies, ahead of what streamed now.
       const split = live === "" ? -1 : fresh.findIndex((_, at) => flat(fresh.slice(at).join(" ")) === live);
       const shownLive = split >= 0;
+      // A copy and an old chat hold older answers. They are no answer to this question.
+      const found = shownLive || previous !== null || (pendingFork ?? priorSession) === null || hasAnswer(cwd, sessionId), limited = chatDisplay.failure() === RUN_LIMIT, noAnswer = found !== true || (limited && live === "");
+      if (found === null) say("AMC could not read the record of this chat, so it cannot show which answer belongs to this question.");
       // Earlier replies of a session this chat already showed (a /model fork) are not repeated.
-      const unshown = shownLive ? (pendingFork !== null && previousSummary !== null ? [] : fresh.slice(0, split)) : fresh;
+      const unshown = noAnswer ? [] : shownLive ? ((pendingFork !== null && previousSummary !== null) || endShown === (pendingFork ?? priorSession) ? [] : fresh.slice(0, split)) : fresh;
       if (unshown.length > 0) {
         io.log(shownLive ? "Earlier replies in this session:" : live === "" ? "Recorded reply:" : "Recorded reply (it differs from the live text above, which was only a preview):");
         for (const block of unshown) for (const line of renderMarkdown(block, process.stdout.columns ?? null)) io.log(line);
       }
       previousSummary = summary;
-      const ending = freshEndings.at(-1);
-      // HP-04: an unchecked or failed-check turn's status sits right under the reply, in plain words.
-      for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row)) io.log(chalk.yellow(describeTurnCheck(row)));
-      io.log(renderTurnFooter({ recorded: shownLive || fresh.length > 0, turn: ending?.turn, ending: ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
+      const ending = freshEndings.at(-1), cancelled = outcome.cancelRequested || ending?.reason === "cancelled", plan = planMode && !cancelled ? planReady(cwd, sessionId, ending) : null;
+      // Also when a question for a yes ended the answer: after a stop nothing goes out by itself.
+      if (cancelled) stopping = true;
+      // HP-04: a failed check, or one that could not run, sits right under the reply, in plain words. Without any check set up, the line under the answer says so.
+      for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row) && !onlyUnchecked(row)) {
+        say(chalk.yellow(describeTurnCheck(row))); // Each message is a program of its own, and its end stops what ran on in the background.
+        if (row.reason === "background-work-running" && outcome.code !== 6) say("What still ran in the background was stopped when this answer was done.");
+      }
+      say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context(), free: costsNothing(cwd, route), unchecked: (summary.turnChecks ?? []).some(row => row.turn === ending?.turn && onlyUnchecked(row)) }));
+      const thought = chatDisplay.unseenThoughts();
+      if (thought !== null) say(chalk.dim(`The AI thought for ${thought} second${thought === 1 ? "" : "s"}. ${process.env.TERM === "dumb" ? "/show thinking" : thinkingKey()} shows it.`));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
-      if (!(outcome.code === 0 && ending?.reason === "complete" && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
-      if (tools === "workspace") for (const line of renderSessionLists(cwd, sessionId)) io.log(line);
+      const stopped = (limited || ending?.reason === "cancelled") && !outcome.truncated && summary.driverStatus !== "failed";
+      // Exit code 6 with every step on the screen: the person saw what did not run, so one line is enough.
+      const seen = outcome.code === 6 && ending?.reason === "complete" && !outcome.cancelRequested && !outcome.truncated && summary.driverStatus !== "failed" && chatDisplay.record() !== null;
+      // An AI that did not answer has a reason in the record, and that is one sentence.
+      const noReply = ending?.reason === "error" && !outcome.cancelRequested && !outcome.truncated ? whyNoAnswer(summary, ending.turn, chatDisplay.failure()) : null;
+      if (!stopped && !seen && noReply === null && !((plan !== null || (outcome.code === 0 && ending?.reason === "complete")) && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
+      if (route.tools === "workspace" && chatDisplay.record() === null) for (const line of renderSessionLists(cwd, sessionId)) io.log(line);
       // Exit codes 3-6 (cancelled, bounded, blocked, side effects unsettled; src/cli/agentLoopOutputOptions.ts) are
       // recorded outcomes, not failed turns. 3-5 show in the recorded ending below; 6 is a `complete` ending whose
       // session side effects did not settle, so it is named here from the code itself.
       const sideEffectsUnsettled = outcome.code === 6;
-      if ((outcome.code !== 0 && !(outcome.code !== null && outcome.code >= 3 && outcome.code <= 6)) || outcome.truncated || summary.driverStatus === "failed") {
-        io.error("The turn failed or was interrupted. No successful task completion is claimed; /inspect and /verify show what was recorded.");
+      if (noReply !== null) {
+        say(chalk.yellow(noReply)); say(chalk.dim("The up arrow brings your question back. /status shows the details.")); io.fail();
+      } else if ((outcome.code !== 0 && !(outcome.code !== null && outcome.code >= 3 && outcome.code <= 6)) || outcome.truncated || summary.driverStatus === "failed") {
+        io.error("AMC could not finish. Type /inspect or /verify to check what AMC recorded.");
         io.fail();
-      } else if (outcome.cancelRequested || ending?.reason !== "complete" || sideEffectsUnsettled) {
+      } else if (stopped && !sideEffectsUnsettled) {
+        say("Stopped. What was done until here is recorded. /inspect shows it.");
+      } else if (seen) {
+        say(chalk.yellow("Not every step ran, or AMC does not know how it ended. /show all lists the steps, /inspect shows the record."));
+      } else if (outcome.cancelRequested || (plan === null && ending?.reason !== "complete") || sideEffectsUnsettled) {
         const why = sideEffectsUnsettled && ending?.reason === "complete" ? "the session's side effects did not all settle (a refused, unknown or still-open receipt; exit code 6)" : ending?.reason ?? "no recorded turn ending";
         io.log(`Task completion is not established: ${why}${outcome.cancelRequested ? "; cancellation was requested" : ""}. Driver idle only means it can accept another explicit task; no retry was sent.`);
       }
       // A request cancelled mid-flight leaves unknown token usage, which the signed default policy blocks (smoke H-2).
-      const usageNotice = outcome.cancelRequested ? nativeUnknownUsageNotice(cwd, guide.agentId) : null;
+      const usageNotice = cancelled ? nativeUnknownUsageNotice(cwd, guide.agentId) : null;
       if (usageNotice !== null) io.error(`The next model request may be refused: ${usageNotice}`);
+      if (plan !== null) { const reply = await askAboutPlan(plan, ending?.reason === "blocked", { log: io.log, question, columns: process.stdout.columns ?? null }); planMode = reply.planMode; if (reply.next !== undefined) await hear(reply.next, plainMessage(reply.next)); }
+    };
+    const typedCommands = chatOwnCommands({ workspace: cwd, agentId: guide.agentId }, { say, log: io.log, error: io.error }, stop => { cancelActiveCommand = stop; });
+    const refuse = (error: unknown): void => io.error(refusedWords(error));
+    /** One line of the person: a command, or words for the AI. */
+    const hear = async (line: string, sent: Sent): Promise<void> => {
+      if (line.trim() === "") return;
+      if (typedCommands.is(line)) { await typedCommands.run(sent.whole(line)); return; }
+      if (extras.named(line)) {
+        const taken = await extras.take(line, sent.whole);
+        if (taken !== null) await ask(taken.words, false, [], sent, taken);
+        return;
+      }
+      const typedLine = readLine(line, CHAT_COMMANDS);
+      if (typedLine.kind === "message") { await ask(line, false, [], sent); return; }
+      if (typedLine.kind === "refused") { io.error(typedLine.why); return; }
+      const { command } = typedLine, words = sent.whole(typedLine.words);
+      if (command !== undefined && command.name !== "edit" && (sent.pictures ?? []).length > 0) {
+        say("A picture goes along with a question, not with a command. Nothing was sent."); returned = [...returned, sent.back()]; return;
+      }
+      if (command === undefined) { await ask(line, true, [], sent); return; }
+      if (command.needsChat === true && commandView.sessionId === null) { io.error("There is no chat yet. Ask something first."); return; }
+      let written: string | void;
+      try { written = await runNativeInteractiveCommand({ workspace: cwd, command: command.name, sessionId }, () => command.run(words, commandView)); }
+      catch (error) { refuse(error); io.fail(); return; }
+      // The command wrote the question.
+      if (!leaving && typeof written === "string" && written.trim() !== "") await ask(written, readLine(written, CHAT_COMMANDS).kind === "command");
+    };
+    /** A line that the person sent while something was running. */
+    const between = (line: string): void => {
+      const sent = { line, ...box.read(line) };
+      if (closed || leaving || pendingAnswer !== null || sent.typed.trim() === "") return;
+      if (typedCommands.is(sent.typed)) { wait(sent, "A command of your own cannot run while the AI works."); return; }
+      if (extras.named(sent.typed)) { wait(sent, "What a tool program offers goes along with a question of its own."); return; }
+      const read = readLine(sent.typed, CHAT_COMMANDS);
+      if (read.kind === "refused") { io.error(read.why); return; }
+      if (read.kind === "command" && read.command?.name !== "steer") {
+        const { name, command, words } = read;
+        if (command?.whileWorking !== true) { wait(sent, `/${escapeTerminalControls(name)} cannot run while the AI works.`); return; }
+        runNativeInteractiveCommand({ workspace: cwd, command: command.name, sessionId }, () => command.run(sent.whole(words), commandView)).catch(refuse);
+        return;
+      }
+      const said = (text: string) => read.kind === "command" ? text.replace(/^\/steer\s*/, "") : text;
+      if (said(sent.typed) === "") return;
+      const message: WaitingMessage = { line: said(line), typed: said(sent.typed), whole: sent.whole, pictures: sent.pictures, back: () => said(sent.back()) };
+      const named = attachMentionedFiles(cwd, message.typed);
+      if (sent.wait || stopping || talk === null) wait(message);
+      else if (read.kind === "message" && (sent.pictures.length + named.pictures.length > 0 || named.prompt !== message.typed)) wait(message, "A file or a picture goes along with a question of its own.");
+      else talk.say(message);
+    };
+    nextWay = () => { turning = turning.then(() => runNativeInteractiveCommand({ workspace: cwd, command: mode.name, sessionId }, () => mode.run("next", commandView))).then(() => {}, refuse); };
+    terminal.on("line", between);
+    // Back from Ctrl+Z: the shell took the keys and the codes for pasting.
+    terminal.on("SIGCONT", () => { terminal.resume(); box.listen(); });
+    notice = createChatNotice(cwd);
+    if (options.question?.trim()) waiting.add(plainMessage(options.question.trim()));
+    while (!closed && !leaving) {
+      // After a stop nothing goes out by itself.
+      if (stopping) {
+        stopping = false;
+        const all = waiting.takeAll(), isCommand = (message: WaitingMessage) => { const read = readLine(message.typed, CHAT_COMMANDS); return read.kind === "command" && read.command !== undefined; };
+        returned = [...returned, ...all.filter(message => !isCommand(message)).map(message => message.back())];
+        for (const line of notSent(all.filter(isCommand).map(firstWords))) io.log(line);
+      }
+      if (!plain) io.log("");
+      const next = waiting.next();
+      if (next !== undefined) { io.log(`you> ${escapeTerminalControls(next.line)}`); await hear(next.typed, next); continue; }
+      try { const { key, start } = programFor(runArgs(), runDisplay()); nextRun.prepare(key, () => start(true)); } catch { /* the question says why */ }
+      asksMessage = true;
+      const asked = question("you> ");
+      if (!box.open(returned)) for (const line of notSent(returned.map(words => firstWords(plainMessage(words))))) io.log(line);
+      returned = [];
+      const line = await asked;
+      asksMessage = false;
+      if (line === null) break;
+      await turning;
+      const sent = box.read(line);
+      await hear(sent.typed, sent);
     }
+    for (const line of notSent(waiting.show())) io.log(line);
     if (forkFrom !== null) {
-      if (unresolvedOutcome) io.error("The attempted fork has no admitted child result. Do not repeat it blindly; inspect the parent's recorded lineage before choosing a continuation.");
+      if (unresolvedOutcome) io.error("AMC does not know whether the copy of this chat was begun. /resume shows the chats of this folder. Look there before you make another one.");
+      else if (typeof forkCopy === "object") say(`No question went out after the short form. It stays in ${escapeTerminalControls(forkCopy.note)}.`);
       else {
-        io.log("The fork remains queued, not created. To continue that selection in this workspace:\n  " + renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat", ...routeBaseArgs(), ...chatProfileArgs, ...nativeExtensionRunArgv(extensions), "--fork-from", forkFrom] }));
+        io.log("The copy of this chat was not begun. This command begins it later, in this folder:\n  " + renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat", ...route.args, ...chatProfileArgs, ...nativeExtensionRunArgv(extensions), "--fork-from", forkFrom] }));
       }
     }
     if (sessionId !== null) {
+      const done = route.tools === "none" ? null : receiptOf(cwd, sessionId, true);
+      if (!pro) for (const line of shortEnd(previousSummary, done, commandsFor(sessionId), costsNothing(cwd, route))) if ("copy" in line) io.log(line.copy); else say(line.say);
       // A resume with no saved settings (an older session) needs every flag.
-      const resume = resumeCommand(sessionId, loadChatSettings(cwd, sessionId) === null);
-      for (const line of renderExitSummary({ sessionId, summary: previousSummary, resume, verify: renderNativeVerifyHint(cwd, sessionId) })) io.log(line);
+      if (pro) for (const line of renderExitSummary({ sessionId, summary: previousSummary, resume: resumeCommand(sessionId, loadChatSettings(cwd, sessionId) === null), verify: renderNativeVerifyHint(cwd, sessionId),
+        receipt: done === null ? null : wrapLine(done, process.stdout.columns ?? null).join("\n") })) io.log(line);
     }
   } finally {
+    nextRun.stop();
     extensions.unloadAll();
+    box.close(); clipboard.close(); notice?.close();
     process.removeListener("SIGINT", cancel);
     terminal.close();
   }

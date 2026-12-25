@@ -25,14 +25,17 @@ Upgrade Autopilot is the deterministic workflow that turns signed targets and me
 Create deterministic plan:
 
 ```bash
-amc mechanic plan create --scope workspace --from measured --to targets
+amc mechanic plan create --from measured --to targets
 ```
+
+`amc mechanic gap` and `amc mechanic plan create` measure [the agent the command is about](FLEET.md#which-agent-a-command-means).
+`--scope agent --id <id>` names another one, and `--scope workspace` measures the folder's own agent, `default`.
 
 Review plan:
 
 ```bash
 amc mechanic plan show <planId>
-amc mechanic plan diff <planId> --against current
+amc mechanic plan diff --plan-id <planId>
 ```
 
 Request approvals:

@@ -9,6 +9,8 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { lockVault } from "../src/vault/vault.js";
 import { resolveLatestSession, summarizeNativeSessions } from "../src/session/latestSession.js";
 import { listNativeInteractiveSessions } from "../src/setup/nativeInteractiveNavigation.js";
+import { randomUUID } from "node:crypto";
+import { NativeTaskDescriptors, nativeTaskId } from "../src/studio/nativeTaskDescriptors.js";
 import { Command } from "commander";
 import { registerSessionCommands } from "../src/cli-session-commands.js";
 
@@ -62,8 +64,8 @@ it("refuses, by name, when nothing is eligible: an active writer, an interrupted
     if (latest.ok) throw new Error("unreachable");
     expect(latest.code).toBe("NO_SESSION_TO_CONTINUE");
     const reasons = Object.fromEntries(latest.skipped.map(row => [row.sessionId, row.reason]));
-    expect(reasons.live).toMatch(/active/);
-    expect(reasons.interrupted).toMatch(/writer state is (active|interrupted)/);
+    expect(reasons.live).toBe("open in another window");
+    expect(reasons.interrupted).toMatch(/^(open in another window|its last answer broke off)$/);
     expect(reasons["reviewer-only"]).toMatch(/agent reviewer/);
   } finally { live.releaseWithoutClosing(); }
 });
@@ -119,7 +121,7 @@ it("prints ledger-sourced ids with terminal controls escaped: amc session latest
     await program.parseAsync(["session", "latest", "--agent", "default"], { from: "user" });
   } finally { console.log = original.log; console.error = original.error; process.chdir(cwd); process.exitCode = 0; }
   const printed = lines.join("\n");
-  expect(printed).toContain("NO_SESSION_TO_CONTINUE");
+  expect(printed).toContain("No chat here can go on as it is. To choose one, or a copy of it, type: amc session open");
   expect(printed).toContain("\\u001b]0;pwned\\u0007");
   expect(printed).not.toContain("\u001b]0;");
   const { continuedSession, resolveContinuityRun } = await import("../src/cli/agentLoopContinuityOptions.js");
@@ -131,8 +133,22 @@ it("prints ledger-sourced ids with terminal controls escaped: amc session latest
   session("chosen\u001b[2J", { turns: 1 }).releaseWithoutClosing();
   const logged: string[] = [];
   const run = resolveContinuityRun({ log: line => logged.push(line), error: line => logged.push(line), fail: () => undefined },
-    { continue: true }, { workspace, agentId: "default", wantsDelegation: false, toolMode: "none" });
+    { continue: true }, { workspace, agentId: "default", wantsDelegation: false, toolMode: "none", namedByPreset: false, checks: undefined });
   expect(run?.session).toBe("chosen\u001b[2J");
   expect(logged.join("\n")).toContain("continuing session chosen\\u001b[2J");
   expect(logged.join("\n")).not.toContain("\u001b[2J");
+});
+
+it("passes over a newer chat of the browser, and says how to go on with a copy of it", async () => {
+  session("in-terminal").releaseWithoutClosing(); session("in-browser").releaseWithoutClosing();
+  const descriptors = new NativeTaskDescriptors(workspace), clientRequestId = randomUUID(), principalId = "session:LOCAL_USER:somebody", now = Date.now();
+  descriptors.lock(() => { descriptors.write({ kind: "amc/studio-native-task/v1", taskId: nativeTaskId(principalId, clientRequestId), principalId, agentId: "default", demo: false,
+    sessionId: "in-browser", provider: "stub", model: null, tools: "none", toolsDigest: null, maxSteps: 2, maxTokens: 64, createdAt: now, updatedAt: now, revision: 1,
+    pendingTurn: false, closed: false, submissions: [{ clientRequestId, bodyHash: sha256Hex("body"), revision: 1 }] }); });
+  expect(resolveLatestSession({ workspace, agentId: "default" })).toMatchObject({ ok: true, session: { sessionId: "in-terminal" }, newerInBrowser: "in-browser" });
+  const { continuedSession } = await import("../src/cli/agentLoopContinuityOptions.js");
+  const said: string[] = [], hint = "Your newest chat was begun in the browser. To go on with a copy of it here, type: amc session open in-browser";
+  expect(continuedSession({ log: vi.fn(), error: line => said.push(line), fail: vi.fn() }, { workspace, agentId: "default" })).toBe("in-terminal");
+  expect(said).toEqual([hint]);
+  expect(resolveLatestSession({ workspace, agentId: "reviewer" })).not.toHaveProperty("newerInBrowser");
 });

@@ -12,11 +12,12 @@
  *
  * So this adapter SYNTHESIZES the boundaries, by one fixed rule:
  *
- *   block 0            = the assistant's text
- *   block 1 + n        = the tool call OpenAI numbered n
+ *   block 0            = the thinking, which other servers of this dialect send (./chatThinking.ts)
+ *   block 1            = the assistant's text
+ *   block 2 + n        = the tool call OpenAI numbered n
  *
  * A block opens lazily, on the first delta that belongs to it, and every open
- * block is closed when `finish_reason` arrives. The offset of one is not
+ * block is closed when `finish_reason` arrives. The offset of two is not
  * cosmetic: text and tool calls are numbered in separate namespaces upstream and
  * would otherwise collide at index 0, folding a tool call and the assistant's
  * prose into one row.
@@ -34,6 +35,7 @@
  * `AMC_LLM_STREAM_USAGE_MISSING`. Emitting zeros instead would sign a row saying
  * the step cost nothing.
  */
+import { parseProviderFrame } from "../../utils/json.js";
 import { LLM_FAILURE_CODE, LlmError } from "../llmFailure.js";
 import { toolCallId } from "../streamChunk.js";
 import type { ContentBlock, StreamChunk, StreamTokenUsage, SuccessfulFinishKind } from "../streamChunk.js";
@@ -44,15 +46,18 @@ import type {
   LlmAdapter
 } from "../adapter/adapterTypes.js";
 import { sseEvents } from "../adapter/sse.js";
+import { aiWords } from "../aiFailures.js";
 import type { HttpRequest, HttpResponse } from "../adapter/transport.js";
 import { OPENAI_CHAT_ENCODER_ID } from "../request/openaiChatEncoder.js";
+import { chatPieces, type ChatPiece } from "./chatThinking.js";
+import { speedOf } from "./fastWays.js";
 import { OPENAI_CHAT_CAPABILITIES } from "../adapter/providerCapabilities.js";
 
 export const OPENAI_ADAPTER_ID = "openai-chat";
 
-/** The block index the assistant's text occupies. Tool calls start after it. */
-const TEXT_BLOCK_INDEX = 0;
-const TOOL_BLOCK_OFFSET = 1;
+/** The blocks of the thinking and of the assistant's text. Tool calls start after them. */
+const WORD_BLOCKS = { thinking: 0, text: 1 } as const;
+const TOOL_BLOCK_OFFSET = 2;
 
 /** OpenAI's terminal `data:` sentinel. Not JSON. */
 const DONE_SENTINEL = "[DONE]";
@@ -123,8 +128,10 @@ function toUsage(usage: Record<string, unknown>): StreamTokenUsage | null {
 }
 
 async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk> {
-  let textOpen = false;
-  let textSoFar = "";
+  /** What each open block of words holds so far. */
+  const words = new Map<ChatPiece["kind"], string>();
+  /** Only thinking came: no word of an answer and no call. */
+  let onlyThought = false;
   const toolCalls = new Map<number, ToolCallState>();
   let usage: StreamTokenUsage | null = null;
   let finish: SuccessfulFinishKind | null = null;
@@ -134,13 +141,15 @@ async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk>
 
   /** Close every open block. Runs once, when the choice reports its finish. */
   function* closeBlocks(): Generator<StreamChunk> {
-    if (textOpen) {
-      // The block's assembled content is rebuilt from what the deltas carried,
-      // because `block-end` is what spares every downstream consumer from doing
-      // the same. `textSoFar` is the only state this needs.
-      yield { type: "block-end", index: TEXT_BLOCK_INDEX, block: { kind: "text", text: textSoFar } };
-      textOpen = false;
+    onlyThought = words.has("thinking") && (words.get("text") ?? "").trim() === "" && toolCalls.size === 0;
+    // The block's assembled content is rebuilt from what the deltas carried,
+    // because `block-end` is what spares every downstream consumer from doing
+    // the same. `words` is the only state this needs.
+    for (const kind of ["thinking", "text"] as const) {
+      const text = words.get(kind);
+      if (text !== undefined) yield { type: "block-end", index: WORD_BLOCKS[kind], block: { kind, text } };
     }
+    words.clear();
     for (const state of [...toolCalls.values()].sort((a, b) => a.blockIndex - b.blockIndex)) {
       if (state.id.length === 0) {
         throw protocolFailure(`tool call at block ${state.blockIndex} closed without a call id`);
@@ -161,6 +170,11 @@ async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk>
       if (finish === null) throw protocolFailure("received [DONE] before any finish_reason");
       // Reported usage was emitted as soon as it arrived, even if the
       // transport loses this sentinel. Missing usage stays missing.
+      if (refusal === null && finish === "max_tokens" && onlyThought) {
+        yield { type: "finish", reason: { kind: "error", failure: { code: LLM_FAILURE_CODE.INVALID_REQUEST, message: aiWords({ code: "THINKING_LIMIT" }, false) } } };
+        terminated = true;
+        return;
+      }
       yield refusal === null ? { type: "finish", reason: { kind: finish } }
         : { type: "finish", reason: { kind: "error", failure: { code: LLM_FAILURE_CODE.REFUSAL, message: `${OPENAI_ADAPTER_ID} stream ended refused (${refusal})` } } };
       terminated = true;
@@ -169,13 +183,14 @@ async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk>
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(event.data);
+      parsed = parseProviderFrame(event.data, response.strictFrames === true);
     } catch {
       throw protocolFailure("received an event whose data is not JSON");
     }
     const frame = record(parsed);
     if (frame === null) throw protocolFailure("received an event whose data is not an object");
 
+    if (frame.model !== undefined) response.reportModel?.(frame.model);
     const errorFrame = record(frame.error);
     if (errorFrame !== null) {
       // An in-band error is a terminal finish, not a throw: same shape a thrown
@@ -200,7 +215,7 @@ async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk>
       const next = toUsage(reportedUsage);
       if (next !== null) {
         if (usage !== null) throw protocolFailure("repeated usage");
-        usage = next;
+        usage = { ...next, ...speedOf(frame.service_tier) };
         yield { type: "usage", usage };
       }
     }
@@ -211,21 +226,18 @@ async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk>
       if (choice === null) continue;
       if (choice.index !== undefined && choice.index !== 0) throw protocolFailure("multiple completion choices are unsupported");
       const delta = record(choice.delta);
-      if (delta?.audio != null || delta?.function_call != null || text(delta?.reasoning_content).length > 0
+      if (delta?.audio != null || delta?.function_call != null
           || (Array.isArray(delta?.annotations) && delta.annotations.length > 0)) {
         // Deterministic for this request and model, so not retried: coded as the Responses adapter codes its unsupported output.
-        throw new LlmError(`${OPENAI_ADAPTER_ID} stream: unsupported audio, reasoning, annotation or legacy function-call output; this adapter decodes text and function calls only`, LLM_FAILURE_CODE.INVALID_REQUEST);
+        throw new LlmError(`${OPENAI_ADAPTER_ID} stream: unsupported audio, annotation or legacy function-call output; this adapter decodes thinking, text and function calls only`, LLM_FAILURE_CODE.INVALID_REQUEST);
       }
       if (text(delta?.refusal).length > 0) refusal = "refusal delta";
 
-      const content = text(delta?.content);
-      if (content.length > 0) {
-        if (!textOpen) {
-          textOpen = true;
-          yield { type: "block-start", index: TEXT_BLOCK_INDEX, blockKind: "text" };
-        }
-        textSoFar += content;
-        yield { type: "text-delta", index: TEXT_BLOCK_INDEX, text: content };
+      for (const { kind, text: piece } of chatPieces(delta)) {
+        const before = words.get(kind);
+        if (before === undefined) yield { type: "block-start", index: WORD_BLOCKS[kind], blockKind: kind };
+        words.set(kind, (before ?? "") + piece);
+        yield { type: kind === "text" ? "text-delta" : "thinking-delta", index: WORD_BLOCKS[kind], text: piece };
       }
 
       const rawCalls = Array.isArray(delta?.tool_calls) ? delta.tool_calls : [];
@@ -286,8 +298,8 @@ async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk>
 export const openaiAdapter: LlmAdapter = {
   capabilities: OPENAI_CHAT_CAPABILITIES,
   id: OPENAI_ADAPTER_ID,
-  // 5: content_filter and a refusal delta end as a failed finish coded REFUSAL (HL-49).
-  version: 5,
+  // 5: content_filter and a refusal delta end as a failed finish coded REFUSAL (HL-49). 6: thinking has a block of its own.
+  version: 6,
   encoderId: OPENAI_CHAT_ENCODER_ID,
   encoderVersion: 6,
 

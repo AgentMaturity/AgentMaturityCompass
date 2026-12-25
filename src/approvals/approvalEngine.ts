@@ -1,12 +1,14 @@
-import { NATIVE_UPDATE_APPROVAL_SCHEMA } from "./approvalSchemas.js";
-import { readFileSync } from "node:fs";
+import { currentToolVotes, requesterExcluded, studioRule } from "./approvalEligibility.js";
+import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
+import { NATIVE_UPDATE_APPROVAL_SCHEMA, planReviewRoute, needsPlanReview, PROJECT_PLAN_REVIEW_REQUIRED } from "./approvalSchemas.js";
+import { approvalAssuranceError } from "./approvalAssurance.js";
+import { readContained, readContainedOrNull } from "../utils/containedFs.js";
+import { denialWordsRefusal, REASON_LOOKS_SECRET } from "./seam/denialWords.js";
+import { agentApprovalRule } from "../governor/agentRules.js";
 import { managedApprovalRule } from "../managed/managedFloorMerge.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
-import YAML from "yaml";
 import { captureApprovalBoundInputs, captureApprovalRequestPublication, ApprovalRequestContinuationError } from "./approvalRequestPublication.js";
-import { captureOrgFiles, captureOrgPairs, assertOrgPairsCurrent } from "../org/preparedOrgPairs.js";
-import { userInfo } from "node:os";
-import { join } from "node:path";
+import { MAX_PUBLICATION_SNAPSHOT_BYTES, captureOrgFiles, captureOrgPairs, assertOrgPairsCurrent } from "../org/preparedOrgPairs.js";
 import type { ActionClass, ExecutionMode } from "../types.js";
 import { verifyActionPolicySignature } from "../governor/actionPolicyEngine.js";
 import { verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
@@ -15,33 +17,28 @@ import { loadWorkOrder, workOrderDigest } from "../workorders/workorderEngine.js
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import {
-  a4FloorFor,
-  approvalRuleForAction,
-  evaluateApprovalRequestPolicy,
-  initApprovalPolicy,
-  approvalPolicyPath,
-  defaultApprovalPolicy,
-  captureApprovalPolicyPublication,
-  loadApprovalPolicy,
-  verifyApprovalPolicySignature,
+  a4FloorFor, evaluateApprovalRequestPolicy, intersectApprovalRules,
+  createFirstApprovalPolicySync, requireFirstApprovalPolicy, approvalPolicyPath, firstPolicyBytes, captureApprovalPolicyPublication,
+  loadApprovalPolicy, loadVerifiedApprovalPolicy, verifyApprovalPolicySignature
 } from "./approvalPolicyEngine.js";
+import { approvalRuleForCall } from "../rules/callRule.js";
 import {
-  approvalRequestSchema,
-  approvalRequestBindingDigest,
+  approvalRequestSchema, approvalRequestBindingDigest,
   cancelApprovalRequest,
   createApprovalRequestRecord,
   inspectApprovalChainIntegrity,
-  listApprovalRequests,
-  listApprovalDecisions,
+  listApprovalRequests, listApprovalDecisions,
   loadApprovalConsumed,
   loadApprovalRequestRecord,
   markApprovalConsumed,
   recordApprovalDecision,
   updateApprovalRequestStatus,
-  type ApprovalDecisionKind,
-  type ApprovalRequestRecord
+  type ApprovalDecisionKind, type ApprovalDecisionRecord, type ApprovalRequestRecord
 } from "./approvalChainStore.js";
-import { evaluateApprovalQuorum, isApprovalInitiator, terminalApproverAllowed } from "./approvalQuorum.js";
+import { reviewedExport } from "../audit/externalShare.js";
+import { evaluateApprovalQuorum, terminalApproverAllowed } from "./approvalQuorum.js";
+import { countedVotes, standsOnYes } from "./standing/match.js";
+import { answeredInEditor } from "./editorYes.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
 import { AUTHZ_INTENT_SCHEMA } from "../actions/authorizationRecord.js";
 import { captureApprovalConsumptionEntry, type ApprovalConsumptionOptions } from "./approvalConsumptionPublication.js";
@@ -57,11 +54,16 @@ export interface ApprovalRequestInput {
   intentId: string;
   toolName: string;
   actionClass: ActionClass;
+  classFloor?: ActionClass;
+  /** A chat of AMC asks about a command in the fence, or `settles` names the tool whose end is stated (rules/callRule.ts). */
+  ownYes?: boolean;
+  settles?: string;
   workOrderId?: string;
   requestedMode: ExecutionMode;
   effectiveMode: ExecutionMode;
   riskTier: "low" | "medium" | "high" | "critical";
   intentPayload: Record<string, unknown>;
+  files?: ApprovalRequestRecord["files"];
   leaseConstraints?: Record<string, unknown>;
   /**
    * May only raise the signed class rule (A4 effect gates, design §6.1): approvals by max, distinct users by OR, roles
@@ -76,32 +78,10 @@ export interface ApprovalRequestInput {
   initiator?: string;
 }
 
-/**
- * The OS account running this process (P1-78): the initiator a CLI command records, and a record's principal when nothing
- * else names one. Self-reported, so as an initiator it can only refuse that same user id's approval, never allow anything.
- */
-export function cliInitiator(): string {
-  try {
-    return userInfo().username || "unknown";
-  } catch {
-    return process.env.USER ?? "unknown";
-  }
-}
+export { cliInitiator } from "./approvalEligibility.js";
 
 function fileDigestOrFallback(workspace: string, rel: string, fallback = ""): string {
-  const path = join(workspace, rel);
-  if (!readFileSafe(path)) {
-    return sha256Hex(fallback);
-  }
-  return sha256Hex(readFileSync(path));
-}
-
-function readFileSafe(path: string): Buffer | null {
-  try {
-    return readFileSync(path);
-  } catch {
-    return null;
-  }
+  return sha256Hex(readContainedOrNull(workspace, rel, MAX_PUBLICATION_SNAPSHOT_BYTES) ?? fallback);
 }
 
 function requestBoundHashes(input: ApprovalRequestInput): {
@@ -157,21 +137,18 @@ function requestStatusForRecord(workspace: string, request: ApprovalRequestRecor
   const decisions = listApprovalDecisions({
     workspace,
     agentId: request.agentId,
-    approvalRequestId: request.approvalRequestId
+    approvalRequestId: request.approvalRequestId, includeUncounted: true
   });
   const quorum = evaluateApprovalQuorum({
     request,
-    decisions,
+    decisions: currentToolVotes(workspace, request, countedVotes(workspace, request, decisions)),
     policy
   });
-  return {
-    status: quorum.status,
-    required: quorum.required,
-    received: quorum.received
-  };
+  return { status: quorum.status, required: quorum.required, received: quorum.received };
 }
 
-function approvalRequestContextError(workspace: string, request: ApprovalRequestRecord): string | null {
+export function approvalSettingsError(workspace: string, hashes: Pick<ApprovalRequestRecord["boundHashes"],
+  "policyHash" | "toolsHash" | "budgetsHash">, request?: ApprovalRequestRecord): string | null {
   const approvalPolicySig = verifyApprovalPolicySignature(workspace);
   if (!approvalPolicySig.valid) {
     return `approval policy signature invalid: ${approvalPolicySig.reason ?? "unknown"}`;
@@ -188,20 +165,27 @@ function approvalRequestContextError(workspace: string, request: ApprovalRequest
   if (!budgetsSig.valid) {
     return `budgets signature invalid: ${budgetsSig.reason ?? "unknown"}`;
   }
-
-  const hashActionPolicy = sha256Hex(readFileSync(join(workspace, ".amc", "action-policy.yaml")));
-  const hashTools = sha256Hex(readFileSync(join(workspace, ".amc", "tools.yaml")));
-  const hashBudgets = sha256Hex(readFileSync(join(workspace, ".amc", "budgets.yaml")));
-  if (request.boundHashes.policyHash !== hashActionPolicy) {
+  if (request?.toolName === FULL_REPORT_EXPORT && request.status !== "CONSUMED" && request.status !== "CANCELLED") {
+    try { reviewedExport(workspace, request); }
+    catch { return "The report scope or destination cannot be verified. Open a new request."; }
+  }
+  const hashActionPolicy = sha256Hex(readContained(workspace, ".amc/action-policy.yaml", MAX_PUBLICATION_SNAPSHOT_BYTES));
+  const hashTools = sha256Hex(readContained(workspace, ".amc/tools.yaml", MAX_PUBLICATION_SNAPSHOT_BYTES));
+  const hashBudgets = sha256Hex(readContained(workspace, ".amc/budgets.yaml", MAX_PUBLICATION_SNAPSHOT_BYTES));
+  if (hashes.policyHash !== hashActionPolicy) {
     return "approval policy hash mismatch";
   }
-  if (request.boundHashes.toolsHash !== hashTools) {
+  if (hashes.toolsHash !== hashTools) {
     return "approval tools hash mismatch";
   }
-  if (request.boundHashes.budgetsHash !== hashBudgets) {
+  if (hashes.budgetsHash !== hashBudgets) {
     return "approval budgets hash mismatch";
   }
   return null;
+}
+
+function approvalRequestContextError(workspace: string, request: ApprovalRequestRecord): string | null {
+  return approvalSettingsError(workspace, request.boundHashes, request);
 }
 
 type ApprovalCreation = {
@@ -233,19 +217,12 @@ export function createSubjectErasureApproval(authority: SubjectErasureApprovalAu
 function createApproval(input: ApprovalRequestInput, authority?: SubjectErasureApprovalAuthority): ApprovalCreation {
   let policySig = verifyApprovalPolicySignature(input.workspace);
   if (!policySig.valid) {
-    // Bootstrap ONLY when there is no policy at all. The previous test was
-    // `reason.includes("missing")`, which also matched "approval policy
-    // SIGNATURE missing" — a policy that EXISTS but is unsigned. On that path
-    // initApprovalPolicy overwrites the operator's rules with the default and
-    // signs the default, so deleting a .sig file silently replaced a
-    // deliberate policy with a permissive one and gave it a valid signature.
-    // Deleting a file must never be a way to widen what an agent may do.
-    //
-    // An unsigned-but-present policy is tampering or a broken deployment.
-    // Either way the answer is to refuse and say so, never to repair it.
+    // Missing signatures and incomplete history are holds. Only a workspace
+    // with neither a policy nor a previous signing record can start here.
+
     const noPolicyAtAll = !policySig.signatureExists && policySig.reason === "approval policy missing";
     if (noPolicyAtAll) {
-      initApprovalPolicy(input.workspace);
+      createFirstApprovalPolicySync(input.workspace);
       policySig = verifyApprovalPolicySignature(input.workspace);
     }
   }
@@ -261,7 +238,8 @@ function approvalCreationRule(input: ApprovalRequestInput, policySig: ReturnType
         `AMC refuses to approve anything against a policy it cannot verify — sign it with: amc approvals policy sign`
     );
   }
-  const policy = loadApprovalPolicy(input.workspace);
+  const policy = input.classFloor ? loadVerifiedApprovalPolicy(input.workspace).policy : loadApprovalPolicy(input.workspace);
+  if (!policy) throw new Error("Approval policy unavailable");
   const evaluation = evaluateApprovalRequestPolicy({
     actionClass: input.actionClass,
     policy,
@@ -273,15 +251,20 @@ function approvalCreationRule(input: ApprovalRequestInput, policySig: ReturnType
   }
   const floor = input.quorumFloor;
   const ttlCap = a4FloorFor(policy).maxTtlMinutes ?? evaluation.rule.ttlMinutes;
-  const rule = floor === undefined ? evaluation.rule : {
-    ...evaluation.rule,
-    requiredApprovals: Math.max(evaluation.rule.requiredApprovals, floor.requiredApprovals ?? 0),
-    requireDistinctUsers: evaluation.rule.requireDistinctUsers || floor.requireDistinctUsers === true,
+  const signed = input.ownYes || input.settles ? approvalRuleForCall(policy, input) : evaluation.rule;
+  const rule = floor === undefined ? signed : {
+    ...signed,
+    requiredApprovals: Math.max(signed.requiredApprovals, floor.requiredApprovals ?? 0),
+    requireDistinctUsers: signed.requireDistinctUsers || floor.requireDistinctUsers === true,
     rolesAllowed: floor.rolesAllowed ? evaluation.rule.rolesAllowed.filter((role) => floor.rolesAllowed!.includes(role)) : evaluation.rule.rolesAllowed,
-    ttlMinutes: Math.max(evaluation.rule.ttlMinutes, Math.min(floor.ttlMinutes ?? 0, ttlCap))
+    ttlMinutes: Math.max(signed.ttlMinutes, Math.min(floor.ttlMinutes ?? 0, ttlCap))
   };
   if (floor?.rolesAllowed && rule.requiredApprovals > 0 && rule.rolesAllowed.length === 0) throw new Error("quorumFloor.rolesAllowed leaves no role that may approve");
-  return managedApprovalRule(loadManagedState(), rule, input.toolName, input.actionClass); // HP-22: the organisation floor, stricter only
+  const managed = loadManagedState(), actual = agentApprovalRule(input, managedApprovalRule(managed, rule, input.toolName, input.actionClass));
+  if (!input.classFloor) return actual;
+  const other = policy.approvalPolicy.actionClasses[input.classFloor];
+  if (!other) throw new Error("Required approval class missing");
+  return intersectApprovalRules(actual, managedApprovalRule(managed, other, input.toolName, input.classFloor));
 }
 
 function approvalCreationInput(input: ApprovalRequestInput, rule: ReturnType<typeof approvalCreationRule>, hashes: () => ReturnType<typeof requestBoundHashes>) {
@@ -290,6 +273,7 @@ function approvalCreationInput(input: ApprovalRequestInput, rule: ReturnType<typ
     agentId: input.agentId,
     intentId: input.intentId,
     toolName: input.toolName,
+    settles: input.settles,
     actionClass: input.actionClass,
     workOrderId: input.workOrderId ?? null,
     requestedMode: input.requestedMode,
@@ -301,6 +285,8 @@ function approvalCreationInput(input: ApprovalRequestInput, rule: ReturnType<typ
     ttlMinutes: rule.ttlMinutes,
     requiredAssurancePacks: rule.requireAssurancePacks,
     boundHashes: hashes(),
+    ...(input.files ? { files: input.files } : {}),
+    ...planReviewRoute(input),
     // Kept with the signed request so an approver sees the protected facts and a recheck can name what changed.
     ...((input.intentPayload.schema === AUTHZ_INTENT_SCHEMA || input.intentPayload.schema === NATIVE_UPDATE_APPROVAL_SCHEMA ||
       input.toolName === SUBJECT_ERASURE_APPROVAL_TOOL) ? { authorizationIntent: input.intentPayload } : {}),
@@ -364,11 +350,12 @@ export async function createApprovalForIntentAsync(input: ApprovalRequestInput, 
     let policySig = verifyApprovalPolicySignature(workspace);
     baseCurrent();
     if (!policySig.valid && !policySig.signatureExists && policySig.reason === "approval policy missing") {
+      requireFirstApprovalPolicy(workspace);
       // Missing bootstrap moves this actual two-read/fallback/throw recipe before its first await, never after it.
       hashes = captureHashes(); capturePublication();
-      const bootstrap = captureApprovalPolicyPublication(workspace, Buffer.from(YAML.stringify(defaultApprovalPolicy())),
+      const bootstrap = captureApprovalPolicyPublication(workspace, firstPolicyBytes(),
         { previous: expected, beforePublish: baseCurrent });
-      const prepared = await bootstrap.prepare(); baseCurrent();
+      const prepared = await bootstrap.prepare(); baseCurrent(); requireFirstApprovalPolicy(workspace);
       prepared.publish(path => {
         const own = captureOrgFiles([path]).members[0]!;
         expected = { members: expected.members.map(row => row.path === path ? own : row) };
@@ -416,8 +403,8 @@ export function decideApprovalForIntent(params: {
   username?: string;
   userId?: string;
   userRoles?: UserRole[];
-  /** Native prompt binds its signed decision to the exact reviewed request. */
   expectedRequestDigestSha256?: string;
+  reviewedProjectPlan?: true; // The project handler verified this exact activation request.
   /**
    * Required (H-1). `authenticated` only where the caller verified the reviewer itself: a tracked session token
    * (`readNativeApprovalActor`), Studio's signed-in session. Anything else is `self-asserted`: such a reviewer may deny
@@ -429,6 +416,8 @@ export function decideApprovalForIntent(params: {
    */
   reviewerAuthentication: "authenticated" | "self-asserted" | "terminal";
   esign?: Parameters<typeof recordApprovalDecision>[0]["esign"]; // HP-40: made by `amc approvals approve|deny --sign`
+  standing?: ApprovalDecisionRecord["standing"]; // The yes for the whole chat that this answer stands on (standing/grant.ts).
+  editor?: ApprovalDecisionRecord["editor"]; // The editor that sent the answer, and its signed permission (editorYes.ts).
 }): {
   approval: {
     approvalId: string;
@@ -448,7 +437,7 @@ export function decideApprovalForIntent(params: {
   if (params.expectedRequestDigestSha256 !== undefined && (!params.userId || !params.username || !params.userRoles?.length)) {
     throw new Error("a bound native decision requires explicit authenticated reviewer fields");
   }
-  if (params.reviewerAuthentication !== "authenticated" && params.reviewerAuthentication !== "terminal" && params.decision === "APPROVED" && params.mode === "EXECUTE") {
+  if (params.reviewerAuthentication !== "authenticated" && params.reviewerAuthentication !== "terminal" && params.decision === "APPROVED" && params.mode === "EXECUTE" && params.standing === undefined && params.editor === undefined) {
     throw new Error(SELF_ASSERTED_EXECUTE_REFUSAL);
   }
   if (params.reviewerAuthentication === "terminal") {
@@ -456,11 +445,16 @@ export function decideApprovalForIntent(params: {
     if (!operator.ok) throw new Error(`A terminal decision needs a person at an interactive terminal, and ${operatorRefusalText(operator)}. No decision was recorded.`);
   }
   const request = loadApprovalRequestRecord({
-    workspace: params.workspace,
-    agentId: params.agentId,
-    approvalRequestId: params.approvalId,
-    requireValidSignature: true
+    workspace: params.workspace, agentId: params.agentId, approvalRequestId: params.approvalId, requireValidSignature: true
   });
+  if (request.intentId.startsWith("apr_") && params.decision === "APPROVED" && denialWordsRefusal(params.reason) === REASON_LOOKS_SECRET)
+    throw new Error(REASON_LOOKS_SECRET);
+  if (needsPlanReview(request) && (!params.reviewedProjectPlan || !params.expectedRequestDigestSha256 ||
+    params.reviewerAuthentication !== "authenticated")) throw new Error(PROJECT_PLAN_REVIEW_REQUIRED);
+  const row = { standing: params.standing, editor: params.editor, userId: params.userId ?? "", authentication: params.reviewerAuthentication, requestDigestSha256: params.expectedRequestDigestSha256,
+    decision: params.decision === "APPROVED" && params.mode === "EXECUTE" ? "APPROVE_EXECUTE" as const : "DENY" as const };
+  if (params.standing !== undefined && !standsOnYes(params.workspace, request, row)) throw new Error(SELF_ASSERTED_EXECUTE_REFUSAL);
+  if (params.editor !== undefined && (!interactiveOperator({ workspace: params.workspace, stdin: { isTTY: true } }).ok || !answeredInEditor(params.workspace, request, row))) throw new Error(SELF_ASSERTED_EXECUTE_REFUSAL);
   const subjectErasure = request.toolName === SUBJECT_ERASURE_APPROVAL_TOOL;
   if (subjectErasure && (!interactiveOperator({ workspace: params.workspace }).ok ||
     params.reviewerAuthentication !== "authenticated" || params.expectedRequestDigestSha256 === undefined)) {
@@ -471,9 +465,12 @@ export function decideApprovalForIntent(params: {
   }
   // The signed request's own rule and the class's rule in the signed approval policy now must both allow one local person.
   if (params.reviewerAuthentication === "terminal" && params.decision === "APPROVED" && (!terminalApproverAllowed(request)
-    || !terminalApproverAllowed(approvalRuleForAction(loadApprovalPolicy(params.workspace), request.actionClass)))) {
+    || !terminalApproverAllowed(approvalRuleForCall(loadApprovalPolicy(params.workspace), request)))) {
     throw new Error(TERMINAL_APPROVER_REFUSAL);
   }
+  if (request.toolName === FULL_REPORT_EXPORT && params.decision === "APPROVED" &&
+      params.expectedRequestDigestSha256 === undefined && reviewedExport(params.workspace,request).review)
+    throw new Error("Open the case file and confirm the request you reviewed.");
   if (params.expectedRequestDigestSha256 !== undefined &&
     (request.approvalRequestId !== params.approvalId || (params.agentId !== undefined && request.agentId !== params.agentId)
       || !/^[a-f0-9]{64}$/.test(params.expectedRequestDigestSha256) || params.expectedRequestDigestSha256 !== approvalRequestBindingDigest(request))) {
@@ -499,8 +496,10 @@ export function decideApprovalForIntent(params: {
   const reviewerUsername = params.username ?? "owner";
   // Initiator is never approver where distinct users are required (P1-78): by the signed request's own rule, or by the
   // class's rule in the signed approval policy now (the lookup operator resolutions use, P1-04).
-  if (params.decision === "APPROVED" && isApprovalInitiator(request, { userId: reviewerUserId, username: reviewerUsername })
-    && (request.requireDistinctUsers || approvalRuleForAction(loadApprovalPolicy(params.workspace), request.actionClass).requireDistinctUsers)) {
+  if (params.decision === "APPROVED" && requesterExcluded(params.workspace, request, { userId: reviewerUserId, username: reviewerUsername }, () => {
+    const policy = loadApprovalPolicy(params.workspace);
+    return { rolesAllowed: studioRule(policy, request).rolesAllowed, requireDistinctUsers: approvalRuleForCall(policy, request).requireDistinctUsers };
+  })) {
     throw new Error("initiator cannot approve their own request; this action class requires a different approver (approval policy requireDistinctUsers)");
   }
   if (request.requireDistinctUsers && params.decision === "APPROVED") {
@@ -530,18 +529,9 @@ export function decideApprovalForIntent(params: {
     reason: subjectErasure ? (params.decision === "DENIED" ? "Erasure review denied." : "Erasure review approved.") : params.reason,
     authentication: params.reviewerAuthentication === "authenticated" || params.reviewerAuthentication === "terminal" ? params.reviewerAuthentication : "self-asserted",
     ...(params.expectedRequestDigestSha256 === undefined ? {} : { expectedRequestDigestSha256: params.expectedRequestDigestSha256 }),
-    ...(params.esign === undefined ? {} : { esign: params.esign })
+    ...(params.esign === undefined ? {} : { esign: params.esign }), ...(params.standing === undefined ? {} : { standing: params.standing }), ...(params.editor === undefined ? {} : { editor: params.editor })
   }).decision;
-  const policy = loadApprovalPolicy(params.workspace);
-  const quorum = evaluateApprovalQuorum({
-    request,
-    decisions: listApprovalDecisions({
-      workspace: params.workspace,
-      agentId: request.agentId,
-      approvalRequestId: request.approvalRequestId
-    }),
-    policy
-  });
+  const quorum = requestStatusForRecord(params.workspace, request);
   const nextStatus = quorum.status;
   updateApprovalRequestStatus({
     workspace: params.workspace,
@@ -644,6 +634,8 @@ export const verifyApprovalForExecution = inCheckPass(function verifyApprovalFor
       }
     };
   }
+  const blocked = approvalAssuranceError(params.workspace, request);
+  if (blocked) return { ok: false, status: status.status, approval: request, error: blocked };
   return {
     ok: true,
     status: status.status,
@@ -717,7 +709,7 @@ export function approvalStatusPayload(params: {
   });
   const state = requestStatusForRecord(params.workspace, request);
   const nextStep =
-    state.status === "QUORUM_MET"
+    state.status === "QUORUM_MET" && !approvalAssuranceError(params.workspace, request)
       ? "CALL_TOOLHUB_EXECUTE_WITH_APPROVAL"
       : state.status === "PENDING"
         ? "WAIT_FOR_OWNER_DECISION"

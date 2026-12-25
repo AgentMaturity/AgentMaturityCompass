@@ -7,6 +7,7 @@ import { listApprovalDecisions, loadApprovalConsumed } from "../approvals/approv
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { appendTransparencyEntryAttemptAsync, captureWorkspaceLogAuthority, type TransparencyAppendAttempt } from "../transparency/asyncWorkspaceAppend.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { childPath } from "../utils/pathSafety.js";
 import { sha256Hex } from "../utils/hash.js";
 import { captureTransparencyAppendPublication } from "../transparency/workspacePublication.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
@@ -34,7 +35,7 @@ function pendingWaiversDir(workspace: string): string {
 }
 
 function pendingWaiverPath(workspace: string, approvalRequestId: string): string {
-  return join(pendingWaiversDir(workspace), `${approvalRequestId}.json`);
+  return childPath(pendingWaiversDir(workspace), "the pending waivers folder", `${approvalRequestId}.json`);
 }
 
 export function savePendingWaiver(workspace: string, pending: z.infer<typeof pendingWaiverSchema>): string {

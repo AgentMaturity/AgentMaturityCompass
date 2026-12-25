@@ -14,11 +14,11 @@ export function renderPromptViewer(params) {
   const allowlists = params.allowlists && typeof params.allowlists === "object" ? params.allowlists : {};
   const recurrence = params.recurrence && typeof params.recurrence === "object" ? params.recurrence : {};
   const lines = [
-    `<h4>Provider Prompt (${escapeHtml(params.provider || "generic")})</h4>`,
-    `<pre style="max-height:240px;overflow:auto;white-space:pre-wrap">${escapeHtml(systemText)}</pre>`,
-    `<h4>What the agent may use</h4>`,
+    `<h3 class="tool-subhead">Provider Prompt (${escapeHtml(params.provider || "generic")})</h3>`,
+    `<pre aria-label="Provider prompt text" style="max-height:240px;overflow:auto;white-space:pre-wrap">${escapeHtml(systemText)}</pre>`,
+    `<h3 class="tool-subhead">What the agent may use</h3>`,
     recordRows(allowlists),
-    `<h4>When the pack is rebuilt</h4>`,
+    `<h3 class="tool-subhead">When the pack is rebuilt</h3>`,
     recordRows(recurrence)
   ];
   return lines.join("");

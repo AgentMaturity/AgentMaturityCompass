@@ -1,0 +1,420 @@
+/* Skills. Every class here starts with q- */
+
+/* The box. Every wall and every card is a flat layer in the middle of the same stage and carries the same eye in its own transform:
+   WebKit drops the perspective of a parent when it prints a page. Behind a layer with an eye, Chrome blurs only a part of what it should (a hard edge
+   on every sharp screen). So the light of the cards in the glass is painted: a soft shape where they stand (::before of the two walls).
+   --w wide, --d deep, --h high, --lip where the upper edge stands, --n for how many cards there is room, --mx and --my move the picture, --k its size.
+   --few falls from 1 to 0 when the box fills: a card that stands out would then cover the name of the next one.
+   --name, --say, --step: letters of the tab, the sentence and the steps. The eye makes them smaller, so a small box gets larger ones: on the screen none is under 14 px */
+.q-hall{position:relative;isolation:isolate;min-height:706px}
+/* the words stand before the box, but only the words themselves catch the pointer: the tabs beside them stay free */
+.q-say{position:relative;z-index:60;width:fit-content;pointer-events:none}
+.q-say :is(h1,.sub,.btn){pointer-events:auto}
+.q-hall .sub{max-width:17.5em;text-wrap:balance}
+.q-hall .actions{flex-direction:column;align-items:flex-start}
+.q-box{--w:600px;--d:900px;--h:170px;--lip:70px;--edge:38px;--rx:-16deg;--ry:-31deg;--k:.85;--mx:176px;--my:-58px;--few:calc(max(0,6 - var(--n))/2);--name:19px;--say:18px;--step:16.5px;--gap:calc((var(--d) - 120px)/var(--n));--eye:translate(var(--mx),var(--my)) scale(var(--k)) perspective(1800px) rotateX(var(--rx)) rotateY(var(--ry));position:absolute;inset:0}
+.q-box>*{position:absolute;left:50%;top:50%}
+.q-lamp{width:900px;height:480px;margin:-240px 0 0 -350px;pointer-events:none}
+.q-wall{width:var(--w);height:var(--h);margin:calc(var(--h)/-2) 0 0 calc(var(--w)/-2);border:1.5px solid rgb(255 255 255 / 0.35);background:linear-gradient(180deg,rgb(255 255 255 / 0.1),rgb(255 255 255 / 0.02) 60%),rgb(10 18 14 / 0.8);pointer-events:none}
+.q-front{z-index:42;padding:26px 36px;transform:var(--eye) translate3d(0,calc(var(--lip) + var(--h)/2),calc(var(--d)/2));background:linear-gradient(180deg,rgb(255 255 255 / 0.18),rgb(255 255 255 / 0.04) 45%,rgb(255 255 255 / 0.02)),rgb(12 21 17);overflow:hidden;color:rgb(255 255 255);font-size:34px;line-height:1;font-weight:500;letter-spacing:-.03em}
+.q-back{z-index:2;transform:var(--eye) translate3d(0,calc(var(--lip) + var(--h)/2),calc(var(--d)/-2))}
+.q-left,.q-right{width:var(--d);margin-left:calc(var(--d)/-2)}
+.q-left{z-index:3;transform:var(--eye) translate3d(calc(var(--w)/-2),calc(var(--lip) + var(--h)/2),0) rotateY(90deg)}
+.q-right{z-index:40;transform:var(--eye) translate3d(calc(var(--w)/2),calc(var(--lip) + var(--h)/2),0) rotateY(90deg);background:linear-gradient(180deg,rgb(255 255 255 / 0.12),rgb(255 255 255 / 0.03) 60%),rgb(12 21 17);overflow:hidden}
+/* what the cards look like through the glass: the nearest one behind the front, a step for each card behind the right wall. --seen says how many there are */
+.q-front::before,.q-right::before{content:"";position:absolute;background:rgb(233 239 235);opacity:.36;filter:blur(9px)}
+.q-front::before{inset:-30px -30px calc(28px + var(--stands)) 54px}
+.q-right::before{inset:-30px auto 0 -40px;width:calc(63px + var(--seen)*var(--gap));opacity:.3;background:linear-gradient(198deg,rgb(233 239 235) 60%,transparent 60%) calc(63px - var(--gap)) 0/var(--gap) 100%}
+.q-box{--stands:0px}
+.q-box:has(>.wait){--stands:calc(var(--few)*64px)}
+.q-box:not(:has([data-skill])) :is(.q-front,.q-right)::before{display:none}
+.q-floor{z-index:1;width:var(--w);height:var(--d);margin:calc(var(--d)/-2) 0 0 calc(var(--w)/-2);background:rgb(5 8 7);transform:var(--eye) translate3d(0,calc(var(--lip) + var(--h)),0) rotateX(90deg)}
+.q-shade{z-index:0;width:calc(var(--w) + 300px);height:calc(var(--d) + 300px);margin:calc((var(--d) + 300px)/-2) 0 0 calc((var(--w) + 300px)/-2);background:radial-gradient(closest-side,rgb(0 0 0 / 0.87) 45%,transparent);transform:var(--eye) translate3d(0,calc(var(--lip) + var(--h) + 2px),0) rotateX(90deg)}
+.q-rim{background:linear-gradient(90deg,rgb(255 255 255),rgb(255 255 255 / 0.61));pointer-events:none}
+.q-rim-f{z-index:43;width:var(--w);height:14px;margin:-7px 0 0 calc(var(--w)/-2);transform:var(--eye) translate3d(0,var(--lip),calc(var(--d)/2 - 7px)) rotateX(90deg)}
+.q-rim-r{z-index:41;width:var(--d);height:14px;margin:-7px 0 0 calc(var(--d)/-2);transform:var(--eye) translate3d(calc(var(--w)/2 - 7px),var(--lip),0) rotateY(90deg) rotateX(90deg)}
+
+/* a card: the tab carries the name, the sheet the words. The deeper it stands, the further to the right its tab (--t), like the dividers of a real box.
+   Beside its tab a card is empty, and under the pointer it rises. So only what you see of it catches the pointer, and only where it stood before it rose:
+   otherwise it would cover the next tab while a hand moves there */
+:is(.q-card,.q-next){pointer-events:none}
+.q-next>*,.q-next::after{pointer-events:auto}
+.q-card>*::after{content:"";position:absolute;inset:0;pointer-events:auto;transition:inset var(--t-mid) var(--in)}
+.q-card:is(:hover,:focus-visible)>*::after{inset:var(--lift) 0 calc(var(--lift)*-1)}
+.q-card{--t:calc(var(--i)/var(--n));--ch:340px;--cw:calc(var(--w) - 40px);--up:0px;--lift:0px;--lean:0deg;--dx:0px;z-index:calc(30 - var(--i));width:var(--cw);height:var(--ch);margin:calc(var(--ch)/-2) 0 0 calc(var(--cw)/-2);color:color-mix(in srgb,var(--compass-light-bg) 2%,var(--compass-dark-bg));text-decoration:none;filter:drop-shadow(0 -3px 9px color-mix(in srgb,color-mix(in srgb,var(--compass-light-bg) 13%,var(--compass-dark-bg)) 40%,transparent));transform:var(--eye) translate3d(var(--dx),calc(var(--lip) + var(--h) - var(--ch)/2 - 8px - var(--up) - var(--lift)),calc(var(--d)/2 - 56px - var(--i)*var(--gap))) rotateZ(var(--lean));transition:transform var(--t-mid) var(--in)}
+.q-card:is(:hover,:focus-visible){--lift:14px}
+.q-card.wait{--up:calc(var(--few)*64px)}
+.q-card.stop{--up:calc(var(--few)*26px);--dx:18px;--lean:calc(var(--few)*-7.5deg - .7deg)}@media (min-width:861px){.q-card.stop:first-of-type{--up:calc(var(--few)*40px)}}
+.q-tab{--t:0;position:absolute;left:calc(var(--t)*100%);top:0;translate:calc(var(--t)*-100%) 0;max-width:100%;display:flex;align-items:center;height:46px;padding:0 22px;border-radius:12px 12px 0 0;background:rgb(255 255 255);font-size:18px;font-weight:600;letter-spacing:-.012em;white-space:nowrap}
+.q-card .q-tab{--t:inherit;padding-bottom:5px;font-size:var(--name)}
+.q-card .q-tab>span{overflow:hidden;text-overflow:ellipsis}
+.q-type{display:inline-block;max-width:100%;overflow-wrap:anywhere}
+/* the words stand in a column that ends at the edge of the box: a step that does not fit whole goes into a next column, which the sheet hides.
+   So the edge cuts no step. The sentence above them ends after five lines, and five always fit. --edge: how far below its own top you see into the box; a card that leans sinks at one end */
+.q-sheet{position:absolute;inset:44px 0 0;display:flex;flex-flow:column wrap;align-content:flex-start;column-gap:60px;overflow:hidden;counter-reset:q;padding:20px 26px calc(var(--h) - var(--up) - var(--edge) + sin(0deg - var(--lean))*var(--cw)*.45);border-radius:6px;background:linear-gradient(180deg,rgb(255 255 255),rgb(233 239 235))}
+.q-sheet :is(b,li){width:100%}
+.q-sheet b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;font-weight:600;font-size:var(--say);line-height:1.3;letter-spacing:-.012em;text-wrap:balance}
+.q-sheet ol{display:contents}
+.q-sheet li:first-child{margin-top:14px}
+.q-sheet li{counter-increment:q;display:grid;grid-template-columns:26px 1fr;padding:9px 0;border-top:1px solid rgb(10 16 12 / 0.11);font-size:var(--step);line-height:1.35;color:rgb(61 74 67)}
+.q-sheet li::before{content:counter(q);color:rgb(86 99 92)}
+.wait>.q-tab{background:var(--wait-mark)}
+.stop>.q-tab{background:var(--stop)}
+.q-later{--t:1;--up:calc(max(0,var(--n) - 5)*20px);color:rgb(255 255 255);filter:none}
+.q-first.q-later{--t:0;--up:78px;--lean:-3deg}
+.q-later :is(.q-tab,.q-sheet){border:1.5px dashed var(--ink-3)}
+.q-later .q-tab{border-bottom:0}
+
+.q-card+.q-card .q-sheet{background:linear-gradient(rgb(10 16 12 / 0.08),rgb(10 16 12 / 0.08)) 26px 56px/calc(100% - 52px) 1px no-repeat,repeating-linear-gradient(transparent 0 37px,rgb(10 16 12 / 0.08) 37px 38px) 26px 56px/calc(100% - 52px) 100% no-repeat,linear-gradient(180deg,rgb(255 255 255),rgb(233 239 235))}
+.q-later{color:var(--ink)}
+.q-first .q-sheet b{font-size:21px;font-weight:500;text-wrap:balance}
+.q-card.q-later .q-sheet,.q-later .q-tab{background:rgb(31 74 49 / 0.5)}
+[data-theme=light] .q-card.q-later .q-sheet,[data-theme=light] .q-later .q-tab{background:rgb(217 242 227 / 0.55)}
+
+@media (max-height:800px) and (min-width:861px){.q-hall{min-height:560px}
+.q-box{--k:.68;--my:-64px;--mx:190px;--few:max(0,5 - var(--n));--name:24px;--say:20px;--step:20.5px}}
+@media (min-width:1181px){[data-depth=pro] .q-hall{min-height:520px}
+[data-depth=pro] .q-box{--k:.66;--my:-50px;--mx:230px;--few:max(0,5 - var(--n));--name:24px;--say:20px;--step:20.5px}}
+@media (min-width:861px) and (max-width:1180px){.q-hall{min-height:600px}
+.q-box{--k:.66;--mx:110px;--my:-20px;--few:max(0,5 - var(--n));--name:24px;--say:20px;--step:20.5px}}
+@media (max-width:860px){
+  .q-hall{display:flex;flex-direction:column;min-height:0}
+.q-say{display:contents}
+.q-hall .sub{max-width:none}
+.q-hall .actions{position:relative;z-index:61;order:3;margin-top:0;align-self:stretch;align-items:stretch}
+  .q-box{--few:max(0,5 - var(--n));--w:296px;--d:480px;--h:84px;--lip:88px;--edge:45px;--rx:-27deg;--ry:-11deg;--k:.9;--mx:4px;--my:-78px;--name:18.5px;--say:17px;--step:17.5px;order:2;position:relative;inset:auto;height:392px}
+  .q-card{--ch:218px;--cw:calc(var(--w) - 24px)}
+.q-card.wait{--up:calc(var(--few)*18px)}
+.q-card.stop{--up:calc(var(--few)*10px);--dx:6px;--lean:calc(var(--few)*-3deg - .5deg)}
+.q-later{--up:calc(max(0,var(--n) - 5)*10px)}
+.q-card.q-first{--up:64px}
+.q-first .q-sheet b{font-size:17px}
+  .q-tab{height:40px;padding:0 15px}
+.q-sheet{inset:38px 0 0;padding-block-start:12px;padding-inline:18px}
+.q-sheet li{padding:7px 0}
+.q-sheet li:first-child{margin-top:10px}
+.q-front{padding:14px 20px;font-size:26px}
+.q-front::before{inset:-30px -30px calc(37px + var(--stands)) 22px}
+.q-box:has(>.wait){--stands:calc(var(--few)*18px)}
+}
+
+/* the ring of the keyboard lies on the tab: around a whole card it would cross the names of the others */
+:is(.q-card,.q-next){scroll-margin-top:40px}:is(.q-card,.q-next):focus-visible{outline:0}:is(.q-card,.q-next):focus-visible .q-tab{outline:3px solid currentColor;outline-offset:-3px}
+
+/* no single word at the end of a paragraph */
+.q-page main :is(p,li,small,dd,.q-what){text-wrap:pretty}
+
+/* the same skills in words */
+.q-rows{margin-top:14px;border-top:1px solid var(--line-2)}
+.q-rows+.cmd{max-width:600px}
+.q-row,.q-way{display:grid;align-items:center;gap:20px;min-height:72px;padding:12px 0;border-bottom:1px solid var(--line);text-decoration:none}
+.q-row:hover,.q-way:hover{background:var(--hover);box-shadow:14px 0 0 var(--hover),-14px 0 0 var(--hover)}
+.q-row{grid-template-columns:206px minmax(0,1fr) auto 20px;gap:4px 20px}
+.q-row>:where(strong,.chip,.ico){grid-row:1/3}
+.q-row strong,.q-way strong{font-weight:600;font-size:18px;line-height:1.3;letter-spacing:-.012em}
+.q-what{grid-area:1/2;font-size:16.5px;color:var(--ink-2)}
+.q-meta{grid-area:2/2;display:flex;flex-wrap:wrap;gap:0 18px;font-size:15px;color:var(--ink-2)}
+.q-row .chip{justify-self:start}
+.q-row.soft .chip{border-style:dashed}:is(.q-row,.q-way)>.ico:last-child{color:var(--ink-3)}
+.q-more{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,380px);gap:32px clamp(40px,8vw,120px);align-items:end}
+.q-way{grid-template-columns:24px minmax(0,1fr) 20px}
+.q-way span{display:grid;gap:2px}
+.q-way small{font-size:16px;color:var(--ink-2)}
+.q-why{padding-bottom:22px;font-size:21px;line-height:1.4;letter-spacing:-.012em;color:var(--ink-2);text-wrap:balance}
+.q-why b{font-weight:600;color:var(--ink);white-space:nowrap}
+@media (max-width:860px){
+  .q-row{grid-template-columns:minmax(0,1fr) 20px;padding:18px 0}
+.q-row>strong{grid-area:1/1}
+.q-row>.ico{grid-area:1/2}
+.q-row .q-what{grid-area:2/1/3/3}
+.q-meta{grid-area:3/1/4/3;justify-content:space-between}
+.q-row>.chip{grid-area:4/1/5/3;margin-top:8px}
+  .q-more{grid-template-columns:minmax(0,1fr)}
+.q-why{font-size:18px;padding-bottom:0}
+}
+
+/* one card, taken out of the box: the page scrolls it out. The back of the box stands behind the card and the front before it, so both are sticky on their own.
+   The front ends in -fixed: that is how the checks know a bar that stands over the page.    --dh high is the front, --foot stands under it (the bar of the phone) */
+.q-one .lede h1{font-size:clamp(32px,3.3vw,46px)}
+.q-one .sub{margin-top:12px}
+.q-stage{--dh:122px;--foot:0px;position:relative;margin-top:24px}
+.q-sun{position:absolute;left:42%;top:-40px;width:640px;height:460px;pointer-events:none}
+.q-desk{display:grid;grid-template-columns:minmax(0,820px) minmax(0,1fr);align-items:start;padding-bottom:18px}
+.q-pile{position:relative;z-index:2;padding-top:90px}
+.q-big{position:relative;z-index:1;padding-top:var(--q-t,44px);color:rgb(10 16 12);animation:q-rise 620ms var(--in) backwards}@keyframes q-rise{from{transform:translateY(90px)}}
+.kept .q-big{animation:none}
+.q-big>.q-tab{font-size:20px;line-height:1.2}
+.q-paper{position:relative;padding:32px 104px 34px 40px;border-radius:0 6px 6px 6px}
+.q-lead{font-size:22px;line-height:1.35;font-weight:600;letter-spacing:-.018em}
+.q-lines{margin-top:22px;counter-reset:q}
+.q-lines li{counter-increment:q;display:grid;grid-template-columns:44px minmax(0,1fr);padding:14px 0;border-top:1px solid var(--line);font-size:19px;line-height:1.42}
+.q-lines li::before{content:counter(q);color:var(--ink-3);font-size:17px;line-height:1.6;font-variant-numeric:tabular-nums}
+.q-new{position:relative}
+.q-new::after{content:"";position:absolute;left:-40px;top:0;bottom:0;width:6px;background:var(--stop)}
+.q-new del{display:block;margin-bottom:6px;color:var(--ink-3)}
+.q-new ins{text-decoration:none}
+.q-new mark{background:rgb(255 210 206);color:inherit;border-radius:3px;box-shadow:0 0 0 3px rgb(255 210 206)}
+.q-new mark span{white-space:nowrap}
+.q-prog{border-top:1px solid var(--line)}
+.q-prog summary{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:20px;min-height:76px;padding:12px 0;cursor:pointer;list-style:none}
+.q-prog summary::-webkit-details-marker{display:none}
+.q-prog strong{display:block;font:600 16.5px var(--mono);letter-spacing:-.02em}
+.q-prog small{display:block;margin-top:3px;font-size:15px;line-height:1.4;color:var(--ink-2)}
+.q-prog b{display:flex;align-items:center;gap:6px;font-weight:600;font-size:16px}
+.q-prog b span+span,.q-prog[open] b span:first-child{display:none}
+.q-prog[open] b span+span{display:block}
+.q-prog[open] b .ico{transform:rotate(180deg)}
+.q-one :is(pre,code,.q-prog strong){font-variant-ligatures:none}
+.q-prog pre{counter-reset:p;margin:0 -104px 0 -40px;padding:18px 104px 18px 40px;background:var(--sunk);border-block:1px solid var(--line);font-size:14px;line-height:1.6}
+.q-prog i{display:block;font-style:normal;counter-increment:p}
+.q-prog i::before{content:counter(p);display:inline-block;width:44px;color:var(--ink-3)}
+.q-sign{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:end;gap:14px;margin-top:34px;font-size:16px;color:var(--ink-2);scroll-margin-bottom:calc(var(--dh) + var(--foot) + 40px)}
+.q-sign strong{min-height:32px;border-bottom:1.5px dashed var(--edge);font-weight:600;font-size:18px;color:var(--ink)}
+.q-sign strong:not(:empty){border-bottom-style:solid}
+.q-off{transform:rotate(-1.6deg)}
+.q-off .q-paper,.q-off>.q-tab{background:rgb(221 228 224);border:2px dashed rgb(107 120 113);color:rgb(61 74 67)}
+.q-off>.q-tab{border-bottom:0;height:46px}
+
+/* the cards behind it: a tab and an edge each */
+.q-next{position:absolute;z-index:calc(-1*var(--i));inset:calc(46px - var(--i)*15px) calc(var(--i)*20px) auto;height:260px;color:rgb(10 16 12);text-decoration:none;transition:transform var(--t-mid) var(--in)}
+.q-next:hover,.q-next:focus-visible{transform:translateY(-10px)}
+.q-next::after{content:"";position:absolute;inset:43px 0 0;border-radius:6px;background:linear-gradient(180deg,rgb(255 255 255),rgb(223 231 226) 60px);box-shadow:0 -5px 14px rgb(10 42 24 / 0.25)}
+.q-next .q-tab{left:calc(var(--i)*26% - 4%);height:44px;padding:0 18px;font-size:16.5px}
+.q-next[style*="--i:3"] .q-tab{left:auto;right:0}
+.q-next[style*="--i:3"]::after{border-top-right-radius:0}
+
+/* what AMC found: glass over the edge of the card */
+.q-found{position:sticky;top:128px;z-index:3;margin:126px 0 30px -72px;padding:26px 28px 24px}
+.q-found h2{font-size:24px}/* its left edge lies over white paper, so the small words are lighter there */
+[data-theme=dark] .q-found{--ink-2:rgb(227 235 230);--ink-3:rgb(227 235 230)}
+[data-theme=light] .q-found{--frost:linear-gradient(180deg,rgb(255 255 255 / 0.55),rgb(255 255 255 / 0.2) 150px),rgb(211 236 220 / 0.95)}
+.q-seen{margin-top:14px}
+.q-seen li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:12px;padding:7px 0;font-size:17px;line-height:1.4}
+.q-seen .ico{margin-top:2px;color:var(--wait)}
+.q-seen i{width:10px;height:2px;margin:11px 0 0 5px;background:var(--ink-3)}
+.q-found>.soft{margin-top:10px;font-size:16px}
+.q-found .facts{margin-top:16px;border-top:1px solid var(--line-2)}
+.q-found .facts>div{grid-template-columns:84px 1fr;padding:10px 0}
+.q-found .btn{margin-top:12px}/* so the front of the box cuts no line of words in the first view */@media (min-width:981px){[data-depth=pro] .q-stage{margin-top:12px}}@media (max-height:800px) and (min-width:981px){.q-found{margin-top:117px}
+[data-depth=pro] .q-found{margin-top:111px}}
+
+/* the box: its back, and its front with the decision */
+.q-rear{display:block;position:sticky;bottom:calc(var(--dh) + var(--foot) - 4px);z-index:1;height:88px;margin:-88px -30px 0;pointer-events:none}
+.q-rear::before,.q-rear::after{content:"";position:absolute;inset:0;clip-path:polygon(0 100%,72px 0,calc(100% - 72px) 0,100% 100%);background:linear-gradient(180deg,rgb(20 29 24 / 0.9),rgb(5 8 7))}
+.q-rear::after{clip-path:polygon(0 100%,72px 0,calc(100% - 72px) 0,100% 100%,calc(100% - 13px) 100%,calc(100% - 78px) 6px,78px 6px,13px 100%);background:linear-gradient(180deg,rgb(201 211 205),rgb(255 255 255))}
+.q-fixed{--ink:rgb(255 255 255);--ink-2:rgb(227 235 230);--ink-3:rgb(195 206 200);--edge:rgb(195 206 200);--btn:rgb(255 255 255 / 0.12);--btn-edge:rgb(255 255 255 / 0.4);--hover:rgb(255 255 255 / 0.18);--sunk:rgb(0 0 0 / 0.55);--stop:rgb(255 194 189);--focus:rgb(255 255 255);--line:rgb(255 255 255 / 0.17);color:var(--ink);position:sticky;bottom:var(--foot);z-index:5;display:flex;align-items:center;justify-content:space-between;gap:20px 32px;min-height:var(--dh);margin:-24px -30px 0;padding:28px 36px 18px;background:linear-gradient(180deg,rgb(255 255 255 / 0.18),rgb(255 255 255 / 0.04) 50%),linear-gradient(180deg,rgb(11 20 15 / 0.75),rgb(11 20 15 / 0.97) 80%);-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);border:1.5px solid rgb(255 255 255 / 0.35);border-top:0;box-shadow:var(--shadow)}
+.q-fixed::before{content:"";position:absolute;inset:0 -2px auto;height:12px;background:linear-gradient(90deg,rgb(255 255 255),rgb(255 255 255 / 0.85))}
+.q-one .pro h2{margin-bottom:14px}
+.q-tell{display:grid;gap:3px}
+.q-tell strong{font-size:21px;line-height:1.25;font-weight:600;letter-spacing:-.018em}
+.q-tell>span{font-size:16px;color:var(--ink-2)}
+.q-do{display:flex;gap:12px;flex:none}
+.q-re,.q-done .q-un{display:none}
+.q-done .q-re{display:block}
+.q-stage:not(.q-done) :is([data-act=q-yes],[data-act=q-keep]){background:none;border:1.5px dashed var(--edge);color:var(--ink)}
+.q-pass{display:grid;grid-template-columns:minmax(200px,340px) minmax(0,1fr);gap:2px 24px;align-items:end;flex:1}
+.q-pass .field-in{gap:6px}
+.q-pass .field-in>span{font-size:16px}
+.q-err{grid-row:2;grid-column:1/-1;font-size:15.5px;font-weight:600;color:var(--stop)}
+.q-err:not(:empty){margin-top:6px}
+.q-aside{font-size:15px;color:var(--ink-2)}
+.q-aside button{padding:0;border:0;background:none;color:var(--ink);text-decoration:underline}
+
+/* a new card: the answer lies at the left, the light of it falls on the card that grows at the right */
+.q-bench{position:relative;display:grid;grid-template-columns:minmax(0,372px) minmax(0,1fr);gap:0 clamp(48px,8.4vw,124px);align-items:start;min-height:calc(100vh / var(--z) - 500px);padding-bottom:18px}
+.q-source{position:relative;z-index:3;margin-top:64px}
+.q-answer{padding:24px 26px 20px;transform:rotate(-2.4deg);font-size:15.5px;line-height:1.5;color:var(--ink-2)}
+.q-by{display:grid;gap:2px;margin-bottom:14px}
+.q-by strong{font-size:18px;line-height:1.3;font-weight:600;letter-spacing:-.012em;color:var(--ink)}
+.q-answer :is(p,ul,table)+:is(p,ul,table){margin-top:12px}
+.q-answer table{width:100%;border-collapse:collapse}
+.q-answer :is(th,td){white-space:normal;padding:7px 14px 7px 0;border-top:1px solid var(--line);text-align:left;vertical-align:top;font-weight:500}
+.q-answer td{padding-right:0}
+.q-answer thead th{border-top:0;color:var(--ink-3)}
+.q-answer li{padding:5px 0;border-top:1px solid var(--line)}
+.q-draft{z-index:3;animation:q-grow 760ms 120ms var(--in) backwards}@keyframes q-grow{from{clip-path:inset(-60px 100% -60px -60px)}to{clip-path:inset(-60px)}}
+.q-draft>.q-tab{gap:12px;padding:0 18px 0 20px}
+.q-draft>.q-tab .ico{color:rgb(86 99 92)}
+.q-draft>.q-tab :is(.q-ghost,textarea){white-space:nowrap}
+.q-draft .q-paper{padding:28px 30px 26px 40px}
+.q-label{font-size:15px;line-height:1.4;font-weight:600;letter-spacing:0;color:rgb(86 99 92)}
+.q-edit{display:grid;min-width:0}
+.q-ghost,.q-edit textarea{grid-area:1/1;min-height:0;width:calc(100% + 18px);margin:0 -9px;padding:10px 9px;border:0;border-radius:6px;background:none;font:inherit;letter-spacing:inherit;line-height:inherit;white-space:pre-wrap;overflow-wrap:anywhere;resize:none;overflow:hidden}
+.q-ghost{color:transparent}
+.q-ghost mark{color:transparent;background:var(--wait-mark);border-radius:3px;box-shadow:0 0 0 2px var(--wait-mark)}
+.q-edit textarea{position:relative;color:inherit}
+.q-edit textarea:hover{background:rgb(10 16 12 / 0.04)}
+.q-edit textarea::placeholder{color:rgb(86 99 92);opacity:1;font-weight:500}
+.q-field{position:relative}
+.q-field.wait::after{content:"";position:absolute;left:-40px;top:0;bottom:0;width:6px;background:var(--wait-mark)}
+.q-field.q-lead{display:grid;margin-bottom:-5px}
+.q-draft .q-lead+.q-label{margin-top:17px}
+.q-draft .q-lines{margin-top:8px}
+.q-draft .q-lines li{grid-template-columns:44px minmax(0,1fr) 44px;padding:3px 0}
+.q-draft .q-lines li::before{padding-top:10px}
+.q-lines .icon-btn{border-color:transparent;background:none;box-shadow:none;color:var(--ink-3)}
+.q-lines .icon-btn:hover{background:var(--hover);color:var(--ink)}
+.q-spot{grid-column:2/-1;display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;font-size:16px;letter-spacing:0}
+.q-spot .ico{color:var(--wait)}
+.q-spot strong{margin-right:auto;margin-left:-4px;font-weight:600}
+.q-spot button{min-height:44px;padding:0 2px;border:0;background:none;font-weight:600;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:4px;cursor:pointer}
+.q-label span{font-weight:500}
+.q-plus{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;width:100%;min-height:56px;border:0;border-top:1.5px dashed var(--edge);background:none;color:var(--ink);font-size:17px;font-weight:600;text-align:left;cursor:pointer}
+.q-plus:hover{background:var(--hover)}
+.q-wires{position:absolute;inset:0;z-index:2;width:100%;height:100%;overflow:visible;pointer-events:none}
+.q-wires stop{stop-color:rgb(217 255 228);stop-opacity:.5}
+.q-wires stop+stop{stop-opacity:.1}
+.q-wire{fill:none;stroke:rgb(255 255 255);stroke-width:1.6;stroke-dasharray:1;animation:q-draw 900ms 240ms var(--in) backwards}
+.q-wires circle{fill:rgb(255 255 255)}@keyframes q-draw{from{stroke-dashoffset:1}}:is(.kept,.q-still) .q-wire,.kept .q-draft,.q-still .q-wire{animation:none}
+[data-theme=light] .q-wires stop{stop-color:rgb(31 179 86);stop-opacity:.34}
+[data-theme=light] .q-wires stop+stop{stop-opacity:.06}
+[data-theme=light] .q-wire{stroke:rgb(12 107 48)}
+[data-theme=light] .q-wires circle{fill:rgb(12 107 48)}
+.q-pick h2{font-size:24px}
+.q-pick ul{margin-top:18px}
+.q-pick li{transform:rotate(calc((var(--i) - 1)*1.6deg)) translateX(calc((var(--i) - 1)*-8px))}
+.q-pick li+li{margin-top:-4px}
+.q-slip{display:grid;gap:3px;width:100%;min-height:84px;padding:18px 22px;border:0;text-align:left;cursor:pointer;transition:transform var(--t-mid) var(--in)}
+.q-slip:hover{transform:translateX(10px)}
+.q-slip strong{font-size:18px;font-weight:600;letter-spacing:-.012em}
+.q-slip span{font-size:15.5px;color:var(--ink-2)}
+.q-pick>p{margin:12px 0 4px;font-size:17px;color:var(--ink-2)}
+.q-now{animation:q-drop 760ms var(--in) backwards}
+.q-card.q-now{--up:58px}@media (min-width:1181px){.q-one .q-box{--my:-104px;--k:.82}}@media (max-height:800px) and (min-width:861px){.q-one .q-box{--my:-92px;--k:.64;--step:21px}}@media (max-width:860px){.q-card.q-now{--up:2px}}@keyframes q-drop{from{translate:0 -230px;opacity:0}}
+@media (max-width:980px){.q-bench{grid-template-columns:minmax(0,1fr)}
+.q-wires{display:none}
+.q-source{margin:16px 26px 0 6px}
+.q-draft{margin-top:-34px}
+.q-answer{padding:22px 20px 44px 24px}
+.q-answer :is(thead,tr:nth-child(n+3),li:nth-child(n+3),.q-by~*~*){display:none}
+.q-blank .q-source{order:2;margin:26px 0 8px}
+.q-blank .q-draft{margin-top:0}}
+@media (max-width:1180px){.q-found{margin-left:-24px}
+.q-fixed{padding-inline:24px}
+.q-stage .btn.big{padding:0 20px;font-size:17px}}
+@media (min-width:861px){.q-one .page{padding-bottom:44px}}
+@media (max-width:980px){.q-desk{grid-template-columns:minmax(0,1fr)}
+.q-paper{padding-right:40px}
+.q-prog pre{margin-right:-40px;padding-right:40px}
+.q-found{position:relative;top:auto;margin:-18px 0 34px 34px}}
+@media (max-width:860px){.q-stage{--dh:126px;--foot:calc(73px + env(safe-area-inset-bottom))}
+.q-fixed{flex-direction:column;align-items:stretch;gap:8px;margin-inline:-16px;padding:20px 16px 12px;border-inline:0;background:rgb(15 23 19);-webkit-backdrop-filter:none;backdrop-filter:none}
+.q-rear{margin-inline:-16px;clip-path:polygon(0 100%,18px 0,calc(100% - 18px) 0,100% 100%)}
+.q-do{gap:8px}
+.q-do .btn.big{flex:1;min-width:0;padding:0 10px;font-size:16.5px;line-height:1.15;text-align:center;white-space:normal;text-wrap:balance}
+.q-tell strong{font-size:17px}
+.q-tell>span{font-size:15px}
+.q-pass{grid-template-columns:minmax(0,1fr)}
+.q-err{grid-row:auto}}
+@media (max-width:860px){.q-page .tabs-bottom{background:var(--solid)}
+.q-big{--q-t:39px}
+.q-draft{--q-t:45px}
+.q-draft>.q-tab{height:46px}
+.q-draft>.q-tab :is(.q-ghost,textarea){padding-block:12px}
+.q-one .page{padding-bottom:calc(73px + env(safe-area-inset-bottom))}
+[data-depth=pro] .q-one .page{padding-bottom:130px}}
+@media (max-width:640px){.q-pile{padding-top:58px;margin-top:-8px}
+[data-depth=pro] .q-pile{margin-top:-13px}
+.q-next{inset:calc(14px - var(--i)*9px) calc(var(--i)*10px) auto}
+.q-next:not([style*="--i:1"]){visibility:hidden}
+.q-next:not([style*="--i:1"])::after{visibility:visible;pointer-events:none}
+.q-next .q-tab{left:auto;right:0;font-size:15px;padding:0 14px}
+.q-big>.q-tab{font-size:17px;padding:0 16px}
+.q-paper{padding:22px 20px 26px}
+.q-lead{font-size:19px}
+.q-lines li{grid-template-columns:30px minmax(0,1fr);font-size:17px;padding:12px 0}
+.q-lines li::before{font-size:15.5px}
+.q-draft .q-paper{padding:20px 12px 16px 20px}
+.q-draft .q-lines li{grid-template-columns:30px minmax(0,1fr) 44px;padding:2px 0}
+.q-field.wait::after{left:-20px}
+.q-spot strong{flex:1 0 calc(100% - 40px)}
+.q-plus{grid-template-columns:30px minmax(0,1fr)}
+.q-plus .ico{margin-left:-4px}
+.q-new::after{left:-20px}
+.q-prog summary{grid-template-columns:24px minmax(0,1fr);gap:12px}
+.q-prog b{grid-column:2}
+.q-prog pre{margin-inline:-20px;padding-inline:20px}
+.q-found{margin-left:14px;padding:22px 20px}}
+/* a small phone: a narrower box with letters of the same size, and no back wall over the words above it */
+@media (max-width:360px){.q-box{--w:240px}}@media (max-width:860px) and (max-height:640px){.q-rear{display:none}}
+/* a low window (a phone on its side, a page at 400 percent): the front of the box covers nothing, it lies at the end of the card */
+@media (max-height:520px){.q-rear,.q-fixed{position:relative;bottom:auto}
+.q-sign{scroll-margin-block:60px 16px}body #app:has(.q-fixed) .tabs-bottom{margin-bottom:0}}
+/* high contrast takes every ground away: an edge shows what is a card. The band behind the top bar ends with the bar there, else it covers the heading */
+@media (forced-colors:active){.q-page .top::before{bottom:0}
+.q-card{filter:none}
+.q-tab,.q-sheet,.q-next::after{border:1px solid CanvasText}
+.q-box .q-card .q-sheet,.q-next::after{background:Canvas}}
+
+body[data-page=skills] main{overflow-wrap:anywhere}
+.q-rows,.q-seen,.q-lines,.q-pick ul{list-style:none;padding:0}
+.q-say{max-width:min(43%,490px)}
+.q-row strong small{display:block;font:14px var(--mono);color:var(--ink-2)}
+.q-desk{grid-template-columns:minmax(0,2fr) minmax(300px,1fr)}
+.q-pile{padding-top:16px}
+.q-found{margin-top:62px}
+.q-big:not(.q-draft){padding-top:0}
+.q-big:not(.q-draft)>.q-tab{position:relative;width:fit-content;white-space:normal;min-height:46px;height:auto;padding-block:8px}
+.q-sign{scroll-margin-bottom:calc(var(--dh) + var(--foot) + 100px)}
+.q-lines li>span,.q-prog pre,.q-answer pre{white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;font-variant-ligatures:none}
+.q-lines li>span{min-width:0}
+.q-prog pre{max-height:calc(50vh / var(--z));overflow:auto}
+.q-stage :is(.q-do,.q-fixed){flex-wrap:wrap}
+.q-stage :is(.q-do,.q-tell){min-width:0;max-width:100%}
+.q-fixed .btn{white-space:normal;min-height:44px}
+.q-sun{width:55%}
+.q-fixed{background-color:var(--compass-dark-bg)}
+.q-draft{animation:none}
+.q-draft>.q-tab{width:min(100%,480px)}
+.q-label,.q-draft>.q-tab{color:var(--compass-dark-bg)}
+.q-source,.q-say,.q-answer{min-width:0}
+.q-edit textarea{min-height:44px}
+.q-spot:empty{display:none}
+.q-spot strong{overflow-wrap:anywhere}
+.q-say .sub{pointer-events:auto}
+@media(min-width:861px) and (max-width:1240px){.q-paper{padding-right:56px}.q-found{margin-left:-24px}.q-prog pre{margin-inline:0;padding:14px}.q-say h1{font-size:42px}}
+@media(max-width:980px){.q-blank~.q-rear{display:none}.q-desk,.q-bench{grid-template-columns:1fr}.q-found{position:relative;top:auto;margin:16px 0 36px}.q-sign{grid-template-columns:1fr}}
+@media(min-width:861px){.q-note{max-width:min(300px,20vw)}}
+@media(max-width:860px){.q-say{max-width:100%}.q-more{margin-top:48px}.q-more,.q-row{grid-template-columns:1fr}.q-row>*{grid-column:1;grid-row:auto}.q-meta{display:grid}.q-box{overflow:clip}.q-prog pre{margin-inline:0;padding:12px}.q-do{flex-wrap:wrap}}
+.q-note{margin-top:18px;font-size:15px;line-height:1.45}
+.q-pick .btn{margin-top:10px}
+.q-pick ul{margin-top:14px}
+#q-command:empty::before{content:"Give it a name." / "";color:var(--ink-2)}
+
+.q-try { display: grid; gap: 10px; padding: 18px 0; border-top: 1.5px dashed var(--edge); }
+.q-try label { display: grid; gap: 4px; font-size: 16px; }
+.q-try input { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: var(--r-paper); background: none; color: inherit; font: inherit; font-size: 16px; }
+.q-try :is(p, h3) { margin: 0; font-size: 15px; }
+.q-try pre { margin: 0; padding: 14px; background: var(--sunk); font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.q-check:empty { display: none; }
+.q-draft summary { cursor: pointer; padding-block: 12px; }
+#q-file { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* who starts a skill: the words on the left, the switch or the button on the right */
+.q-who { padding: 22px 26px; margin-block: 28px; }
+.q-who h2 { font-size: 21px; }
+.q-who p { max-width: 62ch; margin-top: 6px; color: var(--ink-2); }
+.q-switch { display: flex; align-items: center; justify-content: space-between; gap: 16px 32px; }
+.q-switch > :last-child { flex: none; }
+.q-who > .q-told { margin-top: 14px; }
+@media (max-width: 860px) { .q-switch:not(:has(> .s-sw)) { flex-direction: column; align-items: flex-start; } .q-who { padding: 18px 20px; } }
+
+/* find one, and take many into use */
+.q-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-top: 16px; }
+.q-find { display: flex; flex: 1 1 260px; align-items: center; gap: 12px; padding-inline: 18px; border: 1px solid var(--edge); border-radius: var(--r-pill); background: var(--sunk); }
+.q-find:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; }
+.q-find input { flex: 1; min-width: 0; min-height: 48px; padding: 0; border: 0; outline: 0; background: none; }
+.q-from { display: flex; align-items: center; gap: 10px; }
+.q-from select { min-height: 48px; max-width: 220px; }
+.q-many { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 18px; }
+.q-many > p { flex: 1 1 280px; color: var(--ink-2); }
+.q-pickable { display: grid; grid-template-columns: 56px minmax(0, 1fr); }
+.q-pickable > .q-row { grid-column: 2; }
+.q-tick { display: grid; place-items: center; min-height: 48px; cursor: pointer; }
+.q-tick input { width: 22px; height: 22px; accent-color: var(--mark-2); }
+.q-pickable > span.q-tick { grid-column: 2; place-items: center start; min-height: 0; padding-top: 12px; cursor: auto; }
+.q-names { max-height: 20vh; overflow: auto; overflow-wrap: anywhere; }
+.q-again { margin: 28px 0 48px; }
+.q-none { margin-top: 20px; color: var(--ink-2); }
+@media (max-width: 860px) { .q-pickable { grid-template-columns: 44px minmax(0, 1fr); } .q-pickable > label.q-tick { place-items: start; padding-top: 20px; } }
+body[data-page=skills] [data-result]{margin-bottom:14px}

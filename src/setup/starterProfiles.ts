@@ -11,17 +11,18 @@
  * it needs a plan review approved by two OWNER or AUDITOR users other than its requester. Nothing is activated here.
  */
 import { askFolderTrust, folderStartedEmpty } from "../workspaceInitializationAsync.js";
+import { publicAnchorInitHint } from "../transparency/anchors/anchorStatus.js";
 import { readFileSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join, relative } from "node:path";
 import inquirer from "inquirer";
-import YAML from "yaml";
 import { checkToolsetReadiness, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { STUB_PROVIDER_ID, STUB_PROVIDER_MODEL } from "../agent/stubProvider.js";
-import { defaultApprovalPolicy, initApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { approvalPolicyPath, approvalPolicySigPath, defaultApprovalPolicy, createFirstApprovalPolicySync, firstPolicyBytes, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import type { ApprovalPolicy } from "../approvals/approvalPolicySchema.js";
 import { defaultActionPolicy, initActionPolicy, initActionPolicyAsync } from "../governor/actionPolicyStore.js";
 import type { ActionPolicy } from "../governor/actionPolicySchema.js";
+import { peopleState } from "../auth/firstPerson.js";
 import { initUsersConfig, usersConfigPath } from "../auth/authApi.js";
 import { passwordPolicyProblem } from "../auth/passwordHash.js";
 import { compileCatalogPlan } from "../catalog/catalogCli.js";
@@ -33,12 +34,14 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { savePresets, preparePresetsAsync } from "../presets/agentPresets.js";
 import { captureOrgFiles, assertOrgPairsCurrent, captureOrgPairsAuthority, type OrgPairsOptions } from "../org/preparedOrgPairs.js";
 import { loadRuntimeFirewallPolicy, writeRuntimeFirewallPolicy, type RuntimeFirewallMode } from "../runtime/firewall.js";
-import { signToolsConfig, toolsConfigPath } from "../toolhub/toolhubValidators.js";
-import { defaultToolsConfig, toolsConfigSchema, type ToolDefinition } from "../toolhub/toolsSchema.js";
+import { setFits, SITE_SETS } from "../sandbox/egress/siteSets.js";
+import { SECRET_PATHS } from "../toolhub/closedPaths.js";
+import { loadVerifiedToolsConfigSnapshot, signToolsConfig, toolsConfigPath } from "../toolhub/toolhubValidators.js";
 import { originForEntry } from "../tools/builtin/nativeToolBreadth/originPolicy.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { terminalAdoptionIo, type CodingAdoptionIo } from "./codingAdoption.js";
-import { runCodingMove } from "./codingMove.js";
+import { runCodingMove, type MoveWrites } from "./codingMove.js";
+import { starterToolsText, withWorkingYes } from "./startingRules.js";
 import { sha256Hex } from "../utils/hash.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { applyAMCConfigProfile, initWorkspace, loadAMCConfig, saveAMCConfig } from "../workspace.js";
@@ -88,35 +91,13 @@ export function starterProfileFlag(opts: { coding?: boolean; regulated?: boolean
 }
 
 /**
- * fs.read, fs.write and fs.edit over the workspace, and bash confined by the OS (P1-05) with no egress. With
+ * fs.read, fs.write and fs.edit over the workspace (`--coding`: ls, glob and grep too), and bash confined by the OS (P1-05) with no egress. With
  * `webHosts` (`--coding --web-allow-host`, P2-13), web_fetch and web_search too, granted exactly those origins in the
- * signed policy; web_search still refuses every call until a caller composes a search provider. The other S8 tools
- * (ask_user, todo, plan) stay off in both profiles.
+ * signed policy; web_search still refuses every call until a caller composes a search provider. `coding` also
+ * brings the to-do list, the plan and the questions of the AI; `--regulated` keeps them off. Commands open no secret files,
+ * and in a coding folder the ones that only look run without a question.
  */
-function starterTools(webHosts: readonly string[] = [], spillRead = false): string {
-  const defaults = defaultToolsConfig().tools;
-  const tool = (name: string): ToolDefinition => defaults.allowedTools.find((t) => t.name === name)!;
-  const files = (name: string): ToolDefinition => ({ ...tool(name), allow: { ...tool(name).allow, paths: ["./**"] },
-    deny: { ...tool(name).deny, paths: [...(tool(name).deny?.paths ?? []), ...SECRET_PATHS] } });
-  const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
-  const config = toolsConfigSchema.parse({ tools: { ...defaults, allowedTools: [files("fs.read"), files("fs.write"), files("fs.edit"),
-    { ...tool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."] } },
-    ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
-    ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
-  return [
-    "# amc init starter tools (P1-40). bash runs confined by the OS (Bubblewrap on Linux, Seatbelt on macOS) and has",
-    "# no network: without nativeSandbox.egress every connection is denied. To let it reach a package registry, add",
-    "# under bash.nativeSandbox, for example:",
-    "#       egress: { allowHosts: [registry.npmjs.org, pypi.org, files.pythonhosted.org] }",
-    "# then run: amc tools sign",
-    "# Note: each entry covers ports 443 and 80 only; write host:port for another port.",
-    YAML.stringify(config)
-  ].join("\n");
-}
-
-/** Files that usually hold secrets: the coding profile's file tools never read or write them. */
-const SECRET_PATHS = ["**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/id_rsa*", "**/id_ed25519*",
-  "**/.ssh/**", "**/.aws/**", "**/.gnupg/**", "**/.netrc", "**/.npmrc", "**/.pypirc", "**/secrets/**"];
+const starterTools = (webHosts: readonly string[], coding: boolean): string => starterToolsText({ webHosts, spillRead: coding, search: coding, record: coding, look: coding, hide: true, looking: coding });
 
 /**
  * The coding profile's Action Policy: the default, except that a file edit (WRITE_LOW) or a shell command (WRITE_HIGH)
@@ -124,9 +105,7 @@ const SECRET_PATHS = ["**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/*.p12"
  * sandbox; the per-call approval stands in for the owner's execution ticket. Every other class is unchanged.
  */
 export function codingActionPolicy(): ActionPolicy {
-  return { ...defaultActionPolicy(), actions: defaultActionPolicy().actions.map((rule) =>
-    rule.actionClass === "WRITE_LOW" ? { ...rule, executeOnApproval: true }
-      : rule.actionClass === "WRITE_HIGH" ? { ...rule, executeOnApproval: true, requireExecTicket: false } : rule) };
+  return withWorkingYes(defaultActionPolicy());
 }
 
 /** One person working alone approves their own edits and commands: one OWNER or APPROVER for WRITE_LOW and WRITE_HIGH. */
@@ -167,8 +146,8 @@ function compileStarterPlan(workspace: string): NonNullable<StarterProfileReport
 export function applyStarterProfile(workspace: string, kind: StarterProfileKind, owner: StarterOwner, webHosts: readonly string[] = []): StarterProfileReport {
   assertOwnerMode(workspace, "init");
   if (webHosts.length && kind !== "coding") throw new Error("--regulated keeps web_fetch and web_search off.");
-  // Never over an existing users.yaml: it would replace every user and their roles.
-  if (pathExists(usersConfigPath(workspace))) throw new Error(`${usersConfigPath(workspace)} exists; a starter profile only initializes a new workspace.`);
+  // Never over an owner: it would replace every user and their roles.
+  if (peopleState(workspace) === "owner") throw new Error(`${usersConfigPath(workspace)} exists; a starter profile only initializes a new workspace.`);
   writeFileAtomic(toolsConfigPath(workspace), starterTools(webHosts, kind === "coding"), 0o644);
   signToolsConfig(workspace);
   const firewallMode = kind === "coding" ? "warn" : "block";
@@ -179,10 +158,10 @@ export function applyStarterProfile(workspace: string, kind: StarterProfileKind,
   const users = initUsersConfig({ workspace, username: owner.username, password: owner.password });
   if (kind === "coding") {
     initActionPolicy(workspace, codingActionPolicy());
-    initApprovalPolicy(workspace, codingApprovalPolicy());
+    createFirstApprovalPolicySync(workspace, codingApprovalPolicy());
   }
   if (kind === "regulated") {
-    initApprovalPolicy(workspace);
+    createFirstApprovalPolicySync(workspace);
     savePresets(workspace, [{ id: "regulated", description: "Regulated starter (amc init --regulated): every tool call waits for a "
       + "signed human approval decided under the WRITE_HIGH rule. The stub provider is a synthetic demonstration; name your own provider and model.",
     model: STUB_PROVIDER_MODEL, providerId: STUB_PROVIDER_ID, tools: "workspace", approveTools: "WRITE_HIGH" }]);
@@ -213,30 +192,48 @@ class StarterProfilePublicationError extends Error {
 }
 /** Maintained starter counterpart. Existing sync policy/approval/control-plan producers keep their own contracts. */
 async function applyStarterProfileAsync(workspace: string, kind: StarterProfileKind, owner: StarterOwner, webHosts: readonly string[] = [],
-  options: OrgPairsOptions & { keepFirewall?: boolean } = {}): Promise<StarterProfileReport> {
+  options: OrgPairsOptions & { keepFirewall?: boolean; move?: MoveWrites } = {}): Promise<StarterProfileReport> {
   const selectedOwner = { username: owner.username, password: owner.password }, caller = options.beforePublish, inputs = options.assertInputsCurrent;
   const original = captureOrgPairsAuthority(workspace, () => { caller?.(); assertOwnerMode(workspace, "init"); });
   const completed: string[] = []; let phase = "users-precondition";
   if (webHosts.length && kind !== "coding") throw new Error("--regulated keeps web_fetch and web_search off.");
-  if (pathExists(usersConfigPath(workspace))) throw new Error(`${usersConfigPath(workspace)} exists; a starter profile only initializes a new workspace.`);
+  if (peopleState(workspace) === "owner") throw new Error(`${usersConfigPath(workspace)} exists; a starter profile only initializes a new workspace.`);
   try {
     phase = "tools-body"; writeFileAtomic(toolsConfigPath(workspace), starterTools(webHosts, kind === "coding"), 0o644); completed.push(phase);
     phase = "tools-signature"; signToolsConfig(workspace); completed.push(phase);
+    options.move?.record("tools", toolsConfigPath(workspace));
     const kept = options.keepFirewall === true ? loadRuntimeFirewallPolicy(workspace)?.mode : undefined;
     const firewallMode: RuntimeFirewallMode = kept ?? (kind === "coding" ? "warn" : "block");
     // A workspace moved in place keeps the firewall policy it has (UX-01): the starter's warn mode never replaces block.
-    phase = "firewall"; const firewall = options.keepFirewall === true ? null : writeRuntimeFirewallPolicy({ workspace, mode: firewallMode }); completed.push(phase);
+    phase = "firewall";
+    const firewall = options.keepFirewall === true ? null : writeRuntimeFirewallPolicy({
+      workspace, mode: firewallMode, ...(options.move ? { initialForMove: options.move.startedEventId } : {})
+    });
+    if (firewall) options.move?.record("firewall", firewall);
+    completed.push(phase);
     phase = "config-body"; saveAMCConfig(workspace, applyAMCConfigProfile(kind === "coding" ? "dev" : "prod", loadAMCConfig(workspace))); completed.push(phase);
     phase = "config-signature"; signAmcConfig(workspace); completed.push(phase);
+    options.move?.record("config", join(workspace, ".amc", "amc.config.yaml"));
     phase = "users"; const users = initUsersConfig({ workspace, ...selectedOwner }); completed.push(phase);
+    options.move?.record("users", users.path);
     const paths = [toolsConfigPath(workspace), `${toolsConfigPath(workspace)}.sig`, join(workspace, ".amc", "amc.config.yaml"),
       join(workspace, ".amc", "amc.config.yaml.sig"), users.path, users.sigPath, ...(firewall === null ? [] : [firewall.path, firewall.signaturePath, firewall.checkpointPath])];
     if (kind === "coding") {
-      phase = "action-policy"; const action = await initActionPolicyAsync(workspace, codingActionPolicy()); completed.push(phase);
+      phase = "action-policy"; const action = await initActionPolicyAsync(workspace, codingActionPolicy(), { beforePublish: options.move?.assertCurrent }); completed.push(phase);
       paths.push(action.policyPath, action.signaturePath);
+      options.move?.record("action", action.policyPath);
     }
-    phase = "approval-policy"; const approval = initApprovalPolicy(workspace, kind === "coding" ? codingApprovalPolicy() : undefined);
-    completed.push(phase); paths.push(approval.path, approval.sigPath);
+    phase = "approval-policy";
+    if (options.move?.keepApproval) {
+      if (loadVerifiedApprovalPolicy(workspace).verdict !== "valid") throw new Error("The existing approval policy needs recovery.");
+      paths.push(approvalPolicyPath(workspace), approvalPolicySigPath(workspace));
+      options.move.record("ready");
+    } else {
+      const approval = createFirstApprovalPolicySync(workspace, kind === "coding" ? codingApprovalPolicy() : undefined);
+      paths.push(approval.path, approval.sigPath);
+      options.move?.record("ready", approval.path);
+    }
+    completed.push(phase);
     let presetsCurrent = () => {};
     const sources = captureOrgFiles(paths), stable = () => { inputs?.(); original(); assertOrgPairsCurrent(sources); presetsCurrent(); };
     if (kind === "regulated") {
@@ -291,11 +288,14 @@ function printReport(workspace: string, report: StarterProfileReport): void {
   console.log(readiness.ready ? "Readiness: ready" : `Readiness: not ready\n${readiness.blockers.map((b) => `  - ${b}`).join("\n")}`);
   console.log(`Action policy: ${readiness.actionPolicy}`);
   console.log(`Shell: ${readiness.shell.offered ? `offered, ${readiness.shell.boundary ?? "UNCONFINED"}` : "not offered"}${readiness.shell.reason ? ` (${readiness.shell.reason})` : ""}`);
-  const reads = readiness.shell.boundary === "macos-seatbelt" ? "it can still read any file your user can, except credential folders and AMC's own files"
+  const bash = loadVerifiedToolsConfigSnapshot(workspace).config?.tools.allowedTools.find(({ name }) => name === "bash");
+  const reads = readiness.shell.boundary === "macos-seatbelt" ? bash?.nativeSandbox?.homeReading === "closed" ? "it reads this folder and your tools, and nothing else of your home folder"
+    : "it can still read any file your user can, except credential folders and AMC's own files"
     : readiness.shell.boundary === "linux-bwrap" ? "it reads only the workspace and system files" : null;
   if (reads) {
-    console.log(`  The shell writes only inside this folder (not .amc) and has no network; ${reads}. To let it reach a host, add the host`
-      + " under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then run: amc tools sign");
+    console.log(`  The shell writes only inside this folder (not .amc) and has no network; ${reads}. To let it reach a web site: amc sandbox sites add <site>`);
+    const used = SITE_SETS.filter((set) => setFits(workspace, set));
+    if (used.length > 0) console.log(`  This folder uses ${used.map(({ title }) => title).join(" and ")}. Commands can load from there after: amc sandbox sites add ${used.map(({ id }) => id).join(" ")}`);
   }
   console.log(`Monitor key fingerprint (record it outside the workspace; verification pins it): ${report.monitorFingerprint}`);
   console.log(`  export AMC_EXPECTED_MONITOR_FINGERPRINT=${report.monitorFingerprint}`);
@@ -313,12 +313,14 @@ function printReport(workspace: string, report: StarterProfileReport): void {
     console.log("  Experimental: the Layer 0 controls are agent-drafted and not independently reviewed (D-08 is open); a plan is not a compliance claim.");
   }
   if (report.kind === "regulated") {
+    console.log("For power-loss protection on macOS, set AMC_LEDGER_FULLFSYNC=1 for every SQLite ledger writer. Check the setting with amc doctor.");
     console.log("Approvals: in a --preset regulated run every tool call waits for a signed approval under the WRITE_HIGH rule (two distinct");
     console.log("  APPROVER or OWNER users); add a reviewer with: amc user add --username <name> --role APPROVER");
   }
   console.log(`Next: ${report.nextCommand}`);
   console.log("  The stub provider is a synthetic demonstration: no model runs, and its output is never a real-model result.");
   console.log("  TypeScript SDK quickstart: docs/sdk/TYPESCRIPT_SDK.md");
+  for (const line of publicAnchorInitHint(workspace)) console.log(line);
 }
 
 /**
@@ -331,8 +333,8 @@ export async function runStarterInit(workspace: string, kind: StarterProfileKind
   adoptionIo: CodingAdoptionIo = terminalAdoptionIo): Promise<StarterProfileReport | null> {
   const amcDir = join(workspace, ".amc"), startedEmpty = folderStartedEmpty(workspace);
   if (kind === "coding" && !force && pathExists(amcDir)) {
-    return runCodingMove(workspace, webHosts, adoptionIo, { apply: async (owner, keepFirewall) => {
-      const report = await applyStarterProfileAsync(workspace, "coding", owner, webHosts, { keepFirewall });
+    return runCodingMove(workspace, webHosts, adoptionIo, { firstApprovalDigest: sha256Hex(firstPolicyBytes(undefined, codingApprovalPolicy())), apply: async (owner, keepFirewall, move) => {
+      const report = await applyStarterProfileAsync(workspace, "coding", owner, webHosts, { keepFirewall, move });
       printReport(workspace, report);
       return report;
     } });
@@ -348,7 +350,7 @@ export async function runStarterInit(workspace: string, kind: StarterProfileKind
   }
   let initialized = false;
   try {
-    initWorkspace({ workspacePath: workspace }); initialized = true; await askFolderTrust(workspace, startedEmpty); // HP-19: reached only from `amc init --coding|--regulated`
+    initWorkspace({ workspacePath: workspace, startingNumbers: kind === "coding" }); initialized = true; await askFolderTrust(workspace, startedEmpty); // HP-19: reached only from `amc init --coding|--regulated`
     const report = await applyStarterProfileAsync(workspace, kind, owner, webHosts);
     printReport(workspace, report); return report;
   } catch (cause) { throw new StarterProfilePublicationError(Object.freeze(initialized ? ["workspace-initialized"] : []), "starter-init", cause); }

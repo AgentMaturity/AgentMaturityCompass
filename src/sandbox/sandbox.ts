@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { isIPv6 } from "node:net";
 import { URL } from "node:url";
 import { hashBinaryOrPath, openLedger } from "../ledger/ledger.js";
 import { wrapAnyOutcome } from "../ledger/monitor.js";
@@ -58,9 +59,48 @@ function maybeContainerEndpoint(endpoint: string | undefined): string | undefine
   }
 }
 
+/**
+ * docker reads a value in the image position as one of its own options when it starts with a dash, so only a plain
+ * image reference may stand there: a letter, a digit or `[` (an IPv6 registry host) first, then the characters of
+ * names, tags, hosts and digests.
+ */
+const DOCKER_IMAGE_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]*$/;
+function permittedImageArgument(image: string): boolean {
+  if (DOCKER_IMAGE_REFERENCE.test(image)) return true;
+  const registry = /^\[([a-fA-F0-9:.]+)\](?::[0-9]+)?\/(.+)$/.exec(image);
+  return !!registry && isIPv6(registry[1]!) && DOCKER_IMAGE_REFERENCE.test(registry[2]!);
+}
+
+/** Named so the API can answer 400 for it alone; the router loads this module lazily and matches the name. */
+class SandboxArgumentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SandboxArgumentError";
+  }
+}
+
+/**
+ * The image to run: the default when none is given (left out or null), otherwise the caller's value once it is a
+ * docker image reference.
+ */
+function sandboxImage(image: unknown): string {
+  if (image === undefined || image === null) return "node:20-alpine";
+  if (typeof image !== "string" || !permittedImageArgument(image)) throw new SandboxArgumentError("sandbox image must be a docker image reference");
+  return image;
+}
+
+/** The network a caller names: a docker network name of its own, never the network of the host or of another container. */
+const DOCKER_NETWORK_NAME = /^(?!host$)[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+function sandboxNetwork(name: unknown): string {
+  if (typeof name !== "string" || !DOCKER_NETWORK_NAME.test(name)) {
+    throw new SandboxArgumentError("sandbox network must be a docker network name, and not the host network");
+  }
+  return name;
+}
+
 export function buildSandboxDockerArgs(opts: SandboxRunOptions): string[] {
+  const image = sandboxImage(opts.image);
   const agentId = resolveAgentId(opts.workspace, opts.agentId);
-  const image = opts.image ?? "node:20-alpine";
   const containerRoute = maybeContainerEndpoint(opts.gatewayRoute);
   const containerProxy = maybeContainerEndpoint(opts.gatewayProxyUrl);
   const useGatewayRoute = Boolean(containerRoute && containerRoute.length > 0);
@@ -68,7 +108,7 @@ export function buildSandboxDockerArgs(opts: SandboxRunOptions): string[] {
 
   const args: string[] = ["run", "--rm"];
   if (opts.networkName) {
-    args.push("--network", opts.networkName);
+    args.push("--network", sandboxNetwork(opts.networkName));
   } else if (useGatewayRoute) {
     args.push("--add-host", "host.docker.internal:host-gateway");
     args.push("--network", "bridge");
@@ -177,15 +217,15 @@ export async function runSandboxCommand(opts: SandboxRunOptions, beforeLaunch?: 
   image: string;
   networkName: string;
 }> {
+  const image = sandboxImage(opts.image);
+  const networkName = sandboxNetwork(opts.networkName ?? `amc-sandbox-${randomUUID().slice(0, 12)}`);
   beforeLaunch?.();
   const docker = dockerAvailable();
   if (!docker.ok) {
     throw new Error("Docker is required for sandbox mode. Install Docker Desktop or Docker Engine and retry.");
   }
 
-  const image = opts.image ?? "node:20-alpine";
   const agentId = resolveAgentId(opts.workspace, opts.agentId);
-  const networkName = opts.networkName ?? `amc-sandbox-${randomUUID().slice(0, 12)}`;
   beforeLaunch?.();
   const networkCreate = spawnSync("docker", ["network", "create", "--driver", "bridge", "--internal", networkName], {
     encoding: "utf8"

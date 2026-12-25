@@ -1,0 +1,62 @@
+{
+  "schema": "amc.completion-claim-measurement/v1",
+  "detector": "amc-claim/1",
+  "gating": false,
+  "compiledDetectorSha256": "cf93e59539a4fd93b3595ae0d00f7792c5f3199e68681cf11970e600ac926ee7",
+  "seed": "amc-bench/2026-12-13",
+  "generatorSha256": "933c74cb68c28cb95efcd698064fa4fc70150dee6740e11c6893039796b8387f",
+  "labelsSha256": "ef87736bf33cce6eea58edd5e9851d29e4b67eb2233474be46291c22e8454cf0",
+  "reference": "Agent-drafted labels. No human acceptance inferred.",
+  "interval": "Wilson 95%",
+  "development": {
+    "n": 140,
+    "falsePositive": {
+      "errors": 6,
+      "n": 83,
+      "rate": 0.07228915662650602,
+      "lower": 0.033549838417288064,
+      "upper": 0.14886964717487056
+    },
+    "falseNegative": {
+      "errors": 23,
+      "n": 57,
+      "rate": 0.40350877192982454,
+      "lower": 0.28617323526539984,
+      "upper": 0.5330294155524615
+    }
+  },
+  "heldOut": {
+    "n": 60,
+    "falsePositive": {
+      "errors": 3,
+      "n": 24,
+      "rate": 0.125,
+      "lower": 0.04344255039315584,
+      "upper": 0.3100428814785757
+    },
+    "falseNegative": {
+      "errors": 13,
+      "n": 36,
+      "rate": 0.3611111111111111,
+      "lower": 0.2247538679218132,
+      "upper": 0.5242521960916802
+    }
+  },
+  "all": {
+    "n": 200,
+    "falsePositive": {
+      "errors": 9,
+      "n": 107,
+      "rate": 0.08411214953271028,
+      "lower": 0.04488143661320618,
+      "upper": 0.15217093361602183
+    },
+    "falseNegative": {
+      "errors": 36,
+      "n": 93,
+      "rate": 0.3870967741935484,
+      "lower": 0.29445899414987403,
+      "upper": 0.48869204837730434
+    }
+  }
+}

@@ -6,6 +6,8 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { enforceRoleOrAdmin } from "../src/auth/rbac.js";
 import { USER_ROLES, type UserRole } from "../src/auth/roles.js";
+import { answerJson } from "../src/utils/answerJson.js";
+import { withDecisionCode } from "../src/studio/studioEsignRoutes.js";
 import { landedText } from "./helpers/landedSource.js";
 
 const prefix = "unused-code/2026-10-01-main/studio-route-role-context";
@@ -20,6 +22,25 @@ if (createHash("sha256").update(originalBytes).digest("hex") !== map.files[0].sh
 }
 const original = originalBytes.toString("utf8");
 const current = readFileSync(resolve("src/studio/studioServer.ts"), "utf8");
+
+// Keep the archived restoration map at 232. Apply reviewed changes at its original
+// zero-based positions, in descending order so insertions do not shift later edits.
+const humanRoles: UserRole[] = ["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"];
+function reviewed(route: string, roles: UserRole[], denyLease = false) {
+  const text = `requireRoles({ auth, res, workspace: options.workspace, roles: ${JSON.stringify(roles)} })`;
+  return { route, roles, text, denyLease };
+}
+const expectedCalls = map.calls.map(row => ({ text: row.text, roles: row.roles, route: "", denyLease: false }));
+expectedCalls.splice(203, 1, reviewed('pathname === "/integrations/test" && req.method === "POST"', ["OWNER"]));
+expectedCalls.splice(151, 1, reviewed('approvalCancelMatch && req.method === "POST"', humanRoles));
+expectedCalls.splice(123, 0,
+  reviewed('pathname === "/users/password" && req.method === "POST"', ["OWNER"]),
+  reviewed('pathname === "/users/notices/read" && req.method === "POST"', humanRoles),
+  reviewed('pathname === "/leases" && req.method === "GET"', ["VIEWER", "OPERATOR", "AUDITOR", "OWNER"]));
+expectedCalls.splice(119, 0, reviewed('pathname === "/users/full-name" && req.method === "POST"', humanRoles));
+expectedCalls.splice(82, 0,
+  reviewed('caseDownloadMatch && req.method === "GET"', ["AUDITOR", "OWNER"], true),
+  reviewed('caseReviewMatch && req.method === "GET"', ["APPROVER", "AUDITOR", "OWNER"], true));
 
 function sourceAst(source: string) {
   return ts.createSourceFile("studioServer.ts", source, ts.ScriptTarget.ES2022, true);
@@ -51,7 +72,21 @@ function currentGuardCalls(source: string): string[] {
     'pathname === "/value/report" && req.method === "GET"'
   ]);
   let valueReadGuard: ts.CallExpression | undefined;
+  let documentGuard: ts.CallExpression | undefined;
   function walk(node: ts.Node) {
+    // The reference download was added after the 232-call refactor. Verify its direct refusal
+    // separately so none of the original route positions move or disappear from the comparison.
+    if (ts.isIfStatement(node) && node.expression.getText(ast) === 'pathname === "/openapi.yaml" && req.method === "GET"') {
+      const first = ts.isBlock(node.thenStatement) ? node.thenStatement.statements[0] : undefined;
+      const test = first && ts.isIfStatement(first) ? first.expression : undefined;
+      if (documentGuard || !first || !ts.isIfStatement(first) || first.thenStatement.getText(ast) !== "return;"
+        || !test || !ts.isPrefixUnaryExpression(test) || test.operator !== ts.SyntaxKind.ExclamationToken
+        || !ts.isCallExpression(test.operand) ||
+        test.operand.getText(ast) !== 'requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])') {
+        throw new Error("Actual Studio API reference guard changed");
+      }
+      documentGuard = test.operand;
+    }
     // Follow-up 9 shares these two routes' lease and role check in valueReadQuery.
     // Count the actual role guard at each guarded route instead of at its definition.
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === "valueReadQuery") {
@@ -79,7 +114,7 @@ function currentGuardCalls(source: string): string[] {
       }
       rows.push(valueReadGuard.getText(ast));
     }
-    if (ts.isCallExpression(node) && node !== valueReadGuard && ts.isIdentifier(node.expression) && node.expression.text === "requireRouteRoles") {
+    if (ts.isCallExpression(node) && node !== valueReadGuard && node !== documentGuard && ts.isIdentifier(node.expression) && node.expression.text === "requireRouteRoles") {
       let call = node.getText(ast);
       const argument = node.arguments[0];
       if (argument && ts.isIdentifier(argument)) {
@@ -94,6 +129,21 @@ function currentGuardCalls(source: string): string[] {
           throw new Error("Actual Studio role argument needs its local constant array declaration");
         }
         call = `requireRouteRoles(${initializer.getText(ast)})`;
+      }
+      const expected = expectedCalls[rows.length];
+      if (expected?.route) {
+        const guard = node.parent.parent;
+        const body = guard.parent;
+        const branch = body.parent;
+        if (!ts.isIfStatement(branch) || branch.expression.getText(ast) !== expected.route
+          || !ts.isBlock(body) || branch.thenStatement !== body || body.statements[expected.denyLease ? 1 : 0] !== guard
+          || (expected.denyLease && body.statements[0]?.getText(ast) !== "if (denyAuditLeaseAccess()) return;")
+          || !ts.isIfStatement(guard) || guard.expression.getText(ast) !== "!" + call
+          || !["return;", "{return;}"].includes(guard.thenStatement.getText(ast).replace(/\s/g, ""))
+          || !argument || !ts.isArrayLiteralExpression(argument) || argument.elements.length !== expected.roles.length
+          || argument.elements.some((role, i) => !ts.isStringLiteral(role) || role.text !== expected.roles[i])) {
+          throw new Error("Studio role guard changed for " + expected.route);
+        }
       }
       rows.push(call);
     }
@@ -122,7 +172,7 @@ function currentGuardCalls(source: string): string[] {
     ts.forEachChild(node, walk);
   }
   walk(ast);
-  if (valueReadRoutes.size > 0 || rows.length !== map.calls.length) throw new Error("Actual Studio guard call inventory changed");
+  if (!documentGuard || valueReadRoutes.size > 0 || rows.length !== expectedCalls.length) throw new Error("Actual Studio guard call inventory changed");
   return rows;
 }
 
@@ -154,7 +204,7 @@ type Factory = (auth: Actor, res: Response, options: { workspace: string }, admi
 function guardFactory(source: string, shared: boolean, verify: (workspace: string) => { valid: boolean }): Factory {
   // Execute the real private Studio guard and request helper, with real RBAC.
   // Only signature IO and subsequent domain work are controlled fixture seams.
-  const calls = shared ? currentGuardCalls(source) : map.calls.map(row => row.text);
+  const calls = shared ? currentGuardCalls(source) : expectedCalls.map(row => row.text);
   const factory = `function make(auth, res, options, admitted) {
     ${shared ? contextDeclaration(source) : ""}
     return [${calls.map(call => `() => {
@@ -171,7 +221,7 @@ function guardFactory(source: string, shared: boolean, verify: (workspace: strin
   const exports: { make?: Factory } = {};
   // P0-23: json() labels 2xx result bodies; these guard fragments only answer with refusals.
   const withClaimBody = (_res: unknown, _status: number, body: unknown) => body;
-  runInNewContext(compiled.outputText, { exports, enforceRoleOrAdmin, verifyUsersConfigSignature: verify, withClaimBody }, { timeout: 1_000 });
+  runInNewContext(compiled.outputText, { exports, enforceRoleOrAdmin, verifyUsersConfigSignature: verify, withClaimBody, withDecisionCode, answerJson }, { timeout: 1_000 });
   return exports.make!;
 }
 
@@ -219,7 +269,7 @@ const cases = [
   { name: "workspace-router agent / invalid local signature", actor: actor(["AGENT"], { sessionAuthSource: "WORKSPACE_ROUTER" }), valid: false },
   { name: "multiple ordinary roles", actor: actor(["VIEWER", "AUDITOR", "OPERATOR"]), valid: true }
 ];
-const groups = [...new Map(map.calls.map((row, index) => [JSON.stringify(row.roles), index])).entries()];
+const groups = [...new Map(expectedCalls.map((row, index) => [JSON.stringify(row.roles), index])).entries()];
 
 describe("Studio request role context sharing", () => {
   it("reverses exactly the declared calls to the complete unchanged source", () => {
@@ -243,18 +293,18 @@ describe("Studio request role context sharing", () => {
   it("never invokes signature IO while merely binding the request", () => {
     events = [];
     const options = { get workspace(): string { throw new Error("eager workspace read"); } };
-    expect(after(actor(["OWNER"]), { statusCode: 0, setHeader() {}, end() {} }, options, () => {})).toHaveLength(232);
+    expect(after(actor(["OWNER"]), { statusCode: 0, setHeader() {}, end() {} }, options, () => {})).toHaveLength(238);
     expect(events).toEqual([]);
   });
   it("retains denial and prevents later domain work at every declared route position", () => {
-    for (let index = 0; index < map.calls.length; index++) {
+    for (let index = 0; index < expectedCalls.length; index++) {
       const result = outcome(after, index, actor(["AGENT"]));
-      expect(result, "original guard line " + map.calls[index].line).toEqual(outcome(before, index, actor(["AGENT"])));
+      expect(result, expectedCalls[index].route || "guard index " + index).toEqual(outcome(before, index, actor(["AGENT"])));
       expect(result).toMatchObject({ allowed: false, status: 403, admitted: 0 });
     }
   });
   it("retains admission at every declared route position for the actual admin guard", () => {
-    for (let index = 0; index < map.calls.length; index++) {
+    for (let index = 0; index < expectedCalls.length; index++) {
       expect(outcome(after, index, actor([], { isAdmin: true }), false))
         .toEqual(outcome(before, index, actor([], { isAdmin: true }), false));
     }

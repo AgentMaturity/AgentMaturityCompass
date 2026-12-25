@@ -7,7 +7,7 @@ import type { LoadedSuite } from "../eval/suiteLoader.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import { amcVersion } from "../version.js";
 import { personaDigest } from "./evolvePatch.js";
-import { STUB_ONLY_NOTE, writeReceipt, type EvolveReceiptBody, type EvolveRoute, type RunRef, type VariantSummary } from "./evolveReceipt.js";
+import { evolutionScopeNote, writeReceipt, type EvolveReceiptBody, type EvolveRoute, type RunRef, type VariantSummary } from "./evolveReceipt.js";
 import { FINAL_STAGE, journalHead, journalSessionId, readJournal, stage, type LoopContext, type RunRecord } from "./evolveRuns.js";
 import type { EvolveSplits } from "./evolveSplit.js";
 import { allPassed, type EvolveVerdict, type TestNumbers } from "./evolveVerdict.js";
@@ -67,7 +67,7 @@ function summary(variant: Variant, abstain: boolean): VariantSummary {
 
 function receiptBody(loop: Loop, verdict: EvolveVerdict, reason: string, end: Ending, head: string | null): EvolveReceiptBody {
   const winner = end.winner ?? null;
-  return { schema: "amc.evolve-receipt/v1", loopId: loop.loopId, createdAt: Date.now(), amcVersion, isolation: "same-user", unpinnedInputs: ["clock"], note: STUB_ONLY_NOTE,
+  return { schema: "amc.evolve-receipt/v1", loopId: loop.loopId, createdAt: Date.now(), amcVersion, isolation: "same-user", unpinnedInputs: ["clock"], note: evolutionScopeNote(loop.route.providerId),
     verdict, reason, numbers: verdict === "ABSTAIN" ? null : end.numbers ?? null,
     baseline: { personaDigest: personaDigest(loop.baselinePersona), preset: loop.basePreset },
     candidate: winner === null || winner.persona === null || winner.patch === null ? null

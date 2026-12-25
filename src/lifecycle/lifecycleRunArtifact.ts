@@ -4,6 +4,7 @@ import { getAgentPaths } from "../fleet/paths.js";
 import type { EnforceResourceManifestRef } from "../enforce/resourceManifest.js";
 import type { DiagnosticReport } from "../types.js";
 import { readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { containedPath } from "../utils/pathSafety.js";
 import { trySignArtifactFile } from "./artifactSignature.js";
 import type { LifecycleChangeReceiptRef } from "./changeReceipt.js";
 import type { FindingProofSetRef } from "./findingProof.js";
@@ -363,7 +364,7 @@ function lifecycleRunArtifactsDir(workspace: string, agentId?: string): string {
 }
 
 function lifecycleRunArtifactPath(workspace: string, agentId: string | undefined, runId: string): string {
-  return join(lifecycleRunArtifactsDir(workspace, agentId), `${runId}.json`);
+  return containedPath(lifecycleRunArtifactsDir(workspace, agentId), "the lifecycle runs folder", `${runId}.json`);
 }
 
 export function listLifecycleRunArtifacts(input: { workspace: string; agentId?: string; limit?: number }): LifecycleRunArtifact[] {

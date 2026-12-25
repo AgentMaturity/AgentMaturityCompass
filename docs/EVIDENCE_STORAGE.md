@@ -83,7 +83,8 @@ amc evidence-stores migrate --to postgres        # copy, check parity, write a s
 
 - **Connection requirements.** The URL comes only from the file named by `AMC_POSTGRES_URL_FILE`, which must not be readable by group or others. It must set `sslmode=verify-full`. The server must authenticate with SCRAM over TLS: a server that asks for MD5 or a cleartext password has the socket closed before the password is sent, and a connection without a SCRAM exchange (for example `trust`) is refused.
 - **One writer per chain.** Every append locks the chain head (`SELECT … FOR UPDATE` on `amc_chain_heads`) in one transaction. `UNIQUE (chain_id, prev_event_hash)` makes a fork unwritable even without the lock, and the head update only applies to the head that was read. Several AMC processes may write the same workspace; they queue.
-- **Idempotent retries.** An append retried with the same event id after a lost reply returns the committed row. A different event under a used id is refused. Callers that want this pass `id`.
+- **Idempotent retries.** Pass a stable `id` and the same event fields on each attempt. Before the first append, AMC signs the empty starting position. If a commit reply is lost, even a restarted writer can check the chain, authenticate the recorded event and return it once. A retry can advance the signed position only to that matching event. Replaying an older ID cannot move the position backwards. A different event under a used ID is refused.
+- **After an uncertain commit.** Retry the original ID before relying on its outcome. A commit that has no acknowledgement and no signed position covering it may still be lost if the database rolls back before that retry. Use an independent record for evidence of completeness. Migration preserves the original SQLite row numbers. Above the signed position AMC requires consecutive PostgreSQL positions.
 - **Primary loss.** Every call fails closed with `POSTGRES_UNAVAILABLE`: a lost connection, a demoted primary (SQLSTATE 25006), or no reply within 10 s. The message says what is known about the failed call. A call refused before it reached the server (no connection, a demoted primary) wrote nothing. When the connection was lost or no reply came after the statement was sent, its outcome is unknown, because a commit may have landed before the reply was lost; an append retried with the same event id returns the committed row instead of writing a second one. If the worker thread that holds the connection dies from an uncaught error or `process.exit()`, the client notices at once, even inside a transaction that never yields: a call in flight fails with an unknown outcome, and after a death between calls the next call fails once without being sent, with a note that any open transaction was aborted; retry from the start of the transaction. A worker that ends without running its handlers (out of memory) raises no flag: a call waiting on it, or a next call made before the event loop delivers the worker's `error` event, waits out the 10 s timeout and reports an unknown outcome; a caller that yields to the event loop between calls gets the immediate "not sent" failure instead. The next call reconnects, so appends resume once the HA platform has promoted a new primary. Measure the stall a failover causes against the 50 ms p95 local-authorization budget with `scripts/postgres-failover-harness.mjs`.
 - **Writer open authenticates history.** A writer verifies the stored chain, signatures and session seals before it appends, as the JSONL writer does. `amc verify` on a Postgres workspace reads the store and reports it as an error when it cannot (no driver, unreachable, no chain id); it never passes evidence it did not see.
 - **Signed head in the workspace.** Whoever controls the database can delete the tail and rewind `amc_chain_heads`. So after each append it commits (and after a migration) AMC signs the chain head with the monitor key into `.amc/postgres-store-head.json`. Verification and writer open require the last row to match `amc_chain_heads` and the chain to still hold the signed head at its sequence; a missing signed head while rows exist is an error. The signed head is a floor: rows appended after it by another process are allowed.
@@ -100,6 +101,34 @@ amc evidence-stores migrate --to postgres        # copy, check parity, write a s
 ## Backups
 
 Backups capture each SQLite file with `VACUUM INTO`, a consistent snapshot taken from a read transaction, so appends during a backup cannot tear it. WAL and shared-memory sidecars are not copied. An encrypted ledger is backed up as ciphertext with only its wrapped keys, so restoring it needs the KeyProvider. See [BACKUPS.md](BACKUPS.md).
+
+### Retaining a hosted workspace
+
+A host administrator can archive a workspace with `POST /host/api/workspaces/delete` and the workspace ID. For the equivalent local command, stop the host and its workers first. One host process owns the host directory while running. Open hosted workspaces through that host. Standalone Studio refuses to start inside its managed workspace directory, including an archived copy or a path that points there. Stop independent jobs that write to those files before using either archive command. The local archive, resume and purge commands refuse to run while that process owns it. Stop older host versions before upgrading. Confirm the workspace ID and keep a separate verified backup before changing retention.
+
+```sh
+amc host workspace delete --dir /srv/amc --id example
+```
+
+AMC checks for applicable legal holds before stopping the selected workspace and again before moving it. If a writer has yet to finish when shutdown times out, AMC refuses the move. AMC keeps new writes to that workspace on hold until the host restarts. Allow the writer to finish, inspect the recorded outcome and restart the host before retrying. A hold or an unreadable registry blocks the move. AMC then records the planned move, suspends the workspace and moves its folder to a unique location under `workspaces/_deleted/` on the same filesystem. It checks the folder and its `.amc` directory before marking the workspace deleted. Inspect the printed path or the HTTP response's `tombstone` field. The same disk, keys and access controls still need protection. This operation leaves external copies and any Postgres data in place.
+
+If a request fails or times out, stop all host writers before investigating. Inspect the workspace status and the latest archive events in a read-only view of the host database. Replace `example` with your workspace ID in both queries.
+
+```sql
+SELECT workspace_id, status FROM workspaces WHERE workspace_id = 'example';
+SELECT ts, event_type, actor_username, json_extract(meta_json, '$.tombstone') AS retained_folder
+FROM host_audit WHERE json_extract(meta_json, '$.workspaceId') = 'example'
+AND event_type IN ('WORKSPACE_ARCHIVE_STARTED', 'WORKSPACE_DELETED', 'WORKSPACE_PURGED')
+ORDER BY rowid DESC LIMIT 3;
+```
+
+- **Active** means no archive has been committed. Check the original directory, permissions and filesystem before trying again.
+- **Suspended** can indicate an interrupted archive. Check the original and the recorded destination against your independent records. Once you have resolved the cause, use `amc host workspace delete --dir /srv/amc --id example --resume` offline to finish. Exactly one of the two folders must exist. Its device and inode numbers and those of its `.amc` directory must match the recorded originals. If the checks fail, preserve both locations and use your verified backup and recovery procedure.
+- **Deleted** means the host record is closed. Check for a later purge event. Verify the contents and any evidence signatures separately. The host database can be changed by a local administrator. See [host database limitations](SECURITY.md).
+
+Purge permanently removes the recorded directory. Check retention requirements, legal holds and backup recovery first. The command requires the exact archived directory, the completed host audit entry and a verified hold register at that location with no applicable holds. It refuses active or suspended workspaces, missing registers and older archives without recorded folder identities. A register bound to the original absolute path can remain unverifiable after a move. In that case, keep the archive and the original checkpoints. Do not reset the register to make a purge succeed.
+
+The host database records the start and completion of the purge separately. If removal stops partway through, preserve the remaining files and inspect the host audit and separate backup before attempting any recovery.
 
 ## Schema versions
 

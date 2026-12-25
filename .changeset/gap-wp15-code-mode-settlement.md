@@ -2,7 +2,7 @@
 "agent-maturity-compass": patch
 ---
 
-Code Mode (`run_code`) admission and settlement are now bounded and observable (WP15).
+Code Mode (`run_code`) admission and settlement are now bounded and observable.
 
 - A program can no longer exceed its tool-call limit with concurrent calls: each call is counted when it arrives, before it is dispatched, so a `Promise.all` burst admits exactly the configured number. Malformed call ids (non-integer, negative, unsafe) are dropped.
 - The enclosing call's cancellation now reaches the program and every in-flight sub-call through the same tool pipeline. Any verdict (return, throw, timeout, call budget, cancellation) stops admission, cancels the sub-calls, waits for the worker to actually exit and then waits for accepted sub-calls within the loop's bounded abandon grace. A sub-call still running after that is listed as `unknown`, and `run_code` then reports `TOOL_OUTCOME_UNKNOWN` instead of a clean result. Late results never change a published result and are never posted to an exited worker.

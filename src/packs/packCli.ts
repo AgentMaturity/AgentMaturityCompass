@@ -6,9 +6,11 @@
  */
 
 import { join, resolve, basename, sep } from "node:path";
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { writeContained } from "../utils/containedFs.js";
+import { publishHeaders } from "./packPublication.js";
 import { PackManager } from "./packManager.js";
 import { 
   FileSystemPackRegistryStorage, 
@@ -223,6 +225,7 @@ export async function packPublishCli(params: {
     
     const validatedManifest = validation.manifest;
     const registryUrl = params.registry?.trim();
+    const uploadHeaders = registryUrl ? publishHeaders(registryUrl) : {};
     
     // Check if this is a dry run
     if (params.dryRun) {
@@ -241,8 +244,8 @@ export async function packPublishCli(params: {
           : [
               "Run without --dry-run to create a local tarball bundle.",
               ...communityRegistryReviewSteps(),
-              "Start a local registry: amc pack registry serve --port 4873",
-              "Upload to it: amc pack publish . --registry http://127.0.0.1:4873"
+              "Set a private AMC_PACK_PUBLISH_TOKEN and run amc pack registry serve --port 4873",
+              "Set the same token and AMC_PACK_PUBLISH_ORIGIN=http://127.0.0.1:4873 and run amc pack publish . --registry http://127.0.0.1:4873"
             ],
         message: registryUrl
           ? `Would upload ${validatedManifest.name}@${validatedManifest.version} to ${registryUrl}`
@@ -254,10 +257,9 @@ export async function packPublishCli(params: {
     const tarball = createPackTarball(packDir);
     const integrity = createHash("sha256").update(tarball).digest("hex");
     
-    const tarballDir = join(packDir, ".amc", "tarballs");
-    mkdirSync(tarballDir, { recursive: true });
-    const tarballPath = join(tarballDir, `${validatedManifest.name}-${validatedManifest.version}.tgz`);
-    writeFileSync(tarballPath, tarball);
+    const filename = `${validatedManifest.name}-${validatedManifest.version}.tgz`;
+    const tarballPath = join(packDir, ".amc", "tarballs", filename);
+    writeContained(packDir, `.amc/tarballs/${filename}`, tarball, 0o600);
 
     if (!registryUrl) {
       return {
@@ -271,15 +273,14 @@ export async function packPublishCli(params: {
         integrity,
         nextSteps: [
           ...communityRegistryReviewSteps(),
-          "Start a local registry: amc pack registry serve --port 4873",
-          "Upload to it: amc pack publish . --registry http://127.0.0.1:4873",
+          "Set a private AMC_PACK_PUBLISH_TOKEN and run amc pack registry serve --port 4873",
+          "Set the same token and AMC_PACK_PUBLISH_ORIGIN=http://127.0.0.1:4873 and run amc pack publish . --registry http://127.0.0.1:4873",
           `Verify discovery: amc pack search ${validatedManifest.name}`
         ],
         message: `Created local publish bundle for ${validatedManifest.name}@${validatedManifest.version} at ${tarballPath}`
       };
     }
 
-    const filename = `${validatedManifest.name}-${validatedManifest.version}.tgz`;
     const publishPayload = {
       ...validatedManifest,
       _attachments: {
@@ -294,7 +295,7 @@ export async function packPublishCli(params: {
     const publishUrl = new URL(encodeURIComponent(validatedManifest.name), registryUrl.endsWith("/") ? registryUrl : `${registryUrl}/`).toString();
     const publishOptions: RequestInit = {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...uploadHeaders },
       body: JSON.stringify(publishPayload),
       redirect: "manual"
     };
@@ -302,8 +303,8 @@ export async function packPublishCli(params: {
     const response = await fetch(publishUrl, publishOptions);
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => response.statusText);
-      throw new Error(`registry upload failed (${response.status}): ${errorText}`);
+      await response.body?.cancel();
+      throw new Error(`registry upload failed (${response.status}). Check the version and publishing permission.`);
     }
     
     return {
@@ -318,7 +319,7 @@ export async function packPublishCli(params: {
       nextSteps: [
         "Record registry review evidence before promoting the pack broadly",
         `Verify discovery: amc pack search ${validatedManifest.name}`,
-        `Install from registry when configured: amc pack install ${validatedManifest.name}`
+        "Confirm the downloaded archive matches the published SHA-256 before use."
       ],
       message: `Published ${validatedManifest.name}@${validatedManifest.version} to ${registryUrl}`
     };
@@ -746,8 +747,9 @@ export async function packRegistryServeCli(params: {
   
   const storage = new FileSystemPackRegistryStorage(registryDir);
   const server = new PackRegistryServer(storage, {
-    port: params.port || 4873,
-    host: params.host || "127.0.0.1"
+    port: params.port ?? 4873,
+    host: params.host || "127.0.0.1",
+    publishToken: process.env.AMC_PACK_PUBLISH_TOKEN
   });
   
   const result = await server.start();

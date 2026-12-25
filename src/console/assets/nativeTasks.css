@@ -25,6 +25,9 @@
 .composer-pickers :is(select, input) { width:100%; min-width:0; min-height:36px; }
 .composer-note { margin:6px 0 0; font-size:13px; }
 #nativeTaskPromptForm { margin-top:10px; }
+#nativeTaskDetachedChoice { margin-top:12px; padding:12px 0 0; border-top:1px solid var(--line); }
+#nativeTaskDetachedChoice p { margin:4px 0 0; line-height:1.45; font-size:13px; }
+#nativeTaskRecovery code { overflow-wrap:anywhere; }
 #nativeTaskPrompt { width:100%; min-width:0; min-height:84px; resize:vertical; border:0; background:transparent; padding:6px 2px; font-size:16px; box-shadow:none; }
 .composer-actions { justify-content:flex-end; margin:4px 0 0; }
 .composer .native-task-disclosure { display:inline-block; margin:4px 16px 0 0; font-size:13px; color:var(--muted); vertical-align:top; }

@@ -32,7 +32,7 @@ inputs:
     required: false
     default: ''
   amc-version:
-    description: 'Pinned release (currently "1.2.0") for maturity scoring, or "local" (the suite default) to build the action checkout.'
+    description: 'Pinned release (currently "1.1.1") for maturity scoring, or "local" (the suite default) to build the action checkout.'
     required: false
     default: ''
   working-directory:
@@ -122,7 +122,7 @@ runs:
         AMC_VAULT_PASSPHRASE: ''
       run: |
         set -euo pipefail
-        VERSION="1.2.0"
+        VERSION="1.1.1"
         repository=$(CDPATH= cd -- "$GITHUB_ACTION_PATH/.." && pwd -P)
         bash "$GITHUB_ACTION_PATH/install-cli.sh" "${AMC_VERSION:-$VERSION}" "$VERSION" "$repository"
 
@@ -210,8 +210,14 @@ runs:
         echo "result_path=$RESULT_PATH" >> "$GITHUB_OUTPUT"
 
         # No evidence yet is a result, never a crash and never a score: quickscore exits 1 with AUTO_NO_EVIDENCE, or its
-        # report's result is not evaluated. score and level stay empty.
-        if [ "$(echo "$RESULT" | jq -r '.scoreStatus == "AUTO_NO_EVIDENCE" or .statusDimensions.result == "not_evaluated"')" = "true" ]; then
+        # report's result is not evaluated, or (release 1.1.1) only its evidence readiness says so. score and level stay empty.
+        if [ "$(echo "$RESULT" | jq -r '.incomplete == true or .questionApplicability.status == "over_limit"')" = "true" ]; then
+          echo "incomplete=true" >> "$GITHUB_OUTPUT"
+          echo "evidence=none" >> "$GITHUB_OUTPUT"
+          node "$GITHUB_ACTION_PATH/score-summary.cjs" no-evidence "$RESULT_PATH" "$AGENT_ID" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        if [ "$(echo "$RESULT" | jq -r '.scoreStatus == "AUTO_NO_EVIDENCE" or .statusDimensions.result == "not_evaluated" or (.evidenceReadiness.reasonCodes // [] | index("NO_ACCEPTED_EVIDENCE") != null)')" = "true" ]; then
           echo "evidence=none" >> "$GITHUB_OUTPUT"
           node "$GITHUB_ACTION_PATH/score-summary.cjs" no-evidence "$RESULT_PATH" "$AGENT_ID" >> "$GITHUB_STEP_SUMMARY"
           exit 0
@@ -225,6 +231,16 @@ runs:
         # Overall line combines them. A result with neither is refused, never read as 0 or L0.
         SCORE=$(echo "$RESULT" | jq -r '.score // .percentage // ([.layerScores[]?.avgFinalLevel] | if length > 0 then add / length * 100 | round / 100 else empty end)')
         LEVEL=$(echo "$RESULT" | jq -r '.level // .overallLevel // .preliminaryLevel // ([.layerScores[]?.avgFinalLevel] | if length > 0 then "L\(add / length | floor | [., 5] | min)" else empty end)')
+        BASIS=""
+        if [ -n "$ANSWERS_FILE" ] && [ -f "$ANSWERS_FILE" ]; then
+          # Older installed CLI versions can report an uncapped level from a survey.
+          BASIS=" (self-reported)"
+          if [[ "$LEVEL" =~ ^L[0-5]$ && "$SCORE" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+            LEVEL=$(node "$GITHUB_ACTION_PATH/self-reported-level.cjs" "$SCORE")
+            RESULT=$(echo "$RESULT" | jq -c --arg level "$LEVEL" '.preliminaryLevel = $level | .assessmentBasis = "self_reported" | .evidenceVerified = false')
+            echo "$RESULT" > "$RESULT_PATH"
+          fi
+        fi
         LEVEL_NUM=${LEVEL#L}
         if ! [[ "$SCORE" =~ ^-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$ && "$LEVEL" =~ ^L[0-5]$ ]]; then
           echo "::error::The AMC result names no score and L0-L5 level."
@@ -232,11 +248,13 @@ runs:
         fi
 
         echo "score=$SCORE"         >> "$GITHUB_OUTPUT"
+        echo "basis=$BASIS"         >> "$GITHUB_OUTPUT"
         echo "level=$LEVEL"         >> "$GITHUB_OUTPUT"
         echo "level_num=$LEVEL_NUM" >> "$GITHUB_OUTPUT"
 
         # Step summary
-        echo "## 🧭 AMC Score: ${SCORE} (${LEVEL})" >> "$GITHUB_STEP_SUMMARY"
+        DETAILS=$(node "$GITHUB_ACTION_PATH/score-summary.cjs" details "$RESULT_PATH")
+        echo "## 🧭 AMC Score: ${SCORE} (${LEVEL})${BASIS}${DETAILS}" >> "$GITHUB_STEP_SUMMARY"
         node "$GITHUB_ACTION_PATH/score-summary.cjs" dimensions "$RESULT_PATH" "$LEVEL" >> "$GITHUB_STEP_SUMMARY"
 
     - name: Score-drop detection (base branch comparison)
@@ -250,6 +268,7 @@ runs:
         BASE_REF: ${{ github.base_ref }}
         HEAD_SCORE: ${{ steps.run-amc.outputs.score }}
         EVIDENCE: ${{ steps.run-amc.outputs.evidence }}
+        INCOMPLETE: ${{ steps.run-amc.outputs.incomplete }}
       working-directory: ${{ inputs.working-directory }}
       run: |
         set -euo pipefail
@@ -257,6 +276,11 @@ runs:
           node -e 'let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",c=>{s+=c;});process.stdin.on("end",()=>{const start=s.indexOf("{");if(start<0){console.error("AMC produced no JSON output");process.exit(2);}let depth=0,inString=false,escape=false,end=-1;for(let i=start;i<s.length;i++){const ch=s[i];if(escape){escape=false;continue;}if(ch==="\\"){escape=true;continue;}if(ch==="\""){inString=!inString;continue;}if(inString)continue;if(ch==="{")depth++;if(ch==="}"){depth--;if(depth===0){end=i+1;break;}}}if(end<0){console.error("AMC JSON output was truncated");process.exit(2);}const candidate=s.slice(start,end);try{JSON.parse(candidate);console.log(candidate);}catch{console.error("AMC output was not valid JSON");process.exit(2);}});'
         }
 
+        if [ "$INCOMPLETE" = "true" ]; then
+          echo "dropped=false" >> "$GITHUB_OUTPUT"
+          echo "base_score=unavailable" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
         # Checkout base branch, score it, compare
         git check-ref-format "refs/heads/$BASE_REF"
         git fetch --depth=1 -- origin "refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" >/dev/null 2>&1 || true
@@ -279,7 +303,7 @@ runs:
 
         if [ -n "$RAW_BASE_RESULT" ]; then
           BASE_RESULT=$(printf '%s\n' "$RAW_BASE_RESULT" | extract_json)
-          BASE_SCORE=$(echo "$BASE_RESULT" | jq -r 'if .scoreStatus == "AUTO_NO_EVIDENCE" or .statusDimensions.result == "not_evaluated" then empty else .score // .percentage // ([.layerScores[]?.avgFinalLevel] | if length > 0 then add / length * 100 | round / 100 else empty end) end')
+          BASE_SCORE=$(echo "$BASE_RESULT" | jq -r 'if .incomplete == true or .questionApplicability.status == "over_limit" or .scoreStatus == "AUTO_NO_EVIDENCE" or .statusDimensions.result == "not_evaluated" or (.evidenceReadiness.reasonCodes // [] | index("NO_ACCEPTED_EVIDENCE") != null) then empty else .score // .percentage // ([.layerScores[]?.avgFinalLevel] | if length > 0 then add / length * 100 | round / 100 else empty end) end')
           if [[ -n "$BASE_SCORE" && ! "$BASE_SCORE" =~ ^-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$ ]]; then
             echo "::error::AMC produced an invalid baseline score."
             exit 1
@@ -319,6 +343,7 @@ runs:
       env:
         TARGET: ${{ inputs.target-level }}
         EVIDENCE: ${{ steps.run-amc.outputs.evidence }}
+        INCOMPLETE: ${{ steps.run-amc.outputs.incomplete }}
         SCORE: ${{ steps.run-amc.outputs.score }}
         LEVEL_NUM: ${{ steps.run-amc.outputs.level_num }}
         DROPPED: ${{ steps.drop.outputs.dropped || 'false' }}
@@ -329,7 +354,10 @@ runs:
         PASSED=true
         REASON=""
 
-        if ! [[ "$TARGET" =~ ^[0-5]$ ]]; then
+        if [ "$INCOMPLETE" = "true" ]; then
+          PASSED=false
+          REASON="assessment incomplete. Review which questions apply and assess again"
+        elif ! [[ "$TARGET" =~ ^[0-5]$ ]]; then
           PASSED=false
           REASON="target-level must be an integer from 0 to 5"
         elif [ "$EVIDENCE" = "none" ]; then
@@ -371,10 +399,13 @@ runs:
       if: always() && inputs.suite-paths == ''
       shell: bash
       env:
+        RESULT_PATH: ${{ steps.run-amc.outputs.result_path }}
         LEVEL: ${{ steps.run-amc.outputs.level }}
         SCORE: ${{ steps.run-amc.outputs.score }}
         LEVEL_NUM: ${{ steps.run-amc.outputs.level_num }}
+        BASIS: ${{ steps.run-amc.outputs.basis }}
         EVIDENCE: ${{ steps.run-amc.outputs.evidence }}
+        INCOMPLETE: ${{ steps.run-amc.outputs.incomplete }}
       run: |
         set -euo pipefail
         if ! [[ "$LEVEL_NUM" =~ ^[0-9]+$ ]]; then LEVEL_NUM=0; fi
@@ -385,8 +416,12 @@ runs:
         elif [ "$LEVEL_NUM" -ge 1 ]; then COLOR="orange";
         else COLOR="red"; fi
 
-        BADGE_URL="https://img.shields.io/badge/AMC-${LEVEL}%20%28${SCORE}%29-${COLOR}?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEyIDJMMiA3bDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDEybDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDIxbDEwIDUgMTAtNXoiLz48L3N2Zz4="
-        if [ "$EVIDENCE" = "none" ]; then
+        LABEL=AMC
+        if [ -n "${BASIS:-}" ]; then LABEL=AMC_self--reported; fi
+        BADGE_URL="https://img.shields.io/badge/${LABEL}-${LEVEL}%20%28${SCORE}%29-${COLOR}?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEyIDJMMiA3bDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDEybDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDIxbDEwIDUgMTAtNXoiLz48L3N2Zz4="
+        if [ "$INCOMPLETE" = "true" ]; then
+          exit 0
+        elif [ "$EVIDENCE" = "none" ]; then
           BADGE_URL="https://img.shields.io/badge/AMC-no%20evidence%20yet-lightgrey"
         elif ! [[ "$LEVEL" =~ ^L[0-5]$ && "$SCORE" =~ ^-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$ ]]; then
           BADGE_URL="https://img.shields.io/badge/AMC-no%20result-lightgrey"
@@ -394,8 +429,10 @@ runs:
         echo "badge_url=$BADGE_URL" >> "$GITHUB_OUTPUT"
 
         # Save badge markdown to temp for artifact
-        if [[ "$GITHUB_REPOSITORY" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]; then
-          echo "[![AMC Score](${BADGE_URL})](https://github.com/${GITHUB_REPOSITORY})" > "${RUNNER_TEMP}/amc-badge.md"
+        if [[ -n "$RESULT_PATH" && "$GITHUB_REPOSITORY" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]; then
+          badge_path="${RESULT_PATH%/*}/amc-badge.md"
+          echo "[![AMC Score](${BADGE_URL})](https://github.com/${GITHUB_REPOSITORY})" > "$badge_path"
+          echo "badge_path=$badge_path" >> "$GITHUB_OUTPUT"
         fi
 
     - name: Comment on PR
@@ -405,6 +442,7 @@ runs:
         AMC_ACTION_DIR: ${{ github.action_path }}
         RESULT_PATH: ${{ steps.run-amc.outputs.result_path }}
         EVIDENCE: ${{ steps.run-amc.outputs.evidence }}
+        INCOMPLETE: ${{ steps.run-amc.outputs.incomplete }}
         SCORE: ${{ steps.run-amc.outputs.score }}
         LEVEL: ${{ steps.run-amc.outputs.level }}
         TARGET: ${{ inputs.target-level }}
@@ -448,5 +486,5 @@ runs:
         name: amc-results
         path: |
           ${{ steps.run-amc.outputs.result_path }}
-          ${{ runner.temp }}/amc-badge.md
+          ${{ steps.badge.outputs.badge_path }}
         retention-days: 90

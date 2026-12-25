@@ -82,6 +82,6 @@ Comparison artifact:
 
 - Workspace: `/w/<workspaceId>/console/benchCompare.html`
 - Workspace registry/import/export: `/w/<workspaceId>/console/benchmarks.html` and `/w/<workspaceId>/console/benchRegistry.html`
-- Host portfolio: `/host/console/benchPortfolio.html`
+- All workspaces of a host, as data: `GET /host/api/bench/portfolio`
 
 These views are device-first, CDN-free, and update in realtime via SSE (`BENCH_COMPARISON_UPDATED`, `BENCH_IMPORTED`, `BENCH_PUBLISHED`).

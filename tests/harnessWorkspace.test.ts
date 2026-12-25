@@ -57,7 +57,7 @@ describe("the workspace half of the harness record (HP-35)", () => {
     const text = JSON.stringify(a.workspace);
     expect(text).not.toContain(dir);
     expect(text).not.toContain(tmpdir());
-    expect(a.workspace).toMatchObject({ folderTrust: { trusted: true }, hooks: { active: false, status: "absent", trustMark: null }, instructionFiles: [], skills: [] });
+    expect(a.workspace).toMatchObject({ folderTrust: { trusted: true }, hooks: { active: false, status: "absent", trustMark: null }, instructionFiles: [], skills: ["init", "review", "security-review", "simplify"].map(name => ({ name, tier: "builtin", scope: "amc" })) });
     expect(a.context.unreadable).toEqual([]);
   });
 
@@ -121,7 +121,7 @@ describe("the workspace half of the harness record (HP-35)", () => {
     writeFileSync(join(dir, "AGENTS.md"), "rules\n");
     writeHooks(dir, "// x\n");
     skill(dir, "deploy", "body");
-    expect(readWorkspaceHarness(dir, "default").workspace).toMatchObject({ folderTrust: { trusted: false }, instructionFiles: [], skills: [],
+    expect(readWorkspaceHarness(dir, "default").workspace).toMatchObject({ folderTrust: { trusted: false }, instructionFiles: [], skills: ["init", "review", "security-review", "simplify"].map(name => ({ name, tier: "builtin", scope: "amc" })),
       hooks: { active: false, status: "folder-not-trusted", trustMark: null } });
   });
 

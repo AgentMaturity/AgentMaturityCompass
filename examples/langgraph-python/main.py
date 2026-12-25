@@ -1,40 +1,24 @@
-"""
-LangGraph Python Agent with AMC Integration
+"""Run a two-node LangGraph over the local AMC gateway."""
 
-Demonstrates a LangGraph stateful agent that routes LLM calls through
-the AMC Gateway for evidence collection and maturity scoring.
+import sys
+from pathlib import Path
 
-LangGraph adds explicit state management and graph-based orchestration
-on top of LangChain. AMC captures all LLM interactions transparently.
-"""
-
-import os
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "frameworks"))
 from typing import Annotated, TypedDict
 
-from langchain_openai import ChatOpenAI
+from amc_gateway import langchain_chat, show_reply
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
 
-# ─── AMC Integration ───────────────────────────────────────────────
-# AMC wraps LLM calls by setting OPENAI_BASE_URL to the AMC Gateway.
-# No code changes needed — ChatOpenAI reads env vars automatically.
-gateway_url = os.environ.get("AMC_GATEWAY_URL") or os.environ.get("OPENAI_BASE_URL")
-if gateway_url:
-    print(f"[AMC] Routing LLM calls through gateway: {gateway_url}")
-# ────────────────────────────────────────────────────────────────────
 
-
-# Define the graph state
 class AgentState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
     step_count: int
 
 
 def main() -> None:
-    # ChatOpenAI reads OPENAI_BASE_URL and OPENAI_API_KEY from env.
-    # When run via `amc wrap langgraph-python`, these point to the AMC Gateway.
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
+    llm = langchain_chat()
 
     # Define graph nodes
     def planner(state: AgentState) -> AgentState:
@@ -91,9 +75,7 @@ def main() -> None:
     result = app.invoke(initial_state)
     final_message = result["messages"][-1]
     print(f"Steps taken: {result['step_count']}")
-    print(f"Final answer: {final_message.content}")
-
-    print("\n[AMC] All LLM calls captured as evidence via gateway proxy.")
+    show_reply(final_message.content)
 
 
 if __name__ == "__main__":

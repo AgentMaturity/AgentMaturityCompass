@@ -1,0 +1,138 @@
+/** All open changes of a Git folder, also those that a command or the person made. AMC reads them and changes nothing. */
+import { realpathSync } from "node:fs";
+import { CLOSED_FILE, compared, shownLines, without, type ChangedFile } from "../session/sessionRewindChanges.js";
+import { redactSecrets } from "../shield/redaction/redactSecrets.js";
+import { readRegularFile, regularFileStat } from "../tools/builtin/fsRegularFile.js";
+import { hideKeyLines, utf8 } from "../tools/builtin/fsWritePrimitives.js";
+import { insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
+import { isClosedPath } from "./closedPaths.js";
+import { gitIn, GitRefused, NO_GIT, withFilter, type Git } from "./fencedGit.js";
+import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
+
+/** Git knows this object in every folder: the tree without files. A folder without a commit is compared with it. */
+const NO_FILES = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--relative"];
+/** A file for itself costs one call of Git each. */
+const MAX_SINGLE = 40;
+const MAX_NEW_BYTES = 8 * 1024 * 1024;
+/** Behind these AMC names a file and reads no more. A folder may hold thousands of files that Git does not know. */
+const MOST_READ = 300, MOST_CHARS = 2_000_000;
+const TOO_MANY = "Too many files changed to show the lines of each.", IN_A_FILTER = "A filter of Git keeps this file in another form, so AMC shows only its name.";
+/** A line of a private key looks like this. Only the whole text says whether it is one. */
+const LIKE_A_KEY = /[A-Za-z0-9+/]{32}/, KEY_WORDS = "PRIVATE KEY-----";
+
+export interface GitChanges {
+  readonly files: readonly ChangedFile[];
+  /** There are more files than the list holds. */
+  readonly more: boolean;
+  /** Files that a filter would change on their way into Git, among those that AMC read. */
+  readonly filtered: ReadonlySet<string>;
+}
+interface Listed { readonly path: string; readonly kind: ChangedFile["kind"]; readonly added: number | null; readonly removed: number | null }
+
+/** `:100644 000000 <id> <id> D`, the path, and later `added<tab>removed<tab>path`. A list that was cut loses its last entry. */
+function listed(text: string): Listed[] {
+  const parts = text.split("\0"), kinds = new Map<string, ChangedFile["kind"]>(), files: Listed[] = [];
+  parts.pop();
+  for (let at = 0; at < parts.length; at++) {
+    if (parts[at]!.startsWith(":")) {
+      const letter = parts[at]!.at(-1);
+      if (parts[at + 1] !== undefined) kinds.set(parts[at + 1]!, letter === "A" ? "new" : letter === "D" ? "removed" : "changed");
+      at += 1;
+      continue;
+    }
+    const [added, removed, ...path] = parts[at]!.split("\t"), number = (value: string | undefined) => /^\d+$/.test(value ?? "") ? Number(value) : null;
+    files.push({ path: path.join("\t"), kind: kinds.get(path.join("\t")) ?? "changed", added: number(added), removed: number(removed) });
+  }
+  return files;
+}
+
+/** The lines of one file, as Git gives them, with keys hidden and at most `lines` of them. */
+function linesOf(block: string, file: Listed, cut: boolean, lines: number, texts: readonly string[]): Pick<ChangedFile, "added" | "removed" | "text" | "cut" | "edits" | "why"> {
+  const from = block.indexOf("\n@@ ");
+  if (from < 0) {
+    const why = file.added === null ? shownLines("Binary files ", false).why : "Only the rights or the kind of the file changed, or it is empty.";
+    return { ...without(why ?? ""), added: file.added, removed: file.removed };
+  }
+  const rows = hideKeyLines(redactSecrets(block.slice(from + 1).replace(/\n$/, ""), (type) => `[AMC_REDACTED:${type}]`).redacted, ...texts).split("\n");
+  if (cut) rows.pop(); // it may be half a line
+  return { added: file.added, removed: file.removed, text: rows.slice(0, lines).join("\n"), cut: cut || rows.length > lines, edits: false, why: null };
+}
+
+function newFile(workspace: string, path: string, lines: number): ReturnType<typeof without> {
+  try {
+    const { full } = insideWorkspaceNoLinks(workspace, path);
+    if ((regularFileStat(full)?.size ?? 0) > MAX_NEW_BYTES) return without("This file is too large to show here.");
+    return compared(path, Buffer.alloc(0), readRegularFile(full), lines);
+  } catch { return without("AMC cannot open this one. It is a link, or no ordinary file."); }
+}
+
+/** The whole text of a changed file, before and now, when its lines may belong to a private key. Null when AMC cannot look. */
+async function textsWithKey(git: Git, workspace: string, base: string, { path, kind }: Listed, block: string): Promise<readonly string[] | null> {
+  if (!LIKE_A_KEY.test(block)) return [];
+  const texts: string[] = [];
+  if (kind !== "new") {
+    const has = await git("grep", "-q", "-F", "-e", KEY_WORDS, base, "--", path), whole = has.code === 1 ? null : await git("cat-file", "blob", `${base}:./${path}`);
+    if (has.code > 1 || whole?.cut || (whole !== null && whole.code !== 0)) return null;
+    if (whole !== null) texts.push(whole.text);
+  }
+  if (kind !== "removed") {
+    try {
+      const now = readRegularFile(insideWorkspaceNoLinks(workspace, path).full);
+      if (now.includes(KEY_WORDS)) texts.push(utf8(now) ?? "");
+    } catch { return null; }
+  }
+  return texts;
+}
+
+const nextTurn = (): Promise<void> => new Promise((next) => { setImmediate(next); });
+
+/**
+ * `closed` names further files whose text stays out of the list. `first` are files that matter most, such as those of the
+ * chat: they come first and are there also when the folder holds more than the list. `backend` is for tests.
+ */
+export async function openGitChanges(folder: string, wanted: { readonly path?: string | undefined; readonly lines?: number | undefined; readonly closed?: (path: string) => boolean;
+  readonly first?: ReadonlySet<string>; readonly backend?: SandboxBackend } = {}): Promise<GitChanges> {
+  const workspace = realpathSync(folder), lines = wanted.lines ?? 400, first = wanted.first ?? new Set<string>();
+  const git = await gitIn(workspace, wanted.backend === undefined ? {} : { backend: wanted.backend });
+  const [head, newest] = await Promise.all([git("rev-parse", "--is-inside-work-tree"), git("rev-parse", "--verify", "-q", "HEAD")]);
+  if (head.code !== 0 || head.text.trim() !== "true") throw new GitRefused(NO_GIT);
+  const base = newest.code === 0 ? "HEAD" : NO_FILES;
+  const only = wanted.path === undefined ? [] : ["--", wanted.path];
+  const namesOf = async (which: readonly string[]) => {
+    const [list, added] = await Promise.all([git(...DIFF, "--raw", "--numstat", "-z", base, ...which), git("ls-files", "-z", "--others", "--exclude-standard", ...which)]);
+    if (list.code !== 0 || added.code !== 0) throw new GitRefused("Git could not list the changes of this folder. Type git status there to see why.");
+    return { known: listed(list.text), fresh: added.text.split("\0").slice(0, -1), cut: list.cut || added.cut };
+  };
+  const all = await namesOf(only), mine = all.cut && first.size > 0 ? await namesOf(["--", ...first]) : { known: [], fresh: [] };
+  // AMC's own folder is closed to Git inside the fence, so what Git says about it is not so.
+  // AMC's own folder, and the sealed words and the key of an A4 project, are no work of a person or an AI.
+  const ours = (path: string): boolean => path !== "" && !/^(?:\.amc(?:\/|$)|a4-projects\/[^/]+\/private\/)/.test(path);
+  const tracked = new Map([...mine.known, ...all.known].filter(({ path }) => ours(path)).map((file) => [file.path, file]));
+  const fresh = [...new Set([...mine.fresh, ...all.fresh])].filter((path) => ours(path) && !tracked.has(path));
+  const names = [...tracked.keys(), ...fresh], order = [...names.filter((path) => first.has(path)), ...names.filter((path) => !first.has(path))];
+  const filtered = await withFilter(git, order.slice(0, MOST_READ));
+  const texts = tracked.size === 0 ? null : await git(...DIFF, base, ...only), blocks = texts?.text.split("\ndiff --git ") ?? [], places = all.known.map(({ path }) => path);
+  const whole = texts !== null && !texts.cut && blocks.length === places.length;
+  const files: ChangedFile[] = [], closed = wanted.closed ?? (() => false);
+  let characters = 0, single = 0;
+  const read = async (path: string, file: Listed | undefined): Promise<Omit<ChangedFile, "path" | "kind" | "answers">> => {
+    if (isClosedPath(path)) return CLOSED_FILE;
+    if (closed(path)) return without("The rules of this folder close this file.");
+    const counted = { added: file?.added ?? null, removed: file?.removed ?? null };
+    if (files.length >= MOST_READ || characters > MOST_CHARS) return { ...without(TOO_MANY), ...counted };
+    if (filtered.has(path)) return without(IN_A_FILTER);
+    if (file === undefined) return newFile(workspace, path, lines);
+    if (!whole && single++ >= MAX_SINGLE) return { ...without(TOO_MANY), ...counted };
+    const one = whole ? { text: blocks[places.indexOf(path)]!, cut: false } : await git(...DIFF, base, "--", path);
+    const keys = await textsWithKey(git, workspace, base, file, one.text);
+    return keys === null ? without("This file may hold a private key, so AMC shows only the name.") : linesOf(one.text, file, one.cut, lines, keys);
+  };
+  for (const path of order) {
+    const file = tracked.get(path), shown = await read(path, file);
+    characters += shown.text?.length ?? 0;
+    files.push({ path, kind: file?.kind ?? "new", answers: [], ...shown });
+    if (file === undefined && files.length <= MOST_READ) await nextTurn(); // others wait for this program too
+  }
+  return { files, more: all.cut, filtered };
+}

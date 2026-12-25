@@ -28,7 +28,7 @@ function parseBearer(value: string | null): string | null {
   if (!value) {
     return null;
   }
-  const match = /^\s*Bearer\s+(.+)\s*$/i.exec(value);
+  const match = /^Bearer\s+(\S.*)$/i.exec(value.trim());
   if (!match || !match[1]) {
     return null;
   }

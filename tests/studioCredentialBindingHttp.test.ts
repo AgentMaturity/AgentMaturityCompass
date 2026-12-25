@@ -20,7 +20,7 @@ import { ensureLeaseRevocationStore } from "../src/leases/leaseCli.js";
 import type { LeaseScope } from "../src/leases/leaseSchema.js";
 import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
-import { ensureAgentToken } from "../src/studio/studioState.js";
+import { issueAgentToken } from "../src/studio/studioState.js";
 import type { ToolExecutionResponse, ToolIntentResponse } from "../src/toolhub/toolhubServer.js";
 import type { DiagnosticReport } from "../src/types.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
@@ -70,7 +70,7 @@ async function fixture() {
   initActionPolicy(workspace, policy);
   expect(ensureLeaseRevocationStore(workspace).signatureValid).toBe(true);
   const owner = initUsersConfig({ workspace, username: "fixture-owner", password: "fixture-owner-password" }).owner;
-  const tokens = { [A]: ensureAgentToken(workspace, A).token, [B]: ensureAgentToken(workspace, B).token };
+  const tokens = { [A]: issueAgentToken(workspace, A).token, [B]: issueAgentToken(workspace, B).token };
   mkdirSync(join(workspace, "workspace", "output"), { recursive: true });
   writeFileSync(join(workspace, "workspace", "reference.txt"), "credential fixture input", "utf8");
   const server = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "credential-http-admin" });

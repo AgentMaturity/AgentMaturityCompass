@@ -132,12 +132,15 @@ export function resolveRegulatoryInstrument(
   text: string,
   catalogue: readonly RegulatoryInstrument[] = REGULATORY_CATALOGUE
 ): RegulatoryInstrument | undefined {
-  const needle = text.trim();
+  // A printed ISO edition must match that edition, even when a space follows the colon.
+  const needle = text.trim().replace(/^(ISO(?:\/[A-Z]+)? \d+(?:-\d+)*)\s*:\s*(?=\d{4}\b)/, "$1:");
   let best: { inst: RegulatoryInstrument; len: number } | undefined;
   for (const inst of catalogue) {
     for (const alias of inst.aliases) {
       const hit = needle === alias || (needle.startsWith(alias) && ALIAS_SEPARATOR.test(needle.slice(alias.length)));
-      if (hit && (!best || alias.length > best.len)) best = { inst, len: alias.length };
+      if (!hit || (best && alias.length <= best.len)) continue;
+      if (/^ISO[ /]/.test(alias) && /^:\d{4}\b/.test(needle.slice(alias.length))) continue;
+      best = { inst, len: alias.length };
     }
   }
   return best?.inst;

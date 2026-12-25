@@ -53,6 +53,152 @@
       ],
       "type": "object"
     },
+    "caseFile": {
+      "additionalProperties": false,
+      "properties": {
+        "example": {
+          "const": true,
+          "type": "boolean"
+        },
+        "fromTs": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "members": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "bytes": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "path": {
+                "pattern": "^[a-zA-Z0-9._/-]{1,180}$",
+                "type": "string"
+              },
+              "sha256": {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "bytes",
+              "sha256"
+            ],
+            "type": "object"
+          },
+          "maxItems": 2039,
+          "type": "array"
+        },
+        "papers": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "bytes": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "agent",
+                  "job",
+                  "rules",
+                  "decisions",
+                  "tests",
+                  "actions",
+                  "missing"
+                ],
+                "type": "string"
+              },
+              "path": {
+                "pattern": "^[a-zA-Z0-9._/-]{1,180}$",
+                "type": "string"
+              },
+              "sha256": {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "bytes",
+              "sha256",
+              "kind"
+            ],
+            "type": "object"
+          },
+          "maxItems": 7,
+          "minItems": 7,
+          "type": "array"
+        },
+        "preparedBy": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "name": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "type": "object"
+        },
+        "reader": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "board",
+                "auditor",
+                "authority"
+              ],
+              "type": "string"
+            },
+            "name": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        "throughTs": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "v": {
+          "const": 1,
+          "type": "number"
+        }
+      },
+      "required": [
+        "v",
+        "reader",
+        "fromTs",
+        "throughTs",
+        "preparedBy",
+        "papers",
+        "members"
+      ],
+      "type": "object"
+    },
     "generatedTs": {
       "maximum": 9007199254740991,
       "minimum": -9007199254740991,
@@ -1038,6 +1184,10 @@
         "controls"
       ],
       "type": "object"
+    },
+    "terminal": {
+      "const": "Made in the terminal of this computer",
+      "type": "string"
     },
     "trust": {
       "properties": {

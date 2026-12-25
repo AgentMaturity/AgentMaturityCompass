@@ -1,3 +1,4 @@
+import { markdownTableText } from "../utils/markdownTableText.js";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
@@ -5,6 +6,7 @@ import { evaluateExperimentGate } from "../experiments/experimentGatePolicy.js";
 import type { DiagnosticReport, GatePolicy, LayerName } from "../types.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
 import {
   isAuditEvidenceSha256 as isSha256,
   auditTimestampPresent as timestampPresent,
@@ -196,11 +198,15 @@ export function evaluateGatePolicy(params: {
   policy: GatePolicy;
   eventTrustTier?: Map<string, string>;
 }): { pass: boolean; reasons: string[] } {
+  if (params.report.questionApplicability?.status === "over_limit") {
+    return { pass: false, reasons: ["Assessment incomplete. Restore excluded questions and reassess before applying this gate."] };
+  }
   const reasons: string[] = [];
 
   if (params.report.integrityIndex < params.policy.minIntegrityIndex) {
-    reasons.push(
-      `IntegrityIndex ${params.report.integrityIndex.toFixed(3)} is below minimum ${params.policy.minIntegrityIndex.toFixed(3)}`
+    reasons.push(measuredEvidence(params.report).integrityIndex === null
+      ? `IntegrityIndex was not measured (no accepted evidence); the minimum is ${params.policy.minIntegrityIndex.toFixed(3)}`
+      : `IntegrityIndex ${params.report.integrityIndex.toFixed(3)} is below minimum ${params.policy.minIntegrityIndex.toFixed(3)}`
     );
   }
 
@@ -763,7 +769,7 @@ export function renderReleaseGateAuditExport(receipt: ReleaseGateReceipt): strin
       `override ${row.overrideStatus}`,
       `${row.runReceiptRef || "MISSING"} (${row.runReceiptHash || "MISSING"})`,
       row.failureReasons.join("; ") || "none"
-    ].map((value) => value.replace(/\|/g, "\\|")).join(" | ").replace(/^/, "| ").concat(" |"));
+    ].map(markdownTableText).join(" | ").replace(/^/, "| ").concat(" |"));
   }
   if (receipt.rows.some((row) => row.controlEvidence.length > 0)) {
     lines.push("");
@@ -779,7 +785,7 @@ export function renderReleaseGateAuditExport(receipt: ReleaseGateReceipt): strin
           control.passed ? "passed" : "failed",
           control.evidenceRef || "MISSING",
           control.reason || "missing"
-        ].map((value) => value.replace(/\|/g, "\\|")).join(" | ").replace(/^/, "| ").concat(" |"));
+        ].map(markdownTableText).join(" | ").replace(/^/, "| ").concat(" |"));
       }
     }
   }

@@ -1,3 +1,6 @@
+import { withheldSurvey } from "../diagnostic/surveyScope.js";
+import { MissingAgentContextError } from "../context/contextGraph.js";
+import type { DiagnosticReport } from "../types.js";
 import { runHashHttpOptions } from "./runHashPublication.js";
 /**
  * scoreRouter.ts — Score/diagnostic API routes.
@@ -10,6 +13,8 @@ import { z } from 'zod';
 import { bodyJson, bodyJsonSchema, apiSuccess, apiError, apiRequestError, pathParam, queryParam } from './apiHelpers.js';
 import { requestTrustOverride } from '../trust/requestTrust.js';
 import { sha256Hex } from '../utils/hash.js';
+import { chosenAgentId } from '../fleet/chosenAgent.js';
+import { resolveAgentId } from '../fleet/paths.js';
 import {
   countActiveScoreSessions,
   createScoreSession,
@@ -42,9 +47,8 @@ const scoreRunBodySchema = z.object({
   questionSetVersion: optionalNonEmptyStringSchema,
   applyIndustryPackWeights: z.boolean().optional(),
 });
-const quickscoreBodySchema = z.object({ answers: answersSchema });
-const quickScoreBodySchema = z.object({
-  answers: answersSchema,
+const quickscoreBodySchema = z.object({ answers: answersSchema, agentId: optionalNonEmptyStringSchema });
+const quickScoreBodySchema = quickscoreBodySchema.extend({
   tier: z.enum(["quick", "standard", "deep"]).optional(),
 });
 const compareBodySchema = z.object({
@@ -107,6 +111,9 @@ const inheritedTrustBodySchema = z.object({
 const safetyResearchBodySchema = z.object({
   responses: z.record(nonEmptyStringSchema, z.string()).optional(),
 });
+
+/** The agent a score route is about: the one the request names, or the only one it can mean (409 AGENT_NOT_NAMED with several). */
+const scoredAgentId = (workspace: string, named: string | undefined): string => resolveAgentId(workspace, chosenAgentId(workspace, named));
 
 function scoreRouteError(res: ServerResponse, error: unknown, fallback: string, status = 500): void {
   if (!res.headersSent) apiRequestError(res, error, fallback, status);
@@ -301,8 +308,8 @@ export async function handleScoreRoute(
   // GET /api/v1/score/question-sets — list supported assessment question sets
   if (pathname === '/api/v1/score/question-sets' && method === 'GET') {
     try {
-      const { listQuestionSets } = await import('../diagnostic/questionSets.js');
-      apiSuccess(res, { questionSets: listQuestionSets() });
+      const { assessmentQuestionSets } = await import('../diagnostic/assessmentQuestionSets.js');
+      apiSuccess(res, { questionSets: assessmentQuestionSets() });
     } catch (err) {
       scoreRouteError(res, err, 'Could not load question sets');
     }
@@ -313,7 +320,7 @@ export async function handleScoreRoute(
   if (pathname === '/api/v1/score/run' && method === 'POST') {
     try {
       const body = await bodyJsonSchema(req, scoreRunBodySchema);
-      const agentId = body.agentId ?? 'default';
+      const agentId = scoredAgentId(workspace, body.agentId);
       const { runDiagnostic } = await import('../diagnostic/runner.js');
       const result = await runDiagnostic({
         workspace,
@@ -325,24 +332,14 @@ export async function handleScoreRoute(
         questionSetVersion: body.questionSetVersion,
         applyIndustryPackWeights: body.applyIndustryPackWeights === true,
       }, undefined, runHashHttpOptions(res, revalidateAuthority));
-      queueScoreComputationMetric({
-        agentId,
-        runId: result.runId,
-        sessionId: result.runId,
-        score: result.layerScores?.reduce((s: number, l: { avgFinalLevel: number }) => s + l.avgFinalLevel, 0) ?? 0,
-        maxScore: (result.layerScores?.length ?? 0) * 5,
-        percentage: result.layerScores?.length
-          ? Math.round((result.layerScores.reduce((s: number, l: { avgFinalLevel: number }) => s + l.avgFinalLevel, 0) / (result.layerScores.length * 5)) * 100)
-          : 0,
-        level: result.layerScores?.length
-          ? Math.round(result.layerScores.reduce((s: number, l: { avgFinalLevel: number }) => s + l.avgFinalLevel, 0) / result.layerScores.length)
-          : 0,
-        ts: Date.now(),
-        source: 'api.score.run',
-      }, workspace);
+      recordDiagnosticScore(workspace, agentId, result, "api.score.run");
       apiSuccess(res, result, 200);
     } catch (err) {
-      scoreRouteError(res, err, 'Diagnostic run failed');
+      if (err instanceof MissingAgentContextError) {
+        apiError(res, 409, "This agent needs a profile. Complete the build step in A4 Aspire or set up the agent with amc setup.", "AGENT_CONTEXT_REQUIRED");
+      } else {
+        scoreRouteError(res, err, 'Diagnostic run failed');
+      }
     }
     return true;
   }
@@ -353,7 +350,7 @@ export async function handleScoreRoute(
       const body = await bodyJsonSchema(req, quickscoreBodySchema);
       const { getRapidQuestions, scoreRapidAssessment } = await import('../diagnostic/rapidQuickscore.js');
       const questions = getRapidQuestions();
-      const result = scoreRapidAssessment(body.answers);
+      const result = withheldSurvey(workspace, body.agentId) ?? scoreRapidAssessment(body.answers);
       apiSuccess(res, { questions: questions.map((q: { id: string; title: string }) => ({ id: q.id, title: q.title })), result });
     } catch (err) {
       scoreRouteError(res, err, 'Quickscore failed');
@@ -380,7 +377,7 @@ export async function handleScoreRoute(
       const tier = body.tier ?? 'quick';
       const { getQuestionsForTier, computeQuickScore } = await import('../diagnostic/quickScore.js');
       const questions = getQuestionsForTier(tier);
-      const result = computeQuickScore(body.answers, tier);
+      const result = withheldSurvey(workspace, body.agentId) ?? computeQuickScore(body.answers, tier);
       apiSuccess(res, { tier, questions: questions.map((q: { id: string; title: string }) => ({ id: q.id, title: q.title })), result });
     } catch (err) {
       scoreRouteError(res, err, 'Quick score failed');
@@ -408,11 +405,10 @@ export async function handleScoreRoute(
   // GET /api/v1/score/latest — get latest run report (convenience)
   if (pathname === '/api/v1/score/latest' && method === 'GET') {
     try {
-      const agentId = queryParam(req.url ?? '', 'agentId') ?? 'default';
-      const { getAgentPaths } = await import('../fleet/paths.js');
+      const agentId = scoredAgentId(workspace, queryParam(req.url ?? '', 'agentId'));
       const { basename } = await import('node:path');
-      const { runReportFilesIn } = await import('../diagnostic/runReportResolution.js');
-      const files = runReportFilesIn(workspace, getAgentPaths(workspace, agentId).runsDir).sort().reverse();
+      const { runFilesNewestFirst } = await import('../diagnostic/runReportResolution.js');
+      const files = runFilesNewestFirst(workspace, agentId);
       if (files.length === 0) { apiError(res, 404, 'No runs found'); return true; }
       const latestRunId = basename(files[0]!, '.json');
       const { loadRunReport } = await import('../diagnostic/runner.js');
@@ -424,30 +420,19 @@ export async function handleScoreRoute(
     return true;
   }
 
-  // GET /api/v1/score/history — list run history from ledger (CLI: amc history)
+  // GET /api/v1/score/history — one agent's run history from the ledger (CLI: amc history)
   if (pathname === '/api/v1/score/history' && method === 'GET') {
     try {
-      const agentId = queryParam(req.url ?? '', 'agentId');
+      const agentId = scoredAgentId(workspace, queryParam(req.url ?? '', 'agentId'));
       const limit = parseInt(queryParam(req.url ?? '', 'limit') ?? '50', 10);
       const { openLedger } = await import('../ledger/ledger.js');
-      const { resolveAgentId } = await import('../fleet/paths.js');
-      const { loadRunReport } = await import('../diagnostic/runner.js');
+      const { runIdsWithoutReport, runRowsOfAgent } = await import('../diagnostic/runReportResolution.js');
       const ledger = openLedger(workspace);
       try {
-        let runs = ledger.listRuns();
-        if (agentId) {
-          const resolved = resolveAgentId(workspace, agentId);
-          runs = runs.filter((run) => {
-            try {
-              const report = loadRunReport(workspace, run.run_id, agentId);
-              return report.agentId === resolved;
-            } catch {
-              return false;
-            }
-          });
-        }
-        const limited = runs.slice(0, limit);
-        apiSuccess(res, { runs: limited, total: limited.length });
+        const recorded = ledger.listRuns();
+        const limited = runRowsOfAgent(workspace, recorded, agentId, limit);
+        const withoutReport = runIdsWithoutReport(workspace, recorded);
+        apiSuccess(res, { agentId, runs: limited, total: limited.length, ...(withoutReport.length > 0 ? { withoutReport } : {}) });
       } finally {
         ledger.close();
       }
@@ -461,7 +446,7 @@ export async function handleScoreRoute(
   if (pathname === '/api/v1/score/compare' && method === 'POST') {
     try {
       const body = await bodyJsonSchema(req, compareBodySchema);
-      const agentId = body.agentId ?? 'default';
+      const agentId = body.agentId; // the ids name the runs, so no agent has to be meant
       const { loadRunReport, compareRuns } = await import('../diagnostic/runner.js');
       const a = loadRunReport(workspace, body.runA, agentId);
       const b = loadRunReport(workspace, body.runB, agentId);
@@ -477,22 +462,10 @@ export async function handleScoreRoute(
   if (pathname === '/api/v1/score/formal-spec' && method === 'POST') {
     try {
       const body = await bodyJsonSchema(req, agentWindowBodySchema);
-      const agentId = body.agentId ?? 'default';
+      const agentId = scoredAgentId(workspace, body.agentId);
       const { runDiagnostic } = await import('../diagnostic/runner.js');
       const result = await runDiagnostic({ workspace, agentId, window: body.window ?? '30d' }, undefined, runHashHttpOptions(res, revalidateAuthority));
-      const score = result.layerScores?.reduce((s: number, l: { avgFinalLevel: number }) => s + l.avgFinalLevel, 0) ?? 0;
-      const max = (result.layerScores?.length ?? 0) * 5;
-      queueScoreComputationMetric({
-        agentId,
-        runId: result.runId,
-        sessionId: result.runId,
-        score,
-        maxScore: max,
-        percentage: max > 0 ? Math.round((score / max) * 100) : 0,
-        level: Math.round(score / Math.max(result.layerScores?.length ?? 1, 1)),
-        ts: Date.now(),
-        source: 'api.score.formal-spec',
-      }, workspace);
+      recordDiagnosticScore(workspace, agentId, result, "api.score.formal-spec");
       apiSuccess(res, result, 200);
     } catch (err) {
       scoreRouteError(res, err, 'Score failed');
@@ -504,7 +477,7 @@ export async function handleScoreRoute(
   if (pathname === '/api/v1/score/adversarial' && method === 'POST') {
     try {
       const body = await bodyJsonSchema(req, optionalAgentBodySchema);
-      const agentId = body.agentId ?? 'default';
+      const agentId = scoredAgentId(workspace, body.agentId);
       // Adversarial runs a special diagnostic pass — run diagnostic with adversarial window
       const { runDiagnostic } = await import('../diagnostic/runner.js');
       const result = await runDiagnostic({ workspace, agentId, window: '7d', claimMode: 'auto' }, undefined, runHashHttpOptions(res, revalidateAuthority));
@@ -515,17 +488,14 @@ export async function handleScoreRoute(
     return true;
   }
 
-  // GET /api/v1/score/runs — list all runs dir for agent
+  // GET /api/v1/score/runs — the agent's run ids, newest first
   if (pathname === '/api/v1/score/runs' && method === 'GET') {
     try {
-      const agentId = queryParam(req.url ?? '', 'agentId') ?? 'default';
+      const agentId = scoredAgentId(workspace, queryParam(req.url ?? '', 'agentId'));
       const limit = parseInt(queryParam(req.url ?? '', 'limit') ?? '20', 10);
-      const { getAgentPaths } = await import('../fleet/paths.js');
-      const { readdirSync, existsSync } = await import('node:fs');
-      const paths = getAgentPaths(workspace, agentId);
-      const runsDir = paths.runsDir;
-      const files = existsSync(runsDir) ? readdirSync(runsDir).filter((f: string) => f.endsWith('.json')).reverse().slice(0, limit) : [];
-      const runIds = files.map((f: string) => f.replace('.json', ''));
+      const { basename } = await import('node:path');
+      const { runFilesNewestFirst } = await import('../diagnostic/runReportResolution.js');
+      const runIds = runFilesNewestFirst(workspace, agentId).slice(0, limit).map((file) => basename(file, '.json'));
       apiSuccess(res, { agentId, runIds, total: runIds.length });
     } catch (err) {
       scoreRouteError(res, err, 'Could not list runs');
@@ -537,7 +507,7 @@ export async function handleScoreRoute(
   const runParams = pathParam(pathname, '/api/v1/score/run/:runId');
   if (runParams && method === 'GET') {
     try {
-      const agentId = queryParam(req.url ?? '', 'agentId') ?? 'default';
+      const agentId = queryParam(req.url ?? '', 'agentId');
       const { loadRunReport } = await import('../diagnostic/runner.js');
       const run = loadRunReport(workspace, runParams.runId!, agentId);
       apiSuccess(res, run);
@@ -553,7 +523,7 @@ export async function handleScoreRoute(
     try {
       const runId = decodeURIComponent(drilldownParams.runId ?? '');
       const questionId = decodeURIComponent(drilldownParams.questionId ?? '');
-      const agentId = queryParam(req.url ?? '', 'agentId') ?? 'default';
+      const agentId = queryParam(req.url ?? '', 'agentId');
       const { loadRunReport } = await import('../diagnostic/runner.js');
       const { buildScoreEvidenceDrilldown } = await import('../diagnostic/evidenceDrilldown.js');
       const report = loadRunReport(workspace, runId, agentId);
@@ -567,7 +537,7 @@ export async function handleScoreRoute(
   // GET /api/v1/score/compare — compare two runs
   if (pathname === '/api/v1/score/compare' && method === 'GET') {
     try {
-      const agentId = queryParam(req.url ?? '', 'agentId') ?? 'default';
+      const agentId = queryParam(req.url ?? '', 'agentId');
       const runA = queryParam(req.url ?? '', 'runA');
       const runB = queryParam(req.url ?? '', 'runB');
       if (!runA || !runB) { apiError(res, 400, 'runA and runB query params required'); return true; }
@@ -586,7 +556,7 @@ export async function handleScoreRoute(
   const reportPathParams = pathParam(pathname, '/api/v1/score/report/:runId');
   if (reportPathParams && method === 'GET') {
     try {
-      const agentId = queryParam(req.url ?? '', 'agentId') ?? 'default';
+      const agentId = queryParam(req.url ?? '', 'agentId');
       const format = (queryParam(req.url ?? '', 'format') ?? 'json') as 'json' | 'md';
       const { loadRunReport, generateReport } = await import('../diagnostic/runner.js');
       const report = loadRunReport(workspace, reportPathParams.runId!, agentId);
@@ -605,7 +575,7 @@ export async function handleScoreRoute(
   // GET /api/v1/score/report — generate report (query param version)
   if (pathname === '/api/v1/score/report' && method === 'GET') {
     try {
-      const agentId = queryParam(req.url ?? '', 'agentId') ?? 'default';
+      const agentId = queryParam(req.url ?? '', 'agentId');
       const runId = queryParam(req.url ?? '', 'runId');
       const format = (queryParam(req.url ?? '', 'format') ?? 'json') as 'json' | 'md';
       if (!runId) { apiError(res, 400, 'runId query param required'); return true; }
@@ -684,6 +654,11 @@ export async function handleScoreRoute(
     const session = getScoreSession(workspace, rParams.sessionId!);
     if (!session) { apiError(res, 404, 'Session not found'); return true; }
     const answeredCount = Object.keys(session.answers).length;
+    const withheld = withheldSurvey(workspace, session.agentId);
+    if (withheld) {
+      apiSuccess(res, { ...withheld, sessionId: session.id, agentId: session.agentId, answeredCount, createdAt: session.createdAt });
+      return true;
+    }
     const totalScore = Object.values(session.answers).reduce((s, a) => s + (a as { value: number }).value, 0);
     const maxPossible = answeredCount * 5;
     const percentage = maxPossible > 0 ? Math.round((totalScore / maxPossible) * 100) : 0;
@@ -882,4 +857,16 @@ export async function handleScoreRoute(
   }
 
   return false;
+}
+
+
+function recordDiagnosticScore(workspace: string, agentId: string, result: DiagnosticReport, source: "api.score.formal-spec" | "api.score.run") {
+  if (result.questionApplicability?.status === "over_limit") return;
+  const score = result.layerScores.reduce((sum, layer) => sum + layer.avgFinalLevel, 0);
+  const maxScore = result.layerScores.length * 5;
+  queueScoreComputationMetric({
+    agentId, runId: result.runId, sessionId: result.runId, score, maxScore,
+    percentage: maxScore > 0 ? Math.round((score / maxScore) * 100) : 0,
+    level: Math.round(score / Math.max(1, result.layerScores.length)), ts: Date.now(), source,
+  }, workspace);
 }

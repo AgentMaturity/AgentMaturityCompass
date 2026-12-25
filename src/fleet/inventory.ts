@@ -5,12 +5,20 @@
  * file, freeze incidents); nothing is written. Agents AMC has seen in the ledger or in a hook install but that nobody
  * registered are listed apart: an observed name is outside text and never becomes a registered agent on its own.
  */
+import { quietStatus, type QuietStatus } from "./quiet.js";
+import { agentActivity, NOT_AGENTS } from "../evidence/recordWords.js";
+import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
+import { watchedRunId } from "../evidence/workMarks.js";
+import { storeKey } from "../evidence/sessionAudit.js";
+import { openLedger } from "../ledger/ledger.js";
+import { limitSnapshot } from "./limitSnapshot.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import { qualifiedReleases, UNQUALIFIED_RELEASE_MARK } from "../adapters/hookProviders/releaseQualification.js";
-import { budgetForAgent, loadBudgetsConfig } from "../budgets/budgets.js";
-import { readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
-import { openLedger } from "../ledger/ledger.js";
+import { budgetForAgent, loadBudgetsConfig, type NearestLimit } from "../budgets/budgets.js";
+import { readDisplayEvents } from "../budgets/displayEvents.js";
 import { foldUsageReport } from "../observability/usageReport.js";
+import { endOfModel } from "../llm/companyModels.js";
+import { readReportedModel } from "../session/reportedModel.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import type { EvidenceEvent } from "../types.js";
 import { FREEZE_SCOPE_NOTE } from "./fleetActions.js";
@@ -21,8 +29,6 @@ import { listAgents, loadAgentConfig, type AgentConfig } from "./registry.js";
 const HOOK_PROVIDERS = ["claude-code", "codex", "gemini-cli", "pi", "dsh"] as const;
 /** Registration fields that carry the version a runtime reported when its session registered with AMC. */
 const VERSION_KEYS: Readonly<Record<string, string>> = { claudeCodeVersion: "claude-code", piVersion: "pi", dshVersion: "dsh" };
-/** Ledger agent ids that name AMC itself or the whole workspace, not an agent. */
-const NOT_AGENTS = new Set(["system", "workspace", "unknown", "any"]);
 /** An observed id longer than this is shown cut short; it is outside text. */
 const OBSERVED_ID_MAX = 128;
 const COST_NOTE = "Cost is an estimate from the token counts AMC recorded and the model price list (or the cost the provider reported). "
@@ -30,7 +36,7 @@ const COST_NOTE = "Cost is an estimate from the token counts AMC recorded and th
   + "Calls from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials) are included.";
 
 interface FleetInventoryRuntime { runtime: string; version: string | null; qualified: boolean | null }
-interface FleetInventoryHook { provider: string; mode: string | null; state: string; controlVerified: boolean; releaseWarning: string | null }
+interface FleetInventoryHook { piNotice?: string; provider: string; mode: string | null; state: string; controlVerified: boolean; releaseWarning: string | null }
 export interface FleetInventoryCost {
   /** Estimated dollars for the priced calls; null when no call in the window could be priced. */
   estimatedUsd: number | null;
@@ -38,10 +44,23 @@ export interface FleetInventoryCost {
   /** Calls whose cost is not known (no price for the model, or no usage reported). */
   unknownCalls: number;
 }
-export interface FleetInventoryRow {
+export interface FleetInventoryRow extends QuietStatus {
   agentId: string;
   agentName: string | null;
+  role: string | null;
+  domain: string | null;
+  primaryTask: string | null;
+  lastModel: string | null;
+  /** Who was asked for `lastModel`, the name that it gave with its answer (null: none), and the end it announced for that
+   *  model when AMC last read its list. Absent where the record or the list does not say. */
+  lastProvider?: string;
+  lastAnswered?: string | null;
+  lastModelEnds?: string | true;
+  watchedRuns: number | null;
+  limit: { ok: boolean; reasons: string[]; nearest?: NearestLimit } | null;
   registered: boolean;
+  /** true while an agent project for it has put nothing to work yet; null when AMC could not read the projects. */
+  making: boolean | null;
   owner: string | null;
   environment: string | null;
   riskTier: string | null;
@@ -51,7 +70,7 @@ export interface FleetInventoryRow {
   /** null when no daily budget applies. `inherited` means it comes from the shared "default" entry. */
   budget: { maxCostUsdPerDay: number | null; maxLlmTokensPerDay: number; inherited: boolean } | null;
   /** null for agents that are not registered (AMC keeps freeze records only for registered agents) or when unreadable. */
-  freeze: { active: boolean; incidentIds: string[] } | null;
+  freeze: { active: boolean; incidentIds: string[]; incidents?: ReturnType<typeof activeFreezeStatus>["incidents"] } | null;
   /** null when AMC's records could not be read. */
   cost: FleetInventoryCost | null;
   /** The fleet minimum this agent does not meet yet: an owner, a budget, verified control, a qualified runtime. */
@@ -74,14 +93,19 @@ export interface FleetInventory {
   freezeScope: string;
 }
 
-type RegisteredFacts = Pick<AgentConfig, "id"> & Partial<Pick<AgentConfig, "agentName" | "owner" | "environment" | "riskTier">>;
+type RegisteredFacts = Pick<AgentConfig, "id"> & Partial<Pick<AgentConfig, "agentName" | "owner" | "environment" | "riskTier" | "role" | "domain" | "primaryTasks">>;
 export interface InventoryFacts {
   now: number;
   costWindow: { since: number; until: number };
   registered: RegisteredFacts[];
   /** null when AMC's records could not be read. */
-  events: ReadonlyArray<Pick<EvidenceEvent, "ts" | "runtime" | "meta_json">> | null;
+  events: ReadonlyArray<InventoryEvent> | null;
   hooks: ReadonlyArray<FleetInventoryHook & { agentId: string | null }>;
+  quietFor?: (agentId: string, last: number | null) => QuietStatus;
+  seen?: Map<string, Seen>;
+  /** Agents that somebody still makes; null or absent when the projects could not be read. */
+  making?: ReadonlySet<string> | null;
+  limitFor?: (agentId: string) => FleetInventoryRow["limit"];
   budgetFor: (agentId: string) => FleetInventoryRow["budget"];
   freezeFor: (agentId: string) => FleetInventoryRow["freeze"];
   /** null when cost could not be read at all. */
@@ -99,17 +123,26 @@ export function plainId(value: string): string {
 const releaseQualified = (runtime: string, version: string): boolean | null =>
   runtime === "claude-code" || runtime === "pi" ? qualifiedReleases(runtime).includes(version) : null;
 
-type Seen = { lastSeenTs: number; runtimes: Set<string>; versions: Map<string, { version: string; ts: number }> };
-function observed(events: NonNullable<InventoryFacts["events"]>): Map<string, Seen> {
+type InventoryEvent = Pick<EvidenceEvent, "ts" | "runtime" | "meta_json"> & Partial<Pick<EvidenceEvent, "event_type" | "session_id">>;
+type Seen = { model?: { name: string; ts: number; provider?: string; session?: string; answered?: string | null }; watched: Set<string>; lastSeenTs: number; runtimes: Set<string>; versions: Map<string, { version: string; ts: number }> };
+function observed(events: Iterable<InventoryEvent>): Map<string, Seen> {
   const seen = new Map<string, Seen>();
+  const owners = new Map<string, string>();
+  const trials = new Set<string>();
   for (const event of events) {
     let meta: Record<string, unknown>;
     try { meta = JSON.parse(event.meta_json) as Record<string, unknown>; } catch { continue; }
-    if (meta === null || typeof meta !== "object" || typeof meta.agentId !== "string" || meta.agentId.trim() === "" || NOT_AGENTS.has(meta.agentId)) continue;
-    // AMC's own actions about an agent (a freeze, a kill switch) are not the agent being seen.
-    // ponytail: a short deny list; tag operator rows with a common source if more kinds appear.
-    if (meta.source === "ops" || String(meta.auditType ?? "").startsWith("KILL_SWITCH")) continue;
-    const row = seen.get(meta.agentId) ?? { lastSeenTs: 0, runtimes: new Set<string>(), versions: new Map() };
+    if (meta === null || typeof meta !== "object") continue;
+    const agentId = (event.session_id && owners.get(event.session_id)) ?? meta.agentId;
+    if (typeof agentId !== "string" || !agentId.trim() || NOT_AGENTS.has(agentId)) continue;
+    if (event.session_id && trials.has(event.session_id)) continue;
+    if (event.event_type && excludeFromLiveTraffic({ runtime: event.runtime, event_type: event.event_type }, meta)) {
+      if (event.event_type === "session/open" && event.session_id) trials.add(event.session_id);
+      continue;
+    }
+    if (event.event_type === "session/open" && event.session_id) owners.set(event.session_id, agentId);
+    if (event.event_type && !agentActivity(event.event_type, meta)) continue;
+    const row: Seen = seen.get(agentId) ?? { watched: new Set<string>(), lastSeenTs: 0, runtimes: new Set<string>(), versions: new Map() };
     row.lastSeenTs = Math.max(row.lastSeenTs, event.ts);
     if (event.runtime !== "unknown" && event.runtime !== "any") row.runtimes.add(event.runtime);
     const registration = meta.registration !== null && typeof meta.registration === "object" ? meta.registration as Record<string, unknown> : {};
@@ -117,7 +150,14 @@ function observed(events: NonNullable<InventoryFacts["events"]>): Map<string, Se
       const version = registration[key];
       if (typeof version === "string" && version !== "" && (row.versions.get(runtime)?.ts ?? -1) <= event.ts) row.versions.set(runtime, { version, ts: event.ts });
     }
-    seen.set(meta.agentId, row);
+    const watched = watchedRunId(meta, event.session_id);
+    if (typeof watched === "string" && watched) row.watched.add(watched);
+    if ((event.event_type === "request/header" || event.event_type === "llm_request" || event.event_type === "llm_response" || meta.codexObservationSchemaVersion !== undefined)
+      && typeof meta.model === "string" && (row.model?.ts ?? -1) <= event.ts) row.model = { name: meta.model, ts: event.ts,
+        ...(typeof meta.providerId === "string" ? { provider: meta.providerId } : {}), ...(event.session_id ? { session: event.session_id } : {}) };
+    const answered = event.event_type === "request/response" ? readReportedModel(meta.reportedModel) : undefined;
+    if (answered !== undefined && row.model?.provider === meta.providerId && row.model?.session === event.session_id) row.model = { ...row.model!, answered };
+    seen.set(agentId, row);
   }
   return seen;
 }
@@ -132,9 +172,15 @@ function missingFor(row: Omit<FleetInventoryRow, "missing">): string[] {
   ].filter((item): item is string => item !== null);
 }
 
+function modelWords(model: Seen["model"]): Pick<FleetInventoryRow, "lastProvider" | "lastAnswered" | "lastModelEnds"> {
+  if (model?.provider === undefined) return {};
+  const ends = endOfModel(model.provider, model.name) ?? (model.answered ? endOfModel(model.provider, model.answered) : null);
+  return { lastProvider: model.provider, ...(model.answered === undefined ? {} : { lastAnswered: model.answered }), ...(ends === null ? {} : { lastModelEnds: ends }) };
+}
+
 /** Pure assembly of the inventory from facts already read; the caller decides where the facts come from. */
 export function assembleFleetInventory(facts: InventoryFacts): FleetInventory {
-  const seen = observed(facts.events ?? []);
+  const seen = facts.seen ?? observed(facts.events ?? []);
   const registeredIds = new Set(facts.registered.map((agent) => agent.id));
   const row = (agentId: string, config: RegisteredFacts | null): FleetInventoryRow => {
     const found = seen.get(agentId);
@@ -148,9 +194,13 @@ export function assembleFleetInventory(facts: InventoryFacts): FleetInventory {
     for (const [runtime, value] of found?.versions ?? []) add(runtime, value.version);
     for (const runtime of found?.runtimes ?? []) add(runtime, null);
     const base = {
-      agentId, agentName: config?.agentName ?? null, registered: config !== null,
+      agentId, agentName: config?.agentName ?? null, registered: config !== null, making: facts.making?.has(agentId) ?? null,
       owner: config?.owner?.trim() ? config.owner.trim() : null,
       environment: config?.environment ?? null, riskTier: config?.riskTier ?? null, runtimes, hooks,
+      role: config?.role ?? null, domain: config?.domain ?? null, primaryTask: config?.primaryTasks?.[0] ?? null,
+      lastModel: found?.model?.name ?? null, ...modelWords(found?.model), watchedRuns: facts.events === null ? null : found?.watched.size ?? 0,
+      limit: facts.limitFor?.(agentId) ?? null,
+      ...(facts.quietFor?.(agentId, found?.lastSeenTs ?? null) ?? { quiet: null, quietKnown: true }),
       lastSeenTs: found ? found.lastSeenTs : null,
       budget: config ? facts.budgetFor(agentId) : null,
       freeze: config ? facts.freezeFor(agentId) : null,
@@ -188,8 +238,21 @@ function costsByAgent(rows: EvidenceEvent[], since: number, until: number): Map<
   }]));
 }
 
+/** Who is still being made, and nothing else about the plan: only its members, owners and auditors may read that. */
+function inMaking(workspace: string): Set<string> | null {
+  try {
+    const ledger = openLedger(workspace, { readonly: true, existingOnly: true });
+    try {
+      const rows = ledger.db.prepare("SELECT agent_id FROM a4_projects WHERE stage <> 'retired' AND deployed_release_id IS NULL").all() as Array<{ agent_id: string }>;
+      return new Set(rows.map((row) => row.agent_id));
+    } finally { ledger.close(); }
+  } catch { return null; }
+}
+
+const observations = new Map<string, { stamp: string; seen: Map<string, Seen> }>();
+
 /** Reads the facts from the workspace and assembles the inventory. Reads only; nothing is written. */
-export async function buildFleetInventory(workspace: string, options: { now?: number; costWindowMs?: number } = {}): Promise<FleetInventory> {
+export async function buildFleetInventory(workspace: string, options: { light?: boolean; now?: number; costWindowMs?: number } = {}): Promise<FleetInventory> {
   const now = options.now ?? Date.now();
   const costWindow = { since: now - (options.costWindowMs ?? 30 * 86_400_000), until: now };
   const load = (id: string): RegisteredFacts => { try { return loadAgentConfig(workspace, id); } catch { return { id }; } };
@@ -197,22 +260,25 @@ export async function buildFleetInventory(workspace: string, options: { now?: nu
   // The workspace's own agent ("default", at the top of .amc) is listed when it has a config; when it only shows up in
   // AMC's records it is added below, never offered as an unregistered agent.
   if (!registered.some((agent) => agent.id === "default") && pathExists(getAgentPaths(workspace, "default").agentConfig)) registered.unshift(load("default"));
-  // ponytail: two full ledger reads (last seen here, verified spend in readBudgetEvents). Add a per-agent SQL
-  // aggregate when a ledger grows big enough for this page to feel slow.
-  let events: EvidenceEvent[] | null = null;
+  const stamp = storeKey(workspace);
+  const cached = observations.get(workspace);
+  let seen = cached?.stamp === stamp ? cached.seen : undefined;
   let costs: Map<string, FleetInventoryCost> | null = null;
   let costProblem: string | null = null;
-  try {
-    const ledger = openLedger(workspace, { readonly: true });
+  let rows: EvidenceEvent[] | undefined;
+  if (!seen || !options.light) {
     try {
-      events = ledger.getAllEvents();
-      try { costs = costsByAgent(readBudgetEvents(workspace, ledger), costWindow.since, costWindow.until); } catch (error) {
-        costProblem = `Cost is not known: AMC's records of model calls did not check out (${error instanceof Error ? error.message : String(error)}).`;
+      rows = readDisplayEvents(workspace);
+      if (!seen) {
+        seen = observed(rows);
+        if (observations.size >= 16) observations.delete(observations.keys().next().value!);
+        observations.set(workspace, { stamp, seen });
       }
-    } finally { ledger.close(); }
-  } catch (error) {
-    costs = null;
-    costProblem = `Cost and last seen are not known: AMC could not read its records (${error instanceof Error ? error.message : String(error)}).`;
+      if (!options.light) costs = costsByAgent(rows, costWindow.since, costWindow.until);
+    } catch {
+      if (!rows) seen = undefined;
+      costProblem = "AMC could not check its records. Cost is unknown.";
+    }
   }
   const hooks: Array<FleetInventoryHook & { agentId: string | null }> = [];
   const { getHookIntegrationStatus } = await import("../adapters/hookIntegration.js");
@@ -222,6 +288,8 @@ export async function buildFleetInventory(workspace: string, options: { now?: nu
       if (status.state === "not-installed") continue;
       const claim = status.governance?.claim ?? null;
       hooks.push({ agentId: status.agentId, provider, mode: status.mode, state: status.state,
+        ...(provider === "pi" && status.state === "installed" && status.mode === "control" && status.governance &&
+          claim !== "enforced_at_pi_tool_call" ? { piNotice: status.governance.note } : {}),
         controlVerified: status.state === "installed" && (claim === "enforced_at_claude_code_pretooluse" || claim === "enforced_at_pi_tool_call"),
         releaseWarning: status.issues.find((issue) => issue.includes(UNQUALIFIED_RELEASE_MARK)) ?? null });
     } catch { /* an unreadable hook install is reported by `amc connect hooks status`; the inventory leaves it out */ }
@@ -229,9 +297,18 @@ export async function buildFleetInventory(workspace: string, options: { now?: nu
   let budgets: ReturnType<typeof loadBudgetsConfig> | null = null;
   try { budgets = loadBudgetsConfig(workspace); } catch { budgets = null; }
   if (!registered.some((agent) => agent.id === "default")
-    && (hooks.some((hook) => hook.agentId === "default") || (events ?? []).some((event) => event.meta_json.includes('"agentId":"default"')))) registered.unshift({ id: "default" });
+    && (hooks.some((hook) => hook.agentId === "default") || seen?.has("default"))) registered.unshift({ id: "default" });
+  let limits: ReturnType<typeof limitSnapshot> | undefined;
+  if (seen && storeKey(workspace) === stamp) {
+    try { limits = limitSnapshot(workspace, registered.map(agent => agent.id), now, rows); } catch { /* Limits unavailable. */ }
+  }
   return assembleFleetInventory({
-    now, costWindow, registered, events, hooks, costs, costProblem,
+    now, costWindow, registered, events: seen ? [] : null, seen, hooks, costs, costProblem, making: inMaking(workspace),
+    quietFor: (id, last) => quietStatus(workspace, id, last, now),
+    limitFor: id => {
+      const status = limits?.statuses.get(id);
+      return status ? { ok: status.ok, reasons: [...status.reasons], ...(status.nearest ? { nearest: status.nearest } : {}) } : null;
+    },
     budgetFor: (agentId) => {
       const budget = budgets ? budgetForAgent(budgets, agentId) : null;
       return budget && budgets ? { maxCostUsdPerDay: budget.daily.maxCostUsd ?? null, maxLlmTokensPerDay: budget.daily.maxLlmTokens,
@@ -240,7 +317,7 @@ export async function buildFleetInventory(workspace: string, options: { now?: nu
     freezeFor: (agentId) => {
       try {
         const status = activeFreezeStatus(workspace, agentId);
-        return { active: status.active, incidentIds: status.incidentIds };
+        return { active: status.active, incidentIds: status.incidentIds, incidents: status.incidents };
       } catch { return null; }
     }
   });

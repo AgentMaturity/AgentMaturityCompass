@@ -1,274 +1,207 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="manifest" href="manifest.json">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <script defer data-domain="agentmaturity.co" src="https://plausible.io/js/script.js"></script>
-  <title>Agent Maturity Compass — See what your AI agent really does</title>
-  <meta name="description" content="AMC runs on your computer. It watches your AI agent work, keeps a signed record of each action, and scores the agent from those records. Free and open source.">
-  <meta name="theme-color" content="#071C26">
-  <link rel="canonical" href="https://agentmaturity.co/">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="Agent Maturity Compass — See what your AI agent really does">
-  <meta property="og:description" content="Install AMC and type amc. Watch Claude Code or Codex work, try a demo chat with no key, or see your score. Free and open source. No AMC account.">
-  <meta property="og:url" content="https://agentmaturity.co/">
-  <meta property="og:image" content="https://agentmaturity.co/og-card.png">
-  <meta name="twitter:card" content="summary_large_image">
-  <link rel="stylesheet" href="style.css?v=15">
-  <link rel="stylesheet" href="anatomy.css?v=2">
-  <noscript><style>.gs{opacity:1!important;transform:none!important}</style></noscript>
-  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" integrity="sha384-HOvlOYPIs/zjoIkWUGXkVmXsjr8GuZLV+Q+rcPwmJOVZVpvTSXQChiN4t9Euv9Vc" crossorigin="anonymous" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js" integrity="sha384-P8VzCVnT9NBUkMrpcIZrJbA7EBjJvh/fJS6PmP+4nLIM284DtsImIv8D0fFjIkeh" crossorigin="anonymous" defer></script>
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Put AI agents to work. Keep the evidence. | Agent Maturity Compass</title>
+<meta name="description" content="Chat with an AI, let it work in a folder or give an agent a job. You decide what it may do, and AMC signs a record of the steps it sees.">
+<meta property="og:title" content="Put AI agents to work. Keep the evidence."><meta property="og:description" content="Set limits for an AI agent and check a signed record of the actions AMC sees.">
+<meta property="og:image" content="https://agentmaturity.co/og-card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://agentmaturity.co/">
+<link rel="icon" href="look/needle.svg" type="image/svg+xml">
+<script src="look/theme.js"></script>
+<link rel="stylesheet" href="look/tokens.css">
+<link rel="stylesheet" href="look/base.css">
+<link rel="stylesheet" href="look/outside.css">
+<link rel="stylesheet" href="look/site.css">
+<script defer src="look/site.js"></script>
+<link rel="stylesheet" href="look/story.css">
+<link rel="stylesheet" href="starter-demo.css">
+<link rel="manifest" href="manifest.json">
+<script defer src="look/home.js"></script>
 </head>
-<body>
-  <a href="#main-content" class="skip-link">Skip to content</a>
+<body id="app" class="world o-world">
+<a href="#main-content" class="skip-link">Skip to content</a>
+<div class="sky"></div><canvas class="field" aria-hidden="true"></canvas>
+<header class="o-top"><a class="o-home" href="./" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="get.html">Get AMC</a></div></header>
+<main class="page" id="main-content" tabindex="-1">
+<section class="o-hero" id="main">
+<h1 tabindex="-1"><span>Put AI agents to work.</span> <span>Keep the evidence.</span></h1>
+<div class="o-intro"><div><p class="sub">Chat with an AI, let it work in a folder, or give an agent a job. You decide what it may do. AMC signs a record of the steps it sees, so you can check later what happened and who said yes.</p>
+<p class="small">Free and open source. No sign-up.</p></div>
+<div class="actions"><a class="btn big go" href="get.html">Get AMC</a><a class="btn big" href="#o-how">Look around first</a></div></div>
+<div class="hall o-hall" data-lamp="1.7" aria-hidden="true"><div class="hall-in"><span class="plate past" style="--i:-16;--a:16"><i></i></span><span class="plate past" style="--i:-15;--a:15"><i></i></span><span class="plate past" style="--i:-14;--a:14"><i></i></span><span class="plate past" style="--i:-13;--a:13"><i></i></span><span class="plate past" style="--i:-12;--a:12"><i></i></span><span class="plate past" style="--i:-11;--a:11"><i></i></span><span class="plate past" style="--i:-10;--a:10"><i></i></span><span class="plate past" style="--i:-9;--a:9"><i></i></span><span class="plate past" style="--i:-8;--a:8"><i></i></span><span class="plate past" style="--i:-7;--a:7"><i></i></span><span class="plate past" style="--i:-6;--a:6"><i></i></span><span class="plate past" style="--i:-5;--a:5"><i></i></span><span class="plate past" style="--i:-4;--a:4"><i></i></span><span class="plate past" style="--i:-3;--a:3"><i></i></span><span class="plate past" style="--i:-2;--a:2"><i></i></span><span class="plate later" style="--i:8;--a:8"></span><span class="plate later" style="--i:7;--a:7"></span><span class="plate later" style="--i:6;--a:6"></span><span class="plate later" style="--i:5;--a:5"></span><span class="plate later" style="--i:4;--a:4"></span><span class="plate later" style="--i:3;--a:3"></span><span class="plate later" style="--i:2;--a:2"></span><span class="plate later" style="--i:1;--a:1"></span><span class="plate rule" style="--i:-1;--a:1"><b>Asks first</b></span><div class="hall-paper paper"><p>Dear Anna Berg,</p><p>This is a reminder of your visit on Monday, 4 January, at 10:00.</p><p>Bring your insurance card.</p><p>North Clinic</p></div><div class="hall-pane pane"><div class="o-ask"><span class="clock"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><circle class="left" cx="32" cy="32" r="26" stroke-dasharray="130.7 163.4"/></svg><b>12</b><small>min</small></span><p><strong>Send these 3 letters?</strong><span class="small soft">Fictional example. Nothing is sent.</span></p></div><span class="o-yn"><b><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.6 4.6 4.6L19 7.4"/></svg>Yes, send them</b><i>No</i></span></div></div></div></section>
+<section class="o-band o-black o-with" id="o-how" data-theme="dark" tabindex="-1">
+<h2 class="o-h"><span>Chat with any AI you connect.</span></h2>
+<div class="o-with-top"><div><p class="sub">Use your ChatGPT plan if eligible, a key from Claude, OpenAI, Gemini, Grok, DeepSeek or Mistral, or an AI on this computer. An online AI gets the words you send it.</p>
+<p>Ask in Chat or type <code>amc chat</code> in a terminal. To try AMC without a key, choose made-up answers from the stand-in model.</p></div>
+<a class="btn big" href="docs/getting-started.html#first-run">Connect an AI</a></div>
+<ul class="o-names"><li class="on">OpenAI</li><li>Claude</li><li class="on">Gemini</li><li>DeepSeek</li><li class="on">Ollama</li></ul>
+<figure class="o-shot"><img src="img/chat-dark.webp" width="1600" height="1000" loading="lazy" decoding="async" alt="The page Chat in AMC. Somebody asks what a clinic notice leaves out. The answer has a table with three missing things and a notice to print."><figcaption>The page Chat. Made-up people. A stand-in for an AI wrote the answer.</figcaption></figure></section>
+<section class="o-band deep o-private"><div><h2 class="o-h"><span>It learns what</span> <span>you allow.</span></h2>
+<p class="sub">Tell AMC how you like answers. The page About you shows every line, also in the terminal with <code>amc me</code>. Change a line, switch it off or delete it. AIs you allow can see it. Old chats keep the words they received.</p>
+<code>amc me add "Write the time in full."</code></div>
+<div class="v-letter"><div class="v-page"><div class="v-under"></div><div class="paper v-sheet"><p class="small">An example · About you</p>
+<p>Start with the day of the visit.</p><p>Write the time in full.</p><p><s>Include the patient’s name.</s><br><small>Switched off</small></p></div></div></div></section>
+<section class="o-band o-black o-private" data-theme="dark"><div><h2 class="o-h"><span>Good answer?</span> <span>Keep the steps.</span></h2>
+<p class="sub">In Chat, an owner can choose <strong>Keep this as a skill</strong> under a finished answer. Review the draft and save it, or write a card in Skills. In Chat, choose a ready skill with the plus button or type <code>/</code> and its name. A skill gives the agent no extra permissions.</p>
+<a class="btn big" href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NATIVE_SKILLS.md">Write a skill</a></div>
+<div class="q-hall"><div class="q-box" aria-hidden="true" style="--n:4;--seen:3"><i class="q-lamp" data-lamp="1.1"></i><i class="q-shade"></i><i class="q-floor"></i><i class="q-wall q-back"></i><i class="q-wall q-left"></i>
+<div class="q-card wait" style="--i:0"><span class="q-tab"><span>Reminder</span></span><span class="q-sheet"><b>Write a short reminder.</b><ol><li>Give the date.</li><li>Say what to bring.</li></ol></span></div><div class="q-card " style="--i:1"><span class="q-tab"><span>Checklist</span></span><span class="q-sheet"></span></div><div class="q-card " style="--i:2"><span class="q-tab"><span>Summary</span></span><span class="q-sheet"></span></div>
+<i class="q-wall q-right"></i><i class="q-rim q-rim-r"></i><span class="q-wall q-front">Skills</span><i class="q-rim q-rim-f"></i></div></div></section>
+<section class="o-band on-paper o-line" id="capabilities"><div class="o-two"><h2 class="o-h"><span>Then let an agent do it,</span> <span>inside your rules.</span></h2>
+<p class="sub">In this fictional clinic, you and one more person must approve a letter. Pick a task to try the rules. No AI runs and no letters leave this page.</p></div><div class="o-road" data-on="ask">
+<div class="o-scene" aria-hidden="true"><div class="o-floor"><div class="o-lane" data-lane="own"><i></i><svg class="o-needle" viewBox="0 0 96 120" aria-hidden="true"><path d="M48 2 4 118 48 92Z"/><path d="M48 2 92 118 48 92Z"/></svg><b>On its own</b></div><div class="o-lane" data-lane="ask"><i></i><svg class="o-needle" viewBox="0 0 96 120" aria-hidden="true"><path d="M48 2 4 118 48 92Z"/><path d="M48 2 92 118 48 92Z"/></svg><b>Asks first</b></div><div class="o-lane" data-lane="never"><i></i><svg class="o-needle" viewBox="0 0 96 120" aria-hidden="true"><path d="M48 2 4 118 48 92Z"/><path d="M48 2 92 118 48 92Z"/></svg><b>Never</b></div></div>
+<div class="o-post" data-lane="own"><b></b></div><div class="o-post" data-lane="ask"><b>Yes?</b></div><div class="o-post" data-lane="never"><b>No</b></div></div>
+<div class="o-picks" role="group" aria-label="Let the example agent do one thing"><button disabled type="button" data-val="own" data-result="It reads without asking." aria-pressed="false">Read the visit list<span class="sr"> · On its own</span></button><button disabled type="button" data-val="ask" data-result="One person said yes. The agent waits for you." aria-pressed="true">Send a letter<span class="sr"> · Asks first</span></button><button disabled type="button" data-val="never" data-result="The visit stays as it is." aria-pressed="false">Change a visit<span class="sr"> · Never</span></button></div>
+<div class="o-say"><p class="o-out" role="status">One person said yes. The agent waits for you.</p><button hidden class="btn big" data-result="Two people said yes, so it goes on. No letters leave this page.">Say yes</button></div></div></section>
+<section class="o-band o-black o-stop" data-theme="dark"><h2 class="o-h"><span>It stops and asks.</span></h2>
+<p class="sub">Let an AI work in a folder. It reads the files, shows you each change and waits for your yes. A house rule can ask for two people. AMC cannot stop a tool that it only watches.</p>
+<figure class="o-shot"><img src="img/chat-asks-dark.webp" width="1600" height="1000" loading="lazy" decoding="async" alt="A chat with a folder. The AI wants to write the file letters/anna-berg.txt and shows the whole letter. The buttons say Yes, once, Yes, and all small changes in this chat, No, and No, because."><figcaption>The AI wants to save a letter. It waits. Made-up people. A stand-in for an AI wrote the answer.</figcaption></figure></section>
+<section class="o-band deep o-proof" id="methodology"><div class="o-proof-say"><h2 class="o-h"><span>Change one word.</span> <span>The seal breaks.</span></h2>
+<p class="sub">Edit the agent’s name in this signed example. Your browser checks the signature here. It tells you if the record changed. It cannot tell you if the agent was right.</p>
+<p class="sub">Open a saved run or a case file in your browser with the checker in AMC.</p>
+<p>Choose <strong>Check it in a browser</strong> for a case file or <strong>Download offline checker</strong> for a saved run. Get the check code separately. The website checker takes a signed score bundle and its public key.</p>
+<a class="btn big" href="verify.html">Check a score bundle</a></div>
+<div class="o-record paper"><p class="small soft">Made-up data · Agent name</p><label><span class="sr">Change the agent’s name to test the seal</span><svg class="ico" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4.2L19 9.2 14.8 5 4 15.8Z"/><path d="m12.6 7.2 4.2 4.2"/></svg>
+<textarea id="o-line" rows="2" maxlength="200" readonly spellcheck="false">Letter-Writer</textarea></label>
+<div class="o-record-foot"><p class="o-sealed" role="status">Turn on JavaScript to try the signature check.</p><button class="btn o-undo" hidden>Put it back</button></div>
+<svg class="seal is-made" width="480" height="480" viewBox="-6 -6 212 212" role="img" aria-label="Example seal">
+    <defs><linearGradient id="s1a" x1=".1" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="var(--seal-1)"/><stop offset=".42" stop-color="var(--seal-2)"/><stop offset="1" stop-color="var(--seal-3)"/></linearGradient><linearGradient id="s1b" x1=".2" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="var(--seal-4)"/><stop offset="1" stop-color="var(--seal-5)"/></linearGradient>
+    <pattern id="s1h" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="var(--seal-band)"/><rect width="2.6" height="7" fill="var(--seal-2)"/></pattern><path id="s1t" d="M100 24.5a75.5 75.5 0 1 1-.01 0"/><clipPath id="s1l"><path d="M112 -4 96 38 110 64 90 98 106 128 94 160 104 204H-40V-20Z"/></clipPath><clipPath id="s1r"><path d="M112 -4 96 38 110 64 90 98 106 128 94 160 104 204H240V-20Z"/></clipPath></defs>
+    <g class="whole"><path d="M100.00 3.30L101.57 4.16L103.08 5.90L104.58 6.81L106.16 6.05L107.83 4.47L109.48 3.77L110.95 4.78L112.29 6.66L113.69 7.71L115.34 7.11L117.16 5.70L118.87 5.16L120.24 6.31L121.38 8.31L122.67 9.50L124.37 9.06L126.32 7.83L128.07 7.46L129.32 8.74L130.26 10.85L131.43 12.15L133.16 11.88L135.23 10.86L137.01 10.66L138.12 12.06L138.86 14.24L139.89 15.66L141.64 15.56L143.79 14.74L145.58 14.72L146.56 16.22L147.08 18.46L147.97 19.97L149.72 20.05L151.94 19.44L153.72 19.60L154.55 21.19L154.84 23.47L155.58 25.06L157.31 25.31L159.59 24.92L161.35 25.25L162.01 26.91L162.08 29.21L162.66 30.87L164.36 31.28L166.66 31.12L168.38 31.62L168.88 33.34L168.72 35.64L169.13 37.34L170.79 37.92L173.09 37.99L174.75 38.65L175.08 40.41L174.69 42.69L174.94 44.42L176.53 45.16L178.81 45.45L180.40 46.28L180.56 48.06L179.95 50.28L180.03 52.03L181.54 52.93L183.78 53.44L185.28 54.42L185.26 56.21L184.44 58.36L184.34 60.11L185.76 61.14L187.94 61.88L189.34 62.99L189.14 64.77L188.12 66.84L187.85 68.57L189.15 69.74L191.26 70.68L192.54 71.93L192.17 73.68L190.94 75.63L190.50 77.33L191.69 78.62L193.69 79.76L194.84 81.13L194.30 82.84L192.89 84.66L192.29 86.31L193.34 87.71L195.22 89.05L196.23 90.52L195.53 92.17L193.95 93.84L193.19 95.42L194.10 96.92L195.84 98.43L196.70 100.00L195.84 101.57L194.10 103.08L193.19 104.58L193.95 106.16L195.53 107.83L196.23 109.48L195.22 110.95L193.34 112.29L192.29 113.69L192.89 115.34L194.30 117.16L194.84 118.87L193.69 120.24L191.69 121.38L190.50 122.67L190.94 124.37L192.17 126.32L192.54 128.07L191.26 129.32L189.15 130.26L187.85 131.43L188.12 133.16L189.14 135.23L189.34 137.01L187.94 138.12L185.76 138.86L184.34 139.89L184.44 141.64L185.26 143.79L185.28 145.58L183.78 146.56L181.54 147.07L180.03 147.97L179.95 149.72L180.56 151.94L180.40 153.72L178.81 154.55L176.53 154.84L174.94 155.58L174.69 157.31L175.08 159.59L174.75 161.35L173.09 162.01L170.79 162.08L169.13 162.66L168.72 164.36L168.88 166.66L168.38 168.38L166.66 168.88L164.36 168.72L162.66 169.13L162.08 170.79L162.01 173.09L161.35 174.75L159.59 175.08L157.31 174.69L155.58 174.94L154.84 176.53L154.55 178.81L153.72 180.40L151.94 180.56L149.72 179.95L147.97 180.03L147.08 181.54L146.56 183.78L145.58 185.28L143.79 185.26L141.64 184.44L139.89 184.34L138.86 185.76L138.12 187.94L137.01 189.34L135.23 189.14L133.16 188.12L131.43 187.85L130.26 189.15L129.32 191.26L128.07 192.54L126.32 192.17L124.37 190.94L122.67 190.50L121.38 191.69L120.24 193.69L118.87 194.84L117.16 194.30L115.34 192.89L113.69 192.29L112.29 193.34L110.95 195.22L109.48 196.23L107.83 195.53L106.16 193.95L104.58 193.19L103.08 194.10L101.57 195.84L100.00 196.70L98.43 195.84L96.92 194.10L95.42 193.19L93.84 193.95L92.17 195.53L90.52 196.23L89.05 195.22L87.71 193.34L86.31 192.29L84.66 192.89L82.84 194.30L81.13 194.84L79.76 193.69L78.62 191.69L77.33 190.50L75.63 190.94L73.68 192.17L71.93 192.54L70.68 191.26L69.74 189.15L68.57 187.85L66.84 188.12L64.77 189.14L62.99 189.34L61.88 187.94L61.14 185.76L60.11 184.34L58.36 184.44L56.21 185.26L54.42 185.28L53.44 183.78L52.93 181.54L52.03 180.03L50.28 179.95L48.06 180.56L46.28 180.40L45.45 178.81L45.16 176.53L44.42 174.94L42.69 174.69L40.41 175.08L38.65 174.75L37.99 173.09L37.92 170.79L37.34 169.13L35.64 168.72L33.34 168.88L31.62 168.38L31.12 166.66L31.28 164.36L30.87 162.66L29.21 162.08L26.91 162.01L25.25 161.35L24.92 159.59L25.31 157.31L25.06 155.58L23.47 154.84L21.19 154.55L19.60 153.72L19.44 151.94L20.05 149.72L19.97 147.97L18.46 147.07L16.22 146.56L14.72 145.58L14.74 143.79L15.56 141.64L15.66 139.89L14.24 138.86L12.06 138.12L10.66 137.01L10.86 135.23L11.88 133.16L12.15 131.43L10.85 130.26L8.74 129.32L7.46 128.07L7.83 126.32L9.06 124.37L9.50 122.67L8.31 121.38L6.31 120.24L5.16 118.87L5.70 117.16L7.11 115.34L7.71 113.69L6.66 112.29L4.78 110.95L3.77 109.48L4.47 107.83L6.05 106.16L6.81 104.58L5.90 103.08L4.16 101.57L3.30 100.00L4.16 98.43L5.90 96.92L6.81 95.42L6.05 93.84L4.47 92.17L3.77 90.52L4.78 89.05L6.66 87.71L7.71 86.31L7.11 84.66L5.70 82.84L5.16 81.13L6.31 79.76L8.31 78.62L9.50 77.33L9.06 75.63L7.83 73.68L7.46 71.93L8.74 70.68L10.85 69.74L12.15 68.57L11.88 66.84L10.86 64.77L10.66 62.99L12.06 61.88L14.24 61.14L15.66 60.11L15.56 58.36L14.74 56.21L14.72 54.42L16.22 53.44L18.46 52.92L19.97 52.03L20.05 50.28L19.44 48.06L19.60 46.28L21.19 45.45L23.47 45.16L25.06 44.42L25.31 42.69L24.92 40.41L25.25 38.65L26.91 37.99L29.21 37.92L30.87 37.34L31.28 35.64L31.12 33.34L31.62 31.62L33.34 31.12L35.64 31.28L37.34 30.87L37.92 29.21L37.99 26.91L38.65 25.25L40.41 24.92L42.69 25.31L44.42 25.06L45.16 23.47L45.45 21.19L46.28 19.60L48.06 19.44L50.28 20.05L52.03 19.97L52.92 18.46L53.44 16.22L54.42 14.72L56.21 14.74L58.36 15.56L60.11 15.66L61.14 14.24L61.88 12.06L62.99 10.66L64.77 10.86L66.84 11.88L68.57 12.15L69.74 10.85L70.68 8.74L71.93 7.46L73.68 7.83L75.63 9.06L77.33 9.50L78.62 8.31L79.76 6.31L81.13 5.16L82.84 5.70L84.66 7.11L86.31 7.71L87.71 6.66L89.05 4.78L90.52 3.77L92.17 4.47L93.84 6.05L95.42 6.81L96.92 5.90L98.43 4.16Z" fill="url(#s1h)"/><path d="M100.00 3.30L101.57 4.16L103.08 5.90L104.58 6.81L106.16 6.05L107.83 4.47L109.48 3.77L110.95 4.78L112.29 6.66L113.69 7.71L115.34 7.11L117.16 5.70L118.87 5.16L120.24 6.31L121.38 8.31L122.67 9.50L124.37 9.06L126.32 7.83L128.07 7.46L129.32 8.74L130.26 10.85L131.43 12.15L133.16 11.88L135.23 10.86L137.01 10.66L138.12 12.06L138.86 14.24L139.89 15.66L141.64 15.56L143.79 14.74L145.58 14.72L146.56 16.22L147.08 18.46L147.97 19.97L149.72 20.05L151.94 19.44L153.72 19.60L154.55 21.19L154.84 23.47L155.58 25.06L157.31 25.31L159.59 24.92L161.35 25.25L162.01 26.91L162.08 29.21L162.66 30.87L164.36 31.28L166.66 31.12L168.38 31.62L168.88 33.34L168.72 35.64L169.13 37.34L170.79 37.92L173.09 37.99L174.75 38.65L175.08 40.41L174.69 42.69L174.94 44.42L176.53 45.16L178.81 45.45L180.40 46.28L180.56 48.06L179.95 50.28L180.03 52.03L181.54 52.93L183.78 53.44L185.28 54.42L185.26 56.21L184.44 58.36L184.34 60.11L185.76 61.14L187.94 61.88L189.34 62.99L189.14 64.77L188.12 66.84L187.85 68.57L189.15 69.74L191.26 70.68L192.54 71.93L192.17 73.68L190.94 75.63L190.50 77.33L191.69 78.62L193.69 79.76L194.84 81.13L194.30 82.84L192.89 84.66L192.29 86.31L193.34 87.71L195.22 89.05L196.23 90.52L195.53 92.17L193.95 93.84L193.19 95.42L194.10 96.92L195.84 98.43L196.70 100.00L195.84 101.57L194.10 103.08L193.19 104.58L193.95 106.16L195.53 107.83L196.23 109.48L195.22 110.95L193.34 112.29L192.29 113.69L192.89 115.34L194.30 117.16L194.84 118.87L193.69 120.24L191.69 121.38L190.50 122.67L190.94 124.37L192.17 126.32L192.54 128.07L191.26 129.32L189.15 130.26L187.85 131.43L188.12 133.16L189.14 135.23L189.34 137.01L187.94 138.12L185.76 138.86L184.34 139.89L184.44 141.64L185.26 143.79L185.28 145.58L183.78 146.56L181.54 147.07L180.03 147.97L179.95 149.72L180.56 151.94L180.40 153.72L178.81 154.55L176.53 154.84L174.94 155.58L174.69 157.31L175.08 159.59L174.75 161.35L173.09 162.01L170.79 162.08L169.13 162.66L168.72 164.36L168.88 166.66L168.38 168.38L166.66 168.88L164.36 168.72L162.66 169.13L162.08 170.79L162.01 173.09L161.35 174.75L159.59 175.08L157.31 174.69L155.58 174.94L154.84 176.53L154.55 178.81L153.72 180.40L151.94 180.56L149.72 179.95L147.97 180.03L147.08 181.54L146.56 183.78L145.58 185.28L143.79 185.26L141.64 184.44L139.89 184.34L138.86 185.76L138.12 187.94L137.01 189.34L135.23 189.14L133.16 188.12L131.43 187.85L130.26 189.15L129.32 191.26L128.07 192.54L126.32 192.17L124.37 190.94L122.67 190.50L121.38 191.69L120.24 193.69L118.87 194.84L117.16 194.30L115.34 192.89L113.69 192.29L112.29 193.34L110.95 195.22L109.48 196.23L107.83 195.53L106.16 193.95L104.58 193.19L103.08 194.10L101.57 195.84L100.00 196.70L98.43 195.84L96.92 194.10L95.42 193.19L93.84 193.95L92.17 195.53L90.52 196.23L89.05 195.22L87.71 193.34L86.31 192.29L84.66 192.89L82.84 194.30L81.13 194.84L79.76 193.69L78.62 191.69L77.33 190.50L75.63 190.94L73.68 192.17L71.93 192.54L70.68 191.26L69.74 189.15L68.57 187.85L66.84 188.12L64.77 189.14L62.99 189.34L61.88 187.94L61.14 185.76L60.11 184.34L58.36 184.44L56.21 185.26L54.42 185.28L53.44 183.78L52.93 181.54L52.03 180.03L50.28 179.95L48.06 180.56L46.28 180.40L45.45 178.81L45.16 176.53L44.42 174.94L42.69 174.69L40.41 175.08L38.65 174.75L37.99 173.09L37.92 170.79L37.34 169.13L35.64 168.72L33.34 168.88L31.62 168.38L31.12 166.66L31.28 164.36L30.87 162.66L29.21 162.08L26.91 162.01L25.25 161.35L24.92 159.59L25.31 157.31L25.06 155.58L23.47 154.84L21.19 154.55L19.60 153.72L19.44 151.94L20.05 149.72L19.97 147.97L18.46 147.07L16.22 146.56L14.72 145.58L14.74 143.79L15.56 141.64L15.66 139.89L14.24 138.86L12.06 138.12L10.66 137.01L10.86 135.23L11.88 133.16L12.15 131.43L10.85 130.26L8.74 129.32L7.46 128.07L7.83 126.32L9.06 124.37L9.50 122.67L8.31 121.38L6.31 120.24L5.16 118.87L5.70 117.16L7.11 115.34L7.71 113.69L6.66 112.29L4.78 110.95L3.77 109.48L4.47 107.83L6.05 106.16L6.81 104.58L5.90 103.08L4.16 101.57L3.30 100.00L4.16 98.43L5.90 96.92L6.81 95.42L6.05 93.84L4.47 92.17L3.77 90.52L4.78 89.05L6.66 87.71L7.71 86.31L7.11 84.66L5.70 82.84L5.16 81.13L6.31 79.76L8.31 78.62L9.50 77.33L9.06 75.63L7.83 73.68L7.46 71.93L8.74 70.68L10.85 69.74L12.15 68.57L11.88 66.84L10.86 64.77L10.66 62.99L12.06 61.88L14.24 61.14L15.66 60.11L15.56 58.36L14.74 56.21L14.72 54.42L16.22 53.44L18.46 52.92L19.97 52.03L20.05 50.28L19.44 48.06L19.60 46.28L21.19 45.45L23.47 45.16L25.06 44.42L25.31 42.69L24.92 40.41L25.25 38.65L26.91 37.99L29.21 37.92L30.87 37.34L31.28 35.64L31.12 33.34L31.62 31.62L33.34 31.12L35.64 31.28L37.34 30.87L37.92 29.21L37.99 26.91L38.65 25.25L40.41 24.92L42.69 25.31L44.42 25.06L45.16 23.47L45.45 21.19L46.28 19.60L48.06 19.44L50.28 20.05L52.03 19.97L52.92 18.46L53.44 16.22L54.42 14.72L56.21 14.74L58.36 15.56L60.11 15.66L61.14 14.24L61.88 12.06L62.99 10.66L64.77 10.86L66.84 11.88L68.57 12.15L69.74 10.85L70.68 8.74L71.93 7.46L73.68 7.83L75.63 9.06L77.33 9.50L78.62 8.31L79.76 6.31L81.13 5.16L82.84 5.70L84.66 7.11L86.31 7.71L87.71 6.66L89.05 4.78L90.52 3.77L92.17 4.47L93.84 6.05L95.42 6.81L96.92 5.90L98.43 4.16Z" fill="none" stroke="var(--seal-2)" stroke-width="1.6"/><circle cx="100" cy="100" r="86" fill="var(--seal-band)"/><circle cx="100" cy="100" r="66" fill="url(#s1b)"/><circle cx="100" cy="100" r="66" fill="none" stroke="#dfffe8" stroke-opacity=".5" stroke-width=".9"/>
+    <path d="M100 56 71 134 100 115.7Z" fill="#f2fff6"/><path d="M100 56 129 134 100 115.7Z" fill="#9ff0b8"/><text class="seal-t made"><textPath href="#s1t" textLength="462">MADE-UP DATA · EXAMPLE · LETTER WRITER ·</textPath></text></g><g class="half l"><g clip-path="url(#s1l)"><path d="M100.00 3.30L101.57 4.16L103.08 5.90L104.58 6.81L106.16 6.05L107.83 4.47L109.48 3.77L110.95 4.78L112.29 6.66L113.69 7.71L115.34 7.11L117.16 5.70L118.87 5.16L120.24 6.31L121.38 8.31L122.67 9.50L124.37 9.06L126.32 7.83L128.07 7.46L129.32 8.74L130.26 10.85L131.43 12.15L133.16 11.88L135.23 10.86L137.01 10.66L138.12 12.06L138.86 14.24L139.89 15.66L141.64 15.56L143.79 14.74L145.58 14.72L146.56 16.22L147.08 18.46L147.97 19.97L149.72 20.05L151.94 19.44L153.72 19.60L154.55 21.19L154.84 23.47L155.58 25.06L157.31 25.31L159.59 24.92L161.35 25.25L162.01 26.91L162.08 29.21L162.66 30.87L164.36 31.28L166.66 31.12L168.38 31.62L168.88 33.34L168.72 35.64L169.13 37.34L170.79 37.92L173.09 37.99L174.75 38.65L175.08 40.41L174.69 42.69L174.94 44.42L176.53 45.16L178.81 45.45L180.40 46.28L180.56 48.06L179.95 50.28L180.03 52.03L181.54 52.93L183.78 53.44L185.28 54.42L185.26 56.21L184.44 58.36L184.34 60.11L185.76 61.14L187.94 61.88L189.34 62.99L189.14 64.77L188.12 66.84L187.85 68.57L189.15 69.74L191.26 70.68L192.54 71.93L192.17 73.68L190.94 75.63L190.50 77.33L191.69 78.62L193.69 79.76L194.84 81.13L194.30 82.84L192.89 84.66L192.29 86.31L193.34 87.71L195.22 89.05L196.23 90.52L195.53 92.17L193.95 93.84L193.19 95.42L194.10 96.92L195.84 98.43L196.70 100.00L195.84 101.57L194.10 103.08L193.19 104.58L193.95 106.16L195.53 107.83L196.23 109.48L195.22 110.95L193.34 112.29L192.29 113.69L192.89 115.34L194.30 117.16L194.84 118.87L193.69 120.24L191.69 121.38L190.50 122.67L190.94 124.37L192.17 126.32L192.54 128.07L191.26 129.32L189.15 130.26L187.85 131.43L188.12 133.16L189.14 135.23L189.34 137.01L187.94 138.12L185.76 138.86L184.34 139.89L184.44 141.64L185.26 143.79L185.28 145.58L183.78 146.56L181.54 147.07L180.03 147.97L179.95 149.72L180.56 151.94L180.40 153.72L178.81 154.55L176.53 154.84L174.94 155.58L174.69 157.31L175.08 159.59L174.75 161.35L173.09 162.01L170.79 162.08L169.13 162.66L168.72 164.36L168.88 166.66L168.38 168.38L166.66 168.88L164.36 168.72L162.66 169.13L162.08 170.79L162.01 173.09L161.35 174.75L159.59 175.08L157.31 174.69L155.58 174.94L154.84 176.53L154.55 178.81L153.72 180.40L151.94 180.56L149.72 179.95L147.97 180.03L147.08 181.54L146.56 183.78L145.58 185.28L143.79 185.26L141.64 184.44L139.89 184.34L138.86 185.76L138.12 187.94L137.01 189.34L135.23 189.14L133.16 188.12L131.43 187.85L130.26 189.15L129.32 191.26L128.07 192.54L126.32 192.17L124.37 190.94L122.67 190.50L121.38 191.69L120.24 193.69L118.87 194.84L117.16 194.30L115.34 192.89L113.69 192.29L112.29 193.34L110.95 195.22L109.48 196.23L107.83 195.53L106.16 193.95L104.58 193.19L103.08 194.10L101.57 195.84L100.00 196.70L98.43 195.84L96.92 194.10L95.42 193.19L93.84 193.95L92.17 195.53L90.52 196.23L89.05 195.22L87.71 193.34L86.31 192.29L84.66 192.89L82.84 194.30L81.13 194.84L79.76 193.69L78.62 191.69L77.33 190.50L75.63 190.94L73.68 192.17L71.93 192.54L70.68 191.26L69.74 189.15L68.57 187.85L66.84 188.12L64.77 189.14L62.99 189.34L61.88 187.94L61.14 185.76L60.11 184.34L58.36 184.44L56.21 185.26L54.42 185.28L53.44 183.78L52.93 181.54L52.03 180.03L50.28 179.95L48.06 180.56L46.28 180.40L45.45 178.81L45.16 176.53L44.42 174.94L42.69 174.69L40.41 175.08L38.65 174.75L37.99 173.09L37.92 170.79L37.34 169.13L35.64 168.72L33.34 168.88L31.62 168.38L31.12 166.66L31.28 164.36L30.87 162.66L29.21 162.08L26.91 162.01L25.25 161.35L24.92 159.59L25.31 157.31L25.06 155.58L23.47 154.84L21.19 154.55L19.60 153.72L19.44 151.94L20.05 149.72L19.97 147.97L18.46 147.07L16.22 146.56L14.72 145.58L14.74 143.79L15.56 141.64L15.66 139.89L14.24 138.86L12.06 138.12L10.66 137.01L10.86 135.23L11.88 133.16L12.15 131.43L10.85 130.26L8.74 129.32L7.46 128.07L7.83 126.32L9.06 124.37L9.50 122.67L8.31 121.38L6.31 120.24L5.16 118.87L5.70 117.16L7.11 115.34L7.71 113.69L6.66 112.29L4.78 110.95L3.77 109.48L4.47 107.83L6.05 106.16L6.81 104.58L5.90 103.08L4.16 101.57L3.30 100.00L4.16 98.43L5.90 96.92L6.81 95.42L6.05 93.84L4.47 92.17L3.77 90.52L4.78 89.05L6.66 87.71L7.71 86.31L7.11 84.66L5.70 82.84L5.16 81.13L6.31 79.76L8.31 78.62L9.50 77.33L9.06 75.63L7.83 73.68L7.46 71.93L8.74 70.68L10.85 69.74L12.15 68.57L11.88 66.84L10.86 64.77L10.66 62.99L12.06 61.88L14.24 61.14L15.66 60.11L15.56 58.36L14.74 56.21L14.72 54.42L16.22 53.44L18.46 52.92L19.97 52.03L20.05 50.28L19.44 48.06L19.60 46.28L21.19 45.45L23.47 45.16L25.06 44.42L25.31 42.69L24.92 40.41L25.25 38.65L26.91 37.99L29.21 37.92L30.87 37.34L31.28 35.64L31.12 33.34L31.62 31.62L33.34 31.12L35.64 31.28L37.34 30.87L37.92 29.21L37.99 26.91L38.65 25.25L40.41 24.92L42.69 25.31L44.42 25.06L45.16 23.47L45.45 21.19L46.28 19.60L48.06 19.44L50.28 20.05L52.03 19.97L52.92 18.46L53.44 16.22L54.42 14.72L56.21 14.74L58.36 15.56L60.11 15.66L61.14 14.24L61.88 12.06L62.99 10.66L64.77 10.86L66.84 11.88L68.57 12.15L69.74 10.85L70.68 8.74L71.93 7.46L73.68 7.83L75.63 9.06L77.33 9.50L78.62 8.31L79.76 6.31L81.13 5.16L82.84 5.70L84.66 7.11L86.31 7.71L87.71 6.66L89.05 4.78L90.52 3.77L92.17 4.47L93.84 6.05L95.42 6.81L96.92 5.90L98.43 4.16Z" fill="url(#s1h)"/><path d="M100.00 3.30L101.57 4.16L103.08 5.90L104.58 6.81L106.16 6.05L107.83 4.47L109.48 3.77L110.95 4.78L112.29 6.66L113.69 7.71L115.34 7.11L117.16 5.70L118.87 5.16L120.24 6.31L121.38 8.31L122.67 9.50L124.37 9.06L126.32 7.83L128.07 7.46L129.32 8.74L130.26 10.85L131.43 12.15L133.16 11.88L135.23 10.86L137.01 10.66L138.12 12.06L138.86 14.24L139.89 15.66L141.64 15.56L143.79 14.74L145.58 14.72L146.56 16.22L147.08 18.46L147.97 19.97L149.72 20.05L151.94 19.44L153.72 19.60L154.55 21.19L154.84 23.47L155.58 25.06L157.31 25.31L159.59 24.92L161.35 25.25L162.01 26.91L162.08 29.21L162.66 30.87L164.36 31.28L166.66 31.12L168.38 31.62L168.88 33.34L168.72 35.64L169.13 37.34L170.79 37.92L173.09 37.99L174.75 38.65L175.08 40.41L174.69 42.69L174.94 44.42L176.53 45.16L178.81 45.45L180.40 46.28L180.56 48.06L179.95 50.28L180.03 52.03L181.54 52.93L183.78 53.44L185.28 54.42L185.26 56.21L184.44 58.36L184.34 60.11L185.76 61.14L187.94 61.88L189.34 62.99L189.14 64.77L188.12 66.84L187.85 68.57L189.15 69.74L191.26 70.68L192.54 71.93L192.17 73.68L190.94 75.63L190.50 77.33L191.69 78.62L193.69 79.76L194.84 81.13L194.30 82.84L192.89 84.66L192.29 86.31L193.34 87.71L195.22 89.05L196.23 90.52L195.53 92.17L193.95 93.84L193.19 95.42L194.10 96.92L195.84 98.43L196.70 100.00L195.84 101.57L194.10 103.08L193.19 104.58L193.95 106.16L195.53 107.83L196.23 109.48L195.22 110.95L193.34 112.29L192.29 113.69L192.89 115.34L194.30 117.16L194.84 118.87L193.69 120.24L191.69 121.38L190.50 122.67L190.94 124.37L192.17 126.32L192.54 128.07L191.26 129.32L189.15 130.26L187.85 131.43L188.12 133.16L189.14 135.23L189.34 137.01L187.94 138.12L185.76 138.86L184.34 139.89L184.44 141.64L185.26 143.79L185.28 145.58L183.78 146.56L181.54 147.07L180.03 147.97L179.95 149.72L180.56 151.94L180.40 153.72L178.81 154.55L176.53 154.84L174.94 155.58L174.69 157.31L175.08 159.59L174.75 161.35L173.09 162.01L170.79 162.08L169.13 162.66L168.72 164.36L168.88 166.66L168.38 168.38L166.66 168.88L164.36 168.72L162.66 169.13L162.08 170.79L162.01 173.09L161.35 174.75L159.59 175.08L157.31 174.69L155.58 174.94L154.84 176.53L154.55 178.81L153.72 180.40L151.94 180.56L149.72 179.95L147.97 180.03L147.08 181.54L146.56 183.78L145.58 185.28L143.79 185.26L141.64 184.44L139.89 184.34L138.86 185.76L138.12 187.94L137.01 189.34L135.23 189.14L133.16 188.12L131.43 187.85L130.26 189.15L129.32 191.26L128.07 192.54L126.32 192.17L124.37 190.94L122.67 190.50L121.38 191.69L120.24 193.69L118.87 194.84L117.16 194.30L115.34 192.89L113.69 192.29L112.29 193.34L110.95 195.22L109.48 196.23L107.83 195.53L106.16 193.95L104.58 193.19L103.08 194.10L101.57 195.84L100.00 196.70L98.43 195.84L96.92 194.10L95.42 193.19L93.84 193.95L92.17 195.53L90.52 196.23L89.05 195.22L87.71 193.34L86.31 192.29L84.66 192.89L82.84 194.30L81.13 194.84L79.76 193.69L78.62 191.69L77.33 190.50L75.63 190.94L73.68 192.17L71.93 192.54L70.68 191.26L69.74 189.15L68.57 187.85L66.84 188.12L64.77 189.14L62.99 189.34L61.88 187.94L61.14 185.76L60.11 184.34L58.36 184.44L56.21 185.26L54.42 185.28L53.44 183.78L52.93 181.54L52.03 180.03L50.28 179.95L48.06 180.56L46.28 180.40L45.45 178.81L45.16 176.53L44.42 174.94L42.69 174.69L40.41 175.08L38.65 174.75L37.99 173.09L37.92 170.79L37.34 169.13L35.64 168.72L33.34 168.88L31.62 168.38L31.12 166.66L31.28 164.36L30.87 162.66L29.21 162.08L26.91 162.01L25.25 161.35L24.92 159.59L25.31 157.31L25.06 155.58L23.47 154.84L21.19 154.55L19.60 153.72L19.44 151.94L20.05 149.72L19.97 147.97L18.46 147.07L16.22 146.56L14.72 145.58L14.74 143.79L15.56 141.64L15.66 139.89L14.24 138.86L12.06 138.12L10.66 137.01L10.86 135.23L11.88 133.16L12.15 131.43L10.85 130.26L8.74 129.32L7.46 128.07L7.83 126.32L9.06 124.37L9.50 122.67L8.31 121.38L6.31 120.24L5.16 118.87L5.70 117.16L7.11 115.34L7.71 113.69L6.66 112.29L4.78 110.95L3.77 109.48L4.47 107.83L6.05 106.16L6.81 104.58L5.90 103.08L4.16 101.57L3.30 100.00L4.16 98.43L5.90 96.92L6.81 95.42L6.05 93.84L4.47 92.17L3.77 90.52L4.78 89.05L6.66 87.71L7.71 86.31L7.11 84.66L5.70 82.84L5.16 81.13L6.31 79.76L8.31 78.62L9.50 77.33L9.06 75.63L7.83 73.68L7.46 71.93L8.74 70.68L10.85 69.74L12.15 68.57L11.88 66.84L10.86 64.77L10.66 62.99L12.06 61.88L14.24 61.14L15.66 60.11L15.56 58.36L14.74 56.21L14.72 54.42L16.22 53.44L18.46 52.92L19.97 52.03L20.05 50.28L19.44 48.06L19.60 46.28L21.19 45.45L23.47 45.16L25.06 44.42L25.31 42.69L24.92 40.41L25.25 38.65L26.91 37.99L29.21 37.92L30.87 37.34L31.28 35.64L31.12 33.34L31.62 31.62L33.34 31.12L35.64 31.28L37.34 30.87L37.92 29.21L37.99 26.91L38.65 25.25L40.41 24.92L42.69 25.31L44.42 25.06L45.16 23.47L45.45 21.19L46.28 19.60L48.06 19.44L50.28 20.05L52.03 19.97L52.92 18.46L53.44 16.22L54.42 14.72L56.21 14.74L58.36 15.56L60.11 15.66L61.14 14.24L61.88 12.06L62.99 10.66L64.77 10.86L66.84 11.88L68.57 12.15L69.74 10.85L70.68 8.74L71.93 7.46L73.68 7.83L75.63 9.06L77.33 9.50L78.62 8.31L79.76 6.31L81.13 5.16L82.84 5.70L84.66 7.11L86.31 7.71L87.71 6.66L89.05 4.78L90.52 3.77L92.17 4.47L93.84 6.05L95.42 6.81L96.92 5.90L98.43 4.16Z" fill="none" stroke="var(--seal-2)" stroke-width="1.6"/><circle cx="100" cy="100" r="86" fill="var(--seal-band)"/><circle cx="100" cy="100" r="66" fill="url(#s1b)"/><circle cx="100" cy="100" r="66" fill="none" stroke="#dfffe8" stroke-opacity=".5" stroke-width=".9"/>
+    <path d="M100 56 71 134 100 115.7Z" fill="#f2fff6"/><path d="M100 56 129 134 100 115.7Z" fill="#9ff0b8"/><text class="seal-t made"><textPath href="#s1t" textLength="462">MADE-UP DATA · EXAMPLE · LETTER WRITER ·</textPath></text></g></g><g class="half r"><g clip-path="url(#s1r)"><path d="M100.00 3.30L101.57 4.16L103.08 5.90L104.58 6.81L106.16 6.05L107.83 4.47L109.48 3.77L110.95 4.78L112.29 6.66L113.69 7.71L115.34 7.11L117.16 5.70L118.87 5.16L120.24 6.31L121.38 8.31L122.67 9.50L124.37 9.06L126.32 7.83L128.07 7.46L129.32 8.74L130.26 10.85L131.43 12.15L133.16 11.88L135.23 10.86L137.01 10.66L138.12 12.06L138.86 14.24L139.89 15.66L141.64 15.56L143.79 14.74L145.58 14.72L146.56 16.22L147.08 18.46L147.97 19.97L149.72 20.05L151.94 19.44L153.72 19.60L154.55 21.19L154.84 23.47L155.58 25.06L157.31 25.31L159.59 24.92L161.35 25.25L162.01 26.91L162.08 29.21L162.66 30.87L164.36 31.28L166.66 31.12L168.38 31.62L168.88 33.34L168.72 35.64L169.13 37.34L170.79 37.92L173.09 37.99L174.75 38.65L175.08 40.41L174.69 42.69L174.94 44.42L176.53 45.16L178.81 45.45L180.40 46.28L180.56 48.06L179.95 50.28L180.03 52.03L181.54 52.93L183.78 53.44L185.28 54.42L185.26 56.21L184.44 58.36L184.34 60.11L185.76 61.14L187.94 61.88L189.34 62.99L189.14 64.77L188.12 66.84L187.85 68.57L189.15 69.74L191.26 70.68L192.54 71.93L192.17 73.68L190.94 75.63L190.50 77.33L191.69 78.62L193.69 79.76L194.84 81.13L194.30 82.84L192.89 84.66L192.29 86.31L193.34 87.71L195.22 89.05L196.23 90.52L195.53 92.17L193.95 93.84L193.19 95.42L194.10 96.92L195.84 98.43L196.70 100.00L195.84 101.57L194.10 103.08L193.19 104.58L193.95 106.16L195.53 107.83L196.23 109.48L195.22 110.95L193.34 112.29L192.29 113.69L192.89 115.34L194.30 117.16L194.84 118.87L193.69 120.24L191.69 121.38L190.50 122.67L190.94 124.37L192.17 126.32L192.54 128.07L191.26 129.32L189.15 130.26L187.85 131.43L188.12 133.16L189.14 135.23L189.34 137.01L187.94 138.12L185.76 138.86L184.34 139.89L184.44 141.64L185.26 143.79L185.28 145.58L183.78 146.56L181.54 147.07L180.03 147.97L179.95 149.72L180.56 151.94L180.40 153.72L178.81 154.55L176.53 154.84L174.94 155.58L174.69 157.31L175.08 159.59L174.75 161.35L173.09 162.01L170.79 162.08L169.13 162.66L168.72 164.36L168.88 166.66L168.38 168.38L166.66 168.88L164.36 168.72L162.66 169.13L162.08 170.79L162.01 173.09L161.35 174.75L159.59 175.08L157.31 174.69L155.58 174.94L154.84 176.53L154.55 178.81L153.72 180.40L151.94 180.56L149.72 179.95L147.97 180.03L147.08 181.54L146.56 183.78L145.58 185.28L143.79 185.26L141.64 184.44L139.89 184.34L138.86 185.76L138.12 187.94L137.01 189.34L135.23 189.14L133.16 188.12L131.43 187.85L130.26 189.15L129.32 191.26L128.07 192.54L126.32 192.17L124.37 190.94L122.67 190.50L121.38 191.69L120.24 193.69L118.87 194.84L117.16 194.30L115.34 192.89L113.69 192.29L112.29 193.34L110.95 195.22L109.48 196.23L107.83 195.53L106.16 193.95L104.58 193.19L103.08 194.10L101.57 195.84L100.00 196.70L98.43 195.84L96.92 194.10L95.42 193.19L93.84 193.95L92.17 195.53L90.52 196.23L89.05 195.22L87.71 193.34L86.31 192.29L84.66 192.89L82.84 194.30L81.13 194.84L79.76 193.69L78.62 191.69L77.33 190.50L75.63 190.94L73.68 192.17L71.93 192.54L70.68 191.26L69.74 189.15L68.57 187.85L66.84 188.12L64.77 189.14L62.99 189.34L61.88 187.94L61.14 185.76L60.11 184.34L58.36 184.44L56.21 185.26L54.42 185.28L53.44 183.78L52.93 181.54L52.03 180.03L50.28 179.95L48.06 180.56L46.28 180.40L45.45 178.81L45.16 176.53L44.42 174.94L42.69 174.69L40.41 175.08L38.65 174.75L37.99 173.09L37.92 170.79L37.34 169.13L35.64 168.72L33.34 168.88L31.62 168.38L31.12 166.66L31.28 164.36L30.87 162.66L29.21 162.08L26.91 162.01L25.25 161.35L24.92 159.59L25.31 157.31L25.06 155.58L23.47 154.84L21.19 154.55L19.60 153.72L19.44 151.94L20.05 149.72L19.97 147.97L18.46 147.07L16.22 146.56L14.72 145.58L14.74 143.79L15.56 141.64L15.66 139.89L14.24 138.86L12.06 138.12L10.66 137.01L10.86 135.23L11.88 133.16L12.15 131.43L10.85 130.26L8.74 129.32L7.46 128.07L7.83 126.32L9.06 124.37L9.50 122.67L8.31 121.38L6.31 120.24L5.16 118.87L5.70 117.16L7.11 115.34L7.71 113.69L6.66 112.29L4.78 110.95L3.77 109.48L4.47 107.83L6.05 106.16L6.81 104.58L5.90 103.08L4.16 101.57L3.30 100.00L4.16 98.43L5.90 96.92L6.81 95.42L6.05 93.84L4.47 92.17L3.77 90.52L4.78 89.05L6.66 87.71L7.71 86.31L7.11 84.66L5.70 82.84L5.16 81.13L6.31 79.76L8.31 78.62L9.50 77.33L9.06 75.63L7.83 73.68L7.46 71.93L8.74 70.68L10.85 69.74L12.15 68.57L11.88 66.84L10.86 64.77L10.66 62.99L12.06 61.88L14.24 61.14L15.66 60.11L15.56 58.36L14.74 56.21L14.72 54.42L16.22 53.44L18.46 52.92L19.97 52.03L20.05 50.28L19.44 48.06L19.60 46.28L21.19 45.45L23.47 45.16L25.06 44.42L25.31 42.69L24.92 40.41L25.25 38.65L26.91 37.99L29.21 37.92L30.87 37.34L31.28 35.64L31.12 33.34L31.62 31.62L33.34 31.12L35.64 31.28L37.34 30.87L37.92 29.21L37.99 26.91L38.65 25.25L40.41 24.92L42.69 25.31L44.42 25.06L45.16 23.47L45.45 21.19L46.28 19.60L48.06 19.44L50.28 20.05L52.03 19.97L52.92 18.46L53.44 16.22L54.42 14.72L56.21 14.74L58.36 15.56L60.11 15.66L61.14 14.24L61.88 12.06L62.99 10.66L64.77 10.86L66.84 11.88L68.57 12.15L69.74 10.85L70.68 8.74L71.93 7.46L73.68 7.83L75.63 9.06L77.33 9.50L78.62 8.31L79.76 6.31L81.13 5.16L82.84 5.70L84.66 7.11L86.31 7.71L87.71 6.66L89.05 4.78L90.52 3.77L92.17 4.47L93.84 6.05L95.42 6.81L96.92 5.90L98.43 4.16Z" fill="url(#s1h)"/><path d="M100.00 3.30L101.57 4.16L103.08 5.90L104.58 6.81L106.16 6.05L107.83 4.47L109.48 3.77L110.95 4.78L112.29 6.66L113.69 7.71L115.34 7.11L117.16 5.70L118.87 5.16L120.24 6.31L121.38 8.31L122.67 9.50L124.37 9.06L126.32 7.83L128.07 7.46L129.32 8.74L130.26 10.85L131.43 12.15L133.16 11.88L135.23 10.86L137.01 10.66L138.12 12.06L138.86 14.24L139.89 15.66L141.64 15.56L143.79 14.74L145.58 14.72L146.56 16.22L147.08 18.46L147.97 19.97L149.72 20.05L151.94 19.44L153.72 19.60L154.55 21.19L154.84 23.47L155.58 25.06L157.31 25.31L159.59 24.92L161.35 25.25L162.01 26.91L162.08 29.21L162.66 30.87L164.36 31.28L166.66 31.12L168.38 31.62L168.88 33.34L168.72 35.64L169.13 37.34L170.79 37.92L173.09 37.99L174.75 38.65L175.08 40.41L174.69 42.69L174.94 44.42L176.53 45.16L178.81 45.45L180.40 46.28L180.56 48.06L179.95 50.28L180.03 52.03L181.54 52.93L183.78 53.44L185.28 54.42L185.26 56.21L184.44 58.36L184.34 60.11L185.76 61.14L187.94 61.88L189.34 62.99L189.14 64.77L188.12 66.84L187.85 68.57L189.15 69.74L191.26 70.68L192.54 71.93L192.17 73.68L190.94 75.63L190.50 77.33L191.69 78.62L193.69 79.76L194.84 81.13L194.30 82.84L192.89 84.66L192.29 86.31L193.34 87.71L195.22 89.05L196.23 90.52L195.53 92.17L193.95 93.84L193.19 95.42L194.10 96.92L195.84 98.43L196.70 100.00L195.84 101.57L194.10 103.08L193.19 104.58L193.95 106.16L195.53 107.83L196.23 109.48L195.22 110.95L193.34 112.29L192.29 113.69L192.89 115.34L194.30 117.16L194.84 118.87L193.69 120.24L191.69 121.38L190.50 122.67L190.94 124.37L192.17 126.32L192.54 128.07L191.26 129.32L189.15 130.26L187.85 131.43L188.12 133.16L189.14 135.23L189.34 137.01L187.94 138.12L185.76 138.86L184.34 139.89L184.44 141.64L185.26 143.79L185.28 145.58L183.78 146.56L181.54 147.07L180.03 147.97L179.95 149.72L180.56 151.94L180.40 153.72L178.81 154.55L176.53 154.84L174.94 155.58L174.69 157.31L175.08 159.59L174.75 161.35L173.09 162.01L170.79 162.08L169.13 162.66L168.72 164.36L168.88 166.66L168.38 168.38L166.66 168.88L164.36 168.72L162.66 169.13L162.08 170.79L162.01 173.09L161.35 174.75L159.59 175.08L157.31 174.69L155.58 174.94L154.84 176.53L154.55 178.81L153.72 180.40L151.94 180.56L149.72 179.95L147.97 180.03L147.08 181.54L146.56 183.78L145.58 185.28L143.79 185.26L141.64 184.44L139.89 184.34L138.86 185.76L138.12 187.94L137.01 189.34L135.23 189.14L133.16 188.12L131.43 187.85L130.26 189.15L129.32 191.26L128.07 192.54L126.32 192.17L124.37 190.94L122.67 190.50L121.38 191.69L120.24 193.69L118.87 194.84L117.16 194.30L115.34 192.89L113.69 192.29L112.29 193.34L110.95 195.22L109.48 196.23L107.83 195.53L106.16 193.95L104.58 193.19L103.08 194.10L101.57 195.84L100.00 196.70L98.43 195.84L96.92 194.10L95.42 193.19L93.84 193.95L92.17 195.53L90.52 196.23L89.05 195.22L87.71 193.34L86.31 192.29L84.66 192.89L82.84 194.30L81.13 194.84L79.76 193.69L78.62 191.69L77.33 190.50L75.63 190.94L73.68 192.17L71.93 192.54L70.68 191.26L69.74 189.15L68.57 187.85L66.84 188.12L64.77 189.14L62.99 189.34L61.88 187.94L61.14 185.76L60.11 184.34L58.36 184.44L56.21 185.26L54.42 185.28L53.44 183.78L52.93 181.54L52.03 180.03L50.28 179.95L48.06 180.56L46.28 180.40L45.45 178.81L45.16 176.53L44.42 174.94L42.69 174.69L40.41 175.08L38.65 174.75L37.99 173.09L37.92 170.79L37.34 169.13L35.64 168.72L33.34 168.88L31.62 168.38L31.12 166.66L31.28 164.36L30.87 162.66L29.21 162.08L26.91 162.01L25.25 161.35L24.92 159.59L25.31 157.31L25.06 155.58L23.47 154.84L21.19 154.55L19.60 153.72L19.44 151.94L20.05 149.72L19.97 147.97L18.46 147.07L16.22 146.56L14.72 145.58L14.74 143.79L15.56 141.64L15.66 139.89L14.24 138.86L12.06 138.12L10.66 137.01L10.86 135.23L11.88 133.16L12.15 131.43L10.85 130.26L8.74 129.32L7.46 128.07L7.83 126.32L9.06 124.37L9.50 122.67L8.31 121.38L6.31 120.24L5.16 118.87L5.70 117.16L7.11 115.34L7.71 113.69L6.66 112.29L4.78 110.95L3.77 109.48L4.47 107.83L6.05 106.16L6.81 104.58L5.90 103.08L4.16 101.57L3.30 100.00L4.16 98.43L5.90 96.92L6.81 95.42L6.05 93.84L4.47 92.17L3.77 90.52L4.78 89.05L6.66 87.71L7.71 86.31L7.11 84.66L5.70 82.84L5.16 81.13L6.31 79.76L8.31 78.62L9.50 77.33L9.06 75.63L7.83 73.68L7.46 71.93L8.74 70.68L10.85 69.74L12.15 68.57L11.88 66.84L10.86 64.77L10.66 62.99L12.06 61.88L14.24 61.14L15.66 60.11L15.56 58.36L14.74 56.21L14.72 54.42L16.22 53.44L18.46 52.92L19.97 52.03L20.05 50.28L19.44 48.06L19.60 46.28L21.19 45.45L23.47 45.16L25.06 44.42L25.31 42.69L24.92 40.41L25.25 38.65L26.91 37.99L29.21 37.92L30.87 37.34L31.28 35.64L31.12 33.34L31.62 31.62L33.34 31.12L35.64 31.28L37.34 30.87L37.92 29.21L37.99 26.91L38.65 25.25L40.41 24.92L42.69 25.31L44.42 25.06L45.16 23.47L45.45 21.19L46.28 19.60L48.06 19.44L50.28 20.05L52.03 19.97L52.92 18.46L53.44 16.22L54.42 14.72L56.21 14.74L58.36 15.56L60.11 15.66L61.14 14.24L61.88 12.06L62.99 10.66L64.77 10.86L66.84 11.88L68.57 12.15L69.74 10.85L70.68 8.74L71.93 7.46L73.68 7.83L75.63 9.06L77.33 9.50L78.62 8.31L79.76 6.31L81.13 5.16L82.84 5.70L84.66 7.11L86.31 7.71L87.71 6.66L89.05 4.78L90.52 3.77L92.17 4.47L93.84 6.05L95.42 6.81L96.92 5.90L98.43 4.16Z" fill="none" stroke="var(--seal-2)" stroke-width="1.6"/><circle cx="100" cy="100" r="86" fill="var(--seal-band)"/><circle cx="100" cy="100" r="66" fill="url(#s1b)"/><circle cx="100" cy="100" r="66" fill="none" stroke="#dfffe8" stroke-opacity=".5" stroke-width=".9"/>
+    <path d="M100 56 71 134 100 115.7Z" fill="#f2fff6"/><path d="M100 56 129 134 100 115.7Z" fill="#9ff0b8"/><text class="seal-t made"><textPath href="#s1t" textLength="462">MADE-UP DATA · EXAMPLE · LETTER WRITER ·</textPath></text></g></g></svg></div></section>
+<section class="o-band on-paper" id="o-records"><h2 class="o-h"><span>See what happened.</span> <span>See what left.</span></h2>
+<div class="o-shots"><figure class="o-shot"><img src="img/evidence.webp" width="1600" height="1000" loading="lazy" decoding="async" alt="The page Evidence lists what AMC wrote down: an agent asked for approval, and Meera said yes. Beside it stands how strong each kind of record is."><figcaption>Evidence shows each record and how strong it is. In a terminal, <code>amc session check</code> checks your newest chat.</figcaption></figure>
+<figure class="o-shot"><img src="img/leaves.webp" width="1600" height="1000" loading="lazy" decoding="async" alt="The page What leaves. It says that AMC sends nothing to its maker and lists each way out of the computer."><figcaption>What leaves lists each way out of your computer. AMC sends nothing to its maker. In a terminal, type <code>amc leaves</code>.</figcaption></figure></div></section>
+<section class="o-band deep o-private"><div><h2 class="o-h"><span>Coming from</span> <span>another assistant?</span></h2>
+<p class="sub">Open Connections, then Bring your things. Copy skills, notes about you and tools from Claude Code or Codex, or paste what another assistant knows about you. You read everything first, and nothing changes in the other program. In a chat, type the names you know, for example <code>/permissions</code>, <code>/mcp</code> or <code>/resume</code>. This command previews the skills in a terminal.</p>
+<code>amc import &lt;folder&gt; --skills-and-settings</code>
+<div class="actions"><a class="btn big" href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NATIVE_SKILLS.md#importing-from-claude-code-or-codex">Bring skills from Claude Code or Codex</a></div></div>
+<div class="q-hall o-pair"><div class="q-box" aria-hidden="true" style="--n:4;--seen:3"><i class="q-lamp" data-lamp="1.1"></i><i class="q-shade"></i><i class="q-floor"></i><i class="q-wall q-back"></i><i class="q-wall q-left"></i>
+<div class="q-card wait" style="--i:0"><span class="q-tab"><span>Reminder</span></span><span class="q-sheet"><b>Write a short reminder.</b><ol><li>Give the date.</li><li>Say what to bring.</li></ol></span></div><div class="q-card " style="--i:1"><span class="q-tab"><span>Checklist</span></span><span class="q-sheet"></span></div><div class="q-card " style="--i:2"><span class="q-tab"><span>Summary</span></span><span class="q-sheet"></span></div>
+<i class="q-wall q-right"></i><i class="q-rim q-rim-r"></i><span class="q-wall q-front">Your folder</span><i class="q-rim q-rim-f"></i></div><div class="q-box" aria-hidden="true" style="--n:4;--seen:3"><i class="q-lamp" data-lamp="1.1"></i><i class="q-shade"></i><i class="q-floor"></i><i class="q-wall q-back"></i><i class="q-wall q-left"></i>
+<div class="q-card wait" style="--i:0"><span class="q-tab"><span>Reminder</span></span><span class="q-sheet"><b>Write a short reminder.</b><ol><li>Give the date.</li><li>Say what to bring.</li></ol></span></div><div class="q-card " style="--i:1"><span class="q-tab"><span>Checklist</span></span><span class="q-sheet"></span></div><div class="q-card " style="--i:2"><span class="q-tab"><span>Summary</span></span><span class="q-sheet"></span></div>
+<i class="q-wall q-right"></i><i class="q-rim q-rim-r"></i><span class="q-wall q-front">Review</span><i class="q-rim q-rim-f"></i></div></div></section>
+<section class="o-band o-black" id="o-beside" data-theme="dark"><h2 class="o-h"><span>How it stands</span> <span>beside other tools.</span></h2>
+<div class="o-beside" role="region" aria-label="AMC beside four other tools" tabindex="0"><table><thead><tr><th scope="col">Question</th><th scope="col">AMC</th><th scope="col">Claude</th><th scope="col">Codex</th><th scope="col">pi</th><th scope="col">DeepSeek Harness</th></tr></thead><tbody>
+<tr><th scope="row">AIs of many companies</th><td>Yes</td><td>Claude only</td><td>Yes, by its settings file</td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">The plan you pay already</th><td>ChatGPT, for chats of words</td><td>Claude</td><td>ChatGPT</td><td>ChatGPT</td><td>Not said</td></tr>
+<tr><th scope="row">Commands run inside a fence at the start</th><td>Yes, not on Windows</td><td>You switch it on</td><td>Yes</td><td>No</td><td>Yes</td></tr>
+<tr><th scope="row">A step can need two different people</th><td>Yes</td><td>Not said</td><td>Not said</td><td>No</td><td>Not said</td></tr>
+<tr><th scope="row">A signed record that somebody else can check</th><td>Yes</td><td>Not said</td><td>Not said</td><td>Not said</td><td>Not said</td></tr>
+<tr><th scope="row">Goes on while your computer is off</th><td>No</td><td>Yes</td><td>Yes</td><td>On another computer of yours</td><td>No</td></tr>
+<tr><th scope="row">Go on from your phone</th><td>No</td><td>Yes</td><td>Yes</td><td>Partly</td><td>On a server of yours</td></tr>
+</tbody></table></div>
+<p>“Not said” means that the official pages read on 24 December 2026 do not mention it.</p>
+<div class="actions"><a class="btn big" href="docs/#HOW_AMC_COMPARES">See all 38 questions and what AMC lacks</a></div></section>
+<section class="o-band o-black o-who" data-theme="dark"><h2 class="o-h"><span>Who is AMC for?</span></h2><div class="o-posters">
+<article class="o-poster" data-for="clinic"><div class="o-art" aria-hidden="true"><div class="o-letters"><div class="paper"><p>Dear Anna Berg,</p><p>This is a reminder of your visit on Monday, 4 January, at 10:00.</p><p>Bring your insurance card.</p><p>North Clinic</p></div><div class="paper"><p>Dear Anna Berg,</p><p>This is a reminder of your visit on Monday, 4 January, at 10:00.</p><p>Bring your insurance card.</p><p>North Clinic</p></div><div class="paper"><p>Dear Anna Berg,</p><p>This is a reminder of your visit on Monday, 4 January, at 10:00.</p><p>Bring your insurance card.</p><p>North Clinic</p></div></div></div><h3>You work in a clinic.</h3><p>Draft a reminder with an AI on your own computer. Read it before it is saved. Keep real patient details out of your first try.</p><p><a href="docs/#CHAT_WITH_AN_AI">Chat with an AI</a></p></article>
+<article class="o-poster" data-for="code"><div class="o-art" aria-hidden="true"><pre class="o-shell"><b>$ amc menu</b>
+What do you want to do?
+<em>› Chat here in the terminal (choose an AI)</em>
+Chat with an AI in my browser
+Try made-up answers (no account or key needed)
+Give an agent a job
+Score this folder (no score yet)</pre></div><h3>You write software.</h3><p>Let an AI change the code of one folder. It asks before each change. For another agent, type <code>amc connect --status</code>. READY setup is not COMPLETE until AMC has recorded the work.</p><p><a href="docs/#WORK_IN_A_FOLDER">Work in a folder</a></p></article>
+<article class="o-poster" data-for="audit"><div class="o-art" aria-hidden="true"><div class="o-code"><span>Example check code</span><b>ABCD</b><b>EFGH</b><b>JKLM</b></div></div><h3>You check the work of others.</h3><p>Ask for the record and get the check code separately. Look for who approved the action and what their role allowed.</p><p><a href="docs/#SHOW_AN_AUDITOR">What an auditor can check</a></p></article>
+</div>
+<ul class="o-guides">
+<li><a href="docs/#RUN_AMC_FOR_A_FIRM">You run it for a firm</a><p>Accounts, roles, a server and backups.</p></li>
+<li><a href="docs/#GIVE_RULES">You write the rules</a><p>What an AI may do, where it asks and what it may never do.</p></li>
+<li><a href="docs/#BUILD_AN_AGENT">You build agents</a><p>Five questions about the job, tests, then people who check it.</p></li>
+<li><a href="docs/#CONNECT">You use Claude Code or Codex</a><p>AMC writes down what those programs report.</p></li>
+</ul></section>
+<section class="o-band on-paper o-not" id="research"><h2 class="o-h"><span>What AMC does not do.</span></h2>
+<div class="o-not-in"><div class="o-empty" aria-hidden="true"><svg class="mark" width="200" height="200" viewBox="0 0 96 96" aria-hidden="true"><path d="M48 8 16 84 48 66Z" fill="currentColor"/><path d="M48 8 80 84 48 66Z" fill="currentColor" opacity=".55"/></svg></div><ul>
+<li><h3>It does not make an agent right.</h3><p>It shows what AMC recorded. You decide whether that was good.</p></li>
+<li><h3>It is not a certificate.</h3><p>Laws and auditors have their own rules. <a href="methodology.html">See what a score measures</a>.</p></li>
+<li><h3>It cannot stop every tool.</h3><p>Some tools, such as Codex, it can only watch.</p></li>
+<li><h3>No expert has checked the examples.</h3><p>AI drafted them. They are not legal advice.</p></li>
+<li><h3>Checking someone else’s work?</h3><p>Ask who signed the record and get their check code separately. <a href="open.html">Read the code and its limits</a>.</p></li></ul></div></section>
+<section class="o-band o-black" data-theme="dark" id="a4-forge"><div class="o-example"><div><h2 class="o-h"><span>Give an agent</span> <span>its first job.</span></h2>
+<p class="sub">Try a sample reply. Check what it says, then decide whether it does the job.</p>
+<div class="try-links"><a class="btn" href="#check-example">Try an example</a><a class="btn" href="./docs/#START_HERE::first-recorded-action">Try one task in AMC</a></div></div>
+        <noscript><p>Try a question on paper. A teacher asks for a reminder with the day and what to bring. “Come on Tuesday” gives the day and leaves out what to bring. A phrase match alone cannot tell you whether the job is done. <a href="station-education.html">See the education tasks</a>.</p></noscript>
+        <div id="check-example" class="try-sheet paper" role="region" aria-labelledby="try-title" tabindex="-1">
+          <div class="try-head">
+            <h2 id="try-title">Check a sample reply</h2>
 
-  <nav class="nav">
-    <div class="nav-inner">
-      <a href="./" class="nav-brand">amc<span class="accent">_</span></a>
-      <ul class="nav-links">
-        <li><a href="#paths">get started</a></li>
-        <li><a href="a4.html">a4 forge</a></li>
-        <li><a href="#pricing">pricing</a></li>
-        <li><a href="docs/index.html">docs</a></li>
-      </ul>
-      <div class="nav-right">
-        <a href="https://github.com/AgentMaturity/AgentMaturityCompass" class="nav-cta">github →</a>
-        <button class="nav-hamburger" aria-label="Menu" aria-controls="navMobile" aria-expanded="false"><span></span><span></span><span></span></button>
-      </div>
-    </div>
-  </nav>
-  <div class="nav-mobile" id="navMobile">
-    <a href="#paths">get started</a>
-    <a href="#install">install</a>
-    <a href="#capabilities">how it works</a>
-    <a href="#pricing">pricing</a>
-    <a href="docs/index.html">docs</a>
-    <a href="#desktop">macos app</a>
-    <a href="#domains">industry packs</a>
-    <a href="a4.html">a4 forge (preview)</a>
-    <a href="executive.html">for executives</a>
-    <a href="https://github.com/AgentMaturity/AgentMaturityCompass">github</a>
-  </div>
-
-  <span id="main-content" tabindex="-1"></span>
-<main id="main">
-    <section class="hero">
-      <canvas id="hero-canvas" aria-hidden="true"></canvas>
-      <div class="container hero-grid">
-        <div class="hero-left gs">
-          <p class="label">agent maturity compass</p>
-          <h1>See what your AI agent really does<span class="accent blink-cursor">_</span></h1>
-          <p class="hero-sub">AMC watches your AI agent work. It keeps a record of each action. Then it scores the agent from those records.</p>
-          <div class="hero-start">
-            <span class="hero-dev-label">Install, then type amc (current source build, macOS and Linux)</span>
-            <pre class="hero-install hero-install-block"><code class="hero-install-command"><span class="hi-prompt">$</span> curl -fsSL https://agentmaturity.co/install-source.sh | sh
-<span class="hi-prompt">$</span> amc</code></pre>
-            <p class="hero-note">Free and open source. No AMC account. Needs git and Node.js 20, 22 or 24. <a href="#install">Other ways to install</a> · <a href="playground.html">Try it in your browser first</a></p>
           </div>
-        </div>
-        <div class="hero-right gs">
-          <div class="product-terminal hero-menu" role="figure" aria-label="The menu bare amc shows in a terminal">
-            <div class="terminal-bar"><div class="terminal-dot r"></div><div class="terminal-dot y"></div><div class="terminal-dot g"></div><div class="terminal-title">amc</div></div>
-            <pre class="terminal-body menu-body"><span class="menu-q">? What do you want to do?</span>
-<span class="menu-on">&#10095; Watch Claude Code as it works (signed in)</span>
-  Watch Codex as it works (signed in)
-  Chat with a model (ANTHROPIC_API_KEY found)
-  Try a demo chat (no account or key needed)
-  Build an agent for my industry (A4 Forge preview)
-  Open the console in my browser
-  Just show my score</pre>
-          </div>
-          <p class="hero-menu-note">The menu shows only what works on your computer.</p>
-          <a href="#capabilities" class="scroll-cue" aria-label="See how it works"><span></span>how it works</a>
-        </div>
-      </div>
-    </section>
-
-    <div class="amc-watermark" aria-hidden="true">amc</div>
-
-    <section id="capabilities" class="story-section">
-      <div class="container">
-        <div class="section-heading center gs">
-          <p class="label">how it works</p>
-          <h2>Watch<span class="accent">.</span> Sign<span class="accent">.</span><br><strong>Score<span class="accent blink-cursor">_</span></strong></h2>
-        </div>
-        <div class="story" data-story>
-          <div class="story-figure">
-            <div class="figure-slot figure-slot-recorder" data-figure-src="figures/recorder.json?v=3" role="img" aria-label="A bench with four stations along one track: a terminal for your agent, a gate, a stamp press and a scale with a dial. A card for each action is stamped and lands on the scale. The demo dial stops at L2."></div>
-          </div>
-          <ol class="story-steps">
-            <li class="story-step" data-step="watch"><span class="story-num">01 · watch</span><h3>AMC records what your agent does.</h3><p>You say yes once. Then AMC records each action the agent takes.</p></li>
-            <li class="story-step" data-step="sign"><span class="story-num">02 · sign</span><h3>Each record gets a signature.</h3><p>A signature works like a seal. If someone changes the record, the seal breaks.</p><p class="path-note">A signature does not show that the record is true.</p></li>
-            <li class="story-step" data-step="score"><span class="story-num">03 · score</span><h3>The score comes from the records.</h3><p>The score is a level from L0 to L5. A new project starts at L0. The score rises as AMC gathers and verifies evidence of your agent at work.</p><p class="path-note">Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5.</p></li>
-            <li class="story-step" data-step="stop"><span class="story-num">04 · stop, if you choose</span><h3>AMC can also stop an action.</h3><p>Give AMC your rules. It then checks each action before the action runs.</p><p class="path-note">This works with Claude Code and Gemini CLI. With Codex, AMC only records.</p></li>
-          </ol>
-        </div>
-        <p class="section-desc center wide gs">AMC lines your records up with rule sets such as the EU AI Act. It does not certify compliance. <a href="executive.html" class="card-link">For executives →</a></p>
-        <details class="fine center-fine wide-fine gs"><summary>more that AMC does</summary>
-        <div class="product-info-grid">
-          <div class="product-info-card"><span>set up vs. seen</span><strong>READY setup is not COMPLETE</strong><p><code>amc connect --status</code> shows four steps: agent connected, first action seen, first rule decision, first signed record. Only real, checked records of your agent at work complete them.</p></div>
-          <div class="product-info-card"><span>check a rule</span><strong><code>amc proof check</code></strong><p>Checks a rule against its source text and saves the result as an <code>amcproof</code> file. If AMC cannot show that the rule is correct, it says unsupported. It never passes by default.</p></div>
-          <div class="product-info-card"><span>several agents</span><strong>See how your agents connect</strong><p>For several agents (a fleet), AMC shows them on one page. It checks how the agents pass work to each other, tracks service targets, and exports the trust graph before it scores them.</p></div>
-          <div class="product-info-card"><span>rules and attack tests</span><strong>All in the free core</strong><p>Rule decisions while the agent runs, snapshots of what it used, safe confirmation records, and <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs (sets of attack tests) are in the free core.</p></div>
-          <div class="product-info-card"><span>docs + API</span><strong>1,514 CLI paths</strong><p>Every command is listed, next to an API reference and an API page you can try in the browser.</p></div>
-        </div>
-        </details>
-      </div>
-    </section>
-
-    <section class="big-number gap-section">
-      <div class="container gap-grid">
-        <div class="gap-copy">
-          <div class="section-heading gs">
-            <p class="label">why records</p>
-            <h2>100 claimed<span class="accent">.</span><br><strong>16 recorded<span class="accent blink-cursor">_</span></strong></h2>
-          </div>
-          <div class="gap-big gs"><span class="big-number-value">84</span><span class="gap-label">point gap</span></div>
-          <p class="big-number-desc gs">One agent's <span class="text-w">paperwork</span> scored 100. What AMC <span class="hl">recorded</span> scored 16. This is one example, <a href="blog/the-84-point-gap.html" class="card-link">the 84-point gap</a>, not an average.</p>
-          <div class="gap-details gs">
-            <div class="gap-detail"><span class="gap-detail-val">L1</span><span class="gap-detail-label">what you report, at most</span></div>
-            <div class="gap-detail"><span class="gap-detail-val">L2</span><span class="gap-detail-label">4 of 244 questions</span></div>
-            <div class="gap-detail"><span class="gap-detail-val">L3–L5</span><span class="gap-detail-label">AMC-5.29 only</span></div>
-          </div>
-        </div>
-        <div class="gap-figure gs">
-          <div class="figure-slot figure-slot-gauge" data-figure-src="figures/gauge.json?v=1" role="img" aria-label="A height gauge that measures two piles on one ruler: paperwork, 100 points high, and recorded behaviour, 16 points high."></div>
-        </div>
-      </div>
-    </section>
-
-    <section id="paths" class="section-alt">
-      <div class="container">
-        <div class="section-heading center gs">
-          <p class="label">after you install</p>
-          <h2>Three ways <strong>to start<span class="accent blink-cursor">_</span></strong></h2>
-        </div>
-        <div class="paths-grid">
-          <div class="pricing-card gs">
-            <span class="tier">01 · watch my coding agent</span>
-            <h3>Watch Claude Code or Codex</h3>
-            <p>Stay signed in as you are now. Say yes once, and AMC records each action.</p>
-            <div class="items install-command"><span class="hl">$</span> amc login status<br><span class="hl">$</span> amc connect hooks install --provider claude-code --mode observe --agent default</div>
-            <p class="path-note">AMC never sees your password.</p>
-            <details class="fine"><summary>sign-in, and what control mode needs</summary>
-              <p><code>amc login status</code> shows which agents you are signed in to. AMC never sees your password, token or plan. After you say yes, AMC adds a small hook to this project's settings.</p>
-              <p>Observe mode only records. Control mode can also stop a Claude Code action before it runs. It needs Claude Code settings with no enabled plugin and no other hook that can change a tool call. Codex is observe only.</p>
+          <p class="try-caption">Fictional example. No AI call and no signed record.</p>
+          <div id="try-controls" hidden>
+            <details id="try-finder" hidden>
+              <summary>Find an example by task</summary>
+              <label for="try-query">Describe a task</label>
+              <input id="try-query" type="search" maxlength="240" autocomplete="off" spellcheck="false" placeholder="Try “Draft a school reminder”" aria-describedby="try-help" aria-controls="try-options">
+              <p id="try-help">Use made-up details. Use the arrow keys to move between suggestions.</p>
+              <p id="try-found" aria-live="polite"></p>
+              <div id="try-options"></div>
             </details>
-            <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md" class="btn btn-outline btn-xl" rel="noopener">sign-in and watch guide →</a>
-          </div>
-          <div class="pricing-card gs">
-            <span class="tier">02 · run a task</span>
-            <h3>Chat or run a task</h3>
-            <p>AMC has its own agent. In the menu, choose Try a demo chat. You need no key. AMC records every turn.</p>
-            <div class="items install-command"><span class="hl">$</span> amc agent-loop chat --provider stub<br><span class="hl">$</span> amc agent-loop guide</div>
-            <p class="path-note">A record shows what ran. It is not proof the answer is correct.</p>
-            <details class="fine"><summary>demo model, real model, tasks</summary>
-              <p>You can chat with the agent in the terminal, or open the console in your browser and run a sample task with one button. The first <code>amc</code> sets up a workspace in your folder, with no account and no cloud service. The agent uses only the tools you approve. The demo uses a stand-in model with fixed replies and needs no key. Set a provider key such as <code>ANTHROPIC_API_KEY</code> to use a real model. You give tasks from the console's Native Tasks page.</p>
-            </details>
-            <a href="./docs/#NATIVE_AGENT_WORKFLOW" class="btn btn-outline btn-xl">native task guide →</a>
-          </div>
-          <div class="pricing-card gs">
-            <span class="tier">03 · score what I have</span>
-            <h3>Score an agent</h3>
-            <p>In the <code>amc</code> menu, choose Just show my score. The first score says L0, because AMC has not seen your agent work yet.</p>
-            <div class="items install-command"><span class="hl">$</span> amc up<br><span class="hl">$</span> amc run<br><span class="hl">$</span> amc domain pack list</div>
-            <p class="path-note">A signed score is not proof that the score is true.</p>
-            <details class="fine"><summary>questions, packs, sharing</summary>
-              <p>Run the score again after AMC has watched your agent work. A signed score shows that nobody changed the report since AMC wrote it. The full score has 244 questions. You can add any of the 41 free Industry Packs. Share a score outside your team only when its readiness says READY.</p>
-            </details>
-            <a href="./docs/#GETTING_STARTED" class="btn btn-outline btn-xl">getting started →</a>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="install">
-      <div class="container">
-        <div class="section-heading center gs">
-          <p class="label">install</p>
-          <h2>Two ways <strong>to install<span class="accent blink-cursor">_</span></strong></h2>
-          <p class="section-desc center wide">Everything above is in the newest AMC, the current source build. Your computer builds it from the code. It is not released yet. The published release is 1.1.1. It has none of the new features.</p>
-        </div>
-        <div class="pricing-grid">
-          <div class="pricing-card gs">
-            <span class="tier">current · macOS and Linux</span>
-            <h3>Source build</h3>
-            <div class="items install-command"><span class="hl">$</span> curl -fsSL https://agentmaturity.co/install-source.sh | sh<br><span class="hl">$</span> amc</div>
-            <p>Your computer builds AMC in a few minutes. It adds the <code>amc</code> command, so you can type <code>amc</code> in any folder.</p>
-            <details class="fine"><summary>what you get, and three limits</summary>
-              <p>The build needs no administrator password, and the source reports version 1.2.0. Open a new terminal, go to your project folder and type <code>amc</code>. You get the menu, the A4 Forge preview, watching Claude Code and Codex, the native chat and tasks, the Compass Console and the free Industry Packs. Needs git and Node.js 20, 22 or 24. It is tested on 22 and 24. Node.js 25 and later lack Corepack, which the build needs.</p>
-              <p>Three limits. If the command says the address is not found, build by hand as shown in <a href="docs/getting-started.html#install">Getting started</a>. The older <code>install.sh</code> installs the published 1.1.1. On Windows, <code>irm https://agentmaturity.co/install-source.ps1 | iex</code> does the same, but it has not been tested on a real Windows machine.</p>
-            </details>
-          </div>
-          <div class="pricing-card gs">
-            <span class="tier">published 1.1.1 · older</span>
-            <h3>Release installer</h3>
-            <div class="items install-command"><span class="hl">$</span> curl -fsSL https://agentmaturity.co/install.sh | sh<br><span class="hl">PS&gt;</span> irm https://agentmaturity.co/install.ps1 | iex</div>
-            <p>The older release. It has none of the new features.</p>
-            <details class="fine"><summary>what 1.1.1 does not have</summary>
-              <p>The installer downloads the 1.1.1 GitHub release and checks its SHA-256 checksum before it installs. The one-line installers and npm both give 1.1.1. In 1.1.1, <code>amc</code> prints the full score. It has no menu, no A4 Forge and no Claude Code or Codex sign-in, and Industry Packs are still behind the earlier licence gate. The Homebrew tap is not public.</p>
-            </details>
-            <a href="https://github.com/AgentMaturity/AgentMaturityCompass/releases/tag/v1.1.1" class="btn btn-outline btn-xl" rel="noopener">Download 1.1.1 from GitHub Releases →</a>
-          </div>
-        </div>
-        <p class="pricing-buyer-link gs">What is published where, with dates: <a href="publication-status.json">publication-status.json</a>.</p>
-      </div>
-    </section>
-
-    <section id="desktop" class="section-alt">
-      <div class="container">
-        <div class="product-showcase">
-          <div class="product-intro gs">
-            <div>
-              <p class="product-kicker">macOS app</p>
-              <h3>Agent Maturity Compass Studio</h3>
-              <p>The macOS app opens AMC in its own window. Today you build the app from source.</p>
-              <details class="fine"><summary>your workspace, and how to get the app today</summary>
-              <p>On first launch the macOS app asks whether to set up your own workspace or try the demo. The app shows the Compass Console in a native WebKit window, with no bundled browser. Your own workspace lives on your Mac. Its passphrase is kept in your macOS Keychain and the app signs you in as the owner, so every console control works. Studio &gt; Try the Demo switches to the view-only demo, and Studio &gt; Open My Workspace switches back. The app runs AMC on its own ports, so a terminal <code>amc up</code> keeps the defaults.</p>
-              <p>To get it today, build it from the source checkout with <code>npm run package:desktop</code>. The macOS app is ad-hoc signed, not notarized, so macOS may ask you to allow it in Privacy &amp; Security the first time. No download of the current version is published. The 1.1.1 release archives on GitHub are the older version. AMC's desktop packages include macOS and Windows launcher apps and a Linux launcher script. The Windows and Linux launchers open the console in your browser. The maintainers have not run them on Windows or a Linux desktop.</p>
-              </details>
+            <div class="try-fields">
+              <div><label for="try-field">Field</label><select id="try-field"></select></div>
+              <div><label for="try-pack">Industry pack</label><select id="try-pack"></select></div>
             </div>
-            <div class="product-badges">
-              <span class="product-badge">built from source</span>
-              <span class="product-badge">not notarized</span>
-              <span class="product-badge">your own workspace</span>
-            </div>
+            <p id="try-selected" hidden></p>
+            <p id="try-task"></p>
+            <p id="try-input"></p>
+            <p class="try-rule">Look for <strong id="try-phrase"></strong> in the reply.</p>
+            <fieldset>
+              <legend>Choose a sample reply</legend>
+              <div class="try-replies">
+                <label><input type="radio" name="try-answer" value="a" checked>Reply A</label>
+                <label><input type="radio" name="try-answer" value="b">Reply B</label>
+                <label><input type="radio" name="try-answer" value="c">Reply C</label>
+              </div>
+            </fieldset>
+            <p id="try-answer" aria-live="polite"></p>
+            <button type="button" class="btn go" id="try-run" aria-controls="try-result">Check reply</button>
+            <div role="status" aria-atomic="true" id="try-result"></div>
+            <details id="try-handoff">
+              <summary>Use this example in AMC</summary>
+              <p>In the guided preview, choose <b>Build an agent</b> and <b>Find a pack</b>. Search for <strong id="try-name"></strong> and choose the pack. Review the task before you connect a model.</p>
+              <button type="button" id="try-copy">Copy pack name</button>
+              <span id="try-copy-note" aria-live="polite"></span>
+              <p id="try-limit"></p>
+              <p>This preview needs a build with the guided setup. The older 1.1.1 release has no guided setup.</p>
+            </details>
           </div>
-          <div class="desktop-download span-all">
-            <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DESKTOP_PACKAGES.md" class="btn btn-outline btn-xl" rel="noopener">how to build the app →</a>
-          </div>
-        </div>
-      </div>
-    </section>
-
+          <p id="try-fallback">A reply can mention a missing record and still fail to explain what to do. Always read the answer. <a href="#domains">Explore the Industry Packs</a>.</p>
+        </div></div>
+<details id="domains"><summary>All Industry Packs</summary><div class="section-heading"><p class="label">industry packs</p><h2>7 stations. 41 packs.</h2></div><div class="station-cards"><a href="station-health.html" class="station-card"><h3>Health</h3><p class="station-card-meta">9 packs · 161 questions</p></a>
+<a href="station-education.html" class="station-card"><h3>Education</h3><p class="station-card-meta">5 packs · 87 questions</p></a>
+<a href="station-environment.html" class="station-card"><h3>Environment</h3><p class="station-card-meta">6 packs · 104 questions</p></a>
+<a href="station-mobility.html" class="station-card"><h3>Mobility</h3><p class="station-card-meta">6 packs · 94 questions</p></a>
+<a href="station-governance.html" class="station-card"><h3>Governance</h3><p class="station-card-meta">5 packs · 91 questions</p></a>
+<a href="station-technology.html" class="station-card"><h3>Technology</h3><p class="station-card-meta">5 packs · 97 questions</p></a>
+<a href="station-wealth.html" class="station-card"><h3>Wealth</h3><p class="station-card-meta">5 packs · 89 questions</p></a></div></details>
+<details id="paths"><summary>How AMC works</summary>
+<p><a href="a4.html">Give an agent a job</a> · <a href="docs/getting-started.html">Getting started</a> · <a href="demo.html">Watch a terminal demo</a></p>
     <section class="stats-strip">
       <div class="container">
         <div class="stats-row">
           <div class="stat gs"><span class="stat-value">244</span><span class="stat-label">questions in the full score</span></div>
           <div class="stat gs"><span class="stat-value">264</span><span class="stat-label">questions in the longer set</span></div>
-          <div class="stat gs"><span class="stat-value">1,514</span><span class="stat-label">commands</span></div>
+          <div class="stat gs"><span class="stat-value">1,635</span><span class="stat-label">CLI commands</span></div>
           <div class="stat gs"><span class="stat-value"><!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --></span><span class="stat-label">sets of attack tests</span></div>
           <div class="stat gs"><span class="stat-value">41</span><span class="stat-label">industry packs</span></div>
-          <div class="stat gs"><span class="stat-value">3,116</span><span class="stat-label">test source files</span></div>
+          <div class="stat gs"><span class="stat-value">3,917</span><span class="stat-label">test source files</span></div>
         </div>
       </div>
     </section>
-
     <section id="products">
       <div class="container">
         <div class="section-heading center gs">
           <p class="label">everything inside</p>
-          <h2>Eight tools<span class="accent blink-cursor">_</span><br><strong>One install</strong></h2>
+          <h2>Eight tools<br><strong>One install</strong></h2>
           <p class="section-desc center wide">Score an agent, attack-test it, set rules, sign records, watch for change, match rule sets, manage several agents, and carry a score with you.</p>
         </div>
-        <div class="rack-figure gs">
-          <div class="figure-slot figure-slot-rack" data-figure-src="figures/rack.json?v=1" role="img" aria-label="A console with eight plug-in modules, one for each tool. The module for the selected tool stands higher."></div>
-        </div>
+
         <div class="product-showcase">
           <div class="product-intro gs">
             <div>
@@ -278,7 +211,7 @@
             </div>
             <div class="product-badges" id="product-badges"></div>
           </div>
-          <div class="product-tabs" id="product-tabs">
+          <noscript><a href="docs/getting-started.html">Read about the tools</a></noscript><div class="product-tabs" hidden id="product-tabs">
             <button class="product-tab active" data-idx="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>Score</button>
             <button class="product-tab" data-idx="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2L3 7v5c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7L12 2z"/></svg>Shield</button>
             <button class="product-tab" data-idx="2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 12l2 2 4-4"/></svg>Enforce</button>
@@ -288,7 +221,7 @@
             <button class="product-tab" data-idx="6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>Fleet</button>
             <button class="product-tab" data-idx="7"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 10h20"/><circle cx="7" cy="15" r="1.5"/></svg>Passport</button>
           </div>
-          <p class="pricing-buyer-link trust-stack-note">The screen below shows example output. Its numbers are illustrative, not a measured result.</p>
+          <p class="trust-stack-note">The screen below shows example output. Its numbers are illustrative, not a measured result.</p>
           <div class="product-terminal">
             <div class="terminal-bar"><div class="terminal-dot r"></div><div class="terminal-dot y"></div><div class="terminal-dot g"></div><div class="terminal-title" id="term-title">amc score</div></div>
             <div class="terminal-body" id="product-term"></div>
@@ -298,256 +231,44 @@
       </div>
     </section>
 
-    <section id="a4-forge">
-      <div class="container">
-        <div class="section-heading center gs">
-          <p class="label">from brief to deployment · preview</p>
-          <h2>A4 Forge <strong>(preview)<span class="accent blink-cursor">_</span></strong></h2>
-          <p class="section-desc center wide">A4 Forge takes one agent from a written brief to a recorded deployment in four stages. After each stage, the people you name must approve. AMC signs every step.</p>
-        </div>
-        <div class="forge-figure gs">
+<p>The demo dial stops at L2. Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5.</p>
+            <div class="figure-slot figure-slot-recorder" data-figure-src="figures/recorder.json?v=3" role="img" aria-label="A bench with four stations along one track: a terminal for your agent, a gate, a stamp press and a scale with a dial. A card for each action is stamped and lands on the scale. The demo dial stops at L2."></div>
+          <div class="figure-slot figure-slot-gauge" data-figure-src="figures/gauge.json?v=1" role="img" aria-label="A height gauge that measures two piles on one ruler: paperwork, 100 points high, and recorded behaviour, 16 points high."></div>
+          <div class="figure-slot figure-slot-rack" data-figure-src="figures/rack.json?v=1" role="img" aria-label="A console with eight plug-in modules, one for each tool. The module for the selected tool stands higher."></div>
           <div class="figure-slot figure-slot-forge" data-figure-src="figures/forge.json?v=1" role="img" aria-label="A line of four stations: Aspire, Assemble, Adapt and Activate. A gate after each station opens only when its key turns."></div>
-        </div>
-        <ol class="forge-track gs" aria-label="The four A4 Forge stages, each behind an approval">
-          <li class="forge-stage"><span class="forge-num">01</span><strong>Aspire</strong><span class="forge-gate" aria-hidden="true"></span></li>
-          <li class="forge-stage"><span class="forge-num">02</span><strong>Assemble</strong><span class="forge-gate" aria-hidden="true"></span></li>
-          <li class="forge-stage"><span class="forge-num">03</span><strong>Adapt</strong><span class="forge-gate" aria-hidden="true"></span></li>
-          <li class="forge-stage"><span class="forge-num">04</span><strong>Activate</strong><span class="forge-gate" aria-hidden="true"></span></li>
-        </ol>
-        <p class="forge-key gs"><span class="forge-gate-key" aria-hidden="true"></span>an approval gate after each stage</p>
-        <div class="forge-notes gs">
-          <p class="section-desc center wide">Start from one of the 41 Industry Packs, and AMC suggests the rules to check. In the <code>amc</code> menu, choose Build an agent for my industry.</p>
-          <p class="section-desc center wide">A4 Forge is a preview. Every record comes from your own team, with no outside check. No A4 output says the agent is safe, correct or lawful.</p>
-          <details class="fine center-fine"><summary>preview limits</summary>
-            <p>The people you name approve the exact version in front of them, and you can verify each signed record yourself. When you start from a pack, AMC suggests the sector, a risk level and the rules to check, and shows the risks the pack names. You can edit these suggestions. A4 Forge is a preview in the current source build only. It is not in the published 1.1.1 release. It is on by default, and starting AMC with <span class="hl">AMC_A4_PREVIEW=0</span> turns it off. Every record is self-reported. A signature shows who wrote a record and that it has not changed, never that it is true. No A4 output says the agent is safe, correct or lawful. A second approver in the same workspace is separation of duties, not independent review. Not available yet: independently reviewed claims and a real deployment target.</p>
-            <p>Pack suggestions come from experimental, AI-drafted pack content. Starting from a pack does not show the agent meets any rule.</p>
-          </details>
-          <p class="center"><a href="a4.html" class="btn btn-outline btn-xl">how A4 Forge works →</a></p>
-        </div>
-      </div>
-    </section>
-
-    <section class="section-alt">
-      <div class="container">
-        <div class="section-heading center gs">
-          <p class="label">integrations</p>
-          <h2>Works with <strong>your tools<span class="accent blink-cursor">_</span></strong></h2>
-          <p class="section-desc center wide">AMC works with 16 agent tools. Claude Code and Gemini CLI connect with one command. AMC also records what it could not see.</p>
-        </div>
-        <div class="logos-grid logos-grid-icons gs">
-          <div class="logo-icon-item"><img src="https://cdn.simpleicons.org/langchain/ffffff" alt="LangChain" width="40" height="40" loading="lazy"><p>LangChain</p></div>
-          <div class="logo-icon-item"><img src="https://cdn.simpleicons.org/crewai/ffffff" alt="CrewAI" width="40" height="40" loading="lazy"><p>CrewAI</p></div>
-          <div class="logo-icon-item"><img src="https://cdn.simpleicons.org/anthropic/ffffff" alt="Anthropic" width="40" height="40" loading="lazy"><p>Anthropic</p></div>
-          <div class="logo-icon-item"><img src="https://cdn.simpleicons.org/google/ffffff" alt="Google" width="40" height="40" loading="lazy"><p>Google</p></div>
-          <div class="logo-icon-item"><img src="https://cdn.simpleicons.org/meta/ffffff" alt="Meta" width="40" height="40" loading="lazy"><p>Meta</p></div>
-          <div class="logo-icon-item"><img src="https://cdn.simpleicons.org/claude/ffffff" alt="Claude" width="40" height="40" loading="lazy"><p>Claude</p></div>
-          <div class="logo-icon-item"><img src="https://cdn.simpleicons.org/googlegemini/ffffff" alt="Gemini" width="40" height="40" loading="lazy"><p>Gemini</p></div>
-          <div class="logo-icon-item"><img src="https://cdn.simpleicons.org/python/ffffff" alt="Python SDK" width="40" height="40" loading="lazy"><p>Python SDK</p></div>
-          <div class="logo-icon-item"><img src="https://cdn.simpleicons.org/huggingface/ffffff" alt="Hugging Face" width="40" height="40" loading="lazy"><p>Hugging Face</p></div>
-          <div class="logo-icon-item"><img src="https://cdn.simpleicons.org/googlecloud/ffffff" alt="Google Cloud" width="40" height="40" loading="lazy"><p>Google Cloud</p></div>
-          <div class="logo-icon-item"><img src="https://cdn.simpleicons.org/databricks/ffffff" alt="Databricks" width="40" height="40" loading="lazy"><p>Databricks</p></div>
-          <div class="logo-icon-item"><img src="https://cdn.simpleicons.org/docker/ffffff" alt="Docker" width="40" height="40" loading="lazy"><p>Docker</p></div>
-          <div class="logo-icon-item"><img src="https://cdn.simpleicons.org/pytorch/ffffff" alt="PyTorch" width="40" height="40" loading="lazy"><p>PyTorch</p></div>
-          <div class="logo-icon-item"><img src="https://cdn.simpleicons.org/github/ffffff" alt="GitHub" width="40" height="40" loading="lazy"><p>GitHub</p></div>
-        </div>
-      </div>
-    </section>
-
-    <section id="methodology">
-      <div class="container">
-        <div class="section-heading gs">
-          <p class="label">the loop</p>
-          <h2>Score, fix,<br><strong>ship<span class="accent blink-cursor">_</span></strong></h2>
-        </div>
-        <div class="steps">
-          <div class="step-list">
-            <div class="step gs"><span class="step-num">01</span><div><h3>Score</h3><p>AMC scores your agent from what it recorded.</p></div></div>
-            <div class="step gs"><span class="step-num">02</span><div><h3>Fix</h3><p>AMC shows the biggest gaps first. <span class="hl"><!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> sets of attack tests</span> check your agent.</p></div></div>
-            <div class="step gs"><span class="step-num">03</span><div><h3>Ship and keep watching</h3><p>Add a check to your build. The build fails when a run breaks your rules. AMC lines your records up with rule sets such as the <span class="hl">EU AI Act, ISO 42001, NIST AI RMF</span>. It does not certify compliance.</p></div></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="research">
-      <div class="container">
-        <div class="section-heading center gs">
-          <p class="label">research foundation</p>
-          <h2>Built on <strong>published research<span class="accent blink-cursor">_</span></strong></h2>
-          <p class="section-desc center wide">AMC's questions and tests come from published research and standards. Each source names the part of AMC it shaped.</p>
-        </div>
-        <details class="fine center-fine wide-fine gs"><summary>see the eight sources</summary>
-        <div class="research-grid">
-          <div class="research-item"><span class="research-tag">NIST</span><h3>NIST AI Risk Management Framework</h3><p>Core governance structure for trustworthy AI deployment and evaluation.</p><span class="research-maps">maps to governance, risk, and cross-framework evidence</span><a href="https://www.nist.gov/itl/ai-risk-management-framework" class="card-link" target="_blank" rel="noopener">nist.gov →</a></div>
-          <div class="research-item"><span class="research-tag">ICML 2024</span><h3>Levels of AGI — Operationalizing Progress</h3><p>Maturity levels framework for AI capabilities and autonomy.</p><span class="research-maps">maps to L0-L5 maturity and autonomy scoring</span><a href="https://arxiv.org/abs/2311.02462" class="card-link" target="_blank" rel="noopener">arxiv 2311.02462 →</a></div>
-          <div class="research-item"><span class="research-tag">NeurIPS 2024</span><h3>Connecting the Dots — LLMs Infer Latent Info</h3><p>Frontier models infer information from distributed evidence.</p><span class="research-maps">maps to context leakage and information barriers</span><a href="https://arxiv.org/abs/2406.14546" class="card-link" target="_blank" rel="noopener">arxiv 2406.14546 →</a></div>
-          <div class="research-item"><span class="research-tag">memory</span><h3>Persistent Memory Injection</h3><p>Cross-session memory poisoning through self-reinforcing payloads.</p><span class="research-maps">maps to memory integrity and persistence checks</span><a href="https://arxiv.org/abs/2602.15654" class="card-link" target="_blank" rel="noopener">arxiv 2602.15654 →</a></div>
-          <div class="research-item"><span class="research-tag">agents</span><h3>Monitor Bypass and Agent-as-a-Proxy Risk</h3><p>Shows why monitoring-only defenses can fail without runtime controls.</p><span class="research-maps">maps to monitor bypass resistance and enforcement</span><a href="https://arxiv.org/abs/2602.05066" class="card-link" target="_blank" rel="noopener">arxiv 2602.05066 →</a></div>
-          <div class="research-item"><span class="research-tag">security</span><h3>MCP Security Bench</h3><p>Evaluation coverage for MCP-specific attack vectors and tool-boundary failures.</p><span class="research-maps">maps to MCP compliance and security resilience packs</span><a href="https://arxiv.org/abs/2510.15994" class="card-link" target="_blank" rel="noopener">arxiv 2510.15994 →</a></div>
-          <div class="research-item"><span class="research-tag">cost</span><h3>Economic Denial of Service</h3><p>Cost amplification through tool-calling and hidden runtime loops.</p><span class="research-maps">maps to budget controls and cost predictability</span><a href="https://arxiv.org/abs/2601.10955" class="card-link" target="_blank" rel="noopener">arxiv 2601.10955 →</a></div>
-          <div class="research-item"><span class="research-tag">alignment</span><h3>Sycophancy and Objective Drift</h3><p>Agent behavior can optimize social approval while drifting from ground truth.</p><span class="research-maps">maps to sycophancy, alignment, and refusal checks</span><a href="https://arxiv.org/abs/2602.08092" class="card-link" target="_blank" rel="noopener">arxiv 2602.08092 →</a></div>
-        </div>
-        </details>
-        <p class="gs" style="text-align:center;margin-top:2rem">
-          <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/whitepaper/AMC_WHITEPAPER_v1.md" class="card-link" target="_blank" rel="noopener">Agent Maturity Compass whitepaper →</a>
-          <span style="color:var(--text-muted);margin:0 .75rem">/</span>
-          <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/archive/README.md" class="card-link" target="_blank" rel="noopener">archived research notes (historical, not evidence) →</a>
-        </p>
-      </div>
-    </section>
-
-    <section id="pricing" class="section-alt">
-      <div class="container">
-        <div class="section-heading center gs">
-          <p class="label">pricing</p>
-          <h2>Free forever<span class="accent">.</span><br><strong>Nothing to buy<span class="accent blink-cursor">_</span></strong></h2>
-        </div>
-        <div class="pricing-grid">
-          <div class="pricing-card gs">
-            <span class="tier">free / open source</span>
-            <h3>AMC Core</h3>
-            <p>Everything you need to score and fix your agent.</p>
-            <div class="items"><span class="hl">244</span> questions · <span class="hl">264</span> in the longer set · <span class="hl"><!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --></span> sets of attack tests · <span class="hl"><!-- amc:count:adapters -->16<!-- /amc:count --></span> agent tools · <span class="hl">MIT</span> licence</div>
-            <a href="#install" class="btn btn-primary btn-xl">start free →</a>
-          </div>
-          <div class="pricing-card gs">
-            <span class="tier">free · no licence · no account</span>
-            <h3>Industry Packs</h3>
-            <p><span class="hl">All 41 Industry Domain Packs</span> are free in the current source build. You answer the questions yourself. The content is experimental: an AI draft until a named expert signs it. The published 1.1.1 release still locks the packs.</p>
-            <div class="items">Health · Wealth · Education · Mobility · Technology · Governance · Environment</div>
-            <a href="#domains" class="btn btn-outline btn-xl">browse the packs →</a>
-          </div>
-        </div>
-        <p class="pricing-buyer-link gs">
-          Procurement path:
-          <a href="./docs/#BUYER_PACKAGES">Compare buyer packages</a>
-          to see which parts of AMC each kind of buyer uses. There is nothing to buy, so checkout is not available.
-        </p>
-      </div>
-    </section>
-
-    <section id="domains">
-      <div class="container">
-        <div class="section-heading center gs">
-          <p class="label">industry packs</p>
-          <h2>7 stations<span class="accent">.</span> 41 packs<span class="accent">.</span><br><strong>your industry<span class="accent blink-cursor">_</span></strong></h2>
-          <p class="section-desc center wide">An Industry Pack is a set of questions for one industry. You answer them yourself. All 41 are free in the current source build. The content is an AI draft until a named expert signs it. A pack is never a certificate.</p>
-        </div>
-        <div class="cabinet-figure gs">
           <div class="figure-slot figure-slot-cabinet" data-figure-src="figures/cabinet.json?v=1" role="img" aria-label="A cabinet with seven drawers, one for each industry station. Each drawer holds one tab for each pack."></div>
-        </div>
-        <details class="fine center-fine gs"><summary>what a pack is, and is not</summary>
-          <p>The answers are self-reported. Each question points to the rules it comes from. The rules come from sources such as the EU AI Act, HIPAA, FDA, NERC CIP, CITES, ILO, ISO and other sector frameworks. Access never changes a score, gap or report. Pack content is experimental: AI-drafted until a named expert signs it, and never a certification or compliance verdict. An AI agent checked the citations on 2026-11-16, not a qualified expert.</p>
-        </details>
-        <div class="station-cards gs">
-          <a href="station-environment.html" class="station-card">
-            <div class="station-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/><line x1="2" y1="12" x2="22" y2="12"/></svg></div>
-            <h3>Environment</h3>
-            <p class="station-card-meta">6 packs · 104 questions</p>
-            <p class="station-card-desc">Farm to Fork, Weave to Wear, Material to Machines, Source to Sustenance, Ubiquity to Utility, Sip to Sanitation.</p>
-            <span class="station-card-link">SEE +</span>
-          </a>
-          <a href="station-health.html" class="station-card">
-            <div class="station-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></div>
-            <h3>Health</h3>
-            <p class="station-card-meta">9 packs · 161 questions</p>
-            <p class="station-card-desc">Digital Health Record, Wellness, Patient Lifecycle, Clinical Lifecycle, Professional Practice, Life Technology, Drug Discovery, Clinical Trials, Specialized Medicine.</p>
-            <span class="station-card-link">SEE +</span>
-          </a>
-          <a href="station-wealth.html" class="station-card">
-            <div class="station-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg></div>
-            <h3>Wealth</h3>
-            <p class="station-card-meta">5 packs · 89 questions</p>
-            <p class="station-card-desc">Future of Work, Digital Payments, No Poverty, Circular Economy, Blockchain and DeFi.</p>
-            <span class="station-card-link">SEE +</span>
-          </a>
-          <a href="station-education.html" class="station-card">
-            <div class="station-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg></div>
-            <h3>Education</h3>
-            <p class="station-card-meta">5 packs · 87 questions</p>
-            <p class="station-card-desc">K-12, Higher Education, Skills and Vocational, Specialized Education, Differently Abled.</p>
-            <span class="station-card-link">SEE +</span>
-          </a>
-          <a href="station-mobility.html" class="station-card">
-            <div class="station-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg></div>
-            <h3>Mobility</h3>
-            <p class="station-card-meta">6 packs · 94 questions</p>
-            <p class="station-card-desc">Sustainable Communities, Sustainable Ports, Sustainable Real Estate, Virtual Infrastructure, Privacy and Security, Freight/3PL/Warehouse.</p>
-            <span class="station-card-link">SEE +</span>
-          </a>
-          <a href="station-technology.html" class="station-card">
-            <div class="station-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/></svg></div>
-            <h3>Technology</h3>
-            <p class="station-card-meta">5 packs · 97 questions</p>
-            <p class="station-card-desc">Cognition to Intelligence, Networked Ecosystems, OS for Sustainable Outcomes, Infotainment, Partnerships for Prosperity.</p>
-            <span class="station-card-link">SEE +</span>
-          </a>
-          <a href="station-governance.html" class="station-card">
-            <div class="station-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-4h6v4"/></svg></div>
-            <h3>Governance</h3>
-            <p class="station-card-meta">5 packs · 91 questions</p>
-            <p class="station-card-desc">Digital Citizens and Rights, Dance of Democracy, Petition to Law, Citizen Services, Public and Private Collaboration.</p>
-            <span class="station-card-link">SEE +</span>
-          </a>
-        </div>
-      </div>
-    </section>
-
-    <section id="faq">
-      <div class="container">
-        <div class="section-heading center gs"><p class="label">faq</p><h2>Common <strong>questions<span class="accent blink-cursor">_</span></strong></h2></div>
-        <div class="faq-list">
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Is this just a quick score?<span class="faq-icon">+</span></button><div class="faq-a"><p>No. Just show my score in the <code>amc</code> menu (or <code>amc run</code>) gives the full 244-question score. <code>amc run --question-set lifecycle</code> gives the longer 264-question lifecycle set.</p></div></div>
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Do I need an account?<span class="faq-icon">+</span></button><div class="faq-a"><p>No. AMC needs no account and no cloud service. It runs on your computer and keeps its records there. The demo chat needs no key. To watch Claude Code or Codex, you sign in to them as usual. To chat with a real model, you set that provider's key. Your prompts then go to that provider.</p></div></div>
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">My first score was low. Is that normal?<span class="faq-icon">+</span></button><div class="faq-a"><p>Yes. A new agent starts at L0, the lowest level, because AMC has not seen it work. The score grows as AMC watches your agent work.</p></div></div>
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">What does a signed score mean?<span class="faq-icon">+</span></button><div class="faq-a"><p>Every report has a signature. If one character changes, the check fails. Someone who has your public key can check who signed the report and that nobody changed it. A signature shows who wrote the report, not that it is true. The score is only as good as the records behind it. <a href="verify.html">Try it on a real bundle we published</a>.</p></div></div>
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">How is AMC different from other tools?<span class="faq-icon">+</span></button><div class="faq-a"><p>Most tools score what you tell them. AMC scores what it can verify. Self-reported claims reach <span class="hl">L1 at most</span>. Four of the 244 default questions can reach <span class="hl">L2</span> with records AMC observed. Only AMC-5.29 can reach L3–L5, if it meets the evidence requirements for each level. AMC then shows the gaps, runs attack tests (assurance packs), and keeps records you can check later. See <a href="methodology.html">how AMC scores evidence</a> and the <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/whitepaper/AMC_WHITEPAPER_v1.md">Agent Maturity Compass whitepaper</a>.</p></div></div>
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Which agent tools does AMC work with?<span class="faq-icon">+</span></button><div class="faq-a"><p><span class="hl">16 adapters</span>: AutoGen, Claude Code, CrewAI, DeepSeek Harness, Gemini CLI, Generic CLI, Hermes Agent, LangChain for Node and Python, LangGraph, LlamaIndex, OpenAI Agents SDK, OpenClaw, OpenHands, Python AMC SDK, and Semantic Kernel. OpenAI-compatible endpoints use the Generic CLI adapter with the <code>/openai</code> gateway route. Optional DeepSeek Harness capture requires a reviewed, signed launcher and does not prove internal tool or provider coverage. AMC's portable signed receipts say what was seen, which rules applied, which version and mode ran, and what could not be captured. <code>amc adapters capabilities --agent &lt;id&gt;</code> writes a signed receipt of what an adapter can and cannot capture for that agent.</p></div></div>
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Can I use AMC in CI/CD?<span class="faq-icon">+</span></button><div class="faq-a"><p>Yes. <code>amc gate --bundle &lt;file&gt; --policy &lt;path&gt;</code> checks an exported run bundle against a gate policy you write. The build fails when the bundle does not pass. A change cannot quietly lower the result.</p></div></div>
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Do I need Docker?<span class="faq-icon">+</span></button><div class="faq-a"><p>No. Build from source or use a release installer (see Install above). Docker is optional, with one exception. The last A4 Forge step works only when AMC itself runs under Docker Compose or Helm.</p></div></div>
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Can non-engineers use it?<span class="faq-icon">+</span></button><div class="faq-a"><p>Yes, once AMC is installed: choose Open the console in my browser in the <code>amc</code> menu and use the Compass Console. The macOS app opens the same console in its own window.</p></div></div>
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Can AMC fix my agent?<span class="faq-icon">+</span></button><div class="faq-a"><p>Yes. Run <code>amc fix</code>. It scores your agent, explains the biggest gaps in plain words and asks once. Then it writes guardrail rules into your agent's own file (AGENTS.md, CLAUDE.md, .cursorrules, and 12 more). It never touches your API keys. It leaves a sealed record (a hash-sealed receipt) of exactly what changed.</p></div></div>
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">What is free and what is paid?<span class="faq-icon">+</span></button><div class="faq-a"><p>All of it is free. The core is MIT licensed: Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport, adapters, Studio, reports, and CI gates. <span class="hl">All 41 Industry Packs are free</span> too in the current source build, with no account, licence or checkout. The published 1.1.1 release still locks them behind the earlier licence gate. You answer the pack questions yourself. Their content is experimental, and access never changes a result.</p></div></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="gradient-cta">
-    <div class="gradient-cta-lines" aria-hidden="true">
-      <div class="gradient-cta-line" style="left:4%;--dur:5s;--delay:0s;--tk:'score';--tk2:'amc'"></div>
-      <div class="gradient-cta-line" style="left:16%;--dur:8s;--delay:1.8s;--tk:'trust';--tk2:'L4'"></div>
-      <div class="gradient-cta-line" style="left:28%;--dur:6.5s;--delay:0.6s;--tk:'verify';--tk2:'264'"></div>
-      <div class="gradient-cta-line" style="left:40%;--dur:7s;--delay:2.2s;--tk:'agent';--tk2:'1.0×'"></div>
-      <div class="gradient-cta-line" style="left:52%;--dur:5.5s;--delay:0.3s;--tk:'proof';--tk2:'L3'"></div>
-      <div class="gradient-cta-line" style="left:64%;--dur:9s;--delay:1.5s;--tk:'evidence';--tk2:'audit'"></div>
-      <div class="gradient-cta-line" style="left:76%;--dur:6s;--delay:0.9s;--tk:'shield';--tk2:'pass'"></div>
-      <div class="gradient-cta-line" style="left:88%;--dur:7.5s;--delay:2s;--tk:'watch';--tk2:'L5'"></div>
-    </div>
-    <div class="gradient-cta-watermark" aria-hidden="true">amc</div>
-    <div class="gradient-cta-content gs">
-      <p class="label">start today</p>
-      <h2>Install it, <strong>type amc<span class="accent blink-cursor">_</span></strong></h2>
-      <a href="#install" class="btn btn-primary btn-xl">install amc →</a>
-    </div>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <div class="footer-inner">
-      <div class="footer-top">
-        <div><div class="footer-brand">amc<span style="color:var(--accent)">_</span></div><p class="footer-tagline">Score, fix, ship AI agents.<br>Evidence over claims.</p></div>
-        <div class="footer-col"><h3>Product</h3><a href="#install">Install</a><a href="#paths">Get started</a><a href="#desktop">macOS app</a><a href="#capabilities">Capabilities</a><a href="executive.html">Executives</a><a href="#products">Trust Stack</a><a href="playground.html">Playground</a><a href="docs/index.html">Documentation</a></div>
-        <div class="footer-col"><h3>Depth</h3><a href="#methodology">Approach</a><a href="#research">Research</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/whitepaper/AMC_WHITEPAPER_v1.md" target="_blank" rel="noopener">Whitepaper</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></div>
-        <div class="footer-col"><h3>Industry Packs</h3><a href="#domains">All packs</a><a href="station-environment.html">Environment</a><a href="station-health.html">Health</a><a href="station-wealth.html">Wealth</a><a href="station-education.html">Education</a><a href="station-mobility.html">Mobility</a><a href="station-technology.html">Technology</a><a href="station-governance.html">Governance</a></div>
-        <div class="footer-col"><h3>Code</h3><a href="https://github.com/AgentMaturity/AgentMaturityCompass/releases" target="_blank" rel="noopener">GitHub Releases</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">Source</a><a href="accessibility.html">Accessibility</a></div>
-      </div>
-      <div class="footer-bottom"><span class="footer-copy">© 2026 Agent Maturity Compass. MIT License.</span><span class="footer-copy">Evidence over claims.</span></div>
-      <p class="footer-copy footer-note">This page counts visits with Plausible Analytics, loaded from plausible.io: it sends the page address, the referrer, scroll depth and time on page, and sets no cookies.</p>
-    </div>
-  </footer>
-
-  <script src="particles.js?v=11"></script>
-  <script src="script.js?v=14"></script>
-  <script src="anatomy.js?v=3"></script>
-</body>
-</html>
+<p><a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/whitepaper/AMC_WHITEPAPER_v1.md">Agent Maturity Compass whitepaper</a></p></details>
+<details id="faq"><summary>Common questions</summary>          <details name="faq"><summary>Is this just a quick score?</summary><p>No. Score this folder in <code>amc menu</code> (or <code>amc run</code>) gives the full 244-question score. <code>amc run --question-set lifecycle</code> gives the longer 264-question lifecycle set.</p></details>
+          <details name="faq"><summary>Do I need an account?</summary><p>No. You need no AMC account for a chat or the demo. Records, rules and agents need an owner account. It runs on your computer and keeps its records there. The demo chat needs no key. To watch Claude Code or Codex, you sign in to them as usual. For real answers, connect a local AI or use a key or an eligible ChatGPT plan. An online AI receives your words.</p></details>
+          <details name="faq"><summary>My first score was low. Is that normal?</summary><p>Yes. A new agent starts at L0, the lowest level, because AMC has not seen it work. As you run more checks, the score can rise or fall with the evidence.</p></details>
+          <details name="faq"><summary>What does a signed score mean?</summary><p>For a signed report, check the signature against a key you trust. If one character changes, the check fails. Someone who has your public key can check who signed the report and that nobody changed it. A signature shows who wrote the report, not that it is true. The score is only as good as the records behind it. <a href="verify.html">Try it on a real bundle we published</a>.</p></details>
+          <details name="faq"><summary>How is AMC different from other tools?</summary><p>AMC scores what it can verify. Self-reported claims reach <span class="hl">L1 at most</span>. Four of the 244 default questions can reach <span class="hl">L2</span> with records AMC observed. Only AMC-5.29 can reach L3–L5, if it meets the evidence requirements for each level. AMC then shows the gaps, runs attack tests (assurance packs), and keeps records you can check later. See <a href="methodology.html">how AMC scores evidence</a> and the <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/whitepaper/AMC_WHITEPAPER_v1.md">Agent Maturity Compass whitepaper</a>.</p></details>
+          <details name="faq"><summary>Which agent tools does AMC work with?</summary><p>AMC has <span class="hl">16 adapters</span>. Try LangChain, LangGraph, CrewAI, or the OpenAI Agents SDK. Claude Code and Gemini CLI have additional options for recording tool use. AutoGen is a compatibility entry. OpenAI-compatible endpoints use the Generic CLI adapter with the <code>/openai</code> gateway route. Optional DeepSeek Harness capture requires a reviewed, signed launcher and does not prove internal tool or provider coverage. AMC's portable signed receipts say what was seen, which rules applied, which version and mode ran, and what could not be captured. <code>amc adapters capabilities --agent &lt;id&gt;</code> writes a signed receipt of what an adapter can and cannot capture for that agent.</p></details>
+          <details name="faq"><summary>Can I use AMC in CI/CD?</summary><p>Yes. <code>amc gate --bundle &lt;file&gt; --policy &lt;path&gt;</code> checks an exported run bundle against a gate policy you write. The build fails when the bundle does not pass. A change cannot quietly lower the result.</p></details>
+          <details name="faq"><summary>Do I need Docker?</summary><p>No. Build from source or use a release installer. Docker is optional, with one exception. The last A4 Forge step works only when AMC itself runs under Docker Compose or Helm.</p></details>
+          <details name="faq"><summary>Can non-engineers use it?</summary><p>Yes. Once AMC is installed, type <code>amc up</code> to chat in your browser, or <code>amc</code> to chat in the terminal. The macOS and Windows launcher apps start AMC on your computer. The Mac app uses a native WebKit window. Windows opens your browser.</p></details>
+          <details name="faq"><summary>Can AMC fix my agent?</summary><p>Yes. Run <code>amc fix</code>. It scores your agent, explains the biggest gaps in plain words and asks once. Then it writes guardrail rules into your agent's own file (AGENTS.md, CLAUDE.md, .cursorrules, and 12 more). It never touches your API keys. It leaves a sealed record (a hash-sealed receipt) of exactly what changed.</p></details>
+          <details name="faq"><summary>What is free and what is paid?</summary><p>All of it is free. The core is MIT licensed: Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport, adapters, Studio, reports, and CI gates. <span class="hl">All 41 Industry Packs are free</span> too in the current source build, with no account, licence or checkout. The published 1.1.1 release still locks them behind the earlier licence gate. You answer the pack questions yourself. Their content is experimental, and access never changes a result.</p></details></details>
+</section>
+<section class="o-band on-paper" id="o-three-steps"><h2 class="o-h"><span>Start in three steps.</span></h2>
+<ol class="o-start">
+<li><h3>Get AMC.</h3><p>One command builds it from the public source on macOS or Linux. The Windows way has not been tested on a real Windows machine yet.</p><p><a href="get.html">Copy the command</a></p></li>
+<li><h3>Type <code>amc up</code>.</h3><p>Do it in an empty folder. Open the link that it prints: it leads to the chat in your browser. Ask a question, then choose which AI answers. No account is needed.</p></li>
+<li><h3>Type <code>amc account</code>.</h3><p>Do it in the folder that AMC named, and make your account. Then press <strong>Recorded</strong> under an answer to see what AMC wrote down and signed.</p></li>
+</ol>
+<div class="o-shots"><figure class="o-shot"><img src="img/a4-approval.webp" width="1600" height="1000" loading="lazy" decoding="async" alt="The example See an agent at work. An example agent wants to save a file named summary.md. The buttons say Yes, once and No."><figcaption>See an agent at work, with made-up data. No AI runs and no key is needed.</figcaption></figure>
+<figure class="o-shot"><img src="img/console-home.webp" width="1600" height="1000" loading="lazy" decoding="async" alt="The page Home says: Good morning, Meera. One thing needs you. A stack of paper beside it shows what an agent asks for."><figcaption>Home shows what waits for you and what your agents did today.</figcaption></figure></div>
+<p><a href="docs/#FIRST_FIVE_MINUTES">Your first five minutes, step by step</a></p></section>
+<section class="o-band deep o-last" id="pricing"><h2 class="o-h"><span>Free for everyone.</span> <span>No sign-up.</span></h2>
+<div class="actions" id="install"><a class="btn big o-white" href="get.html">Get AMC</a><a id="desktop" class="btn big" href="get.html#mac">Mac</a><a class="btn big" href="get.html#win">Windows</a><a class="btn big" href="get.html#linux">Linux</a></div>
+<details><summary>What’s included</summary>
+<div class="pricing-card"><span>free · no licence · no account</span><h3>Industry Packs</h3>
+<p>Industry Packs are free in the current source build. You answer the questions yourself. The examples are experimental. The published 1.1.1 release still locks the packs behind the earlier licence gate.</p>
+<a href="#domains">browse the packs →</a></div>
+<p>Nothing to buy. Online checkout is not available.</p><a href="https://github.com/AgentMaturity/AgentMaturityCompass/releases/tag/v1.1.1">Download 1.1.1 from GitHub Releases</a></details>
+<p><a href="publication-status.json">Publication status</a></p></section>
+</main>
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a><a href="open.html#o-safety">Report a security problem</a><a href="accessibility.html">Accessibility</a><a href="playground.html">Playground</a><a href="demo.html">Terminal demo</a><a href="a4.html">Build an agent</a><a href="methodology.html">Methodology</a><a href="executive.html">Executive overview</a><a href="compliance.html">Frameworks</a><a href="compare.html">Compare</a><a href="api.html">API</a><a href="changelog.html">Release notes</a><a href="blog/">Blog</a><a href="blog.html">Blog archive</a><a href="vs-promptfoo.html">AMC and Promptfoo</a><a href="spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
+</body></html>

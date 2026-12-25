@@ -145,6 +145,7 @@ export type EvidenceReadinessReasonCode =
   | "ARTIFACT_INVALID"
   | "ARTIFACT_VERIFICATION_FAILED"
   | "TRUST_BOUNDARY_VIOLATION"
+  | "APPLICABILITY_OVER_LIMIT"
   | "MISSING_EVIDENCE_METADATA"
   | "OBSERVABILITY_EVALUATION_PROOF_INCOMPLETE"
   | "NO_ACCEPTED_EVIDENCE"
@@ -3304,12 +3305,22 @@ export interface DiagnosticReport {
     attested: number;
     selfReported: number;
   };
+  /**
+   * Present when the run accepted no evidence: the numbers in these fields are then not results. Read both through
+   * `measuredEvidence`, which says the same for reports written before this field.
+   */
+  notMeasured?: Array<"integrityIndex" | "evidenceTrustCoverage">;
   evidenceReadiness?: DiagnosticEvidenceReadiness;
+  /** Exact counts from the same rows as evidenceTrustCoverage. Older runs only recorded rounded shares. */
+  evidenceTierCounts?: { observed: number; attested: number; selfReported: number };
   /** Non-audit rows this agent recorded in the window, scored or not; absent in reports written before it. */
   recordedActivity?: { events: number; sessions: number };
   /** Questions a person marked as not applying to this agent, left out of the averages (P1); absent in older reports. */
   questionApplicability?: {
-    status: "not_answered" | "answered" | "ignored";
+    status: "not_answered" | "answered" | "ignored" | "over_limit";
+    /** When a signed request exceeds the limit, no exclusion applies. */
+    requestedCount?: number;
+    incompleteReason?: string;
     notApplicable: Array<{ questionId: string; title: string; reason: string }>;
   };
   /** Import bookkeeping is not a maturity evaluation or verified source evidence. */
@@ -3349,6 +3360,13 @@ export interface DiagnosticReport {
   recommendationControls?: RecommendationConfidenceControl[];
   confidenceSummary?: DiagnosticConfidenceSummary;
   questionSet?: DiagnosticQuestionSetInfo;
+  /** Inputs for independent arithmetic only. Evidence admission remains the issuer's assessment. */
+  levelInputs?: {
+    schema: "amc.level-inputs/v1";
+    reported: number;
+    reach: Array<{ questionId: string; layerName: LayerName; weight: number; ceiling: number }>;
+    driftCap: { priorRunId: string; priorReportSha256: string; maximum: number } | null;
+  };
   methodology?: DiagnosticMethodologyManifest;
   methodologyVersioning?: DiagnosticMethodologyVersioningReceipt;
   metricValidation?: MetricValidationReport;
@@ -3412,12 +3430,9 @@ export interface AMCConfig {
     /**
      * Storage durability for the signed ledger.
      *
-     * "crash" (default): commits survive a process or OS crash while the drive
-     * stays powered — SQLite's synchronous=FULL. Fast (~22k commits/s here).
-     * "power-loss": also survives power loss / drive-cache loss by forcing
-     * fcntl(F_FULLFSYNC) on macOS (PRAGMA fullfsync=1). Correct for a
-     * mission-critical regulated deployment on real hardware, but ~96x slower
-     * per commit on this platform, so it is opt-in rather than the default.
+     * "crash" uses SQLite synchronous=FULL. On macOS both settings request
+     * F_FULLFSYNC before AMC publishes the committed head. "power-loss" sets
+     * PRAGMA fullfsync on every platform. AMC_LEDGER_FULLFSYNC overrides both.
      */
     durability?: "crash" | "power-loss";
   };
@@ -3648,8 +3663,7 @@ export interface OutcomeMetricResult {
   evidenceRefs: string[];
   checklist: string[];
 }
-
-export interface OutcomeReport {
+export interface OutcomeReport extends Partial<import("./outcomes/observedWork.js").ReportEvidence> {
   reportId: string;
   agentId: string;
   ts: number;

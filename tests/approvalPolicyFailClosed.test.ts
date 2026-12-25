@@ -1,14 +1,18 @@
-import { mkdtempSync, rmSync, readFileSync, unlinkSync, existsSync } from "node:fs";
+import { transparencyLogPath, transparencySealPath, transparencySealSigPath } from "../src/transparency/logChain.js";
+import { merkleCurrentRootPath, transparencyMerkleDir } from "../src/transparency/merklePaths.js";
+import { mkdirSync, writeFileSync, mkdtempSync, rmSync, readFileSync, unlinkSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import * as logs from "../src/transparency/logChain.js";
+import * as asyncLogs from "../src/transparency/asyncWorkspaceAppend.js";
+import { describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import {
   initApprovalPolicy,
   approvalPolicyPath,
   verifyApprovalPolicySignature
 } from "../src/approvals/approvalPolicyEngine.js";
-import { createApprovalForIntent } from "../src/approvals/approvalEngine.js";
+import { createApprovalForIntent, createApprovalForIntentAsync } from "../src/approvals/approvalEngine.js";
 
 /**
  * Deleting a file must never widen what an agent may do.
@@ -59,6 +63,63 @@ describe("approval policy verification fails closed", () => {
       const created = createApprovalForIntent(intent(workspace));
       expect(created.approval.status).toBe("PENDING");
       expect(verifyApprovalPolicySignature(workspace).valid).toBe(true);
+    });
+  });
+
+  it.each(["sync", "async"] as const)("holds an implicit %s setup if history stops after signing", async (mode) => {
+    const prior = process.env["AMC_VAULT_PASSPHRASE"];
+    process.env["AMC_VAULT_PASSPHRASE"] = PASS;
+    const workspace = mkdtempSync(join(tmpdir(), "amc-implicit-approval-"));
+    try {
+      initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
+      const append = logs.appendTransparencyEntry, appendAsync = asyncLogs.appendTransparencyEntryAttemptAsync;
+      const direct = vi.spyOn(logs, "appendTransparencyEntry").mockImplementation(input => {
+        if (input.type === "APPROVAL_POLICY_SIGNED") throw new Error("policy history stopped");
+        return append(input);
+      });
+      const prepared = vi.spyOn(asyncLogs, "appendTransparencyEntryAttemptAsync").mockImplementation(async (input, ...rest) => {
+        if (input.type === "APPROVAL_POLICY_SIGNED") throw new Error("policy history stopped");
+        return appendAsync(input, ...rest);
+      });
+      try {
+        const start = async () => mode === "sync" ? createApprovalForIntent(intent(workspace)) : createApprovalForIntentAsync(intent(workspace));
+        await expect(start()).rejects.toThrow();
+      } finally { prepared.mockRestore(); direct.mockRestore(); }
+      const saved = readFileSync(approvalPolicyPath(workspace));
+      expect(verifyApprovalPolicySignature(workspace).valid).toBe(false);
+      expect(() => createApprovalForIntent(intent(workspace))).toThrow(/policy|history|signing/i);
+      expect(readFileSync(approvalPolicyPath(workspace))).toEqual(saved);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+      if (prior === undefined) delete process.env["AMC_VAULT_PASSPHRASE"];
+      else process.env["AMC_VAULT_PASSPHRASE"] = prior;
+    }
+  });
+
+  it("holds when only the earlier transparency root survives", () => {
+    withWorkspace(workspace => {
+      initApprovalPolicy(workspace);
+      mkdirSync(transparencyMerkleDir(workspace), { recursive: true });
+      const marker = merkleCurrentRootPath(workspace);
+      if (!existsSync(marker)) writeFileSync(marker, "{}");
+      for (const file of [approvalPolicyPath(workspace), approvalPolicyPath(workspace) + ".sig", transparencyLogPath(workspace),
+        transparencySealPath(workspace), transparencySealSigPath(workspace)]) rmSync(file, { force: true });
+      expect(() => createApprovalForIntent(intent(workspace))).toThrow(/policy|rules/i);
+      expect(existsSync(approvalPolicyPath(workspace))).toBe(false);
+    });
+  });
+
+  it.each([false, true])("will not bootstrap over a previously signed policy even when its file is gone (signature removed %s)", removeSignature => {
+    withWorkspace(workspace => {
+      initApprovalPolicy(workspace);
+      const path = approvalPolicyPath(workspace);
+      const signature = readFileSync(path + ".sig");
+      unlinkSync(path);
+      if (removeSignature) unlinkSync(path + ".sig");
+      expect(() => createApprovalForIntent(intent(workspace))).toThrow(/policy|rules/i);
+      expect(existsSync(path)).toBe(false);
+      if (removeSignature) expect(existsSync(path + ".sig")).toBe(false);
+      else expect(readFileSync(path + ".sig")).toEqual(signature);
     });
   });
 

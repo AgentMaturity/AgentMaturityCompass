@@ -51,9 +51,9 @@ export interface ModelSpec {
   /** Immutable reviewed catalog pin; absent facts stay unknown. */
   modelMetadata?: ModelMetadataSnapshot | null;
   /** Average latency in ms */
-  avgLatencyMs: number;
+  avgLatencyMs: number | null;
   /** Quality tier (1-5, 5=best) */
-  qualityTier: number;
+  qualityTier: number | null;
 }
 
 export type ModelCapability =
@@ -95,7 +95,7 @@ export interface RoutingDecision {
   reason: string;
   alternativeModels: ModelSpec[];
   estimatedCost: { inputPer1K: number | null; outputPer1K: number | null };
-  estimatedLatencyMs: number;
+  estimatedLatencyMs: number | null;
   timestamp: number;
 }
 
@@ -105,7 +105,7 @@ export interface RoutingStats {
   requestsByModel: Record<string, number>;
   requestsByStrategy: Record<string, number>;
   avgCostPer1K: number | null;
-  avgLatencyMs: number;
+  avgLatencyMs: number | null;
   failoverCount: number;
 }
 
@@ -113,22 +113,24 @@ export interface RoutingStats {
 
 // Capability, latency and quality values below are legacy routing heuristics, not
 // provider support probes. Limits and prices come only from the shared catalog.
-const DEFAULT_MODELS: ModelSpec[] = [
+const DEFAULT_MODELS: Omit<ModelSpec, "modelMetadata" | "inputCostPer1K" | "outputCostPer1K" | "maxContext">[] = [
   { id: 'gpt-4o', name: 'GPT-4o', provider: 'openai', capabilities: ['text-generation', 'code-generation', 'function-calling', 'vision', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 800, qualityTier: 5 },
   { id: 'gpt-4o-mini', name: 'GPT-4o Mini', provider: 'openai', capabilities: ['text-generation', 'code-generation', 'function-calling', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 400, qualityTier: 3 },
-  { id: 'claude-sonnet-4-20250514', name: 'Claude Sonnet 4', provider: 'anthropic', capabilities: ['text-generation', 'code-generation', 'function-calling', 'vision', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 700, qualityTier: 5 },
+  { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', provider: 'anthropic', capabilities: ['text-generation', 'code-generation', 'function-calling', 'vision', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: null, qualityTier: null },
   { id: 'claude-haiku-3.5', name: 'Claude 3.5 Haiku', provider: 'anthropic', capabilities: ['text-generation', 'code-generation', 'function-calling', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 300, qualityTier: 3 },
   { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', provider: 'google', capabilities: ['text-generation', 'code-generation', 'function-calling', 'vision', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 600, qualityTier: 5 },
   { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', provider: 'google', capabilities: ['text-generation', 'code-generation', 'function-calling', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 250, qualityTier: 3 },
   { id: 'llama-3.3-70b', name: 'Llama 3.3 70B', provider: 'local', capabilities: ['text-generation', 'code-generation', 'function-calling', 'json-mode'], avgLatencyMs: 1200, qualityTier: 4 },
-].map(model => {
+];
+
+function withListing(model: typeof DEFAULT_MODELS[number], now: number): ModelSpec {
   const protocol = model.provider === 'anthropic' ? 'anthropic-messages' : model.provider === 'google' ? 'gemini-generate-content' : 'openai-chat-completions';
-  const modelMetadata = createModelMetadataSnapshot(model.provider, protocol, model.id);
-  return { ...model, capabilities: model.capabilities as ModelCapability[], modelMetadata,
+  const modelMetadata = createModelMetadataSnapshot(model.provider, protocol, model.id, now);
+  return { ...model, capabilities: [...model.capabilities], modelMetadata,
     inputCostPer1K: modelMetadata?.pricing?.inputPer1kTokens ?? null,
     outputCostPer1K: modelMetadata?.pricing?.outputPer1kTokens ?? null,
     maxContext: modelMetadata?.contextWindowTokens ?? null };
-});
+}
 
 const DEFAULT_PROVIDERS: ModelProvider[] = [
   { id: 'openai', name: 'OpenAI', rateLimit: 500, priority: 1, isLocal: false },
@@ -136,7 +138,7 @@ const DEFAULT_PROVIDERS: ModelProvider[] = [
   { id: 'google', name: 'Google', rateLimit: 500, priority: 1, isLocal: false },
   { id: 'local', name: 'Local', rateLimit: 10, priority: 2, isLocal: true },
 ].map(provider => ({ ...provider, baseUrl: lookupProviderCatalog(provider.id)!.defaultBaseUrl!,
-  models: DEFAULT_MODELS.filter(model => model.provider === provider.id), status: 'healthy', currentLoad: 0 }));
+  models: [], status: 'healthy', currentLoad: 0 }));
 
 function knownCost(model: ModelSpec): number | null {
   return model.inputCostPer1K === null || model.outputCostPer1K === null ? null : model.inputCostPer1K + model.outputCostPer1K;
@@ -144,6 +146,7 @@ function knownCost(model: ModelSpec): number | null {
 
 /* ── Model Router ────────────────────────────────────────────────── */
 
+/** @deprecated Retained for SDK compatibility as an offline estimate. Native steps use explicitly pinned routes. */
 export class ModelRouter {
   private providers = new Map<string, ModelProvider>();
   private allModels: ModelSpec[] = [];
@@ -151,9 +154,34 @@ export class ModelRouter {
   private roundRobinIndex = 0;
   private stats: RoutingStats;
 
+  private readonly builtIns = new WeakSet<ModelSpec>();
+  private catalogDay = -1;
+
+  private refreshListings(): void {
+    const now = Date.now();
+    const day = Math.floor(now / 86400000);
+    if (day === this.catalogDay) return;
+    const replacements = new Map<ModelSpec, ModelSpec>();
+    this.allModels = this.allModels.map(model => {
+      if (!this.builtIns.has(model)) return model;
+      const next = withListing(model, now);
+      replacements.set(model, next);
+      this.builtIns.add(next);
+      return next;
+    });
+    for (const provider of this.providers.values()) {
+      provider.models = provider.models.map(model => replacements.get(model) ?? model);
+    }
+    this.catalogDay = day;
+  }
+
   constructor() {
+    const now = Date.now();
+    this.catalogDay = Math.floor(now / 86400000);
     for (const p of DEFAULT_PROVIDERS) {
-      this.providers.set(p.id, { ...p, models: p.models.map(model => ({ ...model, capabilities: [...model.capabilities] })) });
+      const models = DEFAULT_MODELS.filter(m => m.provider === p.id).map(m => withListing(m, now));
+      models.forEach(model => this.builtIns.add(model));
+      this.providers.set(p.id, { ...p, models });
     }
     this.allModels = [...this.providers.values()].flatMap(provider => provider.models);
     this.stats = { totalRequests: 0, requestsByProvider: {}, requestsByModel: {}, requestsByStrategy: {}, avgCostPer1K: null, avgLatencyMs: 0, failoverCount: 0 };
@@ -180,11 +208,13 @@ export class ModelRouter {
 
   /** List all models */
   listModels(): ModelSpec[] {
+    this.refreshListings();
     return [...this.allModels];
   }
 
   /** Route a request to the best model */
   route(request: RoutingRequest): RoutingDecision | undefined {
+    this.refreshListings();
     // Default requiredCapabilities to empty array if not provided
     const requiredCapabilities = request.requiredCapabilities ?? [];
     // Filter eligible models
@@ -200,7 +230,9 @@ export class ModelRouter {
       if (request.strategy === 'cheapest' && cost === null) return false;
       if (request.maxCostPer1K !== undefined && (cost === null || cost > request.maxCostPer1K)) return false;
       // Check latency
-      if (request.maxLatencyMs && m.avgLatencyMs > request.maxLatencyMs) return false;
+      if (request.strategy === 'fastest' && m.avgLatencyMs === null) return false;
+      if (request.strategy === 'best-quality' && m.qualityTier === null) return false;
+      if (request.maxLatencyMs !== undefined && (m.avgLatencyMs === null || m.avgLatencyMs > request.maxLatencyMs)) return false;
       // Check excluded providers
       if (request.excludeProviders?.includes(m.provider)) return false;
       // Check provider health
@@ -233,12 +265,12 @@ export class ModelRouter {
         reason = `Cheapest model: $${knownCost(selected)!.toFixed(5)}/1K tokens`;
         break;
       case 'fastest':
-        candidates.sort((a, b) => a.avgLatencyMs - b.avgLatencyMs);
+        candidates.sort((a, b) => a.avgLatencyMs! - b.avgLatencyMs!);
         selected = candidates[0]!;
         reason = `Fastest model: ${selected.avgLatencyMs}ms avg latency`;
         break;
       case 'best-quality':
-        candidates.sort((a, b) => b.qualityTier - a.qualityTier);
+        candidates.sort((a, b) => b.qualityTier! - a.qualityTier!);
         selected = candidates[0]!;
         reason = `Best quality: tier ${selected.qualityTier}/5`;
         break;
@@ -260,7 +292,7 @@ export class ModelRouter {
     const decision: RoutingDecision = {
       requestId: randomUUID(),
       selectedModel: selected,
-      selectedProvider: provider,
+      selectedProvider: { ...provider, models: [...provider.models] },
       strategy: request.strategy,
       reason,
       alternativeModels: candidates.filter(m => m.id !== selected.id).slice(0, 3),
@@ -285,18 +317,19 @@ export class ModelRouter {
 
     const costs = this.routingHistory.map(({ estimatedCost: cost }) => cost.inputPer1K === null || cost.outputPer1K === null ? null : cost.inputPer1K + cost.outputPer1K);
     this.stats.avgCostPer1K = costs.some(cost => cost === null) ? null : costs.reduce<number>((sum, cost) => sum + cost!, 0) / this.stats.totalRequests;
-    const totalLatency = this.routingHistory.reduce((s, d) => s + d.estimatedLatencyMs, 0);
-    this.stats.avgLatencyMs = totalLatency / this.stats.totalRequests;
+    const latencies = this.routingHistory.map(decision => decision.estimatedLatencyMs);
+    this.stats.avgLatencyMs = latencies.some(latency => latency === null) ? null
+      : latencies.reduce<number>((sum, latency) => sum + latency!, 0) / this.stats.totalRequests;
   }
 
   /** Get routing history */
   getHistory(): RoutingDecision[] { return [...this.routingHistory]; }
 
   /** Get all providers */
-  getProviders(): ModelProvider[] { return [...this.providers.values()]; }
+  getProviders(): ModelProvider[] { this.refreshListings(); return [...this.providers.values()]; }
 
   /** Get all models */
-  getAllModels(): ModelSpec[] { return [...this.allModels]; }
+  getAllModels(): ModelSpec[] { return this.listModels(); }
 
   /** Get stats */
   getStats(): RoutingStats { return { ...this.stats }; }

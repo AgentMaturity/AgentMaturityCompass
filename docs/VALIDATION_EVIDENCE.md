@@ -60,7 +60,7 @@ To bind the package to a signed release, pass the `.amcrelease` bundle the host 
 
 ```bash
 amc audit binder validation build --type iq-oq-pq --agent my-agent --out ./iq.json \
-  --release ./agent-maturity-compass-1.2.0.amcrelease --release-pubkey ./amc-release-signing.pub
+  --release ./agent-maturity-compass-2.0.0.amcrelease --release-pubkey ./amc-release-signing.pub
 ```
 
 The build verifies the bundle offline with the same checks as `amc release verify`, then extracts the npm package from the verified bundle and compares every file in it with the installed bytes. The package records the bundle digest, the manifest digest, the release version, commit, tag and SBOM digest, the release key and its admission, and the counts and first paths of changed, missing and extra files. The installation section reaches one of three outcomes, and the `iq-installation` control follows it:

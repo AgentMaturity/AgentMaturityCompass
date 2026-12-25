@@ -6,6 +6,7 @@
  * data physically resides.
  */
 import { ControlCheckpointRootInWorkspaceError, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
+import { pageList } from "./allowedAis.js";
 import { assertStorageAdmission, EgressBlocked, isEgressRefusal } from "./checkEgress.js";
 import { loadDestinationRegistrySnapshot, loadPinnedDeploymentProfile } from "./destinationRegistry.js";
 
@@ -48,14 +49,19 @@ const ROUTE_WHY: Readonly<Record<string, (kind: string) => string>> = {
   region_unknown: (kind) => `the ${kind} destination in the registry has no declared region`,
   region_not_allowed: (kind) => `the ${kind} destination's declared region is not one a rule that applies allows`
 };
-/** Starts every residencyRouteWords sentence, so a reader of Studio's task error can tell it apart. */
+export const AI_RULE_WORDS = "The rules of this workspace do not allow this AI yet. Nothing was sent. An owner can allow it under House rules.";
+/** The original prefix stays readable on old tasks and operator-written lists. */
 export const ROUTE_REFUSAL_START = "AMC's residency check refused";
 
 /**
  * One sentence and the next step for a request a residency check refused after its session opened, from the decision's
  * fixed codes and the channel it was checked on (a model request is checked on `provider`). Nothing was sent to it.
  */
-export function residencyRouteWords(channel: string, reason: string, detail: string): string {
+export function residencyRouteWords(channel: string, reason: string, detail: string, workspace?: string): string {
+  if (channel === "provider" && workspace && reason === "destination_unregistered") {
+    const snapshot = loadDestinationRegistrySnapshot(workspace);
+    if (snapshot.state === "verified" && pageList(snapshot.registry)) return AI_RULE_WORDS;
+  }
   const kind = Object.hasOwn(KIND, channel) ? KIND[channel]! : "network";
   const route = Object.hasOwn(ROUTE_WHY, detail) ? ROUTE_WHY[detail]!(kind) : undefined;
   const known = route === undefined && Object.hasOwn(WHY, detail) ? WHY[detail] : undefined;

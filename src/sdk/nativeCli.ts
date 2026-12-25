@@ -16,17 +16,20 @@ export interface PinnedCli {
   readonly timeoutMs: number;
 }
 
-/** `stderr` is returned only with `diagnostics`, cut to its last 4 KiB; it is never evidence. */
-export function runPinnedCli(cli: PinnedCli, args: readonly string[], what: string, diagnostics = false):
+/**
+ * `stderr` is returned only with `diagnostics`, cut to its last 4 KiB; it is never evidence. A program that got `input`
+ * may refuse before it has read all of it; its end code and its output say so, not the broken pipe.
+ */
+export function runPinnedCli(cli: PinnedCli, args: readonly string[], what: string, diagnostics = false, input?: string):
   Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
   return new Promise((resolve_, reject) => {
     const child = spawn(cli.command[0], [...cli.command.slice(1), ...args], { cwd: cli.cwd, env: cli.env, stdio: "pipe", shell: false });
     let stdout = "", stderr = ""; let failure: Error | undefined;
     const timer = setTimeout(() => { failure = new AMCNativeProtocolError(`${what} timed out`); child.kill("SIGKILL"); }, cli.timeoutMs);
-    child.stdin.on("error", () => { failure ??= new AMCNativeProtocolError(`${what} input failed`); child.kill("SIGKILL"); });
+    child.stdin.on("error", () => { if (input !== undefined) return; failure ??= new AMCNativeProtocolError(`${what} input failed`); child.kill("SIGKILL"); });
     child.stdout.on("error", () => { failure ??= new AMCNativeProtocolError(`${what} output failed`); child.kill("SIGKILL"); });
     child.stderr.on("error", () => { /* Diagnostics are not authority. */ });
-    child.stdin.end(); child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8");
+    child.stdin.end(input); child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk: string) => { if (diagnostics) stderr = (stderr + chunk).slice(-4096); });
     child.stdout.on("data", (chunk: string) => {
       if (failure) return;
@@ -99,17 +102,21 @@ export async function pendingApprovals(cli: PinnedCli, agentId: string): Promise
     requestDigestSha256: String(r.requestDigestSha256), actionClass: String(r.actionClass), riskTier: String(r.riskTier) })));
 }
 
-export async function approveThroughCli(cli: PinnedCli, agentId: string, input: AMCNativeApproval): Promise<void> {
+export const approveThroughCli = (cli: PinnedCli, agentId: string, input: AMCNativeApproval): Promise<void> => decideThroughCli(cli, agentId, input, "approve");
+
+/** A person's yes or no, each with the same name, role and reason. */
+export async function decideThroughCli(cli: PinnedCli, agentId: string, input: AMCNativeApproval, decision: "approve" | "deny"): Promise<void> {
   const text = (v: unknown): boolean => typeof v === "string" && v.trim() !== "" && !v.includes("\0");
   if (!object(input) || typeof input.approvalRequestId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(input.approvalRequestId)
     || !text(input.reason) || !text(input.username) || !Array.isArray(input.roles) || input.roles.length === 0
     || !input.roles.every(role => typeof role === "string" && /^[A-Z_]{1,32}$/.test(role))
     || [input.userId, input.sessionTokenFile, input.expectRequestDigest].some(v => v !== undefined && !text(v))
     || (input.mode !== undefined && input.mode !== "execute" && input.mode !== "simulate")) {
-    throw new AMCNativeInputError("An approval needs a request ID, a reason, the reviewer's username and roles, and execute or simulate");
+    throw new AMCNativeInputError(decision === "deny" ? "A no needs a request ID, a reason, and the reviewer's username and roles"
+      : "An approval needs a request ID, a reason, the reviewer's username and roles, and execute or simulate");
   }
   // `--flag=value`: a value can never be read as another flag.
-  const args = ["approvals", "approve", input.approvalRequestId, `--agent=${agentId}`, `--mode=${input.mode ?? "execute"}`,
+  const args = ["approvals", decision, input.approvalRequestId, `--agent=${agentId}`, ...(decision === "approve" ? [`--mode=${input.mode ?? "execute"}`] : []),
     `--reason=${input.reason}`, `--username=${input.username}`, `--roles=${input.roles.join(",")}`];
   for (const [flag, value] of [["--user-id", input.userId], ["--session-token-file", input.sessionTokenFile],
     ["--expect-request-digest", input.expectRequestDigest]] as const) if (value !== undefined) args.push(`${flag}=${value}`);

@@ -59,7 +59,7 @@ describe("amc without a terminal", () => {
   test("amc run shows no grade while there is nothing to assess", () => {
     const gate = amc("run", "--fail-below", "F");
     expect(gate.status, gate.stderr).toBe(0);
-    expect(gate.stdout).toContain("Nothing to grade yet; --fail-below F sets no minimum");
+    expect(gate.stdout).toContain("Nothing to grade yet. --fail-below F sets no minimum");
     expect(gate.stdout).not.toContain("meets --fail-below");
     const json = amc("run", "--json");
     expect(json.status, json.stderr).toBe(0);

@@ -1,0 +1,366 @@
+/* What stands in front of a page of the new look: a question, a menu, Find, a short note, and the voice for screen readers.
+   Colours come from tokens.css. boxes.js, menus.js and find.js draw what this sheet dresses. */
+
+/* ---- the box itself ---- */
+
+dialog {
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: none;
+  color: var(--ink);
+}
+
+dialog::backdrop {
+  background: var(--veil);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.pop-in {
+  max-height: calc(100dvh / var(--z) - 28px);
+  border: 1px solid var(--line-2);
+  border-radius: 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: color-mix(in srgb, var(--solid) 84%, transparent);
+  box-shadow: inset 0 1px 0 var(--lip), var(--shadow);
+  -webkit-backdrop-filter: blur(34px) saturate(1.5);
+  backdrop-filter: blur(34px) saturate(1.5);
+}
+
+/* A field in a box. :where() counts for nothing, so a page's own rule wins. */
+:where(dialog) :where(input:not([type=checkbox], [type=radio]), select, textarea) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 50px;
+  margin: 6px 0 14px;
+  padding: 0 14px;
+  border: 1.5px solid var(--edge);
+  border-radius: var(--r-ctl);
+  background: var(--sunk);
+  color: var(--ink);
+}
+
+:where(dialog) :where(textarea) {
+  padding-block: 12px;
+}
+
+/* A question. */
+.ask {
+  width: min(480px, 100vw / var(--z) - 28px);
+  margin: auto;
+}
+
+.ask .pop-in {
+  position: relative;
+  padding: 28px;
+}
+
+.ask h2 {
+  padding-right: 36px;
+  outline: 0;
+}
+
+.ask p {
+  margin-top: 14px;
+  color: var(--ink-2);
+}
+
+.ask .actions {
+  margin-top: 24px;
+}
+
+.ask .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.pop-x {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+
+/* All shortcuts. */
+.shortcuts { width: min(880px, 100vw / var(--z) - 28px); }
+.k-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 44px; }
+.k-cols h3 { margin-top: 22px; color: var(--ink-3); font-size: 14px; font-weight: 600; }
+.k-cols ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.k-cols li { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--line-2); }
+.k-cols li.off { color: var(--ink-3); }
+.k-cols small { display: block; font-size: 14px; }
+.k-none { color: var(--ink-3); font-size: 14px; }
+.k-caps { display: flex; flex: none; gap: 5px; }
+.k-caps kbd { min-width: 26px; padding: 5px 8px; color: inherit; font-size: 13px; text-align: center; }
+
+/* A menu. A small one does not darken the page. A sheet on a phone does. */
+.menu {
+  position: fixed;
+  inset: 74px clamp(16px, 3vw, 44px) auto auto;
+  width: 350px;
+  margin: 0;
+}
+
+.menu .pop-in {
+  max-height: calc(100dvh / var(--z) - 88px);
+  padding: 10px;
+}
+
+.menu :is(.pop-in, .pop-lines) > :is(a, button, .menu-who) {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  text-align: left;
+  text-decoration: none;
+}
+
+.menu :is(.pop-in, .pop-lines) > :is(a, button):hover {
+  background: var(--hover);
+}
+
+.menu :is(.pop-in, .pop-lines) > :is(a, button):focus-visible {
+  outline-offset: -3px;
+  border-radius: 14px;
+}
+
+.menu :is(.pop-in, .pop-lines) > button:disabled {
+  color: var(--ink-3);
+}
+
+.menu :is(a, button, .menu-who) > span:not(.face) {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.menu small {
+  color: var(--ink-3);
+  font-size: 14px;
+}
+
+.menu .stop :is(.ico, strong) {
+  color: var(--stop);
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px 7px 12px;
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* The menu of the person stands there whole in a window of 900 pixels. */
+@media (max-height: 940px) {
+  .menu :is(.pop-in, .pop-lines) > :is(a, button, .menu-who) {
+    min-height: 44px;
+    padding-block: 6px;
+  }
+}
+
+@media (min-width: 861px) {
+  .menu::backdrop {
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .menu {
+    inset: auto 10px 10px;
+    width: auto;
+  }
+
+  .menu .pop-in {
+    max-height: calc(100dvh / var(--z) - 20px);
+  }
+}
+
+/* Find, and All tools. */
+.finder {
+  width: min(700px, 100vw / var(--z) - 28px);
+  margin: min(14vh, 110px) auto auto;
+}
+
+.finder .pop-in {
+  overflow: hidden;
+}
+
+.find-in {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 20px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.find-in:focus-within {
+  box-shadow: inset 0 -2px var(--focus);
+}
+
+.find-in input {
+  flex: 1;
+  min-width: 0;
+  min-height: 60px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 19px;
+}
+
+.found {
+  max-height: calc(56vh / var(--z));
+  padding: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.found:focus-visible {
+  outline-offset: -3px;
+}
+
+.found [role=group] p {
+  padding: 14px 14px 6px;
+  color: var(--ink-3);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.found :is(a, button) {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 14px;
+  min-height: 58px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  text-align: left;
+  text-decoration: none;
+}
+
+.found :is(a, button):hover,
+.found [aria-selected=true] {
+  background: var(--hover);
+}
+
+.found :is(a, button) > span:not(.k-caps) {
+  display: grid;
+  flex: 1;
+}
+
+.found small {
+  color: var(--ink-3);
+  font-size: 14.5px;
+}
+
+.found-none {
+  padding: 22px;
+  color: var(--ink-2);
+}
+
+/* ---- the voice, and a short note ---- */
+
+/* At the end of the page its one pixel would let every page move by one pixel. */
+#live {
+  position: fixed;
+  top: 0;
+}
+
+#toast {
+  position: fixed;
+  z-index: 60;
+  bottom: 28px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(520px, 100vw / var(--z) - 28px);
+  min-height: 48px;
+  padding: 0 8px 0 22px;
+  border-radius: 24px;
+  background: var(--ink);
+  box-shadow: var(--shadow);
+  color: var(--ground);
+  font-weight: 600;
+  line-height: 1.35;
+  transform: translateX(-50%);
+}
+
+#toast > span {
+  padding: 12px 14px 12px 0;
+}
+
+#toast :is(.icon-btn, .btn) {
+  color: inherit;
+}
+
+#toast .btn {
+  min-height: 36px;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--ground) 16%, transparent);
+  color: inherit;
+}
+
+@media (max-width: 860px) {
+  #toast {
+    bottom: calc(92px + env(safe-area-inset-bottom));
+  }
+}
+
+/* ---- wishes of the person ---- */
+
+@media (prefers-reduced-transparency: reduce) {
+  .pop-in {
+    background: var(--solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .pop-in {
+    background: var(--solid);
+  }
+}
+
+/* A first password on paper, shown once: People and the plan of an agent. */
+.y-ticket { display: grid; justify-items: start; gap: 2px; margin: 24px 0 14px; padding: 20px 22px; transform: rotate(-1.2deg); }
+.y-ticket small { font-size: 14px; color: var(--ink-3); }
+.y-ticket strong { font-size: 19px; font-weight: 600; }
+.y-ticket strong + small { margin-top: 12px; }
+.y-ticket .mono { font-family: var(--mono); font-size: 18px; }
+.pop-in > .y-ticket ~ p { margin-top: 14px; }
+.pop-in > .y-ticket ~ .actions { margin-top: 24px; }
+
+/* What is new: a text to read, so it is wider than a question. */
+.news { width: min(720px, 100vw - 40px); margin: auto; }
+.news .pop-in { padding: 30px; }
+.news h3 { margin-top: 18px; font-size: 18px; }
+.news h4 { margin-top: 20px; font-size: 16px; }
+.news ul, .news ol { margin-top: 10px; padding-left: 20px; list-style: disc; color: var(--ink-2); }
+.news ol { list-style: decimal; }
+.news li { margin-top: 8px; }
+.news strong { color: var(--ink); }
+.news .actions { margin-top: 24px; }
+.news p { margin-top: 8px; }
+.news .cmd { margin-top: 8px; }
+.news :is(th, td):last-child { white-space: nowrap; }

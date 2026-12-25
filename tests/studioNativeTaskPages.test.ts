@@ -69,9 +69,12 @@ test("Studio recovers all committed updates beyond its display suffix through ow
   const service = createNativeTaskService({ workspace, environment: { PATH: process.env.PATH } });
   try {
     const before = loadSessionEventHistory({ workspace, sessionId }), descriptor = readFileSync(join(descriptors.directory, `${taskId}.json`));
+    const started = performance.now();
+    let pages = 0;
     let response = service.poll(actor, taskId, { limit: 64 });
     const text: string[] = [];
     for (;;) {
+      pages++;
       expect(response.truncated).toBe(false);
       expect(response.page).toMatchObject({ committed: true, sessionId, agentId: "default" });
       expect(response.events.length).toBeLessThanOrEqual(64);
@@ -80,6 +83,11 @@ test("Studio recovers all committed updates beyond its display suffix through ow
       response = service.poll(actor, taskId, { cursor: response.page.nextCursor, limit: 64 });
     }
     expect(text).toEqual(Array.from({ length: 520 }, (_, index) => `Committed message ${index}`));
+    const durationMs = Math.round(performance.now() - started);
+    console.log("Studio authenticated history", { messages: text.length, pages, durationMs });
+    expect(pages).toBe(9);
+    // End-to-end guard below the original 19 s observation. The separate projection test counts payload reads.
+    expect(durationMs).toBeLessThan(15_000);
     const resume = response.page!.resumeCursor;
     expect(service.poll(actor, taskId, { cursor: resume, limit: 64 }).events).toEqual([]);
     expect(() => service.poll({ ...actor, principalId: "another-owner" }, taskId, { cursor: resume, limit: 64 }))
@@ -113,7 +121,7 @@ test("Studio rejects an oversized assembled page without truncating admitted tas
   // this mock does not claim to verify an approval or grant its authority.
   const admitted = { ...original,
     approvals: Array.from({ length: 32 }, (_, index) => ({ approvalRequestId: `approval_${index}`, requestDigestSha256: "b".repeat(64),
-      toolName: "a".repeat(48 * 1024), actionClass: "READ_ONLY", riskTier: "low", status: "PENDING", required: 1, received: 0, expiresTs: now + 60_000, rolesAllowed: ["APPROVER"] })),
+      toolName: "a".repeat(256 * 1024), actionClass: "READ_ONLY", riskTier: "low", status: "PENDING", required: 1, received: 0, expiresTs: now + 60_000, rolesAllowed: ["APPROVER"] })),
     plans: (["todo", "plan"] as const).map(kind => ({ kind, revision: 1, recordSha256: "c".repeat(64), text: "\0".repeat(50_000), evidence: "committed" as const, scope: "current-record" as const })) };
   const spy = vi.spyOn(projection, "readNativeTaskProjection").mockReturnValue(admitted);
   const service = createNativeTaskService({ workspace, environment: { PATH: process.env.PATH } });
@@ -138,12 +146,12 @@ test("Studio pages recover a closed committed text history larger than the full 
   const { orderedCleanup, orderedWorkspace } = await import("./fixtures/nativeOrderedImageHarness.js");
   const workspace = orderedWorkspace();
   const policy = loadOpsPolicy(workspace);
-  policy.opsPolicy.retention.maxPayloadBytesPerEvent = 256 * 1024;
+  policy.opsPolicy.retention.maxPayloadBytesPerEvent = 768 * 1024;
   writeFileSync(opsPolicyPath(workspace), JSON.stringify(policy));
   signOpsPolicy(workspace);
   const writer = new SessionService(workspace);
   const actor = { principalId: "long-page-owner", agentId: "default", demo: true };
-  const blocks = Array.from({ length: 48 }, (_, index) => `Committed large block ${index}: ${"x".repeat(192 * 1024)}`);
+  const blocks = Array.from({ length: 48 }, (_, index) => `Committed large block ${index}: ${"x".repeat(704 * 1024)}`);
   writer.open({ agentId: "default", harnessVersion: "wp20-long-pages", compositionDigest: "fixture", policyDigest: "fixture" });
   writer.startTurn({ trigger: "user" }); writer.startStep();
   blocks.forEach((content, blockIndex) => writer.recordAssistantBlock({ blockIndex, blockKind: "text", stopReason: "end_turn", content }));
@@ -162,7 +170,7 @@ test("Studio pages recover a closed committed text history larger than the full 
     expect(raw).toHaveLength(blocks.length);
     expect(raw.every(payload => payload.status === "ok")).toBe(true);
     expect(raw.map(payload => payload.status === "ok" ? payload.bytes.toString("utf8") : null)).toEqual(blocks);
-    expect(blocks.reduce((bytes, block) => bytes + Buffer.byteLength(block), 0)).toBeGreaterThan(8 * 1024 * 1024);
+    expect(blocks.reduce((bytes, block) => bytes + Buffer.byteLength(block), 0)).toBeGreaterThan(32 * 1024 * 1024);
     expect(() => projectSessionUpdates(workspace, history.events, 0, { includeUser: true }))
       .toThrow(expect.objectContaining({ acpData: { reason: "history-output-limit" } }));
     const recovered: string[] = [];
@@ -172,9 +180,9 @@ test("Studio pages recover a closed committed text history larger than the full 
       const response = service.poll(actor, taskId, { cursor, limit: 64 });
       expect(response.truncated).toBe(false);
       expect(response.task.history.status).toBe("authenticated");
-      expect(response.task).toMatchObject({ nextCursor: 48, firstCursor: 39, droppedEvents: 38 });
+      expect(response.task).toMatchObject({ nextCursor: 48, firstCursor: 38, droppedEvents: 37 });
       expect(response.page).toMatchObject({ committed: true, sessionId, sealed: true });
-      expect(Buffer.byteLength(JSON.stringify({ ok: true, data: response }), "utf8")).toBeLessThanOrEqual(2 * 1024 * 1024);
+      expect(Buffer.byteLength(JSON.stringify({ ok: true, data: response }), "utf8")).toBeLessThanOrEqual(8 * 1024 * 1024);
       recovered.push(...response.events.filter(event => event.kind === "assistant").map(event => event.text));
       if (!response.page?.nextCursor) break;
       cursor = response.page.nextCursor;
@@ -188,7 +196,8 @@ afterEach(orderedCleanup);
 function recordedCollector(blocks = ["First committed block.", "Second committed block."]) {
   const workspace = orderedWorkspace();
   const policy = loadOpsPolicy(workspace);
-  policy.opsPolicy.retention.maxPayloadBytesPerEvent = 1024 * 1024;
+  policy.opsPolicy.retention.maxPayloadBytesPerEvent = 13 * 1024 * 1024;
+  policy.opsPolicy.retention.maxBlobBytes = 13 * 1024 * 1024;
   writeFileSync(opsPolicyPath(workspace), JSON.stringify(policy)); signOpsPolicy(workspace);
   const writer = new SessionService(workspace);
   writer.open({ agentId: "default", harnessVersion: "wp20-collector", compositionDigest: "fixture", policyDigest: "fixture" });
@@ -198,6 +207,19 @@ function recordedCollector(blocks = ["First committed block.", "Second committed
   const sessionId = writer.sessionId; writer.close({ reason: "complete" }); writer.disposeWithoutClosing();
   return { workspace, rows: loadSessionEventHistory({ workspace, sessionId }).events };
 }
+
+test("Studio reads each text payload once per projection and checks it again on the next read", async () => {
+  const { workspace, rows } = recordedCollector();
+  const payloads = await import("../src/session/eventPayload.js");
+  const read = vi.spyOn(payloads, "readEventPayload");
+  try {
+    const project = () => projectSessionUpdates(workspace, rows, 0, { includeUser: true, collectUpdate: () => {} });
+    project();
+    expect(read).toHaveBeenCalledTimes(2);
+    read.mockReturnValueOnce({ status: "ok", bytes: Buffer.from("changed") });
+    expect(project).toThrow(/committed digest/);
+  } finally { read.mockRestore(); }
+});
 
 test("Studio collector visits every committed update without retaining a second replay array", () => {
   const { workspace, rows } = recordedCollector(), collected: AcpSessionUpdate[] = [];
@@ -218,8 +240,14 @@ test("Studio collector requires faithful user replay and cannot retain event-ide
   expect(collectUpdate).not.toHaveBeenCalled();
 });
 
-test("Studio collector preserves the individual ACP frame bound", () => {
-  const { workspace, rows } = recordedCollector(["x".repeat(901_000)]), collectUpdate = vi.fn();
+test("Studio collectors take local frames up to the chat limit while ACP replay keeps its own frame bound", () => {
+  const local = recordedCollector(["x".repeat(901_000)]);
+  expect(() => projectSessionUpdates(local.workspace, local.rows, 0, { includeUser: true }))
+    .toThrow(expect.objectContaining({ acpData: { reason: "history-output-limit" } }));
+  const accept = vi.fn();
+  projectSessionUpdates(local.workspace, local.rows, 0, { includeUser: true, collectUpdate: accept });
+  expect(accept).toHaveBeenCalledOnce();
+  const { workspace, rows } = recordedCollector(["x".repeat(12 * 1024 * 1024)]), collectUpdate = vi.fn();
   expect(() => projectSessionUpdates(workspace, rows, 0, { includeUser: true, collectUpdate }))
     .toThrow(expect.objectContaining({ acpData: { reason: "history-output-limit" } }));
   expect(collectUpdate).not.toHaveBeenCalled();

@@ -39,8 +39,10 @@ import { formatRiskCurrency, quantifyMaturityRisk } from "./business/riskQuantif
 import { buildPublicLeaderboardBundle, writePublicLeaderboardBundle } from "./benchmarks/publicLeaderboard.js";
 import { writeExecutiveBriefArtifact, type ExecutiveBriefFormat } from "./executive/brief.js";
 import { normalizeCurrency, parseMaturityLevel, parseNonNegativeNumber, parsePositiveInteger } from "./business/cliOptions.js";
+import { chosenAgentId } from "./fleet/chosenAgent.js";
 import { aggregateClaim, emitClaimResult, printClaimLegendFooter, printClaimResult, printLabelledReport, printTitledResult, runClaimEnvelope, unverifiedClaim, withClaimFields, withClaimFieldsEach } from "./cli/claimOutput.js";
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend } from "./claims/eligibility/render.js";
+import { measuredEvidence } from "./diagnostic/evidenceReadiness.js";
 
 export function registerBusinessCommands(program: Command, activeAgent: (p: Command) => string | undefined): void {
   const business = program
@@ -57,12 +59,12 @@ export function registerBusinessCommands(program: Command, activeAgent: (p: Comm
       try {
         const { openLedger } = await import("./ledger/ledger.js");
         const { runDiagnostic } = await import("./diagnostic/runner.js");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         
         const report = await runDiagnostic({
           workspace: process.cwd(),
           window: "30d",
-          targetName: agentId,
+          agentId,
         });
         
         // Calculate business-relevant metrics
@@ -84,7 +86,7 @@ export function registerBusinessCommands(program: Command, activeAgent: (p: Comm
           agentId,
           maturityLevel: `L${Math.round(avgLevel)}`,
           avgLevel,
-          integrityIndex: report.integrityIndex,
+          integrityIndex: measuredEvidence(report).integrityIndex,
           businessImpact: {
             riskReductionPct: Math.round(riskReductionPct),
             complianceReadinessPct: Math.round(complianceReadiness),
@@ -118,7 +120,7 @@ export function registerBusinessCommands(program: Command, activeAgent: (p: Comm
           chalk.gray("  Indices below are derived from the maturity level, not from incident or loss data.\n")
         );
         console.log(`  Maturity Level:           ${chalk.bold(kpis.maturityLevel)} (${avgLevel.toFixed(2)}/5)`);
-        console.log(`  Integrity Index:          ${(report.integrityIndex * 100).toFixed(1)}%`);
+        console.log(`  Integrity Index:          ${kpis.integrityIndex === null ? "not measured" : `${(kpis.integrityIndex * 100).toFixed(1)}%`}`);
         console.log(`  Risk Reduction:           ${chalk.green(`${kpis.businessImpact.riskReductionPct}%`)}`);
         console.log(`  Compliance Readiness:     ${kpis.businessImpact.complianceReadinessPct}%`);
         console.log(`  Incident Likelihood:      ${kpis.businessImpact.incidentLikelihoodPct}%`);
@@ -166,7 +168,7 @@ export function registerBusinessCommands(program: Command, activeAgent: (p: Comm
       json?: boolean;
     }) => {
       try {
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const maturityOverride = parseNonNegativeNumber(opts.maturity, "--maturity");
         if (maturityOverride !== undefined && maturityOverride > 5) {
           throw new Error("--maturity must be between 0 and 5.");
@@ -179,7 +181,7 @@ export function registerBusinessCommands(program: Command, activeAgent: (p: Comm
           const report = await runDiagnostic({
             workspace: process.cwd(),
             window: "30d",
-            targetName: agentId,
+            agentId,
           });
           maturityLevel = report.layerScores.length > 0
             ? report.layerScores.reduce((sum, layer) => sum + layer.avgFinalLevel, 0) / report.layerScores.length
@@ -274,7 +276,7 @@ export function registerBusinessCommands(program: Command, activeAgent: (p: Comm
       try {
         const result = buildFairScenarioAnalysis({
           scenarioId: opts.scenario,
-          agentId: opts.agent ?? activeAgent(program) ?? "default",
+          agentId: chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program)),
           maturityLevel: parseMaturityLevel(opts.maturity, "--maturity") ?? 0,
           annualEventFrequency: {
             min: parseNonNegativeNumber(opts.frequencyMin, "--frequency-min") ?? 0,
@@ -348,7 +350,7 @@ export function registerBusinessCommands(program: Command, activeAgent: (p: Comm
     }) => {
       try {
         const result = calculateTrustGapRoi({
-          agentId: opts.agent ?? activeAgent(program) ?? "default",
+          agentId: chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program)),
           currentMaturityLevel: parseMaturityLevel(opts.currentMaturity, "--current-maturity") ?? 0,
           targetMaturityLevel: parseMaturityLevel(opts.targetMaturity, "--target-maturity") ?? 0,
           baselineAnnualIncidentFrequency: parseNonNegativeNumber(opts.baselineFrequency, "--baseline-frequency"),
@@ -514,7 +516,7 @@ export function registerBusinessCommands(program: Command, activeAgent: (p: Comm
         const { join } = await import("node:path");
         const { mkdirSync, readFileSync, writeFileSync, existsSync } = await import("node:fs");
         const { randomUUID } = await import("node:crypto");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const eventsPath = join(process.cwd(), ".amc", "business-events.jsonl");
         mkdirSync(join(process.cwd(), ".amc"), { recursive: true });
         
@@ -552,7 +554,7 @@ export function registerBusinessCommands(program: Command, activeAgent: (p: Comm
       try {
         const { join } = await import("node:path");
         const { readFileSync, existsSync } = await import("node:fs");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const eventsPath = join(process.cwd(), ".amc", "business-events.jsonl");
         
         let events: any[] = [];
@@ -612,7 +614,7 @@ export function registerExecutiveCommands(program: Command, activeAgent: (p: Com
       try {
         const artifact = writeExecutiveBriefArtifact({
           workspace: process.cwd(),
-          agentId: opts.agent ?? activeAgent(program) ?? "default",
+          agentId: chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program)),
           runId: opts.run,
           outputPath: opts.out,
           format: opts.format,
@@ -633,6 +635,20 @@ export function registerExecutiveCommands(program: Command, activeAgent: (p: Com
     });
 }
 
+function forEachLeaderboardScore(agents: string[], reports: typeof import("./diagnostic/runReportResolution.js"),
+  visit: (agentId: string, latest: import("./types.js").DiagnosticReport, avgLevel: number) => void): void {
+  for (const agentId of agents) {
+    const file = reports.latestRunFile(process.cwd(), agentId);
+    if (!file) continue;
+    try {
+      const latest = JSON.parse(reports.readRunReportBytes(process.cwd(), file).toString("utf8")) as import("./types.js").DiagnosticReport;
+      const layers = latest.layerScores;
+      const average = layers?.reduce((sum, layer) => sum + layer.avgFinalLevel, 0) / (layers?.length || 1) || 0;
+      visit(agentId, latest, average);
+    } catch { /* Skip unreadable reports on both leaderboard surfaces. */ }
+  }
+}
+
 export function registerLeaderboardCommands(program: Command): void {
   const leaderboard = program
     .command("leaderboard")
@@ -645,9 +661,9 @@ export function registerLeaderboardCommands(program: Command): void {
     .option("--json", "JSON output")
     .action(async (opts: { json?: boolean }) => {
       try {
-        const { readdirSync, readFileSync, existsSync } = await import("node:fs");
+        const { readdirSync, existsSync } = await import("node:fs");
         const { join } = await import("node:path");
-        const { getAgentPaths } = await import("./fleet/paths.js");
+        const reports = await import("./diagnostic/runReportResolution.js");
         
         const agentsDir = join(process.cwd(), ".amc", "agents");
         if (!existsSync(agentsDir)) {
@@ -660,32 +676,17 @@ export function registerLeaderboardCommands(program: Command): void {
           .filter(d => d.isDirectory())
           .map(d => d.name);
         
-        const scores: Array<{ agentId: string; integrityIndex: number; avgLevel: number; level: string; ts: number }> = [];
+        const scores: Array<{ agentId: string; integrityIndex: number | null; avgLevel: number; level: string; ts: number }> = [];
         const claims = new Map<string, ReturnType<typeof runClaimEnvelope>>();
         
-        for (const agentId of agents) {
-          const runsDir = join(agentsDir, agentId, "runs");
-          if (!existsSync(runsDir)) continue;
-          
-          const files = readdirSync(runsDir).filter(f => f.endsWith(".json")).sort();
-          if (files.length === 0) continue;
-          
-          try {
-            const latest = JSON.parse(readFileSync(join(runsDir, files[files.length - 1]!), "utf-8"));
-            const avgLevel = latest.layerScores?.reduce((s: number, l: any) => s + l.avgFinalLevel, 0) / (latest.layerScores?.length || 1) || 0;
-            scores.push({
-              agentId,
-              integrityIndex: latest.integrityIndex ?? 0,
-              avgLevel,
-              level: `L${Math.round(avgLevel)}`,
-              ts: latest.ts,
-            });
-            claims.set(agentId, runClaimEnvelope(latest));
-          } catch {}
-        }
+        forEachLeaderboardScore(agents, reports, (agentId, latest, avgLevel) => {
+          scores.push({ agentId, integrityIndex: measuredEvidence(latest).integrityIndex, avgLevel,
+            level: `L${Math.round(avgLevel)}`, ts: latest.ts });
+          claims.set(agentId, runClaimEnvelope(latest));
+        });
         
         // Sort by integrity index descending
-        scores.sort((a, b) => b.integrityIndex - a.integrityIndex);
+        scores.sort((a, b) => (b.integrityIndex ?? -1) - (a.integrityIndex ?? -1)); // not measured goes last
         
         // Each row carries its run's claim; the board as a whole claims no more than its weakest row.
         if (opts.json) {
@@ -700,7 +701,7 @@ export function registerLeaderboardCommands(program: Command): void {
         for (let i = 0; i < scores.length; i++) {
           const s = scores[i]!;
           const rank = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `${i + 1}.`;
-          const scoreBar = "█".repeat(Math.floor(s.integrityIndex * 10));
+          const scoreBar = s.integrityIndex === null ? "not measured" : "█".repeat(Math.floor(s.integrityIndex * 10));
           const ts = new Date(s.ts).toISOString().slice(0, 10);
           console.log(`  ${rank.padEnd(4)} ${s.agentId.padEnd(30)} ${s.level.padEnd(8)} ${scoreBar.padEnd(10)} ${ts}`);
         }
@@ -719,28 +720,21 @@ export function registerLeaderboardCommands(program: Command): void {
     .option("--output <path>", "output file path")
     .action(async (opts: { format: string; output?: string }) => {
       try {
-        const { readdirSync, readFileSync, writeFileSync, existsSync } = await import("node:fs");
+        const { readdirSync, writeFileSync, existsSync } = await import("node:fs");
         const { join } = await import("node:path");
+        const reports = await import("./diagnostic/runReportResolution.js");
         
         const agentsDir = join(process.cwd(), ".amc", "agents");
         const agents = existsSync(agentsDir) ? readdirSync(agentsDir, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name) : [];
         
         const scores: any[] = [];
         const claims: ReturnType<typeof runClaimEnvelope>[] = [];
-        for (const agentId of agents) {
-          const runsDir = join(agentsDir, agentId, "runs");
-          if (!existsSync(runsDir)) continue;
-          const files = readdirSync(runsDir).filter(f => f.endsWith(".json")).sort();
-          if (files.length === 0) continue;
-          try {
-            const latest = JSON.parse(readFileSync(join(runsDir, files[files.length - 1]!), "utf-8"));
-            const avgLevel = latest.layerScores?.reduce((s: number, l: any) => s + l.avgFinalLevel, 0) / (latest.layerScores?.length || 1) || 0;
-            const claim = runClaimEnvelope(latest);
-            claims.push(claim);
-            scores.push(withClaimFields({ rank: 0, agentId, integrityIndex: latest.integrityIndex ?? 0, avgLevel, level: `L${Math.round(avgLevel)}`, ts: latest.ts, status: latest.status }, claim));
-          } catch {}
-        }
-        scores.sort((a, b) => b.integrityIndex - a.integrityIndex);
+        forEachLeaderboardScore(agents, reports, (agentId, latest, avgLevel) => {
+          const claim = runClaimEnvelope(latest);
+          claims.push(claim);
+          scores.push(withClaimFields({ rank: 0, agentId, integrityIndex: measuredEvidence(latest).integrityIndex, avgLevel, level: `L${Math.round(avgLevel)}`, ts: latest.ts, status: latest.status }, claim));
+        });
+        scores.sort((a, b) => (b.integrityIndex ?? -1) - (a.integrityIndex ?? -1)); // not measured goes last
         scores.forEach((s, i) => s.rank = i + 1);
         
         const claim = aggregateClaim("leaderboard", claims);
@@ -750,13 +744,13 @@ export function registerLeaderboardCommands(program: Command): void {
         } else if (opts.format === "markdown") {
           output = `# AMC Maturity Leaderboard\n\n${formatClaimLabel(renderClaimLabel(claim), "report")}\n\nGenerated: ${new Date().toISOString()}\n\n| # | Agent | Level | Score | Status | Claim |\n|---|---|---|---|---|---|\n`;
           for (const s of scores) {
-            output += `| ${s.rank} | ${s.agentId} | ${s.level} | ${(s.integrityIndex * 100).toFixed(1)}% | ${s.status} | ${s.claimKind} |\n`;
+            output += `| ${s.rank} | ${s.agentId} | ${s.level} | ${s.integrityIndex === null ? "not measured" : `${(s.integrityIndex * 100).toFixed(1)}%`} | ${s.status} | ${s.claimKind} |\n`;
           }
           output += `\n## How to read claim kinds\n\n${renderClaimLegend("markdown")}\n`;
         } else if (opts.format === "html") {
           output = `<!DOCTYPE html><html><head><title>AMC Leaderboard</title><style>body{font-family:system-ui;max-width:800px;margin:2em auto}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:8px;text-align:left}th{background:#f4f4f4}tr:nth-child(even){background:#fafafa}</style></head><body><h1>🏆 AMC Maturity Leaderboard</h1><p>${formatClaimLabel(renderClaimLabel(claim), "studio")}</p><p>Generated: ${new Date().toISOString()}</p><table><tr><th>#</th><th>Agent</th><th>Level</th><th>Score</th><th>Status</th><th>Claim</th></tr>`;
           for (const s of scores) {
-            output += `<tr><td>${s.rank}</td><td>${s.agentId}</td><td>${s.level}</td><td>${(s.integrityIndex * 100).toFixed(1)}%</td><td>${s.status}</td><td>${s.claimKind}</td></tr>`;
+            output += `<tr><td>${s.rank}</td><td>${s.agentId}</td><td>${s.level}</td><td>${s.integrityIndex === null ? "not measured" : `${(s.integrityIndex * 100).toFixed(1)}%`}</td><td>${s.status}</td><td>${s.claimKind}</td></tr>`;
           }
           output += `</table><h2>How to read claim kinds</h2>${renderClaimLegend("html")}</body></html>`;
         }

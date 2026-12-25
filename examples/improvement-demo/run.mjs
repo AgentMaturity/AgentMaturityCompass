@@ -66,7 +66,7 @@ function scriptedStubRunner(workspace, agentId) {
     const runTrial = nativeTrialRunner({ workspace, agentId, harnessVersion: "demo-only/1", maxSteps: 4,
       route: { providerId: route.providerId, model: route.models[0], params: { max_tokens: 512 } },
       makeLlm: session => new LlmRuntime({ session, registry, credentials, transport: stubProviderTransport() }) });
-    return await runTrial({ ...input, stamp: { ...input.stamp, demoOnly: true, claimKind: "synthetic_example", trustTier: "SELF_REPORTED" } });
+    return await runTrial({ ...input, stamp: { ...input.stamp, exampleOnly: true } });
   };
 }
 

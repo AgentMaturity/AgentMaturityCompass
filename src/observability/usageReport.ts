@@ -8,14 +8,16 @@
  */
 import type { NativeRunUsage, NativeUsageMetric } from "../agent/nativeRunUsage.js";
 import { projectNativeRunUsage } from "../agent/nativeRunUsage.js";
-import { budgetMeta, budgetSessionAgent, localDayStart, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
+import { budgetMeta, budgetSessionOwners, localDayStart } from "../budgets/nativeBudgetUsage.js";
 import { foldNativeRequestCosts, type NativeCostProjection } from "../budgets/nativeCostProjection.js";
+import { readDisplayEvents } from "../budgets/displayEvents.js";
 import { nearestRank } from "../experiments/stats.js";
 import { verifyMonitorTrustRoot } from "../persistence/sessionStoreVerification.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
+import { projectsOfChats, type ProjectsOfChats } from "../session/chatProjects.js";
 import type { EvidenceEvent } from "../types.js";
 
-type UsageBucketKey = "day" | "session" | "model" | "provider" | "agent";
+type UsageBucketKey = "day" | "session" | "model" | "provider" | "agent" | "project";
 const TOKEN_FIELDS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens"] as const;
 type TokenField = typeof TOKEN_FIELDS[number];
 
@@ -30,6 +32,8 @@ interface UsageReportOptions {
   readonly expectedMonitorFingerprint?: string;
   /** Count requests from case-execution sessions too (left out by default). */
   readonly includeEval?: boolean;
+  /** For `project`: the project of each record of the person's chats (src/session/chatProjects.ts). Other records are left out. */
+  readonly projects?: ProjectsOfChats;
 }
 
 interface UsageBucket {
@@ -56,6 +60,8 @@ export interface UsageReport {
   readonly totals: UsageBucket;
   /** Requests in the window and agent filter that were left out; zero with `includeEval`. */
   readonly excluded: { readonly requests: number; readonly reason: "case-execution" };
+  /** Only by project: what these numbers cover, and the requests of all other chats, which are not in them. */
+  readonly ownChats?: { readonly notes: readonly string[]; readonly otherRequests: number };
 }
 
 /**
@@ -103,36 +109,51 @@ function bucketOf(key: string, folded: readonly FoldedRequest[]): UsageBucket {
 
 /** Pure fold over already-verified rows; `buildUsageReport` reads and verifies them first. */
 export function foldUsageReport(rows: readonly EvidenceEvent[], options: Omit<UsageReportOptions, "workspace" | "expectedMonitorFingerprint">, verification: UsageReport["verification"]): UsageReport {
-  const owners = new Map<string, string>();
-  for (const row of rows) if (row.event_type === "session/open") owners.set(row.session_id, budgetSessionAgent(rows, row.session_id));
+  const owners = budgetSessionOwners(rows);
+  const headers = new Map<string, string>();
+  for (const row of rows) {
+    if (row.event_type !== "request/header") continue;
+    if (!owners.has(row.session_id) || headers.has(row.id)) throw new Error("Could not identify a unique request and its agent.");
+    headers.set(row.id, row.session_id);
+  }
   const settlements = new Map<string, EvidenceEvent>();
   for (const row of rows) {
     if (row.event_type !== "request/response" && row.event_type !== "request/failure") continue;
     const headerId = budgetMeta(row).headerEventId;
-    if (typeof headerId === "string" && !settlements.has(headerId)) settlements.set(headerId, row);
+    if (typeof headerId !== "string" || headers.get(headerId) !== row.session_id || settlements.has(headerId)) {
+      throw new Error("Could not match the answer to a single request in this chat.");
+    }
+    settlements.set(headerId, row);
   }
   const folded: FoldedRequest[] = [];
-  let excluded = 0;
+  let excluded = 0, others = 0;
   for (const header of rows) {
     if (header.event_type !== "request/header" || header.ts < options.since || header.ts > options.until) continue;
     const agent = owners.get(header.session_id) ?? null;
     if (agent === null || (options.agentId !== undefined && agent !== options.agentId)) continue;
     if (options.includeEval !== true && carriesCaseExecution(header)) { excluded += 1; continue; }
+    if (options.by === "project" && !options.projects?.bySession.has(header.session_id)) { others += 1; continue; }
     const settled = settlements.get(header.id);
     const usage = projectNativeRunUsage(settled ? [header, settled] : [header], header.session_id);
     const parsed = parseRequestHeaderMeta(header.meta_json);
     const settledMeta = settled ? budgetMeta(settled) : {};
     const durationMs = typeof settledMeta.durationMs === "number" && Number.isFinite(settledMeta.durationMs) && settledMeta.durationMs >= 0 ? settledMeta.durationMs : null;
-    const key = options.by === "day" ? dayKey(header.ts, options.utc === true) : options.by === "session" ? header.session_id : options.by === "agent" ? agent
+    const key = options.by === "day" ? dayKey(header.ts, options.utc === true) : options.by === "session" ? header.session_id : options.by === "agent" ? agent : options.by === "project" ? options.projects!.bySession.get(header.session_id)!
       : options.by === "provider" ? parsed?.providerId ?? "(invalid header)" : parsed ? `${parsed.providerId}/${parsed.model}` : "(invalid header)";
     folded.push({ key, usage, durationMs });
   }
   const groups = new Map<string, FoldedRequest[]>();
-  for (const request of folded) groups.set(request.key, [...(groups.get(request.key) ?? []), request]);
+  for (const request of folded) {
+    const group = groups.get(request.key);
+    if (group) group.push(request);
+    else groups.set(request.key, [request]);
+  }
   const buckets = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, members]) => bucketOf(key, members));
   return { schema: "amc.usage-report/v2", by: options.by, window: { since: options.since, until: options.until, dayBasis: options.utc ? "utc" : "local" },
-    verification, buckets, totals: bucketOf("total", folded), excluded: { requests: excluded, reason: "case-execution" } };
+    verification, buckets, totals: bucketOf("total", folded), excluded: { requests: excluded, reason: "case-execution" },
+    ...(options.by === "project" ? { ownChats: { notes: [...options.projects?.notes ?? [], ...PROJECT_NOTES], otherRequests: others } } : {}) };
 }
+const PROJECT_NOTES = ["Only the chats in your own list count here, not those of other people and not deleted ones.", "The project names are your own marks. The signed record does not hold them."];
 
 /**
  * Read every native row through the verified budget reader (chain, signatures, envelopes, seals: fails closed with
@@ -140,12 +161,14 @@ export function foldUsageReport(rows: readonly EvidenceEvent[], options: Omit<Us
  */
 export function buildUsageReport(options: UsageReportOptions): UsageReport {
   const { rows, verification } = readVerifiedNativeRows(options.workspace, options.expectedMonitorFingerprint);
-  return foldUsageReport(rows, options, verification);
+  if (options.by !== "project") return foldUsageReport(rows, options, verification);
+  const agents = [...budgetSessionOwners(rows).values()].filter(agent => agent !== null);
+  return foldUsageReport(rows, { ...options, projects: projectsOfChats(options.workspace, agents) }, verification);
 }
 
 /** The verified read `amc usage` and `amc trace query` share: every row checked by the budget reader, then the monitor pin. */
 export function readVerifiedNativeRows(workspace: string, expectedMonitorFingerprint?: string): { rows: EvidenceEvent[]; verification: UsageReport["verification"] } {
-  const rows = readBudgetEvents(workspace);
+  const rows = readDisplayEvents(workspace);
   const errors: string[] = [];
   const root = verifyMonitorTrustRoot(workspace, expectedMonitorFingerprint ?? null, errors);
   if (errors.length > 0) throw new Error(`monitor key did not verify against the pin: ${errors.join("; ")}`);
@@ -155,7 +178,11 @@ export function readVerifiedNativeRows(workspace: string, expectedMonitorFingerp
 const usd = (value: number | null): string => value === null ? "unavailable" : `$${value.toFixed(6)}`;
 const tok = (metric: NativeUsageMetric): string => metric.observedTokens === null ? "unreported" : `${metric.observedTokens} (${metric.reportedRequests} req)`;
 
-export function renderUsageReport(report: UsageReport): string {
+/** Two answers side by side say something about a model only after some of them. The page Connections keeps the same limit. */
+const FEW_CHOICES = 5;
+
+/** `taken`: how often people took the answer of a model when two answered; null when the record of it does not check out. */
+export function renderUsageReport(report: UsageReport, taken?: ReadonlyMap<string, { readonly asked: number; readonly taken: number }> | null): string {
   const lines = [`Usage by ${report.by} from ${new Date(report.window.since).toISOString()} to ${new Date(report.window.until).toISOString()} (${report.verification}; day basis ${report.window.dayBasis})`];
   const render = (bucket: UsageBucket): void => {
     lines.push(`  ${bucket.key}`);
@@ -164,11 +191,21 @@ export function renderUsageReport(report: UsageReport): string {
     lines.push(`    cost: reported ${usd(bucket.cost.reportedSubtotalUsd)}; catalog estimate ${usd(bucket.cost.estimatedSubtotalUsd)}; ${bucket.cost.status} (${bucket.cost.unknownRequests} unknown requests)`);
     lines.push(`    latency: p50 ${bucket.latency.p50Ms === null ? "unavailable" : `${bucket.latency.p50Ms} ms`}; p95 ${bucket.latency.p95Ms === null ? "unavailable" : `${bucket.latency.p95Ms} ms`} over ${bucket.latency.measuredRequests} measured requests`);
   };
+  const choice = (key: string): string => {
+    const { asked, taken: times } = taken?.get(key) ?? { asked: 0, taken: 0 };
+    return taken === null ? "AMC cannot check the record of it" : asked < FEW_CHOICES ? "Too few to say" : `${times} of ${asked}`;
+  };
   if (report.buckets.length === 0) lines.push("  no native requests in this window");
-  for (const bucket of report.buckets) render(bucket);
+  for (const bucket of report.buckets) {
+    render(bucket);
+    if (taken !== undefined) lines.push(`    taken when two AIs answered: ${choice(bucket.key)}`);
+  }
   lines.push("  ---");
   render(report.totals);
+  if (taken !== undefined) lines.push("  Taken counts the choices of everybody in this workspace. It does not say which AI is better for others.");
   if (report.excluded.requests > 0) lines.push(`  Left out ${report.excluded.requests} request${report.excluded.requests === 1 ? "" : "s"} from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials; their rows carry caseExecution); --include-eval counts them.`);
+  if (report.ownChats && report.ownChats.otherRequests > 0) lines.push(`  Not in these numbers: ${report.ownChats.otherRequests} request${report.ownChats.otherRequests === 1 ? "" : "s"} of other chats.`);
+  for (const note of report.ownChats?.notes ?? []) lines.push(`  ${note}`);
   lines.push("  Unreported counts are not zero; catalog estimates are indicative, not billing; failed requests keep their reported usage when the provider reported it.");
   return lines.join("\n");
 }

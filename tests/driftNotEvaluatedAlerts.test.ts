@@ -35,6 +35,51 @@ function runs(f: FreezeFixture, agentId: string, levels: number[]): string[] {
 const notEvaluatedAlerts = () => vi.mocked(dispatchAlert).mock.calls.filter(([, payload]) => payload.ruleId === "drift-not-evaluated");
 
 describe("drift that cannot be evaluated alerts, never reads as clean", () => {
+  test("drift distinguishes history, rules, missing evidence and actual comparisons without parsing prose", async () => {
+    const f = freezeFixture();
+    const { runDriftCheck, driftNotEvaluated } = await import("../src/drift/driftDetector.js");
+    const params = { workspace: f.workspace, agentId: "default" };
+    for (const check of [driftCheckCli, driftCheckCliAsync]) {
+      const empty = await check(params);
+      expect(empty).toMatchObject({ comparison: "HISTORY_REQUIRED", triggered: false });
+      expect(driftNotEvaluated(empty)).toBe(true);
+    }
+    expect(notEvaluatedAlerts()).toHaveLength(0);
+    runs(f, "default", [5, 5]);
+    const absent = await runDriftCheck({ ...params, currentRunId: "missing" });
+    expect(absent).toMatchObject({ comparison: "EVIDENCE_UNAVAILABLE", triggered: false, currentRunId: null });
+    expect(driftNotEvaluated(absent)).toBe(true);
+    const { defaultAlertsConfig, signAlertsConfig } = await import("../src/drift/alerts.js");
+    const config = defaultAlertsConfig();
+    config.alerts.channels = [];
+    config.alerts.rules[0]!.when.assuranceDropBelow = {};
+    writeFileSync(f.alertsPath, JSON.stringify(config));
+    const unsigned = await driftCheckCliAsync(params);
+    expect(unsigned).toMatchObject({ comparison: "RULES_UNAVAILABLE", triggered: false });
+    expect(driftNotEvaluated(unsigned)).toBe(true);
+    signAlertsConfig(f.workspace);
+    const ok = await driftCheckCliAsync(params);
+    expect(ok).toMatchObject({ comparison: "COMPARED", triggered: false, reasons: [] });
+    expect(driftNotEvaluated(ok)).toBe(false);
+    config.alerts.rules = [];
+    writeFileSync(f.alertsPath, JSON.stringify(config));
+    signAlertsConfig(f.workspace);
+    const noRules = await driftCheckCli(params);
+    expect(noRules).toMatchObject({ comparison: "RULES_UNAVAILABLE", triggered: false });
+    expect(driftNotEvaluated(noRules)).toBe(true);
+  }, 60000);
+
+  test.skipIf(process.platform === "win32")("amc drift check with no prior score exits 3 without sending a webhook", async () => {
+    const f = freezeFixture();
+    const child = spawnOwnedNode([resolve("dist/cli.js"), "drift", "check", "--agent", "default"], {
+      cwd: f.workspace, env: { ...process.env, NO_COLOR: "1" }
+    });
+    const result = await child.wait(60_000);
+    expect(result.code, result.stderr).toBe(3);
+    expect(JSON.parse(result.stdout)).toMatchObject({ comparison: "HISTORY_REQUIRED", triggered: false });
+    expect(result.stdout).not.toContain("ALERT_NOT_DELIVERED");
+  }, 90000);
+
   test("this agent's deleted run: not evaluated, and the owner is alerted", async () => {
     const f = freezeFixture();
     const files = runs(f, "default", [5, 5, 4]);

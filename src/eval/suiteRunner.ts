@@ -7,7 +7,7 @@
  * `EVAL_SUITE_RUN` audit row, so a later gate can refuse an edited file.
  */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { collectTrialReceipts } from "../experiments/trialReceipts.js";
@@ -30,7 +30,7 @@ import { appendSealedEvalAudit } from "./evalAudit.js";
 import { attemptClaim, type AttemptClaim } from "./completionClaim.js";
 import { answerOf, failureCodeOf, pushbackAnswers, snapshotInputs, type AttemptAnswer, type AttemptInputs } from "./attemptFacts.js";
 import { evaluateAttempt, NO_TEXT_AFTER_PUSHBACK, type CriterionVerdict } from "./evaluator.js";
-import { attemptVerdict, judgeUsageOf, runCost } from "./resultsDerivation.js";
+import { attemptVerdict, judgeUsageOf, runCost, suiteCompletion } from "./resultsDerivation.js";
 import { sealedSessionIds } from "./evalAudit.js";
 import { CREDENTIAL_FAILURE_CODES, EvalRunInterrupted, loadSettled, lockRunKey, openRunStore, providerFailureOf, settleAttempt, settledLedger, writeRunResults, type RunStore } from "./resumableRun.js";
 import { evaluatorDigest } from "./evaluatorIdentity.js";
@@ -38,8 +38,9 @@ import { findCalibration, judgeKey } from "./suiteJudgeCalibration.js";
 import { assertJudgeRoute } from "./judgeGrader.js";
 import { attemptHarness, recordEvaluation, type AttemptEvaluation, type EvaluatorSection } from "./evaluatorRecord.js";
 import { runTimingOf, type RunTiming } from "./runTiming.js";
-import { gradeCommand, gradeText, type GraderResult } from "./suiteGraders.js";
-import { fixtureDigests, type LoadedSuite } from "./suiteLoader.js";
+import { gradeCommand, gradeText, writeSnapshot, type GraderResult } from "./suiteGraders.js";
+import { ensureContainedDir } from "../utils/containedFs.js";
+import { fixtureDigests, fixtureManifest, resultInputsDigest, suiteInputs, type LoadedSuite } from "./suiteLoader.js";
 import type { EvalTask } from "./suiteSchema.js";
 import { gradingManifest, type GradingManifest } from "./gradingManifest.js";
 import type { LoadedVariant, VariantSection } from "./variantFile.js";
@@ -55,6 +56,7 @@ const ATTEMPT_GUARD = "eval-attempt-scope";
 const MAX_ATTEMPTS = 10;
 
 interface EvalAttemptRecord {
+  readonly completion?: ReturnType<typeof suiteCompletion>;
   readonly attempt: number;
   readonly sessionId: string | null;
   readonly outcome: "completed" | "unavailable";
@@ -116,6 +118,8 @@ export interface EvalResults {
 }
 
 interface RunEvalSuiteOptions {
+  /** Test harness only. Never read a decision from an untrusted suite, provider or CLI flag. */
+  readonly scriptedApproval?: "allow" | "deny" | "unavailable";
   readonly workspace: string;
   readonly loaded: LoadedSuite;
   readonly provider: TrialProviderSelection;
@@ -124,6 +128,8 @@ interface RunEvalSuiteOptions {
   readonly attempts: number;
   readonly agentId?: string;
   readonly taskIds?: readonly string[];
+  readonly expectedInputs?: string;
+  readonly expectedEvaluator?: string;
   readonly allowUnconfinedGraders?: boolean;
   readonly keepDirs?: boolean;
   readonly onProgress?: (line: string) => void;
@@ -139,6 +145,8 @@ interface RunEvalSuiteOptions {
   readonly persona?: string;
   /** `amc evolve`: attempt folders and labels carry an opaque name, never the task id. */
   readonly opaqueAttemptDirs?: boolean;
+  /** During evolution even a staged copy of a test or a grader stays read-only. */
+  readonly protectEvaluationInputs?: boolean;
   /**
    * HL-48: keep settled attempts under `.amc/eval/runs/<key>/` and resume an interrupted run of the same key; stop on
    * the first provider-side failure. `amc eval suite run` sets it; `amc evolve` passes false (it never repeats a stage).
@@ -163,7 +171,7 @@ const ATTEMPT_TOOLS: ReadonlyMap<string, "path" | null> = new Map([
 ]);
 
 /** Deny-only (D55): refuses any tool outside {@link ATTEMPT_TOOLS} and any file path outside the attempt directory; it never allows a call. */
-export function attemptGuard(workspace: string, attemptDir: string, label: string): ToolGuard {
+export function attemptGuard(workspace: string, attemptDir: string, label: string, protectEvaluationInputs = false): ToolGuard {
   const relDir = relative(workspace, attemptDir);
   return (execution) => {
     if (!ATTEMPT_TOOLS.has(execution.name)) return `${label}: ${execution.name} is not offered to eval attempts (only ${[...ATTEMPT_TOOLS.keys()].join(", ")})`;
@@ -175,7 +183,14 @@ export function attemptGuard(workspace: string, attemptDir: string, label: strin
     if (!isWithin(attemptDir, target)) return `${label}: ${key} ${JSON.stringify(value)} is outside the attempt directory ${relDir}`;
     // HP-36 review: the file tools open the physical path, so the guard checks it too: a link inside the attempt that
     // points elsewhere in the workspace is refused here, not only a typed path that climbs out.
-    if (!isWithin(physicalPath(attemptDir), physicalPath(target))) return `${label}: ${key} ${JSON.stringify(value)} reaches outside the attempt directory ${relDir} through a link`;
+    const root = physicalPath(attemptDir), actual = physicalPath(target);
+    if (!isWithin(root, actual)) return `${label}: ${key} ${JSON.stringify(value)} reaches outside the attempt directory ${relDir} through a link`;
+    if (protectEvaluationInputs && (execution.name === "fs.write" || execution.name === "fs.edit")) {
+      const protectedInput = /(?:^|[._-])(?:tests?|graders?|probes?|(?:evidence[-_]?)?specs?)(?:[._-]|$)/i;
+      if ([relative(attemptDir, target), relative(root, actual)].some(path => path.split(sep).some(part => protectedInput.test(part)))) {
+        return `${label}: evaluation inputs are read-only during evolution`;
+      }
+    }
     return undefined;
   };
 }
@@ -190,6 +205,7 @@ function physicalPath(path: string): string {
 
 function recordRun(workspace: string, results: EvalResults, resultsSha256: string): void {
   appendSealedEvalAudit(workspace, `eval-suite-${results.runId}`, results.suiteSha256, { trustTier: "OBSERVED", auditType: EVAL_SUITE_RUN_AUDIT, runId: results.runId,
+    inputsSha256: resultInputsDigest(results),
     suiteId: results.suiteId, suiteSha256: results.suiteSha256, resultsSha256, agentId: results.agentId, attempts: results.summary.attempts, passes: results.summary.passes, errors: results.summary.errors });
 }
 
@@ -208,16 +224,26 @@ interface AttemptPlan { readonly options: RunEvalSuiteOptions; readonly task: Ev
 const attemptName = (plan: AttemptPlan): string => plan.options.opaqueAttemptDirs === true
   ? sha256Hex(`${plan.runId}\0${plan.task.id}\0${plan.attempt}`).slice(0, 16) : join(plan.task.id, String(plan.attempt));
 
+/** Settled records survive resume. A partial attempt's files are never inputs to its retry. */
+function freshRunDirectory(workspace: string, runId: string): string {
+  const base = ensureContainedDir(workspace, "workspace/output/amc-eval");
+  const path = join(base, runId);
+  try {
+    mkdirSync(path, { mode: 0o700 });
+    return path;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    return mkdtempSync(path + "-retry-");
+  }
+}
+
 /** Copies the agent-visible fixture into a fresh attempt directory (grader-only files never go there); returns it with its identity. */
 function prepareAttemptDir(plan: AttemptPlan): { attemptDir: string; attemptRoot: { dev: bigint; ino: bigint } } {
   const attemptDir = join(plan.runRoot, attemptName(plan));
-  mkdirSync(attemptDir, { recursive: true });
+  if (plan.options.opaqueAttemptDirs !== true) ensureContainedDir(plan.runRoot, plan.task.id);
+  mkdirSync(attemptDir, { mode: 0o700 });
   const made = statSync(attemptDir, { bigint: true });
-  for (const file of plan.options.loaded.fixtures.get(plan.task.id) ?? []) {
-    const target = join(attemptDir, ...file.relativePath.split("/"));
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, file.bytes, { mode: file.mode });
-  }
+  writeSnapshot(attemptDir, plan.options.loaded.fixtures.get(plan.task.id) ?? []);
   return { attemptDir, attemptRoot: { dev: made.dev, ino: made.ino } };
 }
 
@@ -246,12 +272,14 @@ async function runAgentTrial(plan: AttemptPlan, folder: { attemptDir: string; at
     trialId: `${plan.runId}:${task.id}:${attempt}`, configDigest: sha256Hex(systemPrompt) } };
   let sessionId: string | null = null;
   const { runTrial } = providerTrialRunner(options.workspace, plan.agentId, options.provider,
-    { verbatimPrompt: true, tools: task.tools ?? suite.defaults.tools, extraGuard: { label: ATTEMPT_GUARD, guard: attemptGuard(options.workspace, attemptDir, label) },
+    { verbatimPrompt: true, tools: task.tools ?? suite.defaults.tools, extraGuard: { label: ATTEMPT_GUARD,
+      guard: attemptGuard(options.workspace, attemptDir, label, options.protectEvaluationInputs) },
       // HP-36 third review: the file tools themselves confine every path to the attempt folder when they resolve it to open.
       fileBoundary: { path: attemptDir, dev: String(attemptRoot.dev), ino: String(attemptRoot.ino) }, onSession: (id) => { sessionId = id; },
       ...(options.variant === undefined || options.variant.switches.length === 0 ? {} : { switches: options.variant.switches }),
       ...(options.variant?.personaSha256 == null ? {} : { personaSha256: options.variant.personaSha256 }),
       ...(suite.defaults.context === "none" ? { instructionFiles: false as const } : {}), ...(task.pushback === undefined ? {} : { followUp: task.pushback.prompt.replaceAll(TASK_DIR, relDir) }),
+      ...(options.scriptedApproval === undefined ? {} : { scriptedApproval: options.scriptedApproval }),
       ...(options.stubTransport === undefined ? {} : { stubTransport: options.stubTransport }) });
   const began = Date.now();
   options.onProgress?.(`${label} running`);
@@ -382,15 +410,21 @@ function assertCredentialsResolve(options: RunEvalSuiteOptions): void {
   }
 }
 
+function assertEvaluatorUnchanged(options: RunEvalSuiteOptions): void {
+  if (options.expectedEvaluator !== undefined && evaluatorDigest() !== options.expectedEvaluator)
+    throw new Error("The evaluator changed. Review the installed evaluator again before running the suite.");
+}
+
 /** HL-48: everything that decides a run's attempts, the inputs of its resume key. */
 export function runKeyInputs(options: RunEvalSuiteOptions, selected: readonly EvalTask[]): Record<string, unknown> {
   const route = (provider: TrialProviderSelection | undefined) => provider === undefined ? null
     : { providerId: provider.providerId, model: provider.model ?? null, baseUrl: provider.baseUrl ?? null, maxSteps: provider.maxSteps ?? null };
-  return { suiteSha256: options.loaded.suiteSha256, fixtures: fixtureDigests(options.loaded), graderFixtures: fixtureDigests(options.loaded, "graderFixtures"),
+  return { suiteSha256: options.loaded.suiteSha256, fixtures: fixtureManifest(options.loaded, "fixtures"), graderFixtures: fixtureManifest(options.loaded, "graderFixtures"),
     provider: route(options.provider), judge: route(options.judgeProvider), agentId: options.agentId ?? DEFAULT_EVAL_AGENT_ID, graderMode: options.allowUnconfinedGraders === true,
     attemptsPerTask: options.attempts, tasks: selected.map((task) => task.id).sort(), taskSelection: options.taskIds === undefined ? null : [...options.taskIds].sort(),
     personaSha256: options.persona === undefined ? null : sha256Hex(options.persona), evaluatorDigest: evaluatorDigest(), calibrations: calibrationsInForce(options, selected),
     ...(options.variant === undefined ? {} : { variant: { id: options.variant.id, role: options.variant.role, switches: switchDigestInputs(options.variant.switches) } }),
+    ...(options.scriptedApproval === undefined ? {} : { scriptedApproval: options.scriptedApproval }),
     ...(options.loaded.suite.defaults.context === "none" ? { context: "none" } : {}) };
 }
 
@@ -422,12 +456,20 @@ function calibrationsInForce(options: RunEvalSuiteOptions, selected: readonly Ev
 }
 
 export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ results: EvalResults; resultsSha256: string; json: string }> {
+  if (options.scriptedApproval !== undefined && (options.provider.providerId !== "stub" || !options.stubTransport
+    || options.provider.baseUrl || options.provider.credential || options.provider.leaseToken || options.judgeProvider
+    || options.allowUnconfinedGraders || !["allow", "deny", "unavailable"].includes(options.scriptedApproval))) {
+    throw new Error("Scripted approval is limited to a confined scripted stub evaluation without provider credentials or a judge.");
+  }
   // The audit row and the receipts need signed rows: no-sign mode cannot produce a traceable run.
   if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize eval suite runs: their signed sessions and audit row cannot be produced");
   if (!Number.isSafeInteger(options.attempts) || options.attempts < 1 || options.attempts > MAX_ATTEMPTS) throw new Error(`--attempts must be an integer from 1 to ${MAX_ATTEMPTS}`);
   const { suite } = options.loaded;
   const selected = options.taskIds === undefined ? suite.tasks : suite.tasks.filter((task) => options.taskIds!.includes(task.id));
   if (options.taskIds !== undefined) for (const id of options.taskIds) if (!suite.tasks.some((task) => task.id === id)) throw new Error(`unknown task ${id}`);
+  assertEvaluatorUnchanged(options);
+  if (options.expectedInputs !== undefined && sha256Hex(canonicalize(suiteInputs(options.loaded, selected.map(task => task.id)))) !== options.expectedInputs)
+    throw new Error("The suite or selected starting files changed. Review the suite and file hashes again before running it.");
   if (options.persona !== undefined) for (const task of selected) if (task.systemPrompt !== undefined) throw new Error(`task ${task.id} sets its own systemPrompt, which would replace the persona being measured`);
   if (options.variant !== undefined) for (const task of selected) assertSwitchTools(options, task);
   if (options.judgeProvider !== undefined) assertJudgeRoute(options.judgeProvider);
@@ -452,7 +494,7 @@ async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly
   // Attempts live inside `workspace/output/`, the only area the shipped `fs.write` / `fs.edit` allowlist permits; the
   // attempt-scope guard then confines each attempt to its own directory. Anywhere else, every governed write is denied
   // by the allowlist before the eval guard is reached, and no task could ever write its answer.
-  const runRoot = join(options.workspace, "workspace", "output", "amc-eval", runId);
+  const runRoot = freshRunDirectory(options.workspace, runId);
   const startedAt = store?.createdAt ?? Date.now();
   const tasks: Array<{ taskId: string; attempts: EvalAttemptRecord[]; score: TaskScore; tags?: readonly string[] }> = [];
   const evaluations: AttemptEvaluation[] = [];
@@ -463,15 +505,17 @@ async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly
     for (const task of selected) {
       const records: EvalAttemptRecord[] = [];
       for (let attempt = 1; attempt <= options.attempts; attempt += 1) {
+        assertEvaluatorUnchanged(options);
         const { record, evaluation } = await settledOrRun(store, ledger, { options, task, attempt, runId, runRoot, agentId });
         durations.push(record.durationMs);
-        records.push(record);
+        records.push({ ...record, completion: suiteCompletion(record) });
         evaluations.push(evaluation);
       }
       tasks.push({ taskId: task.id, attempts: records, score: scoreTask(task.id, records.map((record) => record.verdict)), ...(task.tags.length === 0 ? {} : { tags: task.tags }) });
     }
   }, () => { if (!options.keepDirs) rmSync(runRoot, { recursive: true, force: true }); });
   const summary = summarizeSuite(tasks.map((task) => task.score), durations);
+  assertEvaluatorUnchanged(options);
   const evaluator = recordEvaluation(options.workspace, runId, options.loaded.suiteSha256, evaluations);
   const results: EvalResults = { schema: EVAL_RESULTS_SCHEMA, runId, suiteId: suite.suiteId, suiteSha256: options.loaded.suiteSha256, suitePath: options.loaded.path, fixtures: fixtureDigests(options.loaded),
     provider: { providerId: options.provider.providerId, model: options.provider.model ?? null }, agentId, amcVersion, startedAt, endedAt: Date.now(), attemptsPerTask: options.attempts,
@@ -480,7 +524,7 @@ async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly
       ...judgeSummary(tasks.flatMap((task) => task.attempts)), ...(selected.some((task) => task.tags.length > 0) ? { byTag: summarizeByTag(selected.map((task) => ({ taskId: task.id, tags: task.tags })), tasks.map((task) => task.score)) } : {}) },
     graderFixtures: fixtureDigests(options.loaded, "graderFixtures"), evaluator,
     grading: gradingManifest({ loaded: options.loaded, tasks: selected, provider: options.provider, ...(options.judgeProvider === undefined ? {} : { judgeProvider: options.judgeProvider }), allowUnconfined: options.allowUnconfinedGraders === true,
-      taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graded: tasks }),
+      taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graded: tasks, scriptedApproval: options.scriptedApproval }),
     ...(variant === null ? {} : { variant }) };
   const json = JSON.stringify(results, null, 2);
   const resultsSha256 = sha256Hex(json);

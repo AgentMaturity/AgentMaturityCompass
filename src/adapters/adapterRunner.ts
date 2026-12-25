@@ -12,15 +12,18 @@ import { captureLeaseTokenIssuance } from "../leases/leaseSigner.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { ensureDir } from "../utils/fs.js";
 import { studioStatus } from "../studio/studioSupervisor.js";
+import { runningStudioBridgeBase } from "../studio/studioBridge.js";
 import { getAdapterDefinition } from "./catalog.js";
 import { detectAdapter } from "./adapterDetection.js";
+import { adapterOutput } from "./adapterOutput.js";
+import { frameworkProgram } from "./frameworkProgram.js";
 import { loadAdaptersConfig, verifyAdaptersConfigSignature } from "./adapterConfigStore.js";
 import { assembleAdapterEnv, redactSecretsInText } from "./envAssembler.js";
 import { processOutputRedactor, recordedArgv } from "../bridge/bridgeRedaction.js";
-import type { AdapterRunMode } from "./adapterTypes.js";
+import { requireAdapterMode, type AdapterRunMode } from "./adapterTypes.js";
 import { nodeFetchSnippet } from "./snippets/nodeFetch.js";
 import { pythonRequestsSnippet } from "./snippets/pythonRequests.js";
-import { PROVIDER_KEY_ENV_NAMES } from "../utils/providerKeys.js";
+import { isAiKeyName } from "../utils/providerKeys.js";
 import { deepseekHarnessCoverage, detectDeepseekHarnessLaunch, prepareDeepseekHarnessLaunch, verifyDeepseekHarnessLaunch } from "./deepseekHarnessLaunch.js";
 
 import { captureOrgFiles, captureOrgPairs, assertOrgPairsCurrent } from "../org/preparedOrgPairs.js";
@@ -50,6 +53,7 @@ export interface AdapterRunInput {
   workOrderId?: string;
   mode?: AdapterRunMode;
   command: string[];
+  cliProgram?: boolean;
 }
 
 export interface AdapterRunResult {
@@ -125,20 +129,35 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
   }
 
   const agentId = resolveAgentId(workspace, input.agentId);
-  const adaptersCfg = loadAdaptersConfig(workspace);
   const adaptersSig = verifyAdaptersConfigSignature(workspace);
+  if (!adaptersSig.valid) throw new Error("Cannot verify the signed adapter profile. Check the workspace and reconfigure the agent before launching.");
+  const adaptersCfg = loadAdaptersConfig(workspace);
   const profile = adaptersCfg.adapters.perAgent[agentId];
   const adapterId = input.adapterId ?? profile?.preferredAdapter ?? "generic-cli";
   const adapter = getAdapterDefinition(workspace, adapterId);
+  const mode = requireAdapterMode(input.mode === undefined ? profile?.runMode ?? adapter.defaultRunMode : input.mode);
+  if (profile?.runMode === "SANDBOX" && mode !== "SANDBOX") {
+    throw new Error("This signed adapter profile requires SANDBOX. Reconfigure it explicitly to change isolation.");
+  }
+  const runtime = frameworkProgram(input);
   const isDsh = adapter.id === "deepseek-harness";
   // DSH execution probes only the explicitly approved artifact, never a different PATH candidate.
   const detection = isDsh
     ? { installed: false, command: null as string | null, version: null as string | null }
-    : detectAdapter(adapter);
+    : detectAdapter(runtime ? { ...adapter, detection: { ...adapter.detection, commandCandidates: [runtime], versionArgs: ["--version"] } } : adapter);
   const runtimeConfig = loadAMCConfig(workspace);
   const gatewayConfig = loadGatewayConfig(workspace);
-  const activeGatewayBase = `http://${status.state.host}:${status.state.gatewayPort}`;
-  const activeProxyBase = `http://${status.state.host}:${status.state.proxyPort}`;
+  // The local state file can move between machines. It must never steer
+  // a child holding a lease to an arbitrary origin.
+  const host = status.state.host;
+  if (!["localhost", "127.0.0.1", "::1", "0.0.0.0", "::"].includes(host)
+      || !Number.isInteger(status.state.gatewayPort) || status.state.gatewayPort < 1 || status.state.gatewayPort > 65535
+      || !Number.isInteger(status.state.proxyPort) || status.state.proxyPort < 0 || status.state.proxyPort > 65535) {
+    throw Error("Use a running local AMC Studio for this adapter.");
+  }
+  const localHost = host === "::1" ? "[::1]" : "127.0.0.1";
+  const activeGatewayBase = `http://${localHost}:${status.state.gatewayPort}`;
+  const activeProxyBase = `http://${localHost}:${status.state.proxyPort}`;
   const routePrefix = profile?.preferredProviderRoute ?? "/openai";
   const route = gatewayConfig.routes.find((row) => row.prefix === routePrefix);
   if (!route) {
@@ -146,10 +165,9 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
   }
   const routeUrl = `${activeGatewayBase}${routePrefix}`;
   const model = profile?.preferredModel ?? adaptersCfg.adapters.defaults.modelDefault;
-  const mode: AdapterRunMode = input.mode ?? profile?.runMode ?? adapter.defaultRunMode;
-  const forcedSimulate = !adaptersSig.valid;
+  const forcedSimulate = false; // Kept in the public result for compatibility. Unverified configurations cannot launch.
   if (isDsh) {
-    if (!adaptersSig.valid || profile?.preferredAdapter !== adapter.id || !profile.deepseekHarnessLaunch) {
+    if (profile?.preferredAdapter !== adapter.id || !profile.deepseekHarnessLaunch) {
       throw new Error("DSH requires a valid signed profile selecting deepseek-harness and an approved --launch-config.");
     }
     if (mode !== "SUPERVISE") throw new Error("DSH capture supports SUPERVISE only; AMC does not claim its internal tools are sandboxed by this wrapper.");
@@ -162,7 +180,11 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
   const userCommand = input.command ?? [];
   let executable = "";
   let args: string[] = [];
-  if (adapter.id === "generic-cli") {
+  if (runtime) {
+    if (!detection.installed || detection.command !== runtime) throw new Error(`Could not start ${runtime}. Check that it is on PATH.`);
+    executable = runtime;
+    args = userCommand.slice(1);
+  } else if (adapter.id === "generic-cli") {
     if (userCommand.length === 0) {
       throw new Error("generic-cli requires a command after `--`.");
     }
@@ -225,20 +247,31 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
     includeProxyEnv: runtimeConfig.supervise.includeProxyEnv,
     inheritHostEnv: mode !== "SANDBOX"
   });
-  env.AMC_REQUESTED_MODE = forcedSimulate ? "SIMULATE" : "EXECUTE";
+  // Configured upstreams may name keys that are outside the default list.
+  // Secret values needed for output redaction stay in the supervising parent.
+  const upstreamKeys = new Set(Object.values(gatewayConfig.upstreams)
+    .flatMap(upstream => upstream.auth.type === "none" ? [] : [upstream.auth.env]));
+  for (const key of Object.keys(env)) {
+    const configured = process.platform === "win32"
+      ? [...upstreamKeys].some(name => name.toUpperCase() === key.toUpperCase()) : upstreamKeys.has(key);
+    if (configured && (isDsh || env[key] === process.env[key])) delete env[key];
+  }
+  delete env.AMC_TOKEN;
+  delete env.AMC_BRIDGE_URL;
+  if (!isDsh && mode !== "SANDBOX") {
+    const bridge = runningStudioBridgeBase(workspace);
+    if (bridge) {
+      env.AMC_BRIDGE_URL = bridge.replace("://localhost:", "://127.0.0.1:");
+      env.AMC_TOKEN = lease.token;
+    }
+  }
+  env.AMC_REQUESTED_MODE = "EXECUTE";
   env.AMC_ADAPTER_ROUTE = routePrefix;
   env.AMC_ADAPTER_MODE = mode;
   const dshSecrets = [lease.token];
   if (isDsh) {
-    // The gateway owns upstream credentials. Custom auth-env names are not in
-    // the common provider-key list, so scrub those too before launching DSH.
-    for (const upstream of Object.values(gatewayConfig.upstreams)) {
-      if (upstream.auth.type === "none") continue;
-      const key = upstream.auth.env;
-      if (process.env[key]) dshSecrets.push(process.env[key]!);
-      delete env[key];
-    }
-    for (const key of PROVIDER_KEY_ENV_NAMES) if (process.env[key]) dshSecrets.push(process.env[key]!);
+    for (const key of upstreamKeys) if (process.env[key]) dshSecrets.push(process.env[key]!);
+    for (const [key, value] of Object.entries(process.env)) if (value && isAiKeyName(key)) dshSecrets.push(value);
     env.DEEPSEEK_API_KEY = lease.token;
     env.DEEPSEEK_BASE_URL = routeUrl;
   }
@@ -287,6 +320,8 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
   let stderrBytes = 0;
   let stdoutOmitted = false;
   let spawnObserved = false;
+  let recordingFailure: Error | undefined;
+  let processFailure: Error | undefined;
   let requestedSignal: "SIGINT" | "SIGTERM" | null = null;
   let childExitCode: number | null = null;
   let childSignal: NodeJS.Signals | null = null;
@@ -335,21 +370,23 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
         forcedSimulate,
         agentId,
         workOrderId: input.workOrderId ?? null,
-        trustTier: "OBSERVED"
+        source: "adapters", trustTier: "OBSERVED"
       }
     });
 
-    if (!isDsh) recordStarted();
+    function recordRefusal(reason: "adapter_launch_failed" | "dsh_launch_changed"): void {
+      const refusal = { auditType: "ADAPTER_LAUNCH_REFUSED", exitCode: null, spawnObserved: false, refused: reason };
+      ledger.appendEvidence({ sessionId, runtime: "any", eventType: "audit", payload: JSON.stringify(refusal),
+        payloadExt: "json", inline: true, meta: { adapterId: adapter.id, agentId, ...refusal, source: "adapters", trustTier: "OBSERVED" } });
+      ledger.sealSession(sessionId);
+    }
     // Re-hash the approved files at the last point before exec; exec-by-path remains.
     // A refusal is recorded and sealed so the ledger still verifies, then rethrown.
     if (isDsh) {
       try {
         verifyDeepseekHarnessLaunch(profile!.deepseekHarnessLaunch!);
       } catch (error) {
-        const refusal = { exitCode: null, spawnObserved: false, refused: "dsh_launch_changed" };
-        ledger.appendEvidence({ sessionId, runtime: "any", eventType: "agent_process_exited", payload: JSON.stringify(refusal),
-          payloadExt: "json", inline: true, meta: { adapterId: adapter.id, agentId, ...refusal, trustTier: "OBSERVED" } });
-        ledger.sealSession(sessionId);
+        recordRefusal("dsh_launch_changed");
         throw error;
       }
     }
@@ -373,92 +410,106 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
         process.on("SIGTERM", onTerminate);
         child.stdin.end();
       }
+      // A stream callback runs outside the promise executor. Fail the run and
+      // stop the child if a record cannot be written. Wait for close before
+      // sealing so no stream callbacks can write into a closed ledger.
+      const record = (write: () => void) => {
+        if (recordingFailure) return;
+        try { write(); } catch (error) {
+          recordingFailure = error instanceof Error ? error : Error("The adapter recorder failed.");
+          if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+        }
+      };
       child.once("spawn", () => {
         spawnObserved = true;
-        if (isDsh) recordStarted();
+        record(recordStarted);
       });
+      const capture = (stream: "stdout" | "stderr") => adapterOutput(lease.token, line => {
+        const text = redactWithGatewayRules(line, lease.token, gatewayConfig.redaction.textRegexDenylist);
+        process[stream].write(text);
+        ledger.appendEvidence({
+          sessionId,
+          runtime: "any",
+          eventType: stream === "stdout" ? "agent_stdout" : "agent_stderr",
+          payload: evidence(text),
+          payloadExt: "txt",
+          inline: true,
+          meta: { adapterId: adapter.id, agentId, source: "adapters", trustTier: "OBSERVED" }
+        });
+      });
+      const stdout = capture("stdout"), stderr = capture("stderr");
       const stdoutChunks: Buffer[] = [];
       child.stdout.on("data", (chunk: Buffer) => {
-        if (isDsh) {
-          stdoutBytes += chunk.length;
-          if (stdoutBytes > 1_048_576) { stdoutOmitted = true; stdoutChunks.length = 0; }
-          if (!stdoutOmitted) stdoutChunks.push(Buffer.from(chunk));
-          return;
-        }
-        const text = redactWithGatewayRules(chunk.toString("utf8"), lease.token, gatewayConfig.redaction.textRegexDenylist);
-        process.stdout.write(text);
-        ledger.appendEvidence({
-          sessionId,
-          runtime: "any",
-          eventType: "agent_stdout",
-          payload: evidence(text),
-          payloadExt: "txt",
-          inline: true,
-          meta: {
-            adapterId: adapter.id,
-            agentId,
-            trustTier: "OBSERVED"
-          }
-        });
+        if (!isDsh) return record(() => stdout.push(chunk));
+        stdoutBytes += chunk.length;
+        if (stdoutBytes > 1_048_576) { stdoutOmitted = true; stdoutChunks.length = 0; }
+        if (!stdoutOmitted) stdoutChunks.push(Buffer.from(chunk));
       });
       child.stderr.on("data", (chunk: Buffer) => {
-        if (isDsh) { stderrBytes += chunk.length; return; }
-        const text = redactWithGatewayRules(chunk.toString("utf8"), lease.token, gatewayConfig.redaction.textRegexDenylist);
-        process.stderr.write(text);
-        ledger.appendEvidence({
-          sessionId,
-          runtime: "any",
-          eventType: "agent_stderr",
-          payload: evidence(text),
-          payloadExt: "txt",
-          inline: true,
-          meta: {
-            adapterId: adapter.id,
-            agentId,
-            trustTier: "OBSERVED"
-          }
-        });
+        if (!isDsh) return record(() => stderr.push(chunk));
+        stderrBytes += chunk.length;
       });
       child.on("error", (error) => {
-        if (!isDsh) rejectPromise(error);
-        // DSH close still follows a failed spawn; retain failure without echoing diagnostics.
+        // Wait for close so a failed launch cannot print or append output.
+        processFailure = isDsh ? Error("Could not launch or supervise the approved runtime.") : error;
       });
       child.on("close", (code, signal) => {
         if (isDsh) {
           process.off("SIGINT", onInterrupt);
           process.off("SIGTERM", onTerminate);
           if (stopTimer) clearTimeout(stopTimer);
+        }
+        if (!spawnObserved) {
+          rejectPromise(processFailure ?? Error("The adapter did not launch."));
+          return;
+        }
+        record(() => {
+          if (!isDsh) {
+            stdout.end();
+            stderr.end();
+            return;
+          }
           const text = stdoutOmitted ? "<DSH stdout omitted: exceeded 1 MiB>" : redactWithGatewayRules(redactSecretsInText(Buffer.concat(stdoutChunks).toString("utf8"), dshSecrets), lease.token, gatewayConfig.redaction.textRegexDenylist);
           process.stdout.write(text);
           for (const [eventType, payload] of [
             ["agent_stdout", evidence(text)],
             ["agent_stderr", JSON.stringify({ bytes: stderrBytes, content: "omitted: may contain private reasoning or credentials" })]
-          ] as const) ledger.appendEvidence({ sessionId, runtime: "any", eventType, payload, payloadExt: "txt", inline: true, meta: { adapterId: adapter.id, agentId, trustTier: "OBSERVED", evidenceBoundary: "process_only", signal, requestedSignal, spawnObserved } });
-        }
+          ] as const) ledger.appendEvidence({ sessionId, runtime: "any", eventType, payload, payloadExt: "txt", inline: true, meta: { adapterId: adapter.id, agentId, source: "adapters", trustTier: "OBSERVED", evidenceBoundary: "process_only", signal, requestedSignal, spawnObserved } });
+        });
         childExitCode = code;
         childSignal = signal;
         // A runtime may handle SIGINT/SIGTERM by exiting zero; the wrapper was still interrupted.
         exitCode = isDsh && requestedSignal ? (requestedSignal === "SIGINT" ? 130 : 143) : (code ?? 1);
         resolvePromise();
       });
+    }).catch(error => {
+      if (!spawnObserved) recordRefusal("adapter_launch_failed");
+      throw error;
     });
 
+    const termination = {
+      exitCode,
+      ...(isDsh ? { requestedSignal, childExitCode, childSignal } : {}),
+      ...(recordingFailure ? { spawnObserved, recordingFailed: true } : {}),
+      ...(processFailure ? { processError: true } : {})
+    };
     ledger.appendEvidence({
       sessionId,
       runtime: "any",
       eventType: "agent_process_exited",
-      payload: JSON.stringify({ exitCode, ...(isDsh ? { requestedSignal, childExitCode, childSignal } : {}) }),
+      payload: JSON.stringify(termination),
       payloadExt: "json",
       inline: true,
       meta: {
         adapterId: adapter.id,
         agentId,
-        exitCode,
-        ...(isDsh ? { requestedSignal, childExitCode, childSignal } : {}),
-        trustTier: "OBSERVED"
+        ...termination,
+        source: "adapters", trustTier: "OBSERVED"
       }
     });
     ledger.sealSession(sessionId);
+    if (recordingFailure) throw recordingFailure;
+    if (processFailure) throw processFailure;
   } finally {
     try { ledger.close(); } finally { dshLaunch?.dispose(); }
   }

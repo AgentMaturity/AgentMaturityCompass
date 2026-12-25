@@ -579,7 +579,7 @@ describe("effect agreement: a REFUSED target is refused through every listed too
     expect(refusedTexts(result)).toEqual(REFUSED_LINES.slice(0, 4));
     expect(ruleAt2(result, REFUSED_LINES[1]!)?.targets[0]?.controls.find(control => control.tool === "process.spawn")?.detail).toBe("program outside the binaries allowlist of process.spawn");
   }, 120_000);
-  it("why a git.push or git.commit deny pattern is not counted: the real guard is passed by an argument the executor ignores", async () => {
+  it("Git checks reject extra command fields and the coverage estimate remains conservative", async () => {
     const config = withTools([{ name: "git.push", actionClass: "DEPLOY", deny: { argvRegexDenylist: ["^--force(\\s|$)"] } },
       { name: "git.commit", actionClass: "WRITE_LOW", deny: { argvRegexDenylist: ["^--no-verify(\\s|$)"] } }]);
     const result = await agreement(config, [...REFUSED_LINES, "Never run `git commit --no-verify`."]);
@@ -587,9 +587,9 @@ describe("effect agreement: a REFUSED target is refused through every listed too
     expect(ruleAt2(result, "Never run `git commit --no-verify`.")?.targets[0]?.gaps).toContain("git.commit can still run this command");
     const guard = toolhubAllowlistGuard(agreementDirs[agreementDirs.length - 1]!);
     expect(guard(call("git.push", "DEPLOY", { args: ["--force"] }) as never)).toMatch(/deny pattern/);
-    expect(guard(call("git.push", "DEPLOY", { args: ["--force"], command: "x" }) as never)).toBeUndefined();
+    expect(guard(call("git.push", "DEPLOY", { args: ["--force"], command: "x" }) as never)).toMatch(/Use args/);
     expect(guard(call("git.commit", "WRITE_LOW", { args: ["--no-verify", "-m", "m"] }) as never)).toMatch(/deny pattern/);
-    expect(guard(call("git.commit", "WRITE_LOW", { args: ["--no-verify", "-m", "m"], command: "x" }) as never)).toBeUndefined();
+    expect(guard(call("git.commit", "WRITE_LOW", { args: ["--no-verify", "-m", "m"], command: "x" }) as never)).toMatch(/Use args/);
   }, 120_000);
 });
 const ruleAt2 = (result: RuleCoverage, text: string) => result.sentences.find(rule => rule.text === text);
@@ -670,13 +670,13 @@ describe("which listed tools count for each kind of target (round 2, item 1)", (
 describe("the cannot group is pinned by each tool's published input schema (round 2, item 1)", () => {
   /** The properties each native tool in CANNOT publishes. A new argument fails here until its group is decided again. */
   const PINNED: Record<string, readonly string[]> = {
-    "fs.read": ["limit", "maxBytes", "offset", "path"], "fs.write": ["content", "path"], "fs.edit": ["edits", "find", "path", "replace", "replaceAll"],
+    folder_read: ["file", "folder", "limit", "offset", "search"], "fs.read": ["limit", "maxBytes", "offset", "path"], "fs.write": ["content", "path"], "fs.edit": ["edits", "find", "path", "replace", "replaceAll"],
     apply_patch: ["patch"], grep: ["caseInsensitive", "context", "fixedStrings", "include", "includeIgnored", "maxBytes", "maxResults", "maxScannedBytes", "mode", "multiline", "offset", "path", "pattern", "timeoutMs"],
     glob: ["includeIgnored", "maxResults", "path", "pattern", "sortBy", "timeoutMs"], ls: ["includeIgnored", "maxEntries", "path"],
     web_fetch: ["format", "maxBytes", "url"], web_search: ["limit", "queries", "query"], "session.spill_read": ["limit", "locator", "offset"],
     "session.spill_inspect": ["locator"], "session.spill_query": ["flags", "lines", "locator", "maxBytes", "op", "path", "pattern"],
-    "skill.load": ["name"], tool_search: ["activate", "limit", "query"], ask_user: ["allowOther", "choices", "multiSelect", "question", "questions"],
-    todo: ["items"], plan: ["steps", "summary"], plan_exit: ["plan"], get_goal: [], job_list: [], job_output: ["cursor", "job_id", "max_bytes", "timeout_ms", "wait"],
+    "skill.load": ["file", "name"], tool_search: ["activate", "limit", "query"], ask_user: ["allowOther", "choices", "multiSelect", "question", "questions"],
+    todo: ["items"], plan: ["steps", "summary"], plan_exit: ["plan"], get_goal: [], amc_look: ["about"], job_list: [], job_output: ["cursor", "job_id", "max_bytes", "timeout_ms", "wait"],
     job_kill: ["job_id", "reason"], terminal_open: ["cols", "label", "rows", "timeoutMs"], terminal_list: [], terminal_read: ["count", "offset", "revision", "terminal_id"],
     terminal_resize: ["cols", "rows", "terminal_id"], terminal_signal: ["signal", "terminal_id"], terminal_close: ["terminal_id"], acp_delegate_permission: []
   };
@@ -698,8 +698,11 @@ describe("the cannot group is pinned by each tool's published input schema (roun
     const service = new ToolHubService(ws);
     const intent = service.createIntent({ initiator: "hl01", agentId: "default", toolName: "git.status", args: { args: ["--output=x"], cwd: "." }, requestedMode: "SIMULATE" });
     const done = await service.executeIntent({ intentId: intent.intentId });
-    expect(JSON.stringify(done.result)).toContain("SIMULATE git status --porcelain");
+    expect(done.allowed).toBe(false);
     expect(JSON.stringify(done.result)).not.toContain("--output");
+    const valid = service.createIntent({ initiator: "hl01", agentId: "default", toolName: "git.status", args: { cwd: "." }, requestedMode: "SIMULATE" });
+    const fixed = await service.executeIntent({ intentId: valid.intentId });
+    expect(JSON.stringify(fixed.result)).toContain("SIMULATE git status --porcelain");
   });
 });
 
@@ -901,8 +904,10 @@ describe("process.spawn and web_search (round 2c, items 2 and 3)", () => {
     const target = firstTarget(coverage(["Never run `sudo`."]), 1);
     expect([target?.refused, target?.gaps]).toEqual([false, ["process.spawn can still run this command"]]);
     expect(target?.controls.find(control => control.tool === "process.spawn")?.detail).toBe("process.spawn deny patterns are not counted in this version");
-    // Why: the pattern is matched on command, argv, args and binary joined, and the executor runs only binary and argv.
-    expect(toolhubAllowlistGuard(ws)(call("process.spawn", "WRITE_HIGH", { binary: "sudo", argv: [], command: "x" }))).toBeUndefined();
+    // Individual refusals do not give the rule blanket coverage.
+    const guard = toolhubAllowlistGuard(ws);
+    expect(guard(call("process.spawn", "WRITE_HIGH", { binary: "sudo", argv: [], command: "x" }))).toMatch(/Use binary|deny pattern/);
+    expect(guard(call("process.spawn", "WRITE_HIGH", { binary: "sudo", argv: ["fixture"] }))).toMatch(/deny pattern/);
   });
   it("a listed web_search leaves an otherwise REFUSED host NOT REFUSED", () => {
     signed(withTools([{ name: "web_search", actionClass: "NETWORK_EXTERNAL" }]));

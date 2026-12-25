@@ -222,10 +222,10 @@ describe("governance signing from the remembered store asks first", () => {
     prompt.mockResolvedValue({ sign: true });
     for (const path of ["score", "vault status", "user list", "verify", "keys list", "firewall status", "firewall events", "tools list",
       "gateway status", "policy controls", "policy test", "connect hooks health", "down", "integrations source observe",
-      "trust pin-monitor"]) await confirmRememberedUnlock(workspace, path);
+      "trust pin-monitor", "pass list"]) await confirmRememberedUnlock(workspace, path);
     expect(prompt, "governance reads that sign nothing (skeptic SK-6)").not.toHaveBeenCalled();
-    for (const path of ["policy sign", "lease issue", "studio lan enable", "connect hooks install", "integrations source admit"]) await confirmRememberedUnlock(workspace, path);
-    expect(prompt).toHaveBeenCalledTimes(5);
+    for (const path of ["policy sign", "lease issue", "studio lan enable", "connect hooks install", "integrations source admit", "pass make"]) await confirmRememberedUnlock(workspace, path);
+    expect(prompt).toHaveBeenCalledTimes(6);
     expect(vaultStatus(workspace).unlocked).toBe(true);
   });
 
@@ -248,11 +248,12 @@ function lockedWorkspace(): string {
 }
 
 describe("a signing command asks an interactive operator for the passphrase instead of refusing", () => {
-  it("asks once on stderr, masked, and leaves the vault unlocked in this process only", async () => {
+  it.each(["firewall enable", "watch profiler-start", "compliance regulatory-check"])(
+    "%s asks once on stderr, masked, and leaves the vault unlocked in this process only", async (command) => {
     const workspace = lockedWorkspace();
     setTTY(process.stdin, true);
     prompt.mockResolvedValue({ passphrase: PASS });
-    await askToUnlockForSigning(workspace, "firewall enable");
+    await askToUnlockForSigning(workspace, command);
     expect(prompt).toHaveBeenCalledTimes(1);
     expect(prompt.mock.calls[0]![0][0]).toMatchObject({ type: "password", mask: "*" });
     expect(promptModules.at(-1)).toMatchObject({ output: process.stderr });
@@ -297,7 +298,8 @@ describe("a signing command asks an interactive operator for the passphrase inst
     await askToUnlockForSigning(workspace, "firewall enable");
     setTTY(process.stdin, true);
     for (const name of AGENT_ENV_MARKERS) await askToUnlockForSigning(workspace, "firewall enable", { ...process.env, [name]: "1" });
-    for (const path of ["firewall status", "score", "keys rotate", "vault unlock", "init", "trust pin-monitor"]) await askToUnlockForSigning(workspace, path);
+    for (const path of ["firewall status", "score", "keys rotate", "vault unlock", "init", "trust pin-monitor",
+      "watch profiler-status", "watch profiler-anomalies", "compliance regulatory-gap"]) await askToUnlockForSigning(workspace, path);
     expect(prompt).not.toHaveBeenCalled();
     expect(vaultStatus(workspace).unlocked).toBe(false);
   });

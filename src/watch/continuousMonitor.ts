@@ -11,14 +11,14 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { DiagnosticReport, TrustTier } from "../types.js";
 import { runDiagnostic } from "../diagnostic/runner.js";
+import { readRunReportBytes, runFilesNewestFirst } from "../diagnostic/runReportResolution.js";
 import { driftNotEvaluated, driftNotEvaluatedAlert, runDriftCheckAsync as runDriftCheck, type DriftCheckResult } from "../drift/driftDetector.js";
 import { dispatchAlert, loadAlertsConfig, type AlertPayload } from "../drift/alerts.js";
 import { detectEvidenceStreamAnomalies, type ObservabilityAnomaly } from "../observability/anomalyDetector.js";
 import { openLedger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
-import { pathExists, readUtf8 } from "../utils/fs.js";
+import { pathExists } from "../utils/fs.js";
 import { createLocalVaultPassphrase, loadLocalVaultPassphrase, localPassphraseRefusal, localVaultPassphrasePath } from "../vault/localPassphrase.js";
-import { getAgentPaths } from "../fleet/paths.js";
 import { initWorkspace } from "../workspace.js";
 
 export interface ContinuousMonitorConfig {
@@ -123,7 +123,8 @@ export class ContinuousMonitor extends EventEmitter {
       ensureLocalMonitorVaultPassphrase(this.config.workspace);
       initWorkspace({
         workspacePath: this.config.workspace,
-        agentId: this.config.agentId
+        agentId: this.config.agentId,
+        startingRules: true // only for a workspace made here; an existing one stays as it is
       });
       this.emit("started", { agentId: this.config.agentId, ts: this.startedAt });
 
@@ -186,21 +187,11 @@ export class ContinuousMonitor extends EventEmitter {
   }
 
   private async loadScoreHistory(): Promise<void> {
-    const runsDir = getAgentPaths(this.config.workspace, this.config.agentId).runsDir;
-    if (!pathExists(runsDir)) {
-      return;
-    }
-
-    // Load last 100 runs for anomaly detection
-    const { readdirSync } = await import("node:fs");
-    const files = readdirSync(runsDir)
-      .filter((name) => name.endsWith(".json"))
-      .sort()
-      .slice(-100);
-
-    for (const file of files) {
+    const { workspace, agentId } = this.config;
+    // Load the last 100 runs for anomaly detection, oldest first
+    for (const file of runFilesNewestFirst(workspace, agentId).slice(0, 100).reverse()) {
       try {
-        const report = JSON.parse(readUtf8(join(runsDir, file))) as DiagnosticReport;
+        const report = JSON.parse(readRunReportBytes(workspace, file).toString("utf8")) as DiagnosticReport;
         this.scoreHistory.push({
           ts: report.ts,
           score: report.integrityIndex,
@@ -337,9 +328,9 @@ export class ContinuousMonitor extends EventEmitter {
         this.metrics.activeIncidents += 1;
         await this.handleDriftDetected(result);
       } else if (driftNotEvaluated(result)) {
-        // A history that is not whole is never a clean non-trigger (security review 2026-10-31): count it and alert.
+        // Count missing history and invalid rules. Only an evidence failure needs an alert under verified rules.
         this.metrics.driftNotEvaluated += 1;
-        if (this.config.enableWebhooks) {
+        if (this.config.enableWebhooks && result.comparison === "EVIDENCE_UNAVAILABLE") {
           try {
             await dispatchAlert(this.config.workspace, driftNotEvaluatedAlert(result));
           } catch (error) {

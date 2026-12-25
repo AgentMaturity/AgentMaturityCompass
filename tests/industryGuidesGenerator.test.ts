@@ -6,8 +6,8 @@ import { afterAll, describe, expect, test } from "vitest";
 import { renderGuides } from "../scripts/gen-industry-guides.mjs";
 
 /** P1-42: the station guides come from a tracked generator, and --check catches any hand edit or source drift. */
-const TSX = join(process.cwd(), "node_modules", ".bin", "tsx");
-const run = (...args: string[]) => spawnSync(TSX, ["scripts/gen-industry-guides.mts", ...args], { encoding: "utf8", timeout: 120_000 });
+const TSX = import.meta.resolve("tsx");
+const run = (...args: string[]) => spawnSync(process.execPath, ["--import", TSX, "scripts/gen-industry-guides.mts", ...args], { encoding: "utf8", timeout: 120_000 });
 const scratch = mkdtempSync(join(tmpdir(), "amc-guides-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 

@@ -1,8 +1,10 @@
-import { apiGet, showSignIn, whoami } from "./api.js";
+import { stamp } from "./home/facts.js";
+import { startTool } from "./look/tool.js";
+import { apiGet } from "./api.js";
 import { renderGapTable } from "./components/gapTable.js";
 import { renderHandholdingSteps } from "./components/handholdingSteps.js";
-import { moreInfo, recordRows } from "./pageKit.js";
-import { plainErrorText } from "./plainError.js";
+import { card, moreInfo, recordRows } from "./pageKit.js";
+import { plainCodeHtml, plainErrorText } from "./plainError.js";
 
 function esc(value) {
   return String(value ?? "")
@@ -11,10 +13,6 @@ function esc(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
-}
-
-function card(title, body) {
-  return `<section class="card"><h3>${esc(title)}</h3>${body}</section>`;
 }
 
 function renderDimensionBars(rows) {
@@ -39,18 +37,11 @@ function renderDimensionBars(rows) {
 }
 
 async function main() {
-  const status = document.getElementById("status");
   const root = document.getElementById("app");
-  const user = await whoami().catch(() => null);
-  if (!user) {
-    showSignIn(status);
-    return;
-  }
-  status.textContent = `Signed in as ${user.username ?? user.userId ?? "user"}`;
 
   const [gapEnvelope, scheduler, readiness] = await Promise.all([
     // 404: no score yet. A refusal (a record that does not pass its signature check) is shown in its own words.
-    apiGet("/mechanic/gap?scope=workspace").catch((error) => (error?.status === 404 ? null : { refused: plainErrorText(error) })),
+    apiGet("/mechanic/gap?scope=workspace&empty=ok").then(gap => gap?.empty ? null : gap).catch((error) => (error?.status === 404 ? null : { refused: plainErrorText(error) })),
     apiGet("/forecast/scheduler/status").catch(() => null),
     apiGet("/readyz").catch(() => null)
   ]);
@@ -60,7 +51,7 @@ async function main() {
     return;
   }
   if (!gap) {
-    root.innerHTML = card("Mechanic", "<p>No score yet, so there is no gap to show. Run a score first (amc run in the workspace folder); this page then compares it with your <a href='./equalizer'>target levels</a>.</p>");
+    root.innerHTML = card("Mechanic", "<p>No full score yet. Afterwards this page shows your level, your <a href='./equalizer'>goal</a> and the distance for each question. This command works out the score and signs it. Run it in the workspace folder: <code>amc run</code></p>");
     return;
   }
 
@@ -72,10 +63,10 @@ async function main() {
       ${moreInfo("How this page works", `<p>Continuous recurrence uses recurring evidence checkpoints. This dashboard compares measured maturity vs desired targets,
         then guides deterministic upgrades through instrumentation, governance, capabilities, and checkpointing.</p>`)}
       <div class="grid">
-        <div><div class="muted">Readiness</div><div class="tile-value">${esc(gap.readiness)}</div></div>
-        <div><div class="muted">Integrity</div><div class="tile-value">${Number(gap.global?.integrityIndex || 0).toFixed(3)}</div></div>
-        <div><div class="muted">Correlation</div><div class="tile-value">${Number(gap.global?.correlationRatio || 0).toFixed(3)}</div></div>
-        <div><div class="muted">Next Forecast Refresh</div><div class="tile-value">${scheduler?.scheduler?.nextRefreshTs ? new Date(scheduler.scheduler.nextRefreshTs).toISOString() : "n/a"}</div></div>
+        <div><div class="muted">Readiness</div><div class="tile-value">${plainCodeHtml(gap.readiness)}</div></div>
+        <div><div class="muted">Integrity</div><div class="tile-value">${Number.isFinite(gap.global?.integrityIndex) ? gap.global.integrityIndex.toFixed(3) : "Not measured yet"}</div></div>
+        <div><div class="muted">Correlation</div><div class="tile-value">${typeof gap.global?.correlationRatio === "number" ? gap.global.correlationRatio.toFixed(3) : "Not measured yet"}</div></div>
+        <div><div class="muted">Next forecast update</div><div class="tile-value">${scheduler?.scheduler?.nextRefreshTs ? stamp(scheduler.scheduler.nextRefreshTs) : "None planned"}</div></div>
       </div>
     `
     )}
@@ -95,5 +86,5 @@ async function main() {
   ]);
 }
 
-void main();
+void startTool(main);
 

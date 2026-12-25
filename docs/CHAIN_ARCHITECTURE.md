@@ -48,7 +48,7 @@ Every event in the ledger includes:
 - Trust tier (`OBSERVED`, `ATTESTED`, `SELF_REPORTED`, `OBSERVED_HARDENED`)
 
 ```bash
-amc transparency tail --agent my-agent --limit 20   # View recent chain entries
+amc transparency tail --n 20   # View the last 20 entries
 amc verify all --json --expect-monitor <monitor sha256>   # Verify full chain integrity against your pinned monitor key
 ```
 
@@ -153,7 +153,7 @@ AMC tracks corrections and learnings across sessions:
 amc memory-extract --agent my-agent          # Extract correction patterns
 amc memory-advisories --agent my-agent       # Advisories from memory analysis
 amc lessons-list --agent my-agent            # List learned corrections
-amc lessons-promote --agent my-agent --id L1 # Promote lesson to policy
+amc lessons-promote <correctionId>           # Keep a correction as a lesson
 ```
 
 Lessons are signed and tracked with provenance — you can trace why a correction was made, what evidence supported it, and whether it was promoted to policy.

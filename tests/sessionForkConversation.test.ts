@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -13,8 +13,14 @@ import { openSessionEventStore } from "../src/persistence/openSessionEventStore.
 import { readEventPayload } from "../src/session/eventPayload.js";
 import { forkSession, SessionResumeRefused } from "../src/session/sessionResume.js";
 import { SessionService } from "../src/session/sessionService.js";
+import { readPersonWords } from "../src/session/spill/spillInput.js";
 import { extractEnvelope } from "../src/session/sessionTypes.js";
+import { resolveSpillPath } from "../src/session/spill/spillStore.js";
+import { extractSpillRef } from "../src/session/spill/spillTypes.js";
 import { foldSurfaceEntries } from "../src/session/surfaceProjection.js";
+import { sessionSpillQueryTools } from "../src/tools/builtin/sessionSpillQueryTools.js";
+import { sessionSpillReadTool } from "../src/tools/builtin/sessionSpillReadTool.js";
+import type { ToolExecution } from "../src/tools/toolTypes.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -44,8 +50,8 @@ function workspace(backend: Backend): string {
   roots.push(root); initWorkspace({ workspacePath: root, agentId: "default", trustBoundaryMode: "isolated" });
   return root;
 }
-function open(root: string, smallSpill = false): SessionService {
-  const service = new SessionService(root, undefined, smallSpill ? { maxInlineBytes: 256, previewHeadBytes: 32, previewTailBytes: 16 } : {});
+function open(root: string): SessionService {
+  const service = new SessionService(root);
   services.push(service); service.open(identity); return service;
 }
 function fork(root: string, parentSessionId: string, options: { forkTurn?: number; inheritConversation?: boolean; handoffNote?: string } = {}) {
@@ -213,12 +219,10 @@ describe.each(["sqlite", "jsonl"] as const)("verified conversation fork (%s)", b
     expect(stored(root, sessionId)).toEqual(before); expect(record(root, sessionId)).toEqual(lifecycle);
   });
 
-  test("refuses spill, Gemini, ordered inbox and audio dependencies before creating a child", () => {
-    for (const unsupported of ["spill", "gemini", "ordered", "audio"] as const) {
-      const root = workspace(backend), parent = open(root, unsupported === "spill");
-      if (unsupported === "spill") toolTurn(parent, "large result", "spilled-call", "original output\n".repeat(100));
-      else {
-        parent.startTurn({ trigger: "user" }); parent.startStep();
+  test("refuses Gemini, ordered inbox and audio dependencies before creating a child", () => {
+    for (const unsupported of ["gemini", "ordered", "audio"] as const) {
+      const root = workspace(backend), parent = open(root);
+      parent.startTurn({ trigger: "user" }); parent.startStep();
         if (unsupported === "gemini") parent.recordAssistantBlock({ blockIndex: 0, blockKind: "text", content: "original provider text", stopReason: "end_turn",
           gemini: { version: 1, responseId: "response-fixture", partIndex: 0, partJson: '{"text":"original provider text"}', headerEventId: "original-provider-header" } });
         else {
@@ -231,11 +235,52 @@ describe.each(["sqlite", "jsonl"] as const)("verified conversation fork (%s)", b
             recordNativeAudioMessage(parent, inbox.claim("next-turn")[0]!);
           }
         }
-        parent.endStep({ stopReason: "end_turn", usage: null }); parent.endTurn({ reason: "complete" }); parent.sealTurn();
-      }
+      parent.endStep({ stopReason: "end_turn", usage: null }); parent.endTurn({ reason: "complete" }); parent.sealTurn();
       const sessionId = parent.sessionId; parent.close({ reason: "completed" });
       refusesBeforeChild(root, () => fork(root, sessionId));
     }
+  });
+
+  const LONG = "original output, one line\n".repeat(4_000);
+  function longResult(root: string) {
+    const parent = open(root); toolTurn(parent, "large result", "spilled-call", LONG);
+    const sessionId = parent.sessionId; parent.close({ reason: "completed" });
+    const rows = stored(root, sessionId), result = rows.find(row => row.event_type === "tool/result")!;
+    return { sessionId, rows, result, ref: extractSpillRef(result.meta_json)! };
+  }
+
+  test("copies a very long result as the short form that the AI saw, with a note about the whole text", async () => {
+    const root = workspace(backend), parent = longResult(root);
+    const { service: child } = fork(root, parent.sessionId), copied = child.readEvents().find(row => row.event_type === "tool/result")!;
+    expect(copied.payload_sha256).toBe(parent.result.payload_sha256); expect(payload(root, copied)).toEqual(payload(root, parent.result));
+    expect(JSON.parse(copied.meta_json).spilled).toBeNull();
+    expect(child.readEvents().some(row => row.event_type === "tool/spill-commitment")).toBe(false);
+    expect(receipts(child.readEvents()).find(value => value.copiedEventId === copied.id)!.forkSource)
+      .toMatchObject({ eventId: parent.result.id, whole: { bytes: Buffer.byteLength(LONG), sha256: sha256Hex(LONG) } });
+    expect(stored(root, parent.sessionId)).toEqual(parent.rows);
+
+    // The short form names the kept text, so the AI of the copy may ask for it. A copy of the copy has the same answer.
+    toolTurn(child, "and more"); const childId = child.sessionId; child.close({ reason: "completed" });
+    const { service: second } = fork(root, childId);
+    for (const sessionId of [childId, second.sessionId]) {
+      const options = { workspace: root, agentId: "default", sessionId };
+      const execution = (more: object) => ({ workspace: root, agentId: "default", arguments: { locator: parent.ref.locator, ...more } }) as unknown as ToolExecution;
+      await expect(sessionSpillReadTool(options).body(execution({}))).rejects.toThrow("The whole text stands in the old chat.");
+      for (const tool of sessionSpillQueryTools(options))
+        await expect(tool.body(execution(tool.name === "session.spill_query" ? { op: "head" } : {}))).rejects.toThrow("The whole text stands in the old chat.");
+      await expect(sessionSpillReadTool(options).body({ ...execution({}), arguments: { locator: "amc-spill:v2:no" } } as ToolExecution)).rejects.toThrow("No tool/spill-commitment");
+    }
+    const old = { workspace: root, agentId: "default", sessionId: parent.sessionId };
+    expect((await sessionSpillReadTool(old).body({ workspace: root, agentId: "default", arguments: { locator: parent.ref.locator } } as unknown as ToolExecution)).ok).toBe(true);
+  });
+
+  test("refuses a long result whose kept text was changed. Without the kept text the short form is still copied", () => {
+    const root = workspace(backend), parent = longResult(root), path = resolveSpillPath(root, parent.ref.locator!)!;
+    const kept = readFileSync(path), changed = Buffer.from(kept); changed[changed.length - 1] = changed.at(-1)! ^ 1;
+    chmodSync(path, 0o600); writeFileSync(path, changed);
+    refusesBeforeChild(root, () => fork(root, parent.sessionId));
+    unlinkSync(path);
+    expect(fork(root, parent.sessionId).service.readEvents().some(row => row.event_type === "tool/result")).toBe(true);
   });
 
   test("refuses unresolved tool calls and orphan results before creating a child", () => {
@@ -269,6 +314,14 @@ describe.each(["sqlite", "jsonl"] as const)("verified conversation fork (%s)", b
 });
 
 describe("a conversation fork keeps the controls resume enforces (secsweep 2026-10-31)", () => {
+  test.each(["sqlite", "jsonl"] as const)("a long message goes into the copy word for word, under a name of its own (%s)", backend => {
+    const root = workspace(backend), parent = open(root), words = `${"A line that stands far above one signed row. ".repeat(4500)}The end.`;
+    parent.recordSystemPrompt("Answer in one line."); textTurn(parent, words, "Read."); parent.close({ reason: "completed" });
+    const child = fork(root, parent.sessionId, { inheritConversation: true });
+    const rows = stored(root, child.service.sessionId), long = rows.find(row => row.event_type === "user/message")!;
+    expect(readPersonWords(root, long, rows)).toEqual({ status: "ok", bytes: Buffer.from(words) });
+    expect(extractSpillRef(long.meta_json)!.locator).not.toBe(extractSpillRef(stored(root, parent.sessionId).find(row => row.event_type === "user/message")!.meta_json)!.locator);
+  });
   test("a session a policy hook stopped cannot be continued by forking its conversation; a lineage-only fork still can", () => {
     const root = workspace("sqlite"), parent = open(root);
     textTurn(parent, "first");

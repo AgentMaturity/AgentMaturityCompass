@@ -10,7 +10,7 @@ import { decideApprovalForIntent, verifyApprovalForExecution } from "../src/appr
 import { listApprovalRequests, loadApprovalConsumed } from "../src/approvals/approvalChainStore.js";
 import { defaultApprovalPolicy, initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { getHookIntegrationStatus, installHookIntegration, mapProviderHookEvent } from "../src/adapters/hookIntegration.js";
-import { forwardProviderHookControl, forwardProviderHookEvent } from "../src/adapters/hookForwarder.js";
+import { forwardProviderHookControl, forwardProviderHookEvent } from "../src/adapters/hookForward.js";
 import { startBridgeServer } from "../src/bridge/bridgeServer.js";
 import { evaluateProviderHookControl, HookControlError, verifyProviderHookControlResult } from "../src/bridge/hookControl.js";
 import { renderProviderControlResponse, validateProviderControlResponse } from "../src/bridge/hookProviders.js";
@@ -707,7 +707,8 @@ describe("AXR-22 signed hook approvals", () => {
     evaluateProviderHookControl(refused.input());
     expect(refused.requests()).toHaveLength(1);
     refused.decide("DENIED");
-    expect(evaluateProviderHookControl(refused.input())).toMatchObject({ decision: "deny", reason: expect.stringContaining("DENIED") });
+    expect(evaluateProviderHookControl(refused.input())).toMatchObject({ decision: "deny", reason: expect.stringContaining(
+      'AMC signed approval denied: DENIED. The person wrote: "Reviewed exact hook call" Follow it.') });
     const expired = fixture(provider);
     evaluateProviderHookControl(expired.input());
     expect(expired.requests()).toHaveLength(1);

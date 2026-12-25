@@ -1,6 +1,6 @@
 {
   "name": "agent-maturity-compass-verifier",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Standalone, zero-dependency verifier for AMC records against an explicitly pinned issuer. Private until Sid publishes it.",
   "type": "module",

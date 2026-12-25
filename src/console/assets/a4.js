@@ -1,40 +1,32 @@
-// A4 Studio page module (P1-58, design §11). a4.html and a4Project.html mount it from their own <script type="module">,
-// and home.html loads it for the "Start an agent project" card; app.js is byte-pinned and never learns about these pages.
+// Shared by the A4 project pages and the home page’s “Start an agent project” card.
 // Every call goes through apiNativeRequest. Studio re-checks every action: a disabled button is a convenience only.
-import { apiGet, apiNativeRequest, onClaims, whoami } from "./api.js";
+import { restoreStorageChoices } from "./a4LocalStorage.js";
+import { planVoteChanged } from "./a4PlanStep.js";
+import { bindChoices, choiceTarget, missingToolMessage, validToolAnswer } from "./a4Choices.js";
+import { apiGet, apiNativeRequest, navigationPending, onClaims, onProjectRequestFailure, waitForPage, whoami } from "./api.js";
+import { sameSession, watchA4Session } from "./a4Session.js";
+import { mountFinder } from "./a4Finder.js";
+import { projectToolController } from "./a4Assessment.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { renderHandholdingSteps } from "./components/handholdingSteps.js";
 import { stageAction, stageCards } from "./a4Cards.js";
 import * as view from "./a4View.js";
 import * as start from "./a4Start.js";
 import * as packs from "./a4Pack.js";
-import { approvalWaiting, canCreate } from "./a4Who.js";
+import { approvalWaiting, canCreate, isOwner } from "./a4Who.js";
 import { register as registerAspire } from "./a4Aspire.js";
 import { register as registerAssemble } from "./a4Assemble.js";
 import { register as registerAdapt } from "./a4Adapt.js";
 import { register as registerActivate } from "./a4Activate.js";
-import { API, claimSink, errorText, guarded, listOf, me, notice, one, params, previewOptions, root, send, setClaimSink, setMe, setShowClaims,
+import { API, claimSink, editorActive, errorText, guarded, listOf, me, notice, one, params, previewOptions, retireEditor, root, send, setClaimSink, setMe, setShowClaims,
   showClaims, showError, storePack, storedPack, tell, uuid } from "./a4Send.js";
-import { bindCreateForm, renderListPage } from "./a4ListPage.js";
+import { bindCreateForm, renderListPage, showApprovalSetup } from "./a4ListPage.js";
 import { isA4StorageHold, readA4StorageHold } from "./a4StorageHold.js";
 import { syncWaiting } from "./homeView.js";
 import { plainErrorText } from "./plainError.js";
-import { approvalPeopleHtml } from "./dailyView.js";
-
-// A second request's people, read with the route that writes nothing; the last answer is drawn at once on each render.
-const secondPeople = new Map(), WAIT = (error) => (error ? `<p class="status-bad" role="alert">${view.esc(error)}${/again/i.test(error) ? "" : " Reload the page to try again."}</p>` : '<p class="muted" role="status">Loading…</p>');
-function showSecondPeople() {
-  const holder = root?.querySelector("[data-a4-second]"), id = holder?.getAttribute("data-a4-second");
-  if (!id) return;
-  if (secondPeople.has(id)) holder.innerHTML = secondPeople.get(id);
-  apiGet(`/approvals/requests/${encodeURIComponent(id)}/view`).then((detail) => {
-    const status = typeof detail?.status === "string" ? detail.status : detail?.status?.status;
-    const html = approvalPeopleHtml({ status, quorum: detail?.quorum }, detail);
-    secondPeople.set(id, html);
-    const now = root?.querySelector(`[data-a4-second="${CSS.escape(id)}"]`);
-    if (now) now.innerHTML = html;
-  }).catch(() => root?.querySelector(`[data-a4-second="${CSS.escape(id)}"] [data-a4-second-fallback]`)?.removeAttribute("hidden"));
-}
+import { mountProjectReview } from "./a4DraftReview.js";
+import { bindProjectSigners, planReviewCurrent, secondVoteChanged, showSecondPeople } from "./a4Approvals.js";
+const WAIT = (error) => (error ? `<p class="status-bad" role="alert">${view.esc(error)}${/again/i.test(error) ? "" : " Reload the page to try again."}</p>` : '<p class="muted" role="status">Loading…</p>');
 
 const page = document.body.dataset.page;
 const projectIdFromUrl = params.get("project");
@@ -43,6 +35,14 @@ for (const register of [registerAspire, registerAssemble, registerAdapt, registe
 
 /** The head a transition response names (its seq, or a head it returns); null when Studio named none. */
 const headSeqOf = (data) => [data?.seq, data?.headSeq, data?.head?.headSeq, data?.project?.headSeq].find(Number.isSafeInteger) ?? null;
+
+function finder(who, options) {
+  mountFinder({ root, demo: who?.userId === "local-demo", builder: canCreate(who, options), owner: isOwner(who),
+    loadProjects: async () => {
+      const data = await apiNativeRequest(`${API}/projects`);
+      return sameSession(await apiGet("/auth/me")) ? listOf(data, "projects") : null;
+    } });
+}
 
 /**
  * Home's first card (a4Start.homeCardHtml): build an agent, or continue the latest project. It is filled only when the
@@ -55,6 +55,13 @@ async function showHomeEntry() {
     // Studio refuses every A4 route to the local demo session (DEMO_REFUSED, 403), so Home does not ask on each load.
     const who = await whoami();
     if (who?.userId === "local-demo") {
+      if (who.a4Preview !== true) return;
+      const home = document.getElementById("homeStart");
+      if (home) {
+        home.dataset.a4Access = "demo";
+        home.dispatchEvent(new Event("a4-ready"));
+      }
+      finder(who);
       if (card) { card.innerHTML = start.homeCardHtml({ demo: true }); card.hidden = false; }
       return;
     }
@@ -63,9 +70,18 @@ async function showHomeEntry() {
       document.getElementById("a4NavLink")?.setAttribute("hidden", "");
       return;
     }
+    // The two Home modules can finish in either order. Never offer a guided run until the workspace permits it.
+    const home = document.getElementById("homeStart");
+    if (home) {
+      home.dataset.a4Access = !canCreate(who, options) ? "viewer" : isOwner(who) ? "owner" : "operator";
+      home.dispatchEvent(new Event("a4-ready"));
+    }
     setMe(who);
+    finder(who, options);
     const projects = listOf(await apiNativeRequest(`${API}/projects`), "projects");
     if (!card || (projects.length === 0 && !canCreate(who, options))) return;
+    // New owners go directly to the guided trial. Other builders can open the inline project form.
+    if (!projects.length && isOwner(who)) return;
     const catalog = projects.length === 0 ? listOf(await apiGet("/industry-packs/list").catch(() => null), "packs") : [];
     const waiting = await approvalWaiting(projects, who, apiNativeRequest, API);
     // The route and the Next line read the project's state from its head-stage readiness (a4Journey projectState): a hold,
@@ -73,8 +89,16 @@ async function showHomeEntry() {
     const latest = waiting ? null : start.latestProject(projects);
     const latestReadiness = latest
       ? await apiNativeRequest(`${API}/projects/${encodeURIComponent(latest.projectId)}/readiness`).then((reply) => reply?.readiness ?? reply, () => null) : null;
-    card.innerHTML = start.homeCardHtml({ projects, waiting, industryHtml: packs.packSelectHtml(catalog, null, { fold: true }), start: options.workspace?.start ?? null, latestReadiness });
-    bindCreateForm(card.querySelector("#a4HomeForm"));
+    card.innerHTML = start.homeCardHtml({ projects, waiting, industryHtml: packs.packSelectHtml(catalog, null, { fold: true }), start: options.workspace?.start ?? null,
+      latestReadiness, owner: canCreate(who, options) && isOwner(who) && who.userId ? "LOCAL_USER:" + who.userId : "" });
+    const homeForm = card.querySelector("#a4HomeForm");
+    if (homeForm) {
+      notice.setAttribute("role", "status");
+      homeForm.prepend(notice);
+      watchA4Session(homeForm);
+      watchStorage(() => null, (error, details) => showStorageHold(error, { ...details, target: card }));
+    }
+    bindCreateForm(homeForm);
     placeHomeCard(card, { waiting: Boolean(waiting), empty: projects.length === 0 });
   } catch {
     // Signed out, unreachable or refused: the card stays absent, which is the preview gate's closed state.
@@ -108,12 +132,14 @@ function placeHomeCard(card, { waiting, empty }) {
   });
 }
 
-function mountProject(projectId, options) {
+function mountProject(projectId, options, session, make = null) {
+  const { refreshTools, reviewedChange, pauseScore, resumeScore } = projectToolController(root, session, params.get("tool"));
   const projectPath = (sub) => `${API}/projects/${encodeURIComponent(projectId)}${sub}`;
   const state = { project: null, readiness: null, headReadiness: null, gates: [], revision: null, stageRevision: null, comments: [], members: null, diff: null, refs: [], options, laterRead: false };
   let stage = null, activeCard = params.get("card") || "specification", cursor = 0, timer = null;
   const invited = []; // what each Add a person answered on this page (first passwords included), never stored
-  let loading = null, loadAgain = false, holding = false, heartbeatTimer = null;
+  let loading = null, loadAgain = false, storageHeld = false, heartbeatTimer = null;
+  const stopped = () => storageHeld || !root.isConnected;
   let presence = [], presenceError = "", conflict = null, specBase = null;
   // The gate and readiness digest the approvals bar first showed. Polls re-render the bar, so a decision binds these,
   // never whatever the newest poll loaded; a change disables deciding until the user shows the new gate.
@@ -124,12 +150,14 @@ function mountProject(projectId, options) {
   const drafts = new Map();
   // ?pack= starts Aspire from an Industry Pack: its suggestions fill empty answers once, on the page only (a4Pack.js).
   // The pack chosen at the start stays with the project in this browser (A4-09), not only in the address.
-  const startPackId = packs.packIdOf(params.get("pack")) ?? packs.packIdOf(storedPack(projectId));
+  let startPackId = packs.packIdOf(params.get("pack")) ?? packs.packIdOf(storedPack(projectId));
   if (packs.packIdOf(params.get("pack"))) storePack(projectId, packs.packIdOf(params.get("pack")));
   let startPack = null, packFilled = null, packFilledAt = null;
   // Save answers binds the head the first answer edit began on, and each edited answer remembers Studio's value then:
   // a poll that shows another member's change to one of them holds Save instead of overwriting it.
   let answerBase = null;
+  const dress = make?.dress ?? null;
+  let shownCtx = null; // what the last render showed, for a press that makes several records in a row
   const answerStarts = new Map();
 
   const stagePath = (sub) => projectPath(`/stages/${stage}/${sub}`);
@@ -144,14 +172,37 @@ function mountProject(projectId, options) {
   const detailsKey = (details) => `${details.closest("[data-card]")?.dataset.card ?? "page"}:${details.dataset.a4Open}`;
   // A candidate's role select is kept per principal, so a poll's re-render never resets it to the first role.
   const draftKey = (field) => {
-    if (!field.name) return null;
+    if (!field.name || field.type === "password" || field.closest(".approval-sign, [data-storage-draft]")) return null;
     const principal = field.closest("[data-principal]")?.dataset.principal;
     return principal !== undefined ? `member:${principal}:${field.name}` : `${field.closest("[data-card]")?.dataset.card ?? "page"}:${field.name}`;
   };
   // Answers come from the newest revision recorded at the viewed stage, the revision Studio's own Ask merges into: after
   // the next stage opens, or after a reopen, that is not the head revision. A stage with no revision shows none.
   const shownAnswers = () => listOf(state.stageRevision?.spec?.answers, "answers");
+  const answerSteps = new Set(["understand", "confirm", "explain", "propose"]);
   const answerDrift = () => [...answerStarts].some(([id, start]) => view.answerText(shownAnswers(), id) !== start);
+  const changedAnswer = field => field.value.trim() !== field.defaultValue.trim();
+  const editedAnswers = scope => [...scope.querySelectorAll("form[data-a4-answers] textarea[name]")].filter(changedAnswer);
+  const hasAnswerEdits = () => answerDrift() || editedAnswers(root).length > 0;
+  function openContainingDetails(element) {
+    for (let fold = element.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
+  }
+  function syncAnswerButtons() {
+    const form = root.querySelector("form[data-a4-answers]");
+    if (!form) return;
+    const changed = hasAnswerEdits();
+    const warning = form.querySelector("[data-answer-warning]");
+    form.querySelector('[data-a4-action="discard-answers"]').hidden = !changed;
+    if (!changed) warning.hidden = true;
+  }
+  function warnAboutAnswerEdits() {
+    const warning = root.querySelector("[data-answer-warning]");
+    if (!warning) return;
+    openContainingDetails(warning);
+    warning.hidden = false;
+    // Preserve the page notice. It may contain Retry for a previous write.
+    warning.focus();
+  }
   const dropAnswerDrafts = (card) => {
     for (const id of answerStarts.keys()) drafts.delete(`${card}:${id}`);
     answerStarts.clear();
@@ -183,7 +234,7 @@ function mountProject(projectId, options) {
    * run once more, so every caller's await ends after a load that began after its call.
    */
   function load() {
-    if (holding) return Promise.resolve();
+    if (stopped()) return Promise.resolve();
     if (loading) {
       loadAgain = true;
       return loading;
@@ -193,7 +244,10 @@ function mountProject(projectId, options) {
         do {
           loadAgain = false;
           await loadOnce();
-        } while (loadAgain);
+        } while (loadAgain && !stopped());
+      } catch (error) {
+        if (!isA4StorageHold(error)) throw error;
+        await refreshFailure(error);
       } finally {
         loading = null;
         setClaimSink(null);
@@ -201,6 +255,32 @@ function mountProject(projectId, options) {
     })();
     return loading;
   }
+
+  watchStorage(() => projectId, refreshFailure);
+  session.onPause = () => { clearTimeout(timer); pauseScore(); };
+  session.onResume = () => { resumeScore(); if (state.project) schedule(0); };
+  session.onDiscard = () => {
+    clearTimeout(timer);
+    clearInterval(heartbeatTimer);
+    drafts.clear();
+    invited.length = 0;
+    reflection = explanation = reviewed = null;
+  };
+
+  async function refreshFailure(error, { refusedId } = {}) {
+    if (stopped()) return;
+    if (isA4StorageHold(error)) {
+      storageHeld = true;
+      clearTimeout(timer);
+      clearInterval(heartbeatTimer);
+      return showStorageHold(error, { stage, projectId, refusedId }).catch(pageLoadError);
+    }
+    if (navigationPending() && !await waitForPage()) return;
+    if (!stopped()) showError(error);
+  }
+  // These callbacks run after a review or signature has already been accepted.
+  // An interrupted refresh must never retry the original write.
+  const backgroundReload = () => load().catch(refreshFailure);
 
   async function loadOnce() {
     // The reads are separate requests: a write landing between them (a new revision and its gate) would show one
@@ -225,12 +305,27 @@ function mountProject(projectId, options) {
     cursor = Math.max(cursor, state.project.headSeq + 1);
     const shown = shownReview();
     if (reviewed === null && pinnable(shown)) reviewed = shown;
-    render();
+    if (!await session.current()) return;
+    render(true);
     // HP-48: Studio serves each read in turn, so the page draws first; comments, members, diff and refs follow ("Loading…").
-    Object.assign(state, await readLater(state.project).then((later) => ({ ...later, laterRead: true, laterError: null }), (error) => (state.laterRead ? showError(error) : null, { laterError: plainErrorText(error) })));
+    const details = await readLater(state.project);
+    if (!details) {
+      // A browser prompt can cancel the navigation. Re-check the account and reload the current revision.
+      if (await waitForPage() && await session.current()) loadAgain = true;
+      return;
+    }
+    Object.assign(state, details);
+    if (!await session.current()) return;
     render();
-    void startFromPack();
+    void startFromPack().catch(refreshFailure);
     showClaims(claimSink); // a failed load leaves the previous load's labels beside the previous load's content
+  }
+
+  // Missing secondary data can leave its panel unavailable. An explicit
+  // storage refusal instead stops every project action immediately.
+  function optionalRead(error, fallback) {
+    if (isA4StorageHold(error)) throw error;
+    return fallback;
   }
 
   async function readProject() {
@@ -239,7 +334,7 @@ function mountProject(projectId, options) {
     // under the next one. The header says when the project is at another stage (movedNote).
     const viewStage = stage ?? (view.STAGES.includes(params.get("stage")) ? params.get("stage")
       : view.STAGES.includes(project.stage) ? project.stage : "activate");
-    const [readiness, gates, revision, revisions, headReadiness] = await Promise.all([
+    const [readiness, gates, revision, revisions, headReadiness, toolScope] = await Promise.all([
       apiNativeRequest(projectPath(`/readiness?stage=${viewStage}`)).then((data) => one(data, "readiness")),
       apiNativeRequest(projectPath("/gates")).then((data) => listOf(data, "gates")),
       // The resolved view (P2-42): Adapt's derived parts put back and checked by Studio; the stored form binds them by sha256.
@@ -247,7 +342,12 @@ function mountProject(projectId, options) {
       apiNativeRequest(projectPath("/revisions")).then((data) => listOf(data, "revisions")),
       // Viewing another stage, the route draws the project's own stage from that stage's readiness (a hold, a release
       // this Studio cannot make), as Home and the Build page do; a failed read only leaves that waypoint less precise.
-      viewStage === project.stage ? null : apiNativeRequest(projectPath("/readiness")).then((data) => one(data, "readiness"), () => null)
+      viewStage === project.stage ? null : apiNativeRequest(projectPath("/readiness")).then((data) => one(data, "readiness"), error => optionalRead(error, null)),
+      viewStage === "assemble" && project.agentId
+        ? apiNativeRequest("/api/v1/native-tasks/options?agentId=" + encodeURIComponent(project.agentId))
+          .then(data => data?.agentId === project.agentId && data.executionBlocked === false && !data.demo &&
+            Array.isArray(data.scope?.tools) ? data.scope : null, error => optionalRead(error, null))
+        : null
     ]);
     // A revision past the head read above landed between the reads; the next load shows it.
     const atStage = revisions.filter((row) => row.stage === viewStage && Number.isSafeInteger(row.revisionNo) && row.revisionNo <= project.revisionNo)
@@ -257,17 +357,42 @@ function mountProject(projectId, options) {
       : one(await apiNativeRequest(projectPath(`/revisions/${stageNo}/resolved`)), "revision");
     // Whether Studio's recorded understanding was made for the answers shown: after a reload Confirm binds the head shown then.
     const understandingCurrent = await start.understandingIsCurrent(stageRevision?.spec).catch(() => false);
-    return { project, readiness, headReadiness, gates, revision, stageRevision, stage: viewStage, understandingCurrent };
+    return { project, readiness, headReadiness, gates, revision, revisions, stageRevision, stage: viewStage, understandingCurrent, toolScope };
   }
-  const readLater = (project) => Promise.all([apiNativeRequest(projectPath("/comments")).then((data) => listOf(data, "comments")),
-    apiNativeRequest(projectPath("/members")).catch((error) => ({ error: errorText(error) })), project.revisionNo < 2 ? null
-      : apiNativeRequest(projectPath(`/revisions/diff?from=${project.revisionNo - 1}&to=${project.revisionNo}`)).catch((error) => ({ error: errorText(error) })),
-    apiNativeRequest(projectPath(`/evidence?revision=${project.revisionNo}`)).then((data) => listOf(data, "refs"))]).then(([comments, members, diff, refs]) => ({ comments, members, diff, refs }));
+  async function readLater(project) {
+    // Only the optional reads are cancelled on leaving. The first panel can already send a vote.
+    const controller = new AbortController(), { signal } = controller;
+    const leaving = () => controller.abort(), detail = path => apiNativeRequest(projectPath(path), { signal });
+    window.addEventListener("beforeunload", leaving);
+    window.addEventListener("pagehide", leaving);
+    try {
+      const [comments, members, diff, refs, confirmations, trials] = await Promise.all([
+        detail("/comments").then(data => listOf(data, "comments")),
+        detail("/members").catch(error => optionalRead(error, { error: errorText(error) })),
+        project.revisionNo < 2 ? null : detail(`/revisions/diff?from=${project.revisionNo - 1}&to=${project.revisionNo}`).catch(error => optionalRead(error, { error: errorText(error) })),
+        detail(`/evidence?revision=${project.revisionNo}`).then(data => listOf(data, "refs")),
+        make?.readConfirmations(detail, project.headSeq).catch(error => optionalRead(error, null)),
+        make?.readTrials(detail, project, state.readiness).catch(error => optionalRead(error, error?.status === 403 ? "restricted" : null))
+      ]);
+      return signal.aborted ? null : { comments, members, diff, refs, confirmations, trials, laterRead: true, laterError: null };
+    } catch (error) {
+      if (isA4StorageHold(error)) { controller.abort(); throw error; }
+      if (signal.aborted) return null;
+      controller.abort(); // One failed detail can leave its siblings pending after the listeners are removed.
+      if (state.laterRead) showError(error);
+      return { laterError: plainErrorText(error), confirmations: null, trials: null };
+    } finally {
+      window.removeEventListener("beforeunload", leaving);
+      window.removeEventListener("pagehide", leaving);
+    }
+  }
 
-  function render() {
-    if (holding) return;
+  function render(readingDetails = false) {
+    if (stopped()) return;
     const fields = () => new Map([...root.querySelectorAll("[name]")].map((field) => [draftKey(field), field]).filter(([key]) => key));
-    const focused = document.activeElement && root.contains(document.activeElement) ? draftKey(document.activeElement) : null;
+    const active = root.contains(document.activeElement) ? document.activeElement : null;
+    const storage = root.querySelector("[data-storage-draft]");
+    const focused = active && draftKey(active), choice = active?.dataset.choiceFocus;
     const caret = focused ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     for (const details of root.querySelectorAll("details[data-a4-open]")) {
       if (details.open === details.hasAttribute("data-a4-default-open")) toggled.delete(detailsKey(details));
@@ -276,13 +401,13 @@ function mountProject(projectId, options) {
     const { project, readiness } = state;
     const shown = shownReview();
     const gateChange = view.boundReview(shown) && reviewed && !view.sameReview(reviewed, shown) ? { from: reviewed, to: shown } : null;
-    const ctx = { ...state, stage, allowed: readiness.allowed, me, gateChange, reflection, explanation, answerDrift: answerDrift(), specDraft: specBase !== null,
+    const ctx = { ...state, stage, readingDetails, inboxReviewId: params.get("review"), allowed: readiness.allowed, me, gateChange, reflection, explanation, answerDrift: answerDrift(), specDraft: specBase !== null,
       questions: listOf(state.options?.questions?.[stage], "questions").map((question) => ({ ...question, example: start.placeholderOf(stage, question.id),
         ...(stage === "adapt" && Array.isArray(state.options?.catalogTerms?.[question.id]) ? { terms: state.options.catalogTerms[question.id] } : {}) })),
       answers: shownAnswers(), understandingCurrent: state.understandingCurrent, exampleOffered: start.FILLABLE.has(stage) && stage === state.project.stage };
-    // The panel carries the project's name, notices and route; who the project is, its version and its stage links
-    // sit one click away under "About this project", with the eight steps in a list.
-    root.innerHTML = `${view.holdBanner(project)}${start.renderStartHere(ctx)}${startPack && stage === "aspire" ? packs.packPanelHtml(startPack, state.project.revisionNo === packFilledAt ? packFilled ?? 0 : 0) : ""}${conflict ? view.renderConflict(conflict) : ""}
+    // The project summary also carries the current version and stage links.
+    shownCtx = ctx;
+    root.innerHTML = `${dress ? "" : view.holdBanner(project)}${start.renderStartHere(ctx, dress)}${startPack && stage === "aspire" ? packs.packPanelHtml(startPack, state.project.revisionNo === packFilledAt ? packFilled ?? 0 : 0, project.industryPack, project.agentId) : ""}${conflict ? view.renderConflict(conflict) : ""}
       <details class="card more-info a4-about" data-a4-open="about"><summary>About this project</summary><div class="more-info-body"><p class="muted">Agent <code>${view.esc(project.agentId)}</code> ·
         <span title="revision ${view.esc(project.revisionNo)}, head ${view.esc(project.headSeq)}">version ${view.esc(project.revisionNo)}</span></p>${view.stageLinks(project, stage)}${view.movedNote(project, stage)}
         <p class="muted">${view.esc(readiness.claimBoundary)}</p><h4>The eight steps of a stage</h4><div id="a4Steps"></div></div></details>
@@ -292,17 +417,61 @@ function mountProject(projectId, options) {
       <section class="card" id="a4Missing" tabindex="-1"><h4>What this step still needs <small class="a4-code">(Missing requirements)</small></h4>${view.renderMissing(readiness, stage, (key) => view.nameOf(ctx, key))}</section>
       ${state.laterRead ? view.renderLanes(readiness, state.refs, project.revisionNo) : `<section class="card">${WAIT(state.laterError)}</section>`}${view.renderApprovalsBar(ctx)}${state.laterRead ? view.renderMembers(ctx) : ""}
       <section class="card"><h4>Here now</h4><div id="a4Presence"></div></section>`;
+    // The person votes beside the plan: the card with the reason and the buttons stands in the panel then.
+    make?.placeVotes(root);
     renderHandholdingSteps(root.querySelector("#a4Steps"), view.stepRows(project, stage));
-    showSecondPeople();
+    showSecondPeople(root, me, render);
+    mountProjectReview(root, state, stage, backgroundReload);
+    bindProjectSigners(root, project, me, message => { tell(message); void backgroundReload(); });
     renderPresenceChips();
     foldAway();
+    refreshTools(ctx, active);
     for (const details of root.querySelectorAll("details[data-a4-open]")) {
       if (toggled.has(detailsKey(details))) details.open = toggled.get(detailsKey(details));
     }
+    if (state.laterRead && params.get("card") === "members" && !root.dataset.focusedMembers) {
+      const members = root.querySelector(".a4-members");
+      if (members) {
+        root.dataset.focusedMembers = "true";
+        members.tabIndex = -1;
+        members.focus();
+      }
+    }
     for (const [key, field] of fields()) {
-      if (drafts.has(key)) field.value = drafts.get(key);
+      if (field.name === "inviteAuditor") field.checked = drafts.get(key) === true;
+      else if (drafts.has(key)) field.value = drafts.get(key);
       if (key === focused) { field.focus(); if (caret && typeof field.setSelectionRange === "function") field.setSelectionRange(...caret); }
     }
+    restoreStorageChoices(root, storage, active);
+    bindChoices(root, choice);
+    syncAnswerButtons();
+    if (active?.matches("#a4StartTitle, .a4-step-panel :is([data-a4-press], [data-a4-chain])")) {
+      const heading = root.querySelector("#a4StartTitle");
+      heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView({ block: "nearest" });
+    }
+    root.dispatchEvent(new Event("a4-drawn"));
+  }
+
+  /**
+   * One press of a person that makes several records: each step runs through its own button's handler, bindings and
+   * checks. It stops where the project asks for something else (nextMove), so a second press goes on from there.
+   */
+  async function runChain(names) {
+    for (let at = 0; at < names.length; at += 1) {
+      const press = start.nextMove(shownCtx).act?.press;
+      if (!names.includes(press)) return;
+      const button = root.querySelector(`[data-a4-action="${press}"]`);
+      if (!button || button.disabled) return tell(button?.title || "That control is not on this page yet. Reload the page.");
+      const head = state.project.headSeq;
+      await act(press, button);
+      if (state.project.headSeq === head) return; // nothing was recorded: never press the same step twice
+    }
+  }
+  /** The answers a person changed beside the plan (make/plan.js), then what AMC understands from them. */
+  async function saveAndUnderstand(answers) {
+    await run({ label: "Save answers", path: stagePath("answers"), body: { ...headBinding(), answers }, clears: [] });
+    await runChain(["understand"]);
   }
 
   /**
@@ -320,12 +489,19 @@ function mountProject(projectId, options) {
     // approval is under way, and the build card (its Run a task link) from Build to Review. The panel's own target is
     // kept wherever it is; Members and the rest fold, and the panel's go-to opens a fold when it points into one.
     // A stopped step (the release this Studio cannot make, a hold) has nothing to fill in: every section folds.
-    const step = state.project.stage === stage && !root.querySelector('.a4-step-panel[data-state="stop"]') ? state.project.step : null;
+    // Beside the plan of the new look the paper already shows the answers, so only what the next step names stays open.
+    // A person who decides about a plan can read what AMC wrote into it, without looking for it.
+    const voting = dress && root.querySelector('[data-m-approvals] [data-a4-action="approve"]') !== null;
+    const step = !dress && state.project.stage === stage && !root.querySelector('.a4-step-panel[data-state="stop"]') ? state.project.step : null;
     // A move that sends a person to a card without a button there (the Members card) names it in data-a4-keep.
     const keep = [...(root.querySelector(".a4-start .a4-now")?.dataset.a4Keep ? [root.querySelector(".a4-start .a4-now").dataset.a4Keep] : []), ...(step === "asked" ? ['[data-card="conversation"]'] : []),
+      ...start.projectCardsToKeep(params.get("card"), stage, step),
       ...(["proposed", "reviewed"].includes(step) ? ['[data-card="specification"]', ".a4-approvals"] : []),
+      ...(voting ? ['[data-card="specification"]'] : []),
       ...(["direction_approved", "built"].includes(step) ? ['[data-card="build"]'] : [])].join(", ");
     const rest = sections.filter((section) => !section.contains(target) && !(keep && section.matches(keep)) && !(also && section.matches(also)));
+    // The cards have small headings (h4). Under the panel of the new look (h2) they need one between them.
+    if (dress && rest.length < sections.length) root.querySelector(":scope > .a4-cards")?.insertAdjacentHTML("afterbegin", '<h3 class="visually-hidden">The details of this part</h3>');
     if (rest.length === 0) return;
     const more = document.createElement("details");
     more.dataset.a4Open = "more";
@@ -335,7 +511,6 @@ function mountProject(projectId, options) {
     root.append(more);
     more.append(...rest);
   }
-
   function renderPresenceChips() {
     const target = root.querySelector("#a4Presence");
     if (target) target.innerHTML = view.renderPresence(presence, presenceError);
@@ -351,8 +526,8 @@ function mountProject(projectId, options) {
       expectedReadinessBindingDigest: pin.readinessBindingDigest, clientRequestId: uuid() };
   }
 
-  /** A changed answer as typed; a non-text answer (data-json) goes back parsed, never as its display string. */
   function answerValue(field) {
+    if (field.hasAttribute("data-lines")) return field.value.split("\n").map(item => item.trim()).filter(Boolean);
     if (!field.hasAttribute("data-json")) return field.value.trim();
     try { return JSON.parse(field.value); } catch { throw new Error(`The answer to ${field.name} is structured: edit it as JSON. Nothing was sent.`); }
   }
@@ -402,7 +577,10 @@ function mountProject(projectId, options) {
     // Studio refuses an empty reason on decisions, Hold, Resume and Acknowledge.
     const reason = () => {
       const text = root.querySelector('.a4-approvals [name="reason"]')?.value.trim() ?? "";
-      if (!text) throw new Error("Write a reason in the Approvals card first. Nothing was sent.");
+      if (!text) {
+        if (dress) root.querySelector('.a4-approvals [name="reason"]')?.focus();
+        throw new Error("Write a short reason first. Nothing was sent.");
+      }
       return text;
     };
     const post = (label, path, body, clears = [], got = undefined) => ({ label, path, body, clears, got });
@@ -418,9 +596,14 @@ function mountProject(projectId, options) {
         if (answerDrift()) throw new Error(`${view.ANSWER_CHANGED}. Nothing was sent.`);
         // Only the fields the user changed: an untouched carried answer is never re-sent as the user's own statement. A field
         // the user emptied clears its answer (sent as null, which Studio records as no answer).
-        const edited = [...scope.querySelectorAll("form[data-a4-answers] textarea[name]")]
-          .filter((field) => field.value.trim() !== field.defaultValue.trim());
+        const edited = editedAnswers(scope);
         if (edited.length === 0) throw new Error("No answer was changed. Nothing was sent.");
+        if (stage === "assemble" && value("path") === "native" && value("autonomy") === "act_with_approval") {
+          const raw = value("tools") ? answerValue(scope.querySelector('[name="tools"]')) : null;
+          if (!validToolAnswer(state.toolScope, raw)) throw new Error("Choose the tools this task needs or select Give advice only. Nothing was sent.");
+          const dependency = missingToolMessage(raw);
+          if (dependency) throw new Error(dependency + " Nothing was sent.");
+        }
         return { ...post("Save answers", stagePath("answers"), { expectedHeadSeq: answerBase ?? state.project.headSeq, clientRequestId: uuid(),
           answers: edited.map((field) => ({ questionId: field.name, value: field.value.trim() ? answerValue(field) : null })) }, [], () => dropAnswerDrafts(card)), answers: true };
       }
@@ -435,7 +618,8 @@ function mountProject(projectId, options) {
         return post("Run Understand", stagePath("understand"), { ...sent, ...headBinding() }, [`${card}:understanding`],
           (data) => { reflection = { data, text: sent.content ?? "", headSeq: headSeqOf(data) }; });
       }
-      case "confirm": return post("Confirm understanding", stagePath("confirm-understanding"), { confirmed: true, ...reflectionBinding() });
+      case "confirm": return post("Confirm understanding", stagePath("confirm-understanding"), { confirmed: true, ...reflectionBinding(),
+        ...(stage === "aspire" && make ? { checked: make.checkedAnswers(shownCtx) } : {}) });
       case "explain": {
         const level = value("level");
         const sent = note("explanation");
@@ -445,8 +629,8 @@ function mountProject(projectId, options) {
       case "propose": return proposeAction(scope);
       case "build": return post("Build", stagePath("build"), { ...note("content"), ...headBinding() }, [`${card}:content`]);
       case "review": return post("Review", stagePath("review"), { ...note("content"), ...headBinding() }, [`${card}:content`]);
-      case "request-direction": return post("Request direction approval", stagePath("gates/direction/request"), headBinding(), [], repin);
-      case "request-completion": return post("Request completion approval", stagePath("gates/completion/request"), headBinding(), [], repin);
+      case "request-direction": return post(view.requestApprovalLabel("direction"), stagePath("gates/direction/request"), headBinding(), [], repin);
+      case "request-completion": return post(view.requestApprovalLabel("completion"), stagePath("gates/completion/request"), headBinding(), [], repin);
       case "approve": return decide("approve", "Approve", (binding) => binding);
       case "deny": return decide("deny", "Deny", (binding) => binding);
       // P1-57's request-changes body is { reason, expectedGateSeq, clientRequestId, findings } and takes neither digest;
@@ -459,7 +643,22 @@ function mountProject(projectId, options) {
         // Both Activate gates run an inline effect whose lease token is answered once (the release's staging lease, the
         // deployment approval's production lease; design §10.4); this generic action would drop it.
         if (stage === "activate") throw new Error(`${view.ACTIVATE_COMPLETE}. Nothing was sent.`);
-        return post(view.completeLabel(met, stage), stagePath("complete"), { gateId: reviewedFor(met).gateId, ...headBinding() });
+        if (button.dataset.completionPin !== view.completionPin(state, met))
+          throw new Error("The project changed. Review the updated choice before finishing. Nothing was sent.");
+        const waiting = view.effectHold(met, state.readiness, state);
+        if (waiting) throw new Error(waiting.note);
+        // Rules that could not be switched on are tried again on their own part, so nobody is led away from there.
+        return { ...post(view.completeLabel(met, stage, state.readiness), stagePath("complete"), { gateId: reviewedFor(met).gateId, ...headBinding() }), leads: Boolean(make) && stage !== "adapt" };
+      }
+      case "apply-change": {
+        const change = reviewedChange(button);
+        if (!change || change.projectId !== projectId || change.body.expectedHeadSeq !== state.project.headSeq)
+          throw new Error("This project changed. Review the current version before trying again. Nothing was sent.");
+        if (specBase || answerStarts.size) throw new Error("Save or discard the edits in this stage before changing stages. Nothing was sent.");
+        return post(change.label, projectPath(change.path), { ...change.body, clientRequestId: uuid() }, [], () => {
+          reviewed = null;
+          tell("Change recorded. Follow the current stage to edit and review the new work. No deployment was started.");
+        });
       }
       case "hold": return post("Hold", projectPath("/hold"), { reason: reason(), ...headBinding() }, REASON);
       case "resume": return post("Resume", projectPath("/resume"), { reason: reason(), ...headBinding() }, REASON);
@@ -482,11 +681,16 @@ function mountProject(projectId, options) {
       case "invite-member": {
         const username = value("inviteUsername");
         if (!username) throw new Error("Write their user name first. Nothing was sent.");
-        const auditor = scope.querySelector('[name="inviteAuditor"]')?.checked === true;
-        // Each person added stays listed with their first password until the page is left, so adding a second keeps the first's.
+        const box = scope.querySelector('[name="inviteAuditor"]'), auditor = box?.checked === true;
+        if (box?.dataset.needed !== undefined && !auditor) throw new Error("This step needs somebody who may audit. Tick the box first. Nothing was sent.");
+        // A first password stands in a box until the person closes it. Without the new look it stays in the notice until the page is left.
         const link = `${location.origin}${location.pathname}?project=${encodeURIComponent(projectId)}&stage=${encodeURIComponent(stage)}`;
-        return post("Invite", projectPath("/members/invite"), { username, workspaceRoles: auditor ? ["APPROVER", "AUDITOR"] : ["APPROVER"], ...headBinding() }, [`${scope.dataset?.card ?? "page"}:inviteUsername`],
-          (data) => { invited.push(start.invitedText(data)); tell(`${invited.join(" ")} ${start.approverHowTo(link)}`); });
+        return post("Invite", projectPath("/members/invite"), { username, workspaceRoles: auditor ? ["APPROVER", "AUDITOR"] : ["APPROVER"], ...headBinding() }, [`${card}:inviteUsername`, `${card}:inviteAuditor`],
+          (data) => {
+            const boxed = Boolean(make?.showFirstPassword(data, link));
+            invited.push(start.invitedText(data, boxed));
+            tell(`${invited.join(" ")}${boxed ? "" : ` ${start.approverHowTo(link)}`}`);
+          });
       }
       case "comment": {
         const body = value("comment");
@@ -499,7 +703,8 @@ function mountProject(projectId, options) {
       default: {
         // A stage lane's own action (registerStageAction): only this project's routes or a native task route, or a local
         // one (`local: true`, e.g. a read the card shows) that sends nothing here and re-renders once its `pending` settles.
-        const custom = stageAction(stage, name)?.({ button, value, headBinding, uuid, projectPath, projectId, me });
+        const custom = stageAction(stage, name)?.({ button, value, headBinding, uuid, projectPath, projectId, me,
+          state: { project: state.project, readiness: state.readiness, inboxReviewId: params.get("review") } });
         if (!custom) throw new Error(`Unknown A4 action ${name}.`);
         if (custom.local === true) return custom;
         if (typeof custom.path !== "string" || !(custom.path.startsWith(`${projectPath("")}/`) || /^\/api\/v1\/native-tasks(?:\/|$)/.test(custom.path))) {
@@ -529,10 +734,11 @@ function mountProject(projectId, options) {
       for (const key of action.clears ?? []) drafts.delete(key);
       action.got?.(data);
       await load();
+      if (action.leads && state.project.stage !== stage) location.assign(`./a4Project?project=${encodeURIComponent(projectId)}`); // the next part begins
     };
     let data;
     // Build and Review run AMC's producers before Studio answers; the page says it is waiting, then reloads (action.after).
-    tell(`${action.label}: waiting for Studio…`);
+    tell("One moment. AMC is working on it.");
     try {
       data = await send(action);
     } catch (error) {
@@ -546,13 +752,15 @@ function mountProject(projectId, options) {
       }
       throw error;
     }
-    const refreshing = `${action.label}: recorded; refreshing…`;
+    const refreshing = "It is recorded. One moment.";
     tell(refreshing);
     await action.after(data);
     if (notice?.textContent === refreshing) tell(""); // a `got` that told the user something keeps its message
   }
 
   async function act(name, button) {
+    // Both the shortcut and its underlying step act on the saved revision. Never send an edit implicitly.
+    if ((answerSteps.has(name) || name === "confirm-answer" || name === "apply-on-top") && hasAnswerEdits()) return warnAboutAnswerEdits();
     if (name === "show-gate") {
       const shown = shownReview();
       if (!pinnable(shown)) throw new Error(`${view.OTHER_REVISION}.`);
@@ -600,10 +808,12 @@ function mountProject(projectId, options) {
       conflict = null;
       return run(specAction(merged, base));
     }
+    if (name === "apply-change" && !await session.current()) return;
     const action = actionFor(name, button);
     if (action.local === true) {
+      if (action.says) tell(action.says);
       await action.pending;
-      return render();
+      return action.reload ? load().then(() => tell(action.done ?? "")) : render();
     }
     return run(action);
   }
@@ -613,10 +823,15 @@ function mountProject(projectId, options) {
    * step runs through the same handler, bindings and checks as the button itself. A disabled control says why instead.
    */
   function goTo(go) {
-    const target = root.querySelector(go.dataset.a4Go);
+    const target = choiceTarget(root.querySelector(go.dataset.a4Go));
     if (!target) return tell("That control is not on this page yet. Reload the page.");
+    // Let the detailed control handle the request, keeping the next step in view.
+    if (go.hasAttribute("data-a4-press") && !target.disabled && (answerSteps.has(target.dataset.a4Action) || make && target.matches("button[data-a4-action]"))) {
+      go.focus({ preventScroll: true });
+      return target.click();
+    }
     // Open every fold around the target, "Everything else" included, so the step never points at a hidden field (A4-08).
-    for (let fold = target.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
+    openContainingDetails(target);
     target.scrollIntoView({ block: "center", behavior: "smooth" });
     if (target.disabled) {
       target.focus();
@@ -633,8 +848,7 @@ function mountProject(projectId, options) {
     for (const field of root.querySelectorAll("form[data-a4-answers] textarea[name]")) {
       if (field.value.trim() || typeof values[field.name] !== "string" || !values[field.name]) continue;
       field.value = values[field.name];
-      // A filled field is never left inside a closed fold (optional questions): the person sees every sample before saving.
-      for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
+      openContainingDetails(field);
       field.dispatchEvent(new Event("input", { bubbles: true }));
       filled += 1;
     }
@@ -643,6 +857,7 @@ function mountProject(projectId, options) {
 
   /** Once per page load, on the project's own Aspire Ask step: the pack named in ?pack= suggests its answers. */
   async function startFromPack() {
+    startPackId = packs.packIdOf(state.project?.industryPack?.id) ?? startPackId;
     if (!startPackId || packFilled !== null || stage !== "aspire" || state.project?.stage !== "aspire" || state.project?.step !== "asked") return;
     packFilled = 0;
     try {
@@ -670,13 +885,14 @@ function mountProject(projectId, options) {
     url.searchParams.set("card", card);
     history.replaceState(null, "", url);
   }
-
   function schedule(ms) {
     clearTimeout(timer);
-    if (!holding && !document.hidden) timer = setTimeout(() => void poll(), ms);
+    if (!stopped() && !document.hidden) timer = setTimeout(() => void poll(), ms);
   }
 
   async function poll() {
+    if (stopped() || document.hidden || root.hidden) return;
+    if (navigationPending()) return schedule(1500);
     try {
       const asked = { projectId, headSeq: state.project.headSeq, cursor };
       const update = view.validateA4Poll(await apiNativeRequest(projectPath(`/events?cursor=${asked.cursor}&card=${encodeURIComponent(presenceCard())}`)),
@@ -684,33 +900,31 @@ function mountProject(projectId, options) {
       cursor = Math.max(cursor, update.nextCursor);
       presence = update.presence;
       renderPresenceChips();
-      if (update.head.headSeq > state.project.headSeq || update.events.length > 0) await load();
+      if (update.head.headSeq > state.project.headSeq || update.events.length > 0 || await planVoteChanged(state, planReviewCurrent, root) || await secondVoteChanged(root)) await load();
     } catch (error) {
-      if (isA4StorageHold(error)) {
-        holding = true;
-        clearInterval(heartbeatTimer);
-        await showStorageHold(error, stage).catch(pageLoadError);
-        return;
-      }
-      showError(error);
+      await refreshFailure(error);
     }
     schedule(buildRunning() ? 1000 : 4000);
   }
 
   async function heartbeat() {
-    if (holding || document.hidden) return;
+    if (stopped() || root.hidden || document.hidden || navigationPending()) return;
     try {
       // The heartbeat's answer carries the presence too, so presence does not depend on the poll alone.
       const data = await apiNativeRequest(projectPath("/presence"), { method: "POST", body: { card: presenceCard() }, nativeCsrfToken: me?.nativeCsrfToken ?? undefined });
       presence = view.presenceRows(data?.presence);
       presenceError = "";
     } catch (error) {
+      if (isA4StorageHold(error)) return refreshFailure(error);
       presenceError = errorText(error);
     }
     renderPresenceChips();
   }
 
+  root.addEventListener("a4-do", (event) => void guarded(() => saveAndUnderstand(event.detail.answers)).catch(refreshFailure));
   root.addEventListener("click", (event) => {
+    const chain = event.target.closest?.("[data-a4-chain]");
+    if (chain) return void guarded(() => runChain(chain.dataset.a4Chain.split(" "))).catch(refreshFailure);
     const go = event.target.closest?.("[data-a4-go]");
     if (go) return goTo(go);
     if (event.target.closest?.("[data-a4-copy-link]")) {
@@ -725,7 +939,7 @@ function mountProject(projectId, options) {
     if (button.dataset.a4Copy) { void navigator.clipboard?.writeText(button.dataset.a4Copy).catch(showError); return; }
     const card = button.closest("[data-card]")?.dataset.card;
     if (card) focusCard(card);
-    void guarded(() => act(button.dataset.a4Action, button)).catch(showError);
+    void guarded(() => act(button.dataset.a4Action, button)).catch(refreshFailure);
   });
   root.addEventListener("focusin", (event) => {
     const card = event.target.closest?.("[data-card]")?.dataset.card;
@@ -734,11 +948,20 @@ function mountProject(projectId, options) {
   root.addEventListener("input", (event) => {
     const key = draftKey(event.target);
     if (!key) return;
-    if (event.target.closest("form[data-a4-answers]") && !answerStarts.has(event.target.name)) {
+    if (event.target.closest("form[data-a4-answers]")) {
+      // Undo releases only this field's draft. Keep other edits bound to their original head.
+      if (!changedAnswer(event.target) && !answerDrift()) {
+        answerStarts.delete(event.target.name);
+        drafts.delete(key);
+        if (answerStarts.size === 0) answerBase = null;
+        syncAnswerButtons();
+        return;
+      }
       answerBase ??= state.project.headSeq;
-      answerStarts.set(event.target.name, view.answerText(shownAnswers(), event.target.name));
+      if (!answerStarts.has(event.target.name)) answerStarts.set(event.target.name, view.answerText(shownAnswers(), event.target.name));
+      syncAnswerButtons();
     }
-    drafts.set(key, event.target.value);
+    drafts.set(key, event.target.name === "inviteAuditor" ? event.target.checked : event.target.value);
     // The first specification edit holds deciding at once (the card now shows a draft, not the bound revision); the
     // re-render keeps the draft, the focus and the caret.
     if (key === "specification:spec" && !specBase) {
@@ -746,10 +969,9 @@ function mountProject(projectId, options) {
       render();
     }
   });
-  document.addEventListener("visibilitychange", () => (document.hidden ? clearTimeout(timer) : schedule(0)));
-
   return (async () => {
     await load();
+    if (stopped()) return;
     schedule(0);
     void heartbeat();
     heartbeatTimer = setInterval(() => void heartbeat(), 10_000);
@@ -771,42 +993,98 @@ async function main() {
   }
   // The demo session is refused every A4 route (DEMO_REFUSED): say why and how to start a workspace of your own instead.
   if (me.userId === "local-demo") {
+    if (me.a4Preview !== true) {
+      root.innerHTML = start.previewOffHtml();
+      return;
+    }
+    finder(me);
     root.innerHTML = start.demoHtml();
-    return;
+    const { mountPractice } = await import("./a4Practice.js");
+    return mountPractice(root.querySelector("#a4Practice"), params.get("pack"));
   }
+  const session = watchA4Session();
   const options = await previewOptions();
+  if (!await session.current()) return;
   if (!options) {
     root.innerHTML = start.previewOffHtml();
     return;
   }
   document.getElementById("a4NavLink")?.removeAttribute("hidden");
+  finder(me, options);
   // The strip prints claimLabel verbatim. A bare envelope (a readiness item's `claim`) carries no server label, so it
   // stays off the strip rather than being shown with a result word the page would have to supply.
-  let deliver = null;
-  const strip = installClaimStrip(page, (listener) => { deliver = listener; });
-  // On a project page the route and the step come first; the claims strip follows the page (the panel carries its chip).
-  if (page === "a4Project") root.after(document.getElementById("claimStrip") ?? document.createComment(""));
-  onClaims((claims) => claimSink?.push(...claims.filter((claim) => typeof claim?.claimLabel === "string")));
-  setShowClaims((claims) => {
-    strip?.reset();
-    if (claims.length > 0) deliver?.(claims);
+  const strip = installClaimStrip(page);
+  // The page and its next step come first; the claims strip follows them.
+  root.after(document.getElementById("claimStrip") ?? document.createComment(""));
+  onClaims((claims, path) => {
+    // A score POST can finish during this load. Only the verified assessment read owns that label.
+    if (!path.startsWith("/api/v1/score/")) claimSink?.push(...claims.filter((claim) => typeof claim?.claimLabel === "string"));
   });
-  if (page === "a4") return renderListPage(options);
+  // The project can refresh in the background while the user is reading a score.
+  // Keep each set of labels only for as long as its corresponding result is on screen.
+  let projectClaims = [], assessmentClaims = [];
+  setShowClaims((claims, source) => {
+    if (source === "assessment") assessmentClaims = claims;
+    else projectClaims = claims;
+    strip?.replace([...projectClaims, ...assessmentClaims]);
+  });
+  if (page === "a4" && !params.has("project") && await showApprovalSetup(options)) return;
+  if (page === "a4") {
+    const trial = params.has("try") && canCreate(me, options) && me.roles.includes("OWNER");
+    watchStorage(() => trial ? new URLSearchParams(location.search).get("project") : null, (error, details) => {
+      session.onDiscard?.();
+      return showStorageHold(error, details);
+    });
+    if (!trial) return renderListPage(options);
+    const { mountTrial } = await import("./a4Trial.js");
+    return mountTrial(session);
+  }
   if (!projectIdFromUrl) {
-    root.innerHTML = `<section class="card"><p>Choose a project from <a href="./a4">agent projects</a>.</p></section>`;
+    root.innerHTML = `<section class="card"><p>Choose one of <a href="./fleet">your agents</a>.</p></section>`;
     return;
   }
-  return mountProject(projectIdFromUrl, options);
+  return mountProject(projectIdFromUrl, options, session, await import("./make/plan.js"));
 }
 
-async function showStorageHold(error, stage = params.get("stage")) {
+function watchStorage(currentProject, handle) {
+  onProjectRequestFailure((path, error, refusedId) => {
+    if (!editorActive() || !isA4StorageHold(error)) return;
+    const id = currentProject();
+    if (id) {
+      const project = API + "/projects/" + encodeURIComponent(id);
+      if (path !== project && !path.startsWith(project + "/") && !path.startsWith(project + "?")) return;
+    } else if (path !== API + "/projects") return;
+    void handle(error, { projectId: id, refusedId }).catch(pageLoadError);
+  });
+}
+
+async function showStorageHold(error, { stage = params.get("stage"), projectId = projectIdFromUrl, refusedId, target = root } = {}) {
+  if (!editorActive()) return;
+  const unconfirmed = retireEditor(refusedId);
+  showClaims([], "assessment");
+  showClaims([]);
   if (notice) notice.hidden = true;
-  root.setAttribute("aria-busy", "true");
-  root.innerHTML = '<section class="card skeleton" aria-label="Loading storage hold details"><p class="muted">Loading storage hold details…</p></section>';
+  target.setAttribute("aria-busy", "true");
+  target.innerHTML = '<section class="card skeleton" aria-label="Loading storage hold details"><p class="muted">Loading storage hold details…</p></section>';
   try {
-    root.innerHTML = await readA4StorageHold(apiNativeRequest, projectIdFromUrl, stage, error);
+    if (!projectId) {
+      target.innerHTML = '<section class="card" role="alert"><h2 id="a4StorageHold">Storage hold</h2>' +
+        '<p>Studio paused new projects. Ask a workspace owner to check the storage rules before you try again.</p></section>';
+      return;
+    }
+    const details = await readA4StorageHold(apiNativeRequest, projectId, stage, error);
+    if (target.isConnected) target.innerHTML = details;
+  } catch {
+    if (target.isConnected) target.innerHTML = '<section class="card" role="alert"><h2 id="a4StorageHold">Storage hold</h2>' +
+      '<p>Studio could not load the storage details. Ask a workspace owner to check the storage rules before you try again.</p></section>';
   } finally {
-    root.removeAttribute("aria-busy");
+    if (unconfirmed && target.isConnected) {
+      const warning = document.createElement("p");
+      warning.setAttribute("role", "alert");
+      warning.textContent = "Studio did not confirm your last change. When access returns, check the project before submitting it again.";
+      target.prepend(warning);
+    }
+    target.removeAttribute("aria-busy");
   }
 }
 
@@ -814,14 +1092,23 @@ async function showStorageHold(error, stage = params.get("stage")) {
 function pageLoadError(error) {
   if (notice) notice.hidden = false;
   if (root && root.querySelector(".skeleton")) {
+    const { sentence, next, code } = start.explainError(error);
+    // Nothing on this page can help here, and trying again would say the same.
+    if (["A4_NOT_A_MEMBER", "A4_PROJECT_NOT_FOUND"].includes(code)) {
+      root.innerHTML = `<section class="m-empty" data-lamp><header class="m-lead"><h1>${view.esc(sentence)}</h1><p>${view.esc(next)}</p></header>
+        <div class="actions"><a class="btn go" href="./fleet">See the agents</a></div></section>`;
+      return;
+    }
     root.innerHTML = `<section class="card"><h3>This page did not load</h3><p>${start.errorHtml(error)}</p>
       <p><button type="button" data-a4-reload>Retry</button></p></section>`;
     root.querySelector("[data-a4-reload]")?.addEventListener("click", () => location.reload());
+    return; // the card says it, once
   }
   showError(error);
 }
 
 main().catch((error) => {
   if (page === "a4Project" && projectIdFromUrl && isA4StorageHold(error)) return showStorageHold(error);
+  if (page === "a4" && isA4StorageHold(error)) return import("./a4CatalogRefresh.js").then(m => m.showCatalogReview()).catch(() => { throw error; });
   throw error;
 }).catch(pageLoadError).finally(() => root?.removeAttribute("aria-busy"));

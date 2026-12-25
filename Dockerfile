@@ -5,6 +5,7 @@
 # Operators may override NODE_IMAGE with another reviewed node:22-bookworm-slim@sha256:<digest>.
 ARG NODE_IMAGE=node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392
 FROM ${NODE_IMAGE} AS native-tools
+ENV npm_config_nodedir=/usr/local
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 make g++ ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -20,6 +21,10 @@ COPY packages/ packages/
 COPY scripts/ scripts/
 RUN pnpm install --frozen-lockfile
 COPY src/ src/
+# The build exports the same Python client as an installed AMC package.
+COPY sdk/python/ sdk/python/
+COPY website/tokens.css website/
+COPY website/look/fonts/OFL.txt website/look/fonts/
 COPY api/ api/
 COPY fixtures/policy/ fixtures/policy/
 # Build inputs read by scripts/copy-build-assets.mjs: the adapter claim manifests and the receipts they name.
@@ -35,8 +40,9 @@ COPY docs/source-reviews/TRACE_EVALUATION_ARCHIVE.md docs/source-reviews/
 # npm also packs the parent README alongside the worker example.
 COPY examples/README.md examples/
 COPY examples/online-evaluation-worker/supervisord.conf examples/online-evaluation-worker/
-# V8 sizes its default heap from the builder's memory; below 16 GB that is too small for tsc here (a 6 GB builder
-# aborted with "heap out of memory"). 4096 MB is the default a 16 GB+ host gets; the builder needs that much free.
+# The build compares the default Action grade with the reachable grade.
+COPY action.yml ./
+# Set a heap limit for build tools on small builders. The root TypeScript build sets its own 8192 MB limit.
 RUN NODE_OPTIONS=--max-old-space-size=4096 pnpm run build
 # The separate release/prepack gate is NOT exercised by this source image build.
 # This packs the actual publish file set, including bundled kernel + notices.
@@ -47,6 +53,8 @@ RUN mkdir /out \
 
 FROM native-tools AS install
 WORKDIR /opt/amc
+# The pinned Node image ships its matching headers. Native fallback builds can use
+# those directly even when the binary mirror and Node download service are offline.
 ENV CI=1
 # No source checkout, private workspace package, or build node_modules enters this stage.
 COPY --from=build /out/amc.tgz /tmp/amc.tgz

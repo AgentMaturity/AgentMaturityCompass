@@ -6,7 +6,8 @@ import { hostDbPath } from "../workspaces/workspacePaths.js";
 import { sha256Hex } from "../utils/hash.js";
 
 const TTL_MS = 10 * 60_000;
-const MAX_PENDING = 1000;
+/** Sign-ins that may wait for their answer at one time; the SAML start keeps to it too. */
+export const MAX_PENDING = 1000;
 export interface PendingOidcLogin {
   providerId: string;
   verifier: string;

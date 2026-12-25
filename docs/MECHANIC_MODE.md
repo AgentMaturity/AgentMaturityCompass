@@ -25,7 +25,7 @@ Mechanic Mode is the owner-controlled equalizer for target setting and upgrade p
 
 ```bash
 # target tuning
-amc target set --question AMC-1.1 --level 3
+amc target set --name default
 amc target verify
 
 # plan generation and tracking
@@ -35,7 +35,7 @@ amc transform track --agent <agentId>
 
 # renewal loop
 amc loop run --agent <agentId>
-amc forecast refresh --scope agent --target-id <agentId>
+amc forecast refresh --scope agent --id <agentId>
 ```
 
 ## How upgrade paths are produced

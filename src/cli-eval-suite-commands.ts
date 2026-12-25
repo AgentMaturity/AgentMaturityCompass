@@ -8,7 +8,7 @@ import { htmlPathRefusal, writeHtmlPage } from "./cli-eval-suite-html.js";
 import { relative, resolve } from "node:path";
 import chalk from "chalk";
 import { envelopeForSyntheticExample, envelopeForUnboundResult } from "./claims/eligibility/adapters.js";
-import { emitClaimResult } from "./cli/claimOutput.js";
+import { emitClaimResult, unverifiedClaim } from "./cli/claimOutput.js";
 import { renderClaimLabel } from "./claims/eligibility/render.js";
 import { sha256Hex } from "./utils/hash.js";
 import type { LoadedSuite } from "./eval/suiteLoader.js";
@@ -19,7 +19,7 @@ import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuite
 import { describeByTag, describeExpected, describeJudgeUsage } from "./cli-eval-suite-lines.js";
 import { registerValidate } from "./cli-eval-suite-validate.js";
 
-export interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; html?: string; tasks?: string;
+export interface RunOptions { expectInputs?: string; expectEvaluator?: string; conversation?: boolean; approveConversation?: string; target?: string; provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; html?: string; tasks?: string;
   judgeProvider?: string; judgeModel?: string; judgeBaseUrl?: string; judgeCredential?: string;
   agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean; fresh?: boolean; variant?: string }
 
@@ -37,7 +37,7 @@ export function interruptionReport(error: unknown, suitePath: string, opts: RunO
 function resumeCommand(suitePath: string, opts: RunOptions): string {
   const valued: Array<[string, string | undefined]> = [["--provider", opts.provider], ["--model", opts.model], ["--base-url", opts.baseUrl], ["--credential", opts.credential],
     ["--judge-provider", opts.judgeProvider], ["--judge-model", opts.judgeModel], ["--judge-base-url", opts.judgeBaseUrl], ["--judge-credential", opts.judgeCredential],
-    ["--attempts", opts.attempts], ["--variant", opts.variant], ["--out", opts.out], ["--html", opts.html], ["--tasks", opts.tasks], ["--agent", opts.agent], ["--max-steps", opts.maxSteps]];
+    ["--expect-inputs", opts.expectInputs], ["--expect-evaluator", opts.expectEvaluator], ["--attempts", opts.attempts], ["--variant", opts.variant], ["--out", opts.out], ["--html", opts.html], ["--tasks", opts.tasks], ["--agent", opts.agent], ["--max-steps", opts.maxSteps]];
   const flags: Array<[string, boolean | undefined]> = [["--unsafe-unconfined-graders", opts.unsafeUnconfinedGraders], ["--keep-dirs", opts.keepDirs], ["--json", opts.json]];
   const quote = (value: string) => /^[\w./:@,=-]+$/.test(value) ? value : JSON.stringify(value);
   return ["amc eval suite run", quote(suitePath), ...valued.flatMap(([flag, value]) => value === undefined ? [] : [flag, quote(value)]),
@@ -83,6 +83,8 @@ function runSelection(opts: RunOptions, loaded: LoadedSuite, attempts: number, m
     provider: { providerId: opts.provider ?? "stub", ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }),
       ...(opts.credential === undefined ? {} : { credential: opts.credential }), maxSteps: maxSteps ?? loaded.suite.defaults.maxSteps },
     ...(opts.agent === undefined ? {} : { agentId: opts.agent }), ...(opts.tasks === undefined ? {} : { taskIds: opts.tasks.split(",").map((id) => id.trim()).filter(Boolean) }),
+    ...(opts.expectInputs === undefined ? {} : { expectedInputs: opts.expectInputs }),
+    ...(opts.expectEvaluator === undefined ? {} : { expectedEvaluator: opts.expectEvaluator }),
     allowUnconfinedGraders: opts.unsafeUnconfinedGraders === true, keepDirs: opts.keepDirs === true, resume: true, fresh: opts.fresh === true, onProgress: (line: string) => { if (!opts.json) console.error(chalk.gray(t(line))); } };
 }
 
@@ -132,7 +134,10 @@ function registerRun(suite: Command): void {
   suite
     .command("run")
     .description("Run every task of a suite N times through the governed native agent and grade each attempt")
-    .argument("<suite>", "suite YAML (amc.eval-suite/v1)")
+    .argument("<suite>", "suite YAML, conversation JSON with --conversation, or @amc/practice")
+    .option("--target <id>", "approved gateway target for @amc/practice or a separately reviewed conversation")
+    .option("--conversation", "review a 2–8 turn JSON script with one text check or more per reply")
+    .option("--approve-conversation <digest>", "run the reviewed script on the reviewed route and record its text results")
     .option("--provider <id>", "provider route: stub, or a configured provider id", "stub")
     .option("--model <model>", "model for the provider route")
     .option("--base-url <url>", "provider base URL override")
@@ -149,10 +154,58 @@ function registerRun(suite: Command): void {
     .option("--agent <agentId>", "agent id the eval sessions run under", "eval-suite")
     .option("--max-steps <n>", "max loop steps per attempt (default: the suite's)")
     .option("--unsafe-unconfined-graders", "run script/tests graders WITHOUT an OS sandbox when none is available (recorded as confined:false)")
+    .option("--expect-evaluator <sha256>", "require this evaluator digest before starting, resuming or signing results")
+    .option("--expect-inputs <sha256>", "require this digest of the suite and selected task file names and bytes before starting")
     .option("--keep-dirs", "keep attempt directories under workspace/output/amc-eval/<runId>")
     .option("--fresh", "start an interrupted run over instead of resuming it (its settled attempts are kept aside under .amc/eval/runs)")
     .option("--json", "print the results JSON")
-    .action(async (suitePath: string, opts: RunOptions) => {
+    .action(async (suitePath: string, opts: RunOptions, command: Command) => {
+      if (opts.conversation || opts.approveConversation !== undefined) {
+        const allowed = ["conversation", "approveConversation", "json", ...(opts.target === undefined ? ["provider", "model"] : ["target"])];
+        if (!opts.conversation || suitePath === "@amc/practice" || Object.keys(opts).some(key =>
+            !allowed.includes(key) && command.getOptionValueSource(key) !== "default"))
+          throw new Error("Use --conversation on a JSON file, with either a native provider and model or one registered --target. Remove other overrides.");
+        const { runConversation } = await import("./eval/conversation.js");
+        const { loadTrustContext } = await import("./trust/trustContext.js");
+        const selection = opts.target === undefined ? opts : { target: opts.target, approveConversation: opts.approveConversation };
+        const data = await runConversation(process.cwd(), loadTrustContext(), suitePath, selection);
+        if (data.phase === "review") {
+          const label = envelopeForUnboundResult({ producer: "eval-conversation:review", method: "executed_test", now: Date.now() });
+          if (!emitClaimResult(`Review ${data.turns} scripted turns for ${t(data.model)} via ${t(data.destination)}. No messages sent.`, data, label, opts)) {
+            console.log(`File SHA-256  ${data.suiteDigest}`);
+            if (data.systemPrompt) console.log(`System instruction  ${data.systemPrompt}`);
+            console.log("The same route receives the earlier messages. AMC offers no tools. Your workspace records the conversation.");
+            console.log("Check the file for private data. Your provider may charge for every turn. A remote agent may act on what you send.");
+            console.log("AMC sends at most one request per turn. Messages already sent cannot be recalled.");
+            if (data.modelCheck === "provider-label") console.log("Each reply must report the exact model ID. AMC cannot check the model weights.");
+            if (data.revokeCommand) console.log(`Stop future turns with ${data.revokeCommand}`);
+            console.log(`To run it, repeat this command with --approve-conversation ${data.reviewDigest}`);
+          }
+          return;
+        }
+        const { envelopeForExecutedTest } = await import("./claims/eligibility/adapters/results.js");
+        const producer = "eval-conversation";
+        const claim = data.tier === "SELF_REPORTED" ? envelopeForSyntheticExample({ producer, now: data.at }) :
+          envelopeForExecutedTest({ producer, now: data.at, measured: data.turns, result: data.turns === data.matched ? "pass" : "fail",
+            sealVerified: true, evidenceRefs: [data.eventId] });
+        emitClaimResult(`${data.matched} of ${data.turns} replies matched the text rules. Check the facts separately. Record ${data.eventId}`,
+          data, claim, opts);
+        return;
+      }
+      if (suitePath === "@amc/practice" || opts.target !== undefined) {
+        if (suitePath !== "@amc/practice" || !opts.target || Object.keys(opts).some(key =>
+            !["target", "json"].includes(key) && command.getOptionValueSource(key) !== "default"))
+          throw new Error("Use amc eval suite run @amc/practice --target <id> with optional --json and no overrides.");
+        const { runTarget } = await import("./targets/runTarget.js");
+        const { loadTrustContext } = await import("./trust/trustContext.js");
+        const result = await runTarget(process.cwd(), loadTrustContext(), opts.target);
+        const { practiceClaim } = await import("./diagnostic/practice/receipts.js");
+        const title = result.checks.some(row => row.reason === "format")
+          ? "AMC could not read the reply. No decisions were graded. This attempt stays in your practice history."
+          : `${result.matched}/10 practice decisions matched. ${result.drift} changed from correct to incorrect. This measures only the fictional inbox exercise.`;
+        emitClaimResult(title, result, practiceClaim(result), opts);
+        return;
+      }
       try { await runAction(suitePath, opts); } catch (error) {
         const stop = interruptionReport(error, suitePath, opts);
         if (stop !== null) { for (const line of stop.lines) console.error(line); process.exitCode = stop.exitCode; return; }
@@ -241,6 +294,28 @@ function registerCompare(suite: Command): void {
 export function registerEvalSuiteCommands(program: Command): void {
   // The real CLI creates `eval` first (src/cli.ts); a host that registers the late-stage commands on a bare program gets the group here.
   const evalGroup = program.commands.find((command) => command.name() === "eval") ?? program.command("eval").description("Eval interop import and coverage status");
+  evalGroup.command("channel <runId>").description("Check a signed voice import or text conversation within one channel")
+    .requiredOption("--channel <name>", "voice or text").option("--json", "JSON output")
+    .action(async (runId: string, opts: { channel: string; json?: boolean }) => {
+      const { channelResult } = await import("./eval/channelResult.js");
+      const { loadTrustContext } = await import("./trust/trustContext.js");
+      const { envelopeForExecutedTest } = await import("./claims/eligibility/adapters/results.js");
+      const data = channelResult(process.cwd(), loadTrustContext(), runId, opts.channel);
+      const producer = "eval:channel";
+      if (data.score) {
+        const { matched, total } = data.score;
+        const claim = envelopeForExecutedTest({ producer, now: data.at, measured: total,
+          result: matched === total ? "pass" : "fail", sealVerified: true, evidenceRefs: [data.eventId] });
+        emitClaimResult(`${matched} of ${total} text replies matched. Check the facts separately.`, data, claim, opts);
+      } else {
+        const title = data.status === "wrong-channel" ? "This result belongs to another channel. No score."
+          : data.status === "example" ? "Simulated text replies. No score."
+            : "Voice transcript imported. Delivery unverified. Voice quality unscored.";
+        const label = data.status === "example" ? envelopeForSyntheticExample({ producer, now: Date.now() })
+          : unverifiedClaim(producer, data.status === "unscored" ? data.turns : 0);
+        emitClaimResult(title, data, label, opts);
+      }
+    });
   const suite = evalGroup.command("suite").description("Task suites run against the native agent: graders, pass@k, baselines and gates");
   registerRun(suite);
   registerEvalSuiteEvaluatorCommands(suite, suiteClaim);

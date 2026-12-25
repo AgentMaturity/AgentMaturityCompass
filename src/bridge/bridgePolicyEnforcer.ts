@@ -1,6 +1,6 @@
 import { wildcardMatch, type VerifyLeaseResult } from "../leases/leaseVerifier.js";
 import type { BridgeConfig, BridgeProvider } from "./bridgeConfigSchema.js";
-import { taxonomyAllowsModel, verifyModelTaxonomySignature } from "./modelTaxonomy.js";
+import { modelInTaxonomy, readSignedModelTaxonomy } from "./modelTaxonomy.js";
 
 export interface BridgePolicyDecision {
   ok: boolean;
@@ -58,16 +58,16 @@ export function enforceBridgePolicy(params: {
       reason: `model denied by bridge allowlist: ${params.model ?? "(empty)"}`
     };
   }
-  const taxonomySig = verifyModelTaxonomySignature(params.workspace);
-  if (taxonomySig.signatureExists && !taxonomySig.valid) {
+  const taxonomy = readSignedModelTaxonomy(params.workspace);
+  if (!taxonomy) {
     return {
       ok: false,
       status: 503,
       auditType: "BRIDGE_TAXONOMY_UNTRUSTED",
-      reason: `model taxonomy signature invalid: ${taxonomySig.reason ?? "unknown"}`
+      reason: "The model taxonomy or its signature is missing or invalid."
     };
   }
-  if (!taxonomyAllowsModel(params.workspace, params.provider, params.model)) {
+  if (!modelInTaxonomy(taxonomy, params.provider, params.model)) {
     return {
       ok: false,
       status: 403,

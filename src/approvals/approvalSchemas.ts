@@ -43,6 +43,8 @@ export const approvalRequestSchema = z.object({
   agentId: z.string().min(1),
   intentId: z.string().min(1),
   toolName: z.string().min(1),
+  /** For the question how an action ended: the tool of that action. */
+  settles: z.string().min(1).optional(),
   actionClass: actionClassSchema,
   workOrderId: z.string().min(1).nullable().optional(),
   requestedMode: modeSchema,
@@ -69,6 +71,9 @@ export const approvalRequestSchema = z.object({
   // The authorization intent an approver reviewed (P1-02): protected facts and digests, never raw arguments.
   // Its hash is `boundHashes.intentHash`, so a recheck can name which fact changed.
   authorizationIntent: z.record(z.string(), z.unknown()).optional(),
+  files: z.array(z.strictObject({ op: z.enum(["create", "change", "delete"]), path: z.string().min(1),
+    beforeSha256: z.string().regex(/^[a-f0-9]{64}$/).nullable() })).min(1).max(200).optional(),
+  planReview: z.enum(["catalog", "project"]).optional(),
   // Who raised the request (P1-78): a principal key as A4 keys one (`<plane>:<userId>`) or a user id, supplied by the
   // server-side caller from its authenticated principal. The engine refuses that principal's approval and the quorum never
   // counts it. Absent on records written before P1-78 and by callers that name no initiator.
@@ -94,6 +99,12 @@ export const approvalDecisionSchema = z.object({
   // "terminal": y or n typed at the interactive terminal that runs the chat; the OS account is named, nobody signed in.
   authentication: z.enum(["authenticated", "self-asserted", "terminal"]).optional(),
   esign: esignAttachmentSchema.optional(), // HP-40: an electronic signature with its ledger row; absent when none was made
+  // Nobody signed in for this yes: the same step had a yes for the whole chat, given at `since`. Only standing/match.ts
+  // counts such a row, and only while that yes holds; every other reader sees a self-asserted answer.
+  standing: z.strictObject({ record: z.string().min(1), fingerprint: z.string().regex(/^[a-f0-9]{64}$/), since: z.number().int() }).optional(),
+  // Nobody signed in for this yes: a person chose it in this editor. Only editorYes.ts counts such a row, and only while the
+  // permission that it names holds; every other reader sees a self-asserted answer.
+  editor: z.strictObject({ name: z.enum(["zed", "jetbrains"]), permission: z.string().min(1) }).optional(),
   decisionTs: z.number().int()
 });
 
@@ -106,11 +117,34 @@ export const approvalConsumedSchema = z.object({
   reason: z.string().min(1)
 });
 
+// The signed request records the route without copying a project name or deployment profile into the inbox.
+// An older request without a route is ambiguous, so only its original project can authorize a vote.
+export const CONTROL_PLAN_REVIEW_TOOL = "catalog.plan.activate";
+export const PROJECT_PLAN_REVIEW_REQUIRED = "Review the plan and storage in Agent projects. For an older standalone catalog request, ask for a new review.";
+export function planReviewRoute(input: { toolName: string; intentPayload: Record<string, unknown> }) {
+  return input.toolName === CONTROL_PLAN_REVIEW_TOOL
+    ? { planReview: input.intentPayload.storageRegistrySha256 === undefined ? "catalog" as const : "project" as const }
+    : {};
+}
+
+export function needsPlanReview(request: Pick<ApprovalRequestRecord, "toolName" | "planReview">) {
+  return request.toolName === CONTROL_PLAN_REVIEW_TOOL && request.planReview !== "catalog";
+}
+
 export type ApprovalRequestRecord = z.infer<typeof approvalRequestSchema>;
 export type ApprovalDecisionRecord = z.infer<typeof approvalDecisionSchema>;
 export type ApprovalConsumedRecord = z.infer<typeof approvalConsumedSchema>;
 export type ApprovalRequestStatus = z.infer<typeof approvalRequestStatusSchema>;
 export type ApprovalDecisionKind = z.infer<typeof approvalDecisionKindSchema>;
+
+/** Legacy decisions omit the review digest. A recorded digest must always match the reviewed request. */
+export function decisionDigestMatchesIfPresent(decision: ApprovalDecisionRecord, request: ApprovalRequestRecord | null): boolean {
+  return decision.requestDigestSha256 === undefined ||
+    (request !== null && decision.requestDigestSha256 === approvalRequestBindingDigest(request));
+}
+
+/** Retain the original helper name for callers that import the schema module. */
+export { decisionDigestMatchesIfPresent as decisionMatchesRequest };
 
 /**
  * Status evolves; every other request field is part of the reviewed authority, except `initiator` (P1-78): it is kept out

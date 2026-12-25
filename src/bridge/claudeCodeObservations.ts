@@ -37,7 +37,7 @@ import { claudeCodeSessionRegistration } from "./claudeCodeSessionRegistry.js";
 import type { HookLease } from "./hookAuthorization.js";
 import { deterministicEventId as decisionEventId } from "./hookControl.js";
 import { writerFault } from "./hookAuditLatch.js";
-import { IntakeCounters, OBSERVATION_LIMITS, shedDigest, type IntakeLevel, type IntakeScope, type IntakeShed } from "./hookIntake.js";
+import { IntakeCounters, OBSERVATION_LIMITS, shedDigest, TELEMETRY_LIMITS, type IntakeLevel, type IntakeScope, type IntakeShed } from "./hookIntake.js";
 import { CONTROL_HOOK_EVENTS, HookControlError } from "./hookProviders.js";
 import { piSessionRegistration } from "./piSessionRegistry.js";
 
@@ -45,6 +45,8 @@ const MAX_BODY_BYTES = 262_144;
 type Ledger = ReturnType<typeof openLedger>;
 // ponytail: in-memory counters per Bridge process (bounded, hookIntake.ts); a restart resets them, summary rows already written stay.
 const observationCounters = new IntakeCounters(OBSERVATION_LIMITS);
+const telemetryCounters = new IntakeCounters(TELEMETRY_LIMITS);
+export const REFUSED_TELEMETRY_KIND = "amc.otlp-refused-request/v1";
 
 /**
  * The label on a row whose substance is what the provider told AMC (a turn ended, a tool ran or failed with this input).
@@ -60,7 +62,7 @@ const PROVIDERS = {
   "claude-code": { label: "Claude Code", prefix: "cc", sessionSha256: claudeSessionSha256, actionId: claudeActionId, registration: claudeCodeSessionRegistration },
   pi: { label: "Pi", prefix: "pi", sessionSha256: piSessionSha256, actionId: piActionId, registration: piSessionRegistration },
   codex: { label: "Codex", prefix: "cx", sessionSha256: codexSessionSha256, actionId: codexActionId, registration: () => ({ status: "missing" as const }) },
-  /** OTLP export requests (src/watch/otlpReceiver.ts): self-reported telemetry, never under a registration, capped like the rest. */
+  /** OTLP export requests (src/watch/otlpReceiver.ts): self-reported telemetry, never under a registration, capped by its own counters. */
   otlp: { label: "OTLP", prefix: "otlp", sessionSha256: (id: string) => sha256Hex(`otlp\0${id}`), actionId: (id: string, call: string) => sha256Hex(`otlp\0${id}\0${call}`),
     registration: () => ({ status: "missing" as const }) },
 } as const;
@@ -105,16 +107,22 @@ function summaryWriter(input: ScopeInput & { registered: boolean; now: number })
 export function admitObservation(input: ScopeInput & { now: number; toolUseId?: string; count?: number }): { registered: boolean } {
   const registered = sessionRegistered(input.workspace, input.agentId, input.sessionId, input.provider);
   const write = summaryWriter({ ...input, registered });
-  // One count per record (an OTLP request carries many); the first refusal stops the rest, and nothing of the request is stored.
-  for (let counted = 0; counted < (input.count ?? 1); counted += 1) {
-    const refused = observationCounters.admit(intakeScope({ ...input, registered }), input.now, write,
-      input.toolUseId ? { toolUseId: input.toolUseId, actionId: PROVIDERS[input.provider].actionId(input.sessionId, input.toolUseId) } : undefined);
-    if (refused !== null) {
-      throw new HookControlError("HOOK_CONTROL_RATE_LIMITED", 429, `${PROVIDERS[input.provider].label} observations are over AMC's ${refused} intake limit: AMC lists this one `
-        + "in a signed intake summary as not recorded and denies the calls under that limit until it recovers");
-    }
+  // An OTLP request carries many records: all of them count, or none of them when the request does not fit.
+  const refused = (input.provider === "otlp" ? telemetryCounters : observationCounters).admit(intakeScope({ ...input, registered }), input.now, write,
+    input.toolUseId ? { toolUseId: input.toolUseId, actionId: PROVIDERS[input.provider].actionId(input.sessionId, input.toolUseId) } : undefined, input.count);
+  if (refused !== null) {
+    throw new HookControlError("HOOK_CONTROL_RATE_LIMITED", 429, `${PROVIDERS[input.provider].label} observations are over AMC's ${refused} intake limit: AMC lists this one `
+      + "in a signed intake summary as not recorded and denies the calls under that limit until it recovers");
   }
   return { registered };
+}
+
+/** One signed row for a telemetry request that AMC refused whole: the answer it gave and how many records the request held (null when AMC did not count them). */
+export function recordRefusedTelemetry(input: { workspace: string; agentId: string; leaseId: string; status: number; reason: string; records: number | null }): void {
+  const now = Date.now(), { workspace, ...refusal } = input;
+  const body = { kind: REFUSED_TELEMETRY_KIND, ...refusal };
+  recordHookAudit({ workspace, now, sessionSha256: PROVIDERS.otlp.sessionSha256("otlp"), body, meta: { refusedTelemetrySchemaVersion: 1, ...body }, provider: "otlp",
+    id: observationId("otlprefused", [undefined], now), receipt: { kind: "guard_check", providerId: "hook-intake:otlp" }, underRegistration: false });
 }
 
 /**

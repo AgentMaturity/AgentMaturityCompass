@@ -1,0 +1,1120 @@
+/* The chat page. In a new chat the light stands behind the message bar. In an open one it rises from below, and while an
+   AI writes a second light stands behind its words. parts/bar.css has the bar, parts/answer.css the words of an answer. */
+
+/* The chat fills the window below the bar on top (frame.css: 16 + 56 + 12). A notice above the chat, like "Everything is
+   stopped", takes its room from the words. So the message bar stays in sight. */
+[data-page=chat] main {
+  --c-h: calc(100dvh / var(--z) - 84px);
+
+  flex: none;
+  min-height: var(--c-h);
+}
+
+[data-page=chat] main:has(.c-room:not(.is-new)) {
+  height: var(--c-h);
+}
+
+[data-page=chat] .page {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  min-height: 0;
+  padding-block: 0;
+  animation: none; /* the message bar must not move under the first press */
+}
+
+[data-page=chat] .world.rise > .sky {
+  background: radial-gradient(76% 46% at 60% 104%, var(--rise-1) 0, var(--rise-2) 46%, transparent 100%), var(--ground);
+}
+
+[data-page=chat] .sky::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(46% 40% at 60% 46%, var(--light-1) 0, var(--light-2) 42%, transparent 100%);
+  opacity: 0;
+  transition: opacity 700ms var(--in);
+}
+
+.world:has(.c-turn.is-busy) > .sky::after {
+  opacity: .85;
+}
+
+.c-room {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 264px minmax(0, 1fr);
+  gap: clamp(24px, 3.4vw, 56px);
+  min-height: 380px;
+}
+
+/* ---- your chats ---- */
+
+.c-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: 10px;
+}
+
+.c-newb {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.c-find {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 0 14px;
+  border-radius: var(--r-pill);
+  color: var(--ink-2);
+}
+
+.c-find:focus-within {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.c-find input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 15.5px;
+}
+
+.c-days {
+  flex: 1;
+  min-height: 0;
+  margin: 4px -8px 0;
+  padding: 0 8px 40px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+  -webkit-mask: linear-gradient(black calc(100% - 44px), transparent);
+  mask: linear-gradient(black calc(100% - 44px), transparent);
+}
+
+.c-days h2 {
+  margin: 20px 14px 6px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.c-open {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  min-height: 54px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: none;
+  text-align: left;
+}
+
+.c-open:hover {
+  background: var(--hover);
+}
+
+.c-open[aria-current] {
+  border-color: var(--frost-edge);
+  background: var(--frost);
+  box-shadow: inset 0 1px 0 var(--lip);
+  -webkit-backdrop-filter: blur(26px);
+  backdrop-filter: blur(26px);
+}
+
+.c-open:focus-visible {
+  outline-offset: -3px;
+  border-radius: 16px;
+}
+
+.c-open strong {
+  overflow: hidden;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.c-open small {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+/* What was said in a chat, around the words that a person looked for. */
+.c-quote {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.c-said[hidden],
+.c-said [hidden] {
+  display: none;
+}
+
+/* A chat that is put away, with its way back below the name. */
+.c-back {
+  min-height: 44px;
+  margin: -8px 0 6px 2px;
+}
+
+.c-days > .c-act {
+  margin-top: 14px;
+}
+
+.c-none {
+  padding: 16px 14px;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+/* The same list in a box, where the window has no room for the column. */
+.c-listpop {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh / var(--z) - 110px);
+}
+
+/* ---- the conversation ---- */
+
+.c-talk {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.c-talk > * {
+  width: min(100%, var(--measure));
+}
+
+.c-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 54px;
+}
+
+.c-head h1 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -.015em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.c-talk > .c-scroll {
+  flex: 1;
+  width: min(100%, var(--measure) + 40px);
+  min-height: 0;
+  padding: 8px 20px 28px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  container-type: size;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+  -webkit-mask: linear-gradient(transparent, black 18px, black calc(100% - 34px), transparent);
+  mask: linear-gradient(transparent, black 18px, black calc(100% - 34px), transparent);
+}
+
+.c-scroll:focus-visible {
+  outline-offset: -3px;
+}
+
+.c-turns {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a long line of code moves in its own frame and makes nothing wider */
+  gap: 34px;
+  margin: 0;
+  padding: 12px 0 0;
+  list-style: none;
+}
+
+.c-turn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 22px;
+}
+
+/* The last question can always stand at the top, with its answer growing below it. Nothing jumps while words arrive. */
+.c-turn.is-last {
+  min-height: calc(100cqh + 16px);
+}
+
+.c-you {
+  justify-self: end;
+  max-width: min(560px, 88%);
+  padding: 13px 20px;
+  border: 1px solid var(--frost-edge);
+  border-radius: 22px 22px 6px 22px;
+  background: var(--frost);
+  box-shadow: inset 0 1px 0 var(--lip);
+  font-size: 17px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  -webkit-backdrop-filter: blur(26px) saturate(var(--sat));
+  backdrop-filter: blur(26px) saturate(var(--sat));
+}
+
+.c-you p {
+  white-space: pre-wrap;
+}
+
+/* It takes no height of its own: it goes away while an answer is written, and nothing below may jump then. */
+.c-change {
+  position: relative;
+  display: flex;
+  z-index: 1;
+  justify-self: end;
+  margin: 2px 0 -46px;
+}
+
+.c-change:has(+ .c-fail) {
+  margin-bottom: 0; /* a card takes the whole line, where an answer leaves the right side free */
+}
+
+.c-turn > :has(+ .c-change) {
+  margin-bottom: -22px; /* the gap of the row that Change adds */
+}
+
+.c-long > p {
+  margin-top: 10px;
+}
+
+.c-long summary {
+  display: block;
+  cursor: pointer;
+}
+
+.c-begin {
+  display: block;
+  white-space: pre-wrap;
+}
+
+.c-long b {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: underline 1px;
+  text-underline-offset: 4px;
+}
+
+.c-long[open] :is(.c-begin, .c-open-it),
+.c-long:not([open]) .c-fold-it {
+  display: none;
+}
+
+.c-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: var(--ink-2);
+  font-size: 15.5px;
+}
+
+.c-made-up {
+  color: var(--wait);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.c-needle {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  animation: c-seek 2.2s var(--in) infinite;
+}
+
+@keyframes c-seek {
+  0% { transform: rotate(-46deg); }
+  38% { transform: rotate(58deg); }
+  64% { transform: rotate(-18deg); }
+  100% { transform: rotate(-46deg); }
+}
+
+.c-text {
+  font-size: 18.5px;
+}
+
+.c-tail {
+  -webkit-mask: linear-gradient(90deg, black, rgb(0 0 0 / .12));
+  mask: linear-gradient(90deg, black, rgb(0 0 0 / .12));
+}
+
+.c-steps {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.c-steps li,
+.c-note,
+.c-cut {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink-2);
+  font-size: 15.5px;
+}
+
+.c-steps span {
+  overflow-wrap: anywhere;
+}
+
+.c-steps small {
+  font-size: 14px;
+}
+
+.c-note,
+.c-cut {
+  margin-top: 14px;
+}
+
+.c-note > .ico + span {
+  flex: 1;
+  min-width: 0;
+}
+
+.c-cut {
+  font-weight: 600;
+}
+
+/* "Kept on this computer. Keep my work", below the message bar, until there is an account. */
+.c-talk .small {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 10px;
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.c-used {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: 15px;
+  text-align: left;
+}
+
+.c-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 16px;
+  margin: 6px 0 0 -12px;
+}
+
+.c-do {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.c-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none; /* one of them can be a link */
+  white-space: nowrap;
+}
+
+.c-act:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.c-act.c-all {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .c-change:has(.c-later) {
+    flex-wrap: wrap;
+    justify-content: end;
+    margin-bottom: 0;
+  }
+}
+
+.c-talk > .c-all {
+  align-self: flex-start;
+  width: auto;
+}
+
+.c-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-left: 12px;
+  color: var(--ink-2);
+  font-size: 14.5px;
+}
+
+.c-meta > * + *::before {
+  content: "·";
+  content: "·" / ""; /* seen, not read aloud: a link's name starts with its word */
+  margin: 0 7px;
+}
+
+.c-meta a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.c-used:hover span,
+.c-meta a:hover {
+  color: var(--ink);
+  text-decoration: underline 1px;
+  text-underline-offset: 4px;
+}
+
+.c-pro {
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+/* One question to the person: short answers every time? */
+.c-every {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px 8px 8px 20px;
+  border: 1px solid var(--frost-edge);
+  border-radius: 32px;
+  background: var(--frost);
+  box-shadow: inset 0 1px 0 var(--lip);
+}
+
+.c-every > span {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+/* The first line of a long chat. */
+.c-earlier {
+  display: flex;
+  justify-content: center;
+}
+
+/* The short form of an older part: the line in the chat, and its words in a box. */
+.c-shortened .c-act {
+  display: inline-flex;
+}
+
+.c-short {
+  max-height: 50vh;
+  margin-top: 12px;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-ctl);
+  background: var(--sunk);
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* What fills the memory of the AI. */
+.c-memory {
+  display: grid;
+  gap: 12px;
+  padding: 4px 12px 12px;
+}
+
+.c-memory h3 {
+  margin: 4px 0 8px;
+  font-size: 16px;
+}
+
+.c-shares {
+  display: grid;
+  gap: 10px;
+}
+
+.c-shares li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 5px 12px;
+}
+
+.c-shares svg {
+  width: 100%;
+  height: 5px;
+  border-radius: 3px;
+  fill: var(--line-2);
+}
+
+.c-shares .in {
+  fill: var(--ink-2);
+}
+
+/* "Remember that ...": the words to keep, and for whom. */
+.c-remember {
+  display: grid;
+  gap: 10px;
+  justify-self: end;
+  width: min(100%, 560px);
+  margin: 24px 0 4px auto;
+  padding: 16px 20px;
+  border: 1px solid var(--frost-edge);
+  border-radius: 24px;
+  background: var(--frost);
+  box-shadow: inset 0 1px 0 var(--lip);
+}
+
+.c-remember label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.c-remember .actions {
+  margin: 0;
+}
+
+.c-remember textarea {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--solid);
+  color: var(--ink);
+}
+
+/* A line between two answers: another AI goes on. */
+.c-mark {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--ink-2);
+  font-size: 15px;
+  text-align: center;
+}
+
+.c-mark::before,
+.c-mark::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line-2);
+}
+
+.c-mark span {
+  max-width: 70%;
+}
+
+.c-fail {
+  display: flex;
+  gap: 16px;
+  padding: 22px 24px;
+  border: 1px solid var(--frost-edge);
+  border-radius: var(--r-card);
+  background: var(--frost);
+  box-shadow: inset 0 1px 0 var(--lip);
+}
+
+.c-fail > .ico {
+  flex: none;
+  color: var(--wait);
+}
+
+.c-fail h2 {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.c-fail p {
+  margin-top: 6px;
+  color: var(--ink-2);
+}
+
+.c-fail .actions {
+  margin-top: 18px;
+}
+
+/* One green button on the page: when something went wrong, it is the one that helps. A button that cannot work is not green. */
+.c-talk:has(.c-fail .go) .c-send,
+.c-send:disabled {
+  border-color: var(--btn-edge);
+  background: var(--btn);
+  color: var(--ink);
+}
+
+.c-dock {
+  padding: 4px 0 18px;
+}
+
+/* Buttons for reading. They stand over the end of the conversation and take no height. */
+.c-reading {
+  display: flex;
+  z-index: 2;
+  flex-wrap: wrap;
+  align-items: end;
+  align-content: end;
+  justify-content: center;
+  gap: 8px;
+  height: 0;
+}
+
+.c-reading .btn {
+  margin-bottom: 10px;
+  background: var(--solid);
+}
+
+.c-recap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+}
+
+.c-recap p {
+  flex: 1 1 20em;
+  margin: 0;
+  color: var(--ink-2);
+}
+
+/* ---- a new chat: one question in the middle of the light ---- */
+
+.is-new .c-list {
+  max-height: var(--c-h);
+}
+
+.c-start {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: safe center;
+  gap: 26px;
+  min-height: 0;
+  padding-bottom: 7vh;
+}
+
+.c-start h1 {
+  text-align: center;
+}
+
+.c-role {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: clamp(22px, 2.2vw, 36px);
+  text-align: center;
+}
+
+.c-start .c-bar {
+  padding: 20px 20px 12px;
+}
+
+.c-start textarea {
+  min-height: 64px;
+  font-size: 20px;
+}
+
+.c-ideas,
+.c-kinds {
+  justify-content: center;
+}
+
+.c-kinds .pill[aria-pressed=true] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--ground);
+}
+
+/* ---- two answers to one question ---- */
+
+.c-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+
+.c-two li {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+
+.c-paper {
+  width: 100%;
+  min-height: 180px;
+  padding: 18px 24px 24px;
+}
+
+.c-paper .c-text {
+  font-size: 16.5px;
+}
+
+.c-paper .w-table :is(th, td) {
+  min-width: 0;
+  padding: 9px 12px;
+}
+
+.c-from {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.c-who strong,
+.c-from strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* ---- smaller windows ---- */
+
+@media (max-width: 980px) {
+  .c-room {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .c-room > .c-list {
+    display: none;
+  }
+
+  .c-act.c-all {
+    display: inline-flex;
+  }
+
+  .c-head {
+    gap: 4px;
+  }
+
+  .c-head h1 {
+    text-align: center;
+  }
+}
+
+@media (max-width: 860px) {
+  .c-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  [data-page=chat] main {
+    --c-h: calc(100dvh / var(--z) - 64px); /* the bar on top is lower here */
+  }
+
+  .c-dock {
+    padding-bottom: 10px;
+  }
+
+  [data-page=chat] .page {
+    padding-bottom: 74px; /* the bar below */
+  }
+
+  [data-page=chat] .tabs {
+    border-top-color: transparent; /* the light runs on behind it */
+  }
+
+  .c-pop {
+    inset: auto 10px 10px;
+    width: auto;
+    margin: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .c-talk > .c-scroll {
+    padding-inline: 4px;
+  }
+
+  .c-text {
+    font-size: 17.5px;
+  }
+
+  .c-you {
+    font-size: 16.5px;
+  }
+
+  .c-do {
+    margin-left: -9px;
+  }
+
+  .c-act {
+    padding: 0 9px;
+  }
+
+  .c-do .ico {
+    display: none;
+  }
+
+  .c-meta {
+    padding-left: 9px;
+  }
+
+  .c-start {
+    gap: 20px;
+  }
+
+  .c-start h1 {
+    font-size: 32px;
+  }
+
+  .c-start .c-bar {
+    padding: 14px 12px 10px;
+  }
+}
+
+/* A low window, and paper: the page itself moves, and no bar takes the room of the words. */
+@media print, (max-height: 560px) {
+  [data-page=chat] main:has(.c-room:not(.is-new)) {
+    height: auto;
+  }
+
+  .c-talk > .c-scroll {
+    overflow: visible;
+    container-type: normal;
+    -webkit-mask: none;
+    mask: none;
+  }
+
+  .c-turn.is-last {
+    min-height: 0;
+  }
+
+  .c-room > .c-list {
+    display: none;
+  }
+
+  .c-act.c-all {
+    display: inline-flex;
+  }
+}
+
+/* On paper stands the talk alone, in black. Safari cuts a line in two where a page ends inside a grid. */
+@media print {
+  [data-page=chat] main { --ink: black; --ink-2: dimgray; --ink-3: var(--ink-2); --code-word: var(--ink); --code-text: var(--ink); --code-number: var(--ink); --code-mark: var(--ink); color: var(--ink); }
+  [data-page=chat] :is(.sky, .field, .top, .tabs), .c-room > .c-list, .c-talk > .c-dock, .c-room .c-head button, .c-do { display: none; }
+  .c-talk :is(.c-change, .c-reading, .w-show, .w-wrap, .icon-btn) { display: none; }
+  .c-room, .c-turns, .c-turn { display: block; }
+  .c-turn > * { margin-top: 22px; }
+  .c-turn > .c-you { width: fit-content; margin-left: auto; }
+  .c-talk :is(tr, .c-you) { break-inside: avoid; }
+  .c-talk :is(.w-table, pre) { overflow: visible; }
+  .c-talk pre { white-space: pre-wrap; }
+}
+
+/* ---- wishes of the person: from the system, or from Settings ---- */
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .c-you,
+  .c-open[aria-current] {
+    background: var(--solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+[data-solid] :is(.c-you, .c-open[aria-current]) {
+  background: var(--solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .c-needle {
+    animation: none;
+  }
+
+  [data-page=chat] .sky::after {
+    transition: none;
+  }
+}
+
+.c-group, .c-off {
+  margin: 8px 12px;
+  color: var(--ink-2);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.c-group, .c-off strong {
+  color: var(--ink);
+}
+
+.c-off strong {
+  display: block;
+}
+
+.c-program, .c-prompt, .c-plain {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+
+.c-prompt {
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--frost);
+}
+
+/* Keep the edges of an approval readable when focus or the new request scrolls it into view. */
+.c-talk > .c-scroll:has(.c-request) {
+  -webkit-mask: none;
+  mask: none;
+  scroll-padding-block: 12px;
+}
+.c-talk:has(.c-request) > .c-dock {
+  flex: none;
+  max-height: calc(50vh / var(--z));
+  overflow-y: auto;
+}
+
+/* Recorded search results. Never fetch a page or its icon to draw this list. */
+.c-sources { margin-top: 1em; color: var(--ink-2); font-size: 15px; overflow-wrap: anywhere; }
+.c-sources a { display: grid; min-height: 44px; padding: 6px 0; }
+.c-sources small { color: var(--ink-2); font-size: 14px; }
+.c-sources summary { cursor: pointer; padding-block: 10px; min-height: 44px; }
+.c-cited > p:has(+ sup), .c-cited > sup + p { display: inline; }
+.c-cited sup a { padding: 0 .25em; font-weight: 600; }
+/* A chat that takes no more words: one sentence and the way to a new one, where the field stood. */
+.c-over {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 18px 24px;
+}
+.c-over p {
+  margin: 0;
+}
+.c-over .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+}
+.c-over .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+
+/* ---- find words in this chat ---- */
+
+.c-herebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.c-herebar input {
+  flex: 0 1 320px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+#c-here-count {
+  min-width: 7em;
+}
+
+::highlight(c-find) {
+  background-color: color-mix(in srgb, var(--wait-mark) 30%, transparent);
+}
+
+::highlight(c-find-now) {
+  background-color: var(--wait-mark);
+  color: var(--on-lume);
+}
+
+/* ---- a question beside the chat ---- */
+
+.c-aside {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.c-aside textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.c-aside .actions {
+  margin: 0;
+}
+
+.c-asked {
+  margin: 16px 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+  white-space: pre-wrap;
+}
+
+#c-aside-words {
+  max-height: 46vh;
+  overflow: auto;
+}

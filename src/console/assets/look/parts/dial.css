@@ -1,0 +1,17 @@
+.dial {
+  --dial-1:var(--solid);--dial-2:var(--sunk);--dial-3:var(--ground);
+  --rim-1:var(--edge);--rim-2:var(--line);--rim-3:var(--mark-2);
+  --needle-l:var(--ink);--needle-lo:var(--mark-2);--halo:.42;
+  --tick-off:var(--edge);--tick:var(--ink);--lit:var(--mark-2);--needle:var(--in);
+  max-width:100%;height:auto
+}
+.dial{display:block;overflow:visible;flex:none}
+.tk{fill:none;stroke-linecap:round;stroke-width:3.4;stroke:var(--tick-off)}
+.tk.done{stroke:var(--tick);stroke-width:5}
+.tk.next{stroke:var(--lit);stroke-width:8}
+.tk.wait{stroke:var(--wait-mark);stroke-width:7.5}
+.tk.off{stroke:none;fill:var(--tick-off)}
+.dial:not(.big) .tk{stroke-width:7}.dial:not(.big) .tk.done{stroke-width:10}.dial:not(.big) .tk.next,.dial:not(.big) .tk.wait{stroke-width:14}
+.needle{transform:rotate(var(--to));transform-origin:200px 200px;transition:transform 900ms var(--needle)}
+.dial.is-gone .ticks{opacity:.42}
+.qn{font:600 17px var(--font);fill:var(--ink-2)}.qn.on{fill:var(--ink)}

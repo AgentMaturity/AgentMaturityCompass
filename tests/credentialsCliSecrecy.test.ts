@@ -158,7 +158,9 @@ describe("amc credentials — the CLI never emits a value", () => {
 
     expect(secretReads).toBe(1);
     const stored = readFileSync(join(home, ".credentials.yaml"), "utf8");
-    expect(stored).toContain(SECOND_REF);
+    expect(stored).toContain("aes-256-gcm");
+    expect(stored.includes(SECOND_SECRET)).toBe(false);
+    expect(stored.includes(SECRET)).toBe(false);
     expect(emitted()).toContain(SECOND_REF);
     expect(emitted()).not.toContain(SECOND_SECRET);
     expect(failures).toBe(0);

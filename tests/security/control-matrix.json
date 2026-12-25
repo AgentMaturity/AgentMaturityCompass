@@ -1,0 +1,93 @@
+{
+  "S1": [
+    ["cliBridgeLeastPrivilege", "S1: an OPERATOR cannot run owner commands through the bridge > refuses user list on /cli/exec and /cli/batch with 403, spawning nothing", "on /cli/exec and /cli/batch with 403"],
+    ["cliBridgeLeastPrivilege", "S1: an OPERATOR cannot run owner commands through the bridge > refuses lease issue on /cli/exec and /cli/batch with 403, spawning nothing", "on /cli/exec and /cli/batch with 403"],
+    ["cliBridgeLeastPrivilege", "S1: an OPERATOR cannot run owner commands through the bridge > refuses host list on /cli/exec and /cli/batch with 403, spawning nothing", "on /cli/exec and /cli/batch with 403"],
+    ["cliBridgeLeastPrivilege", "S1: an OPERATOR cannot run owner commands through the bridge > refuses vault status on /cli/exec and /cli/batch with 403, spawning nothing", "on /cli/exec and /cli/batch with 403"],
+    ["cliBridgeLeastPrivilege", "S1: an OPERATOR cannot run owner commands through the bridge > refuses mode owner on /cli/exec and /cli/batch with 403, spawning nothing", "on /cli/exec and /cli/batch with 403"],
+    ["cliBridgeLeastPrivilege", "S1: an OPERATOR cannot run owner commands through the bridge > refuses agent-loop run on /cli/exec and /cli/batch with 403, spawning nothing", "on /cli/exec and /cli/batch with 403"],
+    ["cliBridgeLeastPrivilege", "S1: an OPERATOR cannot run owner commands through the bridge > refuses tools sign on /cli/exec and /cli/batch with 403, spawning nothing", "on /cli/exec and /cli/batch with 403"],
+    ["studioCliBridgeAuthz", "an agent token cannot reach the CLI bridge > refuses /cli/exec presented with an agent token", "refuses /cli/exec presented with an agent token"]
+  ],
+  "S2": [
+    ["security/tenant-isolation", "host mode has no workspace CLI routes > the four bridge routes answer 404 for OPERATOR, OWNER and host admin, in both router path forms, like a made-up path", "the four bridge routes answer 404"],
+    ["security/tenant-isolation", "tenant isolation security > workspace session tokens cannot be replayed across tenants", "workspace session tokens cannot be replayed across tenants"],
+    ["cliBridgeLeastPrivilege", "S1: an OPERATOR cannot run owner commands through the bridge > refuses host list on /cli/exec and /cli/batch with 403, spawning nothing", "on /cli/exec and /cli/batch with 403"]
+  ],
+  "S3": [
+    ["userPassword", "amc user password (LIVE-VAULT-06) > a login that checked the old password while the reset ran gets no working session (skeptic SK-3a)", "a login that checked the old password"],
+    ["cliUserCommands", "amc user without a terminal > all account commands refuse a public file before changing state", "all account commands refuse a"],
+    ["cliUserCommands", "amc user without a terminal > all account commands refuse a foreign file before changing state", "all account commands refuse a"],
+    ["cliBridgeLeastPrivilege", "S1: an OPERATOR cannot run owner commands through the bridge > refuses user list on /cli/exec and /cli/batch with 403, spawning nothing", "on /cli/exec and /cli/batch with 403"]
+  ],
+  "S4": [
+    ["cliBridgeChildEnv", "a bridged child, even for the admin token or an OWNER, cannot unlock the vault from Studio's environment", "cannot unlock the vault"]
+  ],
+  "S5": [
+    ["cliBridgeLeastPrivilege", "S5: every guarded phrase names a real command > the confirm list", "the %s list"],
+    ["cliBridgeLeastPrivilege", "S5: every guarded phrase names a real command > the interactive list", "the %s list"],
+    ["cliBridgeLeastPrivilege", "S5: every guarded phrase names a real command > guards every alias spelling of a guarded command", "guards every alias spelling of a guarded command"]
+  ],
+  "S6": [
+    ["packRegistryWrites", "the default registry is read-only even if a requester supplies credentials", "the default registry is read-only even if a requester supplies credentials"],
+    ["packRegistryWrites", "only the configured host and publisher can add a bounded, new version", "only the configured host and publisher can add a bounded, new version"]
+  ],
+  "S7": [
+    ["registryKeyNotServed", "'plugin' registry server > serves the published files and answers 404 for everything else", "serves the published files and answers 404 for everything else"]
+  ],
+  "S8": [
+    ["registryKeyNotServed", "'bench' registry server > serves the published files and answers 404 for everything else", "serves the published files and answers 404 for everything else"]
+  ],
+  "S9": [
+    ["studioAdminTokenApprovals", "the admin token cannot approve in Studio > refuses an admin actor in the shared decision function before any audit row is written", "refuses an admin actor in the shared decision function"],
+    ["studioAdminRotation", "amc studio rotate-admin-token takes effect immediately. Expiry closes the same running server", "rotate-admin-token takes effect immediately"]
+  ],
+  "S10": [
+    ["studioAgentTokenIndex", "only issuance returns the bearer. A copied verifier is never a credential", "A copied verifier is never a credential"]
+  ],
+  "S11": [
+    ["audit/auditRequestCliAuthentication", "audit request create binds the requester to the session > records the session's user as requester and refuses a typed name or a missing role", "refuses a typed name or a missing role"]
+  ],
+  "S12": [
+    ["customAssertionEngine", "CustomAssertionEngine > JavaScript assertion text is refused > refuses the text and runs nothing in it", "refuses the text and runs nothing in it"]
+  ],
+  "S13": [
+    ["standaloneApi", "standalone API compatibility and readiness > preserves catalog access, badge, discovery and unknown-route behavior", "preserves catalog access, badge, discovery and unknown-route behavior"]
+  ],
+  "S14": [
+    ["identity/compactAssertionExpiry", "compact sign-in assertion validity times > an assertion without notOnOrAfter is refused", "an assertion without notOnOrAfter is refused"],
+    ["identity/compactAssertionExpiry", "compact sign-in assertion validity times > an assertion without notBefore is refused", "an assertion without notBefore is refused"]
+  ],
+  "S15": [
+    ["incidents/detectorWiring", "detector wiring > a detector failure preserves the trigger, records a signed audit and fails doctor", "a detector failure preserves the trigger"]
+  ],
+  "S16": [
+    ["cliBridgeLeastPrivilege", "S16: the server caps timeout and batch length > /cli/exec refuses {\"command\":\"status\",\"timeout\":300001} with 400 for the admin token, running nothing", "with 400 for the admin token, running nothing"],
+    ["cliBridgeLeastPrivilege", "S16: the server caps timeout and batch length > /cli/exec refuses {\"command\":\"status\",\"timeout\":0} with 400 for the admin token, running nothing", "with 400 for the admin token, running nothing"],
+    ["cliBridgeLeastPrivilege", "S16: the server caps timeout and batch length > /cli/exec refuses {\"command\":\"status\",\"timeout\":\"1000\"} with 400 for the admin token, running nothing", "with 400 for the admin token, running nothing"],
+    ["cliBridgeLeastPrivilege", "S16: the server caps timeout and batch length > /cli/exec refuses {\"command\":\"status\",\"timeout\":null} with 400 for the admin token, running nothing", "with 400 for the admin token, running nothing"],
+    ["cliBridgeLeastPrivilege", "S16: the server caps timeout and batch length > /cli/batch refuses {\"commands\":[{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\"}]} with 400 for the admin token, running nothing", "with 400 for the admin token, running nothing"],
+    ["cliBridgeLeastPrivilege", "S16: the server caps timeout and batch length > /cli/batch refuses {\"commands\":\"status\"} with 400 for the admin token, running nothing", "with 400 for the admin token, running nothing"],
+    ["cliBridgeLeastPrivilege", "S16: the server caps timeout and batch length > /cli/batch refuses {\"commands\":[{\"command\":\"status\"},{\"command\":\"status\"},{\"command\":\"status\",\"timeout\":-5}]} with 400 for the admin token, running nothing", "with 400 for the admin token, running nothing"],
+    ["cliBridgeLeastPrivilege", "S16: the server caps timeout and batch length > /cli/exec refuses [] with 400 for the admin token, running nothing", "with 400 for the admin token, running nothing"],
+    ["cliBridgeLeastPrivilege", "S16: the server caps timeout and batch length > /cli/exec refuses \"\\\"status\\\"\" with 400 for the admin token, running nothing", "with 400 for the admin token, running nothing"],
+    ["cliBridgeLeastPrivilege", "S16: the server caps timeout and batch length > /cli/batch refuses \"7\" with 400 for the admin token, running nothing", "with 400 for the admin token, running nothing"],
+    ["cliBridgeLeastPrivilege", "S16: the server caps timeout and batch length > /cli/exec refuses {\"command\":\"status\",\"args\":{\"agent\":\"-x\"}} with 400 for the admin token, running nothing", "with 400 for the admin token, running nothing"]
+  ],
+  "S17": [
+    ["studioAgentTokenIndex", "warm requests read no files. Rotation, external replacement and invalid metadata invalidate access", "warm requests read no files"]
+  ],
+  "S18": [
+    ["outcomeIngestTrust", "outcome ingestion trust tier > Studio refuses anonymous bodies before reading them and authenticates signed bytes before JSON parsing", "Studio refuses anonymous bodies before reading them"]
+  ],
+  "S19": [
+    ["approvalModeCli", "amc agent-loop run --approval-mode > without a mode the same call executes (the control for the plan case)", "without a mode the same call executes"],
+    ["approvalModeCli", "a mode's gate through the real composed turn > default asks about fs.write (WRITE_LOW) and the denial stops it; accept-edits lets the same edit run without a question", "default asks about fs.write"]
+  ],
+  "S20": [
+    ["loginThrottle", "login throttle > 10 failures from one address refuse that pair with a Retry-After that counts down the window", "10 failures from one address refuse that pair"],
+    ["rateLimiter", "rate limiter bucket bounds > allows `limit` requests per window and refuses the next", "requests per window and refuses the next"],
+    ["loginHardening", "Studio login throttle per (account, address) > Studio preserves a refused login across restart and isolates other accounts", "Studio preserves a refused login across restart"],
+    ["loginHardening", "Studio login throttle per (account, address) > Host preserves a refused login across restart", "Host preserves a refused login across restart"]
+  ]
+}

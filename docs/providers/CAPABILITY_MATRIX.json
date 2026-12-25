@@ -117,13 +117,23 @@
           "support": "unknown",
           "declared": "supported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > anthropic: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
     {
       "route": "openai",
       "protocol": "openai-chat-completions",
-      "adapter": "openai-chat@5",
+      "adapter": "openai-chat@6",
       "encoder": "openai-chat@6",
       "bytesBuiltBy": "AMC",
       "features": {
@@ -174,7 +184,7 @@
         },
         "thinking-output": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "thinking-replay": {
@@ -231,14 +241,24 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > openai: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
     {
       "route": "openai-responses",
       "protocol": "openai-responses",
-      "adapter": "openai-responses@4",
-      "encoder": "openai-responses@3",
+      "adapter": "openai-responses@5",
+      "encoder": "openai-responses@5",
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
@@ -288,12 +308,12 @@
         },
         "thinking-output": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "thinking-replay": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "tool-calls": {
@@ -345,6 +365,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > openai-responses: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -352,7 +382,7 @@
       "route": "deepseek",
       "protocol": "deepseek-chat-completions",
       "adapter": "deepseek-chat@2",
-      "encoder": "deepseek-chat@2",
+      "encoder": "deepseek-chat@3",
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
@@ -377,7 +407,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -459,6 +489,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > deepseek: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -573,6 +613,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > gemini: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -687,6 +737,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > gemini-audio: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -801,13 +861,23 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > ollama: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
     {
       "route": "groq",
       "protocol": "openai-chat-completions",
-      "adapter": "openai-compatible-chat@1",
+      "adapter": "openai-compatible-chat@2",
       "encoder": "openai-chat@6",
       "bytesBuiltBy": "AMC",
       "features": {
@@ -833,7 +903,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -858,7 +928,7 @@
         },
         "thinking-output": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "thinking-replay": {
@@ -915,13 +985,23 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > groq: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
     {
       "route": "mistral",
       "protocol": "openai-chat-completions",
-      "adapter": "openai-compatible-chat@1",
+      "adapter": "openai-compatible-chat@2",
       "encoder": "openai-chat@6",
       "bytesBuiltBy": "AMC",
       "features": {
@@ -947,7 +1027,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -972,7 +1052,7 @@
         },
         "thinking-output": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "thinking-replay": {
@@ -1029,13 +1109,23 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > mistral: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
     {
       "route": "xai",
       "protocol": "openai-chat-completions",
-      "adapter": "openai-compatible-chat@1",
+      "adapter": "openai-compatible-chat@2",
       "encoder": "openai-chat@6",
       "bytesBuiltBy": "AMC",
       "features": {
@@ -1061,7 +1151,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1086,7 +1176,7 @@
         },
         "thinking-output": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "thinking-replay": {
@@ -1143,13 +1233,23 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > xai: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
     {
       "route": "openrouter",
       "protocol": "openai-chat-completions",
-      "adapter": "openai-compatible-chat@1",
+      "adapter": "openai-compatible-chat@2",
       "encoder": "openai-chat@6",
       "bytesBuiltBy": "AMC",
       "features": {
@@ -1175,7 +1275,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1200,7 +1300,7 @@
         },
         "thinking-output": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "thinking-replay": {
@@ -1257,13 +1357,23 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > openrouter: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
     {
       "route": "together",
       "protocol": "openai-chat-completions",
-      "adapter": "openai-compatible-chat@1",
+      "adapter": "openai-compatible-chat@2",
       "encoder": "openai-chat@6",
       "bytesBuiltBy": "AMC",
       "features": {
@@ -1289,7 +1399,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1314,7 +1424,7 @@
         },
         "thinking-output": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "thinking-replay": {
@@ -1371,13 +1481,23 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > together: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
     {
       "route": "fireworks",
       "protocol": "openai-chat-completions",
-      "adapter": "openai-compatible-chat@1",
+      "adapter": "openai-compatible-chat@2",
       "encoder": "openai-chat@6",
       "bytesBuiltBy": "AMC",
       "features": {
@@ -1403,7 +1523,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1428,7 +1548,7 @@
         },
         "thinking-output": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "thinking-replay": {
@@ -1485,13 +1605,23 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > fireworks: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
     {
       "route": "lmstudio",
       "protocol": "openai-chat-completions",
-      "adapter": "openai-compatible-chat@1",
+      "adapter": "openai-compatible-chat@2",
       "encoder": "openai-chat@6",
       "bytesBuiltBy": "AMC",
       "features": {
@@ -1517,7 +1647,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1542,7 +1672,7 @@
         },
         "thinking-output": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "thinking-replay": {
@@ -1599,13 +1729,23 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > lmstudio: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
     {
       "route": "vllm",
       "protocol": "openai-chat-completions",
-      "adapter": "openai-compatible-chat@1",
+      "adapter": "openai-compatible-chat@2",
       "encoder": "openai-chat@6",
       "bytesBuiltBy": "AMC",
       "features": {
@@ -1631,7 +1771,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1656,7 +1796,7 @@
         },
         "thinking-output": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "thinking-replay": {
@@ -1713,13 +1853,23 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > vllm: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
     {
       "route": "llamacpp",
       "protocol": "openai-chat-completions",
-      "adapter": "openai-compatible-chat@1",
+      "adapter": "openai-compatible-chat@2",
       "encoder": "openai-chat@6",
       "bytesBuiltBy": "AMC",
       "features": {
@@ -1745,7 +1895,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1770,7 +1920,7 @@
         },
         "thinking-output": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "thinking-replay": {
@@ -1827,13 +1977,23 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > llamacpp: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
     {
       "route": "azure-openai",
       "protocol": "openai-chat-completions",
-      "adapter": "azure-openai-chat@1",
+      "adapter": "azure-openai-chat@2",
       "encoder": "openai-chat@6",
       "bytesBuiltBy": "AMC",
       "features": {
@@ -1859,7 +2019,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1884,7 +2044,7 @@
         },
         "thinking-output": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "thinking-replay": {
@@ -1941,6 +2101,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > azure-openai: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -2067,6 +2237,11 @@
           "tests": []
         },
         "prompt-cache-control": {
+          "support": "unknown",
+          "declared": "unknown",
+          "tests": []
+        },
+        "validated-output": {
           "support": "unknown",
           "declared": "unknown",
           "tests": []
@@ -2199,6 +2374,11 @@
           "support": "unknown",
           "declared": "unknown",
           "tests": []
+        },
+        "validated-output": {
+          "support": "unknown",
+          "declared": "unknown",
+          "tests": []
         }
       }
     },
@@ -2325,6 +2505,11 @@
           "tests": []
         },
         "prompt-cache-control": {
+          "support": "unknown",
+          "declared": "unknown",
+          "tests": []
+        },
+        "validated-output": {
           "support": "unknown",
           "declared": "unknown",
           "tests": []

@@ -195,6 +195,11 @@ export class ToolRegistry {
     }
   }
 
+  /** Is there a tool of this name for the scope at all, also when a restriction hides it? */
+  defines(name: string, scope?: string): boolean {
+    return this.global.tools.has(name) || (scope !== undefined && this.scopes.get(scope)?.tools.has(name) === true);
+  }
+
   /** Narrow what a scope can see. Never widens. */
   restrict(restriction: ToolRestriction, scope?: string): () => void {
     if (restriction.allow?.has(RUN_CODE_TOOL) === true || restriction.deny?.has(RUN_CODE_TOOL) === true) {

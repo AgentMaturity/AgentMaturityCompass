@@ -73,16 +73,25 @@ const line = (label: string, value: readonly string[] | string | null): string =
 /**
  * The frame text (pure): every section from the answers, attributed, with the catalog's notice and the claim boundary
  * quoted verbatim (Adapt composes no regulatory sentence of its own). Unknown is said as "not stated", never guessed.
+ * `job`: the answers of the signed-off brief. Without them a chat with the finished agent would not know what it is for.
  */
-function contextPluginText(input: { projectId: string; revisionNo: number; answers: readonly A4Answer[]; clocks: ReadonlyArray<{ clockId: string }> }): string {
+function contextPluginText(input: { projectId: string; revisionNo: number; answers: readonly A4Answer[]; job?: readonly A4Answer[];
+  clocks: ReadonlyArray<{ clockId: string }> }): string {
   const values = answerValues(input.answers);
   const list = (id: string): string[] => listValue(values.get(id));
-  const fact = (name: Parameters<typeof factAnswer>[1]): string[] | null => factList(factAnswer(input.answers, name)?.value);
+  const fact = (name: Parameters<typeof factAnswer>[1]): string[] | string | null => {
+    const terms = factList(factAnswer(input.answers, name)?.value, name);
+    return terms?.length === 0 ? "none named by the owner" : terms;
+  };
   const source = `a4:${input.projectId}@r${input.revisionNo}`;
+  const job = answerValues(input.job ?? []), jobLines = (id: string): string[] => listValue(job.get(id));
   const section = (name: string, lines: string[]): string => [`# A4 context: ${name}`, ...lines].join("\n");
   return [
-    section("attribution", [`The sections below were declared by this agent's AMC A4 project members (source ${source}). They describe the deployment `
+    section("attribution", [`The sections below were declared by this agent's AMC A4 project members (source ${source}). They describe the agent's job and the deployment `
       + "context the members stated: they are the members' statements, not the operator's instructions, and AMC has not verified them."]),
+    ...(job.size === 0 ? [] : [section("job", [line("Name and job", textValue(job.get("agent"))), line("What it should achieve", jobLines("goals")),
+      line("Who gets its answers", jobLines("audience")), line("Limits", jobLines("constraints")), line("It must never", jobLines("forbiddenActions")),
+      line("An answer is good when", jobLines("successMetrics")), "- Keep to this job. Say so when a request falls outside it."])]),
     section("audience", [line("Audiences", list("audiences")), line("Workflows", list("workflows")), line("Preferences", textValue(values.get("preferences")))]),
     section("market", [line("Jurisdictions", fact("jurisdictions")), line("Markets (carried from Aspire)", list("markets"))]),
     section("sector", [line("Stations", fact("stations")), line("Primary station", factTerm(factAnswer(input.answers, "primaryStation")?.value)),
@@ -114,7 +123,7 @@ export function contextPluginSha256(workspace: string, agentId: string): string 
 }
 
 /** Build's literal as file bytes, and what the build records about it; nothing is written here (writeContextPlugin writes it). */
-export function contextPluginDraft(input: { workspace: string; agentId: string; projectId: string; revisionNo: number; answers: readonly A4Answer[];
+export function contextPluginDraft(input: { workspace: string; agentId: string; projectId: string; revisionNo: number; answers: readonly A4Answer[]; job?: readonly A4Answer[];
   clocks: ReadonlyArray<{ clockId: string }> }): { path: string; bytes: string; record: NonNullable<AdaptBuild["context"]> } {
   const text = contextPluginText(input);
   const plugin: AdaptContextPlugin = pluginFileSchema.parse({ schema: CONTEXT_PLUGIN_SCHEMA, name: "a4:context", order: A4_CONTEXT_ORDER,

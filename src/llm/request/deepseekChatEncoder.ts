@@ -2,6 +2,8 @@
  * EncodableRequest parts. No OpenAI encoder, remote state, SDK or Pi dependency.
  * Registered by exact identity in the shared live/cold request registry.
  */
+import { assertNativeImageBytes, MAX_REQUEST_IMAGE_BYTES, MAX_REQUEST_IMAGES } from "../../attachments/nativeImageInput.js";
+import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
 import type { RequestEncoder } from "./requestEncoder.js";
 import { RequestEncodingError, type EncodablePart, type EncodableRequest } from "./requestSpec.js";
@@ -37,7 +39,38 @@ function validateChoice(choice: unknown, hasTools: boolean): void {
   string(choice.function.name, "tool_choice function name", true);
 }
 
-function validateRequest(request: EncodableRequest): void {
+/** The history as the checks see it: a picture is its fingerprint there, for its bytes are no JSON. */
+const withoutBytes = (request: EncodableRequest): EncodableRequest => ({ ...request, messages: request.messages.map(message => ({ ...message,
+  parts: message.parts.map(part => part.kind === "image" ? { kind: part.kind, sha256: part.sha256 } : part) })) });
+const hasPicture = (request: EncodableRequest): boolean => request.messages.some(({ parts }) => parts.some(({ kind }) => kind === "image"));
+
+/** A user message with pictures, in the order of its parts (https://api-docs.deepseek.com/guides/vision/, read 2026-12-25). `sum` counts over the whole history. */
+function withPictures(parts: readonly EncodablePart[], sum: { count: number; bytes: number }): Record<string, unknown>[] {
+  return parts.filter(part => part.kind !== "text" || part.text.length > 0).map(part => {
+    if (part.kind === "text") return { type: "text", text: string(part.text, "user text") };
+    if (part.kind !== "image" || !Buffer.isBuffer(part.bytes)) return fail("a user picture needs its signed bytes, not a fingerprint, an address or a file number");
+    try { assertNativeImageBytes(part.bytes, part.mediaType); }
+    catch (error) { fail(error instanceof Error ? error.message : "invalid picture"); }
+    if (sha256Hex(part.bytes) !== part.sha256) fail("the bytes of a picture disagree with their fingerprint");
+    sum.count += 1; sum.bytes += part.bytes.length;
+    if (sum.count > MAX_REQUEST_IMAGES || sum.bytes > MAX_REQUEST_IMAGE_BYTES) fail("the pictures of this chat pass the limit of one request; nothing was left out");
+    return { type: "image_url", image_url: { url: `data:${part.mediaType};base64,${part.bytes.toString("base64")}`, detail: "auto" } };
+  });
+}
+
+/**
+ * With functions in the request, DeepSeek wants its own thinking back with every earlier answer
+ * (https://api-docs.deepseek.com/guides/thinking_mode/, read 2026-12-25). Where one has none, because another AI gave it or it came
+ * without thinking, the request goes without thinking. Nothing is made up, and the signed header says so.
+ */
+function thinkingThatFits({ params, messages, tools }: EncodableRequest): Record<string, unknown> {
+  const off = deepseekObject(params.thinking) && params.thinking.type === "disabled";
+  if (off || tools === null || messages.every(({ role, parts }) => role !== "assistant" || parts.some(({ kind }) => kind === "thinking"))) return params;
+  const { reasoning_effort: _level, ...others } = params;
+  return { ...others, thinking: { type: "disabled" } };
+}
+
+function validateRequest(request: EncodableRequest, version: number): void {
   assertDeepseekJson(request);
   if (!deepseekObject(request)) fail("expected an object");
   assertDeepseekKeys(request, ["model", "params", "system", "tools", "messages"], "request");
@@ -64,18 +97,21 @@ function validateRequest(request: EncodableRequest): void {
       if (!deepseekObject(part) || typeof part.kind !== "string" || !Object.hasOwn(PART_KEYS, part.kind)) fail("unknown input modality");
       if (part.kind === "audio") fail("native audio input is unsupported by deepseek-chat@1");
       assertDeepseekKeys(part, PART_KEYS[part.kind as EncodablePart["kind"]], "part");
-      if (part.kind === "image") fail("signed image input is not implemented by deepseek-chat@1");
+      if (part.kind === "image" && version < 3) fail("signed image input is not implemented by deepseek-chat@1");
+      if (part.kind === "image" && message.role !== "user") fail("a picture belongs into a user message");
     }
   }
 }
 
-/** deepseek-chat@1 concatenated a user message's text parts; @2 separates them with a blank line (smoke M-1). */
+/** deepseek-chat@1 concatenated a user message's text parts; @2 separates them with a blank line (smoke M-1); @3 sends the pictures of a person. */
 function deepseekChat(version: number, userTextSeparator: string): RequestEncoder {
   return {
   id: DEEPSEEK_CHAT_ID,
   version,
+  ...(version >= 3 && { fit: thinkingThatFits }),
   encode(request: EncodableRequest): Buffer {
-    validateRequest(request);
+    validateRequest(version >= 3 && hasPicture(request) ? withoutBytes(request) : request, version);
+    const pictures = { count: 0, bytes: 0 };
     const params = deepseekParams(request.params);
     const hasTools = request.tools !== null;
     validateChoice(params.tool_choice, hasTools);
@@ -94,6 +130,10 @@ function deepseekChat(version: number, userTextSeparator: string): RequestEncode
           if (!pending.delete(id)) fail("tool result has no unmatched preceding call (or is duplicated)");
           messages.push({ role: "tool", tool_call_id: id, content: toolResultTextEnvelope(part) });
         }
+        continue;
+      }
+      if (message.role === "user" && message.parts.some(part => part.kind === "image")) {
+        messages.push({ role: "user", content: withPictures(message.parts, pictures) });
         continue;
       }
       if (message.role === "user") {
@@ -153,3 +193,5 @@ function deepseekChat(version: number, userTextSeparator: string): RequestEncode
 
 export const deepseekChatEncoder: RequestEncoder = deepseekChat(DEEPSEEK_CHAT_VERSION, "");
 export const deepseekChatEncoderV2: RequestEncoder = deepseekChat(2, "\n\n");
+/** The same bytes as @2 when nobody sent a picture. */
+export const deepseekChatEncoderV3: RequestEncoder = deepseekChat(3, "\n\n");

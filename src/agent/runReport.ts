@@ -23,18 +23,20 @@
  */
 import { anchorNeedsPerson } from "../session/ledgerHeadAnchor.js";
 import { realpathSync } from "node:fs";
+import { modelsAnswered, type AnsweredModel } from "../session/reportedModel.js";
 import { harnessDigestsRecorded } from "../harness/harnessRows.js";
 import { openLedger } from "../ledger/ledger.js";
 import { LEDGER_UNANCHORED_MESSAGE, verifyLedgerIntegrity, verifyNativeSessionContinuation, type VerifyResult } from "../ledger/ledgerVerification.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { IssuerAdmission } from "../trust/admission.js";
 import { isKeyRefused } from "../trust/signatureCheck.js";
-import { verifySessionChains } from "../ledger/sessionVerification.js";
+import { unreadDetails, verifySessionChains } from "../ledger/sessionVerification.js";
 import { openSessionEventStore, readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
-import { DEFAULT_REQUEST_ENCODERS, deriveRequestsFromEvents, deriveSessionRequests } from "../llm/request/deriveRequest.js";
+import { DEFAULT_REQUEST_ENCODERS, deriveRequestsFromEvents } from "../llm/request/deriveRequest.js";
 import type { RequestDerivationStatus } from "../llm/request/deriveRequest.js";
 import type { RequestEncoderRegistry } from "../llm/request/requestEncoder.js";
 import { readNominatedRequestSpills, resolveRequestSources, type RequestSpillBinding } from "../llm/request/requestSources.js";
+import { evidenceForSessionVerification, evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { readLoopRetryMeta } from "../session/loopEventMeta.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
@@ -106,11 +108,6 @@ export interface AgentRunSummary {
   readonly turnChecks?: readonly TurnCheckRow[];
 }
 
-/** Read one session's committed rows in commit order. */
-function sessionEvents(workspace: string, sessionId: string): EvidenceEvent[] {
-  return readNativeSessionEvents(workspace, sessionId);
-}
-
 /**
  * Assistant text blocks, read from their payloads. Pruned or missing bytes are named, not skipped.
  * An automatic compaction summary is excluded: it is a self-reported context aid, not an answer.
@@ -139,7 +136,7 @@ function simulatedToolCalls(workspace: string, sessionId: string): number {
   try {
     return ledger.getAllEvents().filter((event) => {
       if (event.session_id !== sessionId || event.event_type !== "audit") return false;
-      const meta = JSON.parse(event.meta_json ?? "{}") as { auditType?: unknown; effectiveMode?: unknown; toolName?: unknown; actionClass?: unknown };
+      const meta = JSON.parse(evidenceWithOpenedMetadata(workspace, event).meta_json) as { auditType?: unknown; effectiveMode?: unknown; toolName?: unknown; actionClass?: unknown };
       // A READ_ONLY body has no effect to withhold: fs.read, glob and grep return real results under SIMULATE (simulationNotice).
       return meta.auditType === "TOOL_CALL_ALLOWED" && meta.effectiveMode === "SIMULATE" && typeof meta.toolName === "string" && meta.actionClass !== "READ_ONLY";
     }).length;
@@ -154,7 +151,8 @@ export function readAgentRunSummary(
   sessionId: string,
   driverStatus: AgentStatus
 ): AgentRunSummary {
-  const events = sessionEvents(workspace, sessionId);
+  const stored = readNativeSessionEvents(workspace, sessionId);
+  const events = stored.map(row => evidenceWithOpenedMetadata(workspace, row));
   const endings: TurnEndingRow[] = [];
   let retried = 0;
   let retriesAbandoned = 0;
@@ -193,7 +191,7 @@ export function readAgentRunSummary(
     endings,
     assistantText: assistantTextOf(workspace, events),
     unsignedRows: events.filter((event) => event.writer_sig === UNSIGNED).length,
-    validation: projectNativeValidation(workspace, events),
+    validation: projectNativeValidation(workspace, stored),
     usage: projectNativeRunUsage(events, sessionId),
     diagnostics: projectNativeRunDiagnostics(events, sessionId),
     turnChecks: projectTurnChecks(events)
@@ -223,14 +221,18 @@ export interface AgentRunVerification extends Partial<Omit<QuarantineVerificatio
   /** This session's payloads the verifier could not evaluate (B1: a locked vault). Never verified; `ok` is false while any remain. */
   readonly payloadsNotEvaluated?: readonly string[];
   readonly sessionId: string;
-  /** HP-22: the distinct organisation floors this session's effective-policy receipts claimed; empty when none. Absent before HP-22. */
+  /** HP-22: the distinct organisation floors this session's effective-policy receipts claimed; empty when none. Absent before HP-22 and when its details did not open. */
   readonly managedFloors?: readonly string[];
-  /** HP-35: the distinct harness digests the session recorded, from its verified rows; empty for a session from before HP-35. */
+  /** HP-35: the distinct harness digests the session recorded, from its verified rows; empty for a session from before HP-35, absent when its details did not open. */
   readonly harnessDigests?: readonly string[];
+  /** Which model was asked and which one the provider says it answered with; without the requests whose row does not say. */
+  readonly modelsAnswered?: readonly AnsweredModel[];
   /** HP-43: the replay result signed by the replay workspace. */
   readonly replay?: SessionReplayReceipt;
   /** agent-loop verify: whether the store still holds the head this machine recorded; absent when not compared. */
   readonly headAnchor?: VerifyResult["headAnchor"];
+  /** agent-loop verify: what the signed ledger checkpoints say about the end of the evidence; absent when none exist. */
+  readonly checkpointNotes?: readonly string[];
   /**
    * Every check below, conjoined, over the reported ledger scope. With a trust context (P0-09) it also needs the monitor
    * key admitted (anchored). Always false for a verified prefix, which is `prefixVerified`, never `ok`.
@@ -305,23 +307,28 @@ export async function verifyAgentRun(workspace: string, sessionId: string, trust
   options: AgentRunVerifyOptions = {}): Promise<AgentRunVerification> {
   // Only a positively SQLite workspace gets the live scope; an unknown or missing marker keeps the strict verifier.
   const live = options.allowLiveLegacySessions === true && readSessionStoreMarker(workspace) === "sqlite"
-    ? verifyNativeSessionContinuation(workspace, sessionId, { ...(trust ? { trust } : {}), headAnchor: true }) : null;
+    ? verifyNativeSessionContinuation(workspace, sessionId, { ...(trust ? { trust } : {}), headAnchor: true, checkpointComparison: true }) : null;
   // HP-56: every caller (agent-loop verify, harness verify, A4 Review) compares this machine's head mark.
   const result = live ?? verifyLedgerIntegrity(workspace, { ...(trust ? { trust } : {}), headAnchor: true,
     ...(options.allowQuarantinedSessions ? { sessionQuarantine: true, targetSessionId: sessionId } : {}) });
   return verifyAgentRunSession(workspace, sessionId, result, live !== null, trust, options.reportSubjectErasures === true);
 }
 
-type RunLedgerProof = Pick<VerifyResult, "chain" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "status" | "quarantinedSessions" | "rollbackChecked" | "headAnchor">;
-type AgentRunInputs = { readonly rows: readonly EvidenceEvent[]; readonly errors: readonly string[] };
+type RunLedgerProof = Pick<VerifyResult, "chain" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "status" | "quarantinedSessions" | "rollbackChecked" | "headAnchor" | "checkpointNotes">;
+type AgentRunInputs = { readonly rows: readonly EvidenceEvent[]; readonly errors: readonly string[]; readonly unread: boolean };
 
 function readAgentRunInputs(workspace: string, ids: ReadonlySet<string>, batch: boolean): (id: string) => AgentRunInputs {
   const marker = readSessionStoreMarker(workspace);
   const rows = new Map<string, EvidenceEvent[]>();
-  const errors: string[] = [];
+  const errors: string[] = [], unread = new Set<string>();
   let records: ReadonlyMap<string, SessionRecord>;
   const add = (row: EvidenceEvent) => {
     if (!ids.has(row.session_id)) return;
+    // The ledger proof above authenticates stored bytes. The turn, review and replay projections need readable fields.
+    if (!unread.has(row.session_id)) {
+      try { row = evidenceForSessionVerification(workspace, row); }
+      catch (cause) { unread.add(row.session_id); errors.push(unreadDetails(row.session_id, cause)); }
+    }
     const existing = rows.get(row.session_id);
     if (existing) existing.push(row); else rows.set(row.session_id, [row]);
   };
@@ -343,7 +350,7 @@ function readAgentRunInputs(workspace: string, ids: ReadonlySet<string>, batch: 
     const ledger = openLedger(workspace, { readonly: true });
     try {
       records = new Map(ledger.getAllSessions().map(record => [record.session_id, record]));
-      verifySessionChains(ledger, errors);
+      verifySessionChains(ledger, errors).forEach(id => unread.add(id));
       for (const row of ledger.db.prepare("SELECT * FROM evidence_events ORDER BY rowid").iterate()) add(row as EvidenceEvent);
     } finally { ledger.close(); }
   }
@@ -351,7 +358,7 @@ function readAgentRunInputs(workspace: string, ids: ReadonlySet<string>, batch: 
     const selected = rows.get(id) ?? [], record = records.get(id);
     const problem = !record ? `Session ${oneLineText(id)} not found` : selected.length === 0 && record.ended_ts === null
       ? `Session ${oneLineText(id)} has a lifecycle start record with no signed events` : null;
-    return { rows: selected, errors: problem === null ? errors : [problem, ...errors] };
+    return { rows: selected, errors: problem === null ? errors : [problem, ...errors], unread: unread.has(id) };
   };
 }
 
@@ -385,7 +392,8 @@ const ERASURE_HISTORY_LIMITS = {
   sqlite: { rows: 65_536, sessions: 8_192, fileBytes: 64 * 1024 * 1024 },
   jsonl: { rows: 65_536, sessions: 8_192, fileBytes: 32 * 1024 * 1024 }
 };
-const UNANCHORED_ERASURE = "A signed erasure record exists for this input. It cannot be relied on without the monitor pin.";
+/** The detail of a request whose words a deletion note explains, when no confirmed key signed that note. */
+export const UNANCHORED_ERASURE = "A signed erasure record exists for this input. It cannot be relied on without the monitor pin.";
 const ERASURE_INSPECTION_INCOMPLETE = "AMC could not finish checking the signed erasure records for this session.";
 
 function storedErasureSnapshot(workspace: string, sessionId: string, captured: ErasureInputs) {
@@ -486,11 +494,11 @@ function requestErasureCandidates(candidates: ReadonlyMap<string, readonly strin
   return new Map([...candidates].filter(([id]) => ids.has(id)));
 }
 
-async function runRequestDerivations(workspace: string, sessionId: string, captured?: readonly EvidenceEvent[],
+async function runRequestDerivations(workspace: string, sessionId: string, captured: readonly EvidenceEvent[],
   erasure?: ErasureInputs): Promise<RunRequestProof> {
   const piAi = await import("../llm/providers/piAi/piAiAdapter.js");
-  const encoders = (captured ? await piAi.piAiEncodersFromEvents(captured) : await piAi.piAiDerivationEncoders(workspace, sessionId)) ?? undefined;
-  const derivations = captured ? deriveRequestsFromEvents(workspace, captured, encoders) : deriveSessionRequests({ workspace, sessionId, encoders });
+  const encoders = await piAi.piAiEncodersFromEvents(captured) ?? undefined;
+  const derivations = deriveRequestsFromEvents(workspace, captured, encoders);
   const requests = derivations.map(({ headerEventId, status, detail }) => ({ headerEventId, status, detail }));
   if (erasure === undefined || !requests.some(row => row.status === "reconstructed" || row.status === "payload-missing")
     || !erasure.rows.some(row => row.event_type === "user/attachment" && extractSpillRef(row.meta_json)?.v === 2)) return { requests };
@@ -513,25 +521,42 @@ async function runRequestDerivations(workspace: string, sessionId: string, captu
 
 type CapturedRun = { inputs: AgentRunInputs; rewind: ReturnType<typeof readRewindVerifier> };
 
+/** Another session of the folder is open or broke off. This says nothing about the session that is checked. */
+export const otherSessionOpen = (id: string): string => `Session ${id} is not finalized; a complete-ledger verdict needs every other session closed and sealed`;
+
+/** The other sessions of the folder that keep its check waiting, as the lines that the report names them with. */
+export const waitingSessions = (run: Pick<AgentRunVerification, "unfinalizedSessions" | "sessionChainErrors">): readonly string[] =>
+  (run.unfinalizedSessions ?? []).map(otherSessionOpen).filter(line => run.sessionChainErrors.includes(line));
+
+/** Whether every check of this session passed, and nothing but other open sessions keeps the check of the folder waiting. */
+export function soundBesideOpenSessions(run: Pick<AgentRunVerification, "integrityOk" | "ledgerOk" | "unfinalizedSessions" | "sessionChainErrors"
+  | "unsignedRowIds" | "requests" | "erasureInspectionError">): boolean {
+  const waits = waitingSessions(run).length;
+  return run.integrityOk || (waits > 0 && waits === run.sessionChainErrors.length && run.ledgerOk && run.unsignedRowIds.length === 0
+    && run.erasureInspectionError === undefined && run.requests.every(({ status }) => status === "reconstructed" || status === "payload-erased"));
+}
+
 function sessionVerificationFindings(workspace: string, sessionId: string, result: RunLedgerProof, live: boolean, batch?: CapturedRun) {
   // Another native session that is open or interrupted is unfinalized too: a cut session/close leaves that shape. A live
   // legacy session (a running Studio's gateway, sessionLiveness.ts) is named in both scopes and is never a chain error.
   const otherLive = [...result.sessions.open, ...result.sessions.interrupted].filter((id) => id !== sessionId);
   const unfinalizedSessions = [...new Set([...result.sessions.liveLegacy.map((open) => open.sessionId), ...otherLive])];
-  const sessionChainErrors = live ? [] : otherLive.map(id =>
-    `Session ${id} is not finalized; a complete-ledger verdict needs every other session closed and sealed`);
+  const sessionChainErrors = live ? [] : otherLive.map(otherSessionOpen);
   const targetFinalized = result.sessions.closed.includes(sessionId);
   const finalizationErrors = live && !targetFinalized ? 1 : 0;
   if (finalizationErrors) {
     sessionChainErrors.push(`Session ${sessionId} is not closed and sealed; a verified prefix needs a finalized target`);
   }
-  const { rows: sessionRows, errors } = batch?.inputs ?? readAgentRunInputs(workspace, new Set([sessionId]), false)(sessionId);
+  const { rows: sessionRows, errors, unread } = batch?.inputs ?? readAgentRunInputs(workspace, new Set([sessionId]), false)(sessionId);
   sessionChainErrors.push(...errors);
-  sessionChainErrors.push(...turnVerificationErrors(sessionRows));
-  sessionChainErrors.push(...(batch ? batch.rewind(sessionId, sessionRows) : rewindVerificationErrors(workspace, sessionId, sessionRows)));
-  const replay = readSessionReplayReceipt(sessionRows);
+  // These checks read the details. Over details that did not open they would name faults the run does not have.
+  if (!unread) {
+    sessionChainErrors.push(...turnVerificationErrors(sessionRows));
+    sessionChainErrors.push(...(batch ? batch.rewind(sessionId, sessionRows) : rewindVerificationErrors(workspace, sessionId, sessionRows)));
+  }
+  const replay = unread ? { receipt: null, problem: null } : readSessionReplayReceipt(sessionRows);
   if (replay.problem !== null) sessionChainErrors.push(replay.problem);
-  return { unfinalizedSessions, sessionChainErrors, sessionRows, replay, targetFinalized, finalizationErrors };
+  return { unfinalizedSessions, sessionChainErrors, sessionRows, unread, replay, targetFinalized, finalizationErrors };
 }
 
 /** M2-3: a run passes only intact, anchored, complete, with no erasure finding and every one of its payloads evaluated. */
@@ -551,7 +576,7 @@ function runErasureStatus(findings: RunErasureFindings, integrityOk: boolean, an
 
 async function verifyAgentRunSession(workspace: string, sessionId: string, result: RunLedgerProof, live: boolean,
   trust: TrustContext | undefined, reportErasures: boolean, batch?: CapturedRun): Promise<BatchAgentRunVerification> {
-  const { unfinalizedSessions, sessionChainErrors, sessionRows, replay, targetFinalized, finalizationErrors } =
+  const { unfinalizedSessions, sessionChainErrors, sessionRows, unread, replay, targetFinalized, finalizationErrors } =
     sessionVerificationFindings(workspace, sessionId, result, live, batch);
   const quarantined = result.quarantinedSessions ?? [];
   const unsignedRowIds = sessionRows.filter(event => event.writer_sig === UNSIGNED).map(event => event.id);
@@ -559,10 +584,14 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
     sessionRows.some(event => detail.startsWith(`Event ${event.id} payload not evaluated:`)));
   const { anchored, monitorFingerprint } = result.trustRoot;
   // The sealed history reader checks the target for either backend. `result.sessions.closed` lists SQLite records only.
+  // Another open session says nothing about this one, so words that were erased here are looked up beside it too.
   const erasure = reportErasures && !live && monitorFingerprint !== null && result.chain.ok
-    && unsignedRowIds.length === 0 && sessionChainErrors.length === 0 && !result.payloadsNotEvaluated?.length
+    && unsignedRowIds.length === 0 && sessionChainErrors.length === waitingSessions({ unfinalizedSessions, sessionChainErrors }).length && !result.payloadsNotEvaluated?.length
     ? { rows: sessionRows, monitorFingerprint, anchored, quarantined } : undefined;
-  const { requests, ...findings } = await runRequestDerivations(workspace, sessionId, erasure?.rows ?? batch?.inputs.rows, erasure);
+  const { requests, ...findings }: RunRequestProof = unread
+    ? { requests: sessionRows.filter(row => row.event_type === "request/header").map(row =>
+      ({ headerEventId: row.id, status: "unreconstructable", detail: "protected metadata could not be authenticated" })) }
+    : await runRequestDerivations(workspace, sessionId, sessionRows, erasure);
   const evidenceOk = result.chain.ok && unsignedRowIds.length === 0 && findings.erasureInspectionError === undefined
     && requests.every(request => request.status === "reconstructed" || request.status === "payload-erased");
   const integrityOk = evidenceOk && sessionChainErrors.length === 0;
@@ -590,11 +619,11 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
     ...(quarantined.length ? { quarantinedSessions: quarantined, rollbackChecked: result.rollbackChecked } : {}),
     ...(status ? { status } : {}),
     ...(result.headAnchor ? { headAnchor: result.headAnchor } : {}),
+    ...(result.checkpointNotes ? { checkpointNotes: result.checkpointNotes } : {}),
     // Only the live scope requires a finalized target (P0-14); the strict verifier keeps its own rules.
     ...(live ? { targetFinalized, intactUnlessUnfinalized } : {}),
     trustRoot: result.trustRoot,
-    managedFloors: managedFloorsRecorded(sessionRows),
-    harnessDigests: harnessDigestsRecorded(sessionRows),
+    ...(unread ? {} : { managedFloors: managedFloorsRecorded(sessionRows), harnessDigests: harnessDigestsRecorded(sessionRows), modelsAnswered: modelsAnswered(sessionRows) }),
     ...(replay.receipt !== null && integrityOk ? { replay: replay.receipt } : {})
   };
 }
@@ -730,10 +759,13 @@ export function renderVerifyReport(report: AgentRunVerification): string {
         : "UNANCHORED — internal consistency only, not authorship"
     }`,
     // HP-22: the floor the session's receipts claimed, as recorded; not proof that it was enforced.
-    `  managed floor       ${report.managedFloors?.length ? report.managedFloors.join("; ") : "no managed floor recorded"}`,
+    `  managed floor       ${report.managedFloors === undefined ? "not read" : report.managedFloors.length ? report.managedFloors.join("; ") : "no managed floor recorded"}`,
     // HP-35: more than one digest means the harness changed between two compositions of this session.
     `  harness record      ${report.replay !== undefined ? "recorded replay (see source and replay digests below)"
-      : report.harnessDigests?.length ? report.harnessDigests.join("; ") : "no harness record (session from before harness records)"}`,
+      : report.harnessDigests === undefined ? "not read"
+      : report.harnessDigests.length ? report.harnessDigests.join("; ") : "no harness record (session from before harness records)"}`,
+    ...(report.modelsAnswered ?? []).map(({ providerId, asked, answered, requests }) => `  model               asked ${asked}, ${
+      answered === null ? `${providerId} did not say which one answered` : `answered ${answered} (the name that ${providerId} gave)`}, ${requests} request(s)`),
     ...(report.replay === undefined ? [] : renderSessionReplayReceipt(report.replay).map(line => `  ${line}`))
   ];
   const admission = report.trustRoot.monitorAdmission;

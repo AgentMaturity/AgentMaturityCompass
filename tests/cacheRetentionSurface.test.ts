@@ -41,6 +41,6 @@ describe("SH-PROVIDERS-06 cache retention on native surfaces", () => {
     expect(() => nativeRouteFor("anthropic", { cacheRetention: "24h", credential: "K" }, "m")).toThrow(/short or long/);
     const registry = new AdapterRegistry();
     registry.register(nativeRouteFor("openai-responses", { cacheRetention: "short", credential: "K" }, "m"));
-    expect(registry.pin({ providerId: "openai-responses", model: "m" })).toMatchObject({ encoderVersion: 4, cacheRetention: "short" });
+    expect(registry.pin({ providerId: "openai-responses", model: "m" })).toMatchObject({ encoderVersion: 6, cacheRetention: "short" });
   });
 });

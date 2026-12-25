@@ -1,4 +1,4 @@
-import { incCounter, observeHistogram, setGauge, stableAgentHash } from "./metricsRegistry.js";
+import { incCounter, observeHistogram, recordSecurityEvent, setGauge, stableAgentHash } from "./metricsRegistry.js";
 
 const HTTP_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10];
 const METRICS_ENDPOINT_BUCKETS = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1];
@@ -75,6 +75,10 @@ export function ensureMetricsBaseline(): void {
 }
 
 export function recordHttpRequestMetric(route: string, method: string, status: number, durationMs: number): void {
+  if (status === 429 && route === "/auth/login") recordSecurityEvent("login_lockout");
+  if ((status === 401 || status === 403) && method === "POST" && (route === "/cli/exec" || route === "/cli/batch")) {
+    recordSecurityEvent("privileged_refusal");
+  }
   const labels = {
     route,
     method: method.toUpperCase(),

@@ -4,15 +4,32 @@
 that follows the execution contract ([Execution API](sdk/EXECUTION_API.md)). Everything below is true of the current
 source build. The stub provider runs no model; its output is a synthetic demonstration, never a real-model result.
 
+For one question and only its answer, use the shorter `amc ask` ([Ask one question](ASK.md)).
+
+## Who approves tool calls
+
+`amc agent-loop run` reports the effective approval setting on stderr before dispatch. If you
+omit `--approval-mode` and neither you nor a signed preset sets `--approve-tools`, the run
+adds no human approval gate. A permitted call can run without asking. Signed policies
+still apply and may block a call or require approval. The word `none` in the notice
+describes an unset option. To ask before calls outside `READ_ONLY`, use `--approval-mode default`.
+
 ## The prompt
 
 - Positional text opens the turn, as before: `amc agent-loop run "Summarise the README"`.
+- When the answer goes to a terminal, name the AI too, with `--provider` and `--model` or with `--preset`. The short
+  examples here leave that out. Without a terminal, and with `--json`, `stub` answers when nothing is named.
 - `-` reads the prompt from stdin to EOF: `cat task.md | amc agent-loop run - --provider stub`.
 - With no positional prompt, no `--audio-input` and a stdin that is not a terminal, stdin is read as well, so
   `echo "..." | amc agent-loop run` works without the `-`.
-- The stdin prompt is bounded at 10 MiB and refused over it; nothing is cut or sent.
-- A stdin that is never closed (for example `docker run -i` without input) waits for EOF. Pass the prompt
-  positionally there.
+- A typed question takes a pipe along: `cat error.log | amc agent-loop run "Why did this fail?"`. The question comes
+  first, then `Text from the pipe:`, then the text between two fences. A file works in the same way (`< error.log`).
+  The record holds both as one question, and stderr says how much came through the pipe.
+- The stdin prompt is bounded at 10 MiB and refused over it; nothing is cut or sent. Beside a typed question AMC refuses
+  bytes that are not text.
+- An open stdin that never says anything (for example `docker run -i` without input) costs a typed question three
+  seconds. Then AMC says so on stderr and asks only the question. Without a typed question it waits for EOF.
+- In a shell loop that reads its lines from stdin, add `< /dev/null` to the command, or it takes the other lines along.
 - `--list-skills` and `--list-agents` answer before any prompt is read (with `text` or `json`; it is refused with `stream-json`, which
   streams a run, not a catalog). `--audio-input` takes its parts from its manifest and never reads stdin.
 
@@ -54,14 +71,17 @@ The stream is not a verification verdict. `amc agent-loop verify <sessionId>` is
 
 ### Live text
 
-Live text (`text_delta` here, `--stream` on stderr, and the reply chat shows while it streams) is released in flushes,
-and AMC writes a signed record before each flush (HP-27). The record is an audit row, `LIVE_TEXT_COMMITTED`, that
-carries the byte count and SHA-256 of the provider's text received so far for each text block. It does not carry the
-text a second time. A flush happens at the first text, at the end of each text block and of the reply, and otherwise
-once 2,048 bytes are waiting or 500 ms have passed since the last flush. The size and time limits are checked only
-when the next piece of text arrives.
-The text shown has control characters removed and any resolved credential replaced with `<redacted>`. Display stops
-at 1 MiB per request.
+Live text (`text_delta` here, `--stream` on stderr, the reply chat shows while it streams, and the [live words of a
+Studio task](NATIVE_STUDIO_TASKS.md#live-words-of-an-answer)) is released in flushes, and AMC writes a signed
+record before each flush (HP-27). The record is an audit row, `LIVE_TEXT_COMMITTED`, that carries the byte count
+and SHA-256 of the provider's text received so far for each text block. It does not carry the text a second time. A
+flush happens at the first text, at the end of each text block and of the reply, and otherwise once 500 ms have
+passed since the last flush. In a session with more than 1,000 rows the wait is half a millisecond for each row (1
+second at 2,000 rows), because every reading of the session checks all its rows again. The time is checked only
+when the next piece of text arrives. The text shown has control characters removed and any resolved credential
+replaced with `<redacted>`. An ending that could still become the credential waits until the next text decides it.
+Display stops at 1 MiB per request. The summary that automatic compaction asks for is not part of the answer, so it
+is not shown and has none of these rows.
 
 When the request settles, one `LIVE_TEXT_SETTLED` row compares the last commitment with the recorded reply:
 
@@ -91,6 +111,41 @@ Example:
 echo "Check the recording path." | amc agent-loop run --provider stub --output-format stream-json | jq -c '.type'
 # "system" "turn_start" "step_start" ... "update" ... "turn_end" "result"
 ```
+
+## Did the agent finish the job?
+
+Read `completion.status` on the JSON summary or the final `result` event of the stream. Studio shows the same decision on the answer. A fresh workspace needs no setup for this field. If an older client omits it, treat completion as unknown.
+
+| Value | How to use it |
+| --- | --- |
+| `checks-passed` | The built-in comparisons for `completion.turn` matched the file fingerprints set before the turn. This says nothing about whether the expected content is correct. |
+| `not-verified` | An action did not settle, a check failed or changed, or the record was insufficient. Read the reason and inspect the action history before retrying. |
+| `not-checkable` | No applicable check ran for this answer. For a workflow or a group of goal rounds, inspect the individual runs. |
+
+The model's wording cannot turn any of these into a pass. Use `--validate` to select reviewed checks up front. A configured workspace can also run signed checks after an edit. A shell command still gets its own result under `validation`. A successful command can depend on files the agent could edit, so its completion reason is `editable-check`. The same limit applies to a mix of commands and file comparisons.
+
+### Compare a file without a shell
+
+Keep the check definition under operator control, outside the agent's write scope. This example expects the six bytes of `ready` followed by a newline in `workspace/receipt.txt`.
+
+```json
+{
+  "schemaVersion": 1,
+  "checks": [{
+    "id": "receipt",
+    "title": "Compare the approved receipt",
+    "command": "amc:sha256 ed1a545bb85e55816bbf9566b028b2a0bc456b88f49f6f266c0401048824194b workspace/receipt.txt"
+  }]
+}
+```
+
+Select it with `--validation-config /path/to/checks.json --validation-config-sha256 DIGEST --validate receipt`. Replace `DIGEST` with the SHA-256 of the reviewed JSON file. The digest inside the file describes the expected output. Studio takes its configuration path from `AMC_NATIVE_VALIDATION_CONFIG` and pins the selected configuration.
+
+AMC needs the signed `fs.read` permission for that path. Normal approvals and limits still apply. The built-in reader compares the entire regular file, including its line endings. It returns no file text and grants no read-before-edit credit. An unavailable local reader, a refusal, a mismatch or a timeout cannot qualify the result. The comparison records a point in time. Verify the receipt and recheck the artifact if it may have changed afterward.
+
+Existing exit codes describe execution. Software that depends on a checked outcome should also require `completion.status === "checks-passed"` and verify the receipt against the expected monitor.
+
+In Studio, a background task with these file checks also needs a [separate signed verdict](adr/030-separate-reply-checker.md#files-in-background-tasks) to show that the files matched. Keep the referenced files unchanged after the check or compare them again. A command you supply to a shell cannot earn this background verdict.
 
 ## Exit codes
 
@@ -134,6 +189,9 @@ path is a plain relative path: no globs, no `..`, not absolute. A symlink, a dir
 directory is refused at start. A difference stops the run `check-failed`, naming
 the path. This detects a change; it does not prevent one.
 
+`--goal-hands-off-taken <path=fingerprint>` (repeatable) is for a second run of the same goal. It says that you take this file as
+it is now, although it had the given fingerprint at the start of the earlier goal. The record of the new run names both.
+
 `2` is `amc agent-loop verify`'s integrity-only exit and is never produced by `run`. The `json` summary and the
 `result` event carry the same `exitCode` and include `runLimit` when an operator limit stopped the run; the process exit code is authoritative (a cleanup failure after the result
 line still exits 1, and a stream that ends with a terminal `error` always exits non-zero). A code once recorded is
@@ -164,6 +222,7 @@ Validation packages leave out a session with an erased input, an erased input th
 ## What this is not
 
 - Not `--input-format stream-json`: a multi-turn stdio protocol already exists, `amc acp` ([ACP](ACP.md)).
-- Not a structured-output contract (`--json-schema`): a post-hoc check on the final message would not be one. Deferred
-  until the loop's validation seam can enforce it.
-- Not a cost figure: usage in the summary is read back from the recorded rows; cost stays `not-derived`.
+- Not a structured-output contract: `agent-loop run` has no `--json-schema`. One question whose answer has to be an
+  object with certain fields is `amc ask --shape <file>` ([Ask one question](ASK.md#an-object-for-a-program)).
+- Not a bill. The result holds the usage that the AI company reported and an estimate of the cost, where AMC knows the
+  price of the model. The company's own bill counts.

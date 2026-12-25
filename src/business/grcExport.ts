@@ -1,3 +1,4 @@
+import { markdownTableText } from "../utils/markdownTableText.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -274,7 +275,7 @@ export function buildGrcTreatmentPlanExport(
 }
 
 function escapeMarkdown(value: string): string {
-  return value.replace(/\|/g, "\\|");
+  return markdownTableText(value);
 }
 
 function joinList(values: string[]): string {

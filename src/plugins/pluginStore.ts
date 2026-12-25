@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { childPath } from "../utils/pathSafety.js";
 import { sha256Hex } from "../utils/hash.js";
 import { signFileWithAuditor, verifySignedFileWithAuditor } from "../org/orgSigner.js";
 import { savePluginSignedFile, verifyPluginSignedFile } from "./pluginPublication.js";
@@ -23,7 +24,7 @@ export function pluginsInstalledDir(workspace: string): string {
   return join(pluginsRoot(workspace), "installed");
 }
 
-function pluginsPendingDir(workspace: string): string {
+export function pluginsPendingDir(workspace: string): string {
   return join(pluginsRoot(workspace), "pending");
 }
 
@@ -175,11 +176,11 @@ export function verifyPluginOverrides(workspace: string) {
 }
 
 export function pendingActionPath(workspace: string, requestId: string): string {
-  return join(pluginsPendingDir(workspace), `${requestId}.json`);
+  return childPath(pluginsPendingDir(workspace), "the pending plugin changes folder", `${requestId}.json`);
 }
 
 export function pendingPackagePath(workspace: string, requestId: string): string {
-  return join(pluginsPendingDir(workspace), `${requestId}.amcplug`);
+  return childPath(pluginsPendingDir(workspace), "the pending plugin changes folder", `${requestId}.amcplug`);
 }
 
 export function resolvePluginRegistryBase(base: string, workspace: string): string {

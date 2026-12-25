@@ -1,3 +1,4 @@
+import { stamp } from "../home/facts.js";
 import { workspacePath } from "../pageKit.js";
 
 function esc(value) {
@@ -10,7 +11,7 @@ function esc(value) {
 }
 
 function iso(ts) {
-  return Number.isFinite(Number(ts)) ? new Date(Number(ts)).toISOString() : "-";
+  return ts && Number.isFinite(Number(ts)) ? stamp(Number(ts)) : "-";
 }
 
 export function renderPassportCard(row) {

@@ -1,20 +1,90 @@
 # Native signed schedules
 
+Run `amc help native-schedule` for instructions or `amc native-schedule list` to inspect
+the current workspace. The group also appears in `amc --help --all` and `amc commands`.
+
 `amc native-schedule` manages the existing native goal scheduler. It is distinct
 from assessment `amc loop schedule` and prompt/assurance scheduling. Registration,
-imports, `list` and `inspect-file` start no timers or jobs. There is no daemon,
-automatic Studio activation, OS scheduler installation or external harness.
+imports, `list` and `inspect-file` start no timers or jobs. Existing goals stay with the
+foreground runner. The optional Studio preview below only runs definitions with a signed `dispatch` section.
 
-**Qualification:** the original contract was authored on 2026-09-10 under
-AMC-1548. WP19's regression tests are `tests/scheduleWp19.test.ts` and the schedule,
-objective, goal and `nativeSchedule*` suites under `tests/`; its local source checks,
-regression results and mutation evidence are recorded in the
-[WP19 handoff note](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/AMC_OS/INBOX/REV_FULLSTACK_ENGINEER.md). Installed-package and platform
-acceptance remain **UNEXECUTED**. The command group remains hidden and experimental.
+On 14 December 2026 the Studio runner completed two local six-hour tests. One
+[scheduled workflow](checks/workflow-six-hours.json) produced 25 sealed sessions.
+A [single task](checks/workflow-six-hour-task.json) released its worker, waited
+six hours, then completed its second turn with a new worker in the same session.
+Both used a scripted model on macOS arm64 with Node 22.23.1 and no connected client.
+The records show when work ran and how it closed. No objective was supplied, so
+task correctness remains `NOT_CHECKABLE`. These checks cover the two builds identified
+in the reports. Validate your provider, operating system and deployment separately.
+
 Do not treat the commands below as instructions to activate an existing production
 workspace without its normal operator, signing, approval and deployment gates.
 
-## Review and manage
+## Try one background workflow in Studio
+
+Use a fresh local SQLite workspace with a signed owner, an independently saved monitor fingerprint and a confined worker. Read [the recovery notes](adr/024-durable-execution-on-the-ledger.md) before opening a workspace with this build. Studio starts a signed timer plan by itself while it runs. Keep Studio running. You can close the browser. `AMC_DETACHED_TASKS=1` is a separate switch: it adds the box **Keep working after I leave** to a chat, and work that an `event` starts needs it too.
+
+The page **Schedules** does the same without a terminal. [Helpers and schedules](HELPERS.md#ask-an-ai-at-set-times) explains it. Studio starts no plan while the monitor key of the workspace is not pinned (**Confirm the key** on the page, or `amc trust pin-monitor`), while commands run without a fence, without signatures, or in a workspace that keeps one record at a time. The kill switch, a freeze of the agent and the limits of the day and the minute stop plans as they stop chats. A limit that is used up lets the plan wait; it does not count as a failed run.
+
+For a first check, use the built-in scripted answer. It needs no subscription. Review the definition and the task record yourself. A signed record tells you what ran. It cannot establish that an answer is right.
+
+1. Run `amc native-schedule list` in the workspace. Find your account under `eligibleOwners` and copy its `userId`. Keep the returned `configDigest` for the save.
+2. Save this as `inventory.json`. Enter your ID and replace the sample expiry with a future Unix time in milliseconds. The example starts disabled. Choose `timer` for a periodic check or `event` to wait for a signal.
+
+```json
+{
+  "id": "sample-inventory",
+  "goal": "Name the two fictional items, grapes and lemons. Ask a person to check the count.",
+  "runAs": "default",
+  "maxRounds": 1,
+  "enabled": false,
+  "everyMs": 900000,
+  "dispatch": {
+    "kind": "timer",
+    "ownerUserId": "REPLACE_WITH_OWNER_ID",
+    "provider": "stub",
+    "maxTokens": 128,
+    "maxRuns": 2,
+    "expiresTs": 1
+  }
+}
+```
+
+3. Run `amc native-schedule inspect-file inventory.json` and review the exact text. Use `amc native-schedule put inventory.json --expect-input-sha256 HASH --expect-digest DIGEST` with the returned file hash and the saved configuration digest. Review the new configuration. Use `amc native-schedule enable sample-inventory --expect-digest NEW_DIGEST` when ready.
+4. As the named owner, open **Chat** and find the work in the chat list. Check each occurrence, its answer and the signed record. To stop future occurrences, get the current digest with `list` and run `amc native-schedule disable sample-inventory --expect-digest DIGEST`. An active occurrence must be stopped or finished separately.
+
+### Limits and missed checks
+
+Each occurrence normally makes one text turn with no tools, attachments, file checks or interactive login. Changing from `stub` requires a supported operator connection and an explicit `model`. A provider may charge for requests, including a possible one-step recovery summary. Set provider and workspace spending limits before enabling a paid connection. Keep secrets and private data out of the saved task. Signed definitions retain their text on disk.
+
+### One task with a later follow-up
+
+For a single timer run with two questions, set `"maxRuns": 1` and add this field inside `dispatch` before signing the file.
+
+```json
+"followUp": {
+  "afterMs": 21600000,
+  "prompt": "Use the first inventory answer to list anything a person still needs to check."
+}
+```
+
+The example waits six hours after the first answer. Allow time for both turns before expiry. The signed delay can be one minute to twelve hours. Studio releases the worker during the wait. The second prompt runs once in the same session, with no new outside information or tools. Each turn can use up to `maxTokens`. A change to the configuration before the second dispatch, lost authority, expiry or uncertainty about the first result stops the follow-up. Check the task record if that happens. Disabling a timer prevents a pending follow-up. It leaves a request already sent to the provider alone.
+
+### Missed intervals
+
+The timer can run immediately on first enable. After downtime Studio can claim **one** due occurrence. It skips the missed intervals, then waits at least `everyMs` from that claim. An event workflow never starts on the timer. Both require an interval of at least one minute. The signed definition allows 1 to 32 starts and a fixed expiry. A title edit or pause does not reset the counter. A changed goal, model, owner or limit creates a new definition. After three consecutive failed occurrences, investigate the signed results before authorizing a replacement. The clock file can delay a run. It cannot by itself authorize repeating one. An interrupted claim without a matching task needs owner investigation. Do not erase the clock file to force a retry.
+
+### Signal a signed event
+
+With `"kind": "event"` and the workflow enabled, run `amc native-schedule trigger-key sample-inventory --expect-digest DIGEST --out /private/path/new-key`. Choose a **new** file outside the workspace in a directory readable only by the event sender. The command prints the lease ID, expiry and path. Only the file contains the credential. Use the normal lease revocation command if the permission must end early.
+
+The event sender makes an empty `POST /api/v1/triggers/sample-inventory` using only the `x-amc-lease` credential header. Never put it in a URL. Do not include a request body, URL parameters, session cookie or other credentials. A permission expires within 15 minutes. It is bound to one workflow revision, owner, agent, model and route. Repeating a valid delivery returns the original task ID. A 202 response confirms admission only. The sender receives no prompt or result. The operator can inspect the signed task in Studio.
+
+### Local qualification
+
+After building the checkout, run `node scripts/qualify-studio-workflow.mjs --smoke` to check two occurrences in a new disposable workspace. The `--six-hours` mode exercises one workflow with 25 scheduled turns. Use `--smoke-task` for one two-turn task or `--six-hour-task` for the same task with a six-hour pause and a new writer after release. The scripts keep a private local report and use scripted responses with no external provider. They check elapsed time, distinct signed records, no HTTP client activity, request reconstruction and server shutdown. They cannot qualify a provider or certify a regulated deployment.
+
+## Review and manage foreground goals
 
 Work in the intended existing AMC workspace as its operator. The normal workspace
 signer is required for configuration changes; these commands do not create keys,
@@ -155,7 +225,7 @@ counters. A model completion claim never establishes verified completion.
 ## Explicit calendar definitions
 
 Supply exactly one of `everyMs` and `calendar`. Calendar expression version 1
-supports `at`, `daily`, and `weekly`; cron and RRULE strings are refused. For
+supports `at`, `daily`, `weekly` and `days`; cron and RRULE strings are refused. For
 example, replace `everyMs` with:
 
 ```json
@@ -176,14 +246,18 @@ example, replace `everyMs` with:
 ```
 
 Use `node -p process.versions.tz` to obtain the actual timezone database version.
-The signed version must match the executing runtime. Timezone aliases, invalid
+A plan with another version stays readable. It does not start, `list` marks it with
+`timesChanged`, and it goes on when somebody signed it again under the version of the
+executing runtime. Other plans are not affected. Timezone aliases, invalid
 UTC instants, unknown policies, unsupported provenance, and clocks outside the
 JavaScript Date range fail closed before a claim is consumed. `weekly`
-also requires `weekday` from 0 (Sunday) to 6 (Saturday). `at` requires an absolute
+also requires `weekday` from 0 (Sunday) to 6 (Saturday). `days` requires `weekdays`, a list of these
+numbers in rising order, for example `[1, 2, 3, 4, 5]`. `at` requires an absolute
 UTC `at` instant, no earlier than `startAt`, and no hour/minute fields.
 
 `startAt` is inclusive. A local time in a DST gap is skipped; a fold has only its
-earlier occurrence. `list` reports `nextDueTs`. A late pass coalesces missed dates
+earlier occurrence. A timer plan of Studio can use a calendar in place of `everyMs`, unless it has a
+`followUp`. `list` reports `nextDueTs`. A late pass coalesces missed dates
 into one occurrence, advances from the claim's current time, and never queues a
 backlog. Clock rollback cannot repeat a claimed occurrence. Changing the timezone
 requires the existing signed configuration CAS and is refused during an active

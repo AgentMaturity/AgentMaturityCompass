@@ -52,7 +52,7 @@ npx vitest run -t "my test name"                  # by name
 cd platform/python && python3 -m pytest tests/ -q # Python
 ```
 
-The root suite contains <!-- amc:count:testFiles -->3,116<!-- /amc:count --> Vitest test source files under `tests/`. This generated inventory counts source paths; Vitest and the [CI workflow](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml) report execution outcomes. The internal `gen-counts --json` field `testBlocks` counts regex matches for direct `it()`/`test()` calls, including possible comment matches and excluding parameterized or generated cases; it is not a passing-test count.
+The root suite contains <!-- amc:count:testFiles -->3,917<!-- /amc:count --> Vitest test source files under `tests/`. This generated inventory counts source paths; Vitest and the [CI workflow](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml) report execution outcomes. The internal `gen-counts --json` field `testBlocks` counts regex matches for direct `it()`/`test()` calls, including possible comment matches and excluding parameterized or generated cases; it is not a passing-test count.
 
 All tests must pass before submitting a PR.
 
@@ -90,6 +90,16 @@ Never rebaseline to turn a red check green. Each run writes `{ scan, baseline, c
 ```
 
 ---
+
+### Recording a support decision
+
+Use `src/surface.json` for CLI paths, console pages and the reviewed module list. A tier describes the support commitment. A decision describes where a module runs.
+
+- Choose `wire` when a command or installed integration calls the module. Record the entry point and its exercise in the change.
+- Choose `library-only` for a helper, export or design with no supported runtime path. Re-exporting a score cannot make it a maturity gate.
+- Choose `archive` to retain the decision for a retired path. This tag gives no permission to delete files.
+
+After building, run `pnpm exec vitest run tests/supportInventory.test.ts tests/unwiredContractsLabelled.test.ts`. The path fixture preserves the original 32 scoring modules and 131 other paths so that replacing a missing entry cannot hide it. Keep all tier and decision values in the inventory.
 
 ## Public Site and Docs
 
@@ -233,7 +243,7 @@ Before a community pack is uploaded to any shared registry, complete the review 
 
 At minimum, reviewers should confirm:
 
-- `amc pack test .` passes locally
+- `amc pack test .` passes locally (confined on Linux with Bubblewrap; elsewhere only with `--unsafe-unconfined-pack`, see `docs/ASSURANCE_LAB.md`)
 - provenance, citations, and license terms are documented
 - no secrets, malware, hidden network calls, unsafe prompts, or unlicensed copied content are present
 - the manifest names a maintenance owner and compatible pack version
@@ -446,7 +456,7 @@ export const myModule: ScoringModule = {
 3. **Build:** `npm run build` — must compile with 0 errors
 4. **Test:** `npm test` — the collected Vitest suite must pass
 5. **Commit** with a descriptive message (`feat:`, `fix:`, `docs:`, `test:`)
-6. **Push** and open a PR
+6. **Push** and open a PR against `development`
 
 ### PR checklist
 
@@ -456,7 +466,9 @@ export const myModule: ScoringModule = {
 - [ ] Referenced research papers are cited
 - [ ] README/docs updated if adding user-facing features
 
-PRs are reviewed by maintainers. One approval required. Squash merge preferred.
+PRs are reviewed by maintainers. One approval required. Squash merge preferred for a contribution.
+
+Three branches carry the work: `development` takes the PRs, `staging` holds the next release for testing, and `main` is what the website and the images are built from. A move from one of them to the next is a PR with a merge commit, never a squash, because some records name earlier commits.
 
 ---
 

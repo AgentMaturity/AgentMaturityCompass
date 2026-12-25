@@ -3,6 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { trySignArtifactFile } from "../lifecycle/artifactSignature.js";
 import { readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { containedPath } from "../utils/pathSafety.js";
 import type { EnforceResourceManifestRef } from "../enforce/resourceManifest.js";
 import type { FleetScoringResult } from "./fleetScoring.js";
 import {
@@ -90,7 +91,7 @@ function fleetLifecycleRoot(workspace: string): string {
 }
 
 function fleetLifecycleRunPath(workspace: string, fleetRunId: string): string {
-  return join(fleetLifecycleRoot(workspace), `${fleetRunId}.json`);
+  return containedPath(fleetLifecycleRoot(workspace), "the fleet lifecycle runs folder", `${fleetRunId}.json`);
 }
 
 function redactPath(path: string | null, workspace: string): string | null {

@@ -4,10 +4,13 @@
  * The path card states the claim; each unsupported item blocks progression until an owner records it out of scope; the
  * item stays WAITING and labelled, never READY; an acknowledgement binds one revision and supersedes an open gate.
  */
+import { writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { AMCNativeClient } from "../../src/sdk/nativeAgentClient.js";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
-import { refusal } from "./a4Harness.js";
-import { ASSEMBLE_ANSWERS, Journey } from "./a4Journey.js";
+import { refusal, serviceFor } from "./a4Harness.js";
+import { ASSEMBLE_ANSWERS, Journey, team } from "./a4Journey.js";
 
 vi.setConfig({ testTimeout: 180_000 });
 afterEach(() => cleanupGovernanceFixtures());
@@ -26,6 +29,97 @@ async function atAssembleProposed(path: string): Promise<Journey> {
   await j.p.ok(alice, "/stages/assemble/propose", { spec: {} });
   return j;
 }
+
+test("an existing Understand answer with check IDs keeps a file check and excludes command access", async () => {
+  const actors = team();
+  const { workspace, alice } = actors;
+  const { initToolsConfig } = await import("../../src/toolhub/toolhubValidators.js");
+  const { writeRuntimeFirewallPolicy } = await import("../../src/runtime/firewall.js");
+  const path = join(workspace, "operator-checks.json");
+  writeFileSync(path, JSON.stringify({ schemaVersion: 1, checks: [
+    { id: "receipt", title: "Check receipt", command: "amc:sha256 " + "a".repeat(64) + " workspace/receipt.txt", timeoutMs: 5000 },
+    { id: "command", title: "Command check", command: "echo unused", timeoutMs: 5000 }
+  ] }));
+  vi.stubEnv("AMC_NATIVE_VALIDATION_CONFIG", path);
+  initToolsConfig(workspace, { tools: { version: 1, denyByDefault: true, allowedTools: [
+    { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } }
+  ] } });
+  writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
+  const j = await Journey.start(actors);
+  try {
+    await j.throughAspire();
+    await j.propose("assemble", { ...ASSEMBLE_ANSWERS, autonomy: "act_with_approval", path: "native",
+      tools: ["fs.read"], validation: ["receipt", "command"] }, {}, []);
+    const { revisionNo } = (await j.p.get(alice)).body.data!;
+    const spec = (await j.p.get(alice, "/revisions/" + revisionNo + "/resolved")).body.data!.spec;
+    expect(spec).toMatchObject({
+      understanding: { facts: { native: { validation: { checks: ["receipt", "command"] } } } },
+      validationPlan: { checkIds: ["receipt"] }, session: { toolNames: ["fs.read"] },
+      unsupported: [{ id: "check:command", key: "VALIDATION_SCOPE_REQUIRED" }]
+    });
+  } finally { await serviceFor(workspace).close(); }
+});
+
+test.each([false, true])("the approved native build and preset keep only selected tools (policy changed: %s)", async changed => {
+  const { initToolsConfig, loadVerifiedToolsConfigSnapshot } = await import("../../src/toolhub/toolhubValidators.js");
+  const { writeRuntimeFirewallPolicy } = await import("../../src/runtime/firewall.js");
+  const { readPresets } = await import("../../src/presets/agentPresets.js");
+  const j = await Journey.start();
+  const { alice, workspace } = j.t;
+  initToolsConfig(workspace, { tools: { version: 1, denyByDefault: true, allowedTools: [
+    { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } },
+    { name: "fs.write", actionClass: "WRITE_LOW", allow: { paths: ["./workspace/**"] } }
+  ] } });
+  writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
+  vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
+  const digest = loadVerifiedToolsConfigSnapshot(workspace).digestSha256;
+  expect(digest).toMatch(/^[a-f0-9]{64}$/);
+  const current = async () => {
+    const { revisionNo } = (await j.p.get(alice)).body.data!;
+    return (await j.p.get(alice, "/revisions/" + revisionNo + "/resolved")).body.data!.spec;
+  };
+  // The route runs in src/. Use the real CLI in dist/ for the Studio worker.
+  const start = AMCNativeClient.start.bind(AMCNativeClient);
+  const client = vi.spyOn(AMCNativeClient, "start").mockImplementation(options =>
+    start(Object.assign(options, { command: [process.execPath, resolve("dist/cli.js")] as const })));
+  const service = serviceFor(workspace);
+  try {
+    await j.throughAspire();
+    await j.propose("assemble", { ...ASSEMBLE_ANSWERS, autonomy: "act_with_approval", path: "native", tools: ["fs.read"] }, {}, []);
+    const selection = { tools: "workspace", toolsDigest: digest, toolNames: ["fs.read"] };
+    expect(await current()).toMatchObject({
+      unsupported: [], session: selection, preset: { ...selection, approveTools: "WRITE_HIGH" },
+      graph: { nodes: expect.arrayContaining([expect.objectContaining({ nodeId: "agent", permissions: ["READ_ONLY"] })]) }
+    });
+    expect((await j.complete("assemble", await j.approve("assemble", "direction"))).status).toBe(200);
+    if (changed) {
+      initToolsConfig(workspace, { tools: { version: 1, denyByDefault: true, allowedTools: [
+        { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } }
+      ] } });
+      const response = await j.p.post(alice, "/stages/assemble/build");
+      expect(refusal(response)).toEqual([409, "RESOURCE_DRIFTED"]);
+      expect(response.body.detail).toMatchObject({ slots: expect.arrayContaining(["signedConfigs.tools"]) });
+      expect(client).not.toHaveBeenCalled();
+      expect(readPresets(workspace)).toMatchObject({ ok: true, presets: [] });
+      return;
+    }
+    await j.p.ok(alice, "/stages/assemble/build");
+    expect(await current()).toMatchObject({ build: { sessions: [{ start: selection }] } });
+    const native = (await current()) as { build: { sessions: [{ taskId: string; start: { agentId: string } }] } };
+    const [session] = native.build.sessions;
+    const actor = { agentId: session.start.agentId, principalId: "session:LOCAL_USER:" + alice.userId, demo: false };
+    const deadline = Date.now() + 40_000;
+    let task = service.poll(actor, session.taskId).task;
+    while (!["idle", "failed"].includes(task.state) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      task = service.poll(actor, session.taskId).task;
+    }
+    expect(task, task.error ?? "").toMatchObject({ state: "idle", ...selection });
+    const written = readPresets(workspace);
+    if (!written.ok) throw new Error("The reviewed preset must verify");
+    expect(written.presets).toContainEqual(expect.objectContaining({ ...selection, approveTools: "WRITE_HIGH" }));
+  } finally { client.mockRestore(); await service.close(); }
+});
 
 describe("scenario: unsupported integrations", () => {
   test("a preview path blocks progression until each unsupported item is acknowledged; it stays WAITING and labelled", async () => {

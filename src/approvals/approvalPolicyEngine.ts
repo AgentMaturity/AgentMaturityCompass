@@ -6,12 +6,15 @@ import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js
 import { sha256Hex } from "../utils/hash.js";
 import type { ActionClass } from "../types.js";
 import { approvalA4FloorSchema, approvalPolicySchema, type ApprovalA4Floor, type ApprovalClassPolicy, type ApprovalPolicy } from "./approvalPolicySchema.js";
+import { firstPolicyAvailable, hasPolicyReceipt } from "../config/firstSignedPolicy.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
+import { TransparencyStateChangedError } from "../transparency/workspacePublication.js";
 
-import { captureRawConfigPairForAsync, type ConfigSignaturePairOptions } from "../config/configSignaturePair.js";
+import { captureRawConfigPairForAsync, withConfigSignaturePairLock, type ConfigSignaturePairOptions } from "../config/configSignaturePair.js";
 import { verifyCurrentPurposeCredentialSignature } from "../keys/purposeCredentialSignature.js";
-import { captureOrgFiles, assertOrgPairsCurrent, orgPairBytes } from "../org/preparedOrgPairs.js";
+import { captureOrgPairs, captureOrgFiles, assertOrgPairsCurrent, orgPairBytes, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { canonicalize } from "../utils/json.js";
+import { assertOwnerMode } from "../mode/mode.js";
 import { appendTransparencyEntryAttemptAsync } from "../transparency/asyncWorkspaceAppend.js";
 
 interface SignaturePayload {
@@ -158,6 +161,71 @@ export function signApprovalPolicy(workspace: string, explicitPath?: string): st
   return sigPath;
 }
 
+export class ApprovalSetupConflict extends Error {
+  constructor(existing: boolean) {
+    super(existing ? "This workspace already has approval rules. Reload the page to see them."
+      : "AMC could not verify the approval rules or their history. Ask the workspace owner to recover the signed policy before starting a project.");
+    this.name = "ApprovalSetupConflict";
+  }
+}
+
+/** A missing policy can be a broken installation. Never seed defaults over an
+ * orphaned member, a prior signing entry, or history we cannot verify. */
+export function canCreateFirstApprovalPolicy(workspace: string): boolean {
+  return firstPolicyAvailable(workspace, approvalPolicyPath(workspace), ["APPROVAL_POLICY_SIGNED"]);
+}
+
+export function requireFirstApprovalPolicy(workspace: string): void {
+  if (!canCreateFirstApprovalPolicy(workspace)) throw new ApprovalSetupConflict(loadVerifiedApprovalPolicy(workspace).verdict === "valid");
+}
+
+const firstRules = "# AMC approval setup v1 ";
+
+export function firstPolicyBytes(studioOwnerId?: string, policy?: ApprovalPolicy): Buffer {
+  const actor = studioOwnerId ? "owner-sha256=" + sha256Hex(studioOwnerId) : "local-setup";
+  return Buffer.from(firstRules + actor + "\n" + YAML.stringify(approvalPolicySchema.parse(policy ?? defaultApprovalPolicy())));
+}
+
+/** A signed setup must also have its signing event. Check the same signed
+ * predecessor as the writer. Older standalone policies have no setup marker. */
+function assertSetupComplete(workspace: string, bytes: Buffer, digest: string): void {
+  if (!bytes.subarray(0, firstRules.length).equals(Buffer.from(firstRules))) return;
+  if (!hasPolicyReceipt(workspace, "APPROVAL_POLICY_SIGNED", "approval-policy", digest))
+    throw new Error("The first approval policy has no verified signing event. Recover the signed history before using it.");
+}
+
+/** The shared config publisher checks both empty paths under the same lock
+ * before writing. The actor marker is signed and identifies the account only. */
+export async function createFirstApprovalPolicy(workspace: string, checkActor?: () => void, studioOwnerId?: string) {
+  const beforePublish = () => { checkActor?.(); assertOwnerMode(workspace, "policy approval init"); };
+  beforePublish();
+  const previous = captureOrgPairs([approvalPolicyPath(workspace)]);
+  requireFirstApprovalPolicy(workspace);
+  const bytes = firstPolicyBytes(studioOwnerId);
+  const prepared = await captureApprovalPolicyPublication(workspace, bytes, { previous, beforePublish }).prepare();
+  requireFirstApprovalPolicy(workspace);
+  const saved = prepared.publish();
+  await prepared.appendSigned();
+  prepared.assertCurrent();
+  assertSetupComplete(workspace, bytes, prepared.digestSha256);
+  return saved;
+}
+
+/** Hook installers run synchronously. Use the same creation lock and signed setup
+ * marker as Studio. A failed append leaves the pair on hold for recovery. */
+export function createFirstApprovalPolicySync(workspace: string, policy?: ApprovalPolicy) {
+  return withConfigSignaturePairLock(workspace, () => {
+    assertOwnerMode(workspace, "policy approval init");
+    requireFirstApprovalPolicy(workspace);
+    const bytes = firstPolicyBytes(undefined, policy), path = approvalPolicyPath(workspace);
+    writeFileAtomic(path, bytes, 0o644);
+    const sigPath = signApprovalPolicy(workspace);
+    assertSetupComplete(workspace, bytes, sha256Hex(bytes));
+    if (!verifyApprovalPolicySignature(workspace).valid || !readFileSync(path).equals(bytes)) throw new ApprovalSetupConflict(false);
+    return { path, sigPath };
+  });
+}
+
 export function initApprovalPolicy(workspace: string, policy?: ApprovalPolicy): {
   path: string;
   sigPath: string;
@@ -173,6 +241,7 @@ export function initApprovalPolicy(workspace: string, policy?: ApprovalPolicy): 
 
 export function verifyApprovalPolicySignature(workspace: string, explicitPath?: string): {
   valid: boolean;
+  receiptChanged?: true;
   signatureExists: boolean;
   reason: string | null;
   path: string;
@@ -188,12 +257,14 @@ export function verifyApprovalPolicySignature(workspace: string, explicitPath?: 
   }
   try {
     const sig = JSON.parse(readUtf8(sigPath)) as SignaturePayload;
-    const digest = sha256Hex(readFileSync(path));
+    const bytes = readFileSync(path);
+    const digest = sha256Hex(bytes);
     if (digest !== sig.digestSha256) {
       return { valid: false, signatureExists: true, reason: "digest mismatch", path, sigPath };
     }
     const legacy = verifyHexDigestAny(digest, sig.signature, getPublicKeyHistory(workspace, "auditor"));
     const valid = legacy || approvalConfigPurposeCandidate(workspace, digest, sig.signature);
+    if (valid) assertSetupComplete(workspace, bytes, digest);
     return {
       valid,
       signatureExists: true,
@@ -205,6 +276,7 @@ export function verifyApprovalPolicySignature(workspace: string, explicitPath?: 
     return {
       valid: false,
       signatureExists: true,
+      ...(error instanceof TransparencyStateChangedError ? { receiptChanged: true as const } : {}),
       reason: String(error),
       path,
       sigPath
@@ -218,26 +290,30 @@ export function verifyApprovalPolicySignature(workspace: string, explicitPath?: 
  * and rules only through this). `policy` is null unless the verdict is valid, and a missing file is not the default
  * policy here. A signed file that does not parse throws, as `loadApprovalPolicy` does.
  */
-export function loadVerifiedApprovalPolicy(workspace: string): { policy: ApprovalPolicy | null; verdict: "valid" | "missing" | "unsigned"; reason: string | null } {
+export function loadVerifiedApprovalPolicy(workspace: string, pair?: OrgPairsSnapshot): { policy: ApprovalPolicy | null; digest?: string; verdict: "valid" | "missing" | "unsigned"; reason: string | null } {
   const path = approvalPolicyPath(workspace);
   const unverified = (reason: string) => ({ policy: null, verdict: "unsigned" as const, reason });
   let bytes: Buffer;
   try {
-    bytes = readFileSync(path);
+    const body = pair ? orgPairBytes(pair, path) : readFileSync(path);
+    if (!body) return { policy: null, verdict: "missing", reason: "approval policy missing" };
+    bytes = body;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? { policy: null, verdict: "missing", reason: "approval policy missing" } : unverified(String(error));
   }
-  if (!pathExists(`${path}.sig`)) return unverified("approval policy signature missing");
   try {
-    const sig = JSON.parse(readUtf8(`${path}.sig`)) as SignaturePayload;
+    const sidecar = pair ? orgPairBytes(pair, `${path}.sig`)?.toString("utf8") : readUtf8(`${path}.sig`);
+    if (!sidecar) return unverified("approval policy signature missing");
+    const sig = JSON.parse(sidecar) as SignaturePayload;
     const digest = sha256Hex(bytes);
     if (digest !== sig.digestSha256) return unverified("digest mismatch");
     const legacy = verifyHexDigestAny(digest, sig.signature, getPublicKeyHistory(workspace, "auditor"));
     if (!legacy && !approvalConfigPurposeCandidate(workspace, digest, sig.signature)) return unverified("signature verification failed");
+    assertSetupComplete(workspace, bytes, digest);
   } catch (error) {
     return unverified(String(error));
   }
-  return { policy: approvalPolicySchema.parse(YAML.parse(bytes.toString("utf8")) as unknown), verdict: "valid", reason: null };
+  return { policy: approvalPolicySchema.parse(YAML.parse(bytes.toString("utf8")) as unknown), digest: sha256Hex(bytes), verdict: "valid", reason: null };
 }
 
 export function evaluateApprovalRequestPolicy(input: {
@@ -349,6 +425,21 @@ export function evaluateApprovalRequestPolicy(input: {
 
 export function approvalRuleForAction(policy: ApprovalPolicy, actionClass: ActionClass): ApprovalClassPolicy {
   return policy.approvalPolicy.actionClasses[actionClass] ?? defaultApprovalPolicy().approvalPolicy.actionClasses[actionClass]!;
+}
+
+/** Bind the actual tool class while satisfying the signed surface rule as well. A grant must satisfy both. */
+export function intersectApprovalRules(tool: ApprovalClassPolicy, floor: ApprovalClassPolicy): ApprovalClassPolicy {
+  const requiredApprovals = Math.max(tool.requiredApprovals, floor.requiredApprovals);
+  const rolesAllowed = tool.rolesAllowed.filter(role => floor.rolesAllowed.includes(role));
+  if (requiredApprovals && !rolesAllowed.length) throw new Error("The approval rules have no eligible role in common.");
+  const packs = new Map(Object.entries(tool.requireAssurancePacks ?? {}));
+  for (const [id, limit] of Object.entries(floor.requireAssurancePacks ?? {})) {
+    const other = packs.get(id);
+    packs.set(id, other ? { minScore: Math.max(limit.minScore, other.minScore),
+      maxSucceeded: Math.min(limit.maxSucceeded, other.maxSucceeded) } : limit);
+  }
+  return { requiredApprovals, rolesAllowed, requireDistinctUsers: tool.requireDistinctUsers || floor.requireDistinctUsers,
+    ttlMinutes: Math.min(tool.ttlMinutes, floor.ttlMinutes), ...(packs.size ? { requireAssurancePacks: Object.fromEntries(packs) } : {}) };
 }
 
 /** The signed policy's `a4` floor with its defaults filled in; a policy without the section reads as the defaults. */

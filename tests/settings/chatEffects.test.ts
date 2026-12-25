@@ -1,0 +1,86 @@
+import { expect, test, vi } from "vitest";
+vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
+
+import { withSummary } from "../../src/llm/thinkingSummary.js";
+import { answersOf } from "../../src/settings/chat/answers.js";
+import { webRulesFor } from "../../src/llm/web/webRequestRules.js";
+import { commitNames } from "../../src/sandbox/commitName.js";
+import { helperLimits } from "../../src/settings/chat/helpers.js";
+import { chatChoices, programOptions, recordedChoices, type Choices } from "../../src/settings/chatSettings.js";
+import { changeSettings, settingsFrom } from "../../src/settings/settingsStore.js";
+import { chatRoom, usualThinking } from "../../src/setup/nativeChatDefaults.js";
+import { asKnown, readChatKeys } from "../../src/setup/nativeChatKeys.js";
+import { withoutOwnWords } from "../../src/shield/redaction/ownWords.js";
+import { THIS_COMPUTER } from "../../src/you/personalFile.js";
+import { at, ownHome } from "./home.js";
+
+ownHome();
+const ai = { provider: "anthropic", model: "claude-haiku-5-5", tools: "workspace" };
+const record = (values: Choices, tools = ai.tools) => recordedChoices(chatChoices({ ...ai, tools }, settingsFrom(values, {})));
+
+test("a chat stops at the chosen price, token count, repeated call or refusal", () => {
+  const kept = record({ "chat.stop-usd": 3, "chat.stop-tokens": 12000, "rules.repeats": 2, "rules.refusals": 1 });
+  expect(programOptions(ai.provider, kept).stop).toEqual(["max-cost-usd:3", "max-tokens:12000", "repeated-calls:2", "denials:1"]);
+  expect(programOptions(ai.provider, {}).stop).toBeUndefined();
+});
+
+test("the AI gets the chosen context size unless shortening is off", () => {
+  const sizes = { "ai.memory-size": { local: "32000", other: "16000" } };
+  const local = (when: string) => programOptions("ollama", recordedChoices(chatChoices({ ...ai, provider: "ollama", model: "local" },
+    settingsFrom({ ...sizes, "chat.shorten": when }, {}))));
+  expect(local("late")).toMatchObject({ contextWindow: 32000, compactThreshold: 0.92, keepRecentSteps: 6 });
+  expect(local("never").autoCompact).toBe(false);
+  expect(local("never").contextWindow).toBeUndefined();
+});
+
+test("a model has its own effort and each answer has a length and a waiting time", () => {
+  changeSettings(THIS_COMPUTER, { "chat.effort": "low", "ai.effort": ["anthropic/claude-haiku-5-5 high"], "chat.max-tokens": "short", "chat.patience": "15" });
+  expect(usualThinking(at.project, {}, ai).flags).toMatchObject({ effort: "high", patience: "15" });
+  expect(usualThinking(at.project, {}, { ...ai, model: "claude-opus-5" }).flags.effort).toBe("low");
+  expect(chatRoom(at.project, "default", ai, {})).toBe("2048");
+});
+
+test("the program limits retries and waits and can keep Claude's cache longer", () => {
+  expect(programOptions(ai.provider, record({ "chat.retries": 2, "chat.longest-pause": 30, "chat.cache": "longer" })))
+    .toMatchObject({ maxRetries: 2, retryMaxProviderDelayMs: 30000, cacheRetention: "long" });
+});
+
+test("the chat record limits the helpers and says what they may do", () => {
+  const choices = { "chat.helpers.may": "chat", "chat.helpers.minutes": 2, "chat.helpers.at-once": 1 };
+  expect(helperLimits(record(choices))).toBeNull();
+  expect(helperLimits(record({ ...choices, "chat.helpers": true }))).toEqual({ may: "chat", minutes: 2, atOnce: 1 });
+});
+
+test("a search uses the allowed sites and cannot reach a closed one", () => {
+  const rules = (values: Choices) => webRulesFor(at.project, record(values, "web"));
+  expect(rules({ "web.searches": 1, "web.only-sites": ["example.org"] })).toEqual({ searches: 1, only: ["example.org"] });
+  expect(rules({ "web.never-sites": ["example.org"] })).toEqual({ searches: 3, never: ["example.org"] });
+  expect(() => rules({ "web.only-sites": ["example.org"], "web.never-sites": ["example.org"] })).toThrow("nothing can be searched");
+});
+
+test("the terminal uses Vim and the new key for search", () => {
+  changeSettings(THIS_COMPUTER, { "terminal.vim": true, "terminal.keys": { search: "ctrl+f" } });
+  const keys = readChatKeys(at.project);
+  expect(keys.vim).toBe(true);
+  expect(asKnown({ name: "f", ctrl: true }, keys)).toEqual({ name: "r", ctrl: true });
+});
+
+test("Git gets the chat name and tool output hides the chosen words", () => {
+  expect(commitNames(at.project)).toEqual({});
+  changeSettings(THIS_COMPUTER, { "code.chat-name": "Sam Fox <sam@example.org>", "code.hidden-words": ["Juniper"] });
+  expect(commitNames(at.project)).toEqual({ GIT_AUTHOR_NAME: "Sam Fox", GIT_AUTHOR_EMAIL: "sam@example.org", GIT_COMMITTER_NAME: "Sam Fox", GIT_COMMITTER_EMAIL: "sam@example.org" });
+  expect(withoutOwnWords("Hello Juniper", at.project)).toBe("Hello [AMC_REDACTED:own_word]");
+});
+
+test("a summary in a Studio chat changes the request only while the AI thinks", () => {
+  const request = (wish: string) => withSummary(ai.provider, ai.model, { thinking: { type: "adaptive" } }, answersOf(record({ "chat.summary": wish })).summary);
+  expect(request("never")).toEqual({ thinking: { type: "adaptive" } });
+  expect(request("always")).toEqual({ thinking: { type: "adaptive", display: "summarized" } });
+  expect(withSummary(ai.provider, ai.model, { thinking: { type: "disabled" } }, "always")).toEqual({ thinking: { type: "disabled" } });
+});
+
+test("the four sampling choices reach the answer with their numbers intact", () => {
+  const local = { provider: "ollama", model: "my-model", tools: "none" };
+  const kept = settingsFrom({ "chat.temperature": 0.7, "chat.top-p": 0.8, "chat.top-k": 25, "chat.seed": 42 }, {});
+  expect(answersOf(recordedChoices(chatChoices(local, kept))).fine).toEqual({ temperature: 0.7, topP: 0.8, topK: 25, seed: 42 });
+});

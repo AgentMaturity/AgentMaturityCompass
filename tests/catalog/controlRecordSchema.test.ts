@@ -1,3 +1,4 @@
+import { CATALOG_AS_OF } from "./assessmentDate.js";
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +13,7 @@ import { validateCatalog } from "../../src/catalog/validate.js";
 
 const recordPath = fileURLToPath(new URL("../../catalog/layers/l0-baseline/controls/L0-IDN-01.yaml", import.meta.url));
 const invalidDir = fileURLToPath(new URL("../fixtures/catalog/invalid/", import.meta.url));
-const asOf = new Date("2026-10-15T00:00:00Z");
+const asOf = new Date(CATALOG_AS_OF);
 
 function record(): ControlRecord {
   return controlRecordSchema.parse(YAML.parse(readFileSync(recordPath, "utf8")) as unknown);

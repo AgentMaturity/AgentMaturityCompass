@@ -1,0 +1,430 @@
+/* A4 shares the console palette. The ink field holds setup, the adjacent
+   paper shows the exact example or result for the current selection. */
+.a4-eyebrow, .a4-actions, .a4-hub a, .a4-lab button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.a4-eyebrow {
+  font: 650 .8rem/1.4 var(--mono);
+  letter-spacing: .065em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.a4-actions { gap: 10px; }
+.a4-actions button.quiet {
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.a4-hub {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  margin: 0 0 26px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.a4-hub-start, .a4-example {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  padding: clamp(24px, 2.5vw, 36px);
+}
+.a4-hub-start {
+  background: var(--compass-dark-surface);
+  color: var(--compass-dark-ink);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.a4-hub-start::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: -170px;
+  right: -170px;
+  width: 370px;
+  height: 370px;
+  border-radius: 50%;
+  border: 1px solid var(--compass-dark-line);
+  background: repeating-radial-gradient(transparent 0 30px, var(--compass-dark-line) 30px 31px);
+  mask-image: linear-gradient(30deg, transparent 12%, black 54%);
+}
+.a4-hub-start .a4-eyebrow, .a4-hub-start a { color: var(--compass-dark-accent); }
+.a4-hub-start .a4-eyebrow { gap: 10px; }
+.home-start .a4-hub h2, .a4-lab h2 {
+  margin: 0;
+  font-size: clamp(1.75rem, 2.5vw, 2.35rem);
+  line-height: 1.08;
+  letter-spacing: -.04em;
+  color: inherit;
+  text-wrap: balance;
+}
+.a4-hub p { margin: 0; }
+.a4-hub-start p { color: var(--compass-dark-muted); max-width: 44ch; line-height: 1.55; }
+#homeIndustry { width: 100%; margin-top: auto; display: grid; gap: 8px; }
+#homeIndustry label, #homeIndustry span { font-size: .88rem; color: var(--compass-dark-muted); }
+#homeIndustry a { width: fit-content; font-size: .9rem; margin-top: 4px; }
+#homeIndustry a:focus-visible, #homeIndustry select:focus-visible { outline: 3px solid var(--compass-dark-accent); outline-offset: 3px; }
+#homeIndustry select { background-color: var(--compass-dark-surface-2); color: var(--compass-dark-ink); border: 1px solid var(--compass-dark-line-strong); color-scheme: dark; }
+#homeIndustry select, #labPack { display: block; width: 100%; min-width: 0; min-height: 46px; font-weight: 560; }
+.a4-hub #homeIndustry select, #labPack, #a4ToolPanel select, .try-forge select:not([multiple]) {
+  appearance: none;
+  min-height: 44px;
+  padding: 9px 38px 9px 12px;
+  font-size: 1rem;
+  background-image: linear-gradient(45deg, transparent 47%, currentColor 47% 68%, transparent 68%),
+    linear-gradient(-45deg, transparent 47%, currentColor 47% 68%, transparent 68%);
+  background-size: 7px 7px;
+  background-position: right 19px center, right 13px center;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+@media (forced-colors: active) {
+  .a4-hub #homeIndustry select, #labPack, #a4ToolPanel select, .try-forge select:not([multiple]) { appearance: auto; background-image: none; }
+}
+#homePreview { min-width: 0; overflow-wrap: anywhere; }
+.a4-example { height: 100%; }
+.a4-example .a4-eyebrow svg { color: var(--accent); }
+.a4-scenario { color: var(--ink); line-height: 1.43; font-weight: 550; font-size: 1.08rem; letter-spacing: -.01em; text-wrap: pretty; }
+.a4-example .button { margin-top: auto; gap: 12px; }
+.a4-quote {
+  border-inline-start: 3px solid var(--line-strong);
+  padding: 8px 14px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  line-height: 1.5;
+  font-size: .95rem;
+}
+.home-start .picture-grid { gap: 12px; }
+.home-start .picture-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto 1fr;
+  align-content: start;
+  gap: 3px 14px;
+  min-height: 0;
+  padding: 16px;
+}
+.home-start .picture-card .picture { grid-row: 1 / 3; width: 54px; height: 44px; margin: 0; }
+.home-start .picture-card-title { font-size: 1rem; letter-spacing: -.012em; }
+.home-start .picture-card-line { line-height: 1.4; }
+.a4-lab { padding: clamp(18px, 2.5vw, 36px); }
+.a4-lab .a4-eyebrow { margin-bottom: 10px; color: var(--accent); }
+.a4-lab p { line-height: 1.5; margin: 8px 0 18px; }
+.a4-lab label, .a4-lab h4 { display: block; margin: 12px 0 6px; font-size: .94rem; font-weight: 650; }
+.a4-lab-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: clamp(20px, 3vw, 42px);
+  margin: 26px 0;
+  align-items: start;
+}
+.a4-lab-grid h3 { line-height: 1.42; margin: 0; font-weight: 600; letter-spacing: -.015em; }
+.a4-lab .muted { color: var(--muted); font-size: .92rem; }
+.a4-lab textarea { width: 100%; resize: vertical; min-height: 7rem; line-height: 1.5; padding: 12px; }
+.a4-lab-results { padding: clamp(16px, 2vw, 28px); background: var(--surface-2); border-radius: var(--radius); overflow-wrap: anywhere; }
+.a4-lab-results > :last-child { margin-bottom: 0; }
+#labTask:focus-visible, .a4-lab-results:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.a4-lab-results:focus { scroll-margin-block: 96px; }
+.a4-lab-results h3 { font-size: 1.42rem; }
+.a4-lab-checks { list-style: none; margin: 14px 0 22px; padding: 0; }
+.a4-lab-checks > li {
+  display: grid;
+  grid-template-columns: 68px 1fr;
+  gap: 6px;
+  line-height: 1.4;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.a4-lab-checks > li:last-child { border-bottom: 1px solid var(--line); }
+.a4-lab-checks strong { display: block; font-size: .9rem; margin-bottom: 3px; }
+.a4-lab-checks div > span, .a4-lab .try-phrases { font: .9rem/1.45 var(--mono); }
+.a4-lab .try-phrases { padding-left: 1.4rem; margin: 0; }
+.a4-miss, .a4-met { display: inline-flex; align-items: center; align-self: start; gap: 4px; font-size: .9rem; font-weight: 650; }
+.a4-miss { color: var(--stop); }
+.a4-met { color: var(--accent); }
+@media (max-width: 1060px) {
+  .a4-hub, .a4-lab-grid { grid-template-columns: minmax(0, 1fr); }
+  .a4-hub-start, .a4-example { padding: 20px; gap: 12px; }
+  .a4-hub-start p { max-width: none; }
+  .home-start .picture-card { padding: 12px; gap: 4px 10px; }
+  .home-start .picture-card .picture { width: 42px; height: 36px; }
+}
+@media (max-width: 570px) {
+  .a4-hub { border-radius: var(--radius-card); }
+  .a4-scenario { font-size: 1rem; }
+  .a4-example .button { width: 100%; justify-content: center; }
+  .a4-lab textarea { font-size: 1rem; }
+  .a4-lab .a4-actions button { flex: 1 1 auto; justify-content: center; }
+}
+@media (forced-colors: active) {
+  .a4-hub-start { border: 1px solid; }
+  .a4-hub-start::before { content: none; }
+}
+
+/* Keep A4 actions distinct from the stage tracker and the next required step. */
+.a4-tools { margin: 10px 0 20px; overflow-wrap: anywhere; }
+.a4-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin-bottom: 16px;
+  color: var(--muted);
+  font-size: .85rem;
+}
+.a4-scope strong {
+  border-inline-end: 2px solid var(--accent);
+  color: var(--ink);
+  font: 700 .9rem/1.35 var(--mono);
+  padding-inline-end: 12px;
+}
+.a4-scope code, .a4-assessed code { color: var(--ink); font-size: .83rem; white-space: normal; }
+.a4-tool-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0,1fr));
+  gap: 8px;
+}
+body[data-page="a4Project"] #app .a4-tool-row button.secondary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 5px;
+  min-height: 46px;
+  border-color: var(--line-strong);
+  font-weight: 620;
+}
+.a4-tool-row svg { color: var(--accent); }
+body[data-page="a4Project"] #app .a4-tool-row button.secondary:hover {
+  background: var(--surface-2);
+}
+body[data-page="a4Project"] #app .a4-tool-row button.secondary[aria-expanded=true] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: inset 0 -3px var(--accent);
+}
+#a4ToolPanel {
+  padding: 18px 20px;
+  margin: 10px 0 0;
+  border-radius: var(--radius);
+  background: var(--bg);
+  border-inline-start: 4px solid var(--accent);
+}
+#a4ToolPanel h3 { font-size: 1.14rem; margin: 0; }
+#a4ToolPanel p { margin: 8px 0; max-width: 84ch; }
+#a4ToolPanel :is(h3, [role=status]):focus-visible { outline-offset: 4px; outline: 2px solid var(--accent); }
+#a4ToolPanel .a4-actions { gap: 10px 18px; margin-top: 14px; }
+#a4ToolPanel a { text-underline-offset: 3px; text-decoration: underline; font-weight: 600; }
+#a4ToolPanel summary { padding: 5px 0; cursor: pointer; font-weight: 600; }
+#a4ToolPanel label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; }
+#a4ScoreWindow { width: auto; min-height: 44px; }
+.a4-settings { padding-block: 2px; }
+.a4-settings summary { font-size: .94rem; }
+.a4-shortfall { color: var(--muted); font-size: .94rem; margin: 4px 0 12px; }
+[data-a4-open="assessment-matches"] ul { padding-inline-start: 1.2rem; }
+[data-a4-open="assessment-matches"] code { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.a4-level-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+}
+.a4-level-checks li { background: var(--surface); padding: 14px 16px; border-radius: var(--radius); overflow-wrap: anywhere; }
+.a4-level-checks li div { margin-top: 6px; }
+.a4-level-checks :is(.muted, code), .a4-higher-checks .muted { font-size: .9rem; }
+.a4-higher-checks { padding: 14px 16px; border-inline-start: 3px solid var(--accent); overflow-wrap: anywhere; }
+#a4SetTitle { color: var(--muted); font-weight: 500; }
+#a4QuestionSet { width: min(100%, 32rem); min-height: 44px; text-overflow: ellipsis; }
+#a4Dimensions { font-size: .9rem; }
+#a4WindowNote:not(:empty) { font-weight: 600; color: var(--ink); }
+.a4-assessed {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 20px;
+  margin: 16px 0;
+  padding: 18px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.a4-assessed h4 { margin: 5px 0; font-size: clamp(1.3rem, 2vw, 1.7rem); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.a4-assessed h4 small { font-size: .9rem; color: var(--muted); letter-spacing: 0; }
+.a4-assessed details { margin: 4px 0; font-size: .93rem; }
+.a4-gap-hint { padding-inline-start: 12px; border-inline-start: 3px solid var(--line-strong); }
+.a4-release-evidence { display: flex; gap: 10px; flex-wrap: wrap; }
+.a4-release-evidence div { background: var(--surface); padding: 12px 16px; border-radius: var(--radius); flex: 1 1 200px; }
+.a4-release-evidence dt { color: var(--muted); font-size: .9rem; }
+.a4-release-evidence dd { font-weight: 600; margin: 4px 0 0; }
+.a4-areas { grid-column: 1 / -1; }
+.a4-areas table { width: 100%; font-variant-numeric: tabular-nums; }
+.a4-areas th, .a4-areas td { padding: 7px 4px; text-align: right; }
+.a4-areas th:first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 950px) {
+  .a4-assessed { grid-template-columns: minmax(0,1fr); gap: 8px; }
+}
+@media (max-width: 620px) {
+  .a4-tool-row { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  #a4ToolPanel, .a4-assessed { padding: 12px; }
+}
+@media (forced-colors: active) {
+  .a4-tool-row button[aria-expanded=true] { text-decoration: underline; }
+}
+
+#a4FindButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .87rem;
+  padding: 8px 10px;
+  min-height: 40px;
+  background: var(--surface);
+  color: var(--ink);
+}
+#a4FindButton kbd { border: 1px solid var(--line); border-radius: 5px; padding: 2px 5px; color: var(--muted); font: .75rem/1.2 var(--mono); }
+#a4Finder {
+  box-sizing: border-box;
+  width: min(580px, 94vw);
+  padding: clamp(16px, 3vw, 24px);
+  max-height: 92vh;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-float);
+  overflow: auto;
+}
+#a4Finder::backdrop { background: var(--scrim); }
+.a4-find-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.a4-find-head h2 { margin: 0; letter-spacing: -.02em; font-size: 1.35rem; }
+.a4-find-head button { display: grid; place-items: center; min-width: 40px; min-height: 40px; }
+#a4Finder label { font-size: .9rem; font-weight: 600; }
+#a4FindInput { display: block; width: 100%; min-height: 46px; margin-top: 5px; font-size: 1rem; }
+#a4FindCount { margin: 12px 0 4px; font-size: .85rem; }
+#a4FindOptions {
+  max-height: min(46vh, 460px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  margin: 0 -4px 10px;
+}
+#a4FindOptions a {
+  border-radius: 10px;
+  padding: 9px 12px;
+  display: grid;
+  grid-template-columns: 18px minmax(0,1fr) 16px;
+  gap: 14px;
+  align-items: center;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: .97rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#a4FindOptions a:is(:focus, :hover) { background: var(--surface-2); }
+#a4FindOptions a svg { color: var(--accent); }
+#a4FindOptions small { display: block; color: var(--muted); font-weight: 460; margin-top: 2px; font-size: .81rem; }
+@media (max-width: 1110px) {
+  #a4FindButton kbd, #a4FindButton span { display: none; }
+  #a4FindButton { width: 40px; justify-content: center; }
+}
+@media (max-width: 570px) {
+  .a4-scope { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 6px 10px; }
+  .a4-scope span { grid-column: 2; }
+}
+.a4-retune, #trialRetest {
+  padding: 18px 20px;
+  margin: 18px 0;
+  border-radius: var(--radius-card);
+  background: var(--bg);
+  border-inline-start: 4px solid var(--accent);
+}
+.a4-retune p, #trialRetest p { max-width: 86ch; margin: 6px 0; }
+.a4-retune details, #trialRetest details { margin: 8px 0; }
+.a4-retune summary, #trialRetest summary { cursor: pointer; }
+#trialRetest .a4-tickets { list-style: none; padding: 0; }
+.a4-tickets li { border-top: 1px solid var(--line); padding: 14px 0; }
+.a4-tickets dl { display: grid; grid-template-columns: minmax(0, 7em) minmax(0, 1fr); gap: 3px 12px; margin: 10px 0 0; }
+.a4-tickets dt { color: var(--muted); }
+.a4-tickets dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .a4-tickets dl { display: block; }
+  .a4-tickets dd { margin-bottom: 6px; }
+}
+.a4-retest-count { font-size: 1.5rem; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+
+/* The guided test and the longer approval workflow share a project. */
+.try-entry .a4-eyebrow { margin-bottom: 5px; }
+.try-entry .button { margin-inline-start: auto; }
+.a4-trial-path { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; }
+.a4-trial-path > span:last-child { color: var(--muted); }
+.try-forge .try-top { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.try-forge .try-top a { text-underline-offset: .2em; }
+.try-forge .try-progress { margin-top: 18px; }
+.try-forge .try-actions button { white-space: normal; }
+.try-forge .try-fields button[aria-pressed=true] { color: var(--ink); box-shadow: inset 0 0 0 1px var(--accent); }
+.try-forge .try-fields button[aria-pressed=true] svg { color: var(--accent); }
+.try-forge #trialJob { min-height: 8.7em; }
+.try-forge #trialConnectionFields > p { margin-top: 10px; }
+.try-forge #trialBoundary {
+  padding: 15px 17px;
+  background: var(--bg);
+  border-radius: var(--radius);
+  margin: 18px 0;
+  font-size: .94rem;
+}
+#trialBoundary strong { display: flex; align-items: center; gap: 8px; }
+#trialBoundary svg { color: var(--accent); }
+#trialBoundary p { margin: 5px 0 0; }
+#trialBoundary p:last-child { color: var(--muted); }
+#trialResult .try-actions:has([data-trial=tune]) { justify-content: flex-start; margin: 14px 0; }
+#trialResult .try-actions span { color: var(--muted); font-size: .9rem; }
+@media (min-width: 760px) {
+  .try-forge { padding: clamp(20px, 2.15vw, 32px); }
+  .try-forge h2 { font-size: clamp(1.5rem, 2.3vw, 2rem); }
+  .try-forge .try-progress { gap: 6px; }
+  .try-forge .try-progress li {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0 10px;
+    border-bottom: 3px solid var(--line);
+    color: var(--muted);
+  }
+  .try-forge .try-progress li::before { content: none; }
+  .try-forge .try-progress li:is(.past, [aria-current]) { border-bottom-color: var(--accent); }
+  .try-forge .try-progress li[aria-current] { color: var(--ink); }
+  .try-forge .try-progress span { width: 24px; height: 24px; margin: 0; font-size: .82rem; }
+}
+@media (min-width: 1061px) {
+  .try-forge .try-columns { gap: 30px; }
+  .try-forge .try-note { padding: 22px; }
+  .a4-form .a4-station-grid { grid-template-columns: repeat(4, minmax(0,1fr)); max-width: none; }
+  .a4-form .a4-station-grid .picture-card { gap: 6px; padding: 13px; }
+}
+
+.a4-change {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-top: 16px;
+  padding: 16px;
+  min-width: 0;
+}
+.a4-change h4 { margin: 0 0 6px; font-size: 1rem; }
+.a4-change code { white-space: normal; }
+#a4ToolPanel .a4-change label { margin: 12px 0 5px; font-weight: 600; }
+#a4ChangeReason, #a4ChangeTarget { display: block; margin: 0; width: 100%; min-width: 0; max-width: 54ch; }
+#a4ChangeTarget { text-overflow: ellipsis; }
+#a4ChangeReason { resize: vertical; }
+#a4ChangeError { color: var(--danger); }
+.a4-change-reason { white-space: pre-wrap; padding: 12px; background: var(--surface-2); border-radius: 8px; }

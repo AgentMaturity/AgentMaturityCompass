@@ -4,6 +4,12 @@ import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { captureOrgFiles, assertOrgPairsCurrent, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 
 export interface AuditPublicationOptions {
+  /** Studio writes a new, private file in the matching workspace export directory. */
+  studioExport?: boolean;
+  terminal?:boolean;
+  /** The approved full-report flow spends its grant here after private staging.
+   * Selected requests always require the one-use request capability instead. */
+  reserveExternalShare?: (assertPrepared: () => void) => Promise<void>;
   beforePublish?: () => void; assertInputsCurrent?: () => void;
   /** Additional negative gate for facts replaced by this operation's own checked output. */
   assertPreparationInputsCurrent?: () => void;

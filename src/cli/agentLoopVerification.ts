@@ -22,7 +22,7 @@ export async function runAgentLoopVerification(sessionId: string, opts: TrustFla
   // An erasure headline already says the run is incomplete; otherwise the unavailable check withdraws the verified headline.
   const erasure = Boolean(report.erasedReferences?.length || report.restoredAfterErasure?.length);
   const rendered = strict.status ? { ...report, ok: false, prefixVerified: false, ...(erasure ? {} : { status: undefined }) } : report;
-  const sealNote = [...sealVerificationNotes({ ...seals, headAnchor: report.headAnchor }),
+  const sealNote = [...sealVerificationNotes({ ...seals, headAnchor: report.headAnchor, checkpointNotes: report.checkpointNotes }),
     ...(strict.status === SEAL_CHECK_UNAVAILABLE ? ["Seal check unavailable."] : strict.status === HEAD_ANCHOR_UNAVAILABLE ? ["Head anchor unavailable."] : []),
     ...(!report.integrityOk && vaultExists(process.cwd()) && !vaultStatus(process.cwd()).unlocked
       ? ["The vault is locked, so encrypted payloads could not be checked: run `amc vault unlock` (or set AMC_VAULT_PASSPHRASE_FILE) and verify again."] : [])];

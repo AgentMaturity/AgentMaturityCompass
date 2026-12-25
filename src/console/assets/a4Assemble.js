@@ -8,6 +8,7 @@ import { apiNativeRequest } from "./api.js";
 import { effectDecideButtons, engineDecision, rememberDecided } from "./a4Approvals.js";
 import { registerStageAction, registerStageCard } from "./a4Cards.js";
 import * as view from "./a4View.js";
+import { buildAccess } from "./a4Choices.js";
 import { itemWithRecord, record, say, short } from "./a4Plain.js";
 import { validateNativeTaskPoll } from "./nativeTasks.js";
 
@@ -90,7 +91,8 @@ function renderPlan(ctx) {
   const node = list(spec.graph?.nodes).find((entry) => entry.nodeId === "agent");
   const workflow = list(spec.plan).find((task) => task?.executor === "workflow");
   const steps = list(spec.plan).map((task) => `${task.title}${task.executor === "human" ? " (you do this; AMC never runs it)" : ""}${task.supported ? "" : " (not supported yet)"}`);
-  return `<p>What AMC will do when you press Build:</p>${bullets(steps, "Nothing.")}
+  const access = buildAccess(spec.session, ctx.toolScope);
+  return `<p>What AMC will do when you press Build:</p>${bullets(steps, "Nothing.")}${access}
     ${list(spec.unsupported).length ? `<p>${list(spec.unsupported).length} part(s) are not supported yet; the record lists them.</p>` : ""}
     ${["plan_proposed", "baseline_manifest", "toolset_ready", "signed_configs_trusted"].map((id) => status(ctx, id)).join("")}
     ${record(`<p class="muted">${esc(spec.claimBoundary ?? "")}</p>
@@ -98,6 +100,7 @@ function renderPlan(ctx) {
     <p class="muted">A human task is a command for you to run; AMC never runs it.</p>${workflow ? renderWorkflow(workflow) : ""}
     <h4>Unsupported items (listed with their key, never hidden)</h4>
     ${table(["Item", "What", "Key"], list(spec.unsupported).map((entry) => [`<code>${esc(entry.id)}</code>`, esc(entry.what), `<code>${esc(entry.key)}</code>`]), "None.")}
+    ${spec.session?.toolsDigest ? `<p>Reviewed tool policy <code>${esc(spec.session.toolsDigest)}</code></p>` : ""}
     <p><strong>Agent permissions in the typed graph:</strong> ${codes(node?.permissions)}</p>
     ${spec.session ? `<p><strong>Build session:</strong> <code>${esc(spec.session.provider)}</code>${spec.session.model ? ` <code>${esc(spec.session.model)}</code>` : ""}
       tools <code>${esc(spec.session.tools)}</code>, at most ${esc(spec.session.maxSteps)} steps per turn</p>` : ""}
@@ -208,8 +211,9 @@ function renderReview(ctx) {
     is an integrity self-check under this workspace's keys (the Integrity panel), never a claim about the agent.</p>
     ${review?.wording ? `<p><strong>${esc(review.wording)}</strong></p>` : ""}
     ${table(["Session", "Provider", "Validation", "Action evidence", "Integrity", "Effective policy (downgrades)"], sessions, "Not reviewed yet.")}
-    ${phases.length ? `<h4>Execution phases</h4><p class="muted">${esc(view.TRUTH.admission)}. The prompt each session ran is not compared with the approved plan
-      (<code>${esc(list(review?.sessions)[0]?.promptBinding)}</code>).</p>${table(["Session", "Phase", "Status", "Detail", "Source"], phases, "")}` : ""}
+    ${phases.length ? `<h4>Execution phases</h4><p class="muted">${esc(view.TRUTH.admission)}. ${list(review?.sessions).every(session => session.promptBinding === "signed_first_submission_matched")
+      ? "The signed first submission, including its prompt, matched each approved build request. Later turns are separate."
+      : "This review did not verify every first submission against the approved build requests."}</p>${table(["Session", "Phase", "Status", "Detail", "Source"], phases, "")}` : ""}
     ${isObject(review?.external) ? `<p class="muted">External path recorded at this revision: ${esc(review.external.scaffold)} scaffold(s),
       ${esc(review.external.connect)} connect(s), ${esc(review.external.import)} import(s) (self-reported).</p>` : ""}
     ${review ? `<p class="muted">Enforce: <code>${esc(review.enforce?.state)}</code> decision <code>${esc(review.enforce?.decision)}</code>,
@@ -261,6 +265,29 @@ function renderOutcomeUnknown(ctx) {
     ${rows.length ? `<label>Decision reason <textarea name="engine-reason" rows="2" maxlength="1000"></textarea></label><ul class="a4-rows">${rows.join("")}</ul>` : ""}`;
 }
 
+const RUN_BUSY = new Set(["starting", "running", "cancel-requested", "releasing", "verifying"]);
+/** Closes the AI run of Build and lets AMC check its record. Studio takes a press only for the state that was read just before. */
+async function closeRun({ task: taskId, agent }, me) {
+  const at = `/api/v1/native-tasks/${encodeURIComponent(taskId)}`, who = `?agentId=${encodeURIComponent(agent)}`;
+  const read = async () => (await apiNativeRequest(at + who)).task;
+  const settled = async (last) => {
+    let task = last;
+    for (let tries = 0; RUN_BUSY.has(task.state) && tries < 150; tries += 1) {
+      await new Promise((done) => setTimeout(done, 200));
+      task = await read();
+    }
+    return task;
+  };
+  const press = async (name, { revision }) => {
+    await apiNativeRequest(`${at}/${name}${who}`, { method: "POST", body: { expectedRevision: revision }, nativeCsrfToken: me?.nativeCsrfToken });
+    return settled(await read());
+  };
+  let task = await settled(await read());
+  if (task.canResume) task = await press("resume", task); // a run that AMC let go is closed only while it stands open
+  if (task.state !== "closed") task = await press("verify", task);
+  if (task.state !== "closed") throw new Error("AMC could not close this run. Read what it wrote, and close it there.");
+}
+
 /** The completion effect a4.assemble.apply: the owner opens it once the completion gate has its quorum; approvers decide it here. */
 function renderEffect(ctx) {
   const item = itemOf(ctx, "effect_gate");
@@ -306,6 +333,8 @@ export function register() {
   registerStageAction("assemble", "decide-engine", ({ button, value, projectId, me }) => ({ label: button.dataset.verb === "deny" ? "Deny" : "Approve",
     ...engineDecision(projectId, button.dataset.approval, button.dataset.verb, reasonOf(value), button.dataset.digest),
     got: () => rememberDecided(button.dataset.approval, me?.username) }));
+  registerStageAction("assemble", "close-run", ({ button, me }) => ({ local: true, reload: true, pending: closeRun(button.dataset, me),
+    says: "AMC closes the run and checks its record…" }));
   registerStageAction("assemble", "open-effect", ({ button, headBinding, projectPath }) => {
     if (!button.dataset.gate) throw new Error("No approved completion gate is shown. Refresh first. Nothing was sent.");
     return { label: "Ask for the second approval that applies the build", path: projectPath("/stages/assemble/effects/a4.assemble.apply/open"), body: { gateId: button.dataset.gate, ...headBinding() } };

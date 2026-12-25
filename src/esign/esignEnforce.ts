@@ -1,6 +1,6 @@
 import { activeUserRecord } from "../auth/authApi.js";
 import type { UserRole } from "../auth/roles.js";
-import type { ApprovalDecisionKind, ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
+import { needsPlanReview, type ApprovalDecisionKind, type ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
 import { managedEsignRefusal, managedEsignSelectors } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { closedMeaningLabel } from "./esignRecord.js";
@@ -10,7 +10,7 @@ import { CLOSED_MEANINGS, esignRequirementSchema, type EsignAttachment, type Esi
   type EsignSelector } from "./esignSchemas.js";
 
 /** Refusals of the esign rules carry this code; Studio maps it to HTTP 409. */
-class EsignRequiredError extends Error {
+export class EsignRequiredError extends Error {
   readonly code = "ESIGN_REQUIRED";
   constructor(message: string) {
     super(`ESIGN_REQUIRED: ${message}`);
@@ -90,6 +90,24 @@ export function esignRequirementFor(workspace: string, input: { toolName: string
 const SIGN_COMMAND = "Sign it from your own terminal: amc approvals approve <id> --agent <agent> --mode <mode> --reason <text> --username <you> "
   + "--roles <roles> --session-token-file <file> --expect-request-digest <sha256> --sign <meaning>. Signing is never offered inside native chat.";
 
+export function assertSigningAvailable(workspace: string): void {
+  const policy = readEsignPolicy(workspace);
+  if (policy.state === "invalid") throw new EsignRequiredError(`no decision was recorded: ${policy.missing}`);
+  const floorRefusal = managedEsignRefusal(loadManagedState());
+  if (floorRefusal !== null) throw new EsignRequiredError(`no decision was recorded: ${floorRefusal}`);
+}
+
+/** Preflight before any success audit. The engine repeats this check at the decision write. */
+export function assertSignatureRequirement(workspace: string, request: ApprovalRequestRecord,
+  decision: ApprovalDecisionKind, hasSignature: boolean): void {
+  if (decision === "DENY") return;
+  assertSigningAvailable(workspace);
+  if (!hasSignature && esignRequiredFor(request, decision)) {
+    const next = needsPlanReview(request) ? "Open the plan in Studio and choose Sign decision." : SIGN_COMMAND;
+    throw new EsignRequiredError(`this request needs an electronic signature for ${decision}. No decision was recorded. ${next}`);
+  }
+}
+
 /**
  * The decision-write check, one spread in `recordApprovalDecision`: returns `{}` or `{ esign }` and throws before anything
  * is written when an approval the request requires to be signed has no satisfying signature (terminal and Studio
@@ -99,18 +117,8 @@ export function esignDecisionFields(workspace: string, request: ApprovalRequestR
   userId: string; username: string; roles: UserRole[]; decision: ApprovalDecisionKind; reason: string; expectedRequestDigestSha256?: string;
   authentication: "authenticated" | "self-asserted" | "terminal"; esign?: EsignAttachment;
 }): { esign?: EsignAttachment } {
-  if (decision.decision !== "DENY") {
-    const policy = readEsignPolicy(workspace);
-    if (policy.state === "invalid") throw new EsignRequiredError(`no decision was recorded: ${policy.missing}`);
-    const floorRefusal = managedEsignRefusal(loadManagedState());
-    if (floorRefusal !== null) throw new EsignRequiredError(`no decision was recorded: ${floorRefusal}`);
-  }
-  if (decision.esign === undefined) {
-    if (decision.decision !== "DENY" && esignRequiredFor(request, decision.decision)) {
-      throw new EsignRequiredError(`this request needs an electronic signature for ${decision.decision}. No decision was recorded. ${SIGN_COMMAND}`);
-    }
-    return {};
-  }
+  assertSignatureRequirement(workspace, request, decision.decision, decision.esign !== undefined);
+  if (decision.esign === undefined) return {};
   // The password was checked before a TSA call and a ledger write: a signer revoked, renamed or stripped of a role in
   // that gap leaves an orphan signature row and no decision.
   const signer = activeUserRecord(workspace, decision.userId);

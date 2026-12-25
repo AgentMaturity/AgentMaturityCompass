@@ -11,7 +11,7 @@ import { LifecycleRefusal } from "../../src/lifecycle/reassessment.js";
 import { retireAgent } from "../../src/lifecycle/retirement.js";
 import { AdapterRegistry } from "../../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../../src/llm/adapter/llmRuntime.js";
-import { ensureAgentToken, findAgentByToken } from "../../src/studio/studioState.js";
+import { issueAgentToken, findAgentByToken } from "../../src/studio/studioState.js";
 import { workspaceIdFromDirectory } from "../../src/workspaces/workspaceId.js";
 import { cleanupGovernanceFixtures, governanceFixture } from "../governor/governanceFixture.js";
 import { FixedCredentials, LOOP_MODEL, LOOP_PROVIDER, scriptedAdapter, silentTransport, textStep } from "../helpers/agentLoopHarness.js";
@@ -46,7 +46,7 @@ describe("retirement (P2-23)", () => {
     await activate(f.workspace, actor);
     const token = lease(f.workspace);
     expect(verify(f.workspace, token).ok).toBe(true);
-    const staticToken = ensureAgentToken(f.workspace, AGENT).token;
+    const staticToken = issueAgentToken(f.workspace, AGENT).token;
     expect(findAgentByToken(f.workspace, staticToken)?.agentId).toBe(AGENT);
     const pending = createApprovalForIntent({ workspace: f.workspace, agentId: AGENT, intentId: "fixture-pending", toolName: REFUND_TOOL,
       actionClass: "FINANCIAL", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "high", intentPayload: { fixture: true } }).request;

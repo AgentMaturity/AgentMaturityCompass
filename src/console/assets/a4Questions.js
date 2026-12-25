@@ -22,7 +22,7 @@ export const QUESTION_LABELS = {
   // Assemble: build it
   capabilities: ["What must the agent be able to do?", "Read supplier invoice PDFs"],
   autonomy: ["May it act, or only advise?", "advise"],
-  tools: ["Which of your workspace tools may it use?", "Leave empty for all signed tools"],
+  tools: ["Which tools may it ask to use?", "Give advice only uses no tools"],
   connectors: ["Which connectors does it need?", "Leave empty for none"],
   providers: ["Which AI model builds it?", "stub (works offline, no key)"],
   existingSystems: ["Which systems will it touch?", "Ledger; Supplier email inbox"],

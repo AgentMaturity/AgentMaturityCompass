@@ -17,7 +17,7 @@
  */
 import type { AdapterEnvelopeInput, LlmAdapter } from "../adapter/adapterTypes.js";
 import { OPENAI_COMPATIBLE_CAPABILITIES } from "../adapter/providerCapabilities.js";
-import { isLoopbackHttp } from "../modelEnumeration.js";
+import { isLoopbackHttp } from "../loopbackHttp.js";
 import { openaiAdapter } from "./openaiAdapter.js";
 
 const OPENAI_COMPATIBLE_ADAPTER_ID = "openai-compatible-chat";
@@ -36,7 +36,7 @@ export interface OpenaiCompatibleRoute {
 /** The shared Chat decoder and envelope under a distinct, honestly-named adapter identity. */
 function chatDialectAdapter(id: string, envelope: LlmAdapter["envelope"] = openaiAdapter.envelope): LlmAdapter {
   const adapter: LlmAdapter = {
-    id, version: 1, capabilities: OPENAI_COMPATIBLE_CAPABILITIES,
+    id, version: 2, capabilities: OPENAI_COMPATIBLE_CAPABILITIES,
     encoderId: openaiAdapter.encoderId, encoderVersion: openaiAdapter.encoderVersion,
     assertParams: (params) => openaiAdapter.assertParams?.(params),
     envelope,
@@ -61,7 +61,7 @@ const compat = (providerId: string, displayName: string, defaultBaseUrl: string 
 export const OPENAI_COMPATIBLE_ROUTES: readonly OpenaiCompatibleRoute[] = Object.freeze([
   compat("groq", "Groq", "https://api.groq.com/openai", "GROQ_API_KEY"),
   compat("mistral", "Mistral", "https://api.mistral.ai", "MISTRAL_API_KEY"),
-  compat("xai", "xAI", "https://api.x.ai", "XAI_API_KEY"),
+  compat("xai", "xAI", "https://api.grok.com", "XAI_API_KEY"),
   compat("openrouter", "OpenRouter", "https://openrouter.ai/api", "OPENROUTER_API_KEY"),
   compat("together", "Together", "https://api.together.ai", "TOGETHER_API_KEY"),
   compat("fireworks", "Fireworks", "https://api.fireworks.ai/inference", "FIREWORKS_API_KEY"),

@@ -107,6 +107,8 @@ An event between two timestamped checkpoints therefore gets `basis: "attested-wi
 
 Ledger appends never wait on a TSA. The Studio scheduler writes a checkpoint every `everyEvents` events or `everyMinutes` minutes (whichever comes first, and only when new events exist) and retries checkpoints still waiting for a token; a checkpoint without a token stays pending. With `time.required: true`, writing a checkpoint fails when no TSA grants a verified token.
 
+The verify commands compare the ledger with these checkpoints. They fail with exit code 1 when the ledger no longer holds the head of the newest checkpoint, when it holds another number of events up to that head, when it records a `time/checkpoint` event whose checkpoint file is gone, or when the checkpoint files do not verify. No further checkpoint is signed over such a ledger: the scheduler reports the refusal once and goes on writing evidence rows. `amc verify --repair --apply` with the archive action moves the checkpoints and the public log anchors into quarantine together with the ledger they describe, and the next checkpoint is sequence 1. A checkpoint is signed with the workspace's own key and kept in the workspace, so it is not an outside record: [What verify can show, and what it cannot](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/security/verify-limits.md).
+
 ## Certificates
 
 When TSAs are configured, `amc certify` timestamps the SHA-256 of `cert.json`, embeds the token as `timestamps/<sha256>.tsr` and lists it under `timestamps` in `metadata/exportInfo.json`. With `time.required: true`, issuance fails without a verified token; otherwise the certificate is issued without one and the command prints why.

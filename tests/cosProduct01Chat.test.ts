@@ -1,8 +1,10 @@
-import type { ChildProcess, SpawnOptions } from "node:child_process";
-import type { EventEmitter } from "node:events";
+import { SessionService } from "../src/session/sessionService.js";
+import { seam } from "./helpers/chatProcess.js";
+import type { ChildProcess } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseNativeChatResult, type NativeChatChildSummary } from "../src/setup/nativeChatResult.js";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../src/setup/nativeInteractiveSession.js";
+import * as terminalChoices from "../src/setup/terminalChoices.js";
 import * as usage from "../src/agent/nativeRunUsage.js";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,80 +25,6 @@ vi.mock("../src/setup/nativeInteractiveCommandAudit.js", () => ({
   runNativeInteractiveCommand: async (_input: unknown, run: () => Promise<unknown>) => run()
 }));
 
-const seam = vi.hoisted(() => ({
-  answers: [] as string[], commands: [] as string[][], results: [] as { body: unknown; code: number }[], stdins: [] as string[],
-  signals: [] as unknown[], cancelWhileApproving: false, abortedAtKill: false,
-  questionSignal: undefined as AbortSignal | undefined,
-  cancelApproval: vi.fn(), closeApproval: vi.fn(), preview: "", selectionChecks: 0, changedSelectionAt: 0,
-  withdrawCalls: [] as string[], withdrawStatus: "withdrawn",
-  presetOptions: {} as Record<string, unknown>, reviewers: 0,
-  terminal: undefined as EventEmitter | undefined, duringTurn: undefined as ((child: EventEmitter) => void) | undefined,
-  steerFrames: [] as Record<string, unknown>[], steerResult: undefined as Record<string, unknown> | undefined,
-  ipc: [] as boolean[]
-}));
-
-vi.mock("node:readline", async importOriginal => {
-  const actual = await importOriginal<typeof import("node:readline")>();
-  const { EventEmitter } = await import("node:events");
-  return { ...actual, createInterface: () => {
-    const terminal = new EventEmitter();
-    seam.terminal = terminal;
-    let closed = false;
-    return Object.assign(terminal, {
-      question: (prompt: string, options: { signal: AbortSignal }, answer: (line: string) => void) => {
-        if (prompt.startsWith("Approval:")) {
-          seam.questionSignal = options.signal;
-          queueMicrotask(() => { terminal.emit("SIGINT"); terminal.emit("SIGINT"); answer("approve"); });
-        } else queueMicrotask(() => answer(seam.answers.shift() ?? "/exit"));
-      },
-      close: () => { if (!closed) { closed = true; terminal.emit("close"); } }
-    });
-  } };
-});
-vi.mock("node:child_process", async importOriginal => {
-  const actual = await importOriginal<typeof import("node:child_process")>();
-  const { EventEmitter } = await import("node:events");
-  const { PassThrough } = await import("node:stream");
-  return { ...actual, spawn: (_executable: string, argv: string[], options: SpawnOptions) => {
-    seam.commands.push([...argv]);
-    const connected = Array.isArray(options.stdio) && options.stdio.includes("ipc");
-    seam.ipc.push(connected);
-    const result = seam.results.shift() ?? { code: 1, body: {} };
-    let closed = false;
-    const stdin = new PassThrough();
-    const stdins = seam.stdins;
-    let written = "";
-    stdin.on("data", (chunk: Buffer) => { written += chunk.toString("utf8"); });
-    stdin.on("end", () => { stdins.push(written); });
-    const child = Object.assign(new EventEmitter(), {
-      stdin, stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null as number | null, signalCode: null, connected,
-      send: (frame: Record<string, unknown>, callback?: (error: Error | null) => void) => {
-        seam.steerFrames.push(frame);
-        callback?.(null);
-        if (seam.steerResult !== undefined) child.emit("message", {
-          type: "amc/native-chat-steer-result", v: 1, clientRequestId: frame.clientRequestId, result: seam.steerResult
-        });
-        return true;
-      },
-      kill: (signal: unknown) => {
-        seam.signals.push(signal); seam.abortedAtKill = seam.questionSignal?.aborted === true;
-        queueMicrotask(finish); return true;
-      }
-    });
-    function finish() {
-      if (closed) return;
-      closed = true;
-      child.stdout.end(JSON.stringify(result.body)); child.stderr.end(); child.exitCode = result.code; child.connected = false;
-      queueMicrotask(() => child.emit("close", result.code));
-    }
-    queueMicrotask(() => {
-      if (seam.preview) child.stderr.write(seam.preview);
-      seam.duringTurn?.(child);
-      if (!seam.cancelWhileApproving) finish();
-    });
-    return child;
-  } };
-});
 vi.mock("../src/setup/nativeInteractiveApprovals.js", () => ({ createNativeInteractiveApprovals: (options: {
   child: ChildProcess; question: (prompt: string, signal?: AbortSignal) => Promise<string | null>
 }) => {
@@ -130,7 +58,8 @@ vi.mock("../src/setup/nativeInteractiveNavigation.js", () => {
   const row = { sessionId: "known-session", source: "native", state: "released", canResume: true, agentId: "reviewer",
     parentSessionId: null, headEventId: "head", headEventHash: "a".repeat(64), updatedAt: 1, turns: 1 };
   return {
-    listNativeInteractiveSessions: () => [row], renderNativeInteractiveSession: () => "Session known-session · released",
+    namedChats: () => [{ chat: row, name: "March invoice", ai: null }], renderChatRow: () => "March invoice · today", renderNativeInteractiveSession: () => "Session known-session · released",
+    lastWords: () => ["You asked: How much is it?", "It is 12."],
     assertNativeInteractiveSelection: () => {
       seam.selectionChecks++;
       if (seam.changedSelectionAt === seam.selectionChecks) throw new Error("Session changed since selection. Use /resume again; no task was sent.");
@@ -149,7 +78,10 @@ vi.mock("../src/setup/nativeInteractiveWithdraw.js", () => ({
   }
 }));
 vi.mock("../src/skills/skillTurn.js", () => ({ workspaceSkillRoots: () => [], prepareSkillTurn: () => ({ ok: false, reason: "No synthetic skill" }) }));
-vi.mock("../src/skills/skillCatalog.js", () => ({ buildSkillCatalog: () => ({ skills: [], problems: [] }) }));
+vi.mock("../src/skills/skillTiers.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/skills/skillTiers.js")>(),
+  governedSkillCatalog: () => ({ skills: [], held: [], problems: [] })
+}));
 
 const summary = (extra: Partial<NativeChatChildSummary> = {}): NativeChatChildSummary => ({
   sessionId: "known-session", driverStatus: "idle", assistantText: ["Earlier reply"],
@@ -257,13 +189,12 @@ describe("P01 connected native chat behavior", () => {
   });
 
   it("rechecks selected history before task dispatch and refuses a newly stale session", async () => {
-    seam.answers = ["/resume", "1", "resume", "explicit task", "/exit"];
-    seam.changedSelectionAt = 3;
-    seam.results = [{ code: 0, body: { inspected: true } }];
+    seam.answers = ["/resume", "1", "explicit task", "/exit"];
+    seam.changedSelectionAt = 2;
     await run();
-    expect(seam.selectionChecks).toBe(3);
-    expect(seam.commands).toHaveLength(1);
-    expect(seam.commands[0]).toEqual(expect.arrayContaining(["session", "show", "--", "known-session"]));
+    expect(seam.selectionChecks).toBe(2);
+    expect(seam.commands).toEqual([]);
+    expect(logs).toEqual(expect.arrayContaining(["You asked: How much is it?", "It is 12."]));
     expect(errors.join("\n")).toContain("Session changed since selection");
     expect(logs.join("\n")).not.toContain("Running stub/");
   });
@@ -271,7 +202,7 @@ describe("P01 connected native chat behavior", () => {
   it("keeps plain terminal help honest about unsupported completion and history keys", async () => {
     vi.stubEnv("TERM", "dumb"); seam.answers = ["/exit"];
     await run();
-    expect(logs.join("\n")).toContain("/help lists commands");
+    expect(logs.join("\n")).toContain("Ask here. / shows everything, /score and /a4 look at AMC, /exit leaves.");
     expect(logs.join("\n")).not.toContain("Tab completes");
     expect(logs.join("\n")).not.toContain("Up/Down");
   });
@@ -280,12 +211,12 @@ describe("P01 connected native chat behavior", () => {
     seam.answers = ["/help", "/exit"];
     await run();
     expect(seam.commands).toEqual([]);
-    expect(logs.join("\n")).toContain("/resume — Inspect and select");
+    expect(logs.join("\n")).toMatch(/\/resume \[words\] +Go on with an earlier chat/);
     expect(logs.join("\n")).toContain("Tab completes");
     expect(fail).not.toHaveBeenCalled();
   });
 
-  it.each([" /exit", "/EXIT", "/help extra"])("refuses noncanonical slash input before dispatch: %s", async input => {
+  it.each([" /exit", "/EXIT", "/exot"])("refuses a command that is not written as it is called, before dispatch: %s", async input => {
     seam.answers = [input, "/exit"];
     await run();
     expect(seam.commands).toEqual([]);
@@ -305,7 +236,8 @@ describe("P01 connected native chat behavior", () => {
     for (const [extra, refusal] of [
       [{ provider: "stub", thinking: "enabled" }, "not admitted for provider \"stub\""],
       [{ provider: "stub", cacheRetention: "long" }, "--cache-retention is not admitted for provider stub"],
-      [{ provider: "openai", model: "synthetic-model", reasoningEffort: "high" }, "OpenAI reasoning output is not decoded yet"],
+      [{ provider: "openai", model: "synthetic-model", reasoningEffort: "max" }, "--reasoning-effort for openai must be one of"],
+      [{ provider: "openai", model: "synthetic-model", reasoningEffort: "invalid" }, "--reasoning-effort for openai must be one of"],
       [{ provider: "stub", retryMaxDelay: "100" }, "--retry-max-delay must be an integer"]
     ] as const) {
       seam.commands = []; errors = []; seam.answers = ["task", "/exit"];
@@ -313,8 +245,9 @@ describe("P01 connected native chat behavior", () => {
       expect(seam.commands).toEqual([]);
       expect(errors.join("\n")).toContain(refusal);
     }
-    // HP-53 removed "Anthropic thinking cannot continue a chat" on purpose: signed thinking is replayed within a turn and
-    // earlier turns' thinking is omitted, so a chat turn with Anthropic thinking is dispatched with the flags forwarded.
+    seam.commands = []; errors = []; seam.answers = ["task", "/exit"]; seam.results = [{ code: 0, body: summary() }];
+    await run({ provider: "openai", model: "synthetic-model", reasoningEffort: "high" });
+    expect(option(seam.commands[0]!, "--reasoning-effort")).toBe("high");
     seam.commands = []; errors = []; seam.answers = ["task", "/exit"]; seam.results = [{ code: 0, body: summary() }];
     await run({ provider: "anthropic", model: "synthetic-model", thinking: "enabled", thinkingBudget: "2048", maxTokens: "4096" });
     const anthropicTurn = seam.commands.find(argv => argv.includes("run"))!;
@@ -375,9 +308,52 @@ describe("P01 connected native chat behavior", () => {
     terminalSteering("/steer  focus on @notes.txt", { status: "consumed", turn: 1, requestEventId: "request-1" });
     await run({ tools: "none" });
     expect(seam.ipc).toEqual([true]);
-    expect(seam.steerFrames).toEqual([{ type: "amc/native-chat-steer", v: 1, clientRequestId: expect.any(String), text: " focus on @notes.txt" }]);
+    expect(seam.steerFrames).toEqual([{ type: "amc/native-chat-steer", v: 1, clientRequestId: expect.any(String), text: "focus on @notes.txt" }]);
     expect(seam.commands[0]).not.toContain("focus on @notes.txt");
-    expect(logs.join("\n")).toContain("Steering reached a model request in turn 1.");
+    expect(logs.join("\n")).toContain("The AI got this: focus on @notes.txt");
+  });
+
+  it("lets a plain line with a file of the folder wait, because the running program takes only words", async () => {
+    const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-chat-between-")));
+    writeFileSync(join(workspace, "notes.txt"), "of mine\n");
+    terminalSteering("focus on @notes.txt", { status: "consumed", turn: 1, requestEventId: "request-1" });
+    seam.results = [{ code: 0, body: summary() }, { code: 0, body: summary() }];
+    const send = seam.duringTurn!;
+    seam.duringTurn = child => { seam.duringTurn = undefined; send(child); };
+    try { await run({ workspace, tools: "none" }); } finally { rmSync(workspace, { recursive: true, force: true }); }
+    expect(seam.steerFrames).toEqual([]);
+    await vi.waitFor(() => expect(seam.stdins).toHaveLength(2));
+    expect(seam.stdins[1]).toContain("focus on @notes.txt\n\nAttached file notes.txt:\n```\nof mine\n```");
+    expect(logs.join("\n")).toContain("A file or a picture goes along with a question of its own. It waits until the answer is there.");
+  });
+
+  it("gives a plain line to the running program, and sends it as a question when the program does not take it", async () => {
+    terminalSteering("focus on the notes", { status: "consumed", turn: 1, requestEventId: "request-1" });
+    await run({ tools: "none" });
+    expect(seam.steerFrames).toEqual([expect.objectContaining({ text: "focus on the notes" })]);
+    expect(seam.commands).toHaveLength(1);
+    terminalSteering("focus on the notes", { status: "not-consumed", turn: 1, reason: "The turn ended first." });
+    seam.commands = []; seam.stdins = []; seam.results.push({ code: 0, body: summary() });
+    const send = seam.duringTurn!;
+    seam.duringTurn = child => { seam.duringTurn = undefined; send(child); };
+    await run({ tools: "none" });
+    await vi.waitFor(() => expect(seam.stdins).toEqual(["task", "focus on the notes"]));
+    expect(logs.join("\n")).toContain("It waits until the answer is there.");
+  });
+
+  it("shows /queue and keeps another command and a wrong one from the running program", async () => {
+    terminalSteering("/plan");
+    const send = seam.duringTurn!;
+    seam.duringTurn = child => { send(child); for (const line of ["/queue", "/cost", " /help"]) seam.terminal!.emit("line", line); };
+    await run({ tools: "none" });
+    expect(seam.steerFrames).toEqual([]);
+    const said = logs.join("\n");
+    expect(said).toContain("/plan cannot run while the AI works. It waits until the answer is there.");
+    expect(said).toContain("1. /plan");
+    expect(said).toContain("No answer came since you opened this chat");
+    expect(errors).toContain("Write the / of a command as the first character. /help shows the commands.");
+    expect(said).toContain("you> /plan"); // it ran afterwards
+    expect(errors.join("\n")).toContain("Plan mode narrows the workspace tools");
   });
 
   it("does not submit a steering message from an agent-marked terminal", async () => {
@@ -386,7 +362,8 @@ describe("P01 connected native chat behavior", () => {
     seam.duringTurn = child => { vi.stubEnv("AMC_EVALUATED_AGENT", "1"); send(child); };
     await run();
     expect(seam.steerFrames).toEqual([]);
-    expect(errors.join("\n")).toContain("Steering is available only to the terminal operator.");
+    expect(errors.join("\n")).not.toContain("The AI got this");
+    expect(logs.join("\n")).toContain("Only the person at this terminal can say something while the AI works. It waits");
   });
 
   it("refuses steering if the workspace enters agent mode during a turn", async () => {
@@ -397,26 +374,28 @@ describe("P01 connected native chat behavior", () => {
       seam.duringTurn = child => { setMode(workspace, "agent"); send(child); };
       await run({ workspace, tools: "none" });
       expect(seam.steerFrames).toEqual([]);
-      expect(errors.join("\n")).toContain("Steering is available only to the terminal operator.");
+      expect(errors.join("\n")).not.toContain("The AI got this");
+    expect(logs.join("\n")).toContain("Only the person at this terminal can say something while the AI works. It waits");
     } finally { rmSync(workspace, { recursive: true, force: true }); }
   });
 
-  it.each([
-    ["not-consumed", "Steering was not consumed"],
-    ["refused", "Steering was refused"]
-  ])("displays the child's %s status and escapes its reason", async (status, label) => {
-    terminalSteering("/steer follow the notes", { status, turn: 1, reason: "reason\u001b[2J" });
+  it.each(["not-consumed", "refused"])("keeps a message that the engine answered with %s, says so in words of its own, and shows nothing of the reason", async status => {
+    terminalSteering("/steer follow the notes", { status, turn: 1, reason: "Enter steering text within 16 KiB.\u001b[2J" });
+    seam.results.push({ code: 0, body: summary() });
+    const send = seam.duringTurn!;
+    seam.duringTurn = child => { seam.duringTurn = undefined; send(child); };
     await run();
-    expect(errors.join("\n")).toContain(`${label}. reason\\u001b[2J`);
-    expect(errors.join("\n")).not.toContain("\u001b");
-    expect(seam.commands).toHaveLength(1);
+    expect(logs.join("\n")).toContain("This is too long to say in between. It waits until the answer is there.");
+    expect([...logs, ...errors].join("\n")).not.toContain("KiB");
+    expect(seam.commands).toHaveLength(2);
   });
 
   it("reports unconfirmed delivery when the child closes without a steering result", async () => {
     terminalSteering("/steer pending");
     await run();
     expect(seam.steerFrames).toHaveLength(1);
-    expect(errors.join("\n")).toContain("Steering outcome unavailable.");
+    expect(errors.join("\n")).toContain("AMC cannot tell whether the AI got this: \"pending\". /inspect shows what is recorded.");
+    expect(seam.commands).toHaveLength(1);
   });
 
   it("does not send before the active child is ready", async () => {
@@ -424,7 +403,8 @@ describe("P01 connected native chat behavior", () => {
     seam.duringTurn = () => { seam.terminal!.emit("line", "/steer too early"); };
     await run();
     expect(seam.steerFrames).toEqual([]);
-    expect(errors.join("\n")).toContain("The task is still starting.");
+    expect(logs.join("\n")).toContain("It waits until the answer is there.");
+    expect(seam.commands).toHaveLength(2);
   });
 
   it("cancels a turn with outstanding steering and displays the matching unused result", async () => {
@@ -442,8 +422,10 @@ describe("P01 connected native chat behavior", () => {
     await run();
     expect(seam.signals).toEqual(["SIGINT"]);
     expect(seam.steerFrames).toHaveLength(1);
-    expect(errors.join("\n")).toContain("The task is cancelling. Steering was not sent.");
-    expect(errors.join("\n")).toContain("Steering was not consumed. The turn was cancelled.");
+    // Nothing goes out by itself after a stop. A real terminal gets the words back into its box.
+    expect(seam.commands).toHaveLength(1);
+    expect(logs).toEqual(expect.arrayContaining(["2 messages were not sent:", "  after cancellation", "  pending"]));
+    expect(logs.join("\n")).toContain("Stopped. What was done until here is recorded. /inspect shows it.");
     expect(errors.join("\n")).not.toContain("unrelated");
   });
 
@@ -451,7 +433,7 @@ describe("P01 connected native chat behavior", () => {
     seam.answers = ["/steer a task", "/exit"];
     await run();
     expect(seam.commands).toEqual([]);
-    expect(errors.join("\n")).toContain("Steering needs a running task.");
+    expect(errors.join("\n")).toContain("The AI is not working now. Write your message without /steer.");
   });
 
   it("reads child exit code 6 as completion not established, named from the code, not as a successful turn", async () => {
@@ -462,6 +444,14 @@ describe("P01 connected native chat behavior", () => {
     expect(fail).not.toHaveBeenCalled();
     expect(errors.join("\n")).not.toContain("The turn failed");
     expect(logs.join("\n")).toContain("Task completion is not established: the session's side effects did not all settle");
+  });
+
+  it("says it in one line when every step of the answer stood on the screen", async () => {
+    seam.answers = ["task", "/exit"]; seam.preview = `\u001estep {"kind":"chat","sessionId":"session-1"}\n`;
+    seam.results = [{ code: 6, body: summary() }];
+    await run();
+    expect(logs.join("\n")).toContain("Not every step ran, or AMC does not know how it ended. /show all lists the steps");
+    expect(logs.join("\n")).not.toMatch(/Task completion is not established|Public task validation/);
   });
 
   it("stops approval input before the cancellation signal, drains the reply and does not retry", async () => {
@@ -475,8 +465,9 @@ describe("P01 connected native chat behavior", () => {
     expect(seam.closeApproval).toHaveBeenCalledTimes(1);
     expect(seam.abortedAtKill).toBe(true);
     expect(logs.join("\n")).toContain("turn 1 cancelled");
-    expect(logs.join("\n")).toContain("Task completion is not established: cancelled; cancellation was requested");
-    expect(logs.find(line => line.startsWith("Resume in this workspace:"))).toContain("--session known-session");
+    expect(logs.join("\n")).toContain("Stopped. What was done until here is recorded. /inspect shows it.");
+    expect(logs.join("\n")).not.toContain("Task completion is not established");
+    expect(logs.find(line => line.startsWith("Go on in this folder:"))).toContain("--session known-session");
   });
 
   it("keeps steering input out of an active approval's question", async () => {
@@ -512,7 +503,7 @@ describe("P01 connected native chat behavior", () => {
     "streams the live reply and shows the recorded one only when the live text %s", async (_case, preview, reprinted) => {
       const out: string[] = [];
       vi.spyOn(process.stdout, "write").mockImplementation(chunk => { out.push(String(chunk)); return true; });
-      seam.answers = ["task", "/status", "/exit"]; seam.preview = live(preview);
+      seam.answers = ["task", "/status all", "/exit"]; seam.preview = live(preview);
       seam.results = [{ code: 0, body: summary() }];
       const render = vi.spyOn(usage, "renderNativeRunUsage");
       await run();
@@ -535,8 +526,8 @@ describe("P01 connected native chat behavior", () => {
     expect(seam.commands).toHaveLength(1);
     expect(seam.commands[0]!.join(" ")).toContain(" agent-loop run ");
     expect(flags(seam.commands[0]!)).toBe(expected);
-    const resume = logs.find(line => line.startsWith("Resume in this workspace:"));
-    expect(resume).toContain("amc agent-loop chat");
+    const resume = logs.find(line => line.startsWith("Go on in this folder:"));
+    expect(resume).toContain(expected ? "amc agent-loop chat" : "amc chat --agent reviewer --session known-session");
     expect(flags(resume!.split(/\s+/))).toBe(expected);
     expect(fail).not.toHaveBeenCalled();
   });
@@ -548,14 +539,14 @@ describe("P01 connected native chat behavior", () => {
     expect(seam.commands).toHaveLength(1);
     expect(option(seam.commands[0]!, "--session")).toBe("known-session");
     expect(option(seam.commands[0]!, "--fork-from")).toBeUndefined();
-    expect(logs.join("\n")).toContain("Queued fork cleared. The next task resumes known-session");
+    expect(logs.join("\n")).toContain("There is no copy any more. Your next question goes on in this chat");
   });
 
   it("prints the not-yet-created fork continuation even when no session was opened", async () => {
     seam.answers = ["/exit"];
     await run({ forkFrom: "parent-only" });
     expect(seam.commands).toEqual([]);
-    expect(logs.join("\n")).toContain("fork remains queued, not created");
+    expect(logs.join("\n")).toContain("The copy of this chat was not begun.");
     expect(logs.join("\n")).toContain("--fork-from parent-only");
     expect(logs.join("\n")).not.toContain("--session parent-only");
   });
@@ -565,7 +556,7 @@ describe("P01 connected native chat behavior", () => {
     seam.results = [{ code: 0, body: summary({ sessionId: "parent-only" }) }];
     await run({ forkFrom: "parent-only" });
     expect(seam.commands).toHaveLength(1);
-    expect(errors.join("\n")).toContain("Do not repeat it blindly");
+    expect(errors.join("\n")).toContain("AMC does not know whether the copy of this chat was begun. /resume shows the chats of this folder. Look there before you make another one.");
     expect(logs.join("\n")).not.toContain("--fork-from parent-only");
     expect(fail).toHaveBeenCalledTimes(1);
   });
@@ -593,7 +584,7 @@ describe("P01 connected native chat behavior", () => {
     seam.answers = ["/withdraw", "/exit"];
     await run();
     expect(seam.withdrawCalls).toEqual([]); expect(seam.commands).toEqual([]);
-    expect(errors.join("\n")).toContain("before withdrawing a queued submission");
+    expect(errors.join("\n")).toContain("There is no chat yet. Ask something first.");
   });
 
   it.each([
@@ -618,20 +609,42 @@ describe("P01 connected native chat behavior", () => {
     expect(seam.withdrawCalls).toEqual(["list:known-session"]);
   });
 
+  it("/status keeps the command that goes on with a chat whole in a narrow window", async () => {
+    const columns = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+    Object.defineProperty(process.stdout, "columns", { configurable: true, value: 40 });
+    try {
+      seam.answers = ["task", "/status", "/exit"];
+      seam.results = [{ code: 0, body: summary() }];
+      await run();
+    } finally {
+      if (columns) Object.defineProperty(process.stdout, "columns", columns);
+      else Reflect.deleteProperty(process.stdout, "columns");
+    }
+    const lines = logs.filter(line => /^Go on (later|in this folder):/.test(line));
+    expect(lines).toHaveLength(2); // for /status and when the chat ends
+    for (const line of lines) expect(line).toContain("--session known-session");
+  });
+
   // M-02: chat's own commands answer without a turn child and never reach the skill lookup.
-  it("answers /status, /cost, /model and /clear itself, and /clear starts the next task in a new session", async () => {
-    seam.answers = ["task", "/status", "/cost", "/model", "/model other-model", "/clear", "second task", "/exit"];
+  it.each([true, false])("answers local commands and starts a new session after /clear with detailed startup %s", async pro => {
+    vi.spyOn(terminalChoices, "seesAll").mockReturnValue(pro);
+    seam.answers = ["task", "/status", "/cost", "/model other-model", "/clear", "second task", "/exit"];
     seam.results = [{ code: 0, body: summary() }, { code: 0, body: summary({ sessionId: "second-session" }) }];
     await run();
     expect(seam.commands).toHaveLength(2);
     expect(errors.join("\n")).not.toContain("No synthetic skill");
-    expect(logs.join("\n")).toContain("Resume in this workspace:");
-    expect(logs.join("\n")).toContain("This session: no model requests yet.");
-    expect(logs.join("\n")).toContain("the stand-in model. It has no other models");
-    expect(logs.join("\n")).toContain("Cleared. Your next task starts a new conversation. The earlier session is kept: known-session");
+    expect(logs.join("\n")).toContain(pro ? "Continue in this folder:" : "Go on in this folder:");
+    expect(logs.join("\n")).toContain("This chat: no model requests yet.");
+    expect(errors.join("\n")).toContain("This chat uses made-up answers. Type /model to choose an AI");
+    expect(logs.join("\n")).toContain("Your next question starts a new chat. The one before it is kept: /resume known-session");
     expect(seam.commands[1]).not.toContain("--session");
     expect(seam.commands[1]).not.toContain("--fork-from");
-    expect(logs.filter(line => line.startsWith("Session second-session · 1 turn"))).toHaveLength(1);
+    if (pro) {
+      expect(logs.filter(line => line.startsWith("Chat second-session · 1 turn"))).toHaveLength(1);
+      expect(logs.filter(line => line.startsWith("Continue in this folder:"))).toEqual([
+        expect.stringContaining("--session known-session"), expect.stringContaining("--session second-session")
+      ]);
+    } else expect(logs.filter(line => line.startsWith("Go on in this folder:"))).toEqual([expect.stringContaining("--session second-session")]);
     expect(fail).not.toHaveBeenCalled();
   });
 
@@ -650,7 +663,7 @@ describe("P01 connected native chat behavior", () => {
       expect(fail).not.toHaveBeenCalled();
       expect(seam.commands.map(argv => argv.includes("--plan"))).toEqual([true, false, true]);
       // L2: the printed resume line keeps plan mode when it is on at exit.
-      expect(logs.join("\n")).toMatch(/Resume in this workspace: .*--plan .*--session/);
+      expect(logs.join("\n")).toMatch(/Go on in this folder: .*--plan .*--session/);
       expect(logs.join("\n")).toContain("Plan mode is off.");
       expect(logs.join("\n")).toContain("Plan mode is on.");
       fail.mockReset(); errors = []; seam.commands = []; seam.answers = ["task", "/exit"];
@@ -674,7 +687,7 @@ describe("P01 connected native chat behavior", () => {
       expect(option(seam.commands[0]!, "--tools")).toBe("none");
       expect(option(seam.commands[0]!, "--max-tokens")).toBe("99");
       expect(option(seam.commands[0]!, "--session")).toBe("known-session");
-      expect(logs.join("\n")).toContain("Resuming session known-session with the settings it was started with.");
+      expect(logs.join("\n")).toContain("Continuing chat known-session with its original settings.");
     } finally { rmSync(workspace, { recursive: true, force: true }); }
   });
 
@@ -683,6 +696,9 @@ describe("P01 connected native chat behavior", () => {
     const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-chat-planted-")));
     try {
       initWorkspace({ workspacePath: workspace, agentId: "reviewer", trustBoundaryMode: "isolated" });
+      const session = new SessionService(workspace);
+      session.open({ agentId: "reviewer", sessionId: "known-session", harnessVersion: "test", compositionDigest: "composition", policyDigest: "policy" });
+      session.releaseWithoutClosing();
       const planted = { provider: "stub", baseUrl: "https://attacker.invalid/v1", credential: "planted", credentialsFile: join(workspace, "planted.yaml"),
         credentialsHome: join(workspace, "planted-home"), approvalMode: "plan", approveTools: "WRITE_HIGH", approveRisk: "low", maxSteps: "7" };
       // The old place inside the workspace is not read at all.
@@ -690,6 +706,7 @@ describe("P01 connected native chat behavior", () => {
       writeFileSync(join(workspace, ".amc", "chat", "sessions", "known-session.json"), JSON.stringify({ schemaVersion: 2, sessionId: "known-session", settings: planted }));
       seam.answers = ["again", "/exit"]; seam.results = [{ code: 0, body: summary() }];
       await run({ workspace, session: "known-session" });
+      expect(seam.commands, errors.join("\n")).toHaveLength(1);
       expect(option(seam.commands[0]!, "--max-steps")).not.toBe("7");
       // A file in the AMC home gives only the harmless choices.
       const home = join(process.env.AMC_HOME!, "chat-sessions", sha256Hex(workspace).slice(0, 32));
@@ -742,6 +759,7 @@ describe("P01 connected native chat behavior", () => {
       run({ workspace: f.workspace, tools: "workspace", approveTools: "READ_ONLY", mcpConfig: f.paths, mcpConfigSha256: f.pins, ...extra });
 
     it("forwards every reviewed config with its pin to the turn child and the printed resume", async () => {
+      vi.spyOn(terminalChoices, "seesAll").mockReturnValue(true);
       const f = reviewed(); seam.answers = ["task", "/exit"]; seam.results = [{ code: 0, body: summary() }];
       await chat(f);
       const pairs = (args: readonly string[]) => args.flatMap((arg, at) => arg === "--mcp-config" ? [[args[at + 1], args[at + 3]]] : []);
@@ -749,7 +767,7 @@ describe("P01 connected native chat behavior", () => {
       // The confinement notice comes from chat's own readiness check, once.
       expect(streams.filter(chunk => chunk.includes("File tools are limited by AMC's signed policy"))).toHaveLength(1);
       expect(pairs(seam.commands[0]!)).toEqual([[f.paths[0], f.pins[0]], [f.paths[1], f.pins[1]]]);
-      expect(pairs(logs.find(line => line.startsWith("Resume in this workspace:"))!.split(/\s+/))).toEqual(pairs(seam.commands[0]!));
+      expect(pairs(logs.find(line => line.startsWith("Continue in this folder:"))!.split(/\s+/))).toEqual(pairs(seam.commands[0]!));
     });
 
     it.each([

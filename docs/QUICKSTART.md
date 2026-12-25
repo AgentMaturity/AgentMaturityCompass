@@ -1,16 +1,14 @@
-# Quickstart — choose your first task
+# Try AMC in a terminal
 
-> **Install from source to follow this page.** The native task workflow (`amc agent-loop`), `amc init --coding` and the TypeScript SDK path need the current source build, which is unreleased (the source reports version 1.2.0). The published npm package and GitHub release, which the hosted installers install, are 1.1.1 and do not contain them; 1.1.1 has most of the evidence-score steps ([2](QUICKSTART.md#2-run-amc-in-your-agent-project) to 5) in an older form; `amc connect hooks` (step 3) is new in the source build.
+Use the [source install](INSTALL.md#option-b-from-github-development) for this guide. For the browser, follow [one recorded action](START_HERE.md#first-recorded-action).
+In an empty folder, type `amc chat --provider stub --tools none`.
+Ask “What is missing from a meeting notice without a date?”
+AMC repeats your words to test recording. No AI answers. Type `/exit`, then `amc verify`.
+If the key is unfamiliar, [check the fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace).
 
-Run a bounded native task, assess your existing evidence, or connect an agent you already use. Each path has a different result; a recording demonstration and an evidence baseline do not establish a completed real-model task.
-
-| Intent | Command |
-|---|---|
-| Run a native task | `amc agent-loop guide` |
-| Assess existing evidence | `amc` |
-| Connect an existing agent | `amc connect --help` |
-
----
+For a real answer, use `amc chat --tools none`, then choose the AI from the list.
+For an agent with tools, read [the setup guide](NATIVE_AGENT_WORKFLOW.md) before giving access.
+Run `amc up` for a private link to Chat on this computer. Use `amc down` in the same folder to stop it.
 
 ## Prerequisites
 
@@ -34,7 +32,7 @@ npm link            # makes `amc` available globally
 
 Then change to the project you want to work in. [The source installation](INSTALL.md#option-b-from-github-development) has the details.
 
-**The published 1.1.1 release (older):** it has no `amc agent-loop` commands, `amc init --coding` or native SDK, so the native task sections below do not apply to it. Most of steps 2 to 5 apply in their 1.1.1 form; `amc connect hooks` (step 3) is new in the source build.
+**The published 1.1.1 release (older):** it has no `amc agent-loop` commands, `amc init --coding` or native SDK, so use the source build for Chat and the SDK below. Most of steps 2 to 5 apply in their 1.1.1 form; `amc connect hooks` (step 3) is new in the source build.
 
 ```bash
 curl -fsSL https://agentmaturity.co/install.sh | sh
@@ -54,23 +52,25 @@ Verify it worked:
 amc --version
 ```
 
-## Run a native task
+<a id="run-a-native-task"></a>
 
-Run the guide in the workspace where you want the session recorded:
+## Give an agent a job
+
+Open the folder where you want to keep the record and type this command.
 
 ```bash
 amc agent-loop guide
 ```
 
-It inspects local setup and shows the next explicit action. It does not initialize a workspace, save credentials, start services or call a provider. If setup is missing, follow the shown command and rerun the guide. Credential setup uses the existing masked prompt; never put a secret value in command arguments.
+It inspects local setup and shows the next explicit action. It does not initialize a workspace, save credentials, start services or contact an AI company. If setup is missing, follow the shown command and rerun the guide. Credential setup uses the existing masked prompt; never put a secret value in command arguments.
 
-For a real task, choose a provider and a model you can access. Replace `YOUR_MODEL_ID` before running this example:
+For a real task, choose an AI company and a model you can access. Replace `YOUR_MODEL_ID` before running this example:
 
 ```bash
 amc agent-loop guide --provider openai --model YOUR_MODEL_ID
 ```
 
-Anthropic is also supported with `--provider anthropic`. The guide shows a bounded task that asks for three acceptance tests, disables tools and limits the model steps and output tokens. Local credential metadata does not prove remote authentication or model access. A provider failure stays a failure; AMC does not silently substitute a demonstration.
+Anthropic is also supported with `--provider anthropic`. The guide shows a bounded task that asks for three acceptance tests, disables tools and limits the model steps and output tokens. Local credential metadata does not prove remote authentication or model access. If the AI company refuses a request, AMC reports the error.
 
 For a keyless recording demonstration:
 
@@ -82,18 +82,20 @@ Follow the explicit stub/echo command it prints. This exercises local recording,
 
 ### First governed turn in three actions (keyless)
 
-A fresh workspace denies every workspace tool call (`--tools workspace`: `fs.read`,
-`fs.write`, `bash`) with `missing-policy` until its Runtime Firewall policy is signed.
-`amc init` signs `tools.yaml` but leaves that policy to an explicit operator action,
-and prints the three actions below. The keyless stub turn uses the `echo`
-demonstration seam, which the firewall and allowlist do not govern; what it
-demonstrates is signed recording and verification, and the policy is what the
-workspace tools then run under:
+A new workspace starts with signed rules for its tools (`--tools workspace`). `fs.read`,
+`ls` and `glob` run on their own inside the folder, and so does `skill.load`, which reads
+skills that a person accepted. `fs.write` and `fs.edit` ask first and
+run after one person says yes. There is no shell and no network tool, and files that
+usually hold secrets stay closed. See [Starting rules](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#starting-rules). A
+workspace made by an earlier version denies every workspace tool call with
+`missing-policy` until `amc firewall enable` has signed its Runtime Firewall policy.
+
+The keyless stub turn uses the `echo` demonstration seam, which the firewall and
+allowlist do not govern. It demonstrates signed recording and verification:
 
 ```bash
 export AMC_VAULT_PASSPHRASE='<a passphrase you keep>'   # every signing command reads it from the shell
-amc init --minimal                                        # 0. workspace, keys, signed tools.yaml
-amc firewall enable                                       # 1. create + sign the Runtime Firewall policy (idempotent; explains what it wrote)
+amc init --minimal                                        # 1. workspace, keys and signed starting rules
 shasum -a 256 .amc/keys/monitor_ed25519.pub              #    record the monitor fingerprint outside the workspace
 amc --agent default agent-loop run "Check recording with a local demonstration." --provider stub --model amc-stub-1 --tools echo --max-steps 2 --max-tokens 512   # 2. governed keyless turn
 amc agent-loop verify <session-id> --expect-monitor <monitor sha256>   # 3. verify the recorded evidence (the run prints the session id)
@@ -111,10 +113,11 @@ amc firewall enable?` (the default is No; answer `y`). Where nothing can keep it
 (`AMC_VAULT_REMEMBER=0`, no terminal, CI, or an agent's shell), `amc init --minimal`
 prints the `export` line once instead; save it, because without it every signing
 command refuses with `Vault locked`.
-`amc firewall enable` run twice writes nothing the second time and says so; changing
-`--mode` writes a new signed revision.
+In a new workspace `amc firewall enable` writes nothing and says so, because the policy
+is there already; changing `--mode` writes a new signed revision.
 
-Measured on 2026-09-14 in the integrating root checkout at commit `d635a5e2` (Darwin
+Measured on 2026-09-14, when a new workspace still started without the firewall policy,
+in the integrating root checkout at commit `d635a5e2` (Darwin
 25.6.0 arm64, Node v25.5.0, `dist/cli.js` built from that source, a fresh temporary
 workspace, stub provider; [receipt](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/AMC_OS/RESEARCH/2026-09-14-fleet-sequential/README.md)):
 `init --minimal` 1.19 s, `amc doctor` before enabling 1.86 s (`runtime-firewall-policy`
@@ -128,7 +131,7 @@ plus this change gave the same shape (1.21 / 0.75 / 0.84 / 0.73 s). Before
 `amc firewall enable`, the same stub turn runs identically: its `echo` tool result is
 recorded `outcome OK, denied false` (read from the ledger row meta at `d635a5e2`),
 because the echo seam is a demonstration outside the firewall and allowlist. The
-deny-by-default behaviour for workspace tools is covered by
+deny-by-default behaviour of a workspace without that policy is covered by
 `tests/firewallDenyByDefault.test.ts` and `tests/agentToolsetWiring.test.ts`, and a
 `--tools workspace` run refuses up front ("the workspace toolset is not ready") naming
 `amc firewall enable`; `amc doctor` names the same fix. These are single measured
@@ -153,10 +156,11 @@ The run summary is a record of the response; verification checks evidence integr
 ### TypeScript SDK path (keyless, synthetic)
 
 `amc init --coding` creates a ready, signed workspace in one command: `fs.read`, `fs.write`, `fs.edit` and an
-OS-confined `bash` without network access, a `warn` firewall, signed budgets and config, and you as the ACTIVE OWNER
+OS-confined `bash` without network access that cannot open secret files such as `.env`, a `warn` firewall, signed budgets and config, and you as the ACTIVE OWNER
 in a signed `users.yaml`. It asks for the owner's Studio login (or reads `AMC_BOOTSTRAP_OWNER_USERNAME` and
 `AMC_BOOTSTRAP_OWNER_PASSWORD` in a non-interactive shell) and prints the monitor fingerprint to pin. The signed tools
-also list `session.spill_read` (read-only), which reads back output a session kept.
+also list `session.spill_read` (read-only), which reads back output a session kept. AMC asks before each command, except
+for seven that only look: `ls`, `ls -la`, `pwd`, `git status`, `git status --short`, `git log --oneline -20` and `git branch`.
 
 `amc init --coding --kit` also writes five starter files next to `.amc`: `AGENTS.md` (headings, a Verify section that
 points to `amc tools checks suggest`, and an Escalate section), `PROGRESS.md`, `docs/decisions/0000-template.md`,
@@ -168,8 +172,7 @@ there and writes the kit; like the move below, that needs you at your own termin
 a code span and no rule word, so `amc harness show` reports zero listed sentences for the new `AGENTS.md` and
 `amc rules propose` proposes nothing from it.
 
-A folder you already set up with bare `amc` can move to the same setup in place: choose "Set up an agent that edits
-files and runs commands here" in the `amc` menu, or run `amc init --coding` there in your own terminal. It shows what
+A folder you already set up with bare `amc` can move to the same setup in place: choose **Set up file edits and commands (asks you first)** in `amc menu`, or run `amc init --coding` there in your own terminal. It shows what
 the setup allows (the file tools never open `.env` or key files, but a command you approve can read anything your
 account can), changes nothing until you type the phrase it shows, keeps the folder's keys, records and history, and
 asks you to type a vault passphrase of your own and the owner's login (it never takes them from the environment or a
@@ -179,7 +182,7 @@ agent mode, or no terminal); a program running as you that hides this and drives
 could make the move, and it can read the passphrase AMC generated for the menu's folder. The move writes signed
 records before (`WORKSPACE_CODING_SETUP_STARTED`) and after (`WORKSPACE_CODING_SETUP_ADOPTED`, with the digest of
 every file written); if it stops half way, running it again puts the earlier files back or finishes it. In a chat with
-the stand-in model (`--provider stub`) a plain sentence gets a reply that names a tool request to type, because that
+the built-in echo (`--provider stub`) a plain sentence gets a reply that names a tool request to type, because that
 model cannot choose a tool itself.
 
 Until the next release is published, `npm install agent-maturity-compass` installs 1.1.1, which has neither the native SDK nor `amc init --coding`. Install your source build instead: in the checkout from step 1, after `pnpm run build`, run `npm pack --ignore-scripts` (without that flag `npm pack` first runs the full release gate), then `npm install <the .tgz it wrote>` in your project.
@@ -208,12 +211,16 @@ the semver policy and both starter profiles.
 
 ## 2. Run AMC in your agent project
 
+Release 1.1.1 has most of the evidence-score steps in an older form; `amc connect hooks` (step 3) is new in the source build.
+
 ```bash
 mkdir my-agent && cd my-agent
 amc
 ```
 
-`amc` is the default path. It creates the `.amc/` workspace if needed. In a terminal it then shows the start menu: choose "Just show my score" for the full maturity score, or "Watch Claude Code as it works" (or Codex) to start recording evidence first ([Your first five minutes](FIRST_FIVE_MINUTES.md)). In a pipe or CI, and with `amc --no-menu`, it runs the full maturity score directly, detects what it can score, and prints the next action. Without a terminal it does not create `.amc/` on its own: in a new folder it says what it would create and stops, and `amc --yes` lets it go ahead.
+In a project with files, type `amc menu` and choose **Give an agent a job** to write a plan, or watch a signed-in helper. For the [guided example](A4_FORGE.md#try-one-task-before-asking-for-approval), open **More** on Home.
+`amc` opens a chat in the terminal, and `amc up` prints a link to the chat in your browser. For a score, run `amc --no-menu` in the project folder.
+A new folder without a terminal needs `amc --yes` before AMC can set it up.
 
 On a clean project, the report can be signed and `VALID` while evidence readiness is `INSUFFICIENT_EVIDENCE`. This is the honest first baseline: the artifact is intact, but AMC has not yet observed enough execution evidence to support external claims.
 
@@ -258,7 +265,7 @@ amc demo share --public-base-url https://reports.example.com/amc-demo
 ## 3. Read your result
 
 ```bash
-amc --no-menu       # or amc, then "Just show my score"
+amc --no-menu       # or amc menu, then "Score this folder"
 ```
 
 AMC returns a maturity level from **L0** (no governance) to **L5** (self-governing), plus a gap analysis showing what to fix first.
@@ -275,7 +282,7 @@ Only `READY` is claim-eligible. A signature shows the record is unchanged, not t
 **Optional expanded assessment:**
 
 ```bash
-amc run --question-set lifecycle    # 244 default questions + 20 lifecycle questions
+amc run --question-set lifecycle    # include lifecycle questions
 ```
 
 **Optional fast pulse check:**
@@ -318,7 +325,7 @@ Control reuses signed ToolHub, Action Policy, Approval Policy, budget, freeze, m
 
 ---
 
-## 4. Import eval results from your framework (optional, 1 minute)
+## 4. Import eval results from your framework (optional)
 
 Already running evals? Import them directly — AMC signs and stores them as tamper-evident evidence.
 
@@ -368,7 +375,7 @@ amc eval status
 
 ---
 
-## 5. Auto-generate guardrails (1 minute)
+## 5. Auto-generate guardrails
 
 ```bash
 amc guide --go
@@ -441,7 +448,7 @@ amc up
 amc adapters run --agent my-agent --adapter generic-cli -- your-agent-command
 ```
 
-> All examples live in `examples/` with their own README. The gateway proxy (`amc up`) captures LLM calls transparently — your agent code doesn't change.
+> See [the examples](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/README.md). AMC sees requests routed through its gateway. Check which requests your agent sends there.
 
 ---
 
@@ -449,8 +456,8 @@ amc adapters run --agent my-agent --adapter generic-cli -- your-agent-command
 
 | Goal | Command |
 |------|---------|
-| Deep diagnostic (244 default questions) | `amc run --score-only` |
-| Lifecycle-expanded diagnostic (264 questions) | `amc run --question-set lifecycle` |
+| Score the default questions | `amc run --score-only` |
+| Include lifecycle questions | `amc run --question-set lifecycle` |
 | EU AI Act compliance check | `amc compliance report --framework EU_AI_ACT` |
 | Red-team your agent | `amc assurance run --all` |
 | Check that governed resources did not drift | `amc resource snapshot` / `amc resource validate` |
@@ -507,7 +514,7 @@ amc adapters run --agent my-agent --adapter generic-cli -- your-agent-command
 
 **`better-sqlite3` build errors** — Install build tools: `sudo apt install build-essential python3` (Linux) or `xcode-select --install` (macOS).
 
-**Forgot passphrase** — The vault is encrypted and cannot be opened without it. If `amc` set up the folder on this computer, the passphrase is in `.amc/local-vault-passphrase`, and `amc up` in a terminal offers it. If it is lost, start in a new folder: this computer refuses a new vault in a folder that already had one (the previous evidence chain is unrecoverable). More first-run fixes: [Troubleshooting](TROUBLESHOOTING.md#first-run-problems).
+**Forgot passphrase** — The vault is encrypted and cannot be opened without it. If `amc` set up the folder on this computer, the passphrase is in `.amc/local-vault-passphrase`, and a local terminal can use it. If it is lost, start in a new folder: this computer refuses a new vault in a folder that already had one (the previous evidence chain is unrecoverable). More first-run fixes: [Troubleshooting](TROUBLESHOOTING.md#first-run-problems).
 
 ---
 

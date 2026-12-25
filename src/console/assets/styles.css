@@ -1,4 +1,6 @@
+@import url("./tokens.css");
 @import url("./motion.css");
+#app tr[hidden], #apprRows > [hidden] { display: none; }
 /* ═══════════════════════════════════════════════════════════════
    Compass Console: "the route". Calm surfaces, one accent taken from AMC's compass, a light and a dark theme.
    Colour means process state, never quality: accent = done or recorded, wait = waiting for a person,
@@ -7,19 +9,19 @@
 
 :root {
   color-scheme: light;
-  --bg: #F4F6F8;
-  --surface: #FFFFFF;
-  --surface-2: #E9EDF2;
-  --ink: #0F172A;
-  --muted: #515E74;
-  --line: #D5DBE4;
-  --line-strong: #7A879C;
-  --accent: #147A3B;
-  --accent-ink: #FFFFFF;
-  --wait: #964607;
-  --wait-ink: #FFFFFF;
-  --stop: #B91C1C;
-  --stop-ink: #FFFFFF;
+  --bg: var(--compass-light-bg);
+  --surface: var(--compass-light-surface);
+  --surface-2: var(--compass-light-surface-2);
+  --ink: var(--compass-light-ink);
+  --muted: var(--compass-light-muted);
+  --line: var(--compass-light-line);
+  --line-strong: var(--compass-light-line-strong);
+  --accent: var(--compass-light-accent);
+  --accent-ink: var(--compass-light-accent-ink);
+  --wait: var(--compass-light-wait);
+  --wait-ink: var(--compass-light-wait-ink);
+  --stop: var(--compass-light-stop);
+  --stop-ink: var(--compass-light-stop-ink);
   --shadow-float: 0 12px 32px rgba(15, 23, 42, .16);
   --scrim: rgba(15, 23, 42, .5);
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -49,19 +51,19 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #0F172A;
-    --surface: #17213A;
-    --surface-2: #1F2B49;
-    --ink: #F1F5F9;
-    --muted: #A3B0C6;
-    --line: #2C3A5C;
-    --line-strong: #6A7BA1;
-    --accent: #4AEF79;
-    --accent-ink: #06130A;
-    --wait: #FBBF24;
-    --wait-ink: #1F1300;
-    --stop: #FB8B8B;
-    --stop-ink: #1F0606;
+    --bg: var(--compass-dark-bg);
+    --surface: var(--compass-dark-surface);
+    --surface-2: var(--compass-dark-surface-2);
+    --ink: var(--compass-dark-ink);
+    --muted: var(--compass-dark-muted);
+    --line: var(--compass-dark-line);
+    --line-strong: var(--compass-dark-line-strong);
+    --accent: var(--compass-dark-accent);
+    --accent-ink: var(--compass-dark-accent-ink);
+    --wait: var(--compass-dark-wait);
+    --wait-ink: var(--compass-dark-wait-ink);
+    --stop: var(--compass-dark-stop);
+    --stop-ink: var(--compass-dark-stop-ink);
     --shadow-float: 0 12px 32px rgba(0, 0, 0, .45);
     --scrim: rgba(0, 0, 0, .6);
   }
@@ -69,19 +71,19 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0F172A;
-  --surface: #17213A;
-  --surface-2: #1F2B49;
-  --ink: #F1F5F9;
-  --muted: #A3B0C6;
-  --line: #2C3A5C;
-  --line-strong: #6A7BA1;
-  --accent: #4AEF79;
-  --accent-ink: #06130A;
-  --wait: #FBBF24;
-  --wait-ink: #1F1300;
-  --stop: #FB8B8B;
-  --stop-ink: #1F0606;
+  --bg: var(--compass-dark-bg);
+  --surface: var(--compass-dark-surface);
+  --surface-2: var(--compass-dark-surface-2);
+  --ink: var(--compass-dark-ink);
+  --muted: var(--compass-dark-muted);
+  --line: var(--compass-dark-line);
+  --line-strong: var(--compass-dark-line-strong);
+  --accent: var(--compass-dark-accent);
+  --accent-ink: var(--compass-dark-accent-ink);
+  --wait: var(--compass-dark-wait);
+  --wait-ink: var(--compass-dark-wait-ink);
+  --stop: var(--compass-dark-stop);
+  --stop-ink: var(--compass-dark-stop-ink);
   --shadow-float: 0 12px 32px rgba(0, 0, 0, .45);
   --scrim: rgba(0, 0, 0, .6);
 }
@@ -201,6 +203,15 @@ nav a.active {
 nav a.active .icon {
   color: var(--accent);
 }
+
+nav .nav-a4 {
+  margin-inline-start: auto;
+  color: var(--accent);
+  font: 700 12px/1 var(--mono);
+  letter-spacing: .035em;
+}
+:root[data-rail="collapsed"] nav .nav-a4 { display: none; }
+@media (max-width: 960px) { nav .nav-a4 { display: none; } }
 
 /* In the rail a link's one-line description stays in its tooltip; More shows it under the label. */
 nav > a .nav-desc,
@@ -547,6 +558,7 @@ main:focus {
 }
 
 .topbar-title {
+  margin: 0;
   font-size: 18px;
   font-weight: 650;
   min-width: 0;
@@ -700,6 +712,7 @@ a {
   text-decoration: none;
 }
 
+p a:not(.button),
 a:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -1037,6 +1050,18 @@ fieldset.role-picker label, fieldset.check-row label, label.check-row { display:
 .ask-inline [role="alert"] { flex-basis: 100%; margin: 0; }
 
 .users-table td:first-child { overflow-wrap: anywhere; max-width: 18ch; }
+.agent-selector { margin-block: 1rem; gap: 1rem; }
+.agent-selector select { max-width: min(24rem, 68vw); }
+.trace-review-entry, .project-trace-entry { display: inline-block; padding-block: .5rem; margin-inline-end: 1rem; }
+@media (max-width: 560px) {
+  .users-table, .users-table tbody, .users-table tr, .users-table td { display: block; width: 100%; min-width: 0; }
+  .users-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .users-table tr { padding-block: .75rem; border-bottom: 1px solid currentColor; }
+  .users-table td { border: 0; padding: .3rem 0; }
+  .users-table td:first-child { max-width: none; font-weight: 700; }
+  .users-table .role-picker { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
+  .users-table .role-picker legend { max-width: 100%; white-space: normal; }
+}
 
 /* ── The redesign's pieces (pageKit.js): route, picture card, notice chip, more info, empty state ─────────── */
 
@@ -2339,6 +2364,9 @@ body[data-page="login"] #status:empty {
     grid-template-columns: 1fr;
   }
   button, a.button { min-height: 44px; }
+  summary, .record > summary, .home-more > summary { min-height: 24px; }
+  main input[type="checkbox"] { min-width: 24px; min-height: 24px; }
+  body[data-page="home"] main a:not(.button) { display: inline-flex; align-items: center; min-width: 24px; min-height: 24px; }
   input:not([type="radio"]):not([type="checkbox"]), select, textarea { min-height: 44px; font-size: 16px; }
   .home-start h2 { font-size: 28px; }
 }
@@ -2516,6 +2544,7 @@ button.station-tile[aria-pressed="true"] { border-color: var(--accent); box-shad
 .approval-call-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; margin: 0 0 12px; }
 .approval-call-facts dt { font-size: 13px; color: var(--muted); }
 .approval-call-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.approval-folder { white-space: pre-wrap; overflow-wrap: anywhere; }
 .approval-call-lines { white-space: pre-wrap; word-break: break-word; max-height: 28rem; }
 .governor-grid th, .governor-grid td { text-align: center; padding: 8px 10px; }
 .governor-grid tbody th { text-align: left; font-weight: 600; }
@@ -2536,3 +2565,72 @@ button.station-tile[aria-pressed="true"] { border-color: var(--accent); box-shad
 /* The diagnostic's per-area bars end in "answered/total", wider than a level's number. */
 .ink-bars.diag-bars li { grid-template-columns: minmax(120px, 260px) 1fr 52px; }
 @media (max-width: 560px) { .ink-bars.diag-bars li { grid-template-columns: 1fr 52px; } }
+
+/* The second sign-in step stays usable with a phone-sized window and no camera. */
+.owner-check { max-width: 448px; min-width: 0; margin: 16px auto 24px; }
+.owner-check header { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.owner-check h2:focus { outline: none; }
+.owner-check p { line-height: 1.5; }
+.owner-check details { margin: 12px 0 18px; }
+.owner-check summary { cursor: pointer; }
+.owner-check details code { display: block; margin: 8px 0; overflow-wrap: anywhere; user-select: all; }
+.owner-check button, #ownerCode { width: 100%; margin-top: 10px; min-height: 44px; }
+#ownerCode { font-size: 17px; color: inherit; }
+#ownerCode[inputmode="numeric"] { font-size: 22px; text-align: center; letter-spacing: .22em; font-variant-numeric: tabular-nums; }
+#ownerQr { display: block; margin: 0 auto; width: 198px; height: 198px; max-width: 100%; border-radius: 12px; image-rendering: pixelated; }
+#ownerBackup { display: grid; gap: 6px; padding: 8px 0; user-select: all; }
+#ownerBackup code { width: fit-content; white-space: normal; font-size: 14px; line-height: 1.45; margin: 0 auto; }
+.owner-check .kept { display: flex; gap: 10px; align-items: center; margin: 10px 0; line-height: 1.4; }
+#ownerKept { width: 20px; height: 20px; flex: 0 0 auto; }
+#ownerError { color: var(--danger); }
+@media (max-width: 540px) {
+  .owner-check { padding: 20px 14px; margin-top: 0; }
+  .owner-check h2 { font-size: 21px; }
+  #ownerBackup code { white-space: pre-wrap; max-width: 23ch; text-align: center; }
+}
+body:has(#ownerFields, #loginForm) .shell { grid-template-columns: minmax(0, 1fr); }
+body:has(#ownerFields, #loginForm) nav { display: none; }
+body:has(#ownerFields) #status:empty { display: none; }
+
+/* Review only the access represented by the current form. */
+.lease-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 0.9rem;
+  max-width: 56rem;
+}
+.lease-fields > * { min-width: 0; }
+.lease-fields input, .lease-fields select { margin-top: 0.35rem; }
+.lease-destination { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; }
+.lease-fields > small, .lease-fields > details { grid-column: 1 / -1; }
+.lease-fields details > label { display: block; max-width: 24rem; margin-bottom: 0.65rem; }
+#leaseReview, #leaseOut:not(:empty) {
+  max-width: 56rem;
+  padding: 1rem;
+  margin-block: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+#leaseSummary { margin-top: 0; }
+#leaseReview button, #leaseOut button { white-space: normal; overflow-wrap: anywhere; }
+#leaseOut input, #leaseRevokeId { min-width: 0; font-family: var(--mono, monospace); }
+
+/* Evidence requests can carry a full digest. Keep every item reviewable on narrow screens. */
+.audit-selection { max-width: 820px; margin-inline: auto; }
+.audit-selection label { display: grid; gap: 6px; margin: 14px 0; max-width: 100%; }
+.audit-selection select, .audit-selection input { width: 100%; min-width: 0; max-width: 100%; }
+.audit-selection details { margin-block: 16px; }
+.audit-selection summary { cursor: pointer; }
+.audit-selection li { margin-block: 8px; }
+.audit-selection ul { padding-inline-start: 1.25em; }
+.audit-selection li code { display: block; width: fit-content; max-width: 100%; margin-top: 4px; }
+.audit-selection > .row { margin-block-end: 14px; }
+.audit-selection .row { gap: 10px; align-items: center; }
+.audit-selection [hidden] { display: none; }
+body:is([data-page="auditRequests"], [data-page="auditBinder"]) #app :is(code, li, p, a, button) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  max-width: 100%;
+}

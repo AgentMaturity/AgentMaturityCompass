@@ -22,7 +22,7 @@ function configured(workspace: string): boolean {
 }
 
 /** Record in its own signed session. The original native turn or incident remains untouched. */
-async function recordEnqueueFailure(workspace: string, eventName: SourceEvent): Promise<void> {
+export async function recordEnqueueFailure(workspace: string, eventName: SourceEvent | "APPROVAL_REQUEST_CREATED" | "PROJECT_WAITING" | "WORKSPACE_STOPPED" | "AGENT_QUIET" | "ANSWER_READY"): Promise<void> {
   try {
     const { openLedger } = await import("../ledger/ledger.js");
     if (process.env.AMC_NO_SIGN === "1") throw new Error("Signed connector evidence is unavailable.");
@@ -42,12 +42,36 @@ async function recordEnqueueFailure(workspace: string, eventName: SourceEvent): 
   process.emitWarning(`Could not queue the connector notification for ${eventName}.`, "AmcConnectorPublicationWarning");
 }
 
-function publish(workspace: string, agentId: string, eventName: SourceEvent, details: Record<string, unknown>): void {
+const queueing = new Set<Promise<void>>();
+
+function handOver(message: Promise<void>): void {
+  const queued: Promise<void> = message.finally(() => queueing.delete(queued));
+  queueing.add(queued);
+}
+
+/** Ends when every message handed over so far is in the queue, or its failure is recorded. A command that exits by itself waits for it. */
+export async function connectorMessagesQueued(): Promise<void> {
+  await Promise.all(queueing);
+}
+
+function publish(workspace: string, agentId: string, eventName: SourceEvent, details: Record<string, unknown>, trigger?: string): void {
   if (process.env.AMC_NO_SIGN === "1" || !configured(workspace)) return;
-  void import("./integrationDispatcher.js")
-    .then(({ enqueueConnectorIntegrationEvent }) => enqueueConnectorIntegrationEvent({ workspace, agentId, eventName,
-      summary: "AMC signed a source event.", details }))
-    .catch(() => recordEnqueueFailure(workspace, eventName));
+  handOver(import("./integrationDispatcher.js")
+    .then(async ({ enqueueConnectorIntegrationEvent }) => {
+      const stopIncident = trigger?.startsWith("kill_switch:") &&
+        (await import("./connectionNotices.js")).isWorkspaceStopIncident(workspace, trigger);
+      await enqueueConnectorIntegrationEvent({ workspace, agentId, eventName, stopIncident: !!stopIncident,
+        summary: "AMC signed a source event.", details });
+    })
+    .catch(() => recordEnqueueFailure(workspace, eventName)));
+}
+
+/** Slack and plain webhooks hear only what is sent to them; the connectors hear of a signed incident by themselves (above). */
+export function tellWebhooks(workspace: string, agentId: string, eventName: IncidentEvent, summary: string, incidentId: string): void {
+  if (!configured(workspace)) return;
+  handOver(import("./integrationDispatcher.js")
+    .then(async ({ dispatchIntegrationEvent }) => { await dispatchIntegrationEvent({ workspace, agentId, eventName, summary, details: { incidentId } }); })
+    .catch(() => undefined)); // The queue keeps what could not be sent, and publish() records a file of channels that is refused.
 }
 
 /** The original writer's return value and error behavior are preserved. */
@@ -101,13 +125,13 @@ function incidentWorkspace(db: Database.Database): string | null {
 }
 
 function afterIncidentWrite(db: Database.Database, eventName: IncidentEvent,
-  build: (workspace: string) => { agentId: string; details: Record<string, unknown> } | null): void {
+  build: (workspace: string) => { agentId: string; trigger?: string; details: Record<string, unknown> } | null): void {
   let workspace: string | null = null;
   try {
     workspace = incidentWorkspace(db);
     if (workspace === null || !configured(workspace)) return;
     const metadata = build(workspace);
-    if (metadata !== null) publish(workspace, metadata.agentId, eventName, metadata.details);
+    if (metadata !== null) publish(workspace, metadata.agentId, eventName, metadata.details, metadata.trigger);
   } catch {
     if (workspace !== null) void recordEnqueueFailure(workspace, eventName);
     else process.emitWarning("Could not identify the signed incident store for its connector notification.", "AmcConnectorPublicationWarning");
@@ -122,7 +146,7 @@ function authenticIncident(workspace: string, incident: Incident, hash: Incident
     && (verify(workspace, incident, keys) || verifyHexDigestAny(incident.incident_hash, incident.signature, keys));
 }
 
-function closeDigest(transition: IncidentTransition): string {
+export function incidentTransitionDigest(transition: IncidentTransition): string {
   return sha256Hex(canonicalize({ transition_id: transition.transitionId, incident_id: transition.incidentId,
     from_state: transition.fromState, to_state: transition.toState, reason: transition.reason, ts: transition.ts }));
 }
@@ -137,7 +161,7 @@ export function withIncidentConnectorPublication(db: Database.Database, store: I
       afterIncidentWrite(db, "INCIDENT_CREATED", workspace => {
         const keys = getPurposeKeyHistory(workspace, "ledger-row");
         if (!authenticIncident(workspace, incident, hash, verify, keys)) throw new Error("Incident signature refused.");
-        return { agentId: incident.agentId, details: { incidentId: incident.incidentId, incidentHash: incident.incident_hash,
+        return { agentId: incident.agentId, trigger: incident.triggerId, details: { incidentId: incident.incidentId, incidentHash: incident.incident_hash,
           status: incident.state, severity: incident.severity } };
       });
     },
@@ -146,7 +170,7 @@ export function withIncidentConnectorPublication(db: Database.Database, store: I
       if (transition.toState !== "RESOLVED" || transition.fromState === "RESOLVED" || transition.fromState === "POSTMORTEM") return;
       afterIncidentWrite(db, "INCIDENT_CLOSED", workspace => {
         const incident = store.getIncident(transition.incidentId);
-        const eventHash = closeDigest(transition);
+        const eventHash = incidentTransitionDigest(transition);
         const keys = getPurposeKeyHistory(workspace, "ledger-row");
         if (incident === null || !authenticIncident(workspace, incident, hash, verify, keys)
           || !verifyHexDigestAny(eventHash, transition.signature, keys)) throw new Error("Incident transition signature refused.");

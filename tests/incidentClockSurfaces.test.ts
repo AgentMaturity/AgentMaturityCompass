@@ -190,13 +190,12 @@ async function fixture(body: (f: { root: string; workspace: string; seed: Json; 
       }, observe(value) { observations.push(value); } });
     for (const pin of inputPins) expect(digest(readFileSync(pin.path))).toBe(pin.sha256);
     success = true;
-  } catch (error) { failure = error; throw error; }
-  finally {
-    const record = { schema: "p117-incident-surface-observation/1", root, workspace, retained: true, sourceRoot: SOURCE, success, inputPins,
-      driverSha256: digest(DRIVER), observations, authorityLimit: "Local workspace signatures and stated operator times; no authenticated-person or outer HTTP authentication proof" };
-    try { write(join(root, "surface-observations.json"), record); process.stdout.write(`AMC_P117_SURFACE_OBSERVATION ${JSON.stringify(record)}\n`); }
-    catch (error) { if (failure !== undefined) throw new AggregateError([failure, error], "Surface test and observation publication failed"); throw error; }
-  }
+  } catch (error) { failure = error; }
+  const record = { schema: "p117-incident-surface-observation/1", root, workspace, retained: true, sourceRoot: SOURCE, success, inputPins,
+    driverSha256: digest(DRIVER), observations, authorityLimit: "Local workspace signatures and stated operator times; no authenticated-person or outer HTTP authentication proof" };
+  try { write(join(root, "surface-observations.json"), record); process.stdout.write(`AMC_P117_SURFACE_OBSERVATION ${JSON.stringify(record)}\n`); }
+  catch (error) { if (!success) throw new AggregateError([failure, error], "Surface test and observation publication failed"); throw error; }
+  if (!success) throw failure;
 }
 function listing(value: unknown): void {
   const data = object(value); expect(data.incidentId).toBe("incident-p117-owned"); expect(data.station).toBe("wealth"); expect(data.now).toBe(new Date(NOW).toISOString());
@@ -233,7 +232,8 @@ describe("P1-17 actual incident-clock surfaces", () => {
   test("the genuine MCP SDK client lists and invokes the read-only clock tool with conservative claims and natural transport closure", async () => {
     await fixture(async f => {
       const out = await f.run("mcp"); const tools = out.tools as Json[];
-      expect(tools).toHaveLength(16); // 11 plus P1-44's four industry pack tools and G8's amc_test_industry_pack
+      expect(tools).toHaveLength(17);
+      expect(tools.filter(row => row.name === "amc_look")).toHaveLength(1);
       expect(tools.filter(row => row.name === "amc_incident_clocks")).toHaveLength(1);
       expect(String(tools.find(row => row.name === "amc_incident_clocks")!.description)).toContain("read-only");
       const result = object(out.listing); expect(result.isError ?? false).toBe(false); const structured = object(result.structuredContent); listing(structured);

@@ -42,7 +42,7 @@ describe("helm chart metrics (P2-06)", () => {
       expect(lines[0]).toBe(`{{- if and .Values.metrics.enabled .Values.metrics.${flag}.enabled }}`);
     }
     const rules = read(`${chartDir}/templates/prometheusrule.yaml`);
-    for (const metric of ["up{", "amc_db_size_bytes", "amc_gateway_failures_total"]) expect(rules).toContain(metric);
+    for (const metric of ["up{", "amc_db_size_bytes", "amc_gateway_failures_total", "amc_last_verification_success", "amc_last_verification_timestamp_seconds", "amc_open_outcome_unknown", "amc_last_good_backup_age_seconds", "amc_key_provider_errors_total", "amc_security_events_total"]) expect(rules).toContain(metric);
   });
 
   it("PDB values render as configured: exactly one of maxUnavailable and minAvailable", () => {

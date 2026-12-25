@@ -2,6 +2,8 @@
  * Activate's effect pre-flights (P1-62): what an effect that mints a lease checks before its first side effect, so a
  * refusal leaves nothing revoked, written, minted or signed. Kept apart from src/a4/a4Package.ts, which imports it.
  */
+import { approvalAssuranceResults, type ApprovalCheck, type SafetyTest } from "../approvals/approvalAssurance.js";
+import { approvalRuleForAction, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { KeyRevokedError } from "../keys/keyRevocations.js";
 import { getSigningKey } from "../keys/signingKeys.js";
 import { LeasePrincipalRefused, resolveLeasePrincipal } from "../leases/leasePrincipal.js";
@@ -56,6 +58,46 @@ export function asLeasePrincipal<T>(principal: Pick<A4Principal, "key" | "userna
  * the transaction that would consume the gate (`complete`, POST …/releases) or start a retry, so a caller no lease could
  * name is refused 409 PRINCIPAL_UNRESOLVED with nothing consumed: no GATE_CONSUMED, no EFFECT_STARTED, no engine grant.
  */
-export function leasePrincipalPreflight(workspace: string, principal: A4Principal): void {
+function leasePrincipalPreflight(workspace: string, principal: A4Principal): void {
   asLeasePrincipal(principal, (principalKey) => resolveLeasePrincipal(workspace, principalKey));
+}
+
+/** A documentary gate has no separate engine grant. Both lease paths must still meet the current DEPLOY rule. */
+export function deploymentChecks(workspace: string, agentId: string): {
+  issue: ApprovalCheck | { code: "ASSURANCE_POLICY_UNAVAILABLE"; message: string } | null; safetyTest: SafetyTest | null;
+} {
+  const unavailable = { code: "ASSURANCE_POLICY_UNAVAILABLE", message: "Cannot verify the deployment assurance policy." } as const;
+  try {
+    const { policy } = loadVerifiedApprovalPolicy(workspace);
+    if (!policy) return { issue: unavailable, safetyTest: null };
+    const rule = approvalRuleForAction(policy, "DEPLOY");
+    return approvalAssuranceResults(workspace, { agentId, requiredAssurancePacks: rule.requireAssurancePacks });
+  } catch { return { issue: unavailable, safetyTest: null }; }
+}
+
+function deploymentAssuranceIssue(workspace: string, agentId: string): ReturnType<typeof deploymentChecks>["issue"] {
+  return deploymentChecks(workspace, agentId).issue;
+}
+
+export function deploymentAssuranceFacts(workspace: string, agentId: string): {
+  deploymentAssuranceIssue: NonNullable<ReturnType<typeof deploymentChecks>["issue"]>["code"] | undefined; safetyTest: SafetyTest | null;
+} {
+  const { issue, safetyTest } = deploymentChecks(workspace, agentId);
+  return { deploymentAssuranceIssue: issue?.code, safetyTest };
+}
+
+export function assertDeploymentAssurance(workspace: string, agentId: string): void {
+  const error = deploymentAssuranceIssue(workspace, agentId)?.message;
+  if (error) throw fail(409, "ASSURANCE_REQUIRED", error);
+}
+
+export function deploymentLeasePreflight(workspace: string, principal: A4Principal, agentId: string): void {
+  leasePrincipalPreflight(workspace, principal);
+  assertDeploymentAssurance(workspace, agentId);
+}
+
+/** Recheck keys, principal and assurance before revoking any previous lease or writing release files. */
+export function assertLeaseKeys(workspace: string, principal: A4Principal, agentId: string, what: string): void {
+  assertPurposeKeys(workspace, ["lease", "revocation-list"], what);
+  deploymentLeasePreflight(workspace, principal, agentId);
 }

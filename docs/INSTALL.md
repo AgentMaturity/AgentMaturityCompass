@@ -1,5 +1,13 @@
 # AMC Installation Guide
 
+For the chat and project menu, use [the source installer](#option-b-from-github-development).
+Open a new terminal in an empty folder and type `amc up`. Read the private link on this computer.
+Type `amc down` where you started AMC to close it.
+
+**Windows users** can install AMC, but the native shell is unavailable on Windows.
+The unsafe flag cannot enable it. If your agent needs shell tools, try Linux
+with [Bubblewrap](NATIVE_SANDBOX_UBUNTU.md) under WSL 2. This setup is untested.
+
 ## System Requirements
 
 | Component | Minimum |
@@ -7,7 +15,7 @@
 | Node.js | 22 or 24 LTS for production; package engine floor remains ≥ 20 |
 | RAM | 512 MB |
 | CPU (Compose stacks) | 2 vCPUs by default: Docker refuses a container whose CPU limit exceeds the host's CPUs, so on a 1-vCPU host set `AMC_STUDIO_CPUS=1` in `deploy/compose/.env` |
-| Disk | 100 MB + evidence storage |
+| Disk | Allow room for the build, its dependencies and your records |
 | OS | One line per platform, from run receipts: [Platform status](#platform-status) |
 
 ### Platform status
@@ -19,7 +27,7 @@
 
 ## Option A: Verified GitHub Release Install
 
-The published npm package and GitHub release are **1.1.1**. The current repository is **1.2.0 source**; use [Option B](#option-b-from-github-development) for its native agent workflow and to continue development on another device. Public 1.1.1 installation does not provide the current `agent-loop guide` or chat workflow. See [publication evidence](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/website/publication-status.json).
+The published npm package and GitHub release are **1.1.1**. The current repository is **2.0.0 source**; use [Option B](#option-b-from-github-development) for its native agent workflow and to continue development on another device. Public 1.1.1 installation does not provide the current `agent-loop guide` or chat workflow. See [publication evidence](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/website/publication-status.json).
 
 macOS or Linux:
 
@@ -130,6 +138,8 @@ which here is the full release gate, and npm cannot read the `workspace:` depend
 
 ### By hand (development)
 
+**Already have a trusted preview checkout?** Open a terminal in its root folder. Skip `git clone` and `cd AgentMaturityCompass` below. Cloning the public branch can give you an earlier build. Record `git rev-parse HEAD` before testing. For a private install without a global link, follow the [packaged example](START_HERE.md#use-a-terminal).
+
 Install Node.js 22 or 24 first. Enable Corepack so the repository's `packageManager` field selects pnpm 10.33.0; if Corepack is unavailable, use `npm install --global pnpm@10.33.0` instead.
 
 ```bash
@@ -141,9 +151,12 @@ pnpm run build
 npm link            # makes `amc` available globally
 ```
 
-Then go to your project folder and type `amc`. In a terminal it shows the start menu (watch Claude Code or Codex, chat, open the console, or show the score); [Your first five minutes](FIRST_FIVE_MINUTES.md) walks through it.
+Type `amc` in any folder to chat in the terminal, `amc up` to chat in your browser, or `amc menu` to choose a job.
+See [Your first five minutes](FIRST_FIVE_MINUTES.md) for a first question.
 
-The vault passphrase that protects AMC's signing keys needs no setup step. Bare `amc` keeps it in `.amc/local-vault-passphrase` in that folder. `amc up`, `amc init` and `amc init --minimal`, in your own terminal, create one and remember it on this computer (the macOS Keychain, service `amc-vault`, or `~/.config/amc/vault-credentials.json`) without printing it, and say where it is kept. `amc vault passphrase` sets one you know; `amc vault forget` removes the remembered copy. Only where nothing keeps it, for example with `AMC_VAULT_REMEMBER=0`, in CI, or `amc init --minimal` without a terminal, is it printed once, to save then.
+In your own terminal, `amc` and plain `amc up` can create and keep a password for new signing keys.
+Keep `.amc/` private. If you already chose a password, AMC may ask for it.
+Read [how to protect your keys](VAULT.md) before moving the folder.
 
 AMC is a pnpm workspace (`packageManager` pins the version). `npm ci` cannot resolve the `workspace:*`
 protocol the vendored `@amc/*` packages use, so it fails here by design.
@@ -151,7 +164,16 @@ protocol the vendored `@amc/*` packages use, so it fails here by design.
 their compiled `lib/` in the tree, so no separate vendor build is needed unless
 you edit them (`npm run build:vendor`).
 
-A fresh source clone restores committed development work, not private runtime state or credentials. Configure a real provider/model on the new device using [the native workflow guide](NATIVE_AGENT_WORKFLOW.md), or explicitly select `stub` for a local recording demonstration. Session recovery does not grant cross-host takeover; review the [session ownership limits](SESSION_RESUME.md) before attempting runtime continuation.
+A fresh source clone restores committed development work, not private runtime state or credentials. Choose an AI company and model on the new device using [the setup guide](NATIVE_AGENT_WORKFLOW.md), or explicitly select `stub` for a local recording demonstration. Session recovery does not grant cross-host takeover; review the [session ownership limits](SESSION_RESUME.md) before attempting runtime continuation.
+
+**How quickly AMC starts.** The last step of `npm run build` packs the program into one file, `dist/amc-program.cjs`
+(`scripts/pack-program.mjs`). `amc` and AMC's hooks in Claude Code and Codex start it with Node.js 22.15 or later, and each part loads when it is first
+needed.
+An older Node.js loads the separate files of `dist/`, which takes about one second longer for each command. So does a source
+folder in which you compiled single files after the build. The packed file holds the same code as the separate files, and
+every check runs as before. `node scripts/quality/start-speed.mjs` measures the commands that people type most.
+Commands that read all records of a folder, such as `amc verify`, `amc sessions list` and `amc told`, take longer the more
+records the folder has. They use several cores of the computer to work out the signatures, and then check every record.
 
 **Source runtime vs published release.** The native governed agent loop is
 built on the composition kernel `@amc/core` and the vendored `@amc/cordis`
@@ -162,7 +184,7 @@ packed tarball carries the runtime too: `npm run check:packed-install` packs as
 `@amc/core` is *not* resolvable there, and still completes a keyless native
 turn over a fully signed session. `npm run check:clean-source` runs the
 documented frozen install and build with an empty HOME/config and only OS/tool
-discovery settings inherited. It explicitly selects the keyless stub provider,
+discovery settings inherited. It explicitly selects the built-in stub that repeats your words,
 then requires structured signed-evidence verification and request reconstruction
 for a tool turn and a session resumed by a separate process. Its output reports
 the attempted source revision; successful execution qualifies only that checkout
@@ -184,7 +206,7 @@ npm run package:desktop
 npm run package:desktop:verify
 ```
 
-Archives are written to `dist/installers/archives/` and install AMC from the included AMC npm tarball. The macOS and Windows archives also include the `Agent Maturity Compass Studio` launcher app. It verifies the included package digest, installs that exact build into a version-pinned per-user runtime, and starts a loopback-only local Studio. The macOS app (native WebKit window) asks on first launch whether to set up your own workspace or try the demo. Your own workspace gets a vault passphrase and a console password kept in the macOS Keychain (services `amc-vault` and `amc-console`), and the app signs you in as its owner. It runs on its own ports (console 3232, gateway 3230 and 3231), so a terminal `amc up` keeps the defaults. The Windows launcher opens the view-only demo from a separate persistent `studio-workspace` directory in the system browser. Neither launcher falls back to a global `amc` installation or bundles a browser runtime. npm still needs access to AMC's public runtime dependencies unless they are already cached or mirrored.
+Archives are written to `dist/installers/archives/` and install AMC from the included AMC npm tarball. The macOS and Windows archives also include the `AMC` launcher app. It verifies the included package digest, installs that exact build into a version-pinned per-user runtime, and starts a loopback-only local Studio. The macOS app (native WebKit window) asks on first launch whether to set up your own workspace or try the demo. Your own workspace gets a vault passphrase and a console password kept in the macOS Keychain (services `amc-vault` and `amc-console`), and the app signs you in as its owner. It runs on its own ports (console 3232, gateway 3230 and 3231), so a terminal `amc up` keeps the defaults. The Windows launcher opens your own folder in the system browser. Use `-Demo` for made-up data. Neither launcher falls back to a global `amc` installation or bundles a browser runtime. npm still needs access to AMC's public runtime dependencies unless they are already cached or mirrored.
 
 Without root, the macOS and Linux archive installer takes the same `AMC_INSTALL_PREFIX`: `AMC_INSTALL_PREFIX="$HOME/.local" sh ./install.sh`, then `export PATH="$HOME/.local/bin:$PATH"`. It stops before npm runs when the global npm folder is not writable; `sudo sh ./install.sh` is the last resort, because it runs the package postinstall and the native build as root.
 
@@ -226,7 +248,7 @@ Validate the chart first (helm lint, the render checks and kubeconform run when 
 node scripts/deploy/deploy-pack-check.mjs
 ```
 
-Chart 0.4.1, like every chart since 0.2.0, runs one replica only (the workspace has a single writer; `replicaCount=2` is refused) and renders no Secret by default. Create `amc-bootstrap` from files only you can read before installing:
+Chart 0.4.2 allows one writer per workspace and refuses `replicaCount=2`. It renders no Secret by default. Before installing, create `amc-bootstrap` from files only you can read.
 
 ```bash
 kubectl create namespace amc-system
@@ -255,7 +277,7 @@ brew install node@22
 curl -fsSL https://agentmaturity.co/install.sh | sh
 ```
 
-For the packaged desktop app path, unpack the macOS archive generated by `npm run package:desktop`, run `sh ./install.sh`, then open `Agent Maturity Compass Studio.app`.
+For the packaged desktop app path, unpack the macOS archive generated by `npm run package:desktop`, run `sh ./install.sh`, then open `AMC.app`.
 
 ### Ubuntu / Debian
 
@@ -275,7 +297,7 @@ curl -fsSL https://agentmaturity.co/install.sh | sh
 
 ### Windows
 
-Run `irm https://agentmaturity.co/install.ps1 | iex` in PowerShell. It downloads and verifies the Windows release archive, which includes `install.ps1` plus the `Agent Maturity Compass Studio.cmd` launcher. You can also install WSL2 with Ubuntu and follow the Ubuntu instructions above.
+Run `irm https://agentmaturity.co/install.ps1 | iex` in PowerShell. It downloads and verifies the published 1.1.1 Windows release archive. The source build includes the `Open AMC.cmd` launcher. You can also install WSL2 with Ubuntu and follow the Ubuntu instructions above.
 
 No maintainer-run Windows receipt exists (`docs/PLATFORM_MATRIX.md` has no Windows run); the CLI natively and Studio under WSL2 are both untested.
 
@@ -293,6 +315,10 @@ In a new directory, default doctor exits zero when the CLI is healthy and tells 
 ## Upgrading
 
 Back up first: a signed `amc backup create` bundle, copied off the machine, before any new version touches the workspace. From 1.1.1, read [docs/releases/2.0.0.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/releases/2.0.0.md), "Migration from 1.1.1", and [docs/MIGRATION_RUNBOOK.md](MIGRATION_RUNBOOK.md) first.
+
+Is there a newer version? In the browser, an owner opens **Settings**, **This computer** and presses **Look for a newer version**. In a terminal, type `amc update`. AMC then asks one address, `https://github.com/AgentMaturity/AgentMaturityCompass/releases/latest`, and only at that moment. It sends nothing about your computer, never offers an older version and installs nothing. It shows the command that fits the way AMC came to your computer.
+
+**What is new** on the same page, and `amc changelog` in a terminal, say in plain words what each version brought. Both work without a connection. `CHANGELOG.md` has every change with its details.
 
 ```bash
 # Verified release channel
@@ -312,6 +338,8 @@ cd AgentMaturityCompass && git pull && pnpm install --frozen-lockfile && pnpm ru
 - Helm: upgrade by digest with `--reuse-values`, as [docs/deploy/reference/UPGRADE.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/UPGRADE.md) describes.
 
 ## Uninstalling
+
+`amc uninstall` in your workspace lists the steps for the way AMC came to your computer, and each folder that stays behind with its full path and size. In the browser an owner finds the same under **Settings**, **This computer**, **Leave AMC**. AMC removes nothing itself.
 
 ```bash
 npm uninstall -g agent-maturity-compass   # release or npm install

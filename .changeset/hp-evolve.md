@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-Agent evolution, part A (HP-37, HP-38). New commands `amc evolve run` and `amc evolve show`. A loop proposes changes to
+Agent evolution, part A. New commands `amc evolve run` and `amc evolve show`. A loop proposes changes to
 an agent's persona with a tool-less model editor that sees only training cases, checks each proposal (size, hidden
 text, secrets, the production prompt composer), runs candidates on training cases and a required safety suite, picks
 one winner on a select split (exploratory only), and looks at a test split once: an atomic claim spends those cases for
@@ -14,4 +14,4 @@ improvement has been measured. The eval suite runner gains three options used on
 folders, a stub transport for attempts) and now removes attempt folders when an attempt throws. See
 docs/AGENT_EVOLUTION.md.
 
-freeze-exception: SH-OBS — amc evolve run and amc evolve show, the evaluation and receipt commands of the evolution loop built under HP-37 and HP-38 of the harness-papers plan (lead approval, lane design section 12.9)
+freeze-exception: SH-OBS - amc evolve run and amc evolve show, the evaluation and receipt commands of the evolution loop

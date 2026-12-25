@@ -29,7 +29,7 @@ import type { SurfaceEntry } from "../../session/surfaceProjection.js";
 import { validateSurfaceCompactions } from "../../session/surfaceCompaction.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
-import { assertNativeImageBytes, MAX_NATIVE_IMAGE_BYTES } from "../../attachments/nativeImageInput.js";
+import { assertNativeFileBytes, MAX_NATIVE_IMAGE_BYTES, MAX_NATIVE_PDF_BYTES, PDF_MEDIA_TYPE } from "../../attachments/nativeImageInput.js";
 import { assertNativeAudioBytes } from "../../attachments/nativeAudioInput.js";
 import { NativeAudioProvenanceError, validateNativeAudioProvenance } from "../../session/nativeAudioProvenance.js";
 import { snapshotRecordedGeminiPart, type RecordedGeminiPart } from "../../session/geminiPartMeta.js";
@@ -39,9 +39,11 @@ import { inspectSpillObject } from "../../session/spill/spillStore.js";
 import { isSpillRef, SPILL_META_KEY } from "../../session/spill/spillTypes.js";
 import { parseRequestHeaderMeta } from "../../session/requestHeaderMeta.js";
 import { bindProviderToolNames, providerToolWireName } from "./providerToolNames.js";
+import { DEEPSEEK_CHAT_ID } from "../providers/deepseekContract.js";
+import { OLLAMA_CHAT_ID } from "../providers/ollamaContract.js";
 import { OLLAMA_CALL_KEY_PREFIX, readOllamaCallKey } from "../providers/ollamaToolIdentity.js";
 import type { HistoryRule } from "../../session/historyRule.js";
-import { historyRuleTwo, replayedAnthropicThinking, skippedByRuleTwo } from "./historyRuleTwo.js";
+import { historyRuleTwo, leftOutThoughts, replayedAnthropicThinking, replayedOpenAIItem, skippedByRuleTwo } from "./historyRuleTwo.js";
 import type { EncodableMessage, EncodablePart, EncodableRequest, ToolSchema } from "./requestSpec.js";
 
 /** Why an assembly could not be completed. Each kind means something different. */
@@ -98,6 +100,9 @@ export interface RequestSourceInput {
   /** This session's committed rows, in commit order. */
   readonly events: readonly EvidenceEvent[];
   readonly model: string;
+  /** Who gets the request, in which format. A copied thought goes back only where it came from (historyRuleTwo.ts). */
+  readonly providerId?: string;
+  readonly encoderId?: string;
   readonly params: Record<string, unknown>;
   readonly systemPromptEventId: string;
   readonly toolSchemaEventId: string | null;
@@ -186,7 +191,7 @@ function toPart(entry: SurfaceEntry, event: EvidenceEvent, bytes: Buffer): Encod
     case "image": {
       if (event.event_type !== "user/attachment" || entry.role !== "user") return { error: `image ${event.id} is not a signed user attachment` };
       if (!Number.isSafeInteger(meta.bytes) || meta.bytes !== bytes.length) return { error: `image ${event.id} byte length disagrees with its signed metadata` };
-      try { assertNativeImageBytes(bytes, meta.mimeType); }
+      try { assertNativeFileBytes(bytes, meta.mimeType); }
       catch (error) { return { error: `image ${event.id}: ${error instanceof Error ? error.message : "invalid signed media type"}` }; }
       return { kind: "image", sha256: sha256Hex(bytes), mediaType: meta.mimeType, bytes: Buffer.from(bytes) };
     }
@@ -298,8 +303,8 @@ function absentAttachment(workspace: string, events: readonly EvidenceEvent[], c
   const ref = retainedAttachmentReference(carrier);
   if (ref === null || entry.role !== "user" || !["text", "image"].includes(entry.part.kind)) return null;
   const meta = metaOf(carrier);
-  if (entry.part.kind === "image" && (ref.bytes === 0 || ref.bytes > MAX_NATIVE_IMAGE_BYTES
-      || typeof meta.mimeType !== "string" || !["image/png", "image/jpeg", "image/gif", "image/webp"].includes(meta.mimeType))) return null;
+  if (entry.part.kind === "image" && (ref.bytes === 0 || ref.bytes > (meta.mimeType === PDF_MEDIA_TYPE ? MAX_NATIVE_PDF_BYTES : MAX_NATIVE_IMAGE_BYTES)
+      || typeof meta.mimeType !== "string" || !["image/png", "image/jpeg", "image/gif", "image/webp", PDF_MEDIA_TYPE].includes(meta.mimeType))) return null;
   const [binding] = readNominatedRequestSpills(workspace, events, new Set([carrier.id]), expectedMonitorFingerprint);
   // The input resolver's "missing" also covers unretained inputs. Only an absent validated v2 object qualifies.
   if (binding === undefined || inspectSpillObject(workspace, ref).status !== "missing") return null;
@@ -399,6 +404,9 @@ function assembleRequestSources(input: RequestSourceInput,
   }
   const producers = blockProducers(prefix);
   const ruleTwo = input.historyRule === 2 ? historyRuleTwo(prefix) : null;
+  const leftOut = leftOutThoughts(prefix, input);
+  const wholeThoughts = input.encoderId === OLLAMA_CHAT_ID || (input.encoderId === DEEPSEEK_CHAT_ID && input.toolSchemaEventId !== null);
+  const thoughtsOf = wholeThoughts ? input.providerId ?? null : null;
   for (const entry of entries) {
     if (entry.role === "system") {
       if (entry.part.kind === "image" || entry.part.kind === "audio") return failure("evidence-inconsistent", "Binary input cannot be projected into the system role", notes);
@@ -415,7 +423,8 @@ function assembleRequestSources(input: RequestSourceInput,
       continue;
     }
     // HP-54/HP-53 under rule 2: a partial reply the loop asked again, and Anthropic thinking of an earlier turn.
-    if (ruleTwo !== null && skippedByRuleTwo(ruleTwo, row, entry.part.kind)) continue;
+    if (ruleTwo !== null && skippedByRuleTwo(ruleTwo, row, entry.part.kind, thoughtsOf)) continue;
+    if (entry.part.kind === "thinking" && leftOut.has(row.id)) continue;
     const bytes = readInto(row);
     if (!Buffer.isBuffer(bytes)) {
       return bytes;
@@ -423,11 +432,11 @@ function assembleRequestSources(input: RequestSourceInput,
     if ((entry.part.kind === "image" || entry.part.kind === "audio") && (sha256Hex(bytes) !== row.payload_sha256 || entry.part.sha256 !== row.payload_sha256)) {
       return failure("evidence-inconsistent", `${entry.part.kind} ${row.id} bytes or surface digest do not match the committed payload_sha256; refusing tampered binary input`, notes);
     }
-    // An attachment above the per-event cap stores a descriptor as its payload and its original bytes in the
+    // An attachment or a message above the per-event cap stores a descriptor as its payload and its original bytes in the
     // spill store (src/session/spill/spillInput.ts). Resolve them against the row's signed reference, require
     // the signed commitment row that preceded the object, and only then let them become a part.
     let content = bytes;
-    if (row.event_type === "user/attachment") {
+    if (row.event_type === "user/attachment" || row.event_type === "user/message") {
       const spilled = resolveSpilledInputPayload({ workspace: input.workspace, event: row, payload: bytes, events: prefix });
       if (spilled.status === "ok") {
         content = spilled.bytes;
@@ -451,7 +460,7 @@ function assembleRequestSources(input: RequestSourceInput,
     // HP-09: which provider produced a reasoning part or a tool call, read from the settlement that recorded it, so an
     // encoder can refuse another provider's reasoning or call ids. Metadata only: no encoder puts it on the wire. A part
     // with Gemini provenance already names its origin, and only the Gemini encoders (which require it) accept such a part.
-    const producer = producers.get(row.id);
+    const producer = producers.get(row.id) ?? ruleTwo?.copiedThoughts.get(row.id);
     if ((part.kind === "thinking" || part.kind === "tool_use") && producer !== undefined && part.gemini === undefined) part = { ...part, producer };
     if (ruleTwo !== null && part.kind === "thinking") {
       // HP-53: a current-turn Anthropic thinking block goes back with its recorded signature or data, never re-derived.
@@ -459,6 +468,14 @@ function assembleRequestSources(input: RequestSourceInput,
       if (replay !== null && "error" in replay) return failure("evidence-inconsistent", replay.error, notes);
       if (replay !== null) {
         part = { ...part, anthropic: replay.anthropic };
+        if (!sourceEventIds.includes(replay.headerEventId)) sourceEventIds.push(replay.headerEventId);
+      }
+    }
+    if (ruleTwo && (part.kind === "text" || part.kind === "thinking")) {
+      const replay = replayedOpenAIItem(ruleTwo, row, entry.role, part.kind, entry.part.sha256, bytes, opened);
+      if (replay && "error" in replay) return failure("evidence-inconsistent", replay.error, notes);
+      if (replay) {
+        part = { ...part, openai: replay.openai };
         if (!sourceEventIds.includes(replay.headerEventId)) sourceEventIds.push(replay.headerEventId);
       }
     }
@@ -576,7 +593,7 @@ function assembleRequestSources(input: RequestSourceInput,
  * ones `canonicalToolSchemaBytes` would produce, so an encoder that re-emits the
  * parsed value cannot drift from what the row committed to.
  */
-function parseToolSchemas(bytes: Buffer): readonly ToolSchema[] | null {
+export function parseToolSchemas(bytes: Buffer): readonly ToolSchema[] | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(bytes.toString("utf8"));

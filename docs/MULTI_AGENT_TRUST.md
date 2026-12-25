@@ -29,13 +29,15 @@ This is the **weakest-link principle**: a chain of agents is only as trustworthy
 ```bash
 amc fleet trust-init                          # Initialize trust composition graph
 amc fleet trust-add-edge --from a1 --to a2    # Agent a1 delegates to a2
-amc fleet trust-remove-edge --from a1 --to a2
+amc fleet trust-remove-edge <edgeId>          # The id is in the list of the next command
 amc fleet trust-edges                         # List all delegation edges
 amc fleet trust-report                        # Composite trust report
 amc fleet trust-receipts                      # Verify cross-agent receipt chains
 amc fleet dag                                 # Visualize delegation graph
 amc fleet trust-mode                          # Set trust inheritance policy
 ```
+
+`amc fleet trust-init` is for the start. When delegations are declared already, it leaves them as they are and says so.
 
 ### Trust Inheritance Modes
 
@@ -72,7 +74,7 @@ Every cross-agent delegation produces a signed receipt:
 Receipts are hash-chained into the transparency log. The full chain is verifiable:
 
 ```bash
-amc receipts-chain --receipt rcpt_a1_a2_20260223T1400Z
+amc receipts-chain rcpt_a1_a2_20260223T1400Z
 ```
 
 ---
@@ -97,7 +99,7 @@ amc governor check --agent tool-agent --action DEPLOY --risk high
 # → DENIED: agent trust level 2 < required level 4 for DEPLOY/high
 
 # Handoff with context
-amc fleet handoff --from orchestrator --to tool-agent --workorder wo_123
+amc fleet handoff --from orchestrator --to tool-agent --goal "Write the reviewed rows"
 ```
 
 ---
@@ -144,7 +146,8 @@ Key properties:
 amc pair create --agent-name "edge-agent-01" --ttl-min 60
 
 # On the edge device
-amc connect --token <pairing-token>
+amc pair redeem <pairingCode> --bridge-url <studio address> --out ./amc.token
+amc connect --token-file ./amc.token --bridge-url <studio address>
 ```
 
 The pairing flow establishes mutual trust anchors (public keys) and configures evidence sync.
@@ -161,17 +164,23 @@ When a policy changes (e.g., "all agents must now require dual-control approval 
 
 **Layer 1: Fleet-Wide Policy (Centralized)**
 
-Fleet policy is defined in `.amc/fleet.yaml` (signed) and propagated to all agents:
+The fleet policy is one record for the workspace. AMC keeps it in `.amc/fleet/governance-state.json` and adds it to the `guardrails.yaml` of each agent:
 
 ```bash
-amc policy pack apply security-hardened --scope fleet
+amc fleet policy apply --policy-id security-hardened --description "Minimum evidence for every agent" --min-integrity 0.6
 ```
 
-This updates the signed policy for every agent in the fleet. Agents that cannot verify the new policy signature refuse to operate (fail-closed).
+Neither file has a signature, and no agent checks one before it accepts the policy. The policy says what the owner expects of the agents, and `amc fleet policy list` and `amc fleet report --format pdf` show it. It stops no action. The rules that stop an action stand in the signed files of the workspace, such as `.amc/action-policy.yaml`. When the signature of such a file does not match, AMC refuses the actions that it is there for.
+
+If AMC cannot read an agent's settings or its `guardrails.yaml`, it leaves that file as it is and goes on with the other agents. The command then names the agent and the file and ends with exit code 1. Correct the file and apply the policy again. A folder under `.amc/agents` without a letter or digit in its name is not the folder of an agent. The command names it too and leaves it as it is.
+
+`amc fleet health`, `amc fleet slo status` and `amc fleet report --format pdf` name each agent whose settings AMC cannot read. The environment of that agent is "not known", and no objective counts it.
 
 **Layer 2: Per-Agent Evidence Chains (Decentralized)**
 
-Each agent maintains its own evidence chain (ledger, receipts, transparency log). Policy updates don't rewrite history — they create a new policy epoch. Evidence collected under the old policy retains its original trust level; new evidence is evaluated under the new policy.
+Inside one workspace the agents share one ledger; see the answer below.
+
+Each agent maintains its own evidence chain (ledger, receipts, transparency log). A new fleet policy doesn't rewrite history: evidence that AMC recorded before stays in the ledger as it is.
 
 ### Chain Independence
 
@@ -180,7 +189,7 @@ Individual agent chains do NOT update together. Each chain is append-only and in
 - Agent A's chain records Agent A's evidence
 - Agent B's chain records Agent B's evidence
 - Cross-agent interactions produce receipts in BOTH chains
-- A policy update creates a new signed policy entry in each agent's chain
+- A new fleet policy adds no entry to a chain. AMC keeps the latest policy and the time of the change in `.amc/fleet/governance-state.json`
 
 ### Chain Influence
 
@@ -191,13 +200,13 @@ Chains influence each other only through:
 
 ### Network Revert
 
-AMC supports reverting to a previous policy state:
+Make a rollback pack of an agent's policy file before you change it:
 
 ```bash
-amc rollback-create --scope fleet --to-epoch 5
+amc rollback-create --agent agent-01 --reason "before the new policy"
 ```
 
-This creates a signed rollback pack that restores the fleet policy to epoch 5. Evidence collected after epoch 5 is not deleted — it is re-evaluated under the restored policy. The rollback itself is recorded in the transparency log (you cannot silently revert).
+The pack holds the policy file as it is now (`amc-policy.yml`, or the file named with `--policy-file`). AMC has no command that puts a pack back or returns a whole fleet to an earlier policy: apply the earlier policy again. Evidence recorded under the later policy stays in the ledger.
 
 ---
 
@@ -208,7 +217,7 @@ This creates a signed rollback pack that restores the fleet policy to epoch 5. E
 | Aspect | Centralized | Decentralized |
 |--------|-------------|---------------|
 | Policy authority | Single workspace owner | Federated peer consensus |
-| Policy propagation | `amc policy pack apply --scope fleet` | `amc federate export/import` |
+| Policy propagation | `amc fleet policy apply` | `amc federate export/import` |
 | Evidence storage | Single `.amc/` workspace | Per-org workspaces with federation sync |
 | Trust anchors | Owner's vault keys | Peer public keys in federation config |
 | Scoring | Fleet report from single workspace | Cross-org benchmark comparison |
@@ -220,13 +229,12 @@ One AMC workspace manages all agents. The workspace owner controls policy, scori
 
 ```bash
 amc fleet init --org "Acme AI Ops"
-amc agent add --name agent-01
-amc agent add --name agent-02
-amc policy pack apply enterprise-strict --scope fleet
+amc agent add          # asks for the agent; run it once for each agent
+amc fleet policy apply --policy-id enterprise-strict --description "Minimum evidence for every agent" --min-integrity 0.8
 amc fleet report --window 30d
 ```
 
-Trust is computed from a single, consistent evidence base. Policy changes are atomic across the fleet.
+Trust is computed from a single, consistent evidence base. A policy change reaches the agents one after the other, and the command lists the ones it did not reach.
 
 ### Decentralized Model (Federation)
 
@@ -267,8 +275,6 @@ Every trust-relevant event is an atomic unit in the transparency log:
 | `EVIDENCE_ATTESTED` | Human/notary attested a claim |
 | `DELEGATION_ISSUED` | Agent A delegated to Agent B |
 | `DELEGATION_COMPLETED` | Delegate returned results + evidence |
-| `POLICY_APPLIED` | New policy epoch activated |
-| `POLICY_ROLLBACK` | Policy reverted to previous epoch |
 | `SCORE_COMPUTED` | Maturity score calculated from evidence |
 | `APPROVAL_GRANTED` | Human approved an agent action |
 | `APPROVAL_DENIED` | Human denied an agent action |
@@ -328,11 +334,13 @@ For deployments that require distributed consensus (e.g., multi-org scenarios wh
 
 ### "What determines policy updates for the entire network?"
 
-The fleet policy owner (workspace owner or designated governance role via RBAC). Policy changes are signed, versioned, and propagated to all agents. Agents verify the signature before accepting. In federated deployments, each org controls its own policy; cross-org policy alignment is voluntary, not enforced.
+The person who runs `amc fleet policy apply` in the workspace. AMC writes the new policy into the record of the fleet and into the `guardrails.yaml` of each agent. The policy has no signature, AMC keeps no earlier version of it, and the agents do not check it. In federated deployments, each org controls its own policy; cross-org policy alignment is voluntary, not enforced.
 
 ### "Do chains update together or influence each other?"
 
-No. Each agent's evidence chain is independent and append-only. Chains influence each other only through delegation receipts (recorded in both chains) and fleet-level scoring (which reads across chains). A corruption in Agent A's chain does not affect Agent B's chain.
+Not above self-declared. Agents in different workspaces keep separate append-only ledgers. Inside one workspace, all agents write to the same append-only ledger, rows written for an agent carry that agent's label, and fleet-level scoring reads across agents.
+
+From methodology `2026.12.13-r230`, a diagnostic level above L1 counts only the rows labelled with the agent being scored, outside the workspace `system` session, so rows labelled for Agent A do not raise Agent B's level above self-declared. The rule checks the agent label a row carries; it does not prove that label is true, because a process running as an agent records that agent's label. A delegated child records its rows under its root agent, so they count for the root. Rows that fail the rule can still support L1: for a named agent, rows from the workspace `system` session and audit rows that name no agent; for `default` with no rows of its own, the rows of other agents too, and under that fallback the other agents' rows also still count in its observed share, trust label and caps. Name the agent to score its own evidence.
 
 ### "What changes if AMC is centralized vs. decentralized?"
 
@@ -340,4 +348,4 @@ See Section 5 above. The core trust model (evidence-gated, signed, hash-chained)
 
 ### "Can the network revert to a previous state via the AMC blockchain?"
 
-Policy can be rolled back to a previous epoch. Evidence cannot be deleted or reverted — the chain is append-only. A rollback creates a new entry in the chain recording the revert, so the full history (including the rollback decision) is preserved.
+No command returns a fleet to an earlier policy: apply the earlier policy again (see "Network Revert" above). Evidence stays as it is, because the ledger is append-only.

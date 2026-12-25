@@ -1,5 +1,19 @@
 # Native session resume and recovery
 
+## Reading long histories in Studio
+
+Studio checks the stored history on each page request. A cursor identifies
+a position and grants no permission to read it. During replay AMC reads a
+message's text once per projection and checks those bytes against the
+committed digest. It keeps no payload cache between page requests.
+
+The local regression test in `tests/studioNativeTaskPages.test.ts` allows
+15 seconds for 520 messages across nine pages of up to 64 rows. The timer
+excludes fixture creation. This budget applies to the SQLite test fixture.
+Larger stores, attachments and concurrent writes can increase read time.
+
+## Resuming a session
+
 AMC can continue an eligible unsealed native SQLite or JSONL session using `amc agent-loop run --session <id>`. End the previous run with `--keep-open` to record a signed handover. Both backends require the original agent, execution composition and policy: provider/model, tool scope, step/token limits, approval and validation selection. Changing those settings is not a resume of the original execution contract. A closed session can be used as the parent of a new run with `--fork-from <id>`.
 
 The original process owns its session from `session/open` until signed release or close. Completing a turn does not release ownership. A second process receives `LIVE_WRITER` while that owner is alive, including between sealed turns. The writer identity comes from the actual local process; caller-provided claimant fields are retained only as audit information.
@@ -99,7 +113,8 @@ or unsettled preparation/cleanup is never replaced on a timeout assumption.
 An orphan session has signed events or lifecycle records that are incomplete. For example, a start record may have no
 signed opening, or a signed close may have no closing seal. The text output of `amc sessions list` shows damaged
 sessions. Use `amc session verify --orphans --json` for each finding's reason and quarantine status in JSON.
-`amc sessions list --json` returns the observability session summaries.
+`amc sessions list --json` returns the observability session summaries, and `amc sessions list --chats --json` your chats.
+`docs/CHATS.md` explains the names in the list and the commands that open, name and sort a chat.
 
 AMC can export an HTML viewer or continue a different, intact session if the event chain and the selected session pass
 their checks. The command reports how many sessions failed and tells you how to list them. Unsafe history, including a
@@ -172,7 +187,8 @@ session shortens that chain like any other cut.
 the store with that record. The store may have grown since; it may not be shorter, and it must still hold the same
 event at the recorded position. If it does not, verification fails with exit 1 and says so in a sentence: this
 machine recorded evidence up to position N; the store now ends at M, so evidence after M was removed or the store
-was replaced by an older copy. JSON output reports `headAnchor: { checked, position, status }`. The check follows this
+was replaced by an older copy. JSON output reports `headAnchor: { checked, position, status }`,
+and `newer` with the number of records after position N when there are any. The check follows this
 machine's records, not the workspace's own files: a store this machine recorded must still be present and verified,
 so deleting the evidence ledger or switching the workspace to another storage backend also fails.
 
@@ -220,6 +236,12 @@ of the AMC home. Only a record kept outside the machine gives you something to c
 signed ledger checkpoints with an RFC 3161 timestamp authority (`time.tsa`, see [Trusted time](TRUSTED_TIME.md)) and publish them to a public log
 (`transparency.anchors`, see [Public anchoring](PUBLIC_ANCHORING.md)).
 
+A signed checkpoint that stays in the workspace is not such a record, and it still narrows what can go unnoticed.
+On any machine, with or without a head record, the verify commands fail when the ledger no longer holds the head of
+its newest signed checkpoint. Rows removed after that head, or removed together with the checkpoint files that name
+them, are not detected without a head record or a public log entry that someone compares.
+[What verify can show, and what it cannot](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/security/verify-limits.md) lists these cases.
+
 A path is read as the file system stores it, so a different-case spelling of the same folder, or a symlink to it,
 reads the same record, and writes through either raise it. This machine also remembers, for each store it anchored
 (by the hash of its first evidence-ledger row), the paths it anchored it at. A folder that has no record of its own
@@ -258,7 +280,9 @@ removal of the newest evidence cannot be detected here, reports `headAnchor.chec
 code. Add `--require-head-anchor` to any of the commands above to make that case exit 3 with `ok: false` and
 `status: "head-anchor-unavailable"`. Writing the record never fails a write: if it cannot be saved, nothing is
 recorded and verification reports the anchor as not checked. The head anchor never stops a session from being
-read, continued or written; it only changes verification results.
+read, continued or written. It changes verification results, and it stops the calls of agents while the store does not
+hold the recorded place: AMC then cannot tell whether an owner made the rules of an agent stricter (see
+[Stricter rules for one agent](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#stricter-rules-for-one-agent)).
 
 Exported session bundles and the standalone verifier carry no machine record, so they behave as before; see
 [Standalone verifier](STANDALONE_VERIFIER.md).

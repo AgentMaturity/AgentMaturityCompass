@@ -1,6 +1,6 @@
 /** HP-36: the agent's attempt folder read as hostile input, and staging for command graders. */
 import { spawnSync } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -67,10 +67,25 @@ describe("text checks over the agent's reply", () => {
 });
 
 describe("staging for command graders", () => {
+  it("uses the mode of the last source for each file only inside the private grading directory", () => {
+    const dir = tmp();
+    const file = (relativePath: string, mode: number) => ({ relativePath, bytes: Buffer.from("starter"), mode, sha256: "test" });
+    writeFileSync(join(dir, "answer.sh"), "answer");
+    chmodSync(join(dir, "answer.sh"), 0o700);
+    const staged = stageGradingDir({ fixture: [file("answer.sh", 0o644), file("check", 0o700)],
+      attemptDir: dir, outputs: ["answer.sh"], graderFixture: [file("check", 0o755)], allowUnconfined: false, workspace: dir });
+    try {
+      expect(statSync(staged.dir).mode & 0o077).toBe(0);
+      expect(statSync(join(staged.dir, "answer.sh")).mode & 0o777).toBe(0o700);
+      expect(statSync(join(staged.dir, "check")).mode & 0o777).toBe(0o755);
+    } finally { rmSync(staged.dir, { recursive: true, force: true }); }
+  });
+
   it("stages outputs with spaces and accents as on base, keeps their mode, and names absent ones missing", () => {
     const dir = tmp();
     for (const name of ["answer.txt", "Final answer.txt", "Résumé.txt"]) writeFileSync(join(dir, name), "OK");
-    writeFileSync(join(dir, "run.sh"), "#!/bin/sh\n", { mode: 0o755 });
+    writeFileSync(join(dir, "run.sh"), "#!/bin/sh\n");
+    chmodSync(join(dir, "run.sh"), 0o755); // Explicit fixture mode even when the invoking process uses umask 077.
     writeFileSync(join(dir, "big.bin"), Buffer.alloc(MAX_CHECK_READ_BYTES + 10));
     const staged = stage(dir, ["answer.txt", "Final answer.txt", "Résumé.txt", "run.sh", "big.bin", "absent.txt"]);
     try {

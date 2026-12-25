@@ -9,11 +9,13 @@
  */
 import { lstatSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
+import { chosenAgentId } from "../fleet/chosenAgent.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { containedExists, listContainedDir, readContained, readContainedOrNull } from "../utils/containedFs.js";
 import { RunReportReadError } from "./runReportReadError.js";
 import { resolveRunAlias } from "./runAliases.js";
 import { sealedRunReportVerifies } from "./reportSeal.js";
+import { openLedger } from "../ledger/ledger.js";
 import { runHashVerificationKeys } from "../ledger/runHashSignature.js";
 import { sha256Hex } from "../utils/hash.js";
 import type { DiagnosticReport } from "../types.js";
@@ -36,6 +38,14 @@ export function runReportFilesIn(workspace: string, dir: string): string[] {
   }
 }
 
+/** Every run file of this workspace, whoever's it is. A folder that cannot be listed safely adds none. */
+function storedRunFiles(workspace: string): string[] {
+  const names = (list: () => string[]): string[] => { try { return list(); } catch { return []; } }; // e.g. a file in .amc/agents
+  const agents = names(() => listContainedDir(workspace, ".amc/agents")).map((id) => join(workspace, ".amc", "agents", id, "runs"));
+  return [join(workspace, ".amc", "runs"), ...agents].flatMap((dir) => names(() => runReportFilesIn(workspace, dir)));
+}
+
+/** The run with this id: the named agent's, or with no agent named whoever's it is, because the id names one run. */
 export function loadRunReport(workspace: string, runId: string, agentId?: string): DiagnosticReport {
   if (!RUN_ID.test(runId)) throw Object.assign(new RunReportReadError(400, "RUN_ID_INVALID: Supply a run id."), { code: "RUN_ID_INVALID" });
   const fileName = `${runId}.json`;
@@ -45,6 +55,10 @@ export function loadRunReport(workspace: string, runId: string, agentId?: string
     const scoped = workspaceRelative(workspace, join(getAgentPaths(workspace, agentId).runsDir, fileName));
     bytes = readContainedOrNull(workspace, scoped, MAX_RUN_REPORT_BYTES);
     if (bytes === null && scoped !== legacy) bytes = readContainedOrNull(workspace, legacy, MAX_RUN_REPORT_BYTES);
+    if (bytes === null && !agentId?.trim()) {
+      const elsewhere = storedRunFiles(workspace).find((file) => basename(file) === fileName);
+      if (elsewhere) bytes = readContainedOrNull(workspace, workspaceRelative(workspace, elsewhere), MAX_RUN_REPORT_BYTES);
+    }
   } catch {
     throw new RunReportReadError(409, "The stored run report could not be read safely.");
   }
@@ -57,6 +71,10 @@ export function loadRunReport(workspace: string, runId: string, agentId?: string
   }
   if (report === null || typeof report !== "object" || Array.isArray(report)) {
     throw new RunReportReadError(409, "The stored run report has an invalid format.");
+  }
+  // The legacy folder also holds default's reports. A recorded owner must match an explicit selection.
+  if (agentId?.trim() && "agentId" in report && report.agentId !== resolveAgentId(workspace, agentId)) {
+    throw new RunReportReadError(404, "run report not found");
   }
   return report as DiagnosticReport;
 }
@@ -100,7 +118,19 @@ function listRunReportCandidates(workspace: string, agentId?: string): Diagnosti
     }
   }
 
-  return reports.sort((a, b) => b.ts - a.ts);
+  const recorded = ledgerRunTimes(workspace);
+  const time = (report: DiagnosticReport): number => recorded.get(report.runId) ?? report.ts;
+  return reports.sort((a, b) => time(b) - time(a));
+}
+
+/** When the ledger recorded each run, by run id. Empty when this folder has no ledger that can be read. */
+function ledgerRunTimes(workspace: string): ReadonlyMap<string, number> {
+  try {
+    const ledger = openLedger(workspace, { readonly: true });
+    try { return new Map(ledger.listRuns().map((row) => [row.run_id, row.ts])); } finally { ledger.close(); }
+  } catch {
+    return new Map();
+  }
 }
 
 /** The run a display command names, never vouched for by its own fields: a seal that fails reads INVALID (CLI-04). */
@@ -118,10 +148,10 @@ function locateRunReport(workspace: string, runId: string, agentId?: string): Om
   }
 
   if (requestedRunId.toLowerCase() === "latest") {
-    const reports = listRunReportCandidates(workspace, agentId);
-    const report = reports.find((row) => row.status === "VALID") ?? reports[0];
+    const meant = resolveAgentId(workspace, chosenAgentId(workspace, agentId)); // "latest" names no run, so somebody's has to be meant
+    const report = listRunReportCandidates(workspace, meant)[0]; // the newest, whatever it says about itself
     if (!report) {
-      throw new Error(`No diagnostic runs found for agent ${resolveAgentId(workspace, agentId)}.`);
+      throw new Error(`No diagnostic runs found for agent ${meant}.`);
     }
     return {
       requestedRunId,
@@ -155,40 +185,86 @@ function locateRunReport(workspace: string, runId: string, agentId?: string): Om
     }
   }
 
-  const matches = listRunReportCandidates(workspace, agentId).filter((report) => report.runId.startsWith(requestedRunId));
-  const report = matches[0];
-  if (matches.length === 1 && report) return { requestedRunId, resolvedRunId: report.runId, resolvedBy: "prefix", report };
+  const ids = agentId?.trim() ? listRunReportCandidates(workspace, agentId).map((row) => row.runId)
+    : storedRunFiles(workspace).map((file) => basename(file, ".json"));
+  const matches = [...new Set(ids)].filter((id) => id.startsWith(requestedRunId));
   if (matches.length > 1) throw new Error(`Run ID prefix ${JSON.stringify(requestedRunId)} is ambiguous; matched ${matches.length} runs.`);
+  if (matches[0] !== undefined) {
+    const report = loadRunReport(workspace, matches[0], agentId);
+    return { requestedRunId, resolvedRunId: report.runId, resolvedBy: "prefix", report };
+  }
   throw new RunReportReadError(404, `No runId found matching ${JSON.stringify(requestedRunId)}.`);
 }
 
 /**
- * The agent's run files in name order (not time order: latestRunFile picks by time), in the runs directory the runner writes (getAgentPaths): `.amc/runs` for a
- * root-scoped default agent, `.amc/agents/<id>/runs` otherwise. Every "latest run" reader goes through here.
+ * The ledger rows whose run is `agentId`'s, in the order given. A row does not say whose run it is; its stored report
+ * does, so a row without a readable report belongs to nobody here (runIdsWithoutReport names those).
+ */
+export function runRowsOfAgent<Row extends { run_id: string }>(workspace: string, rows: readonly Row[], agentId: string, limit = Infinity): Row[] {
+  const own: Row[] = [];
+  for (const row of rows) {
+    if (own.length >= limit) break; // each row costs the reading of one report
+    try {
+      if ((loadRunReport(workspace, row.run_id, agentId).agentId || "default") === agentId) own.push(row);
+    } catch { /* no readable report of this agent */ }
+  }
+  return own;
+}
+
+/** The runs in the ledger for which no agent of this workspace has a report file any more. A history names them, not silence. */
+export function runIdsWithoutReport(workspace: string, rows: ReadonlyArray<{ run_id: string }>): string[] {
+  const stored = new Set(storedRunFiles(workspace).map((file) => basename(file, ".json")));
+  return rows.map((row) => row.run_id).filter((id) => !stored.has(id));
+}
+
+/**
+ * The agent's run files in name order (not time order: runFilesNewestFirst orders by time), in the runs directory the runner writes (getAgentPaths): `.amc/runs`
+ * for a root-scoped default agent, `.amc/agents/<id>/runs` otherwise. Every "latest run" reader goes through here.
  */
 export function agentRunFiles(workspace: string, agentId: string): string[] {
   return runReportFilesIn(workspace, getAgentPaths(workspace, agentId).runsDir).sort((a, b) => a.localeCompare(b));
 }
 
-/**
- * CLI-05: the newest run file by the time it records, not by name (run ids are random UUIDs, so name order is no order).
- * A file that does not parse sorts first; equal times fall back to name order. Display only: the ts is unverified.
- */
-export function latestRunFile(workspace: string, agentId: string): string | undefined {
-  let latest: { file: string; ts: number } | undefined;
-  let files: string[];
-  try { files = agentRunFiles(workspace, agentId); } catch { return undefined; } // Unlistable directories provide no display candidate.
-  for (const file of files) {
-    let bytes: Buffer;
-    try { bytes = readRunReportBytes(workspace, file); } catch { continue; } // An unreadable file cannot supply a report.
-    let ts = -Infinity;
-    try {
-      const parsed = JSON.parse(bytes.toString("utf8")) as { ts?: unknown };
-      if (typeof parsed.ts === "number") ts = parsed.ts;
-    } catch { /* As before, an unparseable regular file sorts first. */ }
-    if (latest === undefined || ts >= latest.ts) latest = { file, ts };
+/** The time a run file records: -Infinity when its content names none, null when the file cannot be read. */
+function recordedRunTime(workspace: string, file: string): number | null {
+  let bytes: Buffer;
+  try { bytes = readRunReportBytes(workspace, file); } catch { return null; }
+  try {
+    const { ts } = JSON.parse(bytes.toString("utf8")) as { ts?: unknown };
+    return typeof ts === "number" ? ts : -Infinity;
+  } catch {
+    return -Infinity;
   }
-  return latest?.file;
+}
+
+/**
+ * CLI-05: the agent's run files, newest first, not by name (run ids are random UUIDs, so name order is no order). The ledger
+ * knows when it recorded a run, so a file (about 2 MB) is read for its own time only when the ledger has no row for it. A
+ * file that names no time comes last; equal times fall back to name order. Display only: nothing here is verified.
+ * Throws (409) when the folder cannot be listed safely.
+ */
+function orderedRunFiles(workspace: string, agentId: string) {
+  const files = agentRunFiles(workspace, agentId), recorded = files.length > 0 ? ledgerRunTimes(workspace) : new Map<string, number>();
+  return files.map(file => {
+    const time = recorded.get(basename(file, ".json"));
+    // A report opened for its time has already passed the bounded read during selection.
+    const fromFile = time === undefined ? recordedRunTime(workspace, file) : undefined;
+    return { file, ts: time ?? fromFile ?? -Infinity, fromFile };
+  }).sort((a, b) => b.ts - a.ts || b.file.localeCompare(a.file));
+}
+
+export function runFilesNewestFirst(workspace: string, agentId: string): string[] {
+  return orderedRunFiles(workspace, agentId).map(row => row.file);
+}
+
+/** The newest run file, or undefined when there is none that can be read. */
+export function latestRunFile(workspace: string, agentId: string): string | undefined {
+  try {
+    return orderedRunFiles(workspace, agentId).find(({ file, fromFile }) =>
+      (fromFile === undefined ? recordedRunTime(workspace, file) : fromFile) !== null)?.file;
+  } catch {
+    return undefined; // Unlistable directories provide no display candidate.
+  }
 }
 
 /** The newest run file's id (its name), or null when the agent has none. */
@@ -198,13 +274,13 @@ export function latestRunId(workspace: string, agentId: string): string | null {
 }
 
 /** The newest run file's summary, for the "Latest run" lines and `--run latest`. */
-export function latestRunSummary(workspace: string, agentId: string): { runId: string; integrityIndex: number; trustLabel: string } | null {
+export function latestRunSummary(workspace: string, agentId: string): { runId: string; integrityIndex: number; evidenceCoverage?: number; trustLabel: string } | null {
   try {
     const latest = latestRunFile(workspace, agentId);
     if (!latest) return null;
-    const parsed = JSON.parse(readRunReportBytes(workspace, latest).toString("utf8")) as { runId?: string; integrityIndex?: number; trustLabel?: string };
+    const parsed = JSON.parse(readRunReportBytes(workspace, latest).toString("utf8")) as { runId?: string; integrityIndex?: number; evidenceCoverage?: number; trustLabel?: string };
     if (!parsed.runId) return null;
-    return { runId: parsed.runId, integrityIndex: Number(parsed.integrityIndex ?? 0), trustLabel: String(parsed.trustLabel ?? "UNKNOWN") };
+    return { runId: parsed.runId, integrityIndex: Number(parsed.integrityIndex ?? 0), evidenceCoverage: parsed.evidenceCoverage, trustLabel: String(parsed.trustLabel ?? "UNKNOWN") };
   } catch {
     return null;
   }

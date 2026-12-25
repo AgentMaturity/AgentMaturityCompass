@@ -51,7 +51,7 @@ describe("conformance runner against the package CLI", () => {
     expect(run.stderr).toBe("");
     expect(run.status, run.stdout).toBe(0);
     const results = JSON.parse(readFileSync(out, "utf8")) as { suite: string; version: string; implementation: string; passed: number; failed: number; cases: unknown[] };
-    expect(results).toMatchObject({ suite: "amc-verifier-fixtures", version: "v1", implementation: "amc-verify@0.1.0", failed: 0 });
+    expect(results).toMatchObject({ suite: "amc-verifier-fixtures", version: "v1", implementation: "amc-verify@2.0.0", failed: 0 });
     expect(results.passed).toBe(caseNames().length);
   }, 120_000);
 

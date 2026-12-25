@@ -221,7 +221,7 @@ export function exportPolicyPack(params: {
     "3. What I cannot know from current evidence",
     "4. Next verification steps",
     "",
-    "Failure to follow this structure is treated as TRUTH_PROTOCOL_MISSING and can cap maturity."
+    "AMC records an answer without this structure as TRUTH_PROTOCOL_MISSING. The record lowers the integrity index of the run."
   ].join("\n");
 
   const existingGuardrails = pathExists(agentPaths.guardrails) ? readUtf8(agentPaths.guardrails).trim() : "";
@@ -328,6 +328,7 @@ function escapeXml(value: string): string {
 }
 
 export function generateBadgeSvg(report: DiagnosticReport): string {
+  if (report.questionApplicability?.status === "over_limit") throw new Error("An incomplete assessment cannot issue a score badge.");
   const overall = overallScore(report);
   const integrity = report.integrityIndex;
   const ts = new Date(report.ts).toISOString();

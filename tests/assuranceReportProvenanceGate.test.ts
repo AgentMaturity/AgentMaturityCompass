@@ -42,8 +42,8 @@ describe("assurance report provenance gate", () => {
 
     mkdirSync(selected.reportsDir, { recursive: true });
     writeFileSync(join(selected.reportsDir, "assurance"), "not a directory");
-    expect(() => latestAssuranceReports(query)).toThrow(/ENOTDIR/);
-    expect(() => scanVerifiedAssuranceByPack(query)).toThrow(/ENOTDIR/);
+    expect(() => latestAssuranceReports(query)).toThrow(/could not be read safely/);
+    expect(() => scanVerifiedAssuranceByPack(query)).toThrow(/could not be read safely/);
   });
 
   test("a report whose graded rows resolve in its sealed runner session counts in every reader", () => {

@@ -42,13 +42,9 @@ classes whose rule allows execute. A missing or invalid policy signature refuses
 mint and writes nothing; `GET /agents` then reports the agent with empty scopes and
 the refusing file instead of minting.
 
-The token's meta file (`.amc/studio/agent.tokens/<agent>.token.meta.json`, version 2)
-records the scopes, the execute action classes and `grantedBy`. An issued token keeps
-the grant it was issued with even when the live policy later widens; widening is an
-operator act (edit and re-sign the policy, then remove the token and meta so
-`GET /agents` mints under the current policy, or issue one with an explicit grant).
-A meta written before version 2 keeps its scopes but covers no execute action class
-until the token is re-issued.
+Prefer a short-lived signed lease. Regulated profiles refuse static tokens. For existing local integrations, the issuer receives the random bearer once. Keep it in your secret manager. Studio stores only a SHA-256 verifier in `.amc/studio/agent.tokens/<agent>.token`. Copying that file cannot recover the bearer. Listing agents never issues a token. At startup or first lookup AMC converts older 64-character hex credentials under a lock. Existing clients can keep using their original secret. Rotate if anyone else could have read an older file or backup.
+
+The accompanying `<agent>.token.meta.json` records the verifier, scopes, permitted action classes and `grantedBy`. Each read checks that the grant matches its verifier. A partial rotation refuses access. The in-memory index checks for file replacement and in-place changes before use. If you lose the bearer, use a lease or explicitly rotate it through `issueAgentToken`. Re-signing a broader policy alone leaves existing permissions unchanged. Older metadata without action classes grants no execute permission.
 
 `POST /toolhub/execute` refuses a static-token request whose grant does not cover
 the intent's action class before any intent, ticket or approval is consumed. Every

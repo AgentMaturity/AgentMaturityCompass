@@ -3,6 +3,7 @@
  * OSCAL export and the currency report take support from its results, and a source scan pins every other read of a
  * control's review status, reviewer, approval or support fields to a reviewed allowlist.
  */
+import { CATALOG_AS_OF } from "../assessmentDate.js";
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
@@ -51,7 +52,7 @@ describe("effectiveSupport is the single source of a control's support (P1-34)",
   it("compilePlan: a row is reviewed only where supportStanding let a promotion from effectiveSupport stand", () => {
     const promotions = promotionsOf(genuine);
     expect(resultsFor(control.id).map((r) => r.promotion)).toEqual([promotions[control.id]]);
-    const plan = compilePlan({ profile, catalog: withControl, asOf: "2026-10-18T12:00:00Z", promotions });
+    const plan = compilePlan({ profile, catalog: withControl, asOf: CATALOG_AS_OF, promotions });
     const promoted = plan.requirements.filter((r) => stronger(r.support));
     expect(promoted.map((r) => r.controlId)).toEqual([control.id]);
     for (const row of promoted) expect(resultsFor(row.controlId, standing).some((r) => r.support === row.support && r.promotion === promotions[control.id])).toBe(true);
@@ -59,7 +60,7 @@ describe("effectiveSupport is the single source of a control's support (P1-34)",
     for (const records of fakes) {
       spy.mockClear();
       standing.mockClear();
-      const fake = compilePlan({ profile, catalog: withControl, asOf: "2026-10-18T12:00:00Z", promotions: promotionsOf(records) });
+      const fake = compilePlan({ profile, catalog: withControl, asOf: CATALOG_AS_OF, promotions: promotionsOf(records) });
       expect(fake.requirements.filter((r) => stronger(r.support))).toEqual([]);
       expect(resultsFor(control.id).every((r) => r.support === "experimental" && r.promotion === null)).toBe(true);
       expect(resultsFor(control.id, standing).every((r) => r.support === "experimental")).toBe(true);
@@ -106,7 +107,7 @@ describe("effectiveSupport is the single source of a control's support (P1-34)",
     expect(profiles.length).toBe(6);
     const differ: string[] = [];
     for (const raw of profiles) {
-      for (const row of compilePlan({ profile: parseDeploymentProfile(raw), catalog, asOf: "2026-10-18T12:00:00Z" }).requirements) {
+      for (const row of compilePlan({ profile: parseDeploymentProfile(raw), catalog, asOf: CATALOG_AS_OF }).requirements) {
         const record = catalog.controls.get(row.controlId)!;
         if (shownReviewStatus(record, row.support) !== record.review.status || row.support !== record.support) differ.push(row.controlId);
       }

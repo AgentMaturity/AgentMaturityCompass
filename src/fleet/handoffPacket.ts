@@ -12,6 +12,7 @@ import { z } from "zod";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
+import { childPath } from "../utils/pathSafety.js";
 import { getSigningKey, getPublicKeyPem, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { assertKeysetComplete, boundProviderKey, keysetDeclared } from "../keys/keyset.js";
 import { getPurposeKeyHistory, readHistory } from "../keys/signingKeys.js";
@@ -147,7 +148,7 @@ function handoffDir(workspace: string): string {
 }
 
 export function handoffFilePath(workspace: string, packetId: string): string {
-  return join(handoffDir(workspace), `${packetId}.json`);
+  return childPath(handoffDir(workspace), "the handoffs folder", `${packetId}.json`);
 }
 
 function handoffReceiptDir(workspace: string): string {
@@ -155,11 +156,11 @@ function handoffReceiptDir(workspace: string): string {
 }
 
 function handoffReceiverReceiptPath(workspace: string, packetId: string): string {
-  return join(handoffReceiptDir(workspace), `${packetId}.receiver.json`);
+  return childPath(handoffReceiptDir(workspace), "the handoff receipts folder", `${packetId}.receiver.json`);
 }
 
 function handoffUnresolvedDependencyPath(workspace: string, packetId: string): string {
-  return join(handoffReceiptDir(workspace), `${packetId}.unresolved.json`);
+  return childPath(handoffReceiptDir(workspace), "the handoff receipts folder", `${packetId}.unresolved.json`);
 }
 
 function signCanonicalBody(workspace: string, body: unknown): string {

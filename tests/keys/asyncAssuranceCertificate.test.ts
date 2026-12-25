@@ -34,7 +34,7 @@ import { canonicalize } from "../../src/utils/json.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { writeFileAtomic } from "../../src/utils/fs.js";
 import { loadTrustConfig, trustConfigPath, trustConfigSigPath, trustConfigSchema, verifyTrustConfigSignature } from "../../src/trust/trustConfig.js";
-import { workspaceKeyTrust } from "../helpers/trustContext.js";
+import { pinWorkspaceMonitor, workspaceKeyTrust } from "../helpers/trustContext.js";
 import { startFakeAgentServer, useFakeAgentEnv } from "../helpers/fakeAgentServer.js";
 
 // Wrap only the provider factory's scheduling boundary. Every answer below comes from the real file provider's
@@ -65,12 +65,13 @@ async function fixture() {
   vi.stubEnv("AMC_HOME", join(root, "home")); vi.stubEnv("AMC_VAULT_PASSPHRASE", PASS); vi.stubEnv("AMC_NO_SIGN", "0");
   vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined); vi.stubEnv("AMC_SESSION_STORE", "sqlite");
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(workspace);
   // Existing embeddedKeyForgery / remainingPortableEnvelopeCallers fixture: an actual controlled endpoint and
   // actual assurance runner. Zero signed evidence gates establish certificate crypto, not an assurance-pass claim.
   const agent = await startFakeAgentServer(), restore = useFakeAgentEnv(agent.baseUrl);
   let runId: string;
   try {
-    const run = await runAssurance({ workspace, agentId: "default", mode: "supervise", window: "14d", packId: "injection", noSign: true });
+    const run = await runAssurance({ workspace, agentId: "default", mode: "supervise", window: "14d", packId: "injection" });
     runId = run.assuranceRunId;
   } finally { restore(); await agent.close(); }
   initAssurancePolicy(workspace); const policy = loadAssurancePolicy(workspace);
@@ -105,9 +106,9 @@ function inspect(f: Awaited<ReturnType<typeof fixture>>, outFile: string) {
 }
 
 test("the maintained assurance issuer uses the real file provider and preserves default cert signature bytes and publication files", async () => {
-  const f = await fixture(), now = Date.now(); vi.spyOn(Date, "now").mockReturnValue(now);
+  const f = await fixture(), beforeIssue = file.calls.length, now = Date.now(); vi.spyOn(Date, "now").mockReturnValue(now);
   const result = await issueAssuranceCertificate({ workspace: f.workspace, runId: f.runId, outFile: "owned.amccert" });
-  const observed = inspect(f, result.outFile), calls = file.calls.filter(row => row.workspace === f.workspace && row.ref.id === "artifact-seal");
+  const observed = inspect(f, result.outFile), calls = file.calls.slice(beforeIssue).filter(row => row.workspace === f.workspace && row.ref.id === "artifact-seal");
   expect(calls).toHaveLength(3); expect(calls.map(row => row.bytes)).toEqual([
     Buffer.from(observed.signature.digestSha256, "hex"), Buffer.from(sha256Hex(readFileSync(transparencySealPath(f.workspace))), "hex"),
     Buffer.from(sha256Hex(readFileSync(merkleCurrentRootPath(f.workspace))), "hex") ]);

@@ -63,6 +63,7 @@ import type { SessionService } from "../session/sessionService.js";
 import type { LoopNotification, LoopRetryRuntime } from "./loopTypes.js";
 import type { LoopLlm, LoopRoute } from "./stepRunner.js";
 import type { GiveUp } from "./routeFailover.js";
+import { minuteWait, MOST_MINUTE_WAITS, refusedForTheMinute } from "../budgets/minuteWait.js";
 
 /**
  * The default wait and jitter.
@@ -243,6 +244,8 @@ export interface StepRequestInit {
   readonly notify: (notification: LoopNotification) => void;
   /** HP-09: the run's limits, checked before a move to a fallback route. */
   readonly beforeMove?: () => boolean;
+  /** False when the reply is no part of the answer; see `LlmCallSpec.liveText`. */
+  readonly liveText?: false;
 }
 
 /**
@@ -278,6 +281,7 @@ async function dispatchOnRoute(
   // Pinned once per STEP (D11): a retry re-sends on the adapter the step's first attempt pinned, so a route replaced or
   // removed during the backoff cannot change which adapter answers this step.
   let pinned = route.pinned;
+  let params = route.params, waits = 0;
   for (let attempt = 1; ; attempt += 1) {
     signal.throwIfAborted();
     let call: ReturnType<LoopLlm["prepare"]>;
@@ -285,11 +289,12 @@ async function dispatchOnRoute(
       call = init.llm.prepare({
         providerId: route.providerId,
         model: route.model,
-        params: route.params,
+        params,
         systemPromptEventId: init.systemPromptEventId,
         tools: init.tools,
         signal,
-        ...(pinned === undefined ? {} : { pinned })
+        ...(pinned === undefined ? {} : { pinned }),
+        ...(init.liveText === undefined ? {} : { liveText: init.liveText })
       });
     } catch (error: unknown) {
       // P2-02: protected-data admission refused before any header or dispatch. A decision, not a provider failure: recorded
@@ -316,7 +321,23 @@ async function dispatchOnRoute(
         // leave a header in the log that nothing ever answered.
         throw error;
       }
-      const verdict = decideRetry(call.route.retryPolicy, error.failure, attempt, init.retry.random);
+      // AMC's own number for one minute: nothing was sent, so the wait counts as no attempt of the company.
+      const minute = waits < MOST_MINUTE_WAITS && refusedForTheMinute(error.failure) ? minuteWait(init.session) : null;
+      if (minute !== null) {
+        waits += 1;
+        const delayMs = minute + Math.round(init.retry.random() * 1000); // chats that wait do not all begin in the same moment
+        init.session.recordLoopEvent({ kind: "retry", attempt, headerEventId: call.headerEventId, outcomeEventId: settled.outcomeEventId, decision: "retry",
+          reason: `the signed number for one minute is used up; the next request fits in ${delayMs}ms`, delayMs, delaySource: "backoff", attemptsRemaining: MOST_MINUTE_WAITS - waits });
+        init.notify({ kind: "retry", turn, step, attempt, decision: "retry", delayMs, minute: true });
+        await init.retry.sleep(delayMs, signal);
+        signal.throwIfAborted();
+        continue;
+      }
+      const policy = call.route.retryPolicy;
+      // A silent Studio chat gets one more attempt. Keep every other failure on its own pinned policy.
+      const retry = call.route.studioChat && error.failure.code === "TIMEOUT" && policy.mode === "normal"
+        ? { ...policy, maxRetries: 1 } : policy;
+      const verdict = decideRetry(retry, error.failure, attempt - waits, init.retry.random);
       // Recorded BEFORE the wait: if the process dies during a backoff, the log
       // still says a retry was decided rather than showing an unexplained gap.
       init.session.recordLoopEvent({
@@ -330,7 +351,7 @@ async function dispatchOnRoute(
         delaySource: verdict.delaySource,
         attemptsRemaining: verdict.attemptsRemaining
       });
-      init.notify({ kind: "retry", turn, step, attempt, decision: verdict.decision, delayMs: verdict.delayMs });
+      init.notify({ kind: "retry", turn, step, attempt: attempt - waits, decision: verdict.decision, delayMs: verdict.delayMs, asked: { provider: route.providerId, code: error.failure.code } });
       if (verdict.decision === "give-up") {
         // A context-window overflow may still be compacted and asked once more (HP-05); the driver records the outage
         // only when the turn ends on it (noteOverflowOutage).
@@ -350,6 +371,10 @@ async function dispatchOnRoute(
     const settled = call.settled;
     if (settled === null) {
       throw new Error(`agent loop: step ${turn}.${step} finished with no settled request`);
+    }
+    if (settled.webContinuation && attempt - waits < 3) {
+      params = { ...route.params, webContinuation: settled.webContinuation };
+      continue;
     }
     return settled;
   }

@@ -3,7 +3,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { parseSkillFrontmatter, type SkillFields } from "./skillFrontmatter.js";
+import { listSkillFiles, type SkillFile } from "./skillFiles.js";
+import { hidesFrontmatter, parseSkillFrontmatter, type SkillFields } from "./skillFrontmatter.js";
 
 /**
  * A layered, digest-driven skill catalog (plan P6.2).
@@ -51,8 +52,8 @@ export interface Skill extends SkillFields {
   readonly kind: "skill" | "command";
   /** The skill's directory; a command file has none. */
   readonly directory?: string;
-  /** Regular files beside SKILL.md (names and sizes only, at most 64), so the model knows what `fs.read` can reach. */
-  readonly siblings?: readonly { readonly name: string; readonly bytes: number }[];
+  /** Its other files (paths and sizes only, at most 64: ./skillFiles.ts), so the model knows what `skill.load` can read. */
+  readonly siblings?: readonly SkillFile[];
 }
 
 /**
@@ -89,8 +90,9 @@ export interface SkillCatalog {
   };
 }
 
-const SKILL_CATALOG_LIMITS = Object.freeze({ fileBytes: 64 * 1024, totalBytes: 1024 * 1024,
-  entries: 2048, roots: 64, problems: 64, siblings: 64 });
+/** The total is for a person with several hundred skills in one folder: past it none of that folder's are read. */
+export const SKILL_CATALOG_LIMITS = Object.freeze({ fileBytes: 64 * 1024, totalBytes: 8 * 1024 * 1024,
+  entries: 2048, roots: 64, problems: 64 });
 
 /** One name grammar for skills and commands: a segment, or `ns:name` for a command in a subdirectory. */
 const SEGMENT = "[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}";
@@ -102,17 +104,36 @@ function sameSource(a: Stats, b: Stats): boolean {
     && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
 }
 
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
+/** A page request reuses only bytes whose file still has its original identity and timestamps.
+ * A named decision can span the password check. A list keeps only the bounded main texts. */
+export function skillReader(named: boolean): typeof readContainedOrNull {
+  const seen = new Map<string, { stat: Stats; bytes: Buffer }>();
+  return (root, rel, max) => {
+    const path = join(root, rel), prior = seen.get(path), stat = lstatSync(path);
+    if (prior && sameSource(prior.stat, stat) && stat.size <= max && realpathSync(path) === path) return prior.bytes;
+    const bytes = readContainedOrNull(root, rel, max);
+    if (bytes === null || bytes.length !== stat.size || !sameSource(stat, lstatSync(path))) throw new Error("skill changed during discovery");
+    if (named || max === SKILL_CATALOG_LIMITS.fileBytes) seen.set(path, { stat, bytes });
+    return bytes;
+  };
+}
+
+/** The lines at the top of a skill, and the text below them. */
+export const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
+/** The first line with text, without a heading's `#`. */
+const firstLine = (body: string): string => (/^.*\S.*$/m.exec(body)?.[0] ?? "").trim().replace(/^#+\s+/, "").slice(0, 200);
 
 function parseSkill(expected: string, sourcePath: string, raw: string, kind: Skill["kind"]): Skill | SkillProblem {
-  const matched = FRONTMATTER.exec(raw);
+  // Claude Code's command files often have no frontmatter at all, so one here is all text. A damaged or hidden block is
+  // never read that way.
+  const matched = FRONTMATTER.exec(raw) ?? (kind === "command" && !hidesFrontmatter(raw) ? ["", "", raw] : null);
   if (!matched) return { name: expected, sourcePath, reason: "no --- frontmatter block at the top of the file" };
   const [, front = "", body = ""] = matched;
   const parsed = parseSkillFrontmatter(front);
   if ("reason" in parsed) return { name: expected, sourcePath, reason: parsed.reason };
   const { fields } = parsed;
-  const name = fields.name ?? (kind === "command" ? expected : "");
-  if (name.length === 0) return { name: expected, sourcePath, reason: "frontmatter has no name" };
+  // Other programs let both fields out, so the directory (or file) names the skill and its first line describes it.
+  const name = fields.name || expected;
   if (name !== expected) {
     // The directory (or file name) is what `/name` resolves against; the
     // frontmatter is what a reader believes. Two answers to "what is this skill
@@ -120,16 +141,30 @@ function parseSkill(expected: string, sourcePath: string, raw: string, kind: Ski
     // a name nobody reviewed.
     return { name: expected, sourcePath, reason: `frontmatter name ${JSON.stringify(name)} does not match its ${kind === "skill" ? "directory" : "file"} ${JSON.stringify(expected)}` };
   }
-  // A command file may leave the description to its first line, as Claude Code's do.
-  const description = fields.description ?? (kind === "command" ? (body.split(/\r?\n/).find(line => line.trim().length > 0)?.trim().slice(0, 200) ?? "") : "");
-  if (description.length === 0) return { name: expected, sourcePath, reason: "frontmatter has no description" };
-  if (!(kind === "skill" ? SKILL_NAME : COMMAND_NAME).test(name))
-    return { name: expected, sourcePath, reason: kind === "skill" ? "skill name must be a slash-command name of at most 128 characters" : "command name must be a slash-command segment, or ns:name, of at most 64 characters each" };
+  const description = fields.description || firstLine(body);
+  if (description.length === 0) return { name: expected, sourcePath, reason: "it has no description and no text" };
   return { ...fields, name, description, body, sourcePath, digest: sha256Hex(raw), kind };
 }
 
+/** Told before the file is read: the contained reader refuses a folder name with a space too, but cannot say why. */
+function nameProblem({ name, kind }: Pick<Candidate, "name" | "kind">): string | null {
+  if ((kind === "skill" ? SKILL_NAME : COMMAND_NAME).test(name)) return null;
+  return kind === "skill" ? "skill name must be a slash-command name of at most 128 characters" : "command name must be a slash-command segment, or ns:name, of at most 64 characters each";
+}
+
+/** What AMC makes of one skill or command file: the skill, or why it cannot be one. The catalog asks it, and so does a copy before it is made. */
+export function judgeSkillFile(name: string, kind: Skill["kind"], sourcePath: string, bytes: Uint8Array): Skill | SkillProblem {
+  const misnamed = nameProblem({ name, kind });
+  if (misnamed !== null) return { name, sourcePath, reason: misnamed };
+  if (bytes.length > SKILL_CATALOG_LIMITS.fileBytes) return { name, sourcePath, reason: `its text is larger than ${SKILL_CATALOG_LIMITS.fileBytes / 1024} KiB` };
+  let raw: string;
+  try { raw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
+  catch { return { name, sourcePath, reason: "its text is not valid UTF-8" }; }
+  return parseSkill(name, sourcePath, raw, kind);
+}
+
 /** Agent definitions use their own flat frontmatter vocabulary and validate every authored field. */
-function parseLayoutEntry(dirName: string, sourcePath: string, raw: string, where = "directory"): Skill | SkillProblem {
+export function parseLayoutEntry(dirName: string, sourcePath: string, raw: string, where = "directory"): Skill | SkillProblem {
   const matched = FRONTMATTER.exec(raw);
   if (!matched) {
     return { name: dirName, sourcePath, reason: "no --- frontmatter block at the top of the file" };
@@ -186,7 +221,24 @@ interface Candidate { readonly name: string; readonly rel: string; readonly sour
  * A root that does not exist contributes nothing and is not an error: layering a
  * workspace directory over a shared one means the workspace usually has none.
  */
-export function buildSkillCatalog(roots: readonly string[], layout: CatalogLayout = SKILL_LAYOUT, opts: { readonly commands?: false } = {}): SkillCatalog {
+export function buildSkillCatalog(roots: readonly string[], layout: CatalogLayout = SKILL_LAYOUT, opts: CatalogOptions = {}): SkillCatalog {
+  return finishCatalog(skillCatalogSteps(roots, layout, opts));
+}
+
+/** Runs and the terminal read synchronously. Studio yields between batches of the same walk. */
+export function finishCatalog<T>(steps: Generator<void, T>): T {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+interface CatalogOptions {
+  readonly commands?: false | "only";
+  readonly read?: typeof readContainedOrNull;
+  readonly onlyName?: string;
+}
+
+export function* skillCatalogSteps(roots: readonly string[], layout: CatalogLayout = SKILL_LAYOUT, opts: CatalogOptions = {}): Generator<void, SkillCatalog> {
   const winners = new Map<string, Skill>();
   const problems = new Map<string, SkillProblem>();
   const observations: { sourcePath: string; status: "absent" | "read" | "incomplete" }[] = [];
@@ -222,23 +274,25 @@ export function buildSkillCatalog(roots: readonly string[], layout: CatalogLayou
       let before: Stats;
       try { before = witness(candidate.sourcePath); }
       catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+      const misnamed = layout === SKILL_LAYOUT ? nameProblem(candidate) : null;
+      if (misnamed !== null) { observation.status = "incomplete"; report(candidate.name, candidate.sourcePath, misnamed); return; }
       // Reuse the contained, nonblocking, no-follow reader. Recheck its exact
       // source witness after reading and once more before publishing a catalog.
-      const bytes = readContainedOrNull(root, candidate.rel, SKILL_CATALOG_LIMITS.fileBytes);
+      if (opts.onlyName !== undefined && candidate.name.toLowerCase() !== opts.onlyName.toLowerCase()) {
+        if (before.isFile() && before.size <= SKILL_CATALOG_LIMITS.fileBytes) totalBytes += before.size;
+        return;
+      }
+      const bytes = (opts.read ?? readContainedOrNull)(root, candidate.rel, SKILL_CATALOG_LIMITS.fileBytes);
       const after = lstatSync(candidate.sourcePath);
       if (bytes === null || !sameSource(before, after) || bytes.length !== after.size)
         throw new Error("skill changed during discovery");
       if ((totalBytes += bytes.length) > SKILL_CATALOG_LIMITS.totalBytes) throw new Error("aggregate byte limit");
-      const raw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-      const parsed = layout === SKILL_LAYOUT ? parseSkill(candidate.name, candidate.sourcePath, raw, candidate.kind)
-        : parseLayoutEntry(candidate.name, candidate.sourcePath, raw, layout.kind === "flat" ? "file name" : "directory");
+      const parsed = layout === SKILL_LAYOUT ? judgeSkillFile(candidate.name, candidate.kind, candidate.sourcePath, bytes)
+        : parseLayoutEntry(candidate.name, candidate.sourcePath, new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes), layout.kind === "flat" ? "file name" : "directory");
       if (!("digest" in parsed)) { observation.status = "incomplete"; report(candidate.name, candidate.sourcePath, parsed.reason); return; }
       if (layerNames.has(candidate.name)) { observation.status = "incomplete"; report(candidate.name, candidate.sourcePath, "command name collides with a skill in the same layer"); return; }
       layerNames.add(candidate.name);
-      const siblings = candidate.directory === undefined ? {} : { siblings: listDirectory(candidate.directory)
-        .filter(name => name !== "SKILL.md").map(name => ({ name, stat: lstatSync(join(candidate.directory!, name)) }))
-        .filter(({ stat }) => stat.isFile()).slice(0, SKILL_CATALOG_LIMITS.siblings).map(({ name, stat }) => ({ name, bytes: stat.size })) };
-      winners.set(candidate.name, { ...parsed, ...(candidate.directory === undefined ? {} : { directory: candidate.directory }), ...siblings });
+      winners.set(candidate.name, { ...parsed, ...(candidate.directory === undefined ? {} : { directory: candidate.directory, siblings: listSkillFiles(candidate.directory) }) });
       problems.delete(candidate.name);
     } catch (error) {
       observation.status = "incomplete";
@@ -258,7 +312,8 @@ export function buildSkillCatalog(roots: readonly string[], layout: CatalogLayou
       const path = join(root, name);
       const stat = witness(path);
       if (stat.isSymbolicLink()) {
-        if (layout === SKILL_LAYOUT) throw new Error(kind === "skill" ? "symbolic-link skill directory" : "symbolic-link command entry");
+        // What a linked command folder would name is unknown. A linked skill's name is known, so only that name is lost.
+        if (kind === "command") throw new Error("symbolic-link command entry");
         observation.status = "incomplete";
         report(layout.kind === "flat" ? basename(name, ".md") : name, path, "symbolic-link skill source refused");
         continue;
@@ -287,9 +342,9 @@ export function buildSkillCatalog(roots: readonly string[], layout: CatalogLayou
     report("*roots", "", `Skill roots exceed the ${SKILL_CATALOG_LIMITS.roots} root limit.`);
   for (const input of roots.slice(0, SKILL_CATALOG_LIMITS.roots)) {
     const layerNames = new Set<string>();
-    // HP-29: a Claude Code skill root is read without the `commands` folder beside it.
+    // Claude Code's skills and its `commands` are read apart, so a link among the commands costs no skill.
     const layer: ReadonlyArray<readonly [string, Skill["kind"]]> = layout === SKILL_LAYOUT && opts.commands !== false
-      ? [[resolve(input), "skill"], [commandsRootFor(input), "command"]] : [[resolve(input), "skill"]];
+      ? [...(opts.commands === "only" ? [] : [[resolve(input), "skill"] as const]), [commandsRootFor(input), "command"]] : [[resolve(input), "skill"]];
     for (const [root, kind] of layer) {
       const observation = { sourcePath: root, status: "read" as "absent" | "read" | "incomplete" };
       observations.push(observation);
@@ -314,6 +369,7 @@ export function buildSkillCatalog(roots: readonly string[], layout: CatalogLayou
         continue;
       }
       for (const candidate of found) {
+        yield;
         readCandidate(root, candidate, observation, layerNames);
         if (totalBytes > SKILL_CATALOG_LIMITS.totalBytes) { winners.clear(); break; }
       }
@@ -336,12 +392,26 @@ export function buildSkillCatalog(roots: readonly string[], layout: CatalogLayou
     }
   }
   if (roots.length > SKILL_CATALOG_LIMITS.roots || entriesSeen > SKILL_CATALOG_LIMITS.entries) winners.clear();
-  const skills = [...winners.values()].sort((a, b) => a.name.localeCompare(b.name));
-  const diagnostics = [...problems.values()].sort((a, b) => a.name.localeCompare(b.name));
-  const observation = { version: 1 as const, complete, roots: observations };
-  return { skills, problems: diagnostics,
-    observation: { ...observation, digest: sha256Hex(canonicalize({ ...observation, problems: diagnostics,
-      skills: skills.map(({ name, digest, sourcePath }) => ({ name, digest, sourcePath })) })) } };
+  return publish([...winners.values()], [...problems.values()], { version: 1, complete, roots: observations });
+}
+
+/** The catalog as callers see it: sorted, with a digest over what was looked at and what was found. */
+function publish(found: readonly Skill[], failed: readonly SkillProblem[], coverage: Omit<SkillCatalog["observation"], "digest">): SkillCatalog {
+  const byName = (a: { readonly name: string }, b: { readonly name: string }): number => a.name.localeCompare(b.name);
+  const skills = [...found].sort(byName), problems = [...failed].sort(byName);
+  return { skills, problems, observation: { ...coverage, digest: sha256Hex(canonicalize({ ...coverage, problems,
+    skills: skills.map(({ name, digest, sourcePath }) => ({ name, digest, sourcePath })) })) } };
+}
+
+/**
+ * Two catalogs read apart, each within its own limits, told as one: `upper` wins a name, as a later root does. A broken
+ * or oversized `lower` therefore costs `upper` nothing, and what was wrong with either stays listed.
+ */
+export function overlaySkillCatalogs(lower: SkillCatalog, upper: SkillCatalog): SkillCatalog {
+  const taken = new Set([...upper.skills, ...upper.problems].map(one => one.name));
+  const left = <T extends { readonly name: string }>(all: readonly T[]): T[] => all.filter(one => one.name.startsWith("*") || !taken.has(one.name));
+  return publish([...left(lower.skills), ...upper.skills], [...left(lower.problems), ...upper.problems],
+    { version: 1, complete: lower.observation.complete && upper.observation.complete, roots: [...lower.observation.roots, ...upper.observation.roots] });
 }
 
 /**
@@ -361,8 +431,8 @@ export type SkillCommand =
   | { readonly kind: "unknown-skill"; readonly name: string; readonly known: readonly string[] }
   | { readonly kind: "message" };
 
-/** A `/name` or `/ns:name` is a bare word after the slash — `/usr/bin/thing` is a path someone typed. */
-const COMMAND = new RegExp(`^\\/(${SEGMENT}(?::${SEGMENT})?|[a-zA-Z0-9][a-zA-Z0-9_-]*)(?:\\s+([\\s\\S]*))?$`);
+/** A `/name`, `/ns:name` or, for a command of a plugin, `/plugin:ns:name` is a bare word after the slash — `/usr/bin/thing` is a path someone typed. */
+const COMMAND = new RegExp(`^\\/(${SEGMENT}(?::${SEGMENT}){0,2}|[a-zA-Z0-9][a-zA-Z0-9_-]*)(?:\\s+([\\s\\S]*))?$`);
 
 /**
  * Read a user's line as a skill invocation, or as an ordinary message.

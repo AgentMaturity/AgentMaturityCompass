@@ -1,0 +1,76 @@
+/** The rules in a terminal: the same view, the same question "Would this run?" and the same signed change as the page What an AI may do. */
+import type { ToolsConfig } from "../toolhub/toolsSchema.js";
+import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
+import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
+import { THIS_COMPUTER } from "../you/personalFile.js";
+import { commandRulesView, editCommandRule, type CommandList } from "./commandRules.js";
+import { changeList, type ListChangeInput, type ListEdit, type ListSigned } from "./listChange.js";
+import { listNotTrusted, ListRefusal } from "./listRefusal.js";
+import { rulesView } from "./listView.js";
+import { changeTried, tryCall } from "./tryCall.js";
+
+const ANSWERS = { yes: "Yes.", asks: "It asks first.", never: "Never." } as const;
+const line = (title: string, entries: readonly string[]): string[] => entries.length === 0 ? [] : [`${title}: ${entries.join(", ")}`];
+
+/** The six rows of the page and the words of the rules under them. */
+export function showLines(workspace: string): string[] {
+  const { rows, problem, commands, closed, folders, sites, reach } = rulesView(workspace), rules = commands?.rules, wide = Math.max(0, ...rows.map(({ title }) => title.length)) + 2;
+  return ["What an AI may do in this folder", "", ...rows.map(({ title, sentence }) => `${title.padEnd(wide)}${sentence}`), ...(rows.length > 0 ? [""] : []),
+    ...(rules ? [...line("Never", rules.never.map(({ words }) => words)), ...line("Written by hand, never", rules.byHand), ...line("Always asks", rules.always),
+      ...line(rules.asks === null ? "Runs without a question" : "Would run without a question, and asks for now", rules.skip), ...(rules.asks === null ? [] : [rules.asks]),
+      ...line("Only what begins with this may run", rules.starts), ...line("Only exactly this may run", rules.exact), ...rules.notes] : []),
+    ...line("Files closed by an owner", closed?.own ?? []), ...line("More folders to read", (folders?.open ?? []).map(({ path, agent }) => `${path} (agent ${agent})`)), ...line("Agents may open pages on", sites?.pages ?? []), ...line("Agents may search with", sites?.search ?? []),
+    ...line("Commands may reach", [...(reach?.sets ?? []).filter(({ on }) => on).map(({ title }) => title), ...(reach?.own ?? [])]),
+    ...(problem === null ? [] : [problem])];
+}
+
+/** The text goes into no answer, because it may hold a key. */
+export function tryLines(workspace: string, text: string, agentId?: string): string[] {
+  const { rows } = tryCall(workspace, { text, agentId });
+  return [...rows.map(({ what, is, sentence }) => `${rows.length > 1 ? `${what}: ` : ""}${ANSWERS[is]} ${sentence.replace(/^It asks first\.\s*/, "")}`), "AMC started nothing. It only looked at the rules."];
+}
+
+/** What a word of `amc rules` does with a command. `remove` takes the command off every list that holds it. */
+export const RULE_WORDS = { never: "never", only: "starts", ask: "always", allow: "skip" } as const satisfies Readonly<Record<string, CommandList>>;
+export type RuleChange = { readonly list: CommandList; readonly text: string } | { readonly remove: string };
+
+function removal(workspace: string, text: string): ListEdit {
+  const { config } = loadVerifiedToolsConfigSnapshot(workspace), command = text.trim().replace(/\s+/g, " ");
+  if (config === null) throw new ListRefusal("RULES_NOT_TRUSTED", listNotTrusted(workspace));
+  const { never, byHand, always, skip, starts, exact } = commandRulesView(workspace, config);
+  const held: { readonly list: CommandList; readonly text: string }[] = [...never.filter(({ words }) => words === command).map(({ entry }) => ({ list: "never" as const, text: entry })),
+    ...byHand.filter((entry) => entry === text.trim()).map((entry) => ({ list: "never" as const, text: entry })),
+    ...(Object.entries({ always, skip, starts, exact }) as [CommandList, readonly string[]][]).flatMap(([list, entries]) => entries.includes(command) ? [{ list, text: command }] : [])];
+  if (held.length === 0) throw new ListRefusal("NOTHING_TO_CHANGE", "No rule holds exactly this command. Look at the rules first: amc rules show.");
+  return (document, now) => held.reduce((list, rule) => editCommandRule(workspace, { ...rule, on: false })(document, list) as ToolsConfig, now);
+}
+
+/** The change as `changeList` takes it. */
+export function changeFor(workspace: string, change: RuleChange): Pick<ListChangeInput, "edit" | "tried"> {
+  if ("remove" in change) return { edit: removal(workspace, change.remove) };
+  const text = change.text.trim();
+  return { edit: editCommandRule(workspace, { ...change, on: true }), tried: (before, after) => changeTried(workspace, "command", text, before, after) };
+}
+
+/** Asks one yes or no. No answer is a no. */
+export type AskPerson = (question: string) => Promise<boolean>;
+export const NOT_SIGNED = "Nothing changed.";
+/** Why nobody can sign from this shell, or null. */
+export function personRefusal(workspace: string): string | null {
+  const person = interactiveOperator({ workspace });
+  return person.ok ? null : `Signing a rule needs you at your own terminal, and ${operatorRefusalText(person)}. ${NOT_SIGNED}`;
+}
+
+/** Shows what changes, asks for each point that is less strict, then asks for the signature. Null: the person said no. */
+export async function signChange(workspace: string, change: Pick<ListChangeInput, "edit" | "tried" | "from">, say: (line: string) => void, ask: AskPerson): Promise<ListSigned | null> {
+  const input: ListChangeInput = { ...change, workspace, ownerId: THIS_COMPUTER, checkOwner: () => { const refusal = personRefusal(workspace); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); } };
+  const seen = await changeList(input);
+  for (const text of seen.words) say(text);
+  for (const text of seen.also) say(text);
+  for (const point of seen.weaker) if (!await ask(`Less strict: ${point} Allow this?`)) return null;
+  if (!await ask("Sign this change?")) return null;
+  return await changeList({ ...input, approve: seen.digest, confirmed: seen.weaker }) as ListSigned;
+}
+
+/** The line for a shell that makes this rule, with the words in quotes. */
+export const shellLine = (word: string, text: string): string => `amc rules ${word} '${text.replaceAll("'", "'\\''")}'`;

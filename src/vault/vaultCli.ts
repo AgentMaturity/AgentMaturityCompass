@@ -7,7 +7,7 @@ import { rotateMonitorKeyInVault } from "../keys/purposeKeys.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { sha256Hex } from "../utils/hash.js";
 import { createVault, encryptedVaultBytes, ensureVaultAndPublicKeys, keyIdsOf, lockVault, unlockedPayloadForKeyChange, unlockVault, vaultExists, vaultMetaBytes,
-  vaultPaths, vaultStatus, withVaultEnvelopeLock } from "./vault.js";
+  vaultOpensWith, vaultPaths, vaultStatus, withVaultEnvelopeLock } from "./vault.js";
 import { resealVaultEnvelope } from "./vaultCrypto.js";
 import { localVaultPassphrasePath } from "./localPassphrase.js";
 import { vaultPassphraseFromEnv } from "./passphraseFile.js";
@@ -91,6 +91,35 @@ export interface VaultPassphraseChange {
   localPassphraseRemoved: boolean;
 }
 
+/** Complete the local part of an interrupted password rotation. No new key generation.
+ * Keep the generated file until every readable older envelope has been re-sealed. */
+function finishPasswordChange(workspace: string, generation: number, current: string, next: string, unopened: string[],
+  beforeRemove?: () => void): VaultPassphraseChange {
+  lockVault(workspace);
+  forgetVaultPassphrase(workspace);
+  const copies = resealRecoveryVaults(workspace, generation, envelope => resealVaultEnvelope(envelope, current, next));
+  const local = localVaultPassphrasePath(workspace);
+  const localPassphraseRemoved = existsSync(local);
+  beforeRemove?.();
+  if (localPassphraseRemoved) rmSync(local, { force: true });
+  return { generation, resealedCopies: copies.resealed, unopenedCopies: [...unopened, ...copies.unopened], localPassphraseRemoved };
+}
+
+/** The active envelope already takes the owner's password. The caller has checked
+ * the signed move and the identity of the surviving generated file. */
+export function finishCommittedMovePassword(workspace: string, generation: number, previous: string, active: string,
+  assertCurrent: () => void): VaultPassphraseChange {
+  return withControlFileLock({ root: vaultPaths(workspace).keysDir, name: "key-revocations",
+    operation: () => withVaultEnvelopeLock(workspace, () => {
+      assertCurrent();
+      if (assertKeysetComplete(workspace)?.generation !== generation || vaultOpensWith(workspace, previous)) {
+        throw new Error("The vault changed during recovery. Check the committed signing keys.");
+      }
+      unlockedPayloadForKeyChange(workspace, active);
+      return finishPasswordChange(workspace, generation, previous, active, [], assertCurrent);
+    }) });
+}
+
 /**
  * LIVE-VAULT-19: re-seals the vault under a new passphrase with the same keys, as one key-set generation, so key ids and
  * signatures stay as they are. SR-V1: it holds the key-change lock (rotation, revocation, provider changes) and the
@@ -99,7 +128,8 @@ export interface VaultPassphraseChange {
  * passphrase). Then this process's session is locked, the remembered entry and `.amc/local-vault-passphrase` (both hold
  * the old passphrase) are removed, and every copy of the vault AMC keeps in AMC home is re-sealed.
  */
-export function changeVaultPassphrase(workspace: string, current: string, next: string): VaultPassphraseChange {
+export function changeVaultPassphrase(workspace: string, current: string, next: string,
+  guard?: { beforeCommit(): void; beforeRetire(): void }): VaultPassphraseChange {
   if (next === current) throw new Error("The new vault passphrase is the current one; nothing changed.");
   if (next.length < 8) throw new Error("Vault passphrase must be at least 8 characters.");
   const contents = (payload: object) => sha256Hex(JSON.stringify(payload));
@@ -123,14 +153,9 @@ export function changeVaultPassphrase(workspace: string, current: string, next: 
       const sealed = resealVaultEnvelope(readFileSync(path), current, next);
       if (sealed === null) unopened.push(path); else writes.push({ path, bytes: sealed, mode: 0o600 });
     }
+    guard?.beforeCommit();
     const { generation } = commitKeyset(workspace, { keys: keyIdsOf(payload), writes, expectedGeneration: keyset?.generation });
-    lockVault(workspace);
-    forgetVaultPassphrase(workspace);
-    const local = localVaultPassphrasePath(workspace);
-    const localPassphraseRemoved = existsSync(local);
-    if (localPassphraseRemoved) rmSync(local, { force: true });
-    const copies = resealRecoveryVaults(workspace, generation, envelope => resealVaultEnvelope(envelope, current, next));
-    return { generation, resealedCopies: copies.resealed, unopenedCopies: [...unopened, ...copies.unopened], localPassphraseRemoved };
+    return finishPasswordChange(workspace, generation, current, next, unopened, guard?.beforeRetire);
   }) });
 }
 

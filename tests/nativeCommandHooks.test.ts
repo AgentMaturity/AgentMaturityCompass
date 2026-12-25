@@ -88,6 +88,13 @@ const runtime = (root: string) => {
 const execution = (name: string, args: Record<string, unknown> = { path: "x" }) => ({ token: "t", callId: "call-1", rootCallId: "call-1", name, agentId: "default",
   workspace: "/w", actionClass: "WRITE_LOW" as const, requestedMode: "EXECUTE" as const, effectiveMode: "EXECUTE" as const, arguments: args, parentToken: null });
 
+// The local-server permission notice can precede the refusal. Require one recorded refusal, independent of stderr ordering.
+function refusedMcpSession(errors: readonly string[]): string {
+  const matches = errors.flatMap(line => /^MCP prompt refused in session ([\w-]+)\./.exec(line)?.[1] ?? []);
+  expect(matches, errors.join("\n")).toHaveLength(1);
+  return matches[0]!;
+}
+
 function mcpPromptCli(root: string, operatorText: string, serverText: string) {
   initWorkspace({ workspacePath: root, agentId: "default", trustBoundaryMode: "isolated" });
   const peer = join(root, "prompt-peer.cjs");
@@ -322,7 +329,7 @@ describe("decisions", () => {
     expect(i).toMatchObject({ hook_event_name: "PreToolUse", session_id: "session-1", cwd: root, tool_name: "fs.write", tool_use_id: "call-1",
       action_class: "WRITE_LOW", requested_mode: "EXECUTE", tool_input: call.arguments, tool_input_truncated: false, tool_input_bytes: Buffer.byteLength(JSON.stringify(call.arguments)) });
     // macOS injects __CF_USER_TEXT_ENCODING into every child; nothing else reaches the hook.
-    expect(env.filter((name: string) => !name.startsWith("__CF_"))).toEqual(["AMC_HOOK_EVENT", "AMC_WORKSPACE", "HOME", "PATH"]);
+    expect(env.filter((name: string) => !name.startsWith("__CF_"))).toEqual(["AMC_HOOK_EVENT", "AMC_HOOK_FILES", "AMC_STARTED_BY_AI", "AMC_WORKSPACE", "HOME", "PATH"]);
   });
   it.each([
     ["exit 2 with a stderr reason", "process.stderr.write('no writes on Friday');process.exit(2)", "no writes on Friday"],
@@ -551,7 +558,7 @@ describe("real surfaces", () => {
     const opening = inputs.at(-1)!;
     expect(opening.startsWith(`${operatorText ? `${operatorText}\n\n` : ""}[amc: MCP prompt mcp:fixture/greeting `)).toBe(true);
     expect(opening).toContain(`\n${serverText}\n[amc: end of MCP prompt mcp:fixture/greeting `);
-    const id = result.errors[0]!.match(/MCP prompt refused in session ([\w-]+)/)![1]!;
+    const id = refusedMcpSession(result.errors);
     const rows = readNativeSessionEvents(root, id);
     expect(projectHookRuns(rows)).toEqual([expect.objectContaining({ event: "UserPromptSubmit", decision: "deny", exitCode: 2 })]);
     const promptEvidence = rows.map(row => JSON.parse(row.meta_json)).filter(meta => meta.auditType === "NATIVE_MCP_PROMPT");
@@ -566,7 +573,7 @@ describe("real surfaces", () => {
     const result = await fixture.prompt();
     expect(result.fail).toHaveBeenCalledOnce();
     expect(result.errors.join("\n")).toContain("the MCP opening message exceeds 131072 bytes");
-    const id = result.errors[0]!.match(/MCP prompt refused in session ([\w-]+)/)![1]!;
+    const id = refusedMcpSession(result.errors);
     const rows = readNativeSessionEvents(root, id);
     expect(projectHookRuns(rows)).toEqual([expect.objectContaining({ event: "UserPromptSubmit", decision: "deny", code: "INPUT_TOO_LARGE" })]);
     expect(rows.filter(row => row.event_type === "request/header")).toEqual([]);

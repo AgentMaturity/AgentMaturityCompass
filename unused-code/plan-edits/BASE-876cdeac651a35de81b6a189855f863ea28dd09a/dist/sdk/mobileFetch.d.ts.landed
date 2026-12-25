@@ -1,0 +1,15 @@
+export type AMCMobileProvider = "openai" | "anthropic" | "gemini" | "openrouter" | "xai" | "local";
+export type AMCMobileFetchLike = typeof fetch;
+export interface AMCMobileFetchOptions {
+    bridgeUrl: string;
+    agentId: string;
+    token?: string;
+    workspaceId?: string;
+    provider?: AMCMobileProvider;
+    fetchImpl?: AMCMobileFetchLike;
+    injectHeaders?: Record<string, string>;
+    stripProviderAuth?: boolean;
+    correlationIdFactory?: () => string;
+}
+export declare function createAMCMobileFetchBridge(opts: AMCMobileFetchOptions): AMCMobileFetchLike;
+export { createAMCMobileFetchBridge as createReactNativeAMCFetch };

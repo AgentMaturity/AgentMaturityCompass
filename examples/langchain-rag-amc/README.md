@@ -1,50 +1,15 @@
-# LangChain RAG + AMC Baseline
+# Run the LangChain for Python example
 
-Runnable starter blueprint for a LangChain app evaluated with AMC.
-
-## Uses these existing working assets
-
-- `../langchain-node/`
-- `../langchain-python/`
-
-## Quick start (Python)
+[Start AMC in a fresh workspace](../frameworks/README.md), set `AMC_EXAMPLES` and choose your provider. Use Python 3.12. This command set installs dependencies and signs a model-only profile for OpenAI. A live model call can cost money.
 
 ```bash
-./setup.sh
-./run-python.sh
+python3 -m venv .venv
+source .venv/bin/activate
+bash "$AMC_EXAMPLES/langchain-rag-amc/setup.sh"
+amc adapters configure --agent default --adapter langchain-python --route /openai --model gpt-4o-mini --model-only
+bash "$AMC_EXAMPLES/langchain-rag-amc/run-python.sh"
 ```
 
-Manual flow:
+The script launches the [example](../langchain-python/README.md) in your current workspace. Any failure stops the script. Look in **Records** for the actual model traffic.
 
-```bash
-curl -fsSL https://agentmaturity.co/install.sh | sh
-amc up
-amc wrap langchain-python -- python examples/langchain-python/main.py
-amc quickscore
-amc dataset create rag-baseline
-amc dataset import rag-baseline --file examples/langchain-rag-amc/dataset-cases.example.jsonl
-amc dataset run rag-baseline
-amc trace list
-```
-
-## Quick start (Node)
-
-```bash
-curl -fsSL https://agentmaturity.co/install.sh | sh
-amc up
-amc wrap langchain-node -- node examples/langchain-node/index.ts
-amc quickscore
-```
-
-## Goal
-
-Move from "the demo worked once" to repeatable evals with:
-- baseline score
-- golden dataset cases
-- trace inspection
-- assurance runs
-
-## Docs
-
-- `../../docs/STARTER_BLUEPRINTS.md`
-- `../../docs/QUICKSTART.md`
+The older dataset in this folder is reference material. The launcher does not import that dataset or assert that retrieval happened.

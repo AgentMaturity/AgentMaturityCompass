@@ -1,29 +1,29 @@
+import { beforeServiceUpdate } from "../setup/updateNotice.js";
+import { optionalRequestFile, requestFile, requestRegistryKey } from "../api/requestFile.js";
+import { reviewedPost, sendCase, sendReview, visibleInventory, visibleVerification } from "./caseRoutes.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import { URL } from "node:url";
 import { join, resolve } from "node:path";
 import { readdirSync } from "node:fs";
-import { CLI_BRIDGE_ROLES,
-  execCliCommand as cliBridgeExec,
-  execCliBatch as cliBridgeBatch,
-  listCliCommands as cliBridgeList,
-  validateCliExec as cliBridgeValidate,
-} from "./cliBridge.js";
+import { CLI_BRIDGE_ROLES, cliBatchRefusal, cliExecRefusal, type CliBatchRequest, type CliBridgeAccess, type CliExecRequest,
+  execCliCommand as cliBridgeExec, execCliBatch as cliBridgeBatch, listCliCommands as cliBridgeList } from "./cliBridge.js";
+import { HOST_MODE_SCORE_REFUSAL, isHostModeRefusedPath } from "./cliBridge.js";
 import { spawnSync } from "node:child_process";
 import { parse as parseYaml } from "yaml";
 import { listAgents } from "../fleet/registry.js";
-import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
-import { onboardingRunForApi, onboardingStatusForApi } from "./onboardingApi.js";
+import { chosenAgentId } from "../fleet/chosenAgent.js";
+import { getAgentPaths, normalizeAgentId, resolveAgentId } from "../fleet/paths.js";
+import { a4PreviewEnabled } from "../a4/a4Schema.js";
+import { fullScoreForApi, onboardingRunForApi, onboardingStatusForApi } from "./onboardingApi.js";
 import { runDiagnostic, generateReport, loadRunReport } from "../diagnostic/runner.js";
 import { agentLastStatus } from "./agentLastStatus.js";
+import { agentAssessmentStatus } from "./agentAssessment.js";
 import { autoAnswerFromLatestRun, runAutoAnswer } from "../diagnostic/autoAnswer/autoAnswerEngine.js";
 import { runAssurance } from "../assurance/assuranceRunner.js";
 import {
   auditBinderCreateForApi,
-  auditBinderExportExecuteForApi,
-  auditBinderExportForApi,
-  auditBinderExportRequestForApi,
   auditBinderVerifyForApi,
   auditBindersForApi,
   auditMapApplyForApiAsync,
@@ -40,10 +40,14 @@ import {
   auditSchedulerEnableForApiAsync,
   auditSchedulerRunNowForApi,
   auditSchedulerStatusForApi
-} from "../audit/auditApi.js"; import { captureAuditPolicyMapReadiness } from "../audit/auditPolicyMapPublication.js";
+} from "../audit/auditApi.js";
+import { approvalSelection, auditRequestId, binderSelection, fulfillmentSelection, parseAuditBody, parseScope, requestSelection } from "../audit/auditSelection.js";
+import { AdminTokenApprovalRefusedError } from "../approvals/adminTokenApproval.js"; import { captureAuditPolicyMapReadiness } from "../audit/auditPolicyMapPublication.js";
 import { verifyAuditMapActiveSignature } from "../audit/auditMapStore.js";
 import { auditBindersExportsDir, verifyAuditPolicySignature } from "../audit/auditPolicyStore.js";
-import { containedPath } from "../utils/pathSafety.js";
+import { assertPlainRequestPath, containedPath, isWithin } from "../utils/pathSafety.js";
+import { answerJson } from "../utils/answerJson.js";
+import { requestUrl } from "../utils/controlHttpResponses.js";
 import { auditSchedulerTick } from "../audit/auditScheduler.js";
 import { emitAuditSse } from "../audit/auditSse.js";
 import {
@@ -58,12 +62,12 @@ import {
   valueReportForApi,
   valueSchedulerRunNowForApi,
   valueSchedulerSetEnabledForApiAsync as valueSchedulerSetEnabledForApi,
-  valueSchedulerStatusForApi,
-  valueSnapshotStoredForApi,
-  verifyValueWebhookToken, assertValueWebhookTokenCurrent
+  valueSchedulerStatusForApi, valueSnapshotStoredForApi,
+  valueWebhookProblem, verifyValueWebhookToken, assertValueWebhookTokenCurrent
 } from "../value/valueApi.js";
 import { loadValuePolicyReadOnly as loadValuePolicy, verifyValuePolicySignature } from "../value/valueStore.js";
 import { valueSchedulerTick } from "../value/valueScheduler.js";
+import { StartingFileKeptError } from "../utils/readWholeFile.js";
 import { timeCheckpointTick } from "../time/checkpoint.js";
 import { emitValueSse } from "../value/valueSse.js";
 import {
@@ -72,7 +76,8 @@ import {
   assurancePolicyApplyForApiAsync as assurancePolicyApplyForApi,
   assurancePolicyForApiAsync as assurancePolicyForApi,
   assuranceReadinessGate, prepareAssuranceReadinessAsync,
-  assuranceRunDetailForApi,
+  assuranceAgent, assuranceRunDetailForApi,
+  assuranceRunBodySchema,
   assuranceRunForApi,
   assuranceRunsForApi,
   assuranceSchedulerEnableForApiAsync as assuranceSchedulerEnableForApi,
@@ -84,8 +89,7 @@ import {
 } from "../assurance/assuranceControlPlane.js";
 import { verifyAssurancePolicySignature } from "../assurance/assurancePolicyStore.js";
 import { assuranceSchedulerTick } from "../assurance/assuranceScheduler.js";
-import { emitAssuranceSse } from "../assurance/assuranceSse.js";
-import { listAssurancePacks } from "../assurance/packs/index.js";
+import { emitAssuranceSse, emitMeasuredAssuranceBreach } from "../assurance/assuranceSse.js";
 import { buildDashboard } from "../dashboard/build.js";
 import { exportEvidenceBundle } from "../bundles/bundle.js";
 import { exportPolicyPack } from "../exports/policyExport.js";
@@ -94,10 +98,12 @@ import { getPublicKeyHistory } from "../crypto/keys.js";
 import { getPurposeKeyHistory } from "../keys/signingKeys.js";
 import {
   AgentTokenGrantError,
-  ensureAgentToken,
-  readStudioState,
-  updateStudioLastLease
+  describeAgentToken,
+  readStudioState
 } from "./studioState.js";
+import { assertStandaloneWorkspace } from "../workspaces/standaloneWorkspace.js";
+import { studioAdminAuthority } from "./adminToken.js";
+import { prepareAgentTokenIndex } from "./agentTokenIndex.js";
 import { agentExecuteClassCheck, scopeRefusal } from "./agentTokenScopeGuard.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { getVaultSecret, vaultStatus } from "../vault/vault.js";
@@ -108,9 +114,10 @@ import { normalizeActionClass } from "../tickets/execTicketCli.js";
 import type { ActionClass } from "../types.js";
 import { runGovernorCheck } from "../governor/governorCli.js";
 import { studioInputError, studioSetupError } from "./studioInputErrors.js";
-import { issueLeaseForCli } from "../leases/leaseCli.js";
-import { readRevokedLeaseIds, readVerifiedLeaseRevocations, revokeLease } from "../leases/leaseStore.js";
-import { verifyLeaseToken } from "../leases/leaseVerifier.js"; import { runLease } from "../leases/runLease.js"; import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
+import { textDestinations } from "../gateway/textDestination.js";
+import { issueStudioLease, revokeStudioLease } from "./studioLeases.js";
+import { readRevokedLeaseIds, readVerifiedLeaseRevocations } from "../leases/leaseStore.js";
+import { runLease } from "../leases/runLease.js"; import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
 import { runCoordinatedStudioTrial } from "./trialCoordination.js";
 import { serveConsolePath } from "../console/consoleServer.js";
@@ -120,16 +127,22 @@ import { bindStudioResultRoute, ENTITLEMENT_NOTE, studioStoredRunReport, withCla
 import { respondReportSigningError } from "./reportSigningError.js";
 import { allowStudioCors as allowCors } from "./studioCors.js";
 import { createStreamCap, makeRateLimiter, makeRateLimiterDetailed, setRateLimitHeaders } from "./rateLimiter.js";
-import { admitLoginAttempt, createLoginThrottle, createSigningThrottle } from "./loginThrottle.js";
-import { handleStudioEsignRoutes } from "./studioEsignRoutes.js";
+import { catalogRecoveryHead, recoveryRoute, requireRecoveryVault } from "./catalogRecovery.js";
+import { studioPasswordLogin } from "./ownerLogin.js";
+import { createSigningThrottle } from "./loginThrottle.js";
+import { handleStudioEsignRoutes, withDecisionCode } from "./studioEsignRoutes.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps, resolveClientAddress } from "./clientAddress.js";
 import { allowedHostnamesFrom, hostAllowed } from "./hostAllow.js";
+import { needsSecondStep } from "../auth/userSchema.js";
+import { answerLockRoute, lockedAnswer } from "../auth/lock.js";
+import { bindSessionAuthority, type SessionAuthority } from "../auth/sessionAuthority.js";
 import { routerSecretValid } from "./routerSecret.js";
 import { applySecurityHeaders, isConsoleStaticAsset } from "./securityHeaders.js";
-import { missingOutcomeContract, missingStandardSchema, missingValueInput, type EmptyState } from "./emptyStates.js";
+import { missingOutcomeContract, missingStandardSchema, missingValueInput, optionalRead, type EmptyState } from "./emptyStates.js";
 import { listenWithTimeouts } from "./serverTimeouts.js";
 import { createNativeTaskService } from "./nativeTaskService.js";
-import { isNativeApprovalMutationPath, isNativeStudioPath, nativeAllowedBrowserOrigins, nativeCsrfTokenForSession } from "./nativeAdmission.js";
+import { endSignIns } from "../identity/endSignIns.js";
+import { isNativeApprovalMutationPath, isNativeProtectedPath, nativeAllowedBrowserOrigins, nativeCsrfTokenForSession } from "./nativeAdmission.js";
 import { admitStudioApproval } from "./studioApprovalAdmission.js";
 import { openLedger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -144,6 +157,7 @@ import {
   listApprovalInbox,
   projectApprovalInboxSummary
 } from "../approvals/approvalInbox.js";
+import { approvalOutcome, approvalOutcomeFields } from "../approvals/approvalOutcome.js";
 import { parseApprovalActivitySearchParams, searchApprovalActivity } from "../approvals/approvalActivity.js";
 import { deliverApprovalLifecycle } from "../approvals/approvalDelivery.js";
 import {
@@ -179,22 +193,24 @@ import {
 } from "../bench/benchApi.js";
 import { loadBenchPolicy, verifyBenchPolicySignature } from "../bench/benchPolicyStore.js";
 import { emitBenchSse } from "../bench/benchSse.js";
-import { budgetsSchema, loadBudgetsConfig, captureBudgetsPublication, BudgetsPublicationError } from "../budgets/budgets.js";
+import { readLimits, saveLimits } from "./houseLimits.js";
+import { captureBudgetsPublication } from "../budgets/budgets.js";
 import { driftCheckForStudio } from "../drift/studioDriftCheck.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import YAML from "yaml";
 import {
-  addUserAsync, revokeUserAsync, setUserRolesAsync, createUsersMutationGuard, publicUsersMutationRecord, respondUsersMutationError, sessionActor,
-  authenticateUser,
-  clearSessionCookie,
-  createSessionAsync,
+  activeUserRecord, signInRule, setOwnFullName, addUserAsync, revokeUserAsync, setUserRolesAsync, createUsersMutationGuard, ownerNoticesFor, publicUsersMutationRecord, readOwnerNoticesAsync, respondUsersMutationError, sessionActor,
   listUsers as listHumanUsers,
   revokeSessionByToken,
   sessionFromRequest,
-  setSessionCookie,
+  signInFrom,
   verifyUsersConfigSignature, verifyTrackedSessionToken
 } from "../auth/authApi.js";
-import { parseCookieHeader } from "../auth/sessionTokens.js";
+import { manageSignIns } from "../auth/sessionRecords.js";
+import { clearSignIn } from "../auth/browserSignIn.js";
+import { accountRequest, InvalidName, nameRequest } from "../auth/printedName.js";
+import { noticesReadSchema } from "../auth/ownerNotices.js";
+import { passwordFromOwnerSchema, PasswordRefusedError, setPasswordAsOwner } from "../auth/passwordFromOwner.js";
 import { enforceRoleOrAdmin, hasAnyRole, type AccessContext } from "../auth/rbac.js";
 import type { UserRole } from "../auth/roles.js";
 import { parseUserRoles } from "../auth/roles.js";
@@ -203,6 +219,7 @@ import { loadLanMode, verifyLanModeSignature } from "../pairing/lanMode.js";
 import { createPairingCode } from "../pairing/pairingCodes.js";
 import { verifyApprovalPolicySignature } from "../approvals/approvalPolicyEngine.js";
 import { loadGatewayConfig } from "../gateway/config.js";
+import { writeOpenAuditCounts } from "../gateway/preAuthAudit.js";
 import { policyPackApplyCliAsync, policyPackDescribeCli, policyPackDiffCli, policyPackListCli } from "../policyPacks/packCli.js";
 import { tailTransparencyEntries, verifyTransparencyLog } from "../transparency/logCli.js";
 import { captureStudioSelfRunTransparency } from "./studioSelfRunTransparency.js";
@@ -214,16 +231,15 @@ import {
 import { exportTransparencyProofBundleAsync } from "../transparency/merkleProofPublication.js";
 import { verifyWorkspaceProofBundle } from "../transparency/workspaceProofBundle.js";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
-import { writeStudioAuditEvent, writeStudioAuditEventAsync } from "./studioAudit.js";
+import { writeStudioAuditEvent, writeStudioAuditEventAsync, writeUnprovenCallerAudit } from "./studioAudit.js";
 import { captureReportSigningAuthority } from "./reportSigningAuthority.js";
-import { frameworkChoices, type ComplianceFramework } from "../compliance/frameworks.js";
+import { complianceChoices, complianceQuery } from "../compliance/reportSelection.js";
 import { generateComplianceReport, verifyComplianceMapsSignature } from "../compliance/complianceEngine.js";
 import { complianceFleetReportCli } from "../compliance/complianceCli.js";
 import { federateExportCli, federateImportCli, federatePeerListCli, federateVerifyCli } from "../federation/federationCli.js";
-import { integrationsStatusCli, integrationsVerifyCli } from "../integrations/integrationsCli.js";
 import { verifyOpsReceiptForEvent } from "../integrations/opsReceipt.js";
 import {
-  dispatchIntegrationEventWithAuthority, dispatchIntegrationTestWithAuthority,
+  dispatchIntegrationEventWithAuthority,
   drainDueIntegrationDeliveriesWithAuthority
 } from "../integrations/integrationDispatcher.js";
 import { resolveSecretRef } from "../integrations/integrationStore.js";
@@ -259,13 +275,18 @@ import { computeOrgScorecard, nodeHierarchy } from "../org/orgEngine.js";
 import { captureStudioOrgSecondary, createStudioOutcomeOrgWork } from "./studioOrgSecondary.js";
 import { renderOrgCompareMarkdown, renderOrgNodeReportMarkdown, renderOrgSystemicMarkdown } from "../org/orgReports.js";
 import { generateOrgEocAsync, recomputeOrgScorecardsApiAsync } from "../org/orgApi.js";
+import { orgCommitmentPath } from "../org/orgCommitments.js";
 import { prepareOrgConfigUpdateLog } from "../org/orgPublication.js";
 import { listOrgRuns, loadOrgRun, orgRunRoleDefinitions, orgRunSummaryForUi, parseOrgRoleList, runOrg } from "../org/orgRun.js";
+import { scheduleRecordCheck, watchRecords } from "./recordChecks.js";
+import { endNightTests, nightTestsTick, watchByTheClock } from "./studioClock.js";
+import { followHouse, writesHouseRule } from "../org/houseEvents.js";
 import { OrgSseHub } from "../org/orgSse.js";
 import {
   applyTransformMapForApiAsync,
   attestAgentTransformTaskForApiAsync,
   attestNodeTransformTaskForApiAsync,
+  transformAttestRole,
   createAgentTransformPlanForApiAsync,
   createNodeTransformPlanForApiAsync,
   getLatestAgentTransformPlanForApi,
@@ -286,7 +307,6 @@ import {
 import {
   recordApprovalRequestMetric,
   recordHttpRequestMetric,
-  recordLeaseIssuedMetric,
   recordToolhubExecMetric,
   recordToolhubIntentMetric,
   setBlobMetrics,
@@ -311,7 +331,6 @@ import { loadInstalledPluginAssets } from "../plugins/pluginLoader.js";
 import { checkNotaryTrust, fetchNotaryLogTail, loadTrustConfig, verifyTrustConfigSignature } from "../trust/trustConfig.js";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { requestTrustOverride } from "../trust/requestTrust.js";
-import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import {
   ackAdvisoryForAuthority,
   applyForecastPolicyForApiForAuthority,
@@ -332,6 +351,7 @@ import { handleDecisionReadRoute } from "./decisionReadRoutes.js";
 import { handleTraceReviewRoute } from "./traceReviewRoutes.js";
 import type { HostedTraceIdentity } from "../identity/hostedTraceRead.js";
 import { handleProjectTraceRoute } from "./projectTraceRoutes.js";
+import { otlpIngress } from "./otlpIngress.js";
 import { handleOtlpHttp, isOtlpPath } from "../watch/otlpReceiver.js";
 import { createBridgePairingCode, redeemBridgePairingCode } from "../bridge/bridgeAuth.js";
 import { buildHealthPayload } from "../api/health.js";
@@ -375,6 +395,7 @@ import { verifyMechanicTargetsSignature } from "../mechanic/targetsStore.js";
 import { verifyMechanicProfilesSignature } from "../mechanic/profiles.js";
 import { verifyMechanicTuningSignature } from "../mechanic/tuningStore.js";
 import { emitMechanicSse } from "../mechanic/mechanicSse.js";
+import { sessionSettings } from "../settings/settingsView.js";
 import {
   buildPromptPackForApiAsync as buildPromptPackForApi,
   promptDiffForApi,
@@ -418,6 +439,15 @@ import { verifyPassportPolicySignatureForApi as verifyPassportPolicySignature } 
 import { passportPublicationFailure } from "../passport/passportPublication.js";
 import { emitPassportSse } from "../passport/passportSse.js";
 import { handleStudioPassportBadge } from "./passportBadgeRead.js";
+import { listenerProof } from "../setup/openPrivately.js";
+import { organisationMessage } from "../managed/organisationView.js";
+import { directSameOrigin, fromThisComputer, startLink, linkDone, mayStartHere } from "./startLink.js";
+import { regulatedWorkspace } from "./regulatedWorkspace.js";
+import { peopleState } from "../auth/firstPerson.js";
+import { endThisComputerSessions } from "../auth/sessionRecords.js";
+import { ACCOUNT_NEEDED, isThisComputerRoute } from "./nativeAdmission.js";
+import { secretEquals } from "../utils/secretEquals.js";
+import { firstOwnerChannel, firstOwnerSetup, type FirstOwnerChannel } from "./firstOwner.js";
 import {
   standardGenerateForApiAsync as standardGenerateForApi,
   standardSchemaReadForApi,
@@ -426,7 +456,10 @@ import {
   standardVerifyForApiAsync as standardVerifyForApi
 } from "../standard/standardApi.js";
 
-interface StudioApiOptions {
+interface StudioApiOptions extends FirstOwnerChannel {
+  gatewayListenerUrl?: string;
+  /** Require the same verified head the supervisor selected before starting any service. */
+  expectedCatalogRecoveryHead?: string;
   workspace: string;
   host: string;
   port: number;
@@ -442,6 +475,7 @@ interface StudioApiOptions {
   publicConsoleBasePath?: string;
   /** Set by the host router for a workspace API it starts: every request must carry it (routerSecret.ts). */
   routerSecret?: string;
+  sessionAuthority?: SessionAuthority;
   hostedTraceIdentity?: HostedTraceIdentity;
 }
 
@@ -466,13 +500,13 @@ async function readBody(req: IncomingMessage, maxBytes = 1_048_576): Promise<str
     }
     chunks.push(buffer);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  const text = Buffer.concat(chunks).toString("utf8"); if (text.trim() === "null") throw new SyntaxError("The body has to be a JSON object"); return text;
 }
 
 function json(res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
   res.setHeader("content-type", "application/json");
-  res.end(JSON.stringify(withClaimBody(res, status, payload)));
+  res.end(answerJson(res, status, withClaimBody(res, status, withDecisionCode(res, status, payload))));
 }
 
 /** An Industry Packs licence request: its `licenseKey` (null when none) and whether it also names an `expiresAt`. */
@@ -486,7 +520,7 @@ function workspaceWritable(workspace: string): boolean {
   try {
     const dir = join(workspace, ".amc", "studio", "tmp");
     ensureDir(dir);
-    const probe = join(dir, `readyz-${Date.now()}.probe`);
+    const probe = join(dir, "readyz.probe");
     writeFileAtomic(probe, "ok", 0o600);
     return true;
   } catch {
@@ -823,10 +857,10 @@ function backupStatusSummary(workspace: string): {
   backupEventHash: string | null;
 } {
   const threshold = loadOpsPolicy(workspace).opsPolicy.backups.maxBackupAgeDaysWarning;
-  const entries = tailTransparencyEntries(workspace, 500)
-    .filter((row) => row.type === "BACKUP_CREATED")
-    .sort((a, b) => b.ts - a.ts);
-  if (entries.length === 0) {
+  const entries = tailTransparencyEntries(workspace, Number.MAX_SAFE_INTEGER);
+  const latest = entries.reduce<typeof entries[number] | null>((last, row) =>
+    row.type === "BACKUP_CREATED" && (!last || row.ts >= last.ts) ? row : last, null);
+  if (!latest) {
     return {
       lastBackupTs: null,
       backupAgeDays: null,
@@ -835,7 +869,6 @@ function backupStatusSummary(workspace: string): {
       backupEventHash: null
     };
   }
-  const latest = entries[0]!;
   const ageDays = Number(((Date.now() - latest.ts) / (24 * 60 * 60 * 1000)).toFixed(3));
   return {
     lastBackupTs: latest.ts,
@@ -983,20 +1016,13 @@ function listExperimentHistory(workspace: string, agentId: string): Array<{
   });
 }
 
-function parseComplianceFramework(raw: string | null): ComplianceFramework | null {
-  if (!raw) {
-    return null;
-  }
-  const normalized = raw.trim().toUpperCase();
-  const match = frameworkChoices().find((item) => item === normalized);
-  return (match ?? null) as ComplianceFramework | null;
-}
 
-function currentSigningAuthority(req: IncomingMessage, res: ServerResponse, workspace: string, token: string,
+
+function currentSigningAuthority(req: IncomingMessage, res: ServerResponse, workspace: string, token: () => string,
   initial: NonNullable<ReturnType<typeof authenticate>>, requested: UserRole[]) {
   const roles = [...requested], expected = { isAdmin: initial.isAdmin, userId: initial.userId, agentId: initial.agentId };
   return () => {
-    const current = authenticate(req, workspace, token);
+    const current = authenticate(req, workspace, token());
     if (!current || current.isAdmin !== expected.isAdmin || current.userId !== expected.userId || current.agentId !== expected.agentId) {
       if (!res.headersSent) json(res, 401, { error: "authenticated authority changed while signing" });
       throw new Error("authenticated authority changed while signing");
@@ -1005,11 +1031,11 @@ function currentSigningAuthority(req: IncomingMessage, res: ServerResponse, work
   };
 }
 
-function currentOrgRunActor(req: IncomingMessage, workspace: string, token: string, initial: NonNullable<ReturnType<typeof authenticate>>) {
+function currentOrgRunActor(req: IncomingMessage, workspace: string, token: () => string, initial: NonNullable<ReturnType<typeof authenticate>>) {
   workspace = resolve(workspace);
   const expected = { isAdmin: initial.isAdmin, userId: initial.userId, agentId: initial.agentId };
   return () => {
-    const current = authenticate(req, workspace, token);
+    const current = authenticate(req, workspace, token());
     if (!current || current.isAdmin !== expected.isAdmin || current.userId !== expected.userId || current.agentId !== expected.agentId)
       throw new Error("authenticated authority changed while preparing optional org recompute");
     const usersSig = verifyUsersConfigSignature(workspace);
@@ -1045,7 +1071,7 @@ async function writeConsoleSnapshot(workspace: string, beforePublish: () => void
   return publishConsoleSnapshotAsync(workspace, payload, beforePublish);
 }
 
-function pickAgentApproval(workspace: string, approvalId: string): { agentId: string; approval: ReturnType<typeof loadApprovalRequestRecord> } | null {
+function findVerifiedApproval(workspace: string, approvalId: string): { agentId: string; approval: ReturnType<typeof loadApprovalRequestRecord> } | null {
   const candidates = new Set<string>(listAgents(workspace).map((agent) => agent.id));
   candidates.add("default");
   for (const agentId of candidates) {
@@ -1067,28 +1093,46 @@ function pickAgentApproval(workspace: string, approvalId: string): { agentId: st
   return null;
 }
 
-export async function startStudioApiServer(options: StudioApiOptions): Promise<{
+export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   server: Server;
   host: string;
   port: number;
   url: string;
   close: () => Promise<void>;
 }> {
-  const passportStartup = capturePassportInitialization(options.workspace);
-  await promptInitForApi(options.workspace);
-  await passportStartup.initialize();
-  const toolhub = new ToolHubService(options.workspace);
-  const nativeTaskService = createNativeTaskService({ workspace: options.workspace });
+  const { options, active: bootstrapAuthority } = studioAdminAuthority(input);
+  if (!options.routerSecret) assertStandaloneWorkspace(options.workspace);
+  beforeServiceUpdate(options.workspace);
+  const recoveryHead = catalogRecoveryHead(options.workspace, options.host, options.routerSecret !== undefined);
+  if (options.expectedCatalogRecoveryHead && recoveryHead !== options.expectedCatalogRecoveryHead) throw new Error("The recovery plan changed before startup.");
+  let setupOwner: ReturnType<typeof firstOwnerSetup> | undefined;
+  const takesLinks = (): boolean => !shuttingDown && !recoveryHead && !requiresReadOnlyMode(options.workspace) && mayStartHere(options);
+  if (recoveryHead) requireRecoveryVault(options.workspace);
+  else {
+    prepareAgentTokenIndex(options.workspace);
+    const passportStartup = capturePassportInitialization(options.workspace);
+    await promptInitForApi(options.workspace);
+    await passportStartup.initialize();
+  }
+  const toolhub = recoveryHead ? undefined : new ToolHubService(options.workspace);
+  function pickAgentApproval(workspace: string, approvalId: string) {
+    const found = findVerifiedApproval(workspace, approvalId);
+    if (!found) toolhub?.commandReviews.onUnavailableRequest(approvalId);
+    return found;
+  }
+  const nativeTaskService = recoveryHead ? undefined : createNativeTaskService({ workspace: options.workspace, onApproval: (type, agentId) => emitOrgEvent(type, orgNodeIdsForAgent(agentId)) });
   const orgSse = new OrgSseHub();
   const orgStreams = createStreamCap(64, 4); // LIVE-RUNTIME-13, SR-8: per hub and principal, counted at the route (src/org is not edited)
+  const remoteTraces = process.env.AMC_OTLP_REMOTE_TRACES === "1";
   const allowedCidrs = options.allowedCidrs ?? LOOPBACK_CIDRS;
   const allowByIp = (ip: string): boolean => ipAllowedByCidrs(ip, allowedCidrs);
   const allowedHostnames = allowedHostnamesFrom([...(options.corsAllowedOrigins ?? []), ...(options.nativeAllowedOrigins ?? []), options.host, process.env.AMC_HOST_PUBLIC_BASEURL]);
-  const loginThrottle = createLoginThrottle();
+  const passwords = studioPasswordLogin(options.workspace, recoveryHead);
   const signingThrottle = createSigningThrottle(); // review M3-1: signing's own buckets, never /auth/login's
   const healthLimiter = makeRateLimiter(120, 60_000);
   const authLimiter = makeRateLimiter(20, 60_000);
-  const writeLimiter = makeRateLimiter(180, 60_000);
+  const writeLimiter = makeRateLimiterDetailed(180, 60_000);
+  const leaseWriteLimiter = makeRateLimiterDetailed(600, 60_000); // S-01: what programs send with a lease; the rate of one `amc connect` lease
   const pairRedeemLimiter = makeRateLimiter(40, 60_000);
   const apiLimiter = makeRateLimiterDetailed(240, 60_000);
   const privilegedApiLimiter = makeRateLimiterDetailed(600, 60_000);
@@ -1155,17 +1199,19 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
   let shuttingDown = false; const outcomeOrgWork = createStudioOutcomeOrgWork();
   const integrationQueueWork = new Set<Promise<void>>();
   const drainIntegrationQueue = (): void => {
-    const work = drainDueIntegrationDeliveriesWithAuthority({ workspace: options.workspace }, () => {
+    const work = import("../integrations/connectionNotices.js").then(async ({ reconcileNotices }) => {
+      await reconcileNotices(options.workspace);
+      return drainDueIntegrationDeliveriesWithAuthority({ workspace: options.workspace }, () => {
       if (shuttingDown) throw new Error("integration queue worker stopped");
-    }).then(() => undefined, () => undefined); // Durable queue state remains available for a later tick.
+    }); }).then(() => undefined, () => undefined); // Durable queue state remains available for a later tick.
     integrationQueueWork.add(work); void work.then(() => integrationQueueWork.delete(work));
   };
-  drainIntegrationQueue();
 
   const forecastSchedulerWork = new Set<Promise<void>>();
-  const schedulerTimer = setInterval(() => {
+  const scheduledWork = () => {
     try {
       drainIntegrationQueue();
+      nightTestsTick(options.workspace);
       const orgWorkspace = resolve(options.workspace), orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (shuttingDown) throw new Error("scheduler org recompute stopped"); if (resolve(options.workspace) !== orgWorkspace) throw new Error("original scheduler workspace changed while preparing optional org recompute"); }, emitOrgEvent); const readinessWorkspace = options.workspace;
       const readiness = buildReadiness({ ...options, workspace: orgWorkspace }, () => {
         if (shuttingDown) throw new Error("assurance readiness scheduler stopped");
@@ -1239,9 +1285,10 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
     } catch {
       // Scheduler is best effort; readiness and explicit refresh endpoints remain authoritative.
     }
-  }, 60_000);
+  };
 
   let inFlightRequests = 0;
+  let handlersFinished: (() => void) | undefined;
   const openSockets = new Set<Socket>();
 
   const server = createServer(async (req, res) => {
@@ -1251,26 +1298,18 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       return;
     }
 
-    inFlightRequests += 1;
-    let requestReleased = false;
-    const releaseRequest = () => {
-      if (requestReleased) {
-        return;
-      }
-      requestReleased = true;
-      inFlightRequests = Math.max(0, inFlightRequests - 1);
-    };
-    res.once("finish", releaseRequest);
-    res.once("close", releaseRequest);
-
     const requestStartedAt = Date.now();
     let metricRoute = "/unknown";
     const metricMethod = (req.method ?? "GET").toUpperCase();
     res.once("finish", () => {
       recordHttpRequestMetric(metricRoute, metricMethod, res.statusCode || 0, Date.now() - requestStartedAt);
     });
+    const url = requestUrl(req, res);
+    if (!url) return;
+    inFlightRequests += 1;
     try {
       // Follow-up 11: a workspace API the host router started answers the router only.
+      if (options.sessionAuthority) bindSessionAuthority(req, options.sessionAuthority);
       if (options.routerSecret !== undefined && !routerSecretValid(req, options.routerSecret)) { json(res, 403, { error: "this workspace API answers its host router only" }); return; }
       // LIVE-RUNTIME-19, SR-4: a request no trusted proxy forwarded must name a host DNS rebinding cannot forge.
       const { clientIp, trustForwarded, addressTrusted } = resolveClientAddress(req, { trustedProxyHops: options.trustedProxyHops ?? 0, trustedProxyCidrs: options.trustedProxyCidrs ?? [] });
@@ -1278,7 +1317,10 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         json(res, 403, { error: "host not allowed" });
         return;
       }
-      if (!allowCors(req, res, options)) {
+      if (req.method === "POST" && req.url?.split("?")[0] === "/auth/start" && req.headers.origin !== "http://" + req.headers.host) {
+        json(res, 403, linkDone); return;
+      }
+      if (!allowCors(req, res, options, trustForwarded)) {
         return;
       }
       if (!allowByIp(clientIp)) {
@@ -1286,39 +1328,78 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         return;
       }
 
-      const url = new URL(req.url ?? "/", `http://${options.host}:${options.port}`);
       const pathname = url.pathname;
       const method = (req.method ?? "GET").toUpperCase();
       applySecurityHeaders(res, { trustedHttps: requestUsesHttps(req, trustForwarded), noStore: !isConsoleStaticAsset(pathname) }); // LIVE-RUNTIME-07
       metricRoute = normalizeMetricRoute(pathname);
       bindStudioResultRoute(res, method, pathname, options.workspace);
+      assertPlainRequestPath(pathname);
 
-      if (pathname === "/auth/login") {
-        if (!authLimiter(`auth:${clientIp}`)) {
-          json(res, 429, { error: "too many login attempts" });
-          return;
-        }
-      } else if (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE") {
-        if (!writeLimiter(`write:${clientIp}`)) {
-          json(res, 429, { error: "too many write requests" });
-          return;
-        }
+      if (recoveryHead && method === "GET" && ["/", "/console", "/console/", "/console/home"].includes(pathname)) {
+        res.writeHead(302, { location: "/console/a4", "cache-control": "no-store" }).end();
+        return;
       }
-
       // Browsers ask for /favicon.ico by themselves: answer with the console's icon instead of a 401 (C-14).
       if (pathname === "/favicon.ico" && method === "GET" && serveConsolePath("/console/assets/icons/favicon-32.png", res)) {
         return;
       }
       if (pathname.startsWith("/console")) {
-        if (serveConsolePath(pathname, res)) {
+        if ((method === "GET" || method === "HEAD") && serveConsolePath(pathname, res, "/console", url.searchParams.get("agent"))) {
           return;
         }
       }
 
+      // Apply the closed list before public dispatch or write throttling. What a start link opened stays on this computer. Page files carry no session authority.
+      const accountOnly = pathname.startsWith("/api/v1/a4/");
+      const outside = !isThisComputerRoute(pathname, method, req.url);
+      if (outside || !pathname.startsWith("/auth/")) {
+        const cookie = signInFrom(options.workspace, req.headers.cookie);
+        if (cookie && !secretEquals(req.headers["x-amc-admin-token"], options.token) &&
+            verifyTrackedSessionToken({ workspace: options.workspace, token: cookie, acceptScope: "this_computer" }).payload?.scope === "this_computer" &&
+            (outside || !fromThisComputer(req, req.socket.localPort!) || regulatedWorkspace(options.workspace) || (accountOnly && peopleState(options.workspace) !== "first"))) {
+          json(res, 403, ACCOUNT_NEEDED); return;
+        }
+      }
+      const locked = secretEquals(req.headers["x-amc-admin-token"], options.token) ? null : await lockedAnswer(options.workspace, req, pathname);
+      if (locked) { orgSse.checkClients(); json(res, 401, locked); return; }
+      if (pathname === "/auth/start" || pathname === "/auth/login" || pathname === "/auth/first-owner" || pathname === "/auth/owner-check" || pathname === "/auth/unlock") {
+        if (!authLimiter(`auth:${clientIp}`)) {
+          json(res, 429, { error: "too many login attempts" });
+          return;
+        }
+      } else if (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE") {
+        // Telemetry, hooks, model calls and tool calls of an agent count apart, so a busy agent cannot use up what a person at the same address may do.
+        const byAgent = isOtlpPath(pathname) || pathname.startsWith("/bridge/")
+          || (pathname.startsWith("/toolhub/") && extractLeaseCarrier({ headers: req.headers }).leaseToken !== null);
+        const writes = (byAgent ? leaseWriteLimiter : writeLimiter)(`write:${clientIp}`);
+        if (!writes.allowed) {
+          res.setHeader("retry-after", String(writes.retryAfterSeconds));
+          json(res, 429, { error: "too many write requests" });
+          return;
+        }
+      }
+
+      // T-094: no CLI bridge, identity or adapter run route behind the host router, for any role. A workspace owner is scoped to one workspace; these act on the host.
+      if (options.routerSecret !== undefined && isHostModeRefusedPath(pathname)) {
+        json(res, 404, { error: "not found" });
+        return;
+      }
+
+      if (recoveryHead && !recoveryRoute(pathname, method)) {
+        json(res, 403, { ok: false, code: "CATALOG_RECOVERY_ONLY", error: "Only catalog review is available. Restart Studio after the update." });
+        return;
+      }
       if (pathname === "/health" || pathname === "/healthz") {
         if (!healthLimiter(`health:${clientIp}`)) {
           json(res, 429, { error: "rate limited" });
           return;
+        }
+        const nonce = req.headers["x-amc-challenge"];
+        const active = typeof nonce === "string" && /^[a-f0-9]{48}$/.test(nonce) ? bootstrapAuthority() : null;
+        if (active && typeof nonce === "string" && req.socket.localPort && !options.routerSecret && !options.trustedProxyHops &&
+            !options.trustedProxyCidrs?.length && (options.host === "127.0.0.1" || (options.host === "0.0.0.0" && fromThisComputer(req, req.socket.localPort)))) {
+          res.setHeader("x-amc-listener", listenerProof(active.token, nonce, process.pid, req.socket.localPort));
+          if (takesLinks()) res.setHeader("x-amc-links", "1");
         }
         json(res, 200, buildHealthPayload(options.workspace));
         return;
@@ -1336,7 +1417,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
 
       // ── AMC REST API v1 ─────────────────────────────────────────────
       if (pathname.startsWith("/api/v1/")) {
-        bindRequestContext(res, { requestId: resolveRequestId(req, { trustInbound: trustForwarded }), method, path: pathname, startedAt: requestStartedAt });
+        bindRequestContext(res, { requestId: resolveRequestId(req, { trustInbound: trustForwarded }), method, path: pathname, startedAt: requestStartedAt, emitOrgEvent });
         const handled = await handleStudioApiDelegation({
           pathname,
           method,
@@ -1350,13 +1431,15 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           json,
           apiLimiter,
           privilegedApiLimiter,
-          nativeTaskService,
+          nativeTaskService, toolhub, catalogRecoveryOnly: !!recoveryHead, signing: { signingThrottle, trustForwarded, linkPhone: passwords.link },
           nativeExecutionAllowed: () => !requiresReadOnlyMode(options.workspace),
-          nativeAllowedOrigins: isNativeStudioPath(pathname) ? nativeAllowedBrowserOrigins(options.host,
+          nativeAllowedOrigins: isNativeProtectedPath(pathname, method) ? nativeAllowedBrowserOrigins(options.host,
             (server.address() as { port?: number } | null)?.port ?? options.port,
             [...(options.corsAllowedOrigins ?? []), ...(options.nativeAllowedOrigins ?? [])]) : undefined,
           setRateLimitHeaders: (response, decision) => setRateLimitHeaders(response, decision)
         });
+        if (handled && method === "POST" && res.statusCode >= 200 && res.statusCode < 300 && writesHouseRule(url.pathname))
+          emitOrgEvent("HOUSE_RULES_CHANGED");
         if (handled) return;
       }
 
@@ -1397,7 +1480,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         const release = orgStreams.admit(principal, () => res.destroy(), auth.isAdmin); // destroy: no write lands after it
         if (!release) { json(res, 503, { error: "too many event streams" }); return; }
         res.once("close", release);
-        orgSse.addClient(res);
+        orgSse.addClient(res, () => authenticate(req, options.workspace, options.token)?.userId === auth.userId);
         return;
       }
 
@@ -1411,7 +1494,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return;
         }
         try {
-          const snapshot = await writeConsoleSnapshot(options.workspace, currentSigningAuthority(req, res, options.workspace, options.token, auth,
+          const snapshot = await writeConsoleSnapshot(options.workspace, currentSigningAuthority(req, res, options.workspace, () => options.token, auth,
             ["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"]));
           json(res, 200, { ...snapshot.payload, snapshotPath: snapshot.path, signaturePath: snapshot.sigPath });
         } catch (error) {
@@ -1420,12 +1503,13 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         return;
       }
 
-      // OTLP/HTTP export from an agent runtime (loopback, observe lease): rows are recorded as self-reported.
-      if (isOtlpPath(pathname)) return void await handleOtlpHttp({ workspace: options.workspace, req, res, url, pathname });
+      // OTLP/HTTP rows are always self-reported. Proxy access requires a separate opt-in.
+      if (isOtlpPath(pathname)) return void await handleOtlpHttp({ workspace: options.workspace, req, res, url, pathname,
+        ingress: otlpIngress(req, options, remoteTraces, trustForwarded, clientIp) });
 
       if (pathname.startsWith("/bridge/")) {
-        const state = readStudioState(options.workspace);
-        const gatewayBaseUrl = state ? `http://${state.host}:${state.gatewayPort}` : null;
+        const state = options.gatewayListenerUrl ? null : readStudioState(options.workspace);
+        const gatewayBaseUrl = options.gatewayListenerUrl ?? (state ? `http://${state.host}:${state.gatewayPort}` : null);
         const handled = await handleBridgeRequest({
           workspace: options.workspace,
           req,
@@ -1442,6 +1526,24 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
 
       const lanMode = loadLanMode(options.workspace);
       const lanSig = verifyLanModeSignature(options.workspace);
+      if (pathname === "/auth/start" && req.method === "POST") {
+        const result = await startLink(options.workspace, req, res, () => readBody(req, 2048),
+          takesLinks);
+        json(res, result ? 200 : 403, result ?? linkDone);
+        return;
+      }
+      if (pathname === "/auth/first-owner" && setupOwner) {
+        const result = await setupOwner(req, () => readBody(req, Math.min(8192, options.maxRequestBytes ?? 8192)));
+        json(res, result.status, result.body);
+        return;
+      }
+
+      if (pathname === "/auth/organisation" && method === "GET") {
+        // Before the sign-in, because whoever cannot sign in needs the contact most. Only these two texts.
+        if (!healthLimiter(`organisation:${clientIp}`)) { json(res, 429, { error: "rate limited" }); return; }
+        json(res, 200, { message: organisationMessage() });
+        return;
+      }
 
       if (pathname === "/pair/create" && req.method === "POST") {
         const auth = authenticate(req, options.workspace, options.token);
@@ -1518,7 +1620,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
 
       if (pathname === "/pair/redeem" && req.method === "POST") {
         if (!pairRedeemLimiter(`pair-redeem:${clientIp}`)) {
-          writeStudioAuditEvent({
+          writeUnprovenCallerAudit(clientIp, {
             workspace: options.workspace,
             auditType: "PAIR_REDEEM_RATE_LIMITED",
             severity: "MEDIUM",
@@ -1541,7 +1643,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           leaseTtlMinutes: parsed.leaseTtlMinutes
         });
         if (!redeemed.ok || !redeemed.lease || !redeemed.payload) {
-          writeStudioAuditEvent({
+          writeUnprovenCallerAudit(clientIp, {
             workspace: options.workspace,
             auditType: "PAIR_REDEEM_FAILED",
             severity: "MEDIUM",
@@ -1592,7 +1694,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           ttlSeconds: 10 * 60
         });
         if (!claimed.ok) {
-          writeStudioAuditEvent({
+          writeUnprovenCallerAudit(clientIp, {
             workspace: options.workspace,
             auditType: "PAIR_EXPIRED",
             severity: "MEDIUM",
@@ -1616,91 +1718,77 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         return;
       }
 
-      if (pathname === "/auth/login" && req.method === "POST") {
+      if ((pathname === "/auth/login" && req.method === "POST") ||
+          (pathname === "/auth/owner-check" && (req.method === "GET" || req.method === "POST"))) {
         const usersSig = verifyUsersConfigSignature(options.workspace);
         if (!usersSig.valid) {
           json(res, 403, { error: usersSig.reason === "users config missing" ? "users config missing; login blocked" : "users config signature invalid; login blocked" });
           return;
         }
         if (lanMode.enabled && lanMode.requirePairing && lanSig.valid) {
-          const paired = pairingCookieValid(options.workspace, req.headers.cookie);
+          // Whoever sits at this computer needs no code for it. Behind a proxy AMC cannot tell who that is.
+          const here = !options.trustedProxyHops && !options.trustedProxyCidrs?.length && req.socket.localPort !== undefined &&
+            (method === "GET" ? fromThisComputer(req, req.socket.localPort) : directSameOrigin(req, req.socket.localPort));
+          const paired = here || pairingCookieValid(options.workspace, req.headers.cookie);
           if (!paired) {
             json(res, 403, { error: "pairing required before login" });
             return;
           }
         }
-        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { username?: unknown; password?: unknown }) : {};
-        const username = typeof parsed.username === "string" ? parsed.username : "", password = typeof parsed.password === "string" ? parsed.password : "";
-        if (!username || !password) {
-          json(res, 400, { error: "username and password are required" });
+        const check = pathname === "/auth/owner-check";
+        if ((req.headers.origin && !traceAdmission.origins().includes(req.headers.origin)) ||
+            (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") ||
+            (check && req.method === "POST" && req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json")) {
+          json(res, 403, { error: "Use the sign-in page on this device." });
           return;
         }
-        if (!await admitLoginAttempt(loginThrottle, { username, clientIp, addressTrusted, refuse: (retryAfter, error) => { res.setHeader("retry-after", String(retryAfter)); json(res, 429, { error }); },
-          audit: () => writeStudioAuditEventAsync({ workspace: options.workspace, auditType: "HUMAN_LOGIN_THROTTLED", severity: "MEDIUM", payload: { username, clientIp } }) })) return;
-        const authUser = authenticateUser({ workspace: options.workspace, username, password });
-        if (!authUser.ok || !authUser.user) {
-          // LIVE-RUNTIME-06: one body for every failure; the reason (revoked user, unreadable users config) is audited and logged only.
-          loginThrottle.fail(username, clientIp, addressTrusted);
-          const reason = authUser.error ?? "invalid credentials";
-          console.error(`studio: login refused on ${pathname}: ${reason}`);
-          await writeStudioAuditEventAsync({ workspace: options.workspace, auditType: "HUMAN_LOGIN_FAILED", severity: "MEDIUM", payload: { username, reason } });
-          json(res, 401, { error: "invalid credentials" });
-          return;
-        }
-        loginThrottle.succeed(username, clientIp);
-        const session = await createSessionAsync({
-          workspace: options.workspace,
-          user: authUser.user
-        });
-        const maxAgeSec = Math.max(60, Math.floor((session.payload.expiresTs - Date.now()) / 1000));
-        setSessionCookie(res, session.token, maxAgeSec, "/", requestUsesHttps(req, trustForwarded));
-        await writeStudioAuditEventAsync({
-          workspace: options.workspace,
-          auditType: "HUMAN_LOGIN_SUCCESS",
-          severity: "LOW",
-          payload: {
-            userId: authUser.user.userId,
-            username: authUser.user.username,
-            roles: authUser.user.roles,
-            ...(authUser.rehash ? { reason: authUser.rehash } : {}) // LIVE-VAULT-13: an older verifier's re-hash outcome
-          }
-        }, () => { if (!verifyTrackedSessionToken({ workspace: options.workspace, token: session.token }).ok) throw new Error("issued login session is no longer current"); });
-        json(res, 200, {
-          ok: true,
-          user: {
-            userId: authUser.user.userId,
-            username: authUser.user.username,
-            roles: authUser.user.roles
-          }
-        });
+        const body = req.method === "POST" ? await readBody(req, Math.min(options.maxRequestBytes ?? 16384, 16384)) : "";
+        await passwords.handle(req, res, check, body ? JSON.parse(body) ?? {} : {}, requestUsesHttps(req, trustForwarded),
+          clientIp, addressTrusted, options.token, (status, response) => json(res, status, response));
         return;
       }
 
-      if (pathname === "/auth/logout" && req.method === "POST") {
-        const token = parseCookieHeader(req.headers.cookie, "amc_session");
+      if (await answerLockRoute({ workspace: options.workspace, req, res, pathname, origins: traceAdmission.origins(), throttle: signingThrottle,
+        read: () => readBody(req, 16_384), answer: (status, body) => json(res, status, body), closeNews: () => orgSse.checkClients() })) return;
+      if ((pathname === "/auth/sessions" && req.method === "GET") || (pathname === "/auth/logout" && req.method === "POST")) {
+        const raw = req.method === "POST" ? await readBody(req, options.maxRequestBytes ?? 1_048_576) : undefined;
+        const { ok, payload } = sessionFromRequest({ workspace: options.workspace, req });
+        const token = signInFrom(options.workspace, req.headers.cookie);
+        const result = manageSignIns(options.workspace, token, ok && !!payload && !payload.scope && payload.userId !== "local-demo", raw);
+        if (result) {
+          if (req.method === "POST" && result.status === 200) orgSse.checkClients();
+          json(res, result.status, result.body);
+          return;
+        }
+        passwords.clear(req);
         if (token) {
           revokeSessionByToken({
             workspace: options.workspace,
             token
           });
         }
-        clearSessionCookie(res, "/", requestUsesHttps(req, trustForwarded));
+        orgSse.checkClients();
+        clearSignIn(options.workspace, req, res, requestUsesHttps(req, trustForwarded));
         clearPairingCookie(res);
-        json(res, 200, { ok: true });
+        if (payload) await nativeTaskService?.endPlanChats?.("session:LOCAL_USER:" + payload.userId);
+        const outcome = payload ? await endSignIns(options.workspace, {
+          principalId: "session:LOCAL_USER:" + payload.userId, session: nativeCsrfTokenForSession(payload)
+        }) : {};
+        json(res, 200, { ok: true, ...outcome });
         return;
       }
 
       if (pathname === "/auth/me" && req.method === "GET") {
-        const auth = authenticate(req, options.workspace, options.token);
-        if (auth?.isAdmin) {
+        const bootstrap = bootstrapAuthority();
+        const auth = authenticate(req, options.workspace, bootstrap?.token ?? "");
+        if (auth?.isAdmin && bootstrap) {
           json(res, 200, {
             userId: "bootstrap-admin",
             nativeCsrfToken: null,
             username: auth.username ?? "bootstrap-admin",
             roles: [...auth.roles],
-            issuedTs: Date.now(),
-            expiresTs: Date.now() + 8 * 60 * 60_000
+            issuedTs: bootstrap.issuedTs,
+            expiresTs: bootstrap.expiresTs
           });
           return;
         }
@@ -1712,107 +1800,77 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           json(res, 401, { error: session.error ?? "not authenticated" });
           return;
         }
+        const marked = session.payload.scope === "this_computer";
+        const own = !marked && session.authSource === "LOCAL_USER" && session.payload.userId !== "local-demo"
+          ? activeUserRecord(options.workspace, session.payload.userId) : null;
+        const ownerNotices = marked ? [] : ownerNoticesFor(options.workspace, session.payload.userId);
         json(res, 200, {
+          ...(marked && { thisComputer: true, account: peopleState(options.workspace) === "owner" }),
           userId: session.payload.userId,
+          ...(own && { createdTs: own.createdTs, fullName: own.fullName, endsTs: own.endsTs, lent: own.lent, secondStep: needsSecondStep(own, signInRule(options.workspace)) }),
+          ...sessionSettings(marked ? null : `${session.authSource}:${session.payload.userId}`),
           nativeCsrfToken: nativeCsrfTokenForSession(session.payload),
           username: session.payload.username,
           roles: session.payload.userId === "local-demo" ? ["VIEWER"] : session.payload.roles,
-          issuedTs: session.payload.issuedTs,
-          expiresTs: session.payload.expiresTs
+          ...(session.payload.userId === "local-demo" ? { a4Preview: a4PreviewEnabled() } : {}),
+          issuedTs: session.payload.issuedTs, expiresTs: session.payload.expiresTs,
+          ...(ownerNotices.length > 0 && { ownerNotices })
         });
         return;
       }
 
-      if (pathname === "/feedback/ingest" && req.method === "POST") {
-        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const payload = body ? (JSON.parse(body) as unknown) : {};
-        const payloadAgentId = (() => {
-          if (payload && typeof payload === "object" && typeof (payload as Record<string, unknown>).agentId === "string") {
-            return resolveAgentId(options.workspace, (payload as Record<string, unknown>).agentId as string);
-          }
-          return null;
-        })();
-        const sessionAuth = authenticate(req, options.workspace, options.token);
-        const canIngestAsOperator =
-          sessionAuth && (sessionAuth.isAdmin || hasAnyRole([...sessionAuth.roles], ["OWNER", "OPERATOR"]));
-        if (canIngestAsOperator) {
-          const orgSourceWorkspace = options.workspace, orgWorkspace = resolve(orgSourceWorkspace), orgToken = options.token, orgIdentity = { isAdmin: sessionAuth.isAdmin, userId: sessionAuth.userId, agentId: sessionAuth.agentId }; const orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (shuttingDown) throw new Error("outcome org recompute stopped"); if (options.workspace !== orgSourceWorkspace || resolve(orgSourceWorkspace) !== orgWorkspace || options.token !== orgToken) throw new Error("original outcome workspace or token changed while preparing optional org recompute"); const current = authenticate(req, orgSourceWorkspace, orgToken); if (!current || current.isAdmin !== orgIdentity.isAdmin || current.userId !== orgIdentity.userId || current.agentId !== orgIdentity.agentId || !(current.isAdmin || hasAnyRole([...current.roles], ["OWNER", "OPERATOR"]))) throw new Error("original outcome session authority changed while preparing optional org recompute"); }, emitOrgEvent); const ingested = ingestFeedbackOutcome({
-            workspace: options.workspace,
-            payload,
-            attestationKind: "self_attested"
-          });
-          json(res, 200, {
-            ...ingested,
-            trustTier: "SELF_REPORTED",
-            auth: "session"
-          });
-          await outcomeOrgWork.track(orgSecondary.run("OUTCOMES_UPDATED", payloadAgentId ? orgNodeIdsForAgent(payloadAgentId) : undefined));
-          return;
-        }
+      if ((pathname === "/feedback/ingest" || pathname === "/outcomes/ingest") && req.method === "POST") {
+        const kind = pathname === "/feedback/ingest" ? "feedback" : "outcomes";
+        const workspace = options.workspace, orgWorkspace = resolve(workspace), token = options.token;
+        const operator = () => {
+          const auth = authenticate(req, workspace, token);
+          return auth && (auth.isAdmin || hasAnyRole([...auth.roles], ["OWNER", "OPERATOR"])) ? auth : null;
+        };
+        const session = operator();
         const provided = hmacHeaderValue(req);
-        const orgSourceWorkspace = options.workspace, selectedSecret = resolveWebhookSecret(orgSourceWorkspace, "feedback"), secret = selectedSecret?.secret ?? null;
-        if (!provided || !secret || !verifyHmacSignature(body, secret, provided)) {
-          json(res, 401, { error: "invalid feedback webhook authentication" });
-          return;
+        const refuse = () => json(res, 401, { error: `invalid ${kind} webhook authentication` });
+        if (!session && (!provided || !/^(?:sha256=)?[0-9a-fA-F]{64}$/.test(provided))) return refuse();
+        const limit = options.maxRequestBytes ?? 1_048_576;
+        if (Number(req.headers["content-length"]) > limit) throw new Error("PAYLOAD_TOO_LARGE");
+        // A webhook authenticates the body itself. Enforce the streaming limit even without Content-Length.
+        const body = await readBody(req, limit);
+        const sameWorkspace = () => options.workspace === workspace && resolve(workspace) === orgWorkspace;
+        if (!sameWorkspace()) return refuse();
+        let recheck: () => void;
+        if (session) {
+          const sameOperator = () => {
+            const current = operator();
+            return options.token === token && current && current.isAdmin === session.isAdmin
+              && current.userId === session.userId && current.agentId === session.agentId;
+          };
+          if (!sameOperator()) return refuse();
+          recheck = () => {
+            if (!sameOperator()) throw new Error("original outcome session authority changed while preparing optional org recompute");
+          };
+        } else {
+          const selected = resolveWebhookSecret(workspace, kind);
+          if (!provided || !selected || !verifyHmacSignature(body, selected.secret, provided)) return refuse();
+          recheck = () => {
+            const carrier = hmacHeaderValue(req);
+            if (!vaultStatus(workspace).unlocked || getVaultSecret(workspace, selected.ref.slice("vault:".length)) !== selected.secret
+              || !carrier || !verifyHmacSignature(body, selected.secret, carrier)) {
+              throw new Error("original outcome webhook authentication changed while preparing optional org recompute");
+            }
+          };
         }
-        const orgWorkspace = resolve(orgSourceWorkspace), orgSecret = secret, orgSecretKey = selectedSecret!.ref.slice("vault:".length); const orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (shuttingDown) throw new Error("outcome org recompute stopped"); if (options.workspace !== orgSourceWorkspace || resolve(orgSourceWorkspace) !== orgWorkspace) throw new Error("original outcome workspace changed while preparing optional org recompute"); if (!vaultStatus(orgSourceWorkspace).unlocked || getVaultSecret(orgSourceWorkspace, orgSecretKey) !== orgSecret) throw new Error("original outcome webhook credential is unavailable or changed"); const carrier = hmacHeaderValue(req); if (!carrier || !verifyHmacSignature(body, orgSecret, carrier)) throw new Error("original outcome webhook authentication changed while preparing optional org recompute"); }, emitOrgEvent); const ingested = ingestFeedbackOutcome({
-          workspace: options.workspace,
-          payload,
-          attestationKind: "external_report"
-        });
-        json(res, 200, {
-          ...ingested,
-          trustTier: "SELF_REPORTED",
-          auth: "webhook"
-        });
-        await outcomeOrgWork.track(orgSecondary.run("OUTCOMES_UPDATED", payloadAgentId ? orgNodeIdsForAgent(payloadAgentId) : undefined));
-        return;
-      }
-
-      if (pathname === "/outcomes/ingest" && req.method === "POST") {
-        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const payload = body ? (JSON.parse(body) as unknown) : {};
-        const payloadAgentId = (() => {
-          if (payload && typeof payload === "object" && typeof (payload as Record<string, unknown>).agentId === "string") {
-            return resolveAgentId(options.workspace, (payload as Record<string, unknown>).agentId as string);
-          }
-          return null;
-        })();
-        const sessionAuth = authenticate(req, options.workspace, options.token);
-        const canIngestAsOperator =
-          sessionAuth && (sessionAuth.isAdmin || hasAnyRole([...sessionAuth.roles], ["OWNER", "OPERATOR"]));
-        if (canIngestAsOperator) {
-          const orgSourceWorkspace = options.workspace, orgWorkspace = resolve(orgSourceWorkspace), orgToken = options.token, orgIdentity = { isAdmin: sessionAuth.isAdmin, userId: sessionAuth.userId, agentId: sessionAuth.agentId }; const orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (shuttingDown) throw new Error("outcome org recompute stopped"); if (options.workspace !== orgSourceWorkspace || resolve(orgSourceWorkspace) !== orgWorkspace || options.token !== orgToken) throw new Error("original outcome workspace or token changed while preparing optional org recompute"); const current = authenticate(req, orgSourceWorkspace, orgToken); if (!current || current.isAdmin !== orgIdentity.isAdmin || current.userId !== orgIdentity.userId || current.agentId !== orgIdentity.agentId || !(current.isAdmin || hasAnyRole([...current.roles], ["OWNER", "OPERATOR"]))) throw new Error("original outcome session authority changed while preparing optional org recompute"); }, emitOrgEvent); const ingested = ingestOutcomeWebhook({
-            workspace: options.workspace,
-            payload,
-            attestationKind: "self_attested",
-            sourceLabel: "studio.manual.outcomes.ingest"
-          });
-          json(res, 200, {
-            ...ingested,
-            trustTier: "SELF_REPORTED",
-            auth: "session"
-          });
-          await outcomeOrgWork.track(orgSecondary.run("OUTCOMES_UPDATED", payloadAgentId ? orgNodeIdsForAgent(payloadAgentId) : undefined));
-          return;
-        }
-        const provided = hmacHeaderValue(req);
-        const orgSourceWorkspace = options.workspace, selectedSecret = resolveWebhookSecret(orgSourceWorkspace, "outcomes"), secret = selectedSecret?.secret ?? null;
-        if (!provided || !secret || !verifyHmacSignature(body, secret, provided)) {
-          json(res, 401, { error: "invalid outcomes webhook authentication" });
-          return;
-        }
-        const orgWorkspace = resolve(orgSourceWorkspace), orgSecret = secret, orgSecretKey = selectedSecret!.ref.slice("vault:".length); const orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (shuttingDown) throw new Error("outcome org recompute stopped"); if (options.workspace !== orgSourceWorkspace || resolve(orgSourceWorkspace) !== orgWorkspace) throw new Error("original outcome workspace changed while preparing optional org recompute"); if (!vaultStatus(orgSourceWorkspace).unlocked || getVaultSecret(orgSourceWorkspace, orgSecretKey) !== orgSecret) throw new Error("original outcome webhook credential is unavailable or changed"); const carrier = hmacHeaderValue(req); if (!carrier || !verifyHmacSignature(body, orgSecret, carrier)) throw new Error("original outcome webhook authentication changed while preparing optional org recompute"); }, emitOrgEvent); const ingested = ingestOutcomeWebhook({
-          workspace: options.workspace,
-          payload,
-          attestationKind: "external_report",
-          sourceLabel: "studio.webhook.outcomes.ingest"
-        });
-        json(res, 200, {
-          ...ingested,
-          trustTier: "SELF_REPORTED",
-          auth: "webhook"
-        });
+        const payload: unknown = body ? JSON.parse(body) : {};
+        const payloadAgentId = payload && typeof payload === "object" && "agentId" in payload && typeof payload.agentId === "string"
+          ? resolveAgentId(workspace, payload.agentId) : null;
+        const orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => {
+          if (shuttingDown || !sameWorkspace()) throw new Error("original outcome workspace changed or stopped");
+          recheck();
+        }, emitOrgEvent);
+        const attestationKind = session ? "self_attested" : "external_report";
+        const ingested = kind === "feedback"
+          ? ingestFeedbackOutcome({ workspace, payload, attestationKind })
+          : ingestOutcomeWebhook({ workspace, payload, attestationKind,
+              sourceLabel: session ? "studio.manual.outcomes.ingest" : "studio.webhook.outcomes.ingest" });
+        json(res, 200, { ...ingested, trustTier: "SELF_REPORTED", auth: session ? "session" : "webhook" });
         await outcomeOrgWork.track(orgSecondary.run("OUTCOMES_UPDATED", payloadAgentId ? orgNodeIdsForAgent(payloadAgentId) : undefined));
         return;
       }
@@ -1823,13 +1881,13 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         const sessionAuth = authenticate(req, options.workspace, options.token);
         const canIngestAsOperator =
           sessionAuth && (sessionAuth.isAdmin || hasAnyRole([...sessionAuth.roles], ["OWNER", "OPERATOR"]));
-        const webhookToken = req.headers["x-amc-webhook-token"];
-        const providedToken = Array.isArray(webhookToken) ? webhookToken[0] : webhookToken;
+        const webhookToken = req.headers["x-amc-webhook-token"], providedToken = Array.isArray(webhookToken) ? webhookToken[0] : webhookToken;
         const tokenValid = verifyValueWebhookToken(options.workspace, typeof providedToken === "string" ? providedToken : null);
         if (!canIngestAsOperator && !tokenValid) {
           json(res, 401, { error: "value ingest requires OWNER/OPERATOR session or vault-backed webhook token" });
           return;
         }
+        const problem = valueWebhookProblem(parsed); if (problem !== null) { json(res, 400, { error: problem, code: "BAD_INPUT" }); return; }
         // Choose the original session or token basis once; a revoked session never falls back to the token after Sign.
         const expected = sessionAuth ? { isAdmin: sessionAuth.isAdmin, userId: sessionAuth.userId, agentId: sessionAuth.agentId } : null;
         const originalToken = typeof providedToken === "string" ? providedToken : "";
@@ -1869,10 +1927,15 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       const initiator = auth.userId ?? (auth.agentId ? `agent:${auth.agentId}` : "unknown");
       const requireRouteRoles = (roles: UserRole[]): boolean =>
         requireRoles({ auth, res, workspace: options.workspace, roles });
-      const answerEmpty = (state: EmptyState | null): boolean => (state ? (json(res, state.status, state.body), true) : false);
-      const signingAuthority = (roles: UserRole[]) => currentSigningAuthority(req, res, options.workspace, options.token, auth, roles);
+      const answerEmpty = (state: EmptyState | null): boolean => {
+        if (!state) return false;
+        const { status, body } = optionalRead(url, state);
+        json(res, status, body);
+        return true;
+      };
+      const signingAuthority = (roles: UserRole[]) => currentSigningAuthority(req, res, options.workspace, () => options.token, auth, roles);
       const assurancePublication = (roles: UserRole[], readOnly = false, vault = false) => { const actor = signingAuthority(roles); return { beforePublish() { actor(); if (readOnly && requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } if (vault && !requireUnlockedVaultForSigning()) throw new Error("vault locked; unlock required for signing"); } }; };
-      const auditPublication = (roles: UserRole[], vault = true) => { const actor = signingAuthority(roles); return { beforePublish() { actor(); if (requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } if (vault && !requireUnlockedVaultForSigning()) throw new Error("vault locked; unlock required for signing"); } }; }; let policyMapReadiness: ReturnType<typeof captureAuditPolicyMapReadiness> | null = null;
+      const auditPublication = (roles: UserRole[], vault = true) => { const actor = signingAuthority(roles); return { studioExport: true, beforePublish() { actor(); if (requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } if (vault && !requireUnlockedVaultForSigning()) throw new Error("vault locked; unlock required for signing"); } }; }; let policyMapReadiness: ReturnType<typeof captureAuditPolicyMapReadiness> | null = null;
       const refreshConsole = async () => {
         const recheck = signingAuthority(["OWNER"]);
         try { await writeConsoleSnapshot(options.workspace, recheck); return {}; }
@@ -1882,8 +1945,9 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return { warning: { code: CONSOLE_SNAPSHOT_UNAVAILABLE } };
         }
       };
-      const assertUsersMutationAuthorized = createUsersMutationGuard({ workspace: options.workspace, expected: auth,
+      const usersMutationGuard = (requiredAny?: UserRole[]) => createUsersMutationGuard({ workspace: options.workspace, expected: auth, ...(requiredAny && { requiredAny }),
         authenticate: () => authenticate(req, options.workspace, options.token), access: accessContext, readOnly: () => requiresReadOnlyMode(options.workspace) });
+      const assertUsersMutationAuthorized = usersMutationGuard();
       const humanAuditAuthority = (requested: UserRole[], needsVault = false) => {
         const roles = [...requested], expected = { isAdmin: auth.isAdmin, userId: auth.userId, agentId: auth.agentId };
         return () => {
@@ -2438,7 +2502,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         }
         const latest = loadLatestOrgScorecard(options.workspace);
         if (!latest) {
-          json(res, 404, { error: "no scorecard computed yet" });
+          answerEmpty({ status: 404, body: { error: "no scorecard computed yet", code: "NO_SCORECARD" } });
           return;
         }
         json(res, 200, latest);
@@ -2721,7 +2785,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         }
         const nodeId = decodeURIComponent(orgCommitmentGetMatch[1] ?? "");
         const commitId = decodeURIComponent(orgCommitmentGetMatch[2] ?? "");
-        const path = join(options.workspace, ".amc", "org", "commitments", nodeId, `${commitId}.md`);
+        const path = orgCommitmentPath(options.workspace, nodeId, commitId);
         if (!pathExists(path)) {
           json(res, 404, { error: "commitment not found" });
           return;
@@ -2729,7 +2793,6 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         json(res, 200, {
           nodeId,
           commitId,
-          path,
           content: readUtf8(path)
         });
         return;
@@ -2911,7 +2974,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           json(res, 400, { error: "taskId and statement are required" });
           return;
         }
-        const role: "OWNER" | "AUDITOR" = auth.roles.has("AUDITOR") ? "AUDITOR" : "OWNER";
+        const role = transformAttestRole(auth);
         const out = await attestAgentTransformTaskForApiAsync({
           workspace: options.workspace,
           agentId,
@@ -3071,7 +3134,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           json(res, 400, { error: "taskId and statement are required" });
           return;
         }
-        const role: "OWNER" | "AUDITOR" = auth.roles.has("AUDITOR") ? "AUDITOR" : "OWNER";
+        const role = transformAttestRole(auth);
         const out = await attestNodeTransformTaskForApiAsync({
           workspace: options.workspace,
           nodeId,
@@ -3724,40 +3787,22 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return;
         }
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body
-          ? (JSON.parse(body) as {
-              scope?: unknown;
-              id?: unknown;
-              pack?: unknown;
-              windowDays?: unknown;
-            })
-          : {};
-        const scopeRaw = String(parsed.scope ?? "workspace").toLowerCase();
-        if (scopeRaw !== "workspace" && scopeRaw !== "node" && scopeRaw !== "agent") {
-          json(res, 400, { error: "scope must be workspace|node|agent" });
+        const parsed = assuranceRunBodySchema.safeParse(body ? JSON.parse(body) : {});
+        if (!parsed.success) {
+          json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid assurance run request" });
           return;
         }
-        const packRaw = String(parsed.pack ?? "all");
-        const availablePackIds = new Set(listAssurancePacks().map((pack) => pack.id));
-        if (packRaw !== "all" && !availablePackIds.has(packRaw)) {
-          json(res, 400, {
-            error: `pack must be all or one of: ${[...availablePackIds].sort((a, b) => a.localeCompare(b)).join("|")}`
-          });
-          return;
-        }
+        const request = parsed.data;
         const authority = captureReportSigningAuthority(options.workspace, signingAuthority(["OWNER", "OPERATOR"]));
         const out = await assuranceRunForApi({
-          workspace: options.workspace,
-          scopeType: scopeRaw.toUpperCase() as "WORKSPACE" | "NODE" | "AGENT",
-          scopeId: typeof parsed.id === "string" ? parsed.id : undefined,
-          pack: packRaw,
-          windowDays: Number.isFinite(Number(parsed.windowDays)) ? Number(parsed.windowDays) : undefined
+          workspace: options.workspace, scopeType: "AGENT", scopeId: request.scopeId ?? request.id,
+          pack: request.pack, windowDays: request.windowDays
         }, { beforePublish() { authority(); if (requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } if (!requireUnlockedVaultForSigning()) throw new Error("vault locked; unlock required for signing"); } }).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; });
         if (out === null) return;
         writeStudioAuditEvent({
           workspace: options.workspace,
           auditType: "ASSURANCE_RUN_COMPLETED",
-          severity: out.run.score.pass ? "LOW" : "HIGH",
+          severity: out.run.score.status === "INSUFFICIENT_EVIDENCE" ? "MEDIUM" : out.run.score.pass ? "LOW" : "HIGH",
           payload: {
             runId: out.run.runId,
             scope: out.run.scope,
@@ -3771,12 +3816,8 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           type: "ASSURANCE_RUN_UPDATED"
         });
         emitOrgEvent("ASSURANCE_RUN_COMPLETED");
-        if (!out.run.score.pass) {
-          emitAssuranceSse({
-            hub: orgSse,
-            type: "ASSURANCE_THRESHOLD_BREACH"
-          });
-        }
+        emitMeasuredAssuranceBreach(orgSse, out.run.score);
+
         json(res, 200, out);
         return;
       }
@@ -3785,9 +3826,10 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
         }
-        json(res, 200, {
-          runs: assuranceRunsForApi(options.workspace)
-        });
+        const chosen = assuranceAgent.optional().safeParse(url.searchParams.get("agentId") ?? undefined);
+        if (!chosen.success) { json(res, 400, { error: "Choose a valid agent ID." }); return; }
+        const agentId = resolveAgentId(options.workspace, chosen.data);
+        json(res, 200, { agentId, runs: assuranceRunsForApi(options.workspace, agentId) });
         return;
       }
 
@@ -3797,10 +3839,9 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return;
         }
         const runId = decodeURIComponent(assuranceRunMatch[1] ?? "");
-        const detail = assuranceRunDetailForApi({
-          workspace: options.workspace,
-          runId
-        });
+        const chosen = assuranceAgent.optional().safeParse(url.searchParams.get("agentId") ?? undefined);
+        if (!chosen.success) { json(res, 400, { error: "Choose a valid agent ID." }); return; }
+        const detail = assuranceRunDetailForApi({ workspace: options.workspace, runId, agentId: chosen.data });
         if (!detail.run) {
           json(res, 404, { error: "run not found" });
           return;
@@ -3829,12 +3870,12 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         const out = await assuranceCertIssueForApi({
           workspace: options.workspace,
           runId: parsed.runId,
-          outFile: typeof parsed.outFile === "string" ? parsed.outFile : undefined
+          outFile: typeof parsed.outFile === "string" ? requestFile(options.workspace, parsed.outFile, "write") : undefined
         }, assurancePublication(["OWNER", "OPERATOR"], true, true)).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; }); if (out === null) return;
         writeStudioAuditEvent({
           workspace: options.workspace,
           auditType: "ASSURANCE_CERT_ISSUED",
-          severity: out.cert.status === "PASS" ? "LOW" : "HIGH",
+          severity: out.cert.status === "INSUFFICIENT_EVIDENCE" ? "MEDIUM" : out.cert.status === "PASS" ? "LOW" : "HIGH",
           payload: {
             certId: out.cert.certId,
             runId: out.cert.runId,
@@ -3846,12 +3887,8 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           hub: orgSse,
           type: "ASSURANCE_CERT_UPDATED"
         });
-        if (out.cert.status !== "PASS") {
-          emitAssuranceSse({
-            hub: orgSse,
-            type: "ASSURANCE_THRESHOLD_BREACH"
-          });
-        }
+        emitMeasuredAssuranceBreach(orgSse, out.cert);
+
         json(res, 200, out);
         return;
       }
@@ -4117,12 +4154,10 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return;
         }
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { scopeType?: unknown; scopeId?: unknown; requestId?: unknown }) : {};
+        const parsed = parseAuditBody(binderSelection, body);
         const out = await auditBinderCreateForApi({
           workspace: options.workspace,
-          scopeType: typeof parsed.scopeType === "string" ? parsed.scopeType : undefined,
-          scopeId: typeof parsed.scopeId === "string" ? parsed.scopeId : undefined,
-          requestId: typeof parsed.requestId === "string" ? parsed.requestId : undefined
+          ...parseScope(parsed)
         }, auditPublication(["OWNER", "OPERATOR"])).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; }); if (out === null) return;
         emitAuditSse({
           hub: orgSse,
@@ -4132,7 +4167,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         return;
       }
 
-      if (pathname === "/audit/binder/export" && req.method === "POST") {
+      if (["POST /audit/binder/export", "POST /audit/binder/preview"].includes(method + " " + pathname)) {
         if (denyAuditLeaseAccess()) {
           return;
         }
@@ -4143,53 +4178,17 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return;
         }
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body
-          ? (JSON.parse(body) as {
-              scopeType?: unknown;
-              scopeId?: unknown;
-              outFile?: unknown;
-              requestId?: unknown;
-              externalShare?: unknown;
-              approvalRequestId?: unknown;
-            })
-          : {};
-        const externalShare = parsed.externalShare === true;
-        if (typeof parsed.approvalRequestId === "string" && parsed.approvalRequestId.trim().length > 0) {
-          const out = await auditBinderExportExecuteForApi({
-            workspace: options.workspace,
-            approvalRequestId: parsed.approvalRequestId.trim()
-          }, auditPublication(["OWNER"])).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; }); if (out === null) return;
-          emitAuditSse({
-            hub: orgSse,
-            type: "AUDIT_BINDER_UPDATED"
+        res.setHeader("Cache-Control","private, no-store");
+        const preview = pathname === "/audit/binder/preview";
+        const reply = await reviewedPost(options.workspace, req, auth, preview, body, auditPublication(["OWNER"]))
+          .catch(error => {
+            if (res.headersSent || respondReportSigningError(error, (status, value) => json(res, status, value))) return null;
+            throw error;
           });
-          json(res, 200, out);
-          return;
+        if (reply) {
+          if (!preview && reply.status === 200) emitAuditSse({ hub: orgSse, type: "AUDIT_BINDER_UPDATED" });
+          json(res, reply.status, reply.body);
         }
-        if (externalShare) {
-          const requested = auditBinderExportRequestForApi({
-            workspace: options.workspace, initiator,
-            agentId: resolveAgentId(options.workspace, auth.agentId ?? "default"),
-            scopeType: typeof parsed.scopeType === "string" ? parsed.scopeType : undefined,
-            scopeId: typeof parsed.scopeId === "string" ? parsed.scopeId : undefined,
-            outFile: typeof parsed.outFile === "string" ? parsed.outFile : undefined,
-            requestId: typeof parsed.requestId === "string" ? parsed.requestId : undefined
-          });
-          json(res, 202, requested);
-          return;
-        }
-        const out = await auditBinderExportForApi({
-          workspace: options.workspace,
-          scopeType: typeof parsed.scopeType === "string" ? parsed.scopeType : undefined,
-          scopeId: typeof parsed.scopeId === "string" ? parsed.scopeId : undefined,
-          outFile: typeof parsed.outFile === "string" ? parsed.outFile : undefined,
-          requestId: typeof parsed.requestId === "string" ? parsed.requestId : undefined
-        }, auditPublication(["OWNER"])).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; }); if (out === null) return;
-        emitAuditSse({
-          hub: orgSse,
-          type: "AUDIT_BINDER_UPDATED"
-        });
-        json(res, 200, out);
         return;
       }
 
@@ -4200,7 +4199,23 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
         }
-        json(res, 200, auditBindersForApi(options.workspace));
+        res.setHeader("Cache-Control","private, no-store");
+        json(res, 200, visibleInventory(options.workspace,req,auth));
+        return;
+      }
+
+      const caseDownloadMatch = pathname.match(/^\/audit\/binders\/([^/]+)\/file$/);
+      if (caseDownloadMatch && req.method === "GET") {
+        if (denyAuditLeaseAccess()) return;
+        if (!requireRouteRoles(["AUDITOR","OWNER"])) return;
+        sendCase(options.workspace,req,res,auth,caseDownloadMatch[1]!,signingAuthority(["AUDITOR","OWNER"]),json);
+        return;
+      }
+      const caseReviewMatch = pathname.match(/^\/audit\/binder\/reviews\/([^/]+)$/);
+      if (caseReviewMatch && req.method === "GET") {
+        if (denyAuditLeaseAccess()) return;
+        if (!requireRouteRoles(["APPROVER","AUDITOR","OWNER"])) return;
+        sendReview(options.workspace,req,res,auth,caseReviewMatch[1]!,signingAuthority(["APPROVER","AUDITOR","OWNER"]),json);
         return;
       }
 
@@ -4216,14 +4231,11 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         const fileQuery = url.searchParams.get("file");
         let file = "";
         if (fileQuery) {
-          // P0-20: a request names a file only inside the binder exports directory (AMC has no other directory it
-          // writes binders or industry-pack audits to); anything else is refused unread.
-          try {
-            file = containedPath(auditBindersExportsDir(options.workspace), "the audit binder exports directory", fileQuery);
-          } catch {
-            json(res, 400, { error: "file must be inside the audit binder exports directory" });
-            return;
-          }
+          // P0-20: a request names a file only inside the binder exports directory (AMC writes binders and industry-pack audits
+          // nowhere else): the name that `GET /audit/binders` gives (`.amc/...`), or one from that directory. Anything else is refused unread.
+          const exportsDir = auditBindersExportsDir(options.workspace), listed = resolve(options.workspace, fileQuery);
+          try { file = containedPath(exportsDir, "the audit binder exports directory", isWithin(exportsDir, listed) ? listed : fileQuery); }
+          catch { json(res, 400, { error: "file must be inside the audit binder exports directory" }); return; }
         } else {
           file = auditBindersForApi(options.workspace).exports.find((item) => item.binderId === binderId)?.file ?? "";
         }
@@ -4234,7 +4246,8 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         // P0-09: the server operator's trust context decides, never the workspace's own keys. No public-key path is
         // taken from a request.
         const verify = auditBinderVerifyForApi({ file, workspace: options.workspace, trust: loadTrustContext() });
-        json(res, verify.ok ? 200 : 422, verify);
+        res.setHeader("Cache-Control","private, no-store");
+        json(res, verify.ok ? 200 : 422, visibleVerification(req,auth,verify));
         return;
       }
 
@@ -4245,21 +4258,15 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["AUDITOR"])) {
           return;
         }
+        if (auth.isAdmin || !auth.username) throw new AdminTokenApprovalRefusedError("Sign in as an auditor to request evidence. A shared token cannot identify the requester.");
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body
-          ? (JSON.parse(body) as { scopeType?: unknown; scopeId?: unknown; requestedItems?: unknown[]; items?: unknown[] })
-          : {};
-        const requestedItems = Array.isArray(parsed.requestedItems)
-          ? parsed.requestedItems
-          : Array.isArray(parsed.items)
-            ? parsed.items
-            : [];
+        const parsed = parseAuditBody(requestSelection, body);
         const out = await auditRequestCreateForApi({
           workspace: options.workspace,
-          scopeType: typeof parsed.scopeType === "string" ? parsed.scopeType : undefined,
-          scopeId: typeof parsed.scopeId === "string" ? parsed.scopeId : undefined,
-          requestedItems: requestedItems as Array<string | { kind: "ARTIFACT_HASH"; id: string; sha256: string } | { kind: "PROOF"; id: string } | { kind: "CONTROL"; controlId: string }>,
-          requesterUserId: auth.username ?? auth.agentId ?? "auditor"
+          ...parseScope(parsed),
+          expectedMapSha256: parsed.expectedMapSha256,
+          requestedItems: parsed.requestedItems ?? parsed.items!,
+          requesterUserId: auth.username
         }, auditPublication(["AUDITOR"], false)).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; }); if (out === null) return;
         emitAuditSse({
           hub: orgSse,
@@ -4277,7 +4284,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return;
         }
         json(res, 200, {
-          requests: auditRequestListForApi(options.workspace)
+          requests: auditRequestListForApi(options.workspace, auth.username ?? undefined)
         });
         return;
       }
@@ -4290,18 +4297,19 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["OWNER"])) {
           return;
         }
-        const requestId = decodeURIComponent(auditRequestApproveMatch[1] ?? "");
+        const requestId = auditRequestId(auditRequestApproveMatch[1] ?? "");
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { reason?: unknown; agentId?: unknown }) : {};
+        const parsed = parseAuditBody(approvalSelection, body);
         const out = auditRequestApproveForApi({
           workspace: options.workspace,
           requestId,
-          agentId: typeof parsed.agentId === "string" ? parsed.agentId : undefined,
+          agentId: parsed.agentId,
+          expectedEvidenceDigestSha256: parsed.expectedEvidenceDigestSha256,
           actorUserId: auth.username ?? "owner",
           actorUsername: auth.username ?? "owner",
           actorRoles: Array.from(auth.roles) as Array<"OWNER" | "AUDITOR" | "APPROVER" | "OPERATOR" | "VIEWER" | "AGENT">,
-          reason: typeof parsed.reason === "string" && parsed.reason.trim().length > 0 ? parsed.reason.trim() : "owner approved evidence request",
-          actorAuthentication: "authenticated" // requireRouteRoles resolved the session
+          reason: parsed.reason ?? "owner approved evidence request",
+          actorAuthentication: auth.isAdmin ? "admin-token" : "authenticated" // requireRouteRoles resolved the session; the admin token is refused
         });
         emitAuditSse({
           hub: orgSse,
@@ -4319,7 +4327,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["OWNER"])) {
           return;
         }
-        const requestId = decodeURIComponent(auditRequestRejectMatch[1] ?? "");
+        const requestId = auditRequestId(auditRequestRejectMatch[1] ?? "");
         const out = await auditRequestRejectForApi({
           workspace: options.workspace,
           requestId
@@ -4343,13 +4351,13 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         if (!requireUnlockedVaultForSigning()) {
           return;
         }
-        const requestId = decodeURIComponent(auditRequestFulfillMatch[1] ?? "");
+        const requestId = auditRequestId(auditRequestFulfillMatch[1] ?? "");
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { outFile?: unknown }) : {};
+        const parsed = parseAuditBody(fulfillmentSelection, body);
         const out = await auditRequestFulfillForApi({
           workspace: options.workspace,
           requestId,
-          outFile: typeof parsed.outFile === "string" ? parsed.outFile : undefined
+          outFile: optionalRequestFile(options.workspace, parsed.outFile, "write")
         }, auditPublication(["OWNER", "OPERATOR"])).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; }); if (out === null) return;
         emitAuditSse({
           hub: orgSse,
@@ -4385,11 +4393,10 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return;
         }
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { scopeType?: unknown; scopeId?: unknown }) : {};
+        const parsed = parseAuditBody(binderSelection, body);
         const out = await auditSchedulerRunNowForApi({
           workspace: options.workspace,
-          scopeType: typeof parsed.scopeType === "string" ? parsed.scopeType : undefined,
-          scopeId: typeof parsed.scopeId === "string" ? parsed.scopeId : undefined
+          ...parseScope(parsed)
         }, auditPublication(["OWNER", "OPERATOR"])).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; }); if (out === null) return;
         emitAuditSse({
           hub: orgSse,
@@ -4523,7 +4530,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
             scopeId: typeof parsed.scopeId === "string" ? parsed.scopeId : "workspace",
             type: parsed.type as "code-agent" | "support-agent" | "ops-agent" | "research-agent" | "sales-agent" | "other",
             deployment: typeof parsed.deployment === "string" ? (parsed.deployment as "single" | "host" | "k8s" | "compose") : undefined
-          }, { beforePublish: () => { signingAuthority(["OWNER", "OPERATOR"])(); if (requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } } }).catch(error => { if (res.headersSent) return null; throw error; }); if (out === null) return;
+          }, { beforePublish: () => { signingAuthority(["OWNER", "OPERATOR"])(); if (requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } } }).catch(error => { if (error instanceof StartingFileKeptError) json(res, 409, { error: error.message }); if (res.headersSent) return null; throw error; }); if (out === null) return;
           emitValueSse({
             hub: orgSse,
             type: "VALUE_UPDATED"
@@ -4591,7 +4598,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         const out = valueSnapshotStoredForApi({ workspace: options.workspace, scopeType: query.scopeType, scopeId: query.scopeId });
         if (out === null) {
           const command = query.scopeType === "WORKSPACE" ? "amc value snapshot --scope workspace" : `amc value snapshot --scope ${query.scopeType.toLowerCase()} --id <its id>`;
-          json(res, 404, { error: `No value report yet. Press "Make a value report" on the Value page, or run ${command} in the workspace folder.`, code: "NO_SNAPSHOT" });
+          answerEmpty({ status: 404, body: { error: `No value report yet. Press "Make a value report" on the Value page, or run ${command} in the workspace folder.`, code: "NO_SNAPSHOT" } });
           return;
         }
         if (out.status === "INSUFFICIENT_EVIDENCE") {
@@ -4775,7 +4782,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           workspace: options.workspace,
           scopeType: typeof parsed.scopeType === "string" ? parsed.scopeType : undefined,
           scopeId: typeof parsed.scopeId === "string" ? parsed.scopeId : undefined,
-          outFile: typeof parsed.outFile === "string" ? parsed.outFile : undefined
+          outFile: typeof parsed.outFile === "string" ? requestFile(options.workspace, parsed.outFile, "write") : undefined
         }, { beforePublish: passportActor });
         const out = passportAttempt.result;
         try { passportAttempt.assertCurrent(); passportActor();
@@ -4864,13 +4871,13 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
             agentId: resolveAgentId(options.workspace, auth.agentId ?? "default"),
             scopeType: typeof parsed.scopeType === "string" ? parsed.scopeType : undefined,
             scopeId: typeof parsed.scopeId === "string" ? parsed.scopeId : undefined,
-            outFile: typeof parsed.outFile === "string" ? parsed.outFile : undefined
+            outFile: typeof parsed.outFile === "string" ? requestFile(options.workspace, parsed.outFile, "write") : undefined
           });
           json(res, 202, requested);
           return;
         }
         const exportSourceWorkspace = options.workspace, exportWorkspace = resolve(exportSourceWorkspace), exportToken = options.token;
-        const exportActor = currentSigningAuthority(req, res, exportWorkspace, exportToken, auth, ["OWNER"]);
+        const exportActor = currentSigningAuthority(req, res, exportWorkspace, () => options.token, auth, ["OWNER"]);
         const exportFixed = () => {
           if (shuttingDown || options.workspace !== exportSourceWorkspace || resolve(exportSourceWorkspace) !== exportWorkspace || options.token !== exportToken)
             throw new Error("original passport export workspace, token or server state changed");
@@ -4880,7 +4887,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           workspace: exportWorkspace,
           scopeType: typeof parsed.scopeType === "string" ? parsed.scopeType : undefined,
           scopeId: typeof parsed.scopeId === "string" ? parsed.scopeId : undefined,
-          outFile: typeof parsed.outFile === "string" ? parsed.outFile : undefined
+          outFile: typeof parsed.outFile === "string" ? requestFile(options.workspace, parsed.outFile, "write") : undefined
         }, { beforePublish });
         const out = passportAttempt.result, current = () => { beforePublish(); passportAttempt.assertCurrent(); };
         try {
@@ -4925,7 +4932,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           json(res, 400, { error: refused });
           return;
         }
-        const out = passportVerifyForApi({ workspace: options.workspace, file: parsed.file, trust: loadTrustContext() });
+        const out = passportVerifyForApi({ workspace: options.workspace, file: requestFile(options.workspace, parsed.file, "check"), trust: loadTrustContext() });
         writeStudioAuditEvent({
           workspace: options.workspace,
           auditType: out.ok ? "PASSPORT_VERIFIED" : "PASSPORT_VERIFICATION_FAILED",
@@ -5113,7 +5120,8 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         }
         const agents = listAgents(options.workspace).map((agent) => {
           try {
-            const token = ensureAgentToken(options.workspace, agent.id);
+            const token = describeAgentToken(options.workspace, agent.id);
+            if (!token) return { ...agent, agentTokenScopes: [], agentTokenExecuteActionClasses: [] };
             return {
               ...agent,
               agentTokenPath: token.tokenPath,
@@ -5136,6 +5144,27 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         return;
       }
 
+      let auditEventId: string | null = null;
+      const onAudit = (id: string | null) => { auditEventId = id; };
+      if (pathname === "/users/full-name" && req.method === "POST") {
+        if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) return;
+        if (!auth.userId || auth.sessionAuthSource !== "LOCAL_USER") {
+          json(res, 403, { error: "Sign in with your own account on this computer." }); return;
+        }
+        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
+        const parsed = nameRequest.safeParse(body ? JSON.parse(body) : {});
+        if (!parsed.success) throw new InvalidName();
+        const user = await setOwnFullName(options.workspace, auth.userId, parsed.data.fullName, { actor: sessionActor(auth), onAudit,
+          assertAuthorized: usersMutationGuard(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"]) });
+        json(res, 200, { user: publicUsersMutationRecord(user), auditEventId });
+        return;
+      }
+
+      const ownerMayWrite = (): boolean => {
+        if (!requireRouteRoles(["OWNER"])) return false;
+        if (requiresReadOnlyMode(options.workspace)) { json(res, 403, { error: "users signature invalid; write operations blocked" }); return false; }
+        return true;
+      };
       if (pathname === "/users" && req.method === "GET") {
         if (!requireRouteRoles(["OWNER"])) {
           return;
@@ -5144,9 +5173,9 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           json(res, 404, { error: "No console users are set up in this workspace yet. Run amc user init to create the first owner." }); return; }
         const users = listHumanUsers(options.workspace).map((user) => ({
           userId: user.userId,
-          username: user.username,
-          roles: user.roles,
-          status: user.status,
+          username: user.username, fullName: user.fullName,
+          roles: user.ownRoles ?? user.roles, lent: user.lent, endsTs: user.endsTs, ended: user.ended,
+          status: user.status, secondStep: user.secondStep,
           createdTs: user.createdTs
         }));
         json(res, 200, { users });
@@ -5154,44 +5183,33 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       }
 
       if (pathname === "/users/add" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
-        if (requiresReadOnlyMode(options.workspace)) {
-          json(res, 403, { error: "users signature invalid; write operations blocked" });
-          return;
-        }
+        if (!ownerMayWrite()) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { username?: string; password?: string; roles?: string[] }) : {};
-        if (!parsed.username || !parsed.password || !Array.isArray(parsed.roles)) {
+        const input = accountRequest.safeParse(body ? JSON.parse(body) : {});
+        if (!input.success || !parseUserRoles(input.data.roles).length) {
           json(res, 400, { error: "username, password, roles are required" });
           return;
         }
+        const parsed = input.data;
         const user = await addUserAsync({
           workspace: options.workspace,
           username: parsed.username,
-          password: parsed.password,
+          password: parsed.password, fullName: parsed.fullName, endsTs: parsed.endsTs,
           roles: parseUserRoles(parsed.roles)
-        }, { assertAuthorized: assertUsersMutationAuthorized, actor: sessionActor(auth) });
-        json(res, 200, {
+        }, { assertAuthorized: assertUsersMutationAuthorized, actor: sessionActor(auth), onAudit });
+        json(res, 200, { auditEventId,
           user: {
             userId: user.userId,
-            username: user.username,
+            username: user.username, fullName: user.fullName,
             roles: user.roles,
-            status: user.status
+            createdTs: user.createdTs, status: user.status
           }
         });
         return;
       }
 
       if (pathname === "/users/revoke" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
-        if (requiresReadOnlyMode(options.workspace)) {
-          json(res, 403, { error: "users signature invalid; write operations blocked" });
-          return;
-        }
+        if (!ownerMayWrite()) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const parsed = body ? (JSON.parse(body) as { username?: string }) : {};
         if (!parsed.username) {
@@ -5201,19 +5219,16 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         const user = await revokeUserAsync({
           workspace: options.workspace,
           username: parsed.username
-        }, { assertAuthorized: assertUsersMutationAuthorized, actor: sessionActor(auth) });
-        json(res, 200, { user: publicUsersMutationRecord(user) });
+        }, { assertAuthorized: assertUsersMutationAuthorized, actor: sessionActor(auth), onAudit });
+        const { removePlanSignIn } = await import("../identity/chatgpt/session.js");
+        await nativeTaskService?.endPlanChats?.("session:LOCAL_USER:" + user.userId);
+        const notice = await removePlanSignIn(options.workspace, user.userId, nativeTaskService?.openKeyStore);
+        json(res, 200, { user: publicUsersMutationRecord(user), auditEventId, ...(notice ? { notice } : {}) });
         return;
       }
 
       if (pathname === "/users/roles" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
-        if (requiresReadOnlyMode(options.workspace)) {
-          json(res, 403, { error: "users signature invalid; write operations blocked" });
-          return;
-        }
+        if (!ownerMayWrite()) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const parsed = body ? (JSON.parse(body) as { username?: string; roles?: string[] }) : {};
         if (!parsed.username || !Array.isArray(parsed.roles)) {
@@ -5224,8 +5239,65 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           workspace: options.workspace,
           username: parsed.username,
           roles: parseUserRoles(parsed.roles)
-        }, { assertAuthorized: assertUsersMutationAuthorized, actor: sessionActor(auth) });
-        json(res, 200, { user: publicUsersMutationRecord(user) });
+        }, { assertAuthorized: assertUsersMutationAuthorized, actor: sessionActor(auth), onAudit });
+        json(res, 200, { user: publicUsersMutationRecord(user), ...(user.lentEnded && { lentEnded: true }), auditEventId });
+        return;
+      }
+
+      if (pathname === "/users/password" && req.method === "POST") {
+        if (!ownerMayWrite()) return;
+        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
+        const parsed = passwordFromOwnerSchema.safeParse(body ? JSON.parse(body) : {});
+        if (!parsed.success) {
+          json(res, 400, { error: "username, password and oneTimeCode are required" });
+          return;
+        }
+        try {
+          const user = await setPasswordAsOwner(options.workspace, auth, parsed.data, assertUsersMutationAuthorized, onAudit);
+          json(res, 200, { user: publicUsersMutationRecord(user), auditEventId });
+        } catch (error) {
+          if (!(error instanceof PasswordRefusedError)) throw error;
+          if (error.retryAfterSeconds > 0) res.setHeader("retry-after", String(error.retryAfterSeconds));
+          json(res, error.status, { error: error.message });
+        }
+        return;
+      }
+
+      // Everybody reads what somebody else did to their account. Reading takes only the reader out of the entry.
+      if (pathname === "/users/notices/read" && req.method === "POST") {
+        if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) return;
+        if (requiresReadOnlyMode(options.workspace)) {
+          json(res, 403, { error: "users signature invalid; write operations blocked" });
+          return;
+        }
+        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
+        const parsed = noticesReadSchema.safeParse(body ? JSON.parse(body) : {});
+        if (!parsed.success) {
+          json(res, 400, { error: "seen must be the list of the times of the notices" });
+          return;
+        }
+        await readOwnerNoticesAsync({ workspace: options.workspace, userId: auth.userId ?? "", seen: parsed.data.seen },
+          { assertAuthorized: usersMutationGuard(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"]) });
+        json(res, 200, { ok: true });
+        return;
+      }
+
+      if (pathname === "/openapi.yaml" && req.method === "GET") {
+        if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) return;
+        const { studioApiDocument } = await import("./openapi.js");
+        res.setHeader("content-type", "text/yaml; charset=utf-8");
+        res.end(studioApiDocument());
+        return;
+      }
+
+      if (pathname === "/leases" && req.method === "GET") {
+        if (!requireRouteRoles(["VIEWER", "OPERATOR", "AUDITOR", "OWNER"])) return;
+        res.setHeader("Cache-Control", "no-store");
+        try {
+          json(res, 200, (await import("../leases/issuedLeases.js")).issuedLeases(options.workspace));
+        } catch {
+          json(res, 409, { code: "UNTRUSTED", error: "AMC cannot check these passes. Ask an owner to repair them." });
+        }
         return;
       }
 
@@ -5236,6 +5308,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         // One verified read: the count never comes from bytes other than those whose signature verified.
         const read = readVerifiedLeaseRevocations(options.workspace);
         json(res, 200, {
+          ...(auth.roles.has("OWNER") ? { textDestinations: textDestinations(options.workspace) } : {}),
           revocationSignatureValid: read.ok,
           revocationSignatureReason: read.ok ? null : read.reason,
           revokedLeaseCount: read.ok ? read.store.revocations.length : null,
@@ -5249,11 +5322,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return;
         }
         const agentId = resolveAgentId(options.workspace, url.searchParams.get("agentId") ?? "default");
-        const config = loadBudgetsConfig(options.workspace);
-        json(res, 200, {
-          agentId,
-          config
-        });
+        json(res, 200, { agentId, ...readLimits(options.workspace) });
         return;
       }
 
@@ -5268,103 +5337,51 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         const actor = signingAuthority(["OWNER"]), beforePublish = () => { actor(); if (requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } };
         const writer = captureBudgetsPublication(options.workspace, beforePublish);
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { config?: unknown }) : {};
-        if (!parsed.config || typeof parsed.config !== "object") { json(res, 400, { error: "config object is required" }); return; }
-        const checked = budgetsSchema.safeParse(parsed.config); // M8: the console shows this; publication would refuse it as a 500
-        if (!checked.success) {
-          json(res, 400, { error: `budgets config is invalid: ${checked.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`).join("; ")}` });
-          return;
-        }
-        const prepared = await writer.prepareAsync(Buffer.from(YAML.stringify(parsed.config as Record<string, unknown>)));
-        const saved = prepared.publish(), path = saved.configPath;
-        try { prepared.assertCurrent(); writeStudioAuditEvent({
-          workspace: options.workspace,
-          auditType: "CONSOLE_BUDGETS_UPDATED",
-          severity: "LOW",
-          payload: {
-            path
-          }
-        });
-        prepared.assertCurrent(); } catch (cause) { throw new BudgetsPublicationError([path, saved.sigPath], "studio-budget-audit", cause); }
-        json(res, 200, { path });
+        const result = await saveLimits(options.workspace, writer, body ? JSON.parse(body) : {}, auth);
+        json(res, result.status, result.body);
         return;
       }
 
       if (pathname === "/leases/issue" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
+        if (!requireRouteRoles(["OWNER"])) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body
-          ? (JSON.parse(body) as {
-              agentId?: string;
-              ttl?: string;
-              scopes?: string;
-              routes?: string;
-              models?: string;
-              rpm?: number;
-              tpm?: number;
-              maxCostUsdPerDay?: number | null;
-              workOrderId?: string;
-            })
-          : {};
-        const agentId = resolveAgentId(options.workspace, parsed.agentId ?? "default");
-        const workspaceId = workspaceIdFromDirectory(options.workspace);
-        const issued = issueLeaseForCli({
-          workspace: options.workspace,
-          workspaceId,
-          agentId,
-          ttl: parsed.ttl ?? "60m",
-          scopes: parsed.scopes ?? "gateway:llm,proxy:connect,toolhub:intent,toolhub:execute,governor:check,receipt:verify",
-          routes: parsed.routes ?? "/openai,/anthropic,/gemini,/grok,/openrouter,/local,/azure-openai,/groq,/mistral,/cohere,/together,/fireworks,/perplexity,/deepseek,/qwen",
-          models: parsed.models ?? "*",
-          rpm: typeof parsed.rpm === "number" ? parsed.rpm : 60,
-          tpm: typeof parsed.tpm === "number" ? parsed.tpm : 200000,
-          maxCostUsdPerDay: parsed.maxCostUsdPerDay ?? null,
-          workOrderId: parsed.workOrderId
-        });
-        const decoded = verifyLeaseToken({
-          workspace: options.workspace,
-          token: issued.token,
-          expectedWorkspaceId: workspaceId
-        });
-        if (decoded.ok && decoded.payload) {
-          updateStudioLastLease(options.workspace, {
-            agentId: decoded.payload.agentId,
-            leaseId: decoded.payload.leaseId,
-            issuedTs: decoded.payload.issuedTs,
-            expiresTs: decoded.payload.expiresTs
-          });
-        }
-        json(res, 200, {
-          agentId,
-          lease: issued.token
-        });
+        const issued = issueStudioLease({ workspace: options.workspace, actor: initiator, assertCurrent: auditPublication(["OWNER"]).beforePublish }, body);
+        json(res, issued.status, issued.body);
         return;
       }
 
       if (pathname === "/leases/revoke" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
+        if (!requireRouteRoles(["OWNER"])) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = JSON.parse(body || "{}") as { leaseId?: string; reason?: string };
-        if (!parsed.leaseId) {
-          json(res, 400, { error: "leaseId is required" });
-          return;
-        }
-        revokeLease(options.workspace, parsed.leaseId, parsed.reason ?? "revoked by owner");
-        json(res, 200, { leaseId: parsed.leaseId });
+        const revoked = revokeStudioLease({ workspace: options.workspace, actor: initiator, assertCurrent: auditPublication(["OWNER"]).beforePublish }, body);
+        json(res, revoked.status, revoked.body);
         return;
       }
 
       const agentStatusMatch = pathname.match(/^\/agents\/([^/]+)\/status$/);
       if (agentStatusMatch && req.method === "GET") {
-        const agentId = resolveAgentId(options.workspace, decodeURIComponent(agentStatusMatch[1] ?? ""));
         const canViewWorkspaceAgent = hasAnyRole(
           [...auth.roles],
           ["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"],
         );
+        if (url.searchParams.get("view") === "assessment") {
+          if (!auth.isAdmin && (auth.agentId || !canViewWorkspaceAgent)) {
+            json(res, 403, { error: "workspace reader required" });
+            return;
+          }
+          let requested: string | undefined;
+          try {
+            const id = decodeURIComponent(agentStatusMatch[1] ?? "");
+            if (id.length <= 128 && normalizeAgentId(id) === id) requested = id;
+          } catch { /* malformed percent encoding or empty agent ID */ }
+          if (!requested) {
+            json(res, 400, { error: "use the exact agent ID" });
+            return;
+          }
+          json(res, 200, agentAssessmentStatus(options.workspace, requested));
+          return;
+        }
+        const agentId = resolveAgentId(options.workspace, decodeURIComponent(agentStatusMatch[1] ?? ""));
         if (!auth.isAdmin && auth.agentId !== agentId && !canViewWorkspaceAgent) {
           json(res, 403, { error: "scope does not include this agent" });
           return;
@@ -5516,53 +5533,11 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
 
       const agentLeaseMatch = pathname.match(/^\/agents\/([^/]+)\/lease$/);
       if (agentLeaseMatch && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
-        const agentId = resolveAgentId(options.workspace, decodeURIComponent(agentLeaseMatch[1] ?? ""));
-        const workspaceId = workspaceIdFromDirectory(options.workspace);
+        if (!requireRouteRoles(["OWNER"])) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body
-          ? (JSON.parse(body) as {
-              ttl?: string;
-              scopes?: string;
-              routes?: string;
-              models?: string;
-              rpm?: number;
-              tpm?: number;
-              maxCostUsdPerDay?: number | null;
-              workOrderId?: string;
-            })
-          : {};
-        const issued = issueLeaseForCli({
-          workspace: options.workspace,
-          workspaceId,
-          agentId,
-          ttl: parsed.ttl ?? "60m",
-          scopes: parsed.scopes ?? "gateway:llm,proxy:connect,toolhub:intent,toolhub:execute,governor:check,receipt:verify",
-          routes: parsed.routes ?? "/openai,/anthropic,/gemini,/grok,/openrouter,/local,/azure-openai,/groq,/mistral,/cohere,/together,/fireworks,/perplexity,/deepseek,/qwen",
-          models: parsed.models ?? "*",
-          rpm: typeof parsed.rpm === "number" ? parsed.rpm : 60,
-          tpm: typeof parsed.tpm === "number" ? parsed.tpm : 200000,
-          maxCostUsdPerDay: parsed.maxCostUsdPerDay ?? null,
-          workOrderId: parsed.workOrderId
-        });
-        const decoded = verifyLeaseToken({
-          workspace: options.workspace,
-          token: issued.token,
-          expectedWorkspaceId: workspaceId
-        });
-        if (decoded.ok && decoded.payload) {
-          updateStudioLastLease(options.workspace, {
-            agentId: decoded.payload.agentId,
-            leaseId: decoded.payload.leaseId,
-            issuedTs: decoded.payload.issuedTs,
-            expiresTs: decoded.payload.expiresTs
-          });
-          const routeFamily = decoded.payload.routeAllowlist[0] ?? "unknown";
-          recordLeaseIssuedMetric(decoded.payload.agentId, routeFamily);
-        }
-        json(res, 200, { agentId, lease: issued.token });
+        const issued = issueStudioLease({ workspace: options.workspace, actor: initiator, assertCurrent: auditPublication(["OWNER"]).beforePublish },
+          body, decodeURIComponent(agentLeaseMatch[1] ?? ""));
+        json(res, issued.status, issued.body);
         return;
       }
 
@@ -5572,7 +5547,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return;
         }
         const agentId = resolveAgentId(options.workspace, decodeURIComponent(runMatch[1] ?? ""));
-        const reportAuthority = captureReportSigningAuthority(options.workspace, signingAuthority(["OPERATOR", "OWNER"])); const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, options.token, auth), emitOrgEvent);
+        const reportAuthority = captureReportSigningAuthority(options.workspace, signingAuthority(["OPERATOR", "OWNER"])); const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, () => options.token, auth), emitOrgEvent);
         const run = await runDiagnostic({
           workspace: options.workspace,
           agentId,
@@ -5606,8 +5581,9 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return;
         }
         // Reading only: the answers of the latest recorded run. POST /diagnostic/run records a new run.
-        const out = autoAnswerFromLatestRun(options.workspace, url.searchParams.get("agentId") ?? undefined);
-        json(res, out ? 200 : 404, out ?? { error: "No score yet. Run a score first: amc run in the workspace folder, or the Score page.", code: "NO_RUN_YET" });
+        const out = autoAnswerFromLatestRun(options.workspace, chosenAgentId(options.workspace, url.searchParams.get("agentId") ?? undefined));
+        if (out) json(res, 200, out);
+        else answerEmpty({ status: 404, body: { error: "No score yet. Run a score first: amc run in the workspace folder, or the Score page.", code: "NO_RUN_YET" } });
         return;
       }
 
@@ -5615,8 +5591,8 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["OPERATOR", "OWNER"])) {
           return;
         }
-        const agentId = resolveAgentId(options.workspace, url.searchParams.get("agentId") ?? undefined);
-        const reportAuthority = captureReportSigningAuthority(options.workspace, signingAuthority(["OPERATOR", "OWNER"])); const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, options.token, auth), emitOrgEvent);
+        const agentId = chosenAgentId(options.workspace, url.searchParams.get("agentId") ?? undefined);
+        const reportAuthority = captureReportSigningAuthority(options.workspace, signingAuthority(["OPERATOR", "OWNER"])); const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, () => options.token, auth), emitOrgEvent);
         const out = await runAutoAnswer({
           workspace: options.workspace,
           agentId,
@@ -5815,7 +5791,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return;
         }
         const agentId = resolveAgentId(options.workspace, decodeURIComponent(assuranceMatch[1] ?? ""));
-        const reportAuthority = captureReportSigningAuthority(options.workspace, signingAuthority(["OPERATOR", "OWNER"])); const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, options.token, auth), emitOrgEvent);
+        const reportAuthority = captureReportSigningAuthority(options.workspace, signingAuthority(["OPERATOR", "OWNER"])); const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, () => options.token, auth), emitOrgEvent);
         const assurance = await runAssurance({
           workspace: options.workspace,
           agentId,
@@ -5849,7 +5825,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return;
         }
         const agentId = resolveAgentId(options.workspace, decodeURIComponent(driftCheckMatch[1] ?? ""));
-        const orgWorkspace = resolve(options.workspace), orgToken = options.token, orgActor = currentOrgRunActor(req, orgWorkspace, orgToken, auth); const orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (resolve(options.workspace) !== orgWorkspace || options.token !== orgToken) throw new Error("original Studio workspace or token changed while preparing optional org recompute"); orgActor(); }, emitOrgEvent); const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
+        const orgWorkspace = resolve(options.workspace), orgToken = options.token, orgActor = currentOrgRunActor(req, orgWorkspace, () => options.token, auth); const orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (resolve(options.workspace) !== orgWorkspace || options.token !== orgToken) throw new Error("original Studio workspace or token changed while preparing optional org recompute"); orgActor(); }, emitOrgEvent); const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const parsed = body ? (JSON.parse(body) as { against?: "previous" }) : {};
         try {
           const result = await driftCheckForStudio({ workspace: options.workspace, agentId, against: parsed.against ?? "previous",
@@ -5919,7 +5895,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
 
       if (pathname === "/verify/receipt" && req.method === "POST") {
         if (!hasScope(auth, "receipt:verify")) {
-          json(res, 403, scopeRefusal(options.workspace, auth, "receipt:verify"));
+          json(res, 403, scopeRefusal(options.workspace, auth, "receipt:verify", req));
           return;
         }
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
@@ -5943,7 +5919,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       const governorCheck = pathname.match(/^\/governor\/check$/);
       if (governorCheck && req.method === "POST") {
         if (!hasScope(auth, "governor:check") && !hasAnyRole([...auth.roles], ["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
-          json(res, 403, scopeRefusal(options.workspace, auth, "governor:check"));
+          json(res, 403, scopeRefusal(options.workspace, auth, "governor:check", req));
           return;
         }
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
@@ -5974,9 +5950,10 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         return;
       }
 
+      if (!toolhub) { json(res, 403, { error: "Only local catalog review is available." }); return; }
       if (pathname === "/toolhub/tools" && req.method === "GET") {
         if (!hasScope(auth, "toolhub:intent") && !hasAnyRole([...auth.roles], ["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
-          json(res, 403, scopeRefusal(options.workspace, auth, "toolhub:intent"));
+          json(res, 403, scopeRefusal(options.workspace, auth, "toolhub:intent", req));
           return;
         }
         json(res, 200, toolhub.listToolContext());
@@ -5985,7 +5962,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
 
       if (pathname === "/toolhub/intent" && req.method === "POST") {
         if (!hasScope(auth, "toolhub:intent") && !hasAnyRole([...auth.roles], ["OPERATOR", "OWNER", "APPROVER", "AUDITOR"])) {
-          json(res, 403, scopeRefusal(options.workspace, auth, "toolhub:intent"));
+          json(res, 403, scopeRefusal(options.workspace, auth, "toolhub:intent", req));
           return;
         }
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
@@ -6055,7 +6032,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
 
       if (pathname === "/toolhub/execute" && req.method === "POST") {
         if (!hasScope(auth, "toolhub:execute") && !hasAnyRole([...auth.roles], ["OPERATOR", "OWNER", "APPROVER", "AUDITOR"])) {
-          json(res, 403, scopeRefusal(options.workspace, auth, "toolhub:execute"));
+          json(res, 403, scopeRefusal(options.workspace, auth, "toolhub:execute", req));
           return;
         }
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
@@ -6167,6 +6144,8 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         return;
       }
 
+      // Once any review surface observes changed rules, require a new command.
+      const review = toolhub.commandReviews;
       if (pathname === "/approvals" && req.method === "GET") {
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
@@ -6174,7 +6153,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         const agentId = resolveAgentId(options.workspace, url.searchParams.get("agentId") ?? "default");
         const statusFilter = parseApprovalStatus(url.searchParams.get("status") ?? undefined);
         const approvals = listApprovalInbox({
-          workspace: options.workspace,
+          workspace: options.workspace, ...review,
           agentId,
           status: statusFilter
         })
@@ -6199,7 +6178,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return;
         }
         json(res, 200, searchApprovalActivity({
-          workspace: options.workspace,
+          workspace: options.workspace, ...review,
           agentId,
           filters
         }));
@@ -6217,6 +6196,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           json(res, 404, { error: "approval not found" });
           return;
         }
+        getApprovalInboxItem({ workspace: options.workspace, agentId: found.agentId, approvalRequestId: approvalId, ...review });
         const observed = await observeApprovalStatusInStudio({
           workspace: options.workspace,
           agentId: found.agentId,
@@ -6254,26 +6234,29 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         });
         if (observed?.approvalEvent) emitOrgEvent(observed.approvalEvent, orgNodeIdsForAgent(found.agentId));
         const inbox = getApprovalInboxItem({
-          workspace: options.workspace,
+          workspace: options.workspace, ...review,
           agentId: found.agentId,
           approvalRequestId: approvalId
         });
         res.setHeader("Cache-Control", "no-store"); json(res, 200, { // the call shown to a decider is not kept by a browser or proxy
-          request: inbox.request, requestDigestSha256: inbox.requestDigestSha256, ...(approvalRequestMatch[2] ? {} : (await import("../evidence/sessionAudit.js")).approvalCallField(options.workspace, inbox.request, inbox.status, auth)), // `/view` never carries the call: a list shows people, not what to approve
+          request: inbox.request, requestDigestSha256: inbox.requestDigestSha256, requestBindingDigestSha256: inbox.requestBindingDigestSha256,
+          // A list or an unverified record must never carry a live command.
+          ...(approvalRequestMatch[2] || !inbox.requestIntegrity.valid || !inbox.chainIntegrity.valid || !inbox.contextIntegrity.valid
+            ? {} : (await import("../evidence/sessionAudit.js")).approvalCallField(options.workspace, inbox.request, inbox.status, auth, toolhub)),
           decisions: inbox.decisions,
           quorum: inbox.quorum,
           status: inbox.status,
           requestIntegrity: inbox.requestIntegrity,
           chainIntegrity: inbox.chainIntegrity,
           contextIntegrity: inbox.contextIntegrity,
-          executionReady: inbox.executionReady,
+          executionReady: inbox.executionReady, ...(approvalRequestMatch[2] ? {} : approvalOutcome(options.workspace, inbox)),
           ...(observed?.approvalDelivery ? { approvalDelivery: observed.approvalDelivery } : {})
         });
         return;
       }
 
       // HP-40 (design 5.2): the approve/decide routes, with optional signing, and the signing-statement route.
-      if (await handleStudioEsignRoutes({ req, res, pathname, method, query: url.searchParams, workspace: options.workspace, auth, requireRouteRoles,
+      if (await handleStudioEsignRoutes({ req, res, pathname, method, toolhub, query: url.searchParams, workspace: options.workspace, auth, requireRouteRoles,
         readBody: () => readBody(req, options.maxRequestBytes ?? 1_048_576), json, pickAgentApproval, reviewBasePath: options.publicConsoleBasePath,
         onDecided: (event, agentId) => emitOrgEvent(event, orgNodeIdsForAgent(agentId)), signingThrottle, clientIp, addressTrusted, trustForwarded })) return;
 
@@ -6328,14 +6311,14 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         emitOrgEvent(denied.approvalEvent, orgNodeIdsForAgent(found.agentId));
         json(res, 200, {
           approval: denied.approval,
-          approvalDelivery: denied.approvalDelivery
+          approvalDelivery: denied.approvalDelivery, ...approvalOutcomeFields(options.workspace, found.agentId, approvalId)
         });
         return;
       }
 
       const approvalCancelMatch = pathname.match(/^\/approvals\/requests\/([^/]+)\/cancel$/);
       if (approvalCancelMatch && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
+        if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
         }
         const approvalId = decodeURIComponent(approvalCancelMatch[1] ?? "");
@@ -6347,14 +6330,14 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         let cancelled: Awaited<ReturnType<typeof cancelApprovalInStudio>>;
         try {
           cancelled = await cancelApprovalInStudio({
-            workspace: options.workspace,
-            agentId: found.agentId,
+            actor: { isAdmin: auth.isAdmin, userId: auth.userId ?? null, username: auth.username, roles: [...auth.roles], authSource: auth.sessionAuthSource },
+            workspace: options.workspace, agentId: found.agentId,
             approvalRequestId: approvalId,
             reviewBasePath: options.publicConsoleBasePath
           });
         } catch (error) {
           if (error instanceof ApprovalStudioError) {
-            json(res, error.statusCode, { error: error.message });
+            json(res, error.statusCode, { error: error.message, code: error.code });
             return;
           }
           throw error;
@@ -6382,6 +6365,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           json(res, leaseCheck.status, { error: leaseCheck.error });
           return;
         }
+        getApprovalInboxItem({ workspace: options.workspace, agentId: found.agentId, approvalRequestId: approvalId, ...review });
         const observed = await observeApprovalStatusInStudio({
           workspace: options.workspace,
           agentId: found.agentId,
@@ -6596,7 +6580,8 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         }
         // Reading only: the gap to the latest recorded run. `amc mechanic gap` records a gap report.
         const out = mechanicGapFromLatestRun({ workspace: options.workspace, scopeType: scopeRaw.toUpperCase() as "WORKSPACE" | "NODE" | "AGENT", scopeId: url.searchParams.get("targetId") ?? undefined });
-        json(res, out ? 200 : 404, out ?? { error: "No score yet. Run a score first: amc run in the workspace folder, or the Score page.", code: "NO_RUN_YET" });
+        if (out) json(res, 200, out);
+        else answerEmpty({ status: 404, body: { error: "No score yet. Run a score first: amc run in the workspace folder, or the Score page.", code: "NO_RUN_YET" } });
         return;
       }
 
@@ -6901,7 +6886,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           workspace: options.workspace,
           scope: parsed.scope ?? "workspace",
           id: parsed.id ?? (parsed.scope === "agent" ? resolveAgentId(options.workspace, "default") : "workspace"),
-          outFile: parsed.outFile ?? null,
+          outFile: optionalRequestFile(options.workspace, parsed.outFile, "write") ?? null,
           windowDays: parsed.windowDays,
           named: parsed.named,
           labels: parsed.labels
@@ -7286,16 +7271,17 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           beforePublish(); json(res, 200, executed);
           return;
         }
-        if (!parsed.file || !parsed.registryDir || !parsed.registryKeyPath) {
+        const { file, registryDir, registryKeyPath } = parsed;
+        if (typeof file !== "string" || typeof registryDir !== "string" || typeof registryKeyPath !== "string" || !file || !registryDir || !registryKeyPath) {
           json(res, 400, { error: "file, registryDir and registryKeyPath required" });
           return;
         }
         const requested = benchPublishRequestForApi({
           workspace: options.workspace, initiator,
           agentId: parsed.agentId ? resolveAgentId(options.workspace, parsed.agentId) : "default",
-          file: parsed.file,
-          registryDir: parsed.registryDir,
-          registryKeyPath: parsed.registryKeyPath,
+          file: requestFile(options.workspace, file, "check"),
+          registryDir: requestFile(options.workspace, registryDir, "write"),
+          registryKeyPath: requestRegistryKey(options.workspace, registryKeyPath),
           explicitOwnerAck: parsed.explicitOwnerAck === true
         });
         writeStudioAuditEvent({
@@ -7326,7 +7312,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           json(res, 400, { error: refusedTrust });
           return;
         }
-        const imported = ingestBenchmarks(options.workspace, parsed.path, loadTrustContext());
+        const imported = ingestBenchmarks(options.workspace, requestFile(options.workspace, parsed.path, "check"), loadTrustContext());
         writeStudioAuditEvent({
           workspace: options.workspace,
           auditType: "BENCHMARK_INGESTED",
@@ -7550,7 +7536,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           workspace: options.workspace,
           agentId: resolveAgentId(options.workspace, parsed.agentId ?? "default"),
           experimentId,
-          candidateFile: parsed.candidateFile
+          candidateFile: requestFile(options.workspace, parsed.candidateFile, "content")
         });
         json(res, 200, out);
         return;
@@ -7617,7 +7603,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           workspace: options.workspace,
           agentId: resolveAgentId(options.workspace, parsed.agentId ?? "default"),
           experimentId,
-          policyPath: parsed.policyPath
+          policyPath: requestFile(options.workspace, parsed.policyPath, "check")
         });
         json(res, 200, out);
         return;
@@ -7627,7 +7613,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
         }
-        json(res, 200, verifyComplianceMapsSignature(options.workspace));
+        json(res, 200, { ...verifyComplianceMapsSignature(options.workspace), ...complianceChoices() });
         return;
       }
 
@@ -7635,15 +7621,11 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
         }
-        const framework = parseComplianceFramework(url.searchParams.get("framework")) ?? "SOC2";
-        const window = url.searchParams.get("window") ?? "14d";
-        const agentId = resolveAgentId(options.workspace, url.searchParams.get("agentId") ?? "default");
-        const report = generateComplianceReport({
-          workspace: options.workspace,
-          framework,
-          window,
-          agentId
-        });
+        const selected = complianceQuery(url.searchParams, "agent");
+        if (!selected.ok) { json(res, 400, { error: selected.error }); return; }
+        const report = generateComplianceReport({ workspace: options.workspace, ...selected.data,
+          agentId: resolveAgentId(options.workspace, selected.data.agentId ?? "default") });
+
         json(res, 200, report);
         return;
       }
@@ -7652,13 +7634,10 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
         }
-        const framework = parseComplianceFramework(url.searchParams.get("framework")) ?? "SOC2";
-        const window = url.searchParams.get("window") ?? "30d";
-        const report = complianceFleetReportCli({
-          workspace: options.workspace,
-          framework,
-          window
-        });
+        const selected = complianceQuery(url.searchParams, "fleet");
+        if (!selected.ok) { json(res, 400, { error: selected.error }); return; }
+        const report = complianceFleetReportCli({ workspace: options.workspace, ...selected.data });
+
         json(res, 200, report);
         return;
       }
@@ -7682,7 +7661,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         const parsed = body ? (JSON.parse(body) as { out?: string }) : {};
         const out = federateExportCli({
           workspace: options.workspace,
-          outFile: parsed.out ?? ".amc/federation/outbox/latest.amcfed"
+          outFile: requestFile(options.workspace, parsed.out ?? ".amc/federation/outbox/latest.amcfed", "write")
         });
         json(res, 200, out);
         return;
@@ -7692,7 +7671,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["OWNER", "OPERATOR"])) {
           return;
         }
-        const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, options.token, auth), emitOrgEvent);
+        const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, () => options.token, auth), emitOrgEvent);
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const parsed = body ? (JSON.parse(body) as { path?: string }) : {};
         if (!parsed.path) {
@@ -7701,7 +7680,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         }
         const out = federateImportCli({
           workspace: options.workspace,
-          bundleFile: parsed.path
+          bundleFile: requestFile(options.workspace, parsed.path, "check")
         });
         await orgSecondary.run("FEDERATION_IMPORTED");
         json(res, 200, out);
@@ -7712,24 +7691,19 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
         }
-        json(res, 200, {
-          signature: integrationsVerifyCli(options.workspace),
-          status: integrationsStatusCli(options.workspace)
-        });
+        const { sendChannelStatus } = await import("./sendChannelTest.js");
+        await sendChannelStatus(options.workspace, res, json);
         return;
       }
 
       if (pathname === "/integrations/test" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER", "OPERATOR"])) {
-          return;
-        }
-        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { channelId?: string }) : {};
-        const out = await dispatchIntegrationTestWithAuthority({
-          workspace: options.workspace,
-          channelId: parsed.channelId
-        }, signingAuthority(["OWNER", "OPERATOR"])).catch(error => { if (res.headersSent) return null; throw error; });
-        if (out !== null) json(res, 200, out);
+        if (!requireRouteRoles(["OWNER"])) return;
+        res.setHeader("cache-control", "no-store");
+        const { sendChannelTest } = await import("./sendChannelTest.js");
+        await sendChannelTest({ req, res, workspace: options.workspace, json,
+          read: () => readBody(req, options.maxRequestBytes ?? 1_048_576),
+          current: () => authenticate(req, options.workspace, options.token),
+          authority: assurancePublication(["OWNER"], true, true).beforePublish });
         return;
       }
 
@@ -8116,24 +8090,21 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           workspace: options.workspace,
           approvalRequestId: parsed.approvalRequestId
         });
-        const eventType =
-          executed.action === "install"
-            ? "PLUGIN_INSTALLED"
-            : executed.action === "upgrade"
-              ? "PLUGIN_UPGRADED"
-              : "PLUGIN_REMOVED";
+        const switched = executed.action === "off" || executed.action === "on";
+        const eventType = executed.action === "install" ? "PLUGIN_INSTALLED" : executed.action === "upgrade" ? "PLUGIN_UPGRADED" : "PLUGIN_REMOVED";
         writeStudioAuditEvent({
           workspace: options.workspace,
-          auditType: eventType,
+          auditType: switched ? "ADDON_DECIDED" : eventType,
           severity: "LOW",
           payload: {
+            ...(switched && { kind: "amc-addon", decision: executed.action, user: initiator, approvalRequestId: parsed.approvalRequestId }),
             pluginId: executed.pluginId,
             version: executed.version,
             transparencyHash: executed.transparencyHash
           }
         });
         const currentAgent = resolveAgentId(options.workspace);
-        await orgSecondary.run(eventType, orgNodeIdsForAgent(currentAgent));
+        if (!switched) await orgSecondary.run(eventType, orgNodeIdsForAgent(currentAgent));
         const snapshotStatus = await refreshConsole(); if (snapshotStatus === null) return;
         json(res, 200, { ...executed, ...snapshotStatus });
         return;
@@ -8383,6 +8354,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
             transparencyHash: applied.transparencyHash
           }
         }, humanAuditAuthority(["OWNER"]));
+        emitOrgEvent("HOUSE_RULES_CHANGED");
         await orgSecondary.run("POLICY_PACK_APPLIED", orgNodeIdsForAgent(applied.agentId));
         const snapshotStatus = await refreshConsole(); if (snapshotStatus === null) return;
         json(res, 200, { applied, ...snapshotStatus });
@@ -8415,6 +8387,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       }
 
       if (pathname === "/onboarding/run" && method === "POST") {
+        if (options.routerSecret !== undefined) { json(res, 404, { error: HOST_MODE_SCORE_REFUSAL }); return; }
         if (!requireRoles({ auth, res, workspace: options.workspace, roles: [...CLI_BRIDGE_ROLES] })) return;
         const result = await onboardingRunForApi({
           workspace: options.workspace,
@@ -8424,42 +8397,36 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         return;
       }
 
+      // The console's full score names its agent; a fixed argv, not the CLI bridge.
+      const fullScoreMatch = pathname.match(/^\/agents\/([^/]+)\/full-score$/);
+      if (fullScoreMatch && method === "POST") {
+        if (options.routerSecret !== undefined) { json(res, 404, { error: HOST_MODE_SCORE_REFUSAL }); return; }
+        if (!requireRoles({ auth, res, workspace: options.workspace, roles: ["OWNER", "OPERATOR"] })) return;
+        const result = await fullScoreForApi(options.workspace, fullScoreMatch[1] ?? ""); json(res, result.status, result.body); return;
+      }
+
       /* ════════════════════════════════════════════════
-         CLI BRIDGE — exposes all CLI commands via API
+         CLI BRIDGE — caller-supplied CLI commands; ./cliBridge.ts decides what each caller may run
          ════════════════════════════════════════════════ */
-      // One handler for both, so the authorisation check has ONE home: these
-      // grant the same authority and differ only in whether it is applied once
-      // or in a loop. AUTHORISED, not merely authenticated -- see the header of
-      // ./cliBridge.ts for why an AGENT-role principal must never reach here.
-      if ((pathname === "/cli/exec" || pathname === "/cli/batch") && method === "POST") {
+      // One gate for the four routes. AUTHORISED, not merely authenticated: see ./cliBridge.ts for why an AGENT must never
+      // reach here. The admin token or an OWNER gets the full bridge; an OPERATOR gets the read-only allow list.
+      if (["POST /cli/exec", "POST /cli/batch", "GET /cli/commands", "POST /cli/validate"].includes(`${method} ${pathname}`)) {
         if (!requireRoles({ auth, res, workspace: options.workspace, roles: [...CLI_BRIDGE_ROLES] })) return;
-        const parsed = JSON.parse(await readBody(req, options.maxRequestBytes ?? 1_048_576));
-        const result = pathname === "/cli/exec"
-          ? await cliBridgeExec(options.workspace, parsed)
-          : await cliBridgeBatch(options.workspace, parsed);
+        const access: CliBridgeAccess = auth.isAdmin || hasAnyRole([...auth.roles], ["OWNER"]) ? "full" : "restricted";
+        if (method === "GET") { json(res, 200, { commands: await cliBridgeList(options.workspace, access) }); return; }
+        const parsed: unknown = JSON.parse(await readBody(req, options.maxRequestBytes ?? 1_048_576));
+        const refusal = pathname === "/cli/batch" ? cliBatchRefusal(parsed, access) : cliExecRefusal(parsed, access);
+        if (pathname === "/cli/validate") { json(res, 200, { valid: !refusal, error: refusal?.error ?? null, status: refusal?.status ?? 200 }); return; }
+        if (refusal) { json(res, refusal.status, { ok: false, error: refusal.error }); return; }
+        const result = pathname === "/cli/exec" ? await cliBridgeExec(options.workspace, parsed as CliExecRequest, access)
+          : await cliBridgeBatch(options.workspace, parsed as CliBatchRequest, access);
         json(res, result.ok ? 200 : 422, result);
-        return;
-      }
-
-      if (pathname === "/cli/commands" && method === "GET") {
-        if (!requireRoles({ auth, res, workspace: options.workspace, roles: [...CLI_BRIDGE_ROLES] })) return;
-        const commands = await cliBridgeList(options.workspace);
-        json(res, 200, { commands });
-        return;
-      }
-
-      if (pathname === "/cli/validate" && method === "POST") {
-        if (!requireRoles({ auth, res, workspace: options.workspace, roles: [...CLI_BRIDGE_ROLES] })) return;
-        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = JSON.parse(body);
-        const err = cliBridgeValidate(parsed);
-        json(res, 200, { valid: !err, error: err });
         return;
       }
 
       json(res, 404, { error: "not found" });
     } catch (error) {
-      if (res.headersSent) return;
+      if (res.headersSent) { if (!res.writableEnded) { console.error("[studio] %s %s ended early:", req.method, (req.url ?? "").split("?")[0], error); res.destroy(); } return; }
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes("PAYLOAD_TOO_LARGE")) {
         json(res, 413, { error: "payload too large" });
@@ -8473,12 +8440,17 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       if (intentRefusal instanceof StudioToolhubIntentAuthorityError) { json(res, intentRefusal.status, { error: intentRefusal.message }); return; }
       if (respondUsersMutationError(req, error, (status, body) => json(res, status, body))) return;
       if (error instanceof TransformPublicationError) { if (!res.headersSent) json(res, 409, { error: error.message, code: error.code, publishedPaths: error.publishedPaths, attemptedPhase: error.attemptedPhase, knownTransparencyHash: error.knownTransparencyHash }); return; }
-      const refusal = studioInputError(new URL(req.url ?? "/", "http://studio").pathname, error) ?? studioSetupError(error);
+      const refusal = studioInputError(url.pathname, error) ?? studioSetupError(error);
       if (refusal) { json(res, refusal.status, refusal.body); return; }
-      console.error(`[studio] ${req.method} ${(req.url ?? "").split("?")[0]} failed:`, error); json(res, 500, { error: "internal server error" });
+      console.error("[studio] %s %s failed:", req.method, (req.url ?? "").split("?")[0], error); json(res, 500, { error: "internal server error" });
+    } finally {
+      // A disconnected client may still have a tool or a signer writing evidence.
+      if (--inFlightRequests === 0) handlersFinished?.();
     }
   });
 
+  const unfollowHouse = followHouse(options.workspace, type => { if (orgSse.size()) emitOrgEvent(type); });
+  server.once("close", unfollowHouse);
   server.on("connection", (socket: Socket) => {
     openSockets.add(socket);
     socket.on("close", () => {
@@ -8488,44 +8460,70 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       socket.end();
     }
   });
-
-  await listenWithTimeouts(server, options.port, options.host, { requestTimeout: 120_000 }); // LIVE-RUNTIME-12
-  const address = server.address();
-  const host = typeof address === "object" && address ? address.address : options.host;
-  const port = typeof address === "object" && address ? address.port : options.port;
-
-  return {
-    server,
-    host,
-    port,
-    url: `http://${host}:${port}`,
-    close: async () => {
-      shuttingDown = true; clearInterval(schedulerTimer); await Promise.allSettled([...forecastSchedulerWork, ...integrationQueueWork, ...outcomeOrgWork.snapshot()]);
-      let nativeCleanupError: unknown;
-      try { await nativeTaskService.close(); } catch (error) { nativeCleanupError = error; }
-      for (const socket of openSockets) {
-        socket.setKeepAlive(false);
-      }
-      await new Promise<void>((resolvePromise) => {
-        clearInterval(schedulerTimer);
-        orgSse.close();
-        const forceCloseTimer = setTimeout(() => {
-          for (const socket of openSockets) {
-            socket.destroy();
-          }
-          resolvePromise();
-        }, 8_000);
-        server.close(() => {
-          clearTimeout(forceCloseTimer);
-          resolvePromise();
-        });
-      });
-      const waitUntil = Date.now() + 2_000;
-      while (inFlightRequests > 0 && Date.now() < waitUntil) {
-        await new Promise((resolvePromise) => setTimeout(resolvePromise, 50));
-      }
-      while (outcomeOrgWork.hasPending()) await outcomeOrgWork.waitCurrent(); closeScoreSessionStores(options.workspace);
-      if (nativeCleanupError) throw nativeCleanupError;
+  let schedulerTimer: NodeJS.Timeout | undefined, shutdown: Promise<void> | undefined;
+  let started = false;
+  const stop = async () => {
+    shuttingDown = true; clearInterval(schedulerTimer); await Promise.allSettled([endNightTests(), ...forecastSchedulerWork, ...integrationQueueWork, ...outcomeOrgWork.snapshot()]);
+    let nativeCleanupError: unknown;
+    if (started) await endSignIns(options.workspace);
+    try { await nativeTaskService?.close(); } catch (error) { nativeCleanupError = error; }
+    for (const socket of openSockets) {
+      socket.setKeepAlive(false);
     }
+    await new Promise<void>((resolvePromise) => {
+      unfollowHouse();
+      orgSse.close();
+      const forceCloseTimer = setTimeout(() => {
+        for (const socket of openSockets) {
+          socket.destroy();
+        }
+        resolvePromise();
+      }, 8_000);
+      server.close(() => {
+        clearTimeout(forceCloseTimer);
+        resolvePromise();
+      });
+    });
+    const settled = inFlightRequests === 0 ? Promise.resolve() : new Promise<void>(done => { handlersFinished = done; });
+    const release = settled.then(async () => {
+      while (outcomeOrgWork.hasPending()) await outcomeOrgWork.waitCurrent();
+      writeOpenAuditCounts();
+      if (started) closeScoreSessionStores(options.workspace);
+      toolhub?.close();
+    });
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([release, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Workspace writers are still running. Leave the workspace in place.")), 2_000);
+      })]);
+    } finally { if (timer) clearTimeout(timer); }
+
+    if (nativeCleanupError) throw nativeCleanupError;
   };
+  // A rejected start never joins the host's registry. Finish teardown before it
+  // can retry or archive, and only admit scheduled writes after a successful bind.
+  try {
+    await listenWithTimeouts(server, options.port, options.host, { requestTimeout: 120_000 }); // LIVE-RUNTIME-12
+    const address = server.address();
+    const host = typeof address === "object" && address ? address.address : options.host;
+    const port = typeof address === "object" && address ? address.port : options.port;
+    if (!recoveryHead && !options.routerSecret) endThisComputerSessions(options.workspace);
+    if (!recoveryHead) setupOwner = firstOwnerSetup({ workspace: options.workspace, address: host, port,
+      ...firstOwnerChannel(options),
+      allowed: () => !shuttingDown && options.routerSecret === undefined && !options.trustedProxyHops &&
+        !options.trustedProxyCidrs?.length && !loadLanMode(options.workspace).enabled && !requiresReadOnlyMode(options.workspace) });
+    if (!recoveryHead) {
+      drainIntegrationQueue();
+      schedulerTimer = setInterval(scheduledWork, 60_000);
+      server.once("close", scheduleRecordCheck(options.workspace));
+      watchByTheClock(server, options.workspace, () => !shuttingDown && !requiresReadOnlyMode(options.workspace));
+      server.once("close", watchRecords(options.workspace, orgSse));
+    }
+    started = true;
+    return { server, host, port, url: `http://${host}:${port}`, close: () => shutdown ??= stop() };
+  } catch (error) {
+    try { await stop(); }
+    catch (cleanup) { throw new AggregateError([error, cleanup], "Studio startup and cleanup failed"); }
+    throw error;
+  }
 }

@@ -1,0 +1,242 @@
+// The request on this turn is a pointer. The same reader, paper, eligibility checks and signed decision as Approvals
+// own the action. Keep the exact reading behind the button until a person decides.
+import { decisionActs, message } from "../approvals/actions.js";
+import { callPaper } from "../approvals/call.js";
+import { choices, factsFor } from "../approvals/decision.js";
+import { changed, digest, outcome, when } from "../approvals/facts.js";
+import { loadScreen } from "../approvals/page.js";
+import { mustUncover } from "../look/coverRule.js";
+import { html } from "../look/html.js";
+import { number } from "../home/facts.js";
+import { workspaceName } from "../look/places.js";
+import { owner } from "../self/facts.js";
+import { actions } from "../self/policy.js";
+import { loadAllowed } from "./allowed.js";
+import { alwaysButton, nameLine, neverLine, pagesLine, sitesLine } from "./always.js";
+import { readEarlier } from "../approvals/earlier.js";
+import { ownerWords, STILL_ASKS } from "../approvals/smallChanges.js";
+import { noButton, noForm, remarkButton, remarkForm } from "./no.js";
+import { writing } from "./live.js";
+import { requestTitle } from "./workFacts.js";
+
+export function permission(s, pointer, agent) {
+  const r = s?.record, request = r?.request;
+  if (!request || request.agentId !== agent || request.approvalRequestId !== pointer.approvalRequestId
+    || !digest(pointer.requestDigestSha256) || r.requestDigestSha256 !== pointer.requestDigestSha256
+    || request.toolName !== pointer.toolName || request.actionClass !== pointer.actionClass || request.expiresTs !== pointer.expiresTs
+    || r.quorum?.required !== pointer.required || request.requiredApprovals !== pointer.required) return { reason: changed };
+  const facts = factsFor(s);
+  const multi = facts.required > 1;
+  const needs = facts.signed || request.esignRequirement?.decisions?.includes("DENY");
+  const allowed = choices(s, facts);
+  const reason = multi ? `This needs ${facts.required} people.` : needs ? "This needs a signature and your password."
+    : request.reasonRequired || s.q?.needsReason ? "This needs a written reason."
+    : request.passwordRequired || s.q?.needsPassword ? "Enter your password in Approvals."
+    : facts.warning || (!allowed.includes("yes") || !allowed.includes("no") ? "Open Approvals to review this request." : "");
+  return { facts, reason };
+}
+
+const link = (agent, id) => html`<a class="c-act" href="./approvals?agent=${encodeURIComponent(agent)}&amp;approval=${encodeURIComponent(id)}"
+  target="_blank" rel="noopener">Open Approvals in a new tab</a>`;
+
+// Only the folder label changes. Keep the original lines, request and binding for the decision.
+function namedCall(call) {
+  if (!call || call.withheld || call.unavailable) return call;
+  const name = folder => folder === "." ? workspaceName(globalThis.location?.pathname ?? "") : folder;
+  const label = paper => paper?.kind === "command" ? { ...paper, folder: name(paper.folder) } : paper;
+  return { ...call, folder: name(call.folder), paper: Array.isArray(call.paper) ? call.paper.map(label) : label(call.paper) };
+}
+
+const deadline = (p, stop) => Number.isFinite(stop) && stop < p.expiresTs ? stop : p.expiresTs;
+
+/** `told`: AMC says in its own sentences what the step does, so the general words for its kind would only repeat or contradict them. */
+function waiting(p, stop, now, told) {
+  const end = deadline(p, stop);
+  const roles = p.rolesAllowed?.map(role => role.toLowerCase()).join(" or ");
+  const rule = Object.hasOwn(actions, p.actionClass) && actions[p.actionClass];
+  const amount = n => number(n).toLowerCase();
+  const kind = p.actionClass === "WRITE_LOW" ? "A small change" : rule;
+  const needed = p.required === 1 ? "one yes" : amount(p.required) + " people";
+  const votes = p.received ? ", " + amount(p.received) + " said yes" : "";
+  return html`<p>${kind && !told && kind + ". "}It needs ${needed}${votes}. This chat waits until ${when(end, now)}.
+    ${roles && html`<span class="pro">An ${roles} can answer.</span>`}</p>`;
+}
+
+export function waitingLine(task, decisions, stale) {
+  if (stale || task?.approvalError || !task?.approvals?.length) return "";
+  const mine = task.approvals.some(p => {
+    const slot = decisions?.[p.approvalRequestId];
+    return slot?.taskId === task.taskId && slot.revision === task.revision && slot.screen && !slot.result &&
+      permission(slot.screen, p, task.agentId).facts?.yes;
+  });
+  return mine ? "waits for your yes" : "waits for a yes";
+}
+
+function afterYes({ record: r, q, me }, facts, ended) {
+  const available = q?.canDecide, count = Array.isArray(available) ? available.length : available;
+  const known = Number.isInteger(count) && count >= 0;
+  const outcomeText = outcome({ sentence: r.sentence || q?.sentence, afterYes: r.afterYes || q?.afterYes });
+  const sentence = r.status === "PENDING" && r.afterYes === "runs" ? outcomeText.replace("It runs when ", "It can run when ") : outcomeText;
+  if (ended || r.status !== "PENDING" || !q || ["unknown", "blocked"].includes(q.you)) return html`<p>${sentence}</p>`;
+  const needed = r.request.requireDistinctUsers === false ? 1 : facts.required - facts.received;
+  const short = known ? count < needed : sentence.includes("Too few people here may say yes");
+  const note = sentence.replace("Too few people here may say yes, so it cannot run yet. Invite someone.", "").trim();
+  const context = note && html`<p>${note}</p>`;
+  if (!short) return context;
+  const several = facts.required > 1;
+  const other = q.askedBy?.you && r.request.requireDistinctUsers && facts.required === 2 && !facts.received;
+  const why = other ? "Two other people must say yes" : "Too few people here can say yes";
+  if (!owner(me)) return html`${context}<p>${why}. Ask an owner to invite someone or review the approval rule.</p>`;
+  // House rules keep two people once a rule asks for two, so no button here may offer less.
+  return html`${context}<p>${why}. ${several ? "Invite someone, or say no and write what the AI shall do instead."
+    : "Invite someone who can approve this."}${several && facts.yes && " Your yes counts here."}</p>
+    <div class="actions"><a class="btn" href="./users" target="_blank" rel="noopener">Invite someone</a></div>`;
+}
+
+const SMALL = "Yes, and all small changes in this chat";
+
+/** The first time in a folder: an owner reads what it means and allows it for everybody together with this yes. */
+function smallForm(id, binding) {
+  return html`<form class="c-paper" data-act="decide" data-val="yes" data-lasts="small-changes" data-request="${id}" data-binding="${binding}">
+    ${ownerWords("c-weaker-" + id, true)}
+    <div class="actions"><button type="submit" class="btn">Allow small changes</button><button type="button" class="btn quiet" data-act="allsmall" data-val="${id}">Go back</button></div></form>`;
+}
+/** Opens that form, or closes it again. */
+export function allsmall(id, _button, api) {
+  const slot = api.state.decisions?.[id];
+  if (!slot?.screen || slot.sending || slot.result) return;
+  api.draw({ decisions: { ...api.state.decisions, [id]: { ...slot, saying: slot.saying ? false : "small", note: "" } } });
+  (document.getElementById("c-weaker-" + id) ?? document.querySelector(`[data-act="allsmall"][data-val="${CSS.escape(id)}"]`))?.focus();
+}
+
+function card(task, p, slot) {
+  const id = p.approvalRequestId, s = slot?.screen, r = s?.record;
+  const { facts, reason } = s ? permission(s, p, task.agentId) : {};
+  const now = Date.now() + (s?.offset || 0), ended = deadline(p, task.runtimeStopsAt) <= now;
+  const call = facts && namedCall(r.call);
+  // Work that goes on after the person left has nobody who sees what runs without a question.
+  const forChat = r?.chatYes === true && !task.queue && !slot.onceOnly;
+  const small = !task.queue && !slot?.onceOnly && ["yes", "owner"].includes(r?.smallChanges) && r.smallChanges;
+  const why = slot?.error || (ended ? "Time is up, so this step did not run. “Ask me again” at the step asks once more." : reason);
+  return html`<article class="c-work c-request native-task-approval" aria-label="Request for permission" tabindex="0" id="c-request-${id}">
+    <strong>${requestTitle(p.toolName, call, task)}</strong>
+    ${p.helper && html`<p>The helper <bdi>${p.helper}</bdi> asks for this. A helper asks each time.</p>`}
+    ${waiting(facts ? { ...p, received: facts.received } : p, task.runtimeStopsAt, now, !facts || call?.plain?.length > 0)}
+    ${facts && html`${callPaper({ ...s, record: { ...r, call } }, facts, true)}
+      ${facts.requirement && html`<p>${facts.requirement}</p>`}
+      ${afterYes(s, facts, ended)}`}
+    <p class="pro">${id} · ${p.actionClass} · ${p.riskTier} · ${p.requestDigestSha256}</p>
+    ${why ? html`<p role="status">${why}</p>` : !facts ? html`<p>Reading the request…</p>` : slot.sending
+      ? html`<p role="status">Recording your answer…</p>`
+      : small === "owner" && slot.saying === "small" ? smallForm(id, r.requestBindingDigestSha256)
+      : slot.saying === "yes" ? html`<div class="c-vote glass">${remarkForm(id, r.requestBindingDigestSha256, slot)}</div>`
+      : slot.saying ? html`<div class="c-vote glass">${noForm(id, r.requestBindingDigestSha256, slot, Boolean(task.queue))}</div>`
+      : html`${forChat && html`<p id="c-lasts-${id}">With “Yes, for this chat”, this same command in this folder runs without a question until this chat ends, 8 hours at most. A text from the web can end this sooner.</p>`}
+        ${small === "yes" && html`<p id="c-lasts-${id}">With “${SMALL}”, the AI changes files in this folder without asking you until this chat ends, 8 hours at most. A text from the web can end this sooner. ${STILL_ASKS}</p>`}
+        <div class="c-vote glass">${slot.note && html`<p role="alert">${slot.note}</p>`}${!task.queue && !p.helper && (nameLine(s) || sitesLine(s) || pagesLine(s))}<div class="actions">${
+        [["yes", "Yes, once"], forChat && ["yes", "Yes, for this chat", "chat"], small && ["yes", SMALL, "small-changes"], ["no", "No"]].filter(Boolean).map(([step, words, lasts]) =>
+          lasts && small === "owner" ? html`<button type="button" class="btn" data-act="allsmall" data-val="${id}">${words}</button>` : html`<button type="button" class="btn" data-act="decide" data-val="${step}" data-lasts="${lasts || ""}" data-request="${id}"
+          data-binding="${r.requestBindingDigestSha256}" aria-describedby="${lasts ? "c-lasts-" : "c-means-"}${id}">${words}</button>`).toSpliced(forChat ? 2 : 1, 0, r.chatYes === true && !task.queue && !p.helper && alwaysButton(s) || "")}</div>
+          <div class="actions">${remarkButton(id)}${noButton(id)}</div>
+          <p class="small" id="c-means-${id}">“Yes, once” counts for this step only. After “No” ${task.queue ? "this work stops." : "the AI goes on without it, and “No, because …” tells it why."}</p></div>
+        ${!task.queue && !p.helper && neverLine(s)}`}
+    <p>${link(task.agentId, id)}</p></article>`;
+}
+
+const said = (words, stops) => html`${words && html`<p>“${words}”</p>`}${
+  stops && html`<p>This work stops here.${words && " Your words stand in the record."}</p>`}`;
+
+/** "It can run now" is old once the answer is there: the step above says what happened. How long a yes lasts stays true. */
+const afterwards = (result, task) => result?.happened === "allowed" && !writing(task) ? result.lasts?.trim() : result?.detail;
+
+/** The answer is there: its list of steps says what became of a plain yes or no. A yes that lasts still stands here. */
+const over = ({ result }, task) => !writing(task) && !task.queue && (result?.happened === "allowed" ? !result.lasts?.trim() : result?.step === "no");
+
+export function requests({ task, decisions = {}, stale }) {
+  if (!task || task.trial) return "";
+  const entries = Object.values(decisions).filter(d => d.taskId === task.taskId && d.revision === task.revision);
+  return html`${entries.filter(d => d.result && !over(d, task) || d.sending && !task.approvals?.some(p => p.approvalRequestId === d.id))
+    .map(d => html`<article role="status" class="c-work"><strong>${d.result?.title || "Recording your answer…"}</strong>
+      <p>${afterwards(d.result, task)}</p>${d.result?.step === "no" && said(d.result.reason, task.queue)}${link(task.agentId, d.id)}</article>`)}
+    ${task.approvalError || stale ? html`<p>AMC could not confirm pending requests. <a href="./approvals">Open Approvals</a></p>` :
+    task.approvals?.map(p => {
+      const d = entries.find(entry => entry.id === p.approvalRequestId);
+      return !d?.result && card(task, p, d);
+    })}`;
+}
+
+const current = (api, slot) => !api.state.signedOut && api.state.open === slot.taskId
+  && api.state.chat?.task.revision === slot.revision && api.state.decisions?.[slot.id] === slot;
+
+let left = -1; // where the last revealed question left the conversation
+function update(api, slot, patch) {
+  if (!current(api, slot)) return;
+  const stood = document.getElementById("c-request-" + slot.id)?.closest(".c-scroll")?.scrollTop;
+  api.draw({ decisions: { ...api.state.decisions, [slot.id]: { ...slot, ...patch } } });
+  // The frame restores the previous scroll position. Reveal a new question once, without taking keyboard focus, and again
+  // when a line came in above its paper while the person had not moved.
+  if (patch.screen && (!slot.screen || stood === left)) {
+    const card = document.getElementById("c-request-" + slot.id);
+    const area = card?.closest(".c-scroll");
+    if (area) {
+      const fits = card.offsetHeight + 24 <= area.clientHeight;
+      const target = fits ? card : card.querySelector(".paper") ?? card;
+      target.scrollIntoView({ block: target.offsetHeight > area.clientHeight ? "start" : "nearest" });
+      left = area.scrollTop;
+    }
+  }
+}
+
+export function readRequests(api) {
+  const { chat, stale } = api.state, task = chat?.task;
+  if (!task || task.approvalError || stale || task.trial || document.hidden) return;
+  for (const p of task.approvals ?? []) {
+    const id = p.approvalRequestId, old = api.state.decisions?.[id];
+    if (old?.revision === task.revision && (old.sending || old.result || old.key === JSON.stringify(p))) continue;
+    const slot = { id, taskId: task.taskId, revision: task.revision, key: JSON.stringify(p) };
+    api.set({ decisions: { ...api.state.decisions, [id]: slot } });
+    void loadScreen(api.me, { screen: "call", id }).then(screen => {
+      const { facts } = permission(screen, p, task.agentId);
+      update(api, slot, facts ? { screen } : { error: changed });
+      if (facts) void readEarlier(screen.record).then(earlier => {
+        const now = api.state.decisions?.[id];
+        if (earlier && now?.screen === screen && !now.sending && !now.saying) update(api, now, { screen: { ...screen, earlier } });
+      });
+    }).catch(error => update(api, slot, { error: message(error) }));
+  }
+}
+
+export async function decide(step, button, api) {
+  const { request: id, binding } = button.dataset;
+  const slot = api.state.decisions?.[id], task = api.state.chat?.task;
+  const p = task?.approvals?.find(a => a.approvalRequestId === id);
+  if (!p || deadline(p, task.runtimeStopsAt) <= Date.now() + (slot?.screen?.offset || 0) || !slot?.screen || !current(api, slot) || slot.sending || slot.result || slot.error || task.trial
+    || api.state.stale || task.approvalError || !button.isConnected || !["yes", "no"].includes(step)
+    || binding !== slot.screen.record.requestBindingDigestSha256 || permission(slot.screen, p, task.agentId).reason || mustUncover()) return;
+  // Keep Approvals' transient form and queue updates separate from the conversation and the person's draft.
+  const wanted = step === "yes" && button.dataset.lasts, { chatYes, smallChanges } = slot.screen.record;
+  const lasts = (wanted === "chat" && chatYes === true) || (wanted === "small-changes" && smallChanges) ? wanted : "";
+  const weaker = lasts === "small-changes" && smallChanges === "owner" && button.elements?.weaker?.checked === true;
+  if (lasts === "small-changes" && smallChanges === "owner" && !weaker) return;
+  const pane = { me: api.me, state: { ...slot.screen, step, lasts, weaker },
+    set(patch) { this.state = { ...this.state, ...patch }; },
+    draw(patch) { this.set(patch); } };
+  api.set({ decisions: { ...api.state.decisions, [id]: { ...slot, sending: true } } });
+  const pending = api.state.decisions[id];
+  // "No, because …" is a form with one field. The two buttons have no words.
+  const words = button.elements?.reason?.value.trim() ?? "";
+  const form = { isConnected: button.isConnected, elements: { reason: { value: words } } };
+  api.draw({});
+  try {
+    await decisionActs.save("", form, pane);
+    const { result, refusal, error, again } = pane.state, note = refusal || (again && error);
+    // AMC did not take the words. The question still waits, so the person can write them again.
+    // When it did not take the yes for the whole chat, a yes for this once is still there.
+    // Without a word from AMC the same buttons stay, so the person can press again when it is back.
+    update(api, pending, result ? { result, sending: false } : note ? { note, words, ...(lasts && { onceOnly: Boolean(refusal), saying: false }), sending: false } :
+      { error: error || "Check the record in Approvals before trying again.", sending: false });
+    if (result && lasts) loadAllowed(api, true);
+  } catch (error) {
+    update(api, pending, { error: message(error), sending: false });
+  }
+}

@@ -6,4 +6,4 @@ Check callback residency immediately before each drift-alert webhook request usi
 
 Report Industry Packs verification redirects before parsing their body, including redirects from a custom verification URL, so they do not become misleading invalid-JSON errors.
 
-This is partial, unqualified P2-01 source. A later refusal can follow earlier channel delivery; monitor error handling, DNS/response limits and config snapshot qualification remain separate.
+This is partial, unqualified source. A later refusal can follow earlier channel delivery; monitor error handling, DNS/response limits and config snapshot qualification remain separate.

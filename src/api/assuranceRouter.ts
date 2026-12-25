@@ -10,7 +10,6 @@ import { cliInitiator } from "../approvals/approvalEngine.js";
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { z } from "zod";
 import { loadTrustContext, requestTrustOverride } from "../trust/index.js";
 import {
   assuranceCertIssueForApi,
@@ -22,6 +21,7 @@ import {
   assurancePolicyForApi,
   assuranceReadinessGate,
   assuranceRunDetailForApi,
+  assuranceRunBodySchema,
   assuranceRunForApi,
   assuranceRunsForApi,
   assuranceSchedulerEnableForApi,
@@ -32,6 +32,7 @@ import {
   assuranceWaiverStatusForApi
 } from "../assurance/assuranceControlPlane.js";
 import { getAssurancePack, listAssurancePacks } from "../assurance/packs/index.js";
+import { packMethods } from "../assurance/cliPresentation.js";
 import {
   listAssuranceHistory,
   verifyAssuranceRun,
@@ -55,50 +56,10 @@ import {
   bodyJsonSchema,
   apiRequestError,
   pathParam,
-  queryParam
+  queryParam,
+  startingErrorStatus
 } from "./apiHelpers.js";
-
-/* ── Shared schemas & helpers ──────────────────────────────────────── */
-
-const assuranceRunBodySchema = z.object({
-  scopeType: z.unknown().optional(),
-  scope: z.unknown().optional(),
-  scopeId: z.unknown().optional(),
-  id: z.unknown().optional(),
-  pack: z.unknown().optional(),
-  windowDays: z.unknown().optional()
-}).strict();
-
-function parseScopeType(raw: unknown): "WORKSPACE" | "NODE" | "AGENT" {
-  const normalized = String(raw ?? "WORKSPACE").toUpperCase();
-  if (normalized === "WORKSPACE" || normalized === "NODE" || normalized === "AGENT") {
-    return normalized;
-  }
-  throw new Error("scopeType must be WORKSPACE|NODE|AGENT");
-}
-
-function parseWindowDays(raw: unknown): number | undefined {
-  if (raw === undefined || raw === null || raw === "") {
-    return undefined;
-  }
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    throw new Error("windowDays must be a positive number");
-  }
-  return Math.trunc(parsed);
-}
-
-function parsePack(raw: unknown): string {
-  const pack = String(raw ?? "all");
-  if (pack === "all") {
-    return pack;
-  }
-  const available = new Set(listAssurancePacks().map((row) => row.id));
-  if (!available.has(pack)) {
-    throw new Error(`pack must be all or one of: ${[...available].sort((a, b) => a.localeCompare(b)).join("|")}`);
-  }
-  return pack;
-}
+import { optionalRequestFile, requestFile } from "./requestFile.js";
 
 export async function handleAssuranceRoute(
   pathname: string,
@@ -115,6 +76,7 @@ export async function handleAssuranceRoute(
       id: pack.id,
       title: pack.title,
       description: pack.description,
+      ...packMethods(pack),
       scenarioCount: pack.scenarios.length
     }));
     apiSuccess(res, {
@@ -129,7 +91,7 @@ export async function handleAssuranceRoute(
   if (packParams && method === "GET") {
     try {
       const pack = getAssurancePack(packParams.packId!);
-      apiSuccess(res, pack);
+      apiSuccess(res, { ...pack, ...packMethods(pack) });
     } catch (err) {
       apiError(res, 404, err instanceof Error ? err.message : "pack not found");
     }
@@ -142,7 +104,7 @@ export async function handleAssuranceRoute(
       const out = assuranceInitForApi(workspace);
       apiSuccess(res, out);
     } catch (err) {
-      apiError(res, 400, err instanceof Error ? err.message : "init failed");
+      apiError(res, startingErrorStatus(err, 400), err instanceof Error ? err.message : "init failed");
     }
     return true;
   }
@@ -273,7 +235,7 @@ export async function handleAssuranceRoute(
       const result = await assuranceCertIssueForApi({
         workspace,
         runId: body.runId,
-        outFile: body.outFile
+        outFile: optionalRequestFile(workspace, body.outFile, 'write')
       });
       apiSuccess(res, result);
     } catch (err) {
@@ -296,7 +258,7 @@ export async function handleAssuranceRoute(
         apiError(res, 400, refused);
         return true;
       }
-      apiSuccess(res, assuranceCertVerifyForApi({ file: body.file, trust: loadTrustContext() }));
+      apiSuccess(res, assuranceCertVerifyForApi({ file: requestFile(workspace, body.file, 'check'), trust: loadTrustContext() }));
     } catch (err) {
       apiRequestError(res, err, "cert verify failed");
     }
@@ -555,17 +517,9 @@ export async function handleAssuranceRoute(
   if (pathname === "/api/v1/assurance" && method === "POST") {
     try {
       const body = await bodyJsonSchema(req, assuranceRunBodySchema);
-      const scopeType = parseScopeType(body.scopeType ?? body.scope);
-      const scopeIdRaw = body.scopeId ?? body.id;
-      const scopeId = typeof scopeIdRaw === "string" && scopeIdRaw.trim().length > 0 ? scopeIdRaw.trim() : undefined;
-      const pack = parsePack(body.pack);
-      const windowDays = parseWindowDays(body.windowDays);
       const out = await assuranceRunForApi({
-        workspace,
-        scopeType,
-        scopeId,
-        pack,
-        windowDays
+        workspace, scopeType: "AGENT", scopeId: body.scopeId ?? body.id,
+        pack: body.pack, windowDays: body.windowDays
       }, { synchronousSeal: true });
       apiSuccess(res, out);
     } catch (err) {

@@ -71,6 +71,8 @@ export function verifyPassportArtifactFile(params: {
   workspace?: string;
   publicKeyPath?: string;
   trust: TrustContext;
+  /** Internal caller only. Keep private calculation inputs out of ordinary verification output. */
+  onVerifiedCalculation?: (manifest: unknown) => void;
 }): PassportVerifyResult {
   const file = resolve(params.file);
   const errors: PassportVerifyError[] = [];
@@ -194,10 +196,12 @@ export function verifyPassportArtifactFile(params: {
     }
 
     const calcManifestPath = join(root, "meta", "calculation-manifest.json");
+    let calculation: unknown;
     if (!pathExists(calcManifestPath)) {
       errors.push({ code: "MISSING_CALCULATION_MANIFEST", message: "meta/calculation-manifest.json missing" });
     } else {
       const calcRaw = JSON.parse(readUtf8(calcManifestPath)) as unknown;
+      calculation = calcRaw;
       const calcSha = sha256Hex(Buffer.from(canonicalize(calcRaw), "utf8"));
       if (calcSha !== passport.proofBindings.calculationManifestSha256) {
         errors.push({
@@ -207,7 +211,9 @@ export function verifyPassportArtifactFile(params: {
       }
     }
 
-    return finish();
+    const result = finish();
+    if (result.ok) params.onVerifiedCalculation?.(calculation);
+    return result;
   } catch (error) {
     errors.push({
       code: "VERIFY_EXCEPTION",

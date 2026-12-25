@@ -41,10 +41,10 @@ describe("AMC public editorial identity", () => {
 
     for (const path of editorialPages) {
       const html = read(path);
-      expect(html, path).toContain('class="editorial-topbar"');
-      expect(html, path).toContain('class="editorial-wordmark"');
-      expect(html, path).toContain('class="editorial-tagline">Evidence over claims.</span>');
-      expect(html, path).toContain("amc<span class=\"brand-cursor\">_</span>");
+      expect(html, path).toContain('class="o-top"');
+      expect(html, path).toContain('class="o-home"');
+      expect(html, path).toContain('Evidence over claims.');
+      expect(html, path).toContain("role=\"img\" aria-label=\"AMC\"");
       expect(html, path).not.toMatch(/<(?:a|h1|h2|button)[^>]*>[^<]*\p{Extended_Pictographic}/u);
       expect(html, path).not.toMatch(/Playfair|JetBrains|#FAF7F3|#F2EDE7|#00ff41/i);
       expect(html.match(/<h1\b/g)?.length ?? 0, path).toBeGreaterThanOrEqual(1);
@@ -104,9 +104,9 @@ describe("AMC public editorial identity", () => {
 
     for (const path of editorialPages) {
       const html = read(path);
-      expect(html, path).toContain('<nav class="editorial-topbar"');
+      expect(html, path).toContain('<nav class="o-nav"');
       expect(html, path).toContain('<main id="main-content"');
-      expect(html, path).toContain('<footer class="editorial-footer"');
+      expect(html, path).toContain('<footer class="o-foot"');
     }
   });
 

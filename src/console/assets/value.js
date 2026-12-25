@@ -1,3 +1,4 @@
+import { stamp } from "./home/facts.js";
 import { renderValueTile } from "./components/valueTile.js";
 import { renderKpiCard } from "./components/kpiCard.js";
 import { renderValueTrendChart } from "./components/valueTrendChart.js";
@@ -13,7 +14,7 @@ function escapeHtml(value) {
 }
 
 function iso(ts) {
-  return Number.isFinite(Number(ts)) ? new Date(Number(ts)).toISOString() : "-";
+  return ts && Number.isFinite(Number(ts)) ? stamp(Number(ts)) : "-";
 }
 
 function tileGrid(snapshot) {
@@ -40,7 +41,9 @@ async function renderScope(params, scope, id, title, made = null) {
   const encodedId = encodeURIComponent(id);
   // Opening the page reads the latest snapshot only. A report is a new signed record, so it is made on the button (C-01).
   let missingCode = null;
-  const snapshot = await params.apiGet(`/value/snapshot/latest?scope=${scope}&id=${encodedId}`).catch((error) => { missingCode = error?.code ?? null; return null; });
+  const latest = await params.apiGet(`/value/snapshot/latest?scope=${scope}&id=${encodedId}&empty=ok`).catch((error) => { missingCode = error?.code ?? null; return null; });
+  if (latest?.empty === true) missingCode = latest.code;
+  const snapshot = latest?.empty === true ? null : latest;
   const report = made?.report ?? made ?? null;
   const points = Array.isArray(report?.series?.valueScore) ? report.series.valueScore : [];
 
@@ -53,11 +56,11 @@ async function renderScope(params, scope, id, title, made = null) {
       <div class="grid">
         <div>
           <div class="muted">Economic Significance</div>
-          <div class="tile-value">${escapeHtml(typeof snapshot?.economicSignificance?.score === "number" ? snapshot.economicSignificance.score.toFixed(2) : "UNKNOWN")}</div>
+          <div class="tile-value">${escapeHtml(typeof snapshot?.economicSignificance?.score === "number" ? snapshot.economicSignificance.score.toFixed(2) : "Not measured yet")}</div>
         </div>
         <div>
           <div class="muted">Economic Significance Risk</div>
-          <div class="tile-value">${escapeHtml(typeof snapshot?.economicSignificance?.risk === "number" ? snapshot.economicSignificance.risk.toFixed(2) : "UNKNOWN")}</div>
+          <div class="tile-value">${escapeHtml(typeof snapshot?.economicSignificance?.risk === "number" ? snapshot.economicSignificance.risk.toFixed(2) : "Not measured yet")}</div>
         </div>
         <div>
           <div class="muted">Generated</div>
@@ -69,7 +72,7 @@ async function renderScope(params, scope, id, title, made = null) {
         </div>
       </div>
       <div class="row wrap">
-        <button id="valueRefreshBtn"${snapshot || missingCode === "NO_SNAPSHOT" ? "" : " disabled"}>Make a value report for the last 30 days</button>
+        <button class="btn go" id="valueRefreshBtn"${snapshot || missingCode === "NO_SNAPSHOT" ? "" : " disabled"}>Make a value report for the last 30 days</button>
         <a href="./valueKpis">Open KPI detail</a>
       </div>
       <p id="valueRefreshOut" role="status" aria-live="polite"></p>
@@ -78,10 +81,10 @@ async function renderScope(params, scope, id, title, made = null) {
       <p class="muted">AMC refreshes value snapshots on a schedule and after important changes.</p>
       `
     ),
-    params.card("KPI Signals", kpiCards(snapshot))
+    params.card("How the measures are changing", kpiCards(snapshot))
   ].join("");
 
-  const canvas = document.getElementById("valueTrendCanvas");
+  const canvas = points.length ? document.getElementById("valueTrendCanvas") : null;
   if (canvas) renderValueTrendChart(canvas, points);
 
   document.getElementById("valueRefreshBtn")?.addEventListener("click", async (event) => {

@@ -19,12 +19,10 @@
  * then the canonical path, then the live path) so that a row this function calls
  * pruned is the same row the verifier calls pruned.
  */
-import { join } from "node:path";
 import type { EvidenceEvent } from "../types.js";
-import { BoundedBlobReadError, loadBlobPlaintext } from "../storage/blobs/blobStore.js";
+import { BoundedBlobReadError, loadBlobPlaintext, storedPayloadExists } from "../storage/blobs/blobStore.js";
 import { decryptField, inlinePayloadAad, isEncryptedField, LedgerFieldAuthError } from "../ledger/encryption/ledgerCipher.js";
 import { KeyProviderError } from "../keys/provider.js";
-import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { protectedLedgerEnabled } from "../ledger/encryption/protectedProfile.js";
 import { loadOpsPolicy } from "../ops/policy.js";
@@ -56,7 +54,7 @@ function payloadReadFailure(error: unknown): BoundedEventPayloadRead {
 }
 
 /** Use signed locators and enforce the plaintext cap before trusting the bytes. */
-function readBoundedEventPayload(workspace: string, event: EvidenceEvent, maxBytes: number): BoundedEventPayloadRead {
+function readBoundedEventPayload(workspace: string, event: EvidenceEvent, maxBytes: number, localReadOnly = true): BoundedEventPayloadRead {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) return { status: "missing", reason: "payload-unreadable" };
   // Ledger encryption can replace a formerly plaintext inline value with ciphertext without rewriting its signed history.
   // Authenticate the current inline value when present, while honoring the signed choice of locator.
@@ -76,7 +74,7 @@ function readBoundedEventPayload(workspace: string, event: EvidenceEvent, maxByt
       if (inline.length > encodedLimit || Buffer.byteLength(inline, "utf8") > encodedLimit) {
         return { status: "missing", reason: "payload-too-large" };
       }
-      const plain = decryptField(workspace, inline, inlinePayloadAad(event.id), true);
+      const plain = decryptField(workspace, inline, inlinePayloadAad(event.id), localReadOnly);
       if (canonicalInline != null && canonicalInline !== inline && canonicalInline !== plain) {
         return { status: "tampered", reason: "tampered-payload" };
       }
@@ -93,13 +91,13 @@ function readBoundedEventPayload(workspace: string, event: EvidenceEvent, maxByt
 }
 
 /** Read one row's payload. A byte limit opts into contained reads from signed locators. */
-export function readEventPayload(workspace: string, event: EvidenceEvent, options: { readonly maxBytes: number }): BoundedEventPayloadRead;
+export function readEventPayload(workspace: string, event: EvidenceEvent, options: { readonly maxBytes: number; readonly localReadOnly?: boolean }): BoundedEventPayloadRead;
 export function readEventPayload(workspace: string, event: EvidenceEvent): EventPayloadRead;
-export function readEventPayload(workspace: string, event: EvidenceEvent, options?: { readonly maxBytes: number }): EventPayloadRead | BoundedEventPayloadRead {
+export function readEventPayload(workspace: string, event: EvidenceEvent, options?: { readonly maxBytes: number; readonly localReadOnly?: boolean }): EventPayloadRead | BoundedEventPayloadRead {
   if (event.payload_pruned === 1) {
     return { status: "pruned" };
   }
-  if (options !== undefined) return readBoundedEventPayload(workspace, event, options.maxBytes);
+  if (options !== undefined) return readBoundedEventPayload(workspace, event, options.maxBytes, options.localReadOnly);
   if (protectedLedgerEnabled(workspace)) {
     const result = readBoundedEventPayload(workspace, event, loadOpsPolicy(workspace).opsPolicy.retention.maxBlobBytes);
     return result.status === "ok" || result.status === "pruned" ? result : { status: "missing", detail: result.reason };
@@ -121,7 +119,7 @@ export function readEventPayload(workspace: string, event: EvidenceEvent, option
     }
     return { status: "missing", detail: `event ${event.id} names no payload but commits to ${event.payload_sha256}` };
   }
-  if (!pathExists(join(workspace, payloadPath))) {
+  if (!storedPayloadExists(workspace, payloadPath)) {
     return { status: "missing", detail: `blob for event ${event.id} is gone (${payloadPath}) with no prune record` };
   }
   try {

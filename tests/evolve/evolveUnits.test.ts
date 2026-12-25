@@ -8,6 +8,7 @@ import { loadEvalSuite, type LoadedSuite } from "../../src/eval/suiteLoader.js";
 import type { EvalResults } from "../../src/eval/suiteRunner.js";
 import { signTestPValue } from "../../src/experiments/stats.js";
 import { openLedger } from "../../src/ledger/ledger.js";
+import { evolutionScopeNote } from "../../src/evolve/evolveReceipt.js";
 import { editorPrompt, runEditor, trainView } from "../../src/evolve/evolveEditor.js";
 import { bodyFromChunks, type HttpTransport } from "../../src/llm/adapter/transport.js";
 import { parsePatchReply, personaRefusal } from "../../src/evolve/evolvePatch.js";
@@ -391,4 +392,11 @@ describe("round 3: scan bounds and diff", () => {
     expect(moved).toMatch(/^\+First\.$/m);
     expect(unifiedDiff("persona", "Same.\n", "Same.\nSame.\n").text).toMatch(/^\+Same\.$/m);
   });
+});
+
+it("labels the scope of a real evaluation separately from the built-in stub", () => {
+  expect(evolutionScopeNote("stub")).toContain("built-in stub");
+  expect(evolutionScopeNote("llamacpp")).not.toMatch(/stub/i);
+  expect(evolutionScopeNote("llamacpp")).toContain("recorded route");
+  expect(evolutionScopeNote("llamacpp")).toContain("amc evolve export");
 });

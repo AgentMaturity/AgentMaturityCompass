@@ -1,0 +1,74 @@
+/* Skills. Every class here starts with q- */
+
+/* The box. Every wall and every card is a flat layer in the middle of the same stage and carries the same eye in its own transform:
+   WebKit drops the perspective of a parent when it prints a page. Behind a layer with an eye, Chrome blurs only a part of what it should (a hard edge
+   on every sharp screen). So the light of the cards in the glass is painted: a soft shape where they stand (::before of the two walls).
+   --w wide, --d deep, --h high, --lip where the upper edge stands, --n for how many cards there is room, --mx and --my move the picture, --k its size.
+   --few falls from 1 to 0 when the box fills: a card that stands out would then cover the name of the next one.
+   --name, --say, --step: letters of the tab, the sentence and the steps. The eye makes them smaller, so a small box gets larger ones: on the screen none is under 14 px */
+.q-hall{position:relative;isolation:isolate;min-height:706px}
+/* the words stand before the box, but only the words themselves catch the pointer: the tabs beside them stay free */
+.q-say{position:relative;z-index:60;width:fit-content;pointer-events:none}.q-say :is(h1,.sub,.btn){pointer-events:auto}.q-hall .sub{max-width:17.5em;text-wrap:balance}.q-hall .actions{flex-direction:column;align-items:flex-start}
+.q-box{--w:600px;--d:900px;--h:170px;--lip:70px;--edge:38px;--rx:-16deg;--ry:-31deg;--k:.85;--mx:176px;--my:-58px;--few:calc(max(0,6 - var(--n))/2);--name:19px;--say:18px;--step:16.5px;--gap:calc((var(--d) - 120px)/var(--n));--eye:translate(var(--mx),var(--my)) scale(var(--k)) perspective(1800px) rotateX(var(--rx)) rotateY(var(--ry));position:absolute;inset:0}
+.q-box>*{position:absolute;left:50%;top:50%}
+.q-lamp{width:900px;height:480px;margin:-240px 0 0 -350px;pointer-events:none}
+.q-wall{width:var(--w);height:var(--h);margin:calc(var(--h)/-2) 0 0 calc(var(--w)/-2);border:1.5px solid #ffffff59;background:linear-gradient(180deg,#ffffff1a,#ffffff05 60%),#0a120ecc;pointer-events:none}
+.q-front{z-index:42;padding:26px 36px;transform:var(--eye) translate3d(0,calc(var(--lip) + var(--h)/2),calc(var(--d)/2));background:linear-gradient(180deg,#ffffff2e,#ffffff0a 45%,#ffffff05),#0c1511;overflow:hidden;color:#fff;font-size:34px;line-height:1;font-weight:500;letter-spacing:-.03em}
+.q-back{z-index:2;transform:var(--eye) translate3d(0,calc(var(--lip) + var(--h)/2),calc(var(--d)/-2))}
+.q-left,.q-right{width:var(--d);margin-left:calc(var(--d)/-2)}
+.q-left{z-index:3;transform:var(--eye) translate3d(calc(var(--w)/-2),calc(var(--lip) + var(--h)/2),0) rotateY(90deg)}
+.q-right{z-index:40;transform:var(--eye) translate3d(calc(var(--w)/2),calc(var(--lip) + var(--h)/2),0) rotateY(90deg);background:linear-gradient(180deg,#ffffff1f,#ffffff08 60%),#0c1511;overflow:hidden}
+/* what the cards look like through the glass: the nearest one behind the front, a step for each card behind the right wall. --seen says how many there are */
+.q-front::before,.q-right::before{content:"";position:absolute;background:#e9efeb;opacity:.36;filter:blur(9px)}
+.q-front::before{inset:-30px -30px calc(28px + var(--stands)) 54px}
+.q-right::before{inset:-30px auto 0 -40px;width:calc(63px + var(--seen)*var(--gap));opacity:.3;background:linear-gradient(198deg,#e9efeb 60%,#0000 60%) calc(63px - var(--gap)) 0/var(--gap) 100%}
+.q-box{--stands:0px}.q-box:has(>.wait){--stands:calc(var(--few)*64px)}.q-box:not(:has([data-skill])) :is(.q-front,.q-right)::before{display:none}
+.q-floor{z-index:1;width:var(--w);height:var(--d);margin:calc(var(--d)/-2) 0 0 calc(var(--w)/-2);background:#050807;transform:var(--eye) translate3d(0,calc(var(--lip) + var(--h)),0) rotateX(90deg)}
+.q-shade{z-index:0;width:calc(var(--w) + 300px);height:calc(var(--d) + 300px);margin:calc((var(--d) + 300px)/-2) 0 0 calc((var(--w) + 300px)/-2);background:radial-gradient(closest-side,#000d 45%,transparent);transform:var(--eye) translate3d(0,calc(var(--lip) + var(--h) + 2px),0) rotateX(90deg)}
+.q-rim{background:linear-gradient(90deg,#fff,#ffffff9c);pointer-events:none}
+.q-rim-f{z-index:43;width:var(--w);height:14px;margin:-7px 0 0 calc(var(--w)/-2);transform:var(--eye) translate3d(0,var(--lip),calc(var(--d)/2 - 7px)) rotateX(90deg)}
+.q-rim-r{z-index:41;width:var(--d);height:14px;margin:-7px 0 0 calc(var(--d)/-2);transform:var(--eye) translate3d(calc(var(--w)/2 - 7px),var(--lip),0) rotateY(90deg) rotateX(90deg)}
+
+/* a card: the tab carries the name, the sheet the words. The deeper it stands, the further to the right its tab (--t), like the dividers of a real box.
+   Beside its tab a card is empty, and under the pointer it rises. So only what you see of it catches the pointer, and only where it stood before it rose:
+   otherwise it would cover the next tab while a hand moves there */
+:is(.q-card,.q-next){pointer-events:none}.q-next>*,.q-next::after{pointer-events:auto}
+.q-card>*::after{content:"";position:absolute;inset:0;pointer-events:auto;transition:none}.q-card:is(:hover,:focus-visible)>*::after{inset:var(--lift) 0 calc(var(--lift)*-1)}
+.q-card{--t:calc(var(--i)/var(--n));--ch:340px;--cw:calc(var(--w) - 40px);--up:0px;--lift:0px;--lean:0deg;--dx:0px;z-index:calc(30 - var(--i));width:var(--cw);height:var(--ch);margin:calc(var(--ch)/-2) 0 0 calc(var(--cw)/-2);color:#0a100c;text-decoration:none;filter:drop-shadow(0 -3px 9px #0a2a1866);transform:var(--eye) translate3d(var(--dx),calc(var(--lip) + var(--h) - var(--ch)/2 - 8px - var(--up) - var(--lift)),calc(var(--d)/2 - 56px - var(--i)*var(--gap))) rotateZ(var(--lean));transition:transform var(--t-slow) var(--in)}
+.q-card:is(:hover,:focus-visible){--lift:14px}
+.q-card.wait{--up:calc(var(--few)*64px)}
+.q-card.stop{--up:calc(var(--few)*26px);--dx:18px;--lean:calc(var(--few)*-7.5deg - .7deg)}@media (min-width:861px){.q-card.stop:first-of-type{--up:calc(var(--few)*40px)}}
+.q-tab{--t:0;position:absolute;left:calc(var(--t)*100%);top:0;translate:calc(var(--t)*-100%) 0;max-width:100%;display:flex;align-items:center;height:46px;padding:0 22px;border-radius:12px 12px 0 0;background:#fff;font-size:18px;font-weight:600;letter-spacing:-.012em;white-space:nowrap}
+.q-card .q-tab{--t:inherit;padding-bottom:5px;font-size:var(--name)}.q-card .q-tab>span{overflow:hidden;text-overflow:ellipsis}.q-type{display:inline-block;max-width:100%;overflow-wrap:anywhere}
+/* the words stand in a column that ends at the edge of the box: a step that does not fit whole goes into a next column, which the sheet hides.
+   So the edge cuts no step. The sentence above them ends after five lines, and five always fit. --edge: how far below its own top you see into the box; a card that leans sinks at one end */
+.q-sheet{position:absolute;inset:44px 0 0;display:flex;flex-flow:column wrap;align-content:flex-start;column-gap:60px;overflow:hidden;counter-reset:q;padding:20px 26px calc(var(--h) - var(--up) - var(--edge) + sin(0deg - var(--lean))*var(--cw)*.45);border-radius:6px;background:linear-gradient(180deg,#fff,#e9efeb)}
+.q-sheet :is(b,li){width:100%}
+.q-sheet b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;font-weight:600;font-size:var(--say);line-height:1.3;letter-spacing:-.012em;text-wrap:balance}
+.q-sheet ol{display:contents}.q-sheet li:first-child{margin-top:14px}.q-sheet li{counter-increment:q;display:grid;grid-template-columns:26px 1fr;padding:9px 0;border-top:1px solid #0a100c1c;font-size:var(--step);line-height:1.35;color:#3d4a43}.q-sheet li::before{content:counter(q);color:#56635c}
+.wait>.q-tab{background:#ffc45c}.stop>.q-tab{background:#ff8279}
+.q-later{--t:1;--up:calc(max(0,var(--n) - 5)*20px);color:#fff;filter:none}.q-first.q-later{--t:0;--up:78px;--lean:-3deg}.q-later :is(.q-tab,.q-sheet){border:1.5px dashed var(--ink-3)}.q-later .q-tab{border-bottom:0}
+
+.q-card+.q-card .q-sheet{background:linear-gradient(#0a100c14,#0a100c14) 26px 56px/calc(100% - 52px) 1px no-repeat,repeating-linear-gradient(transparent 0 37px,#0a100c14 37px 38px) 26px 56px/calc(100% - 52px) 100% no-repeat,linear-gradient(180deg,#fff,#e9efeb)}
+/* the letter */
+.v-letter{position:relative;isolation:isolate;padding-right:170px;margin-top:-16px}
+.v-lamp{position:absolute;inset:0 60px auto 0;height:620px;pointer-events:none}
+.v-page{position:relative}
+.v-under{position:absolute;inset:9px -3px -9px -3px;z-index:-1;border-radius:var(--r-paper);background:linear-gradient(180deg,#e3e9e5,#cfd8d2);box-shadow:var(--shadow-paper);transform:rotate(-.8deg)}
+.v-sheet{--c:84px;--ground:#fff;position:relative;min-height:640px;padding:32px 62px 24px 32px;color-scheme:light;background:linear-gradient(-45deg,transparent calc(var(--c)*.7071 - .5px),#f0f4f1 calc(var(--c)*.7071 + .5px),#fff 46%)}
+.o-private{overflow:clip}
+.o-private .v-letter{padding:0;transform:rotate(-4deg);max-width:560px}
+.v-letter .v-sheet{min-height:0;padding:clamp(32px,4vw,72px);font-size:clamp(22px,2.2vw,37px)}
+.v-sheet p+p{padding-block:20px;border-bottom:1px solid var(--line-2)}
+.v-sheet s,.v-sheet small{color:var(--ink-3)}
+.o-private .q-hall{min-height:clamp(380px,36vw,640px);pointer-events:none}
+.o-private .q-box{--mx:0px;--my:0px;--k:.52}
+.o-private .q-box *,.o-private .q-box *::after{pointer-events:none}
+.o-private .o-pair .q-box{--k:.34;top:-35%;right:32%}
+.o-private .o-pair .q-box+.q-box{top:35%;right:-24%}
+.o-private .actions{margin-top:24px}
+.o-private code{white-space:normal;overflow-wrap:anywhere}
+.o-world .o-names li:not(.on){color:var(--ink-3);-webkit-text-stroke:0}
+@media(max-width:1180px){.o-private .q-box{--k:.38}.o-private .o-pair .q-box{--k:.28}}
+@media(max-width:860px){.o-private .q-hall{width:100%}}
+@media print{.q-hall{display:none}}

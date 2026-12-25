@@ -507,7 +507,7 @@ describe("AMC-1477 signed observe-only rollout counters", () => {
     expect(validateDecision({ ok: true, data: decision }), JSON.stringify(validateDecision.errors ?? [])).toBe(true);
 
     for (const path of [
-      "README.md",
+      "docs/COMMANDS_BY_JOB.md",
       "docs/runbooks/GUARDRAIL_CONTROL_STATE.md",
       "website/docs/cli.html",
       "docs/source-reviews/AMC-1477-observe-only-runtime-firewall-rollout.md",

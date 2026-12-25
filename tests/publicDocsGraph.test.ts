@@ -12,6 +12,7 @@ function declaredSet(name: string): Set<string> {
 
 const publicDocs = declaredSet("PUBLIC_DOC_IDS");
 const internalDocs = declaredSet("INTERNAL_DOCS");
+const publicRecords = declaredSet("SOURCE_RECORDS");
 const allDocs = new Set(Array.from(
   (docsScript.match(/const ALL_DOCS = \[([\s\S]*?)\];/)?.[1] ?? "").matchAll(/'([^']+)'/g),
   match => match[1],
@@ -34,6 +35,7 @@ function resolveGuideLink(sourceDoc: string, href: string): string | null {
   const path = decodeURIComponent(href.split("#", 1)[0].split("?", 1)[0]).replaceAll("\\", "/");
   if (!path) return null;
   const resolved = posix.normalize(posix.join(posix.dirname(`${sourceDoc}.md`), path));
+  if (publicRecords.has(posix.normalize("docs/" + resolved))) return null;
   if (resolved.startsWith("../") || !resolved.endsWith(".md")) return `INVALID:${resolved}`;
   return resolved.slice(0, -3);
 }
@@ -44,6 +46,32 @@ describe("AMC public Docs graph", () => {
     for (const path of ["../private/", "../api/private.md", "../api/../private/", "../API/"])
       expect(resolveGuideLink("PACKAGE_API_REFERENCE", path)).toMatch(/^INVALID:/);
   });
+  test("published references identify real source files and stay outside the guide catalog", () => {
+    expect(publicRecords.size).toBeGreaterThan(0);
+    for (const path of publicRecords) {
+      expect(path).toMatch(/^(?:docs\/deploy\/reference\/BACKUP_RESTORE\.md$|docs\/(?:adr|adapters|security|checks)\/|examples\/|sdk\/python\/README\.md$|tests\/(?:fixtures\/|integrationRecipes\.test\.ts$)|README\.md$)/);
+      expect(path).not.toMatch(/\.\.|\\|[?#%]/);
+      expect(existsSync(resolve(process.cwd(), path)), path).toBe(true);
+      const id = path.replace(/^docs\//, "").replace(/\.md$/, "");
+      expect(publicDocs.has(id) || internalDocs.has(id), id).toBe(false);
+    }
+    expect(resolveGuideLink("A4_FORGE", "adr/030-separate-reply-checker.md")).toBeNull();
+    expect(resolveGuideLink("A4_FORGE", "adr/unknown.md")).not.toBeNull();
+    expect(resolveGuideLink("A4_FORGE", "deploy/reference/BACKUP_RESTORE.md")).toBeNull();
+    expect(resolveGuideLink("A4_FORGE", "deploy/reference/untested.md")).not.toBeNull();
+    expect(resolveGuideLink("EVAL_SUITES", "../tests/fixtures/private.json")).toMatch(/^INVALID:/);
+  });
+
+  test("the public SDK shows the same paths and grants as the installed Python guide", () => {
+    const table = (text: string) => text.match(/\| Task \| Python method \|[^\n]+(?:\n\|[^\n]+)+/)?.[0];
+    const client = table(readFileSync(resolve("sdk/python/BRIDGE.md"), "utf8"));
+    expect(client).toContain("/openai/v1/images/generations");
+    expect(table(readFileSync(resolve(docsRoot, "SDK.md"), "utf8"))).toBe(client);
+    for (const source of ["LEASES", "PROMPT_POLICY"]) {
+      expect(readFileSync(resolve(docsRoot, source + ".md"), "utf8")).toContain("(SDK.md#speech-image-and-embedding-requests)");
+    }
+  });
+
   test("every promoted guide has a repository Markdown source", () => {
     expect(Array.from(publicDocs).filter(doc => !allDocs.has(doc))).toEqual([]);
     expect(Array.from(publicDocs).filter(doc => internalDocs.has(doc))).toEqual([]);
@@ -99,13 +127,10 @@ describe("AMC public Docs graph", () => {
       "EXECUTIVE_OVERVIEW",
       "KEY_HISTORY",
       "PLATFORM_ENGINEER_QUICKSTART",
-      "PLATFORM_PATH",
       "QUESTION_BANK",
       "SCORING_METHODOLOGY",
       "source-reviews/TRACE_EVALUATION_ARCHIVE",
       "SECURITY_COMPLIANCE_QUICKSTART",
-      "SECURITY_PATH",
-      "SOLO_DEV_PATH",
       "SOLO_DEV_QUICKSTART",
     ];
 

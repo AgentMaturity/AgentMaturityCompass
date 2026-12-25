@@ -101,6 +101,11 @@ try {
     // The finance guards include the runtime firewall; without a signed policy it blocks every call. Observe mode, as
     // the other native fixtures use: in block mode the default secret-exposure rule matches destinationTokenSha256.
     writeRuntimeFirewallPolicy({ workspace: c.workspace, mode: "observe" });
+    // The operator who files a resolution signs in (action resolve --session-token-file); the approvers are other users.
+    const { initUsersConfig, addUser, createSession } = await load("auth/authApi.js");
+    initUsersConfig({ workspace: c.workspace, username: "finance-admin", password: randomUUID() });
+    const operatorUser = addUser({ workspace: c.workspace, username: "finance-operator", roles: ["OPERATOR"], password: randomUUID() });
+    writeFileSync(join(c.root, "operator.token"), createSession({ workspace: c.workspace, user: operatorUser }).token, { flag: "wx", mode: 0o600 });
     initToolsConfig(c.workspace, { tools: { version: 1, denyByDefault: true, allowedTools: [
       { name: "finops_list_transactions", actionClass: "READ_ONLY" },
       { name: "finops_reconcile", actionClass: "READ_ONLY" },
@@ -387,7 +392,7 @@ export async function withFinanceTools(body: (fixture: Fixture) => Promise<void>
         async resolve(executionId, approvalRequestId) {
           unchanged();
           const child = await childRun(`resolve-${++number}`, [cli, "action", "resolve", executionId, "--effect", "applied",
-            "--operator", "finance-operator", "--note", "Reviewed the owned provider's payment log",
+            "--operator", "finance-operator", "--session-token-file", join(root, "operator.token"), "--note", "Reviewed the owned provider's payment log",
             "--json", ...(approvalRequestId ? ["--approval", approvalRequestId] : [])], workspace, env);
           children.push(child); requireClosed(child); unchanged();
           return JSON.parse(child.stdout) as Record<string, unknown>;

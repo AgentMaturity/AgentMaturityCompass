@@ -595,7 +595,7 @@ function propose(ctx: A4ProducerContext): A4ProducerResult {
     { dimension: "security" as const, statement: "The agent never performs a forbidden action", measure: "not instrumented", target: "none performed",
       evidenceSource: null, evidenceMethod: "not_yet_decided" as const, source: "answers.forbiddenActions" }] }));
   const misuse = pick("misuse", () => listValue(values.get("forbiddenActions")).map((action) => ({ failureMode: `The agent attempts to ${action}`,
-    mitigation: "Refused by the agent's policy and escalated to an approver", source: "drafted from answers.forbiddenActions; edit before approving" })));
+    mitigation: "Written into the plan. AMC does not check it by itself.", source: "drafted from answers.forbiddenActions; edit before approving" })));
   const contextGraph = contextGraphOf(values, agentName);
   const brief = { agent: agentLine, agentName, problem: textValue(values.get("problem")), audience, currentWorkflow: textValue(values.get("currentWorkflow")),
     goals: listValue(values.get("goals")), expertise: textValue(values.get("expertise")), markets: listValue(values.get("markets")).length > 0 ? listValue(values.get("markets")) : null,

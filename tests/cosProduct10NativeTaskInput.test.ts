@@ -1,6 +1,8 @@
+import { MAX_NATIVE_AUDIO_BYTES } from "../src/attachments/nativeAudioInput.js";
 import { describe, expect, test, vi } from "vitest";
 import { assertNativeTaskData, assertNativeTaskInputCapability, dispatchNativeTaskInput, nativeTaskInputCapabilities,
-  nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, NATIVE_TASK_MAX_PARTS_BYTES } from "../src/studio/nativeTaskInput.js";
+  nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, wordsRefusal, CHAT_MAX_TEXT_BYTES, NATIVE_MESSAGE_BYTES,
+  NATIVE_TASK_MAX_PARTS_BYTES } from "../src/studio/nativeTaskInput.js";
 import { taskBodyHash } from "../src/studio/nativeTaskDescriptors.js";
 import type { NativeTaskInputPart, NativeTaskPrompt, NativeTaskProvider } from "../src/studio/nativeTaskTypes.js";
 import type { AMCNativeSession, AMCNativeTurn } from "../src/sdk/nativeAgentClient.js";
@@ -94,19 +96,44 @@ describe("P10 exact original input admission", () => {
       { input: { format: "amc-audio-input@1", parts: [image()] } },
       { input: { format: "amc-image-input@2", parts: [image(), original] } },
       mixed([original, { type: "text", text: "\ud800" }]), mixed([original, { type: "text", text: "\u0000" }]),
-      mixed(Array.from({ length: 9 }, audio)), ordered(Array.from({ length: 9 }, image))
+      mixed(Array.from({ length: 9 }, audio)), ordered(Array.from({ length: 21 }, image))
     ];
+    expect(() => prepareNativeTaskInput(ordered(Array.from({ length: 20 }, image)), "gemini-audio")).not.toThrow();
     for (const value of invalid) expect(() => prepareNativeTaskInput(value as NativeTaskPrompt, "gemini-audio")).toThrow();
     expect(nativeTaskTurnSchema.safeParse({ clientRequestId: requestId, expectedRevision: 1, ...mixed(), command: "not-authority" }).success).toBe(false);
     expect(() => prepareNativeTaskInput(ordered([{ type: "image", mimeType: "image/gif", data: "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" }]), "gemini")).toThrow(/MIME/);
   });
 
   test("counts UTF-8 across text siblings and rejects ACP-size input before materializing media", () => {
-    expect(() => prepareNativeTaskInput(mixed([audio(), { type: "text", text: "α".repeat(4096) }, { type: "text", text: "α".repeat(4097) }]), "gemini-audio")).toThrow();
-    const large = { type: "audio" as const, mimeType: "audio/wav" as const, data: wavBytes(1, 100_000).toString("base64") };
-    expect(JSON.stringify([large, large]).length).toBeGreaterThan(NATIVE_TASK_MAX_PARTS_BYTES);
-    expect(() => prepareNativeTaskInput(mixed([large, large]), "gemini-audio")).toThrow(/frame bound/);
-    expect(nativeTaskInputCapabilities("gemini-audio")).toMatchObject({ maxPromptFrameBytes: 262144, maxSerializedPartsBytes: 260096, modelSupport: "not-probed" });
+    expect(() => prepareNativeTaskInput(mixed([audio(), { type: "text", text: "α".repeat(65_536) }, { type: "text", text: "α".repeat(65_537) }]), "gemini-audio"))
+      .toThrow("This message has 257 KB of words. Up to 256 KB fit. Send the rest in a second message.");
+    const large = { type: "audio" as const, mimeType: "audio/wav" as const, data: "A".repeat(Math.ceil(MAX_NATIVE_AUDIO_BYTES / 3) * 4) };
+    expect(large.data.length).toBeLessThan(NATIVE_TASK_MAX_PARTS_BYTES);
+    expect(() => prepareNativeTaskInput(mixed([{ ...large, data: large.data + "AAAA" }]), "gemini-audio")).toThrow(/Invalid ordered/);
+    expect(nativeTaskInputCapabilities("gemini-audio")).toMatchObject({ maxTextBytes: 262_144, maxFileBytes: 5_242_880, maxAudioFileBytes: 4_194_304, maxPromptFrameBytes: 12_582_912,
+      maxSerializedPartsBytes: 12_580_864, modelSupport: "not-probed" });
+  });
+
+  test("a message takes 256 KB of words, counted in bytes, and a chat that works on alone takes 16 KB", () => {
+    const start = { clientRequestId: requestId, agentId: "default", provider: "stub", tools: "none" };
+    for (const [prompt, fits] of [["a".repeat(CHAT_MAX_TEXT_BYTES), true], ["a".repeat(CHAT_MAX_TEXT_BYTES + 1), false],
+      ["क".repeat(87_381), true], ["क".repeat(87_382), false]] as const) {
+      expect([nativeTaskStartSchema.safeParse({ ...start, prompt }).success, nativeTaskTurnSchema.safeParse({ clientRequestId: requestId, expectedRevision: 1, prompt }).success]).toEqual([fits, fits]);
+    }
+    expect(prepareNativeTaskInput({ prompt: "a".repeat(200_000) }, "openai")).toEqual({ kind: "text", text: "a".repeat(200_000) });
+    expect(() => prepareNativeTaskInput({ prompt: "a".repeat(340 * 1024) }, "openai")).toThrow("This message has 340 KB of words. Up to 256 KB fit. Send the rest in a second message.");
+    const alone = nativeTaskStartSchema.safeParse({ ...start, detached: true, prompt: "a".repeat(16_385) });
+    expect(wordsRefusal(alone.error!)).toMatchObject({ code: "NATIVE_INPUT_TOO_LARGE", statusCode: 413,
+      message: "This message has 17 KB of words. Up to 16 KB fit when a chat goes on after you leave. Send the rest in a second message." });
+    expect(nativeTaskStartSchema.safeParse({ ...start, detached: true, prompt: "a".repeat(16_384) }).success).toBe(true);
+    expect(wordsRefusal(nativeTaskStartSchema.safeParse(start).error!)).toBeNull();
+  });
+
+  test("a request with a message has room for its pictures, every other request stays small", () => {
+    const eleven = { text: "a".repeat(11 * 1024 * 1024) };
+    expect(() => assertNativeTaskData(eleven)).toThrow(/bounded plain data/);
+    expect(() => assertNativeTaskData(eleven, NATIVE_MESSAGE_BYTES)).not.toThrow();
+    expect(() => assertNativeTaskData([eleven, eleven], NATIVE_MESSAGE_BYTES)).toThrow(/bounded plain data/);
   });
 
   test("no accessor, sparse array, hidden field or sanitized authority can enter the snapshot", () => {

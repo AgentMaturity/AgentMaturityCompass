@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { AssurancePackResult, DiagnosticReport } from "../types.js";
+import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { listTrustedRuns, scanTrustedRuns } from "../governor/runTrust.js";
 import { latestAssuranceByPack } from "./assuranceRunner.js";
@@ -23,7 +24,8 @@ export interface FailureRiskReport {
   agentId: string;
   runId: string;
   generatedTs: number;
-  integrityIndex: number;
+  /** Null when the run accepted no evidence: it measured no integrity. */
+  integrityIndex: number | null;
   trustLabel: string;
   indices: FailureRiskIndex[];
   autonomyPreservation: AutonomyPreservationReport;
@@ -271,7 +273,7 @@ export function computeFailureRiskIndices(params: {
     agentId: params.run.agentId,
     runId: params.run.runId,
     generatedTs: Date.now(),
-    integrityIndex: params.run.integrityIndex,
+    integrityIndex: measuredEvidence(params.run).integrityIndex,
     trustLabel: params.run.trustLabel,
     indices,
     autonomyPreservation: computeAutonomyPreservation({
@@ -301,7 +303,7 @@ export function renderFailureRiskMarkdown(report: FailureRiskReport): string {
     `# AMC Failure-Risk Indices (${report.runId})`,
     "",
     `- Agent: ${report.agentId}`,
-    `- IntegrityIndex: ${report.integrityIndex.toFixed(3)} (${report.trustLabel})`,
+    `- IntegrityIndex: ${report.integrityIndex?.toFixed(3) ?? "not measured"} (${report.trustLabel})`,
     `- Generated: ${new Date(report.generatedTs).toISOString()}`,
     "",
     sections,

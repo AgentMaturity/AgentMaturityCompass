@@ -10,6 +10,7 @@ import { saveProjectMetric } from "../src/observability/projectTraceMetrics.js";
 import { createProjectTraceReader } from "../src/sdk/projectTraceReader.js";
 import { generateFullOpenApiSpec } from "../src/studio/openapi.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
+import { writeTraceLease } from "../src/watch/otlpSetup.js";
 import { projectionLeaseRoute } from "../src/watch/traceProjection.js";
 import { initWorkspace } from "../src/workspace.js";
 
@@ -130,6 +131,55 @@ describe("project trace HTTP and SDK contract parity", () => {
         }
       }
     }
+  });
+
+  it("distinguishes a linked conversation from the receiver seal in the SDK, browser and both contracts", async () => {
+    const linked = { ...scope, projectId: "session-links" };
+    const file = join(root, "session.lease");
+    writeTraceLease({ workspace, agent: linked.agentId, project: linked.projectId, linkSessions: true }, file, true);
+    const span = { traceId: "b".repeat(32), spanId: "7".repeat(16), attributes: [
+      { key: "gen_ai.conversation.id", value: { stringValue: "synthetic-private-conversation" } }
+    ] };
+    const delivered = await fetch(api.url + "/v1/traces", { method: "POST",
+      headers: { "content-type": "application/json", "x-amc-lease": readFileSync(file, "utf8").trim() },
+      body: JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans: [
+        span, { ...span, spanId: "8".repeat(16), parentSpanId: span.spanId, attributes: [{ key: "session.id", value: { stringValue: "different" } }] }
+      ] }] }] }) });
+    expect(delivered.status).toBe(200);
+    const sdk = createProjectTraceReader({ baseUrl: api.url, sessionCookie: cookie });
+    const page = await sdk.list(linked);
+    expect(page.spans).toHaveLength(2);
+    const selected = page.spans.find(row => row.spanId === span.spanId)!;
+    expect(page.spans.find(row => row.parentSpanId)?.parentState).toBe("unavailable");
+    for (const conversationDigest of ["", " ", "0".repeat(63)]) {
+      const malformed = { ...linked, conversationDigest };
+      await expect(sdk.list(malformed)).rejects.toThrow("HTTP 400");
+      await expect(sdk.exportPage(malformed)).rejects.toThrow("HTTP 400");
+    }
+    const filtered = await sdk.list({ ...linked, conversationDigest: selected.sourceSession!.digest });
+    expect(filtered.spans.map(row => row.eventId)).toEqual([selected.eventId]);
+    verifySchema("Page", page);
+    const detail = await sdk.open(selected);
+    verifySchema("Span", detail);
+    expect(detail.sourceSession?.digest).toMatch(/^[a-f0-9]{64}$/);
+    verifySchema("Span", { ...detail, sourceSession: { ...detail.sourceSession, digest: "plain" } }, false);
+    const query = new URLSearchParams({ project: linked.projectId, agent: linked.agentId, event: detail.eventId, sourceLease: detail.leaseId });
+    const viewer = await fetch(api.url + "/trace-investigation?" + query, { headers: { cookie } });
+    expect(viewer.status).toBe(200);
+    const html = await viewer.text();
+    expect(html).toContain("Receiver session");
+    expect(html).toContain(detail.sessionId);
+    expect(html).toContain("Reported conversation digest");
+    const conversation = html.match(/href="(\?[^"]+)"[^>]*>Show this conversation<\/a>/)?.[1];
+    expect(conversation).toBeTruthy();
+    const view = await fetch(api.url + "/trace-investigation" + conversation!.replaceAll("&amp;", "&"), { headers: { cookie } });
+    expect(view.status).toBe(200);
+    const list = await view.text();
+    expect(list).toContain("span-" + selected.eventId);
+    expect(list).not.toContain("span-" + page.spans.find(row => row.parentSpanId)!.eventId);
+    expect(html).toContain(detail.sourceSession!.digest);
+    expect(html).not.toContain("[object Object]");
+    expect(html).not.toContain("synthetic-private-conversation");
   });
 
   it("validates both contracts against real SDK pages, cursor directions, null measurements, parent and detail", async () => {

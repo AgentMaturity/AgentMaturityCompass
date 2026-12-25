@@ -1,5 +1,6 @@
 import type { EvidenceOutcome } from "../types.js";
 import { ratioOrNull } from "../utils/ratio.js";
+import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
 /**
  * Industry-Specific Trust Models for AMC Score
  *
@@ -259,7 +260,7 @@ export function latestObservedEvidenceShare(workspace: string, agentId?: string,
   try {
     const { report } = resolveRunReport(workspace, runRef, agentId);
     if (!sealedRunReportVerifies(workspace, report as unknown as Record<string, unknown>)) return null;
-    return report.evidenceTrustCoverage?.observed ?? null;
+    return measuredEvidence(report).shares?.observed ?? null;
   } catch {
     return null;
   }

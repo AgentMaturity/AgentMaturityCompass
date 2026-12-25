@@ -14,13 +14,13 @@ const esc = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("
 
 /** The words Home and the score pages use, one plain sentence each. */
 export const GLOSSARY = [
-  ["Evidence", "A record of something your agent really did, saved by AMC as it happened."],
+  ["Evidence", "Information about what an agent did, such as a recorded tool call or a statement from a reviewer."],
   ["Claim", "A statement about your agent, labelled with where it came from: example, self-reported, observed or reviewed."],
   ["Vault", "A locked store on your computer that holds the keys AMC uses to sign its records."],
   ["Lease", "A short-lived permission slip that lets an agent use a tool for a limited time."],
-  ["Signed", "Sealed with a key, so anyone can check later that nobody changed it."],
+  ["Signed", "A trusted key lets you check who signed a record and whether it changed. You still need to check the facts."],
   ["Freeze", "A pause that stops an agent from taking certain actions until a person lifts it."],
-  ["Trust label", "A one-word summary of how much the score can be relied on, based on how strong the evidence is."]
+  ["Trust label", "An indication of how strongly the evidence supports a claim."]
 ];
 
 /** The guide's steps: a title and a body of static, trusted markup. Few words on sight; the rest one click away. */
@@ -29,20 +29,20 @@ export const GUIDE_STEPS = [
     title: "What AMC is",
     body: `<div class="welcome-guide-picture">${picture("check") ?? ""}</div>
       <p class="welcome-guide-lead">Build, run and check AI agents for regulated work.</p>
-      ${moreInfo("How does it check?", `<p>AMC (Agent Maturity Compass) checks how far you can trust an AI agent.</p>
-      <p>It does not take the agent's word for it. It looks at signed records of what the agent actually did, and gives
-      you a score and a list of gaps to fix.</p>`)}`
+      <p>Start with a fictional case. In A4, you can test a reply, check the evidence and improve the agent before release.</p>
+      ${moreInfo("How does it check?", `<p>Agent Maturity Compass can record actions such as tool calls. It checks which questions those records help answer and can withhold a maturity level when the evidence falls short.</p>
+      <p>Wording checks can miss factual mistakes. Compare the reply with the source before using it.</p>`)}`
   },
   {
     title: "How it works, in three moves",
-    body: `${routeTrack([{ label: "Connect or run", state: "todo" }, { label: "AMC records", state: "todo" }, { label: "You see results", state: "todo" }], { label: "How AMC works", className: "welcome-guide-route", diagram: true })}
-      <p>New here? Press "Run a task" on Home ("Try a demo task" in the demo).</p>
-      ${moreInfo("Tell me more", `<ol class="welcome-guide-list">
-        <li><strong>Connect or run.</strong> Connect your agent, or run a task right here.</li>
-        <li><strong>AMC records it.</strong> Every action goes into a tamper-evident log, so changes later would show.</li>
-        <li><strong>You get results.</strong> A score, the gaps to work on, and evidence you can share.</li>
-      </ol>
-      <p>Every other page is under "More" in the menu.</p>`)}`
+    body: `${routeTrack([{ label: "Choose a case", state: "todo" }, { label: "Test and tune", state: "todo" }, { label: "Review", state: "todo" }], { label: "How AMC works", className: "welcome-guide-route", diagram: true })}
+      <p>On Home, choose an industry. In the demo, select <strong>Try the example</strong> to edit a reply. In your own workspace, review the task and choose a model.</p>
+      ${moreInfo("Inside an A4 project", `<ol class="welcome-guide-list">
+        <li><strong>Test</strong> a case with known facts. Check the reply against them.</li>
+        <li>Open <strong>Score</strong> to see what the records support. Use <strong>Tune</strong> to change one thing and repeat the same test.</li>
+        <li>Open <strong>Deploy</strong> to review hosting and approval requirements. Opening the panel starts no deployment.</li>
+      </ol>`)}
+      <p class="muted">For a single task outside a project, choose "Run a task" or "Try a demo task".</p>`
   },
   {
     title: "Words you will see",
@@ -98,9 +98,9 @@ export function bannerHelpHtml() {
 export const ACTIVATION_HELP = {
   connected_agent: ["AMC knows your agent and can see what it does.",
     (agent) => `On Home, press "Connect an agent" under First steps, or run <code>amc connect --agent ${esc(agent)}</code> in your terminal.`],
-  observed_action: ["AMC has recorded at least one real action by your agent.",
-    (agent) => `Run one task with a real model: open <a href="./native-tasks?agent=${encodeURIComponent(agent)}">Run a task</a>, or use your connected agent once. Only actions AMC records with a signed receipt count, so a task on the stand-in model does not.`],
-  control_decision: ["An AMC guardrail has checked one of your agent's actions and allowed or stopped it.",
+  observed_action: ["AMC has recorded at least one action by your agent.",
+    (agent) => `Run one task: open <a href="./chat?agent=${encodeURIComponent(agent)}&amp;chat=new&amp;folder=1">Run a task</a>, or use your connected agent once. A console task counts once its turn completes and is sealed, on the stand-in model too; an action of your connected agent counts once AMC records it with a signed receipt.`],
+  control_decision: ["An AMC guardrail checked an action and allowed or stopped it. Text detectors use pattern checks. Accuracy not measured.",
     (agent) => `Turn on control mode: run <code>amc connect hooks install --provider claude-code --agent ${esc(agent)} --mode control</code> in your terminal (use <code>gemini-cli</code> or <code>pi</code> as the provider if that is your agent), then run one action.`],
   signed_proof: ["AMC has sealed that decision in a signed record you can show to others.",
     () => `This appears by itself after the first control decision. Then look at it on the <a href="./evidence">Evidence</a> page.`]
@@ -126,8 +126,8 @@ export function activationHelpHtml(row, agentId) {
 }
 
 const NEXT_STEP = {
-  connected_agent: "run one task with a real model or your connected agent (the stand-in model does not count)",
-  observed_action: "run one task with a real model or your connected agent (the stand-in model does not count)",
+  connected_agent: "run one task in the console or with your connected agent",
+  observed_action: "run one task in the console or with your connected agent",
   control_decision: "turn on control mode",
   signed_proof: "look at the signed record on the Evidence page"
 };

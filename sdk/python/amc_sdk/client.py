@@ -46,9 +46,8 @@ SESSION_PAGE_FORMAT = "amc-session-event-page-v1"
 MAX_SESSION_PAGE_SIZE = 256
 MAX_VALIDATION_CHECKS = 8
 MAX_VALIDATION_CONFIG_PATH_BYTES = 4096
-# This wrapper targets AMC 1.2.x; its Python package version is independent.
-COMPATIBLE_RUNTIME_MIN = (1, 2, 0)
-COMPATIBLE_RUNTIME_MAX = (1, 3, 0)
+# Keep the original 1.2.x family and the specific release paired with this export.
+COMPATIBLE_RUNTIME_RELEASE = (2, 0, 0)
 _CHECK_ID = re.compile(r"[a-zA-Z0-9_-]{1,64}")
 _SHA256 = re.compile(r"[a-f0-9]{64}")
 # Match JavaScript String.trim, rather than Python's broader Unicode whitespace.
@@ -951,7 +950,8 @@ class Turn:
                 pass
 
 
-_REASONING_PROVIDERS = ("deepseek", "anthropic", "gemini", "gemini-audio", "ollama")
+_REASONING_PROVIDERS = ("deepseek", "anthropic", "gemini", "gemini-audio", "openai", "openai-responses", "ollama",
+                        "groq", "mistral", "xai", "openrouter", "together", "fireworks", "vllm", "llamacpp")
 _MAX_RETRY_DELAY_MS = 2_147_483_647
 
 
@@ -973,12 +973,26 @@ def _route_flag_argv(cache_retention: Optional[str], max_retries: Optional[int],
     return [item for flag, value in pairs if value is not None for item in (flag, str(value))]
 
 
+def _launch_command(amc_bin: Optional[str | list[str]]) -> list[str]:
+    """The executable and its first arguments: the caller's, else ``AMC_BIN``, else ``amc``."""
+    resolved = amc_bin if amc_bin is not None else os.environ.get("AMC_BIN", "amc")
+    if not isinstance(resolved, (str, list)) or not resolved:
+        raise ValueError("amc_bin must name an executable and optional arguments")
+    command = list(resolved) if isinstance(resolved, list) else (["node", resolved] if resolved.endswith(".js") else [resolved])
+    if any(not isinstance(arg, str) or not arg or "\0" in arg for arg in command):
+        raise ValueError("amc_bin must name an executable and optional arguments")
+    return command
+
+
 class AmcAgent:
     """Own one ``amc acp`` child. Workspace, provider and credentials are fixed at launch.
 
     ``stub`` remains the compatibility default and is only a local demonstration.
     Explicitly select a real provider and model for model work. No fallback is used.
     """
+    #: What a subclass asks the runtime for beside the plan updates.
+    _ASKS_FOR: dict[str, Any] = {}
+
     def __init__(self, workspace: str = ".", *, provider: str = "stub", model: Optional[str] = None,
                  credential: Optional[str] = None, base_url: Optional[str] = None, agent_id: str = "default",
                  tools: str = "none", approve_tools: Optional[str] = None, approve_risk: Optional[str] = None,
@@ -1047,7 +1061,7 @@ class AmcAgent:
         # provider's exact vocabulary and bounds at startup, before any model request.
         if thinking is not None or reasoning_effort is not None or thinking_budget is not None:
             if provider not in _REASONING_PROVIDERS:
-                raise ValueError("thinking, reasoning_effort and thinking_budget reach deepseek, anthropic, gemini and ollama; unused options are not ignored")
+                raise ValueError(f"thinking, reasoning_effort and thinking_budget reach {', '.join(_REASONING_PROVIDERS)}; unused options are not ignored")
             if thinking is not None and thinking not in ("enabled", "disabled"):
                 raise ValueError("thinking must be enabled or disabled")
             if reasoning_effort is not None and (not isinstance(reasoning_effort, str) or not reasoning_effort or "\0" in reasoning_effort):
@@ -1065,13 +1079,7 @@ class AmcAgent:
         # Match the child's physical cwd, including macOS /var and other aliases.
         # A caller cannot reassign the root after the process has been launched.
         self._workspace, self.timeout = os.path.realpath(os.path.abspath(workspace)), timeout
-        resolved = amc_bin if amc_bin is not None else os.environ.get("AMC_BIN", "amc")
-        if not isinstance(resolved, (str, list)):
-            raise ValueError("amc_bin must name an executable and optional arguments")
-        self._bin = list(resolved) if isinstance(resolved, list) else (["node", resolved] if resolved.endswith(".js") else [resolved])
-        self._agent_id = agent_id
-        if not self._bin or any(not isinstance(arg, str) or not arg or "\0" in arg for arg in self._bin):
-            raise ValueError("amc_bin must name an executable and optional arguments")
+        self._bin, self._agent_id = _launch_command(amc_bin), agent_id
         if env is not None and (not isinstance(env, dict) or any(
                 not isinstance(key, str) or not key or "=" in key or "\0" in key
                 or not isinstance(value, str) or "\0" in value for key, value in env.items())):
@@ -1126,7 +1134,7 @@ class AmcAgent:
             for thread in [self._writer, self._reader, self._errors]:
                 thread.start()
             try:
-                result = self._call("initialize", {"protocolVersion": 1, "clientCapabilities": {"_meta": {"dev.agentmaturity.amc": {"currentPlanUpdates": "amc-current-plan-v1"}}}})
+                result = self._call("initialize", {"protocolVersion": 1, "clientCapabilities": {"_meta": {"dev.agentmaturity.amc": {"currentPlanUpdates": "amc-current-plan-v1", **self._ASKS_FOR}}}})
             except AmcRefusedError as error:
                 raise _startup_refusal(error) from None
             if type(result.get("protocolVersion")) is not int or result["protocolVersion"] != 1:
@@ -1136,8 +1144,9 @@ class AmcAgent:
             self.protocol_version, self.agent_info = 1, result.get("agentInfo", {})
             runtime_version = self.agent_info.get("version")
             match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", runtime_version) if isinstance(runtime_version, str) and len(runtime_version) <= 128 else None
-            if match is None or not COMPATIBLE_RUNTIME_MIN <= tuple(map(int, match.groups())) < COMPATIBLE_RUNTIME_MAX:
-                raise AmcProtocolError("select a compatible runtime (AMC >=1.2.0,<1.3.0) with amc_bin or AMC_BIN; "
+            version = tuple(map(int, match.groups())) if match else ()
+            if version[:2] != (1, 2) and version != COMPATIBLE_RUNTIME_RELEASE:
+                raise AmcProtocolError("select a compatible runtime (AMC 1.2.x or 2.0.0) with amc_bin or AMC_BIN; "
                                        "the discovered executable is missing or reports an incompatible agentInfo.version")
             self._capabilities = copy.deepcopy(result["agentCapabilities"])
             if "loadSession" in self._capabilities and type(self._capabilities["loadSession"]) is not bool:
@@ -1574,6 +1583,15 @@ class AmcAgent:
         """
         args = approval_args(approval_request_id, self._agent_id, reason=reason, username=username, roles=roles, user_id=user_id,
                              mode=mode, session_token_file=session_token_file, expect_request_digest=expect_request_digest)
+        self._decide(args)
+
+    def deny(self, approval_request_id: str, *, reason: str, username: str, roles: list[str], user_id: Optional[str] = None,
+             session_token_file: Optional[str] = None, expect_request_digest: Optional[str] = None) -> None:
+        """The no of a person, through `amc approvals deny`. The step is refused and the agent goes on without it."""
+        self._decide(approval_args(approval_request_id, self._agent_id, reason=reason, username=username, roles=roles, user_id=user_id,
+                                   mode="", session_token_file=session_token_file, expect_request_digest=expect_request_digest, decision="deny"))
+
+    def _decide(self, args: list[str]) -> None:
         completed = run_cli(self._bin, args, cwd=self.workspace, env=self._env, timeout=self.timeout)
         if completed.returncode != 0:
             lines = completed.stderr.strip().splitlines()

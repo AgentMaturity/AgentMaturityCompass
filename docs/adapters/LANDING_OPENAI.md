@@ -1,24 +1,7 @@
-# AMC for OpenAI Agents SDK Users
+# Connect OpenAI Agents SDK to AMC
 
-You already use the OpenAI Agents SDK. AMC wraps it — zero code changes.
+[Set up a fresh workspace](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md). Use a small fictional task and choose the guide for the program you have.
 
-## Get started
+- [Launcher and evidence](openai-agents-sdk.md)
 
-```bash
-amc adapters run --agent my-agent --adapter openai-agents-sdk -- python my_agent.py
-amc
-amc fix
-```
-
-## What you get
-- Execution evidence from real OpenAI agent runs
-- Trust scoring from observed behavior, not claims
-- Adversarial testing with 86 assurance packs
-- CI integration for trust regression prevention
-
-## Adapter docs
-- `docs/adapters/openai-agents-sdk.md`
-
-## Next steps
-- `docs/START_HERE.md`
-- `docs/AFTER_FIRST_SCORE.md`
+Open **Records** to see which requests reached AMC. A program can also act outside the gateway. See [version and control limits](../ADAPTER_COMPATIBILITY.md) before you rely on a record.

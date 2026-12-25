@@ -8,11 +8,11 @@
   <link rel="manifest" href="manifest.json">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Agent Maturity Compass — Lite</title>
-<meta name="description" content="AMC watches Claude Code, Codex or your own agent at work on your machine, keeps a signed record of what it did, and scores it from that record. Lite version for slow connections.">
+<meta name="description" content="Set limits for an AI agent. AMC records the actions it sees and signs the record so you can check it later. Lite version for slow connections.">
 <meta name="theme-color" content="#0a0a0a">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Agent Maturity Compass — Lite">
-<meta property="og:description" content="AMC watches Claude Code, Codex or your own agent at work on your machine, keeps a signed record of what it did, and scores it from that record. A short page with no pictures, for slow connections.">
+<meta property="og:description" content="Set limits for an AI agent. AMC records the actions it sees and signs the record so you can check it later. A short page with no pictures, for slow connections.">
 <meta property="og:url" content="https://agentmaturity.co/lite.html">
 <meta property="og:image" content="https://agentmaturity.co/og-card.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -59,31 +59,40 @@ nav a{font-size:.8rem;color:#a0a0a0}nav a:hover{color:#4AEF79}
 :where(a,button,input,select,textarea,[tabindex]:not([tabindex="-1"])):focus-visible{outline:2px solid #4AEF79;outline-offset:3px}
 </style>
 <link rel="stylesheet" href="anatomy.css?v=2">
+<!-- site-head -->
+<link rel="icon" href="look/needle.svg" type="image/svg+xml">
+<script src="look/theme.js"></script>
+<link rel="stylesheet" href="look/tokens.css">
+<link rel="stylesheet" href="look/base.css">
+<link rel="stylesheet" href="look/outside.css">
+<link rel="stylesheet" href="look/site.css">
+<script defer src="look/site.js"></script>
+<link rel="stylesheet" href="look/reading.css">
+<!-- /site-head -->
+<meta http-equiv="refresh" content="0;url=index.html">
 </head>
-<body>
+<body class="o-world reading">
 <a href="#main-content" class="skip-link">Skip to content</a>
+<header class="o-top"><a class="o-home" href="./" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="get.html">Get AMC</a></div></header>
 
-<nav>
-  <span class="nav-brand">amc<span style="color:#4AEF79">_</span></span>
-  <div>
-    <a href="./">Full version (with animations)</a> ·
-    <a href="playground.html">Playground</a> ·
-    <a href="https://github.com/AgentMaturity/AgentMaturityCompass">GitHub</a>
-  </div>
-</nav>
+
 <main id="main-content">
   <div class="hero">
-    <h1>See what your AI agent really does<span style="color:#4AEF79">_</span></h1>
-    <p>AMC watches Claude Code, Codex or your own agent at work on your machine, keeps a signed record of what it did, and scores it from that record.</p>
+    <h1>Give your AI a task. Check its work.<span style="color:#4AEF79">_</span></h1>
+    <p>Set limits for an AI agent. AMC records the actions it sees and signs the record so you can check it later.</p>
     <div>
-      <a href="#install" class="btn">Install, then type amc</a>
-      <a href="playground.html" class="btn btn-o">Try it in your browser</a>
+      <a href="get.html" class="btn">Install, then type amc</a>
+      <a href="index.html#check-example" class="btn btn-o">Try a check</a>
     </div>
     <div class="stats">
       <div class="stat"><b>244</b><span>Questions in<br>the full score</span></div>
       <div class="stat"><b>41</b><span>Free Industry<br>Packs</span></div>
       <div class="stat"><b><!-- amc:count:adapters -->16<!-- /amc:count --></b><span>Built-in<br>adapters</span></div>
-      <div class="stat"><b>3,116</b><span>Test source<br>files</span></div>
+      <div class="stat"><b>3,917</b><span>Test source<br>files</span></div>
     </div>
     <p><strong style="color:#fff">What to expect on a first run:</strong> a report can be signed and <code>VALID</code> and still say <code>INSUFFICIENT_EVIDENCE</code>. That is normal for a new folder. A signature shows who wrote it and that it has not changed, not that it is true or that there is enough evidence behind it.</p>
   </div>
@@ -95,14 +104,14 @@ nav a{font-size:.8rem;color:#a0a0a0}nav a:hover{color:#4AEF79}
     <code>$ amc</code>
   </div>
   <p>If the command says the address is not found, build by hand as shown in <a href="docs/getting-started.html#install">Getting started</a>. On Windows, <code>irm https://agentmaturity.co/install-source.ps1 | iex</code> does the same, but it has not been tested on a real Windows machine.</p>
-  <p><code>amc</code> in a terminal shows one menu with what can work on your machine: Watch Claude Code as it works, Watch Codex as it works (each once you are signed in to it), Chat with a model (when a provider key is set), Try a demo chat (no account or key needed), Build an agent for my industry (A4 Forge preview), Open the console in my browser, and Just show my score.</p>
-  <p>The source build is not released yet (the source reports version 1.2.0). The release installers (<code>curl -fsSL https://agentmaturity.co/install.sh | sh</code>, or <code>irm https://agentmaturity.co/install.ps1 | iex</code> on Windows) and npm give the older published 1.1.1 release, which has no menu, no A4 Forge, no Claude Code or Codex sign-in, and Industry Packs still behind the earlier licence gate.</p>
+  <p><code>amc</code> opens Chat in an empty folder. In a project folder, choose Chat with an AI in my browser or Give an agent a job. The menu depends on your setup.</p>
+  <p>The source build is not released yet (the source reports version 2.0.0). The release installers (<code>curl -fsSL https://agentmaturity.co/install.sh | sh</code>, or <code>irm https://agentmaturity.co/install.ps1 | iex</code> on Windows) and npm give the older published 1.1.1 release, which has no menu, no A4 Forge, no Claude Code or Codex sign-in, and Industry Packs still behind the earlier licence gate.</p>
 
   <h2>What you get in the first five minutes</h2>
   <div class="cards">
     <div class="card"><h3>A local workspace</h3><p>The first <code>amc</code> sets up <code>.amc/</code> in your folder with its own signing keys. No AMC account and no cloud service.</p></div>
-    <div class="card"><h3>A demo chat, no key</h3><p>Try a demo chat talks to a built-in stand-in model that gives canned replies. You see what a recorded session looks like before you add a key.</p></div>
-    <div class="card"><h3>The Compass Console</h3><p>Open the console starts AMC on your own machine (127.0.0.1) and opens its first screen, with one button that runs a sample task.</p></div>
+    <div class="card"><h3>A demo chat, no key</h3><p>Choose Try made-up answers (no account or key needed) to hear from the stand-in model. You see what a recorded session looks like before you add a key.</p></div>
+    <div class="card"><h3>AMC in your browser</h3><p>Choose Open AMC in my browser to start AMC on this computer.</p></div>
     <div class="card"><h3>An honest first score</h3><p>A new folder scores L0 and says why: AMC has not seen your agent do anything yet.</p></div>
   </div>
 
@@ -118,7 +127,7 @@ nav a{font-size:.8rem;color:#a0a0a0}nav a:hover{color:#4AEF79}
     </div>
     <div class="card">
       <h3>Score what I have</h3>
-      <p>Just show my score runs the full 244-question score. Run it again after AMC has watched your agent, and list the free Industry Packs with <code>amc domain pack list</code>. Pack results are self-reported.</p>
+      <p>Score this folder runs the full 244-question score. Run it again after AMC has watched your agent, and list the free Industry Packs with <code>amc domain pack list</code>. Pack results are self-reported.</p>
     </div>
   </div>
 
@@ -161,7 +170,7 @@ nav a{font-size:.8rem;color:#a0a0a0}nav a:hover{color:#4AEF79}
   <div class="chips">
     <span class="chip">Claude Code</span><span class="chip">Codex</span><span class="chip">Gemini CLI</span>
     <span class="chip">LangChain</span><span class="chip">LangGraph</span><span class="chip">CrewAI</span>
-    <span class="chip">AutoGen</span><span class="chip">OpenAI Agents SDK</span><span class="chip">LlamaIndex</span>
+    <span class="chip">Python</span><span class="chip">OpenAI Agents SDK</span><span class="chip">LlamaIndex</span>
     <span class="chip">Semantic Kernel</span><span class="chip">OpenClaw</span><span class="chip">OpenHands</span>
     <span class="chip">Python AMC SDK</span><span class="chip">Any CLI Agent</span><span class="chip">OpenAI-Compatible</span>
   </div>
@@ -196,16 +205,11 @@ nav a{font-size:.8rem;color:#a0a0a0}nav a:hover{color:#4AEF79}
     <p><a href="docs/#GETTING_STARTED" class="btn">Read getting started</a> <a href="https://github.com/AgentMaturity/AgentMaturityCompass" class="btn btn-o">GitHub</a></p>
   </section>
 </main>
-<footer>
-  <p>Agent Maturity Compass · MIT License · Open Source</p>
-  <p>
-    <a href="./">Full version</a> ·
-    <a href="playground.html">Playground</a> ·
-    <a href="https://github.com/AgentMaturity/AgentMaturityCompass">GitHub</a> ·
-    <a href="docs/#GETTING_STARTED">Docs</a>
-  </p>
-</footer>
+
 
 <script src="anatomy.js?v=2"></script>
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a><a href="open.html#o-safety">Report a security problem</a><a href="accessibility.html">Accessibility</a><a href="playground.html">Playground</a><a href="demo.html">Terminal demo</a><a href="a4.html">Build an agent</a><a href="methodology.html">Methodology</a><a href="executive.html">Executive overview</a><a href="compliance.html">Frameworks</a><a href="compare.html">Compare</a><a href="api.html">API</a><a href="changelog.html">Release notes</a><a href="blog/">Blog</a><a href="blog.html">Blog archive</a><a href="vs-promptfoo.html">AMC and Promptfoo</a><a href="spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
 </body>
 </html>

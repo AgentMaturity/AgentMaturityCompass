@@ -1,3 +1,4 @@
+import { withHistoryUpdate } from "./setup/updateNotice.js";
 /** Vault history admission and rotation commands, kept outside the main CLI. */
 import type { Command } from "commander";
 import chalk from "chalk";
@@ -23,12 +24,12 @@ export function registerVaultHistoryCommands(vault: Command): void {
     .action(async (opts: HistoryMigrationOptions) => {
       if (!["monitor", "auditor", "lease", "session"].includes(opts.role)) throw new Error("Invalid key history role");
       const { migratePublicKeyHistory } = await import("./crypto/keys.js");
-      const result = migratePublicKeyHistory({
+      const result = withHistoryUpdate(process.cwd(), () => migratePublicKeyHistory({
         workspace: process.cwd(),
         kind: opts.role as KeyHistoryRole,
         expectedSha256: opts.expectedSha256,
         approvedFingerprints: opts.approveFingerprint
-      });
+      }));
       console.log(JSON.stringify(result, null, 2));
     });
 }

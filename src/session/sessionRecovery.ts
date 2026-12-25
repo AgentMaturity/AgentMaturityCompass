@@ -57,6 +57,8 @@ export interface RecoverSessionParams {
   readonly sessionId: string;
   readonly claimant: RecoveryClaimant;
   readonly staleAfterMs?: number; // liveness gate; default 60_000
+  /** Studio observed this exact local writer exit. Only its own age wait may be skipped. */
+  readonly observedExit?: { readonly token: string; readonly pid: number; readonly hostId: string };
   readonly force?: boolean; // bypass only the age wait; never a live-owner check
   readonly close?: boolean; // also append session/close and seal the row
   /** Claim a remote or unresponsive owner whose lease lapsed one lease ago (P2-12); the reason is recorded in the claim. */
@@ -88,7 +90,7 @@ export interface RecoveryReport {
 // Default liveness window, matching SESSION_STALE_AFTER_MS in the verifier. Long
 // enough that a slow turn is not misread as a crash, short enough that a dead
 // session is surfaced promptly.
-const DEFAULT_STALE_AFTER_MS = 60_000;
+export const DEFAULT_STALE_AFTER_MS = 60_000;
 
 // The single deterministic body of a synthetic tool result. UNKNOWN, never OK or
 // ERROR: the tool may have completed its side effect (a file written, a POST
@@ -523,7 +525,10 @@ export function recoverSession(params: RecoverSessionParams): RecoveryReport {
     // 3. Preserve SQLite's historical age wait. JSONL preflight already requires
     // actual abandoned signed ownership; a timeout never substitutes for that.
     const lastEvent = events[events.length - 1]!;
-    if (!jsonl && !force && Date.now() - lastEvent.ts <= staleAfterMs) {
+    const exited = params.observedExit, writer = readSessionWriter(lastEvent);
+    const witnessed = exited && writer?.state === "active" && writer.token === exited.token
+      && writer.pid === exited.pid && writer.hostId === exited.hostId;
+    if (!jsonl && !force && !witnessed && Date.now() - lastEvent.ts <= staleAfterMs) {
       return report({
         verdict: "INDETERMINATE",
         sessionId: params.sessionId,
@@ -766,21 +771,23 @@ function closeRecoveredSession(store: SessionEventStore, appender: SyntheticAppe
   const turnCount = events.filter((event) => event.event_type === "turn/start").length;
   const closeId = randomUUID();
 
-  appender.append({
-    eventType: "session/close",
-    typeMeta: {
-      reason: "recovered",
-      turnCount,
-      sealCount: sealHashes.length,
-      sessionMerkleRoot: merkleRoot(sealHashes),
-      finalEventId: closeId
-    },
-    surface: { op: "none" },
-    turn: null,
-    step: null,
-    id: closeId
-  });
-
-  store.sealSession(sessionId);
+  const end = (): void => {
+    appender.append({
+      eventType: "session/close",
+      typeMeta: {
+        reason: "recovered",
+        turnCount,
+        sealCount: sealHashes.length,
+        sessionMerkleRoot: merkleRoot(sealHashes),
+        finalEventId: closeId
+      },
+      surface: { op: "none" },
+      turn: null,
+      step: null,
+      id: closeId
+    });
+    store.sealSession(sessionId);
+  };
+  if (store.together) store.together(end); else end();
   return true;
 }

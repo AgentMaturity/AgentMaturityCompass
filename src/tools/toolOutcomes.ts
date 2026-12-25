@@ -2,9 +2,10 @@ import { assertTrialDispatchAuthority } from "../experiments/trialDispatchAuthor
 import type { EffectState } from "../actions/receiptStates.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import { digestField, type OutputDigest } from "../dataflow/tokenizer.js";
+import { workspaceErrorText } from "../utils/answerJson.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { DefiniteFailureError, type ToolBodyResult, type ToolDenial, type ToolExecution, type ToolOutcome } from "./toolTypes.js";
+import { DefiniteFailureError, ReviewedFileChanged, type ToolBodyResult, type ToolDenial, type ToolExecution, type ToolOutcome } from "./toolTypes.js";
 
 // Pure outcome helpers of ToolPipeline, split out to keep toolPipeline.ts under its line cap.
 
@@ -18,6 +19,7 @@ export type EffectVerdict =
 /** Effect classification (P1-03) for a body that returned, or one that threw. */
 export function effectVerdict(actionClass: string, settled: { readonly result: ToolBodyResult } | { readonly error: unknown }): EffectVerdict {
   if ("error" in settled) {
+    if (settled.error instanceof ReviewedFileChanged) return { state: "completed", effect: "not_applied", reasonCode: "reviewed_file_changed" };
     return settled.error instanceof DefiniteFailureError ? { state: "completed", effect: "not_applied", reasonCode: "definite_failure" }
       : { state: "outcome_unknown", reasonCode: "body_threw_ambiguous" };
   }
@@ -28,6 +30,22 @@ export function effectVerdict(actionClass: string, settled: { readonly result: T
   if (effect !== undefined) return { state: "outcome_unknown", reasonCode: "effect_declaration_invalid" };
   return EFFECT_MUST_BE_DECLARED.has(actionClass) ? { state: "outcome_unknown", reasonCode: "effect_not_declared" }
     : { state: "completed", effect: null, reasonCode: "completed" };
+}
+
+const fileTools = new Set(["ls", "glob", "grep", "fs.read", "fs.write", "fs.edit", "apply_patch"]);
+
+/** Normalize both thrown errors and worker replies before filters, recording or delivery. Keep partial write reports. */
+export function fileFailure<T extends ToolBodyResult | ToolOutcome>(execution: ToolExecution, result: T, error?: unknown): T {
+  if (result.ok || !fileTools.has(execution.name)) return result;
+  const output = workspaceErrorText(execution.workspace, result.output);
+  const code = (error as NodeJS.ErrnoException | undefined)?.code ?? /^(E[A-Z0-9]+): /.exec(output)?.[1];
+  if (!code || !/^E[A-Z0-9_]+$/.test(code)) return { ...result, output };
+  const arg = execution.arguments.path;
+  const name = typeof arg === "string" ? workspaceErrorText(execution.workspace, arg) : "the requested path";
+  const action = ["ls", "glob", "grep", "fs.read"].includes(execution.name) ? "read" : "change";
+  const message = code === "ENOENT" ? `There is no file or folder named ${name}.`
+    : code === "EACCES" || code === "EPERM" ? `AMC cannot ${action} ${name}. Check its permissions.` : output;
+  return { ...result, output: message };
 }
 
 export function thrownOutcome(error: unknown): ToolOutcome {

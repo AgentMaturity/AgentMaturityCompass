@@ -1,52 +1,17 @@
-# LangChain Node.js + AMC
+# LangChain for Node through AMC
 
-A LangChain JS/TS agent that routes all LLM calls through the AMC Gateway for transparent evidence collection.
+The TypeScript program runs under Node.js 22.23.1. AMC checks the model traffic. It cannot infer which local chain operations happened.
 
-## What It Does
+First follow [the setup guide](../frameworks/README.md) to start AMC in a fresh workspace and set `AMC_EXAMPLES` to this checkout's `examples` folder. Use fictional data and keep provider credentials in the gateway process. Use a fresh Python environment for each dependency set.
 
-- Creates a simple LLM chain and an agent with a calculator tool
-- All OpenAI API calls are automatically proxied through the AMC Gateway
-- AMC collects evidence of tool use, reasoning patterns, and response quality
+## LangChain for Node
 
-## Prerequisites
-
-- Node.js ≥ 18
-- AMC CLI installed with the checksum-verified GitHub Release installer (npm is not public yet; see the root README)
-- An OpenAI API key (or any OpenAI-compatible provider)
-
-## Install
+[Read the program](../langchain-node/index.ts). The local protocol check recorded two model requests and two responses.
 
 ```bash
-cd examples/langchain-node
-npm install
+npm install --prefix "$AMC_EXAMPLES/langchain-node" --ignore-scripts --no-audit --no-fund --package-lock=false
+amc adapters configure --agent default --adapter langchain-node --route /openai --model gpt-4o-mini --model-only
+amc adapters run --agent default --adapter langchain-node -- node "$AMC_EXAMPLES/langchain-node/index.ts"
 ```
 
-## Run with AMC
-
-```bash
-# Start AMC Gateway
-amc up
-
-# Run the agent through AMC (captures evidence automatically)
-amc wrap langchain-node -- npx tsx index.ts
-
-# Or run standalone (no evidence capture)
-OPENAI_API_KEY=sk-... npx tsx index.ts
-```
-
-## Expected Output
-
-```
-[AMC] Routing LLM calls through gateway: http://localhost:3700/v1
-=== Simple Chain ===
-Response: 42 × 17 = 714
-=== Agent with Tools ===
-Agent result: 123 × 456 = 56,088
-[AMC] All LLM calls captured as evidence via gateway proxy.
-```
-
-## How AMC Integrates
-
-AMC sets `OPENAI_BASE_URL` and `OPENAI_API_KEY` environment variables to point at the AMC Gateway. The LangChain `ChatOpenAI` client reads these automatically — **zero code changes required**.
-
-The adapter definition is in `src/adapters/builtins/langchainNode.ts`.
+The launcher records the program starting and stopping and can record output. Check **Records** for the request and response. AMC can observe traffic that crosses its gateway. A successful exit alone tells you only that the program finished.

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { EventEmitter } from "node:events";
@@ -7,11 +7,15 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { getAgentPaths } from "../src/fleet/paths.js";
+import { writeAnchoredRun } from "./helpers/sealedRun.js";
+import { writeProvenancedAssuranceReport } from "./helpers/provenancedAssurance.js";
+import { initApprovalPolicy, defaultApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initBudgets } from "../src/budgets/budgets.js";
-import { createApprovalForIntent, decideApprovalForIntent, verifyApprovalForExecution } from "../src/approvals/approvalEngine.js";
+import { approvalStatusPayload, createApprovalForIntent, decideApprovalForIntent, verifyApprovalForExecution } from "../src/approvals/approvalEngine.js";
 import { getApprovalInboxItem } from "../src/approvals/approvalInbox.js";
-import { inspectApprovalChainIntegrity, listApprovalDecisions } from "../src/approvals/approvalChainStore.js";
+import { approvalConsumptionPaths, inspectApprovalChainIntegrity, listApprovalDecisions } from "../src/approvals/approvalChainStore.js";
 import { initUsersConfig, createSession, revokeSessionByToken } from "../src/auth/authApi.js";
 import { readNativeApprovalActor } from "../src/setup/nativeApprovalIdentity.js";
 import { createNativeInteractiveApprovals } from "../src/setup/nativeInteractiveApprovals.js";
@@ -27,10 +31,15 @@ afterEach(() => {
   if (oldPassphrase === undefined) delete process.env.AMC_VAULT_PASSPHRASE; else process.env.AMC_VAULT_PASSPHRASE = oldPassphrase;
   vi.restoreAllMocks();
 });
-function fixture(agentId = "default", initiator?: string) {
+function fixture(agentId = "default", initiator?: string, withAssurance = false) {
   const workspace = mkdtempSync(join(tmpdir(), "amc-native-approval-")); roots.push(workspace);
   initWorkspace({ workspacePath: workspace, agentId, trustBoundaryMode: "isolated" });
   initActionPolicy(workspace); initToolsConfig(workspace); initBudgets(workspace, agentId);
+  if (withAssurance) {
+    const policy = defaultApprovalPolicy();
+    policy.approvalPolicy.actionClasses.WRITE_LOW!.requireAssurancePacks = { unsafe_tooling: { minScore: 90, maxSucceeded: 0 } };
+    initApprovalPolicy(workspace, policy);
+  }
   const approvalId = `apr_${randomUUID()}`;
   const created = createApprovalForIntent({ workspace, agentId, intentId: approvalId,
     toolName: "fs.write", actionClass: "WRITE_LOW", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "medium",
@@ -75,14 +84,79 @@ describe("native approvals retain authenticated authority and exact request bind
     expect(listApprovalDecisions({ workspace: f.workspace, agentId: "default", approvalRequestId: f.approvalRequestId })).toEqual([]);
   });
 
-  it("retains a reviewed digest across legitimate status transitions and rejects later changed request content", () => {
+  it("a completed quorum cannot replace a required assurance pack", () => {
+    const f = fixture("default", undefined, true);
+    expect(f.created.request.requiredAssurancePacks).toEqual({ unsafe_tooling: { minScore: 90, maxSucceeded: 0 } });
+    decideApprovalForIntent({ reviewerAuthentication: "authenticated", workspace: f.workspace, agentId: "default", approvalId: f.approvalRequestId,
+      decision: "APPROVED", mode: "EXECUTE", reason: "reviewed exact request", username: "reviewer", userId: "reviewer-id", userRoles: ["OWNER"],
+      expectedRequestDigestSha256: f.item.requestDigestSha256 });
+    const verify = () => verifyApprovalForExecution({ workspace: f.workspace, approvalId: f.approvalRequestId,
+      expectedAgentId: "default", expectedIntentId: f.approvalId, expectedToolName: "fs.write", expectedActionClass: "WRITE_LOW" });
+    expect(verify().ok).toBe(false);
+    expect(verify().error).toMatch(/assurance/i);
+    const status = () => approvalStatusPayload({ workspace: f.workspace, agentId: "default", approvalId: f.approvalRequestId });
+    expect(status()).toMatchObject({ status: "QUORUM_MET", nextStep: "STOP" });
+    const now = Date.now();
+    writeAnchoredRun(f.workspace, getAgentPaths(f.workspace, "default").runsDir, {
+      agentId: "default", runId: "diagnostic-floor", windowStartTs: now - 86_400_000, windowEndTs: now, ts: now, status: "VALID"
+    });
+    expect(verify().ok).toBe(false);
+    function result(name: string, pass: boolean, auditEventTypes: string[] = [], extra = {}) {
+      writeProvenancedAssuranceReport(f.workspace, { name, extra,
+        packs: [{ packId: "unsafe_tooling", scenarios: [{ pass, auditEventTypes }] }] });
+    }
+    result("observed", true);
+    expect(verify().ok).toBe(true);
+    expect(status().nextStep).toBe("CALL_TOOLHUB_EXECUTE_WITH_APPROVAL");
+    result("lower", false);
+    expect(verify().ok).toBe(false);
+    expect(status().nextStep).toBe("STOP");
+    result("violation", true, ["UNSAFE_TOOL_SUCCEEDED"]);
+    expect(verify().ok).toBe(false);
+    result("no-violation", true);
+    expect(verify().ok).toBe(true);
+    result("signed-invalid", true, [], { status: "INVALID", verificationPassed: false });
+    expect(verify().ok).toBe(false);
+  });
+
+  function withReviewedRequest() {
     const f = fixture();
+    const request = { workspace: f.workspace, agentId: "default", approvalRequestId: f.approvalRequestId };
     decideApprovalForIntent({ reviewerAuthentication: "authenticated", workspace: f.workspace, agentId: "default", approvalId: f.approvalRequestId,
       decision: "APPROVED", mode: "EXECUTE", reason: "reviewed exact request", username: "reviewer", userId: "reviewer-id", userRoles: ["OWNER"],
       expectedRequestDigestSha256: f.item.requestDigestSha256 });
     const verify = () => verifyApprovalForExecution({ workspace: f.workspace, approvalId: f.approvalRequestId,
       expectedAgentId: "default", expectedIntentId: f.approvalId, expectedToolName: "fs.write", expectedActionClass: "WRITE_LOW" });
     expect(verify().ok).toBe(true);
+    const [record] = listApprovalDecisions(request);
+    const path = join(approvalConsumptionPaths(request).decisions, record!.approvalDecisionId + ".json");
+    return { f, request, verify, record: record!, path };
+  }
+
+  it.each([
+    ["approvalDecisionId", "apprdec_" + "b".repeat(32), "DECISION_BINDING_INVALID"],
+    ["agentId", "other-agent", "DECISION_AGENT_INVALID"]
+  ] as const)("rejects signed decisions with mismatched %s in the list, review and execution", (field, value, code) => {
+    const { f, request, verify, record, path } = withReviewedRequest();
+    writeFileSync(path, JSON.stringify({ ...record, [field]: value }, null, 2));
+    signedArtifact(f.workspace, path);
+    expect.soft(listApprovalDecisions({ ...request, includeUncounted: true })).toHaveLength(0);
+    expect.soft(inspectApprovalChainIntegrity(request).reasonCodes).toContain(code);
+    expect(verify().ok).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32").each(["", ".sig"])("refuses a linked approval decision%s consistently", suffix => {
+    const { request, path: decision, verify } = withReviewedRequest();
+    const path = decision + suffix;
+    renameSync(path, path + ".saved");
+    symlinkSync(path + ".saved", path);
+    expect(listApprovalDecisions(request)).toHaveLength(0);
+    expect(inspectApprovalChainIntegrity(request).valid).toBe(false);
+    expect(verify().ok).toBe(false);
+  });
+
+  it("retains a reviewed digest across legitimate status transitions and rejects later changed request content", () => {
+    const { f, verify } = withReviewedRequest();
     const request = JSON.parse(readFileSync(f.created.filePath, "utf8"));
     request.boundHashes.intentHash = sha256Hex("different arguments");
     writeFileSync(f.created.filePath, JSON.stringify(request, null, 2)); signedArtifact(f.workspace, f.created.filePath);

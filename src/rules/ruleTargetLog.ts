@@ -2,7 +2,7 @@
  * HL-04: one audit row when a native `bash` or `web_fetch` call matches a command or a host that AMC read from a code
  * span in an instruction file and that the tools policy does not refuse (the ones `amc rules propose` picks). The
  * notion is HL-03's: a `bash` call matches when the real `commandVerdict`, on a probe entry holding exactly the deny
- * patterns `proposedDenyPattern` makes for those commands, refuses the call's arguments by one of them; a `web_fetch`
+ * patterns `proposedDenyPattern` makes for those commands, refuses the text of the call's command arguments by one of them; a `web_fetch`
  * call matches when the URL's host, read with HL-01's `hostOf`, equals the host read. Nothing else is compared. AMC does
  * not understand the sentences, so a row never says a rule was broken. The row names sentence ids only: never sentence
  * text, a file name, the command, the URL, the host or a reason.
@@ -12,7 +12,7 @@
  * a row is written through a write that does not refuse later calls when it fails.
  */
 import { commandVerdict } from "../toolhub/toolhubValidators.js";
-import { argumentStrings, URL_ARGUMENTS } from "../toolhub/toolArgumentRoles.js";
+import { argumentStrings, COMMAND_ARGUMENTS, URL_ARGUMENTS } from "../toolhub/toolArgumentRoles.js";
 import type { RecordedToolCall, ToolOutcome } from "../tools/toolTypes.js";
 import type { EvidenceEvent } from "../types.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
@@ -55,10 +55,16 @@ function readTargetSet(workspace: string): TargetSet {
 /** The sentence ids whose pattern the real command check refuses this call by, one pattern at a time. */
 function commandMatch(patterns: ReadonlyMap<string, readonly string[]>, args: Readonly<Record<string, unknown>>): string[] {
   if (typeof args.command !== "string" || patterns.size === 0) return [];
+  // Only the call's text is compared. The real check refuses a command argument of another shape before it reads any
+  // pattern; that refusal is in the call's own rows and must not hide the command from this one.
+  const text = Object.fromEntries(COMMAND_ARGUMENTS.flatMap((name): [string, unknown][] => {
+    const value = args[name];
+    return typeof value === "string" ? [[name, value]] : Array.isArray(value) ? [[name, value.filter(item => typeof item === "string")]] : [];
+  }));
   let left = [...patterns.keys()];
   const ids = new Set<string>();
   while (left.length > 0 && ids.size < ID_CAP) {
-    const verdict = commandVerdict({ name: "bash", actionClass: "WRITE_HIGH", deny: { argvRegexDenylist: left } }, args);
+    const verdict = commandVerdict({ name: "bash", actionClass: "WRITE_HIGH", deny: { argvRegexDenylist: left } }, text);
     if (verdict.ok || verdict.kind !== "deny" || verdict.pattern === undefined || !left.includes(verdict.pattern)) break;
     for (const id of patterns.get(verdict.pattern) ?? []) ids.add(id);
     left = left.filter(pattern => pattern !== verdict.pattern);

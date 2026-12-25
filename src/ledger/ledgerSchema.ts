@@ -651,6 +651,51 @@ const migrations: Migration[] = [
         SELECT RAISE(ABORT, 'evidence immutable fields changed');
       END;
     `
+  },
+  {
+    version: 18,
+    // Scheduling index only. No prompt, credential, lease or authority to execute lives in this table.
+    sql: `
+      CREATE TABLE IF NOT EXISTS task_queue (
+        task_id TEXT PRIMARY KEY, session_id TEXT, agent_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('QUEUED','CLAIMED','RUNNING','WAITING_APPROVAL','INTERRUPTED',
+          'NEEDS_RECONCILE','CANCELLING','CANCELLED','FAILED','DEAD_LETTER','VERIFIED','NOT_VERIFIED','NOT_CHECKABLE')),
+        attempt_round INTEGER NOT NULL CHECK(attempt_round >= 0 AND attempt_round <= max_rounds),
+        max_rounds INTEGER NOT NULL CHECK(max_rounds BETWEEN 1 AND 3), next_attempt_ts INTEGER NOT NULL,
+        claimed_epoch INTEGER, parent_task_id TEXT, schedule_id TEXT, claim_id TEXT, acceptance_json TEXT,
+        accepted_event_id TEXT NOT NULL, verdict_event_id TEXT, last_error TEXT, created_ts INTEGER NOT NULL, updated_ts INTEGER NOT NULL,
+        head_seq INTEGER NOT NULL, head_digest TEXT NOT NULL, head_event_id TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_task_queue_due ON task_queue(state, next_attempt_ts);
+    `
+  },
+  {
+    version: 19,
+    // Query index only. The report or practice receipt carries the commitment. Never label older runs retroactively.
+    sql: `
+      CREATE TABLE IF NOT EXISTS scoring_method (
+        version TEXT NOT NULL, spec_digest TEXT NOT NULL CHECK(length(spec_digest) = 64), created_ts INTEGER NOT NULL,
+        PRIMARY KEY(version, spec_digest)
+      );
+    `
+  },
+  {
+    version: 20,
+    // The address and model live in signed configuration. Recheck the signed registration before use.
+    sql: `
+      CREATE TABLE IF NOT EXISTS external_targets (
+        target_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind = 'gateway'),
+        endpoint_ref TEXT NOT NULL, producer_key_id TEXT NOT NULL, created_ts INTEGER NOT NULL,
+        registration_event_id TEXT NOT NULL UNIQUE
+      );
+      CREATE INDEX IF NOT EXISTS idx_external_targets_agent ON external_targets(agent_id, created_ts);
+    `
+  },
+  {
+    version: 21,
+    // SQLite orders identical session keys by rowid. The timestamp index cannot supply append order.
+    // Forward-only, like all ledger migrations. Downgrades restore the pre-upgrade backup.
+    sql: `CREATE INDEX idx_events_session_rowid ON evidence_events(session_id);`
   }
 ];
 
@@ -685,6 +730,14 @@ export function assertSchemaNotNewer(db: Database.Database, known = migrations.a
   if (row.version !== null && row.version > known) {
     throw new Error(`ledger schema version ${row.version} is newer than this AMC; restore the pre-upgrade backup or upgrade AMC`);
   }
+}
+
+/** Whether a reader can use the store as it is: every migration of this AMC is recorded, and none newer. */
+export function schemaIsCurrent(db: Database.Database): boolean {
+  if (!hasTable(db, "schema_migrations")) return false;
+  assertSchemaNotNewer(db);
+  const applied = new Set((db.prepare("SELECT version FROM schema_migrations").all() as { version: number }[]).map(row => row.version));
+  return migrations.every(migration => applied.has(migration.version));
 }
 
 export function runMigrations(db: Database.Database): void {

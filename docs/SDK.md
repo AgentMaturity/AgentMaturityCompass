@@ -1,30 +1,58 @@
 # AMC SDKs (Node, Python, Go)
 
-AMC SDKs route model calls through Bridge and attach deterministic correlation metadata.
-They do **not** allow self-scoring payloads.
+Use the main Python SDK to drive a local agent. The Bridge clients route model calls through AMC and attach a request ID.
 
 ## Current SDK Inventory
-
-AMC has repo-visible SDK surfaces beyond raw REST calls:
 
 | Surface | Asset | Current scope |
 |---|---|---|
 | Node/TypeScript | `src/sdk/index.ts` exported through the root package | `AMCClient`, `createAMCClientFromEnv`, provider bridge methods, OpenAI/Anthropic/Gemini/Vercel/LangChain/LangGraph/OpenAI Agents instrumentation, mobile fetch wrapper, telemetry, redaction, and self-scoring guards |
-| Python bridge client (`amc-bridge-client`) | `src/sdk/python/` and `amc python-sdk` | `AMCClient`, FastAPI/Flask/LangChain middleware, redaction/hash helpers, and a typed package marker `py.typed`. Covers 7 of the 11 model-proxy routes the Bridge serves (`amc python-sdk --coverage`); `batches`, `embeddings`, `images/generations` and `audio/speech` are not generated |
+| Python SDK (`amc-sdk`) | `sdk/python/` and `amc python-sdk` | Run an agent with `AmcAgent` or connect an app using `AMCClient` and optional FastAPI, Flask or LangChain adapters. Both include `py.typed`. Declares methods for 11 of the 11 model routes and two reporting routes. `amc python-sdk --coverage` compares the method list with the Bridge router. A listed method still needs permission and a compatible provider. |
 | Go SDK | `src/sdk/go/` | `NewClientFromEnv`, provider bridge methods, telemetry/reporting helpers, response metadata, hashing, redaction, and tests |
 | OpenAPI contract | `website/openapi.yaml` | REST/API contract for clients, tools, and generated integrations |
 
-OpenAPI server roots:
+The website publishes a curated 3.0.3 reference. Its versioned paths use these roots unless an operation names a different server.
 
-- Local development: `http://localhost:3000/api`
+- Local development: `http://localhost:3212/api`
 - Self-hosted production: `https://{host}/api`
 
-External references checked on 2026-06-16:
+For the Studio contract in this build, sign in to Studio and request `GET /openapi.yaml`, or run `amc openapi-generate --out studio.yaml`. The generated document uses OpenAPI 3.1. It includes Studio, Bridge and Gateway operations. Check the service, permissions and path before sending a request.
+
+| What you need | Standalone Studio | Signed-in workspace host |
+| --- | --- | --- |
+| List agents | `GET /agents` | `GET /w/{workspaceId}/api/agents` |
+| Review gateway destinations as the owner | `GET /leases/status` | `GET /w/{workspaceId}/api/leases/status` |
+| Issue a lease as the owner | `POST /leases/issue` | `POST /w/{workspaceId}/api/leases/issue` |
+| End access as the owner | `POST /leases/revoke` | `POST /w/{workspaceId}/api/leases/revoke` |
+
+Keep the full `/api/v1/` prefix for versioned Studio routes. The unversioned standalone routes above start at the server root. For text access, sign in as the owner and read the status first. Check `revocationSignatureValid` and find a `textDestinations` entry with the requested path prefix and either your agent ID or no agent restriction. Check that you trust its `origin` with the messages. A proxy may send them elsewhere.
+
+In this example, replace the fictional model with its exact ID and the 64 example letters with the `digest` from the entry you reviewed. Send that value as `destinationSha256` only with `gateway:text`. If Studio responds with 409, check the signed configuration and review the destination again before retrying.
+
+```json
+{"agentId":"default","ttl":"5m","scopes":"gateway:text","routes":"/local/v1/chat/completions","models":"example-local-model","destinationSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","rpm":2,"tpm":4096}
+```
+
+For `POST /agents/default/lease`, omit `agentId` because it is in the path. Send lists as comma-separated strings. Supply an explicit duration of at least one minute and explicit permissions. Studio rejects misspelled fields, duplicate JSON keys, invalid limits and mixed permissions with `gateway:text`. Check the signed control plan for a shorter maximum. The response includes a private `lease` token, `leaseId`, `agentId`, `issuedTs` and `expiresTs` in milliseconds. Keep tokens out of logs. Send only `leaseId` and an optional reason to revoke. An `auditWarning` means the revocation succeeded but the audit receipt could not be confirmed. [Use the grant with the gateway](LEASES.md).
+
+External references checked on 2026-06-16
 
 - OpenAPI Specification 3.0.3: https://spec.openapis.org/oas/v3.0.3.html
 - Python packaging type information / `py.typed`: https://typing.python.org/en/latest/spec/distributing.html
 
 Publication caveat: the repo contains SDK source and generators, but separately published package release status can differ by ecosystem. Treat package publication and registry distribution as release operations, not as proof that every language package has already been published.
+
+## Try an Industry Pack in Studio
+
+Sign in to your workspace. Start with a sample agent and fictional data. All seven stations are free. The packs contain draft questions for expert review. A catalog entry has no verdict.
+
+1. Use `GET /industry-packs/list?station=health`. Other station names are `education`, `environment`, `wealth`, `technology`, `mobility` and `governance`. Omit the filter to see every pack.
+2. Choose a `packId`. Use `GET /industry-packs/{packId}` to read the questions and your saved responses.
+3. For a self-assessment, send `POST /industry-packs/{packId}/score` with a `responses` object mapping question IDs to whole numbers from 1 to 5. This replaces your saved answers. An empty map leaves the score unevaluated. The highest eligible level for self-reported answers is L1.
+4. For a separate practice run, an operator or owner can send `POST /industry-packs/{packId}/test` with `{"agentId":"default","executedAttempts":1}`. Check `executedQuestionIds`. An empty list means AMC captured no executable checks. A practice run cannot certify a deployment or establish regulatory compliance.
+
+The generated Studio API reference lists the request fields and access requirements. Older clients can still check their license records. You can skip those calls.
+
 
 ## 60-Second Onboarding
 
@@ -113,6 +141,8 @@ This endpoint observes. It does not return allow, deny, or approval decisions.
 
 ## Node/TypeScript
 
+Use a trusted HTTPS Bridge address, including any workspace prefix, for model requests and telemetry. For local development, HTTP works on `127.0.0.1`, `[::1]` or `localhost`. Set the final address directly. Keep user names, passwords, query strings and fragments out of it. Pass an AMC lease separately. The clients request no cookies and refuse redirects.
+
 ```ts
 import { createAMCClientFromEnv, instrumentOpenAIClient } from "agent-maturity-compass";
 
@@ -124,6 +154,20 @@ const response = await openai.chat.completions.create({
   messages: [{ role: "user", content: "hello" }]
 });
 ```
+
+### Speech, image and embedding requests
+
+Grant only the path and model you reviewed. Use non-streaming JSON requests of up to 512 KiB.
+
+| Task | Python method | Operation in the signed policy | Path to grant |
+| --- | --- | --- | --- |
+| Read text aloud | `openai_audio_speech` | `audio` | `/openai/v1/audio/speech` |
+| Create one image | `openai_images` | `images` | `/openai/v1/images/generations` |
+| Get vectors for text | `openai_embeddings` | `embeddings` | `/openai/v1/embeddings` |
+
+The table lists the Python methods. The Node client calls are `openaiAudioSpeech`, `openaiImages` and `openaiEmbeddings`. Each needs a separate model grant and a [signed policy decision](PROMPT_POLICY.md#allow-one-operation-without-a-chat-prompt). Use the Bridge and gateway in the same Studio process. The Bridge refuses a text or chat grant on these paths. The gateway refuses direct requests with a single-operation grant.
+
+A successful audio response in Node has a `Uint8Array` body. Use `reply.contentType` to identify the format. The OpenAI fetch transport and instrumented speech method return an audio `Response`. Errors can have a JSON body. Check the status before reading audio. The digest in `reply.bodySha256` covers the original bytes. Compare it with a verified monitor receipt. Keep the original reply for fetch adapters. A copy can lose access to the exact signed bytes and the adapter then omits the receipt header. The digest cannot establish that the content is safe. `reply.outputValidation` is `unchecked` on these successful operations.
 
 ### Node ergonomic options
 
@@ -198,7 +242,9 @@ const response = await amcFetch("https://api.openai.com/v1/chat/completions", {
 });
 ```
 
-The wrapper rewrites the call to `https://amc.example.com/bridge/openai/v1/chat/completions`, strips provider auth headers by default, attaches `x-amc-agent-id`, `x-amc-correlation-id`, and `x-amc-sdk-name`, and blocks self-scoring fields before the request leaves the app.
+The wrapper sends the call to `https://amc.example.com/bridge/openai/v1/chat/completions`. It removes provider auth headers and cookies, including those in `injectHeaders`. The old `stripProviderAuth: false` option has no effect. Only a numeric `trace` of 1–16 digits and Gemini’s `alt=sse` survive a query rewrite. Avoid sensitive data in both paths and query values. Use `token` for the AMC lease. The wrapper adds `x-amc-agent-id`, `x-amc-correlation-id` and `x-amc-sdk-name`. Its check for self-scoring fields covers JSON string bodies.
+
+Mobile runtimes differ. Confirm that the fetch implementation honors `redirect: "error"` and `credentials: "omit"` on the target device. Use a trusted backend if it cannot enforce those settings.
 
 ### Flutter / Dart REST shape
 
@@ -227,36 +273,84 @@ Use `website/openapi.yaml` as the endpoint contract and capture `x-amc-correlati
 
 ## Python
 
+Install one Python SDK in a fresh virtual environment using Python 3.10 or later. From the root of this checkout, run the following commands.
+
+```sh
+python -m pip install ./sdk/python
+python -I -c "from amc_sdk import AmcAgent; from amc_client import AMCClient"
+```
+
+If you only have the compatible AMC CLI, export the same SDK to a new folder and install it locally.
+
+```sh
+amc python-sdk --out ./amc-python
+python -m pip install ./amc-python
+```
+
+Use [AmcAgent](../sdk/python/README.md) to drive a local agent, resume its work and verify saved evidence. The separate `amc-bridge-client` package is deprecated. Existing imports from `amc_client` and `amc_middleware` work with the combined installation.
+
+### Connect an existing app to the Bridge
+
+Use a short-lived `gateway:inference` lease limited to the approved route and model. For application reports, use a separate `bridge:report` lease. Reports remain self-reported after signing. Open `BRIDGE.md` in the folder created by `amc python-sdk` for reporting, optional FastAPI, Flask and LangChain adapters, and receipt metadata.
+
+Set `AMC_BRIDGE_URL` to your Bridge. Use HTTPS outside this computer.
+
+Set `AMC_TOKEN` to a scoped AMC lease. The following example makes a provider call through the Bridge and may incur a charge. Set `AMC_OPENAI_MODEL` to a model allowed by that lease.
+
 ```python
+import os
 from amc_client import AMCClient
 
-client = AMCClient.from_env()  # reads AMC_BRIDGE_URL / AMC_TOKEN / AMC_WORKSPACE_ID
-resp = client.openai_chat({
-    "model": "gpt-4o-mini",
-    "messages": [{"role": "user", "content": "hello"}],
+client = AMCClient.from_env()
+response = client.openai_chat({
+    "model": os.environ["AMC_OPENAI_MODEL"],
+    "messages": [{"role": "user", "content": "Suggest a title for a sample note."}],
 })
-
-print(resp.status, resp.ok)
-print(resp.request_id, resp.receipt, resp.correlation_id)
+print(response.status, response.request_id, response.correlation_id)
 ```
 
 ---
 
 ## Go
 
-```go
-client := amc.NewClientFromEnv()
+Use Go 1.21 or later. The client sends requests through AMC Bridge. Set `AMC_BRIDGE_URL` to the address of your own server and `AMC_TOKEN` to a scoped Bridge credential. The example makes one model request. Use a test provider first and check the HTTP status before relying on the reply.
 
-resp, err := client.OpenAIChat(ctx, map[string]any{
-    "model": "gpt-4o-mini",
-    "messages": []any{map[string]any{"role": "user", "content": "hello"}},
-})
-if err != nil {
-    log.Fatal(err)
-}
+To try the SDK from a checkout, save the example below as `main.go` in an empty directory outside the checkout. Set `AMC_CHECKOUT` to the checkout's absolute path. In that directory run
 
-log.Printf("status=%d request_id=%s correlation_id=%s", resp.Status, resp.RequestID, resp.CorrelationID)
+```sh
+go mod init example.com/amc-demo
+go mod edit -replace github.com/AgentMaturity/AgentMaturityCompass/src/sdk/go="$AMC_CHECKOUT/src/sdk/go"
+go get github.com/AgentMaturity/AgentMaturityCompass/src/sdk/go
+go run .
 ```
+
+```go
+package main
+
+import (
+    "context"
+    "log"
+
+    amc "github.com/AgentMaturity/AgentMaturityCompass/src/sdk/go"
+)
+
+func main() {
+    client := amc.NewClientFromEnv()
+    resp, err := client.OpenAIChat(context.Background(), map[string]any{
+        "model": "gpt-4o-mini",
+        "messages": []any{map[string]any{"role": "user", "content": "hello"}},
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    if resp.Status < 200 || resp.Status >= 300 {
+        log.Fatalf("Bridge returned HTTP %d", resp.Status)
+    }
+    log.Printf("status=%d request_id=%s correlation_id=%s", resp.Status, resp.RequestID, resp.CorrelationID)
+}
+```
+
+The local replacement uses your checkout even when no module release is available. Keep it in this example project. For a remote install, first confirm a published [subdirectory tag](https://go.dev/ref/mod#mapping-versions-to-commits) in the form `src/sdk/go/vX.Y.Z`. A release of the main npm package does not publish the Go module.
 
 ---
 
@@ -264,8 +358,8 @@ log.Printf("status=%d request_id=%s correlation_id=%s", resp.Status, resp.Reques
 
 - Versioning model:
   - Node SDK follows the main `agent-maturity-compass` package version.
-  - The Python bridge client follows `amc-bridge-client` package SemVer; the evidence/ACP SDK in `sdk/python/` owns the `amc-sdk` name.
-  - Go SDK follows `github.com/anthropic/amc-go-sdk` SemVer tags.
+  - The Python agent and Bridge clients share the `amc-sdk` package version.
+  - Go module `github.com/AgentMaturity/AgentMaturityCompass/src/sdk/go` uses its own semantic versions.
 - Deprecation policy:
   - Deprecated SDK methods/endpoints receive a `Deprecation: true` response header and warning text.
   - Sunset date is communicated with `Sunset` response header when applicable.
@@ -292,5 +386,6 @@ Bridge client methods also include `openaiBatches(...)` for OpenAI batch-process
 ## Safety Defaults
 
 - Self-scoring keys/content are blocked at SDK boundaries.
-- Telemetry is redacted before upload.
+- The Python client masks recognizable credentials and fields such as `password`, `api_key` and `access_token` in structured reports before upload. Report field names must be strings. The client refuses an identifier that looks like a credential because replacing it could join unrelated sessions. Usage counts such as `total_tokens` remain visible.
+- The Bridge also masks credential fields before storing structured reports. Use short, non-sensitive identifiers and send only the metadata you need. Free text, arbitrary field names and custom formats can contain secrets the filters miss. A report from an application remains self-reported.
 - Lease tokens are used only for Bridge auth and should not be logged in cleartext.

@@ -4,14 +4,39 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { actionIntentV1Schema, receiptDigest } from "../actions/receiptStates.js";
+import type { TrustContext } from "../trust/trustContext.js";
 import { verifyChainIn } from "../actions/actionJournal.js";
 import { readAgentRunSummary } from "../agent/runReport.js";
+import { openSealedMetadata, hasSealedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { openLedger } from "../ledger/ledger.js";
 import { hasTable } from "../ledger/ledgerSchema.js";
-import { deriveExecutionStatus, EVIDENCE_INCOMPLETE, INTEGRITY_FAILED, type ExecutionFacts, type ExecutionStatus } from "./executionContract.js";
+import { deriveExecutionStatus, receiptStateForDisplay, INTEGRITY_FAILED, type ExecutionFacts, type ExecutionStatus } from "./executionContract.js";
 
 /** The pipeline's authorization denials: the binding at admission and the pre-dispatch recheck (src/tools/toolPipeline.ts). */
 const AUTHORIZATION_DENIALS = ["authorization_denied:", "recheck_failed:"];
+
+interface SessionActionHead {
+  eventId: string;
+  executionId: string;
+  state: string;
+  callId: string;
+  agentId: string;
+  toolName: string | null;
+  actionClass: string | null;
+  argumentsDigest: string | null;
+  reconciled: boolean;
+}
+interface SessionJournal {
+  readonly states: readonly string[];
+  readonly recheckFailures: readonly string[];
+  readonly actions: readonly SessionActionHead[];
+}
+
+export function sessionReceipts(workspace: string, sessionId: string) {
+  const { states, recheckFailures } = sessionJournal(workspace, sessionId);
+  return { states, recheckFailures };
+}
 
 /**
  * The verified head state of every execution journaled for `sessionId`, sorted, and the typed authorization failures
@@ -21,33 +46,50 @@ const AUTHORIZATION_DENIALS = ["authorization_denied:", "recheck_failed:"];
  * link, signature) and a chain that fails is `integrity_failed`, never skipped. A workspace with no ledger or no journal
  * table has journaled nothing. Signatures are checked against the workspace's own keys: a local audit trail.
  */
-export function sessionReceipts(workspace: string, sessionId: string): { readonly states: readonly string[]; readonly recheckFailures: readonly string[] } {
-  const none = { states: [], recheckFailures: [] };
+export function sessionJournal(workspace: string, sessionId: string, trust?: TrustContext): SessionJournal {
+  const actions: SessionActionHead[] = [];
+  const none = { states: [], recheckFailures: [], actions };
+  const failed = { states: [INTEGRITY_FAILED], recheckFailures: [], actions: [] };
   if (!existsSync(join(workspace, ".amc", "evidence.sqlite"))) return none;
   let ledger: ReturnType<typeof openLedger>;
-  try { ledger = openLedger(workspace, { readonly: true }); } catch { return { states: [INTEGRITY_FAILED], recheckFailures: [] }; }
+  try { ledger = openLedger(workspace, { readonly: true }); } catch { return failed; }
   try {
     ledger.db.exec("BEGIN"); // One snapshot: the executions found are the ones verified.
     if (!hasTable(ledger.db, "action_executions")) return none;
     const ids = new Set((ledger.db.prepare("SELECT execution_id FROM action_executions WHERE session_id = ?")
       .all(sessionId) as Array<{ execution_id: string }>).map((row) => row.execution_id));
-    for (const row of ledger.db.prepare("SELECT meta_json FROM evidence_events WHERE event_type = 'audit' AND meta_json LIKE ?")
-      .all('%"ACTION_STATE"%') as Array<{ meta_json: string }>) {
-      const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+    for (const row of ledger.db.prepare("SELECT id, meta_json FROM evidence_events WHERE event_type = 'audit' AND meta_json LIKE ?")
+      .all('%"ACTION_STATE"%') as Array<{ id: string; meta_json: string }>) {
+      const opened = hasSealedMetadata(row.meta_json) ? openSealedMetadata(workspace, row.id, row.meta_json) : row.meta_json;
+      const meta = JSON.parse(opened) as Record<string, unknown>;
       if (meta.auditType === "ACTION_STATE" && meta.agentSessionId === sessionId && typeof meta.executionId === "string") ids.add(meta.executionId);
     }
     const states: string[] = [], recheckFailures: string[] = [];
     for (const id of ids) {
-      const chain = verifyChainIn(ledger, id);
+      const chain = verifyChainIn(ledger, id, trust ? { trust } : {});
       const head = chain.receipts.at(-1);
       if (!chain.ok || !head) { states.push(INTEGRITY_FAILED); continue; }
-      states.push(head.state === "completed" && !head.evidenceComplete ? EVIDENCE_INCOMPLETE : head.state);
+      const state = receiptStateForDisplay(head);
+      states.push(state);
+      if (trust) {
+        // verifyChainIn matched this index's session and call to the signed request in this same transaction.
+        const row = ledger.db.prepare(`SELECT e.call_id, e.intent_json, t.evidence_event_id FROM action_executions e
+          JOIN action_transitions t USING(execution_id) WHERE e.execution_id=? AND e.session_id=? AND t.seq=?`).get(id, sessionId, head.seq) as
+          { call_id: string | null; intent_json: string | null; evidence_event_id: string } | undefined;
+        if (!row?.call_id) return failed;
+        const intent = row.intent_json === null ? null : actionIntentV1Schema.parse(JSON.parse(row.intent_json));
+        if ((intent ? receiptDigest(intent) : null) !== head.intentDigest ||
+            (intent && (intent.sessionId !== sessionId || intent.callId !== row.call_id || intent.agentId !== head.agentId || intent.executionId !== id))) return failed;
+        actions.push({ eventId: row.evidence_event_id, executionId: id, state, callId: row.call_id, agentId: head.agentId,
+          toolName: intent?.toolName ?? null, actionClass: intent?.actionClass ?? null, argumentsDigest: intent?.argumentsDigest ?? null,
+          reconciled: chain.receipts.some(receipt => receipt.resolution !== null) });
+      }
       const prefix = head.state === "denied" ? AUTHORIZATION_DENIALS.find((p) => head.reasonCode.startsWith(p)) : undefined;
       if (prefix) recheckFailures.push(...head.reasonCode.slice(prefix.length).split(","));
     }
-    return { states: states.sort(), recheckFailures };
+    return { states: states.sort(), recheckFailures, actions };
   } catch {
-    return { states: [INTEGRITY_FAILED], recheckFailures: [] }; // An unreadable journal is an integrity failure, never "nothing journaled".
+    return failed; // An unreadable journal is an integrity failure, never "nothing journaled".
   } finally {
     if (ledger.db.inTransaction) ledger.db.exec("COMMIT");
     ledger.close();

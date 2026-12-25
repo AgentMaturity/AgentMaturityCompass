@@ -14,7 +14,7 @@ test("the console's pack view carries the same content notice as the CLI", () =>
 test("a pack reads as its facts, every question in full and the command that runs it", () => {
   // Studio's GET /industry-packs/:id returns the pack object as JSON.
   const html = industryPackDetailHtml(JSON.parse(JSON.stringify(pack)));
-  const text = html.replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">");
+  const text = html.replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
   for (const fact of [pack.name, pack.id, `station ${pack.stationId}`, `risk ${pack.riskTier}`, `${pack.questions.length} questions`,
     `experimental, self-reported questionnaire. ${QUESTIONNAIRE_NOTICE}`, `amc domain pack run --pack ${pack.id}`, ...pack.regulatoryBasis]) {
     expect(text).toContain(fact);

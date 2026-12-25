@@ -42,6 +42,9 @@ export function registerLeaseCliCommands(program: Command): void {
       maxCostUsdPerDay?: string;
       workorder?: string;
     }) => {
+      if (opts.scopes.split(",").some(scope => scope.trim() === "gateway:text")) {
+        throw new Error("For text access, open Studio → Workspace settings → Leases and review the server before granting access. Developers can use GET /leases/status and POST /leases/issue.");
+      }
       const ensured = ensureLeaseRevocationStore(process.cwd());
       if (!ensured.signatureValid) {
         throw new Error("Lease revocation signature invalid. Review .amc/studio/leases/revocations.signed.json (or a 1.x revocations.json not yet migrated), then run `amc lease resign-revocations --expect-digest <sha256 of the reviewed file>` as owner.");

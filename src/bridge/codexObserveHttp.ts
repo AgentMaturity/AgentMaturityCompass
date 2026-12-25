@@ -1,9 +1,10 @@
 /**
  * The Bridge's Codex observation route (P2-17): loopback only, authenticated by the Codex installation's hook lease
  * (`hook:observe`), rate-limited like the other hook routes, through the workspace's hook audit latch. AMC's Codex
- * forwarder (src/adapters/codex/codexObserveForwarder.ts) posts each hook payload here; codexObservations.ts records
+ * forwarder (src/adapters/codex/codexForward.ts) posts each hook payload here; codexObservations.ts records
  * PostToolUse, sessionObservations.ts every session hook. Nothing here can block a Codex call: it is observe-only.
  */
+import { CODEX_OBSERVE_ROUTE } from "./leasedHookPaths.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isLoopback, readCapped } from "../standards/acs/acsGuardianHttp.js";
 import { writeControlJson } from "../utils/controlHttpResponses.js";
@@ -13,13 +14,12 @@ import { guardHookAudit } from "./hookAuditLatch.js";
 import { MAX_CONTROL_HOOK_BODY_BYTES } from "./hookControl.js";
 import { consumeObservedHookRateLimit } from "./hookIngress.js";
 import { HookControlError } from "./hookProviders.js";
-import { recordSessionEvent } from "./sessionObservations.js";
+import { recordLeasedSessionEvent } from "./sessionObservations.js";
 
 /** Whether the payload names Codex's PostToolUse (its own strict route); anything else is a session hook. */
 const isPostToolUse = (rawInput: string): boolean => { try { return (JSON.parse(rawInput) as { hook_event_name?: unknown })?.hook_event_name === "PostToolUse"; } catch { return false; } };
 
-const CODEX_OBSERVE_ROUTE = "/hooks/codex/v1";
-export const CODEX_OBSERVE_PATH = `/bridge${CODEX_OBSERVE_ROUTE}`;
+export { CODEX_OBSERVE_PATH } from "./leasedHookPaths.js";
 
 const refuse = (res: ServerResponse, status: number, error: string): true => {
   writeControlJson(res, status, { ok: false, error });
@@ -45,7 +45,7 @@ export async function handleCodexObserveHttp(options: { workspace: string; req: 
     // Session hooks (SessionStart, Stop, Subagent*, *Compact, Interrupt, …) are recorded as self-reported under the same
     // audit latch and intake caps as tool observations (recordLeasedObservation), so they can be refused with 429 or 503.
     if (!isPostToolUse(rawInput)) {
-      const session = recordSessionEvent({ workspace, agentId: lease.agentId, provider: "codex", rawInput, leaseId: lease.leaseId });
+      const session = recordLeasedSessionEvent(workspace, "codex", rawInput, lease, auth.leaseCarrier);
       writeControlJson(res, 201, { ok: true, observed: true, claim: "self-reported", ...session });
       return true;
     }

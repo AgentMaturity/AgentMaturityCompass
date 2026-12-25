@@ -22,7 +22,7 @@ import { ensureLeaseRevocationStore } from "../src/leases/leaseCli.js";
 import type { LeaseScope } from "../src/leases/leaseSchema.js";
 import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
-import { ensureAgentToken } from "../src/studio/studioState.js";
+import { issueAgentToken } from "../src/studio/studioState.js";
 import type { ToolExecutionResponse, ToolIntentResponse } from "../src/toolhub/toolhubServer.js";
 import type { DiagnosticReport } from "../src/types.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
@@ -80,7 +80,7 @@ async function fixture() {
   expect(ensureLeaseRevocationStore(workspace).signatureValid).toBe(true);
   const owner = initUsersConfig({ workspace, username: "fixture-owner", password: "fixture-owner-password" }).owner;
   const human = createSession({ workspace, user: owner });
-  const tokens = { [A]: ensureAgentToken(workspace, A).token, [B]: ensureAgentToken(workspace, B).token };
+  const tokens = { [A]: issueAgentToken(workspace, A).token, [B]: issueAgentToken(workspace, B).token };
   mkdirSync(join(workspace, "workspace", "output"), { recursive: true });
   writeFileSync(join(workspace, "workspace", "reference.txt"), "credential fixture input", "utf8");
   const server = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: ADMIN });
@@ -113,7 +113,8 @@ function request(f: Fixture, path: string, method: "GET" | "POST", headers: Reco
       response.on("error", reject);
       response.on("end", () => resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }));
     });
-    req.setTimeout(10_000, () => req.destroy(new Error("credential-binding request timed out")));
+    // Allow the same 30 seconds as Vitest for a cold Studio request during a full run.
+    req.setTimeout(30_000, () => req.destroy(new Error("credential-binding request timed out")));
     req.on("error", reject); req.end(payload);
   });
 }

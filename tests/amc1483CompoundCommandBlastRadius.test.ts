@@ -469,7 +469,7 @@ describe("AMC-1483 compound-command blast radius", () => {
   });
 
   test("publishes the bounded existing-surface contract without a second route", () => {
-    const readme = readFileSync("README.md", "utf8");
+    const commands = readFileSync("docs/COMMANDS_BY_JOB.md", "utf8");
     const adapters = readFileSync("docs/ADAPTERS.md", "utf8");
     const compatibility = readFileSync("docs/ADAPTER_COMPATIBILITY.md", "utf8");
     const websiteAdapters = readFileSync("website/docs/adapters.html", "utf8");
@@ -483,7 +483,7 @@ describe("AMC-1483 compound-command blast radius", () => {
       "utf8",
     );
 
-    for (const surface of [readme, adapters, compatibility, websiteAdapters, openapi]) {
+    for (const surface of [commands, adapters, compatibility, websiteAdapters, openapi]) {
       expect(surface).toContain("compound-command blast-radius review");
       expect(surface).toContain("most restrictive");
       expect(surface).toContain("raw command");

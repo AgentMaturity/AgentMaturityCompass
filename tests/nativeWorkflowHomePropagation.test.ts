@@ -1,3 +1,4 @@
+import * as choices from "../src/setup/terminalChoices.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -43,6 +44,7 @@ vi.mock("node:child_process", async importOriginal => {
   const { EventEmitter } = await import("node:events");
   const { PassThrough } = await import("node:stream");
   return { ...actual, spawn: (executable: string, argv: string[], options: { cwd: string; shell: boolean; env: NodeJS.ProcessEnv; stdio?: unknown[] }) => {
+    if (options.env?.AMC_CHAT_NEXT_RUN === "1") throw new Error("This chat starts no program before its question.");
     // As a real child: a piped stdin exists and is read to EOF before the turn runs; otherwise there is none.
     const stdin = Array.isArray(options.stdio) && options.stdio[0] === "pipe" ? new PassThrough() : null;
     const child = Object.assign(new EventEmitter(), {
@@ -140,7 +142,8 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("keeps a home-only skill resolvable on the first child, follow-up and printed resume", async () => {
+  it.each([true, false])("keeps a home-only skill available on both turns and resume with detailed startup %s", async pro => {
+    vi.spyOn(choices, "seesAll").mockReturnValue(pro);
     const amcHome = process.env.AMC_HOME!, checkpoints = join(root, "checkpoint-store");
     vi.stubEnv("AMC_HOME", relative(process.cwd(), amcHome));
     vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", relative(process.cwd(), checkpoints));
@@ -168,14 +171,14 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
       expect(command.stdin).toMatch(/^\/home-only /);
     }
     expect(option(seam.commands[1]!.argv, "--session")).toBe("simulated-child-session");
-    const resume = logs.find(line => line.startsWith("Resume in this workspace:"));
+    const resume = logs.find(line => line.startsWith(pro ? "Continue in this folder:" : "Go on in this folder:"));
     expect(resume).toContain("--trust-workspace");
     expect(resume).toContain(renderNativeGuideCommand({ cwd: workspace, argv: ["--credentials-home", home] }));
     expect(resume).toContain(renderNativeGuideCommand({ cwd: workspace, argv: ["--credentials-file", file] }));
     expect(resume).toContain("--session simulated-child-session");
     expect([...logs, ...errors].join("\n")).not.toContain(secret);
     expect(seam.killed).toEqual([]);
-    expect(logs.join("\n")).toContain("this summary contains no usage projection");
+    expect(logs.join("\n")).toContain(pro ? "Usage: no model requests yet" : "Used in this chat: no model requests yet.");
   });
 
   it("preserves the same home on an explicitly resumed session while workspace skills still win", async () => {
@@ -203,18 +206,19 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
     expect(option(seam.commands[0]!.argv, "--credentials-home")).toBeUndefined();
     expect(option(seam.commands[0]!.argv, "--credentials-file")).toBe(file);
     expect(loaded[0]?.sourcePath).toBe(workspacePath);
-    expect(logs.find(line => line.startsWith("Resume in this workspace:"))).not.toContain("--credentials-home");
+    expect(logs.find(line => line.startsWith("Go on in this folder:"))).not.toContain("--credentials-home");
   });
 
-  it("shows only the configured credential reference and source before a real-provider route is used", async () => {
-    seam.answers = ["/exit"];
+  it.each([true, false])("shows only the configured credential reference and source before use with detailed startup %s", async pro => {
+    vi.spyOn(choices, "seesAll").mockReturnValue(pro);
+    seam.answers = pro ? ["/exit"] : ["/status all", "/exit"];
     await runNativeInteractiveSession(options({ provider: "openai", model: "fixture-model", credential: "OPENAI_API_KEY" }), {
       log: line => logs.push(line), error: line => errors.push(line), fail
     });
     expect(fail).not.toHaveBeenCalled();
     expect(seam.commands).toEqual([]);
-    expect(logs.join("\n")).toContain("Credential reference: OPENAI_API_KEY; local source file");
-    expect(logs.join("\n")).toContain("not remote authentication proof");
+    expect(logs.join("\n")).toContain("Key name: OPENAI_API_KEY. Source: file.");
+    expect(logs.join("\n")).toContain("AMC has not checked access yet.");
     expect([...logs, ...errors].join("\n")).not.toContain(secret);
   });
 
@@ -229,7 +233,7 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
     expect(errors.join("\n")).toContain("SESSION_MISMATCH");
     expect(logs.join("\n")).not.toContain("Unadmitted reply");
     expect(logs.join("\n")).not.toContain("wrong-session");
-    expect(logs.find(line => line.startsWith("Resume in this workspace:"))).toContain("--session known-session");
+    expect(logs.find(line => line.startsWith("Go on in this folder:"))).toContain("--session known-session");
   });
   it("does not adopt the parent as a new fork or submit another task after the bad result", async () => {
     seam.answers = ["/fork", "forked task", "must not be submitted", "/exit"];
@@ -242,7 +246,7 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
     expect(option(seam.commands[0]!.argv, "--fork-from")).toBe("parent-session");
     expect(errors.join("\n")).toContain("FORK_IDENTITY_INVALID");
     expect(logs.join("\n")).not.toContain("Not a fork reply");
-    expect(logs.find(line => line.startsWith("Resume in this workspace:"))).toContain("--session parent-session");
+    expect(logs.find(line => line.startsWith("Go on in this folder:"))).toContain("--session parent-session");
   });
   it("adopts a distinct fork child and uses that exact reference on the next operator task", async () => {
     seam.answers = ["/fork", "forked task", "follow-up", "/exit"];
@@ -254,7 +258,7 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
     expect(seam.commands).toHaveLength(2);
     expect(option(seam.commands[0]!.argv, "--fork-from")).toBe("parent-session");
     expect(option(seam.commands[1]!.argv, "--session")).toBe("new-child-session");
-    expect(logs.find(line => line.startsWith("Resume in this workspace:"))).toContain("--session new-child-session");
+    expect(logs.find(line => line.startsWith("Go on in this folder:"))).toContain("--session new-child-session");
   });
   it("stops when a closed child reports running instead of printing an adopted reply", async () => {
     seam.answers = ["task", "must not be submitted", "/exit"];
@@ -264,7 +268,7 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
     expect(seam.commands).toHaveLength(1);
     expect(errors.join("\n")).toContain("RESULT_STATE_INVALID");
     expect(logs.join("\n")).not.toContain("Unadmitted reply");
-    expect(logs.some(line => line.startsWith("Resume in this workspace:"))).toBe(false);
+    expect(logs.some(line => line.startsWith("Go on in this folder:"))).toBe(false);
   });
   it("keeps a valid matching failed outcome visible without claiming completion", async () => {
     seam.answers = ["task", "/exit"];
@@ -276,8 +280,8 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
     expect(fail).toHaveBeenCalledOnce();
     // 83635b333: the per-turn session line became the footer under the reply and the exit summary.
     expect(logs.join("\n")).toMatch(/no reply recorded · turn \S+ error/);
-    expect(logs.join("\n")).toContain("last turn error");
-    expect(errors.join("\n")).toContain("No successful task completion is claimed");
-    expect(logs.find(line => line.startsWith("Resume in this workspace:"))).toContain("--session known-session");
+    expect(logs.join("\n")).toContain("The last answer did not come to its end.");
+    expect(errors.join("\n")).toContain("AMC could not finish. Type /inspect or /verify to check what AMC recorded.");
+    expect(logs.find(line => line.startsWith("Go on in this folder:"))).toContain("--session known-session");
   });
 });

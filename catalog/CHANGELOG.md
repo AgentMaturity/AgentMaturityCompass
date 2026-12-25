@@ -73,3 +73,27 @@ Register the planned producer of control-bound observation windows. No producer 
 ```amc-catalog-change
 {"catalog":{"digest":"sha256:8715d8865fbeec20f8445e390883d67e2a0a314cd5447cbd9a43d3d4deea1155","id":"amc.catalog","version":"0.1.7"},"controls":[],"entryVersion":1}
 ```
+
+## US source review on 15 December 2026
+
+Catalog 0.1.8 records [official source receipts](../qualification/2026-12-15-register/sources.md) for 20 clauses. The US wealth pack and its eight updated controls move to 0.1.1. The changes clarify references and scope. Control behavior is unchanged. All controls remain experimental, with no new review records.
+
+```amc-catalog-change
+{"catalog":{"digest":"sha256:59fabdec8396454b83a7a15af2dd2673856a45d0daedeb6d27ee1912762314b3","id":"amc.catalog","version":"0.1.8"},"controls":[{"change":"changed","id":"L1-WLT-US-01","reason":"Distinguish delegated agent permissions from consumer authority under Regulation E.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L1-WLT-US-04","reason":"Cite the SAR confidentiality provision and its disclosure exceptions.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L1-WLT-US-05","reason":"Distinguish the pack’s review workflow from the conditional SAR filing extension.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L1-WLT-US-06","reason":"Bind the authorized user monitoring paragraph to the 2026 CFR text.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L1-WLT-US-07","reason":"Record inventory and authentication provisions, implementation dates and exceptions.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L1-WLT-US-08","reason":"Cite the NYDFS AI letter separately as supervisory guidance.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L1-WLT-US-09","reason":"Separate service provider duties from SR 23-4 and the proposed replacement with its extended comment period.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L1-WLT-US-11","reason":"Record the applicable triggers for New York and federal notices.","reviewRecordIds":[],"version":"0.1.1"}],"entryVersion":1}
+```
+
+## EU source review and pack compatibility on 15 December 2026
+
+Catalog 0.1.9 updates the [credit assessment references](../qualification/2026-12-15-register/eu.md) in two controls. The catalog and all eight pack manifests now target the two AMC versions under test, 1.2.0 and 2.0.0. The US wealth pack moves to 0.1.2 and the other seven packs move to 0.1.1. Control behavior is unchanged. A new compilation and review are required. All controls remain experimental.
+
+```amc-catalog-change
+{"catalog":{"digest":"sha256:4933f2cde0d3cfb4d759f6ed5d16b36f77dc0f60f66a1a1149127c06ac6ce720","id":"amc.catalog","version":"0.1.9"},"controls":[{"change":"changed","id":"L0-EXP-02","reason":"Record that national implementation measures for human intervention now apply and pin the official Article 18(8) text behind the explanation notice.","reviewRecordIds":[],"version":"0.1.1"},{"change":"changed","id":"L0-EXP-03","reason":"Update the credit assessment review route for the elapsed application date and pin the official Article 18(8) text.","reviewRecordIds":[],"version":"0.1.1"}],"entryVersion":1}
+```
+
+## Guided station choices on 15 December 2026
+
+Catalog 0.1.10 adds nine named Health and Wealth domains to Adapt, along with the US finance example's activity, risk and data terms and five protected data labels. The 18 named domains cover seven stations. A selection records a declaration. It cannot enable a processor, authorize a payment or establish a legal classification. The controls and their predicates are unchanged.
+
+```amc-catalog-change
+{"catalog":{"digest":"sha256:70359058d89e75c2775c70e7d6d6f6f59bb97997492671f003d362eb1954c0ae","id":"amc.catalog","version":"0.1.10"},"controls":[],"entryVersion":1}
+```

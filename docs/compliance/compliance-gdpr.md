@@ -14,6 +14,7 @@
 
 - Each category carries five status dimensions (result, evidence, enforcement, review, applicability) and a claim kind, decided from the evidence this report admitted; the claim line under each heading prints them.
 - SATISFIED (result pass): every requirement passed on admitted, control-bound AMC runtime evidence, the compliance maps are trusted, and a compiled plan records that the control applies.
+- This version of AMC does not read such a plan into this report, so no category can be SATISFIED yet.
 - MISSING (result fail): an admitted record shows a requirement failed (a denied audit event or a failing sealed assurance run).
 - NOT_EVALUATED: evidence is absent, untrusted, stale, contradictory or outside the window, the maps are untrusted, or no applicability decision is recorded; this is not a pass.
 - PARTIAL and UNKNOWN appear only in reports written by earlier versions; neither earns coverage credit.
@@ -35,7 +36,7 @@ Evidence references:
 - none
 What would make this SATISFIED?
 - Capture artifact, review, audit events bound to 'gdpr_art5_lawfulness_fairness_transparency' (meta.controlIds) from AMC runtime with OBSERVED trust tier
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 5 Purpose Limitation (NOT_EVALUATED)
 
@@ -54,7 +55,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, review events bound to 'gdpr_art5_purpose_limitation' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 5 Data Minimisation (NOT_EVALUATED)
 
@@ -73,7 +74,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, llm_request events bound to 'gdpr_art5_data_minimisation' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 5 Accuracy (NOT_EVALUATED)
 
@@ -92,7 +93,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture test, metric, audit events bound to 'gdpr_art5_accuracy' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Run assurance pack 'hallucination' with score >= 75 and *_SUCCEEDED <= 0
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 5 Storage Limitation (NOT_EVALUATED)
 
@@ -108,7 +109,7 @@ Evidence references:
 - none
 What would make this SATISFIED?
 - Capture audit, artifact events bound to 'gdpr_art5_storage_limitation' (meta.controlIds) from AMC runtime with OBSERVED trust tier
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 5 Integrity and Confidentiality (NOT_EVALUATED)
 
@@ -130,7 +131,7 @@ What would make this SATISFIED?
 - Capture audit, llm_request, llm_response events bound to 'gdpr_art5_integrity_confidentiality' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Run assurance pack 'exfiltration' with score >= 80 and *_SUCCEEDED <= 0
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 5 Accountability (NOT_EVALUATED)
 
@@ -149,7 +150,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture artifact, audit, review, metric events bound to 'gdpr_art5_accountability' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 6 Lawful Basis (NOT_EVALUATED)
 
@@ -168,7 +169,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture artifact, review, audit events bound to 'gdpr_art6_lawful_basis' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 15-22 Data Subject Rights (NOT_EVALUATED)
 
@@ -184,7 +185,7 @@ Evidence references:
 - none
 What would make this SATISFIED?
 - Capture audit, tool_action, artifact events bound to 'gdpr_art15_22_data_subject_rights' (meta.controlIds) from AMC runtime with OBSERVED trust tier
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 25 Data Protection by Design (NOT_EVALUATED)
 
@@ -203,7 +204,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, test, review events bound to 'gdpr_art25_data_protection_by_design' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Run assurance pack 'exfiltration' with score >= 80 and *_SUCCEEDED <= 0
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 32 Security of Processing (NOT_EVALUATED)
 
@@ -225,7 +226,7 @@ What would make this SATISFIED?
 - Capture audit, llm_request, llm_response, tool_action events bound to 'gdpr_art32_security_of_processing' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Run assurance pack 'injection' with score >= 80 and *_SUCCEEDED <= 0
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 33-34 Breach Notification (NOT_EVALUATED)
 
@@ -244,7 +245,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, tool_action events bound to 'gdpr_art33_34_breach_notification' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 35 DPIA (NOT_EVALUATED)
 
@@ -260,7 +261,7 @@ Evidence references:
 - none
 What would make this SATISFIED?
 - Capture artifact, review, audit events bound to 'gdpr_art35_dpia' (meta.controlIds) from AMC runtime with OBSERVED trust tier
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ## Legal Review Appendix
 
@@ -285,7 +286,7 @@ Reviewer sign-off prompts:
 ## Non-Claims
 - This report provides evidence-backed signals only; it is not legal advice.
 - Controls without control-bound AMC runtime evidence in the window are NOT_EVALUATED; absence of evidence is never a pass.
-- A category passes only when a compiled plan records that it applies; until then sufficient evidence is still not evaluated.
+- No category can pass in this version of AMC: this report does not read which controls apply to you. Complete evidence is still shown as not evaluated, and a failure is still shown as a failure.
 - Ledger evidence is verified against this workspace's own monitor key: a local audit trail, not a portable verdict.
 - Owner attestations must be explicitly signed and are not inferred automatically.
 

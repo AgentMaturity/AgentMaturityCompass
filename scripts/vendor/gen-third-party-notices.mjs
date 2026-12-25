@@ -81,6 +81,15 @@ const adapted = JSON.parse(readFileSync(join(vendorDir, "ADAPTED_MODULES.json"),
   return { ...entry, commit: provenance.revision, licenseText: readFileSync(join(root, entry.licenseFile), "utf8").trim() };
 });
 
+const font = "jbmono-latin.woff2";
+if (!readFileSync(join(root, "website/look/fonts", font)).equals(readFileSync(join(root, "src/console/assets/look/fonts", font)))) {
+  throw new Error("Check the JetBrains Mono licence. The website and console fonts differ.");
+}
+const fontLicense = readFileSync(join(root, "website/look/fonts/OFL.txt"), "utf8").trim();
+if (!fontLicense.includes("JetBrains Mono") || !fontLicense.includes("SIL OPEN FONT LICENSE Version 1.1")) {
+  throw new Error("Missing JetBrains Mono licence.");
+}
+
 const body = `# Third-Party Notices
 
 AMC vendors the packages below under \`vendor/\`, rescoped to the \`@amc/\`
@@ -112,6 +121,14 @@ ${entry.licenseText}
 `
   )
   .join("\n")}
+## JetBrains Mono
+
+The AMC console and website include JetBrains Mono under the SIL Open Font License 1.1.
+
+\`\`\`
+${fontLicense}
+\`\`\`
+
 ## Pending obligations
 
 \`native/landlock-run\` is **BSD-3-Clause**, not MIT, and arrives with the

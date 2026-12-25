@@ -1,11 +1,14 @@
-import { dirname, join } from "node:path";
-import { readdirSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { readContainedStream, recordDirectory } from "../utils/containedFs.js";
+import { readdirSync, readFileSync } from "node:fs";
 import YAML from "yaml";
-import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { pathExists, readUtf8 } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { captureOrgPairsAuthority, captureOrgPairs, assertOrgPairsCurrent, orgPairBytes, publishOrgPairs, publishOrgPairsAsync, prepareOrgPairsAsync, type OrgPairsOptions, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
-import { canonicalize } from "../utils/json.js";
+import { captureValuePairs } from "./valueHistory.js";
+export { appendValueEvents, appendValueEventsAsync, readValueEvents, valueEventsDir } from "./valueHistory.js";
+import { isRecordName } from "../utils/pathSafety.js";
 import {
   defaultValuePolicy,
   defaultValueSchedulerState,
@@ -15,7 +18,6 @@ import {
   type ValueSchedulerState
 } from "./valuePolicySchema.js";
 import { valueContractSchema, type ValueContract } from "./valueContracts.js";
-import { valueEventSchema, type ValueEvent } from "./valueEventSchema.js";
 import { valueReportSchema, valueSnapshotSchema, type ValueReport, type ValueSnapshot } from "./valueSchema.js";
 
 function valueRoot(workspace: string): string {
@@ -38,23 +40,56 @@ export function valueWorkspaceContractPath(workspace: string): string {
   return join(valueContractsDir(workspace), "workspace.yaml");
 }
 
+type ValueScope = ValueContract["valueContract"]["scope"];
+type ContractRequest = { workspace: string; scope?: ValueScope; agentId?: string | null };
+const workspaceScope = { type: "WORKSPACE", id: "workspace" } as const;
+
+function requestedContract(params: ContractRequest): ValueScope {
+  if (params.scope && params.agentId != null) throw new Error("Ambiguous value contract scope");
+  return params.scope ?? (params.agentId == null ? workspaceScope : { type: "AGENT", id: params.agentId });
+}
+
+export function valueContractPath(workspace: string, scope: ValueScope): string {
+  if (scope.type === "WORKSPACE" && scope.id === "workspace") return valueWorkspaceContractPath(workspace);
+  if (scope.type !== "AGENT" && scope.type !== "NODE") throw new Error("Invalid value contract scope");
+  if (!isRecordName(scope.id) || !isRecordName(`${scope.id}.yaml`)) throw new Error("path escapes the value contracts folder");
+  return join(valueContractsDir(workspace), scope.type === "NODE" ? "nodes" : "agents", `${scope.id}.yaml`);
+}
+
 export function valueAgentContractPath(workspace: string, agentId: string): string {
-  return join(valueContractsDir(workspace), "agents", `${agentId}.yaml`);
+  return valueContractPath(workspace, { type: "AGENT", id: agentId });
 }
 
-export function valueEventsDir(workspace: string): string {
-  return join(valueRoot(workspace), "events");
+function checkedContract(input: unknown, scope: ValueScope) {
+  const contract = valueContractSchema.parse(input);
+  const target = contract.valueContract.scope;
+  if (target.type !== scope.type || target.id !== scope.id)
+    throw new Error("VALUE_CONTRACT_UNTRUSTED:contract does not match the requested scope");
+  return contract;
 }
 
-function valueEventsMonthPath(workspace: string, month: string): string {
-  return join(valueEventsDir(workspace), `${month}`, "events.ndjson");
+/** Nodes may inherit only if both their files are absent. Guard that absence through publication. */
+export function captureValueContract(params: ContractRequest, extra: string[] = []) {
+  const { workspace } = params;
+  const scope = requestedContract(params), direct = valueContractPath(workspace, scope);
+  const inherited = valueWorkspaceContractPath(workspace);
+  const captured = captureValuePairs(workspace, [...extra, direct, ...(scope.type === "NODE" ? [inherited] : [])]);
+  const fallback = scope.type === "NODE" && orgPairBytes(captured, direct) === null && orgPairBytes(captured, direct + ".sig") === null;
+  const path = fallback ? inherited : direct, sigPath = path + ".sig";
+  const bytes = orgPairBytes(captured, path), sidecar = orgPairBytes(captured, sigPath);
+  if (bytes === null) throw new Error("value contract missing");
+  const verdict = sidecar === null ? { valid: false, reason: "signature missing" }
+    : verifyAuditorSignatureBytes(workspace, "BUNDLE", bytes, sidecar);
+  const contract = checkedContract(YAML.parse(bytes.toString("utf8")), fallback ? workspaceScope : scope);
+  return { captured, contract, digest: sha256Hex(bytes),
+    signature: { ...verdict, absent: false, signatureExists: sidecar !== null, path, sigPath } };
 }
 
-function valueSnapshotsDir(workspace: string): string {
+export function valueSnapshotsDir(workspace: string): string {
   return join(valueRoot(workspace), "snapshots");
 }
 
-function valueReportsDir(workspace: string): string {
+export function valueReportsDir(workspace: string): string {
   return join(valueRoot(workspace), "reports");
 }
 
@@ -62,31 +97,26 @@ export function valueSchedulerPath(workspace: string): string {
   return join(valueRoot(workspace), "scheduler.json");
 }
 
-function scopeSegment(scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }): string {
+/**
+ * The scope's folder under `base`. A node or agent id must name one folder directly inside the folder of its own type,
+ * unchanged by resolution, so it can neither leave the store, name another type's folder, alias another scope's folder
+ * nor nest inside it.
+ */
+function scopeFolder(base: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }): string {
   if (scope.type === "WORKSPACE") {
-    return "workspace";
+    return join(base, "workspace");
   }
-  if (scope.type === "AGENT") {
-    return join("agents", scope.id);
-  }
-  return join("nodes", scope.id);
+  const typeDir = join(base, scope.type === "AGENT" ? "agents" : "nodes");
+  if (!isRecordName(scope.id)) throw new Error("path escapes the value scope folder");
+  return join(typeDir, scope.id);
 }
 
 export function valueSnapshotLatestPath(workspace: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }): string {
-  return join(valueSnapshotsDir(workspace), scopeSegment(scope), "latest.json");
+  return join(scopeFolder(valueSnapshotsDir(workspace), scope), "latest.json");
 }
 
 function valueReportPath(workspace: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }, ts: number): string {
-  return join(valueReportsDir(workspace), scopeSegment(scope), `${ts}.json`);
-}
-
-function ensureValueDirs(workspace: string): void {
-  ensureDir(valueRoot(workspace));
-  ensureDir(valueContractsDir(workspace));
-  ensureDir(join(valueContractsDir(workspace), "agents"));
-  ensureDir(valueEventsDir(workspace));
-  ensureDir(valueSnapshotsDir(workspace));
-  ensureDir(valueReportsDir(workspace));
+  return join(scopeFolder(valueReportsDir(workspace), scope), `${ts}.json`);
 }
 
 export function initValuePolicy(workspace: string): {
@@ -118,140 +148,25 @@ export function verifyValuePolicySignature(workspace: string) {
   return verifyValuePair(workspace, valuePolicyPath(workspace));
 }
 
-export function saveValueContract(params: { workspace: string; contract: ValueContract; agentId?: string | null }): { path: string; sigPath: string } {
-  const path = params.agentId ? valueAgentContractPath(params.workspace, params.agentId) : valueWorkspaceContractPath(params.workspace);
-  return publishOrgPairs(params.workspace, [{ path, bytes: Buffer.from(YAML.stringify(valueContractSchema.parse(params.contract))) }])[0]!;
+function contractWrite(params: ContractRequest & { contract: ValueContract }) {
+  const scope = requestedContract(params);
+  const path = valueContractPath(params.workspace, scope);
+  return { path, bytes: Buffer.from(YAML.stringify(checkedContract(params.contract, scope))) };
 }
 
-export function loadValueContract(params: {
-  workspace: string;
-  agentId?: string | null;
-}): ValueContract {
-  const path = params.agentId ? valueAgentContractPath(params.workspace, params.agentId) : valueWorkspaceContractPath(params.workspace);
-  if (!pathExists(path)) {
-    throw new Error(`value contract missing: ${path}`);
-  }
-  return valueContractSchema.parse(YAML.parse(readUtf8(path)) as unknown);
+export function saveValueContract(params: ContractRequest & { contract: ValueContract }): { path: string; sigPath: string } {
+  return publishOrgPairs(params.workspace, [contractWrite(params)])[0]!;
 }
 
-export function verifyValueContractSignature(params: {
-  workspace: string;
-  agentId?: string | null;
-}) {
-  const path = params.agentId ? valueAgentContractPath(params.workspace, params.agentId) : valueWorkspaceContractPath(params.workspace);
-  return verifyValuePair(params.workspace, path);
+export function loadValueContract(params: ContractRequest): ValueContract {
+  const { contract, signature } = captureValueContract(params);
+  if (!signature.valid) throw new Error("VALUE_CONTRACT_UNTRUSTED:invalid contract signature");
+  return contract;
 }
 
-export function appendValueEvents(workspace: string, events: ValueEvent[]): {
-  path: string;
-  sha256: string;
-  count: number;
-} {
-  ensureValueDirs(workspace);
-  if (events.length === 0) {
-    const month = new Date().toISOString().slice(0, 7);
-    const path = valueEventsMonthPath(workspace, month);
-    ensureDir(dirname(path));
-    if (!pathExists(path)) {
-      writeFileAtomic(path, "", 0o644);
-      writeFileAtomic(`${path}.sha256`, sha256Hex(""), 0o644);
-    }
-    return {
-      path,
-      sha256: readUtf8(`${path}.sha256`).trim(),
-      count: 0
-    };
-  }
-
-  const byMonth = new Map<string, ValueEvent[]>();
-  for (const event of events) {
-    const parsed = valueEventSchema.parse(event);
-    const month = new Date(parsed.ts).toISOString().slice(0, 7);
-    const rows = byMonth.get(month) ?? [];
-    rows.push(parsed);
-    byMonth.set(month, rows);
-  }
-
-  let lastPath = "";
-  let lastSha = "";
-  let count = 0;
-
-  for (const [month, rows] of [...byMonth.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const path = valueEventsMonthPath(workspace, month);
-    ensureDir(dirname(path));
-    const existing = pathExists(path) ? readUtf8(path) : "";
-    const lines = rows.map((row) => canonicalize(row));
-    const next = existing + (existing.length > 0 && !existing.endsWith("\n") ? "\n" : "") + lines.join("\n") + "\n";
-    writeFileAtomic(path, next, 0o644);
-    const sha = sha256Hex(next);
-    writeFileAtomic(`${path}.sha256`, sha, 0o644);
-    lastPath = path;
-    lastSha = sha;
-    count += rows.length;
-  }
-
-  return {
-    path: lastPath,
-    sha256: lastSha,
-    count
-  };
-}
-
-function parseEventLine(line: string): ValueEvent | null {
-  const trimmed = line.trim();
-  if (!trimmed) {
-    return null;
-  }
-  try {
-    return valueEventSchema.parse(JSON.parse(trimmed) as unknown);
-  } catch {
-    return null;
-  }
-}
-
-export function readValueEvents(params: {
-  workspace: string;
-  scope: { type: "WORKSPACE" | "NODE" | "AGENT"; idHash?: string };
-  idHash?: string;
-  startTs?: number;
-  endTs?: number;
-}): ValueEvent[] {
-  const dir = valueEventsDir(params.workspace);
-  if (!pathExists(dir)) {
-    return [];
-  }
-  const files = readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => valueEventsMonthPath(params.workspace, entry.name))
-    .filter((path) => pathExists(path))
-    .sort((a, b) => a.localeCompare(b));
-
-  const out: ValueEvent[] = [];
-  for (const path of files) {
-    const rows = readUtf8(path)
-      .split(/\r?\n/)
-      .map((line) => parseEventLine(line))
-      .filter((row): row is ValueEvent => row !== null);
-    out.push(...rows);
-  }
-
-  return out
-    .filter((event) => {
-      if (params.scope.idHash && event.scope.idHash !== params.scope.idHash) {
-        return false;
-      }
-      if (params.idHash && event.scope.idHash !== params.idHash) {
-        return false;
-      }
-      if (params.startTs && event.ts < params.startTs) {
-        return false;
-      }
-      if (params.endTs && event.ts > params.endTs) {
-        return false;
-      }
-      return true;
-    })
-    .sort((a, b) => a.ts - b.ts);
+export function verifyValueContractSignature(params: ContractRequest) {
+  const scope = requestedContract(params), path = valueContractPath(params.workspace, scope);
+  return verifyValuePair(params.workspace, path, body => { checkedContract(YAML.parse(body.toString("utf8")), scope); });
 }
 
 export function saveValueSnapshot(workspace: string, snapshot: ValueSnapshot): { path: string; sigPath: string; sha256: string } {
@@ -259,43 +174,72 @@ export function saveValueSnapshot(workspace: string, snapshot: ValueSnapshot): {
   return { ...publishOrgPairs(workspace, [{ path, bytes: Buffer.from(payload) }])[0]!, sha256: sha256Hex(payload) };
 }
 
+function sameSnapshotScope(snapshot: ValueSnapshot, requested: { type: string; id: string }): boolean {
+  return snapshot.scope.type === requested.type && snapshot.scope.id === requested.id;
+}
+
 export function loadValueSnapshot(workspace: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }): ValueSnapshot | null {
   const path = valueSnapshotLatestPath(workspace, scope);
-  if (!pathExists(path)) {
-    return null;
-  }
-  return valueSnapshotSchema.parse(JSON.parse(readUtf8(path)) as unknown);
+  let bytes: Buffer | null;
+  try {
+    const dir = recordDirectory(workspace, dirname(path));
+    bytes = dir ? readContainedStream(dir, basename(path), fd => readFileSync(fd)) : null;
+  } catch { return null; }
+  if (!bytes) return null;
+  const snapshot = valueSnapshotSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);
+  return sameSnapshotScope(snapshot, scope) ? snapshot : null;
 }
 
 /**
  * The latest value snapshot from one capture: the signature verified over those bytes, the same bytes parsed, and the
  * body's scope equal to the one asked for (a signed snapshot copied from another scope is refused). Null on any failure.
  */
-export function loadVerifiedValueSnapshot(workspace: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }): ValueSnapshot | null {
+export function captureValueSnapshot(workspace: string, scope: ValueSnapshot["scope"]) {
   const path = valueSnapshotLatestPath(workspace, scope);
+  const captured = captureValuePairs(workspace, [path]);
+  const body = orgPairBytes(captured, path), signature = orgPairBytes(captured, `${path}.sig`);
+  if (body === null && signature === null) return { captured, snapshot: null };
+  if (body === null || signature === null || !verifyAuditorSignatureBytes(workspace, "BUNDLE", body, signature).valid)
+    throw new Error("Invalid value snapshot signature");
+  const snapshot = valueSnapshotSchema.parse(JSON.parse(body.toString("utf8")) as unknown);
+  if (!sameSnapshotScope(snapshot, scope)) throw new Error("Value snapshot belongs to a different scope");
+  return { captured, snapshot };
+}
+
+export function loadVerifiedValueSnapshot(workspace: string, scope: ValueSnapshot["scope"]): ValueSnapshot | null {
+  try { return captureValueSnapshot(workspace, scope).snapshot; }
+  catch { return null; }
+}
+
+export function verifyValueSnapshotSignature(workspace: string, scope: ValueSnapshot["scope"]) {
+  const path = valueSnapshotLatestPath(workspace, scope);
+  const paths = { path, sigPath: `${path}.sig` };
   try {
-    const captured = captureOrgPairs([path]), body = orgPairBytes(captured, path), sidecar = orgPairBytes(captured, `${path}.sig`);
-    if (body === null || sidecar === null || !verifyAuditorSignatureBytes(workspace, "BUNDLE", body, sidecar).valid) return null;
-    const snapshot = valueSnapshotSchema.parse(JSON.parse(body.toString("utf8")) as unknown);
-    return snapshot.scope.type === scope.type && snapshot.scope.id === scope.id ? snapshot : null;
+    const { snapshot } = captureValueSnapshot(workspace, scope);
+    if (!snapshot) return { ...paths, valid: false, absent: true, signatureExists: false, reason: "snapshot missing" };
+    return { ...paths, valid: true, absent: false, signatureExists: true, reason: null };
   } catch {
-    return null;
+    return { ...paths, valid: false, absent: false, signatureExists: false, reason: "invalid value snapshot or scope" };
   }
 }
 
-export function verifyValueSnapshotSignature(workspace: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }) {
-  return verifyValuePair(workspace, valueSnapshotLatestPath(workspace, scope));
-}
-
-export function listValueReports(workspace: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }): ValueReport[] {
-  const dir = dirname(valueReportPath(workspace, scope, Date.now()));
-  if (!pathExists(dir)) {
-    return [];
-  }
-  return readdirSync(dir)
-    .filter((name) => name.endsWith(".json"))
-    .sort((a, b) => a.localeCompare(b))
-    .map((name) => valueReportSchema.parse(JSON.parse(readUtf8(join(dir, name))) as unknown));
+export function listValueReports(workspace: string, scope: ValueScope): ValueReport[] {
+  const dir = recordDirectory(workspace, scopeFolder(valueReportsDir(workspace), scope));
+  if (!dir) return [];
+  const files = new Set(readdirSync(dir).filter(name => /\.json(?:\.sig)?$/.test(name)).map(name => name.replace(/\.sig$/, "")));
+  return [...files].map(name => {
+    if (!/^\d+\.json$/.test(name)) throw new Error("Invalid value report name");
+    const path = join(dir, name);
+    const captured = captureValuePairs(workspace, [path]);
+    const bytes = orgPairBytes(captured, path), sidecar = orgPairBytes(captured, path + ".sig");
+    if (!bytes || !sidecar || !verifyAuditorSignatureBytes(workspace, "BUNDLE", bytes, sidecar).valid)
+      throw new Error("Invalid value report signature");
+    const report = valueReportSchema.parse(JSON.parse(bytes.toString("utf8")));
+    if (name !== `${report.generatedTs}.json` || report.scope.type !== scope.type || report.scope.id !== scope.id ||
+        !sameSnapshotScope(report.snapshot, scope) || report.windowDays !== report.snapshot.baselines.windowDays)
+      throw new Error("Value report does not match its scope or period");
+    return report;
+  }).sort((a, b) => a.generatedTs - b.generatedTs);
 }
 
 export function loadValueSchedulerState(workspace: string): ValueSchedulerState {
@@ -311,28 +255,25 @@ export function saveValueSchedulerState(workspace: string, state: ValueScheduler
 }
 
 export function verifyValueSchedulerSignature(workspace: string) {
-  const path = valueSchedulerPath(workspace);
-  if (!pathExists(path)) {
-    return {
-      valid: true,
-      signatureExists: false,
-      reason: null,
-      path,
-      sigPath: `${path}.sig`
-    };
-  }
-  return verifyValuePair(workspace, path);
+  const pair = verifyValuePair(workspace, valueSchedulerPath(workspace));
+  return pair.absent ? { ...pair, valid: true, reason: null } : pair;
 }
 
-/** Same-read, exact BUNDLE admission for migrated value consumers. */
-function verifyValuePair(workspace: string, path: string) {
+/** A pair is absent only when both files are missing and the directory chain is safe. */
+function verifyValuePair(workspace: string, path: string, checkBody?: (body: Buffer) => void) {
+  const sigPath = `${path}.sig`;
   try {
-    const before = captureOrgPairs([path]), body = orgPairBytes(before, path), sidecar = orgPairBytes(before, `${path}.sig`);
+    const pair = captureValuePairs(workspace, [path]);
+    const body = orgPairBytes(pair, path), sidecar = orgPairBytes(pair, sigPath);
     const verdict = body === null || sidecar === null ? { valid: false, reason: body === null ? "file missing" : "signature missing" }
       : verifyAuditorSignatureBytes(workspace, "BUNDLE", body, sidecar);
-    return { ...verdict, signatureExists: sidecar !== null, path, sigPath: `${path}.sig` };
-  } catch { return { valid: false, signatureExists: pathExists(`${path}.sig`), reason: "invalid value signed pair", path, sigPath: `${path}.sig` }; }
+    if (body !== null && verdict.valid) checkBody?.(body);
+    return { ...verdict, absent: body === null && sidecar === null, signatureExists: sidecar !== null, path, sigPath };
+  } catch {
+    return { valid: false, absent: false, signatureExists: false, reason: "invalid value signed pair", path, sigPath };
+  }
 }
+
 async function saveValuePolicyAsync(workspace: string, policy: ValuePolicy, options: OrgPairsOptions = {}, previous?: OrgPairsSnapshot) {
   return (await publishOrgPairsAsync(workspace, [{ path: valuePolicyPath(workspace), bytes: Buffer.from(YAML.stringify(valuePolicySchema.parse(policy))) }], options, previous))[0]!;
 }
@@ -351,7 +292,7 @@ export async function initValueFilesRunAsync(workspace: string, contract: ValueC
   const policy = defaultValuePolicy();
   const paths = [valuePolicyPath(workspace), valueWorkspaceContractPath(workspace), valueSchedulerPath(workspace)], previous = captureOrgPairs(paths), scheduler = loadValueSchedulerState(workspace);
   assertOrgPairsCurrent(previous);
-  const bytes = [YAML.stringify(valuePolicySchema.parse(policy)), YAML.stringify(valueContractSchema.parse(contract)), JSON.stringify(valueSchedulerStateSchema.parse(scheduler), null, 2)];
+  const bytes = [YAML.stringify(valuePolicySchema.parse(policy)), YAML.stringify(checkedContract(contract, workspaceScope)), JSON.stringify(valueSchedulerStateSchema.parse(scheduler), null, 2)];
   const prepared = await prepareOrgPairsAsync(workspace, paths.map((path, index) => ({ path, bytes: Buffer.from(bytes[index]!) })), options, previous), saved = prepared.publish();
   return { result: { policy: { ...saved[0]!, policy }, workspaceContract: saved[1]!, scheduler: saved[2]! }, assertCurrent: prepared.assertCurrent };
 }
@@ -362,11 +303,11 @@ export async function prepareValuePolicyAsync(workspace: string, policy: ValuePo
   const prepared = await prepareOrgPairsAsync(workspace, [{ path: valuePolicyPath(workspace), bytes }], options);
   return { assertCurrent: prepared.assertCurrent, sha256: sha256Hex(bytes), publish: () => prepared.publish()[0]! };
 }
-export async function prepareValueContractAsync(params: { workspace: string; contract: ValueContract; agentId?: string | null }, options: OrgPairsOptions = {}) {
-  const path = params.agentId ? valueAgentContractPath(params.workspace, params.agentId) : valueWorkspaceContractPath(params.workspace);
-  const prepared = await prepareOrgPairsAsync(params.workspace, [{ path, bytes: Buffer.from(YAML.stringify(valueContractSchema.parse(params.contract))) }], options);
+export async function prepareValueContractAsync(params: ContractRequest & { contract: ValueContract }, options: OrgPairsOptions = {}) {
+  const prepared = await prepareOrgPairsAsync(params.workspace, [contractWrite(params)], options);
   return { assertCurrent: prepared.assertCurrent, publish: () => prepared.publish()[0]! };
 }
+
 export async function prepareValueSnapshotAsync(workspace: string, snapshot: ValueSnapshot, options: OrgPairsOptions = {}, previous?: OrgPairsSnapshot) {
   const normalized = valueSnapshotSchema.parse(snapshot), path = valueSnapshotLatestPath(workspace, normalized.scope), payload = JSON.stringify(normalized, null, 2);
   const prepared = await prepareOrgPairsAsync(workspace, [{ path, bytes: Buffer.from(payload) }], options, previous);

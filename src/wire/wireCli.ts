@@ -70,7 +70,7 @@ export function registerWireCommands(program: Command): void {
       if (opts.executeAccepted === true) {
         if (getMode(workspace) !== "owner") throw new Error("Wire work execution requires owner mode.");
         if (opts.provider === undefined) throw new Error("--execute-accepted requires an operator-selected --provider.");
-        const route = nativeRouteFor(opts.provider, opts, opts.model);
+        const route = nativeRouteFor(opts.provider, opts, opts.model, workspace);
         const registry = new AdapterRegistry(); registry.register(route);
         const maxSteps = integerFlag("--max-steps", opts.maxSteps) ?? 8;
         if (maxSteps > 1024) throw new Error("--max-steps must be an integer from 1 through 1024.");
@@ -78,7 +78,7 @@ export function registerWireCommands(program: Command): void {
         credentials = new LocalCredentialsService({ projectDir: workspace, includeDotenv: false, watch: false });
         const ownerCredentials = credentials;
         execution = { route: { providerId: route.providerId, model: route.models?.[0] ?? STUB_PROVIDER_MODEL,
-          params: paramsFor(route.providerId, maxTokens, opts) },
+          params: paramsFor(route.providerId, maxTokens, { ...opts, workspace }) },
           makeLlm: session => new LlmRuntime({ session, registry, credentials: ownerCredentials,
             ...(route.providerId === "stub" ? { transport: stubProviderTransport() } : {}) }),
           tools: "none", maxSteps, systemPrompt: "Complete the accepted wire task within this native session's governance.",

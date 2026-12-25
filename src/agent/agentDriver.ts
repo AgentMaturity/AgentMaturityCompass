@@ -10,6 +10,7 @@ import { canonicalTurnCancelCause } from "../session/turnLifecycleMeta.js";
 import { LoopInbox } from "./inbox.js";
 import { TurnSteering, type SteeringOwner, type SteeringResult } from "./steering.js";
 import type { NativeImageInput } from "../attachments/nativeImageInput.js";
+import { makeRoomForPictures } from "./compaction/olderPictures.js";
 import { recordNativeImageMessage } from "./nativeImageMessage.js";
 import type { NativeInputPart } from "../attachments/nativeOrderedInput.js";
 import { recordNativeOrderedMessage } from "./nativeOrderedMessage.js";
@@ -36,14 +37,16 @@ import {
 } from "./loopTypes.js";
 import { runStep, type LoopLlm, type LoopRoute, type StepRunnerInit } from "./stepRunner.js";
 import { EMPTY_TOOL_SEAM, type AgentToolSeam } from "./toolSeam.js";
+import { ToolPictures } from "./toolPictures.js";
 import { firstStop, sentByPerson, TurnGuards, turnPolicies, type TurnPolicy } from "./turnGuards.js";
-import { projectNativeCost } from "../budgets/nativeCostProjection.js";
+import { aboutCost, lastStepTokens, requestsOf } from "../budgets/aboutUsage.js";
+import { projectNativeCost, sentRequests } from "../budgets/nativeCostProjection.js";
 import { freezeNativeValidationPlan, NativeValidationTurn, type NativeValidationPlan } from "./nativeValidation.js";
 import { NativeValidationRepair, NativeValidationRepairStop } from "./nativeValidationRepair.js";
 import { TurnChecks, type VerifyOnStopInit } from "./verifyOnStop.js";
 import { AutoCompactor } from "./compaction/autoCompact.js";
 import { SessionHookEvents } from "./commandHookEvents.js";
-import { RunLimitTracker, type RunLimitBreach, type RunLimits } from "./runLimits.js";
+import { RunLimitTracker, type LimitFamily, type RunLimitBreach, type RunLimits } from "./runLimits.js";
 import { resolveRouteCompaction, type CompactionRule } from "./compaction/promptPressure.js";
 import { shutdownResult, shutdownTimeoutMs, type AgentShutdownResult } from "./agentShutdown.js";
 export type { AgentShutdownResult } from "./agentShutdown.js";
@@ -77,9 +80,9 @@ export interface AgentDriverInit {
   /**
    * Operator run limits (SH-LOOP-06). `priorTokens` seeds the token budget with what the
    * session's earlier steps reported; `priorUnmeasured` fails the budget closed when
-   * some of them reported nothing.
+   * some of them reported nothing. `family`: the count that a run shares with its children.
    */
-  readonly runLimits?: { readonly limits: RunLimits; readonly priorTokens?: number; readonly priorUnmeasured?: boolean };
+  readonly runLimits?: { readonly limits: RunLimits; readonly priorTokens?: number; readonly priorUnmeasured?: boolean; readonly priorAbout?: true; readonly family?: LimitFamily };
 }
 
 /** Two live states plus one terminal one. */
@@ -91,6 +94,7 @@ type Phase =
 export class AgentDriver {
   readonly inbox: LoopInbox;
   private readonly steering: TurnSteering;
+  private readonly pictures: ToolPictures;
 
   private readonly session: SessionService;
 
@@ -160,6 +164,7 @@ export class AgentDriver {
       acceptContext: (text: string) => {
         this.inbox.insert("next-step", text, "tool", { wake: false, demotedFrom: null });
       },
+      acceptPicture: (picture) => this.pictures.accept(picture),
       notify: (notification: LoopNotification) => {
         this.hooks.notify(notification);
       },
@@ -173,6 +178,7 @@ export class AgentDriver {
       const breach = this.limits?.recordUsage(usage, "compaction-summary");
       if (breach) this.limitReached(breach);
     };
+    this.pictures = new ToolPictures(init.session, this.inbox, this.stepInit.route);
     this.compactor = window === null ? null : new AutoCompactor({ ...compaction, contextWindowTokens: window }, this.stepInit, onSummaryUsage);
     init.route.failover?.onMove(route => {
       const next = routeCompaction(route);
@@ -184,7 +190,10 @@ export class AgentDriver {
     this.limits = init.runLimits === undefined ? null
       // ponytail: the cost limit re-reads the session at each step and turn, only while one is set.
       : new RunLimitTracker(init.runLimits.limits, init.runLimits.priorTokens ?? 0, init.runLimits.priorUnmeasured === true,
-        () => projectNativeCost(this.session.readEvents(), this.session.sessionId));
+        () => {
+          const { workspace, sessionId } = this.session, rows = sentRequests(this.session.readEvents()), cost = projectNativeCost(rows, sessionId);
+          return init.runLimits?.limits.about ? aboutCost(workspace, requestsOf(rows), cost) : cost;
+        }, init.runLimits.family, () => lastStepTokens(this.session.workspace, this.session.readEvents(), init.runLimits?.limits.about === true), init.runLimits.priorAbout);
     this.policies = turnPolicies(this.limits, this.guards);
     if (this.limits?.deadlineMs !== undefined) {
       // Armed from construction: the deadline bounds the whole run, idle time included, like a child's timeout-ms.
@@ -590,6 +599,8 @@ export class AgentDriver {
         // A person's message reaching the turn is a reason to repeat a call: the repeat counts start again.
         if (decision.messages.some(message => sentByPerson(message) && !this.inbox.steeringOf(message.messageId))) this.guards.clearRepeats();
         signal.throwIfAborted();
+        const left = makeRoomForPictures(this.stepInit, decision.messages, turnRef.turn);
+        if (left > 0) this.hooks.notify({ kind: "compaction", turn: turnRef.turn, step, eventIds: [], message: `${left} older picture(s) left the memory of the AI, so that the new ones fit into one request` });
         this.head = this.session.startStep();
         phase.step = step;
         this.hooks.notify({ kind: "step-start", turn: turnRef.turn, step });
@@ -597,7 +608,7 @@ export class AgentDriver {
 
         let stopReason: string | null = null;
         let usage: TokenUsage | null = null;
-        let overflow: unknown = null; // HP-05: a context-window refusal this turn may compact for once
+        let noPicture = false, overflow: unknown = null; // HP-05: a context-window refusal this turn may compact for once
         try {
           for (const message of decision.messages) {
             if (message.audioParts !== undefined) {
@@ -621,7 +632,7 @@ export class AgentDriver {
             }
             this.head = recordNativeImageMessage(this.session, message) ?? this.head;
           }
-          const init = repair?.active ? { ...repair.stepInit(this.stepInit), acceptContext: acceptRepairContext } : this.stepInit;
+          const init = repair?.active ? { ...repair.stepInit(this.stepInit), acceptContext: acceptRepairContext, acceptPicture: undefined } : this.stepInit;
           const outcome = await runStep(this.steering.bindRequest(init, () => this.guards.clearRepeats()),
             turnRef.turn, step, repair?.active ? repair.signal : signal);
           stopReason = outcome.stopReason;
@@ -631,7 +642,8 @@ export class AgentDriver {
           if (ending === null || ending.reason !== "max_tokens") ending = outcome.ending;
         } catch (error: unknown) {
           stopReason = signal.aborted ? "cancelled" : "error";
-          if (signal.aborted || repair?.active || this.compactor?.canRecover(error, turnRef.turn) !== true) throw error;
+          noPicture = !signal.aborted && !repair?.active && this.pictures.refused(error, decision.messages);
+          if (!noPicture && (signal.aborted || repair?.active || this.compactor?.canRecover(error, turnRef.turn) !== true)) throw error;
           overflow = error;
         } finally {
           // ALWAYS. This is what keeps a cancelled turn balanced at step
@@ -651,6 +663,7 @@ export class AgentDriver {
         if (stop?.scope === "run") this.limitCancel(stop.cause);
         else if (stop?.scope === "turn") this.cancel(stop.cause, { by: "turn-guard", keepInbox: true });
         signal.throwIfAborted();
+        if (noPicture) { this.pictures.takeBack(decision.messages); target = "next-step"; continue; }
         if (overflow !== null) {
           await this.compactor!.recoverOverflow(turnRef.turn, step, overflow, signal, () => firstStop(this.policies) === null && step < this.config.maxStepsPerTurn);
           target = "next-step";
@@ -725,6 +738,9 @@ export class AgentDriver {
       try { this.turnChecks.record(turnRef.turn, this.stepInit.tools, finishErrored); }
       catch (error) { ending = { reason: "error", error }; this.notifyError(error); }
       await this.closeTurn(turnRef.turn, ending, signal);
+      // Stopped at a request that passed a limit: the record says so now, and not only when the next question comes.
+      const over = signal.aborted && this.limitEnding === null && this.phase.kind === "running" ? this.limits?.recordCost() ?? null : null;
+      if (over !== null && over.unmeasured !== true) this.limitCancel(over);
       if (cleanupFailure !== undefined) {
         this.setPhase({ kind: "failed", cause: cleanupFailure.error, turn: turnRef.turn });
       }

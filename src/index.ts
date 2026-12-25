@@ -451,7 +451,7 @@ export {
 
 export { parseTraceLine, parseTraceLines } from "./correlation/traceSchema.js";
 export { correlateTracesAgainstEvidence } from "./correlation/correlate.js";
-export { getMode, setMode, assertOwnerMode } from "./mode/mode.js";
+export { getMode, setMode, assertCommandAllowed, assertOwnerMode } from "./mode/mode.js";
 export { createUnifiedClaritySnapshot } from "./snapshot/snapshot.js";
 export { initLoop, loopPlan, loopRun, loopSchedule } from "./loop/loop.js";
 export { buildConnectInstructions } from "./studio/connectWizard.js";
@@ -510,7 +510,7 @@ export {
   type HookMutationResult,
   type HookProvider
 } from "./adapters/hookIntegration.js";
-export { forwardProviderHookEvent } from "./adapters/hookForwarder.js";
+export { forwardProviderHookEvent } from "./adapters/hookForward.js";
 export {
   defaultBridgeConfig,
   bridgeConfigSchema,

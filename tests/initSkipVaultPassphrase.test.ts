@@ -36,7 +36,7 @@ describe("amc init --skip-vault", () => {
   test("seals the vault with a remembered random passphrase and never prints it", () => {
     const { result, workspace, creds } = initSkipVault();
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-    expect(result.stdout).toContain(`Vault passphrase generated and remembered in ${creds}`);
+    expect(result.stdout.replace(/\s+/g, " ")).toContain(`Vault passphrase generated and remembered in ${creds}`);
     expect(result.stdout).not.toContain("skip-vault-");
     expect(result.stdout).not.toContain("export AMC_VAULT_PASSPHRASE=");
     const entries = Object.values(JSON.parse(readFileSync(creds, "utf8")) as Record<string, string>);

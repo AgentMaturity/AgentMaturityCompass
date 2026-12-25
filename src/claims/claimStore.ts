@@ -256,7 +256,7 @@ function rowToClaim(row: Record<string, unknown>): Claim {
     supersededByClaimId: (row.superseded_by_claim_id as string | null) || null,
     createdTs: row.created_ts as number,
     lastVerifiedTs: row.last_verified_ts as number,
-    expiryTs: (row.expiry_ts as number | null) || null,
+    expiryTs: (row.expiry_ts as number | null) ?? null,
     prev_claim_hash: row.prev_claim_hash as string,
     claim_hash: row.claim_hash as string,
     signature: row.signature as string

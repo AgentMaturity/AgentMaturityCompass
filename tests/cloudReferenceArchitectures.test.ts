@@ -61,7 +61,7 @@ describe("cloud reference architecture documentation", () => {
   test("publishes an OpenAPI self-hosted server template without inventing a SaaS endpoint", () => {
     const spec = YAML.parse(read("website/openapi.yaml"));
     const serverUrls = spec.servers.map((server: any) => server.url);
-    expect(serverUrls).toContain("http://localhost:3000/api");
+    expect(serverUrls).toContain("http://localhost:3212/api");
     expect(serverUrls).toContain("https://{host}/api");
 
     const selfHosted = spec.servers.find((server: any) => server.url === "https://{host}/api");

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getPublicKeyHistory } from "../crypto/keys.js";
+import { hasSealedMetadata, isEncryptedField } from "../ledger/encryption/ledgerCipher.js";
 import { openSessionEventStore, resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import type { SessionSealLocation } from "../session/liveSessionSealVerification.js";
 import { sessionRootDescriptorSchema } from "../transparency/sessionAnchorSchema.js";
@@ -55,8 +56,10 @@ export class SessionExportError extends Error {
   }
 }
 
-/** Reads one sealed session out of the workspace's own store and bundles it; refuses anything that does not verify here. */
-export function exportSessionBundle(params: { workspace: string; sessionId: string; trust?: TrustContext; expectedMonitorFingerprint?: string }): SessionExport {
+type ReadRequest = { workspace: string; sessionId: string; trust?: TrustContext; expectedMonitorFingerprint?: string };
+
+/** Local projection and portable export share this read. Rows remain in their stored representation. */
+export function readVerifiedSessionSlice(params: ReadRequest) {
   const { workspace, sessionId } = params;
   const store = openSessionEventStore(workspace, resolveSessionStoreBackend(workspace), { readOnly: true });
   let rows: readonly EvidenceEvent[], record: SessionRecord | null;
@@ -76,12 +79,24 @@ export function exportSessionBundle(params: { workspace: string; sessionId: stri
   const descriptor = buildSessionRootDescriptor({ workspace, sessionId, rows, record, backend: store.backendId,
     options: { ...(params.trust === undefined ? {} : { trust: params.trust }),
       ...(params.expectedMonitorFingerprint === undefined ? {} : { expectedMonitorFingerprint: params.expectedMonitorFingerprint }) } });
+  return { descriptor, rows, record };
+}
+
+export function exportSessionBundle(params: ReadRequest): SessionExport {
+  const { workspace, sessionId } = params;
+  const { descriptor, rows, record } = readVerifiedSessionSlice(params);
+  const monitorPublicKeys = getPublicKeyHistory(workspace, "monitor");
+  // A keyless v1 verifier cannot open sealed metadata or reconstruct hashes made before a later encryption migration.
+  const errors: string[] = [];
+  if (rows.some(row => hasSealedMetadata(row.meta_json) || isEncryptedField(row.canonical_payload_inline ?? row.payload_inline)))
+    verifySessionRows(monitorPublicKeys, rows, errors);
+  if (errors.length) throw new SessionExportError(sessionId, ["A standalone v1 file cannot verify these encrypted rows. For a model run, use --manifest to save a signed summary."]);
   return sessionExportSchema.parse({
     v: 1, kind: SESSION_EXPORT_KIND, sessionId, exportedTs: Date.now(), descriptor,
     record: { started_ts: record.started_ts, ended_ts: record.ended_ts, runtime: record.runtime, binary_path: record.binary_path,
       binary_sha256: record.binary_sha256, session_final_event_hash: record.session_final_event_hash, session_seal_sig: record.session_seal_sig },
     rows: rows.map((row) => ({ ...row })),
-    monitorPublicKeys: getPublicKeyHistory(workspace, "monitor")
+    monitorPublicKeys
   });
 }
 

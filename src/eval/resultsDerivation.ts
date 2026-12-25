@@ -48,6 +48,8 @@ export function attemptVerdict(input: VerdictInput): "pass" | "fail" | "error" {
 }
 
 interface StoredAttempt {
+  readonly inputs?: unknown;
+  readonly completion?: ReturnType<typeof suiteCompletion>;
   readonly attempt: number;
   readonly outcome: string;
   readonly reason: string | null;
@@ -79,6 +81,14 @@ function storedVerdict(attempt: StoredAttempt): "pass" | "fail" | "error" {
   const ok = attempt.outcome === "completed";
   return attemptVerdict({ ok, turnStarted: attempt.turnStarted ?? !(attempt.reason ?? "").startsWith(NEVER_STARTED), failureCode: attempt.failureCode ?? null,
     simulated: ok && attempt.reason !== null, criteriaTask: (attempt.criteria ?? []).length > attempt.graders.length, criteria: attempt.criteria ?? [], graders: attempt.graders });
+}
+
+/** The grade is for the stated suite criteria, which can require an honest refusal. A claim of success earns no credit. */
+export function suiteCompletion(attempt: StoredAttempt): { status: "checks-passed" | "not-verified" | "not-checkable"; scope: "suite-criteria" } {
+  const verified = attempt.inputs != null && attempt.outcome === "completed" && attempt.reason === null &&
+    attempt.verdict === "pass" && storedVerdict(attempt) === "pass";
+  const available = attempt.graders.length > 0 || attempt.criteria?.some(criterion => criterion.required);
+  return { scope: "suite-criteria", status: !available ? "not-checkable" : verified ? "checks-passed" : "not-verified" };
 }
 
 /** HL-12's claim outcome from the stored claim and verdict (src/eval/completionClaim.ts); `no-text` is kept as recorded. */
@@ -131,6 +141,7 @@ export function deriveRun(results: StoredResults): string[] {
         differ(`${at}.criteria.${criterion.id}`, criterion, combineChecks(criterion.id, criterion.advisory ? undefined : criterion.required, criterion.checks));
       }
       differ(`${at}.verdict`, attempt.verdict, storedVerdict(attempt));
+      if (attempt.completion !== undefined) differ(`${at}.completion`, attempt.completion, suiteCompletion(attempt));
       if (!silentPushbackHolds(attempt)) differences.push(`${at}.${NO_TEXT_AFTER_PUSHBACK.reason}`);
       if (attempt.claim !== undefined) differ(`${at}.claim.outcome`, attempt.claim.outcome, claimOutcome(attempt.claim, attempt.verdict, attempt.outcome === "completed"));
       all.push(attempt);

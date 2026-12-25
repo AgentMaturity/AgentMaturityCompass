@@ -4,66 +4,67 @@ Complete these checks before going live. Every item is a real `amc` command.
 
 ## Infrastructure
 
-- [ ] Node.js 22 or 24 LTS — `node --version`
-- [ ] AMC installed and built — `amc --version`
-- [ ] Strict workspace health check passes — `amc doctor --strict`
+- [ ] Node.js 22 or 24 LTS. `node --version`
+- [ ] AMC installed and built. `amc --version`
+- [ ] Strict workspace health check passes. `amc doctor --strict`
 
 ## Workspace Initialization
 
-- [ ] Workspace initialized — `amc init` or `amc setup --demo`
-- [ ] Fleet configured — `amc fleet init`
-- [ ] Agents registered — `amc agent add`
+- [ ] Workspace initialized. `amc init` or `amc setup --demo`
+- [ ] Fleet configured. `amc fleet init`
+- [ ] Agents registered. `amc agent add`
 
 ## Security & Vault
 
-- [ ] Vault initialized — `amc vault init`
-- [ ] Vault status healthy — `amc vault status`
+- [ ] Vault initialized. `amc vault init`
+- [ ] Vault status healthy. `amc vault status`
 - [ ] Provider keys stored in vault (zero-key agents)
 
 ## Governance & Policy
 
-- [ ] Ops policy signed — `amc ops init && amc ops verify`
-- [ ] Action policy created — `amc policy action init && amc policy action verify`
-- [ ] Approval policy created — `amc policy approval init && amc policy approval verify`
-- [ ] RBAC configured — `amc user init && amc user add --username <admin> --role OWNER`
-- [ ] Runtime Firewall policy signed — `amc firewall enable` (add `--mode block` to enforce). Without a policy every native tool call is denied and `amc doctor --strict` fails.
+- [ ] Ops policy signed. `amc ops init && amc ops verify`
+- [ ] Action policy created. `amc policy action init && amc policy action verify`
+- [ ] Approval policy created. `amc policy approval init && amc policy approval verify`
+- [ ] RBAC configured. `amc user init --username <owner> && amc user add --username <admin> --role OWNER`
+- [ ] Runtime Firewall policy signed. A new workspace starts with one in the mode `warn`. An older one needs `amc firewall enable` (add `--mode block` to enforce). Without a policy every native tool call is denied and `amc doctor --strict` fails.
 
 ## Trust & Anti-Cheat
 
-- [ ] Notary initialized — `amc notary init`
-- [ ] Notary running — `amc notary start`
-- [ ] Trust status verified — `amc trust status`
+- [ ] Notary initialized. `amc notary init`
+- [ ] Notary running. `amc notary start`
+- [ ] Trust status verified. `amc trust status`
 
 ## Assurance
 
-- [ ] Assurance initialized — `amc assurance init`
-- [ ] All packs pass — `amc assurance run --scope workspace --pack all`
-- [ ] Assurance scheduler enabled — `amc assurance scheduler enable`
+- [ ] Assurance initialized. `amc assurance init`
+- [ ] All packs pass. `amc assurance run --all`
+- [ ] Assurance scheduler enabled. `amc assurance scheduler enable`
 
 ## Transparency & Compliance
 
-- [ ] Transparency log initialized — `amc transparency init`
-- [ ] Transparency verified — `amc transparency verify`
-- [ ] Compliance framework loaded — `amc compliance init`
-- [ ] Compliance verified — `amc compliance verify`
+- [ ] Transparency log initialized. `amc transparency init`
+- [ ] Transparency verified. `amc transparency verify`
+- [ ] Compliance framework loaded. `amc compliance init`
+- [ ] Compliance verified. `amc compliance verify`
 
 ## Backup & Operations
 
-- [ ] First backup taken — `amc backup create --out .amc/backups/first.amcbackup`
-- [ ] Backup verified — `amc backup verify .amc/backups/first.amcbackup --pubkey <recorded-auditor.pub>`
-- [ ] Budgets configured — `amc budgets init && amc budgets verify`
-- [ ] Alerts configured — `amc alerts init && amc alerts verify`
+- [ ] Set `AMC_BACKUP_PASSPHRASE_FILE` to a private file outside the workspace. Keep it separate from the [backup](BACKUPS.md).
+- [ ] From the workspace, make the first copy on protected storage with `amc backup create --workspace . --out <backup-dir>/first.amcbackup`. Use an absolute path.
+- [ ] Check it with the auditor key you saved separately. Run `amc backup verify <backup-dir>/first.amcbackup --pubkey <recorded-auditor.pub> --checkpoint-workspace .`.
+- [ ] Budgets configured. `amc budgets init && amc budgets verify`
+- [ ] Alerts configured. `amc alerts init && amc alerts verify`
 
 ## Studio & Gateway
 
-- [ ] Studio starts cleanly — `amc up`
-- [ ] Studio health check — `amc studio ping`
-- [ ] Gateway config valid — `amc gateway verify-config`
+- [ ] Studio starts cleanly. `amc up`
+- [ ] Studio health check. `amc studio ping`
+- [ ] Gateway config valid. `amc gateway verify-config`
 
 ## Verification
 
-- [ ] Full verification passes — `amc verify all --json --expect-monitor <monitor sha256>`, where `<monitor sha256>` is the output of `shasum -a 256 .amc/keys/monitor_ed25519.pub`, recorded outside the workspace when you created it. Without a pin (this flag, `AMC_EXPECTED_MONITOR_FINGERPRINT` or a trust list), the ledger check fails as unanchored.
-- [ ] E2E smoke test (source checkout only) — at the root of a built checkout: `node dist/cli.js e2e smoke --mode local --json`. It starts the checkout's `dist/cli.js` and packs a release bundle from its lockfile, so it fails from an installed package. With an installed package, the operator checks are `amc doctor --strict` and the pinned `amc verify all` above.
+- [ ] Full verification passes. `amc verify all --json --expect-monitor <monitor sha256>`, where `<monitor sha256>` is the output of `shasum -a 256 .amc/keys/monitor_ed25519.pub`, recorded outside the workspace when you created it. Without a pin (this flag, `AMC_EXPECTED_MONITOR_FINGERPRINT` or a trust list), the ledger check fails as unanchored.
+- [ ] For the smoke test, run `node dist/cli.js e2e smoke --mode local --json` from the root of a built source checkout. It starts the checkout's `dist/cli.js` and packs a release bundle from its lockfile, so it fails from an installed package. With an installed package, the operator checks are `amc doctor --strict` and the pinned `amc verify all` above.
 
 ### Scheduled verification
 
@@ -111,6 +112,7 @@ amc verify all --json --expect-monitor <monitor sha256>
     - { apiGroups: ["apps"], resources: ["deployments"], verbs: ["get"] }
   ```
   Bind the Role to the `amc-verify` service account with a RoleBinding. The job execs into the Studio pod instead of mounting the data itself: the workspace claim (`workspace.persistence`, ReadWriteOnce, one replica, `Recreate`) cannot be attached by a second pod, and the `amcHomeState` claim holds this machine's anti-rollback marks, not the ledger, so a separate pod without it would accept a rolled-back revocation list. Never switch the workspace claim to ReadWriteMany or NFS: the ledger is SQLite in WAL mode and needs one host.
+- A failed check also opens one entry in AMC's own list of problems and tells a connected message channel ([A check of the records failed](TROUBLESHOOTING.md#a-check-of-the-records-failed)). Keep your own alert: whoever controls the workspace can change that list too.
 - Exit codes of `amc verify all`; alert on any non-zero exit, and read the reason in the JSON's `checks[].details`:
 
   | Exit | Meaning |
@@ -126,7 +128,7 @@ amc verify all --json --expect-monitor <monitor sha256>
 - **The liveness rule.** A session is sealed when its writer finishes. An unended, unsealed session is open only while its last signed row is between 0 and 15 minutes old at the verification time; a row dated in the future does not count. A session with no signed row yet is open only in the first minute after its recorded start, which is not signed (the moment between a writer opening a session and writing its first row), and is named `no signed row yet`. Any other unended or unsealed session is a `missing seal`, and when any row fails verification no session counts as open. A copy is judged at its signed time when that is trusted: a bundle at its export time when its manifest and files verify under an admitted signer; a certificate at its issue time when its signer is admitted and its signature covers the carried ledger and blobs (a certificate issued before this release does not, and is judged at the real time); a restored backup at its creation time when the backup verified as trusted; otherwise at the real time.
 - **The heartbeat.** When the gateway's session has been idle for 5 minutes (checked every minute) the gateway signs one payload-less heartbeat row, so a running gateway's session never ages past about 6 minutes. Heartbeat rows and crash-recovery markers never count toward scores.
 - **Rows of an open session** can be removed by anyone who can write the workspace until the session is sealed: an unsealed session has no seal to contradict its newest rows.
-- **The remembered passphrase.** On a local install any process of the same OS user can unlock the vault from the remembered passphrase, so the heartbeat, like every signed row, is unforgeable only by a writer without the passphrase.
+- **The remembered passphrase.** On a local install any process of the same OS user can open the vault from the remembered passphrase, so the heartbeat, like every signed row, is unforgeable only by a writer without the passphrase.
 - **An erased seal.** A session whose end and seal were erased reads as open until its last signed row is older than 15 minutes, and is named in the verdict meanwhile. A gateway session that a later gateway start witnessed as sealed fails at once: `Session <id> was sealed (witnessed by gateway start <event>) but its seal is missing`.
 - **An erased seal with deleted rows.** A sealed gateway session whose seal was erased and whose newest rows were deleted (with the database triggers dropped) before the next gateway start reads as a crash and is re-sealed as interrupted by the next sweep, with a visible `interrupted-sealed` marker. The start event that follows witnesses it, so the same tampering after that restart is caught. Bridge request sessions are not witnessed: an erased bridge seal is re-sealed with a marker.
 - **`amc verify --repair` and a missing seal.** A sealed session whose seal was erased and whose newest rows were deleted (possible only while they end the ledger) reads exactly like a crashed one, and nothing signed in the ledger tells the two apart. `--repair` therefore states that limit, seals only after a typed confirmation, and records each seal with a signed `interrupted-sealed` marker. A signed ledger checkpoint (`time.tsa` in `.amc/amc.config.yaml`) is the only evidence: a session that started before the latest checkpoint is never sealed by `--repair`, nor is any session when the ledger no longer holds that checkpoint's head or records a timestamped checkpoint whose file is gone; the plan proposes archiving instead. Without checkpoints only the typed confirmation stands before the seal. Checkpoint files live in the workspace too: deleting the newest ones together with every row after them leaves nothing to refuse, so anchor them externally (`transparency.anchors`) to keep a record outside it.
@@ -135,8 +137,8 @@ amc verify all --json --expect-monitor <monitor sha256>
 
 ## Optional: Enterprise
 
-- [ ] SSO/OIDC configured — `amc sso configure oidc --host-dir <host-dir> ...`
-- [ ] SCIM provisioning — `amc scim init --host-dir <host-dir> --token-name <name>`
-- [ ] Audit binder — `amc audit init`
-- [ ] Federation — `amc federate init`
-- [ ] Agent Passport — `amc passport init`
+- [ ] SSO/OIDC configured. `amc sso configure oidc --host-dir <host-dir> ...`
+- [ ] SCIM provisioning. `amc scim init --host-dir <host-dir> --token-name <name>`
+- [ ] Audit binder. `amc audit init`
+- [ ] Federation. `amc federate init`
+- [ ] Agent Passport. `amc passport init`

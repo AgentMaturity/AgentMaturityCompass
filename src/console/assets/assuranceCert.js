@@ -1,3 +1,4 @@
+import { stamp } from "./home/facts.js";
 import { recordRows } from "./pageKit.js";
 import { plainCodeHtml } from "./plainError.js";
 import { renderWaiverBanner } from "./components/waiverBanner.js";
@@ -12,7 +13,7 @@ function escapeHtml(value) {
 }
 
 function iso(ts) {
-  return Number.isFinite(Number(ts)) ? new Date(Number(ts)).toISOString() : "-";
+  return ts && Number.isFinite(Number(ts)) ? stamp(Number(ts)) : "-";
 }
 
 export async function renderAssuranceCertPage(params) {
@@ -24,7 +25,7 @@ export async function renderAssuranceCertPage(params) {
   if (!cert) {
     params.root.innerHTML = params.card(
       "Assurance certificate",
-      "<p class='muted'>No certificate issued yet.</p>"
+      '<p class="muted">No certificate issued yet. <a href="./assurance">Choose an assurance run</a> to review its results first.</p>'
     );
     return;
   }
@@ -35,7 +36,7 @@ export async function renderAssuranceCertPage(params) {
       "Certificate",
       `
       <div class="grid">
-        <div><div class="muted">Cert ID</div><div class="tile-value"><code>${escapeHtml(cert.certId)}</code></div></div>
+        <div><div class="muted">Certificate ID</div><div class="tile-value"><code>${escapeHtml(cert.certId)}</code></div></div>
         <div><div class="muted">Run ID</div><div class="tile-value"><code>${escapeHtml(cert.runId)}</code></div></div>
         <div><div class="muted">Status</div><div class="tile-value">${plainCodeHtml(cert.status)}</div></div>
         <div><div class="muted">Issued</div><div class="tile-value">${escapeHtml(iso(cert.issuedTs))}</div></div>

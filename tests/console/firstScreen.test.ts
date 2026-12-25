@@ -31,6 +31,8 @@ describe("hero card", () => {
     expect(hero).toContain('class="button secondary" id="firstUsePrimary" href="${htmlEscape(primaryActionHref(agentId))}"');
     for (const button of hero.match(/<button[^>]*>/g) ?? []) expect(button).toContain('class="secondary"');
     expect(hero).toContain("See what an AI agent really does");
+    expect(hero).toContain("actions AMC can observe");
+    expect(hero).not.toContain("every action an agent takes");
     expect(hero).toContain('"Try a sample task"');
     expect(hero).toContain("No setup. Runs on this computer with no model or tools.");
     expect(hero).toContain(">Watch an agent I already use</button>");
@@ -43,9 +45,9 @@ describe("hero card", () => {
   // studio-ui redesign: Home's "Run a task" tile carries the first action (the top bar keeps it only in the demo).
   test("the primary label and link follow the workspace", async () => {
     const demo = topbarHtml({ demoMode: true, agent: "a b" } as never);
-    expect(demo).toContain('href="./native-tasks?agent=a%20b&amp;sample=1">Try a demo task</a>');
+    expect(demo).toContain('href="./chat?agent=a%20b&amp;sample=1">Try a demo task</a>');
     const { homeStartHtml } = await import("../../src/console/assets/homeView.js");
-    expect(homeStartHtml({ agentId: "a b", demoMode: false })).toMatch(/id="homeRunTile" href="\.\/native-tasks\?agent=a%20b&amp;sample=1">[\s\S]*Run a task/);
+    expect(homeStartHtml({ agentId: "a b", demoMode: false })).toMatch(/id="homeRunTile" href="\.\/chat\?agent=a%20b&amp;sample=1">[\s\S]*Run a task/);
     expect(homeStartHtml({ agentId: "a", demoMode: true })).toContain("Try a demo task");
   });
 
@@ -60,8 +62,8 @@ describe("hero card", () => {
     expect(at('moreInfo("Other ways in", firstUseCard(agentId, demoMode))')).toBeGreaterThan(at('card("Activation path"'));
     const more = at('<details id="homeMore" class="home-more">');
     expect(more).toBeGreaterThan(at('moreInfo("Other ways in"'));
-    for (const block of ["quick-action-grid", "studio-kpi-grid", "Overall Trend", "renderApiQuickstart("]) expect(at(block), block).toBeGreaterThan(more);
-    expect(home).toContain("${latestRun ? `");
+    for (const block of ["quick-action-grid", "studio-kpi-grid", "homeAssessment", "renderApiQuickstart("]) expect(at(block), block).toBeGreaterThan(more);
+    expect(home).not.toMatch(/overallTrend|integrityTrend/);
     expect(home).toContain('getElementById("homeMore")?.querySelector("summary")?.after(claimStrip)');
     expect(home).not.toContain("welcomeCardHtml");
   });
@@ -69,7 +71,7 @@ describe("hero card", () => {
 
 describe("progress line", () => {
   test("counts the four outcomes and names the next one in plain words", () => {
-    expect(progressLineText(null)).toBe("Your progress: 0 of 4. Next: run one task with a real model or your connected agent (the stand-in model does not count).");
+    expect(progressLineText(null)).toBe("Your progress: 0 of 4. Next: run one task in the console or with your connected agent.");
     expect(progressLineText({ agentId: "default", progress: { completed: 0, total: 4 }, milestones: [] })).toMatch(/^Your progress for agent default: 0 of 4\./);
     const rows = (statuses: string[]) => ["connected_agent", "observed_action", "control_decision", "signed_proof"]
       .map((id, index) => ({ id, status: statuses[index] }));
@@ -89,9 +91,32 @@ describe("progress line", () => {
 });
 
 describe("status strip and session line", () => {
+  test.each(["left", "stayed", "cancelled"])("the offline banner fetches only for the page the user kept (%s)", async action => {
+    const bannerEl = { innerHTML: "current", hidden: false };
+    const requests: string[] = [];
+    const context = vm.createContext({
+      bannerEl,
+      stopLine: "",
+      apiGet: async () => { throw new Error("status request interrupted"); },
+      navigationPending: () => action !== "stayed",
+      waitForPage: async () => action !== "left",
+      withConsolePath: (path: string) => "/console" + path,
+      htmlEscape: String,
+      fetch: async (path: string) => {
+        requests.push(path);
+        return { json: async () => ({ studio: { running: false, currentAgent: "test" } }) };
+      }
+    });
+    vm.runInContext(fnBody("async function refreshUnifiedBanner(assessment)") + "\n}", context);
+    await context.refreshUnifiedBanner();
+    expect(requests).toEqual(action === "left" ? [] : ["/console/snapshot"]);
+    if (action === "left") expect(bannerEl.innerHTML).toBe("current");
+    else expect(bannerEl.innerHTML).toContain("Offline Snapshot");
+  });
+
   test("one plain line first; the nine fields and their help sit under Details; kill switch and freeze stay outside", () => {
-    const banner = fnBody("async function refreshUnifiedBanner()");
-    const write = banner.slice(banner.indexOf("bannerEl.innerHTML = `${killLine}${freezeLine}"));
+    const banner = fnBody("async function refreshUnifiedBanner(assessment)");
+    const write = banner.slice(banner.indexOf("bannerEl.innerHTML = `<div id=\"stopLine\">${stopLine}</div>"));
     expect(write.indexOf("plainStatusLine(")).toBeLessThan(write.indexOf('<details class="uc-details">'));
     expect(write.indexOf('<details class="uc-details">')).toBeLessThan(write.indexOf("<strong>Unified Clarity</strong>"));
     expect(write.indexOf("${bannerHelpHtml()}")).toBeLessThan(write.indexOf("</details>"));
@@ -115,7 +140,7 @@ describe("status strip and session line", () => {
     expect(broken).not.toContain("Results ready");
     expect(line({ ...healthy, latestSealVerified: true })).toContain("Results ready · Records check out");
     expect(line({ ...healthy, hasResult: false, latestSealVerified: null })).toContain("No results yet · Records check out");
-    const banner = fnBody("async function refreshUnifiedBanner()");
+    const banner = fnBody("async function refreshUnifiedBanner(assessment)");
     expect(banner).toContain("latestSealVerified: agentStatus?.latestRun ? agentStatus.latestRun.sealVerified === true : null");
   });
 
@@ -132,7 +157,7 @@ describe("status strip and session line", () => {
     expect(summary).not.toContain("ELIGIBLE");
     expect((context.runStateWarning as (r: unknown) => string)(tampered)).toContain("does not pass its seal check");
     expect((context.runStateWarning as (r: unknown) => string)({ ...tampered, sealVerified: true })).toBe("");
-    const banner = fnBody("async function refreshUnifiedBanner()");
+    const banner = fnBody("async function refreshUnifiedBanner(assessment)");
     const guard = banner.slice(banner.indexOf("if (runSealFails(agentStatus.latestRun))"));
     expect(guard.slice(0, guard.indexOf("}"))).toMatch(/trustLabel = UNTRUSTED_SEAL_LABEL;\s+integrity = null;\s+claimEligible = false;/);
     expect(banner.indexOf("if (runSealFails(agentStatus.latestRun))")).toBeGreaterThan(banner.indexOf("trustLabel = String(report.trustLabel"));
@@ -160,10 +185,10 @@ describe("top bar", () => {
 describe("before the scripts start", () => {
   test.each(["home", "login"])("%s.html says Starting AMC, has a noscript line and a delayed help note, no static auth text", (name) => {
     const html = readFileSync(`src/console/pages/${name}.html`, "utf8");
-    expect(html).toContain('<div id="ucBanner" class="card banner muted">Starting AMC…</div>');
+    expect(html).toContain(name === "home" ? '<p class="boot-start">Starting AMC…</p>' : '<div id="ucBanner" class="card banner muted">Starting AMC…</div>');
     expect(html).not.toContain("Authentication required.");
     expect(html).toMatch(/<noscript>[\s\S]*JavaScript[\s\S]*<\/noscript>/);
-    expect(html).toContain('<p class="boot-note muted">Still blank? Press ⌘R (Ctrl+R). If it stays blank, run <code>amc doctor</code> in a terminal.</p>');
+    expect(html).toContain(`<p class="boot-note${name === "login" ? " muted" : ""}">Still blank? Press ⌘R (Ctrl+R). If it stays blank, run <code>amc doctor</code> in a terminal.</p>`);
   });
 
   test("the note appears by CSS after a delay and the shell removes it once scripts run", () => {

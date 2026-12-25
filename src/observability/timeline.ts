@@ -1,7 +1,9 @@
 import { mean } from "../experiments/stats.js";
 import { readdirSync } from "node:fs";
 import { basename, join } from "node:path";
+import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
 import { getAgentPaths } from "../fleet/paths.js";
+import { openedMetadataJson } from "../ledger/encryption/ledgerCipher.js";
 import { openLedger } from "../ledger/ledger.js";
 import type { EvidenceEvent, EvidenceEventType, TrustTier } from "../types.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
@@ -11,14 +13,14 @@ import {
 } from "./anomalyDetector.js";
 
 interface RunReportQuestionScore {
-  finalLevel: number;
+  finalLevel: number | null;
   evidenceEventIds: string[];
 }
 
 interface RunReportLike {
   runId: string;
   ts: number;
-  integrityIndex: number;
+  integrityIndex: number | null;
   trustLabel: string;
   questionScores: RunReportQuestionScore[];
 }
@@ -34,10 +36,13 @@ interface EvidenceTimelineRow {
 export interface TimelineScorePoint {
   ts: number;
   runId: string;
-  score: number;
-  scorePercent: number;
+  /** The average question level, 0 to 5. Null when the run accepted no evidence or its report holds no level: that run was not measured. */
+  score: number | null;
+  scorePercent: number | null;
+  /** The change since the last measured run. Null for the first one, and for a run that was not measured. */
   deltaPercent: number | null;
-  integrityIndex: number;
+  /** Null when the run accepted no evidence or its report holds no integrity index. */
+  integrityIndex: number | null;
   trustLabel: string;
   linkedEvidenceEventIds: string[];
 }
@@ -55,10 +60,10 @@ export interface TimelineEvidencePoint {
 export interface TimelineEvent {
   ts: number;
   kind: "score_change" | "evidence_event";
-  scorePercent?: number;
+  scorePercent?: number | null;
   deltaPercent?: number | null;
   runId?: string;
-  integrityIndex?: number;
+  integrityIndex?: number | null;
   trustLabel?: string;
   eventId?: string;
   eventType?: EvidenceEventType;
@@ -69,6 +74,7 @@ export interface TimelineEvent {
 }
 
 export interface AgentTimelineData {
+  complete: boolean;
   agentId: string;
   generatedTs: number;
   scoreSeries: TimelineScorePoint[];
@@ -136,6 +142,10 @@ function average(values: number[]): number {
   return mean(values);
 }
 
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
 function dedupeStrings(values: string[]): string[] {
   return [...new Set(values.filter((value) => value.length > 0))];
 }
@@ -144,25 +154,25 @@ function parseRunReport(value: unknown, fallbackRunId: string): RunReportLike | 
   if (!value || typeof value !== "object") return null;
   const obj = value as Record<string, unknown>;
   const runId = typeof obj.runId === "string" && obj.runId.length > 0 ? obj.runId : fallbackRunId;
-  const ts = typeof obj.ts === "number" && Number.isFinite(obj.ts) ? obj.ts : null;
+  const ts = finiteOrNull(obj.ts);
   if (ts === null) return null;
-  const integrityIndex = typeof obj.integrityIndex === "number" && Number.isFinite(obj.integrityIndex)
-    ? obj.integrityIndex
-    : 0;
   const trustLabel = typeof obj.trustLabel === "string" ? obj.trustLabel : "UNKNOWN";
+  // A run that accepted no evidence saves level 0 for every question and integrity 0. Neither is a result.
+  const evidenceCoverage = finiteOrNull(obj.evidenceCoverage) ?? undefined;
+  const { integrityIndex } = measuredEvidence({ evidenceCoverage, integrityIndex: finiteOrNull(obj.integrityIndex) ?? undefined });
+  const measured = evidenceCoverage === undefined || evidenceCoverage > 0;
   const rawQuestionScores = Array.isArray(obj.questionScores) ? obj.questionScores : [];
   const questionScores: RunReportQuestionScore[] = [];
 
   for (const raw of rawQuestionScores) {
     if (!raw || typeof raw !== "object") continue;
     const row = raw as Record<string, unknown>;
-    const finalLevel = typeof row.finalLevel === "number" && Number.isFinite(row.finalLevel) ? row.finalLevel : 0;
     const evidenceEventIds = Array.isArray(row.evidenceEventIds)
       ? row.evidenceEventIds
         .filter((item): item is string => typeof item === "string" && item.length > 0)
       : [];
     questionScores.push({
-      finalLevel,
+      finalLevel: measured ? finiteOrNull(row.finalLevel) : null,
       evidenceEventIds
     });
   }
@@ -211,68 +221,53 @@ function readEvidenceForAgent(
   workspace: string,
   agentId: string,
   maxEvidenceEvents: number
-): TimelineEvidencePoint[] {
-  const ledger = openLedger(workspace);
+): { evidenceSeries: TimelineEvidencePoint[]; complete: boolean } {
+  const ledger = openLedger(workspace, { readonly: true });
+  const evidenceSeries: TimelineEvidencePoint[] = [];
+  const normalizedAgent = agentId.trim().toLowerCase();
+  let complete = true;
   try {
-    const rows = ledger.db
-      .prepare(
-        `SELECT rowid as row_id, id, ts, event_type, meta_json
-         FROM evidence_events
-         ORDER BY ts DESC
-         LIMIT ?`
-      )
-      .all(maxEvidenceEvents * 4) as EvidenceTimelineRow[];
-
-    const normalizedAgent = agentId.trim().toLowerCase();
-    const filtered = rows
-      .map((row) => {
-        const meta = parseMeta(row.meta_json);
-        const eventAgent = normalizeAgent(meta)?.toLowerCase() ?? "unknown";
-        const matchesAgent = eventAgent === normalizedAgent || (normalizedAgent === "default" && eventAgent === "unknown");
-        if (!matchesAgent) return null;
-        return {
-          ts: row.ts,
-          eventId: row.id,
-          eventType: row.event_type,
-          trustTier: normalizeTrustTier(meta, row.event_type),
-          severity: normalizeSeverity(meta, row.event_type),
-          questionId: getString(meta, ["questionId", "question_id"]),
-          dimension: getString(meta, ["dimension", "dimensionId", "dimension_id"])
-        } as TimelineEvidencePoint;
-      })
-      .filter((row): row is TimelineEvidencePoint => row !== null)
-      .sort((a, b) => a.ts - b.ts);
-
-    if (filtered.length > maxEvidenceEvents) {
-      return filtered.slice(filtered.length - maxEvidenceEvents);
+    const deadline = performance.now() + 100;
+    const rows = ledger.db.prepare(`SELECT rowid as row_id, id, ts, event_type, meta_json
+      FROM evidence_events ORDER BY ts DESC, rowid DESC`).iterate();
+    for (const raw of rows) {
+      if (performance.now() >= deadline) { complete = false; break; }
+      const row = raw as EvidenceTimelineRow;
+      let meta: Record<string, unknown>;
+      try { meta = parseMeta(openedMetadataJson(workspace, row, true)); }
+      catch { complete = false; continue; }
+      const agent = normalizeAgent(meta)?.toLowerCase() ?? "unknown";
+      if (agent !== normalizedAgent && !(normalizedAgent === "default" && agent === "unknown")) continue;
+      if (evidenceSeries.length >= maxEvidenceEvents) { complete = false; break; }
+      evidenceSeries.push({ ts: row.ts, eventId: row.id, eventType: row.event_type,
+        trustTier: normalizeTrustTier(meta, row.event_type), severity: normalizeSeverity(meta, row.event_type),
+        questionId: getString(meta, ["questionId", "question_id"]), dimension: getString(meta, ["dimension", "dimensionId", "dimension_id"]) });
     }
-    return filtered;
-  } finally {
-    ledger.close();
-  }
+    return { evidenceSeries: evidenceSeries.reverse(), complete };
+  } finally { ledger.close(); }
 }
 
 function buildScoreSeries(runs: RunReportLike[], evidenceLookup: Set<string>): TimelineScorePoint[] {
   const out: TimelineScorePoint[] = [];
   let previousPercent: number | null = null;
   for (const run of runs) {
-    const levels = run.questionScores.map((score) => score.finalLevel);
-    const avgLevel = average(levels);
-    const scorePercent = Number((avgLevel * 20).toFixed(2));
+    const levels = run.questionScores.flatMap((score) => score.finalLevel ?? []);
+    const avgLevel = levels.length === 0 ? null : average(levels);
+    const scorePercent = avgLevel === null ? null : Number((avgLevel * 20).toFixed(2));
     const evidenceIds = dedupeStrings(
       run.questionScores.flatMap((score) => score.evidenceEventIds)
     ).filter((eventId) => evidenceLookup.has(eventId));
     out.push({
       ts: run.ts,
       runId: run.runId,
-      score: Number(avgLevel.toFixed(4)),
+      score: avgLevel === null ? null : Number(avgLevel.toFixed(4)),
       scorePercent,
-      deltaPercent: previousPercent === null ? null : Number((scorePercent - previousPercent).toFixed(2)),
-      integrityIndex: Number(run.integrityIndex.toFixed(4)),
+      deltaPercent: scorePercent === null || previousPercent === null ? null : Number((scorePercent - previousPercent).toFixed(2)),
+      integrityIndex: run.integrityIndex === null ? null : Number(run.integrityIndex.toFixed(4)),
       trustLabel: run.trustLabel,
       linkedEvidenceEventIds: evidenceIds
     });
-    previousPercent = scorePercent;
+    previousPercent = scorePercent ?? previousPercent;
   }
   return out;
 }
@@ -307,7 +302,7 @@ export function buildAgentTimelineData(options: BuildAgentTimelineOptions): Agen
   const maxRuns = options.maxRuns ?? 200;
   const maxEvidenceEvents = options.maxEvidenceEvents ?? 1000;
   const runs = readRunsForAgent(options.workspace, options.agentId, maxRuns);
-  const evidenceSeries = readEvidenceForAgent(options.workspace, options.agentId, maxEvidenceEvents);
+  const { evidenceSeries, complete } = readEvidenceForAgent(options.workspace, options.agentId, maxEvidenceEvents);
   const evidenceLookup = new Set(evidenceSeries.map((row) => row.eventId));
   const scoreSeries = buildScoreSeries(runs, evidenceLookup);
   const timeline = mergeTimeline(scoreSeries, evidenceSeries);
@@ -319,11 +314,12 @@ export function buildAgentTimelineData(options: BuildAgentTimelineOptions): Agen
       eventType: event.eventType,
       trustTier: event.trustTier
     })),
-    scorePoints: scoreSeries.map((point) => ({
+    // A run without a score says nothing about how steady the score is.
+    scorePoints: scoreSeries.flatMap((point) => point.scorePercent === null ? [] : [{
       ts: point.ts,
       score: point.scorePercent,
       runId: point.runId
-    }))
+    }])
   });
 
   const startTs = timeline.length > 0 ? timeline[0]!.ts : null;
@@ -331,6 +327,7 @@ export function buildAgentTimelineData(options: BuildAgentTimelineOptions): Agen
   return {
     agentId: options.agentId,
     generatedTs: Date.now(),
+    complete,
     scoreSeries,
     evidenceSeries,
     timeline,

@@ -1,0 +1,10 @@
+/* The paper of a rule that an owner signs in a box: at a question in a chat, and at an idea on Approvals. */
+.c-rule h3 { margin-top: 24px; }
+.c-rule p, .c-rule ul { margin: 14px 0 0; }
+.c-rule > .c-why { margin: 0 0 20px; }
+.c-rule ul { display: grid; gap: 8px; padding: 0; list-style: none; color: var(--ink-2); }
+.c-rule .btn.quiet[data-act="week"] { margin: 10px 0 0 -22px; }
+.c-rule .y-warning { display: block; margin-top: 20px; color: var(--wait); padding: 14px; border: 1px solid currentColor; border-radius: var(--r-ctl); cursor: pointer; }
+.c-rule .y-warning span { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+.c-rule .y-warning input { width: 20px; height: 20px; }
+.c-rule .actions { margin-top: 24px; }

@@ -215,7 +215,7 @@ export function latestRunForDisplay(workspace: string, agentId: string): Diagnos
 }
 
 /** A run named by id (`--run`, `--previous-run`) for a display-only command, labelled like `latestRunForDisplay`. */
-export function namedRunForDisplay(workspace: string, runId: string, agentId: string): DiagnosticReport {
+export function namedRunForDisplay(workspace: string, runId: string, agentId?: string): DiagnosticReport {
   const report = loadRunReport(workspace, runId, agentId);
   if (!sealedRunReportVerifies(workspace, report as unknown as Record<string, unknown>)) warnUnverifiedDisplayRun(report.runId);
   return report;

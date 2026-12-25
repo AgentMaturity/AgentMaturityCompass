@@ -1,8 +1,10 @@
+import { stamp } from "./home/facts.js";
 // Operator workflow pages (P2-22): operator-plan.html, operator-inbox.html and review-packet.html mount this module and
 // pick their view from <body data-page>. Every string from Studio goes through esc(); statuses, kinds, claim kinds and
 // reasons are printed as Studio returned them. The inbox never says "all clear": an empty list says what was evaluated
 // and when, and an unavailable source is shown as such. Studio re-checks every action; buttons are conveniences.
-import { apiGet, apiPost, showSignIn, whoami } from "./api.js";
+import { startTool } from "./look/tool.js";
+import { apiGet, apiPost, applyRoleGates } from "./api.js";
 import { plainCode, plainCodeHtml, plainErrorText } from "./plainError.js";
 import { notReadyWords, say as sayPlain } from "./a4Plain.js";
 import { renderControlStatusChip } from "./components/controlStatusChip.js";
@@ -16,7 +18,7 @@ const esc = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("
 const list = (value) => (Array.isArray(value) ? value : []);
 const code = (value) => `<code>${esc(value)}</code>`;
 const table = (head, rows, empty) => (rows.length ? `<div class="scroll"><table><thead><tr>${head.map((cell) => `<th scope="col">${esc(cell)}</th>`).join("")}</tr></thead>
-  <tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : `<p class="muted">${esc(empty)}</p>`);
+  <tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : `<p class="empty-state">${esc(empty)}</p>`);
 // Inbox kinds and the A4 source's "WAITING: GATE_PENDING" next actions in words; the code stays on the title.
 const titled = (code, words) => `<span title="Code: ${esc(code)}">${esc(words)}</span>`;
 const kindHtml = (kind) => titled(kind, sayPlain("blockerKind", kind).replace(/^./, (first) => first.toUpperCase()));
@@ -41,10 +43,10 @@ const get = async (path) => (await apiGet(`${API}${path}`)).data;
 const post = async (path, body) => (await apiPost(`${API}${path}`, body)).data;
 
 // The inbox's source names in words (blockerInbox.ts); the name stays on the title.
-const SOURCE_WORDS = { a4: "agent projects", assuranceWaivers: "assurance waivers", actionReceipts: "action receipts", incidentClocks: "incident clocks" };
+const SOURCE_WORDS = { a4: "agent projects", assuranceWaivers: "exceptions to safety checks", actionReceipts: "action receipts", incidentClocks: "time limits for problems", checks: "checks of the records" };
 const sourceHtml = (name) => titled(name, SOURCE_WORDS[name] ?? String(name).replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase());
 /** A recorded time in the reader's own time, the ISO value on the title. */
-const timeHtml = (ts) => (Number.isFinite(Date.parse(ts)) ? titled(new Date(ts).toISOString(), new Date(ts).toLocaleString()) : esc(ts));
+const timeHtml = (ts) => (Number.isFinite(Date.parse(ts)) ? titled(new Date(ts).toISOString(), stamp(Date.parse(ts))) : esc(ts));
 
 function sourcesLine(sources) {
   const entries = Object.entries(sources ?? {});
@@ -56,10 +58,10 @@ function sourcesLine(sources) {
 // ---- Plan diff and activation ----
 function renderDiff(diff) {
   const leaf = (rows) => list(rows).map((row) => [code(row.path), code(JSON.stringify(row.before)), code(JSON.stringify(row.after))]);
-  return `<h3>Requirements</h3>${table(["Control", "Change", "Before", "After", "Why (compiler)"], list(diff.requirements).map((row) =>
+  return `<h3>Requirements</h3>${table(["Control", "Change", "Before", "After", "Why it changed"], list(diff.requirements).map((row) =>
     [code(row.controlId), esc(row.change), code(row.before ?? "absent"), code(row.after ?? "absent"), esc(row.reason)]), "No requirement changed.")}
-    <h3>Conflict resolutions</h3>${table(["Path", "Before", "After"], leaf(diff.conflicts), "No change.")}
-    <h3>Runtime policy</h3>${table(["Path", "Before", "After"], leaf(diff.runtimePolicy), "No change.")}
+    <h3>How conflicting rules were settled</h3>${table(["Path", "Before", "After"], leaf(diff.conflicts), "No change.")}
+    <h3>Rules during a run</h3>${table(["Path", "Before", "After"], leaf(diff.runtimePolicy), "No change.")}
     <h3>Evidence plan</h3>${table(["Path", "Before", "After"], leaf(diff.evidencePlan), "No change.")}`;
 }
 
@@ -70,14 +72,14 @@ async function planPage() {
   root.innerHTML = `${sourcesLine(data.sources)}
     ${table(["Plan", "Status", "Source", "Signature", "Active", "Previous"], plans.map((plan) => [code(plan.planDigest), plainCodeHtml(plan.status, { small: true }),
       esc(plan.source.kind === "a4" ? `A4 ${plan.source.projectId} r${plan.source.revisionNo}` : "control journal"), esc(plan.signature), plan.active ? "yes" : "no",
-      plan.previousPlanDigest ? code(plan.previousPlanDigest) : "none"]), "No plan was found. A plan an A4 project signs at Adapt Build appears here.")}
+      plan.previousPlanDigest ? code(plan.previousPlanDigest) : "No previous plan"]), "Plans appear here when a project signs them. Open a project to prepare a plan.")}
     <form id="diffForm" class="card"><h2>Compare</h2>
       <label>From <select id="diffFrom" required>${options}</select></label>
       <label>To <select id="diffTo" required>${options}</select></label>
-      <button type="submit" id="diffBtn"${plans.length < 2 ? " disabled" : ""}>Show diff</button>
+      <button type="submit" id="diffBtn" class="btn go"${plans.length < 2 ? " disabled" : ""}>Show changes</button>
       ${plans.length < 2 ? '<p class="muted">Comparing needs at least two plans.</p>' : ""}</form>
     <section id="diffOut" aria-live="polite"></section>
-    <form id="activateForm" class="card"><h2>Activate (owner)</h2>
+    <form id="activateForm" class="card"><h2>Put this plan into use (owner)</h2>
       <p class="muted">Needs a plan review approved for exactly this plan, with decisions bound to the review request's digest, by people other than you.</p>
       <label>Plan <select id="activatePlan" required>${options}</select></label>
       <label>Approval id <input id="activateApproval" required maxlength="200" autocomplete="off" /></label>
@@ -118,13 +120,13 @@ async function inboxPage() {
   const items = list(inbox.items);
   const empty = Object.values(inbox.sources ?? {}).some((state) => state !== "ok")
     ? "Some sources could not be read, so this list is not complete."
-    : `No blocker was found in this check (${new Date(inbox.evaluatedAt).toLocaleString()}). This lists only what these sources show; it does not mean nothing needs attention.`;
-  root.innerHTML = `${sourcesLine(inbox.sources)}
+    : `No blocker was found in this check (${stamp(Date.parse(inbox.evaluatedAt))}). This lists only what these sources show; it does not mean nothing needs attention.`;
+  root.innerHTML = `<section class="card"><h2>Items to review</h2>${sourcesLine(inbox.sources)}
     ${a4Off ? '<p class="muted">A4 agent projects are turned off in this workspace, so they are not checked here.</p>' : ""}
     <p class="muted">Things ending within ${esc(inbox.expiryWindowDays)} days are listed. Checked ${timeHtml(inbox.evaluatedAt)}.</p>
     ${table(["Kind", "Severity", "Control", "Agent", "Due", "Next action"], items.map((item) => [kindHtml(item.kind), plainCodeHtml(item.severity, { small: true }),
       item.controlId ? code(item.controlId) : "", esc(item.subject?.agentId ?? ""), item.dueTs ? timeHtml(item.dueTs) : "",
-      `${nextActionHtml(item.nextAction)}${list(item.links).map((link) => ` <a href="${esc(link)}">open</a>`).join("")}`]), empty)}`;
+      `${nextActionHtml(item.nextAction)}${list(item.links).map((link) => ` <a href="${esc(link)}">open</a>`).join("")}`]), empty)}</section>`;
 }
 
 // ---- Review packet and opt-in timing ----
@@ -152,16 +154,29 @@ async function timing(event) {
   return post("/review-timing/events", { ...event, sessionId: session });
 }
 
+/** A field for a date and a time has no zone. It shows and takes the time of the person who sits here. */
+const fieldTime = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+const worldTime = (ms) => new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+
 async function packetPage() {
   const timingStatus = await get("/review-timing/status");
   const day = 86_400_000;
-  root.innerHTML = `<form id="packetForm" class="card" novalidate><h2>Build a review packet</h2>
+  root.innerHTML = `<form id="packetForm" class="card" novalidate><h2>Choose what to send for review</h2>
       <p class="muted">A review packet bundles one plan and the records from a time window, for a reviewer to check on their own machine.</p>
       <label>Plan digest (copy it from the <a href="./operator-plan">Plans</a> page; it starts with sha256:) <input id="packetPlan" required pattern="sha256:[0-9a-f]{64}" autocomplete="off" /></label>
-      <label>From <input id="packetFrom" type="datetime-local" required value="${new Date(Date.now() - 30 * day).toISOString().slice(0, 16)}" /></label>
-      <label>To <input id="packetTo" type="datetime-local" required value="${new Date(Date.now() - 60_000).toISOString().slice(0, 16)}" /></label>
+      <label>From <input id="packetFrom" type="datetime-local" required value="${fieldTime(Date.now() - 30 * day)}" /></label>
+      <label>To <input id="packetTo" type="datetime-local" required value="${fieldTime(Date.now() - 60_000)}" /></label>
+      <p id="packetWorldTime" class="muted" role="status"></p>
       <fieldset class="check-row"><legend>Formats</legend>${["json", "oscal", "pdf"].map((format) => `<label><input type="checkbox" name="format" value="${format}" checked /> ${format.toUpperCase()}</label>`).join(" ")}</fieldset>
-      <button type="submit" id="packetBuild">Build packet</button></form><div id="packetArea"></div>`;
+      <button type="submit" id="packetBuild" class="btn go" data-roles="OWNER,AUDITOR">Build packet</button></form><div id="packetArea"></div>`;
+  applyRoleGates(root);
+  const showWorldTime = () => {
+    const [from, to] = ["packetFrom", "packetTo"].map((id) => Date.parse(document.getElementById(id).value));
+    document.getElementById("packetWorldTime").textContent = Number.isFinite(from) && Number.isFinite(to)
+      ? `World time (UTC) in the packet: from ${worldTime(from)} to ${worldTime(to)}.` : "Choose both dates.";
+  };
+  for (const id of ["packetFrom", "packetTo"]) document.getElementById(id).addEventListener("change", showWorldTime);
+  showWorldTime();
   document.getElementById("packetForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const build = document.getElementById("packetBuild");
@@ -176,7 +191,7 @@ async function packetPage() {
     try {
       const formats = [...document.querySelectorAll("input[name=format]:checked")].map((box) => box.value);
       const packet = await post("/review-packets", { planDigest: document.getElementById("packetPlan").value.trim(), formats,
-        window: { fromTs: Date.parse(document.getElementById("packetFrom").value + "Z"), toTs: Date.parse(document.getElementById("packetTo").value + "Z") } });
+        window: { fromTs: Date.parse(document.getElementById("packetFrom").value), toTs: Date.parse(document.getElementById("packetTo").value) } });
       document.getElementById("packetArea").innerHTML = renderPacket(packet, timingStatus);
       bindPacket(packet);
       say(`Packet ${packet.packetId} built.`);
@@ -214,13 +229,7 @@ function bindPacket(packet) {
 }
 
 async function main() {
-  const me = await whoami();
-  if (me === null) {
-    showSignIn(status);
-    return;
-  }
-  say(`Signed in as ${me.username ?? "admin"}.`);
   await ({ "operator-plan": planPage, "operator-inbox": inboxPage, "review-packet": packetPage }[page] ?? (async () => {}))();
 }
 
-main().catch(failure);
+startTool(main).catch(failure);

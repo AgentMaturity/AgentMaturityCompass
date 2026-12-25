@@ -33,16 +33,19 @@ const RUN_PREFIX = "Run: ";
 export const PINNED_VERIFY_COMMAND = "amc agent-loop verify <session-id> --expect-monitor <monitor sha256>";
 
 /**
- * What `amc init` prints next, plain steps first: the start menu, a keyless demo chat, then the Runtime Firewall
- * policy (every WORKSPACE tool call is denied, `missing-policy`, until it is signed). The monitor-key pin is last and
- * optional: without it `amc agent-loop verify` still checks integrity but says UNANCHORED and exits 1.
- * STUB_FIRST_TURN_COMMAND is the scripted (non-interactive) form of the same keyless demo turn.
+ * What `amc init` prints next, plain steps first: the start menu, a keyless demo chat, then the workspace tools. In a new
+ * workspace they are on (`toolsOn`, setup/startingRules.ts). A workspace of an earlier version, or one whose set-up could
+ * not write the Runtime Firewall policy, denies every WORKSPACE tool call (`missing-policy`) until that policy is signed.
+ * The monitor-key pin is last and optional: without it `amc agent-loop verify` still checks integrity but says UNANCHORED
+ * and exits 1. STUB_FIRST_TURN_COMMAND is the scripted (non-interactive) form of the same keyless demo turn.
  */
-export function firstRunActions(): readonly FirstRunAction[] {
+export function firstRunActions(toolsOn = false): readonly FirstRunAction[] {
   return [
-    { cmd: "amc", desc: "Start here: pick what to do (watch Claude Code or Codex, chat with a model, or open the console)." },
-    { cmd: "amc agent-loop chat --provider stub", desc: "Try a demo chat with no account or key. The replies are canned; every turn is recorded in a signed session log." },
-    { cmd: "amc firewall enable", desc: "Before AMC's own agent may read or change files here, sign the policy for workspace tools. Until then those tool calls are refused." },
+    { cmd: "amc", desc: "Open AMC or choose a job." },
+    { cmd: "amc agent-loop chat --provider stub", desc: "Try made-up answers without an account or key. Check the line under the answer for the record." },
+    toolsOn
+      ? { cmd: "amc agent-loop chat", desc: "Chat with an AI you have a key for, or one on this computer. It may read the files in this folder. It asks you before it changes one." }
+      : { cmd: "amc firewall enable", desc: "Before AMC's own agent may read or change files here, sign the policy for workspace tools. Until then those tool calls are refused." },
     {
       cmd: PINNED_VERIFY_COMMAND,
       desc: "Optional extra protection: copy the sha256 of .amc/keys/monitor_ed25519.pub somewhere outside this folder now, then pass it when you check a session, so a swapped key is caught. Without it the check says UNANCHORED."

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, openSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type EnforceResourceKind } from "../enforce/resourceManifest.js";
+import { noteDays } from "../fleet/agentDetails.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { trySignArtifactFile } from "../lifecycle/artifactSignature.js";
 import {
@@ -18,7 +19,7 @@ import { gateReasoningMemory, itemBelongsTo, itemIntegrityProblem, MAX_ITEM_BYTE
 
 export type ReasoningMemoryLessonType = "success_pattern" | "failure_lesson";
 export type ReasoningMemoryPrivacyClass = "public" | "internal" | "restricted";
-export type ReasoningMemoryConsumer = "score" | "recommendation" | "fixer" | "studio";
+export type ReasoningMemoryConsumer = "score" | "recommendation" | "fixer" | "studio" | "native";
 /** HP-18: "pending" items wait for a person's review and are never retrieved; items written before the gate stay "active". */
 export type ReasoningMemoryStatus = "active" | "pending" | "merged" | "expired" | "rejected";
 
@@ -119,7 +120,8 @@ export interface ReasoningMemoryRetrievalResult {
   }>;
 }
 
-const VALID_CONSUMERS: ReasoningMemoryConsumer[] = ["score", "recommendation", "fixer", "studio"];
+const DEFAULT_CONSUMERS: ReasoningMemoryConsumer[] = ["score", "recommendation", "fixer", "studio"];
+const VALID_CONSUMERS: ReasoningMemoryConsumer[] = [...DEFAULT_CONSUMERS, "native"];
 
 function reasoningMemoryRoot(workspace: string, agentId: string): string {
   return join(getAgentPaths(workspace, agentId).rootDir, "memory", "reasoning");
@@ -154,11 +156,11 @@ function unique<T>(values: T[]): T[] {
 }
 
 function normalizeConsumers(values?: string[] | ReasoningMemoryConsumer[]): ReasoningMemoryConsumer[] {
-  const requested = values && values.length > 0 ? values : VALID_CONSUMERS;
+  const requested = values && values.length > 0 ? values : DEFAULT_CONSUMERS;
   const out = requested
     .map((value) => String(value).trim() as ReasoningMemoryConsumer)
     .filter((value): value is ReasoningMemoryConsumer => VALID_CONSUMERS.includes(value));
-  return unique(out).length > 0 ? unique(out) : [...VALID_CONSUMERS];
+  return unique(out).length > 0 ? unique(out) : [...DEFAULT_CONSUMERS];
 }
 
 function sanitizeSummary(input: string): string {
@@ -251,13 +253,12 @@ function buildCandidate(input: {
   episode: EpisodeRecord;
   summaryOverride?: string;
   allowedConsumers?: ReasoningMemoryConsumer[];
-  ttlDays?: number;
-  reviewDays?: number;
+  ttlDays: number;
+  reviewDays: number;
 }): Omit<ReasoningMemoryItem, "itemSha256" | "signaturePath"> {
   const createdAtDate = new Date();
   const createdAt = createdAtDate.toISOString();
-  const ttlDays = input.ttlDays ?? 90;
-  const reviewDays = input.reviewDays ?? 30;
+  const { ttlDays, reviewDays } = input;
   const lessonType = lessonTypeForEpisode(input.episode);
   const summary = sanitizeSummary(input.summaryOverride ?? summaryForEpisode(input.episode, lessonType));
   const allowedConsumers = normalizeConsumers(input.allowedConsumers);
@@ -464,12 +465,13 @@ export function writeReasoningMemoryFromEpisode(input: {
   const agentId = resolveAgentId(workspace, input.agentId ?? "default");
   const episode = loadEpisodeRecord({ workspace, agentId, selector: input.episodeSelector });
   const originalSummary = input.summaryOverride ?? summaryForEpisode(episode, lessonTypeForEpisode(episode));
+  const days = noteDays(workspace, agentId);
   const candidateBase = buildCandidate({
     episode,
     summaryOverride: input.summaryOverride,
     allowedConsumers: input.allowedConsumers,
-    ttlDays: input.ttlDays,
-    reviewDays: input.reviewDays
+    ttlDays: input.ttlDays ?? days.end,
+    reviewDays: input.reviewDays ?? days.review
   });
   const gates = gatesForCandidate({ episode, candidate: candidateBase, originalSummary });
   const blocked = gates.find((gate) => gate.status === "blocked");
@@ -646,6 +648,8 @@ export function retrieveReasoningMemory(input: {
   limit?: number;
   now?: string;
 }): ReasoningMemoryRetrievalResult {
+  // Native recall requires the scoped projection, an individual review and a signed tool grant.
+  if (input.consumer === "native") throw new Error("Use the memory_search tool for native recall.");
   const agentId = resolveAgentId(input.workspace, input.agentId ?? "default");
   expireReasoningMemory({ workspace: input.workspace, agentId, now: input.now });
   const query = input.query?.trim().toLowerCase() ?? "";

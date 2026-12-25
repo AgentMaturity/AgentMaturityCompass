@@ -3,6 +3,7 @@
  * can run them over the rows after its verified mark (sessionStartMark.ts) as well as over the whole store.
  */
 import { verifyHexDigestAny } from "../crypto/keys.js";
+import { inCheckPass } from "../utils/checkPass.js";
 import { sha256Hex } from "../utils/hash.js";
 import { buildRetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import { verifyReceipt } from "../receipts/receipt.js";
@@ -18,7 +19,9 @@ import { sessionSealVerification, type SessionSealDowngradeStatus, type SessionS
 import { quarantineJournalProblems } from "../session/sessionQuarantineJournal.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
+import { KeyProviderError } from "../keys/provider.js";
 import { getPurposeKeyHistory } from "../keys/signingKeys.js";
+import { VAULT_UNLOCK_PATHS } from "../vault/vaultLockedError.js";
 import { isLiveLegacySession, type LiveLegacySession } from "./sessionLiveness.js";
 import { gatewaySealWitnesses } from "./interruptedSessions.js";
 
@@ -27,8 +30,13 @@ export type AuditCollector = { wanted: ReadonlySet<string>; found: Map<string, S
 /**
  * Per-row checks over `events` in store order. `from` continues the global chain after a prefix this machine already
  * authenticated (sessionStartMark.ts): `previous` is that prefix's last hash, `knownHash` finds a receipt's row in it.
+ * All rows are one check pass: every row and every payload is read and checked, the folder's own settings are read once.
  */
-export function verifyEvents(
+export function verifyEvents(...args: Parameters<typeof verifyEachEvent>): void {
+  inCheckPass(() => { verifyEachEvent(...args); })();
+}
+
+function verifyEachEvent(
   events: readonly EvidenceEvent[],
   workspace: string,
   errors: string[],
@@ -49,11 +57,11 @@ export function verifyEvents(
     eventByHash.set(event.event_hash, event);
   }
 
-  let previous = from.previous;
+  let previous = from.previous, closed = 0;
   for (const event of events) {
     if (protectedLedger) {
       try { openSealedMetadata(workspace, event.id, event.meta_json); }
-      catch { errors.push(`Event ${event.id} metadata authentication failed`); }
+      catch (error) { if (error instanceof KeyProviderError && error.code === "KEY_PROVIDER_UNAVAILABLE") closed += 1; else errors.push(`Event ${event.id} metadata authentication failed`); }
     }
     verifyEvidencePayload(event, workspace, errors, externallyAuthenticatedPayloads, retentionProofs, notEvaluated, blobKeyOptional);
 
@@ -118,6 +126,7 @@ export function verifyEvents(
 
     previous = event.event_hash;
   }
+  if (closed > 0) errors.unshift(`AMC could not open the key for the protected details of ${closed} record${closed === 1 ? "" : "s"}, so it did not check them. If the vault is locked: ${VAULT_UNLOCK_PATHS}, then retry.`);
 }
 
 /**

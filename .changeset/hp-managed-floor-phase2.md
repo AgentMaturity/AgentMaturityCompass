@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-Organisation floor, second version (HP-22). New optional floor settings: the network hosts the native shell may reach
+Organisation floor, second version. New optional floor settings: the network hosts the native shell may reach
 (the intersection with the workspace's signed grant), residency rules added to every egress check, the least strict
 runtime firewall mode, and required hooks that run in every native session and can only deny. The gateway now checks
 `models.allow` on each forwarded request. Three settings are labelled honest-workspace only, because they raise values

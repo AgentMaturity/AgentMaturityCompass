@@ -14,10 +14,10 @@ amc config init
 amc config validate
 
 # Run the full evaluation
-amc eval run
+amc config run
 
 # Dry run (validate without executing)
-amc eval run --dry-run
+amc config run --dry-run
 ```
 
 ## Why amcconfig.yaml?
@@ -232,7 +232,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install -g agent-maturity-compass
-      - run: amc eval run --config amcconfig.yaml
+      - run: amc config run --config amcconfig.yaml
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       - uses: actions/upload-artifact@v4

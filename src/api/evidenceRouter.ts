@@ -6,7 +6,9 @@ import { runHashHttpOptions } from "./runHashPublication.js";
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bodyJson, apiSuccess, apiError, apiRequestError, pathParam, queryParam } from './apiHelpers.js';
-import { basename, join } from 'node:path';
+import { requestFile } from './requestFile.js';
+import { basename, join, resolve } from 'node:path';
+import { isRecordName } from '../utils/pathSafety.js';
 import { readdirSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -18,8 +20,15 @@ export async function handleEvidenceRoute(
   res: ServerResponse,
   workspace = process.cwd(),
   revalidateAuthority?: () => boolean,
+  roles: ReadonlySet<string> = new Set(),
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/v1/evidence')) return false;
+
+  if (method === 'GET' && (pathname === "/api/v1/evidence/records" ||
+    /^\/api\/v1\/evidence\/records\/[^/]+(\/check)?$/.test(pathname))) {
+    const { handleRecordRead } = await import('./evidenceRecordsRouter.js');
+    return handleRecordRead(pathname, req, res, workspace, roles);
+  }
 
   // GET /api/v1/evidence/status
   if (pathname === '/api/v1/evidence/status' && method === 'GET') {
@@ -53,18 +62,18 @@ export async function handleEvidenceRoute(
   // GET /api/v1/evidence/gaps — evidence gaps for agent
   if (pathname === '/api/v1/evidence/gaps' && method === 'GET') {
     try {
-      const agentId = queryParam(req.url ?? '', 'agentId') ?? 'default';
+      const { chosenAgentId } = await import('../fleet/chosenAgent.js');
+      const agentId = chosenAgentId(workspace, queryParam(req.url ?? '', 'agentId'));
       const runId = queryParam(req.url ?? '', 'runId');
       const { loadRunReport } = await import('../diagnostic/runner.js');
       let report;
       if (runId) {
         report = loadRunReport(workspace, runId, agentId);
       } else {
-        // Load latest run by finding most recent file
         const { getAgentPaths } = await import('../fleet/paths.js');
         const paths = getAgentPaths(workspace, agentId);
-        const { runReportFilesIn } = await import('../diagnostic/runReportResolution.js');
-        const runs = runReportFilesIn(workspace, paths.runsDir).sort().reverse();
+        const { runFilesNewestFirst } = await import('../diagnostic/runReportResolution.js');
+        const runs = runFilesNewestFirst(workspace, agentId);
         if (!runs.length) {
           const note = existsSync(paths.runsDir) ? {} : { note: 'No runs found' };
           apiSuccess(res, { agentId, gaps: [], total: 0, ...note }); return true;
@@ -334,9 +343,15 @@ export async function handleEvidenceRoute(
       if (!body.type || !body.content) { apiError(res, 400, 'type and content required'); return true; }
       const agentId = body.agentId ?? 'default';
       // Write content to temp file, then ingest it
-      const tmpDir = join(tmpdir(), `amc-ingest-${randomUUID()}`);
+      const fileName = body.filename === undefined ? `evidence.${body.type === 'generic_json' ? 'json' : 'txt'}` : body.filename;
+      if (!isRecordName(fileName)) {
+        apiError(res, 400, 'filename must be a plain file name');
+        return true;
+      }
+      const tmpDir = resolve(tmpdir(), `amc-ingest-${randomUUID()}`);
+      const tmpFile = join(tmpDir, fileName);
+
       mkdirSync(tmpDir, { recursive: true });
-      const tmpFile = join(tmpDir, body.filename ?? `evidence.${body.type === 'generic_json' ? 'json' : 'txt'}`);
       writeFileSync(tmpFile, body.content, 'utf8');
       const { ingestEvidence } = await import('../ingest/ingest.js');
       const result = ingestEvidence({
@@ -361,7 +376,7 @@ export async function handleEvidenceRoute(
       const result = ingestEvidence({
         workspace,
         agentId: body.agentId ?? 'default',
-        inputPath: body.inputPath,
+        inputPath: requestFile(workspace, body.inputPath, 'content'),
         type: body.type as Parameters<typeof ingestEvidence>[0]['type'],
       });
       apiSuccess(res, { collected: true, ...result }, 201);
@@ -387,6 +402,10 @@ export async function handleEvidenceRoute(
       else apiError(res, 500, err instanceof Error ? err.message : 'Sessions could not be read');
     }
     return true;
+  }
+  if (method === "GET" && /^\/api\/v1\/evidence\/sessions\/[^/]+\/actions$/.test(pathname)) {
+    const { handleActionRead } = await import("./evidenceRecordsRouter.js");
+    return handleActionRead(pathname, req, res, workspace);
   }
   const sessionExport = pathname.match(/^\/api\/v1\/evidence\/sessions\/([^/]+)\/export$/);
   if (sessionExport && method === 'GET') {

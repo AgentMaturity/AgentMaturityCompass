@@ -5,12 +5,15 @@ import { governedSkillCatalog, stillAsDecided, type GovernedSkill } from "./skil
 import { openSkillSessionGuard, type SkillSessionGuard } from "./skillSessionGuard.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
+import { nobodyIsHere } from "../vault/nobodyHere.js";
 import { scanSkill, skillContextPlugin } from "./skillPrompt.js";
 import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan.js";
 import { admitFolderContent, FOLDER_NOT_TRUSTED_WORDS } from "../security/workspaceTrust.js";
+import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { renderSkillBody, SkillArgumentError } from "./skillArguments.js";
 import type { ContextPlugin } from "../prompt/context/contextTypes.js";
-import { NATIVE_DELEGATION_CAPABILITIES } from "../agent/nativeToolCapabilities.js";
+import { strangeTools } from "./claudeToolNames.js";
+import { toolsClosedWith } from "../agent/nativeToolCapabilities.js";
 import { RUN_CODE_TOOL } from "../tools/toolPipeline.js";
 
 /**
@@ -39,10 +42,16 @@ function skillAnchor(path: string): string {
   }
 }
 
-/** Where skills are looked for, in ascending precedence. */
-export function workspaceSkillRoots(workspace: string, amcHome?: string, opts: { readonly ignoreFolderTrust?: boolean } = {}): string[] {
-  const roots: string[] = [];
-  if (amcHome !== undefined && amcHome.length > 0) roots.push(join(skillAnchor(amcHome), "skills"));
+/** `<home>/skills`, spelled as `workspaceSkillRoots` returns it. */
+export const homeSkillRoot = (amcHome: string): string => join(skillAnchor(amcHome), "skills");
+
+/**
+ * Where skills are looked for, in ascending precedence. A caller that names no home gets AMC's own, so a skill a person
+ * accepted there works in every run (terminal, browser, editor, SDK). An empty home means none: only for listing what the
+ * folder itself brings.
+ */
+export function workspaceSkillRoots(workspace: string, amcHome: string = resolveAmcHome(), opts: { readonly ignoreFolderTrust?: boolean } = {}): string[] {
+  const roots: string[] = amcHome.length === 0 ? [] : [homeSkillRoot(amcHome)];
   // HP-19: a folder this machine has not trusted contributes no skills or commands; the person's own home ones still load.
   // `ignoreFolderTrust` is only for listing what trusting the folder would load (src/security/folderTrustPrompt.ts).
   if (opts.ignoreFolderTrust !== true && !admitFolderContent(resolve(workspace)).loaded) return roots;
@@ -88,33 +97,38 @@ export type PreparedSkillTurn =
       /** Empty unless a skill loaded. Hand straight to `promptProfile.contextPlugins`. */
       readonly contextPlugins: readonly ContextPlugin[];
       readonly loaded?: Skill;
+      /** The person typed the name and nothing after it, so `prompt` holds the description of the skill. */
+      readonly nameAlone?: true;
       /** `disallowed-tools` of the loaded skill: names the turn's toolset must not offer. Empty when none. */
       readonly disallowedTools: readonly string[];
     }
-  | { readonly ok: false; readonly reason: string };
+  /** `unknown`: no skill has this name here. `untrusted`: the folder may have it, and nobody trusted the folder yet. */
+  | { readonly ok: false; readonly reason: string; readonly unknown?: { readonly name: string; readonly known: readonly string[]; readonly untrusted?: true } };
 
 /**
- * Narrow a turn's registry by the loaded skill's `disallowed-tools` (SH-EXT-05). A name that is not registered is an
- * ERROR, not a no-op: a restriction that silently restricts nothing is worse than none. `allowed-tools` is never
- * applied; workspace text cannot widen a signed policy.
+ * Narrow a turn's registry by the loaded skill's `disallowed-tools` (SH-EXT-05), whoever starts it: a person with `/name`,
+ * or the model with `skill.load` (its `narrow`). A name that this run has no tool for is closed already when AMC knows
+ * it (`bash` in a folder without a shell). One that nobody knows is an ERROR, not a no-op: it is a typing mistake, and a
+ * restriction that silently restricts nothing is worse than none. One that an earlier start of a skill closed is registered still, so
+ * a skill can be started twice. `allowed-tools` is never applied; workspace text cannot widen a signed policy.
  *
- * Delegation is withheld with it (S8): a delegated child composes its own toolset without the skill, so `delegate` or
- * `workflow` would hand the model the denied tool back. They are denied BY NAME, unconditionally: the run path applies
- * this before the kernel defines `delegate` (`--delegate`'s grant comes at composition), and a restriction narrows by
- * name, so a tool defined later is covered too. ponytail: an inherited deny set in subagentRunner (D23) lifts this.
+ * The ways around them are withheld with them (S8, `toolsClosedWith`): a delegated child composes its own toolset without
+ * the skill, so `delegate` or `workflow` would hand the model the denied tool back. They are denied BY NAME,
+ * unconditionally: the run path applies this before the kernel defines `delegate` (`--delegate`'s grant comes at
+ * composition), and a restriction narrows by name, so a tool defined later is covered too. ponytail: an inherited deny
+ * set in subagentRunner (D23) lifts this for AMC's own helpers.
  *
  * Never throws: `run_code` (the Code Mode transport, which `restrict()` refuses to name) and any other restriction
  * failure become a refusal string, so every caller's close-the-toolset path runs.
  */
-export function applySkillToolRestriction(registry: { visible(scope?: string): ReadonlyMap<string, unknown>; restrict(restriction: { readonly deny?: ReadonlySet<string> }): unknown },
+export function applySkillToolRestriction(registry: { defines(name: string, scope?: string): boolean; restrict(restriction: { readonly deny?: ReadonlySet<string> }): unknown },
   turn: PreparedSkillTurn, agentId: string): string | undefined {
   if (!turn.ok || turn.disallowedTools.length === 0) return undefined;
   const skill = `skill "${turn.loaded?.name}"`;
   if (turn.disallowedTools.includes(RUN_CODE_TOOL)) return `${skill} disallows ${RUN_CODE_TOOL}, the Code Mode transport, which cannot be restricted by name; list the tools it dispatches instead`;
-  const known = registry.visible(agentId);
-  const unknown = turn.disallowedTools.filter(name => !known.has(name));
+  const unknown = strangeTools(turn.disallowedTools).filter(name => !registry.defines(name, agentId));
   if (unknown.length > 0) return `${skill} disallows tools that are not registered for this run: ${unknown.join(", ")}; fix the frontmatter or run without the skill`;
-  try { registry.restrict({ deny: new Set([...turn.disallowedTools, ...NATIVE_DELEGATION_CAPABILITIES.map(capability => capability.name)]) }); }
+  try { registry.restrict({ deny: new Set(toolsClosedWith(turn.disallowedTools)) }); }
   catch (error) { return `${skill}: its disallowed-tools could not be applied (${error instanceof Error ? error.message : "restriction refused"})`; }
   return undefined;
 }
@@ -153,11 +167,12 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
         reason: `skill "${resolved.name}" could not be loaded: ${broken.reason} (${broken.sourcePath})`
       };
     }
-    if (!admitFolderContent(resolve(init.workspace)).loaded) return { ok: false, reason: `no skill named "${resolved.name}" was loaded. ${FOLDER_NOT_TRUSTED_WORDS}` };
+    if (!admitFolderContent(resolve(init.workspace)).loaded) return { ok: false, unknown: { name: resolved.name, known: resolved.known, untrusted: true }, reason: `no skill named "${resolved.name}" was loaded. ${FOLDER_NOT_TRUSTED_WORDS}` };
     const discovery = catalog.problems.find((one) => one.name.startsWith("*"));
     if (discovery) return { ok: false, reason: `skill discovery is incomplete: ${discovery.reason} (${discovery.sourcePath})` };
     return {
       ok: false,
+      unknown: { name: resolved.name, known: resolved.known },
       reason: resolved.known.length === 0
         ? `no skills are installed, so "/${resolved.name}" names nothing`
         : `no skill named "${resolved.name}"; this workspace has: ${resolved.known.join(", ")}`
@@ -168,7 +183,8 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
   if (changed !== null) return { ok: false, reason: changed };
   if (!stillAsDecided(resolved.skill as GovernedSkill)) return { ok: false, reason: `skill "${cleanLabel(resolved.skill.name)}" changed while it was being loaded, so it was not loaded; try again` };
   const flagged = scanSkill(resolved.skill);
-  if (flagged !== null && init.acceptedBy === undefined) {
+  const acceptedBy = nobodyIsHere(init.workspace) ? undefined : init.acceptedBy;
+  if (flagged !== null && acceptedBy === undefined) {
     return { ok: false, reason: `skill "${resolved.skill.name}" is withheld: AMC's scan found ${describeUntrustedFindings(flagged.findings)}. Only a person at the terminal can load it, with amc agent-loop run or chat.` };
   }
   if (resolved.skill.userInvocable === false) {
@@ -191,8 +207,8 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
     // what it does, which is the closest thing to what the user meant.
     // A flagged skill's description is not sent as the person's words (review M4): a fixed AMC sentence is.
     prompt: resolved.rest.length > 0 ? resolved.rest : flagged === null ? resolved.skill.description : `Run the skill ${resolved.skill.name}.`,
-    contextPlugins: [skillContextPlugin(resolved.skill, rendering, flagged === null ? undefined : init.acceptedBy)],
-    loaded: resolved.skill,
+    contextPlugins: [skillContextPlugin(resolved.skill, rendering, flagged === null ? undefined : acceptedBy)],
+    loaded: resolved.skill, ...(resolved.rest.length === 0 && { nameAlone: true as const }),
     disallowedTools: resolved.skill.disallowedTools ?? []
   };
 }

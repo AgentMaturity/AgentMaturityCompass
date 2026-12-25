@@ -358,9 +358,9 @@ describe("signed guardrail control state", () => {
       const listedBody = await listed.json() as { data: { guardrails: Array<{ name: string; requestedEnabled: boolean }> } };
       expect(listedBody.data.guardrails.find((row) => row.name === "data-exfiltration-guard")?.requestedEnabled).toBe(true);
 
-      const apiClient = readFileSync(resolve(process.cwd(), "src/dashboard/templates/api.js"), "utf8");
-      const dashboardApp = readFileSync(resolve(process.cwd(), "src/dashboard/templates/app.js"), "utf8");
-      const view = readFileSync(resolve(process.cwd(), "src/dashboard/templates/components/guardrailsView.js"), "utf8");
+      const apiClient = readFileSync(resolve(process.cwd(), "src/dashboard/archive/templates/api.js"), "utf8");
+      const dashboardApp = readFileSync(resolve(process.cwd(), "src/dashboard/archive/templates/app.js"), "utf8");
+      const view = readFileSync(resolve(process.cwd(), "src/dashboard/archive/templates/components/guardrailsView.js"), "utf8");
       expect(apiClient).toContain("window.location.origin");
       expect(apiClient).toContain("amcApi('/guardrails/list')");
       expect(apiClient).toContain("parsed.error || parsed.message || text");
@@ -496,7 +496,7 @@ describe("signed guardrail control state", () => {
       body: null
     });
     expect(wrongShape.status).toBe(400);
-    expect(wrongShape.json.error).toBe("Invalid guardrail request body");
+    expect(wrongShape.json.error).toBe("The body has to be a JSON object");
 
     const oversized = await callApi({
       workspace: ws,

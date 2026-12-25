@@ -7,6 +7,8 @@
 import { listAssuranceWaivers } from "../assurance/assurancePolicyStore.js";
 import { conformanceView } from "../a4/a4Conformance.js";
 import type { BlockerKind } from "../a4/a4Readiness.js";
+import { CHECK_CAUSE, openChecks } from "../incidents/checkIncidents.js";
+import { openIncidentCondition } from "../incidents/incidentStore.js";
 import { incidentRuntimeClocks } from "../incidents/clockRuntime.js";
 import { openLedger } from "../ledger/ledger.js";
 import { loadOperatorConfig, readA4Projects } from "./operatorSources.js";
@@ -94,8 +96,9 @@ const clockSource: InboxSource = ({ workspace, nowTs }) => {
   try {
     const hasTables = (ledger.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('incidents', 'incident_clock_runs')").get() as { n: number }).n === 2;
     if (!hasTables) return [];
-    const open = ledger.db.prepare("SELECT incident_id, agent_id, created_ts FROM incidents WHERE state IN ('OPEN', 'INVESTIGATING', 'MITIGATED') ORDER BY created_ts")
-      .all() as Array<{ incident_id: string; agent_id: string; created_ts: number }>;
+    // A failed check has a row of its own (checkSource), which goes away when the check passes again.
+    const open = ledger.db.prepare(`SELECT incident_id, agent_id, created_ts FROM incidents WHERE ${openIncidentCondition} AND trigger_id NOT LIKE ? ORDER BY created_ts`)
+      .all(`${CHECK_CAUSE}%`) as Array<{ incident_id: string; agent_id: string; created_ts: number }>;
     return open.flatMap((incident): BlockerItem[] => {
       const base = { controlId: null, subject: subject(incident.agent_id), severity: "mandatory" as const, links: [`/api/v1/incidents/${incident.incident_id}/clocks`] };
       const { run, clocks } = incidentRuntimeClocks({ workspace, db: ledger.db, incidentId: incident.incident_id, nowTs });
@@ -116,8 +119,12 @@ const clockSource: InboxSource = ({ workspace, nowTs }) => {
   }
 };
 
+/** A check of the records that failed and has not passed since (E9). */
+const checkSource: InboxSource = ({ workspace }) => openChecks(workspace).map((entry) => ({ id: `check:${entry.check}`, kind: "evidence_untrusted", controlId: null,
+  subject: subject(null), severity: "mandatory", since: entry.since, dueTs: null, nextAction: entry.sentence, links: [] }));
+
 export const DEFAULT_INBOX_SOURCES: Readonly<Record<string, InboxSource>> = {
-  a4: a4Source, assuranceWaivers: waiverSource, actionReceipts: receiptSource, incidentClocks: clockSource
+  a4: a4Source, assuranceWaivers: waiverSource, actionReceipts: receiptSource, incidentClocks: clockSource, checks: checkSource
 };
 
 /** Mandatory first, then the earliest due time (none last), then the oldest. */

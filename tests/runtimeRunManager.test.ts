@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
 import { handleApiRoute } from "../src/api/index.js";
+import { verifyArtifactFileSignature } from "../src/lifecycle/artifactSignature.js";
 import { writeLifecycleRunArtifact } from "../src/lifecycle/lifecycleRunArtifact.js";
 import { evaluateRuntimeFirewall, writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import {
@@ -151,6 +152,12 @@ describe("runtime run manager", () => {
     expect(existsSync(created.statePath)).toBe(true);
     expect(created.run.eventCount).toBe(1);
     expect(created.signaturePath).toBeTruthy();
+    const verifySaved = (written: typeof created) => {
+      for (const [path, artifactKind] of [[written.statePath, "runtime-run-state"], [written.eventPath, "runtime-run-event"]] as const) {
+        expect(verifyArtifactFileSignature({ workspace: ws, path, artifactKind, requireDomainSeparated: true })).toMatchObject({ valid: true });
+      }
+    };
+    verifySaved(created);
 
     const trace = appendRuntimeRunEvent({
       workspace: ws,
@@ -161,9 +168,10 @@ describe("runtime run manager", () => {
       stage: "tool.call",
       severity: "low",
       message: "Trace chunk received.",
-      payload: { text: "token sk-live-secret-token-1234567890 for sid@example.com" },
+      payload: { text: "token sk-live-secret-token-1234567890 for sid@example.com" + " " + "%".repeat(35_000) },
       links: { traceId: "trace-1" }
     });
+    verifySaved(trace);
     expect(trace.event.payloadPreview).toContain("[REDACTED_SECRET]");
     expect(trace.event.payloadPreview).toContain("[REDACTED_EMAIL]");
     expect(trace.event.redacted).toBe(true);

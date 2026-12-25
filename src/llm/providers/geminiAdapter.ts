@@ -120,6 +120,7 @@ async function* decodeGeminiBody(response: HttpResponse, readUsage: (value: unkn
       }
       if (frame.has("modelVersion")) {
         const model = identity(frame.get("modelVersion")!.value);
+        response.reportModel?.(model);
         if (modelVersion !== null && modelVersion !== model) fail("modelVersion changed mid-stream"); modelVersion = model;
       }
       if (frame.has("modelStatus")) {

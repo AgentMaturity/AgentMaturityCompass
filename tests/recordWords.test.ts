@@ -1,0 +1,69 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import { EVIDENCE_EVENT_TYPES } from "../src/contracts/v1/evidenceEvent.js";
+import { kindOf, sentenceFor, sentences, whoOf } from "../src/evidence/recordWords.js";
+import { WITNESS_GROUPS } from "../src/transparency/configWitness.js";
+
+test("the number of audit names without words can only fall", () => {
+  const missing = new Set<string>();
+  const named = new Map<string, string>(), used = new Set<string>();
+  for (const path of readdirSync("src", { recursive: true, encoding: "utf8" })) {
+    if (!path.endsWith(".ts") && !path.endsWith(".js")) continue;
+    const source = readFileSync(join("src", path), "utf8");
+    for (const match of source.matchAll(/\bauditType\s*:\s*(["'`])([^"'`\n]+)\1/g)) {
+      const type = match[2]!;
+      if (!type.includes("${") && !Object.hasOwn(sentences, type)) missing.add(type);
+    }
+    for (const match of source.matchAll(/\bconst ([A-Z][A-Z0-9_]+)(?::[^=\n]+)? = "([^"\n]+)"/g)) named.set(match[1]!, match[2]!);
+    for (const match of source.matchAll(/\bauditType\s*:\s*([A-Z][A-Z0-9_]+)\b/g)) used.add(match[1]!);
+    for (const match of source.matchAll(/\bauditType = "([A-Z0-9_]+)"/g)) if (!Object.hasOwn(sentences, match[1]!)) missing.add(match[1]!);
+  }
+  // The witnesses of a new workspace are the first records that a person sees.
+  for (const type of WITNESS_GROUPS.flat()) if (!Object.hasOwn(sentences, type)) missing.add(type);
+  for (const constant of used) {
+    const type = named.get(constant);
+    if (type !== undefined && !Object.hasOwn(sentences, type)) missing.add(type);
+  }
+  expect(missing.size, [...missing].sort().join(", ")).toBeLessThanOrEqual(0);
+});
+
+test("every kind of row has a sentence, and an audit without a name says no more than that", () => {
+  expect(EVIDENCE_EVENT_TYPES.filter(type => !Object.hasOwn(sentences, type))).toEqual(["audit"]);
+  expect(sentenceFor("audit", {}, null, "seen")).toBe("AMC recorded an event.");
+});
+
+test("the record describes owner checks, chat restrictions and decisions in plain words", () => {
+  const expected = {
+    OWNER_REAUTH_FAILED: "The password for a decision was wrong.",
+    NATIVE_SKILL_TOOLS_CLOSED: "The tools that a skill closed stay closed in a chat that goes on.",
+    SKILL_DECIDED: "An owner decided about a skill.",
+    SKILL_DECISION_FAILED: "AMC could not carry out a decision about a skill.",
+    BRING_APPLIED: "An owner chose things to copy from another program.",
+    BRING_UNDONE: "An owner chose to take a copy back.",
+    BRING_INCOMPLETE: "AMC could not copy or take back everything."
+  };
+  for (const [type, words] of Object.entries(expected)) expect(sentenceFor(type, {}, null, "seen"), type).toBe(words);
+});
+
+test("skill decisions and copies name the person only for an owner", () => {
+  const meta = { username: "reader" };
+  for (const type of ["SKILL_DECIDED", "SKILL_DECISION_FAILED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE"]) {
+    expect(kindOf(type, meta), type).toBe("change");
+    expect(whoOf(type, meta, true), type).toBe("reader");
+    expect(whoOf(type, meta, false), type).toBeNull();
+  }
+});
+
+test("the words follow what the row holds", () => {
+  const answer = (value: string, answeredBy: string) =>
+    sentenceFor("approval/answer", { answer: value, answeredBy }, null, "seen");
+  expect(answer("allow", "approvals-engine")).toBe("A person said yes.");
+  expect(answer("deny", "approvals-engine")).toBe("A person said no.");
+  expect(answer("allow", "answerer:rule")).toBe("The request was allowed. No person was asked.");
+  expect(answer("deny", "answerer:rule")).toBe("The request was refused. No person was asked.");
+  expect(answer("unavailable", "approvals-engine")).toBe("The request ended without an answer.");
+  expect(sentenceFor("tool/call", { toolName: "Bash" }, null, "told"))
+    .toBe("An agent asked to use Bash. Another program reported this. AMC did not see it itself.");
+  expect(sentenceFor("audit", { source: "unreadable" }, null, "told")).toBe("AMC cannot open the details of this record.");
+});

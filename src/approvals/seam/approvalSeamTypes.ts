@@ -37,6 +37,10 @@ export interface ApprovalAskDisplay {
   readonly rawArguments?: string;
   /** A call made from inside a program (Code Mode): its parsed arguments. */
   readonly arguments?: Readonly<Record<string, unknown>>;
+  /** A command that runs on in the background, and for how long at most. AMC says it, not the AI. */
+  readonly backgroundMs?: number;
+  /** AMC asks because this chat read something from the web before. */
+  readonly afterWeb?: true;
 }
 
 /** One permission question. */
@@ -57,9 +61,14 @@ export interface ApprovalAsk {
    * the approval it holds.
    */
   readonly intentPayload: Record<string, unknown>;
+  readonly reviewFiles?: () => NonNullable<import("../approvalSchemas.js").ApprovalRequestRecord["files"]>;
   readonly display?: ApprovalAskDisplay;
   /** Require an actual signed human quorum even when this action class allows zero approvals. */
   readonly humanRequired?: true;
+  /** The asker lets one yes cover the same step for the rest of the chat. A rule that wants a person each time wins over it. */
+  readonly mayStand?: true;
+  /** A surface may impose an additional signed approval rule without changing the tool's identity. */
+  readonly classFloor?: ActionClass;
   /**
    * HP-14: the call's arguments were coerced before this question (field and types, never values). Recorded on the
    * `approval/request` row, so a refused call still says why the bytes asked about differ from the model's text.
@@ -162,6 +171,10 @@ export interface ApprovalDecision {
   readonly answeredBy: string;
   /** Why, in words. The only place an `unavailable` explains itself. */
   readonly reason: string;
+  /** What the person wrote with a no or a yes. The signed decision holds it, and the asker hands it to the AI in quotes. */
+  readonly said?: string;
+  /** An owner signed another list of tools while the question waited. The call goes to the gate once more, under the new list. */
+  readonly listChanged?: true;
   /** The approvals-engine chain this came from, or null when none was raised. */
   readonly approvalRequestId: string | null;
   /** The two signed rows, so a caller can cite the pair without re-reading the log. */

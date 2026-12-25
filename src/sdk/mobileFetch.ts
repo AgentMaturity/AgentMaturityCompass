@@ -1,3 +1,4 @@
+import { isCredentialHeader } from "../gateway/credentialHeaders.js";
 import { assertNoSelfScoring, requireBridgeUrl } from "./amcGuards.js";
 import { AMCSDKError } from "./errors.js";
 
@@ -12,6 +13,7 @@ export interface AMCMobileFetchOptions {
   provider?: AMCMobileProvider;
   fetchImpl?: AMCMobileFetchLike;
   injectHeaders?: Record<string, string>;
+  /** @deprecated Provider credentials are always stripped. */
   stripProviderAuth?: boolean;
   correlationIdFactory?: () => string;
 }
@@ -30,10 +32,8 @@ const PROVIDER_HOSTS: Array<{ provider: AMCMobileProvider; host: string }> = [
   { provider: "anthropic", host: "api.anthropic.com" },
   { provider: "gemini", host: "generativelanguage.googleapis.com" },
   { provider: "openrouter", host: "openrouter.ai" },
-  { provider: "xai", host: "api.x.ai" }
+  { provider: "xai", host: "api.grok.com" }
 ];
-
-const PROVIDER_AUTH_HEADERS = ["authorization", "x-api-key", "api-key", "x-goog-api-key", "x-openai-key"];
 
 function makeCorrelationId(): string {
   const maybeCrypto = globalThis.crypto as Crypto | undefined;
@@ -77,7 +77,10 @@ function bridgeUrlFor(input: RequestInfo | URL, bridgeUrl: string, providerFallb
   const providerPrefix = PROVIDER_PREFIX[provider];
   const upstreamPath = parsed.pathname.startsWith("/") ? parsed.pathname : `/${parsed.pathname}`;
   bridge.pathname = `${basePath}${providerPrefix}${upstreamPath}`.replace(/\/{2,}/g, "/");
-  bridge.search = parsed.search;
+  // Mobile providers may put their key in the query instead of an auth header.
+  const trace = parsed.searchParams.get("trace");
+  if (trace && /^\d{1,16}$/.test(trace)) bridge.searchParams.set("trace", trace);
+  if (provider === "gemini" && parsed.searchParams.get("alt") === "sse") bridge.searchParams.set("alt", "sse");
   return bridge.toString();
 }
 
@@ -118,11 +121,8 @@ function mergeMobileHeaders(params: {
     params.init.headers ??
     (typeof Request !== "undefined" && params.input instanceof Request ? params.input.headers : undefined);
   const headers = new Headers(sourceHeaders);
-  if (params.opts.stripProviderAuth !== false) {
-    for (const header of PROVIDER_AUTH_HEADERS) {
-      headers.delete(header);
-    }
-  }
+  for (const [key, value] of Object.entries(params.opts.injectHeaders ?? {})) headers.set(key, value);
+  for (const header of Array.from(headers.keys())) if (isCredentialHeader(header)) headers.delete(header);
   headers.set("x-amc-agent-id", params.opts.agentId);
   headers.set("x-amc-correlation-id", params.correlationId);
   headers.set("x-amc-sdk-name", "amc-mobile-fetch");
@@ -131,9 +131,6 @@ function mergeMobileHeaders(params: {
   }
   if (params.opts.token && params.opts.token.trim().length > 0) {
     headers.set("authorization", `Bearer ${params.opts.token}`);
-  }
-  for (const [key, value] of Object.entries(params.opts.injectHeaders ?? {})) {
-    headers.set(key, value);
   }
   return headers;
 }
@@ -167,12 +164,14 @@ export function createAMCMobileFetchBridge(opts: AMCMobileFetchOptions): AMCMobi
     try {
       return await fetchImpl(targetUrl, {
         ...nextInitBase,
+        redirect: "error",
+        credentials: "omit",
         headers
       });
     } catch (error) {
       throw new AMCSDKError({
         code: "NETWORK_ERROR",
-        message: `Failed to reach AMC Bridge at ${targetUrl}.`,
+        message: "Failed to reach AMC Bridge from the mobile client.",
         path: new URL(targetUrl).pathname,
         details: "Mobile apps should call a reachable AMC Bridge or your backend proxy, not localhost on a user's device.",
         cause: error

@@ -1,3 +1,4 @@
+import { sourceSessionPolicy } from "../watch/traceSessionLink.js";
 import { traceErrorCategories, traceErrorPolicy } from "../watch/traceErrorCategory.js";
 import { decisionReadComponents, decisionReadEndpoints } from "./decisionReadOpenapi.js";
 import { retrievalRankPolicy, structuredRetrievalRankPolicy } from "../watch/retrievalRanks.js";
@@ -44,6 +45,7 @@ const error = (description: string) => json(description, ref("Error"));
 const session = [{ sessionCookie: [] }];
 const scope =
   "Require a tracked local human workspace OWNER, or a VIEWER, AUDITOR or OPERATOR with a current signed grant for this exact project and agent. A host reader needs a current workspace membership, its matching live host and workspace sessions and a separate expiring host identity grant for the exact scope. Access is rechecked before returning data.";
+export { scope as projectTraceReadScope };
 const grantScope = {
   subjectUserId: { ...string, maxLength: 255 },
   projectId: project,
@@ -84,6 +86,7 @@ export function projectTraceSchemas(): Record<string, Record<string, unknown>> {
     ...object(required),
     properties: {
       ...required,
+      sourceSession: object({ digest, policySha256: { type: "string", const: sourceSessionPolicy } }),
       errorCause: object({category:{type:"string", enum:traceErrorCategories}, policySha256:{type:"string", const:traceErrorPolicy}}),
       retrieval: object({
         policySha256: {type: "string", enum: [retrievalRankPolicy, structuredRetrievalRankPolicy]},
@@ -214,6 +217,7 @@ const pageParams = [
   ...scopeParams,
   parameter("lease", string, "Restrict the result to this lease."),
   parameter("trace", traceId, "Nonzero lowercase hexadecimal trace ID."),
+  parameter("conversation", digest, "Project-scoped digest from a reported conversation. Only explicitly linked spans can match."),
   parameter("kind", kind, "Semantic span kind."),
   parameter("status", status, "Reported execution status."),
   parameter("from", integer, "Inclusive reported start in UTC epoch milliseconds."),
@@ -267,6 +271,8 @@ function read(name: "spans" | "span" | "export"): OpenApiOperation {
     },
   };
 }
+
+export const traceFilterSchemas = Object.fromEntries(pageParams.map(({ name, schema }) => [name, schema]));
 
 export function projectTraceEndpoints(): Record<string, Record<string, OpenApiOperation>> {
   const base = "/api/v1/trace-projections/";

@@ -5,7 +5,9 @@ export const releaseManifestSchema = z.object({
   v: z.literal(1),
   package: z.object({
     name: z.literal("agent-maturity-compass"),
-    version: z.string().min(1),
+    // The version is joined into artifact file names, so it must stay one path piece; a semver build part is kept.
+    version: z.string().min(1).refine((version) => !/[/\\\0]/.test(version) && version !== "." && version !== "..",
+      "must be one path piece: no slash, backslash or NUL, and not . or .."),
     node: z.string().min(1),
     git: z.object({
       commit: z.string().min(1),

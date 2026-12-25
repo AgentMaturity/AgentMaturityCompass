@@ -2,7 +2,7 @@
 "agent-maturity-compass": patch
 ---
 
-Studio now applies the signed LAN config it was told to (LIVE-RUNTIME-03). `amc studio lan enable --bind … --port … --cidr …` takes effect when `AMC_BIND`, `AMC_STUDIO_PORT` and `AMC_ALLOWED_CIDRS` are unset; a set variable or a `studio start` flag still wins. Before, `studio start` and `amc up` always passed the schema defaults, so the signed bind, port and allow list were never used.
+Studio now applies the signed LAN config it was told to. `amc studio lan enable --bind … --port … --cidr …` takes effect when `AMC_BIND`, `AMC_STUDIO_PORT` and `AMC_ALLOWED_CIDRS` are unset; a set variable or a `studio start` flag still wins. Before, `studio start` and `amc up` always passed the schema defaults, so the signed bind, port and allow list were never used.
 
 - Loopback (`127.0.0.1/32`, `::1/128`) is always in the effective allow list, so the local console, `amc studio healthcheck` and local agents on the loopback gateway keep working under a LAN-only list. An explicitly empty `AMC_ALLOWED_CIDRS` means loopback only.
 - A public bind (`0.0.0.0` or `::`) whose allow list admits every address (`0.0.0.0/0` or `::/0`, however written: any prefix of 0 such as `10.0.0.0/0`, or IPv4 entries that together cover the whole space such as `0.0.0.0/1,128.0.0.0/1`) is refused at start unless `AMC_ALLOW_PUBLIC_BIND=1` is set. `AMC_LAN_MODE=true`, the container default, does not count as that acknowledgement. The shipped Compose, Helm and Kubernetes lists are private ranges plus loopback, so they pass.

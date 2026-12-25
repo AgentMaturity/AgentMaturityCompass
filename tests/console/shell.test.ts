@@ -4,10 +4,20 @@
  * loading…" placeholder stayed on every page that never loads the banner.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { posix } from "node:path";
 import vm from "node:vm";
 import { describe, expect, test } from "vitest";
 import { CANONICAL_NAV, PAGE_NAMES, canonicalNavHtml, decorateNav, initShell, isSessionLine, renderCanonicalNav, renderNavSession, renderTopbar, reportNoAnswer, topbarHtml } from "../../src/console/assets/shell.js";
 import { FakeDocument, type FakeElement } from "./fakeDom.js";
+
+const palette = new Map([...readFileSync("website/tokens.css", "utf8").matchAll(/(--compass-[\w-]+): (#[a-f0-9]{6});/gi)]
+  .map(match => [match[1]!, match[2]!] as const));
+const resolvedStyles = () => readFileSync("src/console/assets/styles.css", "utf8")
+  .replace(/var\((--compass-[\w-]+)\)/g, (_, token: string) => {
+    const colour = palette.get(token);
+    if (!colour) throw new Error("Missing theme colour " + token);
+    return colour;
+  });
 
 function pageWithNav(doc: FakeDocument, hrefs: string[], page = ""): FakeElement {
   const nav = doc.el("nav", {}, [doc.el("h1", {}, "amc"), ...hrefs.map((href) => doc.el("a", { href }, href.slice(2)))]);
@@ -115,17 +125,21 @@ describe("every console page with a nav reaches the shell", () => {
     if (seen.has(script)) return false;
     seen.add(script);
     const source = readFileSync(`${assets}/${script}`, "utf8");
-    return [...source.matchAll(/(?:from\s+|import\s+)["']\.\/([\w/-]+\.js)["']/g)].some((match) => reachesShell(match[1]!, seen));
+    return [...source.matchAll(/(?:from\s+|import\s+)["'](\.{1,2}\/[\w./-]+\.js)["']/g)]
+      .some((match) => reachesShell(posix.join(posix.dirname(script), match[1]!), seen));
   };
 
-  test("api.js imports the shell module first", () => {
+  test("api.js takes the link before the shell, and loads the shell before all other page code", () => {
     const api = readFileSync(`${assets}/api.js`, "utf8");
-    expect(api.split("\n").find((line) => line.startsWith("import "))).toBe('import "./shell.js";');
+    expect(api.split("\n").filter((line) => line.startsWith("import ")).slice(0, 2)).toEqual([
+      'import { startReady } from "./startCode.js";',
+      'import "./shell.js";'
+    ]);
   });
 
-  test("each nav page's scripts are app.js, api.js or a module that imports api.js or shell.js", () => {
-    const navPages = readdirSync("src/console/pages").filter((file) => readFileSync(`src/console/pages/${file}`, "utf8").includes("<nav"));
-    expect(navPages.length).toBeGreaterThan(60);
+  test("each menu or tool page's scripts are app.js, api.js or a module that imports api.js or shell.js", () => {
+    const navPages = readdirSync("src/console/pages").filter((file) => /<nav|assets\/look\/tool\.css/.test(readFileSync(`src/console/pages/${file}`, "utf8")));
+    expect(navPages.length).toBeGreaterThan(50); // The pages in the new look have no written menu.
     expect(navPages).toContain("ops.html"); // C-07: Maintenance (ops) is on the console shell now
     for (const file of navPages) {
       const html = readFileSync(`src/console/pages/${file}`, "utf8");
@@ -144,7 +158,7 @@ describe("every console page with a nav reaches the shell", () => {
 describe("app.js shows the Unified Clarity banner only with content", () => {
   test("refreshUnifiedBanner unhides the banner on each of its three content paths", () => {
     const app = readFileSync("src/console/assets/app.js", "utf8");
-    const body = app.match(/async function refreshUnifiedBanner\(\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+    const body = app.match(/async function refreshUnifiedBanner\(assessment\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
     expect(body).toContain("Unified Clarity (Offline Snapshot)");
     expect(body.match(/bannerEl\.hidden = false;/g) ?? []).toHaveLength(3);
     // Each unhide sits right after a content write.
@@ -172,18 +186,19 @@ describe("canonical navigation", () => {
     const html = api.canonicalNavHtml?.([]) ?? "";
     expect(hrefs(html)[0]).toBe("./home");
     const primary = (api.CANONICAL_NAV ?? []).filter((link) => !link.group).map((link) => link.label);
-    expect(primary).toEqual(["Home", "Build an agent", "Run a task", "My agent", "Approvals", "Records", "Industry Packs", "Live runs", "Sign in"]);
+    expect(primary).toEqual(["Home", "Chat", "Build an agent", "My agent", "Approvals", "Records", "Industry Packs", "Live runs", "Sign in"]);
     expect(html).toMatch(/<a href="\.\/a4" id="a4NavLink" class="nav-tab" title="Build an agent"><svg [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span class="nav-label">Build an agent<\/span>/);
     expect(html.match(/class="nav-tab"/g) ?? []).toHaveLength(5);
     expect(html).toContain('<details class="nav-features nav-more"><summary>');
     expect(html).toContain('<span class="nav-label">More</span></summary><div class="more-panel"><input type="search" class="more-filter"');
     expect(html).toContain('<div class="more-group"><p class="nav-section">Rules and limits</p>');
     for (const heading of ["Rules and limits", "Scores and reports", "Watch and review", "Teams and many agents", "Workspace"]) expect(html).toContain(`<p class="nav-section">${heading}</p>`);
-    expect(html).not.toMatch(/>Login|>A4<|>Native Tasks</);
+    expect(html).not.toMatch(/>Login|class="nav-label">A4<|>Native Tasks</);
+    expect(html).toContain('>Build an agent</span><span class="nav-a4" aria-hidden="true">A4</span>');
     // Sentence case: no label is all lowercase or all uppercase.
     for (const link of api.CANONICAL_NAV ?? []) expect(link.label[0], link.label).toBe(link.label[0]!.toUpperCase());
     expect(html).not.toContain("More pages");
-    expect(hrefs(html)).toHaveLength(50);
+    expect(hrefs(html)).toHaveLength(61);
     // The person is drawn at the foot of the rail, after the theme switch, and comes last for the keyboard too.
     expect(html.indexOf('href="./login"')).toBeGreaterThan(html.indexOf('class="rail-foot"'));
     expect(html).not.toMatch(/\son[a-z]+\s*=|javascript:/i);
@@ -216,7 +231,7 @@ describe("canonical navigation", () => {
     api.renderCanonicalNav?.(nav);
     expect(nav.querySelector("#a4NavLink")!.hasAttribute("hidden")).toBe(true);
     expect(nav.querySelectorAll("a")).toHaveLength(first);
-    expect(first).toBe(52);
+    expect(first).toBe(63);
     initShell(doc);
     expect(nav.querySelectorAll("a")).toHaveLength(first);
     expect(nav.querySelectorAll(".mobile-nav-toggle")).toHaveLength(1);
@@ -228,35 +243,37 @@ describe("canonical navigation", () => {
     const nav = pageWithNav(doc, ["./home", "./assuranceCert", "./assuranceRun"], "assuranceRun");
     initShell(doc);
     expect(nav.dataset.canonical).toBe("1");
-    expect(nav.querySelectorAll("a")).toHaveLength(52);
+    expect(nav.querySelectorAll("a")).toHaveLength(63);
     const section = nav.querySelectorAll("details").find((details) => details.textContent.startsWith("More pages"))!;
     expect(section.querySelectorAll("a").map((anchor) => anchor.getAttribute("href"))).toEqual(["./assuranceCert", "./assuranceRun"]);
     expect(section.open).toBe(true);
   });
 
   test("every canonical link names an existing console page", () => {
-    expect(api.CANONICAL_NAV?.length).toBe(50);
+    expect(api.CANONICAL_NAV?.length).toBe(61);
     for (const link of api.CANONICAL_NAV ?? []) {
-      expect(existsSync(`src/console/pages/${link.href.replace(/^\.\//, "")}.html`), link.href).toBe(true);
+      expect(existsSync(`src/console/pages/${link.href.replace(/^\.\//, "").replace(/\.html$/, "")}.html`), link.href).toBe(true);
     }
   });
 
   // open-items2 lane (2026-11-23): every page the console serves is in the menu or reached from the page a person comes from.
   // Each page left out of the menu names that parent page's file, which must link to it.
   const PARENT_ONLY: Record<string, string> = {
-    a4Project: "assets/a4ListPage.js", advisories: "pages/forecast.html", assuranceCert: "assets/assurance.js", assuranceRun: "assets/assurance.js",
+    "agent-rules": "pages/governor.html", "agent-runs": "pages/runtime.html", tune: "pages/assurance.html", "ai-rules": "assets/houseRules/view.js", leaves: "assets/preferences/parts/leaves.js",
+    schedules: "assets/preferences/parts/helpers.js", "stop-all": "assets/look/menus.js", incident: "assets/run/stop.js", example: "assets/home/view.js",
+    a4Project: "assets/a4ListPage.js", changes: "assets/chat/workView.js", advisories: "pages/forecast.html", assuranceCert: "assets/assurance.js", assuranceRun: "assets/assurance.js",
     auditBinder: "assets/audit.js", auditRequests: "assets/audit.js", benchCompare: "pages/benchmarks.html", benchRegistry: "pages/benchmarks.html",
-    benchPortfolio: "pages/benchmarks.html", contextGraph: "pages/compass.html", diagnosticView: "pages/score.html",
+    benchPortfolio: "pages/benchmarks.html", connect: "assets/connections/board.js", contextGraph: "pages/compass.html", diagnosticView: "pages/score.html",
     evidenceDrilldown: "assets/components/questionCard.js", forecastAgent: "pages/forecast.html", forecastNode: "pages/forecast.html",
     portfolioForecast: "pages/forecast.html", mechanic: "pages/equalizer.html", simulator: "pages/equalizer.html",
     upgradeWizard: "pages/equalizer.html", "operator-plan": "pages/operator-inbox.html", "review-packet": "pages/operator-inbox.html",
     valueAgent: "pages/value.html", valueKpis: "pages/value.html"
   };
-  // dashboard.html is an old copy of Home (data-page="home") kept so old bookmarks still open; nothing links to it on purpose.
-  const OLD_ALIASES = ["dashboard"];
+  // dashboard.html redirects to Home (data-page="home") kept so old bookmarks still open; nothing links to it on purpose.
+  const OLD_ALIASES = ["dashboard", "native-tasks"];
 
   test("every console page is in the menu, reached from its parent page, or an old alias", () => {
-    const menu = new Set((api.CANONICAL_NAV ?? []).map((link) => link.href.replace(/^\.\//, "")));
+    const menu = new Set((api.CANONICAL_NAV ?? []).map((link) => link.href.replace(/^\.\//, "").replace(/\.html$/, "")));
     for (const file of readdirSync("src/console/pages").filter((name) => name.endsWith(".html"))) {
       const page = file.slice(0, -5);
       if (menu.has(page) || OLD_ALIASES.includes(page)) continue;
@@ -265,10 +282,14 @@ describe("canonical navigation", () => {
       expect(readFileSync(`src/console/${parent}`, "utf8"), `${parent} links to ${page}`).toMatch(new RegExp(`["'\`]\\./${page}(?:[?"'\`#$]|\\.html)`));
     }
     for (const page of Object.keys(PARENT_ONLY)) expect(menu.has(page), page).toBe(false);
-    expect(readFileSync("src/console/pages/dashboard.html", "utf8")).toContain('data-page="home"');
+    const alias = readFileSync("src/console/pages/dashboard.html", "utf8");
+    expect(alias).toContain('data-page="home"');
+    expect(alias).toContain('content="0;url=./home"');
     // Every page's static menu (the no-JavaScript fallback) lists the same "More" links as the canonical menu.
     const features = (api.CANONICAL_NAV ?? []).filter((link) => link.group === "features").map((link) => link.href);
-    for (const file of readdirSync("src/console/pages").filter((name) => name.endsWith(".html") && name !== "benchPortfolio.html")) {
+    // A page of the new look draws its menu itself (look/frame.js) and has no static one.
+    for (const file of readdirSync("src/console/pages").filter((name) => name.endsWith(".html") && name !== "dashboard.html")) {
+      if (readFileSync(`src/console/pages/${file}`, "utf8").includes('data-look="new"')) continue;
       const block = readFileSync(`src/console/pages/${file}`, "utf8").match(/<summary>All features<\/summary>([\s\S]*?)<\/details>/)?.[1] ?? "";
       expect(hrefs(block), file).toEqual(features);
     }
@@ -284,12 +305,17 @@ describe("canonical navigation", () => {
       const nav = doc.querySelector("nav")!;
       const before = nav.querySelectorAll("a").map((anchor) => anchor.getAttribute("href")!.replace(/\.html$/, ""));
       api.renderCanonicalNav?.(nav);
-      const after = new Set(nav.querySelectorAll("a").map((anchor) => anchor.getAttribute("href")!));
+      const after = new Set(nav.querySelectorAll("a").map((anchor) => anchor.getAttribute("href")!.replace(/\.html$/, "")));
       const lost = before.filter((href) => !after.has(href));
       missing += lost.length;
       expect(lost, file).toEqual([]);
     }
-    expect(navPages.length).toBeGreaterThan(60);
+    const framed = readdirSync("src/console/pages").filter(file => file.endsWith(".html") &&
+      readFileSync(`src/console/pages/${file}`, "utf8").includes('data-look="new"'));
+    const redirects = readdirSync("src/console/pages").filter(file => file.endsWith(".html") &&
+      readFileSync(`src/console/pages/${file}`, "utf8").includes('<meta http-equiv="refresh" content="0;url=./home"'));
+    expect(redirects).toEqual(["dashboard.html"]);
+    expect([...navPages, ...framed, ...redirects].sort()).toEqual(readdirSync("src/console/pages").filter(file => file.endsWith(".html")).sort());
     expect(missing).toBe(0);
   });
 
@@ -307,14 +333,14 @@ describe("topbarHtml", () => {
 
   test("names the page, escaped, and repeats nothing the rail has", () => {
     const html = topbar({ title: "<Approvals>", demoMode: false, me: { username: "a" } });
-    expect(html).toContain('<div class="topbar-title">&lt;Approvals&gt;</div>');
-    expect(topbar({})).toContain('<div class="topbar-title">Compass Console</div>');
+    expect(html).toContain('<h2 class="topbar-title">&lt;Approvals&gt;</h2>');
+    expect(topbar({})).toContain('<h2 class="topbar-title">AMC</h2>');
     for (const gone of ["Sign out", 'href="./evidence"', "Run a task", "topbarPrimaryAction", "Open Standard"]) expect(html).not.toContain(gone);
     expect(html).toContain('<button type="button" id="topbarStatus" class="status-pill" aria-controls="ucBanner" aria-expanded="false" hidden>');
     expect(html).toMatch(/id="guideOpenLink" href="\.\/home\?guide=1" title="How AMC works"><svg [\s\S]*?<\/svg><span class="visually-hidden">How AMC works<\/span><\/a>/);
     const demo = topbar({ demoMode: true, agent: "a b" });
     expect(demo).toContain("local demo session");
-    expect(demo).toContain('id="topbarPrimaryAction" href="./native-tasks?agent=a%20b&amp;sample=1">Try a demo task</a>');
+    expect(demo).toContain('id="topbarPrimaryAction" href="./chat?agent=a%20b&amp;sample=1">Try a demo task</a>');
     for (const variant of [html, topbar({ me: null }), demo]) expect(variant).not.toMatch(/\son[a-z]+\s*=|javascript:/i);
   });
 
@@ -343,9 +369,13 @@ describe("renderTopbar", () => {
     doc.location.pathname = "/w/demo/console/home";
     pageWithNav(doc, ["./home"]);
     draw(doc, null, undefined, "bot-1");
+    const finder = doc.createElement("button");
+    finder.setAttribute("id", "a4FindButton");
+    doc.querySelector(".topbar-actions")!.appendChild(finder);
     draw(doc, { username: "a" }, () => undefined);
     const bars = doc.querySelectorAll(".topbar");
     expect(bars).toHaveLength(1);
+    expect(bars[0]!.querySelector("#a4FindButton")).toBe(finder);
     expect(bars[0]!.dataset.agent).toBe("bot-1");
     expect(bars[0]!.querySelector("#topbarPrimaryAction")!.getAttribute("href")).toContain("agent=bot-1");
   });
@@ -389,7 +419,7 @@ describe("renderTopbar", () => {
   // Colour means process state, never quality: a healthy status, an "ok" pill and an ok line are drawn in ink, and the
   // edges of fields, buttons and hollow waypoints reach 3:1 on every surface in both themes.
   test("styles.css keeps results neutral and UI edges at 3:1", () => {
-    const styles = readFileSync("src/console/assets/styles.css", "utf8");
+    const styles = resolvedStyles();
     const rule = (selector: string) => styles.slice(styles.indexOf(`\n${selector} {`), styles.indexOf("}", styles.indexOf(`\n${selector} {`)));
     for (const selector of [".status-dot", ".pill.ok", ".status-ok", ".banner"]) expect(rule(selector), selector).not.toContain("var(--accent)");
     const lum = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
@@ -404,7 +434,7 @@ describe("renderTopbar", () => {
   // Every text token on every background token, and each "-ink" on its own fill, reads at 4.5:1 or more in both themes
   // (body text; large text and icons need only 3:1, so this covers them too).
   test("every text and background token pair reaches 4.5:1 in both themes", () => {
-    const styles = readFileSync("src/console/assets/styles.css", "utf8");
+    const styles = resolvedStyles();
     const lum = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
       .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, at) => sum + v * [0.2126, 0.7152, 0.0722][at]!, 0);
     const ratio = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
@@ -446,15 +476,16 @@ describe("renderTopbar", () => {
 describe("studio-ui inherit slice: one name per page, one 'Signed in as', a true notice", () => {
   test("every PAGE_NAMES entry is the start of that page's <title>, so the top bar and More pages agree", () => {
     for (const [page, name] of Object.entries(PAGE_NAMES)) {
-      expect(readFileSync(`src/console/pages/${page}.html`, "utf8"), page).toContain(`<title>${name} · Compass Console</title>`);
-      expect(name, page).toMatch(/^[A-Z][^A-Z]*( [A-Z][A-Za-z]*)?$|KPIs|Open Standard/);
+      expect(readFileSync(`src/console/pages/${page}.html`, "utf8"), page).toContain(`<title>${name} · AMC</title>`);
+      if (page === "example") expect(name).toBe("North Clinic, an example");
+      else expect(name, page).toMatch(/^[A-Z][^A-Z]*( [A-Z][A-Za-z]*)?$|KPIs|Open Standard/);
     }
   });
 
   test("a page's own links carry their initials, shown in the folded rail where every file icon looks the same", () => {
-    const html = canonicalNavHtml([{ href: "./contextGraph", label: "x" }, { href: "./auditBinder", label: "Binder" }]);
+    const html = canonicalNavHtml([{ href: "./contextGraph", label: "x" }, { href: "./auditRequests", label: "Requests" }]);
     expect(html).toContain('<span class="nav-initials" aria-hidden="true">CG</span><span class="nav-label">Context graph</span>');
-    expect(html).toContain('<span class="nav-initials" aria-hidden="true">AB</span><span class="nav-label">Audit binder</span>');
+    expect(html).toContain('<span class="nav-initials" aria-hidden="true">ER</span><span class="nav-label">Evidence requests</span>');
     const styles = readFileSync("src/console/assets/styles.css", "utf8");
     expect(styles).toContain(':root[data-rail="collapsed"] nav .nav-pages a .icon { display: none; }');
     expect(styles).not.toContain(':root[data-rail="collapsed"] nav .nav-pages a { display: none; }');
@@ -500,19 +531,26 @@ describe("studio-ui inherit review fixes", () => {
     expect(styles).toContain("scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom));");
   });
 
-  test("the title bar colour follows a theme chosen on the page", () => {
-    type Meta = { name?: string; content?: string; media?: string; remove: () => void };
+  test("the page names the theme in use, follows the computer in Auto, and colours the title bar", () => {
+    type Meta = { name?: string; content?: string; remove: () => void };
     const metas: Meta[] = [];
     const dataset: Record<string, string> = {};
-    const document = { documentElement: { dataset }, head: { append: (meta: Meta) => metas.push(meta) }, querySelectorAll: () => [...metas],
+    const document = { documentElement: { dataset, style: { setProperty: () => {}, removeProperty: () => {} } }, head: { append: (meta: Meta) => metas.push(meta) }, querySelectorAll: () => [...metas],
       createElement: () => { const meta: Meta = { remove: () => metas.splice(metas.indexOf(meta), 1) }; return meta; } };
-    const sandbox: Record<string, unknown> = { document, localStorage: { getItem: () => null }, addEventListener: () => {}, matchMedia: () => ({ matches: false }) };
+    let changed = () => {};
+    const computer = { matches: false, addEventListener: (_: string, act: () => void) => { changed = act; } };
+    const sandbox: Record<string, unknown> = { document, location: { pathname: "/console/home" }, localStorage: { getItem: () => null }, addEventListener: () => {}, matchMedia: () => computer };
+    sandbox.getComputedStyle = () => ({ getPropertyValue: (name: string) => palette.get(name) ?? "" });
     vm.runInNewContext(readFileSync("src/console/assets/pageTransition.js", "utf8"), sandbox);
-    const bars = () => metas.map((meta) => `${meta.content}|${meta.media ?? ""}`);
-    expect(bars()).toEqual(["#F4F6F8|(prefers-color-scheme: light)", "#0F172A|(prefers-color-scheme: dark)"]);
-    dataset.theme = "dark";
-    (sandbox.amcThemeBar as () => void)();
-    expect(bars()).toEqual(["#0F172A|"]);
-    expect(readFileSync("src/console/assets/shell.js", "utf8")).toContain("globalThis.amcThemeBar?.();");
+    const now = () => [dataset.theme, dataset.themeAuto, ...metas.map((meta) => meta.content)];
+    expect(now()).toEqual(["dark", "", "#0F172A"]);
+    computer.matches = true;
+    changed();
+    expect(now()).toEqual(["light", "", "#F4F6F8"]);
+    (sandbox.amcUseTheme as (choice: string) => void)("dark");
+    changed();
+    expect(now()).toEqual(["dark", undefined, "#0F172A"]);
+    (sandbox.amcUseTheme as (choice: string) => void)("auto");
+    expect(now()).toEqual(["light", "", "#F4F6F8"]);
   });
 });

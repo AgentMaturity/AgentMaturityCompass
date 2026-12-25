@@ -22,11 +22,21 @@ export interface PurposeKey {
 
 export interface VaultPayloadV2 {
   v: 2;
+  operatorRoot?: string;
   keys: Partial<Record<LocalPurpose, PurposeKey>>;
   secrets: Record<string, string>;
 }
 
 const UNSAFE_SECRET_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+export function assertSafeSecretKey(secretKey: string): void {
+  if (!secretKey || secretKey.trim().length === 0) {
+    throw new Error("Secret key is required.");
+  }
+  if (UNSAFE_SECRET_KEYS.has(secretKey)) {
+    throw new Error(`Unsafe secret key: ${secretKey}`);
+  }
+}
 
 export function isLocalPurpose(purpose: string): purpose is LocalPurpose {
   return (LOCAL_PURPOSES as readonly string[]).includes(purpose);
@@ -87,5 +97,21 @@ export function parseVaultPayload(raw: string): { payload: VaultPayloadV2; sourc
     keys[purpose] = { keyId: entry.keyId, privateKeyPem: entry.privateKeyPem, createdTs: entry.createdTs };
   }
   if (!keys["ledger-row"] || !keys["artifact-seal"]) throw new Error("Invalid vault payload format");
-  return { payload: { v: 2, keys, secrets: safeSecrets(parsed.secrets) }, sourceVersion: 2 };
+  const operatorRoot = parsed.operatorRoot;
+  if (operatorRoot !== undefined && (typeof operatorRoot !== "string" || !/^[0-9a-f]{64}$/.test(operatorRoot)))
+    throw new Error("Invalid authenticator key material");
+  return { payload: { v: 2, keys, secrets: safeSecrets(parsed.secrets),
+    ...(operatorRoot ? { operatorRoot } : {}) }, sourceVersion: 2 };
+}
+
+/** Evaluate the optional precondition against the authenticated payload read under the envelope lock. */
+export function withChangedSecret(payload: VaultPayloadV2, key: string, value: string | null, expected?: string | null): VaultPayloadV2 | null {
+  assertSafeSecretKey(key);
+  const existing = Object.hasOwn(payload.secrets, key) ? payload.secrets[key] : null;
+  if (expected !== undefined && existing !== expected) throw new Error("The vault entry changed. Review it and try again.");
+  if (value === null && existing === null) return null;
+  const secrets = { ...payload.secrets };
+  if (value === null) delete secrets[key];
+  else secrets[key] = value;
+  return { ...payload, secrets: safeSecrets(secrets) };
 }

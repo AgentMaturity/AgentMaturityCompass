@@ -28,6 +28,7 @@
  */
 import type { SurfaceKind } from "../session/sessionTypes.js";
 import type { GeminiPartMeta } from "../session/geminiPartMeta.js";
+import type { OpenAIItemMeta } from "../session/openaiItemMeta.js";
 import type { AnthropicThinkingMeta } from "../session/anthropicThinkingMeta.js";
 import { assertNever } from "./exhaustive.js";
 import type { LlmFailure } from "./llmFailure.js";
@@ -76,6 +77,7 @@ export function toolCallId(value: string): ToolCallId {
 export interface TextContentBlock {
   readonly kind: "text";
   readonly text: string;
+  readonly openai?: OpenAIItemMeta;
   readonly gemini?: GeminiPartMeta;
 }
 
@@ -83,6 +85,7 @@ export interface TextContentBlock {
 export interface ThinkingContentBlock {
   readonly kind: "thinking";
   readonly text: string;
+  readonly openai?: OpenAIItemMeta;
   readonly gemini?: GeminiPartMeta;
   /** HP-53: an Anthropic block's signature, or a `redacted_thinking` block's data (empty text), exactly as received. */
   readonly anthropic?: AnthropicThinkingMeta;
@@ -226,6 +229,8 @@ export function isFailedFinish(
 export interface StreamTokenUsage {
   readonly inputTokens: number;
   readonly outputTokens: number;
+  /** Which speed the company says it answered with (src/llm/providers/fastWays.ts). Absent when it said nothing. */
+  readonly speed?: "fast" | "standard";
   readonly cacheReadTokens?: number;
   readonly cacheWriteTokens?: number;
   readonly reasoningTokens?: number;

@@ -8,8 +8,9 @@ import type { WebSearchProvider, WebSearchResult } from "./webSearchTool.js";
  * Opt-in twice: nothing is configured by default, and the origin must also be
  * granted under `web_search` in the signed tools policy, because every request
  * goes through the tool's governed GET (origin allowlist, egress decision,
- * byte cap, no redirects). SearXNG needs no credential, so none is configured,
- * stored or sent, and no network dependency is added.
+ * byte cap, no redirects). By default no credential is sent. A protected
+ * proxy can require a separately authorized tool grant in the signed policy.
+ * The provider itself never receives the token.
  */
 
 const MAX_RESULTS_READ = 100;

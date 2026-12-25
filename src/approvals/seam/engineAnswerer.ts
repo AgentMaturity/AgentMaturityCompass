@@ -31,6 +31,11 @@
  * they are the entire point of human-in-the-loop. The operator's policy decides
  * how long a question may stay open; this module obeys it.
  */
+import { verifiedActionPolicy } from "../../governor/actionPolicyStore.js";
+import { readContainedOrNull } from "../../utils/containedFs.js";
+import { loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
+import { sha256Hex } from "../../utils/hash.js";
+import { ownYesCounts } from "../../rules/callRule.js";
 import {
   approvalStatusPayload,
   cancelApprovalRequestForIntent,
@@ -44,12 +49,18 @@ import {
   type ApprovalPollSchedule,
   type ApprovalWaitRuntime
 } from "./approvalSeamTypes.js";
+import { ON_CHAT_YES } from "../../session/approvalEventMeta.js";
+import type { ApprovalRequestRecord } from "../approvalSchemas.js";
+import { denialWords, yesWords } from "./denialWords.js";
+import { refusedForNobody } from "../../vault/nobodyHere.js";
 
 export interface EngineApprovalInput {
   readonly workspace: string;
   readonly agentId: string;
   /** The seam's audit id. Passed to the engine as its `intentId`, so the two records name each other. */
   readonly approvalId: string;
+  /** The signed chat that asks. With it, and only then, a yes for this chat can answer (standing/grant.ts). */
+  readonly sessionId?: string | null;
   readonly ask: ApprovalAsk;
   readonly runtime: ApprovalWaitRuntime;
   readonly poll?: ApprovalPollSchedule;
@@ -57,13 +68,22 @@ export interface EngineApprovalInput {
   readonly onRaised?: (approvalRequestId: string) => void;
   /** Who started the session asking (P1-78); recorded on the engine request. */
   readonly initiator?: string;
+  /** Work without a person: what needs a yes is refused before a request is written, so nobody can answer it later. */
+  readonly refuses?: true;
 }
+
+/** The sentence for the record, and what the AI reads after it. */
+const NOBODY_HERE = "Nobody is here to say yes, so AMC did not do this step. Do what you can without it, and say at the end what is missing.";
 
 /** What the engine decided, in the seam's vocabulary. */
 export interface EngineVerdict {
   readonly answer: ApprovalAnswer;
   readonly approvalRequestId: string | null;
   readonly reason: string;
+  /** An owner signed another list of tools while the question waited, so nobody can answer it any more. The asker looks at the call again. */
+  readonly listChanged?: true;
+  /** What the person wrote with the answer, for the asker. The signed decision holds it; the answer row does not repeat it. */
+  readonly said?: string;
 }
 
 function messageOf(error: unknown): string {
@@ -106,6 +126,27 @@ function withdraw(workspace: string, agentId: string, approvalRequestId: string)
   }
 }
 
+/** The question is bound to the list of tools and the House rules that it was asked under. Only files that verify count as other ones. */
+function rulesChangedSince(workspace: string, { boundHashes }: ApprovalRequestRecord): boolean {
+  try {
+    const fingerprint = (file: string): string => sha256Hex(readContainedOrNull(workspace, `.amc/${file}`, 4 * 1024 * 1024) ?? "");
+    if (fingerprint("tools.yaml") === boundHashes.toolsHash) {
+      if (fingerprint("action-policy.yaml") === boundHashes.policyHash) return false;
+      const house = verifiedActionPolicy(workspace);
+      return house !== null && house.digest !== boundHashes.policyHash;
+    }
+    const { signatureValid, digestSha256 } = loadVerifiedToolsConfigSnapshot(workspace);
+    return signatureValid && digestSha256 !== boundHashes.toolsHash;
+  } catch { return false; } // half written: the next look tells
+}
+
+/** Whether a yes for this chat has just answered the question. Then nobody is asked and no notice goes out. */
+async function answeredForChat({ workspace, sessionId, ask }: EngineApprovalInput, request: ApprovalRequestRecord): Promise<boolean> {
+  if (ask.mayStand !== true || ask.humanRequired === true || !sessionId || ask.display === undefined) return false;
+  const { answerOnStandingYes } = await import("../standing/grant.js");
+  return answerOnStandingYes(workspace, request, { sessionId, call: { toolName: ask.toolName, ...ask.display }, mayStand: true });
+}
+
 /**
  * Raise one approval and wait for the engine to settle it.
  *
@@ -126,6 +167,12 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
     };
   }
 
+  if (input.refuses === true) return { answer: "unavailable", approvalRequestId: null, reason: NOBODY_HERE };
+
+  // Nobody sits at a terminal and AMC opened the folder by itself: a question would only wait until it runs out.
+  const nobody = refusedForNobody(workspace, ask);
+  if (nobody !== null) return { answer: "unavailable", approvalRequestId: null, reason: nobody };
+
   let raised: ReturnType<typeof createApprovalForIntent>;
   try {
     raised = createApprovalForIntent({
@@ -138,10 +185,13 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
       intentId: approvalId,
       toolName: ask.toolName,
       actionClass: ask.actionClass,
+      ...(ask.classFloor ? { classFloor: ask.classFloor } : {}),
+      ...(ownYesCounts(workspace, ask.toolName) ? { ownYes: true } : {}),
       requestedMode: mode,
       effectiveMode: mode,
       riskTier: ask.riskTier,
       intentPayload: ask.intentPayload,
+      ...(ask.reviewFiles ? { files: ask.reviewFiles() } : {}),
       ...(ask.humanRequired === true ? { quorumFloor: { requiredApprovals: 1 } } : {}),
       ...(ask.workOrderId === undefined ? {} : { workOrderId: ask.workOrderId }),
       ...(input.initiator === undefined ? {} : { initiator: input.initiator })
@@ -159,7 +209,11 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
   }
 
   const approvalRequestId = raised.request.approvalRequestId;
-  input.onRaised?.(approvalRequestId);
+  const onChatYes = await answeredForChat(input, raised.request);
+  if (!onChatYes) {
+    input.onRaised?.(approvalRequestId);
+    void import("../../integrations/connectionNotices.js").then(m => m.reconcileNotices(workspace, "requests")).catch(() => {});
+  }
   const deadline = raised.request.expiresTs;
   let delay = schedule.firstDelayMs;
 
@@ -190,8 +244,13 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
       };
     }
 
+    if (status === "PENDING" && rulesChangedSince(workspace, raised.request)) {
+      withdraw(workspace, agentId, approvalRequestId);
+      return { answer: "unavailable", approvalRequestId, listChanged: true, reason: "the signed rules changed while the question waited, so AMC looks at this step again" };
+    }
+
     if (status !== "PENDING") {
-      return settle(input, approvalRequestId, status, quorum);
+      return settle(input, approvalRequestId, status, quorum, onChatYes);
     }
 
     if (runtime.now() >= deadline) {
@@ -227,10 +286,12 @@ function settle(
   input: EngineApprovalInput,
   approvalRequestId: string,
   status: string,
-  quorum: { required: number; received: number }
+  quorum: { required: number; received: number },
+  onChatYes: boolean
 ): EngineVerdict {
   if (status === "DENIED") {
-    return { answer: "deny", approvalRequestId, reason: "an approver denied the request" };
+    const said = denialWords(input.workspace, input.agentId, approvalRequestId);
+    return { answer: "deny", approvalRequestId, reason: "an approver denied the request", ...(said === null ? {} : { said }) };
   }
   if (status === "EXPIRED") {
     // The signed request's TTL passed: the same words as the belt-and-braces branch, whichever side noticed first.
@@ -262,9 +323,11 @@ function settle(
       reason: `quorum was met but the grant did not verify: ${verified.error ?? "unknown"}`
     };
   }
+  const remark = onChatYes ? null : yesWords(input.workspace, input.agentId, approvalRequestId);
   return {
     answer: "allow",
+    ...(remark === null ? {} : { said: remark }),
     approvalRequestId,
-    reason: `quorum met and verified (${quorum.received}/${quorum.required} approvals)`
+    reason: onChatYes ? ON_CHAT_YES : `quorum met and verified (${quorum.received}/${quorum.required} approvals)`
   };
 }

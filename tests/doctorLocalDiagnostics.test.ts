@@ -63,6 +63,33 @@ describe("local doctor and explicit live-probe boundary", () => {
     expect(report.checks.find(row => row.id === "lease-carriers-live")?.fixHint).toContain("may incur provider charges");
     expect(renderDoctorText(report)).toContain("no live notary signing");
   });
+  it("reports the single-instance limit and distinguishes persistent workspace holds", async () => {
+    const report = await runDoctorCli(root);
+    expect(report.checks.find(c => c.id === "studio-restart")).toMatchObject({ status: "INFO" });
+    expect(report.text).toMatch(/single.instance.*login.*survive.*restart.*write.*reset.*restart.*legal holds.*persist/i);
+  });
+  it("reports the effective SQLite sync setting and the limits of each mode", async () => {
+    try {
+      vi.stubEnv("AMC_LEDGER_SQLITE_SYNCHRONOUS", "FULL");
+      vi.stubEnv("AMC_LEDGER_FULLFSYNC", undefined);
+      const line = async () => (await runDoctorCli(root)).text.split("\n").find(l => l.includes("fullfsync="));
+      expect(await line()).toMatch(process.platform === "darwin" ? /synchronous=FULL.*fullfsync=on.*macOS/i : /synchronous=FULL.*fullfsync=off.*crash.*power loss/i);
+      writeFileSync(join(root, ".amc", "amc.config.yaml"), "security:\n  durability: power-loss\n");
+      expect(await line()).toMatch(/fullfsync=on.*macOS/i);
+      vi.stubEnv("AMC_LEDGER_FULLFSYNC", "0");
+      expect(await line()).toContain("fullfsync=off");
+      vi.stubEnv("AMC_LEDGER_SQLITE_SYNCHRONOUS", "OFF");
+      vi.stubEnv("AMC_LEDGER_FULLFSYNC", "1");
+      expect(await line()).toMatch(/synchronous=OFF.*fullfsync=on.*reduced/i);
+    } finally { vi.unstubAllEnvs(); }
+  });
+  it("names WSL in Windows diagnostics", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    try {
+      Object.defineProperty(process, "platform", { value: "win32" });
+      expect((await runDoctorCli(root)).text).toMatch(/Windows.*WSL/);
+    } finally { Object.defineProperty(process, "platform", platform); }
+  });
   it("strict mode does not grant live-probe consent", async () => {
     const result = await runDoctorCli(root, { strict: true });
     expect(result.strict).toBe(true);

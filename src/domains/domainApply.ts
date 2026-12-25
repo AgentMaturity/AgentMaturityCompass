@@ -1,8 +1,9 @@
 import { isAbsolute, join, resolve } from "node:path";
-import YAML from "yaml";
+import { z } from "zod";
 import { getAgentPaths } from "../fleet/paths.js";
 import { KNOWN_AGENT_CONFIGS, applyGuardrails } from "../guide/guideGenerator.js";
 import { pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { changeSettings, openSettings, settingsText } from "../utils/yamlSettings.js";
 import { assessDomainForAgent } from "./domainCliIntegration.js";
 import { domainControlMapping, domainControlMappingText, type DomainControlMapping } from "./domainControlMapping.js";
 import { parseDomain, type Domain } from "./domainRegistry.js";
@@ -36,6 +37,8 @@ export interface DomainApplyOperatingProfileSummary {
   riskTier: ProfileRiskTier;
   path: string;
   written: boolean;
+  /** Set when the profile that is there is signed or differs from AMC's own, so AMC left it as it is. */
+  kept?: true;
   consistency: OperatingProfileConsistency;
 }
 
@@ -164,11 +167,11 @@ function buildGuardrailsContent(params: {
   return { content: lines.join("\n").trimEnd(), proposedRules: dedupe(proposedRules), experimentalControlMappings };
 }
 
-function parseYamlObject(raw: string): Record<string, unknown> {
-  const parsed = YAML.parse(raw) as unknown;
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-  return parsed as Record<string, unknown>;
-}
+/** The agent's own rules. Everything in them belongs to the owner, except the two keys that this command adds to. */
+const guardrailsSchema = z.looseObject({
+  domainRules: z.record(z.string(), z.unknown()).nullish(),
+  domainRuleProposals: z.array(z.unknown()).nullish()
+});
 
 function toRecord(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -238,6 +241,12 @@ export async function applyDomainToAgent(opts: DomainApplyOptions): Promise<Doma
     responses: opts.responses
   });
 
+  // The agent's own rules are read before anything is written, so rules that AMC cannot read stop the pack here.
+  const agentPaths = getAgentPaths(workspacePath, agentId);
+  const guardrailsFile = openSettings(workspacePath, agentPaths.guardrails, guardrailsSchema);
+  const guardrailsBefore = guardrailsFile.toJS() as z.infer<typeof guardrailsSchema>;
+  const { domainRules: legacyRules, ...existingGuardrails } = guardrailsBefore;
+
   const targetFile = resolveTargetFile(workspacePath, opts.targetFile);
   const readFn = (filePath: string): string | null => (pathExists(filePath) ? readUtf8(filePath) : null);
   const writeFn = dryRun
@@ -247,16 +256,19 @@ export async function applyDomainToAgent(opts: DomainApplyOptions): Promise<Doma
     };
   const applyResult = applyGuardrails(targetFile, rendered.content, readFn, writeFn);
 
-  const agentPaths = getAgentPaths(workspacePath, agentId);
-  const { domainRules: legacyRules, ...existingGuardrails } = pathExists(agentPaths.guardrails) ? parseYamlObject(readUtf8(agentPaths.guardrails)) : {};
-  // Legacy `domainRules: { "<pack>:<question>": true }` claimed rules nothing read; they become proposals.
-  const legacyIds = Object.entries(toRecord(legacyRules)).filter(([, on]) => on === true).map(([id]) => id);
-  const existingIds = (Array.isArray(existingGuardrails.domainRuleProposals) ? existingGuardrails.domainRuleProposals : [])
-    .flatMap((row) => (typeof toRecord(row).id === "string" ? [toRecord(row).id as string] : []));
+  // Legacy `domainRules: { "<pack>:<question>": true }` claimed rules nothing read; they become proposals. A rule with a value
+  // of its own, and every row that is there already, may hold a decision or a note of the owner, so those stay as they are.
+  const oldRules = Object.entries(legacyRules ?? {});
+  const ownRules = Object.fromEntries(oldRules.filter(([, value]) => value !== true));
+  const rows = existingGuardrails.domainRuleProposals ?? [];
+  const known = new Set(rows.map((row) => toRecord(row).id));
+  const missing = dedupe([...oldRules.filter(([, value]) => value === true).map(([id]) => id), ...rendered.proposedRules])
+    .filter((id) => !known.has(id));
 
   const nextGuardrails: Record<string, unknown> = {
     ...existingGuardrails,
-    domainRuleProposals: dedupe([...existingIds, ...legacyIds, ...rendered.proposedRules]).map(proposal),
+    ...(Object.keys(ownRules).length > 0 ? { domainRules: ownRules } : {}),
+    domainRuleProposals: [...rows, ...missing.map(proposal)],
     domainApply: {
       domain,
       packsApplied: packs.map((pack) => pack.id),
@@ -267,7 +279,8 @@ export async function applyDomainToAgent(opts: DomainApplyOptions): Promise<Doma
   };
 
   if (!dryRun) {
-    writeFileAtomic(agentPaths.guardrails, YAML.stringify(nextGuardrails), 0o644);
+    changeSettings(guardrailsFile, guardrailsBefore, nextGuardrails);
+    writeFileAtomic(agentPaths.guardrails, settingsText(guardrailsFile), 0o644);
   }
 
   // The operating profile is a proposal outside .amc/; the operator signs it
@@ -300,6 +313,7 @@ export async function applyDomainToAgent(opts: DomainApplyOptions): Promise<Doma
       riskTier: emitted.riskTier,
       path: emitted.path,
       written: emitted.written,
+      ...(emitted.kept ? { kept: emitted.kept } : {}),
       consistency: emitted.consistency
     }
   };

@@ -9,38 +9,36 @@
  * release seam (P1-62).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { randomBytes } from "node:crypto";
-import { join } from "node:path";
 import { z } from "zod";
+import { answersDigestOf, aspireSpecOf } from "./spec/aspire.js";
 import { approvalDecisionSchema, approvalRequestBindingDigest } from "../approvals/approvalChainStore.js";
 import { loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { evaluateApprovalQuorum } from "../approvals/approvalQuorum.js";
-import { apiSuccess } from "../api/apiHelpers.js";
+import { apiSuccess, noStoreError as refuse } from "../api/apiHelpers.js";
 import type { NativeTaskApiContext } from "../api/nativeTasksRouter.js";
 import { envelopeForUnboundResult } from "../claims/eligibility/adapters.js";
 import type { ClaimEnvelope } from "../claims/eligibility/types.js";
 import { signingRoute } from "../crypto/signing/signer.js";
-import { getAgentPaths } from "../fleet/paths.js";
 import { highSeveritySecretTypes } from "../release/releaseSecretScan.js";
 import { requestTrustOverride } from "../trust/requestTrust.js";
-import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { auditA4 } from "./a4Audit.js";
 import { conformanceView } from "./a4Conformance.js";
-import { A4BlobError, getPrivate } from "./a4Blobs.js";
+import { projectComments } from "./a4Comments.js";
 import { eraseProjectPrivate } from "./a4Erasure.js";
 import { liveLedgerRowAgent } from "./a4Evidence.js";
 import { LEDGER_BACKEND_INCOMPLETE_MESSAGE, ledgerBackendGap } from "./a4LedgerBackend.js";
+import { worksHere } from "./a4Deploy.js";
 import { A4_EVENT_WINDOW, a4Events } from "./a4Events.js";
-import {
-  acknowledgeItem, assertAllowed, autoHold, changeGatePolicy, evaluateFor, holdProject, loadA4State, reopenStage, requestGateAsync, resumeProject, retireProject,
-  resolvedRevisionOf, signedA4Floor, storedSpecOf, tuneProject, type A4Call
-} from "./a4Gates.js";
+import { deploymentChecks } from "./a4Preflight.js";
+import { acknowledgeItem, assertAllowed, autoHold, changeGatePolicy, evaluateFor, holdProject, loadA4State, reopenStage, requestGateAsync, resumeProject, retireProject,
+  resolvedRevisionOf, signedA4Floor, storedSpecOf, tuneProject, type A4Call } from "./a4Gates.js";
+import { gateRules } from "./a4GateRules.js";
 import { captureA4RequestActor, gateRequestActor } from "./a4TransitionSigning.js";
 import { memberCandidates, resolveA4Principal } from "./a4Identity.js";
 import { catalogTerms } from "./spec/adapt.js";
-import { approvalsNote, assertPracticeAllowed, inviteMember, startFacts } from "./a4Onboarding.js";
+import { createProject, inviteMember, startFacts } from "./a4Onboarding.js";
 import { A4_PRESENCE_TTL_MS, presenceOf, touchPresence } from "./a4Presence.js";
 import { gateStatus, isRegulated, type A4Action, type A4ReadinessState } from "./a4Readiness.js";
 import { monitorView } from "./a4Monitor.js";
@@ -49,26 +47,26 @@ import { buildSessionRefusal } from "./assembleBuild.js";
 import { valueView } from "./a4Value.js";
 import { handleA4ReleaseRoute } from "./a4RouterReleases.js";
 import { assertTuneMechanicPlan } from "./a4Mechanic.js";
-import { handleA4StageRoute, STAGE_QUESTIONS } from "./a4RouterStages.js";
-import {
-  A4_GATES, A4_PROJECT_ROLES, A4_REF_KINDS, A4_STAGES, A4_STEPS, a4GatePolicyV1Schema, a4PreviewEnabled, clientRequestIdSchema, headSeqSchema, openedAsPractice, reasonSchema,
-  type A4Member, type A4Principal, type A4ProjectRow, type A4ProjectV1, type A4Stage
-} from "./a4Schema.js";
+import { handleA4StageRoute, STAGE_CHOICES, STAGE_QUESTIONS } from "./a4RouterStages.js";
+import { A4_GATES, A4_PROJECT_ROLES, A4_REF_KINDS, A4_STAGES, A4_STEPS, a4GatePolicyV1Schema, a4PreviewEnabled, clientRequestIdSchema, headSeqSchema, openedAsPractice, reasonSchema,
+  type A4Member, type A4Principal, type A4ProjectRow, type A4ProjectV1, type A4Stage } from "./a4Schema.js";
+import { revisionSummaries } from "./a4PlanNumber.js";
 import { A4_REQUEST_WINDOW_MS, A4StoreError, refreshVolatileFacts, type A4RequestKey, type A4Store, type A4TransitionResult } from "./a4Store.js";
 import { openA4RouteStore, withA4StoreAccess } from "./a4RouteStore.js";
+import { planStorageView } from "./a4StorageView.js";
+import { approvedExample } from "./a4DeviceReview.js";
+import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { verifyA4Chain } from "./a4Verify.js";
-import { A4_API_PREFIX, sendA4Error } from "./a4RouterError.js";
-export { A4_API_PREFIX, A4_UNPARSED_RECORD, sendA4Error } from "./a4RouterError.js";
+import { a4Fail, A4_API_PREFIX, sendA4Error } from "./a4RouterError.js";
+export { a4Fail, A4_API_PREFIX, A4_UNPARSED_RECORD, sendA4Error } from "./a4RouterError.js";
 import { currentRelease } from "./spec/activate.js";
 import { residencyView } from "../residency/admissionWords.js";
-import { witnessA4Project } from "../transparency/configWitness.js";
+import { trialResults } from "./trialResults.js";
 const BODY_LIMIT = 1024 * 1024;
 const SPEC_LIMIT = 256 * 1024;
 const PROJECT_PATH = /^\/projects\/(a4p_[0-9a-f]{32})(\/.*)?$/;
 /** Never read from a body: identity comes from the session, trust from the operator (design §12.1, §16 rule 1). */
 const IDENTITY_FIELDS = ["userId", "roles", "approver", "author", "approved", "approvalId", "token"];
-
-
 /**
  * One admitted request. `principal` is null for the bootstrap admin token, which reads and does nothing else. `native`
  * is Studio's native task service; an in-process caller (the CLI, P1-65) has none, so Assemble's build sessions refuse there.
@@ -85,10 +83,6 @@ export interface A4Route {
   readonly params: URLSearchParams;
   readonly req: IncomingMessage;
   readonly res: ServerResponse;
-}
-
-export function a4Fail(status: number, code: string, message: string, detail?: unknown): A4StoreError {
-  return new A4StoreError(status, code, message, detail);
 }
 
 /** Every supported query parameter, once; anything else is 400 (proxies and the server must read one URL alike). */
@@ -157,7 +151,8 @@ function readBody(req: IncomingMessage): Promise<string> {
  * The parsed body and, for a mutation, its request key. A body naming an identity or trust field is 400, whatever the
  * schema says; `bodyHash` binds the method, the path (which names the project) and the exact bytes.
  */
-export async function readJson<S extends z.ZodType>(route: A4Route, schema: S): Promise<{ body: z.output<S>; text: string; request: A4RequestKey | undefined }> {
+export async function readJson<S extends z.ZodType>(route: A4Route, schema: S,
+  clearRaw?: (input: unknown) => void): Promise<{ body: z.output<S>; text: string; request: A4RequestKey | undefined }> {
   const text = await readBody(route.req);
   let value: unknown;
   try {
@@ -165,16 +160,20 @@ export async function readJson<S extends z.ZodType>(route: A4Route, schema: S): 
   } catch {
     throw a4Fail(400, "INPUT_INVALID", "The request body must be a JSON object.");
   }
-  if (value === null || typeof value !== "object" || Array.isArray(value)) throw a4Fail(400, "INPUT_INVALID", "The request body must be a JSON object.");
-  const named = IDENTITY_FIELDS.find((field) => Object.hasOwn(value as object, field));
-  if (named !== undefined) throw a4Fail(400, "IDENTITY_FIELD_REFUSED", `"${named}" is refused: identity comes only from your signed-in session.`);
-  const trust = requestTrustOverride(value);
-  if (trust !== null) throw a4Fail(400, "TRUST_FIELD_REFUSED", trust);
-  const body = parseInput(schema, value);
-  const clientRequestId = (body as { clientRequestId?: unknown }).clientRequestId;
-  const request = typeof clientRequestId === "string" && route.principal !== null
-    ? { principalKey: route.principal.key, clientRequestId, bodyHash: sha256Hex(`${route.method} ${route.pathname}\n${text}`) } : undefined;
-  return { body, text, request };
+  try {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) throw a4Fail(400, "INPUT_INVALID", "The request body must be a JSON object.");
+    const named = IDENTITY_FIELDS.find((field) => Object.hasOwn(value as object, field));
+    if (named !== undefined) throw a4Fail(400, "IDENTITY_FIELD_REFUSED", `"${named}" is refused: identity comes only from your signed-in session.`);
+    const trust = requestTrustOverride(value);
+    if (trust !== null) throw a4Fail(400, "TRUST_FIELD_REFUSED", trust);
+    const body = parseInput(schema, value);
+    const clientRequestId = (body as { clientRequestId?: unknown }).clientRequestId;
+    const request = typeof clientRequestId === "string" && route.principal !== null
+      ? { principalKey: route.principal.key, clientRequestId, bodyHash: sha256Hex(`${route.method} ${route.pathname}\n${text}`) } : undefined;
+    return { body, text: clearRaw ? "" : text, request };
+  } finally {
+    clearRaw?.(value);
+  }
 }
 
 /** Free text a writer stores inline is scanned with the release detectors first (design §16 rule 11). */
@@ -189,7 +188,7 @@ export function assertNoSecrets(value: unknown, what: string): void {
  * A request already recorded answers what it answered, before any precheck could refuse it (the store's own dedupe
  * inside the transaction stays authoritative). A different body or project under the same id is 409.
  */
-export function priorReplay(store: A4Store, request: A4RequestKey | undefined, projectId: string | null): Record<string, unknown> | null {
+export function priorRequest(store: A4Store, request: A4RequestKey | undefined, projectId: string | null) {
   if (request === undefined) return null;
   const row = store.ledger.db.prepare("SELECT body_hash, project_id, response_json, redacted, ts FROM a4_requests WHERE principal_key = ? AND client_request_id = ?")
     .get(request.principalKey, request.clientRequestId) as { body_hash: string; project_id: string | null; response_json: string; redacted: number; ts: number } | undefined;
@@ -197,6 +196,12 @@ export function priorReplay(store: A4Store, request: A4RequestKey | undefined, p
   if (row.body_hash !== request.bodyHash || (projectId !== null && row.project_id !== projectId)) {
     throw a4Fail(409, "REQUEST_CONFLICT", "That request ID already names a different A4 request.");
   }
+  return row;
+}
+
+export function priorReplay(store: A4Store, request: A4RequestKey | undefined, projectId: string | null): Record<string, unknown> | null {
+  const row = priorRequest(store, request, projectId);
+  if (!row) return null;
   const stored = JSON.parse(row.response_json) as Record<string, unknown>;
   return { ...(row.redacted === 1 ? { ...stored, token: null, reasonCode: "TOKEN_ALREADY_DELIVERED" } : stored), replay: true };
 }
@@ -208,14 +213,14 @@ export function mutationResult(result: A4TransitionResult, extra: Record<string,
 }
 
 /** The gate functions' call: the live principal, the request key and the plane facts the session implies. */
-export function callOf(route: A4Route, request?: A4RequestKey, fullIntegrity = false): A4Call {
+export function callOf(route: Pick<A4Route, "principal">, request?: A4RequestKey, fullIntegrity = false): A4Call {
   const principal = requirePrincipal(route);
   // A WORKSPACE_ROUTER session is minted by the hosted router (/w/<id>/), so it is both hosted and host mode.
   const hosted = principal.authSource === "WORKSPACE_ROUTER";
   return { principal, ...(request ? { request } : {}), hostedRouter: hosted, hostMode: hosted, fullIntegrity };
 }
 
-export function requirePrincipal(route: A4Route): A4Principal {
+export function requirePrincipal(route: Pick<A4Route, "principal">): A4Principal {
   if (route.principal === null) throw a4Fail(403, "ADMIN_TOKEN_REFUSED", "The admin token reads A4 projects only; sign in as a workspace user to act.");
   return route.principal;
 }
@@ -236,10 +241,10 @@ export const headStage = (project: Pick<A4ProjectRow, "stage">): A4Stage => proj
  * evaluated head must be `expectedHeadSeq`, the head the store then commits on (it refuses any other), so the write
  * lands on exactly the rows this evaluation read.
  */
-export function precheck(route: A4Route, projectId: string, action: A4Action, expectedHeadSeq: number): A4ReadinessState {
+export function precheck(route: A4Route, projectId: string, action: A4Action, expectedHeadSeq: number, fullIntegrity = false): A4ReadinessState {
   const now = Date.now();
   const state = loadA4State(route.store, projectId, now);
-  const { readiness } = evaluateFor(route.store, state, requirePrincipal(route), callOf(route), headStage(state.project), now);
+  const { readiness } = evaluateFor(route.store, state, requirePrincipal(route), callOf(route, undefined, fullIntegrity), headStage(state.project), now);
   try {
     assertAllowed(readiness, action);
   } catch (error) {
@@ -267,51 +272,6 @@ export const projectView = (row: A4ProjectRow, members: readonly A4Member[], rea
   updatedTs: row.updated_ts, members: [...members], readiness
 });
 
-const createSchema = z.strictObject({
-  clientRequestId: clientRequestIdSchema,
-  name: z.string().trim().min(1).max(200).refine((value) => !/[\x00-\x1f\x7f-\x9f]/.test(value), "The project name cannot contain control characters."),
-  agentId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/, "Choose a valid agent ID.").optional(),
-  archetype: z.string().trim().min(1).max(128).optional(),
-  expertise: z.enum(["novice", "practitioner", "expert"]),
-  practice: z.boolean().optional() // one person trying A4 alone (a4Schema.practiceNow); refused where self-approval could not apply
-});
-
-/**
- * POST /projects (design §12.1): a human session with a live OPERATOR or OWNER role (the store checks it again); a
- * project for an agent that already exists (its config, context graph or target profile is on disk) needs OWNER (`AgentConfig` names no owner and `signAgentConfig` records no
- * signer, so nobody else can show a claim on it), so one OPERATOR cannot fill every agent's slot.
- */
-async function createProject(route: A4Route): Promise<void> {
-  const principal = requirePrincipal(route);
-  const { body, request } = await readJson(route, createSchema);
-  const replay = priorReplay(route.store, request, null);
-  // A replay completes the creation witness a crash after the commit left unwritten (idempotent per project).
-  if (replay) {
-    witnessA4Project(route.workspace, replay.agentId, replay.projectId, replay.bodyDigest);
-    return apiSuccess(route.res, replay);
-  }
-  assertNoSecrets({ name: body.name, archetype: body.archetype ?? null }, "The project name");
-  const slug = body.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "agent";
-  const agentId = body.agentId ?? `${slug}-${randomBytes(3).toString("hex")}`;
-  let existing = true;
-  try {
-    // Any of the agent's own files makes it existing: the root default agent of `amc init` has a context graph and a
-    // signed target profile but no agent config, and Aspire's Build re-signs what it finds (src/a4/stages/aspire.ts).
-    const paths = getAgentPaths(route.workspace, agentId);
-    existing = [paths.agentConfig, paths.contextGraph, join(paths.targetsDir, "default.target.json")].some((path) => pathExists(path));
-  } catch {
-    // An agent the fleet cannot resolve is treated as existing: OWNER only.
-  }
-  if (existing && !principal.roles.includes("OWNER")) {
-    throw a4Fail(403, "A4_EXISTING_AGENT_OWNER_ONLY", `Agent ${agentId} already exists; only a workspace OWNER can start a project for it.`);
-  }
-  const call = callOf(route, request), practice = body.practice === true, start = startFacts(route.workspace, principal, call.hostedRouter === true);
-  if (practice) assertPracticeAllowed(start);
-  const result = route.store.createProject({ actor: principal, agentId, name: body.name, hostedRouter: call.hostedRouter === true, request,
-    profile: { expertise: body.expertise, archetype: body.archetype ?? null, ...(practice ? { practice: true as const } : {}) } });
-  apiSuccess(route.res, mutationResult(result, { agentId, practice, approvals: approvalsNote(start, practice), deployNote: start.deployNote }), result.replay ? 200 : 201);
-}
-
 /** GET /options: vocabularies, limits and this workspace's A4 state; no project data. */
 function options(route: A4Route): void {
   assertQuery(route.params, []);
@@ -323,10 +283,10 @@ function options(route: A4Route): void {
   }
   apiSuccess(route.res, {
     schema: "amc.a4-options/v1", previewEnabled: true, stages: A4_STAGES, steps: A4_STEPS, gates: A4_GATES, projectRoles: A4_PROJECT_ROLES,
-    refKinds: A4_REF_KINDS, expertise: ["novice", "practitioner", "expert"], questions: STAGE_QUESTIONS,
+    refKinds: A4_REF_KINDS, expertise: ["novice", "practitioner", "expert"], questions: STAGE_QUESTIONS, choices: STAGE_CHOICES,
     catalogTerms: catalogTerms(), // the terms each Adapt fact question takes (catalog/vocabulary.yaml); null when it does not read
     limits: { eventWindow: A4_EVENT_WINDOW, presenceTtlMs: A4_PRESENCE_TTL_MS, requestWindowMs: A4_REQUEST_WINDOW_MS, bodyBytes: BODY_LIMIT },
-    workspace: { signingRoute: route_, readOnly: route.native?.executionAllowed() !== true, start: startFacts(route.workspace, route.principal, route.principal?.authSource === "WORKSPACE_ROUTER") },
+    workspace: { signingRoute: route_, onDevice: onDeviceModel(), readOnly: route.native?.executionAllowed() !== true, start: startFacts(route.workspace, route.principal, route.principal?.authSource === "WORKSPACE_ROUTER") },
     // Supported integration paths arrive with Assemble (P1-60). The running image digest would come from the bootstrap
     // report (never studioServer.ts); runBootstrap records none, so it is null with its reason (P1-62).
     integrationClaims: [], imageDigest: null, imageDigestReason: "the bootstrap report records no image digest, so A4's prepared files pin the image by tag (IMAGE_TAG_ONLY)"
@@ -345,16 +305,16 @@ function visibleProjects(route: A4Route): Array<{ row: A4ProjectRow; members: A4
   });
 }
 
-/** GET /inbox: this principal's non-READY mandatory items across the projects it reads (P2-22's blocker inbox, generalised). */
+/** GET /inbox: this principal's allowed actions and outstanding work across all visible projects (P2-22's blocker inbox, generalised). */
 function inbox(route: A4Route): void {
   assertQuery(route.params, []);
   const now = Date.now();
-  const items = visibleProjects(route).flatMap(({ row }) => {
+  const items = visibleProjects(route).map(({ row }) => {
     const state = loadA4State(route.store, row.project_id, now);
-    const { readiness } = evaluateFor(route.store, state, route.principal, route.principal ? callOf(route) : {}, headStage(row), now);
+    const readiness = viewerReadiness(evaluateFor(route.store, state, route.principal, route.principal ? callOf(route) : {}, headStage(row), now), state, route.native, route.workspace);
     const blockers = readiness.items.filter((entry) => entry.mandatory && entry.status !== "READY" && entry.status !== "COMPLETE")
       .map((entry) => ({ id: entry.id, status: entry.status, kind: entry.kind, reasonCodes: entry.reasonCodes }));
-    return blockers.length === 0 ? [] : [{ projectId: row.project_id, name: row.name, stage: row.stage, step: row.step, status: readiness.status, blockers }];
+    return { projectId: row.project_id, agentId: row.agent_id, name: row.name, stage: row.stage, step: row.step, hold: row.hold === 1, status: readiness.status, blockers, allowed: readiness.allowed, gates: readiness.gates, worksHere: worksHere(state) };
   });
   apiSuccess(route.res, { items });
 }
@@ -548,17 +508,23 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
   const now = Date.now();
   const state = loadA4State(store, projectId, now);
   assertVisible(route, state.members);
+  if (rest === "/trial/results") { assertQuery(params, []); trialResults(route, state); return true; }
   const evaluatedAt = (stage: A4Stage) => evaluateFor(store, state, route.principal, route.principal ? callOf(route, undefined, true) : { fullIntegrity: true }, stage, now);
   const readinessAt = (stage: A4Stage) => viewerReadiness(evaluatedAt(stage), state, route.native, route.workspace);
   if (rest === "") {
     assertQuery(params, []);
-    const readiness = evaluatedAt(headStage(state.project)).readiness; // returns no allowed/nextGate: one build-session read (buildRefusal)
+    const { readiness, query } = evaluatedAt(headStage(state.project)); // returns no allowed/nextGate: one build-session read (buildRefusal)
     const revision = state.revisions.find((row) => row.revision_no === state.project.revision_no) ?? null;
+    const aspire = aspireSpecOf(state), safetyTest = query.live.safetyTest === undefined ? deploymentChecks(route.workspace, state.project.agent_id).safetyTest : query.live.safetyTest;
     apiSuccess(route.res, { ...projectView(state.project, state.members, { status: readiness.status, bindingDigest: readiness.bindingDigest }),
+      gateRules: gateRules(state, query), worksHere: worksHere(state), aspireAnswersDigest: answersDigestOf(aspire.answers), aspireRevisionNo: aspire.revisionNo,
+      safetyTest, industryPack: state.chain[0]?.body.industryPack ?? null,
+      ...(state.chain[0]?.body.fromChat ? { fromChat: state.chain[0].body.fromChat } : {}),
       practice: openedAsPractice(state.chain), practiceActive: state.practice === true, regulated: regulatedOrClosed(route.workspace, state),
       selfApprovalAllowed: readiness.selfApprovalAllowed, revision: revision && { revisionNo: revision.revision_no, stage: revision.stage, parentRevisionNo: revision.parent_revision_no,
         specDigest: revision.spec_digest, resourceDigestsSha256: revision.resource_digests_sha256, createdByKey: revision.created_by_key, ts: revision.ts },
-      gates: readiness.gates, claim: readiness.claim, ...residencyView(route.workspace), buildRefusal: buildSessionRefusal(route.native, state, route.principal) });
+      gates: readiness.gates, claim: readiness.claim, ...residencyView(route.workspace), planStorage: planStorageView(route.workspace, state, readiness.gates.completion, query.live.driftedSlots, route.principal, store),
+      approvedExample: approvedExample(store, state, route.principal?.key), buildRefusal: buildSessionRefusal(route.native, state, route.principal) });
     return true;
   }
   if (rest === "/readiness") {
@@ -577,8 +543,8 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
   }
   if (rest === "/revisions") {
     assertQuery(params, []);
-    apiSuccess(route.res, { revisions: state.revisions.map((row) => ({ revisionNo: row.revision_no, stage: row.stage, parentRevisionNo: row.parent_revision_no,
-      specDigest: row.spec_digest, resourceDigestsSha256: row.resource_digests_sha256, createdByKey: row.created_by_key, ts: row.ts })) });
+    const revisions = revisionSummaries(state);
+    apiSuccess(route.res, { revisions });
     return true;
   }
   if (rest === "/revisions/diff") {
@@ -629,21 +595,7 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
   if (rest === "/comments") {
     assertQuery(params, params.has("card") ? ["card"] : []);
     const card = params.get("card");
-    const snapshot = store.snapshot(projectId);
-    const rows = snapshot.rows.a4_comments.filter((row) => card === null || row.card_id === card);
-    // `via` lives in the signed COMMENT body; a comment recorded before it existed answers null (not recorded).
-    const via = new Map(snapshot.links.filter((link) => link.kind === "COMMENT").map((link) => [link.body.commentId, link.body.via ?? null]));
-    apiSuccess(route.res, { comments: rows.map((row) => {
-      let body: string | null = null;
-      let reasonCode: string | null = null;
-      try {
-        body = getPrivate(route.workspace, projectId, String(row.blob_ref), String(row.body_sha256)).toString("utf8");
-      } catch (error) {
-        reasonCode = error instanceof A4BlobError ? error.code : "BLOB_UNREADABLE";
-      }
-      return { commentId: row.comment_id, cardId: row.card_id, revisionNo: row.revision_no, stage: row.stage, authorKey: row.author_key,
-        inReplyTo: row.in_reply_to, via: via.get(row.comment_id) ?? null, body, reasonCode, ts: row.ts };
-    }) });
+    apiSuccess(route.res, { comments: projectComments(route, projectId, card === null ? undefined : [card]) });
     return true;
   }
   if (rest === "/evidence") {
@@ -718,7 +670,35 @@ function verifyRead(route: A4Route, projectId: string): true {
 
 async function dispatch(route: A4Route): Promise<void> {
   const rest = route.pathname.slice(A4_API_PREFIX.length);
+  if (rest === "/catalog-refresh" && (route.method === "GET" || route.method === "POST")) return (await import("./a4CatalogRefresh.js")).handleCatalogRefresh(route);
   if (rest === "/options" && route.method === "GET") return options(route);
+  if (rest === "/connections/practice" && route.method === "POST") {
+    const { handlePracticeTarget } = await import("./practiceTargetRouter.js");
+    return handlePracticeTarget(route);
+  }
+  if ((rest === "/connections/watch" || rest === "/connections/channels") && route.method === "POST")
+    return (await import("./connectionsRouter.js")).handleConnection(route, rest === "/connections/watch" ? "watch" : "channels");
+  if (rest === "/connections/keys" && route.method === "POST") return (await import("./keyRouter.js")).handleKeys(route);
+  if (rest === "/connections/picture" && route.method === "POST") return (await import("./pictureRouter.js")).handlePicture(route);
+  if (rest === "/connections/chatgpt" && route.method === "POST") {
+    const { handleChatGPT } = await import("./chatgptRouter.js");
+    return handleChatGPT(route);
+  }
+  if (rest === "/connections/local-models" && route.method === "POST") {
+    const { localModels } = await import("./modelChoices.js");
+    return localModels(route);
+  }
+  if (rest === "/starters" && route.method === "GET") {
+    assertQuery(route.params, []);
+    const { industryStarters } = await import("./industryStarters.js");
+    const { packGuidance } = await import("./packGuidance.js");
+    const { draftZipAvailable } = await import("./draftWorktrees.js");
+    const { codexInstalled } = await import("../llm/providers/codexApp.js");
+    const { CODEX_MODEL } = await import("../llm/providers/codexTrialAdapter.js");
+    const codex = process.env.AMC_STUDIO_DESKTOP === "1" && codexInstalled();
+    const starters = industryStarters();
+    return apiSuccess(route.res, { starters, guidance: packGuidance(starters), onDevice: onDeviceModel(), draftZip: draftZipAvailable(), ...(codex ? { codex: CODEX_MODEL } : {}) });
+  }
   if (rest === "/inbox" && route.method === "GET") return inbox(route);
   if (rest === "/projects" && route.method === "GET") {
     assertQuery(route.params, []);
@@ -739,17 +719,33 @@ async function dispatch(route: A4Route): Promise<void> {
       if (projectRead(route, projectId, tail)) return;
     } else {
       assertQuery(route.params, []);
+      const handoff = /^\/trial\/handoff\/(preview|request|open|decide|withdraw|inbox)$/.exec(tail);
+      if (handoff) {
+        const { handleDraftReview } = await import("./draftReview.js");
+        return handleDraftReview(route, projectId, handoff[1]!);
+      }
+      const drafts = /^\/trial\/drafts\/(review|run|read|keep|merge)$/.exec(tail);
+      if (drafts) {
+        const { handleParallelDrafts } = await import("./parallelDrafts.js");
+        return handleParallelDrafts(route, projectId, drafts[1]!);
+      }
+      if (tail === "/trial/station/review" || tail === "/trial/station/run") {
+        const { handleStationTrial } = await import("./stationTrial.js");
+        return handleStationTrial(route, projectId, tail.endsWith("/run"));
+      }
+      if (tail === "/trial/manifest") {
+        const { handleTrialManifest } = await import("./trialRouter.js");
+        return handleTrialManifest(route, projectId);
+      }
+      if (tail === "/trial/review" || tail === "/trial/run") {
+        const { handleTrial } = await import("./trialRouter.js");
+        return handleTrial(route, projectId, tail === "/trial/run");
+      }
       if (await handleA4StageRoute(route, projectId, tail)) return;
       if (await projectMutation(route, projectId, tail)) return;
     }
   }
   throw a4Fail(404, "A4_ROUTE_NOT_FOUND", "No A4 route matches this path.");
-}
-
-function refuse(res: ServerResponse, status: number, code: string, message: string): true {
-  res.writeHead(status, { "Content-Type": "application/json", "cache-control": "no-store" });
-  res.end(JSON.stringify({ ok: false, error: message, code }));
-  return true;
 }
 
 export async function handleA4Route(pathname: string, method: string, req: IncomingMessage, res: ServerResponse,
@@ -779,7 +775,8 @@ export async function handleA4Route(pathname: string, method: string, req: Incom
 export async function serveA4(route: Omit<A4Route, "store" | "assertGateRequestCurrent">): Promise<void> {
   let store: A4Store;
   try {
-    store = openA4RouteStore(route.workspace, route.method, PROJECT_PATH.exec(route.pathname.slice(A4_API_PREFIX.length)), (members) => assertVisible(route, members));
+    store = openA4RouteStore(route.workspace, route.method, PROJECT_PATH.exec(route.pathname.slice(A4_API_PREFIX.length)), (members) => assertVisible(route, members),
+      route.pathname === `${A4_API_PREFIX}/catalog-refresh`);
   } catch (error) {
     sendA4Error(route.res, error, null);
     return;

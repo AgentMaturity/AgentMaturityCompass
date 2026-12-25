@@ -16,6 +16,7 @@ import { describePayloadsNotEvaluated } from "./verify/payloadsNotEvaluated.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
 import type { SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
 import { HEAD_ANCHOR_IDENTITY_CHANGED, HEAD_ANCHOR_REANCHOR_NEEDED, HEAD_ANCHOR_UNAVAILABLE, SEAL_CHECK_UNAVAILABLE, sealVerificationNotes } from "./cli-trust-flags.js";
+import { ownSentence } from "./utils/terminalMarkdown.js";
 
 export function registerEvidenceStoreCommands(program: Command): void {
   program
@@ -96,7 +97,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
 
   stores
     .command("encrypt")
-    .description("Encrypt existing inline evidence payloads under the ledger data key (P2-09)")
+    .description("Encrypt existing inline evidence payloads under the ledger data key")
     .option("--key-provider <id>", "provider of the wrapping key for a new data key (default: file)")
     .option("--key-ref <id>", "wrapping key id: KMS ARN or name, Key Vault URL, PKCS#11 URI, or a vault wrap-key name")
     .option("--rotate-key", "add a new data key version first; old rows keep theirs")
@@ -127,7 +128,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
 
   stores
     .command("worm-export")
-    .description("Export signed retention segments to an object-lock (WORM) bucket under a retention lock that cannot be shortened (P2-09)")
+    .description("Export signed retention segments to an object-lock (WORM) bucket under a retention lock that cannot be shortened")
     .requiredOption("--bucket <name>", "S3 bucket with Object Lock enabled")
     .requiredOption("--retain-days <n>", "retain each segment this many days after its last event")
     .option("--prefix <prefix>", "key prefix inside the bucket", "")
@@ -151,7 +152,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
 
   stores
     .command("worm-verify")
-    .description("Verify a downloaded WORM export offline against a trust list (P2-09)")
+    .description("Verify a downloaded WORM export offline against a trust list")
     .requiredOption("--index <file>", "the downloaded worm-export-index.json object")
     .requiredOption("--objects <dir>", "directory holding the downloaded objects by key")
     .requiredOption("--trust-list <file>", "signed trust list pinning the artifact-seal key")
@@ -168,7 +169,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
 
   stores
     .command("migrate")
-    .description("Copy this SQLite workspace's session history to Postgres, check parity, then pin the Postgres session store (P2-09)")
+    .description("Copy this SQLite workspace's session history to Postgres, check parity, then pin the Postgres session store")
     .requiredOption("--to <backend>", "target session store (postgres)")
     .option("--json", "Output as JSON")
     .action(async (opts: { to: string; json?: boolean }) => {
@@ -188,7 +189,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
 
   stores
     .command("cutover")
-    .description("Move this workspace's guard events to evidence.sqlite, only when parity is identical (P2-09)")
+    .description("Move this workspace's guard events to evidence.sqlite, only when parity is identical")
     .action(async () => {
       const { cutOverGuardEvents, guardEventStagePath } = await import("./storage/consolidation/guardEventConsolidation.js");
       const workspace = process.cwd();
@@ -238,7 +239,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
  */
 export function renderLedgerVerdict(result: Pick<VerifyResult, "ok" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "quarantinedSessions" | "rollbackChecked">
   & { status?: string } & Partial<SessionSealDowngradeStatus>
-  & Partial<Pick<VerifyResult, "errors" | "headAnchor">>, allowUnanchored = false): string {
+  & Partial<Pick<VerifyResult, "errors" | "headAnchor" | "checkpointNotes">>, allowUnanchored = false): string {
   const open = result.sessions.liveLegacy, notEvaluated = result.payloadsNotEvaluated ?? [];
   const rollback = (result.rollbackChecked === false ? `\n  ${QUARANTINE_ROLLBACK_UNCHECKED}` : "")
     + sealVerificationNotes(result).map(note => `\n  ${note}`).join("");
@@ -260,6 +261,15 @@ export function renderLedgerVerdict(result: Pick<VerifyResult, "ok" | "trustRoot
     + (open.length > 0 ? `\n${chalk.gray(`  ${describeOpenSessions(open, Date.now())}`)}` : "")
     + (quarantined ? `\n  ${quarantined} ${quarantined === 1 ? "session remains" : "sessions remain"} quarantined. Run amc session verify --orphans to see them.` : "")
     + rollback;
+}
+
+/** For a person, around the verdict: what keeps `amc verify` from its end when nothing failed, and the command that helps. */
+export function whatIsOpen({ ok, trustRoot, payloadsNotEvaluated }: Pick<VerifyResult, "ok" | "trustRoot" | "payloadsNotEvaluated">): { readonly words: string; readonly next: string } {
+  const next = "See what to check: amc verify --repair";
+  if (payloadsNotEvaluated?.length) return { words: "AMC could not read all of the records, because the words in them are locked here.", next };
+  return ok && !trustRoot.anchored && trustRoot.monitorAdmission?.status === "not-pinned"
+    ? { words: ownSentence("Half checked: the records fit together. AMC cannot say yet who signed them, because nobody confirmed the key of this folder."), next: "Confirm the key once: amc trust pin-monitor" }
+    : { words: "AMC could not confirm all the records.", next };
 }
 
 function renderHeldVerdict(trustRoot: VerifyResult["trustRoot"], allowUnanchored: boolean, hasQuarantined: boolean): string {

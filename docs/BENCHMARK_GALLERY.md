@@ -12,7 +12,7 @@ Generate a comparison from two real runs in your workspace:
 amc compare <run-a> <run-b> --output compare.json --badge
 ```
 
-The generated SVG describes local run results, not an independent assessment or certification mark. See the [README's run comparison badge section](../README.md#run-comparison-badge).
+The generated SVG describes local run results, not an independent assessment or certification mark. See [Run comparison badge](COMMANDS_BY_JOB.md#run-comparison-badge).
 
 ---
 
@@ -32,18 +32,18 @@ See: `docs/SECURITY_ARCHITECTURE_OVERVIEW.md`, homepage trust-gap section
 
 ## CI Trust Gate
 
-Real workflow already in the repo:
+A step for a workflow of your own:
 
 ```yaml
-# .github/workflows/amc-score.yml
-- uses: AgentMaturity/AgentMaturityCompass/amc-action@main
+# Replace <reviewed-commit-sha> with a commit you reviewed.
+- uses: AgentMaturity/AgentMaturityCompass/amc-action@<reviewed-commit-sha>
   with:
     target-level: 3
     fail-on-drop: true
     comment: true
 ```
 
-See: `.github/workflows/amc-score.yml`
+See: `amc-action/README.md` for the complete workflow, and `.github/workflows/amc-score.yml`
 
 ---
 
@@ -58,7 +58,7 @@ See: `.github/workflows/amc-score.yml`
 | Domain packs | 40 |
 | Framework adapters | 16 |
 | Scoring modules | 74+ |
-| CLI command paths | 1,514 |
+| CLI command paths | 1,635 |
 
 These numbers come from the actual repo, not marketing material.
 
@@ -150,7 +150,7 @@ These will be added as real artifacts are generated, not as marketing fiction.
 ---
 
 ## Read next
-- `docs/COMPARE_AMC.md`
+- `docs/HOW_AMC_COMPARES.md`
 - `docs/COMMUNITY_SHOWCASE.md`
 - `docs/RELEASE_HIGHLIGHTS.md`
 - `docs/START_HERE.md`

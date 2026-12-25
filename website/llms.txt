@@ -1,6 +1,10 @@
 # Agent Maturity Compass (AMC)
 
-> See what your AI agent really does. AMC watches Claude Code, Codex or your own agent at work on your machine, keeps a signed record of what it did, and scores it from that record. Free and open source (MIT); no AMC account.
+> Put AI agents to work. Keep the evidence. AMC is free, open-source software that runs on your computer. It records the agent actions it sees. A signature checks the signer and record integrity. It cannot establish correctness, safety or legal compliance.
+
+- [Get AMC for Mac, Windows or Linux](https://agentmaturity.co/get.html)
+- [Source code and limits](https://agentmaturity.co/open.html)
+- [Check a signed bundle](https://agentmaturity.co/verify.html)
 
 ## Docs
 - [Getting Started](https://agentmaturity.co/docs/#GETTING_STARTED)
@@ -17,7 +21,7 @@
 curl -fsSL https://agentmaturity.co/install-source.sh | sh
 Pin a tag or commit: curl -fsSL https://agentmaturity.co/install-source.sh | sh -s -- --ref <tag or full commit id>
 
-Needs git and Node.js 20, 22 or 24 (tested on 22 and 24; 25 and later lack Corepack, which the build needs). The script builds AMC from GitHub into ~/.amc-source and puts amc on the PATH. Three limits: if the address is not found, build by hand (git clone the repository, then pnpm install --frozen-lockfile && pnpm run build && npm link); install.sh below installs the older published 1.1.1; the Windows twin (irm https://agentmaturity.co/install-source.ps1 | iex) has not been tested on Windows. The source build is unreleased and reports version 1.2.0.
+Needs git and Node.js 20, 22 or 24 (tested on 22 and 24; 25 and later lack Corepack, which the build needs). The script builds AMC from GitHub into ~/.amc-source and puts amc on the PATH. Three limits: if the address is not found, build by hand (git clone the repository, then pnpm install --frozen-lockfile && pnpm run build && npm link); install.sh below installs the older published 1.1.1; the Windows twin (irm https://agentmaturity.co/install-source.ps1 | iex) has not been tested on Windows. The source build is unreleased and reports version 2.0.0.
 
 Published 1.1.1 release (older; no menu, no vendor sign-in, Industry Packs still behind the earlier licence gate):
 macOS/Linux: curl -fsSL https://agentmaturity.co/install.sh | sh
@@ -27,12 +31,14 @@ The installers pin the GitHub release and verify SHA-256 before installing. npm 
 Verify a real signed evidence bundle yourself: https://agentmaturity.co/verify.html
 
 ## First run
-`amc` alone in a terminal shows one menu of what can work on this machine:
-- Watch Claude Code as it works / Watch Codex as it works (shown once you are signed in with the vendor's own sign-in; `amc login status` shows it; AMC never sees the password, token or plan)
-- Chat with a model (shown when a provider key such as ANTHROPIC_API_KEY is set)
-- Try a demo chat (no account or key needed; the built-in stand-in model gives canned replies)
-- Open the console in my browser (the local Compass Console on 127.0.0.1)
-- Just show my score (the full 244-question score; a new folder scores L0 because AMC has not seen the agent do anything yet)
+`amc` opens Chat in an empty folder. In a project folder the menu depends on your setup.
+- Chat with an AI in my browser
+- Try made-up answers (no account or key needed)
+- Give an agent a job
+- Open AMC in my browser
+- Score this folder (no score yet)
+
+Use an eligible ChatGPT plan, an API key or a local AI. An online AI receives what you send. Use `amc chat` in the terminal. Run `amc login status` to check Claude Code or Codex sign-in for watching.
 
 Watching uses hooks. Observe mode records each tool call. Claude Code control mode can deny a tool call and needs Claude Code settings with no enabled plugin and no other hook that can change a tool call.
 
@@ -40,7 +46,7 @@ Watching uses hooks. Observe mode records each tool call. Claude Code control mo
 - L0-L5 maturity scale based on evidence. Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5. These are per-question levels, not overall scores.
 - Ed25519 signatures and hash-chained records (a signature shows who wrote a record and that it is unchanged, not that it is true)
 - 244 default diagnostic questions across 5 trust dimensions, plus a 264-question lifecycle-expanded set
-- 16 framework adapters (LangChain, CrewAI, AutoGen, etc.)
+- 16 adapters. The AutoGen entry is retained for compatibility. Check the signed capability receipt for each agent and verify gateway traffic in Records.
 - Signed adapter capability receipts separate declared/effective events and controls, runtime and version record, hook mode, and lossiness; metadata-only adapters fail closed
 - Domain Proof Lane with amcproof artifacts for source-to-rule correctness checks
 - Evidence sources cap levels: self-reported records reach L1 at most; no trust weight is applied to a level

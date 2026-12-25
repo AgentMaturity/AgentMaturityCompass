@@ -4,6 +4,7 @@ import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
 import { defineTool, ToolLoadoutError, type ToolActivationRequest } from "../toolRegistry.js";
 import type { ToolDefinition, ToolExecution } from "../toolTypes.js";
+import { onlySimulated } from "./nativeToolBreadth/nativeReceipt.js";
 
 /** Already admitted metadata. Discovery cannot access a body or change a tool's availability. */
 export interface ToolSearchSchema {
@@ -58,7 +59,10 @@ export function toolSearchTool(options: {
       try {
         execution.signal?.throwIfAborted();
         if ("activate" in parsed.data) {
-          if (execution.effectiveMode === "SIMULATE") return { ok: true, output: "SIMULATE tool activation: loadout unchanged." };
+          // Loading runs for real, also where the signed rules only simulate reads. It reaches nothing outside AMC: it puts a
+          // description, which the search has shown already, into the next question. It keeps its signed row and all its checks
+          // (found before, same fingerprint, visible, at most 20). It gives no right: the rules decide each call as before.
+          if (onlySimulated(execution)) return { ok: true, output: "SIMULATE tool activation: loadout unchanged." };
           if (!options.activate) return refusal("CATALOG_UNAVAILABLE");
           const activation = options.activate(execution, parsed.data.activate);
           return { ok: true, output: JSON.stringify({ activation }) };

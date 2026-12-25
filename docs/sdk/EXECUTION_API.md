@@ -39,8 +39,11 @@ What each verb means on every surface:
 - **resume** continues the same session, verified before its writer is taken. A sealed session cannot resume; fork it.
 - **fork** opens a new session whose signed `session/open` row names the parent's verified final row. The parent,
   sealed or live, is read and never written. The child starts with no inherited model context, its own run lease and
-  its own limits. A parent that does not verify is refused with the same reason on every surface (`MISSING`,
-  `TAMPERED`, ...): ACP error data `reason`, Studio code `NATIVE_FORK_<reason>`, and the CLI's error text.
+  its own limits. In Studio, `words: true` copies the messages and the finished answers into the child, as text that
+  another AI can read ([Studio tasks](../NATIVE_STUDIO_TASKS.md#going-on-with-another-ai)). With `replaces: true` Studio
+  then closes the parent, as **verify** does. A parent that does not verify is refused with the same reason on every
+  surface (`MISSING`, `TAMPERED`, ...): ACP error data `reason`, Studio code `NATIVE_FORK_<reason>`, and the CLI's error
+  text.
 - **dispose** releases each idle session writer (a resumable handoff), then stops the runtime process. It does not seal
   the session. Without `--keep-open` the CLI seals the session at exit instead. Studio's `archive` is housekeeping for a
   closed task, not an execution verb.
@@ -165,7 +168,7 @@ GET  /api/v1/native-tasks/{taskId}?cursor=0        events, approvals and executi
 POST /approvals/requests/{approvalRequestId}/decide {decision: "APPROVE_EXECUTE", reason}
 POST /api/v1/native-tasks/{taskId}/release         {expectedRevision}
 POST /api/v1/native-tasks/{taskId}/resume          {expectedRevision}
-POST /api/v1/native-tasks/{taskId}/fork            {clientRequestId, expectedRevision}
+POST /api/v1/native-tasks/{taskId}/fork            {clientRequestId, expectedRevision[, words, upTo, provider, model, maxTokens, replaces]}
 POST /api/v1/native-tasks/{taskId}/verify          {expectedRevision}
 ```
 
@@ -180,3 +183,15 @@ other S8 tools (`ask_user`, `todo`, `plan`) stay off in both profiles; an operat
 
 The `python-sdk` CI job builds the wheel from `sdk/python`, installs it into a fresh virtual environment, and runs
 `sdk/python/tests` from outside the checkout against the CLI built from the same commit, on Python 3.10 and 3.12.
+
+## Leave a text task running in Studio
+
+This preview applies to Studio only. A local owner can enable it in a new SQLite workspace as described in [the recovery decision](../adr/024-durable-execution-on-the-ledger.md). When the authenticated options response includes `detachedAvailable: true`, open **Run a task** and select **Keep working after I leave this page**. Keep Studio running. Use fictional text and an operator-configured connection. The request is saved. Omit secrets and personal information. Detection cannot identify every sensitive value.
+
+The same owner can add `"detached": true` to the normal `POST /api/v1/native-tasks` request, with text and a fresh client request ID. With workspace tools, choose one signed set of checks via `acceptanceChecks` or `validation`. The initial 202 response acknowledges admission only. Retry a lost response with exactly the same body and ID. Poll the returned task as usual and read `queue.state`, `attempt`, `reason`, `eventId` and `teardown` under `queue`. Approval waits do not give permission to proceed. Recovery can use another model request. Close, steer, fork, manual resume and follow-up requests are unavailable while the supervisor controls the task.
+
+* **Waiting for approval** means a required reviewer has yet to decide. A denial or an expired request stops the task. With workspace tools the signed WRITE_HIGH approval rule also applies to reads and small writes. The default requires two distinct reviewers.
+* **Interrupted** means Studio is checking the writer and any earlier effects. Studio never repeats a submitted task. A replacement worker can only summarize.
+* **Check earlier actions** means you should inspect the signed history and the system that received the action. Stop the task before preparing any replacement work.
+* **Selected checks passed**, **Checks unconfirmed** and **Finished without checks** distinguish the acceptance decision from a completed model response. Review the actual answer. Use **Verify evidence** to check the current record again.
+* A stop request does not undo completed operations. If cleanup is unconfirmed, review the worker and signed session before starting again.

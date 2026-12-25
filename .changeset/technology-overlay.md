@@ -9,4 +9,4 @@ Promotion requires independent human review, a real partner and the complete adm
 Technology and unknown-station profiles also require the `domains` fact before the compiled plan can become
 ready; regulated starter profiles remain blocked until that fact is supplied.
 
-freeze-exception: P2-30 — authorized experimental catalog overlay; no frozen question or CLI change
+freeze-exception: P2-30 - authorized experimental catalog overlay; no frozen question or CLI change

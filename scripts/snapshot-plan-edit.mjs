@@ -8,6 +8,7 @@
  * For each path it archives the file's bytes at <rev> to unused-code/plan-edits/<KEY>/<path>.landed
  * and registers it in unused-code/plan-edits/manifest.json, which tests/helpers/landedSource.ts
  * reads. The first issue to edit a file archives it; a path already registered is refused.
+ * For a private issue use BASE-<full base commit> so the archive still names a verifiable revision.
  *
  * Build outputs under dist/ that a restoration.json pins in `compiledContracts` are not in git, so
  * they are archived from disk and only when their bytes equal the pin. Registering src/X.ts also
@@ -21,7 +22,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const MANIFEST = "unused-code/plan-edits/manifest.json";
-const ISSUE_KEY = /^(?:P[0-3]-[0-9]{2}|AXE-23|AXE-27|OBSERVABILITY-22|FU1109-01|GAP-WP[0-9]{2}|HP-[0-9]{2}|L-(?:CLI2|CONSOLE-PAGES|IMPORTERS)-1115|LIVE-(?:DEPLOY|INTEGRITY|RUNTIME|UX|VAULT)-[0-9]{2})$/;
+export const ISSUE_KEY = /^(?:P[0-3]-[0-9]{2}|T-[0-9]{3}|AXE-23|AXE-27|OBSERVABILITY-22|FU1109-01|GAP-WP[0-9]{2}|HP-[0-9]{2}|L-(?:CLI2|CONSOLE-PAGES|IMPORTERS)-1115|L-(?:RECORD-IDS|RUN-IDS)-1213|LIVE-(?:DEPLOY|INTEGRITY|RUNTIME|UX|VAULT)-[0-9]{2})$/;
 const USAGE = "Usage: node scripts/snapshot-plan-edit.mjs --issue <KEY> --base <rev> <path>...";
 const EMPTY = { schemaVersion: 1, decision: "D-15", files: [] };
 // package.json is archived like any other frozen file: the P0-01 package-entries pin reads its landed bytes.
@@ -72,9 +73,9 @@ function landedBytesAt(root, base, baseCommit, path, pins) {
 /** Archives each path's bytes at `base` and returns the new entries plus any warnings. */
 function snapshotPlanEdit({ cwd, issue, base, paths }) {
   if (!issue || !base || paths.length === 0) throw new Error(USAGE);
-  if (!ISSUE_KEY.test(issue)) throw new Error(`Issue key must match ${ISSUE_KEY}: ${issue}`);
   const root = gitText(cwd, ["rev-parse", "--show-toplevel"]);
   const baseCommit = gitText(root, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
+  if (!ISSUE_KEY.test(issue) && issue !== "BASE-" + baseCommit) throw new Error(`Issue key must match ${ISSUE_KEY} or the base revision: ${issue}`);
   const manifestFile = join(root, MANIFEST);
   const manifest = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile, "utf8")) : EMPTY;
   const committedShown = git(root, ["show", `HEAD:${MANIFEST}`]);

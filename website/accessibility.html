@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.json">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Accessibility - Agent Maturity Compass</title>
-  <meta name="description" content="Accessibility statement for Agent Maturity Compass: the website, the Compass Console, the generated dashboard and the command line.">
+  <meta name="description" content="Accessibility statement for Agent Maturity Compass: the website, AMC in the browser, the generated dashboard and the command line.">
   <meta name="theme-color" content="#0a0a0a">
   <link rel="canonical" href="https://agentmaturity.co/accessibility.html">
   <meta property="og:type" content="website">
@@ -28,33 +28,32 @@
     .plain-page a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
   </style>
 <link rel="stylesheet" href="anatomy.css?v=2">
+<!-- site-head -->
+<link rel="icon" href="look/needle.svg" type="image/svg+xml">
+<script src="look/theme.js"></script>
+<link rel="stylesheet" href="look/tokens.css">
+<link rel="stylesheet" href="look/base.css">
+<link rel="stylesheet" href="look/outside.css">
+<link rel="stylesheet" href="look/site.css">
+<script defer src="look/site.js"></script>
+<link rel="stylesheet" href="look/reading.css">
+<!-- /site-head -->
 </head>
-<body>
+<body class="o-world reading">
   <a href="#main-content" class="skip-link">Skip to content</a>
-  <nav class="nav scrolled">
-    <div class="nav-inner">
-      <a href="./" class="nav-brand">amc<span class="accent">_</span></a>
-      <ul class="nav-links">
-        <li><a href="./#install">install</a></li>
-        <li><a href="./playground.html">playground</a></li>
-        <li><a href="./docs/index.html">docs</a></li>
-        <li><a href="https://github.com/AgentMaturity/AgentMaturityCompass">github</a></li>
-      </ul>
-      <button class="nav-hamburger" aria-label="Menu"><span></span><span></span><span></span></button>
-    </div>
-  </nav>
-  <div class="nav-mobile" id="navMobile">
-    <a href="./#install">install</a>
-    <a href="./playground.html">playground</a>
-    <a href="./docs/index.html">docs</a>
-    <a href="https://github.com/AgentMaturity/AgentMaturityCompass">github</a>
-  </div>
+<header class="o-top"><a class="o-home" href="./" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="get.html">Get AMC</a></div></header>
+
+
   <span id="main-content" tabindex="-1"></span>
   <main class="plain-page">
     <div class="container">
       <p class="label">accessibility</p>
       <h1>You should be able to use AMC without relying on color or a mouse<span class="accent">.</span></h1>
-      <p>Last reviewed: 2026-11-15. This statement covers the website, the browser playground, the dashboard AMC generates, the Compass Console and the command-line output.</p>
+      <p>Last reviewed: 2026-11-15. This statement covers the website, the browser playground, the dashboard AMC generates, AMC in the browser and the command-line output.</p>
 
       <h2>What we aim for</h2>
       <ul>
@@ -76,8 +75,9 @@
       </ul>
 
       <h2>Known limits</h2>
+      <p>Our Studio workflow signs in with Chromium and runs axe on every console route. It checks serious and critical findings, landmark names and heading order. On a 375-pixel screen it also checks the size of tap targets on Home, Users, Records and Build an agent. The website suite checks the home page, playground and Lite page. These checks do not establish WCAG conformance.</p>
       <ul>
-        <li>The website is dark only. It does not follow a light setting on your system.</li>
+        <li>The main website uses a dark theme. The browser playground also offers a light theme.</li>
         <li>Interactive terminal prompts depend on terminal and screen-reader support.</li>
         <li>Dense generated reports still need a person to review them with a screen reader and realistic data.</li>
         <li>Automated axe checks do not replace testing by hand with a keyboard and assistive technology.</li>
@@ -90,5 +90,8 @@
   </main>
   <script src="script.js?v=14"></script>
 <script src="anatomy.js?v=2"></script>
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a><a href="open.html#o-safety">Report a security problem</a><a href="accessibility.html" aria-current="page">Accessibility</a><a href="playground.html">Playground</a><a href="demo.html">Terminal demo</a><a href="a4.html">Build an agent</a><a href="methodology.html">Methodology</a><a href="executive.html">Executive overview</a><a href="compliance.html">Frameworks</a><a href="compare.html">Compare</a><a href="api.html">API</a><a href="changelog.html">Release notes</a><a href="blog/">Blog</a><a href="blog.html">Blog archive</a><a href="vs-promptfoo.html">AMC and Promptfoo</a><a href="spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
 </body>
 </html>

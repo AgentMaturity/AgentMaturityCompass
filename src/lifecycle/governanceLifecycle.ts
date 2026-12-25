@@ -25,7 +25,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { agentVersionManifestSchema, manifestDigest, type AgentVersionManifest } from "./versionManifest.js";
 
-export const GOVERNANCE_STATES = ["proposed", "approved", "active", "suspended", "retired"] as const;
+import { GOVERNANCE_STATES } from "../contracts/v1/lifecycleTransition.js";
 export type GovernanceState = (typeof GOVERNANCE_STATES)[number];
 type LifecycleReason = "registered" | "approval" | "activation" | "resumed" | "legacy_migration" | "reassessment_required"
   | "review_expired" | "manual" | "incident" | "retired";

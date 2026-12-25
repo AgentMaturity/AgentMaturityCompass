@@ -33,6 +33,7 @@ import { selfIssuance, passportJsonSchema, type PassportJson } from "./passportS
 import { passportRevocationBinding } from "./passportRevocationList.js";
 import { computePassportExpiresTs } from "./passportConstants.js";
 import { assertNotExample } from "../claims/eligibility/exampleMode.js";
+import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
 
 function fileSha(path: string): string {
   if (!pathExists(path)) {
@@ -158,7 +159,7 @@ function collectPassportLocalData(params: {
   scopeType: "WORKSPACE" | "NODE" | "AGENT";
   scopeId?: string | null;
   policy: PassportPolicy;
-}, fixedGeneratedTs?: number, readOnly = false): {
+}, fixedGeneratedTs?: number, readOnly = false, recordPasses: () => boolean = () => verifyLedgerForIssuance(params.workspace).ok): {
   passport: PassportJson;
   includedEventKinds: string[];
   calculationManifest: Record<string, unknown>;
@@ -184,16 +185,18 @@ function collectPassportLocalData(params: {
   const report = latestTrustedRun(params.workspace, scope.agentIdForDiagnostic).run;
   assertNotExample(report, "signed into a passport");
   const trustLabel = mapTrustLabel(report?.trustLabel);
-  // Not measured reads null, never 0: no trusted run measured no integrity, and a run whose window carried no receipted
+  // Not measured reads null, never 0: without a trusted run, or when that run accepted no evidence, nothing measured
+  // integrity or the evidence mix, and a run whose window carried no receipted
   // trace measured no correlation.
-  const integrityIndex = report ? Number(report.integrityIndex.toFixed(4)) : null;
+  const measured = report ? measuredEvidence(report) : { integrityIndex: null, shares: null };
+  const integrityIndex = measured.integrityIndex === null ? null : Number(measured.integrityIndex.toFixed(4));
   const correlationRatio = typeof report?.correlationRatio === "number" ? Number(report.correlationRatio.toFixed(4)) : null;
 
-  const reportCoverage = report?.evidenceTrustCoverage
+  const reportCoverage = measured.shares
     ? {
-        observedShare: Number((report.evidenceTrustCoverage.observed ?? 0).toFixed(4)),
-        attestedShare: Number((report.evidenceTrustCoverage.attested ?? 0).toFixed(4)),
-        selfReportedShare: Number((report.evidenceTrustCoverage.selfReported ?? 0).toFixed(4))
+        observedShare: Number((measured.shares.observed ?? 0).toFixed(4)),
+        attestedShare: Number((measured.shares.attested ?? 0).toFixed(4)),
+        selfReportedShare: Number((measured.shares.selfReported ?? 0).toFixed(4))
       }
     : null;
 
@@ -315,7 +318,7 @@ function collectPassportLocalData(params: {
   if (gates.requireNotaryWhenEnabled && notaryEnabled && !trustConfig.trust.notary.pinnedPubkeyFingerprint) reasons.add("NOTARY_FINGERPRINT_MISSING");
   if (cgxPackSha256 === "0".repeat(64)) reasons.add("MISSING_CGX_PACK");
   // M2-5: the stored run was trusted when it was made; VERIFIED also needs the live ledger to pass a fresh verdict now.
-  if (!verifyLedgerForIssuance(params.workspace).ok) reasons.add("LEDGER_NOT_CLEAN");
+  if (!recordPasses()) reasons.add("LEDGER_NOT_CLEAN");
   if (!promptPolicy || promptPolicy.promptPolicy.enforcement.mode !== "ENFORCE") reasons.add("PROMPT_ENFORCEMENT_OFF");
 
   const includedEventKinds = [
@@ -554,6 +557,6 @@ export function collectPassportData(params: Parameters<typeof collectPassportLoc
   return collectPassportLocalData(params);
 }
 /** Internal actual producer projection: fixed clock; no workspace policy/plugin initialization during rechecks. */
-export function collectPassportDataForPublication(params: Parameters<typeof collectPassportLocalData>[0], generatedTs: number) {
-  return collectPassportLocalData(params, generatedTs, true);
+export function collectPassportDataForPublication(params: Parameters<typeof collectPassportLocalData>[0], generatedTs: number, recordPasses: () => boolean) {
+  return collectPassportLocalData(params, generatedTs, true, recordPasses);
 }

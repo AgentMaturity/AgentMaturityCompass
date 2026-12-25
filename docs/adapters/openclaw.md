@@ -1,74 +1,13 @@
-# OpenClaw Adapter
+# OpenClaw launcher
 
-Adapter ID: `openclaw-cli`  
-Runtime: Node.js 22+  
-Auto-detected: ✅ Yes  
-Status: ✅ Tested
-
-## Overview
-
-The OpenClaw adapter integrates OpenClaw's autonomous agent platform with AMC, capturing all tool calls, sessions, and multi-agent orchestration as signed evidence.
-
-## Prerequisites
-
-- OpenClaw installed (`npm i -g openclaw`)
-- AMC installed (`curl -fsSL https://agentmaturity.co/install.sh | sh`)
-
-## Quick Start
+Start a test workspace with `amc up`. Install the executable only from a source you trust. Check which binary your shell will select. The launcher passes the arguments after `--` to that binary.
 
 ```bash
-amc adapters run --agent my-openclaw --adapter openclaw-cli -- openclaw run "Build a web scraper"
+amc adapters run --agent default --adapter openclaw-cli -- --help
 ```
 
-## Setup
+The [launcher check](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/tests/integrationRecipes.test.ts) uses a stand-in executable on PATH. It checks the help arguments and process records without a provider call. The vendor CLI, login and tool permissions need their own checks. OpenClaw’s channels, skills and local tool effects remain outside this check. Keep its configuration and credentials in its own trusted location.
 
-### Option 1: Wrap Individual Runs
+**What to check.** In Studio, open **Records**. Look for the program start and exit, captured output and any gateway request and response. AMC scrubs the lease from the two output streams and applies the workspace rules. Arguments and output can still carry private data. Run trusted code with fictional inputs.
 
-```bash
-amc adapters run --agent my-openclaw --adapter openclaw-cli -- openclaw run "task description"
-```
-
-### Option 2: Configure OpenClaw Gateway Routing (Permanent)
-
-Edit OpenClaw's config to route all sessions through AMC:
-
-```yaml
-# ~/.openclaw/config.yaml
-gateway:
-  amcIntegration:
-    enabled: true
-    baseUrl: http://localhost:3210
-    agentId: my-openclaw-agent
-```
-
-Then all OpenClaw sessions automatically flow through AMC.
-
-## Evidence Captured
-
-- Session initialization and lifecycle
-- Tool calls (exec, read, write, browser, etc.)
-- Sub-agent spawns and orchestration
-- Model routing and token usage
-- Memory operations
-- Process lifecycle events
-
-## Common Patterns
-
-### Autonomous Task Execution
-
-```bash
-amc adapters run --agent autonomous --adapter openclaw-cli -- \
-  openclaw run "Research and summarize the latest AI papers"
-```
-
-### With Sub-agents
-
-```bash
-amc adapters run --agent orchestrator --adapter openclaw-cli -- \
-  openclaw run "Build a multi-agent system for code review"
-```
-
-## See Also
-
-- [OpenHands Adapter](openhands.md)
-- [Generic CLI Adapter](generic-cli.md)
+[Check the capabilities of your installed version](../ADAPTER_COMPATIBILITY.md). Detection checks an executable or host runtime. It does not establish tool control or a working model connection.

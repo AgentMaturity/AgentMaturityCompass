@@ -3,6 +3,7 @@ import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES } from "../
 import { goalTool } from "../../autonomy/goalTool.js";
 import { JobRegistry } from "../../jobs/jobRegistry.js";
 import { jobTools } from "../../jobs/jobTools.js";
+import { memorySearchTool } from "../../learning/nativeMemory.js";
 import { skillLoadTool } from "../../skills/skillLoadTool.js";
 import { NativeTerminalTools } from "../../terminal/nativeTerminalTools.js";
 import { sha256Hex } from "../../utils/hash.js";
@@ -11,6 +12,7 @@ import type { ToolDefinition } from "../toolTypes.js";
 import { applyPatchTool } from "./applyPatchTool.js";
 import { askUserTool } from "./askUserTool.js";
 import { bashTool } from "./bashTool.js";
+import { folderReadTool } from "./folderReadTool.js";
 import { fsTools } from "./fsTools.js";
 import { lsTool } from "./lsTool.js";
 import type { NativeReceiptRecorder } from "./nativeToolBreadth/nativeReceipt.js";
@@ -20,6 +22,7 @@ import { ReadBeforeEditLedger } from "./readBeforeEdit.js";
 import { searchTools } from "./searchTools.js";
 import { sessionSpillReadTool } from "./sessionSpillReadTool.js";
 import { sessionSpillQueryTools } from "./sessionSpillQueryTools.js";
+import { lookTool } from "../../surfaces/lookTool.js";
 import { todoTool } from "./todoTool.js";
 import { toolSearchTool } from "./toolSearchTool.js";
 import { webFetchTool } from "./webFetchTool.js";
@@ -59,9 +62,10 @@ function inertDefinitions(workspace: string): ToolDefinition[] {
   const ledger = new ReadBeforeEditLedger();
   const sessionId = (): string => "schema-listing";
   return [
-    ...fsTools({ ledger }), applyPatchTool({ ledger }), lsTool(), ...searchTools(), bashTool(),
+    ...fsTools({ ledger }), applyPatchTool({ ledger }), lsTool(), folderReadTool(["none in this listing"]), ...searchTools(), bashTool(),
     toolSearchTool({ catalog: () => [] }), sessionSpillReadTool({ workspace, agentId: "schema-listing", sessionId }),
     ...sessionSpillQueryTools({ workspace, agentId: "schema-listing", sessionId }),
+    memorySearchTool(workspace, "schema-listing"), lookTool(workspace, "schema-listing"),
     webFetchTool({ record: never }), webSearchTool({ record: never }), askUserTool({ sessionId, record: never }),
     todoTool({ sessionId, record: never }), planTool({ sessionId, record: never }), planExitTool(() => { throw new Error("schema listing never runs a tool body"); }), skillLoadTool({ roots: [], record: never }), goalTool(),
     ...jobTools({ registry: new JobRegistry(), sessionId, ownerStep: () => undefined, run: () => { throw new Error("never runs"); } }),

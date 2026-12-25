@@ -217,7 +217,7 @@ describe.skipIf(process.platform === "win32")("stdio executable pin classificati
   });
 });
 
-it.skipIf(process.platform === "win32")("passes the exact open executable and script descriptors to a Linux launch", async () => {
+it.skipIf(process.platform === "win32")("passes the exact open executable to a Linux launch, starts the script by its own name and sees when it is swapped", async () => {
   const command = join(cwd, "node"), file = join(cwd, "entry.mjs");
   const binary = Buffer.from("7f454c4600000000", "hex"), script = "export {};\n";
   writeFileSync(command, binary, { mode: 0o755 });
@@ -234,11 +234,12 @@ it.skipIf(process.platform === "win32")("passes the exact open executable and sc
     const helper = await import("../src/mcp/mcpExecutablePin.js");
     const pin = helper.reviewMcpExecutable(launch, false);
     helper.withVerifiedMcpExecutable(launch, pin, checked => {
-      expect(checked.args).toEqual(["--preserve-symlinks-main", "/proc/self/fd/4", "--server-argument"]);
+      expect(checked.args).toEqual([realpathSync.native(file), "--server-argument"]);
       expect(checked.fd).toBeTypeOf("number");
-      expect(checked.scriptFd).toBeTypeOf("number");
       expect(readFileSync(checked.fd!)).toEqual(binary);
-      expect(readFileSync(checked.scriptFd!, "utf8")).toBe(script);
+      expect(checked.entryKept!()).toBe(true);
+      writeFileSync(file, "export const other = 1;\n");
+      expect(checked.entryKept!()).toBe(false);
     });
   } finally {
     Object.defineProperty(process, "platform", originalPlatform);
@@ -289,6 +290,7 @@ it.skipIf(process.platform === "win32")("checks the executable before the Window
 // Round 3: a native binary whose name or arguments launch other code is never "binary pinned".
 describe.skipIf(process.platform === "win32")("native launchers and launching arguments", () => {
   it.each([
+    ["lua5.4", ["s.lua"]], ["tclsh-v8.6", ["s.tcl"]],
     ["gawk", ["-f", "prog.awk"]], ["mawk", ["-f", "prog.awk"]], ["lua", ["s.lua"]], ["luajit", ["s.lua"]],
     ["julia", ["s.jl"]], ["wasmtime", ["s.wasm"]], ["qemu-x86_64", ["srv"]], ["dart", ["run", "s.dart"]],
     ["swift", ["s.swift"]], ["mono", ["s.exe"]], ["tclsh", ["s.tcl"]], ["expect", ["s.exp"]],

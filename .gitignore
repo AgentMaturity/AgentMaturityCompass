@@ -53,6 +53,8 @@ Thumbs.db
 
 # SQLite databases (generated)
 *.db
+/.amc/unsigned/evidence.sqlite*
+/platform/python/.amc/score_sessions.sqlite*
 
 # Python
 __pycache__/

@@ -2,6 +2,7 @@
  * incidentRouter.ts — Incident API routes backed by SQLite incident store.
  */
 
+import { requestContextOf } from "./requestContext.js";
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { bodyJson, apiSuccess, apiError, apiRequestError, pathParam, queryParam } from './apiHelpers.js';
@@ -17,12 +18,14 @@ import {
   recordIncidentClockEvent
 } from '../incidents/incidentClockEvents.js';
 import { recordWorkspaceOversight, recordWorkspaceOversightAsync } from '../incidents/oversightRecord.js';
+import { recordReportActor, reportActors, reportReviews } from '../incidents/reportPeople.js';
 import { startIncidentClocks } from '../incidents/clockRuntime.js';
 import { incidentNoticeDrafts } from '../incidents/noticeDraft.js';
 import { signHexDigest, getSigningKey, getPublicKeyHistory } from '../crypto/keys.js';
 import { sha256Hex } from '../utils/hash.js';
 import { canonicalize } from '../utils/json.js';
 import { KeyProviderError } from '../keys/provider.js';
+import { ADMIN_TOKEN_REFUSED_CODE, ADMIN_TOKEN_STATEMENT_REFUSED } from '../approvals/adminTokenApproval.js';
 
 function normalizeSeverity(raw: string | undefined): IncidentSeverity {
   if (!raw) return 'WARN';
@@ -39,6 +42,18 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
+const TITLE_MAX = 500;
+const WORDS_MAX = 20_000;
+const absentOrText = (value: unknown, max: number): boolean => value === undefined || (typeof value === 'string' && value.length <= max);
+
+/** The report is stored before its author. When the author cannot be stored, the report still stands, only without a name. */
+function nameReport(...args: Parameters<typeof recordReportActor>): boolean {
+  try { recordReportActor(...args); return true; } catch (error) {
+    process.emitWarning(`report ${args[1].incidentId}: the name of the person could not be recorded (${String(error)})`, 'AmcReportWarning');
+    return false;
+  }
+}
+
 /**
  * GET /api/v1/incidents/:id/clocks?station=&now= (without station: P2-26's recorded clock run and notice drafts), POST /api/v1/incidents/:id/clock-events
  * and POST /api/v1/incidents/:id/oversight (P1-17). 400 on a bad station, trigger, clock,
@@ -52,6 +67,7 @@ async function handleIncidentClockRoute(
   workspace: string,
   principal: string | undefined,
   revalidateAuthority?: () => boolean,
+  adminToken = false,
 ): Promise<boolean> {
   const ledger = openLedger(workspace);
   let closed = false;
@@ -105,6 +121,10 @@ async function handleIncidentClockRoute(
       apiError(res, 403, 'oversight records need an authenticated reviewer; this request has no principal');
       return true;
     }
+    if (adminToken) {
+      apiError(res, 403, ADMIN_TOKEN_STATEMENT_REFUSED, ADMIN_TOKEN_REFUSED_CODE);
+      return true;
+    }
     if (body.reviewerId !== undefined && text(body.reviewerId) !== principal) {
       apiError(res, 403, 'reviewerId must be the authenticated caller');
       return true;
@@ -129,6 +149,7 @@ async function handleIncidentClockRoute(
       record = recordWorkspaceOversight({ ...input, privateKeyPem: getSigningKey(workspace, 'artifact-seal'), publicKeys: getPublicKeyHistory(workspace, 'auditor') });
     }
     if (res.headersSent) return true;
+    requestContextOf(res)?.emitOrgEvent?.("INCIDENT_UPDATED");
     apiSuccess(res, record, 201);
     return true;
   } catch (err) {
@@ -150,6 +171,7 @@ export async function handleIncidentRoute(
   workspace = process.cwd(),
   principal?: string,
   revalidateAuthority?: () => boolean,
+  adminToken = false,
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/v1/incidents')) return false;
 
@@ -171,7 +193,7 @@ export async function handleIncidentRoute(
       const listed = withUnsignedIncidents(workspace, agentId, incidents.map(i => ({ ...i, state: latestStates.get(i.incidentId) ?? i.state })),
         (i) => status === 'closed' ? i.state === 'RESOLVED' : status === 'open' ? i.state === 'OPEN' : true, limit);
       const summary = <R extends Incident>(i: R) => ({ incidentId: i.incidentId, agentId: i.agentId, severity: i.severity, state: i.state,
-        title: i.title, createdTs: i.createdTs, ...('unsigned' in i ? { unsigned: true } : {}) });
+        triggerType: i.triggerType, triggerId: i.triggerId, title: i.title, createdTs: i.createdTs, ...('unsigned' in i ? { unsigned: true } : {}) });
       apiSuccess(res, { count: listed.signed.length, incidents: listed.signed.map(summary), pinnedPastLimit: listed.pinnedSigned,
         unsigned: { count: listed.unsigned.length, incidents: listed.unsigned.map(summary), pinnedPastLimit: listed.pinnedUnsigned,
           rejected: listed.unsignedRejected, unreadable: listed.unsignedUnreadable },
@@ -198,12 +220,18 @@ export async function handleIncidentRoute(
         description?: string;
       }>(req);
 
-      if (!body.title) { apiError(res, 400, 'title required'); return true; }
+      if (!text(body?.title).trim()) { apiError(res, 400, 'title required'); return true; }
+      if (!absentOrText(body.title, TITLE_MAX) || !absentOrText(body.description, WORDS_MAX) || !absentOrText(body.severity, 40)
+        || !absentOrText(body.agentId, 128) || (body.agentId !== undefined && !body.agentId.trim())) {
+        apiError(res, 400, `Give the report a title of up to ${TITLE_MAX} characters, a text of up to ${WORDS_MAX} and the name of an agent.`, 'INCIDENT_INVALID');
+        return true;
+      }
 
       const agentId = body.agentId ?? 'default';
       const incidentId = `incident_${randomUUID().replace(/-/g, '')}`;
       const now = Date.now();
       const severity = normalizeSeverity(body.severity);
+      if (revalidateAuthority && !revalidateAuthority()) return true;
       const prevHash = store.getLastIncidentHash(agentId);
 
       const partial: Omit<Incident, 'incident_hash' | 'signature'> = {
@@ -228,7 +256,8 @@ export async function handleIncidentRoute(
 
       const incident_hash = computeIncidentHash(partial);
       const privateKey = getSigningKey(workspace, 'ledger-row');
-      const signature = signHexDigest(incident_hash, privateKey);
+      // Sign the same full payload as automatically assembled incidents.
+      const signature = signHexDigest(sha256Hex(canonicalize({ ...partial, incident_hash })), privateKey);
 
       const incident: Incident = {
         ...partial,
@@ -237,12 +266,15 @@ export async function handleIncidentRoute(
       };
 
       store.insertIncident(incident);
+      requestContextOf(res)?.emitOrgEvent?.("INCIDENT_CREATED");
+      const named = principal !== undefined && !adminToken && nameReport(ledger, incident, principal);
       const clockRun = startIncidentClocks({ workspace, db: ledger.db, incidentId, nowTs: now });
 
       apiSuccess(res, {
         incidentId,
         agentId,
         state: 'OPEN',
+        ...(named ? { openedBy: principal } : {}),
         clocks: { status: clockRun.status, recorded: clockRun.decisions.length },
       }, 201);
     } catch (err) {
@@ -255,7 +287,7 @@ export async function handleIncidentRoute(
 
   const clockParams = pathParam(pathname, '/api/v1/incidents/:id/:action');
   if (clockParams?.id && clockParams.action && CLOCK_ACTION_METHODS[clockParams.action] === method) {
-    return handleIncidentClockRoute(clockParams.id, clockParams.action, req, res, workspace, principal, revalidateAuthority);
+    return handleIncidentClockRoute(clockParams.id, clockParams.action, req, res, workspace, principal, revalidateAuthority, adminToken);
   }
 
   // Match /:id routes
@@ -287,6 +319,10 @@ export async function handleIncidentRoute(
         agentId: incident.agentId,
         severity: incident.severity,
         state: currentState,
+        triggerType: incident.triggerType,
+        triggerId: incident.triggerId,
+        ...reportActors(ledger, incident, transitions.at(-1)),
+        ...reportReviews(workspace, incident),
         title: incident.title,
         description: incident.description,
         createdTs: incident.createdTs,
@@ -328,6 +364,15 @@ export async function handleIncidentRoute(
         evidenceId?: string;
       }>(req);
 
+      if ((body?.resolution !== undefined || !body?.evidenceId) && !text(body?.resolution).trim()) {
+        apiError(res, 400, 'Write down what you found before closing the report.', 'INCIDENT_RESOLUTION_REQUIRED');
+        return true;
+      }
+      if (!absentOrText(body.resolution, WORDS_MAX) || !absentOrText(body.evidenceId, TITLE_MAX)) {
+        apiError(res, 400, `Write what you found in up to ${WORDS_MAX} characters. The evidence is the ID of one record.`, 'INCIDENT_INVALID');
+        return true;
+      }
+      if (revalidateAuthority && !revalidateAuthority()) return true;
       const privateKey = getSigningKey(workspace, 'ledger-row');
       const now = Date.now();
 
@@ -339,6 +384,10 @@ export async function handleIncidentRoute(
           ? existingTransitions[existingTransitions.length - 1]!.toState
           : incident.state;
 
+        if (currentState === 'RESOLVED' || currentState === 'POSTMORTEM') {
+          apiError(res, 409, 'This report is already closed. Load it again to see what was found.', 'INCIDENT_ALREADY_CLOSED');
+          return true;
+        }
         const transitionId = `tr_${randomUUID().replace(/-/g, '')}`;
         const transitionPayload = canonicalize({
           transition_id: transitionId,
@@ -350,15 +399,18 @@ export async function handleIncidentRoute(
         });
         const transitionSig = signHexDigest(sha256Hex(transitionPayload), privateKey);
 
-        store.insertIncidentTransition({
+        const transition = {
           transitionId,
           incidentId,
           fromState: currentState,
-          toState: 'RESOLVED',
+          toState: 'RESOLVED' as const,
           reason: body.resolution,
           ts: now,
           signature: transitionSig,
-        });
+        };
+        store.insertIncidentTransition(transition);
+        requestContextOf(res)?.emitOrgEvent?.("INCIDENT_UPDATED");
+        if (principal && !adminToken) nameReport(ledger, incident, principal, transition);
       }
 
       // Handle evidenceId → add causal edge

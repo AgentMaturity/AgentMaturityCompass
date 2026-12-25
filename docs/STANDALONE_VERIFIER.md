@@ -1,6 +1,6 @@
 # Standalone verifier (`amc-verify`)
 
-`amc-verify` checks AMC records without AMC: no workspace, no vault, no AMC home and no network. It reads the bytes of
+`amc-verify` works offline without an AMC installation, workspace or vault. The `verify` command reads the bytes of
 one record plus trust that you supply (signed trust lists and the root keys you pinned) and reports six separate
 results. It never trusts a key, authority or anchor that is named only inside the record it checks, and it has no flag
 that admits an unpinned issuer.
@@ -53,6 +53,41 @@ something was not checked. For a session export only, **4** means everything tha
 
 Library: `verifyArtifact(bytes, { trustLists, trustRoots, asOf, expectScope, knownSequences, evidence })` returns the
 same report. It does no I/O. Bad options (a root that is not 64 hex, an invalid date) throw `TypeError`.
+
+## Recalculate a score offline
+
+Save the checker from the [verification page](https://agentmaturity.co/verify.html) or open
+`website/verify/score-check.html` from a local copy of the source in a modern browser.
+Ask the sender for a recent `.amcbundle` and get the auditor public key through a separate trusted channel.
+Choose the two files and press **Check on this device**. The checker reads the files locally.
+Never share a private key. Review a bundle for sensitive information before sending it to anyone.
+
+To prepare an export in the sender’s workspace, run the following command.
+
+```bash
+amc bundle export --run latest --out run.amcbundle
+```
+
+To check the same calculation from the command line, use the standalone package above.
+If you installed it in the current directory, run `./node_modules/.bin/amc-verify` in place of `amc-verify`.
+
+```bash
+amc-verify level run.amcbundle --public-key trusted-auditor.pub --json
+```
+
+The checker verifies the signed file list and the report signature against the supplied key. It checks the method
+and reach table against known versions, then calculates the question levels, five layer scores and overall result.
+When the report includes question explanations, the checker compares each explanation’s levels and evidence IDs
+with the corresponding score. Missing, repeated or substituted IDs fail that check. A question cannot both accept
+and reject the same event. The underlying event signatures still need a separate ledger check.
+It supports the 244 and 264 question sets for method `2026.12.13-r230`. Exit code 0 means the calculation matches.
+Code 1 means a check failed. Code 3 means the calculation is unavailable, for example on an older bundle without
+signed inputs. Code 64 means the command was used incorrectly.
+
+A match tells you the arithmetic follows from the signed inputs. The issuer decided which activities counted,
+the confidence in them, which questions to exclude and whether a prior limit applied. Check those decisions separately.
+Use `amc bundle verify` with independently obtained pins to check the ledger. The `level` command cannot establish
+the sender’s identity from a key supplied in the bundle, check revocations, or certify compliance.
 
 ## Trust
 
@@ -234,7 +269,7 @@ did not pin fails issuer admission. What it does not check: the transparency and
 
 ### Evidence bundles
 
-`amc-verify` checks the bundle's signed manifest and that the archive holds exactly the files it lists, with their
+`amc-verify verify` checks the bundle's signed manifest and that the archive holds exactly the files it lists, with their
 digests and sizes. It does not open the SQLite ledger inside or re-check its hash chain and row signatures; `amc bundle
 verify` does that.
 
@@ -301,8 +336,8 @@ fixture runner stays in the verifier's package for its own packed-tarball check.
 
 ## Limits
 
-- `.amcbundle` archives carry a SQLite ledger, which a zero-dependency verifier cannot read on Node 20. `amc-verify`
-  checks the signed manifest and the file digests only; verify the ledger with `amc bundle verify` (P0-09).
+- `.amcbundle` archives carry a SQLite ledger. The standalone verifier does not read the database.
+  Use `amc bundle verify` to check the ledger (P0-09).
 - The transparency and Merkle proofs inside a passport are checked by `amc passport verify` only.
 - Not yet: keyless Sigstore bundles and transparency-log entries (P1-27 verifies key-based DSSE bundles only), RFC 3161 timestamp tokens (P1-25; a trust list's
   `timestampAuthorities` are validated but unused), Merkle inclusion proofs and public-log receipts (P1-26),

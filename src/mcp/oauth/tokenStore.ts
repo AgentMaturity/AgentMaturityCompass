@@ -6,7 +6,8 @@
  * access token for the transport's private header snapshot.
  */
 import { createHash } from "node:crypto";
-import { credentialRef, type CredentialRef } from "../../credentials/credentialRef.js";
+import { credentialRef, credentialRefName, type CredentialRef } from "../../credentials/credentialRef.js";
+import { covers } from "./discovery.js";
 import { LocalCredentialsService, type LocalCredentialsOptions } from "../../credentials/localCredentialsService.js";
 
 export interface NativeMcpOAuthGrant {
@@ -21,9 +22,10 @@ export interface NativeMcpOAuthGrant {
   readonly expiresAt?: string;
 }
 
+const PREFIX = "AMC_MCP_OAUTH_";
 export function nativeMcpOAuthGrantRef(issuer: string, resource: string): CredentialRef {
   const digest = createHash("sha256").update(JSON.stringify([issuer, resource])).digest("hex");
-  return credentialRef(`AMC_MCP_OAUTH_${digest.slice(0, 32).toUpperCase()}`);
+  return credentialRef(`${PREFIX}${digest.slice(0, 32).toUpperCase()}`);
 }
 
 function parse(value: string | null, issuer: string, resource: string): NativeMcpOAuthGrant | null {
@@ -51,6 +53,32 @@ export class NativeMcpOAuthTokenStore {
 
   save(grant: NativeMcpOAuthGrant): Promise<void> {
     return this.with(store => store.set(nativeMcpOAuthGrantRef(grant.issuer, grant.resource), JSON.stringify(grant)));
+  }
+
+  /**
+   * The address that each sign-in which counts for this server was given for. A sign-in can name only the beginning of the address,
+   * so it is the same check as when it is used. Nobody is called.
+   */
+  resourcesFor(endpoint: URL): Promise<string[]> {
+    return this.with(store => this.entriesFor(store, endpoint).map(entry => entry.resource));
+  }
+
+  /** Forgets every sign-in that counts for this server, on this computer alone. Says what the service was and which rights it gave. */
+  remove(endpoint: URL): Promise<{ readonly issuer: string; readonly scopes: readonly string[] }[]> {
+    return this.with(async store => {
+      const entries = this.entriesFor(store, endpoint);
+      for (const { ref } of entries) await store.unset(ref);
+      return entries.map(({ issuer, scopes }) => ({ issuer, scopes }));
+    });
+  }
+
+  private entriesFor(store: LocalCredentialsService, endpoint: URL): { ref: CredentialRef; issuer: string; resource: string; scopes: readonly string[] }[] {
+    return store.names().filter(ref => credentialRefName(ref).startsWith(PREFIX)).flatMap(ref => {
+      let named: Partial<NativeMcpOAuthGrant> | null;
+      try { named = JSON.parse(store.resolve(ref) ?? "null") as Partial<NativeMcpOAuthGrant> | null; } catch { return []; }
+      if (typeof named?.issuer !== "string" || !covers(endpoint, named.resource)) return [];
+      return [{ ref, issuer: named.issuer, resource: named.resource, scopes: Array.isArray(named.scopes) ? named.scopes : [] }];
+    });
   }
 
   /**

@@ -114,7 +114,7 @@ No output above was produced for this guide. Each row names the function that pr
 
 - The registry's `questionCount` for this station is 6; the station has 5 packs and 91 questions, so the field equals neither the pack count nor the question total. Use the counts in Sector packs.
 - 49 of 66 framework strings do not resolve to a compliance-report framework (see Frameworks referenced).
-- The packs' 43 `regulatoryBasis` entries resolve to catalogue records with a status and review date where the catalogue has one [C94]; 0 resolve to no record and 15 to a record marked unverified, so those cannot show whether they are current.
+- The packs' 43 `regulatoryBasis` entries resolve to catalogue records with a status and review date where the catalogue has one [C94]; 0 resolve to no record and 14 to a record marked unverified, so those cannot show whether they are current.
 - `amc domain assurance` invokes no agent, so its result is always not evaluated (see Assurance packs).
 - Results from `amc domain pack self-assess` are self-assessments capped at L1 (see Sector packs).
 - Pack questions, deep questions and this guide are AI-drafted and experimental: no qualified expert has reviewed them.
@@ -225,7 +225,7 @@ The citation corpus remains an open acceptance gap: ten synthetic fixture IDs an
 | C78 | compliance command and comply alias | `src/cli.ts` | `program.command("compliance").alias("comply")` |
 | C79 | Compliance report writer | `src/compliance/complianceReport.ts` | `export function writeComplianceReport` |
 | C80 | Not-legal-advice line | `src/compliance/complianceReport.ts` | `This appendix is not legal advice.` |
-| C81 | Binder create command | `src/cli.ts` | `Create deterministic signed .amcaudit artifact` |
+| C81 | Binder create command | `src/cli.ts` | `Save a signed .amcaudit report and its separate AMC2 check code` |
 | C82 | Binder create implementation | `src/audit/auditCli.ts` | `export function auditBinderCreateCli` |
 | C83 | Binder signing | `src/audit/binderSigner.ts` | `export function signBinderJson` |
 | C84 | Export formats | `src/audit/enterpriseAuditExport.ts` | `export type EnterpriseAuditExportFormat` |

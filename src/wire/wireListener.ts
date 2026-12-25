@@ -2,6 +2,7 @@ import { createServer, connect, type Server, type Socket } from "node:net";
 import { chmodSync, lstatSync, mkdirSync, statSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { AcceptedWork } from "./workAcceptance.js";
+import { writeOpenAuditCounts } from "../gateway/preAuthAudit.js";
 import type { Ledger } from "../ledger/ledger.js";
 import { assertWireCanServe, createWireDispatcher } from "./wireDispatcher.js";
 
@@ -122,7 +123,7 @@ export async function startWireListener(init: WireListenerInit): Promise<WireLis
     close: () =>
       new Promise<void>((resolve) => {
         for (const socket of [...live]) socket.destroy();
-        server.close(() => resolve());
+        server.close(() => { writeOpenAuditCounts(); resolve(); });
       })
   };
 }

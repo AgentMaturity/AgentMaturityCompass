@@ -31,7 +31,7 @@ const refusal = /signed workspace tool policy changed or cannot be verified/;
 const read: ToolDefinition = { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } };
 const write: ToolDefinition = { name: "fs.write", actionClass: "WRITE_LOW", allow: { paths: ["./workspace/**"] } };
 
-function fixture(options: { pinned?: boolean; code?: boolean; extension?: boolean; grants?: ToolDefinition[] } = {}) {
+function fixture(options: { pinned?: boolean; code?: boolean; extension?: boolean; grants?: ToolDefinition[]; toolNames?: readonly string[] } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-pinned-tool-schemas-")));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   const workspace = join(root, "project"); mkdirSync(workspace);
@@ -57,6 +57,7 @@ function fixture(options: { pinned?: boolean; code?: boolean; extension?: boolea
   session.startTurn({ trigger: "user" }); session.startStep();
   const tools = agentToolset({ workspace, agentId: "default", sessionId: session.sessionId, recorder: session,
     ...(options.pinned === false ? {} : { expectedToolsDigest: pin }),
+    ...(options.toolNames ? { toolNames: options.toolNames } : {}),
     ...(options.code ? { mode: "code" as const } : {}),
     ...(options.extension ? { additionalCapabilities: [extension] } : {}) });
   cleanups.push(() => tools.close());
@@ -74,6 +75,16 @@ function fixture(options: { pinned?: boolean; code?: boolean; extension?: boolea
   return { workspace, config, pin, session, tools, prepare, step, call,
     names: () => tools.seam.schemas()?.map(schema => schema.name).sort() ?? [] };
 }
+
+test("a named read grant excludes other signed tools from both the offer and execution", async () => {
+  const names = ["fs.read"];
+  const f = fixture({ grants: [write], toolNames: names });
+  names.push("fs.write");
+  expect(f.names()).toEqual(["fs.read"]);
+  expect((await f.call("fs.read", { path: "workspace/review.txt" })).outcome).toBe("OK");
+  expect((await f.call("fs.write", { path: "workspace/copy.txt", content: "Fictional request to copy." })).outcome).toBe("DENIED");
+  expect(existsSync(join(f.workspace, "workspace", "copy.txt"))).toBe(false);
+});
 
 test("an unchanged signed read-only pin still offers and executes its actual read capability", async () => {
   const f = fixture(); const before = readFileSync(toolsConfigPath(f.workspace));
@@ -152,7 +163,8 @@ test("an already cancelled native step remains cancelled before schema admission
 // WP33 (PXA-22): fs.read `maxBytes` states the body's bounds (minimum 1, maximum 10,000,000), now enforced before approval.
 // WP34a: fs.read now documents regular-file admission and UTF-8-safe bounded output; arguments remain unchanged.
 // SH-TOOLS-02: fs.read's description states that binary content (a NUL in the first 8 KB) is described, not shown; arguments unchanged.
-const FS_TOOL_SCHEMAS_SHA256 = "50528424bffe1ed609da88abc79aa5c744e670da368fca5123981409ccdc26ed";
+// fs.read describes how it presents Office and OpenDocument files. The path arguments stay the same.
+const FS_TOOL_SCHEMAS_SHA256 = "c0ee97c7e1e8848bf98994cd2623b19db39effb2415512bccd1469857afcffcd";
 const edit: ToolDefinition = { name: "fs.edit", actionClass: "WRITE_LOW", allow: { paths: ["./workspace/**"] } };
 
 test("the offered fs tool schemas are pinned by digest and keep one top-level path argument (P1-36)", () => {
@@ -164,6 +176,7 @@ test("the offered fs tool schemas are pinned by digest and keep one top-level pa
     expect(parameters.required).toContain("path");
     expect(Object.keys(parameters.properties as object).filter(key => (PATH_ARGUMENTS as readonly string[]).includes(key))).toEqual(["path"]);
   }
+  expect(offered.find(schema => schema.name === "fs.read")?.description).toContain("Word, Excel, PowerPoint or OpenDocument");
   expect(sha256Hex(canonicalize(offered))).toBe(FS_TOOL_SCHEMAS_SHA256);
 });
 
@@ -231,7 +244,8 @@ test("HL-21: session.spill_inspect and session.spill_query are denied until the 
 // Review optional bash workdir/description and search path through one explicit digest change.
 // SH-TOOLS-04: grep gained fixedStrings, multiline, context, mode and offset; glob gained sortBy.
 // HP-50 appends the one-shot cleanup notice to the bash description. Its argument schema is unchanged.
-const BASH_SEARCH_TOOL_SCHEMAS_SHA256 = "90c9dbca5c86e23276b8eb5098d06a00b67c28700937c85eed35481ba586305e";
+// grep tells the model to name `path` and says that closed files are left out. Its arguments are unchanged.
+const BASH_SEARCH_TOOL_SCHEMAS_SHA256 = "eaf875f1ed570a50ff75f86fdd25fc4161bea483d1f1c1ca0d81a540c949c606";
 test("the bash and search schemas pin the reviewed WP34b arguments", () => {
   const offered = [bashTool(), ...searchTools()].map(({ name, description, parameters }) => ({ name, description, parameters }))
     .sort((a, b) => a.name.localeCompare(b.name));

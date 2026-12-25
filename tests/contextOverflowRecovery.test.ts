@@ -172,7 +172,7 @@ describe("reactive compaction after a context-window overflow (HP-05 item 1)", (
     expect(sent[2]!.length).toBeLessThan(sent[1]!.length);
     validateSurfaceCompactions(h.dir, rows);
     expect(describeCompactionFollowUps(h.dir, rows)).toEqual([
-      "Turn 1: 1 automatic compaction change(s), 1 because a request was too large for the window. The original messages stay in the log.",
+      "Turn 1: 1 automatic compaction change(s), 0 of them a summary, 1 because a request was too large for the window. The original messages stay in the log.",
       "Turn 1: a request was too large for the model's context window. AMC compacted the context and asked once more."
     ]);
     await verified(h);
@@ -345,7 +345,7 @@ describe("reactive compaction after a context-window overflow (HP-05 item 1)", (
 describe("summary prompt: fixed sections and merging the previous summary (HP-05 items 2, 3)", () => {
   it("asks for every section, and asks to merge only when a previous summary is there", () => {
     const fresh = summaryPrompt(2), merging = summaryPrompt(2, true);
-    expect(SUMMARY_PROMPT_VERSION).toBe(2);
+    expect(SUMMARY_PROMPT_VERSION).toBe(3);
     for (const section of SUMMARY_SECTIONS) expect(fresh).toContain(section);
     expect(fresh).toMatch(/Objective and constraints[\s\S]*Decisions[\s\S]*Work state[\s\S]*file[\s\S]*Checked[\s\S]*not verified[\s\S]*Open problems[\s\S]*Next step/);
     expect(fresh).not.toContain("previous summary");
@@ -365,7 +365,7 @@ describe("summary prompt: fixed sections and merging the previous summary (HP-05
     const summaries = rowsOf(rows, "loop/compact").filter(row => compactionReceipt(row).mode === "summarize");
     expect(summaries).toHaveLength(2);
     const [first, second] = summaries.map(row => compactionReceipt(row));
-    expect(first!.v === 2 ? first!.summarizer : null).toMatchObject({ promptVersion: 2 });
+    expect(first!.v === 2 ? first!.summarizer : null).toMatchObject({ promptVersion: 3 });
     expect(first!.v === 2 ? first!.summarizer?.mergedPreviousSummaryEventId : "x").toBeUndefined();
     expect(second!.v === 2 ? second!.summarizer?.mergedPreviousSummaryEventId : null).toBe(summaries[0]!.id);
     // The second summary request (request 5) carried the first summary and the merge instruction.

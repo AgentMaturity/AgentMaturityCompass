@@ -1,22 +1,27 @@
-import { writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
+import { readUpstreamBody, extractUsage, extractModel } from "./upstreamResponse.js";
+import { beginOperationDispatch, DISPATCH_HEADER } from "../gateway/bridgeOperationDispatch.js";
+import { canonicalize, parseProviderFrame } from "../utils/json.js";
+import { requestUrl, writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
+import { bindAnswerWorkspace } from "../utils/answerJson.js";
 import { residencyFetch } from "../residency/checkEgress.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { createWorkspaceAuditLimiter, writeOpenAuditCounts } from "../gateway/preAuthAudit.js";
 import { openLedger, hashBinaryOrPath } from "../ledger/ledger.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
-import { bridgeConfigSchema } from "./bridgeConfigSchema.js";
-import { loadBridgeConfig, verifyBridgeConfigSignature } from "./bridgeConfigStore.js";
+import { readSignedBridgeConfig } from "./bridgeConfigStore.js";
 import { verifyBridgeLease } from "./bridgeAuth.js";
+import { inferenceOperation } from "../gateway/inferenceEndpoint.js";
 import { resolveBridgeRoute, buildModelIntent } from "./bridgeRoutes.js";
-import { summarizeBridgeBody, bridgeSha256, bridgeEvidenceRedactor } from "./bridgeRedaction.js";
+import { summarizeBridgeBody, bridgeSha256 } from "./bridgeRedaction.js";
 import { appendBridgeAudit, appendBridgeOutputValidated, appendBridgeRequestReceipt, appendBridgeResponseReceipt } from "./bridgeReceipts.js";
-import { appendBridgeTelemetryEvent, bridgeTelemetryEventSchema } from "./bridgeTelemetry.js";
+import { appendBridgeEvidence, appendBridgeTelemetryEvent, bridgeTelemetryEventSchema } from "./bridgeTelemetry.js";
 import { enforceBridgePolicy } from "./bridgePolicyEnforcer.js";
 import { preparePromptForBridgeRequest, validateBridgeResponseWithPromptPolicy } from "../prompt/promptPackApi.js";
 import type { PromptPackProvider } from "../prompt/promptPackSchema.js";
 import type { PromptPolicy } from "../prompt/promptPolicySchema.js";
-import { evaluateRuntimeFirewall, runtimeFirewallEnabled, type RuntimeFirewallDecision } from "../runtime/firewall.js";
+import { evaluateRuntimeFirewall, loadRuntimeFirewallPolicy, runtimeFirewallEnabled, type RuntimeFirewallDecision } from "../runtime/firewall.js";
 import {
   HookIngressError,
   MAX_HOOK_CORRELATION_BODY_BYTES,
@@ -63,32 +68,6 @@ async function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer>
   return Buffer.concat(chunks);
 }
 
-async function readUpstreamBody(
-  body: ReadableStream<Uint8Array> | null,
-  onChunk?: (chunk: Buffer) => void | Promise<void>
-): Promise<Buffer> {
-  if (!body) {
-    return Buffer.alloc(0);
-  }
-  const reader = body.getReader();
-  const chunks: Buffer[] = [];
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
-    }
-    if (!value || value.byteLength === 0) {
-      continue;
-    }
-    const chunk = Buffer.from(value);
-    chunks.push(chunk);
-    if (onChunk) {
-      await onChunk(chunk);
-    }
-  }
-  return Buffer.concat(chunks);
-}
-
 function writeJson(res: ServerResponse, status: number, payload: unknown): void {
   writeControlJson(res, status, payload);
 }
@@ -103,34 +82,6 @@ function parseJsonBody(body: Buffer): unknown {
     return {};
   }
   return JSON.parse(body.toString("utf8")) as unknown;
-}
-
-function extractUsage(payload: unknown): Record<string, unknown> | null {
-  if (typeof payload !== "object" || payload === null) {
-    return null;
-  }
-  const row = payload as Record<string, unknown>;
-  if (row.usage && typeof row.usage === "object") {
-    return row.usage as Record<string, unknown>;
-  }
-  if (row.usageMetadata && typeof row.usageMetadata === "object") {
-    return row.usageMetadata as Record<string, unknown>;
-  }
-  return null;
-}
-
-function extractModel(payload: unknown): string | null {
-  if (typeof payload !== "object" || payload === null) {
-    return null;
-  }
-  const row = payload as Record<string, unknown>;
-  if (typeof row.model === "string") {
-    return row.model;
-  }
-  if (typeof row.modelId === "string") {
-    return row.modelId;
-  }
-  return null;
 }
 
 function promptProviderForBridge(provider: string): PromptPackProvider {
@@ -200,6 +151,11 @@ function auditDeniedBridgeCall(params: {
   }
 }
 
+/** Model calls without a valid lease: at most ten rows a minute for each address, as at the gateway, and one more row with the count of the rest. */
+const auditsCallWithoutLease = createWorkspaceAuditLimiter<[workspace: string, ip: string]>("Bridge", ([workspace], { auditType, suppressed, windowStartTs }) =>
+  auditDeniedBridgeCall({ workspace, requestId: randomUUID(), agentId: "unknown", auditType, status: 401, provider: null,
+    reason: `${suppressed} more calls without a valid lease since ${new Date(windowStartTs).toISOString()}` }));
+
 function bridgeFirewallAuditSeverity(decision: RuntimeFirewallDecision): "LOW" | "MEDIUM" | "HIGH" {
   if (decision.severity === "critical" || decision.severity === "high") return "HIGH";
   if (decision.severity === "medium") return "MEDIUM";
@@ -254,6 +210,7 @@ function appendBridgeFirewallAudit(params: {
 async function forwardToGateway(params: {
   workspace: string;
   gatewayBaseUrl: string;
+  checkOperation?: () => void;
   gatewayPath: string;
   search: string;
   method: string;
@@ -281,19 +238,20 @@ async function forwardToGateway(params: {
   if (params.contentType) {
     headers.set("content-type", params.contentType);
   }
-  const response = await residencyFetch(params.workspace, "bridge", target, {
-    method: params.method,
-    headers,
-    body: params.requestBody.byteLength > 0 ? new Uint8Array(params.requestBody) : undefined
-  });
-  return {
-    status: response.status,
-    headers: response.headers,
-    body: response.body
-  };
+  const dispatch = params.checkOperation ? beginOperationDispatch(params, params.gatewayBaseUrl, params.checkOperation) : null;
+  try {
+    if (dispatch) headers.set(DISPATCH_HEADER, dispatch.id);
+    const response = await residencyFetch(params.workspace, "bridge", target, {
+      method: params.method,
+      headers,
+      body: params.requestBody.byteLength > 0 ? new Uint8Array(params.requestBody) : undefined
+    });
+    return { status: response.status, headers: response.headers, body: response.body };
+  } finally { dispatch?.close(); }
 }
 export async function handleBridgeRequest(options: HandleBridgeRequestOptions): Promise<boolean> {
   if (!options.pathname.startsWith("/bridge/")) return false;
+  bindAnswerWorkspace(options.res, options.workspace);
   if (isLeasedHookPath(options.pathname)) return handleLeasedHookRoute(options);
 
   if (options.pathname === "/bridge/health") {
@@ -310,17 +268,17 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
       writeControlError(options.res, 405, "method not allowed");
       return true;
     }
-    let raw: Buffer<ArrayBufferLike> = Buffer.alloc(0);
-    let parsed: unknown = {};
+    let parsed: unknown;
     try {
-      raw = await readBody(options.req, options.maxRequestBytes);
-      parsed = parseJsonBody(raw);
+      const raw = await readBody(options.req, options.maxRequestBytes);
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(raw);
+      parsed = parseProviderFrame(text || "{}", true);
     } catch (error) {
-      if (String(error).includes("PAYLOAD_TOO_LARGE")) {
+      if (error instanceof Error && error.message === "PAYLOAD_TOO_LARGE") {
         writeControlError(options.res, 413, "payload too large");
         return true;
       }
-      writeControlError(options.res, 400, `invalid bridge request: ${String(error)}`);
+      writeControlError(options.res, 400, "invalid lease request");
       return true;
     }
     const row = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
@@ -329,21 +287,19 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
       writeControlError(options.res, 400, "token is required");
       return true;
     }
-    const headers: Record<string, string | string[] | undefined> = {
-      ...options.req.headers,
-      authorization: `Bearer ${token}`
-    };
+    // Inspect only the submitted token. Permissions for a particular route and model
+    // are checked separately at inference time, even after a successful inspection.
     const verification = verifyBridgeLease({
       workspace: options.workspace,
       requestUrl: options.url,
-      headers,
-      model: null
+      headers: { authorization: `Bearer ${token}` },
+      recordRefusal: false
     });
     if (!verification.ok || !verification.payload) {
       writeJson(options.res, verification.status, {
         ok: false,
         valid: false,
-        error: verification.error ?? "invalid lease"
+        error: "invalid lease"
       });
       return true;
     }
@@ -552,7 +508,7 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
       workspace: options.workspace,
       requestUrl: options.url,
       headers: options.req.headers,
-      model: null
+      requiredScope: "bridge:report", model: null
     });
     if (!auth.ok || !auth.payload) {
       writeControlError(options.res, auth.status, auth.error ?? "unauthorized");
@@ -569,36 +525,15 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
         writeControlError(options.res, 400, "event_type, session_id, and payload are required");
         return true;
       }
-      const redact = bridgeEvidenceRedactor(options.workspace);
-      const ledger = openLedger(options.workspace);
-      try {
-        try {
-          ledger.startSession({
-            sessionId,
-            runtime: "any",
-            binaryPath: "amc-wrap",
-            binarySha256: hashBinaryOrPath("amc-wrap", "1")
-          });
-        } catch {
-          // Session may already exist.
-        }
-        const eventId = ledger.appendEvidence({
-          sessionId,
-          runtime: "any",
-          eventType: "agent_process_started",
-          // Stored like bridge telemetry: secrets in every key and leaf, and the protected-data detectors where opted in.
-          payload: JSON.stringify({ event_type: redact.text(eventType), payload: redact.json(payload) }),
-          payloadExt: "json",
-          inline: false,
-          meta: {
-            trustTier: "OBSERVED",
-            agentId: auth.payload.agentId
-          }
-        });
-        writeJson(options.res, 200, { received: true, eventId, sessionId });
-      } finally {
-        ledger.close();
+      if (row.complete !== undefined && typeof row.complete !== "boolean") {
+        writeControlError(options.res, 400, "complete must be true or false");
+        return true;
       }
+      const appended = appendBridgeEvidence({
+        workspace: options.workspace, agentId: auth.payload.agentId, leaseId: auth.payload.leaseId,
+        sessionId, eventType, payload, complete: row.complete === true
+      });
+      writeJson(options.res, 200, { received: true, ...appended });
     } catch (error) {
       if (String(error).includes("PAYLOAD_TOO_LARGE")) {
         writeControlError(options.res, 413, "payload too large");
@@ -618,7 +553,7 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
       workspace: options.workspace,
       requestUrl: options.url,
       headers: options.req.headers,
-      model: null
+      requiredScope: "bridge:report", model: null
     });
     if (!auth.ok || !auth.payload) {
       writeControlError(options.res, auth.status, auth.error ?? "unauthorized");
@@ -630,6 +565,7 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
       const appended = appendBridgeTelemetryEvent({
         workspace: options.workspace,
         agentId: auth.payload.agentId,
+        leaseId: auth.payload.leaseId,
         event: parsed
       });
       writeJson(options.res, 200, {
@@ -657,16 +593,6 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     return true;
   }
 
-  const bridgeSig = verifyBridgeConfigSignature(options.workspace);
-  if (bridgeSig.signatureExists && !bridgeSig.valid) {
-    writeJson(options.res, 503, {
-      error: "BRIDGE_CONFIG_UNTRUSTED",
-      reason: bridgeSig.reason
-    });
-    return true;
-  }
-  const bridgeConfig = bridgeConfigSchema.parse(loadBridgeConfig(options.workspace));
-
   let requestBody: Buffer<ArrayBufferLike> = Buffer.alloc(0);
   let bodyJson: unknown = {};
   try {
@@ -687,15 +613,17 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     requestUrl: options.url,
     headers: options.req.headers,
     routePath: route.gatewayPath,
-    model: intent.model
+    requestBody,
+    requestMethod: options.req.method,
+    model: intent.model, recordRefusal: false
   });
   if (!lease.ok || !lease.payload || !lease.leaseToken) {
-    const requestId = randomUUID();
-    auditDeniedBridgeCall({
+    const requestId = randomUUID(), auditType = lease.auditType ?? "LEASE_INVALID_OR_MISSING";
+    if (auditsCallWithoutLease([options.workspace, options.req.socket.remoteAddress ?? "unknown"], auditType)) auditDeniedBridgeCall({
       workspace: options.workspace,
       requestId,
       agentId: "unknown",
-      auditType: lease.auditType ?? "LEASE_INVALID_OR_MISSING",
+      auditType,
       status: lease.status,
       reason: lease.error ?? "lease verification failed",
       provider: route.provider
@@ -704,7 +632,26 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     return true;
   }
 
-  const policy = enforceBridgePolicy({
+  const operation = inferenceOperation(route.gatewayPath);
+  if (operation && (lease.payload.inferenceOperation !== operation || isStreamingBridgeRequest(options.req, bodyJson))) {
+    const reason = "Use a new inference grant for this exact operation and a non-streaming JSON request.";
+    auditDeniedBridgeCall({ workspace: options.workspace, requestId: randomUUID(), agentId: lease.payload.agentId,
+      auditType: "LEASE_ROUTE_DENIED", status: 403, reason, provider: route.provider });
+    writeControlError(options.res, 403, reason);
+    return true;
+  }
+  const bridgeConfig = readSignedBridgeConfig(options.workspace);
+  if (!bridgeConfig) {
+    const reason = "The Bridge configuration or its signature is missing or invalid.";
+    const error = "BRIDGE_CONFIG_UNTRUSTED";
+    auditDeniedBridgeCall({ workspace: options.workspace, requestId: randomUUID(), agentId: lease.payload.agentId,
+      auditType: error, status: 503, reason, provider: route.provider });
+    writeJson(options.res, 503, { error, reason });
+    return true;
+  }
+
+  const approvedLease = lease.payload;
+  const checkBridgePolicy = () => enforceBridgePolicy({
     workspace: options.workspace,
     config: bridgeConfig,
     provider: route.provider,
@@ -712,9 +659,18 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     model: intent.model,
     leaseVerification: {
       ok: true,
-      payload: lease.payload
+      payload: approvedLease
     }
   });
+  const currentBridgePolicy = () => {
+    const current = readSignedBridgeConfig(options.workspace);
+    if (!current || canonicalize(current) !== canonicalize(bridgeConfig)) {
+      return { ok: false, status: 503, auditType: "BRIDGE_CONFIG_UNTRUSTED", reason: "Bridge settings changed. Review the current configuration." };
+    }
+    return checkBridgePolicy();
+  };
+
+  const policy = checkBridgePolicy();
   if (!policy.ok) {
     const requestId = randomUUID();
     auditDeniedBridgeCall({
@@ -804,7 +760,7 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
   promptPolicy = preparedPrompt.policy;
   promptBinding = preparedPrompt.binding;
   overrideMatches = preparedPrompt.overrideMatches;
-  appendTransparencyEntry({
+  if (!operation) appendTransparencyEntry({
     workspace: options.workspace,
     type: "PROMPT_PACK_ENFORCED",
     agentId: lease.payload.agentId,
@@ -893,7 +849,9 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     }
 
     let firewallActive = false;
+    let firewallBefore: string | null = null;
     try {
+      if (operation) firewallBefore = canonicalize(loadRuntimeFirewallPolicy(options.workspace));
       firewallActive = runtimeFirewallEnabled(options.workspace);
     } catch (error) {
       appendBridgeAudit({
@@ -983,9 +941,33 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
       return true;
     }
 
+    // Prompt preparation may have awaited a provider-independent check. Apply the owner's current
+    // model permissions just before handoff. Non-chat operations repeat this at the gateway instead.
+    if (!operation) {
+      const current = currentBridgePolicy();
+      if (!current.ok) {
+        const reason = current.reason ?? "Bridge policy denied";
+        appendBridgeAudit({
+          ledger, sessionId, auditType: current.auditType ?? "BRIDGE_POLICY_DENIED", severity: "HIGH",
+          details: { requestId, agentId: approvedLease.agentId, provider: route.provider, model: intent.model, reason }
+        });
+        ledger.sealSession(sessionId);
+        writeControlError(options.res, current.status, reason);
+        return true;
+      }
+    }
+
+
     const response = await forwardToGateway({
       workspace: options.workspace,
       gatewayBaseUrl: options.gatewayBaseUrl,
+      ...(operation ? { checkOperation: () => {
+        if (!preparedPrompt.assertOperationCurrent || !currentBridgePolicy().ok
+          || runtimeFirewallEnabled(options.workspace) !== firewallActive
+          || canonicalize(loadRuntimeFirewallPolicy(options.workspace)) !== firewallBefore)
+          throw new Error("Bridge operation policy changed.");
+        preparedPrompt.assertOperationCurrent();
+      } } : {}),
       gatewayPath: route.gatewayPath,
       search: options.url.search,
       method: "POST",
@@ -1153,7 +1135,14 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     const responseModel = extractModel(responseJson) ?? intent.model;
     let finalStatus = response.status;
     let finalBody = responseBody;
-    if (promptPolicy) {
+    if (operation && finalStatus >= 200 && finalStatus < 300) {
+      appendBridgeAudit({
+        ledger, sessionId, auditType: "BRIDGE_NON_CHAT_OUTPUT_UNCHECKED", severity: "MEDIUM",
+        details: { requestId, agentId: lease.payload.agentId, operation, provider: route.provider, model: responseModel,
+          reason: "The signed policy allowed this non-chat operation. No system message or text output validation applied." }
+      });
+      options.res.setHeader("x-amc-output-validation", "unchecked");
+    } else if (!operation && promptPolicy) {
       const truthguard = validateBridgeResponseWithPromptPolicy({
         workspace: options.workspace,
         provider: promptProviderForBridge(route.provider),
@@ -1338,7 +1327,8 @@ export async function startBridgeServer(params: {
 }> {
   const server = createServer(async (req, res) => {
     try {
-      const url = new URL(req.url ?? "/", `http://${params.host}:${params.port}`);
+      const url = requestUrl(req, res);
+      if (!url) return;
       const handled = await handleBridgeRequest({
         workspace: params.workspace,
         req,
@@ -1369,6 +1359,7 @@ export async function startBridgeServer(params: {
     server,
     close: async () => {
       await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+      writeOpenAuditCounts();
     }
   };
 }

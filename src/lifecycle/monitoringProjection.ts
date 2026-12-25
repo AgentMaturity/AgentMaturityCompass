@@ -8,7 +8,7 @@ import { CANARY_CHANGE_AUDIT, canaryChangeOf } from "./canaryPlan.js";
 import { driftReportSummaryOf, TRAFFIC_DRIFT_AUDIT } from "./trafficDriftRecord.js";
 
 const TOOLHUB_DENIALS = new Set(["TOOLHUB_BYPASS_ATTEMPTED", "TOOLHUB_GOVERNED_CALL_DENIED", "EXECUTE_FROZEN_ACTIVE", "BUDGET_EXCEEDED",
-  "EXEC_TICKET_MISSING", "EXEC_TICKET_INVALID", "MANAGED_APPROVAL_REQUIRED", "AGENT_NOT_ACTIVE", "ACTION_DISPATCH_DENIED", "APPROVAL_REPLAY_ATTEMPTED", "APPROVAL_QUORUM_FAILED"]);
+  "EXEC_TICKET_MISSING", "EXEC_TICKET_INVALID", "MANAGED_APPROVAL_REQUIRED", "AGENT_RULES_APPROVAL_REQUIRED", "AGENT_NOT_ACTIVE", "ACTION_DISPATCH_DENIED", "APPROVAL_REPLAY_ATTEMPTED", "APPROVAL_QUORUM_FAILED"]);
 type Audit = { row: EvidenceEvent; auditType: string; meta: Record<string, unknown> };
 type Version = { versionDigest: string; sessions: number; approvals: { approvalId: string; approvedAt: number }[] };
 type CheckedEvidence = Awaited<ReturnType<typeof readMonitoringEvidence>>;

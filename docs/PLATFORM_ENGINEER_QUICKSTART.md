@@ -1,39 +1,19 @@
-# Platform Engineer Quickstart
+# Try AMC for a team
 
-If you are evaluating AMC for a team, platform, or internal standard, start here.
+Use a new folder and made-up data. [Install the source build](INSTALL.md#option-b-from-github-development).
+Check [platform support](COMPATIBILITY_MATRIX.md) and [deployment requirements](DEPLOYMENT.md) before choosing a host.
 
-## Goal
+## Test one folder
 
-Determine whether AMC can be integrated into your existing stack with low friction and high trust.
+1. Run `amc doctor`. Check any failed item before continuing.
+2. Type `amc up`. Keep the private link on this computer. Type `amc status` to see the addresses.
+3. Run `amc chat --provider stub --tools none`. Ask a question. The answer repeats your words. Type `/exit`.
+4. Run `amc session check`. Before you confirm the key with `amc trust pin-monitor`, [check the recorder fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace) against a trusted copy.
+5. Run `amc doctor --strict --json` in the project folder. Check the exit code and each failed item.
+6. Run `amc down` where you started it.
 
-## Start here
+## Before a team uses AMC
 
-1. Read `docs/COMPATIBILITY_MATRIX.md`
-2. Read `docs/INSTALL_PACKAGES.md`
-3. Read `docs/STARTER_BLUEPRINTS.md`
-4. Read `docs/DEPLOYMENT.md` and `docs/SECURITY.md`
-
-## Suggested first workflow
-
-```bash
-amc doctor
-amc
-amc assurance run --all
-amc trace list
-amc business report
-```
-
-## If you care about CI and controlled rollout
-
-Read:
-- `docs/integrations/ci-cd.md`
-- `docs/RELEASE_CADENCE.md`
-- `docs/SUPPORT_POLICY.md`
-- `docs/OPS_HARDENING.md`
-
-## What you are really checking
-
-- Does AMC work with your existing frameworks?
-- Can it run in CI without drama?
-- Are the outputs credible enough for internal stakeholders?
-- Is the deployment/security model sane enough to trust?
+Decide who can change rules, approve requests and recover keys. Check [the security guide](SECURITY.md).
+Test one real job in a separate folder. Check which actions AMC observes and which the agent only reports.
+A successful local test does not establish how another host will handle sign-in, network access or storage.

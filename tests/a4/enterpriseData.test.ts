@@ -187,14 +187,25 @@ describe("owner erasure (P2-36)", () => {
 });
 
 describe("ledger encryption (P2-36, reconcile/G2.md conflict 12)", () => {
-  test("verifyA4Chain passes on encrypted audit rows, and the exported slice verifies without any key", async () => {
+  test.each([false, true])("verifyA4Chain passes on encrypted audit rows, and the export needs no private key (sealed metadata %s)", async protectedMode => {
     const { workspace } = governanceFixture();
-    enableLedgerEncryption(workspace);
+    if (protectedMode) {
+      const policy = loadOpsPolicy(workspace);
+      policy.opsPolicy.encryption.protectedLedger = true;
+      writeFileSync(opsPolicyPath(workspace), YAML.stringify(policy));
+      signOpsPolicy(workspace);
+    } else enableLedgerEncryption(workspace);
     await rotateDataKey(workspace);
+    if (protectedMode) await encryptExistingLedger(workspace);
     const { store, projectId } = project(workspace);
     const seq = store.readHead(projectId)!.head_seq;
     const event = store.ledger.db.prepare("SELECT payload_inline FROM evidence_events WHERE session_id = ?").get(`a4-${projectId}-${seq}`) as { payload_inline: string };
     expect(isEncryptedField(event.payload_inline)).toBe(true);
+    if (protectedMode) {
+      const audit = store.ledger.db.prepare("SELECT meta_json FROM evidence_events WHERE session_id = ?").get(`a4-${projectId}-${seq}`) as { meta_json: string };
+      expect(audit.meta_json).not.toContain(projectId);
+      expect(JSON.parse(audit.meta_json)).not.toHaveProperty("seq");
+    }
     expect(verified(workspace, projectId).integrity).toMatchObject({ status: "pass" });
     const { index, record } = exportSlice(workspace);
     expect(index.plaintext).toMatchObject({ decryptedLedgerRows: 0 });
@@ -205,6 +216,14 @@ describe("ledger encryption (P2-36, reconcile/G2.md conflict 12)", () => {
     expect(trusted.anchoring.status).toBe("anchored");
     expect(trusted.scope.status).toBe("pass");
     expect(trusted.completeness.status).toBe("pass");
+    if (protectedMode) {
+      const copy = JSON.parse(readFileSync(record, "utf8"));
+      const audit = copy.evidence.events.find((e: { session_id: string; event_type: string }) =>
+        e.session_id === `a4-${projectId}-${seq}` && e.event_type === "audit");
+      audit.session_id = `a4-${projectId}-${seq + 1}`;
+      writeFileSync(record + ".moved.json", JSON.stringify(copy), { mode: 0o600 });
+      expect((await verifyA4Bundle(record + ".moved.json", pinnedTrust(workspace))).integrity.status).toBe("fail");
+    }
     const unpinned = await verifyA4Bundle(record, loadTrustContext({ amcHome: temp("amc-p236-empty-"), env: {} }));
     expect(unpinned.integrity.status).toBe("pass");
     expect(unpinned.anchoring.status).toBe("unanchored");

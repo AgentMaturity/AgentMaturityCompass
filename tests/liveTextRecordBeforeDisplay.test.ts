@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { LiveTextPreview, type LiveTextPreviewEvent } from "../src/llm/adapter/liveTextPreview.js";
 import type { StreamChunk } from "../src/llm/streamChunk.js";
-import { LIVE_TEXT_COMMITTED_AUDIT, liveTextCommittedMeta } from "../src/session/liveTextCommitRule.js";
+import { LIVE_TEXT_COMMITTED_AUDIT, liveTextCommittedMeta, liveTextPauseMs } from "../src/session/liveTextCommitRule.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { loopHarness, type LoopHarness } from "./helpers/agentLoopHarness.js";
@@ -55,6 +55,7 @@ async function run(script: StreamChunk[] | (() => AsyncIterable<StreamChunk>), r
   let harness: LoopHarness | undefined;
   harness = loopHarness({ scripts: [script], ...(retries ? {} : { retry: { mode: "normal" as const, maxRetries: 0, backoff: { initialDelayMs: 1, maxDelayMs: 1 } } }), onLiveText: event => {
     if (event.kind === "end") { ends.push(event); return; }
+    if (event.kind === "thinking") return;
     // Read the writer's committed rows at the very moment the text is displayed.
     shown.push({ text: event.text, committedAtDisplay: commitsOf(harness!.events()) });
   } });
@@ -78,7 +79,7 @@ describe("live text is committed to the signed record before it is displayed", (
       expect(latest.sha256).toBe(sha256Hex(Buffer.from(RAW).subarray(0, latest.bytes)));
     }
     // More than one flush, so the order is checked across commitments, not only at the end.
-    expect(commitsOf(harness.events()).map(commit => commit.bytes)).toEqual([1500, 4500, 4510]);
+    expect(commitsOf(harness.events()).map(commit => commit.bytes)).toEqual([1500, 4510]);
     expect(ends).toEqual([expect.objectContaining({ kind: "end", truncated: false })]);
     expect(settlementsOf(harness.events())).toEqual([expect.objectContaining({ verdict: "complete" })]);
   });
@@ -93,7 +94,8 @@ describe("live text is committed to the signed record before it is displayed", (
     expect(displayed).toBe(PIECES[0]);
     const [settled] = settlementsOf(harness.events());
     expect(settled).toMatchObject({ verdict: "prefix", blocks: [expect.objectContaining({ ordinal: 0, bytes: last.bytes, sha256: last.sha256 })] });
-    expect(ends).toEqual([expect.objectContaining({ kind: "end", truncated: true })]);
+    // A reader that shows the next request's text instead must know that this one failed.
+    expect(ends).toEqual([expect.objectContaining({ kind: "end", truncated: true, failed: true })]);
   });
 
   it("the verifier's live text check passes a clean stream and fails a signed but doctored commitment", async () => {
@@ -114,7 +116,7 @@ describe("a failed commitment displays nothing", () => {
     const log: string[] = [];
     const instance = new LiveTextPreview({ sessionId: "s", headerEventId: "h", secret: null, now: () => 0,
       notify: event => { events.push(event); log.push(`display:${event.kind}`); },
-      record: meta => { log.push(`record:${String(meta.auditType)}`); record(meta); } });
+      record: meta => { log.push(`record:${String(meta.auditType)}`); record(meta); return { seq: 1 }; } });
     return { instance, events, log };
   }
 
@@ -144,12 +146,12 @@ describe("a failed commitment displays nothing", () => {
 });
 
 describe("flush timing, settlement and bounds of the live preview", () => {
-  function preview(secret: string | null = null) {
+  function preview(secret: string | null = null, earlierRows = 0) {
     const events: LiveTextPreviewEvent[] = [];
     const rows: Record<string, unknown>[] = [];
     let clock = 0;
     const instance = new LiveTextPreview({ sessionId: "s", headerEventId: "h", secret, now: () => clock, notify: event => { events.push(event); },
-      record: meta => { rows.push(meta); } });
+      record: meta => { rows.push(meta); return { seq: earlierRows + rows.length }; } });
     return { instance, events, rows, advance: (ms: number) => { clock += ms; } };
   }
   const shown = (events: readonly LiveTextPreviewEvent[]) => events.flatMap(event => event.kind === "text" ? [event.text] : []).join("");
@@ -163,8 +165,32 @@ describe("flush timing, settlement and bounds of the live preview", () => {
     expect(shown(f.events)).toBe("one ");
     f.advance(500);
     f.instance.push({ type: "text-delta", index: 0, text: "three" });
-    expect(shown(f.events)).toBe("one two three");
+    expect(f.events, "one flush shows one piece").toEqual(["one ", "two three"].map(text => expect.objectContaining({ kind: "text", text })));
     expect(f.rows.map(row => (row.blocks as { bytes: number }[])[0]!.bytes)).toEqual([4, 13]);
+  });
+
+  it("waits longer in a long session, whose every row is checked again at each reading", () => {
+    const signedInAMinute = (earlierRows: number): number => {
+      const f = preview(null, earlierRows);
+      f.instance.push({ type: "block-start", index: 0, blockKind: "text" });
+      for (let ms = 0; ms < 60_000; ms += 20) { f.instance.push({ type: "text-delta", index: 0, text: "word " }); f.advance(20); }
+      return f.rows.length;
+    };
+    expect(signedInAMinute(0)).toBeGreaterThan(110);
+    expect(signedInAMinute(2_000)).toBeLessThan(62);
+    // The longest chat, 100 answers of ten minutes without a pause, stays below the 16 MiB of row data that Studio reads of one session.
+    let rows = 0;
+    for (let ms = 0; ms < 100 * 600_000; rows += 1) ms += liveTextPauseMs(rows);
+    expect(rows * 650).toBeLessThan(0.8 * 16 * 1024 * 1024);
+  });
+
+  it("signs at most one row per flush interval, however fast the text arrives", () => {
+    const f = preview();
+    f.instance.push({ type: "block-start", index: 0, blockKind: "text" });
+    // 40 pieces of 1,000 bytes in two seconds: a fast model.
+    for (let piece = 0; piece < 40; piece += 1) { f.instance.push({ type: "text-delta", index: 0, text: "x".repeat(1000) }); f.advance(50); }
+    expect(f.rows).toHaveLength(4);
+    expect(Buffer.byteLength(shown(f.events))).toBe(31_000);
   });
 
   it("settles prefix for a partial block and mismatch for text that differs, naming the differing block", () => {

@@ -1,6 +1,9 @@
 import { captureRunHashAuthority, type RunHashPublicationOptions } from "../ledger/runHashSignature.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { normalizeAgentId, resolveAgentId } from "../fleet/paths.js";
+import { sealedRunReportVerifies } from "../diagnostic/reportSeal.js";
+import { ProvenanceChecker } from "./reportProvenance.js";
 import { createApprovalForIntent } from "../approvals/approvalEngine.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { readUtf8 } from "../utils/fs.js";
@@ -70,12 +73,19 @@ export function assurancePolicyApplyForApi(params: {
   return saved;
 }
 
-function runScopeId(scopeType: "WORKSPACE" | "NODE" | "AGENT", scopeId?: string): string {
-  if (scopeType === "WORKSPACE") {
-    return "workspace";
-  }
-  return scopeId ?? "default";
-}
+const agentScope = z.string().regex(/^agent$/i, "Choose one agent. A single run cannot assess a workspace or node.");
+export const assuranceAgent: z.ZodType<string> = z.string().max(128).regex(/^[a-z0-9_][a-z0-9_-]*$/i, "Choose a valid agent ID.")
+  .refine(id => normalizeAgentId(id) === id.toLowerCase(), "Choose a valid agent ID.");
+const assuranceWindow = z.number().int().positive().refine(days => Number.isSafeInteger(days * 86_400_000),
+  "Use a whole number of days within the supported time range.");
+
+export const assuranceRunBodySchema = z.object({
+  scopeType: agentScope.optional(), scope: agentScope.optional(),
+  scopeId: assuranceAgent.optional(), id: assuranceAgent.optional(),
+  pack: z.string().refine(pack => pack === "all" || listAssurancePacks().some(row => row.id === pack), "Choose a known assurance pack.").optional(),
+  windowDays: assuranceWindow.optional()
+}).strict().refine(body => body.id === undefined || body.scopeId === undefined || body.id === body.scopeId,
+  "Choose one agent ID.");
 
 function runStatusFromReport(report: {
   status: "VALID" | "INVALID" | "UNSIGNED";
@@ -89,8 +99,6 @@ function runStatusFromReport(report: {
 
 /** Studio/API view of a report, from the runner's own run record (WP37): no fabricated evidence gates or severities. */
 function legacyProjectionForReport(params: {
-  scopeType: "WORKSPACE" | "NODE" | "AGENT";
-  scopeId?: string;
   minRiskAssuranceScore: number;
 }, report: Awaited<ReturnType<typeof runAssurance>>) {
   const record = assuranceRunRecord(report);
@@ -102,14 +110,11 @@ function legacyProjectionForReport(params: {
   return {
     runId: report.assuranceRunId,
     generatedTs: report.ts,
-    scope: {
-      type: params.scopeType,
-      id: runScopeId(params.scopeType, params.scopeId)
-    },
+    scope: record.scope,
     score: {
       status,
       pass: status === "PASS",
-      riskAssuranceScore: report.overallScore0to100,
+      riskAssuranceScore: status === "PASS" || status === "FAIL" ? report.overallScore0to100 : null,
       findingCounts: record.score.findingCounts
     },
     selectedPacks: report.packResults.map((pack) => pack.packId),
@@ -159,17 +164,6 @@ function traceProjectionForReport(report: Awaited<ReturnType<typeof runAssurance
   };
 }
 
-function resolvePackId(pack: string): "all" | string {
-  if (pack === "all") {
-    return "all";
-  }
-  const available = new Set(listAssurancePacks().map((row) => row.id));
-  if (!available.has(pack)) {
-    throw new Error(`unknown assurance pack: ${pack}`);
-  }
-  return pack;
-}
-
 export async function assuranceRunForApi(params: {
   workspace: string;
   scopeType: "WORKSPACE" | "NODE" | "AGENT";
@@ -178,28 +172,27 @@ export async function assuranceRunForApi(params: {
   windowDays?: number;
 }, options: RunHashPublicationOptions = {}) {
   params = { ...params }; options = { ...options }; const actor = options.beforePublish; actor?.();
+  const { workspace, ...request } = params;
+  const subject = assuranceRunBodySchema.parse(request);
+  const agentId = resolveAgentId(workspace, subject.scopeId);
   const fixed = captureRunHashAuthority(params.workspace, Boolean(options.synchronousSeal || process.env.AMC_NO_SIGN === "1"));
   const baseCurrent = () => { actor?.(); fixed(); }, initialization = captureAssurancePolicyInitialization(params.workspace, { beforePublish: baseCurrent });
   let selectedPolicy = captureAssurancePolicy(params.workspace);
   if (selectedPolicy.parsePolicy() === null) { await initialization.initialize(); selectedPolicy = captureAssurancePolicy(params.workspace); }
   const beforePublish = () => { baseCurrent(); initialization.assertCurrent(); assertOrgPairsCurrent(selectedPolicy.snapshot); };
   beforePublish(); const policy = selectedPolicy.parsePolicy()!;
-  const selected = resolvePackId(params.pack ?? "all");
+  const selected = subject.pack ?? "all";
   const report = await runAssurance({
     workspace: params.workspace,
-    agentId: params.scopeType === "AGENT" ? params.scopeId : undefined,
+    agentId,
     packId: selected === "all" ? undefined : selected,
     runAll: selected === "all",
     mode: "sandbox",
-    window: `${Math.max(1, Math.trunc(params.windowDays ?? 30))}d`
+    window: `${subject.windowDays ?? 30}d`
   }, { ...options, beforePublish });
   beforePublish();
   return {
-    run: legacyProjectionForReport({
-      scopeType: params.scopeType,
-      scopeId: params.scopeId,
-      minRiskAssuranceScore: policy.assurancePolicy.thresholds.minRiskAssuranceScore
-    }, report),
+    run: legacyProjectionForReport(policy.assurancePolicy.thresholds, report),
     report,
     findings: findingsProjectionForReport(report),
     traceRefs: traceProjectionForReport(report),
@@ -208,66 +201,57 @@ export async function assuranceRunForApi(params: {
   };
 }
 
-export function assuranceRunsForApi(workspace: string) {
-  const policy = loadAssurancePolicy(workspace);
-  const runs: Array<{
-    runId: string;
-    generatedTs: number;
-    scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string };
-    status: "PASS" | "FAIL" | "ERROR" | "INSUFFICIENT_EVIDENCE";
-    pass: boolean;
-    score: number;
-    findingCounts: {
-      critical: number;
-      high: number;
-      medium: number;
-      low: number;
-      info: number;
-    };
-  }> = [];
-  for (const row of listAssuranceHistory({ workspace })) {
-    try {
-      const report = loadAssuranceReport({
-        workspace,
-        assuranceRunId: row.assuranceRunId
-      });
-      const run = legacyProjectionForReport({
-        scopeType: "AGENT",
-        scopeId: report.agentId,
-        minRiskAssuranceScore: policy.assurancePolicy.thresholds.minRiskAssuranceScore
-      }, report);
-      runs.push({
-        runId: run.runId,
-        generatedTs: run.generatedTs,
-        scope: run.scope,
-        status: run.score.status,
-        pass: run.score.pass,
-        score: run.score.riskAssuranceScore,
-        findingCounts: run.score.findingCounts
-      });
-    } catch {
-      // Keep listing resilient when a report file was pruned or corrupted.
-    }
+function readAssuranceRun(workspace: string, agentId: string, runId: string, provenance: ProvenanceChecker) {
+  const report = { ...loadAssuranceReport({ workspace, agentId, assuranceRunId: runId }) };
+  if (report.agentId !== agentId || report.assuranceRunId !== runId ||
+      !sealedRunReportVerifies(workspace, report) || !provenance.checkStoredSession(report).ok) {
+    throw new Error("Could not verify this agent's stored assurance report.");
   }
-  return runs;
+  return report;
+}
+
+export function assuranceRunsForApi(workspace: string, agentId = resolveAgentId(workspace)) {
+  const policy = loadAssurancePolicy(workspace);
+  const provenance = new ProvenanceChecker(workspace);
+  try {
+    return listAssuranceHistory({ workspace, agentId }).map(row => {
+      try {
+        const report = readAssuranceRun(workspace, agentId, row.assuranceRunId, provenance);
+        const run = legacyProjectionForReport(policy.assurancePolicy.thresholds, report);
+        return {
+          runId: run.runId,
+          generatedTs: run.generatedTs,
+          scope: run.scope,
+          status: run.score.status,
+          pass: run.score.pass,
+          score: run.score.riskAssuranceScore,
+          findingCounts: run.score.findingCounts
+        };
+      } catch {
+        // Preserve the history position. Showing a previous success as newest would hide a broken run.
+        return {
+          runId: row.assuranceRunId, generatedTs: row.ts, scope: { type: "AGENT" as const, id: agentId },
+          status: "ERROR" as const, pass: false, score: null, findingCounts: null
+        };
+      }
+    });
+  } finally {
+    provenance.close();
+  }
 }
 
 export function assuranceRunDetailForApi(params: {
   workspace: string;
+  agentId?: string;
   runId: string;
 }) {
+  const provenance = new ProvenanceChecker(params.workspace);
   try {
     const policy = loadAssurancePolicy(params.workspace);
-    const report = loadAssuranceReport({
-      workspace: params.workspace,
-      assuranceRunId: params.runId
-    });
+    const agentId = resolveAgentId(params.workspace, params.agentId);
+    const report = readAssuranceRun(params.workspace, agentId, params.runId, provenance);
     return {
-      run: legacyProjectionForReport({
-        scopeType: "AGENT",
-        scopeId: report.agentId,
-        minRiskAssuranceScore: policy.assurancePolicy.thresholds.minRiskAssuranceScore
-      }, report),
+      run: legacyProjectionForReport(policy.assurancePolicy.thresholds, report),
       report,
       findings: findingsProjectionForReport(report),
       traceRefs: traceProjectionForReport(report)
@@ -279,6 +263,8 @@ export function assuranceRunDetailForApi(params: {
       findings: null,
       traceRefs: null
     };
+  } finally {
+    provenance.close();
   }
 }
 
@@ -311,7 +297,7 @@ export function assuranceReadinessGate(workspace: string): {
   reasons: string[];
   warnings: string[];
   latestRunId: string | null;
-  latestStatus: "PASS" | "FAIL" | "ERROR" | null;
+  latestStatus: ReturnType<typeof legacyProjectionForReport>["score"]["status"] | null;
   waiver: AssuranceWaiver | null;
 } {
   maybeActivatePendingWaivers(workspace);
@@ -350,25 +336,19 @@ function readinessProjection(workspace: string, policy: ReturnType<typeof loadAs
     reasons.push("ASSURANCE_EVIDENCE_UNVERIFIABLE");
   }
   const waiver = activeAssuranceWaiver(workspace);
-  const latestStatus = latest
-    ? runStatusFromReport(latest, policy.assurancePolicy.thresholds.minRiskAssuranceScore)
-    : null;
-
+  const latestStatus = latest ? legacyProjectionForReport(policy.assurancePolicy.thresholds, latest).score.status : null;
+  if (latestStatus === "ERROR") reasons.push("ASSURANCE_EVIDENCE_UNVERIFIABLE");
   if (policy.assurancePolicy.thresholds.failClosedIfBelowThresholds) {
-    const blocked = latest !== null && (
-      latest.status !== "VALID"
-      || latest.integrityIndex < policy.assurancePolicy.gates.minIntegrityIndex
-      || latest.overallScore0to100 < policy.assurancePolicy.thresholds.minRiskAssuranceScore
-    );
-    if (blocked && !waiver) {
-      reasons.push("ASSURANCE_THRESHOLD_BREACH");
+    if (latestStatus === "INSUFFICIENT_EVIDENCE") {
+      // A threshold exception cannot supply the missing measurement.
+      reasons.push("ASSURANCE_INSUFFICIENT_EVIDENCE");
+    } else if (latest && latestStatus !== "ERROR" && (
+      latestStatus === "FAIL" || latest.integrityIndex < policy.assurancePolicy.gates.minIntegrityIndex
+    )) {
+      if (waiver) warnings.push(`ASSURANCE_WAIVER_ACTIVE:${waiver.waiverId}`);
+      else reasons.push("ASSURANCE_THRESHOLD_BREACH");
     }
-    if (blocked && waiver) {
-      warnings.push(`ASSURANCE_WAIVER_ACTIVE:${waiver.waiverId}`);
-    }
-    if (!latest) {
-      warnings.push("ASSURANCE_BASELINE_MISSING");
-    }
+    if (!latest) warnings.push("ASSURANCE_BASELINE_MISSING");
   }
 
   const latestCert = inspectLatestAssuranceCertificate(workspace);
@@ -599,7 +579,7 @@ export async function assuranceSchedulerRunNowForApi(params: {
 }, options: OrgPairsOptions = {}) {
   return assuranceSchedulerRunNow({
     workspace: params.workspace,
-    scopeType: "WORKSPACE",
+    scopeType: "AGENT",
     selectedPack: "all"
   }, options);
 }

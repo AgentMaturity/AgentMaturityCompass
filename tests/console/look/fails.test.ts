@@ -1,0 +1,125 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, test, vi } from "vitest";
+import { CredentialVaultLockedError } from "../../../src/credentials/credentialsVault.js";
+import { turnFailureWords } from "../../../src/studio/nativeResidency.js";
+import { aiCodes } from "../../../src/llm/aiFailures.js";
+import { endedBadly, failCard, kindOf } from "../../../src/console/assets/chat/fails.js";
+
+// These render checks run without the page observer.
+vi.mock("../../../src/console/assets/look/cover.js", () => ({ coverActs: {}, coverPerson: vi.fn(), startCover: vi.fn(), coverLine: vi.fn() }));
+
+const CLAUDE = { provider: "anthropic", model: "claude-opus-5-6", name: "Claude Opus 5.6", leaves: null, pictures: true };
+const OLLAMA = { provider: "ollama", model: "qwen3:4b", name: "", leaves: false, pictures: false };
+const view = (more = {}) => ({ provider: "anthropic", model: "claude-opus-5-6", state: "failed", turnEndReason: "error", history: { status: "authenticated" }, ...more });
+/** The card as a person reads it: without the tags. */
+const read = (fail: object) => String(failCard({ ai: CLAUDE, text: "My question", ...fail } as never)).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const presses = (fail: object) => [...String(failCard({ ai: CLAUDE, text: "My question", ...fail } as never)).matchAll(/class="btn[ "]/g)].length;
+
+describe("what a person reads when no answer came", () => {
+  test("a kept agent refusal in Chat gives the terminal command and who can use it", () => {
+    const error = turnFailureWords({ kind: "hook", code: "AMC_AGENT_RULES_REFUSED", revision: 1 });
+    const card = read({ kind: endedBadly(view({ error })) });
+    expect(card).toContain('amc session accept-head --reason "&lt;why&gt;"');
+    expect(card).toContain("vault passphrase or an owner sign-in");
+  });
+
+  test("every reason that AMC can give has words of its own, a way forward, and no error code", () => {
+    const cards = aiCodes.map((code) => read({ kind: endedBadly(view({ failure: { code } })) }));
+    expect(new Set(cards).size).toBe(aiCodes.length);
+    for (const [index, code] of aiCodes.entries()) {
+      const card = cards[index]!;
+      if (code === "PROXY_SIGN_IN") expect(card).toContain("Put them into HTTPS_PROXY in your own shell");
+      expect(code === "PROXY_SIGN_IN" ? card.replace("HTTPS_PROXY", "") : card, code).not.toMatch(/[A-Z]+_[A-Z]+|undefined|please|!/i);
+      const kind = endedBadly(view({ failure: { code } }));
+      expect(presses({ kind }), code).toBe(code === "AIS_UNTRUSTED" ? 2 : 1);
+      if (code === "AIS_UNTRUSTED") expect(card).toContain("Look at it and decide… Try again");
+    }
+  });
+
+  test("when the company says when it goes on, the time stands there", () => {
+    const soon = new Date().setHours(23, 59, 0, 0);
+    const clock = new Date(soon).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    expect(read({ kind: "plan", ai: { ...CLAUDE, provider: "chatgpt" }, returnsAt: soon })).toContain(clock);
+    expect(read({ kind: "fault", returnsAt: soon + 3 * 86_400_000 })).toMatch(new RegExp(`\\d+ \\w+, ${clock}|\\w+ \\d+, ${clock}`));
+  });
+
+  test("a company without contact and a program on this computer that does not run are two things", () => {
+    expect(endedBadly(view({ failure: { code: "NO_CONTACT" } }))).toBe("away");
+    expect(endedBadly(view({ ...OLLAMA, failure: { code: "NO_CONTACT" } }))).toBe("off");
+    expect(read({ kind: "off", ai: OLLAMA })).toContain("Start Ollama on this computer");
+  });
+
+  test("a chat that never began: the page says why, as far as AMC says it, and blames no key that is there", () => {
+    const why = (error: string) => endedBadly(view({ turnEndReason: null, history: { status: "not-started" }, error }));
+    // AMC gives sentences and no codes here. When one of them changes, this test says so.
+    const says = (file: string, words: string) => { expect(readFileSync(file, "utf8")).toContain(words); return words; };
+    const noKey = says("src/studio/nativeTaskConnections.ts", "AMC has no key for this AI company.");
+    const noTrust = says("src/security/workspaceTrust.ts", "then trust it with \\`amc trust workspace\\`");
+    const signIn = says("src/studio/nativeTaskService.ts", "Sign in to ChatGPT again.");
+    const [closed, other] = [new CredentialVaultLockedError("missing").words, new CredentialVaultLockedError("different").words];
+    expect([noKey, closed, other, noTrust, signIn, "Native startup did not finish."].map(why))
+      .toEqual(["missing", "locked", "locked", "untrusted", "signin", "unstarted"]);
+    expect(read({ kind: "locked", why: closed })).toContain("start it again with: amc up");
+    expect(read({ kind: "untrusted" })).toContain("Look at them first. Then send your words again. Look at it and decide…");
+    expect(String(failCard({ kind: "untrusted", ai: CLAUDE } as never))).toContain('data-act="fo-trust"');
+    expect(String(failCard({ ai: CLAUDE, text: "My question", kind: "untrusted" } as never))).toContain('data-act="fo-trust"');
+    expect(read({ kind: "unstarted" })).toBe("AMC could not start this chat. Your words are kept. Try again");
+  });
+
+  test("AMC stopped in the middle of an answer: after a crash the chat is closed, and a new one takes the words", () => {
+    const crashed = view({ state: "closed", turnEndReason: "cancelled", error: "The prior submission may have started." });
+    expect(endedBadly(crashed, { say: "Once upon a", steps: [] })).toBe("restarted");
+    expect(read({ kind: "restarted", closed: true })).toMatch(/This chat cannot go on, but a new one can take them\. Ask in a new chat$/);
+    expect(read({ kind: "restarted", closed: false })).toMatch(/Try again$/);
+  });
+
+  test("an answer that came is no failure, and an empty one is", () => {
+    const good = view({ state: "idle", turnEndReason: "complete" });
+    expect(endedBadly(good, { say: "Yes.", steps: [] })).toBeNull();
+    expect(endedBadly(good, { say: "", steps: [] })).toBe("empty");
+    expect(endedBadly(view({ state: "idle", turnEndReason: "cancelled" }), { say: "", steps: [] })).toBeNull();
+    expect(endedBadly(view({ turnEndReason: "interrupted" }))).toBe("restarted");
+  });
+
+  test("a chat that AMC does not copy to another AI: AMC's own reason stands there, with the way to a new chat", () => {
+    const why = "This part of the chat used tools, files, pictures or sound, and AMC can copy only words. Go on from an earlier message, or start a new chat.";
+    expect(kindOf(Object.assign(new Error(why), { status: 409, code: "NATIVE_FORK_UNSUPPORTED_FORMAT" }))).toBe("nocopy");
+    expect(read({ kind: "nocopy", why })).toBe(`AMC could not copy this chat for the other AI. Your words are kept. ${why} Ask in a new chat`);
+  });
+
+  test("what needs an account opens the frame's own words about it, and the typed words stay", () => {
+    expect(read({ kind: "account" })).toBe("This needs an account, so that AMC knows who decided. Your words are kept. Make an account, then send them again. Make an account");
+    expect(String(failCard({ kind: "account", ai: CLAUDE }))).toContain('data-act="amc-account"');
+  });
+
+  test("a refused request says which kind it is, and no answer at all means that AMC does not run", () => {
+    const refused = (status: number, code?: string) => kindOf(Object.assign(new Error("x"), { status, code }));
+    expect([refused(401), refused(403, "NATIVE_READ_ONLY"), refused(403, "ACCOUNT_NEEDED"), refused(409, "NATIVE_TURN_LIMIT"), refused(409, "NATIVE_TASK_CLOSED"), refused(500), refused(409, "SOMETHING_NEW"), kindOf(new TypeError("Failed to fetch"))])
+      .toEqual(["out", "signatures", "account", "full", "closed", "amc", "unknown", "amc"]);
+  });
+});
+
+test("the four spending refusals give the right next step", () => {
+  const card = (code: string) => read({ kind: endedBadly(view({ failure: { code } })) });
+  expect(card("DAY_LIMIT")).toMatch(/today.*review.*Open House rules/);
+  expect(card("MINUTE_LIMIT")).toMatch(/in a minute.*Try again/);
+  expect(card("SIZE_UNKNOWN")).toContain("accept the unknown usage in the terminal with amc budgets reset --agent default --accept-unknown");
+  expect(card("NO_PRICE")).toMatch(/no signed price.*review.*Open House rules/);
+  expect(read({ kind: kindOf({ status: 403, code: "NATIVE_READ_ONLY" }) })).toContain("workspace signatures");
+});
+
+test("only a role refusal tells a reader to ask for Operator", () => {
+  expect(kindOf({ status: 403, code: "HTTP_ERROR", data: { error: "requires role: OPERATOR|OWNER" } })).toBe("reader");
+  for (const code of ["NATIVE_ORIGIN_REQUIRED", "NATIVE_HOST_DENIED", "NATIVE_ORIGIN_DENIED"]) {
+    expect(read({ kind: kindOf({ status: 403, code }) })).toContain("address of this page");
+  }
+});
+
+test("the suggestion names the destination and its cost to privacy, with a quiet choice", () => {
+  const next = { provider: "openai", model: "m", name: "<GPT>", online: true, sentence: "Your words will leave this computer." };
+  expect(read({ kind: "used", next })).toContain("Ask &lt;GPT&gt; instead, online");
+  expect(read({ kind: "used", next })).toContain(next.sentence);
+  expect(read({ kind: "used", next })).toContain("Choose another AI");
+  expect(read({ kind: "used", next: { ...next, online: false } })).not.toContain(", online");
+  expect(read({ kind: "busy", next: null })).toBe(read({ kind: "busy" }));
+});

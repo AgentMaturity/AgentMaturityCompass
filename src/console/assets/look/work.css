@@ -1,0 +1,162 @@
+/* Work stays within the answer column, including long paths, fingerprints and inspected output. */
+.c-work {
+  min-width: 0;
+  max-width: 100%;
+  padding-block: 6px;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.c-work summary, .c-work label, .c-work button, .c-work a {
+  min-height: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+}
+.c-work label, .c-work a { display: block; }
+/* The presses below an answer look the same, whether they are buttons or links. */
+a.c-act { text-decoration: none; }
+.c-work input:not([type=checkbox]), .c-work select {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding-inline: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--ground);
+}
+.c-work fieldset { min-width: 0; border: 0; padding: 0; }
+.c-work legend, .c-request > strong { font-size: 18px; font-weight: 650; }
+.c-work pre, .c-work code, .c-work .d-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+  unicode-bidi: plaintext;
+}
+.c-work pre {
+  font: 14px/1.6 var(--mono);
+  max-height: 30vh;
+  overflow: auto;
+  padding: 12px 0;
+}
+.c-came { color: var(--mark-2); }
+.c-went { color: var(--stop); }
+.c-work .paper, .c-example .paper { margin-block: 12px; padding: 20px; }
+.c-request { margin-block: 12px; border-block: 1px solid var(--line-2); }
+.c-request .d-to { display: grid; gap: 8px; }
+.c-request .actions { display: flex; gap: 12px; }
+.c-work p { margin-block: 6px; }
+.c-work li { list-style: none; }
+ol.c-work { padding-inline-start: 0; }
+/* The steps of an answer stand together on one quiet card, a thin line between them. */
+.c-say :is(ol, details).c-work:not(.c-work *) {
+  margin-block: 10px 14px;
+  padding: 4px 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--solid) 46%, transparent);
+}
+.c-say ol.c-work > li + li { border-top: 1px solid var(--line); }
+.c-allowed ul { margin: 0; padding: 0; }
+.c-allowed li { padding-block: 8px; border-block-start: 1px solid var(--line-2); }
+#c-review { max-height: 22vh; overflow: auto; }
+.c-plan { max-height: 26vh; overflow: auto; }
+.c-plan summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-kept p:has(+ ul) { margin-block-start: 14px; font-weight: 650; }
+.c-dock > .c-note { margin-block: 6px 10px; }
+.c-todo { padding-inline-start: 0; }
+.c-todo li { display: flex; gap: 10px; padding-block: 4px; }
+.c-todo li[data-is=now] { font-weight: 650; }
+.c-todo li[data-is=done] { color: var(--ink-2); }
+.c-tick { flex: none; width: 18px; height: 24px; display: grid; place-items: center; }
+.c-tick:empty::before { content: ""; width: 12px; height: 12px; border: 1.5px solid var(--ink-3); border-radius: 50%; }
+.c-handed { margin-block: 12px; padding: 16px 20px; }
+.c-talk .c-handed .small { justify-content: start; margin: 0; text-align: start; }
+.c-handed .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-block: 14px 6px; }
+.c-handed :is(textarea, input) { width: 100%; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--ground); line-height: 1.5; }
+.c-handed label { display: block; margin-block-end: 8px; }
+.c-remark summary { padding-block: 8px; overflow-wrap: anywhere; cursor: pointer; }
+.c-asks fieldset { min-width: 0; margin: 0 0 18px; padding: 0; border: 0; }
+.c-asks legend { padding: 0; font-size: 18px; font-weight: 650; overflow-wrap: anywhere; }
+.c-asks label { display: block; margin-block: 8px 4px; }
+.c-asks input { width: 100%; min-height: 44px; padding-inline: 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--ground); }
+.c-asks .btn { max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.c-asks .btn[aria-pressed=true], .c-pill[aria-pressed=true] { background: var(--ink); color: var(--ground); }
+/* Way of working (chat/ways.js). */
+.c-ways p { margin: 6px 12px; color: var(--ink-2); font-size: 15px; }
+
+.c-dock:has(.c-work, #nativeTaskNotice) { max-height: calc(50vh / var(--z)); overflow-y: auto; }
+.c-dock:has(.c-work, #nativeTaskNotice) .c-tools { flex-wrap: wrap; }
+/* An open list gives way, so the message box stays in view, also with messages that wait. */
+.c-dock:has(#c-plan[open], #c-plan-done[open], #c-plan-before[open]) { display: flex; flex-direction: column; max-height: calc(62vh / var(--z)); }
+.c-dock:has(#c-plan[open], #c-plan-done[open], #c-plan-before[open]) > * { flex: none; }
+.c-dock:has(#c-plan[open], #c-plan-done[open], #c-plan-before[open]) > .c-plan { flex: 0 1 auto; min-height: 88px; }
+.c-example { min-height: calc(60vh / var(--z)); }
+.c-example .c-scroll { container-type: normal; }
+.c-example .c-turns { width: 100%; }
+#nativeTaskRecord, #nativeTaskNotice { overflow-wrap: anywhere; }
+#nativeTaskRecord a { display: inline-block; margin-inline-end: 12px; }
+#nativeTaskRecord > strong { margin-inline-end: 12px; }
+.c-start > .c-work { text-align: start; }
+
+/* One helper below the other. The words of its buttons stand under the other words. */
+#c-helpers li + li { margin-block-start: 16px; }
+#c-helpers .actions { display: flex; margin-inline-start: -12px; }
+
+/* The signed call stays whole. Its policy classification belongs with the Pro details. */
+:root:not([data-depth=pro]) .c-request .paper > .d-to:not(.d-text) { display: none; }
+.c-request .actions { flex-wrap: wrap; }
+.c-request .paper { padding: 14px 18px; scroll-margin-bottom: 72px; } /* room for the bar with the answers */
+.c-request .approval-call-lines { max-height: none; margin: 0; padding: 0; }
+.c-request .approval-call-lines code { white-space: pre-wrap; }
+/* What the step does, in words, above the signed call. */
+.c-request .d-plain { display: grid; gap: 4px; margin-block: 12px; padding: 0; overflow-wrap: anywhere; }
+.c-request .c-act { display: inline-block; }
+.c-say a.c-act:not(.c-do > *) { margin-left: -12px; } /* its words stand in line with the answer */
+.c-request:focus-visible { outline-offset: -2px; }
+
+.c-request .c-vote {
+  position: sticky;
+  /* It lies over the paper of the question while that scrolls, down to the edge of the list (28px of room there). */
+  bottom: -28px;
+  z-index: 1;
+  padding: 8px;
+  background: var(--solid);
+}
+.c-vote > .small { margin: 8px 12px 4px; }
+.c-sites { display: flex; align-items: center; gap: 12px; margin: 0 12px; }
+.c-sites > span { flex: 1; }
+/* The question comes to rest above the answers that lie over it. */
+.c-request .paper { scroll-margin-bottom: 120px; }
+.c-vote > .actions:first-child { margin-top: 0; }
+.c-vote > .actions + .actions { margin-top: 0; }
+/* In a low window the page itself moves. */
+@media (max-height: 560px) { .c-request .c-vote { bottom: 0; } }
+.c-open[data-waiting] small::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: var(--wait-mark);
+}
+/* Four answers one under the other would hide the question on a phone. */
+@media (max-width: 640px) {
+  .c-vote .actions { gap: 8px; }
+  .c-vote .actions .btn { width: auto; flex: 1 1 40%; padding-inline: 8px; }
+}
+.c-request .c-why { display: grid; gap: 8px; }
+.c-request .c-why .small { justify-content: start; margin: 0; }
+.c-request .c-why .actions { margin-top: 8px; }
+.c-small { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.c-small p { flex: 1 1 16rem; margin: 0; }
+.c-paper { display: grid; gap: 14px; margin-top: 14px; }
+.c-every { margin-top: 12px; }
+.c-every summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 5px; }
+.c-paper .y-warning { padding: 14px; border: 1px solid var(--wait); border-radius: var(--r-ctl); }
+.c-paper .y-warning span { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+.c-paper .y-warning input { width: 20px; height: 20px; }
+.c-long-result .actions { margin: 4px 0 10px; }
+.c-long-result pre { max-height: 60vh; overflow: auto; }

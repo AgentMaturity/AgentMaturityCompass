@@ -1,0 +1,4 @@
+csvkit-lite
+jsonpath-mini
+slugify-core
+yaml-tiny

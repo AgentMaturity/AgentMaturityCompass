@@ -1,11 +1,24 @@
 // Small pieces the console's secondary pages share (C-09, C-16, C-18): records as readable rows with the raw record under
 // "Show the record", an inline question instead of a browser prompt, and a second press to confirm a change that cannot be
 // taken back. Everything that came from Studio, a file or an agent is escaped here.
+import { stamp } from "./home/facts.js";
 import { icon, picture } from "./iconSet.js";
+
+// A run without an integrity reading adds no point to this series.
+export function latestIntegrity(series) {
+  const run = series?.maturityOverall?.points?.at(-1);
+  const point = series?.integrityIndex?.points?.at(-1);
+  return Number.isFinite(run?.ts) && point?.ts === run.ts && Number.isFinite(point.value) ? point.value : null;
+}
 
 export function esc(value) {
   return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+
+/** A top-level section below the tool title. The caller supplies the body markup. */
+export function card(title, body) {
+  return `<section class="card"><h2>${esc(title)}</h2>${body}</section>`;
 }
 
 /** A host path inside the workspace's .amc folder reads as `.amc/...` (the rest of the path says nothing to a reader). */
@@ -20,7 +33,7 @@ export function recordDetails(value, summary = "Show the record") {
   return `<details class="record"><summary>${esc(summary)}</summary><pre class="scroll">${esc(jsonText(value))}</pre></details>`;
 }
 
-/** camelCase or snake_case key in words: "lastCertStatus" → "Last cert status". */
+/** camelCase or snake_case key in words: "lastCertStatus" → "Last certificate status". */
 // Keys whose mechanical reading would not mean much to a person.
 const KEY_WORDS = {
   ts: "Time", dbSizeBytes: "Database size", totalEvents: "Records in the evidence log", archivedEvents: "Records archived",
@@ -31,7 +44,7 @@ const KEY_WORDS = {
 
 export function keyWords(key) {
   if (Object.hasOwn(KEY_WORDS, key)) return KEY_WORDS[key];
-  const words = String(key).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
+  const words = String(key).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase().replace(/\bcert\b/g, "certificate").replace(/\blease\b/g, "pass");
   return words ? words[0].toUpperCase() + words.slice(1) : "";
 }
 
@@ -43,9 +56,11 @@ export function codeWords(code) {
 }
 
 function cell(value, key = "") {
-  if (value === null || value === undefined || value === "") return '<span class="muted">none</span>';
+  if (value === null || value === undefined || value === "") return '<span class="muted">None recorded</span>';
+  if (value === "disabled" || value === "DISABLED") return "Off";
+  if (value === "none" || value === "NONE") return "None recorded";
   // A time in milliseconds under a key that names one (ts, createdTs, generatedAt…) reads as a date.
-  if (typeof value === "number" && value > 1e12 && /(?:^ts$|Ts$|At$|_ts$)/.test(key)) return esc(new Date(value).toLocaleString());
+  if (typeof value === "number" && value > 1e12 && /(?:^ts$|Ts$|At$|_ts$)/.test(key)) return esc(stamp(value));
   if (typeof value === "boolean") return value ? "yes" : "no";
   // A size in bytes reads as KB, MB or GB.
   if (typeof value === "number" && /(?:^b|B)ytes$/.test(key) && value >= 0) {
@@ -53,14 +68,16 @@ function cell(value, key = "") {
     return esc(`${unit === "bytes" ? size : size.toFixed(1)} ${unit}`);
   }
   if (typeof value === "number") return esc(Number.isInteger(value) ? value : Number(value.toFixed(3)));
-  if (Array.isArray(value) && value.every((item) => item === null || typeof item !== "object")) return value.length ? esc(value.join(", ")) : '<span class="muted">none</span>';
+  if (Array.isArray(value) && value.every((item) => item === null || typeof item !== "object")) return value.length ? esc(value.join(", ")) : '<span class="muted">None recorded</span>';
   if (typeof value === "object") return recordDetails(value, `${Array.isArray(value) ? `${value.length} items` : "Details"}`);
   // A state code reads as words, the code kept in the title: "READY" → "Ready", "INSUFFICIENT_EVIDENCE" → "Insufficient evidence".
   if (typeof value === "string" && /^[A-Z]{3,}(?:_[A-Z0-9]+)*$/.test(value)) {
     const words = value.toLowerCase().replaceAll("_", " ");
     return `<span title="${esc(value)}">${esc(words[0].toUpperCase() + words.slice(1))}</span>`;
   }
-  return esc(workspacePath(String(value)));
+  // The place of a file says nothing to a beginner. Pro shows it.
+  const place = workspacePath(String(value));
+  return place.startsWith(".amc/") ? `<span class="simple-only">In this workspace</span><code class="pro">${esc(place)}</code>` : esc(place);
 }
 
 /** A record as rows of label and value; nested parts stay closed. The whole record sits under "Show the record". */
@@ -72,7 +89,8 @@ export function recordRows(value, { record = true } = {}) {
 
 /**
  * Asks for one line of text beside `anchor`, instead of window.prompt. Resolves with the trimmed text, or null when
- * cancelled. `required` refuses an empty answer; `check(text)` returns a message for a wrong one.
+ * cancelled. `required` refuses an empty answer; `check(text)` returns a message for a wrong one. A new password
+ * (type "password") keeps its spaces, as on the sign-in page, and the browser does not offer a saved one for it.
  */
 export function askInline(anchor, { label, value = "", required = true, check = null, submit = "Continue", type = "text" }) {
   return new Promise((resolve) => {
@@ -80,13 +98,13 @@ export function askInline(anchor, { label, value = "", required = true, check = 
     const form = anchor.ownerDocument.createElement("form");
     form.className = "ask-inline row wrap";
     form.noValidate = true;
-    form.innerHTML = `<label><span class="muted">${esc(label)}</span><input type="${esc(type)}" value="${esc(value)}" ${required ? "required" : ""} /></label>
+    form.innerHTML = `<label><span class="muted">${esc(label)}</span><input type="${esc(type)}" value="${esc(value)}" ${required ? "required" : ""}${type === "password" ? ' autocomplete="new-password"' : ""} /></label>
       <button type="submit">${esc(submit)}</button><button type="button" class="secondary" data-cancel>Cancel</button><p class="muted" role="alert"></p>`;
     const input = form.querySelector("input"), problem = form.querySelector("[role=alert]");
     const finish = (answer) => { form.remove(); anchor.focus?.(); resolve(answer); };
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      const text = input.value.trim();
+      const text = type === "password" ? input.value : input.value.trim();
       const wrong = required && !text ? "This is needed." : check?.(text);
       if (wrong) { problem.textContent = wrong; problem.className = "status-bad"; input.focus(); return; }
       finish(text);
@@ -125,16 +143,12 @@ export function confirmPress(button, what, ms = 6000) {
  * record". A <pre> output becomes a live region the first time; a handler that still holds the old element is followed
  * to the new one by its id.
  */
-export function showResult(target, value, words = `Done at ${new Date().toLocaleTimeString()}.`) {
-  let el = target && !target.isConnected && target.id ? target.ownerDocument.getElementById(target.id) : target;
+export function showResult(target, value, words = `Done at ${stamp(Date.now())}.`) {
+  const el = target && !target.isConnected && target.id ? target.ownerDocument.getElementById(target.id) : target;
   if (!el) return;
-  if (el.tagName === "PRE") {
-    const div = el.ownerDocument.createElement("div");
-    div.id = el.id;
-    div.setAttribute("aria-live", "polite");
-    el.replaceWith(div);
-    el = div;
-  }
+  // The element stays the same one: the page writes the next answer or refusal into it.
+  if (el.tagName === "PRE") el.className = "is-result";
+  if (!el.closest('[aria-live], [role="status"], [role="alert"]')) el.setAttribute("aria-live", "polite");
   el.innerHTML = `<p class="status-ok">${esc(words)}</p>${recordRows(value)}`;
 }
 

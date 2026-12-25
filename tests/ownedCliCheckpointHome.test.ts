@@ -24,7 +24,7 @@ test.each(["Studio bridge", "smoke Studio"])("%s keeps parent-relative checkpoin
     vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", relative(process.cwd(), store));
     mkdirSync(join(cwd, "dist"));
     writeFileSync(join(cwd, "dist", "cli.js"), ""); // The smoke launcher requires a local entry even with a mocked spawn.
-    const started = name === "Studio bridge" ? execCliCommand(cwd, { command: "guardrails status" })
+    const started = name === "Studio bridge" ? execCliCommand(cwd, { command: "guardrails status" }, "full")
       : startStudioChildProcess({ repoRoot: cwd, workspace: cwd, host: "127.0.0.1",
         apiPort: 0, dashboardPort: 0, gatewayPort: 0, proxyPort: 0, metricsPort: 0, vaultPassphrase: "fixture" });
     await expect(started).rejects.toThrow("Captured owned CLI launch.");

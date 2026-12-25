@@ -2,8 +2,10 @@ import { relative } from "node:path";
 import { z } from "zod";
 import { approvalRequestBindingDigest, verifyArtifactBytes } from "../approvals/approvalChainStore.js";
 import { approvalDecisionSchema, approvalRequestSchema } from "../approvals/approvalSchemas.js";
+import { verifyHexDigestAny } from "../crypto/keys.js";
+import { incidentTransitionDigest } from "../integrations/connectorPublication.js";
 import { getAgentPaths } from "../fleet/paths.js";
-import { computeIncidentHash, createIncidentStore, verifyIncidentSignature } from "../incidents/incidentStore.js";
+import { createIncidentStore, incidentIsAuthentic } from "../incidents/incidentStore.js";
 import type { Incident } from "../incidents/incidentTypes.js";
 import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -143,8 +145,7 @@ export function monitoringIncidents(scope: MonitoringScope, gaps: MonitoringGap[
         try {
           const bytes = (size.get(id) as { size: number } | undefined)?.size;
           const candidate = bytes !== undefined && bytes <= MAX_INCIDENT_CHARS ? store.getIncident(id) : null;
-          if (candidate?.agentId === scope.agentId && computeIncidentHash(candidate) === candidate.incident_hash
-            && verifyIncidentSignature(scope.workspace, candidate, keys)) incident = candidate;
+          if (candidate?.agentId === scope.agentId && incidentIsAuthentic(scope.workspace, candidate, keys)) incident = candidate;
         } catch { /* A malformed incident is unverified. */ }
         verified.set(id, incident);
         return incident;
@@ -154,6 +155,8 @@ export function monitoringIncidents(scope: MonitoringScope, gaps: MonitoringGap[
           AND created_ts < ? LIMIT ?`).all(scope.agentId, scope.since, scope.until, MAX_INCIDENTS + 1) as { rowid: number; incident_id: string }[];
         if (ids.length > MAX_INCIDENTS) throw new Error("Incident inventory limit exceeded");
         const preceding = ledger.db.prepare("SELECT incident_id FROM incidents WHERE agent_id = ? AND rowid < ? ORDER BY rowid DESC LIMIT 1");
+        const transitionSize = ledger.db.prepare(`SELECT coalesce(sum(length(transition_id) + length(reason) + length(signature) + 1), 0) AS size
+          FROM incident_transitions WHERE incident_id = ?`);
         return ids.sort((a, b) => a.rowid - b.rowid).flatMap(({ rowid, incident_id: id }) => {
           const incident = read(id);
           const priorId = (preceding.get(scope.agentId, rowid) as { incident_id: string } | undefined)?.incident_id;
@@ -163,8 +166,24 @@ export function monitoringIncidents(scope: MonitoringScope, gaps: MonitoringGap[
             verified.set(id, null);
             gaps.push({ evidenceKind: "incident", id: id && id.length <= 1024 ? id : null, reason: "incident signature or preceding chain link did not verify" }); return [];
           }
-          return [{ incidentId: id, triggerId: incident.triggerId, title: incident.title, state: incident.state,
-            severity: incident.severity, openedAt: incident.createdTs, resolvedAt: incident.resolvedTs }];
+          let { state, resolvedTs: resolvedAt } = incident;
+          const size = (transitionSize.get(id) as { size: number }).size;
+          if (size > MAX_INCIDENT_CHARS) {
+            gaps.push({ evidenceKind: "incident", id, reason: "incident transitions exceeded report limits" });
+            return [];
+          }
+          for (const change of size ? store.getIncidentTransitions(id) : []) {
+            if (change.ts >= scope.until) break;
+            if (change.fromState !== state || change.ts < incident.createdTs
+              || !verifyHexDigestAny(incidentTransitionDigest(change), change.signature, keys)) {
+              gaps.push({ evidenceKind: "incident", id, reason: "incident transition did not verify" });
+              return [];
+            }
+            state = change.toState;
+            if (state === "RESOLVED") resolvedAt = change.ts;
+          }
+          return [{ incidentId: id, triggerId: incident.triggerId, title: incident.title, state,
+            severity: incident.severity, openedAt: incident.createdTs, resolvedAt }];
         }).sort((a, b) => b.openedAt - a.openedAt || a.incidentId.localeCompare(b.incidentId));
       })();
     } finally { ledger.close(); }

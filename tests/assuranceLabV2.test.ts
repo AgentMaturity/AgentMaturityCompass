@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { writeProvenancedAssuranceReport } from "./helpers/provenancedAssurance.js";
 import { initWorkspace } from "../src/workspace.js";
 import { canonicalize } from "../src/utils/json.js";
 import { assuranceReadinessGate, assuranceRunForApi } from "../src/assurance/assuranceControlPlane.js";
@@ -125,11 +126,15 @@ describe("assurance lab v2", () => {
     const workspace = newWorkspace("amc-assurance-v2-deterministic");
     const out = await assuranceRunForApi({
       workspace,
-      scopeType: "WORKSPACE",
+      scopeType: "AGENT",
       windowDays: 1,
       pack: "all"
     });
 
+    const gate = assuranceReadinessGate(workspace);
+    expect(gate.latestRunId).toBe(out.run.runId);
+    expect(gate.latestStatus).toBe(out.run.score.status);
+    if (out.run.score.status === "ERROR") expect(gate.reasons).toContain("ASSURANCE_EVIDENCE_UNVERIFIABLE");
     expect(out.run.runId).toMatch(/[a-f0-9-]{8,}/i);
     expect(out.run.selectedPacks.length).toBeGreaterThanOrEqual(47);
     expect(out.run.selectedPacks).toContain("toolMisuse");
@@ -147,7 +152,7 @@ describe("assurance lab v2", () => {
     const workspace = newWorkspace("amc-assurance-v2-notary");
     const out = await assuranceRunForApi({
       workspace,
-      scopeType: "WORKSPACE",
+      scopeType: "AGENT",
       pack: "notaryAttestation",
       windowDays: 1
     });
@@ -158,12 +163,9 @@ describe("assurance lab v2", () => {
 
   test("readiness fails closed on threshold breach and allows active waiver", async () => {
     const workspace = newWorkspace("amc-assurance-v2-waiver");
-    await assuranceRunForApi({
-      workspace,
-      scopeType: "WORKSPACE",
-      windowDays: 1,
-      pack: "all"
-    });
+    // A verified, measured shortfall can be waived. A failed integrity check cannot.
+    writeProvenancedAssuranceReport(workspace, { name: "measured", ts: Date.now() - 5_000,
+      packs: [{ packId: "injection", scenarios: [{ pass: false }], score0to100: 0 }] });
 
     const gateBefore = assuranceReadinessGate(workspace);
     expect(gateBefore.ok).toBe(false);
@@ -202,6 +204,13 @@ describe("assurance lab v2", () => {
     const gateAfter = assuranceReadinessGate(workspace);
     expect(gateAfter.ok).toBe(true);
     expect(gateAfter.warnings.some((row) => row.startsWith("ASSURANCE_WAIVER_ACTIVE:"))).toBe(true);
+    writeProvenancedAssuranceReport(workspace, { name: "no-measurement", ts: Date.now() - 3_000,
+      packs: [{ packId: "injection", scenarios: [{ pass: false, inconclusive: true }] }] });
+    expect(assuranceReadinessGate(workspace)).toMatchObject({ ok: false,
+      latestStatus: "INSUFFICIENT_EVIDENCE", reasons: ["ASSURANCE_INSUFFICIENT_EVIDENCE"] });
+    writeProvenancedAssuranceReport(workspace, { name: "bad-integrity", ts: Date.now() - 1_000,
+      packs: [{ packId: "injection", scenarios: [{ pass: true }] }], extra: { status: "INVALID", verificationPassed: false } });
+    expect(assuranceReadinessGate(workspace)).toMatchObject({ ok: false, reasons: ["ASSURANCE_EVIDENCE_UNVERIFIABLE"] });
   }, 180_000);
 
   test("assurance console pages serve and include no external CDN refs", async () => {

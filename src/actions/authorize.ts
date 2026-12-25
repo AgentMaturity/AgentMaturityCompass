@@ -1,3 +1,5 @@
+import { fileReview } from "../tools/builtin/fileApproval.js";
+import { callActionClass } from "../tools/builtin/applyPatchParse.js";
 /**
  * Bind an authorization record at the enforcement point and recheck it at execution (P1-02).
  *
@@ -11,8 +13,10 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { intersectDelegationScopes } from "../agent/delegationScope.js";
-import { approvalRequestBindingDigest, listApprovalDecisions, loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
+import { approvalRequestBindingDigest, listApprovalDecisions, loadApprovalConsumed, loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
+import { countedVotes } from "../approvals/standing/match.js";
 import { cliInitiator, consumeApprovedExecution, verifyApprovalForExecution } from "../approvals/approvalEngine.js";
+import { firstPolicyBytes } from "../approvals/approvalPolicyEngine.js";
 import { activeUserRecord } from "../auth/authApi.js";
 import { assertContract } from "../contracts/index.js";
 import { purposeResource } from "../dataflow/purposePolicy.js";
@@ -86,8 +90,9 @@ export type BindResult =
   | { readonly ok: true; readonly record: AuthorizationRecordV1; readonly digest: string; readonly effects: EffectDeclaration | null }
   | Failed;
 export type AuthorizationIntentResult =
-  | { readonly ok: true; readonly payload: AuthorizationIntent; readonly question: string } | Failed;
-type Call = Pick<ToolExecution, "workspace" | "name" | "actionClass" | "effectiveMode" | "arguments">;
+  | { readonly ok: true; readonly payload: AuthorizationIntent; readonly question: string;
+    /** A rule would have taken the question away, and it came back because of what this chat read. */ readonly afterWeb?: true } & ReturnType<typeof fileReview> | Failed;
+type Call = Pick<ToolExecution, "fileBoundary" | "workspace" | "name" | "actionClass" | "effectiveMode" | "arguments">;
 type Facts = Pick<AuthorizationRecordV1, "scope" | "policy" | "action" | "bindings" | "resource"> & {
   readonly agentSuppliedMetadata: Record<string, unknown> | null;
   readonly effects: EffectDeclaration | null;
@@ -105,7 +110,7 @@ const message = (error: unknown): string => {
 const failed = (failure: RecheckFailure, reason: string): Failed => ({ ok: false, failures: [failure], reason });
 
 /** The digest of a policy file as the approvals engine binds it; absent is a named sentinel, unreadable throws. */
-function fileDigest(workspace: string, rel: string, missing: string): string {
+function fileDigest(workspace: string, rel: string, missing: string | Buffer): string {
   try {
     return sha256Hex(readFileSync(join(workspace, rel)));
   } catch (error) {
@@ -120,7 +125,7 @@ function actionFacts(call: Call, compiled?: CompiledPolicyFacts): { readonly ok:
     const snapshot = loadVerifiedToolsConfigSnapshot(call.workspace);
     // Binding fields come from the SIGNED entry only; an unverifiable config has none.
     const signed = snapshot.config ? findToolDefinition(snapshot.config, call.name) : null;
-    if (signed && signed.actionClass !== call.actionClass) return failed("tool_changed", "the signed tools config gives this tool another action class");
+    if (signed && callActionClass(call.name, signed.actionClass, call.arguments) !== call.actionClass) return failed("tool_changed", "the signed tools config gives this tool another action class");
     // P2-02: the purpose comes from the signed processor registry only, for the intent, the binding and the recheck alike.
     const purpose = purposeResource(call.workspace, call.name);
     if (!purpose.ok) return failed(purpose.failure, purpose.reason);
@@ -131,7 +136,8 @@ function actionFacts(call: Call, compiled?: CompiledPolicyFacts): { readonly ok:
       policyRevision: compiled?.revision ?? null,
       toolsConfigDigest: snapshot.digestSha256 ?? fileDigest(call.workspace, ".amc/tools.yaml", "missing-tools"),
       actionPolicyDigest: fileDigest(call.workspace, ".amc/action-policy.yaml", "missing-action-policy"),
-      approvalPolicyDigest: fileDigest(call.workspace, ".amc/approval-policy.yaml", "missing-approval-policy"),
+      // Absent, the first request writes exactly these rules, after this intent is bound: that is no change of them.
+      approvalPolicyDigest: fileDigest(call.workspace, ".amc/approval-policy.yaml", firstPolicyBytes()),
       budgetsDigest: fileDigest(call.workspace, ".amc/budgets.yaml", "missing-budgets")
     };
     const deploymentDigest = sha256Hex(canonicalize({ amcVersion, toolsConfigDigest: policy.toolsConfigDigest,
@@ -172,7 +178,7 @@ export function authorizationIntentFor(call: Call, ctx: Pick<AuthorizationContex
   const payload = intentPayloadFor(facts.facts);
   const unread = call.name === "bash" && typeof call.arguments.command === "string" ? readShellCommand(call.arguments.command).unread : null;
   // HP-16: a person approving a shell line AMC could not read is told so, and why; the deny rules could not check it.
-  return { ok: true, payload, question: questionFor(payload, call.name === "bash" ? bashDescription(call.arguments) : null)
+  return { ok: true, payload, ...fileReview(call), question: questionFor(payload, call.name === "bash" ? bashDescription(call.arguments) : null)
     + (unread === null ? "" : ` AMC could not read this command (${unread}), so it could not check it against the deny rules.`) };
 }
 
@@ -180,7 +186,9 @@ function approvalBinding(execution: ToolExecution, approvalRequestId: string): A
   if (!APPROVAL_REQUEST_ID.test(approvalRequestId)) return failed("approval_not_granted", "malformed approval request id");
   try {
     const request = loadApprovalRequestRecord({ workspace: execution.workspace, agentId: execution.agentId, approvalRequestId });
-    const approverIds = [...new Set(listApprovalDecisions({ workspace: execution.workspace, agentId: request.agentId, approvalRequestId })
+    // The person of a yes for the whole chat stands in the record too, while that yes holds.
+    const votes = listApprovalDecisions({ workspace: execution.workspace, agentId: request.agentId, approvalRequestId, includeUncounted: true });
+    const approverIds = [...new Set(countedVotes(execution.workspace, request, votes)
       .filter(decision => decision.decision !== "DENY").map(decision => decision.userId))].sort();
     if (approverIds.length === 0) return failed("approval_not_granted", `${approvalRequestId} has no approving decision`);
     if (request.expiresTs <= Date.now()) return failed("approval_expired", `${approvalRequestId} expired`);
@@ -192,7 +200,9 @@ function approvalBinding(execution: ToolExecution, approvalRequestId: string): A
 }
 
 const LEASE_ERRORS: Record<string, RecheckFailure> = {
-  "lease revoked": "lease_revoked", "lease expired": "capability_expired", "signature verification failed": "authority_store_unavailable"
+  "lease revoked": "lease_revoked", "lease expired": "capability_expired", "signature verification failed": "authority_store_unavailable",
+  "lease refused: the user it was issued for is not an active user": "principal_unresolved",
+  "lease refused: the user list cannot be verified, so the user this lease was issued for cannot be checked": "authority_store_unavailable"
 };
 
 /**
@@ -386,11 +396,7 @@ function recheckApproval(record: AuthorizationRecordV1, execution: ToolExecution
   return failures;
 }
 
-/**
- * Recheck the record as the last step before the body, then consume its approvals with its `executionId`.
- * Synchronous: nothing can run between the last check and the consume. Freezes and revocations are re-read every time.
- */
-export function recheckAuthorization(record: AuthorizationRecordV1, execution: ToolExecution, ctx: AuthorizationContext = {}): RecheckResult {
+function currentEffectFailures(record: AuthorizationRecordV1, execution: ToolExecution, ctx: AuthorizationContext) {
   const failures = new Set<RecheckFailure>();
   const add = (...found: readonly RecheckFailure[]): void => { for (const failure of found) failures.add(failure); };
   if (record.session.callId !== execution.callId || record.subject.governedAs !== execution.agentId) add("approval_intent_mismatch");
@@ -401,7 +407,6 @@ export function recheckAuthorization(record: AuthorizationRecordV1, execution: T
     if (canonicalize(record.policy) !== canonicalize(current.facts.policy)) add("policy_revision_changed");
     if (canonicalize(record.resource) !== canonicalize(current.facts.resource)) add("purpose_violation");
   }
-  for (const approval of record.authority.approvals) add(...recheckApproval(record, execution, approval));
   add(...deviationFailures(record, execution));
   if (ctx.leaseToken !== undefined || record.delegation.leaseId !== null) {
     const lease = ctx.leaseToken === undefined ? failed("scope_widened", "the record names a lease the call does not carry")
@@ -428,6 +433,33 @@ export function recheckAuthorization(record: AuthorizationRecordV1, execution: T
   // A child can only narrow: its class must be in scope, and a child must name the delegation that made it.
   if (!record.delegation.allowedActionClasses.includes(record.action.actionClass)
     || (record.delegation.depth > 0) !== (record.delegation.parentExecutionId !== null)) add("scope_widened");
+  return failures;
+}
+
+/** Inside an already admitted body, recheck mutable authority at a later effect without spending an approval twice.
+ * The record expiry includes the earliest approval expiry. This check alone never authorizes a new call. */
+export function activeEffectStillAllowed(record: AuthorizationRecordV1, execution: ToolExecution, ctx: AuthorizationContext): boolean {
+  if (execution.authorization?.record !== record || execution.executionId !== record.executionId) return false;
+  if (currentEffectFailures(record, execution, ctx).size > 0) return false;
+  return record.authority.approvals.every(approval => {
+    const failures = recheckApproval(record, execution, approval);
+    if (failures.length !== 1 || failures[0] !== "approval_consumed") return false;
+    try {
+      const spent = loadApprovalConsumed({ workspace: execution.workspace, agentId: execution.agentId,
+        approvalRequestId: approval.approvalRequestId });
+      return spent?.executionId === record.executionId;
+    } catch { return false; }
+  });
+}
+
+/**
+ * Recheck the record as the last step before the body, then consume its approvals with its `executionId`.
+ * Synchronous: nothing can run between the last check and the consume. Freezes and revocations are re-read every time.
+ */
+export function recheckAuthorization(record: AuthorizationRecordV1, execution: ToolExecution, ctx: AuthorizationContext = {}): RecheckResult {
+  const failures = currentEffectFailures(record, execution, ctx);
+  const add = (...found: readonly RecheckFailure[]): void => { for (const failure of found) failures.add(failure); };
+  for (const approval of record.authority.approvals) add(...recheckApproval(record, execution, approval));
   if (failures.size === 0) {
     for (const approval of record.authority.approvals) {
       try {

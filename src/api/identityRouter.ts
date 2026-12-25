@@ -45,30 +45,18 @@ export async function handleIdentityRoute(
 
   // POST /api/v1/identity/provider/add-oidc — add OIDC identity provider
   if (pathname === '/api/v1/identity/provider/add-oidc' && method === 'POST') {
+    const { identityProviderAddOidcCli, OidcSettingError } = await import('../identity/identityCli.js');
     try {
-      const body = await bodyJson<{
-        hostDir: string;
-        providerId: string;
-        displayName?: string;
-        issuer: string;
-        clientId: string;
-        clientSecretFile: string;
-        redirectUri: string;
-        scopes?: string[];
-        useWellKnown?: boolean;
-        authorizationEndpoint?: string;
-        tokenEndpoint?: string;
-        jwksUri?: string;
-      }>(req);
+      const body = await bodyJson<Parameters<typeof identityProviderAddOidcCli>[0]>(req);
       if (!body.hostDir || !body.providerId || !body.issuer || !body.clientId || !body.clientSecretFile || !body.redirectUri) {
         apiError(res, 400, 'Required: hostDir, providerId, issuer, clientId, clientSecretFile, redirectUri');
         return true;
       }
-      const { identityProviderAddOidcCli } = await import('../identity/identityCli.js');
       const out = identityProviderAddOidcCli(body);
       apiSuccess(res, out, 201);
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'OIDC provider add failed');
+      const message = err instanceof Error ? err.message : 'OIDC provider add failed';
+      apiError(res, err instanceof OidcSettingError ? 400 : 500, message);
     }
     return true;
   }

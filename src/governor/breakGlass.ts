@@ -14,7 +14,7 @@ import { z } from "zod";
 import { breakGlassActionV1Schema, breakGlassRecordV1Schema, type BreakGlassActionV1, type BreakGlassRecordV1 } from "../contracts/v1/governanceRecords.js";
 import { recordActionIncidents } from "../actions/actionRecovery.js";
 import { reviewStatusFor } from "../approvals/reviewRecords.js";
-import { openLedger } from "../ledger/ledger.js";
+import { openLedgerToRead } from "../ledger/readLedger.js";
 import type { ActionClass } from "../types.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -72,7 +72,7 @@ function registerHead(records: readonly Activated[]): string {
 /** The actions taken under a break-glass record, from the signed ledger's `BREAK_GLASS_ACTION` rows. */
 export function breakGlassActions(workspace: string, breakGlassId: string): BreakGlassActionV1[] {
   if (!existsSync(join(workspace, ".amc", "evidence.sqlite"))) return [];
-  const ledger = openLedger(workspace);
+  const ledger = openLedgerToRead(workspace);
   try {
     // ponytail: one indexed-by-nothing scan per review check; add a meta index if break-glass volume ever matters.
     const rows = ledger.db.prepare("SELECT payload_inline FROM evidence_events WHERE event_type = 'audit' "

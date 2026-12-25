@@ -1,11 +1,71 @@
 // Run a task (studio-ui "run" slice): the task's route comes from the task's own fields only, and the result's chips
 // open the full notices.
 import { describe, expect, test } from "vitest";
-import { taskRouteSteps, renderTaskRoute, answerShown, turnEndingWords, renderTaskRecovery, renderTaskIdentity, renderOutcomeChips, nativeTasksShell, providerLabel, RUN_SUGGESTIONS,
-  STAND_IN_NOTICE, CORRECTNESS_NOTICE, submitButtonLabel } from "../../src/console/assets/nativeTasksView.js";
+import { choiceField, answerSummary, buildAccess, missingToolMessage } from "../../src/console/assets/a4Choices.js";
+import { renderTaskScope, taskRouteSteps, renderTaskRoute, answerShown, turnEndingWords, renderTaskRecovery, renderTaskIdentity, renderOutcomeChips, nativeTasksShell, providerLabel, RUN_SUGGESTIONS,
+  STAND_IN_NOTICE, CORRECTNESS_NOTICE, submitButtonLabel, renderTaskVerification } from "../../src/console/assets/nativeTasksView.js";
+import { nativeEvidenceVerdict } from "../../src/studio/nativeTaskVerdict.js";
 
 const base = { state: "idle", turnEndReason: "complete", approvals: [], history: { status: "authenticated" }, verification: "not-verified" };
 const states = (task: unknown, options?: { stale?: boolean }) => taskRouteSteps(task, options).map((step: { state: string }) => step.state);
+
+const readTools = [
+  { name: "fs.read", actionClass: "READ_ONLY", paths: ["./workspace/notes/**"] },
+  { name: "fs.write", actionClass: "WRITE_LOW", paths: ["./workspace/output/**"] }
+].map(tool => ({ ...tool, deniedPaths: [], hosts: [], binaries: [] }));
+
+test("A4 shows only the current signed choices and the exact tools covered by approval", () => {
+  const tools = { id: "tools", required: false };
+  const ctx = { stage: "assemble", toolScope: { ready: true, tools: readTools }, questions: [tools] };
+  const saved = { questionId: "tools", value: ["fs.read"] };
+  const picker = choiceField(ctx, tools, saved, "Tools");
+  expect(picker).toContain('data-choice-group="tools"');
+  expect(picker).toContain("Read files");
+  expect(picker).toContain('value="fs.read"');
+  expect(picker).toContain('value="fs.write"');
+  expect(picker).not.toContain('value="bash"');
+  expect(picker).toContain("./workspace/notes/**");
+  expect(picker).toContain("WRITE_LOW");
+  expect(answerSummary(ctx, saved)).toBe("Read files (fs.read)");
+  const changed = choiceField(ctx, tools, { ...saved, value: ["glob"] }, "Tools");
+  expect(changed).toContain('value="fs.read"');
+  expect(changed).toContain("No longer available");
+  expect(changed).toContain("glob");
+  expect(missingToolMessage(["job_start"])).toContain("Run a command");
+  expect(missingToolMessage("acp_delegate_permission")).toContain("Ask another agent");
+  expect(missingToolMessage("acp_delegate_permission\nacp_delegate")).toBe("");
+  expect(missingToolMessage(["bash", "job_start"])).toBe("");
+  expect(choiceField({ ...ctx, toolScope: null }, tools, null, "Tools")).toContain("Give advice only");
+  expect(choiceField({ ...ctx, toolScope: { ready: false, tools: readTools } }, tools, null, "Tools")).not.toContain('value="fs.write"');
+});
+
+test("the approval card shows only pinned paths and tells me if access has changed", () => {
+  const session = { tools: "workspace", toolNames: ["fs.read"], toolsDigest: "c".repeat(64) };
+  const scope = { ready: true, digest: session.toolsDigest, tools: readTools };
+  const permitted = buildAccess(session, scope);
+  expect(permitted).toContain("Read files (fs.read)");
+  expect(permitted).toContain("./workspace/notes/**");
+  expect(permitted).not.toMatch(/fs\.write|workspace\/output/);
+  const changed = buildAccess(session, { ...scope, digest: "d".repeat(64) });
+  expect(changed).toContain("Check access again");
+  expect(changed).not.toContain("./workspace/");
+  expect(buildAccess({ tools: "none" }, scope)).toContain("Advice only");
+  expect(buildAccess({ tools: "workspace" }, scope)).toContain("entire signed tool list");
+});
+
+test("a selected read-only task shows no other grants or paths after reopening", () => {
+  const task = { ...base, tools: "workspace", toolNames: ["fs.read"], toolsDigest: "a".repeat(64) };
+  const config = { scope: { digest: task.toolsDigest, tools: readTools, message: "Signed policy available" } };
+  const html = renderTaskScope(config, "workspace", task);
+  expect(renderTaskIdentity(task)).toContain("fs.read");
+  expect(html).toContain("fs.read");
+  expect(html).toContain("./workspace/notes/**");
+  expect(html).not.toMatch(/fs\.write|workspace\/output/);
+  expect(renderTaskScope(config, "workspace")).toContain("fs.write");
+  const drift = renderTaskScope({ scope: { ...config.scope, digest: "b".repeat(64) } }, "workspace", task);
+  expect(drift).toContain("differs");
+  expect(drift).not.toContain("workspace/notes");
+});
 
 describe("submitButtonLabel", () => {
   test("says Awaiting admission only until Studio acknowledges the submission, then that status is loading", () => {
@@ -37,6 +97,34 @@ describe("taskRouteSteps", () => {
     expect(states({ ...base, state: "cancel-requested" })).toEqual(["done", "stop", "todo", "todo"]);
     expect(states({ ...base, turnEndReason: "error" })).toEqual(["done", "done", "stop", "todo"]);
     expect(taskRouteSteps({ ...base, state: "closed", verification: "failed" })[3]).toEqual({ label: "Check failed", state: "stop" });
+  });
+
+  test("a check that failed only for a missing monitor pin waits with the pin step; every other failed check stops", () => {
+    const result = nativeEvidenceVerdict({ ok: false, prefixVerified: false, integrityOk: true, scope: "complete-ledger", unfinalizedSessions: [],
+      trustRoot: { anchored: false, monitorFingerprint: "f".repeat(64), expectedFingerprint: null, monitorAdmission: { status: "not-pinned" } } });
+    const pinStep = result.error as string;
+    expect(result).toMatchObject({ verificationReason: "MONITOR_PIN_REQUIRED" });
+    expect(pinStep).toMatch(/^NOT PINNED: /);
+    expect(taskRouteSteps({ ...base, state: "closed", verification: "failed", verificationReason: "MONITOR_PIN_REQUIRED", error: pinStep })[3])
+      .toEqual({ label: "Recorded, not yet verified", state: "wait", hint: pinStep });
+    expect(taskRouteSteps({ ...base, state: "closed", verification: "failed", error: pinStep })[3]?.state).toBe("stop");
+    expect(taskRouteSteps({ ...base, state: "closed", verification: "failed", verificationReason: "MONITOR_PIN_REQUIRED",
+      error: "Use your saved key to check this recording." })[3]?.state).toBe("wait");
+    for (const error of ["UNTRUSTED: the trust list does not admit the key.", "Cold native verification refused this evidence.", "NOT EVALUATED: 1 payload(s).", null, "not pinned: lower case is not the server's prefix"]) {
+      expect(taskRouteSteps({ ...base, state: "closed", verification: "failed", error })[3], String(error)).toEqual({ label: "Check failed", state: "stop" });
+    }
+    // Text appended to the verdict (a lease that could not be revoked) is another failure: it stops, in the failure style.
+    const withLease = `${pinStep} The runtime's lease could not be revoked (store locked). It lapses within an hour of the runtime's start; fix that, then archive the task to revoke it.`;
+    expect(taskRouteSteps({ ...base, state: "closed", verification: "failed", error: withLease })[3]).toEqual({ label: "Check failed", state: "stop" });
+    expect(renderTaskVerification({ ...base, agentId: "a", verification: "failed", error: withLease })).toContain("status-bad");
+    // The verification panel still shows that error, pin step included, under the failed label.
+    expect(renderTaskVerification({ ...base, agentId: "a", verification: "failed", error: withLease })).toContain(`<p>${withLease.replaceAll("'", "&#39;")}</p>`);
+    expect(renderTaskIdentity({ ...base, state: "closed", agentId: "a", taskId: "t", verification: "failed", error: withLease })).toContain("status-bad");
+    // Once the key is pinned and the check passes, the panel is gone: it is derived from the server's verdict only.
+    expect(taskRouteSteps({ ...base, state: "closed", verification: "externally-anchored", error: null })[3]).toMatchObject({ label: "Checked", state: "done" });
+    // Task details show the step without the failure style; a real failure keeps it.
+    expect(renderTaskIdentity({ ...base, state: "closed", agentId: "a", taskId: "t", verification: "failed", verificationReason: "MONITOR_PIN_REQUIRED", error: pinStep })).not.toContain("status-bad");
+    expect(renderTaskIdentity({ ...base, state: "closed", agentId: "a", taskId: "t", verification: "failed", error: "Cold native verification refused this evidence." })).toContain("status-bad");
   });
 
   test("Checked is done only for a full verification verdict", () => {
@@ -85,6 +173,7 @@ describe("result chips and the page", () => {
     const stub = renderOutcomeChips({ provider: "stub" });
     expect(stub).toContain(STAND_IN_NOTICE.replaceAll("'", "&#39;"));
     expect(stub).toContain(CORRECTNESS_NOTICE);
+    expect(stub).toContain("Check the answer");
     expect(renderOutcomeChips({ provider: "openai" })).not.toContain("Stand-in model");
     expect(stub).not.toMatch(/certif|compliant|guarantee|verified/i);
   });

@@ -1,5 +1,12 @@
+import { caseInputError, binderRefusal } from "./binderRefusal.js";
+import { AuditSelectionError } from "../audit/auditSelection.js";
+import { BenchSourceKeyError } from "../bench/benchRegistryClient.js";
+import { AgentNotNamedError } from "../fleet/chosenAgent.js";
 import { UnverifiedRecordError } from "../utils/unverifiedRecordError.js";
 import { RunReportReadError } from "../diagnostic/runReportReadError.js";
+import { AdminTokenApprovalRefusedError } from "../approvals/adminTokenApproval.js";
+import { refusedNameWords } from "../utils/pathSafety.js";
+import { AGENT_MODE_ANSWER, isAgentModeRefusal } from "../mode/mode.js";
 
 /**
  * C-08: refusals about what the caller sent that some routes throw as plain Errors deep inside (an advisory, plugin,
@@ -8,13 +15,30 @@ import { RunReportReadError } from "../diagnostic/runReportReadError.js";
  */
 const NOT_FOUND = /^(?:advisory not found|plugin is not installed|registry not configured in workspace)\b/i;
 const BAD_INPUT = /^(?:Unknown org role\(s\))/i;
+/** A plan starts from a run. Until there is one, the message names the command that makes it. */
+const RUN_FIRST = /^No (?:verified )?diagnostic run (?:found )?for agent '/;
 const SAID_PLAINLY = /^Username must be /;
+const RUN_REPORT = /^\/runs\/[^/]+\/report$/;
 
-export function studioInputError(pathname: string, error: unknown): { status: 400 | 404 | 409; body: { error: string; code?: string } } | null {
+export function studioInputError(pathname: string, error: unknown): { status: 400 | 403 | 404 | 409; body: { error: string; code?: string } } | null {
+  const problem = caseInputError(error);
+  if (problem) return problem;
+  const refusal = binderRefusal(error);
+  if (refusal) return {status:409,body:refusal};
+  if (error instanceof AuditSelectionError) return { status: error.status, body: { error: error.message, code: "AUDIT_SELECTION" } };
   if (error instanceof RunReportReadError) return { status: error.statusCode, body: { error: error.message } };
+  if (error instanceof AgentNotNamedError) return { status: error.statusCode, body: { error: error.message, code: error.code } };
+  if (error instanceof AdminTokenApprovalRefusedError) return { status: 403, body: { error: error.message, code: error.code } };
+  if (error instanceof BenchSourceKeyError) return { status: 409, body: { error: error.message, code: error.code } };
   const message = error instanceof Error ? error.message : String(error);
+  if (isAgentModeRefusal(error)) { const { status, ...body } = AGENT_MODE_ANSWER; return { status, body }; }
+  if (RUN_FIRST.test(message)) return { status: 409, body: { error: message, code: "RUN_FIRST" } };
   if (NOT_FOUND.test(message)) return { status: 404, body: { error: message, code: "NOT_FOUND" } };
   if (SAID_PLAINLY.test(message)) return { status: 400, body: { error: message, code: "BAD_INPUT" } };
+  // The run report has its own words for an id it cannot use, also when the address check stops the request first.
+  if (message === "path escapes the request folder" && RUN_REPORT.test(pathname)) return { status: 400, body: { error: "invalid run id" } };
+  const refused = refusedNameWords(error);
+  if (refused !== null) return { status: 400, body: { error: refused, code: "BAD_INPUT" } };
   if (BAD_INPUT.test(message)) return { status: 400, body: { error: `${message}. Pick roles from the list.`, code: "BAD_INPUT" } };
   // A file the caller named that is not there: say so without the server's full path.
   if (pathname === "/bench/publish" && (error as NodeJS.ErrnoException | null)?.code === "ENOENT") {

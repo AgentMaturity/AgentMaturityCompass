@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
+import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -12,6 +13,7 @@ import { captureOrgPairs, assertOrgPairsCurrent, OrgPairsPublicationError, prepa
 import { DELEGATION_SCOPE_TOKENS } from "../agent/delegationScope.js";
 import { compactionPolicySchema } from "../agent/compaction/promptPressure.js";
 import { parseSubagentStopConditions } from "../agent/subagentStopConditions.js";
+import { EFFORT_LEVELS } from "../llm/reasoningParams.js";
 
 /**
  * Agent presets (plan P6.3): a named composition an operator can invoke.
@@ -70,6 +72,9 @@ const fallbackSchema = z
   })
   .strict();
 
+/** The ways of asking that a preset can name: the usual one, and the two that are stricter. */
+export const SETUP_ASKING = ["default", "untrusted", "plan"] as const;
+
 const presetSchema = z
   .object({
     id: z.string().min(1),
@@ -82,11 +87,18 @@ const presetSchema = z
     compaction: compactionPolicySchema.optional(),
     /** Which tool seam the run composes. Closed on purpose. */
     tools: z.enum(["workspace", "echo", "none"]).optional(),
+    /** A4 pins both the signed policy and the names selected from it. Omitted on legacy presets. */
+    toolNames: toolNamesSchema.optional(),
+    toolsDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
     /** How a tool call is dispatched. */
     toolMode: z.enum(["native", "code"]).optional(),
     persona: z.string().min(1).optional(),
     /** Gate tool calls of this action class on human approval. */
     approveTools: z.enum(DELEGATION_SCOPE_TOKENS as unknown as [string, ...string[]]).optional(),
+    /** When a person is asked (src/approvals/approvalModes.ts). It takes the place of approveTools. No default, so an older preset keeps its digest. */
+    approvalMode: z.enum(SETUP_ASKING).optional(),
+    /** How hard the AI thinks, on the scale of --effort. No default either. */
+    effort: z.enum(EFFORT_LEVELS).optional(),
     delegate: delegateSchema.optional(),
     /** HP-09: routes the run moves to, in order, only when the route in use did not take a request. No default, so a preset without it keeps its digest. */
     fallbacks: z.array(fallbackSchema).min(1).max(4).optional()
@@ -94,11 +106,25 @@ const presetSchema = z
   // `.strict()` is the load-bearing call in this file. See the module note.
   .strict()
   .superRefine((preset, context) => {
+    if ((preset.toolNames !== undefined) !== (preset.toolsDigest !== undefined) ||
+        (preset.toolNames && (preset.tools !== "workspace" || preset.approveTools !== "WRITE_HIGH" || preset.delegate?.enabled || preset.toolMode === "code")))
+      context.addIssue({ code: "custom", path: ["toolNames"], message: "A tool selection needs a pinned native workspace, WRITE_HIGH approval and no delegation." });
+    if (preset.approvalMode !== undefined && preset.tools !== "workspace")
+      context.addIssue({ code: "custom", path: ["approvalMode"], message: "A way of asking needs the tools of the workspace." });
     const ids = [preset.providerId, ...(preset.fallbacks ?? []).map(route => route.providerId)];
     if (new Set(ids).size !== ids.length) context.addIssue({ code: "custom", path: ["fallbacks"], message: "each fallback must use a provider the preset does not already name" });
   });
 
 export type AgentPreset = z.infer<typeof presetSchema>;
+
+interface TypedChoices { readonly approvalMode?: string; readonly approveTools?: string; readonly effort?: string; readonly thinking?: string; readonly reasoningEffort?: string; readonly thinkingBudget?: string }
+
+/** What a preset says in the terminal about asking and thinking, where the person typed nothing about it. */
+export function presetChoices(typed: TypedChoices, preset: AgentPreset | null): Pick<TypedChoices, "approvalMode" | "approveTools" | "effort"> {
+  const asks = preset?.approvalMode !== undefined && (typed.approvalMode ?? preset.approvalMode) === preset.approvalMode && typed.approveTools === undefined;
+  const thinks = preset?.effort !== undefined && [typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].every(given => given === undefined);
+  return { ...(asks ? { approvalMode: preset.approvalMode, approveTools: undefined } : {}), ...(thinks ? { effort: preset.effort } : {}) };
+}
 
 /** The selected composition's identity across the chat and its separate run process. */
 export function presetCompositionDigest(preset: AgentPreset): string {

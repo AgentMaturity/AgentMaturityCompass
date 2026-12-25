@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { checkpointRootInWorkspace, ControlCheckpointRootInWorkspaceError, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { ensureSigningKeys, getPublicKeyHistory, verifyHexDigestAny } from "../crypto/keys.js";
@@ -37,6 +37,8 @@ const legacyReleaseSchema = z.strictObject({ schemaVersion: z.literal("amc.legac
   active: z.literal(false), legacyRecordSha256: digest, releasedTs: timestamp, acceptedBy: z.literal("owner") });
 type LegacyRelease = z.infer<typeof legacyReleaseSchema>;
 const modernSchema = z.union([legalHoldSchema, legacyReleaseSchema]);
+/** The tenant of a hold in a folder that belongs to no tenant. Once the folder gets one, such a hold blocks every deletion, as any foreign hold does. */
+export const LOCAL_TENANT = "this-workspace";
 const identitySchema = z.strictObject({ tenantId: term, workspaceId: term });
 type Identity = z.infer<typeof identitySchema>;
 // Read the original signed format, but never let profile or tenant-record revisions change the identity pair.
@@ -289,10 +291,10 @@ export function holdVerdict(input: { workspace: string; target?: DeletionRequest
     const snapshot = readLegalHoldRegistry(input.workspace), now = Date.now();
     if (snapshot.unverifiedLegacy.length) return freeze({ verdict: "unknown", reason: "signature_invalid" });
     const active = snapshot.holds.filter(hold => hold.active && (hold.expiresTs === null || hold.expiresTs > now));
-    if (active.some(hold => !snapshot.identity || hold.scope.tenantId !== snapshot.identity.tenantId)) return freeze({ verdict: "unknown", reason: "tenant_unmapped" });
-    const identity = snapshot.identity;
-    const held = active.filter(hold => identity && hold.scope.tenantId === identity.tenantId
-      && (!hold.scope.workspaceIds.length || hold.scope.workspaceIds.includes(identity.workspaceId))
+    const identity = snapshot.identity, tenantId = identity?.tenantId ?? LOCAL_TENANT;
+    // Without an identity nobody can tell which folder a list of workspaces means.
+    if (active.some(hold => hold.scope.tenantId !== tenantId || (!identity && hold.scope.workspaceIds.length))) return freeze({ verdict: "unknown", reason: "tenant_unmapped" });
+    const held = active.filter(hold => (!identity || !hold.scope.workspaceIds.length || hold.scope.workspaceIds.includes(identity.workspaceId))
       && (!input.target || !hold.scope.dataKinds.length || hold.scope.dataKinds.includes(input.target.kind))
       && ((!input.target?.sessionIds?.length && !input.target?.sessionHashes?.length) || !hold.scope.sessionIds.length
         || hold.scope.sessionIds.some(id => input.target?.sessionIds?.includes(id) || input.target?.sessionHashes?.includes(sha256Hex(Buffer.from(id, "utf8"))))));
@@ -301,19 +303,37 @@ export function holdVerdict(input: { workspace: string; target?: DeletionRequest
       ...(snapshot.headMissing ? { warning: "head_missing_unregulated" as const } : {}) });
   } catch (error) { return error instanceof LegalHoldRegistryError ? error.verdict : freeze({ verdict: "unknown", reason: "registry_unreadable" }); }
 }
+/** An outer lock for hosted workspaces. It stays put when the inner register and
+ * its locks move. A waiting writer must resolve the workspace again after entry. */
+export function withHostedHoldTransition<T>(workspace: string, operation: () => T, timeoutMs?: number): T {
+  const parent = dirname(workspace);
+  if (basename(parent) !== "workspaces") return operation();
+  const host = dirname(parent);
+  const retained = basename(dirname(host)) === "_deleted";
+  const owningHost = retained ? dirname(dirname(dirname(host))) : host;
+  if (!present(join(owningHost, "host.db"))) return operation();
+  if (realpathSync(parent) !== parent) fail("registry_unreadable");
+  return withControlFileLock({
+    root: parent, name: "archive-" + sha256Hex(basename(workspace)), operation, timeoutMs
+  });
+}
+
 const locked = new Set<string>();
 /** Synchronous only. Nested gates recheck their own scope while the same writer lock remains held. */
 export function withLegalHoldLock<T>(workspace: string, operation: () => T): T {
   const root = workspacePath(workspace); if (locked.has(root)) return operation();
-  const path = legalHoldRegistryRoot(root); safeDirectory(root, path);
-  return withControlFileLock({ root: path, name: "holds", operation: () => {
-    locked.add(root); try { return operation(); } finally { locked.delete(root); }
-  } });
+  return withHostedHoldTransition(root, () => {
+    const path = legalHoldRegistryRoot(root); safeDirectory(root, path);
+    return withControlFileLock({ root: path, name: "holds", operation: () => {
+      locked.add(root); try { return operation(); } finally { locked.delete(root); }
+    } });
+  });
 }
-function assertWriter(workspace: string): void {
+function assertWriter(workspace: string, prepare = true): void {
   if (process.env.AMC_NO_SIGN === "1" || getMode(workspace) !== "owner" || typeof process.getuid !== "function") fail("registry_unreadable");
   const mode = join(workspacePath(workspace), ".amc", "mode.json");
   if (present(mode) && !z.strictObject({ mode: z.literal("owner"), updatedTs: timestamp }).safeParse(json(bounded(mode))).success) fail("registry_unreadable");
+  if (!prepare) return;
   const root = legalHoldRegistryRoot(workspace); safeDirectory(workspace, root); mkdirSync(root, { recursive: true, mode: 0o700 });
   if (lstatSync(root).uid !== process.getuid()) fail("registry_unreadable"); chmodSync(root, 0o700);
 }
@@ -357,7 +377,7 @@ function publishHead(workspace: string, previous: State, rows: readonly Entry[],
 }
 /** Owner initialization can repair only HEAD from a trusted journal that exactly matches the verified row snapshot. */
 export function initLegalHoldRegistry(workspace: string, options: { rebind?: boolean } = {}): LegalHoldRegistrySnapshot {
-  const root = workspacePath(workspace); assertWriter(root);
+  const root = workspacePath(workspace); assertWriter(root, false);
   return withLegalHoldLock(root, () => {
     assertWriter(root);
     let snapshot = readUnlocked(root, { initialize: true, rebind: options.rebind === true });
@@ -389,7 +409,7 @@ function publish(workspace: string, previous: State, record: LegalHoldV1 | Legac
   publishHead(workspace, previous, rows, previous.identity, { path, artifact }); readLegalHoldRegistry(workspace);
 }
 export function issueScopedLegalHold(input: { workspace: string; scope: LegalHoldScopeV1; reason: string; issuedBy: string; expiresTs?: number | null }): LegalHoldV1 {
-  const workspace = workspacePath(input.workspace); assertWriter(workspace);
+  const workspace = workspacePath(input.workspace); assertWriter(workspace, false);
   return withLegalHoldLock(workspace, () => {
     assertWriter(workspace);
     const snapshot = readUnlocked(workspace), scope = legalHoldScopeSchema.parse(input.scope);
@@ -403,7 +423,7 @@ export function issueScopedLegalHold(input: { workspace: string; scope: LegalHol
   });
 }
 export function releaseScopedLegalHold(workspace: string, holdId: string, options: { acceptUnverifiedLegacy?: boolean } = {}): boolean {
-  const root = workspacePath(workspace); assertWriter(root); term.parse(holdId);
+  const root = workspacePath(workspace); assertWriter(root, false); term.parse(holdId);
   return withLegalHoldLock(root, () => {
     assertWriter(root);
     const snapshot = readUnlocked(root), unknown = snapshot.unverifiedLegacy.find(row => row.holdId === holdId);

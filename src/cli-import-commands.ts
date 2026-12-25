@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { Command } from "commander";
 import chalk from "chalk";
+import { chosenAgentId } from "./fleet/chosenAgent.js";
 import { emitClaimResult, unverifiedClaim } from "./cli/claimOutput.js";
 import { finishVerify, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
 import { admitKey, buildVerifierReport, ed25519KeyId, withPins } from "./trust/index.js";
@@ -71,6 +72,8 @@ export function registerNeutralImportCommands(program: Command, activeAgent: (p:
     .description("Import neutral traces, runs, workflow graphs, configs, memory, evals, benchmarks, and agent sessions: Claude Code transcripts "
       + "(experimental: the format is not published, AMC infers its fields), codex exec --json output, and ATIF v1 trajectories")
     .option("--agent <agentId>", "agent ID")
+    .option("--livekit", "record a LiveKit Agents 1.x session report as hash-only voice evidence")
+    .option("--hash-only", "keep only hashes and turn origins for --livekit (the default for voice)")
     .option("--dry-run", "detect and summarize without writing artifacts", false)
     .option("--validate", "validate support without writing artifacts", false)
     .option("--json", "JSON output")
@@ -79,11 +82,29 @@ export function registerNeutralImportCommands(program: Command, activeAgent: (p:
     .option("--keep-text", "for agent sessions: keep prompt, reply and tool text (cut at 4,000 characters) and the original file; by default only SHA-256 digests are kept", false)
     .option("--skills-and-settings", "read a Claude Code or Codex folder (~/.claude, .claude, ~/.codex) for skills and settings; reports only unless --write")
     .option("--write", "with --skills-and-settings: copy the skills into AMC's home as unreviewed (settings are never applied)", false)
-    .action(async (path: string, opts: { agent?: string; dryRun?: boolean; validate?: boolean; json?: boolean; expectedDigest?: string; retainOriginal?: boolean; keepText?: boolean; skillsAndSettings?: boolean; write?: boolean }) => {
+    .action(async (path: string, opts: { agent?: string; livekit?: boolean; hashOnly?: boolean; dryRun?: boolean; validate?: boolean; json?: boolean; expectedDigest?: string; retainOriginal?: boolean; keepText?: boolean; skillsAndSettings?: boolean; write?: boolean }) => {
       try {
+        if (opts.hashOnly && !opts.livekit) throw new Error("--hash-only applies to --livekit. Use --no-retain-original for ordinary imports.");
+        if (opts.livekit) {
+          if (opts.keepText || opts.skillsAndSettings || opts.write)
+            throw new Error("LiveKit imports are hash-only. Remove --keep-text, --skills-and-settings and --write.");
+          const { loadTrustContext } = await import("./trust/trustContext.js");
+          const { importLiveKit } = await import("./importers/livekitImport.js");
+          const data = importLiveKit(process.cwd(), loadTrustContext(), path, { agentId: chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program)),
+            preview: !!(opts.dryRun || opts.validate), expectedDigest: opts.expectedDigest });
+          const label = unverifiedClaim("import:livekit", data.turns);
+          if (emitClaimResult("LiveKit voice report", data, label, opts)) return;
+          console.log(`${data.turns} text turns. AMC retains hashes and message origins. No transcript or audio is saved.`);
+          console.log("Delivery signature unverified. Voice quality unscored.");
+          if ("runId" in data) {
+            console.log(data.applied ? "Recorded in the signed workspace." : "Already recorded for this agent.");
+            console.log(`Review with amc eval channel ${data.runId} --channel voice`);
+          } else console.log(`Preview only. To record this file, replace the preview flag with --expected-digest ${data.reviewDigest}`);
+          return;
+        }
         if (opts.skillsAndSettings === true) { await importConfig(path, opts, person); return; }
         if (opts.write === true) throw new Error("--write goes with --skills-and-settings.");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const mode = opts.validate ? "validate" : opts.dryRun ? "dry-run" : "import";
         const { runNeutralImport } = await import("./importers/neutralImporter.js");
         const result = runNeutralImport({

@@ -1,3 +1,4 @@
+import { success } from "../cliFormat.js";
 import type { Command } from "commander";
 import chalk from "chalk";
 import { API_ROUTE_REGISTRY } from "./index.js";
@@ -5,6 +6,10 @@ import { API_ROUTE_REGISTRY } from "./index.js";
 function routePath(prefix: string): string {
   return prefix === "/api/v1/health" ? prefix : `${prefix}/*`;
 }
+
+/** Said before a key is shown, because no Studio HTTP route checks these keys. */
+const KEYS_NOT_ACCEPTED =
+  "Studio does not accept API keys: no HTTP route checks them. Use a console session or the admin token header (see docs/API_SURFACES.md).";
 
 function formatTimestamp(ts: number | null): string {
   return ts === null ? "never" : new Date(ts).toISOString();
@@ -56,13 +61,16 @@ export function registerApiCommands(program: Command): void {
           const pathText = routePath(prefix).padEnd(34);
           const authText = route.auth.padEnd(9);
           console.log(
-            `  ${chalk.bold.cyan(methodText)} ${chalk.white(pathText)} ${chalk.gray(authText)} ${chalk.gray(route.validationPolicy)} ${route.description}`
+            `  ${chalk.bold.cyan(methodText)} ${chalk.reset(pathText)} ${chalk.gray(authText)} ${chalk.gray(route.validationPolicy)} ${route.description}`
           );
         }
       }
       console.log("");
       console.log(chalk.gray("  Base URL: http://localhost:3212"));
-      console.log(chalk.gray("  Auth:     Bearer token (see: amc user token)"));
+      console.log(chalk.gray("  Auth:     a protected route accepts only a console session (the cookie of the sign-in) or the"));
+      console.log(chalk.gray("            x-amc-admin-token header, whose value is in .amc/studio/admin.token;"));
+      console.log(chalk.gray("            some routes accept only a console session. Agent and lease credentials cannot call /api/v1,"));
+      console.log(chalk.gray("            and there is no scoped service credential."));
       console.log(chalk.gray("  Docs:     amc api docs | docs/API_REFERENCE.md"));
       console.log("");
     });
@@ -87,13 +95,18 @@ export function registerApiCommands(program: Command): void {
       console.log("  Online:    https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/API_REFERENCE.md");
       console.log("");
       console.log(chalk.bold("  Quick start:"));
-      console.log(`  1. Start Studio:      ${chalk.hex("#4AEF79")("amc up")}`);
-      console.log(`  2. Get a token:       ${chalk.hex("#4AEF79")("amc user token")}`);
-      console.log(`  3. List agents:       ${chalk.hex("#4AEF79")("curl -H 'Authorization: Bearer <token>' http://localhost:3212/api/v1/agents")}`);
-      console.log(`  4. List all routes:   ${chalk.hex("#4AEF79")("amc api routes")}`);
+      console.log(`  1. Start Studio:      ${success("amc up")}`);
+      console.log(`  2. Workspace status:  ${success("printf 'x-amc-admin-token: %s\\n' \"$(cat .amc/studio/admin.token)\" | curl -H @- http://localhost:3212/api/v1/config/status")}`);
+      console.log(`  3. List all routes:   ${success("amc api routes")}`);
       console.log("");
       console.log(chalk.bold("  Authentication:"));
-      console.log("  Protected endpoints require a Bearer token or admin token header.");
+      console.log("  A protected /api/v1 route accepts only a console session (sign in to the console; the session is");
+      console.log("  the cookie of the sign-in) or the x-amc-admin-token header, whose value is in .amc/studio/admin.token;");
+      console.log("  some routes accept only a console session. The example reads the header from standard input so");
+      console.log("  the token does not appear in curl's argument list.");
+      console.log("  The admin token is the workspace's administrative credential. Keep its file private to the account");
+      console.log("  that runs Studio (Studio creates it with mode 600), and keep it on that machine.");
+      console.log("  Agent and lease credentials cannot call /api/v1, and there is no scoped service credential.");
       console.log("  Public legacy bridge endpoints redirect to /bridge/openai/v1/*.");
       console.log("");
       console.log(chalk.bold("  Response format:"));
@@ -101,11 +114,12 @@ export function registerApiCommands(program: Command): void {
       console.log("");
     });
 
-  const keyCmd = apiCmd.command("key").description("Manage programmatic API keys");
+  // Keep explicit local store commands available to existing scripts. No HTTP route accepts these keys.
+  const keyCmd = apiCmd.command("key", { hidden: true }).description("Manage a local API key store. Studio does not accept these keys.");
 
   keyCmd
     .command("create")
-    .description("Create a programmatic API key and show the secret once")
+    .description("Create an API key and show the secret once. Studio does not accept API keys.")
     .option("--scope <scope>", "read-only|write|admin", "read-only")
     .option("--label <label>", "human-readable label")
     .option("--expires-in <duration>", "30m, 12h, 90d, 4w, or never", "never")
@@ -129,6 +143,8 @@ export function registerApiCommands(program: Command): void {
       console.log(`  Expires:    ${formatTimestamp(result.record.expiresTs)}`);
       console.log(`  Store:      ${result.storePath}`);
       console.log("");
+      console.log(`  ${KEYS_NOT_ACCEPTED}`);
+      console.log("");
       console.log(chalk.yellow("  API key (shown once):"));
       console.log(`  ${result.apiKey}`);
       console.log("");
@@ -147,6 +163,8 @@ export function registerApiCommands(program: Command): void {
         return;
       }
       console.log(chalk.bold("\nAMC API keys\n"));
+      console.log(`  ${KEYS_NOT_ACCEPTED}`);
+      console.log("");
       if (result.keys.length === 0) {
         console.log(chalk.gray("  No API keys found."));
         console.log(chalk.gray(`  Store: ${result.storePath}`));

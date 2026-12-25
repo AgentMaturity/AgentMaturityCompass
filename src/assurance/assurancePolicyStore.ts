@@ -5,6 +5,8 @@ import { dirname, join } from "node:path";
 import YAML from "yaml";
 import { signFileWithAuditor, verifySignedFileWithAuditor } from "../org/orgSigner.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { childPath } from "../utils/pathSafety.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { defaultAssurancePolicy, assurancePolicySchema, type AssurancePolicy } from "./assurancePolicySchema.js";
 import {
   assuranceFindingsDocSchema,
@@ -36,7 +38,7 @@ function assuranceRunsRoot(workspace: string): string {
 }
 
 function assuranceRunDir(workspace: string, runId: string): string {
-  return join(assuranceRunsRoot(workspace), runId);
+  return childPath(assuranceRunsRoot(workspace), "the assurance runs folder", runId);
 }
 
 export function assuranceRunJsonPath(workspace: string, runId: string): string {
@@ -106,8 +108,12 @@ export function saveAssurancePolicy(workspace: string, policy: AssurancePolicy):
   return saved!;
 }
 
+const assertAssurancePolicyStart = (workspace: string, policy: AssurancePolicy): void =>
+  assertStartingFile(workspace, assurancePolicyPath(workspace), YAML.stringify(policy), "amc assurance policy-apply --file .amc/assurance/policy.yaml");
+
 export function initAssurancePolicy(workspace: string): { path: string; sigPath: string; policy: AssurancePolicy } {
   const policy = defaultAssurancePolicy();
+  assertAssurancePolicyStart(workspace, policy);
   const saved = saveAssurancePolicy(workspace, policy);
   return { ...saved, policy };
 }
@@ -336,7 +342,8 @@ async function saveAssurancePolicyAsync(workspace: string, policy: AssurancePoli
   return { ...saved!, assertCurrent: prepared.assertCurrent };
 }
 export async function initAssurancePolicyAsync(workspace: string, options: OrgPairsOptions = {}) {
-  const policy = defaultAssurancePolicy(), saved = await saveAssurancePolicyAsync(workspace, policy, options); saved.assertCurrent(); return { ...saved, policy };
+  const policy = defaultAssurancePolicy(); assertAssurancePolicyStart(workspace, policy);
+  const saved = await saveAssurancePolicyAsync(workspace, policy, options); saved.assertCurrent(); return { ...saved, policy };
 }
 class AssurancePolicyInitializationError extends Error {
   readonly code = "ASSURANCE_POLICY_INITIALIZATION_INCOMPLETE";

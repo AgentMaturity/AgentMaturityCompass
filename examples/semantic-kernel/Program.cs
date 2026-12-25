@@ -1,10 +1,5 @@
-// Semantic Kernel Agent with AMC Integration
-//
-// Demonstrates a .NET Semantic Kernel agent that routes LLM calls through
-// the AMC Gateway for evidence collection and maturity scoring.
-//
-// Semantic Kernel reads OPENAI_BASE_URL from the environment when configured
-// with a custom endpoint — AMC integration is straightforward.
+// Historical C# illustration. The current adapter check uses a Node stand-in.
+// See README.md before using this file.
 
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;

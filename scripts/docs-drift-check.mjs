@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isEntrypoint } from "./lib/entrypoint.mjs";
+import { repositoryDocFiles } from "./lib/repository-doc-files.mjs";
 
 const root = process.cwd();
 
@@ -13,12 +14,10 @@ const checkedRoots = [
   "docs/START_HERE.md",
   "docs/INSTALL_PACKAGES.md",
   "docs/RECIPES.md",
-  "docs/USE_CASES.md",
   "docs/SOLO_DEV_QUICKSTART.md",
   "docs/TROUBLESHOOTING.md",
   "website",
-  "src/console",
-  "AMC_OS"
+  "src/console"
 ];
 
 export const forbiddenSourceNames = [
@@ -57,7 +56,8 @@ const prohibitedPublicCapabilityClaims = [
 ];
 
 const allowedQuickscoreOptional = new Set([
-  "README.md",
+  "src/console/assets/home/view.js", // Optional Pro example for POST /api/v1/score/quickscore.
+  "docs/COMMANDS_BY_JOB.md",
   "docs/GETTING_STARTED.md",
   "docs/QUICKSTART.md",
   "docs/CLI_COMMAND_INVENTORY.md",
@@ -66,9 +66,8 @@ const allowedQuickscoreOptional = new Set([
   "website/openapi.yaml"
 ]);
 
-const internalClaimScopes = [
-  "AMC_OS/"
-];
+const archiveRoot = "AMC_OS";
+const docExtension = /\.(md|html|js|yaml|yml|txt)$/;
 
 function filesUnder(entry) {
   const full = join(root, entry);
@@ -83,7 +82,7 @@ function filesUnder(entry) {
       const childStat = statSync(childFull);
       if (childStat.isDirectory()) {
         walk(childFull);
-      } else if (/\.(md|html|js|yaml|yml|txt)$/.test(child)) {
+      } else if (docExtension.test(child)) {
         out.push(relative(root, childFull).replaceAll("\\", "/"));
       }
     }
@@ -119,7 +118,8 @@ export const TRUTH_CLAIM_EXCEPTIONS = [
 ];
 
 /** Commands a promoted doc may name although the inventory lacks them, each with its reason. */
-export const COMMAND_EXCEPTIONS = [];
+export const COMMAND_EXCEPTIONS = ["amc resume", "amc exec", "amc config set"].map(command => ({ file: "docs/CHAT_WITH_AN_AI.md", command,
+  reason: "a word from another program, which src/cli/otherNames.ts turns into AMC's own command before the command line is read" }));
 
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
 const blank = (match) => match.replace(/[^\n]/g, " ");
@@ -146,23 +146,58 @@ function insideQuotes(line, column) {
   return straight || curly;
 }
 
-/** Banned claim words used as a status: not negated in their sentence, not quoted, not a logged exception. */
-export function findTruthClaims(file, body) {
+const SENTENCE_END = /[.!?:;](?=\s)|\n\s*\n|\|/;
+
+/**
+ * Pattern matches in prose that are not negated in their sentence, not quoted and not a logged exception. The
+ * negation is looked for before the match, and also after it when `negationAfter` is set. Quoted matches pass only
+ * when `quotesExempt` is set.
+ */
+function findProseMatches(file, body, { patterns, flags, exceptions, negationAfter = false, quotesExempt = true }) {
   const prose = proseOf(file, body);
   const found = [];
-  for (const pattern of prohibitedTruthClaims) {
-    for (const match of prose.matchAll(new RegExp(pattern.source, "gi"))) {
+  for (const pattern of patterns) {
+    for (const match of prose.matchAll(new RegExp(pattern.source, flags))) {
       const lineStart = prose.lastIndexOf("\n", match.index) + 1;
       const lineEnd = prose.indexOf("\n", match.index);
       const line = prose.slice(lineStart, lineEnd < 0 ? undefined : lineEnd);
-      const sentence = prose.slice(Math.max(0, match.index - 160), match.index).split(/[.!?:;](?=\s)|\n\s*\n|\|/).pop();
-      if (NEGATION.test(sentence) || insideQuotes(line, match.index - lineStart)) continue;
+      const sentence = prose.slice(Math.max(0, match.index - 160), match.index).split(SENTENCE_END).pop();
+      const rest = negationAfter ? prose.slice(match.index, match.index + 160).split(SENTENCE_END)[0] : "";
+      if (NEGATION.test(sentence) || NEGATION.test(rest) || (quotesExempt && insideQuotes(line, match.index - lineStart))) continue;
       const context = prose.slice(Math.max(0, match.index - 80), match.index + 80).replace(/\s+/g, " ");
-      if (TRUTH_CLAIM_EXCEPTIONS.some((e) => e.file === file && context.includes(e.phrase))) continue;
+      if (exceptions.some((e) => e.file === file && context.includes(e.phrase))) continue;
       found.push({ line: lineOf(prose, match.index), match: match[0], context: context.trim() });
     }
   }
   return found;
+}
+
+/** Banned claim words used as a status: not negated in their sentence, not quoted, not a logged exception. */
+export function findTruthClaims(file, body) {
+  return findProseMatches(file, body, { patterns: prohibitedTruthClaims, flags: "gi", exceptions: TRUTH_CLAIM_EXCEPTIONS });
+}
+
+// AMC's compact signed-JSON sign-in is not SAML 2.0: it verifies no XML signature. The bare upper-case word fails on
+// the public surfaces unless its sentence says what the feature is not. Lowercase identifiers (`add-saml`, `saml/`)
+// and longer names (`SSO_SAML`, `SAMLResponse`) do not match. Lift this rule when real SAML with verified XML
+// signatures lands. `SAML2` and `SAMLv2` count as the bare word. A negation anywhere in the sentence passes it, so a
+// sentence that names SAML beside an unrelated "no" or "non" also passes; that limit is accepted. The rule matches
+// `SAML` and `Saml` only; other casings such as lowercase `saml` pass, because that is how identifiers are spelled.
+// Double quotes exempt a use only in Markdown and HTML prose; in OpenAPI and script files a quoted value is the text.
+export const samlNamingPatterns = [/\b(?:SAML|Saml)(?:v?2)?\b/];
+
+/** Bare `SAML` uses that must stay, each with its reason. Matched against the use's surrounding text. */
+export const SAML_NAMING_EXCEPTIONS = [
+  { file: "website/docs/docs.js", phrase: "'SAML'",
+    reason: "the docs site's title fix-up that spells the SSO_SAML document id in capitals, not a claim about the feature" },
+  { file: "docs/SSO_SAML.md", phrase: "These names still say SAML so that existing configurations",
+    reason: "introduces the identifiers and HTTP error text kept unchanged for compatibility, and says in the same line that they name the compact sign-in, not SAML 2.0" }
+];
+
+/** The bare name SAML used for AMC's compact sign-in without saying it is not SAML 2.0. */
+export function findSamlNamingClaims(file, body) {
+  const quotesExempt = file.endsWith(".md") || file.endsWith(".html");
+  return findProseMatches(file, body, { patterns: samlNamingPatterns, flags: "g", exceptions: SAML_NAMING_EXCEPTIONS, negationAfter: true, quotesExempt });
 }
 
 /** Every command path and alias in docs/CLI_COMMAND_INVENTORY.md (generated by `amc commands --markdown`). */
@@ -234,7 +269,7 @@ async function truthSurfaces() {
   const manifest = globalThis.AMC_DOCS_BUILD_MANIFEST;
   delete globalThis.AMC_DOCS_BUILD_MANIFEST;
   if (!manifest || !Array.isArray(manifest.publicDocs)) throw new Error("website/docs/docs.js did not expose AMC_DOCS_BUILD_MANIFEST");
-  const surfaces = ["README.md", ...manifest.publicDocs.map((id) => `docs/${id}.md`), ...filesUnder("whitepaper"), ...filesUnder("website")];
+  const surfaces = ["README.md", ...manifest.publicDocs.map((id) => `docs/${id}.md`), "docs/SSO_SAML.md", ...filesUnder("whitepaper"), ...filesUnder("website")];
   return [...new Set(surfaces)].filter((file) => !file.startsWith("docs/archive/") && existsSync(join(root, file)));
 }
 
@@ -252,7 +287,7 @@ function legacyFailures(files) {
         failures.push(`${file}: stale primary command matched ${pattern}`);
       }
     }
-    if (!internalClaimScopes.some((prefix) => file.startsWith(prefix))) {
+    if (!file.startsWith(archiveRoot + "/")) {
       for (const pattern of prohibitedPublicCapabilityClaims) {
         if (pattern.test(body)) {
           failures.push(`${file}: prohibited public capability claim matched ${pattern}`);
@@ -267,7 +302,8 @@ function legacyFailures(files) {
 }
 
 async function main() {
-  const files = [...new Set(checkedRoots.flatMap(filesUnder))];
+  const records = repositoryDocFiles(root, archiveRoot, docExtension) ?? filesUnder(archiveRoot);
+  const files = [...new Set([...checkedRoots.flatMap(filesUnder), ...records])];
   const failures = legacyFailures(files);
   const known = loadKnownCommands(readFileSync(join(root, "docs/CLI_COMMAND_INVENTORY.md"), "utf8"));
   const surfaces = await truthSurfaces();
@@ -275,6 +311,9 @@ async function main() {
     const body = readFileSync(join(root, file), "utf8");
     for (const claim of findTruthClaims(file, body)) {
       failures.push(`${file}:${claim.line}: prohibited truth claim "${claim.match}" (D-03 vocabulary): ${claim.context}`);
+    }
+    for (const claim of findSamlNamingClaims(file, body)) {
+      failures.push(`${file}:${claim.line}: "SAML" names the compact signed-JSON sign-in without saying it is not SAML 2.0: ${claim.context}`);
     }
     if (!/\.(md|html)$/.test(file)) continue;
     for (const command of findUnknownCommands(file, body, known)) {
@@ -290,7 +329,7 @@ async function main() {
     process.exit(1);
   }
 
-  console.log(`Docs drift check passed (${files.length} files scanned; truth claims and commands checked in ${surfaces.length} public files; ${TRUTH_CLAIM_EXCEPTIONS.length + COMMAND_EXCEPTIONS.length} logged exceptions).`);
+  console.log(`Docs drift check passed (${files.length} files scanned; truth claims and commands checked in ${surfaces.length} public files; ${TRUTH_CLAIM_EXCEPTIONS.length + SAML_NAMING_EXCEPTIONS.length + COMMAND_EXCEPTIONS.length} logged exceptions).`);
 }
 
 if (isEntrypoint(import.meta.url)) {

@@ -20,6 +20,7 @@ export async function driftCheckForStudio(params: { workspace: string; agentId: 
       : before && !after ? recompute("FREEZE_LIFTED") : undefined;
     if (freezeWork !== undefined) await freezeWork;
     forecast(await refreshForecastForAuthority({ workspace, scope: "agent", targetId: agentId }, beforePublish));
-    return result;
+    beforePublish();
+    return { ...result, activeFreeze: activeFreezeStatus(workspace, agentId).active };
   } catch (error) { throw driftPostPublicationError(workspace, result, "studio-effects", error); }
 }

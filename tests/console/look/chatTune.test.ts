@@ -1,0 +1,557 @@
+import { readFileSync } from "node:fs";
+import type { Browser, Page } from "@playwright/test";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { CLAUDE, GPT, QWEN, SHORT, clinic, firstDay, withChat, type Chatting } from "./clinic.js";
+import { keyStore } from "./keyStandIn.js";
+import { cutOff, faint, outOfReach, tooSmall } from "./measure.js";
+import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
+
+const HAIKU = { provider: "anthropic", model: "claude-haiku-5-5", name: "Claude Haiku 5.5", leaves: null, pictures: true };
+const DEEPSEEK = { provider: "deepseek", model: "deepseek-v4", name: "DeepSeek V4", leaves: null, pictures: false };
+const EFFORT = "How hard the AI thinks";
+const HELPERS = "May use helpers";
+const FOLDER = { tools: "workspace", toolsDigest: "f".repeat(64) } as const;
+
+const button = (page: Page) => page.getByRole("button", { name: "How the AI works in this chat" });
+const box = (page: Page) => page.getByRole("dialog");
+const levels = (page: Page) => box(page).getByRole("combobox", { name: EFFORT });
+const pressed = (page: Page) => box(page).getByRole("group", { name: EFFORT }).locator("[aria-pressed=true]").innerText();
+const last = (page: Page) => page.locator(".c-turn.is-last");
+const marked = (page: Page) => page.locator("[data-act=tune].on").count();
+const openBox = async (page: Page) => { await button(page).click(); await box(page).getByRole("heading").first().waitFor(); };
+const shut = async (page: Page) => { await page.keyboard.press("Escape"); await box(page).waitFor({ state: "hidden" }); };
+const ask = async (page: Page, words: string) => { await page.locator("#c-in").fill(words); await page.locator("#c-in").press("Enter"); };
+const answered = (page: Page, words = SHORT) => expect.poll(() => last(page).locator(".c-text").innerText()).toBe(words);
+const pick = async (page: Page, menu: RegExp, line: RegExp) => { await page.getByRole("button", { name: menu }).click(); await box(page).getByRole("button", { name: line }).click(); };
+const took = (chats: Chatting["chats"]) => chats.sent.map(({ path, body }) => [path.split("/").at(-1)!.replace(/^[0-9a-f]{64}$/, "chat"), body.settings]);
+const newest = (chats: Chatting["chats"]) => [...chats.chats.values()].at(-1)!.view;
+
+pageIsThere("chat");
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one chat", { timeout: BUSY_MAC }, () => {
+  let browser: Browser;
+  beforeAll(async () => { browser = await startBrowser(); });
+  afterAll(() => browser.close());
+  const saying = () => clinic({ say: () => ({ text: SHORT }) });
+
+  /* ---- a new chat ---- */
+
+  test("the box shows what the chosen AI takes, and says why something is missing", () => withChat(browser, async ({ page, trouble }) => {
+    await openBox(page);
+    expect(await box(page).getByRole("heading").allInnerTexts()).toEqual(["How Claude works here", EFFORT, "Steps for one answer", HELPERS, "Tool programs"]);
+    expect(await box(page).getByRole("group", { name: EFFORT }).getByRole("button").allInnerTexts()).toEqual(["The AI decides", "No thinking"]);
+    expect([await pressed(page), await box(page).getByText("A change counts for this chat.").count()]).toEqual(["The AI decides", 1]);
+    expect(await box(page).getByRole("link", { name: "All settings" }).getAttribute("href")).toBe("./settings#chat");
+    expect(await box(page).getByRole("button", { name: "Use for all new chats" }).count()).toBe(0); // nothing is chosen yet
+    await shut(page);
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("How the AI works in this chat");
+
+    await pick(page, /^Which AI answers/, /^qwen3:4b/);
+    await openBox(page);
+    expect(await levels(page).locator("option").allInnerTexts()).toEqual(["The AI decides", "No thinking", "A little", "Medium", "Hard", "As hard as it can"]);
+    await box(page).getByText("AMC does not know which levels this model has. Choose one for this chat to try it.").waitFor();
+    await shut(page);
+
+    await pick(page, /^Which AI answers/, /^GPT-5.5/);
+    await openBox(page);
+    expect(await box(page).getByRole("group", { name: EFFORT }).getByRole("button").allInnerTexts()).toEqual(["The AI decides"]);
+    await box(page).getByText("AMC cannot set this for this AI yet. The AI decides by itself.").waitFor();
+    expect(trouble).toEqual([]);
+  }, { at: "?chat=new" }));
+
+  test("without an AI there is nothing to set yet", () => firstDay(browser, {}, async ({ page }) => {
+    await button(page).click();
+    await page.locator("#toast").getByText("Choose an AI first.").waitFor();
+    expect(await box(page).count()).toBe(0);
+  }));
+
+  test("the choice goes out with the first question, once, and the chat keeps it", () => {
+    const chats = saying();
+    return withChat(browser, async ({ page, trouble }) => {
+      await openBox(page);
+      expect(await marked(page)).toBe(0);
+      await levels(page).selectOption("Hard");
+      await expect.poll(() => page.locator("#live").textContent()).toBe(`${EFFORT}: Hard.`);
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe("set-chat-effort");
+      expect([await levels(page).inputValue(), await marked(page)]).toEqual(["high", 1]);
+      await picture(page, "tune-1440-dark");
+      await shut(page);
+      await ask(page, "How many boxes do we need?");
+      await answered(page);
+      expect(took(chats)).toEqual([["native-tasks", { "chat.effort": "high" }]]);
+      expect(await marked(page)).toBe(0); // the record of the chat holds it now
+      await openBox(page);
+      expect(await levels(page).inputValue()).toBe("high");
+      await shut(page);
+      await ask(page, "And next month?");
+      await expect.poll(() => took(chats).length).toBe(2);
+      expect(took(chats)[1]).toEqual(["turn", undefined]);
+      expect(trouble).toEqual([]);
+    }, { chats, knows: [QWEN, GPT], at: "?chat=new" });
+  });
+
+  test("the box holds the steps for one answer, also those of a chat that began with fewer", () => {
+    const chats = saying(), steps = (page: Page) => box(page).getByRole("spinbutton", { name: "Steps for one answer" });
+    return withChat(browser, async ({ page, trouble }) => {
+      await openBox(page);
+      expect(await steps(page).inputValue()).toBe("64");
+      await steps(page).fill("128");
+      await steps(page).press("Enter");
+      await expect.poll(() => page.locator("#live").textContent()).toBe("Steps for one answer: 128.");
+      await shut(page);
+      await ask(page, "How many boxes do we need?");
+      await answered(page);
+      expect(took(chats)).toEqual([["native-tasks", { "chat.steps": 128 }]]);
+      Object.assign(newest(chats), { settings: {}, maxSteps: 8 }); // a chat from before: its record names the number, and nobody chose one
+      await page.reload();
+      await answered(page);
+      await openBox(page);
+      expect(await steps(page).inputValue()).toBe("8");
+      expect(trouble).toEqual([]);
+    }, { chats, at: "?chat=new" });
+  });
+
+  test("nothing goes out when the person chose nothing", () => {
+    const chats = saying();
+    return withChat(browser, async ({ page }) => {
+      await openBox(page);
+      await shut(page);
+      await ask(page, "How many boxes do we need?");
+      await answered(page);
+      expect(chats.sent).toHaveLength(1);
+      expect("settings" in chats.sent[0]!.body).toBe(false);
+    }, { chats, at: "?chat=new" });
+  });
+
+  for (const [what, line, patch, body] of [["the web", /^The web/, { web: { anthropic: { available: true, message: "" } } }, { tools: "web" }], ["a folder", /^A folder/, { folder: true }, FOLDER]] as const) {
+    test(`a chat with ${what} takes the choice too`, () => {
+      const chats = clinic({ say: () => ({ text: SHORT }), ...patch });
+      return withChat(browser, async ({ page }) => {
+        await pick(page, /^What it may use/, line);
+        await openBox(page);
+        await box(page).getByRole("button", { name: "No thinking" }).click();
+        await expect.poll(() => pressed(page)).toBe("No thinking");
+        expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("No thinking");
+        await shut(page);
+        await ask(page, "When do we close?");
+        await answered(page);
+        expect(chats.sent[0]!.body).toMatchObject({ ...body, settings: { "chat.effort": "off" } });
+      }, { chats, at: "?chat=new" });
+    });
+  }
+
+  test("helpers: the switch stands still without a folder, works with one, and the choice goes out with the question", () => {
+    const chats = clinic({ folder: true, say: () => ({ text: SHORT }) }), helpers = (page: Page) => box(page).getByRole("switch", { name: HELPERS });
+    const why = "Helpers read the files of a folder. Start a chat with a folder first.";
+    return withChat(browser, async ({ page, trouble }) => {
+      await openBox(page);
+      expect([await helpers(page).getAttribute("aria-checked"), await helpers(page).isDisabled(), await box(page).getByText(why).count()]).toEqual(["false", true, 1]);
+      await shut(page);
+      await pick(page, /^What it may use/, /^A folder/);
+      await openBox(page);
+      await box(page).getByText("Each one asks the AI by itself, and that costs extra.").waitFor();
+      expect(await box(page).getByText(why).count()).toBe(0);
+      await helpers(page).focus();
+      await page.keyboard.press("Space");
+      await expect.poll(() => page.locator("#live").textContent()).toBe(`${HELPERS}: On.`);
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe("set-chat-helpers");
+      await picture(page, "helpers-1440-dark");
+      for (const measure of [cutOff, outOfReach, tooSmall, faint]) expect(await measure(page)).toEqual([]);
+      await shut(page);
+      await page.getByRole("button", { name: /^What it may use/ }).click();
+      await box(page).getByText("Send out helpers that read").waitFor();
+      await shut(page);
+      await ask(page, "What do these files say?");
+      await answered(page);
+      expect(chats.sent[0]!.body).toMatchObject({ ...FOLDER, settings: { "chat.helpers": true } });
+      expect(trouble).toEqual([]);
+    }, { chats, at: "?chat=new" });
+  });
+
+  test("helpers: a folder without them says why, and a choice that lost its folder goes with the reason", () => {
+    const chats = clinic({ folder: true, say: () => ({ text: SHORT }) }), helpers = (page: Page) => box(page).getByRole("switch", { name: HELPERS });
+    return withChat(browser, async ({ page }) => {
+      await pick(page, /^What it may use/, /^A folder/);
+      await openBox(page);
+      await helpers(page).click();
+      expect(await marked(page)).toBe(1);
+      await shut(page);
+      await pick(page, /^What it may use/, /^Only this chat/);
+      await page.locator("#toast").getByText("Helpers read the files of a folder. Start a chat with a folder first.").waitFor();
+      expect(await marked(page)).toBe(0);
+      chats.settings.noHelpers = "The reason of this folder.";
+      await page.reload();
+      await pick(page, /^What it may use/, /^A folder/);
+      await openBox(page);
+      expect(await helpers(page).isDisabled()).toBe(true);
+      await box(page).getByText("The reason of this folder.").waitFor();
+    }, { chats, at: "?chat=new" });
+  });
+
+  /* ---- a chat that runs already ---- */
+
+  test("a running chat goes on in a new one with the same words, and that one has the choice", () => {
+    const chats = saying(), old = newest(chats).taskId;
+    return withChat(browser, async ({ page, trouble }) => {
+      await openBox(page);
+      await box(page).getByText("A change counts from your next message.").waitFor();
+      await box(page).getByRole("button", { name: "No thinking" }).click();
+      expect(await marked(page)).toBe(1);
+      await shut(page);
+      expect(chats.sent).toEqual([]);
+      await ask(page, "Is the pharmacy open?");
+      await answered(page);
+      const [copy, turn] = chats.sent.slice(-2);
+      expect([copy!.path, copy!.body]).toMatchObject([`/api/v1/native-tasks/${old}/fork`, { settings: { "chat.effort": "off" }, words: true, replaces: true, provider: "anthropic", model: CLAUDE.model }]);
+      expect([turn!.path, turn!.body.prompt]).toEqual([`/api/v1/native-tasks/${newest(chats).taskId}/turn`, "Is the pharmacy open?"]);
+      expect(await page.locator(".c-you").allInnerTexts()).toHaveLength(3); // the words of before stand there too
+      expect([await page.locator(".c-open").count(), await marked(page)]).toEqual([5, 0]); // one chat in the list, not two
+      await openBox(page);
+      expect(await pressed(page)).toBe("No thinking");
+      await shut(page);
+      await page.reload();
+      await page.locator(".c-turn").first().waitFor();
+      await openBox(page);
+      expect(await pressed(page)).toBe("No thinking");
+      expect(trouble).toEqual([]);
+    }, { chats });
+  });
+
+  test("another AI goes on with the choices that it has, and the box says so before", () => {
+    const chats = saying(), { view } = chats.add(["What is missing?", "Gloves."], { ...HAIKU, name: undefined, settings: { "chat.effort": "high" } } as object);
+    return withChat(browser, async ({ page }) => {
+      await openBox(page);
+      expect(await levels(page).inputValue()).toBe("high");
+      await shut(page);
+      await pick(page, /^Which AI answers/, /^GPT-5.5/);
+      await openBox(page);
+      expect(await box(page).getByRole("group", { name: EFFORT }).getByRole("button").allInnerTexts()).toEqual(["The AI decides"]);
+      await shut(page);
+      await ask(page, "And masks?");
+      await answered(page);
+      expect([newest(chats).provider, newest(chats).settings]).toEqual(["openai", undefined]);
+    }, { chats, knows: [HAIKU, GPT], at: `?chat=${view.taskId}` });
+  });
+
+  for (const [what, more, patch] of [
+    ["a folder", FOLDER, { folder: true }],
+    ["another agent", { agentId: "reminder-writer-a4" }, { agent: "reminder-writer-a4" }]
+  ] as const) test(`a chat with ${what} keeps its settings, says so, and leads to a new chat`, () => {
+    const chats = clinic(patch), { view } = chats.add(["What is in it?", "Two files."], { provider: "ollama", model: QWEN.model, settings: { "chat.effort": "low" }, ...more });
+    return withChat(browser, async ({ page }) => {
+      await openBox(page);
+      await box(page).getByText("This chat keeps the settings it started with.").waitFor();
+      expect([await levels(page).inputValue(), await levels(page).isDisabled()]).toEqual(["low", true]);
+      await box(page).getByRole("button", { name: "Start a new chat" }).click();
+      await page.getByRole("heading", { level: 1 }).waitFor();
+      await openBox(page);
+      expect(await levels(page).isDisabled()).toBe(false);
+    }, { chats, at: `?chat=${view.taskId}${"agent" in patch ? `&agent=${patch.agent}` : ""}` });
+  });
+
+  test("while the AI writes nothing can be changed, and the box says when", () => {
+    const chats = clinic({ say: () => ({ text: SHORT, waitAt: 24 }) });
+    return withChat(browser, async ({ page }) => {
+      await ask(page, "Is the pharmacy open?");
+      await expect.poll(() => newest(chats).state).toBe("running");
+      await openBox(page);
+      await box(page).getByText("The AI is writing. You can change this after the answer.").waitFor();
+      expect(await box(page).getByRole("combobox", { name: EFFORT }).isDisabled()).toBe(true);
+      expect(await box(page).getByRole("button", { name: "Start a new chat" }).count()).toBe(0);
+      await shut(page);
+      [...chats.chats.values()].at(-1)!.goOn!();
+      await answered(page);
+      await openBox(page);
+      expect(await box(page).getByRole("button", { name: "No thinking" }).isEnabled()).toBe(true);
+    }, { chats });
+  });
+
+  /* ---- the usual choice ---- */
+
+  test("As usual takes a choice back, and the opposite of the usual choice can be chosen too", () => {
+    const chats = saying();
+    chats.settings.values = { "chat.effort": "off" };
+    return withChat(browser, async ({ page }) => {
+      await openBox(page);
+      expect([await pressed(page), await box(page).getByRole("button", { name: `As usual: ${EFFORT}` }).count()]).toEqual(["No thinking", 0]);
+      await box(page).getByRole("button", { name: "The AI decides" }).click();
+      await expect.poll(() => pressed(page)).toBe("The AI decides");
+      await box(page).getByRole("button", { name: `As usual: ${EFFORT}` }).click();
+      await expect.poll(() => pressed(page)).toBe("No thinking");
+      expect([await marked(page), await page.evaluate(() => document.activeElement?.textContent)]).toEqual([0, "No thinking"]);
+      await box(page).getByRole("button", { name: "The AI decides" }).click();
+      await shut(page);
+      await ask(page, "When do we close?");
+      await answered(page);
+      expect(took(chats)).toEqual([["native-tasks", { "chat.effort": "auto" }]]);
+    }, { chats, at: "?chat=new" });
+  });
+
+  test("Use for all new chats keeps the choice in the account and says so", () => {
+    const chats = saying();
+    return withChat(browser, async ({ page }) => {
+      await openBox(page);
+      await box(page).getByRole("button", { name: "No thinking" }).click();
+      await box(page).getByRole("button", { name: "Use for all new chats" }).click();
+      await page.locator("#toast").getByText("New chats start with these settings now.").waitFor();
+      await box(page).waitFor({ state: "hidden" });
+      expect([chats.settings.asked, chats.settings.values]).toEqual([[{ method: "PATCH", values: { "chat.effort": "off" } }], { "chat.effort": "off" }]);
+      await ask(page, "When do we close?");
+      await answered(page);
+      expect(took(chats)).toEqual([["native-tasks", { "chat.effort": "off" }]]);
+      await page.getByRole("button", { name: "New chat" }).first().click();
+      await page.getByRole("heading", { level: 1 }).waitFor();
+      await openBox(page);
+      expect([await pressed(page), await marked(page)]).toEqual(["No thinking", 0]);
+    }, { chats, at: "?chat=new" });
+  });
+
+  test("a usual choice that the AI may not have steps aside, with the reason", () => {
+    const chats = saying();
+    chats.settings.values = { "chat.effort": "high" };
+    return withChat(browser, async ({ page }) => {
+      await openBox(page);
+      const why = 'Your usual choice "Hard" does not count here.';
+      expect([await levels(page).inputValue(), await box(page).locator("#set-chat-effort-row .s-note").innerText()]).toEqual(["auto", `${why} AMC does not know which levels this model has. Choose one for this chat to try it.`]);
+      await levels(page).selectOption("Hard");
+      await expect.poll(() => marked(page)).toBe(1);
+      expect(await box(page).innerText()).not.toContain(why); // now it does
+    }, { chats, knows: [QWEN], at: "?chat=new" });
+  });
+
+  test("a setting of the organisation stands in the box and cannot be changed there", () => {
+    const chats = saying();
+    chats.settings.fixed = { "chat.effort": "low" };
+    return withChat(browser, async ({ page }) => {
+      await openBox(page);
+      expect([await levels(page).inputValue(), await levels(page).isDisabled()]).toEqual(["low", true]);
+      await box(page).getByText("Your organisation set this for this computer.").waitFor();
+    }, { chats, knows: [HAIKU], at: "?chat=new" });
+  });
+
+  /* ---- no choice gets lost, and none goes to an AI that does not take it ---- */
+
+  test("another AI without the level drops the choice, with a sentence", () => {
+    const chats = saying();
+    return withChat(browser, async ({ page }) => {
+      await openBox(page);
+      await levels(page).selectOption("Hard");
+      await shut(page);
+      await pick(page, /^Which AI answers/, /^GPT-5.5/);
+      await page.locator("#toast").getByText(`GPT does not have “Hard” for “${EFFORT}”.`).waitFor();
+      expect(await marked(page)).toBe(0);
+      await ask(page, "How many boxes do we need?");
+      await answered(page);
+      expect("settings" in chats.sent[0]!.body).toBe(false);
+    }, { chats, knows: [QWEN, GPT], at: "?chat=new" });
+  });
+
+  test("an AI that thinks only with a folder drops the choice when the folder goes", () => {
+    const chats = clinic({ folder: true, keys: keyStore({ saved: ["deepseek"] }), say: () => ({ text: SHORT }) });
+    return withChat(browser, async ({ page }) => {
+      await openBox(page);
+      await box(page).getByText("DeepSeek can think only in a chat that uses a folder.").waitFor();
+      expect(await levels(page).isDisabled()).toBe(true);
+      await shut(page);
+      await pick(page, /^What it may use/, /^A folder/);
+      await openBox(page);
+      await levels(page).selectOption("Hard");
+      await shut(page);
+      await pick(page, /^What it may use/, /^Only this chat/);
+      await page.locator("#toast").getByText(`DeepSeek does not have “Hard” for “${EFFORT}”.`).waitFor();
+      expect(await marked(page)).toBe(0);
+      await ask(page, "How many boxes do we need?");
+      await answered(page);
+      expect("settings" in chats.sent[0]!.body).toBe(false);
+    }, { chats, knows: [DEEPSEEK], at: "?chat=new" });
+  });
+
+  for (const [what, patch, at, tools, status] of [["", {}, "?chat=new", "none", 503], [" in a folder", { folder: true }, "?chat=new&folder=1", "workspace", 409]] as const) {
+    test(`a first question${what} that did not arrive keeps the choice, and the person can still change it`, () => {
+      const chats = clinic({ say: () => ({ text: SHORT }), ...patch });
+      let gone = true;
+      chats.instead = (name) => (name === "start" && gone ? { status, body: { ok: false, code: "NATIVE_NOT_READY", error: "NATIVE_NOT_READY: AMC starts." } } : undefined);
+      return withChat(browser, async ({ page }) => {
+        await openBox(page);
+        await levels(page).selectOption("Hard");
+        await shut(page);
+        await ask(page, "How many boxes do we need?");
+        await page.locator(".c-fail").waitFor();
+        await openBox(page);
+        expect([await levels(page).inputValue(), await levels(page).isDisabled()]).toEqual(["high", false]);
+        await levels(page).selectOption("Medium");
+        await shut(page);
+        gone = false;
+        await page.locator(".c-fail").getByRole("button", { name: "Try again" }).click();
+        await answered(page);
+        const tries = chats.sent.filter(({ path }) => path.endsWith("/native-tasks")).map(({ body }) => body);
+        expect(tries.map(({ settings, tools: used }) => [settings, used])).toEqual([[{ "chat.effort": "high" }, tools], [{ "chat.effort": "medium" }, tools]]);
+        expect(tries[0]!.clientRequestId).not.toBe(tries[1]!.clientRequestId); // one number always stands for the same facts
+      }, { chats, knows: [QWEN, GPT], at });
+    });
+  }
+
+  test("while nobody knows whether a folder chat began, its settings stay, and the second try is the first one again", () => {
+    const chats = clinic({ folder: true, say: () => ({ text: SHORT }) });
+    let gone = true;
+    chats.instead = (name) => (name === "start" && gone ? { status: 503, body: { ok: false, code: "NATIVE_NOT_READY", error: "NATIVE_NOT_READY: AMC starts." } } : undefined);
+    return withChat(browser, async ({ page }) => {
+      await openBox(page);
+      await levels(page).selectOption("Hard");
+      await shut(page);
+      await ask(page, "How many boxes do we need?");
+      await page.getByRole("button", { name: "Refresh status" }).waitFor();
+      await openBox(page);
+      await box(page).getByText("This chat keeps the settings it started with.").waitFor();
+      expect([await levels(page).inputValue(), await levels(page).isDisabled()]).toEqual(["high", true]);
+      await shut(page);
+      gone = false;
+      await page.getByRole("button", { name: "Refresh status" }).click();
+      await page.getByRole("button", { name: "Retry original submission" }).click();
+      await answered(page);
+      const tries = chats.sent.filter(({ path }) => path.endsWith("/native-tasks")).map(({ body }) => body);
+      expect(tries).toHaveLength(2);
+      expect(tries[1]).toEqual(tries[0]);
+      expect(tries[0]).toMatchObject({ tools: "workspace", settings: { "chat.effort": "high" } });
+    }, { chats, knows: [QWEN, GPT], at: "?chat=new&folder=1" });
+  });
+
+  test("a first question that did not arrive goes to another AI without the level that this one lacks", () => {
+    const chats = saying();
+    chats.instead = (name, body) => (name === "start" && body.provider === "ollama" ? { status: 503, body: { ok: false, code: "NATIVE_NOT_READY", error: "NATIVE_NOT_READY: AMC starts." } } : undefined);
+    return withChat(browser, async ({ page }) => {
+      await openBox(page);
+      await levels(page).selectOption("Hard");
+      await shut(page);
+      await ask(page, "How many boxes do we need?");
+      await page.locator(".c-fail").waitFor();
+      await pick(page, /^Which AI answers/, /^GPT-5.5/);
+      await box(page).getByRole("button", { name: "Ask GPT" }).click();
+      await page.locator("#toast").getByText(`GPT does not have “Hard” for “${EFFORT}”.`).waitFor();
+      await answered(page);
+      expect("settings" in chats.sent.at(-1)!.body).toBe(false);
+    }, { chats, knows: [QWEN, GPT], at: "?chat=new" });
+  });
+
+  test("a first answer that failed: the AI that takes over gets the choice when it has it", () => {
+    const chats = clinic({ say: (_, view) => (view.provider === "ollama" ? { text: "", end: "error", code: "QUOTA" } : { text: SHORT }) });
+    return withChat(browser, async ({ page }) => {
+      await openBox(page);
+      await levels(page).selectOption("Hard");
+      await shut(page);
+      await ask(page, "How many boxes do we need?");
+      await page.locator(".c-fail").waitFor();
+      await pick(page, /^Which AI answers/, /^Claude Haiku/);
+      await box(page).getByRole("button", { name: "Ask Claude" }).click();
+      await answered(page);
+      const starts = chats.sent.filter(({ path }) => path.endsWith("/native-tasks")).map(({ body: { provider, settings } }) => [provider, settings]);
+      expect(starts).toEqual([["ollama", { "chat.effort": "high" }], ["anthropic", { "chat.effort": "high" }]]);
+    }, { chats, knows: [QWEN, HAIKU], at: "?chat=new" });
+  });
+
+  /** More, then "Ask another AI", then the AI with this name. */
+  const askToo = async (page: Page, name: string) => {
+    await last(page).getByRole("button", { name: /^More for answer/ }).click();
+    await box(page).getByRole("button", { name: /^Ask another AI/ }).click();
+    await box(page).getByRole("button", { name }).click();
+  };
+  for (const [when, talk] of [["a first question", ["What is missing?", "Gloves."]], ["a later question", ["What is missing?", "Gloves.", "What else?", "Masks."]]] as const) {
+    test(`two answers side by side: the second AI works with the same choice, for ${when}`, () => {
+      const chats = saying(), { view } = chats.add([...talk], { provider: "openrouter", model: "meta/made-up-model", settings: { "chat.effort": "off" } });
+      return withChat(browser, async ({ page }) => {
+        await askToo(page, HAIKU.name);
+        await last(page).getByRole("button", { name: "Take Claude's answer" }).waitFor();
+        expect([newest(chats).provider, newest(chats).settings]).toEqual(["anthropic", { "chat.effort": "off" }]);
+      }, { chats, knows: [HAIKU, GPT], at: `?chat=${view.taskId}` });
+    });
+  }
+
+  test("without an account the usual choice of the browser goes out where AMC knows the level, and nowhere else", async () => {
+    for (const [ai, expected] of [[HAIKU, { "chat.effort": "high" }], [QWEN, undefined], [GPT, undefined]] as const) {
+      await firstDay(browser, { saved: ["anthropic", "openai"], running: ["ollama"] }, async ({ page, chats, trouble }) => {
+        await page.evaluate((known) => { localStorage.setItem("amc-settings", '{"chat.effort":"high"}'); localStorage.setItem("amc-chat-ais", known); }, JSON.stringify([ai]));
+        await page.reload();
+        await page.locator("#c-in").waitFor();
+        await openBox(page);
+        expect([ai.provider, await marked(page), await box(page).getByRole("combobox", { name: EFFORT }).count() ? await levels(page).inputValue() : "one choice"])
+          .toEqual([ai.provider, 0, { anthropic: "high", ollama: "auto", openai: "one choice" }[ai.provider]]);
+        await shut(page);
+        await ask(page, "How many boxes do we need?");
+        await answered(page);
+        expect([ai.provider, chats.sent.at(-1)!.body.settings]).toEqual([ai.provider, expected]);
+        expect(trouble).toEqual([]);
+      }, { role: "FIRST" });
+    }
+  });
+
+  test("without an account Use for all new chats stays in this browser", () => firstDay(browser, { running: ["ollama"] }, async ({ page, chats }) => {
+    await page.evaluate((known) => { localStorage.setItem("amc-chat-ais", known); }, JSON.stringify([QWEN]));
+    await page.reload();
+    await page.locator("#c-in").waitFor();
+    await openBox(page);
+    await levels(page).selectOption("A little");
+    await box(page).getByRole("button", { name: "Use for all new chats" }).click();
+    await page.locator("#toast").getByText("New chats start with these settings now.").waitFor();
+    expect([await page.evaluate(() => localStorage.getItem("amc-settings")), chats.settings.asked]).toEqual(['{"chat.effort":"low"}', []]);
+  }, { role: "FIRST" }));
+
+  /* ---- everybody can use it ---- */
+
+  for (const [depth, sight] of [["simple", "all of it is in sight"], ["pro", "all of it can be reached"]] as const) test(`in a low window the box finds a place where ${sight}, ${depth}`, () => {
+    const chats = saying();
+    chats.settings.values = { "chat.effort": "high", "look.depth": depth }; // the most words: why the usual choice does not count
+    return withChat(browser, async ({ page }) => {
+      for (const [width, height] of [[1024, 700], [1280, 720], [1366, 768], [1440, 900], [1920, 1080]] as const) {
+        await page.setViewportSize({ width, height });
+        await openBox(page);
+        if (depth === "pro") await box(page).locator(".c-tuned").scrollIntoViewIfNeeded(); // more rows than a low window holds
+        const seen = await box(page).evaluate((element) => {
+          const { top, bottom } = element.getBoundingClientRect();
+          element.querySelector(".pop-in")!.scrollTop = 10_000; // what is inside scrolls
+          return { inTheWindow: top >= 0 && bottom <= innerHeight, lastLine: element.querySelector(".c-tuned")!.getBoundingClientRect().bottom <= bottom };
+        });
+        expect([width, height, seen]).toEqual([width, height, { inTheWindow: true, lastLine: true }]);
+        if (height >= 900) expect(await box(page).evaluate((element) => { const inside = element.querySelector(".pop-in")!; return inside.scrollHeight - inside.clientHeight; })).toBe(0);
+        await shut(page);
+      }
+    }, { chats, knows: [QWEN], at: "?chat=new" });
+  });
+
+  for (const [colorScheme, width] of [["dark", 1440], ["light", 390], ["light", 1024], ["dark", 390]] as const) {
+    test(`everybody can read it and press it: ${colorScheme}, ${width}`, () => {
+      const chats = saying(), { view } = chats.add(["What is in it?", "Two files."], { provider: "ollama", model: QWEN.model, ...FOLDER });
+      chats.folder = true;
+      return withChat(browser, async ({ page, console }) => {
+        const { AxeBuilder } = await import("@axe-core/playwright"), wrong: string[] = [];
+        const look = async (state: string) => {
+          await page.mouse.move(3, 3);
+          await page.waitForTimeout(300);
+          await picture(page, `tune-${state.replaceAll(" ", "-")}-${width}-${colorScheme}`);
+          const { violations } = await new AxeBuilder({ page }).analyze();
+          wrong.push(...[...violations.map(({ id, nodes }) => `axe ${id} ${nodes.map(({ target }) => target.join(" ")).join(", ")}`), ...(await tooSmall(page)).map((what) => `small ${what}`),
+            ...(await cutOff(page)).map((what) => `cut off ${what}`), ...(await faint(page)).map((what) => `faint ${what}`), ...(await outOfReach(page)).map((what) => `out of reach ${what}`)].map((what) => `${state}: ${what}`));
+        };
+        await openBox(page);
+        await levels(page).selectOption("Hard");
+        await look("a choice");
+        await shut(page);
+        await look("the mark");
+        await pick(page, /^Which AI answers/, /^Claude Opus/);
+        await page.locator("#toast").waitFor({ state: "visible" });
+        await page.locator("#toast").waitFor({ state: "hidden" }); // it goes by itself, and would lie over the box
+        await openBox(page);
+        await look("few levels");
+        await shut(page);
+        await page.goto(`${console}/chat?chat=${view.taskId}`);
+        await page.locator(".c-turn").first().waitFor();
+        await openBox(page);
+        await look("a fixed chat");
+        expect(wrong).toEqual([]);
+      }, { chats, knows: [QWEN, CLAUDE], at: "?chat=new", options: { colorScheme, viewport: { width, height: { 390: 844, 1024: 700, 1440: 900 }[width] } } });
+    });
+  }
+});
+
+test("the page of the chat has the style of the rows", () => {
+  expect(readFileSync("src/console/pages/chat.html", "utf8")).toContain("./assets/look/parts/rows.css");
+});

@@ -7,12 +7,12 @@
  * the engine request signPlan files when an owner opens the effect gate, and activateControlPlan consumes that grant
  * itself. Every catalog record is experimental (D-08); nothing here says a requirement is met.
  */
-import { activateControlPlan, activeControlPlan, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
+import { activateControlPlan, activeControlPlan, activeControlSnapshot, loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { compilePlan, parseDeploymentProfile } from "../catalog/compiler/compile.js";
 import { diffPlans } from "../catalog/compiler/diff.js";
 import { evaluatePredicate } from "../catalog/compiler/evaluatePredicate.js";
 import { shownLegalReview, shownReviewStatus } from "../catalog/governance/support.js";
-import { planWeakenings, signPlan } from "../catalog/compiler/sign.js";
+import { assertSignedPlan, planWeakenings, signPlan } from "../catalog/compiler/sign.js";
 import type { CompiledPlan, DeploymentProfile, PlanDiff, SignedPlan } from "../catalog/compiler/types.js";
 import { digestOf } from "../catalog/digest.js";
 import { loadAdmittedCatalog } from "../catalog/admission/gate.js";
@@ -28,6 +28,7 @@ import { getRegisterEntriesForStation } from "../compliance/regulatory/index.js"
 import type { Station } from "../domains/stations.js";
 import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
+import { compareHeldStorage, EgressBlocked, inspectPlanStorage } from "../residency/checkEgress.js";
 import { pathExists } from "../utils/fs.js";
 import { clockCandidates } from "./adaptClocks.js";
 import type { A4GateRow, A4ReadinessState } from "./a4Readiness.js";
@@ -77,7 +78,7 @@ export function dataClassEnforcement(workspace: string): "enforced at redaction"
 function profileFromAnswers(input: { projectId: string; workspaceId: string; agentId: string; answers: readonly A4Answer[] }): unknown {
   const fact = (name: AdaptFact) => {
     const answer = factAnswer(input.answers, name);
-    const value = FACTS[name] === "list" ? factList(answer?.value) : factTerm(answer?.value);
+    const value = FACTS[name] === "list" ? factList(answer?.value, name) : factTerm(answer?.value);
     return { value, provenance: "asserted", source: `a4:${input.projectId}${answer === undefined ? "" : `@r${answer.answeredAtRevision}`}`, reviewedBy: null };
   };
   return {
@@ -162,8 +163,8 @@ export function understandAdapt(input: { workspace: string; projectId: string; w
   } catch (error) {
     compileError = { code: errorCodeOf(error, "COMPILE_FAILED"), message: (error instanceof Error ? error.message : String(error)).slice(0, 500) };
   }
-  const stations = (factList(factAnswer(input.answers, "stations")?.value) ?? []) as Station[];
-  const jurisdictions = factList(factAnswer(input.answers, "jurisdictions")?.value);
+  const stations = (factList(factAnswer(input.answers, "stations")?.value, "stations") ?? []) as Station[];
+  const jurisdictions = factList(factAnswer(input.answers, "jurisdictions")?.value, "jurisdictions");
   const register = [...new Map(stations.flatMap((station) => getRegisterEntriesForStation(station)).map((entry) => [entry.id, {
     id: entry.id, instrument: entry.instrument, jurisdiction: entry.jurisdiction, status: entry.status, bindingForce: entry.bindingForce, verified: entry.verified,
     openQuestions: entry.openQuestions.length }])).values()];
@@ -202,7 +203,7 @@ export const proposalDiff = (state: A4ReadinessState, plan: CompiledPlan): PlanD
  * than `planDigest`: the baseline signPlan lists weakenings against. A plan another project or the CLI activated is
  * checked by activateControlPlan itself, against the journal head, at activation.
  */
-function inForcePlan(state: A4ReadinessState, planDigest: string): SignedPlan | null {
+function inForcePlan(workspace: string, state: A4ReadinessState, planDigest: string): SignedPlan | null {
   // The attempt's own execution id (EFFECT_STARTED's, copied onto EFFECT_FINISHED), never the consumed record's, which
   // is absent when that record could not be read after a successful activation (fail closed: the baseline stays).
   const activated = new Set(state.chain.filter((link) => link.kind === "EFFECT_FINISHED" && link.body.effect === ACTIVATE_PLAN_EFFECT_ID)
@@ -213,7 +214,17 @@ function inForcePlan(state: A4ReadinessState, planDigest: string): SignedPlan | 
     const plan = proposedPlan(spec);
     const build = buildOf(spec);
     if (plan === null || build === null || plan.digest === planDigest || !activated.has(`activate-${hexOf(plan.digest).slice(0, 32)}`)) continue;
-    return { plan, compiledAt: build.compiledAt, diff: null, signature: build.signature as SignedPlan["signature"], review: { status: "pending", approvalRequestId: null } };
+    const original: SignedPlan = { plan, compiledAt: build.compiledAt, diff: null, signature: build.signature as SignedPlan["signature"],
+      review: { status: "pending", approvalRequestId: null } };
+    const snapshot = activeControlSnapshot(workspace);
+    if (!snapshot?.signed.refresh || snapshot.original.plan.digest !== plan.digest ||
+        snapshot.signed.refresh.projectId !== state.project.project_id) return original;
+    // Only a verified chain back to the same completed gate can supply a newer baseline.
+    assertSignedPlan(workspace, original);
+    if (!activatedGateOf(state, snapshot)) throw fail(409, "PLAN_LOCK_MISMATCH", "Cannot verify the original plan approval.");
+    const active = snapshot.signed;
+    return { plan: active.plan, compiledAt: active.compiledAt, signature: active.signature, diff: null,
+      review: { status: "pending", approvalRequestId: active.approvalRequestId } };
   }
   return null;
 }
@@ -224,7 +235,7 @@ function inForcePlan(state: A4ReadinessState, planDigest: string): SignedPlan | 
  * (POLICY_WIDENING_REFUSED, `scope_changed`); nothing here accepts one.
  */
 export function signAdaptPlan(workspace: string, state: A4ReadinessState, plan: CompiledPlan): AdaptBuild {
-  const previous = inForcePlan(state, plan.digest);
+  const previous = inForcePlan(workspace, state, plan.digest);
   const weaker = planWeakenings(previous?.plan ?? null, plan);
   if (weaker.length > 0) {
     const tools = toolsBindingWeakened(weaker);
@@ -236,6 +247,17 @@ export function signAdaptPlan(workspace: string, state: A4ReadinessState, plan: 
     return { planDigest: plan.digest, signature: signed.signature, compiledAt: signed.compiledAt, previousPlanDigest: previous?.plan.digest ?? null, diff: signed.diff };
   } catch (error) {
     throw fail(409, errorCodeOf(error, "PLAN_SIGNING_FAILED"), "The plan could not be signed (the signing key, owner mode or the previous plan's signature).");
+  }
+}
+
+/** A4 may only activate a plan whose own profile admits storage for its evidence.
+ * A plan review pins the exact signed destination registry. Recheck at execution. */
+export function activationStorage(workspace: string, plan: CompiledPlan, mode?: "held-comparison"): string {
+  const inspect = mode === "held-comparison" ? compareHeldStorage : inspectPlanStorage;
+  try { return inspect(workspace, plan.profile.sha256).registrySha256; }
+  catch (error) {
+    throw fail(409, "A4_PLAN_STORAGE_HELD", "Check where AMC can keep this project's evidence before opening or applying a plan review.",
+      { reason: error instanceof EgressBlocked ? error.decision.detail : "storage_unavailable" });
   }
 }
 
@@ -262,13 +284,28 @@ const TOOLS_BINDING_WIDER = "The plan's tools.yaml binding is missing or wider t
 /** `activateControlPlan` consumes the review grant under this execution id (src/catalog/compiler/activate.ts). */
 export const activationExecutionId = (plan: Pick<CompiledPlan, "digest">): string => `activate-${hexOf(plan.digest).slice(0, 32)}`;
 
+/** A plan may have been activated outside this project. Match the signed activation to its completed project effect. */
+export function activatedGateOf(state: A4ReadinessState, snapshot: NonNullable<ReturnType<typeof activeControlSnapshot>>) {
+  const { chain } = state, before = snapshot.original.plan;
+  const finished = chain.find(link => link.kind === "EFFECT_FINISHED" && link.body.effect === ACTIVATE_PLAN_EFFECT_ID &&
+    link.body.executionId === activationExecutionId(before) && link.body.approvalRequestId === snapshot.original.approvalRequestId);
+  const started = finished && chain.find(link => link.kind === "EFFECT_STARTED" && link.body.effectId === finished.body.effectId &&
+    link.body.effect === ACTIVATE_PLAN_EFFECT_ID && link.body.executionId === finished.body.executionId);
+  const gate = started && state.gates.find(row => row.gate_id === started.body.gateId);
+  if (!gate || gate.stage !== "adapt" || gate.gate !== "completion") return null;
+  const refresh = snapshot.signed.refresh;
+  if (refresh && (refresh.gateId !== gate.gate_id || refresh.projectId !== state.project.project_id)) return null;
+  return boundPlanOf(state, gate).plan.digest === before.digest ? gate : null;
+}
+
 /**
  * The effect gate's engine request (design §6.1): signPlan files the plan review (planReviewIntent, SECURITY, riskTier
  * high) under the project's agent, with `quorumFloor` (two distinct keys when regulated). Returns its id. A plan that
  * activateControlPlan is certain to refuse never gets a review: a blocked plan (409 PLAN_BLOCKED) or one weaker than the
  * active plan (409 PLAN_WEAKENS_ACTIVE_PLAN, read from the journal now), so no gate is consumed for an activation that fails.
  */
-export function openPlanReview(input: { workspace: string; state: A4ReadinessState; gate: A4GateRow; quorumFloor: ApprovalRequestInput["quorumFloor"] }): string {
+export function openPlanReview(input: { workspace: string; state: A4ReadinessState; gate: A4GateRow; quorumFloor: ApprovalRequestInput["quorumFloor"];
+  intentPayload?: Record<string, unknown> }): string {
   const { plan } = boundPlanOf(input.state, input.gate);
   if (plan.status !== "ready") throw fail(409, "PLAN_BLOCKED", "Only a ready plan can be activated; resolve every mandatory requirement first.", { reasonCodes: ["PLAN_BLOCKED"] });
   // P1-10F: the plan binds the tools.yaml it was compiled from (absent is a value too). One re-signed since Build would
@@ -297,10 +334,14 @@ export function openPlanReview(input: { workspace: string; state: A4ReadinessSta
       : "Activation would weaken the active plan (a workspace has one active plan for every agent); it would be refused.",
       { reasonCodes: ["PLAN_WEAKENS_ACTIVE_PLAN", ...(tools ? ["TOOLS_CONFIG_CHANGED"] : [])], weakenings: weakens.slice(0, 32) });
   }
-  const previous = inForcePlan(input.state, plan.digest);
+  const storageRegistrySha256 = input.intentPayload ? input.intentPayload.storageRegistrySha256 : activationStorage(input.workspace, plan);
+  if (typeof storageRegistrySha256 !== "string" || !/^[a-f0-9]{64}$/.test(storageRegistrySha256)) {
+    throw fail(409, "A4_PLAN_STORAGE_HELD", "The plan review needs the approved storage fingerprint.");
+  }
+  const previous = inForcePlan(input.workspace, input.state, plan.digest);
   let id: string | null;
   try {
-    id = signPlan({ workspace: input.workspace, plan, previous, allowWeakening: false, reviewAgentId: input.state.project.agent_id, quorumFloor: input.quorumFloor })
+    id = signPlan({ workspace: input.workspace, plan, previous, allowWeakening: false, reviewAgentId: input.state.project.agent_id, storageRegistrySha256, quorumFloor: input.quorumFloor })
       .signed.review.approvalRequestId;
   } catch (error) {
     throw fail(409, errorCodeOf(error, "PLAN_REVIEW_REFUSED"), "The plan review could not be filed (a weakening, owner mode, the signing key or the approval policy).");
@@ -327,7 +368,7 @@ export function activateBoundPlan(input: { workspace: string; state: A4Readiness
   try {
     const { plan, build } = boundPlanOf(input.state, input.gate);
     activateControlPlan({ workspace: input.workspace, signed: { plan, signature: build.signature as SignedPlan["signature"], compiledAt: build.compiledAt },
-      approvalRequestId: input.approvalRequestId, reviewAgentId: agentId });
+      approvalRequestId: input.approvalRequestId, reviewAgentId: agentId, storageRegistrySha256: activationStorage(input.workspace, plan) });
   } catch (error) {
     throw new Error(error instanceof A4StoreError ? error.code : activationCode(error));
   }

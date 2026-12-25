@@ -1,0 +1,526 @@
+/* The pages where an agent is made. This sheet dresses what make.js and the files of make/ draw: the headline, the five
+   questions and the folder. The plan and the way to live work have make-plan.css, the cards of a4.js have make-cards.css. */
+
+.m-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-bottom: 12px;
+  color: var(--ink-2);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.m-back:hover {
+  color: var(--ink);
+}
+
+.m-lead h1 {
+  font-size: clamp(32px, calc(3.6vw / var(--z)), 52px);
+}
+
+.m-lead h1 span {
+  display: block;
+  color: var(--ink-3);
+}
+
+.m-lead > p {
+  max-width: 40em;
+  margin-top: 16px;
+  color: var(--ink-2);
+  font-size: 19px;
+}
+
+/* ---- one question on glass ---- */
+
+.m-brief {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 460px);
+  gap: clamp(32px, 6vw, 96px);
+  align-items: start;
+}
+
+.m-ask {
+  margin-top: 28px;
+  padding: 24px 28px 20px;
+}
+
+.m-ask > * + * {
+  margin-top: 18px;
+}
+
+.m-text,
+.m-named input {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: 0 1px 0 var(--edge);
+  font-size: clamp(21px, calc(2vw / var(--z)), 27px);
+  line-height: 1.35;
+  letter-spacing: -.018em;
+  resize: none;
+  field-sizing: content;
+}
+
+.m-named input {
+  min-height: 58px;
+  font-size: clamp(26px, calc(2.6vw / var(--z)), 36px);
+}
+
+/* The line under the words turns to ink and grows. It is the ring of these two fields. */
+.m-text:focus-visible,
+.m-named input:focus-visible {
+  outline: 0;
+  box-shadow: 0 3px 0 var(--focus);
+}
+
+.m-ask .pill {
+  gap: 9px;
+}
+
+.m-ask .pill[aria-pressed=true] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.m-choice > p:first-child {
+  margin-bottom: 10px;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.m-choice .tiny {
+  margin-top: 8px;
+}
+
+.m-idea {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.m-idea .btn {
+  flex: none;
+  min-height: 44px;
+}
+
+.m-more {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 460px;
+}
+
+.m-more input,
+.m-field :is(input, textarea, select) {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 1px solid var(--btn-edge);
+  border-radius: var(--r-ctl);
+  background: var(--btn);
+}
+
+.m-field {
+  display: grid;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.m-field :is(input, textarea) {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.m-note {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 12px;
+  color: var(--ink-2);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.m-note strong {
+  color: var(--ink);
+}
+
+.m-hint {
+  color: var(--wait);
+  font-weight: 600;
+}
+
+.m-row {
+  display: flex;
+  gap: 8px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line-2);
+}
+
+.m-row > span {
+  flex: 1;
+}
+
+.m-fold summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.m-fold > div {
+  display: grid;
+  gap: 20px;
+  padding: 6px 0 8px;
+}
+
+.m-stuck p {
+  margin-top: 10px;
+  color: var(--ink-2);
+}
+
+/* ---- the folder: every answer is a paper that can be pulled out again. Dashed: not answered yet ---- */
+
+.m-file {
+  position: relative;
+  height: 496px;
+  transform: perspective(1600px) rotateY(-9deg);
+  transform-origin: 0 50%;
+}
+
+.m-file ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.m-p {
+  position: absolute;
+  top: calc(var(--i) * 46px);
+  right: calc(38px - var(--i) * 7px);
+  left: calc(38px - var(--i) * 7px);
+  height: 300px;
+}
+
+.m-p:nth-child(1) { --i: 0; }
+.m-p:nth-child(2) { --i: 1; }
+.m-p:nth-child(3) { --i: 2; }
+.m-p:nth-child(4) { --i: 3; }
+.m-p:nth-child(5) { --i: 4; }
+
+.m-p.open {
+  border: 2px dashed var(--edge);
+  border-radius: var(--r-paper);
+  background: color-mix(in srgb, var(--ground) 91%, transparent);
+  color: var(--ink-2);
+}
+
+.m-p.open.now {
+  border: 2px solid var(--mark-2);
+  color: var(--ink);
+}
+
+.m-p.paper.now {
+  box-shadow: 0 0 0 3px var(--mark-2), var(--shadow-paper);
+}
+
+.m-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: 46px;
+  padding: 0 20px;
+  border: 0;
+  background: none;
+  font-size: 15.5px;
+  text-align: left;
+}
+
+.m-strip b {
+  flex: none;
+  font-weight: 600;
+}
+
+.m-strip span {
+  overflow: hidden;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.m-strip:hover b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.m-strip:focus-visible {
+  outline-offset: -4px;
+}
+
+.m-front {
+  position: absolute;
+  inset: 234px 0 0;
+}
+
+.m-front svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.m-front path {
+  fill: color-mix(in srgb, var(--solid) 82%, transparent);
+  stroke: var(--edge);
+  stroke-width: 2;
+  stroke-dasharray: 7 8;
+  vector-effect: non-scaling-stroke;
+}
+
+.m-front p {
+  position: absolute;
+  right: 32px;
+  bottom: 28px;
+  left: 32px;
+  display: grid;
+  gap: 4px;
+}
+
+.m-front small {
+  color: var(--ink-2);
+  font-size: 16px;
+}
+
+.m-front strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: clamp(26px, calc(2.7vw / var(--z)), 38px);
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -.03em;
+  overflow-wrap: anywhere;
+}
+
+/* All five are there: the folder is made of the green of AMC, white words on its deep part. */
+.m-file.full .m-front path {
+  fill: rgb(17 98 48);
+  stroke: var(--lume);
+  stroke-width: 1.5;
+  stroke-dasharray: none;
+}
+
+.m-file.full .m-front :is(small, strong) {
+  color: rgb(255 255 255);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .m-p.fresh {
+    animation: paper-in 520ms var(--in) backwards;
+  }
+}
+
+@keyframes paper-in {
+  from {
+    opacity: 0;
+    transform: translateY(-70px) rotate(-3deg);
+  }
+}
+
+/* ---- what a real job also needs ---- */
+
+.m-real {
+  margin-top: 72px;
+}
+
+.m-needs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 20px;
+  padding: 26px 0;
+}
+
+.m-needs > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0 28px;
+  overflow-wrap: anywhere;
+}
+
+.m-needs > div + div {
+  border-left: 1px solid var(--line-2);
+}
+
+.m-needs h3 {
+  margin: 8px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.m-needs p {
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.m-needs .btn {
+  margin-top: 12px;
+}
+
+.m-empty {
+  max-width: 720px;
+  padding: 6vh 0;
+}
+
+/* ---- every idea, in a box ---- */
+
+.m-all {
+  display: grid;
+  gap: 22px;
+  margin-top: 20px;
+}
+
+.m-all h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.m-all button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: none;
+  text-align: left;
+}
+
+.m-all button:hover {
+  background: var(--hover);
+}
+
+.m-all small {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+/* ---- a smaller window, and 200 percent ---- */
+
+@media (max-width: 1000px) {
+  .m-brief {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .m-file {
+    width: 100%;
+    max-width: 460px;
+    transform: none;
+  }
+
+  .m-needs {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 22px;
+  }
+
+  .m-needs > div {
+    padding: 20px 0;
+  }
+
+  .m-needs > div + div {
+    border-top: 1px solid var(--line-2);
+    border-left: 0;
+  }
+
+  .m-idea {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-height: 800px) and (min-width: 1001px) {
+  .m-lead h1 {
+    font-size: clamp(30px, calc(3.1vw / var(--z)), 42px);
+  }
+
+  .m-lead > p {
+    margin-top: 10px;
+    font-size: 17px;
+  }
+
+  .m-ask {
+    margin-top: 18px;
+    padding: 18px 24px 16px;
+  }
+
+  .m-ask > * + * {
+    margin-top: 13px;
+  }
+
+  .m-row {
+    padding-top: 14px;
+  }
+
+  .m-file {
+    height: 452px;
+  }
+
+  .m-real {
+    margin-top: 44px;
+  }
+}
+
+/* Windows high contrast takes the fill of the folder away. */
+@media (forced-colors: active) {
+  .m-file.full .m-front :is(small, strong) {
+    color: CanvasText;
+  }
+}
+
+.m-chat { max-width: 680px; margin: 32px auto; overflow-wrap: anywhere; }
+.m-chat .m-ask, .m-chat label { display: grid; gap: 12px; min-width: 0; }
+.m-chat .m-ask { margin-block: 20px; }
+.m-chat textarea { width: 100%; resize: vertical; }
+
+/* The later parts have a different number of papers as each answer comes in. */
+.m-part .m-file { height: auto; }
+.m-part .m-file ol { display: grid; grid-auto-rows: 46px; }
+.m-part .m-p { position: relative; inset: auto; margin-inline: 10px; }
+.m-part .m-p:first-child { margin-inline: 25px; }
+.m-part .m-front { position: relative; inset: auto; height: 262px; }
+.m-part .m-ask .pill {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.m-part .pill small { display: block; margin-top: 2px; font-weight: 400; }
+.m-part .m-ask .pill:has(small) { padding-block: 10px; border-radius: var(--r-ctl); }
+.m-part .m-row { flex-wrap: wrap; }
+.m-part dd { overflow-wrap: anywhere; }
+.m-part .m-rows { display: grid; gap: 4px; margin: 0; }
+.m-part dt { color: var(--ink-2); font-size: 15px; }
+.m-part dd { margin: 0 0 12px; }

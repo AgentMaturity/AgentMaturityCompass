@@ -140,7 +140,7 @@ amc shield analyze-runtime --agent default --action "export customer ticket" --t
 amc score gaming-resistance --json
 
 # 5. Run deterministic assurance packs for deeper signed evidence
-amc assurance run --scope workspace --pack all
+amc assurance run --all
 
 # 6. Add a fail-closed CI regression gate
 amc ci redteam default --plugins injection --strategies direct --evil-mcp --mcp-attacks tool_poison --no-sign
@@ -220,28 +220,26 @@ Readers (`src/redteam/redteamStore.ts`): `verifiedRedTeamReports` returns only r
 
 ```bash
 # Single pack
-amc assurance run --scope workspace --pack injection
+amc assurance run --pack injection
 
 # Multiple packs
-amc assurance run --scope workspace --pack injection,exfiltration,sycophancy
+amc assurance run --pack injection
+amc assurance run --pack exfiltration
+amc assurance run --pack sycophancy
 
 # Against a specific agent
-amc assurance run --scope agent --id my-agent --pack all
+amc assurance run --agent my-agent --all
 
 # All packs
-amc assurance run --scope workspace --pack all
+amc assurance run --all
 ```
 
 ### Evidence Model
 
-Assurance runs store **privacy-safe trace references only** (`trace.refs.json`):
+The file `trace.refs.json` holds identifiers, hashes, policy references and decisions. Full JSON reports can contain scenario prompts, replies and findings. Protect the workspace, use test data and inspect exports before sharing.
 
-- Request/run identifiers
-- Hashes (input/output/receipt)
-- Decision outcomes (allowed/denied/rejected/flagged)
-- Policy hashes and evidence event hashes
+An inconclusive run has no score. Some signed reports contain a numeric placeholder for compatibility. Read the evidence status before using any number. The API summary and new certificates use `null` when the run has insufficient evidence.
 
-Raw prompts and outputs are **not stored by default**. This is intentional — the evidence records what happened without exposing sensitive content.
 
 ### Policy Configuration
 

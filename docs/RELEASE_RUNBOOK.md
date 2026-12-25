@@ -4,6 +4,24 @@ This runbook is the operator checklist for publishing AMC safely and repeatably.
 
 Use it for every production release.
 
+## Rehearsal by a second maintainer
+
+Use a clean checkout of the exact candidate commit on Node 24. Run `pnpm install --frozen-lockfile`, `pnpm run build`, `node scripts/check-release-candidate.mjs` against the checked-out package version, then the full gate from section 1. Inspect the recovery and regulatory checks. Keep all receipts, including any failures. Use a fresh output directory for the local packaging exercise.
+
+```sh
+out=$(mktemp -d)
+npm pack --ignore-scripts --json --pack-destination "$out" > "$out/pack.json"
+tarball=$(node -p 'require(process.argv[1])[0].filename' "$out/pack.json")
+shasum -a 256 "$out/$tarball"
+npm publish --dry-run --ignore-scripts --offline "$out/$tarball"
+```
+
+Record the operator's verified account, date, commit, Node version, tarball name and SHA-256, gate path, exit statuses and the recovery drill receipt paths. A different maintainer must perform the rehearsal before the team records independent coverage. Do not push a tag or load a production signing key for this exercise.
+
+For main, configure required pull request review with at least one approving reviewer and verify the result in an exported ruleset or protection response. CODEOWNERS names the existing accounts for review routing. A file alone cannot enforce the rule. Give a successor access through their own account and verify separate access to release recovery material.
+
+For dependency updates, review the lockfile and upstream change, run the same checks as for contributor changes, and add a patch changeset for a shipped change. For a tooling-only change, use `pnpm exec changeset --empty` and explain the impact in the pull request. If a bot branch cannot carry it, open a reviewed replacement containing the update and its changeset, and link the original. Keep the changeset check enabled.
+
 ---
 
 ## Weekly release train (P1-41)
@@ -178,7 +196,7 @@ What the receipt is, and is not:
 The release scanner inspects every accepted regular file, including files larger
 than 1 MB and the extracted members of npm tarballs under `artifacts/npm`.
 The outer release and its nested npm members share limits of 16 MiB per file,
-512 MiB of content, 10,000 filesystem entries and 500 findings. Empty readable
+512 MiB of content, 20,000 filesystem entries and 500 findings. Empty readable
 directories can pass; missing roots, unreadable files, symlinks, unsupported
 entries, files that change during reading and exhausted limits cannot.
 
@@ -359,3 +377,32 @@ amc backup verify <backup-file> --pubkey <recorded-auditor.pub>
 - Post-release verify result: PASS / FAIL
 - Rollback required: YES / NO
 - Notes:
+
+## Installed agent control checks
+
+The kill switch stops only effects that pass through AMC. An action performed outside AMC or in observation mode is outside that boundary.
+
+## Model price review
+
+The full gate checks `src/product/modelPricing.catalog.json` against the build and refuses missing or future review dates, rates older than 90 days, invalid rates and mismatched signatures. Check every price and its source before updating its review date. An indicative estimate is unsuitable for a billing commitment. Unknown models have no price estimate.
+
+The reviewer signs the parsed catalogue using `signGateReceipt` from `scripts/lib/releaseGateReceipt.mjs`. Supply the resulting detached JSON in `AMC_PRICING_SIGNATURE_FILE` and an independently pinned public PEM in `AMC_PRICING_PUBLIC_KEY_FILE`. Run `node scripts/check-model-pricing.mjs` after the build. The quick gate reports this review as skipped. Signing binds the reviewed file to its key. It cannot establish the vendor’s current rates.
+
+The SDK's deprecated `ModelRouter` stays available for compatibility and offline comparisons. Native steps use pinned routes. A simulated selection or retry cannot support a live failover claim. Record the original and replacement routes with their signed request outcomes during live qualification.
+
+## Live provider qualification
+
+Read the **Text** and **Structured reply** columns separately. The first check asks for the word “ready”.
+A different answer stops the test before another request. The second check asks for a single boolean set to true.
+`invalid-output` means the model failed the requested format twice. `wrong-value` means the shape was valid
+but the answer was false. `not-run` leaves the corresponding capability open. Each structured attempt goes
+through the cost check before dispatch. A refused attempt can appear in **Schema attempts** without adding
+to **Requests**. Neither column contains an actual reply or a provider diagnostic.
+
+The **Native route qualification** workflow runs on the default branch. It creates a seven-day artifact containing a dated row for each native route and a separate [ACP result](ACP_DELEGATES.md). The checked-in capability matrix records fixture tests. Use the artifact's live section for the tested revision. A pass covers a streamed response, normal stop, reported usage and a validated function reply. It covers the default reasoning configuration and sends an image when the adapter claims image support. Other reasoning settings and cross-vendor ACP remain unqualified.
+
+The `provider-qualification` environment needs `AMC_CANARY_KEYS` as a secret mapping provider IDs to isolated credentials. Use `AMC_CANARY_SETTINGS` for a JSON map from each provider ID to its `model`, `ceilingMicroUsd` per request and ISO `expiresAt`. Azure also needs its `azureOrigin`. Only loopback routes omit keys. They need pre-provisioned model servers on the runner. An ordinary hosted runner without these servers fails those rows.
+
+Set `AMC_CANARY_CAP_MICRO_USD` to a positive integer only after reviewing the sum. One US dollar equals one million microdollars. Set a hard spending limit with each provider and verify each ceiling covers 65,536 request bytes, any image charge and 128 output tokens. The local guard reserves that ceiling before every dispatch, including retries, up to three requests per route. It cannot verify vendor pricing. Absent limits stop the job. Missing models or credentials fail their rows. A failed row leaves the run red. Only the sanitized reports leave the runner.
+
+Check the scheduled **Installed agent control checks** workflow. Each row uses an installed Claude Code or Pi version with a loopback model. The versions come from the control adapter registry. Inspect the combined `control-matrix.json` for the agent, version, operating system, mode, date and commit. The run fails if a row is missing. Check seven consecutive scheduled runs before reporting a seven-night streak. A workflow dispatch is useful for diagnosis and does not count as a scheduled night. Provider access and evaluations require separate qualification.

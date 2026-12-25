@@ -21,6 +21,9 @@ import { initWorkspace } from "../src/workspace.js";
 import { canonicalize } from "../src/utils/json.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import type { EvidenceEvent } from "../src/types.js";
+import { decemberPriceFixtures } from "./helpers/pricingClock.js";
+
+decemberPriceFixtures();
 
 const sessionId = "cost-fixture";
 const unavailableCost = "Native cost: unavailable (older or invalid cost projection).";
@@ -289,12 +292,12 @@ describe("native versioned cost projection", () => {
         usage: { reported: true, complete: true, inputTokens: 1000, cacheReadTokens: 1000,
           outputTokens: 100, cacheWriteTokens: null } });
       const native = projectNativeRunUsage(rows, session.sessionId);
-      expect(native.cost).toMatchObject({ status: "partial", estimatedSubtotalUsd: 0.00475,
-        reportedSubtotalUsd: null, attributedSubtotalUsd: null, completeRequests: 0, partialRequests: 1, unknownRequests: 0 });
+      expect(native.cost).toMatchObject({ status: "complete", estimatedSubtotalUsd: 0.00475,
+        reportedSubtotalUsd: null, attributedSubtotalUsd: 0.00475, completeRequests: 1, partialRequests: 0, unknownRequests: 0 });
       expect(native.cost!.requests[0]).toMatchObject({ headerEventId: headerRow.id, outcomeEventId: outcomeRow.id,
-        catalogDigest: headerMeta.modelMetadata!.digest, estimateComplete: false, missingComponents: ["cacheWriteTokens"] });
+        catalogDigest: headerMeta.modelMetadata!.digest, estimateComplete: true, missingComponents: [] });
       expect(renderNativeRunUsage(native)).toContain("Catalog estimate subtotal (indicative, not billing): $0.004750");
-      expect(renderNativeRunUsage(native)).toContain("Cost coverage: 0 complete, 1 partial, 0 unknown requests");
+      expect(renderNativeRunUsage(native)).toContain("Cost coverage: 1 complete, 0 partial, 0 unknown requests");
       session.endStep({ stopReason: "stop", usage: stepUsage(call.settled!.assembly.usage) });
       session.endTurn({ reason: "complete" });
       session.sealTurn();
@@ -307,5 +310,18 @@ describe("native versioned cost projection", () => {
       await credentials?.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a single trial's bounded API cost", () => {
+  it("prefers a reported amount, keeps incomplete usage unknown and omits evidence identifiers", async () => {
+    const { singleRequestPrice } = await import("../src/budgets/nativeCostProjection.js");
+    const get = (...events: EvidenceEvent[]) => singleRequestPrice(projectNativeCost(events, sessionId));
+    expect(get(header("a"), outcome("a", usage({ costUsd: 0.7 })))).toEqual({ basis: "provider-reported", usd: 0.7 });
+    expect(get(header("a"), outcome("a"))).toEqual({ basis: "catalog-estimate", usd: expect.closeTo(0.00475, 10) });
+    expect(get(header("a"), outcome("a", usage({ cacheReadTokens: null })))).toEqual({ basis: "unknown", reason: "usage" });
+    expect(get(header("a", null), outcome("a"))).toEqual({ basis: "unknown", reason: "pricing" });
+    expect(get(header("a"), outcome("a"), header("b"), outcome("b"))).toBeUndefined();
+    expect(get(header("a"), outcome("a"), outcome("a"))).toBeUndefined();
   });
 });

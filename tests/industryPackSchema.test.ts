@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { CATALOG_AS_OF } from "./catalog/assessmentDate.js";
 import * as industryPacksModule from "../src/domains/industryPacks.js";
 import { INDUSTRY_PACKS, getIndustryPack, listIndustryPacks, scoreIndustryPack, type IndustryPack } from "../src/domains/industryPacks.js";
 import {
@@ -102,7 +103,7 @@ describe("industry pack schema", () => {
   });
 
   test("every catalogued instrument is valid, sourced from an official host or unverified", () => {
-    const errors = REGULATORY_CATALOGUE.flatMap((inst) => validateRegulatoryInstrument(inst, AS_OF));
+    const errors = REGULATORY_CATALOGUE.flatMap((inst) => validateRegulatoryInstrument(inst, new Date(CATALOG_AS_OF)));
     expect(errors).toEqual([]);
     const ids = REGULATORY_CATALOGUE.map((inst) => inst.id);
     expect(new Set(ids).size).toBe(ids.length);

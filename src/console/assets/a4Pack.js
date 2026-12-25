@@ -46,24 +46,24 @@ export function packSelectHtml(packs, selected, { fold = false, cards = false } 
     `<optgroup label="${esc(title(station))}">${rows.filter((pack) => String(pack.domain ?? "") === station).map((pack) =>
       `<option value="${esc(pack.packId)}"${pack.packId === selected ? " selected" : ""}>${esc(pack.name || pack.packId)}</option>`).join("")}</optgroup>`).join("")}</select></label>
     ${fold ? `<details class="notice-chip"><summary>${icon("info", { size: 16 })}<span>AI-drafted, not legal advice</span></summary>` : ""}<p class="muted" id="a4PackHint">Pick the Industry Pack closest to what the agent will do. AMC then suggests the sector, a risk level and the rules to check, and shows
-      the risks the pack names. You can change every suggestion. ${esc(QUESTIONNAIRE_NOTICE)}</p>${fold ? "</details>" : ""}`;
+      the risks the pack names. You can edit the task and strengthen the controls. Keep the pack’s field, minimum risk and required approvals. ${esc(QUESTIONNAIRE_NOTICE)}</p>${fold ? "</details>" : ""}`;
 }
 
 /** The project page's panel while it starts from a pack: what was suggested, the pack's risks, and its questionnaire. */
-export function packPanelHtml(pack, filled) {
+export function packPanelHtml(pack, filled, binding = null, agentId = "default") {
   const risks = list(pack?.keyRisks);
   // One line in sight; the pack's risks, its questionnaire and its notice one click away (the notice also as a chip).
   return `<section class="card a4-pack" aria-labelledby="a4PackTitle"><h3 id="a4PackTitle">Starting from the Industry Pack: ${esc(pack.name)}</h3>
     <p>${filled > 0 ? `AMC filled ${filled} empty answer(s) under Ask from this pack: the sector (stations), the risk appetite, the governance and the constraints.
       They are suggestions and nothing is saved yet. Check each one, change what is wrong, then press Save answers.`
     : "The answers this pack suggests are already filled or saved. Check them under Ask."}</p>
-    <p class="muted">Only this browser remembers which pack the project started from; other people and browsers see it only in the page address.</p>
+    <p class="muted">${binding ? `The signed project records pack ${esc(binding.id)}, version ${esc(binding.version ?? "unknown")}. Suggestions use the current catalog.` : "Only this browser remembers which pack the project started from; other people and browsers see it only in the page address."}</p>
     ${noticeChip("AI-drafted, not legal advice", `The pack is a self-reported questionnaire with experimental content. ${QUESTIONNAIRE_NOTICE} Starting from it does not show the agent meets any rule.`)
       .replace('<details class="notice-chip"', '<details class="notice-chip" data-a4-open="pack:notice"')}
     <details class="more-info" data-a4-open="pack:more"><summary>What the pack says</summary><div class="more-info-body">
     ${risks.length ? `<h4>Risks this pack names</h4><p class="muted">Use them to write what the agent must never do. AMC does not turn them into rules for you.</p>
       <ol>${risks.map((risk) => `<li>${esc(risk)}</li>`).join("")}</ol>` : ""}
-    <p><a class="button secondary" href="./industrypacks?pack=${encodeURIComponent(pack.id)}">Answer this pack's ${list(pack.questions).length} questions</a></p>
+    <p><a class="button secondary" href="./industrypacks?pack=${encodeURIComponent(pack.id)}&amp;agent=${encodeURIComponent(agentId)}">Answer this pack's ${list(pack.questions).length} questions</a></p>
     <p class="muted">The pack is a self-reported questionnaire with experimental content. ${esc(QUESTIONNAIRE_NOTICE)}
       Starting from it does not show the agent meets any rule.</p></div></details></section>`;
 }

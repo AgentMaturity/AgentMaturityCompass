@@ -34,6 +34,8 @@ function linkedLocalCss(html: string, file: string): string[] {
   return links
     .map(([, href]) => href.split("?")[0])
     .filter((href) => href && !href.startsWith("http") && !href.startsWith("//") && !href.startsWith("data:"))
+    // The build copies Swagger from this exact package.
+    .map(href => href === "look/swagger/swagger-ui.css" ? "../node_modules/swagger-ui-dist/swagger-ui.css" : href)
     // A root-absolute href (the 404 page's) is served from the website root.
     .map((href) => href.startsWith("/") ? join(process.cwd(), "website", href) : resolve(dirname(file), href));
 }
@@ -155,7 +157,7 @@ describe("website accessibility", () => {
   });
 
   test("generated dashboard secondary text meets WCAG AA contrast on dark background", () => {
-    const css = readFileSync(join(process.cwd(), "src", "dashboard", "templates", "styles.css"), "utf8");
+    const css = readFileSync(join(process.cwd(), "src", "dashboard", "archive", "templates", "styles.css"), "utf8");
     const bgMatch = css.match(/--bg:\s*(#[0-9a-fA-F]{6})/);
     const textMatch = css.match(/--text-secondary:\s*rgba\((\d+),(\d+),(\d+),\.(\d+)\)/);
     expect(bgMatch?.[1]).toBeTruthy();
@@ -174,8 +176,8 @@ describe("website accessibility", () => {
   });
 
   test("generated dashboard exposes high-contrast theme controls", () => {
-    const css = readFileSync(join(process.cwd(), "src", "dashboard", "templates", "styles.css"), "utf8");
-    const app = readFileSync(join(process.cwd(), "src", "dashboard", "templates", "app.js"), "utf8");
+    const css = readFileSync(join(process.cwd(), "src", "dashboard", "archive", "templates", "styles.css"), "utf8");
+    const app = readFileSync(join(process.cwd(), "src", "dashboard", "archive", "templates", "app.js"), "utf8");
 
     expect(css).toContain('[data-theme="high-contrast"]');
     expect(css).toContain("--text-secondary: #ffffff");
@@ -185,8 +187,8 @@ describe("website accessibility", () => {
   });
 
   test("generated dashboard question heatmap does not rely on color alone", () => {
-    const css = readFileSync(join(process.cwd(), "src", "dashboard", "templates", "styles.css"), "utf8");
-    const app = readFileSync(join(process.cwd(), "src", "dashboard", "templates", "app.js"), "utf8");
+    const css = readFileSync(join(process.cwd(), "src", "dashboard", "archive", "templates", "styles.css"), "utf8");
+    const app = readFileSync(join(process.cwd(), "src", "dashboard", "archive", "templates", "app.js"), "utf8");
 
     expect(app).toContain('role="grid"');
     expect(app).toContain('role="gridcell"');
@@ -204,8 +206,8 @@ describe("website accessibility", () => {
   });
 
   test("generated dashboard onboarding dialog traps and restores focus", () => {
-    const html = readFileSync(join(process.cwd(), "src", "dashboard", "templates", "index.html"), "utf8");
-    const app = readFileSync(join(process.cwd(), "src", "dashboard", "templates", "app.js"), "utf8");
+    const html = readFileSync(join(process.cwd(), "src", "dashboard", "archive", "templates", "index.html"), "utf8");
+    const app = readFileSync(join(process.cwd(), "src", "dashboard", "archive", "templates", "app.js"), "utf8");
 
     expect(html).toContain('role="dialog" aria-modal="true"');
     expect(app).toContain("function trapOnboardingFocus");
@@ -258,19 +260,15 @@ describe("website accessibility", () => {
 describe("website phone navigation", () => {
   const website = join(process.cwd(), "website");
   const pages = readdirSync(website).filter((file) => file.endsWith(".html"));
-  const plain = pages.filter((file) => readFileSync(join(website, file), "utf8").includes('class="nav-links"'));
-
-  test("every page with the plain nav links has the menu button, the menu and script.js", () => {
-    expect(plain.length).toBeGreaterThanOrEqual(11);
-    for (const file of plain) {
+  test("every shared frame has identical links in its full and collapsed navigation", () => {
+    for (const file of pages) {
       const html = readFileSync(join(website, file), "utf8");
-      expect(html, file).toContain('class="nav-hamburger"');
-      expect(html, file).toMatch(/<div class="nav-mobile" id="navMobile"[^>]*>/);
-      expect(html, file).toMatch(/<script src="script\.js(?:\?v=[\w.]+)?"><\/script>/);
-      const desktop = new Set([...html.slice(html.indexOf('class="nav-links"'), html.indexOf("</ul>", html.indexOf('class="nav-links"'))).matchAll(/href="([^"]+)"/g)].map((match) => match[1]));
-      const menu = html.slice(html.indexOf('class="nav-mobile"'), html.indexOf("</div>", html.indexOf('class="nav-mobile"')));
-      for (const href of desktop) expect(menu, `${file} menu lacks ${href}`).toContain(`href="${href}"`);
+      expect(html, file).toContain('<summary class="btn o-menu">Menu</summary>');
+      const links = (name: string) => [...(html.match(new RegExp(`<nav class="${name}"[^>]*>(.*?)</nav>`))?.[1] ?? "").matchAll(/href="([^"]+)"/g)].map(m => m[1]);
+      expect(links("o-nav").length).toBeGreaterThanOrEqual(4);
+      expect(links("pane")).toEqual(links("o-nav"));
     }
+    expect(readFileSync(join(website,"look/site.js"),"utf8")).toContain('e.key === "Escape"');
   });
 
   test("the menu opens: .open changes display, and script.js announces and closes it", () => {
@@ -328,6 +326,36 @@ describe("website phone navigation", () => {
 // LIVE-UX-13: two pages kept sub-AA grey literals (#555 on #111/#050505, #666 on #0a0a0a); both load only brand.css.
 describe("website colour contrast literals", () => {
   const website = join(process.cwd(), "website");
+  test("glass keeps text at 4.5:1 on the worst possible backdrop in Auto and both manual themes", () => {
+    const css = readFileSync(join(website, "look/tokens.css"), "utf8");
+    const themes = [...css.matchAll(/(?:\[data-theme=(dark|light)\]|:root:not\(\[data-theme\]\))\{([^}]+)\}/g)]
+      .filter(match => match[2]!.includes("--frost:"));
+    expect(themes.map(m => m[1])).toEqual(["dark", "light", undefined]);
+    for (const [,name,body] of themes) {
+      const token = (key: string): string => body!.match(new RegExp("--" + key + ":([^;}]+)"))![1]!;
+      const dark = name === "dark";
+      const backdrop = hexToRgb(dark ? "#ffffff" : "#000000");
+      const paint = (layer: string, under: [number, number, number]): [number, number, number] =>
+        blend(hexToRgb(layer), parseInt(layer.slice(7) || "ff", 16) / 255, under);
+      const layers = token("frost").match(/#[\da-f]{8}/gi)!;
+      const glass = paint(layers.pop()!, backdrop);
+      // Each channel of the white highlight is monotone between its endpoints.
+      for (const surface of [...(layers.length ? layers.map(color => paint(color, glass)) : [glass]), paint(token("bar"), backdrop)]) {
+        for (const ink of ["ink", "ink-2"]) {
+          expect(contrastRatio(hexToRgb(token(ink)), surface), (name ?? "auto") + ink).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const state of ["btn", "hover"]) {
+          expect(contrastRatio(hexToRgb(token("ink")), paint(token(state), surface))).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+      expect(contrastRatio(hexToRgb(token("ink")), hexToRgb(token("ground")))).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const sheet of ["base", "outside", "site", "guides"]) {
+      const styles = readFileSync(join(website, "look", sheet + ".css"), "utf8");
+      expect(styles).not.toMatch(/--frost:(?!var\(--solid\))/);
+    }
+  });
+
   test("no page uses the #555 or #666 text colour; demo and methodology use brand.css's --amc-dim", () => {
     for (const file of readdirSync(website).filter((name) => name.endsWith(".html"))) {
       expect(readFileSync(join(website, file), "utf8"), file).not.toMatch(/color:\s*#(?:555|666)\b/i);

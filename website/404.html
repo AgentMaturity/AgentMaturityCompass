@@ -1,55 +1,38 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-  <link rel="icon" href="/favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>404 — Page Not Found | Agent Maturity Compass</title>
-<meta name="description" content="This page does not exist on the Agent Maturity Compass site. Go back to the home page or try the playground.">
-<meta name="robots" content="noindex">
-<link rel="manifest" href="/manifest.json">
-<meta name="theme-color" content="#0a0a0a">
-<meta property="og:type" content="website">
-<meta property="og:title" content="Page not found | Agent Maturity Compass">
-<meta property="og:description" content="This page does not exist on the Agent Maturity Compass site. Go to the home page or try the playground.">
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found | Agent Maturity Compass</title>
+<meta name="description" content="Find your way back to AMC.">
+<meta property="og:title" content="Page not found"><meta property="og:description" content="Find your way back to AMC.">
 <meta property="og:image" content="https://agentmaturity.co/og-card.png">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="/brand.css">
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-body{background:#020802;color:#e0ffe0;font-family:var(--amc-font-mono);min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:2rem}
-h1{font-size:4rem;color:#00ff41;margin-bottom:.5rem;text-shadow:0 0 20px rgba(0,255,65,.3)}
-.code{font-size:1.2rem;color:#88aa88;margin-bottom:2rem}
-.msg{font-size:.9rem;color:#88aa88;max-width:500px;line-height:1.6;margin-bottom:2.5rem}
-.msg strong{color:#00ff41}
-.links{display:flex;gap:1rem;flex-wrap:wrap;justify-content:center}
-.links a{color:#000;background:#00ff41;text-decoration:none;padding:.6rem 1.5rem;border-radius:3px;font:700 .8rem var(--amc-font-mono);text-transform:uppercase;letter-spacing:.1em;transition:opacity .2s}
-.links a:hover{opacity:.85}
-.links a.outline{background:transparent;color:#00ff41;border:1px solid #00ff41}
-.links a.outline:hover{background:rgba(0,255,65,.1)}
-main{display:flex;flex-direction:column;align-items:center}
-.compass{font-size:3rem;margin-bottom:1rem;animation:spin 4s linear infinite}
-@keyframes spin{0%{transform:rotate(0)}100%{transform:rotate(360deg)}}
-</style>
-<style id="skip-link-style">
-.skip-link{position:fixed;left:-9999px;top:12px;z-index:10000;padding:8px 14px;background:#4AEF79;color:#0a0a0a;font:700 14px var(--amc-font-sans);text-decoration:none}
-.skip-link:focus,.skip-link:focus-visible{left:12px}
-:where(a,button,input,select,textarea,[tabindex]:not([tabindex="-1"])):focus-visible{outline:2px solid #4AEF79;outline-offset:3px}
-</style>
+<link rel="canonical" href="https://agentmaturity.co/404.html">
+<link rel="icon" href="/look/needle.svg" type="image/svg+xml">
+<script src="/look/theme.js"></script>
+<link rel="stylesheet" href="/look/tokens.css">
+<link rel="stylesheet" href="/look/base.css">
+<link rel="stylesheet" href="/look/outside.css">
+<link rel="stylesheet" href="/look/site.css">
+<script defer src="/look/site.js"></script>
+<meta name="robots" content="noindex"><link rel="stylesheet" href="/brand.css">
 </head>
-<body>
+<body id="app" class="world o-world">
 <a href="#main-content" class="skip-link">Skip to content</a>
-<main id="main-content" tabindex="-1">
-<div class="compass">🧭</div>
-<h1>404</h1>
-<p class="code">PAGE_NOT_FOUND</p>
-<p class="msg">We could not find this page. <strong>It may have moved</strong>, or the link may be wrong.</p>
-<div class="links">
-  <a href="/">← Back to Home</a>
-  <a href="/playground.html" class="outline">Try the Playground</a>
-</div>
+<div class="sky"></div><canvas class="field" aria-hidden="true"></canvas>
+<header class="o-top"><a class="o-home" href="/" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="/index.html#o-how">How it works</a><a href="/verify.html">Check a file</a><a href="/docs/">Docs</a><a href="/open.html">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="/index.html#o-how">How it works</a><a href="/verify.html">Check a file</a><a href="/docs/">Docs</a><a href="/open.html">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="/get.html">Get AMC</a></div></header>
+<main class="page" id="main-content" tabindex="-1">
+<section class="o-band o-missing">
+<p class="mono">404</p><h1>This page could not be found.</h1>
+<p>It may have moved, or the link may be wrong.</p>
+<div class="actions"><a class="btn big go" href="/">Back to AMC</a>
+<a class="btn big" href="/docs/">Find a guide</a><a class="btn big" href="/playground.html">Try the Playground</a></div>
+</section>
 </main>
-</body>
-</html>
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="/index.html#o-how">How it works</a><a href="/verify.html">Check a file</a><a href="/docs/">Docs</a><a href="/open.html">Source code</a><a href="/open.html#o-safety">Report a security problem</a><a href="/accessibility.html">Accessibility</a><a href="/playground.html">Playground</a><a href="/demo.html">Terminal demo</a><a href="/a4.html">Build an agent</a><a href="/methodology.html">Methodology</a><a href="/executive.html">Executive overview</a><a href="/compliance.html">Frameworks</a><a href="/compare.html">Compare</a><a href="/api.html">API</a><a href="/changelog.html">Release notes</a><a href="/blog/">Blog</a><a href="/blog.html">Blog archive</a><a href="/vs-promptfoo.html">AMC and Promptfoo</a><a href="/spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
+</body></html>

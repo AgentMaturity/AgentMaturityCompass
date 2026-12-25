@@ -14,7 +14,7 @@ const requestId = "28e32900-9c63-4bd1-a21a-ce3b3a1f16aa";
 const taskId = "task-admission-0001";
 const human: StudioApiAuthContext = { isAdmin: false, agentId: null, username: "renamable-user", userId: "stable-user-id",
   roles: new Set(["OPERATOR"]), nativeCsrfToken: proof, sessionAuthSource: "LOCAL_USER" };
-const view: NativeTaskView = { taskId, sessionId: "session-1", agentId: "reviewer", revision: 3,
+const view: NativeTaskView = { taskId, sessionId: "session-1", agentId: "reviewer", title: "A chat", revision: 3,
   clientRequestId: requestId, lastClientRequestId: requestId, provider: "stub", model: null, tools: "none", toolsDigest: null,
   maxSteps: 2, maxTokens: 64, state: "idle", archived: false, createdAt: 1, updatedAt: 2, turnEndReason: "complete", error: null,
   validationOutputs: [], validationSelection: null, validation: { status: "not-requested", turn: null, configSha256: null, checks: [] },
@@ -24,7 +24,7 @@ const configuration: NativeTaskConfiguration = { schemaVersion: "2026-09-08", ag
   providers: [{ id: "stub", local: true, model: "fixed", credential: null }],
   validation: { ready: false, configSha256: null, checks: [], message: "No operator checks configured." },
   scope: { ready: false, digest: null, approvalRequired: true, tools: [], message: "Review signed tools first." },
-  limits: { maxActive: 4, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 1000, idleTimeoutMs: 1000, lifetimeMs: 5000,
+  limits: { maxActive: 4, maxMessages: 100, maxSteps: 256, steps: 64, maxTokens: 1024, turnTimeoutMs: 1000, idleTimeoutMs: 1000, lifetimeMs: 5000,
     maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 16_384 }, boundary: "Native governed execution." };
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
@@ -51,17 +51,21 @@ function fakeService() {
   // Only the process-owning service is replaced. HTTP parsing, role policy, admission and API dispatch are real.
   return {
     configuration: vi.fn<NativeTaskService["configuration"]>(async () => configuration),
+    openKeyStore: vi.fn<NativeTaskService["openKeyStore"]>(), describeKeys: vi.fn<NativeTaskService["describeKeys"]>(),
     list: vi.fn<NativeTaskService["list"]>(() => [view]),
     start: vi.fn<NativeTaskService["start"]>(async () => view),
     poll: vi.fn<NativeTaskService["poll"]>(() => ({ task: view, events: [], truncated: false })),
+    live: vi.fn<NativeTaskService["live"]>(() => ({ read: () => [], release: () => {} })),
     turn: vi.fn<NativeTaskService["turn"]>(async () => view),
     steer: vi.fn<NativeTaskService["steer"]>(async () => ({ status: "consumed", turn: 3, requestEventId: "request-evidence" })),
     cancel: vi.fn<NativeTaskService["cancel"]>(() => view),
     release: vi.fn<NativeTaskService["release"]>(async () => view),
     resume: vi.fn<NativeTaskService["resume"]>(async () => view),
-    archive: vi.fn<NativeTaskService["archive"]>(() => ({ ...view, state: "closed", archived: true, canResume: false })),
+    archive: vi.fn<NativeTaskService["archive"]>(() => ({ ...view, state: "closed", archived: true, canResume: false })), title: vi.fn<NativeTaskService["title"]>(() => view),
     verify: vi.fn<NativeTaskService["verify"]>(async () => view), fork: vi.fn<NativeTaskService["fork"]>(async () => view),
-    close: vi.fn<NativeTaskService["close"]>(async () => {})
+    fromTerminal: vi.fn<NativeTaskService["fromTerminal"]>(async () => view), stopHelper: vi.fn<NativeTaskService["stopHelper"]>(), close: vi.fn<NativeTaskService["close"]>(async () => {}),
+    background: vi.fn<NativeTaskService["background"]>(async () => null),
+    goPast: vi.fn<NativeTaskService["goPast"]>(async () => view), shorten: vi.fn<NativeTaskService["shorten"]>(async () => view)
   } satisfies NativeTaskService;
 }
 
@@ -215,7 +219,7 @@ describe("native Studio authenticated API admission", () => {
     const response = await f.post("/api/v1/native-tasks", startBody);
     expect(response.status).toBe(202);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(f.service.start).toHaveBeenCalledWith({ principalId: "session:LOCAL_USER:stable-user-id", demo: false, agentId: "reviewer" }, startBody);
+    expect(f.service.start).toHaveBeenCalledWith({ principalId: "session:LOCAL_USER:stable-user-id", demo: false, agentId: "reviewer", pageChat: true }, startBody);
     expect(await response.json()).toMatchObject({ ok: true, data: { taskId } });
   });
 

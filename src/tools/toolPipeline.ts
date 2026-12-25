@@ -1,10 +1,12 @@
+import { dispatchWithSecretScope } from "../vault/secretsBroker.js";
 import { randomUUID } from "node:crypto";
 import type { ActionJournal, ActionRequest } from "../actions/actionJournal.js";
+import { callActionClass } from "./builtin/applyPatchParse.js";
 import { authorizationRecordDigest } from "../actions/authorizationRecord.js";
 import { mintIdempotencyKey } from "../actions/idempotency.js";
 import { assertContract } from "../contracts/index.js";
 import {
-  authorizationIntentFor, bindAuthorization, carryBoundPrincipal, recheckAuthorization,
+  activeEffectStillAllowed, authorizationIntentFor, bindAuthorization, carryBoundPrincipal, recheckAuthorization,
   type AuthorizationContext, type AuthorizationIntentResult, type BindResult
 } from "../actions/authorize.js";
 import { ActionBlocked, blockReason, type BlockCode, type EffectState, type ReceiptState } from "../actions/receiptStates.js";
@@ -15,7 +17,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { outputDigestFor } from "../dataflow/tokenVault.js";
 import { argumentSchemaError, freezeToolArguments } from "./toolArguments.js";
 import {
-  denialOutcome, effectGuardDenial, effectVerdict, notDispatched, outcomeDigest, thrownOutcome, unboundFreezeDenial, waitingOnApproval,
+  denialOutcome, effectGuardDenial, effectVerdict, fileFailure, notDispatched, outcomeDigest, thrownOutcome, unboundFreezeDenial, waitingOnApproval,
   type DigestedOutcome
 } from "./toolOutcomes.js";
 import {
@@ -83,6 +85,11 @@ export const RUN_CODE_TOOL = "run_code";
  * between another's check and its write, and the resulting file is neither of the edits asked for. The native seam runs
  * these as step barriers; the pipeline also serializes their bodies, so a Code Mode sub-call (whose `run_code` is a
  * parallel read) meets the same invariant (PXB-15).
+ *
+ * A background command (job_start) waits for its turn and gives it back at once; otherwise every change would wait until a
+ * development server ends. The edit tool still refuses a file that changed since the model read it. What remains: such a
+ * command can write a file in the moment between that check and the write of the edit tool. The rows of both say so
+ * (`beside`).
  */
 export const EXCLUSIVE_CLASSES: ReadonlySet<string> = new Set(["WRITE_LOW", "WRITE_HIGH", "DEPLOY", "SECURITY", "FINANCIAL", "IDENTITY"]);
 
@@ -90,13 +97,20 @@ export const EXCLUSIVE_CLASSES: ReadonlySet<string> = new Set(["WRITE_LOW", "WRI
 export const DEFAULT_AUTHORIZE_CLASSES: ReadonlySet<string> = new Set(
   ACTION_CLASSES.filter((actionClass) => actionClass !== "READ_ONLY" && actionClass !== "WRITE_LOW"));
 
+/** Keep the registry's identity intact. Only this invocation can have a higher class. */
+function forCall(tool: ToolDefinition | undefined, args: ToolCallInput["arguments"]): ToolDefinition | undefined {
+  if (!tool) return undefined;
+  const actionClass = callActionClass(tool.name, tool.actionClass, args);
+  return actionClass === tool.actionClass ? tool : { ...tool, actionClass };
+}
+
 /** What the authorization stage needs, decided when the call entered. */
 interface CallAuthorization {
   /** A sub-call the bound gate refused, denied at the approval stage. */
   readonly refused: ToolDenial | null;
   readonly context: AuthorizationContext | null;
   readonly bound: BindResult | null;
-  /** A bound gate gates this call, so it needs a signed approval; a string is the organisation floor's reason (HP-22). */
+  /** A bound gate gates this call, so it needs a signed approval; a string is the reason of the organisation floor (HP-22) or of the agent's own rules. */
   readonly required: boolean | string;
 }
 
@@ -131,6 +145,8 @@ const lostEvidence = (error: unknown): string =>
 
 export class ToolPipeline {
   private readonly gates: BoundApprovalGate[] = [];
+  /** Commands that run on in the background: how many run now, and how many ever started. */
+  private background = { running: 0, started: 0 };
   /** Settles when the last queued exclusive-class body has finished (see `writeTurn`). */
   private writeTail: Promise<void> = Promise.resolve();
   /** Set by the first failed record (P1-78); from then on every call is refused before any stage runs. */
@@ -147,18 +163,47 @@ export class ToolPipeline {
   authorizationIntent(input: Pick<ToolCallInput, "name" | "agentId" | "arguments" | "requestedMode" | "parentToken">): AuthorizationIntentResult | null {
     const routeDenial = this.init.registry.invocationDenial(input.name, input.agentId, (input.parentToken ?? null) !== null);
     if (routeDenial !== undefined) return { ok: false, failures: ["tool_changed"], reason: routeDenial };
-    const definition = this.init.registry.visible(input.agentId).get(input.name);
-    // HP-22: a class the organisation floor requires approval for is bound too, so the person approves this exact call.
-    if (!definition || (!this.authorizes(definition) && (this.init.managedApproval?.({ name: definition.name, actionClass: definition.actionClass } as ToolExecution) ?? null) === null)) return null;
-    return authorizationIntentFor({ workspace: this.init.workspace, name: definition.name, actionClass: definition.actionClass,
+    const definition = forCall(this.init.registry.visible(input.agentId).get(input.name), input.arguments);
+    // A call the organisation floor (HP-22) or the agent's own rules want a person for is bound too, so the person approves this exact call.
+    if (!definition || (!this.authorizes(definition) && this.needsPerson(definition.name, input.agentId) === null)) return null;
+    const intent = authorizationIntentFor({ workspace: this.init.workspace, ...this.boundary(), name: definition.name, actionClass: definition.actionClass,
       // The intent a person is asked to approve is the call as it runs once approved.
       effectiveMode: this.entryMode(definition, input, true), arguments: input.arguments }, this.init.authorizationContext?.());
+    return intent.ok && this.ruleOf(input) !== null && this.init.asksAgain?.() === true ? { ...intent, afterWeb: true } : intent;
+  }
+
+  /** Why a person says yes to every call of this tool first, whatever a gate asks about: the organisation floor or the agent's own rules. Null: no such reason. */
+  needsPerson(name: string, agentId: string): string | null {
+    const definition = this.init.registry.visible(agentId).get(name);
+    // The gate leaves this start to the question about its command (approvalGate.ts); a signed plan wants a yes for the start as well.
+    if (name === "job_start" && definition !== undefined && this.init.boundApprovalRequiredFor?.has(definition.actionClass)) return "The signed plan asks a person before each call of this kind.";
+    return definition === undefined ? null : this.init.managedApproval?.({ name: definition.name, agentId, actionClass: definition.actionClass } as ToolExecution) ?? null;
+  }
+
+  /** The signed rule that lets this call of a chat run without a question, or null. What is stricter than the gate of the chat keeps its question. */
+  signedRule(input: Pick<ToolCallInput, "name" | "agentId" | "arguments" | "parentToken">): string | null {
+    const rule = this.ruleOf(input);
+    return rule !== null && this.init.asksAgain?.() === true ? null : rule;
+  }
+
+  private ruleOf(input: Pick<ToolCallInput, "name" | "agentId" | "arguments" | "parentToken">): string | null {
+    const definition = forCall(this.init.registry.visible(input.agentId).get(input.name), input.arguments), asking = definition === undefined ? [] : this.gates.filter((gate) => gate.gates(definition));
+    if (definition === undefined || asking.length === 0 || (input.parentToken ?? null) !== null || !this.authorizes(definition) || this.init.approvalRequiredFor?.has(definition.actionClass)
+      || this.init.boundApprovalRequiredFor?.has(definition.actionClass) || this.needsPerson(input.name, input.agentId) !== null) return null;
+    const rules = asking.map((gate) => gate.signedRule?.({ name: definition.name, arguments: input.arguments }) ?? null);
+    return rules.includes(null) ? null : rules[0]!;
+  }
+
+  /** Whether a person is asked before a call of this tool. */
+  asksFirst(name: string, agentId: string): boolean {
+    const definition = this.init.registry.visible(agentId).get(name);
+    return definition !== undefined && this.gates.some(gate => gate.gates({ name, actionClass: definition.actionClass }));
   }
 
   /** UX-03: the guards' refusal before anyone is asked, or null to ask (a route or schema refusal is reported when it runs). */
   /** HP-28: `gated: false` asks the PermissionRequest hooks about a call no question covers; only then can it answer "ask". */
   async denialBeforeApproval(input: Pick<ToolCallInput, "name" | "agentId" | "arguments" | "requestedMode" | "parentToken" | "callId" | "signal">, gated = true): Promise<ToolDenial | "ask" | null> {
-    const definition = this.init.registry.visible(input.agentId).get(input.name), arguments_ = freezeToolArguments(input.arguments), callId = input.callId ?? randomUUID();
+    const arguments_ = freezeToolArguments(input.arguments), definition = forCall(this.init.registry.visible(input.agentId).get(input.name), arguments_), callId = input.callId ?? randomUUID();
     if (!definition || this.init.registry.invocationDenial(input.name, input.agentId, (input.parentToken ?? null) !== null) !== undefined
       || argumentSchemaError(definition.parameters, arguments_) !== null) return null;
     return this.earlyGuardDenial({ token: `tok_${randomUUID()}`, callId, rootCallId: callId, name: definition.name, agentId: input.agentId,
@@ -190,14 +235,15 @@ export class ToolPipeline {
   }
 
   private authorizes(definition: ToolDefinition): boolean {
-    return definition.requiresActionJournal === true || (this.init.authorizeClasses ?? DEFAULT_AUTHORIZE_CLASSES).has(definition.actionClass);
+    const { authorizeClasses = DEFAULT_AUTHORIZE_CLASSES } = this.init;
+    return definition.requiresActionJournal === true || (typeof authorizeClasses === "function" ? authorizeClasses() : authorizeClasses).has(definition.actionClass);
   }
 
   async execute(input: ToolCallInput): Promise<ToolOutcome> {
     return withWorkspaceScope(this.init.workspace, async () => {
       const visible = this.init.registry.visible(input.agentId);
-      const definition = visible.get(input.name);
-      if (this.recorderFailure !== null) return this.refuseUnresolved(input, definition?.actionClass ?? null, this.recorderFailure, "authorization");
+      const registered = visible.get(input.name);
+      if (this.recorderFailure !== null) return this.refuseUnresolved(input, registered?.actionClass ?? null, this.recorderFailure, "authorization");
       if (this.collapses(input)) {
         // Terminates HERE, before pre-execute policy and before guards.
         //
@@ -206,25 +252,27 @@ export class ToolPipeline {
         // approval for — something that was never going to run. It would also
         // spend budget and produce guard decisions about a call that does not
         // exist in any meaningful sense. The refusal itself is still recorded.
-        return this.refuseUnresolved(input, definition?.actionClass ?? null,
+        return this.refuseUnresolved(input, registered?.actionClass ?? null,
           `"${input.name}" cannot be called directly under code mode; dispatch it from inside ${RUN_CODE_TOOL}`);
       }
-      if (!definition) {
+      if (!registered) {
         // No guard sees a call that resolved to no tool, but the refusal is recorded: a call that leaves no trace
         // is one nobody can review (P1-78, L0-TOOL-01).
         return this.refuseUnresolved(input, null, `unknown tool "${input.name}"`);
       }
-      if (input.argumentRefusal !== undefined) return this.recordUnresolved(input, definition.actionClass, thrownOutcome(input.argumentRefusal));
+      if (input.argumentRefusal !== undefined) return this.recordUnresolved(input, registered.actionClass, thrownOutcome(input.argumentRefusal));
 
       const nested = (input.parentToken ?? null) !== null;
       const routeDenial = this.init.registry.invocationDenial(input.name, input.agentId, nested);
-      if (routeDenial !== undefined) return this.refuseUnresolved(input, definition.actionClass, routeDenial);
+      if (routeDenial !== undefined) return this.refuseUnresolved(input, registered.actionClass, routeDenial);
+      const args = freezeToolArguments(input.arguments), definition = forCall(registered, args)!;
       // Capture the selected registration and route before approval or queue waits. The registry rechecks both at effect time.
       const available = this.init.registry.admissionCheck(input.name, input.agentId, nested);
       const callId = input.callId ?? randomUUID();
       const gate = [...this.gates].reverse().find((candidate) => candidate.gates({ name: definition.name, actionClass: definition.actionClass }));
       // Approved: a top-level call the gate granted carries its approvals; a sub-call under a bound gate is asked before it binds.
-      const approved = (input.authority?.approvalRequestIds.length ?? 0) > 0 || (gate !== undefined && (input.parentToken ?? null) !== null);
+      const granted = (input.authority?.approvalRequestIds.length ?? 0) > 0, signedRule = granted ? null : this.signedRule({ ...input, arguments: args });
+      const approved = granted || signedRule !== null || (gate !== undefined && (input.parentToken ?? null) !== null);
       const draft: ToolExecution = {
         token: `tok_${randomUUID()}`,
         callId,
@@ -236,9 +284,11 @@ export class ToolPipeline {
         actionClass: definition.actionClass,
         requestedMode: input.requestedMode,
         effectiveMode: this.entryMode(definition, input, approved),
-        arguments: freezeToolArguments(input.arguments),
+        ...(signedRule === null ? {} : { signedRule }),
+        arguments: args,
         parentToken: input.parentToken ?? null,
         ...(input.ownerStep === undefined ? {} : { ownerStep: Object.freeze({ ...input.ownerStep }) }),
+        ...(input.background === undefined ? {} : { background: Object.freeze({ ...input.background }) }),
         ...(input.argumentCoercions === undefined ? {} : { argumentCoercions: input.argumentCoercions }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
         ...(input.onApprovalWait === undefined ? {} : { onApprovalWait: input.onApprovalWait })
@@ -261,6 +311,8 @@ export class ToolPipeline {
       selectedDefinitions.set(execution, definition);
       selectedAvailability.set(execution, available);
       const release = await this.writeTurn(definition.actionClass, draft.signal);
+      if (input.background !== undefined) release?.();
+      const { running, started } = this.background;
       let outcome: ToolOutcome;
       try {
         outcome = release === null ? notDispatched()
@@ -278,6 +330,9 @@ export class ToolPipeline {
         release?.();
         selectedDefinitions.delete(execution);
         selectedAvailability.delete(execution);
+      }
+      if (outcome.denied === null && EXCLUSIVE_CLASSES.has(definition.actionClass) && (running > 0 || this.background.started > started)) {
+        outcome = { ...outcome, beside: input.background === undefined ? "a background command was running" : "other changes did not wait for it" };
       }
       try {
         if (this.init.record !== undefined) {
@@ -398,8 +453,8 @@ export class ToolPipeline {
       const intent = authorizes ? authorizationIntentFor(draft, this.init.authorizationContext?.()) : null;
       // An intent that cannot bind is not put to a human; the authorization stage denies it after the guards.
       const granted = intent?.ok === false ? undefined : await waitingOnApproval(draft, () => asking.ask(draft, intent)).catch((): null => null);
-      if (granted === null) {
-        return { refused: { stage: "approval", reason: "approval not granted for this sub-call", guardLabel: null },
+      if (granted === null || (granted !== undefined && "refused" in granted)) {
+        return { refused: { stage: "approval", reason: `approval not granted for this sub-call${granted === null ? "" : `.${granted.refused}`}`, guardLabel: null },
           context: null, bound: null, required: false };
       }
       authority = granted;
@@ -414,7 +469,7 @@ export class ToolPipeline {
       return { refused: reason === null ? null : { stage: "authorization", reason, guardLabel: null }, context: null, bound: null, required: false };
     }
     const context: AuthorizationContext = { ...(this.init.authorizationContext?.() ?? {}), ...(authority ? { authority } : {}) };
-    const required = managed ?? (asking !== undefined || (this.init.boundApprovalRequiredFor?.has(draft.actionClass) ?? false));
+    const required = managed ?? ((asking !== undefined && draft.signedRule === undefined) || (this.init.boundApprovalRequiredFor?.has(draft.actionClass) ?? false));
     return { refused: null, context, bound: bindAuthorization(draft, context), required };
   }
 
@@ -480,13 +535,14 @@ export class ToolPipeline {
 
   /** A thrown body's message after the same output filters: an error that quotes a secret (a confined shell's stderr) is redacted too. */
   private thrown(execution: ToolExecution, error: unknown): ToolOutcome {
-    const raw = thrownOutcome(error);
+    const raw = fileFailure(execution, thrownOutcome(error), error);
     const output = (this.init.filters ?? []).reduce((text, filter) => filter(text, execution), raw.output);
     return output === raw.output ? raw : { ...raw, output };
   }
 
   /** The body's result after the output filters. A filter may rewrite output and nothing else. */
-  private bodyOutcome(execution: ToolExecution, result: ToolBodyResult): ToolOutcome {
+  private bodyOutcome(execution: ToolExecution, body: ToolBodyResult): ToolOutcome {
+    const result = fileFailure(execution, body);
     // A body that states no result is a failed call, never a success by default (DXC-02).
     if (typeof result.ok !== "boolean") throw new Error(`tool "${execution.name}" returned no ok status; recorded as a failed call`);
     const output = (this.init.filters ?? []).reduce((text, filter) => filter(text, execution), result.output);
@@ -498,7 +554,7 @@ export class ToolPipeline {
       output,
       ...(result.effect === undefined ? {} : { effect: result.effect }),
       ...(result.fileChanges === undefined || result.fileChanges.length === 0 ? {} : { fileChanges: result.fileChanges }),
-      ...(result.refusal === undefined ? {} : { refusal: result.refusal }),
+      ...(result.refusal === undefined ? {} : { refusal: result.refusal }), ...(result.ok && result.pictures?.length ? { pictures: result.pictures } : {}),
       bytes: result.bytes ?? Buffer.byteLength(output, "utf8")
     };
   }
@@ -527,7 +583,7 @@ export class ToolPipeline {
     if (effectDenial !== null) return denialOutcome(effectDenial);
 
     try {
-      return this.bodyOutcome(execution, await body(execution));
+      return this.bodyOutcome(execution, await this.dispatch(execution, body, authorization));
     } catch (error: unknown) {
       return this.thrown(execution, error);
     }
@@ -644,12 +700,22 @@ export class ToolPipeline {
       if (error instanceof ActionBlocked) return blocked(error.blockedBy, error.code); // Unreconciled meanwhile, or a duplicate intent.
       return deny(unavailable(error), "journal_unavailable"); // The intent is not durable, so nothing is dispatched.
     }
-    return this.dispatchJournaled(journal, execution, body, action);
+    return this.dispatchJournaled(journal, execution, body, action, authorization);
+  }
+
+  private async dispatch(execution: ToolExecution, body: ToolBody, { bound, context }: CallAuthorization): Promise<ToolBodyResult> {
+    const own = execution.background === undefined ? 0 : 1;
+    this.background = { running: this.background.running + own, started: this.background.started + own };
+    try {
+      return await dispatchWithSecretScope(execution, body, () => Boolean(bound?.ok && context &&
+        selectedAvailability.get(execution)?.() === true && activeEffectStillAllowed(bound.record, execution, context)));
+    } finally { this.background = { ...this.background, running: this.background.running - own }; }
   }
 
   /** Run the body after `started`, then record `completed` or `outcome_unknown`. Never retried, never replayed. */
   private async dispatchJournaled(journal: ActionJournal, execution: ToolExecution, body: ToolBody,
-    action: (state: ReceiptState, evidenceComplete?: boolean) => NonNullable<ToolOutcome["action"]>): Promise<ToolOutcome> {
+    action: (state: ReceiptState, evidenceComplete?: boolean) => NonNullable<ToolOutcome["action"]>,
+    authorization: CallAuthorization): Promise<ToolOutcome> {
     const executionId = action("started").executionId;
     const heartbeat = setInterval(() => {
       try {
@@ -661,7 +727,7 @@ export class ToolPipeline {
     heartbeat.unref();
     let settled: { readonly result: ToolBodyResult } | { readonly error: unknown };
     try {
-      settled = { result: await body(execution) };
+      settled = { result: await this.dispatch(execution, body, authorization) };
     } catch (error: unknown) {
       settled = { error };
     } finally {

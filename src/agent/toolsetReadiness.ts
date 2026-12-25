@@ -73,6 +73,7 @@ export function toolsetConfinementNotice(readiness: Pick<ToolsetReadiness, "conf
  */
 export function checkToolsetReadiness(workspace: string, options: {
   readonly snapshot?: VerifiedToolsConfigSnapshot;
+  readonly toolNames?: readonly string[];
   readonly additionalCapabilities?: readonly NativeToolCapability[];
   readonly unconfinedShell?: ExplicitShellOptIn;
   readonly parentShell?: NativeShellReadiness | null;
@@ -82,11 +83,12 @@ export function checkToolsetReadiness(workspace: string, options: {
   // The path helper, not a string literal: a check that drifts from the thing
   // it checks reports "ready" for a workspace that is not.
   if (!existsSync(runtimeFirewallPolicyPath(workspace))) {
-    blockers.push("no signed runtime firewall policy — run: amc firewall enable");
+    blockers.push("AMC has no working rules here yet, so an AI cannot use files in this folder. An owner can set up working rules — run: amc firewall enable");
   }
 
   const snapshot = options.snapshot ?? loadVerifiedToolsConfigSnapshot(workspace);
-  const selected = selectSupportedNativeTools(snapshot, options.additionalCapabilities);
+  const selected = selectSupportedNativeTools(snapshot, options.additionalCapabilities)
+    .filter(tool => !options.toolNames || options.toolNames.includes(tool.name));
   if (!snapshot.signatureValid || !snapshot.config) {
     blockers.push(`tool allowlist is not verifiable (${snapshot.reason ?? "unknown reason"}) — inspect: amc tools verify`);
   } else if (selected.length === 0) {
@@ -124,7 +126,10 @@ export function checkToolsetReadiness(workspace: string, options: {
       : confinementReason,
     writeScope,
     actionPolicy,
-    shell: options.parentShell === undefined ? nativeShellReadiness(workspace, options.unconfinedShell)
-      : childShellReadiness(workspace, options.parentShell)
+    shell: options.toolNames && !options.toolNames.includes("bash")
+      ? { offered: false, decision: "refused", boundary: null, enforcement: "none", optInSource: null,
+          reason: "This selection does not include a shell. No command can run through bash." }
+      : options.parentShell === undefined ? nativeShellReadiness(workspace, options.unconfinedShell)
+        : childShellReadiness(workspace, options.parentShell)
   };
 }

@@ -18,169 +18,55 @@ export interface BridgeRouteMatch {
   modelFromPath: string | null;
 }
 
-function stripBridgePrefix(pathname: string, provider: BridgeProvider): string {
-  const prefix = `/bridge/${provider}`;
-  if (pathname === prefix) {
-    return "/";
-  }
-  if (!pathname.startsWith(`${prefix}/`)) {
-    return pathname;
-  }
-  return pathname.slice(prefix.length);
+/** The runtime router, API reference and SDK coverage denominator use the same paths.
+ * Independent route tests preserve the supported provider URLs and rewrites. */
+interface ModelEndpoint {
+  readonly provider: BridgeProvider;
+  readonly requestKind: BridgeRequestKind;
+  readonly path: string;
 }
 
-/**
- * Every model-proxy path this router serves, as a concrete example of each.
- *
- * The matcher below is a sequence of regexes, which cannot be enumerated — so a
- * caller asking "what does the Bridge proxy?" had nowhere to look and answered
- * by writing its own list. `validatePythonSdkCoverage` did exactly that, twice
- * in one file, and then compared the two copies: it reported 100% coverage
- * because it was comparing a list against itself, and published that number.
- *
- * These are SAMPLES, not patterns: each must be matched by `matchBridgeRoute`,
- * which `tests/bridgeModelRouter.test.ts` asserts. That keeps the list honest
- * about removals and renames. A regex added below without a sample added here is
- * the residual gap, and a far smaller one than a list that agreed with itself.
- */
-export const BRIDGE_MODEL_ROUTES: readonly string[] = [
-  "/bridge/openai/v1/chat/completions",
-  "/bridge/openai/v1/responses",
-  "/bridge/openai/v1/batches",
-  "/bridge/openai/v1/embeddings",
-  "/bridge/openai/v1/images/generations",
-  "/bridge/openai/v1/audio/speech",
-  "/bridge/anthropic/v1/messages",
-  "/bridge/gemini/v1beta/models/gemini-1.5-pro:generateContent",
-  "/bridge/openrouter/v1/chat/completions",
-  "/bridge/xai/v1/chat/completions",
-  "/bridge/local/v1/chat/completions"
-];
+function endpoint(provider: BridgeProvider, requestKind: BridgeRequestKind, suffix: string): ModelEndpoint {
+  return Object.freeze({ provider, requestKind, path: `/bridge/${provider}/${suffix}` });
+}
+
+const gemini = endpoint("gemini", "generate_content", "v1beta/models/{model}:generateContent");
+const [beforeModel, afterModel] = gemini.path.split("{model}") as [string, string];
+
+export const BRIDGE_MODEL_ENDPOINTS: readonly ModelEndpoint[] = Object.freeze([
+  endpoint("openai", "chat_completions", "v1/chat/completions"),
+  endpoint("openai", "responses", "v1/responses"),
+  endpoint("openai", "batches", "v1/batches"),
+  endpoint("openai", "embeddings", "v1/embeddings"),
+  endpoint("openai", "images", "v1/images/generations"),
+  endpoint("openai", "audio", "v1/audio/speech"),
+  endpoint("anthropic", "messages", "v1/messages"),
+  gemini,
+  endpoint("openrouter", "chat_completions", "v1/chat/completions"),
+  endpoint("xai", "chat_completions", "v1/chat/completions"),
+  endpoint("local", "chat_completions", "v1/chat/completions")
+]);
+
+/** Concrete examples for the SDK comparison. The URL parameter is a fixture model name. */
+export const BRIDGE_MODEL_ROUTES: readonly string[] = Object.freeze(
+  BRIDGE_MODEL_ENDPOINTS.map(({ path }) => path.replace("{model}", "gemini-1.5-pro"))
+);
+const fixed = new Map(BRIDGE_MODEL_ENDPOINTS.filter(item => item !== gemini).map(item => [item.path, item]));
 
 export function matchBridgeRoute(pathname: string): BridgeRouteMatch | null {
-  const openaiChat = /^\/bridge\/openai\/v1\/chat\/completions$/;
-  if (openaiChat.test(pathname)) {
-    return {
-      provider: "openai",
-      requestKind: "chat_completions",
-      incomingPath: pathname,
-      gatewayPath: `/openai${stripBridgePrefix(pathname, "openai")}`,
-      modelFromPath: null
-    };
+  let item = fixed.get(pathname);
+  let modelFromPath: string | null = null;
+  if (!item) {
+    if (!pathname.startsWith(beforeModel) || !pathname.endsWith(afterModel)) return null;
+    const segment = pathname.slice(beforeModel.length, -afterModel.length);
+    if (!segment || /[/:]/.test(segment)) return null;
+    try { modelFromPath = decodeURIComponent(segment); } catch { return null; }
+    item = gemini;
   }
-
-  const openaiResponses = /^\/bridge\/openai\/v1\/responses$/;
-  if (openaiResponses.test(pathname)) {
-    return {
-      provider: "openai",
-      requestKind: "responses",
-      incomingPath: pathname,
-      gatewayPath: `/openai${stripBridgePrefix(pathname, "openai")}`,
-      modelFromPath: null
-    };
-  }
-
-  const openaiBatches = /^\/bridge\/openai\/v1\/batches$/;
-  if (openaiBatches.test(pathname)) {
-    return {
-      provider: "openai",
-      requestKind: "batches",
-      incomingPath: pathname,
-      gatewayPath: `/openai${stripBridgePrefix(pathname, "openai")}`,
-      modelFromPath: null
-    };
-  }
-
-  const openaiEmbeddings = /^\/bridge\/openai\/v1\/embeddings$/;
-  if (openaiEmbeddings.test(pathname)) {
-    return {
-      provider: "openai",
-      requestKind: "embeddings",
-      incomingPath: pathname,
-      gatewayPath: `/openai${stripBridgePrefix(pathname, "openai")}`,
-      modelFromPath: null
-    };
-  }
-
-  const openaiImageGenerations = /^\/bridge\/openai\/v1\/images\/generations$/;
-  if (openaiImageGenerations.test(pathname)) {
-    return {
-      provider: "openai",
-      requestKind: "images",
-      incomingPath: pathname,
-      gatewayPath: `/openai${stripBridgePrefix(pathname, "openai")}`,
-      modelFromPath: null
-    };
-  }
-
-  const openaiAudioSpeech = /^\/bridge\/openai\/v1\/audio\/speech$/;
-  if (openaiAudioSpeech.test(pathname)) {
-    return {
-      provider: "openai",
-      requestKind: "audio",
-      incomingPath: pathname,
-      gatewayPath: `/openai${stripBridgePrefix(pathname, "openai")}`,
-      modelFromPath: null
-    };
-  }
-
-  const anthropicMessages = /^\/bridge\/anthropic\/v1\/messages$/;
-  if (anthropicMessages.test(pathname)) {
-    return {
-      provider: "anthropic",
-      requestKind: "messages",
-      incomingPath: pathname,
-      gatewayPath: `/anthropic${stripBridgePrefix(pathname, "anthropic")}`,
-      modelFromPath: null
-    };
-  }
-
-  const geminiContent = /^\/bridge\/gemini\/v1beta\/models\/([^/:]+):generateContent$/;
-  const geminiMatch = geminiContent.exec(pathname);
-  if (geminiMatch) {
-    return {
-      provider: "gemini",
-      requestKind: "generate_content",
-      incomingPath: pathname,
-      gatewayPath: `/gemini${stripBridgePrefix(pathname, "gemini")}`,
-      modelFromPath: decodeURIComponent(geminiMatch[1] ?? "")
-    };
-  }
-
-  const openrouterChat = /^\/bridge\/openrouter\/v1\/chat\/completions$/;
-  if (openrouterChat.test(pathname)) {
-    return {
-      provider: "openrouter",
-      requestKind: "chat_completions",
-      incomingPath: pathname,
-      gatewayPath: `/openrouter${stripBridgePrefix(pathname, "openrouter")}`,
-      modelFromPath: null
-    };
-  }
-
-  const xaiChat = /^\/bridge\/xai\/v1\/chat\/completions$/;
-  if (xaiChat.test(pathname)) {
-    return {
-      provider: "xai",
-      requestKind: "chat_completions",
-      incomingPath: pathname,
-      gatewayPath: `/grok${stripBridgePrefix(pathname, "xai")}`,
-      modelFromPath: null
-    };
-  }
-
-  const localChat = /^\/bridge\/local\/v1\/chat\/completions$/;
-  if (localChat.test(pathname)) {
-    return {
-      provider: "local",
-      requestKind: "chat_completions",
-      incomingPath: pathname,
-      gatewayPath: `/local${stripBridgePrefix(pathname, "local")}`,
-      modelFromPath: null
-    };
-  }
-
-  return null;
+  const { provider, requestKind } = item;
+  const suffix = pathname.slice(`/bridge/${provider}`.length);
+  const gatewayPath = `/${provider === "xai" ? "grok" : provider}${suffix}`;
+  return { provider, requestKind, incomingPath: pathname, gatewayPath, modelFromPath };
 }
 
 export function providerDisplayName(provider: BridgeProvider): string {

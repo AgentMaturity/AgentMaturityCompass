@@ -182,9 +182,9 @@ function splitMarkdownRow(line: string): string[] {
 }
 
 function isMarkdownSeparator(line: string): boolean {
-  return /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+  const cells = splitMarkdownRow(line);
+  return cells.length >= 2 && cells.every(cell => /^:?-{3,}:?$/.test(cell));
 }
-
 function buildEntry(row: ParsedRow, fallbackIndex: number): ValidityPredictionEntry {
   const predictionId = row.predictionId?.trim() || `pred-${fallbackIndex + 1}`;
   const timestamp = row.timestamp ?? new Date(0);
@@ -231,7 +231,7 @@ function parseTableEntries(markdown: string): ValidityPredictionEntry[] {
     while (i < lines.length) {
       const rowLine = lines[i];
       if (!rowLine || rowLine.trim().length === 0 || !rowLine.includes("|")) break;
-      if (/^\s*\|?\s*:?[-\s|:]+$/.test(rowLine)) {
+      if (/^[-\s|:]+$/.test(rowLine)) {
         i += 1;
         continue;
       }
@@ -267,7 +267,7 @@ function parseTableEntries(markdown: string): ValidityPredictionEntry[] {
 function parseKeyValueEntries(markdown: string): ValidityPredictionEntry[] {
   const lines = markdown.split(/\r?\n/);
   const entries: ValidityPredictionEntry[] = [];
-  const keyValuePattern = /([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*("[^"]*"|'[^']*'|[^,\s]+)/g;
+  const keyValuePattern = /(?<![a-zA-Z0-9_-])[0-9-]*([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*("[^"]*"|'[^']*'|[^,\s]+)/g;
 
   for (const line of lines) {
     const trimmed = line.trim();

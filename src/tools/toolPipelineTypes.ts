@@ -38,13 +38,17 @@ export interface ToolAuthority {
 export interface BoundApprovalGate {
   /** Whether the gate asks about this call, by name and signed class (SH-SANDBOX-04 modes gate by class). */
   gates(call: { readonly name: string; readonly actionClass: ActionClass }): boolean;
-  /** Asks about one sub-call. Resolves to the signed requests that granted it, or null when it was not granted. */
-  ask(execution: ToolExecution, intent: AuthorizationIntentResult | null): Promise<ToolAuthority | null>;
+  /** Asks about one sub-call: the signed requests that granted it, null when it was not granted, or what the person said with the no. */
+  ask(execution: ToolExecution, intent: AuthorizationIntentResult | null): Promise<ToolAuthority | { readonly refused: string } | null>;
   /** HP-28: a person can answer a question this gate would not have asked (a PermissionRequest hook's "ask"). */
   readonly forcedQuestions?: boolean;
+  /** The words of the signed rule that lets this call run without the question, or null. Only a chat of AMC has one. */
+  readonly signedRule?: (call: Pick<ToolExecution, "name" | "arguments">) => string | null;
 }
 
 export interface ToolPipelineInit {
+  /** Whether a signed rule takes no question away in this chat any more (src/enforce/ownChatInput.ts). */
+  readonly asksAgain?: () => boolean;
   /** Bounded asynchronous guard preparation; synchronous guards still decide after every wait. */
   readonly prepareGuards?: (execution: ToolExecution) => Promise<void>;
   /** HP-28 PermissionRequest hooks, after every guard passed and before a person is asked; never an allow. */
@@ -64,11 +68,11 @@ export interface ToolPipelineInit {
   readonly filters?: readonly ToolOutputFilter[];
   /** Called exactly once per call, after the outcome is final; a visibility refusal is recorded too (P1-78). */
   readonly record?: (execution: RecordedToolCall, outcome: ToolOutcome) => void;
-  /** Classes whose calls are bound to an authorization record and rechecked before the body. */
-  readonly authorizeClasses?: ReadonlySet<string>;
+  /** Classes whose calls are bound to an authorization record and rechecked before the body. A function is read at each call, so a chat that is open follows rules signed since. */
+  readonly authorizeClasses?: ReadonlySet<string> | (() => ReadonlySet<string>);
   /** Authorized classes that need a signed approval through `authority` even with no gate bound (hooks, ToolHub). */
   readonly boundApprovalRequiredFor?: ReadonlySet<string>;
-  /** HP-22: read per call, the organisation floor's reason this call needs a signed approval, or null. */
+  /** Read per call: why this call needs a signed approval whatever a gate asks about, by the organisation floor (HP-22) or the agent's own rules, or null. */
   readonly managedApproval?: (draft: ToolExecution) => string | null;
   /** Who is acting, for the record. Read per call, because the CLI binds its session after composing. */
   readonly authorizationContext?: () => Omit<AuthorizationContext, "authority">;
@@ -89,6 +93,8 @@ export interface ToolPipelineInit {
 export interface ToolCallInput extends Pick<ToolExecution, "argumentCoercions"> {
   /** Trusted native session step that owns any work this call starts. */
   readonly ownerStep?: ToolExecution["ownerStep"];
+  /** See `ToolExecution.background`. Trusted composition only. */
+  readonly background?: ToolExecution["background"];
   /** The turn's cancellation signal, for a body long enough to need one. */
   readonly signal?: AbortSignal;
   /** See `ToolExecution.onApprovalWait`. */

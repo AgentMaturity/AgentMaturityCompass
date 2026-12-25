@@ -32,6 +32,9 @@ amc notary verify-attest /tmp/current.amcattest --pubkey <recorded-notary.pub>  
 ## Enable Notary trust mode in workspace
 
 ```bash
+# the secret that you gave the notary; AMC keeps it in its key store
+export AMC_NOTARY_AUTH_SECRET_FILE=/path/to/secret
+
 # pin the notary public key and require SOFTWARE or HARDWARE attestation
 amc trust enable-notary \
   --base-url http://127.0.0.1:4343 \
@@ -83,6 +86,8 @@ The server awaits payload signing and its mandatory log seal before returning `/
 
 The maintained notary CLI commands and crypto/export HTTP handlers use their asynchronous status, public-key, sign and attestation functions. Existing synchronous SDK exports remain, including `loadNotarySigner`, `notaryStatusCli`, `notaryPubkeyCli`, `notarySignCli` and `notaryAttestCli`; their `KEY_PROVIDER` route still uses a bridge child and can block. The fixed external script implementation and native synchronous token calls retain their existing execution behavior.
 
+The notary status, public key, log verification, signing and attestation creation HTTP routes use the notary folder the server process was started with (`AMC_NOTARY_DIR`, or `.amc-notary` in the server user's home folder). They refuse a request that names a notary folder with 400. The crypto notary attestation route attests the workspace the request was made to and refuses a request that names a workspace with 400. The `--notary-dir` option of the notary commands still chooses the folder on the command line.
+
 Workspace artifact producers can use `signDigestWithPolicyAsync`. Its native HTTP/HTTPS transport enforces workspace `bridge` egress and checked DNS/address pinning, follows no redirects, caps response bodies at 1 MiB, and starts a 30-second request deadline before DNS. Late DNS completion cannot open a socket after timeout. Configured Unix sockets use local IPC. The signer/policy/revocation/distrust checks run again after the remote wait. See [KEY_PROVIDERS.md](KEY_PROVIDERS.md#asynchronous-workspace-to-notary-transport) for the precise boundary.
 
 The trust-certificate CLI and HTTP producer use this asynchronous policy path and bind their issuer metadata to the actual selected signer. Other artifact producers and public admission edges require their own integration evidence; the backend alone does not qualify all of them or enable direct workspace `artifact-seal` provider binding. Owned fake-provider and local-transport tests do not establish live cloud/HSM, CI, hardware-attestation or all-producer qualification.
@@ -102,7 +107,7 @@ No basis is "attested": AMC does not verify hardware attestations. `trust enable
 ## Auth and isolation
 
 - Notary endpoints require HMAC request auth for signing/log access.
-- Shared auth secret is stored in vault (`vault:notary/auth`).
+- Shared auth secret is stored in vault (`vault:notary/auth`). `amc trust enable-notary` takes it from `AMC_NOTARY_AUTH_SECRET_FILE` or `AMC_NOTARY_AUTH_SECRET`, the names that the notary reads too. Without a secret there or in the vault it changes nothing and says so.
 - Agents cannot use leases to call Notary endpoints.
 
 ## Deployment notes

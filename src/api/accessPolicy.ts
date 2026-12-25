@@ -1,4 +1,5 @@
 import type { UserRole } from "../auth/roles.js";
+import { isOwnAccountPath, isOwnerPath, OWNER_FOR_PEOPLE_PATHS, SECOND_STEP_PATH, SIGN_IN_RULES_PATH } from "../studio/nativeAdmission.js";
 
 export type ApiAccessClass = "read" | "analyze" | "verify" | "attest" | "approve" | "operate" | "owner";
 
@@ -26,6 +27,8 @@ const HUMAN_ANALYZER_PATHS = new Set([
   "/api/v1/vault/zk/verify",
   "/api/v1/enforce/evaluate",
   "/api/v1/policy/simulate",
+  "/api/v1/policy/ai-rules/try",
+  "/api/v1/policy/ai-rules/bring",
   "/api/v1/policy/scope-templates/compile",
   "/api/v1/policy/action/evidence-logic/compile",
   "/api/v1/governor/check",
@@ -65,6 +68,9 @@ const ATTESTER_PATHS = new Set([
 ]);
 
 const OWNER_MUTATION_PATHS = new Set([
+  "/api/v1/agents/proposals",
+  "/api/v1/memory",
+  "/api/v1/memory/review",
   "/api/v1/operator/plans/activate",
   "/api/v1/vault/unlock",
   "/api/v1/vault/seal",
@@ -75,11 +81,14 @@ const OWNER_MUTATION_PATHS = new Set([
   "/api/v1/assurance/scheduler/disable",
   "/api/v1/assurance/waiver/revoke",
   "/api/v1/compliance/init",
+  "/api/v1/compliance/regulatory/check",
+  "/api/v1/watch/profiler/event",
   "/api/v1/waiver/revoke",
   "/api/v1/adapters/init",
   "/api/v1/adapters/configure",
   "/api/v1/adapters/init-project",
   "/api/v1/ci/init",
+  "/api/v1/drift/alerts/init",
   "/api/v1/drift/freeze/lift",
   // P2-26: only an OWNER activates or releases the kill switch.
   "/api/v1/runtime/kill-switch",
@@ -101,6 +110,7 @@ const OWNER_MUTATION_PREFIXES = [
   "/api/v1/guardrails",
   "/api/v1/fleet",
   "/api/v1/policy",
+  "/api/v1/account/network",
   "/api/v1/ci/policy",
   "/api/v1/enforce/resources",
   "/api/v1/assurance/policy",
@@ -130,7 +140,7 @@ function isPassportRevocation(pathname: string): boolean {
 
 // P1-60: an engine request named on the project (an effect gate, an outcome_unknown resolution) is decided from the A4 card too.
 const A4_APPROVAL = /^\/api\/v1\/a4\/projects\/[^/]+\/(gates|approvals)\/[^/]+\/(approve|deny)$/;
-const A4_REVIEW = /^\/api\/v1\/a4\/projects\/[^/]+\/gates\/[^/]+\/request-changes$/;
+const A4_REVIEW = /^\/api\/v1\/a4\/projects\/[^/]+\/(?:gates\/[^/]+\/request-changes|trial\/handoff\/(?:open|decide|inbox))$/;
 const A4_MEMBER = /^\/api\/v1\/a4\/projects\/[^/]+\/(comments|presence)$/;
 // `retire` is not here: the creator of a never-proposed draft may retire it (retireProject enforces owner-or-creator).
 // Aspire's build signs an agent config, a target profile and an Enforce manifest (what `agent add`, `target set` and the
@@ -138,11 +148,11 @@ const A4_MEMBER = /^\/api\/v1\/a4\/projects\/[^/]+\/(comments|presence)$/;
 // workspace presets file and starts native build sessions; its external path writes a scaffold, mints a connect lease
 // and imports traces (P1-60). Adapt's build signs the compiled plan (CONTROL_PLAN) and re-signs the Enforce manifest, its
 // review signs the control results (CONTROL_RESULT, the auditor key) and its probe runs on what Build wrote (P1-61).
-const A4_OWNER = /^\/api\/v1\/a4\/projects\/[^/]+\/(hold|resume|reopen|tune|members|gate-policy|acknowledge|releases(\/.*)?|stages\/[^/]+\/effects\/[^/]+\/(open|retry)|stages\/(adapt|activate)\/complete|stages\/(aspire|assemble|adapt)\/build|stages\/adapt\/(review|probe)|stages\/assemble\/(scaffold|connect|import))$/;
+const A4_OWNER = /^\/api\/v1\/a4\/projects\/[^/]+\/(hold|resume|reopen|tune|members|gate-policy|acknowledge|releases(\/.*)?|stages\/[^/]+\/effects\/[^/]+\/(open|retry)|stages\/(adapt|activate)\/complete|stages\/(aspire|assemble|adapt)\/build|stages\/adapt\/(review|probe|storage)|stages\/assemble\/(scaffold|connect|import))$/;
 
 /** P1-57: an A4 gate decision takes the approve class with APPROVER, AUDITOR or OWNER (APPROVER_PATHS holds exact paths only). */
 export function isA4ApprovalPath(pathname: string): boolean {
-  return A4_APPROVAL.test(pathname);
+  return pathname === "/api/v1/a4/catalog-refresh" || A4_APPROVAL.test(pathname);
 }
 
 /** P1-57: request-changes on an A4 gate: APPROVER, AUDITOR or OWNER. */
@@ -157,7 +167,7 @@ export function isA4MemberPath(pathname: string): boolean {
 
 /** P1-57: A4 owner actions (hold, members, gate policy, effects, adapt/activate completion, releases); P1-59: Aspire build. */
 export function isA4OwnerPath(pathname: string): boolean {
-  return A4_OWNER.test(pathname);
+  return pathname === "/api/v1/a4/connections/watch" || pathname === "/api/v1/a4/connections/channels" || A4_OWNER.test(pathname);
 }
 
 export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRolePolicy {
@@ -167,13 +177,25 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
     return { access: "owner", roles: [...OWNER_ROLES] };
   }
 
+  // Skills, and bringing things from another program: the answers name folders of this computer and hold the text of its files.
+  if (isOwnerPath(pathname) || pathname === SIGN_IN_RULES_PATH || pathname === `${SECOND_STEP_PATH}/off` || OWNER_FOR_PEOPLE_PATHS.includes(pathname) || matchesPrefix(pathname, "/api/v1/a4/examples")) {
+    return { access: "owner", roles: [...OWNER_ROLES] };
+  }
+  if (/^\/api\/v1\/native-tasks\/(files|[^/]+\/(draft|next|output|background))$/.test(pathname)) return { access: "operate", roles: [...OPERATOR_ROLES] };
+  if (matchesPrefix(pathname, "/api/v1/chats") || matchesPrefix(pathname, "/api/v1/program-chats") || matchesPrefix(pathname, "/api/v1/changes") || matchesPrefix(pathname, "/api/v1/folders")) return { access: "operate", roles: [...OPERATOR_ROLES] };
+
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
-    if (pathname.startsWith("/api/v1/vault/secret/")) {
+    if (pathname === "/api/v1/mcp/servers" || matchesPrefix(pathname, "/api/v1/account/network") || pathname.startsWith("/api/v1/vault/secret/")) {
       return { access: "owner", roles: [...OWNER_ROLES] };
     }
+    if (["/api/v1/leaves/went", "/api/v1/signing-keys", "/api/v1/days-summary"].includes(pathname)) return { access: "attest", roles: [...ATTESTER_ROLES] };
     if (pathname === "/api/v1/config/logs") {
       return { access: "verify", roles: [...VERIFIER_ROLES] };
     }
+    // Who changed the rules when: personal data, so it goes to owners and auditors.
+    if (pathname === "/api/v1/policy/ai-rules/earlier") return { access: "attest", roles: [...ATTESTER_ROLES] };
+    // Sentences out of the files of the folder, for the person who can make rules of them.
+    if (pathname === "/api/v1/policy/ai-rules/sentences" || pathname === "/api/v1/policy/ai-rules/checks") return { access: "owner", roles: [...OWNER_ROLES] };
     // P2-22: reviewer timing is personal data (owner only); a review packet goes to auditors and owners.
     if (pathname === "/api/v1/operator/review-timing/export") {
       return { access: "owner", roles: [...OWNER_ROLES] };
@@ -194,12 +216,24 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
     if (/^\/api\/v1\/console\/rewind\//.test(pathname)) {
       return { access: "verify", roles: [...VERIFIER_ROLES] };
     }
+    // This check starts the tools it looks for, so it belongs to the roles that operate.
+    if (pathname === "/api/v1/adapters/detect") {
+      return { access: "operate", roles: [...OPERATOR_ROLES] };
+    }
     return { access: "read", roles: [...HUMAN_READ_ROLES] };
   }
 
   if (method === "POST" && HUMAN_ANALYZER_PATHS.has(pathname)) {
     return { access: "analyze", roles: [...HUMAN_READ_ROLES] };
   }
+
+  // Everybody who can sign in reads and changes what AMC keeps about themselves, their own settings and their own password. The routers open no other person's file.
+  if (matchesPrefix(pathname, "/api/v1/about-you") || matchesPrefix(pathname, "/api/v1/settings") || isOwnAccountPath(pathname)) {
+    return { access: "read", roles: [...HUMAN_READ_ROLES] };
+  }
+
+  // Ending a yes only makes AMC ask again. The router finds nothing that this person has no part in.
+  if (method === "POST" && matchesPrefix(pathname, "/api/v1/approvals/standing")) return { access: "read", roles: [...HUMAN_READ_ROLES] };
 
   // P2-22: every human reviewer records their own (opt-in) review timing.
   if (method === "POST" && (isA4MemberPath(pathname) || pathname === "/api/v1/operator/review-timing/events")) {

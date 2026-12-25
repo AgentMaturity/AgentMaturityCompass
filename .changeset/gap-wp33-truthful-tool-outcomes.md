@@ -2,7 +2,7 @@
 "agent-maturity-compass": patch
 ---
 
-Native tool outcomes are now reported truthfully, and loop observers can no longer corrupt a turn (WP33).
+Native tool outcomes are now reported truthfully, and loop observers can no longer corrupt a turn.
 
 - A tool body that does not state `ok` is recorded as a failed call, never as a success by default. Every built-in body now sets it: the unconfined `bash` path reports `ok: false` for a nonzero exit or a timeout (as the confined path already did), and both paths append `[amc: exit N]` to the model-visible output. Refused `delegate` and `workflow` calls, a workflow with a failed or cancelled node, and a ToolHub `http.fetch` with a non-2xx status are failures too.
 - Tool arguments are validated against the tool's published JSON schema (with the same Ajv validator the MCP client uses) before entry, approval and guards. An invalid call is a recorded `ERROR` naming the schema path, and nobody is asked to approve it. The `fs.read` and `bash` schemas now state the bounds their bodies enforce (`maxBytes` ≤ 10,000,000; `timeoutMs` ≤ 600,000).

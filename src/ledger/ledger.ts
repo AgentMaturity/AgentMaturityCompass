@@ -35,7 +35,7 @@ import { assertStorageAdmission } from "../residency/checkEgress.js";
 import { loadBlobPlaintext, storeEncryptedBlob } from "../storage/blobs/blobStore.js";
 import type { SqliteConnectionLease } from "../storage/sqlitePool.js";
 import { createIncidentStore } from "../incidents/incidentStore.js";
-import { runLedgerDetectors } from "../incidents/incidentDetectors.js";
+import { DETECTOR_FAILURE, runLedgerDetectors } from "../incidents/incidentDetectors.js";
 import type { Incident, CausalRelationship, IncidentLinkCandidate } from "../incidents/incidentTypes.js";
 import { queueEvidenceEventSpan } from "../observability/otelExporter.js";
 import { buildRetentionProofIndex, type RetentionProofIndex } from "../ops/retention/retentionArchive.js";
@@ -94,7 +94,8 @@ export interface AppendOutcomeEventInput {
 
 import { hasTable } from "./ledgerSchema.js";
 import { hasOptionalLegacyTable } from "./legacyOptionalTables.js";
-import { openLedgerConnection, type LedgerStore } from "./ledgerConnection.js";
+import { assertNoRestore } from "../lifecycle/restoreLock.js";
+import { openLedgerConnection, type LedgerOpenOptions } from "./ledgerConnection.js";
 import { canonicalMetadataForHash, sanitizeMetaForHash } from "./eventHash.js";
 import { encryptField, inlinePayloadAad, sealMetadata } from "./encryption/ledgerCipher.js";
 
@@ -139,29 +140,15 @@ function contextFromEvidenceMeta(meta: Record<string, unknown>): {
   triggerIds: string[];
   questionIds: string[];
 } {
-  const explicitIncidentIds = [
-    ...stringArray(meta.incidentId),
-    ...stringArray(meta.incident_id),
-    ...stringArray(meta.incidentIds),
-    ...stringArray(meta.incident_ids)
-  ];
-  const triggerIds = [
-    ...stringArray(meta.triggerId),
-    ...stringArray(meta.trigger_id)
-  ];
-  const questionIds = [
-    ...stringArray(meta.questionId),
-    ...stringArray(meta.question_id),
-    ...stringArray(meta.questionIds),
-    ...stringArray(meta.question_ids),
-    ...stringArray(meta.affectedQuestionIds),
-    ...stringArray(meta.affected_question_ids)
-  ];
+  const unique = (...values: unknown[]) => [...new Set(values.flatMap(stringArray))];
   return {
     agentId: firstString(meta, ["agentId", "agent_id"]),
-    explicitIncidentIds: [...new Set(explicitIncidentIds)],
-    triggerIds: [...new Set(triggerIds)],
-    questionIds: [...new Set(questionIds)]
+    explicitIncidentIds: unique(meta.incidentId, meta.incident_id, meta.incidentIds, meta.incident_ids),
+    triggerIds: unique(meta.triggerId, meta.trigger_id),
+    questionIds: unique(
+      meta.questionId, meta.question_id, meta.questionIds, meta.question_ids,
+      meta.affectedQuestionIds, meta.affected_question_ids
+    )
   };
 }
 
@@ -201,9 +188,10 @@ export class Ledger {
     return this.getOpsPolicy().opsPolicy.retention.maxPayloadBytesPerEvent;
   }
 
-  constructor(workspace: string, options: { readonly?: boolean; store?: LedgerStore } = {}) {
+  constructor(workspace: string, options: LedgerOpenOptions = {}) {
     this.workspace = workspace;
     this.sealOrigins = new SessionSealOrigins(workspace, "sqlite");
+    if (!options.readonly) assertNoRestore(workspace);
     this.receiptWriter = options.readonly ? null : prepareReceiptWriter(workspace);
     this.monitorSigningKey = cachedSigningKey(workspace, "ledger-row");
     this.unsignedSignatures = process.env.AMC_NO_SIGN === "1";
@@ -406,8 +394,8 @@ export class Ledger {
 
   private autoLinkEvidenceToOpenIncidents(params: IncidentLinkCandidate): void {
     const context = contextFromEvidenceMeta(params.meta);
-    if (!context.agentId) return;
-    runLedgerDetectors(this.workspace, this.db, context.agentId, params, (digest) => this.signMonitorDigest(digest));
+    if (!context.agentId || params.meta.auditType === DETECTOR_FAILURE) return;
+    runLedgerDetectors(this, context.agentId, params, (digest) => this.signMonitorDigest(digest));
 
     let open: Incident[] = [];
     try {
@@ -940,6 +928,7 @@ export class Ledger {
     capability?: symbol; /* only the A4 store holds one: it opens the reserved `a4-` namespace */ }): void {
     this.assertTrustedWriter();
     assertSessionNamespace(this.db, params.sessionId, params.binaryPath, params.capability);
+    if (!this.unsignedSignatures) this.monitorSigningKey(); // without the key this session could never get a row or a seal
     const startedTs = Date.now();
     this.db.prepare(`INSERT INTO sessions
         (session_id, started_ts, ended_ts, runtime, binary_path, binary_sha256, session_final_event_hash, session_seal_sig)
@@ -1240,7 +1229,7 @@ export {
 } from "./ledgerVerification.js";
 
 /** `store: "unsigned"` opens the AMC_NO_SIGN=1 store instead of `.amc/evidence.sqlite`, and is refused without it. */
-export function openLedger(workspacePath: string, options: { readonly?: boolean; store?: LedgerStore } = {}): Ledger {
+export function openLedger(workspacePath: string, options: LedgerOpenOptions = {}): Ledger {
   return new Ledger(workspacePath, options);
 }
 

@@ -25,7 +25,7 @@ import type { ToolSchema } from "../llm/request/requestSpec.js";
 import type { ToolDispatch, ToolOutcome } from "../session/sessionTypes.js";
 import type { ActionClass } from "../types.js";
 import type { BoundApprovalGate, ToolAuthority } from "../tools/toolPipeline.js";
-import type { ArgumentCoercion, ToolDenial } from "../tools/toolTypes.js";
+import type { ArgumentCoercion, ToolDenial, ToolPicture } from "../tools/toolTypes.js";
 
 /** One tool call, exactly as the model asked for it. */
 export interface ToolCallRequest {
@@ -76,6 +76,8 @@ export interface ToolCallOutcome {
    * one audit story for "something spoke to the model between steps".
    */
   readonly additionalContext?: readonly string[];
+  /** Pictures for the next step (./toolPictures.ts). They enter through the same inbox. */
+  readonly pictures?: readonly ToolPicture[];
 }
 
 /** How the loop reaches a tool registry. */
@@ -92,11 +94,15 @@ export interface AgentToolSeam {
   readonly expectedToolsDigest?: string;
   /** The seam enforces ToolCallRequest.beforeEffect after all approval waits, at the actual effect boundary. */
   readonly supportsEffectGuard?: true;
+  /** Serialize and halt before any further dispatch if permission or the outcome is uncertain. */
+  readonly stopOnToolFailure?: true;
   /** HP-35: what this toolset hands the harness record (skill roots, offered skills, shell decision). */
   readonly harness?: ToolsetHarness;
   /** The entered step owns this admission through completion, failure and cancellation. */
   prepareStep?(context: { readonly turn: number; readonly step: number; readonly signal: AbortSignal }): Promise<() => void>;
   recordUnofferedCall?(request: ToolCallRequest): void;
+  /** Close these tools, and the ways around them, for the rest of the session (`keepToolsClosed`). */
+  withhold?(closed: readonly string[]): void;
   /**
    * The tools to offer the model, or null for a request that offers none.
    *
@@ -123,8 +129,12 @@ export interface AgentToolSeam {
   denialBeforeApproval?(request: ToolCallRequest, gated?: boolean): Promise<ToolDenial | "ask" | null>;
   /** Pipeline-backed seams: a composed approval gate binds itself, so sub-calls are asked and approvals required. */
   bindApprovalGate?(gate: BoundApprovalGate): void;
+  /** Pipeline-backed seams: why a person says yes to every call of this tool first, whatever the gate narrows (the organisation floor or the agent's own rules), or null. */
+  needsPerson?(toolName: string): string | null;
+  /** Pipeline-backed seams: the signed rule that lets this call run without a question of the bound gate, or null. */
+  signedRule?(request: ToolCallRequest): string | null;
   /** The signed action class of a visible tool, or null when the seam cannot name it (an approval mode then gates it). */
-  actionClassOf?(toolName: string): ActionClass | null;
+  actionClassOf?(toolName: string, rawArguments?: string): ActionClass | null;
   /** Approval-gated seams: whether a call of this tool would be put to a person before it runs (HP-05 file restore never asks). */
   asksBeforeRunning?(toolName: string): boolean;
   /**
@@ -133,6 +143,17 @@ export interface AgentToolSeam {
    */
   coerceArguments?(request: ToolCallRequest): { readonly rawArguments: string; readonly coercions: readonly ArgumentCoercion[] }
     | { readonly refusal: string } | null;
+}
+
+/**
+ * Close in this process what a skill closed earlier in the same conversation, before its next request. Tools that are
+ * offered here and cannot be closed stop the chat: it never goes on with more than the skill left it.
+ */
+export function keepToolsClosed(tools: AgentToolSeam | undefined, closed: readonly string[]): void {
+  if (tools === undefined || closed.length === 0) return;
+  if (closed.includes("amc:web-only") && tools !== EMPTY_TOOL_SEAM) throw new Error("This chat has read the web. Open a new chat for work in a folder.");
+  if (tools.withhold !== undefined) return tools.withhold(closed);
+  if (tools.schemas()?.some(tool => closed.includes(tool.name)) === true) throw new Error("AMC cannot close here what a skill closed earlier in this chat. Start a new chat.");
 }
 
 /**

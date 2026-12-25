@@ -24,8 +24,8 @@ describe("native first-use CLI discovery", () => {
     expect(native.helpInformation()).not.toContain("(internal)");
     expect(native.helpInformation()).toContain("guide");
     const help = renderGroupedHelp(program);
-    expect(help).toContain("  amc agent-loop chat              Chat with a model; every turn is recorded");
-    expect(help).toContain("  amc connect                      Connect an existing agent");
+    expect(help).toContain("  amc agent-loop chat              Chat with an agent.");
+    expect(help).toContain("  amc connect                      Watch an agent.");
     // The native guide stays one `amc help agent-loop` away; the short list names the chat, not every native command.
     expect(help).not.toContain("amc agent-loop guide");
   });
@@ -40,12 +40,12 @@ describe("native first-use CLI discovery", () => {
     program.command("login").command("status");
     program.command("doctor");
     const help = renderGroupedHelp(program);
-    expect(help).toContain("  amc                              Pick what to do: watch Claude Code or Codex, chat, or open the console");
-    expect(help).toContain("  amc up / amc down                Start or stop AMC and its console in your browser");
-    expect(help).toContain("  amc login status                 Show whether Claude Code and Codex are signed in");
-    expect(help).toContain("  amc doctor                       Check this folder and name each fix");
-    expect(help).toContain("  amc user init                    Create your console account (new workspace only; see amc user add)");
-    expect(help).toContain("  amc domain pack list             List the free Industry Packs (self-reported questionnaires)");
+    expect(help).toContain("  amc                              Chat with an AI in this folder.");
+    expect(help).toContain("  amc up / amc down                Start or close AMC.");
+    expect(help).toContain("  amc login status                 Check helper sign-ins.");
+    expect(help).toContain("  amc doctor                       Check this folder.");
+    expect(help).toContain("  amc user init                    Set up a first owner.");
+    expect(help).toContain("  amc domain pack list             Find questions by field.");
     expect(help.indexOf("Start here:")).toBeLessThan(help.indexOf("More:"));
     expect(help).toContain("amc --help --all");
     expect(help).not.toContain("amc user password");

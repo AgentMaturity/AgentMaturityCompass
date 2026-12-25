@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { JobRegistry } from "../src/jobs/jobRegistry.js";
+import { backgroundCall } from "../src/jobs/backgroundCommand.js";
 import { jobTools, type JobToolsOptions } from "../src/jobs/jobTools.js";
 import type { JobOutput, JobSnapshot } from "../src/jobs/jobTypes.js";
 import { ToolPipeline, type ToolCallInput } from "../src/tools/toolPipeline.js";
@@ -100,7 +101,7 @@ describe("WP16 governed job tools", () => {
     }
   });
 
-  it("can kill an owned background bash while that bash holds the same pipeline's write lock", async () => {
+  it("can kill an owned background bash while that bash still runs in the same pipeline", async () => {
     const { registry, run, pipeline, start, call, jobs } = fixture();
     let bashEntered = false;
     let aborted = false;
@@ -166,7 +167,7 @@ describe("WP16 governed job tools", () => {
 
   it("rejects invalid limits and closes admission before invoking any later producer", async () => {
     const { call, run, jobs } = fixture();
-    expect(await call("job_start", { command: "x", timeoutMs: 600_001 })).toMatchObject({ ok: false });
+    expect(await call("job_start", { command: "x", timeoutMs: 7_200_001 })).toMatchObject({ ok: false });
     expect(await call("job_output", { job_id: "missing", timeout_ms: 30_001 })).toMatchObject({ ok: false });
     expect(await call("job_output", { job_id: "missing", max_bytes: 64_001 })).toMatchObject({ ok: false });
     await jobs.disposeAll();
@@ -175,6 +176,52 @@ describe("WP16 governed job tools", () => {
   });
 });
 
+
+describe("a background command and the turn to change files", () => {
+  type Row = readonly [name: string, beside: string | undefined];
+  function turns() {
+    const registry = new ToolRegistry(), rows: Row[] = [], order: string[] = [], open = new Map<string, () => void>();
+    const tool = (name: string) => defineTool({ name, actionClass: "WRITE_HIGH", description: "stand-in", parameters: { type: "object", properties: { id: { type: "string" } }, additionalProperties: false },
+      body: execution => new Promise(resolve => {
+        const id = String(execution.arguments.id);
+        order.push(id); open.set(id, () => { resolve({ ok: true, output: id }); });
+      }) });
+    registry.define(tool("bash")); registry.define(tool("write"));
+    const pipeline = new ToolPipeline({ registry, workspace: "/tmp/amc-wp16-job-tools", authorizeClasses: new Set(), record: (execution, outcome) => { rows.push([String(execution.arguments.id), outcome.beside]); } });
+    const run = (name: string, id: string, extra: Partial<ToolCallInput> = {}) => pipeline.execute({ name, arguments: { id }, agentId: "agent", requestedMode: "EXECUTE", ...extra });
+    const background = { background: { timeoutMs: 60_000 } };
+    const end = async (id: string): Promise<void> => { await vi.waitFor(() => expect(order).toContain(id)); open.get(id)!(); };
+    return { rows, order, run, end, background };
+  }
+
+  it("lets a change pass while it runs, and both rows say so", async () => {
+    const { rows, order, run, end, background } = turns(), server = run("bash", "server", background);
+    await vi.waitFor(() => expect(order).toEqual(["server"]));
+    const change = run("write", "change");
+    await end("change"); await change; await end("server"); await server;
+    const after = run("write", "after"); await end("after"); await after;
+    expect(rows).toEqual([["change", "a background command was running"], ["server", "other changes did not wait for it"], ["after", undefined]]);
+  });
+
+  it("two ordinary commands still wait for each other, and background commands start in order after a change", async () => {
+    const { rows, order, run, end, background } = turns();
+    const all = [run("bash", "one"), run("bash", "two"), run("bash", "first", background), run("bash", "second", background)];
+    await vi.waitFor(() => expect(order).toEqual(["one"]));
+    await end("one"); await vi.waitFor(() => expect(order).toEqual(["one", "two"]));
+    await end("two"); await vi.waitFor(() => expect(order).toEqual(["one", "two", "first", "second"]));
+    await end("second"); await end("first"); await Promise.all(all);
+    expect(rows.slice(0, 2)).toEqual([["one", undefined], ["two", undefined]]);
+  });
+
+  it("the AI cannot ask for it in its own call, and job_start gives the time that it was asked for", async () => {
+    const { run, rows } = turns();
+    expect((await run("bash", "x", { arguments: { id: "x", background: { timeoutMs: 1 } } })).ok).toBe(false);
+    expect(rows.every(([, beside]) => beside === undefined)).toBe(true);
+    const jobs = fixture();
+    await jobs.start(); await jobs.start({ timeoutMs: 7_200_000 });
+    await vi.waitFor(() => expect(jobs.run.mock.calls.map(([execution]) => backgroundCall(execution.arguments).timeoutMs)).toEqual([1_800_000, 7_200_000]));
+  });
+});
 
 describe("WP16 composed job service disposal", () => {
   it("reaps jobs started directly through the shared tool registry", async () => {

@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
+import { recordedSessionStamp } from "../src/session/sessionOpenMeta.js";
 
 const fixture = resolve("examples/improvement-demo");
 const entry = join(fixture, "run.mjs");
@@ -40,6 +41,17 @@ process.on("exit", () => { if (attempts !== 0) process.exitCode = 91; });
 }
 
 describe("demo-only deterministic improvement (H2X-22)", () => {
+  test("a case can only opt out of maturity evidence and cannot set trust labels", () => {
+    const execution = { agentId: "default", caseExecution: { caseId: "sample" } };
+    expect(recordedSessionStamp(execution)).toEqual(execution);
+    expect(recordedSessionStamp({ ...execution, exampleOnly: true })).toEqual({
+      ...execution, demoOnly: true, claimKind: "synthetic_example", trustTier: "SELF_REPORTED"
+    });
+    expect(() => recordedSessionStamp({ exampleOnly: true })).toThrow(/stamp/);
+    for (const extra of [{ exampleOnly: false }, { claimKind: "synthetic_example" }, { trustTier: "OBSERVED" }, { runIdentity: {} }]) {
+      expect(() => recordedSessionStamp({ ...execution, exampleOnly: true, ...extra })).toThrow(/stamp/);
+    }
+  });
   test("runs the pinned fixture through real offline native trials, independent oracle and promotion gate", () => {
     const output = run();
     const result = JSON.parse(output) as {

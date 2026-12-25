@@ -36,6 +36,7 @@ export declare class AMCNativeClient {
     agentInfo: Readonly<Record<string, unknown>>;
     capabilities: Readonly<Record<string, unknown>>;
     get processClosed(): boolean;
+    get closedProcessId(): number | undefined;
     get processExit(): Readonly<{
         exitCode: number | null;
         signal: NodeJS.Signals | null;
@@ -43,8 +44,10 @@ export declare class AMCNativeClient {
     get state(): "open" | "closing" | "closed" | "failed";
     static start(options: AMCNativeClientOptions): Promise<AMCNativeClient>;
     newSession(): Promise<AMCNativeSession>;
-    forkSession(parentSessionId: string): Promise<AMCNativeSession>;
-    resumeSession(sessionId: string): Promise<AMCNativeSession>;
+    forkSession(parentSessionId: string, whole?: boolean): Promise<AMCNativeSession>;
+    resumeSession(sessionId: string, options?: {
+        readonly withoutHistory?: boolean;
+    }): Promise<AMCNativeSession>;
     readSessionPage(sessionId: string, options?: AMCNativeReadPageOptions): Promise<AMCNativeSessionPage>;
     readSessionPages(sessionId: string, options?: AMCNativeReadPageOptions): AsyncIterableIterator<AMCNativeSessionPage>;
     withdrawSubmission(sessionId: string, messageId: string): Promise<boolean>;
@@ -67,14 +70,16 @@ export interface AMCNativeClientOptions {
     readonly credential?: string;
     readonly baseUrl?: string;
     readonly agentId?: string;
-    readonly tools?: "none" | "workspace";
+    readonly tools?: "none" | "workspace" | "web";
     readonly allowUnconfinedShell?: boolean;
     readonly trustWorkspace?: boolean;
     readonly expectedToolsDigest?: string;
+    readonly toolNames?: readonly string[];
     readonly validationConfig?: string;
     readonly validationConfigSha256?: string;
     readonly validationRepair?: string;
     readonly validate?: readonly string[];
+    readonly approvalMode?: import("../approvals/approvalModes.js").ApprovalMode;
     readonly approveTools?: string;
     readonly approveRisk?: "low" | "medium" | "high" | "critical";
     readonly mcpConfig?: string | readonly string[];
@@ -86,11 +91,19 @@ export interface AMCNativeClientOptions {
     readonly thinking?: "enabled" | "disabled";
     readonly reasoningEffort?: string;
     readonly thinkingBudget?: number;
+    readonly contextWindow?: number;
+    readonly compactThreshold?: number;
+    readonly keepRecentSteps?: number;
+    readonly autoCompact?: boolean;
+    readonly commandMinutes?: number;
+    readonly commandOutputKb?: number;
     readonly cacheRetention?: "short" | "long";
     readonly maxRetries?: number;
     readonly retryMaxDelayMs?: number;
     readonly retryMaxProviderDelayMs?: number;
     readonly maxSteps?: number;
+    readonly inputBytes?: number;
+    readonly stop?: readonly string[];
     readonly command?: readonly [
         string,
         ...string[]
@@ -409,6 +422,7 @@ export interface AgentSessionInit {
     readonly workspace: string;
     readonly fileBoundary?: FileBoundary;
     readonly fixedContext?: boolean;
+    readonly organisationText?: true;
     readonly sessionId?: string;
     readonly acceptedWork?: SessionOpenParams["acceptedWork"];
     readonly agentId: string;
@@ -416,20 +430,36 @@ export interface AgentSessionInit {
     readonly route: LoopRoute;
     readonly systemPrompt: string;
     readonly approvalGated?: boolean;
+    readonly composedApproval?: ReturnType<typeof import("../approvals/approvalModes.js").composeApprovalMode>;
     readonly missionContext?: boolean;
+    readonly aboutYou?: {
+        readonly part?: ContextPlugin;
+        readonly stops: (rows: readonly EvidenceEvent[]) => boolean;
+    };
     readonly harnessVersion: string;
     readonly compositionDigest: string;
     readonly policyDigest: string;
     readonly tools?: "none" | "workspace";
     readonly expectedToolsDigest?: string;
+    readonly toolNames?: readonly string[];
+    readonly journalAllCalls?: true;
+    readonly planMode?: true | "read";
+    readonly questionsEndAnswer?: true;
     readonly unconfinedShell?: ExplicitShellOptIn;
+    readonly commandLimits?: CommandLimits | undefined;
     readonly trustWorkspace?: boolean | TrustConsentSource;
     readonly leaseToken?: string;
     readonly additionalCapabilities?: readonly NativeToolCapability[];
+    readonly chosenBesideList?: readonly string[];
+    readonly onComposed?: (composed: {
+        readonly systemPrompt: string;
+        readonly hooks: LoopHookControl;
+    }) => void;
     readonly askUser?: AgentToolsetOptions["askUser"];
     readonly webSearchProvider?: AgentToolsetOptions["webSearchProvider"];
     readonly nativeTerminal?: AgentToolsetOptions["nativeTerminal"];
     readonly maxSteps?: number;
+    readonly runLimits?: import("./agentDriver.js").AgentDriverInit["runLimits"];
     readonly compaction?: Partial<CompactionConfig>;
     readonly validation?: NativeValidationPlan;
     readonly verifyOnStop?: false;
@@ -599,7 +629,7 @@ export interface NativeImageInput {
 ## NativeImageMediaType (experimental)
 
 ```ts
-export type NativeImageMediaType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+export type NativeImageMediaType = "image/png" | "image/jpeg" | "image/gif" | "image/webp" | typeof PDF_MEDIA_TYPE;
 ```
 
 ## NativeInputPart (experimental)
@@ -785,7 +815,7 @@ export declare function inspectJsonlSessionRecovery(options: Pick<JsonlContinuat
 ## llm (experimental)
 
 ```ts
-namespace llm { ANTHROPIC_ADAPTER_ID, ANTHROPIC_CAPABILITIES, ANTHROPIC_MESSAGES_ENCODER_ID, AdapterEnvelopeInput, AdapterFailureHint, AdapterFailureInput, AdapterRegistry, AlwaysRetryPolicyConfig, AssembledBlock, AudioContentBlock, BUILT_IN_REQUEST_ENCODERS, BackoffConfig, BlockAssembler, BlockDropReason, BlockOutcome, CAPABILITY_NAMES, CREDENTIAL_PLACEHOLDER, CapabilitySupport, ContentBlock, ContentBlockMap, DEEPSEEK_CAPABILITIES, DEEPSEEK_CHAT_ID, DEEPSEEK_CHAT_VERSION, DEEPSEEK_WIRE_CONTRACT, DEFAULT_REQUEST_ENCODERS, DEFAULT_RETRYABLE_CODES, DEFAULT_STREAM_TIMEOUTS, DELTA_BLOCK_KIND, DeriveRequestInput, DiscoveredModelReview, EncodableMessage, EncodablePart, EncodableRequest, FinishReason, GEMINI_AUDIO_CAPABILITIES, GEMINI_AUDIO_CONTENT_VERSION, GEMINI_CAPABILITIES, GEMINI_CONTENT_ID, GEMINI_CONTENT_VERSION, GEMINI_WIRE_CONTRACT, GatewayAdapterOptions, GrammarTermination, HttpRequest, HttpResponse, HttpTransport, ImageContentBlock, LLM_FAILURE_CODE, LlmAdapter, LlmCallSpec, LlmCapabilityError, LlmDispatchError, LlmError, LlmErrorOptions, LlmFailure, LlmFailureCode, LlmRecordingError, LlmRouteConfig, LlmRouteError, LlmRuntime, LlmRuntimeInit, LlmStreamProtocolCode, LlmStreamProtocolError, LlmStreamTimeouts, MAX_RETRY_DELAY_MS, ModelDiscoveryResult, ModelEnumerationInput, ModelMetadataSnapshot, NormalRetryPolicyConfig, OLLAMA_CALL_KEY_PREFIX, OLLAMA_CAPABILITIES, OLLAMA_CHAT_ID, OLLAMA_CHAT_VERSION, OLLAMA_DEFAULT_BASE_URL, OLLAMA_WIRE_CONTRACT, OPENAI_ADAPTER_ID, OPENAI_CHAT_CAPABILITIES, OPENAI_CHAT_ENCODER_ID, OPENAI_CHAT_TEXT_CAPABILITIES, OPENAI_RESPONSES_ADAPTER_ID, OPENAI_RESPONSES_CAPABILITIES, OPENAI_RESPONSES_ENCODER_ID, OPENAI_RESPONSES_TEXT_CAPABILITIES, OllamaCallIdentity, OllamaRouteOptions, PartialBlockContent, PinnedRoute, PrepareRequestSpec, PreparedCall, ProviderCapabilities, ProviderCapability, ProviderDescription, RequestDerivation, RequestDerivationStatus, RequestEncoder, RequestEncoderRegistry, RequestEncodingError, RequestPreparationError, RequestSourceFailure, RequestSourceFailureKind, RequestSourceInput, RequestSourceResolution, ResolvedAlwaysRetryPolicy, ResolvedNormalRetryPolicy, ResolvedRetryBackoff, ResolvedRetryPolicy, RetryPolicyConfig, RetryPolicyConfigError, STUB_CAPABILITIES, SettledStream, SseEvent, StreamAssembly, StreamChunk, StreamChunkType, StreamGrammar, StreamRecorder, StreamRecorderInit, StreamTermination, StreamTokenUsage, SuccessfulFinishKind, TextContentBlock, ThinkingContentBlock, ToolCallId, ToolResultContentBlock, ToolSchema, ToolUseContentBlock, VirtualRouteSelection, anthropicAdapter, anthropicMessagesEncoder, anthropicMessagesEncoderV3, anthropicMessagesEncoderV4, assertRequestCapabilities, assertRequiredCapabilities, billedInputTokens, bodyFromChunks, canonicalToolSchemaBytes, catalogProtocolForEncoder, classifyResponseFailure, containsCredential, createModelMetadataSnapshot, createOllamaRoute, createReviewedModelMetadataSnapshot, decodeGemini, decodeGeminiAudio, decodeOllama, deepseekAdapter, deepseekChatEncoder, deepseekParams, deriveRecordedRequest, deriveSessionRequests, droppedBlocks, enumerateRemoteModels, fetchTransport, gatewayAdapter, geminiAdapter, geminiAudioAdapter, geminiContentEncoder, geminiContentEncoderV2, geminiParams, httpFailureCode, isContentDelta, isContextWindowExceededDetail, isFailedFinish, isLlmError, isLlmStreamProtocolError, isQuotaExceededDetail, isRetryableFailure, listModelMetadata, normalizeLlmFailure, ollamaAdapter, ollamaChatEncoder, ollamaEnvelope, ollamaParams, ollamaUsage, openaiAdapter, openaiChatEncoder, openaiChatEncoderV2, openaiChatEncoderV3, openaiChatEncoderV4, openaiResponsesAdapter, openaiResponsesEncoder, openaiResponsesEncoderV2, openaiResponsesEncoderV3, parseModelDiscoveryResult, parseModelMetadataSnapshot, parseProviderRetryAfterMs, pinDiscoveredModel, prepareRequest, readBodyText, readOllamaCallKey, resolveRequestSources, resolveRetryPolicy, scrubCredential, snapshotCapabilities, sseEvents, surfaceBlocks, toolCallId }
+namespace llm { ANTHROPIC_ADAPTER_ID, ANTHROPIC_CAPABILITIES, ANTHROPIC_MESSAGES_ENCODER_ID, AdapterEnvelopeInput, AdapterFailureHint, AdapterFailureInput, AdapterRegistry, AlwaysRetryPolicyConfig, AssembledBlock, AudioContentBlock, BUILT_IN_REQUEST_ENCODERS, BackoffConfig, BlockAssembler, BlockDropReason, BlockOutcome, CAPABILITY_NAMES, CREDENTIAL_PLACEHOLDER, CapabilitySupport, ContentBlock, ContentBlockMap, DEEPSEEK_CAPABILITIES, DEEPSEEK_CHAT_ID, DEEPSEEK_CHAT_VERSION, DEEPSEEK_WIRE_CONTRACT, DEFAULT_REQUEST_ENCODERS, DEFAULT_RETRYABLE_CODES, DEFAULT_STREAM_TIMEOUTS, DELTA_BLOCK_KIND, DeriveRequestInput, DiscoveredModelReview, EncodableMessage, EncodablePart, EncodableRequest, FinishReason, GEMINI_AUDIO_CAPABILITIES, GEMINI_AUDIO_CONTENT_VERSION, GEMINI_CAPABILITIES, GEMINI_CONTENT_ID, GEMINI_CONTENT_VERSION, GEMINI_WIRE_CONTRACT, GatewayAdapterOptions, GrammarTermination, HttpRequest, HttpResponse, HttpTransport, ImageContentBlock, LLM_FAILURE_CODE, LlmAdapter, LlmCallSpec, LlmCapabilityError, LlmDispatchError, LlmError, LlmErrorOptions, LlmFailure, LlmFailureCode, LlmRecordingError, LlmRouteConfig, LlmRouteError, LlmRuntime, LlmRuntimeInit, LlmStreamProtocolCode, LlmStreamProtocolError, LlmStreamTimeouts, MAX_RETRY_DELAY_MS, ModelDiscoveryResult, ModelEnumerationInput, ModelMetadataSnapshot, NormalRetryPolicyConfig, OLLAMA_CALL_KEY_PREFIX, OLLAMA_CAPABILITIES, OLLAMA_CHAT_ID, OLLAMA_CHAT_VERSION, OLLAMA_DEFAULT_BASE_URL, OLLAMA_WIRE_CONTRACT, OPENAI_ADAPTER_ID, OPENAI_CHAT_CAPABILITIES, OPENAI_CHAT_ENCODER_ID, OPENAI_CHAT_TEXT_CAPABILITIES, OPENAI_RESPONSES_ADAPTER_ID, OPENAI_RESPONSES_CAPABILITIES, OPENAI_RESPONSES_ENCODER_ID, OPENAI_RESPONSES_REASONING_CAPABILITIES, OPENAI_RESPONSES_TEXT_CAPABILITIES, OllamaCallIdentity, OllamaRouteOptions, PartialBlockContent, PinnedRoute, PrepareRequestSpec, PreparedCall, ProviderCapabilities, ProviderCapability, ProviderDescription, RequestDerivation, RequestDerivationStatus, RequestEncoder, RequestEncoderRegistry, RequestEncodingError, RequestPreparationError, RequestSourceFailure, RequestSourceFailureKind, RequestSourceInput, RequestSourceResolution, ResolvedAlwaysRetryPolicy, ResolvedNormalRetryPolicy, ResolvedRetryBackoff, ResolvedRetryPolicy, RetryPolicyConfig, RetryPolicyConfigError, STUB_CAPABILITIES, SettledStream, SseEvent, StreamAssembly, StreamChunk, StreamChunkType, StreamGrammar, StreamRecorder, StreamRecorderInit, StreamTermination, StreamTokenUsage, StructuredResult, SuccessfulFinishKind, TextContentBlock, ThinkingContentBlock, ToolCallId, ToolResultContentBlock, ToolSchema, ToolUseContentBlock, VirtualRouteSelection, anthropicAdapter, anthropicMessagesEncoder, anthropicMessagesEncoderV3, anthropicMessagesEncoderV4, assertRequestCapabilities, assertRequiredCapabilities, billedInputTokens, bodyFromChunks, canonicalToolSchemaBytes, catalogProtocolForEncoder, classifyResponseFailure, containsCredential, createModelMetadataSnapshot, createOllamaRoute, createReviewedModelMetadataSnapshot, decodeGemini, decodeGeminiAudio, decodeOllama, deepseekAdapter, deepseekChatEncoder, deepseekParams, deriveRecordedRequest, deriveSessionRequests, droppedBlocks, enumerateRemoteModels, fetchTransport, gatewayAdapter, geminiAdapter, geminiAudioAdapter, geminiContentEncoder, geminiContentEncoderV2, geminiParams, httpFailureCode, isContentDelta, isContextWindowExceededDetail, isFailedFinish, isLlmError, isLlmStreamProtocolError, isQuotaExceededDetail, isRetryableFailure, listModelMetadata, normalizeLlmFailure, ollamaAdapter, ollamaChatEncoder, ollamaEnvelope, ollamaParams, ollamaUsage, openaiAdapter, openaiChatEncoder, openaiChatEncoderV2, openaiChatEncoderV3, openaiChatEncoderV4, openaiResponsesAdapter, openaiResponsesEncoder, openaiResponsesEncoderV2, openaiResponsesEncoderV3, openaiResponsesEncoderV5, parseModelDiscoveryResult, parseModelMetadataSnapshot, parseProviderRetryAfterMs, pinDiscoveredModel, prepareRequest, readBodyText, readOllamaCallKey, resolveRequestSources, resolveRetryPolicy, scrubCredential, snapshotCapabilities, sseEvents, surfaceBlocks, toolCallId }
 ```
 
 ## loadNativeAudioManifest (experimental)

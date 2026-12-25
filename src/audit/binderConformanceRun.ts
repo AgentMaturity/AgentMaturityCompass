@@ -145,7 +145,7 @@ export function renderBinderConformanceMarkdown(p: BinderConformanceProjection):
  * fails the PII scan gives status null and "no verified conformance run", and no files. Notes never carry error
  * text, which can name local paths.
  */
-export function binderConformanceRun(workspace: string, agentId: string | null, hashTruncBytes: number, trust?: TrustContext): BinderConformanceRun {
+export function binderConformanceRun(workspace: string, agentId: string | null, hashTruncBytes: number, trust?: TrustContext, window?: {start:number;through:number}): BinderConformanceRun {
   const none = (...notes: string[]): BinderConformanceRun => ({ files: null, section: { status: null, conformanceRunId: null,
     station: null, counts: null, reportJsonSha256: null, checkSha256: null, summarySha256: null, notes: [NO_VERIFIED_CONFORMANCE_RUN, ...notes] } });
   if (agentId === null) return none("conformance runs are agent-scoped and this binder's scope is not an agent");
@@ -172,7 +172,7 @@ export function binderConformanceRun(workspace: string, agentId: string | null, 
     else failed += 1;
   }
   if (failed > 0) return none(`${failed} conformance run file(s) did not verify under pinned trust`);
-  const run = verified.sort((a, b) => b.generatedTs - a.generatedTs)[0];
+  const run = verified.filter(row => !window || (row.generatedTs >= window.start && row.generatedTs <= window.through)).sort((a, b) => b.generatedTs - a.generatedTs)[0];
   if (!run) return none();
   const projection = projectConformanceRun(run, hashTruncBytes);
   if (scanBinderForPii(projection).status !== "PASS") return none("the conformance run did not pass the binder's PII scan");

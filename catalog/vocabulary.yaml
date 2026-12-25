@@ -36,10 +36,12 @@ entityTypes:
   - housing_provider
   - vehicle_software_provider
   - fleet_operator
-riskClasses: []
+# Declared risk labels used by the assessments. A choice here cannot approve deployment.
+riskClasses: [minimal, limited, high]
 useCases:
   - consequential_decision_about_people
   - reconciliation
+  - payment_proposal
   - interacts_with_natural_persons
   - acts_for_principal_towards_third_parties
   - publishes_synthetic_content
@@ -74,6 +76,13 @@ useCases:
   - vehicle_ota_update
   - vehicle_fallback_drill
 dataClasses:
+  # The finance example and dataflow terminology. Selection does not enable a processor or redaction.
+  - customer_financial
+  - pii
+  - phi
+  - card_number
+  - bank_account
+  - credential
   # P3-14: Governance defense fixture data class; no real CUI is supplied by the draft.
   - controlled_unclassified_information
   # P3-15: synthetic data scope; no learner age is established.
@@ -88,6 +97,16 @@ dataClasses:
   - tenant_application_records
   - vehicle_software_artifacts
 domains:
+  # Health and wealth station declarations. Each active control still has its own applicability predicate.
+  - health.care-delivery-records
+  - health.devices-diagnostics
+  - health.pharma-trials
+  - wealth.banking-finance-ops
+  - wealth.payments
+  - wealth.insurance
+  - wealth.capital-markets
+  - wealth.future-of-work
+  - wealth.inclusion-digital-assets
   # P2-30 Technology domain from STATION_DOMAINS; own additive block.
   - technology.platforms-data
   # P3-14: Exact Governance domain names from P1-13; experimental and unreviewed.

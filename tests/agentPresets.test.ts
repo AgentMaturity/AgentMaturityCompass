@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, realpathSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import {
@@ -24,6 +25,38 @@ import {
  */
 const PASS = "agent-presets-test-passphrase";
 const dirs: string[] = [];
+
+it("previews, approves and runs a local preset and clones it without changing its tools", () => {
+  const cwd = workspace();
+  const cli = (...args: string[]) => {
+    const result = spawnSync(process.execPath, [resolve("dist/cli.js"), ...args], { cwd, encoding: "utf8", timeout: 30000 });
+    expect(result.status, result.stderr + result.stdout).toBe(0);
+    return result.stdout;
+  };
+  const propose = ["agent", "add", "--preset", "writer", "--description", "Draft release notes"];
+  const preview = JSON.parse(cli(...propose));
+  expect(preview).toMatchObject({ approved: false, preset: { id: "writer", providerId: "stub", tools: "none" } });
+  expect(resolvePreset(cwd, "writer").ok).toBe(false);
+  cli(...propose, "--approve-preset", preview.digest);
+  expect(resolvePreset(cwd, "writer").ok).toBe(true);
+  expect(cli("agent-loop", "run", "hello", "--preset", "writer", "--trust-workspace")).toMatch(/stub|session/i);
+  const clone = ["agent", "add", "--preset", "copy", "--clone-preset", "writer"];
+  const second = JSON.parse(cli(...clone));
+  cli(...clone, "--approve-preset", second.digest);
+  expect(resolvePreset(cwd, "copy")).toMatchObject({ ok: true, preset: { ...preview.preset, id: "copy" } });
+}, 180000);
+
+it("refuses widened proposals, changed approvals and stale signed sources", async () => {
+  const cwd = workspace();
+  const { reviewPresetProposal } = await import("../src/presets/presetProposals.js");
+  const input = { id: "reader", description: "Read only" };
+  const preview = await reviewPresetProposal(cwd, input);
+  await expect(reviewPresetProposal(cwd, { ...input, tools: "workspace", approve: preview.digest })).rejects.toThrow();
+  await expect(reviewPresetProposal(cwd, { ...input, description: "Changed", approve: preview.digest })).rejects.toThrow(/changed/);
+  savePresets(cwd, [reviewer()]);
+  await expect(reviewPresetProposal(cwd, { ...input, approve: preview.digest })).rejects.toThrow(/changed/);
+  expect(resolvePreset(cwd, "reader").ok).toBe(false);
+});
 afterEach(() => {
   while (dirs.length > 0) {
     const dir = dirs.pop();
@@ -49,6 +82,54 @@ const reviewer = (over: Record<string, unknown> = {}) => ({
   tools: "workspace",
   ...over
 });
+
+it("runs a signed A4 selection under its reviewed approval policy and refuses a changed policy", async () => {
+  const { initApprovalPolicy } = await import("../src/approvals/approvalPolicyEngine.js");
+  const { initBudgets } = await import("../src/budgets/budgets.js");
+  const { writeRuntimeFirewallPolicy } = await import("../src/runtime/firewall.js");
+  const { defaultToolsConfig } = await import("../src/toolhub/toolsSchema.js");
+  const { initToolsConfig, loadVerifiedToolsConfigSnapshot } = await import("../src/toolhub/toolhubValidators.js");
+  const { STUB_PROVIDER_MODEL } = await import("../src/agent/stubProvider.js");
+  const { openLedger } = await import("../src/ledger/ledger.js");
+  const { readEventPayload } = await import("../src/session/eventPayload.js");
+  const { parseToolSchemas } = await import("../src/llm/request/requestSources.js");
+  const cwd = workspace();
+  const config = defaultToolsConfig();
+  config.tools.allowedTools = [
+    { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } },
+    { name: "fs.write", actionClass: "WRITE_LOW", allow: { paths: ["./workspace/**"] } }
+  ];
+  initToolsConfig(cwd, config);
+  initBudgets(cwd, "default");
+  initApprovalPolicy(cwd);
+  writeRuntimeFirewallPolicy({ workspace: cwd, mode: "observe" });
+  const toolsDigest = loadVerifiedToolsConfigSnapshot(cwd).digestSha256;
+  const preset = reviewer({ providerId: "stub", model: STUB_PROVIDER_MODEL, toolNames: ["fs.read"], toolsDigest, approveTools: "WRITE_HIGH" });
+  savePresets(cwd, [preset]);
+  const run = (...args: string[]) => spawnSync(process.execPath, [resolve("dist/cli.js"), "agent-loop", "run", "hello",
+    "--preset", "reviewer", "--trust-workspace", ...args], { cwd, encoding: "utf8", timeout: 45_000 });
+  const first = run();
+  expect(first.status, first.stderr + first.stdout).toBe(0);
+  expect(first.stderr + first.stdout).toContain("tool writes are scoped to: (nothing)");
+  expect(first.stderr + first.stdout).toContain("This selection does not include a shell");
+  expect(first.stderr + first.stdout).not.toMatch(/shell commands run inside|shell runs UNCONFINED/);
+  const changedGate = run("--approval-mode", "accept-edits");
+  expect(changedGate.status, changedGate.stderr).toBe(1);
+  expect(changedGate.stderr).toMatch(/reviewed approval/i);
+  config.tools.allowedTools.pop();
+  initToolsConfig(cwd, config);
+  const stale = run();
+  expect(stale.status, stale.stderr).toBe(1);
+  expect(stale.stderr).toMatch(/reviewed (native tool selection|signed workspace policy)/i);
+  const ledger = openLedger(cwd, { readonly: true });
+  try {
+    const requests = ledger.getAllEvents().filter(row => row.event_type === "request/tools");
+    expect(requests).toHaveLength(1);
+    const payload = readEventPayload(cwd, requests[0]!, { maxBytes: 4_000_000 });
+    if (payload.status !== "ok") throw new Error("Missing signed tool list");
+    expect(parseToolSchemas(payload.bytes)?.map(t => t.name)).toEqual(["fs.read"]);
+  } finally { ledger.close(); }
+}, 180_000);
 
 describe("the file that composes agents is signed", () => {
   it("reads presets from a signed file", () => {

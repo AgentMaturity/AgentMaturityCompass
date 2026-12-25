@@ -16,7 +16,7 @@ amc bundle diff <bundleA> <bundleB>
 - `manifest.json`
 - `manifest.sig` (auditor signature)
 - `run.json`
-- `run.md`
+- `run.md` (written from `run.json` at export; a Markdown file stored beside the run is not read, and the same holds for `outcomes/report.md` and `experiments/report.md`)
 - `context-graph.json`
 - `target.json`
 - `target.sig`

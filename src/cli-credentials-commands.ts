@@ -25,6 +25,11 @@ import { credentialRef, type CredentialRef } from "./credentials/credentialRef.j
 import type { CredentialDescription } from "./credentials/credentialSources.js";
 import { CredentialsError } from "./credentials/credentialsErrors.js";
 import type { CredentialsPathsInput } from "./credentials/credentialsPaths.js";
+import { CredentialVaultLockedError } from "./credentials/credentialsVault.js";
+import { interactiveOperator, unlockSavedForReading } from "./vault/operatorContext.js";
+import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { vaultExists, vaultStatus } from "./vault/vault.js";
+import { isVaultLockedError } from "./vault/vaultLockedError.js";
 import { LocalCredentialsService } from "./credentials/localCredentialsService.js";
 import { projectEnvAdmitted, skippedProjectEnvWords } from "./security/workspaceTrust.js";
 
@@ -164,16 +169,37 @@ function withStoreOptions(command: Command): Command {
     .option("--project-dir <path>", "workspace supplying the project .env layer (default: cwd)");
 }
 
+/**
+ * The store for a person at a terminal. A passphrase that AMC made for this folder is used as `amc chat` uses it, because
+ * nobody was ever shown it; one that a person chose is asked for. Construction asserts the store's permissions, so a
+ * world-readable file fails here with the chmod that fixes it rather than being listed as fine.
+ */
+export async function openStoreForPerson(options: StoreOptions, writes = false): Promise<LocalCredentialsService> {
+  const cwd = process.cwd();
+  const canAsk = () => !process.env.AMC_CREDENTIALS_PASSPHRASE_FILE?.trim() &&
+    !process.env.AMC_VAULT_PASSPHRASE && !process.env.AMC_VAULT_PASSPHRASE_FILE?.trim() &&
+    interactiveOperator({ workspace: cwd }).ok && vaultExists(cwd) && !vaultStatus(cwd).unlocked;
+  const unlock = async () => (await import("./vault/vaultCli.js")).unlockVaultInteractive(cwd);
+  if (canAsk()) await unlockSavedForReading(cwd);
+  if (writes && canAsk()) await unlock();
+  try {
+    return openStore(options);
+  } catch (error) {
+    if (!(error instanceof CredentialVaultLockedError) || !canAsk()) throw error;
+    await unlock();
+    return openStore(options);
+  }
+}
+
 async function runWithStore(
   io: CredentialsCliIo,
   options: StoreOptions,
-  body: (store: LocalCredentialsService) => Promise<void> | void
+  body: (store: LocalCredentialsService) => Promise<void> | void,
+  writes = false
 ): Promise<void> {
   let store: LocalCredentialsService;
   try {
-    // Construction asserts the store's permissions, so a world-readable file
-    // fails here with the chmod that fixes it rather than being listed as fine.
-    store = openStore(options);
+    store = await openStoreForPerson(options, writes);
   } catch (error) {
     reportError(io, error);
     return;
@@ -181,6 +207,7 @@ async function runWithStore(
   try {
     await body(store);
   } catch (error) {
+    if (isVaultLockedError(error)) throw error; // a person at a terminal is asked for the key store (src/vault/operatorContext.ts)
     reportError(io, error);
   } finally {
     await store.close();
@@ -193,6 +220,39 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
     .description(
       "Provider credential references — list, describe, set, unset. Never prints a value"
     );
+
+  credentials.command("bind-search <reference>")
+    .description("Bind a private search bearer to one agent and search origin in this workspace vault")
+    .requiredOption("--agent <id>", "Agent allowed to use this token")
+    .requiredOption("--origin <origin>", "Exact HTTPS origin of the operator's SearXNG service")
+    .option("--revoke", "Withdraw the grant without reading a token")
+    .option("--json", "Output as JSON")
+    .action(async (raw: string, opts: { agent: string; origin: string; revoke?: boolean; json?: boolean }) => {
+      const ref = parseRef(io, raw);
+      if (!ref) return;
+      try {
+        const workspace = process.cwd();
+        const { unlockVaultInteractive } = await import("./vault/vaultCli.js");
+        const { bindSearchCredential } = await import("./vault/secretsBroker.js");
+        await unlockVaultInteractive(workspace);
+        const result = await bindSearchCredential(workspace, { ref, agentId: opts.agent, origin: opts.origin },
+          opts.revoke ? null : (await io.readSecret(ref)).replace(/\r?\n$/, ""));
+        io.log(opts.json ? JSON.stringify({ ...result, agentId: opts.agent, tool: "web_search" })
+          : opts.revoke ? "The private search grant is absent." : "Saved. Set searchCredential in the signed web_search policy.");
+      } catch (error) { reportError(io, error); }
+    });
+
+  credentials.command("agent [agent] [company] [reference]")
+    .description("Show or choose a key that only one agent uses, so that its bill can be told apart")
+    .option("--remove", "let this agent use the usual key of the company again")
+    .option("--yes", "change it without asking again")
+    .action(async (agent: string | undefined, company: string | undefined, reference: string | undefined, opts: { remove?: boolean; yes?: boolean }) => {
+      if (reference !== undefined && opts.yes && (await import("./cli/throughProxy.js")).ranThroughProxy(process.cwd())) return; // the key is tested at its company
+      await runWithStore(io, {}, async store => {
+        const { agentKeyAction } = await import("./cli/credentialsAgent.js");
+        for (const line of await agentKeyAction(process.cwd(), store, agent, company, reference, opts)) io.log(escapeTerminalControls(line));
+      });
+    });
 
   withStoreOptions(
     credentials
@@ -275,25 +335,31 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
   withStoreOptions(
     credentials
       .command("set")
-      .description("Store a value for a reference. The value is read from stdin or prompted — never from argv")
+      .description("Store a key under its name. An AI company's key is tested with that company first, and not kept when it is refused. The key is read from stdin or a prompt, never from the command line")
       .argument("<ref>", "credential reference, e.g. OPENAI_API_KEY")
       .option("--json", "Output as JSON")
   ).action(async (raw: string, opts: StoreOptions & { json?: boolean }) => {
+    if ((await import("./cli/throughProxy.js")).ranThroughProxy(process.cwd())) return; // the key is tested at its company
     await runWithStore(io, opts, async (store) => {
       const ref = parseRef(io, raw);
       if (ref === null) return;
       // Read before the write so a shadowed reference still consumes stdin
       // rather than leaving a pipe half-drained for the next command.
       const value = await io.readSecret(ref);
-      await store.set(ref, value);
+      const { CompanyKeyRefused, keepNamedKey } = await import("./llm/companyKeys.js");
+      const tested = await keepNamedKey(store, opts.projectDir ?? process.cwd(), ref, value).catch((error: unknown) => {
+        throw error instanceof CompanyKeyRefused
+          ? new Error(`${error.message} If the key is for another service, store it under a name of its own, for example: amc credentials set MY_SERVICE_KEY`) : error;
+      });
       const entry = row(ref, store.describe(ref));
       if (opts.json) {
-        io.log(JSON.stringify({ ...entry, stored: true }, null, 2));
+        io.log(JSON.stringify({ ...entry, stored: true, ...tested }, null, 2));
         return;
       }
+      if (tested !== null) io.log(tested.reason);
       io.log(chalk.green(`Stored ${ref} in ${store.paths.file}`));
       io.log(renderRow(entry));
-    });
+    }, true);
   });
 
   withStoreOptions(
@@ -314,8 +380,10 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
       }
       // "Removed" and "was not there" are reported apart: an operator rotating a
       // key needs to know which one happened.
+      const users = removed ? (await import("./cli/credentialsAgent.js")).agentsWith(process.cwd(), ref) : null;
+      if (users !== null) io.log(chalk.yellow(`Only this key counts for ${users}. These agents cannot ask until it is saved again, or an owner names another one: amc credentials agent`));
       io.log(removed ? chalk.green(`Removed ${ref}`) : chalk.yellow(`${ref} was not in the writable layer`));
       io.log(renderRow(entry));
-    });
+    }, true);
   });
 }

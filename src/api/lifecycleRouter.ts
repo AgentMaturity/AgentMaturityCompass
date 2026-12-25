@@ -6,30 +6,18 @@
 import { existsSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
-import { z } from "zod";
+import { transitionSchema } from "../contracts/v1/lifecycleTransition.js";
 import { listVerifiedUsers } from "../auth/authApi.js";
 import { openLedger } from "../ledger/ledger.js";
 import {
-  GOVERNANCE_STATES, LIFECYCLE_AUDIT, LifecycleError, lifecycleEvents, lifecycleView, requestTransitionApproval, type LifecycleActor
+  LIFECYCLE_AUDIT, LifecycleError, lifecycleEvents, lifecycleView, requestTransitionApproval, type LifecycleActor
 } from "../lifecycle/governanceLifecycle.js";
 import { applyOwnerTransition, listReassessments } from "../lifecycle/reassessment.js";
 import { retireAgent } from "../lifecycle/retirement.js";
-import { agentVersionManifestSchema } from "../lifecycle/versionManifest.js";
-import { apiSuccess, bodyJsonSchema, isRequestBodyError } from "./apiHelpers.js";
+import { apiSuccess, bodyJsonSchema, isRequestBodyError, noStoreError as send } from "./apiHelpers.js";
 import type { ApiRouteContext } from "./index.js";
 
 const AGENT_PATH = /^\/api\/v1\/lifecycle\/agents\/([A-Za-z0-9._-]{1,128})(\/transition)?$/;
-const note = z.string().trim().min(1).max(2000);
-const transitionSchema = z.strictObject({
-  to: z.enum(GOVERNANCE_STATES), approvalId: z.string().regex(/^apprreq_[a-f0-9]{32}$/).optional(), requestApproval: z.literal(true).optional(),
-  manifest: agentVersionManifestSchema.optional(), note: note.optional(), acceptOutcomeUnknown: note.optional()
-});
-
-function send(res: ServerResponse, status: number, code: string, message: string): true {
-  res.writeHead(status, { "Content-Type": "application/json", "cache-control": "no-store" });
-  res.end(JSON.stringify({ ok: false, error: message, code }));
-  return true;
-}
 
 /** The signed-in OWNER as an active users.yaml record; anything else refuses. */
 function actorOf(context: ApiRouteContext): LifecycleActor {

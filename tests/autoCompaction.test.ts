@@ -583,7 +583,7 @@ describe("automatic compaction: synthetic provider usage, real signed loop evide
       expect(extractEnvelope(header.meta_json)?.turn).toBe(2);
       const headerMeta = parseRequestHeaderMeta(header.meta_json)!;
       expect(headerMeta.toolSchemaEventId).toBeNull(); expect(headerMeta.toolSchemaSha256).toBeNull();
-      expect(receipt.summarizer).toEqual({ requestHeaderEventId: header.id, promptVersion: 2, model: "claude-loop-test", claimKind: "self_reported", role: "assistant" });
+      expect(receipt.summarizer).toEqual({ requestHeaderEventId: header.id, promptVersion: 3, model: "claude-loop-test", claimKind: "self_reported", role: "assistant" });
       const boundary = rows.find(item => item.id === (receipt.trigger.kind === "automatic" ? receipt.trigger.measuredAtEventId : ""))!;
       expect(meta(boundary).usage).toMatchObject({ inputTokens: 8500 });
       expect(extractEnvelope(boundary.meta_json)?.step).toBe(2);
@@ -651,6 +651,22 @@ describe("automatic compaction: synthetic provider usage, real signed loop evide
       const path = join(observationRoot, "public-evidence.json"), bytes = Buffer.from(JSON.stringify(evidence, null, 2) + "\n");
       writeFileSync(path, bytes, { flag: "wx", mode: 0o600 });
       console.info(`[amc-p137-public-evidence] ${JSON.stringify({ path, bytes: bytes.length, sha256: digest(bytes) })}`);
+    });
+  });
+
+  it("does not show the summary as live text: it is no part of the answer", async () => {
+    const summary = "Synthetic work summary: the open task remains.", live: string[] = [];
+    const outputs = { old: "a".repeat(5000), middle: "b".repeat(6000), "new-1": "c".repeat(8000), "new-2": "d".repeat(8000) };
+    await withFixture({ scripts: [toolStep("old", "fixture", '{"id":"old"}', { inputTokens: 7000 }), toolStep("middle", "fixture", '{"id":"middle"}', { inputTokens: 7000 }),
+      textStep("Synthetic prior work, long enough to be worth summarizing. ".repeat(150), { inputTokens: 7000 }), toolStep("new-1", "fixture", '{"id":"new-1"}', { inputTokens: 8500 }),
+      toolStep("new-2", "fixture", '{"id":"new-2"}', { inputTokens: 8500 }), textStep(summary, { inputTokens: 2000 }), textStep("Final answer, distinct from summary.", { inputTokens: 3000 })],
+      tools: syntheticTools(outputs), config: { compaction: compaction({ summarize: true }) }, onLiveText: event => { if (event.kind === "text") live.push(event.text); } }, async f => {
+      await turn(f, "First turn.");
+      await turn(f, "Second turn.");
+      const [row] = compactRows(f.h.events()).filter(item => compactionReceipt(item).mode === "summarize");
+      expect(payload(f.h, row!).toString("utf8")).toContain(summary);
+      expect(live.join("")).toContain("Final answer, distinct from summary.");
+      expect(live.join("")).not.toContain(summary);
     });
   });
 
@@ -738,7 +754,7 @@ describe("automatic compaction admission and measurement bounds", () => {
   });
 
   it("fills literal defaults and freezes the declared policy", () => {
-    expect(resolveCompactionConfig({})).toEqual({ contextWindowTokens: null, threshold: 0.8, reserveTokens: null, keepRecentSteps: 2, pruneMinBytes: 4096, summarize: true, maxPerTurn: 3 });
+    expect(resolveCompactionConfig({})).toEqual({ contextWindowTokens: null, threshold: 0.8, reserveTokens: null, keepRecentSteps: 2, pruneMinBytes: 4096, summarize: true, maxPerTurn: 64 });
     expect(Object.isFrozen(resolveCompactionConfig({ contextWindowTokens: 10_000 }))).toBe(true);
     expect(resolveCompactionConfig({ threshold: 0.5, keepRecentSteps: 1, pruneMinBytes: 1, maxPerTurn: 1, contextWindowTokens: 1 }).threshold).toBe(0.5);
     expect(resolveCompactionConfig({ threshold: 0.95, keepRecentSteps: 1024, pruneMinBytes: 1_000_000_000, maxPerTurn: 64, contextWindowTokens: Number.MAX_SAFE_INTEGER }).threshold).toBe(0.95);
@@ -760,8 +776,8 @@ describe("automatic compaction admission and measurement bounds", () => {
     expect(compactionFromFlags({ contextWindow: "10000", compactThreshold: "0.9", autoSummary: false }))
       // Flags remain partial so absent fields can inherit exact reviewed route defaults.
       .toEqual({ contextWindowTokens: 10000, threshold: 0.9, reserveTokens: null, summarize: false });
-    expect(() => compactionFromFlags({ compactThreshold: "0.8" })).toThrow(/require --context-window/);
-    expect(() => compactionFromFlags({ autoSummary: false })).toThrow(/require --context-window/);
+    expect(compactionFromFlags({ compactThreshold: "0.8" })).toEqual({ threshold: 0.8, reserveTokens: null });
+    expect(() => compactionFromFlags({ autoSummary: false })).toThrow(/requires --context-window/);
     expect(() => compactionFromFlags({ contextWindow: "not-a-number" })).toThrow(/Automatic compaction needs/);
   });
 

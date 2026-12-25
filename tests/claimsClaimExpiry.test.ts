@@ -9,7 +9,7 @@ import {
   sweepStaleClaims,
   renderStaleClaimsMarkdown,
   renderSweepResultMarkdown
-} from "../src/claims/claimExpiry.js";
+} from "../src/claims/sqliteClaimExpiry.js";
 import type { Claim } from "../src/claims/claimTypes.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;

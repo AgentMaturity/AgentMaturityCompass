@@ -1,6 +1,7 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { read } from "./helpers/deployPackFixtures.js";
+import { RESTRICTED_CLI_COMMANDS } from "../src/studio/cliBridge.js";
+import { composeEnvironment, read, readYaml } from "./helpers/deployPackFixtures.js";
 
 // The docs-drift and fabrication checks do not read these deployment docs, so each required or forbidden claim is pinned here.
 const HELM_DOCS = ["docs/DEPLOYMENT.md", "docs/INSTALL.md", "docs/KUBERNETES_HELM_DEPLOYMENT.md", "deploy/helm/amc/README.md",
@@ -176,12 +177,100 @@ describe("one documented way to run AMC for live users (LIVE-DEPLOY-17)", () => 
     expect(backup).toContain("tar -xzf - -C /home/amc/.config/amc/state < ./amc-control-checkpoints-<ts>.tgz");
     expect(backup).toMatch(/without its checkpoint archive leaves every signed control[^.]*failing closed/);
     const rollback = read("docs/deploy/reference/ROLLBACK.md");
-    const cleanup = (doc: string) => /find [^ ]+\/control-checkpoints (.+?) && tar -xzf - -C /.exec(doc)?.[1];
-    const composeCleanup = cleanup(read("docs/deploy/reference/COMPOSE.md"));
-    expect(composeCleanup).toContain('! -path "*/kill-switch/*"');
-    expect(cleanup(rollback)).toBe(composeCleanup);
-    expect(rollback).toContain("tar -xzf - -C /home/amc/.config/amc/state' < ./amc-control-checkpoints-<ts>.tgz");
     expect(rollback).toContain("Start a tool pod on the same workspace and state claims");
+    for (const doc of [rollback, read("docs/deploy/reference/COMPOSE.md").split("## Rollback\n")[1]!.split("## TLS for a public hostname")[0]!]) {
+      expect(doc).toContain("--to /data/amc --pubkey");
+      expect(doc).toContain("--checkpoint-workspace /data/amc");
+      expect(doc).toContain("kill-switch");
+      expect(doc).not.toMatch(/-delete|--to \/data\/amc\/\.restore/);
+    }
+    expect(backup).toContain("same filesystem");
+    expect(read("deploy/compose/docker-compose.recovery.yml")).toMatch(/amc_data:\/data\n/);
+
     expect(read("docs/deploy/reference/UPGRADE.md")).toContain("archive the signed-control checkpoints with it");
+  });
+});
+
+describe("network reach of each deployment pack", () => {
+  const reach = () => section(read("docs/DEPLOYMENT.md"), "## Network reach of each pack");
+  /** The cells of the table row whose first cell names `pack` in backticks: pack, bind, publish, protection. */
+  const row = (pack: string): string[] => {
+    const line = reach().split("\n").find((candidate) => candidate.startsWith("|") && candidate.split("|")[1]!.includes(`\`${pack}\``));
+    expect(line, `a row naming ${pack}`).toBeDefined();
+    return line!.split("|").slice(1, -1).map((cell) => cell.trim());
+  };
+  const serviceEnv = (service: any, key: string): string | undefined => {
+    return composeEnvironment(service).find((entry) => entry.startsWith(`${key}=`))?.slice(key.length + 1);
+  };
+
+  it("states, for each pack, the bind address, the publish address and what protects it", () => {
+    expect(reach()).toMatch(/^\| Pack \| Bind address[^|]*\| Publish address[^|]*\| What protects it \|$/m);
+    for (const pack of ["deploy/compose/docker-compose.yml", "deploy/compose/docker-compose.tls.yml", "deploy/helm/amc", "deploy/k8s"]) {
+      for (const cell of row(pack)) expect(cell, pack).not.toBe("");
+      expect(row(pack), pack).toHaveLength(4);
+    }
+
+    // Compose HTTP stack and the quickstart share a row: every port mapping has the same default publish address.
+    const http = row("deploy/compose/docker-compose.yml");
+    expect(http[0]).toContain("`docker/docker-compose.yml`");
+    const stated = /`(\d+\.\d+\.\d+\.\d+)`/.exec(http[2]!)?.[1];
+    for (const [file, name] of [["deploy/compose/docker-compose.yml", "studio"], ["docker/docker-compose.yml", "amc-studio"]] as const) {
+      const service = readYaml(file).services[name];
+      const defaults = service.ports.map((mapping: string) => /^\$\{AMC_PUBLISH_ADDRESS:-([^}]+)\}:/.exec(mapping)?.[1]);
+      expect(defaults.length, file).toBeGreaterThan(0);
+      for (const address of defaults) expect(address, file).toBe(stated);
+      expect(http[1], file).toContain(`\`${serviceEnv(service, "AMC_BIND")}\``);
+    }
+    expect(http[2]).toContain("`AMC_PUBLISH_ADDRESS`");
+
+    // TLS stack: Studio publishes no host port; Caddy's mapping names no address, so it listens on every host interface.
+    const tls = row("deploy/compose/docker-compose.tls.yml");
+    const stack = readYaml("deploy/compose/docker-compose.tls.yml").services;
+    expect(stack["amc-studio"].ports).toBeUndefined();
+    const caddy = /^\$\{AMC_TLS_PORT:-(\d+)\}:443$/.exec(stack.caddy.ports[0]);
+    expect(stack.caddy.ports).toHaveLength(1);
+    expect(/`(\d+)`/.exec(tls[2]!)?.[1]).toBe(caddy?.[1]);
+    expect(tls[2]).toMatch(/every host interface/);
+    expect(tls[1]).toContain(`\`${serviceEnv(stack["amc-studio"], "AMC_BIND")}\``);
+
+    // Chart: the row's two default statements follow values.yaml.
+    const chart = row("deploy/helm/amc");
+    const values = readYaml("deploy/helm/amc/values.yaml");
+    expect(/NetworkPolicy (on|off) by default/.exec(chart[3]!)?.[1]).toBe(values.networkPolicy.enabled ? "on" : "off");
+    expect(/Ingress (on|off) by default/.exec(chart[2]!)?.[1]).toBe(values.ingress.enabled ? "on" : "off");
+    expect(/`(ClusterIP|NodePort|LoadBalancer)`/.exec(chart[2]!)?.[1]).toBe(values.service.type);
+    expect(chart[1]).toContain(`\`${values.env.AMC_BIND}\``);
+    // Every peer the chart's policy admits is named: its own test pod always, the monitoring namespace with metrics on.
+    const chartPolicy = read("deploy/helm/amc/templates/networkpolicy.yaml");
+    expect(chartPolicy).toContain("app.kubernetes.io/component: governed-turn-test");
+    expect(chart[3]).toContain("`component: governed-turn-test`");
+    expect(chartPolicy).toContain(".Values.metrics.enabled");
+    expect(chart[3]).toMatch(/with metrics on, the monitoring namespace on the metrics port/);
+
+    // Raw manifests: the row names the policy file, which exists and is applied.
+    const raw = row("deploy/k8s");
+    expect(raw[3]).toContain("`deploy/k8s/networkpolicy.yaml`");
+    expect(existsSync("deploy/k8s/networkpolicy.yaml")).toBe(true);
+    expect(readYaml("deploy/k8s/kustomization.yaml").resources).toContain("networkpolicy.yaml");
+    expect(/`(ClusterIP|NodePort|LoadBalancer)`/.exec(raw[2]!)?.[1]).toBe(readYaml("deploy/k8s/service.yaml").spec.type);
+    expect(raw[1]).toContain(`\`${readYaml("deploy/k8s/configmap.yaml").data.AMC_BIND}\``);
+    expect(readYaml("deploy/k8s/ingress.yaml").spec.tls).toBeUndefined();
+    expect(raw[2]).toMatch(/no TLS block/);
+    expect(raw[3]).toMatch(/not filtered/);
+
+    // The example rule below the table widens the policy, so the intro must not present it as the rule the check enforces.
+    expect(reach()).not.toMatch(/compares the raw policy with the rule below/);
+    expect(reach()).toMatch(/adding the rule below makes that check fail on your copy/);
+
+    // Shape is all these files prove; the section must not claim more.
+    expect(reach()).not.toMatch(/\b(verified|qualified)\b/i);
+  });
+
+  it("names exactly the commands an operator may run through the CLI bridge", () => {
+    const paragraph = reach().split("\n\n").find((block) => block.startsWith("**CLI bridge.**"));
+    expect(paragraph, "the CLI bridge paragraph").toBeDefined();
+    const named = [...paragraph!.matchAll(/`([^`]+)`/g)].map((match) => match[1]!);
+    expect(named.sort()).toEqual(RESTRICTED_CLI_COMMANDS.map((command) => command.path).sort());
+    expect(named.length).toBeGreaterThan(0);
   });
 });

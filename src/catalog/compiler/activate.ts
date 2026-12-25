@@ -7,7 +7,9 @@
  * profile: one that does not verify refuses the session. Signatures checked against the workspace's own keys are a
  * local audit trail, not portable trust (P0-09).
  */
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { journalEntrySchema, signedControlJournalEntryPath } from "../../lifecycle/signedControlJournalRecords.js";
 import { consumeApprovedExecution, verifyApprovalForExecution } from "../../approvals/approvalEngine.js";
 import { withControlFileLock } from "../../lifecycle/controlFileLock.js";
 import { appendSignedControlJournal, controlCheckpointDir, readSignedControlJournal, SignedControlJournalError,
@@ -20,6 +22,8 @@ import { loadAdmittedCatalog } from "../admission/gate.js";
 import { verifyCatalogLock } from "../lockfile.js";
 import { shownReviewStatus } from "../governance/support.js";
 import type { ControlRecord, EnforcementPoint } from "../types.js";
+import { assertCatalogRefresh, assertRecordedCatalogRefresh, catalogApprovalRules, catalogRefreshIntent, type CatalogRefreshBinding } from "./catalogRefresh.js";
+import { inspectPlanStorage } from "../../residency/checkEgress.js";
 import { PARAMETERS } from "./runtimePolicy.js";
 import { CONTROL_PLAN_REVIEW_TOOL, assertSignedPlan, planReviewIntent, planWeakenings } from "./sign.js";
 import type { CompiledPlan, EffectiveRuntimePolicy, SignedPlan } from "./types.js";
@@ -35,10 +39,12 @@ interface Activation {
   signature: SignedPlan["signature"];
   compiledAt: string;
   approvalRequestId: string;
+  refresh?: CatalogRefreshBinding;
+  storageRegistrySha256?: string;
 }
 
 /** A control the active plan puts in force, with its catalog binding and review state. */
-export interface ActiveControl {
+interface ActiveControl {
   readonly controlId: string;
   readonly controlVersion: string;
   /** The points the catalog binds the control to. */
@@ -122,6 +128,44 @@ export function activeControlPlan(workspace: string): CompiledPlan | null {
 }
 
 /**
+ * The journal reader has already verified the entire signature chain, host checkpoint and signer.
+ * Follow that exact head back through consecutive refreshes only. Check the reread bytes against
+ * the pinned predecessor hash at every step so a concurrent replacement cannot supply the origin.
+ */
+function originalActivation(workspace: string, latest: Activation, head: string, revision: number): Activation {
+  if (!latest.refresh) return latest;
+  const dir = join(root(workspace), "heads");
+  let expected = head, child: Activation | undefined;
+  for (let number = revision; number > 0; number--) {
+    const bytes = readFileSync(signedControlJournalEntryPath(dir, number));
+    if (sha256Hex(bytes) !== expected) throw new Error("The activation journal changed during review");
+    const entry = journalEntrySchema.parse(JSON.parse(bytes.toString("utf8")));
+    if (entry.controlKind !== KIND || entry.revision !== number) throw new Error("Wrong activation revision");
+    const current = child ? verifiedActivation(workspace, entry.payload) : latest;
+    if (child) {
+      if (child.refresh?.previousPlanDigest !== current.plan.digest) throw new Error("Wrong previous activation");
+      assertRecordedCatalogRefresh(current.plan, child.plan);
+    }
+    if (!current.refresh) return current;
+    const { projectId, gateId, previousEntrySha256 } = current.refresh;
+    if (!gateId || !projectId || projectId !== latest.refresh.projectId || gateId !== latest.refresh.gateId ||
+        projectId !== current.plan.profile.deployment?.deploymentId || !entry.previousEntrySha256 ||
+        previousEntrySha256 !== entry.previousEntrySha256) throw new Error("The catalog review changed its project, gate or predecessor");
+    expected = entry.previousEntrySha256;
+    child = current;
+  }
+  throw new Error("Missing original activation");
+}
+
+/** Keep the latest review separate from the signed activation that completed the project's original gate. */
+export function activeControlSnapshot(workspace: string): { signed: Activation; original: Activation; entrySha256: string } | null {
+  assertCheckpointRootOutside(workspace);
+  const { payload: signed, entrySha256, revision } = readJournal(workspace);
+  if (!signed || !entrySha256) return null;
+  return { signed, entrySha256, original: originalActivation(workspace, signed, entrySha256, revision) };
+}
+
+/**
  * The active compiled policy, or null when no plan was ever activated. Throws when the journal, the plan's signature
  * or digest, or the shipped catalog against the plan's lockfile does not verify: the caller refuses the session.
  */
@@ -155,6 +199,9 @@ export interface ActivateInput {
   approvalRequestId: string;
   reviewAgentId: string;
   allowWeakening?: boolean;
+  /** A separately reviewed, pinned, decision-preserving catalog migration. */
+  refresh?: CatalogRefreshBinding;
+  storageRegistrySha256?: string;
 }
 
 /**
@@ -166,21 +213,41 @@ export function activateControlPlan(input: ActivateInput): { revision: number; w
   const workspace = resolve(input.workspace);
   assertOwnerMode(workspace, "catalog compile");
   const next: Activation = { schema: "amc.control-plan-activation/v1", plan: input.signed.plan, signature: input.signed.signature,
-    compiledAt: input.signed.compiledAt, approvalRequestId: input.approvalRequestId };
+    compiledAt: input.signed.compiledAt, approvalRequestId: input.approvalRequestId, ...(input.refresh ? { refresh: input.refresh } : {}),
+    ...(input.storageRegistrySha256 ? { storageRegistrySha256: input.storageRegistrySha256 } : {}) };
   verifiedActivation(workspace, next);
   const lock = verifyCatalogLock(next.plan.lock, loadAdmittedCatalog());
   if (!lock.ok) throw new Error("the shipped catalog differs from the plan's lockfile; recompile against this catalog");
   return withControlFileLock({ root: root(workspace), name: "activation", operation: () => {
     const previous = readJournal(workspace, true);
-    const found = planWeakenings(previous.payload?.plan ?? null, next.plan);
+    if (next.refresh) {
+      if (!previous.payload || previous.entrySha256 !== next.refresh.previousEntrySha256 ||
+        previous.payload.plan.digest !== next.refresh.previousPlanDigest || next.plan.profile.deployment?.deploymentId !== next.refresh.projectId) {
+        throw new Error("The catalog review no longer matches the active project and plan");
+      }
+      assertCatalogRefresh(previous.payload.plan, next.plan);
+    }
+    const found = next.refresh ? [] : planWeakenings(previous.payload?.plan ?? null, next.plan);
     if (found.length > 0 && input.allowWeakening !== true) {
       throw new Error(`activating this plan weakens ${found.join("; ")}; pass --allow-weakening after review`);
     }
-    const intent = planReviewIntent(next.plan);
+    const intent = next.refresh ? catalogRefreshIntent(next.plan, next.refresh) : planReviewIntent(next.plan, next.storageRegistrySha256);
     const review = verifyApprovalForExecution({ workspace, approvalId: input.approvalRequestId, expectedAgentId: input.reviewAgentId,
       expectedIntentId: intent.intentId, expectedIntentHash: sha256Hex(canonicalize(intent.intentPayload)),
       expectedToolName: CONTROL_PLAN_REVIEW_TOOL, expectedActionClass: intent.actionClass });
     if (!review.ok) throw new Error(`plan review ${input.approvalRequestId} does not authorize this plan: ${review.error ?? "not approved"}`);
+    if (next.refresh) {
+      const rules = catalogApprovalRules(workspace);
+      if (next.refresh.approvalPolicySha256 !== rules.approvalPolicySha256 ||
+        !review.approval?.requireDistinctUsers || review.approval.requiredApprovals < rules.required ||
+        !next.refresh.requesterUserId || review.approval.initiator !== next.refresh.requesterUserId) {
+        throw new Error("The review must match the current approval rules and the requesting owner");
+      }
+    }
+    const registryDigest = next.refresh?.storageRegistrySha256 ?? next.storageRegistrySha256;
+    if (registryDigest && inspectPlanStorage(workspace, next.plan.profile.sha256).registrySha256 !== registryDigest) {
+      throw new Error("The approved storage settings have changed. Review the plan again.");
+    }
     const spent = consumeApprovedExecution({ workspace, approvalId: input.approvalRequestId, expectedAgentId: input.reviewAgentId,
       executionId: `activate-${hexOf(next.plan.digest).slice(0, 32)}` });
     if (!spent.consumed) throw new Error(`plan review ${input.approvalRequestId} was already used`);

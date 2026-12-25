@@ -14,8 +14,8 @@ import { CREDENTIAL_SOURCE_PRECEDENCE, type CredentialSource, shadowsWrites } fr
  * Every code this seam can raise.
  *
  * The first four are contract failures — a caller passed something the model
- * forbids. The last two are store failures: the AMC-owned file exists but
- * cannot be trusted or cannot be read. They share the union, and therefore the
+ * forbids. The last three are store failures: the AMC-owned file exists but
+ * cannot be trusted or cannot be read, or it must not be the store at all. They share the union, and therefore the
  * `code` discriminant, so a consumer catching `CredentialsError` gets one
  * switch rather than one per provider.
  */
@@ -25,7 +25,8 @@ export type CredentialsErrorCode =
   | "AMC_CREDENTIAL_VALUE_EMPTY"
   | "AMC_CREDENTIAL_LAYERS_DUPLICATED"
   | "AMC_CREDENTIAL_FILE_PERMISSIONS"
-  | "AMC_CREDENTIAL_FILE_UNPARSABLE";
+  | "AMC_CREDENTIAL_FILE_UNPARSABLE"
+  | "AMC_CREDENTIAL_FILE_UNSUITABLE";
 
 /**
  * Base for everything this seam throws.

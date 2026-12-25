@@ -64,14 +64,15 @@ function contenderPath(contendersDir: string, token: string): string {
   return join(contendersDir, `${token}.json`);
 }
 
-function tryReapDeadLock(lockPath: string, contendersDir: string): boolean {
+function tryReapDeadLock({ lockPath, contendersDir, prefix }: HeldLockAttempt): boolean {
   const owner = lockOwner(lockPath);
   if (!owner || processIsAlive(owner.pid)) return false;
 
-  let candidatePath = contenderPath(contendersDir, owner.token);
+  const id = prefix + owner.token;
+  let candidatePath = contenderPath(contendersDir, id);
   if (!sameFile(lockPath, candidatePath)) {
     try {
-      const claimPrefix = `${owner.token}.reap-`;
+      const claimPrefix = `${id}.reap-`;
       const existingClaim = readdirSync(contendersDir)
         .find((entry) => entry.startsWith(claimPrefix) && entry.endsWith(".json") && sameFile(lockPath, join(contendersDir, entry)));
       if (!existingClaim) return false;
@@ -81,7 +82,7 @@ function tryReapDeadLock(lockPath: string, contendersDir: string): boolean {
     }
   }
 
-  const claimPath = join(contendersDir, `${owner.token}.reap-${process.pid}-${randomUUID()}.json`);
+  const claimPath = join(contendersDir, `${id}.reap-${process.pid}-${randomUUID()}.json`);
   try {
     renameSync(candidatePath, claimPath);
   } catch {
@@ -110,15 +111,25 @@ interface HeldLockAttempt {
   readonly deadline: number;
   readonly name: string;
   readonly contendersDir: string;
+  readonly prefix: string;
 }
 
-function enterLockQueue(input: { root: string; name: string; timeoutMs?: number }): HeldLockAttempt {
+interface ControlLockOptions {
+  root: string;
+  name: string;
+  timeoutMs?: number;
+  /** Keep transient contenders next to a workspace-level lock when no persistent subdirectory is allowed. */
+  queueInRoot?: boolean;
+}
+
+function enterLockQueue(input: ControlLockOptions): HeldLockAttempt {
   ensureDir(input.root);
   const lockPath = join(input.root, `.${input.name}.lock`);
-  const contendersDir = join(input.root, `.${input.name}-locks`);
-  ensureDir(contendersDir);
+  const contendersDir = input.queueInRoot ? input.root : join(input.root, `.${input.name}-locks`);
+  const prefix = input.queueInRoot ? `.${input.name}.` : "";
+  if (!input.queueInRoot) ensureDir(contendersDir);
   const token = randomUUID();
-  const ownContenderPath = contenderPath(contendersDir, token);
+  const ownContenderPath = contenderPath(contendersDir, prefix + token);
   let descriptor: number | null = null;
 
   try {
@@ -130,7 +141,7 @@ function enterLockQueue(input: { root: string; name: string; timeoutMs?: number 
     throw error;
   }
   closeSync(descriptor);
-  return { lockPath, ownContenderPath, token, name: input.name, contendersDir, deadline: Date.now() + (input.timeoutMs ?? 5_000) };
+  return { lockPath, ownContenderPath, token, name: input.name, contendersDir, prefix, deadline: Date.now() + (input.timeoutMs ?? 5_000) };
 }
 
 /** What linkSync gives on a filesystem without hard links (FAT, some FUSE and SMB mounts). */
@@ -158,7 +169,7 @@ function tryAcquire(attempt: HeldLockAttempt): boolean {
       try { unlinkSync(attempt.ownContenderPath); } catch { /* Nothing to clean up. */ }
       throw error;
     }
-    if (tryReapDeadLock(attempt.lockPath, attempt.contendersDir)) return tryAcquire(attempt);
+    if (tryReapDeadLock(attempt)) return tryAcquire(attempt);
     if (Date.now() >= attempt.deadline) {
       try { unlinkSync(attempt.ownContenderPath); } catch { /* Nothing to clean up. */ }
       throw new ControlFileLockError(`${attempt.name} is busy; retry the operation.`);
@@ -176,18 +187,19 @@ function releaseLock(attempt: HeldLockAttempt): void {
   try { unlinkSync(attempt.ownContenderPath); } catch { /* A stale-lock reaper may have claimed it. */ }
 }
 
-export function withControlFileLock<T>(input: {
-  root: string;
-  name: string;
-  operation: () => T;
-  timeoutMs?: number;
-}): T {
+/** For a service lifetime that ends in a separate shutdown call. */
+export function acquireControlFileLock(input: ControlLockOptions): () => void {
   const attempt = enterLockQueue(input);
   while (!tryAcquire(attempt)) sleep(15);
+  return () => releaseLock(attempt);
+}
+
+export function withControlFileLock<T>(input: ControlLockOptions & { operation: () => T }): T {
+  const release = acquireControlFileLock(input);
   try {
     return input.operation();
   } finally {
-    releaseLock(attempt);
+    release();
   }
 }
 

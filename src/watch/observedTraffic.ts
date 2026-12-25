@@ -2,7 +2,7 @@
  * Numbers from the rows AMC already records about an agent's traffic, and "observed change" notes about them.
  *
  * Rows read (each counted as recorded; this module does not re-check each row's signature):
- * - gateway `llm_response` rows (2xx): response model, tokens, and whether the reply was a refusal, only where the
+ * - gateway `llm_response` rows (2xx, excluding signed Bridge copies): response model, tokens, and whether the reply was a refusal, only where the
  *   gateway recorded one (src/gateway/replyStop.ts: Anthropic stop reasons, OpenAI `message.refusal` and
  *   "content_filter"); a reply that does not say stays unknown, so an OpenAI "stop" alone is not counted either way;
  * - hook control decisions (`audit` rows with a control schema): allowed, asked or denied tool calls;
@@ -10,6 +10,9 @@
  * A task is one run id, or one recorded session when no run id is set. A note says what changed in the numbers and
  * from which rows; it never names a cause and never says an agent is safe, unsafe, degraded or broken.
  */
+import { KeyProviderError } from "../keys/provider.js";
+import { openedMetadataJson } from "../ledger/encryption/ledgerCipher.js";
+import { BRIDGE_COPY, excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
 import { openLedger } from "../ledger/ledger.js";
 import { plainName } from "../importers/sessionImportCommon.js";
 
@@ -66,9 +69,9 @@ function tokensOf(usage: unknown): number | null {
   return input === null && output === null ? null : (input ?? 0) + (output ?? 0);
 }
 
-function rowOf(event: { id: string; ts: number; session_id: string; event_type: string; meta_json: string }, agentId: string): ObservedRow | null {
+function rowOf(event: { id: string; ts: number; session_id: string; event_type: string; meta_json: string; runtime: string }, agentId: string): ObservedRow | null {
   const m = meta(event.meta_json);
-  if (m.agentId !== agentId) return null;
+  if (m.agentId !== agentId || excludeFromLiveTraffic(event, m)) return null;
   const task = typeof m.run_id === "string" && m.run_id ? `run:${m.run_id}` : `session:${event.session_id}`;
   const base = { id: event.id, ts: event.ts, task, model: null, tokens: null, refusal: null, denied: false, asked: false, failed: null };
   if (event.event_type === "llm_response") {
@@ -96,15 +99,20 @@ export function readObservedRows(workspace: string, input: { agentId: string; si
   let ledger: ReturnType<typeof openLedger>;
   try { ledger = openLedger(workspace, { readonly: true }); } catch { return { rows: [], truncated: false }; }
   try {
-    const events = ledger.db.prepare(`SELECT id, ts, session_id, event_type, meta_json FROM evidence_events
+    const events = ledger.db.prepare(`SELECT id, ts, session_id, runtime, event_type, meta_json FROM evidence_events
       WHERE ts >= ? AND ts <= ? AND event_type IN ('llm_response', 'audit', 'tool_result')
         AND (CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.agentId') END) = ?
+        AND NOT (event_type = 'llm_response' AND runtime = 'gateway' AND
+          (CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.billingRole') END) IS ?)
       ORDER BY ts DESC, rowid DESC LIMIT ?`)
-      .all(input.sinceTs, input.untilTs, input.agentId, OBSERVED_ROW_LIMIT + 1) as Array<{ id: string; ts: number; session_id: string; event_type: string; meta_json: string }>;
-    const rows = events.slice(0, OBSERVED_ROW_LIMIT).reverse().map((event) => rowOf(event, input.agentId)).filter((row): row is ObservedRow => row !== null);
+      .all(input.sinceTs, input.untilTs, input.agentId, BRIDGE_COPY, OBSERVED_ROW_LIMIT + 1) as Array<Parameters<typeof rowOf>[0]>;
+    const rows = events.slice(0, OBSERVED_ROW_LIMIT).reverse().map((event) =>
+      rowOf({ ...event, meta_json: openedMetadataJson(workspace, event) }, input.agentId)).filter((row): row is ObservedRow => row !== null);
     return { rows, truncated: events.length > OBSERVED_ROW_LIMIT };
-  } catch {
-    return { rows: [], truncated: false };
+  } catch (error) {
+    if (error instanceof KeyProviderError)
+      throw new KeyProviderError(error.code, error.provider, "Cannot read protected activity. Check access to the ledger key.");
+    throw new Error("Cannot read recorded activity. Check the ledger before comparing traffic.");
   } finally {
     ledger.close();
   }

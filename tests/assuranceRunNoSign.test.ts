@@ -55,6 +55,21 @@ afterEach(() => {
 });
 
 describe("assurance run --all --no-sign", () => {
+  test("refuses group requests and invalid global targets before starting a check", () => {
+    const dir = workspace();
+    for (const [args, reason] of [
+      [["assurance", "run", "--scope", "workspace"], /Choose one agent/],
+      [["assurance", "run", "--scope", "node", "--id", "one"], /Choose one agent/],
+      [["assurance", "run", "--id", "one", "--agent", "two"], /Choose one agent ID/],
+      [["--agent", "invalid/subject", "assurance", "run"], /valid agent ID/]
+    ] as const) {
+      const result = runCli(dir, [...args, "--pack", "notaryAttestation", "--no-sign"]);
+      expect(result.status, result.stderr).toBe(2);
+      expect(result.stderr).toMatch(reason);
+      expect(result.stdout).not.toContain("Assurance run complete");
+    }
+  }, CLI_TIMEOUT_MS);
+
   test("runs all assurance packs without a vault passphrase and marks the run unsigned", () => {
     const dir = workspace();
 
@@ -158,7 +173,9 @@ describe("assurance run --all --no-sign", () => {
     expect(docs).toContain("maxCriticalFindings");
     expect(docs).toContain("maxHighFindings");
     expect(docs).toContain("failClosedIfBelowThresholds");
-    expect(docs).toContain("amc assurance policy apply --file .amc/assurance/policy.yaml --reason");
+    // The registered command is policy-apply, and it has no --reason: "policy apply" was never registered.
+    expect(docs).toContain("amc assurance policy-apply --file .amc/assurance/policy.yaml");
+    expect(docs).not.toContain("assurance policy apply");
     expect(docs).toContain("Do not relax thresholds to hide known failures");
 
     expect(audit).toContain("R28 — signed assurance certificate walkthrough and threshold tuning guide are documented");

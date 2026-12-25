@@ -39,7 +39,11 @@ export interface ExecutionStatus {
 }
 
 /** A `completed` head whose evidence is marked incomplete, and a receipt chain that failed verification. */
-export const EVIDENCE_INCOMPLETE = "evidence_incomplete";
+const EVIDENCE_INCOMPLETE = "evidence_incomplete";
+/** A journal can record that an effect occurred before its recorder failed. */
+export function receiptStateForDisplay(receipt: { state: string; evidenceComplete: boolean }): string {
+  return receipt.state === "completed" && !receipt.evidenceComplete ? EVIDENCE_INCOMPLETE : receipt.state;
+}
 export const INTEGRITY_FAILED = "integrity_failed";
 
 /** Where each verb lives on each surface. Documentation and the parity test read this one table. */

@@ -1,10 +1,11 @@
+import { describeCompletion } from "../agent/taskCompletion.js";
 import chalk from "chalk";
 import type { Command } from "commander";
 import type { AgentToolsetOptions } from "../agent/agentToolset.js";
 import type { AgentStatus } from "../agent/loopTypes.js";
 import { readAgentRunSummary, renderRunSummary } from "../agent/runReport.js";
 import { renderNativeInteractiveToolResults } from "../setup/nativeInteractiveResults.js";
-import { describeRunLimit, type RunLimitBreach } from "../agent/runLimits.js";
+import { describeRunLimit, wayOnFrom, type RunLimitBreach } from "../agent/runLimits.js";
 import { describeTurnStop } from "../agent/turnGuards.js";
 import { executionStatusFor } from "../execution/executionStatus.js";
 import { renderNativeVerifyHint } from "../setup/nativeFirstUseGuide.js";
@@ -15,7 +16,7 @@ import { readWorkflowPlanFile } from "../workflow/workflowPlanFile.js";
 import type { AgentDefinition } from "../agent/agentDefinitions.js";
 import { collectOption, integerOption, type AgentLoopCliIo, type RunOptions } from "../cli-agent-options.js";
 import { goalCheckPlan, handsOffPathProblem } from "../autonomy/goalChecks.js";
-import { goalRunReceiptStates, reportExitCode, runExitCode, withOutputFormatOption, type RunOutput } from "./agentLoopOutputOptions.js";
+import { completionForReport, goalRunReceiptStates, reportExitCode, runExitCode, withOutputFormatOption, type RunOutput } from "./agentLoopOutputOptions.js";
 import { ipcAskUserAnswerer } from "../setup/nativeInteractiveAskUser.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { renderSessionLists } from "../tools/builtin/todoTool.js";
@@ -52,6 +53,7 @@ export function withBreadthRunOptions(command: Command): Command {
     .option("--web-search-searxng <origin>", WEB_SEARCH_SEARXNG_HELP)
     .option("--goal-rounds <n>", "run the prompt as a goal for up to N rounds of in-process delegated children (requires --delegate and --tools workspace)")
     .option("--goal-hands-off <path>", "with --goal-rounds: a workspace file the rounds must leave unchanged; a change stops the run as failed (repeatable; detection only)", collectOption)
+    .option("--goal-hands-off-taken <path=fingerprint>", "with --goal-hands-off: you take this file as it is now, although it had this fingerprint at the start of an earlier goal; the record names both (repeatable)", collectOption)
     .option("--workflow-plan <file>", "run this reviewed workflow plan (JSON, inside the workspace) headless as in-process delegated children, with no model turn; requires --delegate and --tools workspace, takes no prompt")
     .option("--workflow-plan-sha256 <hex>", "pin the exact reviewed plan bytes: refuse when the file's sha256 differs (use it for every unattended --workflow-plan run)")
     .option("--workflow-run-id <id>", "with --workflow-plan and --session: resume that durable workflow run in the session a --keep-open run left unsealed; an id the session never created is refused");
@@ -61,7 +63,7 @@ export interface BreadthRun {
   /** Spread into `agentToolset`. */
   readonly toolset: Pick<AgentToolsetOptions, "askUser" | "webSearchProvider" | "skillRoots">;
   /** Spread into `runComposedTurn`. */
-  readonly turn: { readonly goalRounds?: { readonly maxRounds: number; readonly signal: AbortSignal; readonly handsOff?: readonly string[] }; readonly workflowPass?: WorkflowPassOptions };
+  readonly turn: { readonly goalRounds?: { readonly maxRounds: number; readonly signal: AbortSignal; readonly handsOff?: readonly string[]; readonly handsOffTaken?: Readonly<Record<string, string>>; readonly onRound: (round: number) => void }; readonly workflowPass?: WorkflowPassOptions };
   /** Goal rounds run no root turn, so the turn's Ctrl-C never arms; this stops the rounds instead. */
   armCancel(): void;
   dispose(): void;
@@ -69,7 +71,7 @@ export interface BreadthRun {
    * Report the run from its signed log: the summary (text, JSON, or the stream's `result` event), goal rounds, the
    * verified todo/plan and the verify command; then the exit code of the run table (src/cli/agentLoopOutputOptions.ts).
    */
-  reportRun(outcome: RunOutcome, priorTurnEndings: number, validationRequested: boolean): void;
+  reportRun(outcome: RunOutcome, priorTurnEndings: number, validationRequested: boolean, cleanupUnconfirmed?: boolean): void;
 }
 
 /** Validates the breadth flags against the composed tool mode; null after a reported refusal. */
@@ -94,6 +96,10 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
   const handsOff = opts.goalHandsOff ?? [];
   if (handsOff.length > 0 && maxRounds === undefined) return refuse("--goal-hands-off needs --goal-rounds: it names files a goal run must leave unchanged.");
   for (const path of handsOff) { const problem = handsOffPathProblem(process.cwd(), path); if (problem !== null) return refuse(escapeTerminalControls(problem)); }
+  const taken = (opts.goalHandsOffTaken ?? []).map(one => one.split("="));
+  if (taken.some(([path, earlier, ...more]) => more.length > 0 || !handsOff.includes(path!) || !/^(?:[0-9a-f]{64}|missing|not-a-regular-file)$/.test(earlier ?? ""))) {
+    return refuse("--goal-hands-off-taken takes a file that --goal-hands-off names, then = and its earlier fingerprint: 64 hex digits, missing or not-a-regular-file.");
+  }
   // HL-10: a goal run stops on evidence, so it needs a check plan: the --validate selection, else the signed afterEdits checks.
   if (maxRounds !== undefined && context.hasValidation !== true && opts.verifyOnStop !== false && goalCheckPlan({ workspace: process.cwd() }) === null) {
     return refuse("--goal-rounds needs a check to stop on: select checks with --validate, or sign tools.afterEdits.checks in .amc/tools.yaml. "
@@ -129,14 +135,14 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
     toolset: { ...(opts.interactiveAskUser ? { askUser: ipcAskUserAnswerer() } : {}), ...(webSearchProvider === undefined ? {} : { webSearchProvider }),
       skillRoots: workspaceSkillRoots(process.cwd(), opts.credentialsHome) },
     turn: workflowPass !== undefined ? { workflowPass: { ...workflowPass, signal: abort.signal } }
-      : maxRounds === undefined ? {} : { goalRounds: { maxRounds, signal: abort.signal, ...(handsOff.length === 0 ? {} : { handsOff }) } },
+      : maxRounds === undefined ? {} : { goalRounds: { maxRounds, signal: abort.signal, onRound: round => { io.error(chalk.dim(`Round ${round} of ${maxRounds}`)); }, ...(handsOff.length === 0 ? {} : { handsOff }), ...(taken.length === 0 ? {} : { handsOffTaken: Object.fromEntries(taken) as Record<string, string> }) } },
     armCancel: () => {
       if (maxRounds === undefined && workflowPass === undefined) return;
       process.on("SIGINT", onSigint);
       if ((context.cancelAfterMs ?? 0) > 0) cancelTimer = setTimeout(() => cancel("--cancel-after"), context.cancelAfterMs);
     },
     dispose: () => { process.removeListener("SIGINT", onSigint); if (cancelTimer !== undefined) clearTimeout(cancelTimer); },
-    reportRun: (outcome, priorTurnEndings, validationRequested) => {
+    reportRun: (outcome, priorTurnEndings, validationRequested, cleanupUnconfirmed = false) => {
       const orphanSessions = outcome.orphanSessions ?? outcome.resumed?.orphanSessions;
       const orphanNotice = orphanSessions === undefined ? {} : { orphanSessions };
       const warning = sessionOrphanWarning(orphanSessions?.count ?? 0);
@@ -151,13 +157,13 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
       const execution = executionStatusFor(process.cwd(), { sessionId: summary.sessionId, admission: "admitted",
         turn: ending?.reason ?? (summary.driverStatus === "failed" ? "error" : null), verified: null });
       // HL-10: under goal rounds a --validate selection is the goal's check plan; its stop decides the exit, not a root turn's validation.
-      const report = { summary, execution, ending, validationRequested: validationRequested && goal === undefined, ...orphanNotice, ...(outcome.runLimit === undefined ? {} : { runLimit: outcome.runLimit }), ...(outcome.guardStop === undefined ? {} : { guardStop: outcome.guardStop }), ...(workflow === undefined ? {} : { workflow }),
+      const report = { summary, execution, ending, validationRequested: validationRequested && goal === undefined, cleanupUnconfirmed, ...orphanNotice, ...(outcome.runLimit === undefined ? {} : { runLimit: outcome.runLimit }), ...(outcome.guardStop === undefined ? {} : { guardStop: outcome.guardStop }), ...(workflow === undefined ? {} : { workflow }),
         ...(goal === undefined ? {} : { goalStop: goal.stoppedBy, goalReceiptStates: goalRunReceiptStates(process.cwd(), summary.sessionId) }) };
-      const exitCode = runExitCode(report);
+      const exitCode = runExitCode(report), completion = completionForReport(report);
       // HP-04: the latest turn's check status at the top level; the exit code does not reflect it (docs: CI reads this).
       const checkStatus = summary.turnChecks?.at(-1)?.status;
       if (context.output?.sink) context.output.sink.result({ ...report, exitCode, ...(goal === undefined ? {} : { goalRounds: goal }) });
-      else io.log(opts.json ? escapeTerminalControls(JSON.stringify({ ...summary, ...orphanNotice, ...(checkStatus === undefined ? {} : { checkStatus }), ...(goal === undefined ? {} : { goalRounds: goal, goalReceiptStates: report.goalReceiptStates }), ...(workflow === undefined ? {} : { workflow }), ...(report.runLimit === undefined ? {} : { runLimit: report.runLimit }), ...(report.guardStop === undefined ? {} : { guardStop: report.guardStop }), execution, exitCode }, null, 2)) : renderRunSummary(summary));
+      else io.log(opts.json ? escapeTerminalControls(JSON.stringify({ ...summary, completion, ...orphanNotice, ...(checkStatus === undefined ? {} : { checkStatus }), ...(goal === undefined ? {} : { goalRounds: goal, goalReceiptStates: report.goalReceiptStates }), ...(workflow === undefined ? {} : { workflow }), ...(report.runLimit === undefined ? {} : { runLimit: report.runLimit }), ...(report.guardStop === undefined ? {} : { guardStop: report.guardStop }), execution, exitCode }, null, 2)) : renderRunSummary(summary) + "\n  " + describeCompletion(completion));
       if (!opts.json) {
         // M-01: each tool call of the turn as one line with its recorded result or failure.
         if (!context.output?.sink) for (const line of renderNativeInteractiveToolResults(process.cwd(), summary.sessionId)) io.log(line);
@@ -176,7 +182,7 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
         io.log("Verify the recorded evidence (this does not evaluate answer quality):\n  " + renderNativeVerifyHint(process.cwd(), summary.sessionId));
       }
       if (outcome.guardStop !== undefined) io.error(chalk.yellow(`${describeTurnStop(outcome.guardStop)} The signed loop/cancel row names it. To carry on, continue the session with new instructions (--continue).`));
-      if (outcome.runLimit !== undefined) io.error(chalk.yellow(`Run limit reached: ${describeRunLimit(outcome.runLimit)}. The signed loop/cancel row names it; queued work was dropped and no more is admitted.`));
+      if (outcome.runLimit !== undefined) io.error(chalk.yellow(`Run limit reached: ${describeRunLimit(outcome.runLimit)}. The signed loop/cancel row names it; queued work was dropped and no more is admitted. ${wayOnFrom(outcome.runLimit, summary.sessionId)}`));
       reportExitCode(io, exitCode);
     }
   };

@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-Bind reviews, scope exceptions and sign break-glass actions (P2-24, backlog A08). Three signed, approval-bound records are added under `.amc/governor/`: `amc.scoped-exception/v1`, `amc.break-glass/v1` and `amc.review-record/v1`. Each is approved before it exists: its draft digest is raised as an approval request, and only decisions bound to that exact request count. Each is signed with a domain-separated artifact signature through the awaitable policy signer. A missing signing key refuses the operation; nothing is recorded unsigned.
+Bind reviews, scope exceptions and sign break-glass actions. Three signed, approval-bound records are added under `.amc/governor/`: `amc.scoped-exception/v1`, `amc.break-glass/v1` and `amc.review-record/v1`. Each is approved before it exists: its draft digest is raised as an approval request, and only decisions bound to that exact request count. Each is signed with a domain-separated artifact signature through the awaitable policy signer. A missing signing key refuses the operation; nothing is recorded unsigned.
 
 The compiled-policy guard abstains for a control only while a verified, live scoped exception or break-glass record named in the call's authorization record covers that control version and the call's agent, tool, class, resource and amount. The authorization record lists exceptions in `authority.exceptions` and a new optional `authority.breakGlassId`, and the recheck re-reads both before every call. A revocation takes effect on the next call. Exceptions and break-glass never relax monotonic safety guards, an active freeze or kill switch, legal holds, residency blocks, or a pending legal review of the control.
 

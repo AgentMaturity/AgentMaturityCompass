@@ -6,6 +6,7 @@ import { providerDriftVerificationResponse } from './routerResponseHelpers.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { z } from "zod";
 import { bodyJson, bodyJsonSchema, apiSuccess, apiError, apiRequestError, requireMethod } from './apiHelpers.js';
+import { optionalRequestFile } from './requestFile.js';
 import type { ReplayBenchmarkCiReceipt, ReplayBenchmarkCorpusManifest } from '../benchmarks/replayBenchmarkCorpus.js';
 import type { LiveDriftReceipt } from '../watch/liveDriftAlerts.js';
 import type { JudgeCalibrationReceipt } from '../eval/judgeCalibration.js';
@@ -407,7 +408,7 @@ export async function handleShieldRoute(
       const exported = exportExploitConfirmationProof({
         workspace,
         proofId: decodeURIComponent(exploitProofExportParams[1]!),
-        outPath: body.outPath,
+        outPath: optionalRequestFile(workspace, body.outPath, 'write'),
         redacted: body.redacted !== false
       });
       apiSuccess(res, exported);

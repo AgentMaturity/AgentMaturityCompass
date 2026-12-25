@@ -94,7 +94,7 @@ const input = (): EncodableRequest => ({ model: "fixture-model", params: { max_o
 const imageWire = (bytes = PNG, mediaType = "image/png") => ({ type: "input_image", image_url: `data:${mediaType};base64,${bytes.toString("base64")}`, detail: "auto" });
 
 describe("native Responses signed-image encoder and runtime (not executed)", () => {
-  test("real CLI parsing and composed native file input use Responses v3; deleted original path is not needed by cold reconstruction", async () => {
+  test("real CLI parsing and composed native file input use Responses v5; deleted original path is not needed by cold reconstruction", async () => {
     const program = new Command(); registerAgentCommands(program, { log: () => {}, error: () => {}, fail: () => {} });
     const command = program.commands.find(item => item.name() === "agent-loop")!.commands.find(item => item.name() === "run")!;
     expect(command.parseOptions(["--provider", "openai-responses", "--model", "fixture-model", "--image", "one.png", "--image", "two.gif"]).unknown).toEqual([]);
@@ -131,7 +131,7 @@ describe("native Responses signed-image encoder and runtime (not executed)", () 
     expect(readEventPayload(h.root, attachment)).toEqual({ status: "ok", bytes: PNG });
     expect(JSON.parse(attachment.meta_json)).toMatchObject({ mimeType: "image/png", bytes: PNG.length });
     const header = h.session.readEvents().find(row => row.event_type === "request/header")!;
-    expect(header.meta_json).toContain('"encoderVersion":3');
+    expect(header.meta_json).toContain('"encoderVersion":5');
     h.close();
     expect(cold(h)).toEqual([expect.objectContaining({ status: "reconstructed", bytes: transmitted.body.toString("base64"),
       recordedDigest: sha256Hex(transmitted.body), derivedDigest: call.requestDigest })]);
@@ -144,7 +144,7 @@ describe("native Responses signed-image encoder and runtime (not executed)", () 
     const tools = [{ name: "fs.read", description: "read", parameters: { type: "object", properties: {} } }];
     await drain(h.runtime.prepare({ ...h.spec, tools }).stream());
     const called = h.session.readEvents().find(row => row.event_type === "tool/call")!;
-    expect(JSON.parse(called.meta_json)).toMatchObject({ toolName: "fs.read", providerName: { encoderVersion: 3, wireName: providerToolWireName("fs.read") } });
+    expect(JSON.parse(called.meta_json)).toMatchObject({ toolName: "fs.read", providerName: { encoderVersion: 5, wireName: providerToolWireName("fs.read") } });
     expect(readEventPayload(h.root, called)).toEqual({ status: "ok", bytes: Buffer.from(raw) });
     h.session.recordToolResult({ toolCallId: "image-read", outcome: "ERROR", exitCode: 1, timedOut: false, denied: false, content: "Fixture policy refused reading" });
     h.session.endStep({ stopReason: "tool_calls", usage: null }); h.session.startStep();
@@ -178,7 +178,7 @@ describe("native Responses signed-image encoder and runtime (not executed)", () 
     expect(() => h.runtime.prepare(h.spec)).toThrow(/image/);
     expect(h.sent).toEqual([]); expect(h.session.readEvents().some(row => row.event_type === "request/header")).toBe(false); h.close("error");
   });
-  test("all historical identities remain registered; v3 text/function/result bytes equal v2, without changing signed names", () => {
+  test("all historical identities remain registered; v5 text/function/result bytes equal v2, without changing signed names", () => {
     const registry = new RequestEncoderRegistry(BUILT_IN_REQUEST_ENCODERS);
     for (const encoder of [openaiResponsesEncoder, openaiResponsesEncoderV2, openaiResponsesEncoderV3]) {
       expect(registry.get(encoder.id, encoder.version)).toBe(encoder);
@@ -194,21 +194,21 @@ describe("native Responses signed-image encoder and runtime (not executed)", () 
     for (const encoder of [openaiResponsesEncoder, openaiResponsesEncoderV2]) expect(() => encoder.encode(input())).toThrow(/image/);
     expect(publicLlm.openaiResponsesEncoderV3).toBe(openaiResponsesEncoderV3);
     expect(publicLlm.OPENAI_RESPONSES_TEXT_CAPABILITIES.features["image-input"]).toBe("unsupported");
-    expect(usesProviderToolNames("openai-responses", 3)).toBe(true); expect(usesProviderToolNames("openai-responses", 4)).toBe(true); expect(usesProviderToolNames("openai-responses", 5)).toBe(false);
+    expect(usesProviderToolNames("openai-responses", 3)).toBe(true); expect(usesProviderToolNames("openai-responses", 4)).toBe(true); expect(usesProviderToolNames("openai-responses", 5)).toBe(true);
   });
-  test("actual CLI route selects v3 while unsupported and unknown route identities cannot advertise images", () => {
+  test("actual CLI route selects v5 while unsupported and unknown route identities cannot advertise images", () => {
     const fail = vi.fn();
     const route = routeFor({ log: () => {}, error: () => {}, fail }, "openai-responses", {}, "fixture-model");
     expect(route?.adapter).toBe(openaiResponsesAdapter); expect(fail).not.toHaveBeenCalled();
     const registry = new AdapterRegistry(); registry.register(route!);
     const pinned = registry.pin({ providerId: "openai-responses", model: "fixture-model" });
-    expect(pinned).toMatchObject({ encoderVersion: 3, capabilities: { modelSupport: "not-probed" } });
+    expect(pinned).toMatchObject({ encoderVersion: 5, capabilities: { modelSupport: "not-probed" } });
     expect(acpSupportsImageInput(pinned)).toBe(true);
-    for (const version of [1, 2, 5]) expect(acpSupportsImageInput({ ...pinned, encoderVersion: version })).toBe(false);
+    for (const version of [1, 2, 7]) expect(acpSupportsImageInput({ ...pinned, encoderVersion: version })).toBe(false);
     expect(acpSupportsImageInput({ ...pinned, encoderId: "unknown" })).toBe(false);
     expect(acpSupportsImageInput({ ...pinned, capabilities: null })).toBe(false);
     expect(acpSupportsImageInput({ ...pinned, capabilities: { ...pinned.capabilities!, protocol: "deepseek-chat-completions" } })).toBe(false);
-    expect(publicLlm.DEEPSEEK_CAPABILITIES.features["image-input"]).toBe("unsupported");
+    expect(publicLlm.DEEPSEEK_CAPABILITIES.features["image-input"]).toBe("supported");
     expect(publicLlm.OPENAI_CHAT_CAPABILITIES.features["image-input"]).toBe("supported");
   });
   test("multiple original formats retain ordering; image-only has no invented empty input_text", () => {
@@ -229,9 +229,9 @@ describe("native Responses signed-image encoder and runtime (not executed)", () 
       imagePart(Buffer.from("https://never-fetch.invalid/image.png")), imagePart(oversized)
     ];
     for (const part of invalid) expect(() => openaiResponsesEncoderV3.encode({ ...input(), messages: [{ role: "user", parts: [part] }] })).toThrow();
-    expect(() => openaiResponsesEncoderV3.encode({ ...input(), messages: [{ role: "user", parts: Array.from({ length: 9 }, () => imagePart()) }] })).toThrow(/limits/);
+    expect(() => openaiResponsesEncoderV3.encode({ ...input(), messages: [{ role: "user", parts: Array.from({ length: 101 }, () => imagePart()) }] })).toThrow(/limits/);
     const large = Buffer.alloc(3 * 1024 * 1024); PNG.copy(large); // Header-only size fixture, not codec validation.
-    expect(() => openaiResponsesEncoderV3.encode({ ...input(), messages: [{ role: "user", parts: Array.from({ length: 3 }, () => imagePart(large)) }] })).toThrow(/limits/);
+    expect(() => openaiResponsesEncoderV3.encode({ ...input(), messages: [{ role: "user", parts: Array.from({ length: 7 }, () => imagePart(large)) }] })).toThrow(/limits/);
     for (const params of [{ input: [] }, { previous_response_id: "remote-state" }, { tools: [] }, { stream: false }, { tool_choice: { type: "function", name: "unoffered" } }]) {
       expect(() => openaiResponsesEncoderV3.encode({ ...input(), params })).toThrow();
     }
@@ -281,11 +281,44 @@ describe("native Responses signed-image encoder and runtime (not executed)", () 
     const abort = new AbortController(); const call = h.runtime.prepare({ ...h.spec, signal: abort.signal }); abort.abort();
     await expect(drain(call.stream())).rejects.toThrow(/cancelled before budget/); expect(h.sent).toHaveLength(1); h.close("error");
   });
-  test("image input does not enable opaque reasoning or hosted/media output", async () => {
+  test("a cut inside reasoning is never a finished answer", async () => {
     const bytes = Buffer.from('data: {"type":"response.output_item.added","output_index":0,"item":{"id":"unsupported","type":"reasoning"}}\n\n');
     const response: HttpResponse = { status: 200, headers: { "content-type": "text/event-stream" }, body: (async function* () { yield bytes; })() };
     const h = harness(openaiResponsesAdapter, [response]);
-    await expect(drain(h.runtime.prepare(h.spec).stream())).rejects.toThrow(/unsupported reasoning/);
+    await expect(drain(h.runtime.prepare(h.spec).stream())).rejects.toThrow(/before a terminal/);
     expect(h.session.readEvents().some(row => row.event_type === "tool/call")).toBe(false); h.close("error");
   });
 });
+
+test("two tool steps replay only this turn's signed reasoning, in order", async () => {
+  const tools = [{ name: "fs.read", description: "read", parameters: { type: "object", properties: {} } }];
+  const h = harness(openaiResponsesAdapter, [
+    ...["one", "two"].map(callId => responsesImageStream({ callId, toolName: providerToolWireName("fs.read"), reasoning: callId })),
+    responsesImageStream({ phase: "final_answer" }), responsesImageStream()
+  ]);
+  for (const toolCallId of ["one", "two"]) {
+    await drain(h.runtime.prepare({ ...h.spec, tools }).stream());
+    h.session.recordToolResult({ toolCallId, outcome: "ERROR", exitCode: 1, timedOut: false, denied: false, content: "refused" });
+    h.session.endStep({ stopReason: "tool_calls", usage: null }); h.session.startStep();
+  }
+  await drain(h.runtime.prepare(h.spec).stream());
+  const wire = JSON.parse(h.sent[2]!.body.toString()).input as Record<string, unknown>[];
+  expect(wire.slice(-6)).toMatchObject(["one", "two"].flatMap(id => [
+    { type: "reasoning", id, encrypted_content: "opaque", summary: [{ type: "summary_text", text: "hidden" }] },
+    { type: "function_call", call_id: id }, { type: "function_call_output", call_id: id }
+  ]));
+  h.session.endStep({ stopReason: "complete", usage: null }); h.session.endTurn({ reason: "complete" }); h.session.sealTurn();
+  h.session.startTurn({ trigger: "user" }); h.session.startStep(); h.session.recordUserMessage("Continue");
+  await drain(h.runtime.prepare(h.spec).stream());
+  expect(h.sent[3]!.body.toString()).not.toContain("encrypted_content");
+  expect(h.sent[3]!.body.toString()).toContain("final_answer");
+  h.close();
+  expect(cold(h).map(row => row.bytes)).toEqual(h.sent.map(row => row.body.toString("base64")));
+  const db = new Database(join(h.root, ".amc", "evidence.sqlite"));
+  try {
+    for (const trigger of ["protect_evidence_immutable", "no_delete_evidence", "no_update_evidence"]) db.exec(`DROP TRIGGER IF EXISTS ${trigger}`);
+    const changed = db.prepare("UPDATE evidence_events SET meta_json = replace(meta_json, 'opaque', 'altered') WHERE event_type = 'assistant/block' AND meta_json LIKE '%opaque%'").run();
+    expect(changed.changes).toBe(2);
+  } finally { db.close(); }
+  expect(publicLlm.deriveSessionRequests({ workspace: h.root, sessionId: h.session.sessionId })[2]?.status).toBe("digest-mismatch");
+}, 90_000);

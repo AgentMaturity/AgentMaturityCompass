@@ -5,10 +5,11 @@ import { legacyLedgerRowKeys, operationalEvidenceProblems } from "../keys/operat
 import { receiptLedgerProblems } from "../keys/receiptSqlAuthority.js";
 import { getPurposeKeyHistory } from "../keys/signingKeys.js";
 import { readDataKeyFile } from "../ledger/encryption/dataKeys.js";
-import { inlinePlaintextOrNull, isEncryptedField, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
+import { evidenceWithOpenedMetadata, hasSealedMetadata, inlinePlaintextOrNull, isEncryptedField, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import type { Ledger } from "../ledger/ledger.js";
 import { verifyReceipt } from "../receipts/receipt.js";
 import type { TrustContext } from "../trust/trustContext.js";
+import type { EvidenceEvent } from "../types.js";
 import type { A4TransitionRow } from "./a4Schema.js";
 
 /** Whether this workspace holds no ledger key file at all: a verifier's workspace, such as a materialized export. */
@@ -38,6 +39,21 @@ function inlineCarries(workspace: string, eventId: string, inline: string, body:
   }
 }
 
+/** The session id, digest and original metadata are signed. Read private fields only after checking that
+ * signature. A read-only keyless export proves the binding through its reserved session id and body digest.
+ * Receipts live on the original stored row because they were minted after the event hash. */
+export function matchesA4Audit(ledger: Ledger, event: EvidenceEvent, projectId: string, seq: unknown): boolean {
+  if (event.session_id !== `a4-${projectId}-${String(seq)}` || event.event_type !== "audit") return false;
+  const stored = eventMeta(event);
+  if (stored.auditType !== "A4_STATE" || stored.source !== "a4-store" || stored.trustTier !== "SELF_REPORTED") return false;
+  try {
+    if (hasSealedMetadata(event.meta_json) && ledger.db.readonly && keyless(ledger.workspace))
+      return stored.projectId === undefined && stored.seq === undefined;
+    const meta = eventMeta(evidenceWithOpenedMetadata(ledger.workspace, event));
+    return meta.projectId === projectId && meta.seq === seq;
+  } catch { return false; }
+}
+
 /** SQL reads use the caller's actual transaction; public files and operator trust are current point-in-time reads. */
 export function a4AuditProblems(ledger: Ledger, row: A4TransitionRow, trust?: TrustContext): string[] {
   const keys = legacyLedgerRowKeys(ledger.workspace);
@@ -56,7 +72,7 @@ export function a4AuditProblems(ledger: Ledger, row: A4TransitionRow, trust?: Tr
   if (delegation.length > 0) return delegation.map((problem) => `transition ${row.seq} audit row delegation is not admitted: ${problem}`);
   const problems: string[] = [];
   const meta = eventMeta(event);
-  if (meta.auditType !== "A4_STATE" || meta.projectId !== row.project_id || meta.seq !== row.seq) problems.push(`transition ${row.seq} audit row is for another transition`);
+  if (!matchesA4Audit(ledger, event, row.project_id, row.seq)) problems.push(`transition ${row.seq} audit row is for another transition`);
   const receipt = typeof meta.receipt === "string"
     ? verifyReceipt(meta.receipt, getPurposeKeyHistory(ledger.workspace, "receipt")) : null;
   if (!receipt?.ok || receipt.payload?.body_sha256 !== row.body_digest || receipt.payload.event_hash !== event.event_hash) {

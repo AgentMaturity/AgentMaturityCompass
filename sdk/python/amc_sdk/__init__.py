@@ -16,6 +16,8 @@ Three different AMC turn endings arrive under that name, one of which is a
 governance veto.
 """
 
+from .approval_watch import WaitingQuestion, watch_approvals
+from .ask import Answer, ask
 from .client import (
     AmcAgent,
     AmcError,
@@ -63,6 +65,10 @@ from .proof import (
 __version__ = "0.2.0"
 
 __all__ = [
+    "ask",
+    "Answer",
+    "watch_approvals",
+    "WaitingQuestion",
     "AmcAgent",
     "Session",
     "SessionUpdate",

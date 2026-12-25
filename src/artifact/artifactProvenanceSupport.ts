@@ -211,6 +211,7 @@ export function recordArtifactEvidence(params: {
   promptSha256: string | null;
 }): void {
   const ledger = openLedger(params.workspace);
+  const binaryPath = "amc-artifact-provenance";
   const sessionId = `artifact-provenance-${randomUUID().replace(/-/g, "")}`;
   const payload = canonicalize({
     file: params.subjectPath,
@@ -223,8 +224,8 @@ export function recordArtifactEvidence(params: {
     ledger.startSession({
       sessionId,
       runtime: "unknown",
-      binaryPath: "amc artifact sign",
-      binarySha256: sha256Hex("amc artifact sign")
+      binaryPath,
+      binarySha256: sha256Hex(binaryPath)
     });
     ledger.appendEvidence({
       sessionId,

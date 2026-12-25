@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import YAML from "yaml";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
@@ -10,6 +11,21 @@ export function bridgeConfigPath(workspace: string): string {
 
 export function bridgeConfigSigPath(workspace: string): string {
   return `${bridgeConfigPath(workspace)}.sig`;
+}
+
+/** Runtime authorization must parse exactly the bytes verified with the workspace auditor. */
+export function readSignedBridgePolicy<T>(workspace: string, path: string, schema: { parse(value: unknown): T }): T | null {
+  try {
+    const bytes = readFileSync(path);
+    if (!verifySignedFileWithAuditor(workspace, path, bytes).valid) return null;
+    return schema.parse(YAML.parse(bytes.toString("utf8")));
+  } catch {
+    return null;
+  }
+}
+
+export function readSignedBridgeConfig(workspace: string): BridgeConfig | null {
+  return readSignedBridgePolicy(workspace, bridgeConfigPath(workspace), bridgeConfigSchema);
 }
 
 export function loadBridgeConfig(workspace: string): BridgeConfig {

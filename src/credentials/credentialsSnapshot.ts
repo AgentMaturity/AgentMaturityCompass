@@ -14,10 +14,9 @@
  * purpose: half-applied layers would let a reload that failed on the second
  * file leave the first one's values live.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname } from "node:path";
-import { assertOwnerOnly } from "./credentialsFilePermissions.js";
-import { parseCredentialsFile } from "./credentialsFileFormat.js";
+import { CredentialVaultLockedError, openCredentialDocument } from "./credentialsVault.js";
 import type { CredentialsPaths } from "./credentialsPaths.js";
 import { readDotenvLayer } from "./dotenvLayer.js";
 import type { CredentialLayer } from "./credentialResolution.js";
@@ -42,48 +41,12 @@ export interface CredentialsSnapshot {
   readonly filePresent: boolean;
   /** Set when a project `.env` exists but was not read, so a refusal can say so; null otherwise. */
   readonly projectEnvSkipped: ProjectEnvSkip | null;
+  /** Why the AMC-owned file stayed closed, when the caller allowed a start without it (`file` is then empty); null otherwise. */
+  readonly locked: CredentialVaultLockedError | null;
 }
 
 function emptyMap(): ReadonlyMap<string, string> {
   return new Map<string, string>();
-}
-
-function isMissing(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
-}
-
-/**
- * Reads the AMC-owned file, asserting permissions on it and on its directory.
- *
- * Both assertions run on every call, not only the first, because this is the
- * function every reload goes through — which is what makes "asserted at boot
- * and on every reload" true rather than aspirational.
- */
-function readOwnedFile(paths: CredentialsPaths): {
-  readonly entries: ReadonlyMap<string, string>;
-  readonly present: boolean;
-} {
-  let directoryStats;
-  try {
-    directoryStats = statSync(paths.homeDir);
-  } catch (error) {
-    // No directory means no store yet; a store that does not exist cannot leak.
-    if (isMissing(error)) return { entries: emptyMap(), present: false };
-    throw error;
-  }
-  assertOwnerOnly({ path: paths.homeDir, kind: "directory", stats: directoryStats });
-
-  let raw: string;
-  try {
-    const fileStats = statSync(paths.file);
-    assertOwnerOnly({ path: paths.file, kind: "file", stats: fileStats });
-    raw = readFileSync(paths.file, "utf8");
-  } catch (error) {
-    if (isMissing(error)) return { entries: emptyMap(), present: false };
-    throw error;
-  }
-
-  return { entries: parseCredentialsFile(paths.file, raw), present: true };
 }
 
 /**
@@ -94,20 +57,31 @@ function readOwnedFile(paths: CredentialsPaths): {
  * boot it propagates, on reload the previous snapshot is kept. That decision
  * does not belong here, because a loader that swallowed the error would make
  * "the last good snapshot survived" indistinguishable from "the file is now
- * empty".
+ * empty". `allowLocked` is no exception to that: a file that stays locked is
+ * then reported in `locked`, not taken for an empty one.
  */
-export function loadCredentialsSnapshot(paths: CredentialsPaths, includeDotenv = true,
-  projectEnvAdmitted?: ProjectEnvAdmitted): CredentialsSnapshot {
-  const owned = readOwnedFile(paths);
+export function loadCredentialsSnapshot(paths: CredentialsPaths, includeDotenv = true, projectEnvAdmitted?: ProjectEnvAdmitted,
+  env: NodeJS.ProcessEnv = process.env, allowLocked = false): CredentialsSnapshot {
+  const owned = openOwnedFile(paths, env, allowLocked);
   const project = readProjectLayer(paths.projectEnvFile, includeDotenv, projectEnvAdmitted);
   return Object.freeze({
     file: owned.entries,
     projectEnv: project.entries,
     userEnv: includeDotenv ? readDotenvLayer(paths.userEnvFile) : new Map(),
     loadedAt: new Date().toISOString(),
-    filePresent: owned.present,
-    projectEnvSkipped: project.skipped
+    filePresent: owned.locked !== null || owned.digest !== null,
+    projectEnvSkipped: project.skipped,
+    locked: owned.locked
   });
+}
+
+/** Only a lock may be passed over. Bad permissions, a link or unreadable content stop every caller. */
+function openOwnedFile(paths: CredentialsPaths, env: NodeJS.ProcessEnv, allowLocked: boolean) {
+  try { return { ...openCredentialDocument(paths, env), locked: null }; }
+  catch (error) {
+    if (!allowLocked || !(error instanceof CredentialVaultLockedError)) throw error;
+    return { entries: emptyMap(), digest: null, locked: error };
+  }
 }
 
 /**
@@ -143,10 +117,21 @@ export function credentialLayersFor(input: {
   readonly env: NodeJS.ProcessEnv;
   readonly name: string;
 }): readonly CredentialLayer[] {
+  if (reservedCredentialName(input.name)) return [];
   return [
     { source: "env", raw: input.env[input.name] },
     { source: "file", raw: input.snapshot.file.get(input.name) },
     { source: "project-env", raw: input.snapshot.projectEnv.get(input.name) },
     { source: "user-env", raw: input.snapshot.userEnv.get(input.name) }
   ];
+}
+
+/** A rotating plan grant is never a bearer key, even with an explicit credential override. */
+export function planSignInName(name: string): boolean {
+  return /^AMC_CHATGPT_SIGN_IN_/i.test(name);
+}
+
+export function reservedCredentialName(name: string): boolean {
+  if (planSignInName(name)) return true;
+  return /^AMC_(?:CREDENTIALS_PASSPHRASE(?:_FILE)?|VAULT_PASSPHRASE(?:_FILE)?)$/i.test(name);
 }

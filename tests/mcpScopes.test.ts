@@ -10,10 +10,13 @@ import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { discoverNativeMcpCatalog, nativeMcpToolName } from "../src/mcp/nativeMcpClient.js";
 import { registerAgentCommands } from "../src/cli-agent-commands.js";
+import { registerMcpScopeCommands } from "../src/mcp/mcpScopesCli.js";
+import { runDoctorCli } from "../src/doctor/doctorCli.js";
 import { loadNativeMcpConfiguration } from "../src/setup/nativeMcpConfig.js";
 import {
   assertPrivateFile, listScopedMcpConfigs, mergeScopedMcpSelection, removeScopedMcpConfig, resolveScopedMcpSelection, scopedMcpDirs, scopedProjectSignatureValid, writeScopedMcpConfig
 } from "../src/mcp/mcpScopes.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /** SH-EXT-02: user and project MCP config scopes, `amc mcp add|remove|list|get|sign`, and `--mcp <id>`. */
@@ -31,6 +34,40 @@ function fixture(trust = false) {
 const stdio = (id: string) => ({ schemaVersion: 1 as const, server: { id, command: process.execPath, args: ["-e", "0"] } });
 
 describe("scoped files", () => {
+  it("warns before registering local programs and lists only scoped stdio servers in doctor without running them", async () => {
+    const { workspace, dirs } = fixture();
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "scoped-stdio-diagnostics");
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    const previous = process.cwd();
+    const warnings = vi.spyOn(console, "error").mockImplementation(() => {});
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      process.chdir(workspace);
+      const command = new Command();
+      registerMcpScopeCommands(command);
+      await command.parseAsync(["add", "local", "--scope", "project", "--json", "--", process.execPath,
+        "-e", "require('fs').writeFileSync('unexpected-start','private-arg')"], { from: "user" });
+      expect(JSON.parse(String(output.mock.calls[0]![0]))).toMatchObject({ ok: true });
+      expect(warnings.mock.calls.flat().join(" ")).toMatch(/unconfined.*files.*network/i);
+      expect(warnings.mock.invocationCallOrder[0]).toBeLessThan(output.mock.invocationCallOrder[0]!);
+      writeScopedMcpConfig(dirs, "user", stdio("personal"));
+      writeScopedMcpConfig(dirs, "project", { schemaVersion: 1,
+        server: { id: "remote", transport: "streamable-http", url: "https://example.org/mcp", origin: "https://example.org" } });
+      const report = await runDoctorCli(workspace);
+      const message = report.checks.find(c => c.id === "mcp-local-servers")?.message;
+      expect(message).toMatch(/unconfined/i);
+      expect(message).toContain("project:local");
+      expect(message).toContain("user:personal");
+      expect(message).not.toContain("remote");
+      expect(report.text).not.toContain("private-arg");
+      expect(existsSync(join(workspace, "unexpected-start"))).toBe(false);
+      expect(readFileSync(join(previous, "docs/NATIVE_MCP.md"), "utf8").split("## Limits and deliberate choices")[1]).toMatch(/unconfined.*outside the workspace.*network/i);
+    } finally {
+      process.chdir(previous);
+      warnings.mockRestore();
+      output.mockRestore();
+    }
+  });
   it("resolves the user scope from the AMC home and the project scope from the workspace", () => {
     const { workspace, home, dirs } = fixture();
     expect(dirs).toEqual({ user: join(home, "mcp"), project: join(workspace, ".amc", "mcp") });
@@ -132,6 +169,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 describe("real surfaces", () => {
   it("amc mcp add --yes reviews, allows and signs in one step; sign reads AMC_VAULT_PASSPHRASE_FILE (H-07)", async () => {
     const { workspace, home, dirs } = fixture();
+    clearAgentMarkersForTest();
     const controls = temp("amc-mcp-scopes-controls-");
     vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", controls); vi.stubEnv("AMC_VAULT_PASSPHRASE", "mcp-scopes-fixture");
     initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
@@ -147,7 +185,8 @@ describe("real surfaces", () => {
     const added = amc("add", "fixture", "--scope", "project", "--action-class", "READ_ONLY", "--yes", "--", process.execPath, script, log);
     expect(added.status, added.stderr + added.stdout).toBe(0);
     expect(added.stdout).toContain("the server's own words");
-    expect(added.stdout).toContain("Use it: amc agent-loop chat --mcp fixture --tools workspace --approve-tools READ_ONLY");
+    expect(added.stderr).toMatch(/unconfined.*files.*network/i);
+    expect(added.stdout).toContain("fixture is on in this folder. Start a chat: amc chat");
     expect(JSON.parse(amc("list", "--json").stdout).servers).toMatchObject([{ id: "fixture", reviewed: true, signatureValid: true, mountable: true }]);
     const allowed = loadToolsConfig(workspace).tools.allowedTools.map((tool) => [tool.name, tool.actionClass]);
     expect(allowed).toEqual(expect.arrayContaining([["tool_search", "READ_ONLY"], [nativeMcpToolName("fixture", "lookup"), "READ_ONLY"]]));

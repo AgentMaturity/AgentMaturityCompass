@@ -80,7 +80,7 @@ prompt-injection immunity, an external trust anchor or proof of provider receipt
 
 ## Bounds are surface-specific
 
-The native image helper limits each image to 4 MiB and each input to eight images
+The native image helper limits each image to 5 MiB and each input to twenty images
 and 8 MiB. The current Anthropic, Responses and Chat image encoders also bound images across the complete
 projected request history; these are not promises that an arbitrary remote model
 accepts the same bounds.
@@ -95,7 +95,9 @@ therefore need not fit the subprocess interface.
 ACP replay retains the existing 900,000-byte server notification-parameter bound,
 1 MiB client response-frame bound and 8 MiB aggregate replay bound. The complete
 history projection is preflighted before any replay notification is sent. Oversize
-history is refused, not truncated or silently resized. The server's session-row
+history is refused, not truncated or silently resized. A client that reads the record itself can send
+`_meta: {"dev.agentmaturity.amc": {"withoutHistory": true}}` with `session/load`: everything is checked as
+always and no history is sent, so these three bounds do not apply. Studio does this. The server's session-row
 bound also remains in force.
 
 ## TypeScript subprocess API
@@ -133,8 +135,7 @@ a missing capability, `false` or a truthy string does not authorize it.
 
 ## Canonical Python API
 
-The supported Python client is `sdk/python/amc_sdk`, not the separate historical
-bridge wrapper under `src/sdk/python`. `NativeImageInput(data, mime_type)` copies
+For native image input use `amc_sdk` in the [Python SDK](../sdk/python/README.md). `NativeImageInput(data, mime_type)` copies
 bytes/bytearray/memoryview on construction. A memoryview is bounded by `nbytes`,
 not its number of elements. `Session.prompt` and `Session.start_prompt` both take
 keyword-only `images`; legacy positional text calls and result fields remain.

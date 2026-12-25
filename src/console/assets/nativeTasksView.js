@@ -1,10 +1,14 @@
+import { stamp } from "./look/dates.js";
 import { icon, picture } from "./iconSet.js";
+import { plainErrorText } from "./plainError.js";
 import { routeTrack, noticeChip } from "./pageKit.js";
 
 const esc = value => String(value ?? "unknown").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-const labels = { starting: "Starting", idle: "Ready for another turn", running: "Running", "cancel-requested": "Stop requested", releasing: "Releasing writer…", released: "Released", failed: "Task failed", verifying: "Verifying recorded evidence…", closed: "Closed" };
-export const providerLabel = id => ({ stub: "Stand-in model (canned replies)", openai: "OpenAI · Chat", "openai-responses": "OpenAI · Responses", anthropic: "Anthropic", deepseek: "DeepSeek · Chat", gemini: "Gemini", "gemini-audio": "Gemini · Audio", ollama: "Ollama · local model server" })[id] || id;
-const time = value => Number.isFinite(value) ? new Date(value).toLocaleString() : "unknown";
+const labels = { starting: "Starting", idle: "Ready for another turn", running: "Running", "cancel-requested": "Stop requested", releasing: "Finishing…", released: "Ready to continue", failed: "Task failed", verifying: "Verifying recorded evidence…", closed: "Closed" };
+export const providerLabel = id => ({ ondevice: "Built-in Qwen3 4B", codex: "Codex · ChatGPT plan", chatgpt: "ChatGPT plan", stub: "Stand-in model (canned replies)", openai: "OpenAI · Chat", "openai-responses": "OpenAI · Responses", anthropic: "Anthropic", deepseek: "DeepSeek · Chat", gemini: "Gemini", "gemini-audio": "Gemini · Audio", ollama: "Ollama · local model server",
+  lmstudio: "LM Studio · local", vllm: "vLLM · local", llamacpp: "llama.cpp · local", groq: "Groq", mistral: "Mistral",
+  xai: "xAI", openrouter: "OpenRouter", together: "Together", fireworks: "Fireworks" })[id] || id;
+const time = value => Number.isFinite(value) ? stamp(value) : "unknown";
 
 /** Words for the stand-in model chip and the "not checked for correctness" chip on a task's result. */
 export const STAND_IN_NOTICE = "This answer came from AMC's stand-in model, which gives canned replies. It is not a real AI model, so it says nothing about how a real agent would do.";
@@ -32,6 +36,8 @@ const ENDING_STEPS = { cancelled: "Stopped", blocked: "Blocked", max_tokens: "Cu
 const CHECK_STEPS = { "workspace-key-consistency": { label: "Checked", state: "done" }, "externally-anchored": { label: "Checked", state: "done" },
   "anchored-prefix": { label: "Partly checked", state: "done", hint: "Only the first part of the record was checked" },
   failed: { label: "Check failed", state: "stop" } };
+// Unknown or mixed failures remain failed. Only the recorder can identify the missing pin as the sole reason.
+export const waitingForPin = task => task?.verification === "failed" && task.verificationReason === "MONITOR_PIN_REQUIRED";
 
 /**
  * The task as a route of four waypoints, from the task's own fields only. A read that is not confirmed (stale, or
@@ -54,6 +60,7 @@ export function taskRouteSteps(task, { stale = false } = {}) {
   if (!answerShown(task)) steps[2] = { label: ENDING_STEPS[ending] || "No answer", state: "stop" };
   else steps[2] = state === "idle" ? { label: "Answer", state: "now", hint: "Read it, send a follow-up, or close and check" } : { ...steps[2], state: "done" };
   if (state === "verifying") steps[3].state = "now";
+  else if (waitingForPin(task)) steps[3] = { label: "Recorded, not yet verified", state: "wait", hint: task.error };
   else if (CHECK_STEPS[task.verification]) steps[3] = { ...CHECK_STEPS[task.verification] };
   else if (["closed", "released"].includes(state)) steps[3].hint = "Not checked yet";
   return steps;
@@ -64,8 +71,25 @@ export function renderTaskRoute(task, options) {
 }
 
 /** The chips under a finished answer: each opens its full sentence. */
+export function completionWords(task) {
+  const check = task.completion;
+  if (!check) return "Check the answer";
+  if (check?.status === "checks-passed") {
+    return check.reason === "workspace-checks" ? "Checks passed after the last change" : "Selected checks passed";
+  }
+  if (check?.status === "not-checkable") return "No check available";
+  if (check?.reason === "checks-failed") return "Not verified. A check failed";
+  if (check?.reason === "checks-modified") return "Not verified. The AI changed test files or checks";
+  if (check?.reason === "editable-check") return "Not verified. A command can use files the agent could change";
+  if (check?.reason === "day-limit") return "Not verified. This workspace reached its limit for today, so the check did not run";
+  if (check?.reason === "effects-unsettled") {
+    return task.execution?.phases?.["side-effect-completion"] === "refused" ? "Not verified. One step did not run" : "Not verified. An action still needs review";
+  }
+  return "Not verified";
+}
+
 export function renderOutcomeChips(task) {
-  return `${task?.provider === "stub" ? noticeChip("Stand-in model", STAND_IN_NOTICE) : ""}${noticeChip("Correctness not checked", CORRECTNESS_NOTICE)}`;
+  return `${task?.provider === "stub" ? noticeChip("Stand-in model", STAND_IN_NOTICE) : ""}${noticeChip(completionWords(task), CORRECTNESS_NOTICE)}`;
 }
 
 const more = (summary, html, id = "") => `<details class="more-info"${id ? ` id="${id}"` : ""}><summary>${esc(summary)}</summary><div class="more-info-body">${html}</div></details>`;
@@ -90,24 +114,28 @@ export function nativeTasksShell(agentId) {
     <section class="card composer" aria-label="Your task">
       <div class="composer-pickers"><label>Model<select id="nativeTaskProvider" disabled><option value="">Choose a provider</option></select></label><label>Model name<input id="nativeTaskModel" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Enter the model name" disabled></label>
       <label>Tools<select id="nativeTaskTools" disabled><option value="none">No tools</option><option value="workspace">Signed workspace tools</option></select></label></div>
+      <div id="nativeTaskDetachedChoice" hidden>
+        <label class="native-task-check"><input id="nativeTaskDetached" type="checkbox" aria-describedby="nativeTaskDetachedHelp"> Keep working after I leave this page</label>
+        <p class="muted" id="nativeTaskDetachedHelp">Preview for fictional text tasks. Omit personal details and secrets. Keep Studio running. AMC saves the request, waits for any required approvals and closes the run when done. After an interruption it may ask the model for a summary. Each request can use your provider allowance.</p>
+      </div>
       <p id="nativeTaskCredential" class="muted composer-note"></p><p id="nativeTaskShell" class="native-task-approval-banner" role="status" hidden></p>
       <form id="nativeTaskPromptForm"><label for="nativeTaskPrompt" class="visually-hidden">Task or follow-up</label><textarea id="nativeTaskPrompt" rows="3" placeholder="Ask your agent to do something" aria-describedby="nativeTaskDraftHint nativeTaskDraftBytes" required disabled></textarea>
-        <div class="native-task-row native-task-run-row composer-actions"><button id="nativeTaskCancel" type="button" class="danger" hidden>Stop task</button><button id="nativeTaskSubmit" type="submit" disabled>Run task</button></div>
-        <details id="nativeTaskAttachmentsDisclosure" class="native-task-disclosure"><summary>Attachments (optional)</summary><fieldset class="native-task-attachments"><legend>Attachments</legend><label for="nativeTaskAttachments">Attach UTF-8 text files</label><input id="nativeTaskAttachments" type="file" multiple accept=".txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.log,.xml,.html,.css,.js,.mjs,.cjs,.ts,.tsx,.jsx,.py,.rs,.go,.java,.sh,.sql,.toml,.ini" aria-describedby="nativeTaskAttachmentHelp" disabled><p id="nativeTaskAttachmentHelp" class="muted">Up to four text files. Their text is included in the prompt when you submit, and may be sent to your chosen provider. Review it first; do not attach credentials or secrets. Text context is not a binary upload, filesystem grant, or authenticated attachment object. PDFs are unsupported.</p>
+        <div class="native-task-row native-task-run-row composer-actions"><button id="nativeTaskCancel" data-roles="OWNER,OPERATOR" type="button" class="danger" hidden>Stop task</button><button id="nativeTaskSubmit" data-roles="OWNER,OPERATOR" type="submit" disabled>Run task</button></div>
+        <details id="nativeTaskAttachmentsDisclosure" class="native-task-disclosure"><summary>Attachments (optional)</summary><fieldset class="native-task-attachments"><legend>Attachments</legend><label for="nativeTaskAttachments">Attach UTF-8 text files</label><input id="nativeTaskAttachments" type="file" multiple accept=".txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.log,.xml,.html,.css,.js,.mjs,.cjs,.ts,.tsx,.jsx,.py,.rs,.go,.java,.sh,.sql,.toml,.ini" aria-describedby="nativeTaskAttachmentHelp" disabled><p id="nativeTaskAttachmentHelp" class="muted">Up to 20 text files. Their text is included in the prompt when you submit, and may be sent to your chosen provider. Review it first; do not attach credentials or secrets. Text context is not a binary upload, filesystem grant, or authenticated attachment object. PDFs are unsupported.</p>
           <label for="nativeTaskMediaAttachments">Attach original images or WAV audio</label><input id="nativeTaskMediaAttachments" type="file" multiple aria-describedby="nativeTaskMediaHelp" disabled><p id="nativeTaskMediaHelp" class="muted">Select a provider and check setup for advertised original-media support.</p><p class="muted">Submission order: task text and text-file context first, followed by original media in the order below. Media filenames stay local; original bytes may be sent to the selected provider. Only basic headers are checked here; Studio validates original payloads and runtime negotiation. Model compatibility is not probed by setup. No conversion, OCR or transcription is used as a fallback.</p>
           <p id="nativeTaskAttachmentLoading" role="status" hidden>Reading selected files locally. Selecting files sends no request.</p><div id="nativeTaskAttachmentList"></div></fieldset>
           <details id="nativeTaskSubmissionPreview" hidden><summary>Review submitted text and media order</summary><pre id="nativeTaskSubmittedText" tabindex="0"></pre></details></details>
         <details id="nativeTaskSizeDisclosure" class="native-task-disclosure"><summary>Prompt size</summary><p id="nativeTaskDraftHint" class="muted">Enter adds a new line. Ctrl/⌘ + Enter submits. Drafts and selected files stay in this page only; reloading loses them.</p><p id="nativeTaskDraftBytes" class="muted"></p></details></form>
-      <form id="nativeTaskSteerForm" class="native-task-row" aria-label="Steer the running turn" hidden><label for="nativeTaskSteerText">Steer the running turn</label><input id="nativeTaskSteerText" maxlength="16384" autocomplete="off" spellcheck="true" aria-describedby="nativeTaskSteerOut" placeholder="For example: use the staging database, not production"><button id="nativeTaskSteer" type="submit" class="secondary">Send to the agent</button><p id="nativeTaskSteerOut" class="muted" role="status" aria-live="polite">The agent reads it at its next safe point, at most four times per turn.</p></form>
-      <div class="native-task-retry"><button id="nativeTaskRetry" type="button" class="secondary" aria-describedby="nativeTaskRetryHelp" hidden disabled>Retry original submission</button><p id="nativeTaskRetryHelp" class="muted" hidden></p></div>
+      <form id="nativeTaskSteerForm" class="native-task-row" aria-label="Steer the running turn" hidden><label for="nativeTaskSteerText">Steer the running turn</label><input id="nativeTaskSteerText" maxlength="16384" autocomplete="off" spellcheck="true" aria-describedby="nativeTaskSteerOut" placeholder="For example: use the staging database, not production"><button id="nativeTaskSteer" data-roles="OWNER,OPERATOR" type="submit" class="secondary">Send to the agent</button><p id="nativeTaskSteerOut" class="muted" role="status" aria-live="polite">The agent reads it at its next safe point, at most four times per turn.</p></form>
+      <div class="native-task-retry"><button id="nativeTaskRetry" data-roles="OWNER,OPERATOR" type="button" class="secondary" aria-describedby="nativeTaskRetryHelp" hidden disabled>Retry original submission</button><p id="nativeTaskRetryHelp" class="muted" hidden></p></div>
       <div class="run-chips" role="group" aria-label="Ideas to start from">${RUN_SUGGESTIONS.map(([label, text]) => `<button type="button" class="chip-button" data-run-suggest="${esc(text)}">${esc(label)}</button>`).join("")}</div>
       ${more("Task settings", `<form id="nativeTaskSetup"><div class="native-task-fields"><label>Agent<input name="agent" id="nativeTaskAgent" value="${esc(agentId)}" maxlength="128" autocomplete="off" spellcheck="false" required></label><button type="submit" class="secondary">Check setup</button></div></form>
         <details id="nativeTaskValidationMore" class="native-task-disclosure"><summary>Validation checks (optional)</summary><div id="nativeTaskValidationSetup"></div></details>
-        <details class="native-task-disclosure"><summary>Run limits and scope</summary><div class="native-task-fields"><label>Maximum steps<input id="nativeTaskMaxSteps" type="number" min="1" step="1" disabled></label><label>Maximum output tokens<input id="nativeTaskMaxTokens" type="number" min="1" step="1" disabled></label></div><p id="nativeTaskLimits" class="muted"></p>
+        <details class="native-task-disclosure"><summary>Run limits and scope</summary><div class="native-task-fields"><label>Maximum steps<input id="nativeTaskMaxSteps" type="number" min="1" step="1" disabled></label><label>Maximum output tokens<input id="nativeTaskMaxTokens" type="number" min="1" step="1" placeholder="AMC chooses" disabled></label></div><p id="nativeTaskLimits" class="muted"></p>
         <div id="nativeTaskScope"></div><p id="nativeTaskBoundary" class="muted"></p></details>`, "nativeTaskSettingsMore")}
     </section>
     <section id="nativeTaskRecord" class="card native-task-record" tabindex="-1" aria-labelledby="nativeTaskRecordTitle"><h3 id="nativeTaskRecordTitle">This task</h3>
-      <div class="native-task-actions"><button id="nativeTaskVerify" class="secondary" hidden>Close and verify</button><button id="nativeTaskResume" hidden>Resume session</button><button id="nativeTaskNew" class="secondary" disabled>New task</button><button id="nativeTaskRelease" class="secondary" hidden>Release for later</button><button id="nativeTaskArchive" class="secondary" aria-describedby="nativeTaskArchiveHelp" hidden>Archive closed task</button><button id="nativeTaskRefresh" class="secondary" disabled>Refresh status</button></div><p id="nativeTaskArchiveHelp" class="muted" hidden>Removes this closed task from your current list. Its signed history stays available under Show archived tasks.</p><div id="nativeTaskRecovery" class="native-task-recovery"></div>
+      <div class="native-task-actions"><button id="nativeTaskVerify" data-roles="OWNER,OPERATOR" class="secondary" hidden>Close and verify</button><button id="nativeTaskResume" data-roles="OWNER,OPERATOR" hidden>Resume session</button><button id="nativeTaskNew" class="secondary" disabled>New task</button><button id="nativeTaskRelease" data-roles="OWNER,OPERATOR" class="secondary" hidden>Release for later</button><button id="nativeTaskArchive" data-roles="OWNER,OPERATOR" class="secondary" aria-describedby="nativeTaskArchiveHelp" hidden>Archive closed task</button><button id="nativeTaskRefresh" class="secondary" disabled>Refresh status</button></div><p id="nativeTaskArchiveHelp" class="muted" hidden>Removes this closed task from your current list. Its signed history stays available under Show archived tasks.</p><div id="nativeTaskRecovery" class="native-task-recovery"></div>
       <div class="native-task-more">
       ${more("Task details", `<div id="nativeTaskIdentity"><p class="muted">No task has been started.</p></div><p><a href="./evidence?agent=${encodeURIComponent(agentId)}">Workspace evidence</a></p>`, "nativeTaskDetailsMore")}
       ${more("Is it recorded?", `<div id="nativeTaskVerification"><p class="muted">No verification has been requested.</p></div>`, "nativeTaskRecordedMore")}
@@ -117,26 +145,42 @@ export function nativeTasksShell(agentId) {
       ${more("Usage", `<h4>Recorded usage</h4><div id="nativeTaskUsage"><p class="muted">Usage unavailable until reported by Studio.</p></div>`)}
       </div>
     </section>
-    <section class="native-task-history" aria-label="Your tasks">${more("Your tasks", `<label class="native-task-check"><input id="nativeTaskIncludeArchived" type="checkbox">Show archived tasks</label><div id="nativeTaskList"><p class="muted">Loading…</p></div>`, "nativeTaskHistory")}</section>
+    <section class="native-task-history" aria-label="Your tasks">${more("Your tasks", `<label class="native-task-check"><input id="nativeTaskIncludeArchived" type="checkbox">Show archived tasks, chats that go on in a new one, and stopped examples with no attached session</label><div id="nativeTaskList"><p class="muted">Loading…</p></div>`, "nativeTaskHistory")}</section>
   </section>`;
 }
 
+/** @param {{tools: string, toolsDigest: string | null, toolNames?: readonly string[]} | null} [task] */
+
 export function renderTaskScope(config, toolsMode, task = null) {
   const scope = config.scope;
+  const current = !task || task.toolsDigest === scope.digest;
+  const tools = current ? scope.tools.filter(tool => !task?.toolNames || task.toolNames.includes(tool.name)) : [];
   return `<p><strong>${toolsMode === "none" ? "No tools selected" : "Signed workspace tools"}</strong> · ${config.demo ? "Demo workspace: local demonstration only, no tools." : esc(scope.message)}</p>
     ${task?.tools === "workspace" && task.toolsDigest !== scope.digest ? '<p class="status-bad">The current policy differs from this task’s pinned scope. Review the current scope and create a new task; this session cannot silently adopt changed grants.</p>' : ""}
     <p class="muted">${toolsMode === "workspace" ? "Existing signed policy and approvals apply. This screen cannot create a tool grant." : "The task cannot use workspace tools with this selection."}</p>
-    ${toolsMode === "workspace" ? `<details><summary>Available signed tools (${scope.tools.length})</summary><p class="muted">Scope summary; all remaining signed policy conditions and approvals still apply.</p>${scope.tools.map(tool => `<article class="native-task-scope-item"><strong>${esc(tool.name)}</strong> · ${esc(tool.actionClass)}${[ ["Paths",tool.paths],["Denied paths",tool.deniedPaths],["Hosts",tool.hosts],["Binaries",tool.binaries] ].map(([label,items]) => `<p>${label}: ${items.length ? items.map(v=>`<code>${esc(v)}</code>`).join(", ") : "none declared"}</p>`).join("")}${tool.nativeSandbox ? `<p>Native confinement: ${esc(tool.nativeSandbox.kind)}</p><p>Writable directories: ${tool.nativeSandbox.writableDirectories.length ? tool.nativeSandbox.writableDirectories.map(v=>`<code>${esc(v)}</code>`).join(", ") : "none"}</p>` : ""}</article>`).join("") || '<p class="muted">No signed tools are available.</p>'}<p>Current policy digest: <code>${esc(scope.digest)}</code></p>${task ? `<p>Task’s pinned policy digest: <code>${esc(task.toolsDigest)}</code></p>` : ""}</details>` : ""}`;
+    ${toolsMode === "workspace" && current ? `<details><summary>${task?.toolNames ? "Selected tools" : "Available signed tools"} (${tools.length})</summary><p class="muted">Scope summary; all remaining signed policy conditions and approvals still apply.</p>${tools.map(tool => `<article class="native-task-scope-item"><strong>${esc(tool.name)}</strong> · ${esc(tool.actionClass)}${[ ["Paths",tool.paths],["Denied paths",tool.deniedPaths],["Hosts",tool.hosts],["Binaries",tool.binaries] ].map(([label,items]) => `<p>${label}: ${items.length ? items.map(v=>`<code>${esc(v)}</code>`).join(", ") : "none declared"}</p>`).join("")}${tool.nativeSandbox ? `<p>Native confinement: ${esc(tool.nativeSandbox.kind)}</p><p>Writable directories: ${tool.nativeSandbox.writableDirectories.length ? tool.nativeSandbox.writableDirectories.map(v=>`<code>${esc(v)}</code>`).join(", ") : "none"}</p>` : ""}</article>`).join("") || '<p class="muted">No signed tools are available.</p>'}<p>Current policy digest: <code>${esc(scope.digest)}</code></p>${task ? `<p>Task’s pinned policy digest: <code>${esc(task.toolsDigest)}</code></p>` : ""}</details>` : ""}`;
 }
 
 export function renderTaskIdentity(task) {
   if (!task) return '<p class="muted">No task has been started.</p>';
-  return `<dl class="native-task-identity"><dt>Agent</dt><dd>${esc(task.agentId)}</dd><dt>Provider / model</dt><dd>${esc(providerLabel(task.provider))} / ${esc(task.model ?? "stand-in model")}</dd><dt>Tools</dt><dd>${task.tools === "workspace" ? "Signed workspace scope" : "None"}</dd><dt>Task ID</dt><dd><code>${esc(task.taskId)}</code></dd><dt>Session ID</dt><dd><code>${esc(task.sessionId || "not accepted yet")}</code></dd><dt>Task last changed</dt><dd>${esc(time(task.updatedAt))}</dd><dt>Last recorded turn ending</dt><dd>${esc(task.turnEndReason ?? "not yet known")}</dd></dl>
+  return `<dl class="native-task-identity"><dt>Agent</dt><dd>${esc(task.agentId)}</dd><dt>Provider / model</dt><dd>${esc(providerLabel(task.provider))} / ${esc(task.model ?? "stand-in model")}</dd><dt>Tools</dt><dd>${task.tools === "workspace" ? (task.toolNames?.map(esc).join(", ") ?? "Signed workspace scope") : "None"}</dd><dt>Task ID</dt><dd><code>${esc(task.taskId)}</code></dd><dt>Session ID</dt><dd><code>${esc(task.sessionId || "not accepted yet")}</code></dd><dt>Task last changed</dt><dd>${esc(time(task.updatedAt))}</dd><dt>Last recorded turn ending</dt><dd>${esc(task.turnEndReason ?? "not yet known")}</dd></dl>
     ${task.history ? `<p>Persisted history: <strong>${esc(task.history.status)}</strong>${task.history.backend ? ` · ${esc(task.history.backend)}` : ""}</p><p class="muted">${esc(task.history.message)}</p>` : ""}
-    ${task.resumeBlockedReason ? `<p class="muted">${esc(task.resumeBlockedReason)}</p>` : ""}${task.error ? `<p class="status-bad">${esc(task.error)}</p>` : ""}${renderTaskDelegation(task.delegation)}`;
+    ${task.resumeBlockedReason ? `<p class="muted">${esc(task.resumeBlockedReason)}</p>` : ""}${task.error ? `<p class="${waitingForPin(task) ? "muted" : "status-bad"}">${esc(task.error)}</p>` : ""}${renderTaskDelegation(task.delegation)}`;
 }
 /** Whether the session can be picked up again, beside Resume (it used to sit in Task details, out of sight). */
 export function renderTaskRecovery(task) {
+  if (task?.queue) {
+    const q = task.queue;
+    const check = q.verdict;
+    const claim = check?.claimed ? "AMC detected a possible completion claim." : "AMC did not detect a completion claim in the answer.";
+    const verdict = q.state === "VERIFIED" && check?.status === "passed"
+      ? `A separate checker confirmed ${check.count} file ${check.count === 1 ? "comparison" : "comparisons"} at read time.`
+      : "A separate checker could not confirm every file. Check the result before relying on it.";
+    const detail = check?.scope === "file-digests" ? `<p>${esc(claim)} ${esc(verdict)}</p>` : "";
+    const cleanup = { sealed: "Session sealed", released: "Writer released", "not-started": "No session opened", unconfirmed: "Cleanup unconfirmed" }[q.teardown];
+    return `<p><strong>${esc(taskStateLabel(task))}</strong> · Attempt ${esc(q.attempt)}${cleanup ? ` · ${esc(cleanup)}` : ""}</p>
+      <p>${esc(queueWords(q))}</p>${detail}<p class="muted">Signed queue record <code>${esc(q.eventId)}</code></p>`;
+  }
   if (!task?.recovery) return "";
   const words = { interrupted: "Interrupted session: recovery available", ready: "Session ready to resume" }[task.recovery.state] || "Recovery unavailable";
   return `<p data-native-recovery-state="${esc(task.recovery.state)}"><strong>${words}</strong></p><p class="muted">${esc(task.recovery.message)}</p>`;
@@ -154,8 +198,8 @@ export function renderTaskValidationSetup(config, selectedIds, task) {
   const changed = pinned && pinned.configSha256 !== catalogue.configSha256;
   return `<fieldset class="native-task-validation-selection"><legend>Public validation checks (optional)</legend>
     <p class="muted">${esc(catalogue.message)}</p>
-    ${catalogue.checks.map(check => `<label><input type="checkbox" data-native-validation-id="${esc(check.id)}" ${selectedIds.includes(check.id) ? "checked" : ""}><span>${esc(check.title)} <code>${esc(check.id)}</code></span></label>`).join("")}
-    <p class="muted">Checks use the existing bash grant and approval inbox. They run only after a completed turn. A read-only or no-tools task cannot select them.</p>
+    ${catalogue.checks.map(check => `<label><input type="checkbox" data-native-validation-id="${esc(check.id)}" ${selectedIds.includes(check.id) ? "checked" : ""}><span>${esc(check.title)} <code>${esc(check.id)}</code> · Needs ${check.requiredTool === "fs.read" ? "read access" : "command access"}</span></label>`).join("")}
+    <p class="muted">Checks use existing tool permissions and approvals. They run only after a completed turn. A file check can run with read access alone. A command check needs command access.</p>
     ${pinned ? `<p>Pinned checks: ${pinned.checkIds.map(id => `<code>${esc(id)}</code>`).join(", ")}</p><details><summary>Accepted configuration</summary><code>${esc(pinned.configSha256)}</code></details>` : ""}
     ${changed ? '<p class="status-bad">The operator configuration changed. Review setup and create a new task; this task cannot silently run replacement checks.</p>' : ""}
     </fieldset>`;
@@ -182,7 +226,39 @@ export function submitButtonLabel({ mutation, operationAction, pending, task }) 
   if (mutation && !operationAction) return pending ? "Awaiting admission…" : "Loading status…";
   return task ? "Send follow-up" : "Run task";
 }
+const queueLabels = {
+  QUEUED: "Queued", CLAIMED: "Starting", RUNNING: "Running in Studio", WAITING_APPROVAL: "Waiting for approval",
+  INTERRUPTED: "Interrupted", NEEDS_RECONCILE: "Check earlier actions", CANCELLING: "Stopping", CANCELLED: "Stopped",
+  FAILED: "Could not finish", DEAD_LETTER: "Attempt limit reached", VERIFIED: "Selected checks passed",
+  NOT_VERIFIED: "Checks unconfirmed", NOT_CHECKABLE: "Finished without checks"
+};
+export function queueWords(q) {
+  if (q.reason === "FOLLOW_UP_AT") return "The first answer is recorded. Studio will review permissions again before the scheduled follow-up.";
+  if (q.reason === "FOLLOW_UP_INCOMPLETE") return "Studio could not confirm both answers. Check the signed history before trying again.";
+  if (q.teardown === "unconfirmed") return "AMC could not confirm that the worker stopped. Inspect the signed session and any changes before starting again.";
+  if (q.reason === "START_DEFERRED") return "Studio stopped before sending your text. It will check access before it tries to start. You can cancel now.";
+  if (q.reason === "START_CONTINUING") return "Studio will check your access again before it sends the text for the first time.";
+  if (q.reason === "AUTHORITY_REVOKED") return "Permissions or workspace settings changed. Ask an owner to review access before you start another task.";
+  if (q.reason === "APPROVAL_EXPIRED") return "The approval window closed. Inspect earlier actions before starting a new task.";
+  if (q.reason === "APPROVAL_DENIED") return "A reviewer said no. AMC stopped before running the requested action.";
+  if (q.reason === "APPROVAL_UNAVAILABLE") return "AMC could not confirm permission. Review the approval history before starting new work.";
+  switch (q.state) {
+    case "WAITING_APPROVAL": return "Waiting for a reviewer. AMC will stop if the approval expires.";
+    case "INTERRUPTED": return "AMC is checking the last worker and recorded actions. It will not repeat a submitted prompt or tool call.";
+    case "NEEDS_RECONCILE": return "An earlier action has an unknown result. Work is on hold. Inspect the affected system before starting again.";
+    case "VERIFIED": return "The selected checks passed. Review the answer yourself before using it.";
+    case "NOT_VERIFIED": return "Review the checks and signed session before relying on this work.";
+    case "NOT_CHECKABLE": return "No acceptance check was selected. Read the answer and check it against the task.";
+    case "CANCELLED": case "CANCELLING": return "Stopping a task leaves earlier changes in place. Review them before you start again.";
+    case "FAILED": case "DEAD_LETTER": return "Review the signed session and any changes before starting a new task.";
+    default: return "Studio is handling this task. You can leave this page and return to Your tasks.";
+  }
+}
+export function queueActive(task) {
+  return !!task?.queue && task.queue.teardown === null;
+}
 export function taskStateLabel(task) {
+  if (task?.queue && !task.archived) return queueLabels[task.queue.state] || "Check task status";
   if (task?.state === "running" && task.approvals?.length) return "Waiting for approval";
   return task ? task.archived ? "Archived" : labels[task.state] || "Unknown task state" : "No task selected";
 }
@@ -208,13 +284,13 @@ export function renderTaskVerification(task) {
     ? `<p class="muted">Scope: verified prefix. Sessions not finalized: ${esc(task.verificationScope.unfinalizedSessions.join(", "))}. This task's session is sealed and every recorded row was checked; nothing is claimed about how the listed sessions end.</p>` : "";
   // Not pinned and not evaluated are not tampering: each has its own words and its next step, and neither is a pass.
   const distinct = task.verification === "failed" && typeof task.error === "string"
-    ? (task.error.startsWith("NOT PINNED:") ? "Not verified: the monitor key is not pinned" : task.error.startsWith("NOT EVALUATED:") ? "Not verified: some payloads could not be read" : null) : null;
+    ? (waitingForPin(task) ? "Recorded, not yet verified" : task.error.startsWith("NOT EVALUATED:") ? "Not verified: some payloads could not be read" : null) : null;
   const label = distinct ?? labels[task.verification] ?? "Verification unavailable";
-  const step = distinct ? `<p>${esc(task.error)}</p>` : "";
-  return `<p class="${task.verification === "failed" ? "status-bad" : ""}"><strong>${esc(label)}</strong></p>${step}${prefix}<p class="muted">This verdict concerns the recorded evidence and its stated trust scope. It does not assess whether the answer is correct.</p>${task.sessionId ? `<a href="./runtime?agent=${encodeURIComponent(task.agentId)}">Open runtime records</a>` : ""}`;
+  const step = distinct || (typeof task.error === "string" && task.error.startsWith("NOT PINNED:")) ? `<p>${esc(task.error)}</p>` : "";
+  return `<p class="${task.verification === "failed" && !waitingForPin(task) ? "status-bad" : ""}"><strong>${esc(label)}</strong></p>${step}${prefix}<p class="muted">This verdict concerns the recorded evidence and its stated trust scope. It does not assess whether the answer is correct.</p>${task.sessionId ? `<a href="./runtime?agent=${encodeURIComponent(task.agentId)}">Open runtime records</a>` : ""}`;
 }
 export function renderTaskList(tasks, selectedId) {
-  return tasks.map(task => `<button type="button" class="secondary native-task-list-item" data-native-task-id="${esc(task.taskId)}" ${task.taskId === selectedId ? 'aria-current="true"' : ""}><strong>${esc(task.agentId)} · ${esc(providerLabel(task.provider))}</strong><span>${esc(taskStateLabel(task))} · ${esc(time(task.updatedAt))}</span></button>`).join("") || '<p class="muted">No retained tasks for this agent.</p>';
+  return tasks.map(task => `<button type="button" class="secondary native-task-list-item" data-native-task-id="${esc(task.taskId)}" ${task.taskId === selectedId ? 'aria-current="true"' : ""}><strong>${esc(task.title)}</strong><span>${esc(providerLabel(task.provider))} · ${esc(taskStateLabel(task))} · ${esc(time(task.updatedAt))}</span></button>`).join("") || '<p class="muted">No retained tasks for this agent.</p>';
 }
 export function appendTaskEvent(container, event) {
   const node = document.createElement("article");
@@ -275,6 +351,37 @@ export function renderTaskUsage(task) {
   if (!task) return unavailable;
   if (task.history?.status !== "authenticated") return '<p class="muted">Usage withheld until the original session history is authenticated.</p>';
   if (task.provider === "stub") return '<p class="muted">Local demonstration only. Stub counts are synthetic, not measured provider usage or cost.</p>';
+  const facts = usageFacts(task);
+  if (!facts) return unavailable;
+  const { usage, fields } = facts;
+  return `<p><strong>${esc(usage.status)} · recorded session subtotals</strong></p><p>${usage.reportedRequests} of ${usage.requests - usage.syntheticRequests} non-synthetic requests reported usage; ${usage.completeRequests} complete reports, ${usage.pendingRequests} pending requests.</p><dl class="native-task-identity">${fields.map(([field, label]) => `<dt>${label} tokens</dt><dd>${usage.totals[field].observedTokens === null ? "Unreported" : esc(usage.totals[field].observedTokens)} <small>(${usage.totals[field].reportedRequests} reports)</small></dd>`).join("")}</dl><p class="muted">${usage.syntheticRequests} synthetic requests excluded. These are cumulative reported subtotals, not a whole-session estimate or evidence-verification verdict. Cache read and reasoning may overlap other token counts; do not add them into a billed total. Cost is unavailable; configured token limits are not measured usage.</p>`;
+}
+
+export function nativeTaskErrorText(error) {
+  if (error?.status === 403 && error.message?.startsWith("requires role: ")) return plainErrorText(error);
+  const hints = {
+    NATIVE_STALE_REVISION: "Refresh status and review the newer turn before acting; the previous control is not automatically resent.",
+    NATIVE_CURSOR_AHEAD: "Refresh status to reload committed updates from cursor zero.",
+    NATIVE_CSRF_REQUIRED: "Refresh setup or sign in again; no submission is retried automatically.",
+    NATIVE_CREDENTIAL_MISSING: "Configure the named credential on the Studio host, never in the prompt, then refresh setup.",
+    NATIVE_SCOPE_CHANGED: "Review the signed scope and create a new task. This session cannot silently adopt new grants.",
+    NATIVE_INPUT_UNSUPPORTED: "Review the pinned provider's advertised media formats. No conversion or provider fallback was used.",
+    NATIVE_INPUT_NOT_NEGOTIATED: "Refresh setup and inspect runtime capability compatibility. No replacement prompt was submitted.",
+    NATIVE_INPUT_TOO_LARGE: "Remove an attachment or shorten the text. Frame limits include base64 and metadata, not just original file bytes.",
+    NATIVE_TIMEOUT: "The request timed out locally, not necessarily on the server. Refresh status before another action."
+  };
+  return `${error?.message || "Studio could not complete this request."}${error?.code ? ` (${error.code})` : ""}${hints[error?.code] ? ` ${hints[error.code]}` : [401, 403].includes(error?.status) ? " Sign in or refresh setup before another action." : ""}`;
+}
+
+/** Current signed list state is separate from transcript replay and approval authority. */
+export function renderTaskPlans(task) {
+  if (task?.history?.status !== "authenticated") return '<p class="muted">Standing lists withheld until the original session history is authenticated.</p>';
+  if (!task.plans?.length) return '<p class="muted">No current todo or plan was committed in this turn.</p>';
+  return `<p class="muted">Agent intent only. These lists do not grant approval or prove that an action ran.</p>${task.plans.map(plan => `<article><strong>${esc(plan.kind)} · revision ${esc(plan.revision)}</strong><pre tabindex="0">${esc(plan.text)}</pre><details><summary>Current record identity</summary><code>${esc(plan.recordSha256)}</code></details></article>`).join("")}`;
+}
+
+export function usageFacts(task) {
+  if (task.history?.status !== "authenticated" || task.provider === "stub") return null;
   const usage = task.usage, count = value => Number.isSafeInteger(value) && value >= 0;
   const issueCount = usage?.issueCount === undefined ? (Array.isArray(usage?.issues) ? usage.issues.length : null) : usage.issueCount;
   const fields = [["inputTokens", "Input"], ["outputTokens", "Output"], ["cacheReadTokens", "Cache read"], ["cacheWriteTokens", "Cache write"], ["reasoningTokens", "Reasoning"]];
@@ -294,30 +401,6 @@ export function renderTaskUsage(task) {
         && (metric.reportedRequests === 0 ? metric.observedTokens === null : count(metric.observedTokens));
     }) || usage.totals.inputTokens.reportedRequests !== usage.reportedRequests
     || usage.totals.outputTokens.reportedRequests !== usage.reportedRequests
-    || usage.totals.reasoningTokens.observedTokens !== null && usage.totals.reasoningTokens.observedTokens > usage.totals.outputTokens.observedTokens) return unavailable;
-  return `<p><strong>${esc(usage.status)} · recorded session subtotals</strong></p><p>${usage.reportedRequests} of ${usage.requests - usage.syntheticRequests} non-synthetic requests reported usage; ${usage.completeRequests} complete reports, ${usage.pendingRequests} pending requests.</p><dl class="native-task-identity">${fields.map(([field, label]) => `<dt>${label} tokens</dt><dd>${usage.totals[field].observedTokens === null ? "Unreported" : esc(usage.totals[field].observedTokens)} <small>(${usage.totals[field].reportedRequests} reports)</small></dd>`).join("")}</dl><p class="muted">${usage.syntheticRequests} synthetic requests excluded. These are cumulative reported subtotals, not a whole-session estimate or evidence-verification verdict. Cache read and reasoning may overlap other token counts; do not add them into a billed total. Cost is unavailable; configured token limits are not measured usage.</p>`;
-}
-
-export function nativeTaskErrorText(error) {
-  const hints = {
-    NATIVE_STALE_REVISION: "Refresh status and review the newer turn before acting; the previous control is not automatically resent.",
-    NATIVE_CURSOR_AHEAD: "Refresh status to reload committed updates from cursor zero.",
-    NATIVE_CSRF_REQUIRED: "Refresh setup or sign in again; no submission is retried automatically.",
-    NATIVE_CREDENTIAL_MISSING: "Configure the named credential on the Studio host, never in the prompt, then refresh setup.",
-    NATIVE_SCOPE_CHANGED: "Review the signed scope and create a new task. This session cannot silently adopt new grants.",
-    NATIVE_CAPACITY: "Release an idle task you own before starting another.",
-    NATIVE_TURN_LIMIT: "Release this task and start a new one; its recorded history remains available.",
-    NATIVE_INPUT_UNSUPPORTED: "Review the pinned provider's advertised media formats. No conversion or provider fallback was used.",
-    NATIVE_INPUT_NOT_NEGOTIATED: "Refresh setup and inspect runtime capability compatibility. No replacement prompt was submitted.",
-    NATIVE_INPUT_TOO_LARGE: "Remove an attachment or shorten the text. Frame limits include base64 and metadata, not just original file bytes.",
-    NATIVE_TIMEOUT: "The request timed out locally, not necessarily on the server. Refresh status before another action."
-  };
-  return `${error?.message || "Studio could not complete this request."}${error?.code ? ` (${error.code})` : ""}${hints[error?.code] ? ` ${hints[error.code]}` : [401, 403].includes(error?.status) ? " Sign in or refresh setup before another action." : ""}`;
-}
-
-/** Current signed list state is separate from transcript replay and approval authority. */
-export function renderTaskPlans(task) {
-  if (task?.history?.status !== "authenticated") return '<p class="muted">Standing lists withheld until the original session history is authenticated.</p>';
-  if (!task.plans?.length) return '<p class="muted">No current todo or plan was committed in this turn.</p>';
-  return `<p class="muted">Agent intent only. These lists do not grant approval or prove that an action ran.</p>${task.plans.map(plan => `<article><strong>${esc(plan.kind)} · revision ${esc(plan.revision)}</strong><pre tabindex="0">${esc(plan.text)}</pre><details><summary>Current record identity</summary><code>${esc(plan.recordSha256)}</code></details></article>`).join("")}`;
+    || usage.totals.reasoningTokens.observedTokens !== null && usage.totals.reasoningTokens.observedTokens > usage.totals.outputTokens.observedTokens) return null;
+  return { usage, fields };
 }

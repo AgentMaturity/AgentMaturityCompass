@@ -1,15 +1,25 @@
 import { randomUUID } from "node:crypto";
 import { appendHumanActionEventAsync } from "../auth/humanLog.js";
-import { NATIVE_INTERACTIVE_COMMANDS } from "./nativeInteractiveCommands.js";
+import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
+import { CHAT_COMMANDS } from "./chat-commands/index.js";
 
-const MUTATING_COMMANDS = new Set(["compact", "fork", "load", "unload", "bookmark", "withdraw"]);
+const MUTATING_COMMANDS = new Set(CHAT_COMMANDS.filter(command => command.changes).map(command => command.name));
+
+/** A record that is not there or cannot be checked, in one plain sentence. Every other reason stays as it is. */
+function inPlainWords(error: unknown): unknown {
+  if (!(error instanceof SessionHistoryRefused)) return error;
+  return new Error(error.code === "MISSING" ? "AMC does not find the record of this chat, and this command needs it. Nothing was changed. /new starts a new chat."
+    : error.code === "CHANGED" ? "Something was recorded while AMC read. Try this command again."
+      : "AMC could not check the record of this folder, so this command does nothing. This command says why: amc verify", { cause: error });
+}
 
 /** Operational command history only; never appends to the selected native session. */
 export async function runNativeInteractiveCommand<T>(input: {
   workspace: string; command: string; sessionId: string | null;
-}, run: () => Promise<T>): Promise<T> {
+}, handler: () => Promise<T>): Promise<T> {
+  const run = async (): Promise<T> => { try { return await handler(); } catch (error) { throw inPlainWords(error); } };
   const { workspace, command, sessionId } = input;
-  if (!NATIVE_INTERACTIVE_COMMANDS.some(item => item.name === command)) {
+  if (!CHAT_COMMANDS.some(item => item.name === command)) {
     throw new Error("Expected a canonical native chat command; no handler was dispatched.");
   }
   if (!MUTATING_COMMANDS.has(command)) return run();

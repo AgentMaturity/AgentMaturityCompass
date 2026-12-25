@@ -44,6 +44,7 @@ import { recoverSession, type RecoveryClaimant, type RecoveryReport } from "./se
 import { SessionService } from "./sessionService.js";
 import { recordHandoffNote } from "./handoffNote.js";
 import { startNativeSessionService } from "./nativeSessionService.js";
+import { nativeLeaseFields } from "../leases/nativeRunIdentity.js";
 import type { SessionLineage } from "./sessionApiTypes.js";
 import { assertSessionOwnerAvailable, readSessionWriter, SessionWriterRefused, type WriterTakeover } from "./sessionOwnership.js";
 import { AntiRollbackError } from "../keys/highWater.js";
@@ -52,19 +53,22 @@ import { assertSessionJournalCurrent, markSessionJournal } from "./writerFence.j
 import { extractEnvelope, SESSION_ENVELOPE_META_KEY, SESSION_GENESIS } from "./sessionTypes.js";
 import { openHistoryReader, SessionHistoryRefused } from "./sessionHistoryReader.js";
 import { selectForkPrefix, prepareForkConversation, copyForkConversation } from "./forkConversation.js";
+import { prepareForkWords, type ForkWords } from "./forkWords.js";
+import { answerWriters } from "./answerWriters.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import { authenticateJsonlContinuation, jsonlNativeContinuationPreflight, type AuthenticatedJsonlContinuation } from "./jsonlContinuation.js";
 import { realpathSync } from "node:fs";
 import { canonicalize } from "../utils/json.js";
 import { loadCompleteSessionEventHistory, loadScopedSessionEventHistory, loadSessionEventHistory } from "./sessionEventHistory.js";
 import { sessionResumeNotice, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
+import { closedToolsRow, SKILL_TOOLS_CLOSED_AUDIT, toolsClosedEarlier } from "../skills/skillEvidence.js";
 import { assertSessionContinuationConfiguration, assertSessionContinuationControls, SessionContinuationControlRefused, type ContinuationControlRefusal } from "./sessionContinuationControls.js";
 
 export const SESSION_ENVELOPE_VERSION = 1;
 const DEFAULT_STALE_AFTER_MS = 60_000;
 
 export type ResumeRefusal = "MISSING" | "SEALED" | "UNSUPPORTED_FORMAT" | "TAMPERED" | "ROLLBACK_DETECTED" | "FORK_DETECTED" | "AGENT_MISMATCH"
-  | "LIVE_WRITER" | "UNRECOVERED" | ContinuationControlRefusal;
+  | "LIVE_WRITER" | "UNRECOVERED" | "SKILL_TOOLS_UNKNOWN" | ContinuationControlRefusal;
 
 export class SessionResumeRefused extends Error {
   constructor(readonly code: ResumeRefusal, message: string, readonly details: readonly string[] = []) {
@@ -110,12 +114,15 @@ export interface ResumeReport {
 }
 
 export interface ForkSessionParams extends OpenIdentity {
+  readonly leaseToken?: string;
   readonly workspace: string;
   readonly parentSessionId: string;
   /** Inclusive sealed parent turn; omit to snapshot its latest complete conversation. */
   readonly forkTurn?: number;
   /** Explicit legacy operation: record lineage without inheriting model context. */
   readonly inheritConversation?: boolean;
+  /** Copy only the words, as text that every AI can read, instead of the exact conversation (./forkWords.ts). */
+  readonly words?: ForkWords;
   /** HL-22: a handoff note recorded once as the lineage-only child's first conversation row (./handoffNote.ts). */
   readonly handoffNote?: string;
   readonly claimant: RecoveryClaimant;
@@ -163,7 +170,9 @@ function assertChainIntact(sessionId: string, rows: readonly EvidenceEvent[]): v
 
 /** The ledger's own hash/signature verdict; refused on any chain error. */
 function assertLedgerVerifies(workspace: string, sessionId: string, allowIncompleteLegacy: boolean, allowUnrelatedOrphans: boolean): void {
-  const verdict = allowIncompleteLegacy ? verifyNativeSessionContinuation(workspace, sessionId, { isolateSessionOrphans: allowUnrelatedOrphans }) : verifyLedgerIntegrity(workspace);
+  // A writer's preflight: recording goes on after an incident, so the ledger is not compared with its checkpoints here.
+  const verdict = allowIncompleteLegacy ? verifyNativeSessionContinuation(workspace, sessionId, { isolateSessionOrphans: allowUnrelatedOrphans })
+    : verifyLedgerIntegrity(workspace, { checkpointComparison: false });
   if (!verdict.chain.ok) {
     throw new SessionResumeRefused("TAMPERED", "the evidence ledger does not verify", verdict.chain.errors);
   }
@@ -222,13 +231,23 @@ function assertResumeAgent(rows: readonly EvidenceEvent[], agentId: string): voi
   }
 }
 
+/** The tools a skill closed in these rows. Read before anything is written: a chat whose limits AMC cannot read does not go on. */
+function closedTools(workspace: string, rows: readonly EvidenceEvent[], markersOnly = false): readonly string[] {
+  try {
+    const opened = rows.map(row => evidenceWithOpenedMetadata(workspace, row));
+    // The web restriction is always recorded in a closure marker. A fresh child takes no skill text.
+    return toolsClosedEarlier(markersOnly ? opened.filter(row => row.meta_json.includes(SKILL_TOOLS_CLOSED_AUDIT)) : opened);
+  }
+  catch (error) { throw new SessionResumeRefused("SKILL_TOOLS_UNKNOWN", error instanceof Error ? error.message : String(error)); }
+}
+
 /** Refuse a different signed identity before a caller starts an external MCP server. */
 export function assertSessionResumeAgent(params: { workspace: string; sessionId: string; agentId: string }): void {
   withReadOnlyStore(params, store => assertResumeAgent(verifiedRows({ ...params, store }, false), params.agentId));
 }
 
 export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrphans = true }: { readonly allowUnrelatedOrphans?: boolean } = {}):
-  { service: SessionService; report: ResumeReport } {
+  { service: SessionService; report: ResumeReport; closedTools: readonly string[] } {
   const staleAfterMs = params.staleAfterMs ?? DEFAULT_STALE_AFTER_MS;
   let recovery: RecoveryReport | null = null;
   let jsonl: AuthenticatedJsonlContinuation | null = null;
@@ -246,6 +265,7 @@ export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrpha
   // Check identity before ownership takeover or crash recovery can append rows.
   assertResumeAgent(rows, params.agentId);
   assertJournalCurrent(params, rows);
+  const closed = closedTools(params.workspace, rows);
   if (!jsonl) {
     // SQLite's chain verifier alone does not pin the replacement composition or
     // reconstruct a missing parent controller. Authenticate the full original
@@ -258,6 +278,8 @@ export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrpha
     if (scoped) orphanSessions = sessionResumeNotice(scoped.findings);
     const current = history.events.filter(row => row.session_id === params.sessionId);
     if (history.backend !== "sqlite" || current.at(-1)?.event_hash !== rows.at(-1)?.event_hash) {
+      // Rows after the ones that were just checked: another program writes in this session. Anything else is another history.
+      if (history.backend === "sqlite" && current.some(row => row.event_hash === rows.at(-1)?.event_hash)) throw new SessionResumeRefused("LIVE_WRITER", "another writer added to this session while it was read");
       throw new SessionResumeRefused("TAMPERED", "the authenticated continuation history changed before control inspection");
     }
     if (params.runtime !== undefined && history.sessions.find(record => record.session_id === params.sessionId)?.runtime !== params.runtime) {
@@ -330,6 +352,7 @@ export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrpha
     const interruptedCompactions = settleInterruptedCompactions(service);
     return {
       service,
+      closedTools: closed,
       report: {
         verdict: "RESUMED",
         sessionId: params.sessionId,
@@ -348,7 +371,7 @@ export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrpha
 }
 
 /** A fresh signed conversation snapshot at a verified parent prefix. Parent rows are never written. */
-export function forkSession(params: ForkSessionParams): { service: SessionService; parent: SessionLineage } {
+export function forkSession(params: ForkSessionParams): { service: SessionService; parent: SessionLineage; closedTools: readonly string[] } {
   const prepared = (() => {
     try {
       return withReadOnlyStore(params, store => {
@@ -361,7 +384,8 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
         // Authenticate the actual selected rows too: a supplied store is not authority to change their roles or metadata.
         const persisted = history.events.filter(row => row.session_id === parentSessionId
           && extractEnvelope(evidenceWithOpenedMetadata(workspace, row).meta_json) !== null);
-        if (canonicalize(stored) !== canonicalize(persisted)) {
+        // A parent that is still being written can have more rows by now.
+        if (canonicalize(stored) !== canonicalize(persisted.slice(0, stored.length))) {
           throw new SessionResumeRefused("TAMPERED", "the supplied parent rows differ from authenticated persisted history");
         }
         // A fork inherits the parent's conversation and lineage: only the agent that opened the parent may fork it.
@@ -384,19 +408,32 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
           catch (error) { throw error instanceof SessionWriterRefused ? new SessionResumeRefused("LIVE_WRITER", error.message) : error; }
         }
         // HP-06: a fork of a rewound parent continues from the rewind's turn and cites it (./sessionRewindEvidence.ts).
-        const rewind = params.inheritConversation === false || params.forkTurn !== undefined ? null : rewindForFork(params.workspace, params.parentSessionId, all);
-        const selected = params.inheritConversation === false ? { rows: all, forkTurn: undefined } : selectForkPrefix(all, rewind?.toTurn ?? params.forkTurn);
+        const { words } = params;
+        const rewind = params.inheritConversation === false || params.forkTurn !== undefined || words?.upTo !== undefined ? null : rewindForFork(params.workspace, params.parentSessionId, all);
+        const copied = words === undefined ? null : prepareForkWords(workspace, rewind === null ? all : selectForkPrefix(all, rewind.toTurn).rows, words);
+        // An answer that is still being written is not finished. One whose process is gone will never be, so it stays out.
+        if (copied?.openTurn) {
+          try { assertSessionOwnerAvailable(all.at(-1)!); }
+          catch (error) { throw error instanceof SessionWriterRefused ? new SessionResumeRefused("LIVE_WRITER", error.message) : error; }
+        }
+        const selected = copied ?? (params.inheritConversation === false ? { rows: all, forkTurn: undefined } : selectForkPrefix(all, rewind?.toTurn ?? params.forkTurn));
         // HL-23: a summary step left half done (a crash, or an evidence or contract failure that aborted it) stays unsettled
         // after `amc session recover`; resume settles it.
-        if (params.inheritConversation !== false && hasUnsettledCompaction(selected.rows)) throw new SessionResumeRefused("UNRECOVERED",
+        if (params.inheritConversation !== false && copied === null && hasUnsettledCompaction(selected.rows)) throw new SessionResumeRefused("UNRECOVERED",
           `session ${params.parentSessionId} has an unsettled automatic compaction (interrupted or failed); resume it once to settle it, then fork again`);
-        const parts = params.inheritConversation === false ? [] : prepareForkConversation(params.workspace, selected.rows);
+        const parts = copied?.parts ?? (params.inheritConversation === false ? [] : prepareForkConversation(params.workspace, selected.rows));
         const last = selected.rows.at(-1)!;
         const parent: SessionLineage = { sessionId: params.parentSessionId, finalEventHash: last.event_hash,
           seq: extractEnvelope(last.meta_json)!.seq, ...(selected.forkTurn === undefined ? {} : { forkTurn: selected.forkTurn }) };
-        // PXA-12: the parent's measured counts at the fork point travel with the inherited conversation.
-        const tokenCounts = params.inheritConversation === false ? null : sessionTokenCounts(selected.rows);
-        return { parent, parts, tokenCounts, rewind };
+        // PXA-12: the parent's measured counts at the fork point travel with the inherited conversation. They count another
+        // AI's request, so a copy of the words starts without any.
+        const tokenCounts = params.inheritConversation === false || copied !== null ? null : sessionTokenCounts(selected.rows);
+        // The words keep the skill's text, so its limits go along: up to the last copied word, or all of them with a note.
+        const carried = params.handoffNote !== undefined ? all : all.slice(0, all.findIndex(row => row.id === parts.at(-1)?.source.id) + 1);
+        const closed = closedTools(workspace, carried);
+        // Even a lineage-only fork or rewind cannot give a web chat new tools.
+        const web = !closed.includes("amc:web-only") && closedTools(workspace, all, carried.length === 0).includes("amc:web-only");
+        return { parent, parts, writers: answerWriters(all), tokenCounts, rewind, closed: web ? [...closed, "amc:web-only"] : closed };
       });
     } catch (error) {
       if (error instanceof SessionHistoryRefused) throw new SessionResumeRefused(
@@ -405,13 +442,18 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
     }
   })();
   const opening = { sessionId: randomUUID(), runtime: params.runtime, agentId: params.agentId, harnessVersion: params.harnessVersion,
-    compositionDigest: params.compositionDigest, policyDigest: params.policyDigest, parent: prepared.parent };
+    compositionDigest: params.compositionDigest, policyDigest: params.policyDigest, parent: prepared.parent,
+    ...nativeLeaseFields(params.workspace, params.agentId, params.leaseToken) };
   const service = params.store === undefined ? startNativeSessionService(params.workspace, opening)
     : new SessionService(params.workspace, params.store);
   try {
     if (params.store !== undefined) service.open(opening);
     if (prepared.rewind !== null) recordForkAfterRewind(service, prepared.rewind);
-    copyForkConversation(redactingSessionFor(service), prepared.parts);
+    if (prepared.closed.length > 0) { // before the words that carry the skill's text
+      const row = closedToolsRow(prepared.parent.sessionId, opening.sessionId, prepared.closed);
+      service.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row });
+    }
+    copyForkConversation(redactingSessionFor(service), prepared.parts, prepared.writers);
     if (params.handoffNote !== undefined) {
       if (params.inheritConversation !== false) throw new SessionResumeRefused("UNSUPPORTED_FORMAT", "a handoff note opens a lineage-only child; no conversation is copied with it");
       recordHandoffNote(redactingSessionFor(service), params.handoffNote, prepared.parent.sessionId);
@@ -420,7 +462,7 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
       const inherited = { auditType: FORK_TOKEN_COUNTS_AUDIT, version: 1, parentSessionId: prepared.parent.sessionId, counts: prepared.tokenCounts };
       service.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(inherited), meta: inherited });
     }
-    return { service, parent: prepared.parent };
+    return { service, parent: prepared.parent, closedTools: prepared.closed };
   } catch (error) {
     // Retain failed child evidence without returning a partially copied context.
     try { service.close({ reason: "fork_failed" }); } catch { service.disposeWithoutClosing(); }

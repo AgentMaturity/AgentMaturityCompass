@@ -3,10 +3,10 @@ import { relative } from "node:path";
 import { OrgPairsPublicationError, captureOrgPairsAuthority, captureOrgPairs, orgPairBytes } from "../org/preparedOrgPairs.js";
 import { appendTransparencyEntryAsync, type TransparencyAppendInput } from "../transparency/asyncWorkspaceAppend.js";
 import { TransparencyMerkleLagError } from "../transparency/merkleIndexState.js";
-import { calculateForecast, defaultForecastPolicy, listForecastScopesForWorkspace, maybeDispatchAdvisories, type ForecastCreationParams } from "./forecastEngine.js";
+import { assertForecastPolicyStart, calculateForecast, defaultForecastPolicy, listForecastScopesForWorkspace, maybeDispatchAdvisories, type ForecastCreationParams } from "./forecastEngine.js";
 import { captureAdvisory, captureForecastSchedulerState, captureVerifiedForecastPolicy, forecastPolicyPath,
   captureForecastPolicyInput, prepareAdvisory, prepareForecastArtifact, prepareForecastPolicy, prepareForecastSchedulerState, verifyForecastPolicySignature } from "./forecastStore.js";
-import { computeNextRefreshTs, withSchedulerOutcome } from "./renewalCadence.js";
+import { withSchedulerOutcome } from "./renewalCadence.js";
 import YAML from "yaml";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { forecastPolicySchema, type AdvisoryRecord, type ForecastPolicy, type ForecastScope } from "./forecastSchema.js";
@@ -97,6 +97,7 @@ export async function initForecastPolicyAsync(workspace: string, options: { only
     return { path: forecastPolicyPath(workspace), sigPath: `${forecastPolicyPath(workspace)}.sig`, policy: forecastPolicySchema.parse(YAML.parse(existing.toString("utf8")) as unknown) };
   }
   const policy = defaultForecastPolicy(), run = captureRun(workspace, () => {}), state = progress();
+  assertForecastPolicyStart(workspace, policy);
   try {
     state.phase = "policy-pair";
     const prepared = await prepareForecastPolicy(workspace, policy, { assertInputsCurrent: run.fixed }, before), saved = prepared.publish();
@@ -165,7 +166,7 @@ export async function schedulerRunNowForAuthority(input: { workspace: string; sc
   const policy = captureVerifiedForecastPolicy(workspace), selected = captureForecastSchedulerState(workspace);
   const run = captureRun(workspace, () => { assertPreparationInputsCurrent?.(); beforePublish(); policy.assertCurrent(); selected.assertCurrent(); });
   const generated = await refreshScopes(workspace, scopes, run);
-  const state = withSchedulerOutcome(selected.state, policy.policy, { status: "OK", reason: "", ts: computeNextRefreshTs(policy.policy, Date.now()) });
+  const state = withSchedulerOutcome(selected.state, policy.policy, { status: "OK", reason: "" });
   try {
     const prepared = await prepareForecastSchedulerState(workspace, state, {
       beforePublish() { beforePublish(); policy.assertCurrent(); run.fixed(); },

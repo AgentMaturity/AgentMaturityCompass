@@ -1,9 +1,7 @@
 /**
- * The A4 readiness evaluator (P1-57; design §7). Pure: it reads rows and a live-facts object and never a clock, file or
- * the environment, so the GET view, the decide transaction and the complete transaction compute the same answer from the
- * same rows (C-26). A source the caller could not read arrives as null and becomes NOT_EVALUATED / source_unavailable,
- * never "all clear". The one claim envelope comes only from the resolved refs' envelopes and the decisions' own
- * (always self_reported) envelopes, folded weakest-first; integrity items carry no claim and sit outside every lane.
+ * Pure A4 readiness evaluator (P1-57, design §7). GET, decide and complete use the same rows and live facts (C-26).
+ * Unreadable sources become NOT_EVALUATED or source_unavailable. The weakest resolved evidence or self-reported
+ * decision sets the claim envelope. Integrity items carry no claim and sit outside every lane.
  */
 import type { z } from "zod";
 import { approvalDecisionSchema, approvalRequestSchema, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
@@ -27,8 +25,9 @@ import {
 import { SOD_SENTENCE } from "./a4SoD.js";
 import { ASSEMBLE_REVIEW, REDO_PROPOSAL, STEP_NEXT } from "./a4StepLabels.js";
 import { addApprovers } from "./a4Words.js";
+import { localDeciders, projectDeciders, reviewerAvailability, roleRefusals } from "./a4Reviewers.js";
 
-export { A4_BOUND_ITEMS };
+export { A4_BOUND_ITEMS, reviewerAvailability, roleRefusals };
 /** P2-22's blocker vocabulary plus the A4-only kinds; P2-22's blocker inbox imports it from here (design §7 rule 3). */
 export type BlockerKind = (typeof A4_BLOCKER_KINDS)[number];
 export type A4ReadinessItem = z.infer<typeof a4ReadinessItemSchema>;
@@ -97,6 +96,8 @@ export interface A4LiveFacts {
   readonly activeLocal: string[] | null;
   /** The ACTIVE local users holding the workspace role OWNER, by user id (implicit project owners); null when unreadable, absent when not read. */
   readonly localOwners?: readonly string[] | null;
+  /** From the same verified read as activeLocal. Never returned as part of the readiness response. */
+  readonly localRoles?: ReadonlyMap<string, readonly UserRole[]> | null;
   readonly hostPrincipals: number | null;
   readonly hostedRouter: boolean;
   readonly hostMode: boolean;
@@ -133,6 +134,8 @@ export interface A4LiveFacts {
   readonly sessionStore?: "sqlite" | "jsonl" | "postgres";
   /** Adapt only: P2-26's regime retention floor for logs (`floor: null` when no regime sets one); null when the plan cannot be read. */
   readonly retentionFloor?: { readonly floor: { readonly days: number; readonly regimeIds: readonly string[] } | null } | null;
+  readonly safetyTest?: import("../approvals/approvalAssurance.js").SafetyTest | null;
+  readonly deploymentAssuranceIssue?: "ASSURANCE_POLICY_UNAVAILABLE" | "ASSURANCE_EVIDENCE_UNAVAILABLE" | "ASSURANCE_THRESHOLD_FAILED";
   /** Activate only: who signs A4_PACKAGE (null: the trust config does not verify); absent when not read. */
   readonly packageSigningRoute?: "vault" | "notary" | null;
   /** Activate only: each release's transparency entry in the log now (release id → entry hash, null for none); null when the log does not read. */
@@ -381,16 +384,7 @@ export function proposeNextAction(state: A4ReadinessState, stage: A4Stage, label
   const at = A4_STEPS.indexOf(state.project.step), explained = A4_STEPS.indexOf("explained");
   return at === explained ? { label } : at > explained ? { label: REDO_PROPOSAL } : null;
 }
-/**
- * A-4/A-5: who may decide a gate as roleRefusals and assertMember admit them, by key: approver or owner members (any workspace
- * role: generous) and the ACTIVE local workspace OWNERs (implicit owners). Null when unread, or with a host session live (a hosted
- * call has one): host roles are unread. ponytail: an OWNER of the host who is not signed in is not seen; read host memberships then.
- */
-export function localDeciders(state: A4ReadinessState, live: A4LiveFacts): Set<string> | null {
-  if (live.localOwners == null || live.hostPrincipals !== 0) return null;
-  return new Set([...state.members.filter((member) => member.roles.includes("approver") || member.roles.includes("owner")).map((member) => member.principalKey),
-    ...live.localOwners.map((userId) => `LOCAL_USER:${userId}`)]);
-}
+
 /**
  * Whether the one ACTIVE local user self-approves (design §5.3; a stage gate's exclusions then do not bar them), regulated status
  * aside: a regulated project (an unstated risk tier too) has SOD_VIOLATION, and adding a user before the tier is stated ends self-approval.
@@ -473,7 +467,7 @@ function governanceItems(state: A4ReadinessState, query: A4ReadinessQuery, gates
     nextAction: { label: `Required on this gate: ${pending.map((entry) => entry.label).join("; ")}` } }) : item("gate.required_reviews", "READY"));
   const stale = open.some((gate) => gate.counted.length < state.decisions.filter((decision) => decision.gate_id === gate.row.gate_id).length);
   items.push(stale ? item("approvals.fresh", "WAITING", { kind: "evidence_stale", reasonCodes: ["GATE_STALE"], mandatory: false }) : item("approvals.fresh", "READY", { mandatory: false }));
-  items.push(sodItem(state, open, regulated, deciders, solo));
+  items.push(sodItem(state, open, regulated, live, solo));
   if (query.stage === "activate") items.push(lineageItem(state, query, regulated));
   return items;
 }
@@ -545,24 +539,28 @@ function effectsItem(state: A4ReadinessState, lost: readonly string[]): A4Readin
 
 /**
  * The gate-derived SoD view: a regulated gate that the member set cannot satisfy waits with SOD_VIOLATION (design §5.3). A-5:
- * elsewhere a PENDING gate its deciders (localDeciders less its requester, authors and builders; one self-approving user counts
- * once) cannot bring to quorum waits with QUORUM_UNREACHABLE, a warning progress never refuses on (allowedFor).
+ * A PENDING gate too few eligible people can approve or whose required role has no voter warns with QUORUM_UNREACHABLE.
+ * This guidance never changes the decision rules or invalidates an existing approval (allowedFor).
  */
-function sodItem(state: A4ReadinessState, open: readonly A4GateStatus[], regulated: boolean, deciders: ReadonlySet<string> | null, solo: boolean): A4ReadinessItem {
+function sodItem(state: A4ReadinessState, open: readonly A4GateStatus[], regulated: boolean, live: A4LiveFacts, solo: boolean): A4ReadinessItem {
   const selfApproved = open.some((gate) => gate.counted.some((decision) => decision.self_approved === 1));
   for (const gate of open) {
     const excluded = new Set<string>(parseJson(gate.row.excluded_keys_json) as string[] ?? []);
-    const eligible = state.members.filter((member) => (member.roles.includes("approver") || member.roles.includes("owner")) && !excluded.has(member.principalKey));
-    if (regulated && new Set(eligible.map((member) => member.principalKey)).size < gate.required) {
-      return item("sod", "WAITING", { kind: "sod_violation", reasonCodes: ["SOD_VIOLATION"],
-        nextAction: { label: "Add a second member (`amc user add` or a host membership), then re-request the gate", command: "amc user add" } });
-    }
-    const reachable = deciders === null ? null : solo ? deciders.size : [...deciders].filter((key) => !excluded.has(key)).length;
-    if (!regulated && gate.status === "PENDING" && reachable !== null && reachable < gate.required) {
-      return item("sod", "WAITING", { kind: "sod_violation", reasonCodes: [QUORUM_UNREACHABLE, `ELIGIBLE:${reachable}`, `REQUIRED:${gate.required}`],
-        nextAction: addApprovers(state.project.project_id, `This gate can reach ${reachable} of the ${gate.required} approvals it needs: add approvers as project `
-          + "members (a new user first needs `amc user add`); adding one supersedes the gate, so request it again") });
-    }
+    const shortOfMembers = regulated && [...projectDeciders(state)].filter((key) => !excluded.has(key)).length < gate.required;
+    if (!shortOfMembers && gate.status !== "PENDING") continue;
+    const { eligible, missingRoleVotes } = reviewerAvailability(state, live, {
+      regulated, excluded: !regulated && solo ? new Set<string>() : excluded,
+      gate, rolesAllowed: gate.request.rolesAllowed, requiredReviews: pendingReviews(state, gate)
+    });
+    // Structural separation of duties still holds. Only display counts when the live evidence supports them.
+    if (!shortOfMembers && (eligible === null || (eligible >= gate.required && !missingRoleVotes.length))) continue;
+    const counts = eligible === null ? [] : [`ELIGIBLE:${eligible}`, `REQUIRED:${gate.required}`];
+    const need = shortOfMembers ? "Add an eligible reviewer to this project, then ask for approval again."
+      : missingRoleVotes.length ? `This gate still needs a vote from ${missingRoleVotes.join(" and ")}.`
+      : `This gate can reach ${eligible} of the ${gate.required} approvals it needs.`;
+    return item("sod", "WAITING", { kind: "sod_violation",
+      reasonCodes: [shortOfMembers ? "SOD_VIOLATION" : QUORUM_UNREACHABLE, ...counts, ...missingRoleVotes.map((role) => `ROLE_MISSING:${role}`)],
+      nextAction: addApprovers(state.project.project_id, `${need} Check access in Users or add an eligible reviewer in Members. Adding someone cancels this request.`) });
   }
   return item("sod", "READY", { kind: selfApproved ? "self_approved" : null,
     reasonCodes: selfApproved ? ["SOD_DEGRADED_SINGLE_USER", "REVIEW_NOT_INDEPENDENT"] : ["REVIEW_NOT_INDEPENDENT"] });
@@ -579,38 +577,6 @@ function lineageItem(state: A4ReadinessState, query: A4ReadinessQuery, regulated
   return regulated && selfApproved
     ? item("lineage.independent_approvals", "WAITING", { kind: "self_approved", reasonCodes: ["SOD_DEGRADED_SINGLE_USER"] })
     : item("lineage.independent_approvals", "READY", { mandatory: regulated });
-}
-
-const ROLE_CLASSES = {
-  owner: [["owner"], ["OWNER"]],
-  builder: [["builder", "owner"], ["OPERATOR", "OWNER"]],
-  approver: [["approver", "owner"], ["APPROVER", "AUDITOR", "OWNER"]],
-  reviewer: [["reviewer", "approver", "owner"], ["APPROVER", "AUDITOR", "OWNER"]]
-} as const satisfies Record<string, readonly [readonly string[], readonly UserRole[]]>;
-const ACTION_CLASS: Record<A4Action, keyof typeof ROLE_CLASSES> = {
-  ask: "builder", understand: "builder", explain: "builder", propose: "builder", requestGate: "builder", decide: "approver",
-  requestChanges: "reviewer", build: "builder", review: "builder", progress: "builder", hold: "owner", resume: "owner", reopen: "owner",
-  tune: "owner", retire: "owner", addMember: "owner", changeGatePolicy: "owner", acknowledge: "owner", openEffect: "owner", retryEffect: "owner",
-  release: "owner", recordDeployment: "owner", verifyDeployment: "owner", rollback: "owner", observeHypothesis: "builder"
-};
-
-/**
- * The who-may-act refusals of `action` at `stage` for a principal on its live roles: the workspace role class, then the
- * project role (workspace OWNERs are implicit project owners and AUDITORs implicit reviewers). Progress at Adapt and
- * Activate takes an owner, and so does Build at Aspire, which signs the agent's config and target profile, at
- * Assemble, which signs the workspace presets file and starts native build sessions, and at Adapt, which signs the
- * compiled plan (CONTROL_PLAN) and re-signs the agent's Enforce manifest; so does Review at Adapt, which signs the
- * control results with the workspace auditor key (CONTROL_RESULT).
- */
-export function roleRefusals(state: A4ReadinessState, stage: A4Stage, action: A4Action, principal: Pick<A4Principal, "key" | "roles">): string[] {
-  const held = new Set<string>(state.members.find((member) => member.principalKey === principal.key)?.roles ?? []);
-  if (principal.roles.includes("OWNER")) held.add("owner");
-  if (principal.roles.includes("AUDITOR")) held.add("reviewer");
-  const owner = (action === "progress" && (stage === "adapt" || stage === "activate")) || (action === "build" && (stage === "aspire" || stage === "assemble" || stage === "adapt"))
-    || (action === "review" && stage === "adapt");
-  const [projectRoles, workspaceRoles] = owner ? ROLE_CLASSES.owner : ROLE_CLASSES[ACTION_CLASS[action]];
-  return [...(principal.roles.some((role) => (workspaceRoles as readonly string[]).includes(role)) ? [] : ["PRINCIPAL_ROLE_INSUFFICIENT"]),
-    ...(projectRoles.some((role) => held.has(role)) ? [] : ["PRINCIPAL_NOT_MEMBER"])];
 }
 
 /**
@@ -637,14 +603,16 @@ function allowedFor(state: A4ReadinessState, query: A4ReadinessQuery, items: rea
   const gateList = [gates.direction, gates.completion];
   const pending = gateList.filter((gate): gate is A4GateStatus => gate?.status === "PENDING");
   const everyPending = (refuses: (gate: A4GateStatus) => boolean): boolean => pending.length > 0 && pending.every(refuses);
-  // P1-78: Activate's progress and retries run the release or the production-lease effect, whose lease must name an active
-  // users.yaml user under a plan that requires a principal; any other caller is refused before the gate or grant is consumed.
+  // P1-78. Activate checks the local principal and current evidence before the gate or grant is consumed.
   const principalUnresolved = query.stage === "activate" && live.leasePrincipalRequired === true
     && (principal?.authSource !== "LOCAL_USER" || !(live.activeLocal ?? []).includes(principal.userId)) ? ["PRINCIPAL_UNRESOLVED"] : [];
+  const deployChecks = query.stage === "activate" && live.deploymentAssuranceIssue ? ["ASSURANCE_REQUIRED", live.deploymentAssuranceIssue] : [];
   const specific: Partial<Record<A4Action, string[]>> = {
+    release: deployChecks, rollback: deployChecks,
     // Acknowledge first: an acknowledgement recorded after the request supersedes the gate, so approvals would be asked for again.
     requestGate: [...blocked, ...transient, ...ids((candidate) => candidate.mandatory && candidate.acknowledged === null
-      && acknowledgeable(candidate, regulated, query.stage))],
+      && (acknowledgeable(candidate, regulated, query.stage) || (candidate.status !== "READY" &&
+        ["deployment.receipt", "monitoring.source", "context_reaches_runtime_frame", "plan_unresolved", "toolset_ready"].includes(candidate.id))))],
     decide: [
       ...(gateList.some((gate) => gate?.status === "PENDING") ? [] : ["GATE_NOT_OPEN"]),
       ...ids((candidate) => candidate.mandatory && candidate.bound && candidate.status === "NOT_EVALUATED"), ...blocked,
@@ -661,9 +629,8 @@ function allowedFor(state: A4ReadinessState, query: A4ReadinessQuery, items: rea
     acknowledge: state.project.stage !== "retired" && query.stage !== state.project.stage ? ["A4_STEP_ORDER"] : [],
     // A retry that cannot sign fails at once and spends the attempt the stage has left before a new revision.
     retryEffect: [...ids((candidate) => (candidate.id === "signing.available" || candidate.id === "signing.notary_reachable") && candidate.status !== "READY"),
-      ...principalUnresolved],
-    progress: [
-      ...principalUnresolved,
+      ...principalUnresolved, ...deployChecks],
+    progress: [...principalUnresolved, ...deployChecks,
       ...(gateList.some((gate) => gate?.status === "QUORUM_MET") ? [] : ["GATE_PENDING"]),
       // sod's A-5 quorum warning is advice: it never refuses (SOD_VIOLATION, the regulated view, does).
       ...ids((candidate) => (nonGate(candidate) || (candidate.id === "sod" && !candidate.reasonCodes.includes(QUORUM_UNREACHABLE))

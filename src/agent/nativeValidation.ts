@@ -1,4 +1,5 @@
 import { randomUUID, createHash } from "node:crypto";
+import { beginFileCheck, fileCheckArguments, fileExpectation } from "../tools/builtin/fileAcceptance.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { AgentToolSeam, ToolCallOutcome } from "./toolSeam.js";
 
@@ -77,6 +78,7 @@ export function freezeNativeValidationPlan(plan: NativeValidationPlan): NativeVa
       || (layer !== undefined && !CHECK_LAYERS.includes(layer)) || (index > 0 && layerRank(check) < layerRank(checks[index - 1]!))
       || (fix !== undefined && !validCheckFix(fix))) throw new Error("Invalid native validation check.");
     ids.add(id);
+    fileExpectation(command);
     checks.push(Object.freeze({ id, title, command, timeoutMs, ...(layer === undefined ? {} : { layer }), ...(fix === undefined ? {} : { fix }) }));
   }
   const repair = requestedRepair === undefined ? undefined : freezeNativeValidationRepairPolicy(requestedRepair);
@@ -160,22 +162,36 @@ export class NativeValidationTurn {
       if (layerRank(check) > failedLayer) { this.finish(EARLIER_LAYER_FAILED); return; }
       const callId = `validation-${randomUUID()}`;
       this.checks[index] = { ...this.checks[index]!, callId };
-      const rawArguments = JSON.stringify({ command: check.command, timeoutMs: check.timeoutMs });
-      this.record("check-start", { checkId: check.id, callId, toolName: "bash", argumentsSha256: createHash("sha256").update(rawArguments).digest("hex") });
+      const file = fileExpectation(check.command);
+      const toolName = file ? "fs.read" : "bash";
+      const rawArguments = JSON.stringify(file ? fileCheckArguments(file.path) : { command: check.command, timeoutMs: check.timeoutMs });
+      this.record("check-start", { checkId: check.id, callId, toolName, argumentsSha256: createHash("sha256").update(rawArguments).digest("hex"),
+        ...(file ? { expectedSha256: file.expected } : {}) });
+      const finishRead = file ? beginFileCheck({ workspace: this.input.session.workspace, sessionId: this.input.session.sessionId,
+        turn: this.input.turn, step, callId, path: file.path }) : undefined;
       runningChecks.set(callId, check.title);
       let outcome: ToolCallOutcome;
-      try { outcome = await boundedCheck(this.input, callId, rawArguments, step, check.timeoutMs); }
-      finally { runningChecks.delete(callId); }
+      let observed: string | undefined;
+      try { outcome = await boundedCheck(this.input, callId, toolName, rawArguments, step, check.timeoutMs); }
+      finally { observed = finishRead?.(); runningChecks.delete(callId); }
+      if (file) {
+        const matched = observed === file.expected;
+        const valid = observed !== undefined && outcome.outcome === "OK" && !outcome.denied && !outcome.timedOut;
+        outcome = { ...outcome, exitCode: valid ? (matched ? 0 : 1) : null, content: !valid ? "File comparison unavailable."
+          : matched ? "The file matches the expected SHA-256 digest." : "The file differs from the expected SHA-256 digest." };
+      }
       const cancelled = this.input.signal.aborted || outcome.outcome === "CANCELLED";
       const knownExit = typeof outcome.exitCode === "number" && Number.isInteger(outcome.exitCode);
       const status = cancelled || outcome.denied || outcome.timedOut || !knownExit || outcome.outcome === "TOOL_OUTCOME_UNKNOWN"
         ? "unavailable" : outcome.exitCode !== 0 ? "failed" : outcome.outcome === "OK" ? "passed" : "unavailable";
-      const reason = cancelled ? "cancelled" : outcome.denied ? "execution-denied" : outcome.timedOut ? "deadline-exceeded"
+      const dayLimit = outcome.denied && String(outcome.content).includes("daily tool budget exhausted"); // dailyToolBudgetRefusal
+      const reason = cancelled ? "cancelled" : dayLimit ? "day-limit" : outcome.denied ? "execution-denied" : outcome.timedOut ? "deadline-exceeded"
         : !knownExit || outcome.outcome === "TOOL_OUTCOME_UNKNOWN" ? "execution-unavailable" : status === "failed" ? "nonzero-exit" : status === "passed" ? null : "execution-unavailable";
       const result: NativeValidationCheckResult = { id: check.id, title: check.title, status, callId,
         exitCode: knownExit ? outcome.exitCode : null, timedOut: outcome.timedOut, reason, outputEventId: null };
       const outputEventId = this.record("check-result", { checkId: check.id, callId, status, exitCode: result.exitCode,
-        timedOut: result.timedOut, reason, toolOutcome: outcome.outcome }, typeof outcome.content === "string" ? outcome.content : outcome.content.toString("utf8"));
+        timedOut: result.timedOut, reason, toolOutcome: outcome.outcome, ...(observed ? { observedSha256: observed } : {}) },
+        typeof outcome.content === "string" ? outcome.content : outcome.content.toString("utf8"));
       this.checks[index] = { ...result, outputEventId };
       if (status === "failed") failedLayer = Math.min(failedLayer, layerRank(check));
       this.input.signal.throwIfAborted();
@@ -198,7 +214,8 @@ export class NativeValidationTurn {
 }
 
 /** Bound approval+execution and cancellation waiting without claiming an unobserved outcome. */
-async function boundedCheck(input: ValidationTurnInput, callId: string, rawArguments: string, step: number, timeoutMs: number): Promise<ToolCallOutcome> {
+async function boundedCheck(input: ValidationTurnInput, callId: string, toolName: string, rawArguments: string, step: number, timeoutMs: number): Promise<ToolCallOutcome> {
+  const expires = performance.now() + timeoutMs;
   const abort = new AbortController();
   let timeout = false;
   let grace: ReturnType<typeof setTimeout> | undefined;
@@ -215,12 +232,14 @@ async function boundedCheck(input: ValidationTurnInput, callId: string, rawArgum
   else deadline = setTimeout(() => { timeout = true; stop(); }, timeoutMs);
   try {
     const execution = Promise.resolve().then(() => {
+      if (performance.now() >= expires) { timeout = true; stop(); }
       if (abort.signal.aborted) return { outcome: "CANCELLED", content: "Validation was cancelled before dispatch.", exitCode: null, timedOut: timeout, denied: false } as const;
-      return input.tools.execute({ callId, toolName: "bash", rawArguments, sessionId: input.session.sessionId,
+      return input.tools.execute({ callId, toolName, rawArguments, sessionId: input.session.sessionId,
         turn: input.turn, step, parentToken: null, dispatch: "native", signal: abort.signal });
     }).catch((): ToolCallOutcome => ({ outcome: "TOOL_OUTCOME_UNKNOWN", content: "The validation execution seam failed; no outcome can be established.", exitCode: null, timedOut: timeout, denied: false }));
     const result = await Promise.race([execution, abandoned]);
-    return timeout ? { ...result, timedOut: true } : result;
+    // Synchronous file work can finish its promise before the timer has a chance to run.
+    return timeout || performance.now() >= expires ? { ...result, timedOut: true } : result;
   } finally {
     input.signal.removeEventListener("abort", stop);
     clearTimeout(deadline); clearTimeout(grace);

@@ -128,3 +128,12 @@ export async function closeStartedThenThrow(started: ReadonlyArray<() => Promise
   }
   throw error;
 }
+
+/** AMC's default gateway and proxy ports (src/config/envSchema.ts, src/gateway/config.ts): one set per machine. */
+const DEFAULT_GATEWAY_PORT = 3210;
+const DEFAULT_PROXY_PORT = 3211;
+/** Ports of its own for the AMC of one more folder, or null while the usual gateway port is free. */
+export async function portsIfDefaultBusy(): Promise<{ readonly AMC_GATEWAY_PORT: string; readonly AMC_PROXY_PORT: string } | null> {
+  const gateway = await defaultPortOrFree("127.0.0.1", DEFAULT_GATEWAY_PORT);
+  return gateway === DEFAULT_GATEWAY_PORT ? null : { AMC_GATEWAY_PORT: String(gateway), AMC_PROXY_PORT: String(await defaultPortOrFree("127.0.0.1", DEFAULT_PROXY_PORT)) };
+}

@@ -1,3 +1,6 @@
+import { joinPath, routePath } from "./upstreamPath.js";
+import { openedMetadataJson } from "../ledger/encryption/ledgerCipher.js";
+import { isBridgeReceipt, measuredUsage } from "../budgets/measuredUsage.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -9,7 +12,7 @@ import {
   type ServerResponse
 } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { connect as netConnect, isIP, type LookupFunction } from "node:net";
+import { connect as netConnect, isIP } from "node:net";
 import { resolve } from "node:path";
 import type { Duplex } from "node:stream";
 import { URL } from "node:url";
@@ -17,22 +20,28 @@ import { openLedger } from "../ledger/ledger.js";
 import { openGatewaySession } from "./gatewaySession.js";
 import { createCloseFence, type CloseFence } from "./gatewayClose.js";
 import { getPublicKeyPem } from "../crypto/keys.js";
-import { canonicalHost, isNonPublicAddress, resolveAndCheck, type EgressCheck } from "../enforce/egressAllowlist.js";
+import { canonicalHost, isNonPublicAddress, type EgressCheck } from "../enforce/egressAllowlist.js";
+import { checkWayOut, lookedUp, wayOut } from "../net/outgoing.js";
+import { openTunnel } from "../net/upstreamTunnel.js";
 import {
-  loadGatewayConfig,
+  gatewayConfigSnapshot,
   resolveGatewayConfigEnv,
   routeBaseUrls,
-  verifyGatewayConfigSignature,
   type GatewayConfig
 } from "./config.js";
+import { holdUpstreams, trustForUpstreams } from "./folderUpstreams.js";
 import { applyUpstreamAuth, missingUpstreamAuthRefs, upstreamCredentials } from "./upstreamAuth.js";
 import type { CredentialsService } from "../credentials/credentialsService.js";
 import { AGENT_AUTH_HEADER_KEYS, AGENT_AUTH_QUERY_KEYS, redactBody, redactHeaders, redactRequestTarget } from "./redaction.js";
 import { protectedDataOptedIn } from "../dataflow/processorRegistry.js";
 import { admitProviderHttpRequest, dataFlowRefusalBody } from "../dataflow/providerAdmission.js";
+import { practiceHeader, practicePermits, practiceProbe, receiptClassification } from "./practiceRoute.js";
 import { relayGatewayResponse } from "./streamPassthrough.js";
 import { monitorPublicKeyFingerprint } from "../receipts/receipt.js";
+import { requestUrl } from "../utils/controlHttpResponses.js";
 import { sha256Hex } from "../utils/hash.js";
+import { leaseRunIdentity } from "../leases/leaseRunIdentity.js";
+import type { LeasePayload } from "../leases/leaseSchema.js";
 import { verifyLeaseToken } from "../leases/leaseVerifier.js";
 import { readRevokedLeaseIds } from "../leases/leaseStore.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
@@ -50,6 +59,11 @@ import { droppedKeyNote, leaseHint, upstreamFailure } from "./gatewayHints.js";
 import { createPreAuthAuditLimiter, type PreAuthAuditLimiter } from "./preAuthAudit.js";
 import { killSwitchDenial, killSwitchEgressDenial } from "../runtime/killSwitch.js";
 import { replyStopInfo } from "./replyStop.js";
+import { selectRoute, textDestination } from "./textDestination.js";
+import { requestModel } from "./inferenceEndpoint.js";
+import { consumeOperationDispatch, DISPATCH_HEADER, gatewayListenerUrl, registerOperationGateway } from "./bridgeOperationDispatch.js";
+import { textRequestHeaders, type TextRequest } from "./textRequest.js";
+import { proxyRefused, questionRefused } from "./gatewayAgentRules.js";
 import { dropHopByHopUnderFloor, forwardFloorRefused, proxyFloorRefused, recordGatewayRefusal } from "./gatewayManagedFloor.js";
 export interface StartGatewayOptions {
   workspace: string;
@@ -71,6 +85,8 @@ export interface StartGatewayOptions {
   credentials?: CredentialsService;
 }
 export interface GatewayHandle {
+  /** The actual HTTP listener, with wildcard addresses mapped to loopback. */
+  listenerUrl: string;
   gatewaySessionId: string;
   host: string;
   port: number;
@@ -97,32 +113,8 @@ function toHeaderObject(headers: IncomingHttpHeaders): Record<string, string | s
   }
   return out;
 }
-function selectRoute(pathname: string, config: GatewayConfig): GatewayConfig["routes"][number] | null {
-  const sorted = [...config.routes].sort((a, b) => b.prefix.length - a.prefix.length);
-  // Match on a path-segment boundary: "/dsh" serves "/dsh" and "/dsh/...", never "/dsh2".
-  return sorted.find((route) => pathname === route.prefix || pathname.startsWith(route.prefix.endsWith("/") ? route.prefix : `${route.prefix}/`)) ?? null;
-}
-function joinPath(basePathname: string, forwardedPathname: string): string {
-  const left = basePathname.endsWith("/") ? basePathname.slice(0, -1) : basePathname;
-  const right = forwardedPathname.startsWith("/") ? forwardedPathname : `/${forwardedPathname}`;
-  if (!left) {
-    return right;
-  }
-  if (right === "/") {
-    return left || "/";
-  }
-  return `${left}${right}`;
-}
-function routePath(pathname: string, route: GatewayConfig["routes"][number]): string {
-  if (!route.stripPrefix) {
-    return pathname;
-  }
-  const stripped = pathname.slice(route.prefix.length);
-  if (!stripped) {
-    return "/";
-  }
-  return stripped.startsWith("/") ? stripped : `/${stripped}`;
-}
+
+
 function normalizeResponseHeaders(headers: IncomingHttpHeaders): Record<string, string> {
   const out = Object.create(null) as Record<string, string>;
   for (const [key, value] of Object.entries(headers)) {
@@ -252,7 +244,7 @@ async function requestUpstreamWithResilience(params: {
   maxRetries: number;
   retryBaseDelayMs: number;
   retryNonIdempotent: boolean;
-  lookup?: LookupFunction;
+  egress: EgressCheck;
   signal?: AbortSignal; // the close fence's: aborting destroys the pending upstream request
   failures?: unknown[]; // every attempt's error, so the caller can tell whether any byte reached the upstream
 }): Promise<IncomingMessage> {
@@ -265,16 +257,17 @@ async function requestUpstreamWithResilience(params: {
     params.signal?.throwIfAborted();
     checkEgress({ workspace: params.workspace, channel: params.channel, url: params.targetUrl.href,
       agentId: params.agentId });
+    const cancellation = new AbortController();
     try {
       const response = await withCircuitBreaker(
         params.circuitName,
         () =>
           new Promise<IncomingMessage>((resolvePromise, rejectPromise) => {
             const impl = params.targetUrl.protocol === "https:" ? httpsRequest : httpRequest;
-            // A pinned lookup needs a new socket: the keep-alive pool is keyed by name and would reuse a socket to another address.
+            // The way out is always a new socket: the keep-alive pool is keyed by name and would reuse a socket to another address.
             const outgoing = impl(
               params.targetUrl,
-              { method: params.method, headers: params.headers, signal: params.signal, ...(params.lookup ? { lookup: params.lookup, agent: false } : {}) },
+              { method: params.method, headers: params.headers, signal: params.signal ? AbortSignal.any([params.signal, cancellation.signal]) : cancellation.signal, ...wayOut(params.targetUrl.protocol, params.egress) },
               (res) => resolvePromise(res)
             );
             outgoing.setTimeout(params.timeoutMs, () => {
@@ -288,6 +281,7 @@ async function requestUpstreamWithResilience(params: {
       );
       return response;
     } catch (error) {
+      cancellation.abort(); // The circuit deadline can precede the socket timeout. Cancel this attempt before any retry.
       lastError = error;
       params.failures?.push(error);
       if (attempt < totalAttempts && canRetry && isRetryableTransportError(error)) {
@@ -383,19 +377,14 @@ function verifyLeaseAndMapError(input: {
   expectedWorkspaceId?: string;
   leaseToken: string | undefined;
   expectedAgentId: string;
-  requiredScope: "gateway:llm" | "proxy:connect";
+  requiredScope: "gateway:llm" | "proxy:connect"; requestMethod?: string;
+  textRequest?: TextRequest;
   routePath?: string;
   model?: string | null;
   upstreamId?: string; egress?: { host: string; config: GatewayConfig };
 }): {
   ok: boolean;
-  payload?: {
-    maxRequestsPerMinute: number;
-    maxTokensPerMinute: number;
-    leaseId: string;
-    agentId: string;
-    claimKind?: "synthetic_example";
-  };
+  payload?: LeasePayload;
   statusCode: number;
   auditType: "LEASE_INVALID_OR_MISSING" | "LEASE_WORKSPACE_MISMATCH_ATTEMPT" | "LEASE_AGENT_MISMATCH" | "LEASE_SCOPE_DENIED" | "LEASE_ROUTE_DENIED" | "LEASE_MODEL_DENIED" | "KILL_SWITCH_DENIED";
   message: string;
@@ -426,8 +415,8 @@ function verifyLeaseAndMapError(input: {
     expectedWorkspaceId: input.expectedWorkspaceId,
     expectedAgentId: input.expectedAgentId,
     requiredScope: input.requiredScope,
-    routePath: input.routePath,
-    model: input.model,
+    routePath: input.routePath, requestMethod: input.requestMethod,
+    model: input.model, textRequest: input.textRequest,
     revokedLeaseIds: revoked
   });
   if (verification.ok) {
@@ -437,15 +426,7 @@ function verifyLeaseAndMapError(input: {
     if (killed !== null) return { ok: false, statusCode: 403, auditType: "KILL_SWITCH_DENIED", message: killed };
     return {
       ok: true,
-      payload: verification.payload
-        ? {
-            maxRequestsPerMinute: verification.payload.maxRequestsPerMinute,
-            maxTokensPerMinute: verification.payload.maxTokensPerMinute,
-            leaseId: verification.payload.leaseId,
-            agentId: verification.payload.agentId,
-            ...(verification.payload.claimKind === undefined ? {} : { claimKind: verification.payload.claimKind })
-          }
-        : undefined,
+      payload: verification.payload ?? undefined,
       statusCode: 200,
       auditType: "LEASE_INVALID_OR_MISSING",
       message: "ok"
@@ -484,36 +465,19 @@ function usageCountersLastMinute(ledger: ReturnType<typeof openLedger>, agentId:
   let tokens = 0;
 
   for (const event of events) {
-    let meta: Record<string, unknown> = {};
-    try {
-      meta = JSON.parse(event.meta_json) as Record<string, unknown>;
-    } catch {
-      meta = {};
-    }
-    if ((meta.agentId ?? "default") !== agentId) {
+    if (event.event_type !== "llm_request" && event.event_type !== "llm_response") continue;
+    // Keep the stored row intact. An unavailable key cannot turn billed tokens into zero.
+    const meta = JSON.parse(openedMetadataJson(ledger.workspace, event)) as Record<string, unknown>;
+    if ((meta.agentId ?? "default") !== agentId || isBridgeReceipt(event, meta)) {
       continue;
     }
     if (event.event_type === "llm_request") {
       requests += 1;
     }
-    if (event.event_type === "llm_response" && meta.usage && typeof meta.usage === "object") {
-      const usage = meta.usage as Record<string, unknown>;
-      const values = [
-        usage.total_tokens,
-        usage.totalTokens,
-        usage.input_tokens,
-        usage.inputTokens,
-        usage.output_tokens,
-        usage.outputTokens
-      ].filter((value) => typeof value === "number") as number[];
-      tokens += values.reduce((sum, value) => sum + value, 0);
-    }
+    if (event.event_type === "llm_response") tokens += measuredUsage(meta.usage, false).tokens;
   }
 
-  return {
-    llmRequests: requests,
-    llmTokens: tokens
-  };
+  return { llmRequests: requests, llmTokens: tokens };
 }
 
 function bestEffortJsonInfo(bytes: Buffer, pathname?: string, openaiCompatible = false): ParsedJsonInfo {
@@ -569,13 +533,13 @@ function bestEffortJsonInfo(bytes: Buffer, pathname?: string, openaiCompatible =
 }
 
 /** One proxied connection's egress check, made as it opens (P1-66); the caller connects only to the returned addresses. */
-async function hostAllowed(params: { config: GatewayConfig; fieldGuard: FieldGuard }, host: string): Promise<EgressCheck> {
+async function hostAllowed(params: { config: GatewayConfig; fieldGuard: FieldGuard }, host: string, port: number): Promise<EgressCheck> {
   // Without deny-by-default any name or public IP literal passes by name; every address still meets the non-public rule.
   const name = canonicalHost(host);
   const anyHost = !params.config.proxy.denyByDefault && (isIP(name) === 0 || !isNonPublicAddress(name));
   // A gateway entry covers the host and its subdomains. A leading-dot entry matched nothing here before and still does.
   const allowHosts = [...params.config.proxy.allowlistHosts.flatMap((entry) => entry.startsWith(".") ? [] : [entry, `.${entry}`]), ...(anyHost ? [name] : [])];
-  const egress = await resolveAndCheck(host, { allowHosts });
+  const egress = await checkWayOut(host, port, { allowHosts });
   const guarded = egress.decision.allowed ? await params.fieldGuard.targetRefused(host, egress.addresses) : null;
   return guarded === null ? egress : { addresses: egress.addresses, unresolved: guarded.unresolved, decision: { allowed: false, reason: guarded.reason } };
 }
@@ -736,8 +700,10 @@ function createProxyServer(params: {
     const host = targetUrl.hostname;
     const port = Number(targetUrl.port || (targetUrl.protocol === "https:" ? 443 : 80));
     if (proxyFloorRefused(params.appendEvidence, params.logger, requestId, proxyAgentId, host)) { res.writeHead(403, { "content-type": "text/plain" }).end("blocked by the organisation floor (models.allow)"); return; }
+    const ownRules = proxyRefused({ workspace: params.workspace, agentId: proxyAgentId, requestId, logger: params.logger, append: params.appendEvidence });
+    if (ownRules !== null) { res.writeHead(403, { "content-type": "text/plain" }).end(ownRules); return; }
     // A host outside the allowlist is refused before any DNS query; a listed one is resolved now and checked by address.
-    const egress = await hostAllowed(params, host);
+    const egress = await hostAllowed(params, host, port);
     if (!egress.decision.allowed) {
       recordRefusal(requestId, proxyAgentId, host, port, egress, { sessionType: "proxy", sessionId: params.gatewaySessionId() });
       res.statusCode = egress.unresolved === true ? 502 : 403;
@@ -778,7 +744,7 @@ function createProxyServer(params: {
         maxRetries: resilience.upstreamMaxRetries,
         retryBaseDelayMs: resilience.upstreamRetryBaseDelayMs,
         retryNonIdempotent: resilience.retryNonIdempotent,
-        lookup: pinnedLookup(egress.addresses), signal: params.fence.signal
+        egress, signal: params.fence.signal
       });
     } catch (error) {
       const status = gatewayErrorStatusCode(error);
@@ -786,7 +752,7 @@ function createProxyServer(params: {
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify(gatewayErrorBody(error)));
       // resolvedAddresses: the checked addresses the failed connection was pinned to.
-      const row = { request_id: requestId, destinationHost: host, destinationPort: port, resolvedAddresses: egress.addresses, method, stage: "request_error", status };
+      const row = { request_id: requestId, destinationHost: host, destinationPort: port, resolvedAddresses: egress.addresses, ...lookedUp(egress), method, stage: "request_error", status };
       params.appendEvidence({ eventType: "gateway", payload: JSON.stringify({ ...row, proxyType: "http", error: error instanceof Error ? error.message : String(error) }),
         meta: { ...row, proxyMode: true, trustTier: "OBSERVED" } });
       return;
@@ -800,31 +766,9 @@ function createProxyServer(params: {
     }
     res.end(responseBody);
 
-    params.appendEvidence({
-      eventType: "gateway",
-      payload: JSON.stringify({
-        request_id: requestId,
-        proxyType: "http",
-        destinationHost: host,
-        destinationPort: port,
-        resolvedAddresses: egress.addresses,
-        method,
-        bytesIn: body.length,
-        bytesOut: responseBody.length,
-        durationMs: Date.now() - startedTs
-      }),
-      meta: {
-        request_id: requestId,
-        proxyMode: true,
-        destinationHost: host,
-        destinationPort: port,
-        resolvedAddresses: egress.addresses,
-        method,
-        bytesIn: body.length,
-        bytesOut: responseBody.length,
-        trustTier: "OBSERVED"
-      }
-    });
+    const row = { request_id: requestId, destinationHost: host, destinationPort: port, resolvedAddresses: egress.addresses, ...lookedUp(egress), method, bytesIn: body.length, bytesOut: responseBody.length };
+    params.appendEvidence({ eventType: "gateway", payload: JSON.stringify({ ...row, proxyType: "http", durationMs: Date.now() - startedTs }),
+      meta: { ...row, proxyMode: true, trustTier: "OBSERVED" } });
   };
   // A rejected handler (a client reset during a body read, a ledger write failure) ends its own connection, never the gateway process.
   const contain = (end: () => void) => (error: unknown): void => { params.logger.error(`gateway proxy error: ${withoutUrlQueries(String(error))}`); end(); };
@@ -892,9 +836,15 @@ function createProxyServer(params: {
       clientSocket.destroy();
       return;
     }
-    if (proxyFloorRefused(params.appendEvidence, params.logger, requestId, proxyAgentId, host)) { clientSocket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); clientSocket.destroy(); return; }
-    clientSocket.on("error", () => clientSocket.destroy()); // the client may fail while the target resolves
-    const egress = await hostAllowed(params, host);
+    clientSocket.on("error", () => clientSocket.destroy());
+    const refusal = proxyFloorRefused(params.appendEvidence, params.logger, requestId, proxyAgentId, host)
+      ? "blocked by the organisation floor (models.allow)"
+      : proxyRefused({ workspace: params.workspace, agentId: proxyAgentId, requestId, logger: params.logger, append: params.appendEvidence });
+    if (refusal !== null) {
+      clientSocket.end(`HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\nContent-Length: ${Buffer.byteLength(refusal)}\r\n\r\n${refusal}`, () => clientSocket.destroy());
+      return;
+    }
+    const egress = await hostAllowed(params, host, port);
     if (!egress.decision.allowed) {
       recordRefusal(requestId, proxyAgentId, host, port, egress, { proxyMode: true });
       clientSocket.write(egress.unresolved === true ? "HTTP/1.1 502 Bad Gateway\r\n\r\n" : "HTTP/1.1 403 Forbidden\r\n\r\n");
@@ -908,17 +858,30 @@ function createProxyServer(params: {
       if (!(error instanceof EgressBlocked)) throw error;
       clientSocket.end("HTTP/1.1 403 Forbidden\r\nX-AMC-Error-Code: AMC_RESIDENCY_EGRESS_BLOCKED\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", () => clientSocket.destroy()); return;
     }
+    const facts = { request_id: requestId, destinationHost: host, destinationPort: port, resolvedAddresses: egress.addresses, ...lookedUp(egress) };
+    const tunnelRow = (row: Record<string, unknown>, more: Record<string, unknown> = {}): void => params.appendEvidence({ eventType: "gateway",
+      payload: JSON.stringify({ ...row, proxyType: "connect", ...more }), meta: { ...row, proxyMode: true, trustTier: "OBSERVED" } });
+    // Behind the proxy of the company the line is open before the client hears of it.
+    const line = egress.throughProxy === true ? await openTunnel(host, port, AbortSignal.any([params.fence.signal, AbortSignal.timeout(resilience.proxyConnectTimeoutMs)])).catch(() => null) : undefined;
+    if (line === null) {
+      tunnelRow({ ...facts, connectedAddress: null, bytesIn: 0, bytesOut: 0, reason: "company_proxy_refused" });
+      clientSocket.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", () => clientSocket.destroy());
+      return;
+    }
+    if (clientSocket.destroyed) { line?.destroy(); return; } // the client left while the line opened
     // Only the checked addresses (a pinned lookup keeps every one as a fallback), never a fresh resolution.
     let connectedAddress: string | null = null;
-    const upstreamSocket = netConnect({ port, host, lookup: pinnedLookup(egress.addresses) }, () => {
-      connectedAddress = upstreamSocket.remoteAddress ?? null; // which checked address the tunnel reached
+    const opened = (): void => {
+      connectedAddress = line === undefined ? upstreamSocket.remoteAddress ?? null : null; // which checked address the tunnel reached
       clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (head.length > 0) {
         upstreamSocket.write(head);
       }
       clientSocket.pipe(upstreamSocket);
       upstreamSocket.pipe(clientSocket);
-    });
+    };
+    const upstreamSocket = line ?? netConnect({ port, host, lookup: pinnedLookup(egress.addresses) }, opened);
+    if (line !== undefined) opened();
 
     let bytesIn = head.length;
     let bytesOut = 0;
@@ -935,9 +898,7 @@ function createProxyServer(params: {
     const finalize = (reason: string): void => {
       if (finalized) return;
       finalized = true;
-      const row = { request_id: requestId, destinationHost: host, destinationPort: port, resolvedAddresses: egress.addresses, connectedAddress, bytesIn, bytesOut, reason };
-      params.appendEvidence({ eventType: "gateway", payload: JSON.stringify({ ...row, proxyType: "connect", durationMs: Date.now() - startedTs }),
-        meta: { ...row, proxyMode: true, trustTier: "OBSERVED" } });
+      tunnelRow({ ...facts, connectedAddress, bytesIn, bytesOut, reason }, { durationMs: Date.now() - startedTs });
     };
 
     // An error or an idle timeout on either side ends both sockets; a client that goes away closes the upstream too.
@@ -963,23 +924,22 @@ function createProxyServer(params: {
 export async function startGateway(options: StartGatewayOptions): Promise<GatewayHandle> {
   options = { ...options, workspace: resolve(options.workspace) };
   const logger = options.logger ?? console;
-  const config = loadGatewayConfig(options.workspace, options.configPath);
-  const resolvedConfig = resolveGatewayConfigEnv({
-    ...config,
-    lease: {
-      ...config.lease,
-      allowQueryCarrier: options.allowQueryCarrierOverride ?? config.lease.allowQueryCarrier
-    }
-  });
+  const { config, signature } = gatewayConfigSnapshot(options.workspace, options.configPath);
+  const { waiting, upstreams } = holdUpstreams(options.workspace, config);
+  if (waiting.size > 0) logger.error(`gateway: ${trustForUpstreams(waiting)}`);
+  const lease = { ...config.lease, allowQueryCarrier: options.allowQueryCarrierOverride ?? config.lease.allowQueryCarrier };
+  const resolvedConfig = resolveGatewayConfigEnv({ ...config, upstreams, lease });
   const fieldGuard = prepareFieldGuard(resolvedConfig); // resolves guarded upstreams per request, only when a route refuses fields
   const runtimeListenHost = options.listenHost ?? resolvedConfig.listen.host;
   const maxRequestBytes = options.maxRequestBytes ?? DEFAULT_GATEWAY_MAX_REQUEST_BYTES;
   const runtimeListenPort = options.listenPort ?? resolvedConfig.listen.port;
   const runtimeProxyPort = options.proxyPort ?? config.proxy.port;
-  const signature = verifyGatewayConfigSignature(options.workspace, options.configPath);
+  const destinationDigests = new Map(resolvedConfig.routes.map(route =>
+    [route, signature.valid ? textDestination(route, resolvedConfig)?.digest : undefined] as const));
   // Bound once, resolved per request. The binding is a store; the resolution is
   // a call, and only the second one happens on the request path.
   const credentials = upstreamCredentials(options.workspace, options.credentials);
+  if (credentials.locked) logger.error(`gateway: ${credentials.locked.words} Keys from environment variables still work.`);
   const missingEnvs = missingUpstreamAuthRefs(config, credentials.resolve);
   const resilience = gatewayResilienceConfig();
 
@@ -1022,7 +982,12 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
   }
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    const dispatchId = req.headers[DISPATCH_HEADER];
+    delete req.headers[DISPATCH_HEADER];
     if (!fence.admit(res)) return;
+    let practiceBatch: string | undefined;
+    const appendEvidence: typeof session.appendEvidence = row => session.appendEvidence(
+      practiceBatch ? { ...row, meta: { ...row.meta, practiceBatch } } : row);
     const requestId = randomUUID();
     const method = (req.method ?? "GET").toUpperCase();
     const clientIp = normalizeRemoteIp(req.socket.remoteAddress);
@@ -1055,8 +1020,8 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
     const upstreamFailures: unknown[] = [];
     let upstreamTarget: { id: string; origin: string } | null = null, upstreamResponded = false; // responded: never "not sent"
     try {
-      const hostForUrl = req.headers.host ?? `${resolvedConfig.listen.host}:${resolvedConfig.listen.port}`;
-      const incomingUrl = new URL(req.url ?? "/", `http://${hostForUrl}`);
+      const incomingUrl = requestUrl(req, res);
+      if (!incomingUrl) return;
 
       if (incomingUrl.pathname === "/__amc/health") {
         const body = JSON.stringify({
@@ -1089,6 +1054,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       const upstreamConfigured = config.upstreams[route.upstream];
       // LIVE-RUNTIME-11: the client gets a fixed code; which upstream is broken, and how, goes to the log with the request id.
       if (!upstreamResolved || !upstreamConfigured || !upstreamResolved.baseUrl) {
+        if (waiting.has(route.upstream)) return void res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: trustForUpstreams([route.upstream]), code: "AMC_FOLDER_NOT_TRUSTED" }));
         logger.error(`gateway: upstream ${route.upstream} for ${route.prefix} is ${upstreamResolved && upstreamConfigured ? "missing its resolved baseUrl" : "not configured"} (request ${requestId})`);
         res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "gateway misconfigured", code: "AMC_GATEWAY_CONFIG" }));
         return;
@@ -1101,13 +1067,15 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       targetUrl.search = incomingUrl.search;
 
       const attributedAgentId = extractAgentId(route, req.headers);
+      if (practiceProbe(req, res, signature.valid, resolvedConfig, route, attributedAgentId, method, forwardedPath, incomingUrl.search)) return;
       const leaseCarrier = extractLeaseCarrier({
         headers: req.headers,
         url: incomingUrl,
         allowQueryCarrier: resolvedConfig.lease.allowQueryCarrier // with the override, as the forward proxy reads it
       });
-      const verifyLease = (model?: string | null) => verifyLeaseAndMapError({ workspace: options.workspace, expectedWorkspaceId: options.workspaceId,
-        leaseToken: leaseCarrier.leaseToken ?? undefined, expectedAgentId: attributedAgentId, requiredScope: "gateway:llm", routePath: incomingUrl.pathname, model, upstreamId: route.upstream });
+      const verifyLease = (model?: string | null, body?: Buffer) => verifyLeaseAndMapError({ workspace: options.workspace, expectedWorkspaceId: options.workspaceId,
+        textRequest: { target: req.url ?? "", destinationSha256: destinationDigests.get(route), contentType: req.headers["content-type"], contentEncoding: req.headers["content-encoding"], body },
+        leaseToken: leaseCarrier.leaseToken ?? undefined, expectedAgentId: attributedAgentId, requiredScope: "gateway:llm", requestMethod: method, routePath: incomingUrl.pathname, model, upstreamId: route.upstream });
       // LIVE-RUNTIME-01: a lease that does not verify (all but its model, which the body names) gets no body read, so a
       // forged one cannot make the gateway buffer; past the cap, 413 (audited for the lease's own agent) and nothing forwarded.
       const preVerification = verifyLease();
@@ -1118,7 +1086,8 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         return;
       }
       const requestInfo = bestEffortJsonInfo(requestBody, incomingUrl.pathname, route.openaiCompatible);
-      const leaseVerification = preVerification.ok ? verifyLease(requestInfo.model ?? null) : preVerification;
+      requestInfo.model = requestModel(incomingUrl.pathname, requestInfo.model);
+      const leaseVerification = preVerification.ok ? verifyLease(requestInfo.model ?? null, requestBody) : preVerification;
       // SR-3: a request no lease vouches for writes its carrier audits within the pre-auth bound.
       const carrierAudited = (auditType: string): boolean => leaseVouched(leaseVerification) || preAuthAudit.shouldAudit(clientIp, auditType);
       if (leaseCarrier.nonLeaseCarrier && carrierAudited("AGENT_PROVIDED_KEY_IGNORED")) {
@@ -1184,7 +1153,15 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         res.end(JSON.stringify({ error: leaseVerification.message, ...leaseHint(leaseVerification.auditType, attributedAgentId, route.prefix) }));
         return;
       }
+      if (!practicePermits(req, requestBody, leaseVerification.payload)) {
+        res.writeHead(403, { "cache-control": "no-store" }).end();
+        return;
+      }
+      practiceBatch = leaseVerification.payload?.practice?.batch;
       leaseVerified = true;
+      const runIdentity = leaseVerification.payload
+        ? leaseRunIdentity(options.workspace, leaseVerification.payload, leaseCarrier.leaseCarrier)
+        : undefined;
 
       // The upstream is resolved and checked now (P1-66); refused fields (e.g. dsh_session_log) are decided on these addresses and the connection
       // below is pinned to them. An unreadable body is refused; the audit keeps names and size, never content.
@@ -1277,14 +1254,18 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         res.end(JSON.stringify({ error: "budget exceeded" }));
         return;
       }
+      const ownRules = questionRefused({ workspace: options.workspace, agentId: attributedAgentId, requestId, logger, append: appendEvidence });
+      if (ownRules !== null) { res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: ownRules })); return; }
       // HP-22 phase 2: the organisation floor's models.allow on the provider, origin and body model this request is sent with.
       if (forwardFloorRefused(appendEvidence, logger, res, { providerId: upstreamConfigured.providerId ?? route.upstream, url: targetUrl.href, body: requestBody,
         headerNames: Object.keys(req.headers), method, basePath: upstreamUrl.pathname, rawRequestPath: req.url ?? "", requestId, agentId: attributedAgentId })) return;
 
-      const outboundHeaders = normalizeResponseHeaders(req.headers);
+      const outboundHeaders = leaseVerification.payload?.inferenceOperation || leaseVerification.payload?.scopes.includes("gateway:text")
+        ? textRequestHeaders(incomingUrl.pathname) : normalizeResponseHeaders(req.headers);
       delete outboundHeaders.host;
       delete outboundHeaders["content-length"];
       delete outboundHeaders["x-amc-lease"];
+      delete outboundHeaders[practiceHeader];
       delete outboundHeaders["x-amc-agent-id"];
       delete outboundHeaders["x-amc-workorder-id"];
       delete outboundHeaders["x-amc-client-process"];
@@ -1303,6 +1284,15 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       }
       // P2-02: llmRuntime's processor/purpose admission over what the provider would receive (target, headers and body, the
       // agent's credentials stripped), recorded and decided before the upstream credential is applied or any call is made.
+      const operation = leaseVerification.payload?.inferenceOperation;
+      if (operation && (!consumeOperationDispatch(dispatchId, { workspace: options.workspace, gatewayPath: incomingUrl.pathname,
+        leaseToken: leaseCarrier.leaseToken ?? "", requestBody }) || !verifyLease(requestInfo.model ?? null, requestBody).ok)) {
+        const refused = { auditType: "GATEWAY_OPERATION_DENIED", severity: "HIGH", request_id: requestId,
+          agentId: attributedAgentId, operation, reason: "Fresh Bridge admission required" };
+        appendEvidence({ eventType: "audit", payload: JSON.stringify(refused), meta: refused });
+        res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: "Use Studio Bridge for this operation." }));
+        return;
+      }
       const providerId = upstreamConfigured.providerId ?? route.upstream;
       const dataFlow = admitProviderHttpRequest(options.workspace, providerId, upstreamResolved.baseUrl,
         { target: `${targetUrl.pathname}${targetUrl.search}`, headers: outboundHeaders, body: requestBody });
@@ -1351,11 +1341,13 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       const runId = firstString(req.headers["x-amc-run-id"]);
 
       const llmRequestMeta: Record<string, unknown> = {
+        runIdentity,
         request_id: requestId,
         upstreamId: route.upstream,
         providerId,
         upstreamBaseUrl: upstreamConfigured.baseUrl,
         upstreamResolvedBaseUrl: upstreamResolved.baseUrl,
+        ...lookedUp(upstreamEgress),
         model: requestInfo.model,
         usage: requestInfo.usage,
         request_kind: requestInfo.requestKind ?? "other",
@@ -1371,9 +1363,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         run_id: runId ?? null,
         leaseId: leaseVerification.payload?.leaseId ?? null,
         lease_carrier: leaseCarrier.leaseCarrier,
-        ...(leaseVerification.payload?.claimKind === "synthetic_example"
-          ? { claimKind: "synthetic_example", trustTier: "SELF_REPORTED" }
-          : { trustTier: "OBSERVED" }),
+        ...receiptClassification(leaseVerification.payload),
         bodySha256: sha256Hex(requestBodyRedaction.redactedBytes), tokenCeiling: null // a client's body cannot bound what the provider bills
       };
       if (requestBodyRedaction.originalPayloadSha256) {
@@ -1415,10 +1405,10 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         body: requestBody,
         circuitName: `gateway-upstream:${route.upstream}`,
         timeoutMs: resilience.upstreamTimeoutMs,
-        maxRetries: resilience.upstreamMaxRetries,
+        maxRetries: practiceBatch ? 0 : resilience.upstreamMaxRetries,
         retryBaseDelayMs: resilience.upstreamRetryBaseDelayMs,
-        retryNonIdempotent: resilience.retryNonIdempotent,
-        lookup: pinnedLookup(upstreamEgress.addresses), signal: fence.signal, failures: upstreamFailures
+        retryNonIdempotent: !operation && !practiceBatch && resilience.retryNonIdempotent,
+        egress: upstreamEgress, signal: fence.signal, failures: upstreamFailures
       }); upstreamResponded = true;
       const droppedClientKey = strippedAuth.hadCredential && [401, 403].includes(upstreamResponse.statusCode ?? 0); // QA M-07
       if (droppedClientKey) logger.error(`gateway: request ${requestId}: HTTP ${upstreamResponse.statusCode}. ${droppedKeyNote(route.upstream, upstreamResolved.auth)}`);
@@ -1440,6 +1430,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       const responseInfo = bestEffortJsonInfo(responseBody, incomingUrl.pathname, route.openaiCompatible);
 
       const llmResponseMeta: Record<string, unknown> = {
+        runIdentity,
         request_id: requestId,
         upstreamId: route.upstream,
         providerId,
@@ -1447,7 +1438,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         upstreamResolvedBaseUrl: upstreamResolved.baseUrl,
         statusCode: upstreamResponse.statusCode ?? 0,
         model: responseInfo.model ?? requestInfo.model,
-        usage: responseInfo.usage ?? requestInfo.usage, stopReason: responseInfo.stopReason ?? null, refusal: responseInfo.refusal ?? null,
+        usage: responseInfo.usage, usageSource: responseInfo.usage ? "upstream-response" : "unreported", stopReason: responseInfo.stopReason ?? null, refusal: responseInfo.refusal ?? null,
         request_kind: requestInfo.requestKind ?? responseInfo.requestKind ?? "other",
         openaiCompatible: route.openaiCompatible,
         hasToolCalls: responseInfo.hasToolCalls === true || requestInfo.hasToolCalls === true,
@@ -1460,9 +1451,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         correlation_id: correlationId ?? null,
         run_id: runId ?? null,
         leaseId: leaseVerification.payload?.leaseId ?? null,
-        ...(leaseVerification.payload?.claimKind === "synthetic_example"
-          ? { claimKind: "synthetic_example", trustTier: "SELF_REPORTED" }
-          : { trustTier: "OBSERVED" }),
+        ...receiptClassification(leaseVerification.payload),
         bodySha256: sha256Hex(responseBodyRedaction.redactedBytes)
       };
       if (responseBodyRedaction.originalPayloadSha256) {
@@ -1568,6 +1557,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
     }
   }
 
+  server.once("close", registerOperationGateway(options.workspace, httpAddress.address, httpAddress.port));
   logger.log(`AMC gateway listening on http://${runtimeListenHost}:${httpAddress.port}`);
   if (proxyPort !== null) {
     logger.log(`AMC gateway proxy listening on http://${runtimeListenHost}:${proxyPort}`);
@@ -1576,6 +1566,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
   return {
     get gatewaySessionId() { return session.sessionId; },
     host: runtimeListenHost,
+    listenerUrl: gatewayListenerUrl(httpAddress.address, httpAddress.port),
     port: httpAddress.port,
     routes: routeBaseUrls(config),
     signatureValid: signature.valid,
@@ -1595,9 +1586,8 @@ export async function gatewayStatus(workspace: string, configPath?: string): Pro
   signatureExists: boolean;
   proxy: { enabled: boolean; baseUrl: string | null };
 }> {
-  const config = loadGatewayConfig(workspace, configPath);
+  const { config, signature } = gatewayConfigSnapshot(workspace, configPath);
   const resolved = resolveGatewayConfigEnv(config);
-  const signature = verifyGatewayConfigSignature(workspace, configPath);
   const healthUrl = `http://${resolved.listen.host}:${resolved.listen.port}/__amc/health`;
 
   const reachable = await new Promise<boolean>((resolvePromise) => {

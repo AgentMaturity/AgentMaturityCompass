@@ -9,6 +9,9 @@ import type { DiagnosticReport } from "../types.js";
 import chalk from "chalk";
 import { scoreSummary, scoreSummaryLines } from "../diagnostic/scoreSummary.js";
 import { printClaimResult } from "./claimOutput.js";
+import { publicAnchorLine, publicAnchorStatus } from "../transparency/anchors/anchorStatus.js";
+
+export { publicAnchorInitHint, publicAnchorLine, publicAnchorStatus } from "../transparency/anchors/anchorStatus.js";
 
 /** The report escaper: `&`, `<`, `>`, both quotes. Also used by the eval results page (src/eval/resultsHtml.ts). */
 export function escapeReportHtml(value: string): string {
@@ -26,6 +29,8 @@ export interface DiagnosticReportHtmlInput {
   alias?: string;
   statusExplanation: ReturnType<typeof explainDiagnosticReportStatus>;
   claim: ClaimEnvelope;
+  /** The workspace whose public log anchor the executive summary reports, read at display time. */
+  workspace?: string;
 }
 
 /** The overall (mean of layer scores), its whole level and the risk label both report views show. */
@@ -34,6 +39,7 @@ function overallRisk(report: DiagnosticReport) {
     ? report.layerScores.reduce((sum, layer) => sum + layer.avgFinalLevel, 0) / report.layerScores.length
     : 0;
   const levelNum = Math.min(5, Math.floor(avgLayerScore));
+  if (report.questionApplicability?.status === "over_limit") return { avgLayerScore, levelNum, level: "Incomplete", riskLabel: "Unrated" };
   const riskLabel = levelNum >= 4 ? "Low" : levelNum >= 3 ? "Moderate" : levelNum >= 2 ? "Elevated" : "High";
   return { avgLayerScore, levelNum, level: `L${levelNum}`, riskLabel };
 }
@@ -54,7 +60,7 @@ export function renderDiagnosticReportHtml(input: DiagnosticReportHtmlInput): st
   ).join("\n");
   const summary = scoreSummary(report);
   const summaryHtml = [
-    `<strong>Overall:</strong> L${summary.overall.toFixed(2)}, ${escapeReportHtml(summary.range)}`,
+    summary.overall === null ? "<strong>Grade incomplete</strong>" : `<strong>Overall:</strong> L${summary.overall.toFixed(2)}, ${escapeReportHtml(summary.range)}`,
     `<strong>Levels AMC can evaluate today:</strong> ${escapeReportHtml(summary.reach)}`,
     `<strong>Questions that apply:</strong> ${escapeReportHtml(summary.applicability)}`
   ].join("<br>\n  ") + (summary.notApplicable.length > 0
@@ -97,7 +103,7 @@ export function renderDiagnosticReportHtml(input: DiagnosticReportHtmlInput): st
 </div>
 <div class="score-box">
   <div class="level">${level}</div>
-  <div class="label">Maturity Level (${avgLayerScore.toFixed(1)}/5 weighted)</div>
+  <div class="label">${summary.overall === null ? "No overall score" : `Maturity Level (${avgLayerScore.toFixed(1)}/5 weighted)`}</div>
   <div style="margin-top:8px"><span class="risk">${riskLabel} Risk</span></div>
 </div>
 <div class="status-note">
@@ -149,13 +155,14 @@ export function printExecutiveSummary(input: DiagnosticReportHtmlInput): void {
   }
   console.log(chalk.gray("  Date:         "), new Date(report.ts).toISOString().split("T")[0]);
   console.log(chalk.gray("  Maturity:     "), chalk.bold(level));
-  console.log(chalk.gray("  Overall Score:"), chalk.bold(`${avgLayerScore.toFixed(1)}/5`));
+  if (report.questionApplicability?.status !== "over_limit") console.log(chalk.gray("  Overall Score:"), chalk.bold(`${avgLayerScore.toFixed(1)}/5`));
   console.log(chalk.gray("  Risk Level:   "), riskColor(riskLabel));
   console.log(chalk.gray("  Artifact:     "), `${report.status} — ${statusExplanation.artifactLabel}`);
   console.log(chalk.gray("  Evidence:     "), `${statusExplanation.evidenceStatus} — ${statusExplanation.readinessLabel}`);
   console.log(chalk.gray("  Claims:       "), statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED");
   console.log(chalk.gray("  Claim Boundary:"), statusExplanation.claimBoundary);
   console.log(chalk.gray("  Evidence Next:"), statusExplanation.nextStep);
+  if (input.workspace !== undefined) console.log(chalk.gray(`  ${publicAnchorLine(publicAnchorStatus(input.workspace))}`));
   console.log("");
   // Every report says which questions were left out of this number, and why (P1), and how wide its range is (P8).
   for (const line of scoreSummaryLines(report, "  ")) console.log(chalk.gray(line));

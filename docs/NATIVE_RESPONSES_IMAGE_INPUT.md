@@ -56,8 +56,8 @@ complete input. Non-image requests retain v2's bytes. For image-bearing user
 messages, v3 emits ordered content arrays. Provider-safe function names still bind
 only to the currently offered tool set; historical names do not grant authority.
 Raw function argument strings and keyed `amc.tool-result` success/error envelopes
-retain their meaning. The output decoder is unchanged: text/function outputs only,
-not opaque reasoning, generated images, hosted tools or complete Responses parity.
+retain their meaning. Responses versions 5 and 6 also support reasoning items and message phases.
+Generated images and hosted tools remain unsupported.
 
 ## Signed source and immutable input
 
@@ -122,10 +122,8 @@ with AmcAgent(workspace=".", provider="openai-responses", model=os.environ["AMC_
     print(result.text, result.verification)  # Not an independent verification receipt.
 ```
 
-ACP discovery requires exactly `openai-responses@3` plus the matching protocol and
-image-input capability, or the existing `anthropic-messages@4` contract. Unknown,
-future or historical encoder versions do not inherit image capability. DeepSeek
-and OpenAI Chat native image support remain disabled; no analogy enables them.
+ACP discovery requires the matching protocol, an image-input capability and an admitted encoder version.
+For Responses these are versions 3 through 6. A new version needs its own admission check.
 
 The durable public input remains **text/resource references followed by ordered
 images**, or images alone on the image-capable session APIs. Arbitrary ACP
@@ -134,8 +132,8 @@ versioned ordered inbox contract is introduced by the v3 provider encoder.
 
 ## Bounds and reconstruction outcomes
 
-Native admission remains eight images, 4 MiB raw per image and 8 MiB total raw
-image bytes. V3 applies the count/aggregate bound to the full projected image
+Native admission takes twenty images, 5 MiB raw per image and 8 MiB total raw
+image bytes. V3 takes 100 images and 20 MiB in the full projected image
 history and bounds its image-bearing serialized body to 32 MiB. Existing lower
 signed event/blob limits are not widened. PNG/JPEG/GIF/WebP checks are bounded
 header/container checks, not full codec, animation, dimension, malware or

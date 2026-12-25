@@ -6,11 +6,11 @@ import { defineTool } from "../toolRegistry.js";
 import type { FileChange, ToolBodyResult, ToolDefinition, ToolExecution } from "../toolTypes.js";
 import { MAX_PATCH_BYTES, parsePatch, type PatchSection } from "./applyPatchParse.js";
 import { applyHunks, locateBudget, type HunkPlan, type LocateBudget } from "./applyPatchPlan.js";
-import { commitPlanned, CommitStopped, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, staleReadNote, strictJsonNote, utf8, type PlannedChange } from "./fsWritePrimitives.js";
+import { commitPlanned, CommitStopped, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, staleReadNote, strictJsonNote, utf8, type PlannedChange } from "./fsWritePrimitives.js";
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
 import type { FileCheckpoint } from "./fileCheckpoint.js";
 import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
-import { insideWorkspaceNoLinks } from "./workspacePath.js";
+import { reviewedRead } from "./fileApproval.js";
 
 /**
  * `apply_patch` (SH-TOOLS-01): the Codex multi-file patch format through the same read-before-edit ledger, workspace
@@ -47,26 +47,19 @@ type Operation =
       readonly truncated: boolean; readonly moveTo: Target | null; readonly mode: number | null; readonly notes: readonly string[]; readonly replacements: number;
       readonly matches: HunkPlan["matches"] };
 
-function resolveTarget(execution: ToolExecution, path: string): Target {
-  try {
-    return { ...insideWorkspaceNoLinks(execution.workspace, path), path };
-  } catch (error) {
-    throw refuseBeforeWrite(error instanceof Error ? error.message : String(error));
-  }
-}
-
 /** Phase 1: every section checked and planned, nothing written. */
-function planSection(execution: ToolExecution, ledger: ReadBeforeEditLedger, section: PatchSection, budget: LocateBudget): Operation {
-  const target = resolveTarget(execution, section.path);
+function planSection(execution: ToolExecution, ledger: ReadBeforeEditLedger, section: PatchSection, budget: LocateBudget, read: ReturnType<typeof reviewedRead>): Operation {
+  const { before, ...location } = read(section.path, section.kind === "add" ? "create" :
+    section.kind === "delete" || section.moveTo !== null ? "delete" : "change");
+  const target = { ...location, path: section.path };
   const agent = execution.agentId;
   if (section.kind === "add") {
     for (const line of section.lines) refuseRedactionPlaceholder(line, "apply_patch");
-    if (readBeforeWrite(target.full, section.path) !== null) throw refuseBeforeWrite(`"${section.path}" already exists; use Update File to change it`);
+    if (before !== null) throw refuseBeforeWrite(`"${section.path}" already exists; use Update File to change it`);
     const verdict = ledger.mayWrite(agent, target.full);
     if (!verdict.ok) throw refuseBeforeWrite(verdict.reason);
     return { kind: "add", target, after: Buffer.from(section.lines.length === 0 ? "" : `${section.lines.join("\n")}\n`, "utf8") };
   }
-  const before = readBeforeWrite(target.full, section.path);
   if (before === null) throw refuseBeforeWrite(`"${section.path}" does not exist`);
   const verdict = ledger.mayEdit(agent, target.full, sha256Hex(before));
   if (!verdict.ok) throw refuseBeforeWrite(verdict.reason);
@@ -89,8 +82,9 @@ function planSection(execution: ToolExecution, ledger: ReadBeforeEditLedger, sec
   let moveTo: Target | null = null;
   let mode: number | null = null;
   if (section.moveTo !== null) {
-    moveTo = resolveTarget(execution, section.moveTo);
-    if (readBeforeWrite(moveTo.full, section.moveTo) !== null) throw refuseBeforeWrite(`Move to "${section.moveTo}" refused: a file exists there`);
+    const { before: destination, ...location } = read(section.moveTo, "create");
+    moveTo = { ...location, path: section.moveTo };
+    if (destination !== null) throw refuseBeforeWrite(`Move to "${section.moveTo}" refused: a file exists there`);
     const allowed = ledger.mayWrite(agent, moveTo.full);
     if (!allowed.ok) throw refuseBeforeWrite(allowed.reason);
     try {
@@ -181,7 +175,8 @@ export function applyPatchTool(deps: { readonly ledger: ReadBeforeEditLedger; re
       }
       // One locate budget for the whole call: many cheap hunks across sections must not add up to minutes.
       const budget = locateBudget();
-      const operations = sections.map((section) => planSection(execution, ledger, section, budget));
+      const read = reviewedRead(execution);
+      const operations = sections.map((section) => planSection(execution, ledger, section, budget, read));
       // Lexical duplicates were refused by the parser; two spellings of one real file (a link-free path resolved two
       // ways, or a case or normalization variant) are refused here.
       const touched = new Set<string>();

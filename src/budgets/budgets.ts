@@ -1,10 +1,12 @@
+import { bytesWithoutPictures } from "./pictureTokens.js";
+import { policyParser } from "../config/policyParser.js";
 import { readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import YAML from "yaml";
 import { z } from "zod";
 import { getSigningKey, getPublicKeyPem, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
-import { openLedger } from "../ledger/ledger.js";
+import { openLedger, type Ledger } from "../ledger/ledger.js";
 import { writerStore } from "../ledger/ledgerConnection.js";
 import { assertKeysetComplete, boundProviderKey, keysetDeclared } from "../keys/keyset.js";
 import { getPurposeKeyHistory, readHistory, getSigningPublicKeyPem, assertSigningKeyUsable } from "../keys/signingKeys.js";
@@ -20,7 +22,8 @@ import { canonicalize } from "../utils/json.js";
 import { vaultStatus } from "../vault/vault.js";
 import { pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import type { ActionClass } from "../types.js";
+import { assertStartingFile } from "../utils/startingFile.js";
+import type { ActionClass, EvidenceEvent } from "../types.js";
 import { projectBudgetUsage, readBudgetEvents, type BudgetProjectionOptions, type BudgetUsage } from "./nativeBudgetUsage.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { nativeUsdUnits } from "./nativeUsdAmount.js";
@@ -183,7 +186,7 @@ export function captureBudgetsPublication(workspace: string, beforePublish: () =
     let returned = false;
     const current = () => { beforePublish(); assertInputsCurrent(); original.assertCurrent(); assertSignature(); assertOrgPairsCurrent(expected); };
     return Object.freeze({ path, sigPath, bytes: Buffer.from(planned.bytes), assertCurrent: current,
-      publish(options: { beforeMember?: (path: string) => void; recorded?: (path: string) => void } = {}) {
+      publish(options: { beforeMember?: (path: string) => void; recorded?: (path: string) => void; afterPublish?: () => void } = {}) {
         if (returned) throw new Error("budget publication handle has already returned; capture a new operation");
         return withControlFileLock({ root: join(workspace, ".amc"), name: "budgets-writer", operation: () => {
           current(); const published: string[] = []; let attemptedPath = relative(workspace, path);
@@ -197,7 +200,18 @@ export function captureBudgetsPublication(workspace: string, beforePublish: () =
               expected = { members: expected.members.map(previous => previous.path === member.path ? actual : previous) };
               options.recorded?.(member.path);
             }
-            current(); returned = true; return { configPath: path, sigPath };
+            current();
+            // The console records the completed pair under the same lock. Restore only our own
+            // bytes on a failed audit, never a later writer's. A process crash can still interrupt the pair.
+            if (options.afterPublish) {
+              try { options.afterPublish(); }
+              catch (error) {
+                assertOrgPairsCurrent(expected);
+                for (const old of before.members) if (old.bytes !== null) writeFileAtomic(old.path, old.bytes, old.mode ?? 0o644);
+                throw error;
+              }
+            }
+            returned = true; return { configPath: path, sigPath };
           } catch (cause) { throw new BudgetsPublicationError(Object.freeze([...published]), attemptedPath, cause); }
         } });
       }
@@ -286,10 +300,14 @@ const PROVIDER_WRAPPING_ALLOWANCE = 4096; // ponytail: fixed allowance; a per-pr
 // Top-level fields AMC's native encoders write that do not let a request spend past its output limit. Any other field
 // (a count such as `n`, stored state such as `previous_response_id` or `cachedContent`, a server tool) means no estimate.
 const CEILING_FIELDS = new Set(["model", "messages", "system", "tools", "tool_choice", "parallel_tool_calls", "stream", "stream_options",
-  "input", "instructions", "store", "text", "reasoning", "reasoning_effort", "thinking", "contents", "systemInstruction", "generationConfig",
+  "input", "instructions", "store", "text", "reasoning", "reasoning_effort", "reasoning_format", "thinking", "output_config", "contents", "systemInstruction", "generationConfig",
   "toolConfig", "options", "think", "format", "keep_alive", "temperature", "top_p", "top_k", "stop", "seed", "response_format",
   "presence_penalty", "frequency_penalty", "prompt_cache_key", "prompt_cache_retention",
-  "max_tokens", "max_completion_tokens", "max_output_tokens", "n", "best_of"]);
+  "max_tokens", "max_completion_tokens", "max_output_tokens", "n", "best_of",
+  // The faster way costs more dollars and not more tokens. The limit in dollars does not take it.
+  "speed", "service_tier",
+  // Mistral's word for the seed.
+  "random_seed"]);
 const GEMINI_CONFIG_FIELDS = new Set(["maxOutputTokens", "temperature", "topP", "topK", "stopSequences", "candidateCount", "thinkingConfig", "responseMimeType"]);
 const OLLAMA_OPTION_FIELDS = new Set(["num_predict", "num_ctx", "seed", "temperature", "top_k", "top_p", "min_p", "typical_p",
   "repeat_last_n", "repeat_penalty", "presence_penalty", "frequency_penalty", "stop"]);
@@ -311,7 +329,7 @@ function readsStoredContent(value: unknown): boolean {
  * its usage: no output limit, more than one answer asked for, a field this function does not know, or content read
  * from elsewhere. Only for bodies AMC encoded itself; a client's body through the gateway gets no estimate.
  */
-export function requestTokenCeiling(requestBody: Buffer): number | null {
+export function requestTokenCeiling(requestBody: Buffer, url?: string): number | null {
   let body: unknown;
   try { body = JSON.parse(requestBody.toString("utf8")); } catch { return null; }
   if (!record(body) || !Object.keys(body).every(key => CEILING_FIELDS.has(key))) return null;
@@ -325,15 +343,21 @@ export function requestTokenCeiling(requestBody: Buffer): number | null {
   if (limits.length === 0) return null;
   const thinkingConfig = configValue("thinkingConfig"), thinking = record(thinkingConfig) ? thinkingConfig.thinkingBudget : undefined;
   if (thinking === -1 || (record(thinkingConfig) && thinkingConfig.thinkingLevel !== undefined)) return null; // thinking of no stated size
-  // A token is at least one byte for byte-level tokenizers, so the bytes sent bound the input.
-  return requestBody.length + PROVIDER_WRAPPING_ALLOWANCE + Math.max(...limits) + (Number.isSafeInteger(thinking) && (thinking as number) > 0 ? thinking as number : 0);
+  // A token is at least one byte for byte-level tokenizers, so the bytes sent bound the input. A picture has its own number.
+  return bytesWithoutPictures(requestBody, body, url) + PROVIDER_WRAPPING_ALLOWANCE + Math.max(...limits) + (Number.isSafeInteger(thinking) && (thinking as number) > 0 ? thinking as number : 0);
 }
 
-export function initBudgets(workspace: string, agentId = "default"): { configPath: string; sigPath: string } {
-  return captureBudgetsPublication(workspace).prepareLocal(Buffer.from(YAML.stringify(defaultBudgets(agentId)))).publish();
+function startingFile(workspace: string, starting: BudgetsConfig): Buffer {
+  const bytes = Buffer.from(YAML.stringify(starting));
+  assertStartingFile(workspace, budgetsPath(workspace), bytes, "amc budgets sign");
+  return bytes;
 }
-export async function initBudgetsAsync(workspace: string, agentId = "default"): Promise<{ configPath: string; sigPath: string }> {
-  return (await captureBudgetsPublication(workspace).prepareAsync(Buffer.from(YAML.stringify(defaultBudgets(agentId))))).publish();
+/** `starting`: the numbers of a new folder (startingBudgets.ts). Without them the careful ones are written. */
+export function initBudgets(workspace: string, agentId = "default", starting = defaultBudgets(agentId)): { configPath: string; sigPath: string } {
+  return captureBudgetsPublication(workspace).prepareLocal(startingFile(workspace, starting)).publish();
+}
+export async function initBudgetsAsync(workspace: string, agentId = "default", starting = defaultBudgets(agentId)): Promise<{ configPath: string; sigPath: string }> {
+  return (await captureBudgetsPublication(workspace).prepareAsync(startingFile(workspace, starting))).publish();
 }
 
 export function budgetForAgent(config: BudgetsConfig, agentId: string): BudgetsConfig["budgets"]["perAgent"][string] | null {
@@ -351,8 +375,8 @@ export function acceptUnknownOption(budget: AgentBudget | null): BudgetProjectio
 }
 
 /** Counters combine verified native and legacy evidence; numeric usage is a known subtotal. */
-export function budgetUsageSnapshot(workspace: string, agentId: string, now = Date.now(), options: { trust?: TrustContext } & BudgetProjectionOptions = {}): BudgetUsage {
-  return projectBudgetUsage(readBudgetEvents(workspace, undefined, options), agentId, now, options);
+export function budgetUsageSnapshot(workspace: string, agentId: string, now = Date.now(), options: { trust?: TrustContext; ledger?: Ledger } & BudgetProjectionOptions = {}): BudgetUsage {
+  return projectBudgetUsage(readBudgetEvents(workspace, options.ledger, options), agentId, now, options);
 }
 
 /**
@@ -399,16 +423,22 @@ function budgetNextSteps(agentId: string, reasons: readonly string[], unknownBlo
   return next;
 }
 
-export function evaluateBudgetStatus(workspace: string, agentId: string, now = Date.now(), options: { trust?: TrustContext } = {}): {
-  ok: boolean;
-  reasons: string[];
-  /** What to run or wait for to continue, in plain words; empty when nothing blocks. */
-  next: string[];
-  exceededActionClasses: ActionClass[];
-  usage: ReturnType<typeof budgetUsageSnapshot>;
-  budgetConfigValid: boolean;
-  nativeAdmissionPolicy: { unknownTokenUsage: "BLOCK" | "ALLOW_WITH_WARNING"; tokenLimit: "between-dispatch-threshold"; costLimit: "signed-request-reservations" | "disabled"; acceptUnknownUsageBefore: string | null };
+/** `options.ledger`: read through this open ledger, for a caller that decides and writes in one transaction. */
+export function evaluateBudgetStatus(workspace: string, agentId: string, now = Date.now(), options: { trust?: TrustContext; ledger?: Ledger } = {}): BudgetStatus {
+  return budgetStatus(workspace, agentId, extra => budgetUsageSnapshot(workspace, agentId, now, { ...options, ...extra }));
+}
+
+/** Display only. All agents share one verified snapshot. Admission always uses evaluateBudgetStatus. */
+export function fleetBudgetStatuses(workspace: string, agents: readonly string[], now: number, rows: readonly EvidenceEvent[]): {
+  statuses: Map<string, BudgetStatus>; latestTs: number
 } {
+  const statuses = new Map(agents.map(id => [id, budgetStatus(workspace, id, extra => projectBudgetUsage(rows, id, now, extra))] as const));
+  return { statuses, latestTs: rows.reduce((latest, row) => Math.max(latest, row.ts), 0) };
+}
+
+const parseBudgets = policyParser(budgetsSchema);
+
+function budgetStatus(workspace: string, agentId: string, usageFor: (options?: BudgetProjectionOptions) => BudgetUsage): BudgetStatus {
   const nativeAdmissionPolicy = (unknownTokenUsage: "BLOCK" | "ALLOW_WITH_WARNING" = "BLOCK", usd = true, acceptUnknownUsageBefore: string | null = null) => ({ unknownTokenUsage, tokenLimit: "between-dispatch-threshold" as const, costLimit: usd ? "signed-request-reservations" as const : "disabled" as const, acceptUnknownUsageBefore });
   let policyBytes: Buffer | undefined;
   try { policyBytes = readFileSync(budgetsPath(workspace)); } catch { /* Preserve the existing invalid/missing policy status branch. */ }
@@ -420,13 +450,14 @@ export function evaluateBudgetStatus(workspace: string, agentId: string, now = D
       reasons,
       next: budgetNextSteps(agentId, reasons, false),
       exceededActionClasses: ["DEPLOY", "WRITE_HIGH", "SECURITY"],
-      usage: budgetUsageSnapshot(workspace, agentId, now, options),
+      usedUpActionClasses: [],
+      usage: usageFor(),
       budgetConfigValid: false,
       nativeAdmissionPolicy: nativeAdmissionPolicy()
     };
   }
 
-  const config = budgetsSchema.parse(YAML.parse(policyBytes!.toString("utf8")) as unknown);
+  const config = parseBudgets(workspace, policyBytes!);
   const budget = budgetForAgent(config, agentId);
   if (!budget) {
     return {
@@ -434,14 +465,15 @@ export function evaluateBudgetStatus(workspace: string, agentId: string, now = D
       reasons: [],
       next: [],
       exceededActionClasses: [],
-      usage: budgetUsageSnapshot(workspace, agentId, now, options),
+      usedUpActionClasses: [],
+      usage: usageFor(),
       budgetConfigValid: true,
       nativeAdmissionPolicy: nativeAdmissionPolicy()
     };
   }
-  const usage = budgetUsageSnapshot(workspace, agentId, now, { ...options, ...acceptUnknownOption(budget) });
+  const usage = usageFor(acceptUnknownOption(budget));
   const reasons: string[] = [];
-  const exceededActionClasses: ActionClass[] = [];
+  const exceededActionClasses: ActionClass[] = [], usedUpActionClasses: ActionClass[] = [];
   if (budget.daily.maxCostUsd !== null && usage.daily.llmUnreservedCostRequests > 0) {
     reasons.push("USD exposure is unknown for prior dispatches without request reservations");
   }
@@ -469,22 +501,54 @@ export function evaluateBudgetStatus(workspace: string, agentId: string, now = D
   }
   for (const [actionClass, max] of Object.entries(budget.daily.maxToolExecutes) as Array<[ActionClass, number]>) {
     const actual = usage.daily.toolExecutes[actionClass] ?? 0;
+    if (actual + (usage.daily.toolPending[actionClass] ?? 0) >= max) usedUpActionClasses.push(actionClass);
     if (actual > max) {
       reasons.push(`daily tool executes exceeded for ${actionClass} (${actual} > ${max})`);
       exceededActionClasses.push(actionClass);
     }
   }
 
+  const shares: [NearestLimit["what"], number, number | null | undefined][] = [["requests", usage.daily.llmRequests, budget.daily.maxLlmRequests],
+    ...(usage.daily.blockingUnknownLlmTokenRequests > 0 ? [] : [["tokens", usage.daily.llmTokens, budget.daily.maxLlmTokens] as ["tokens", number, number]]),
+    ...(usage.daily.llmUnreservedCostRequests > 0 ? [] : [["dollars", usage.daily.llmBudgetCostUsd, budget.daily.maxCostUsd] as ["dollars", number, number | null]]),
+    ...Object.entries(budget.daily.maxToolExecutes).map(([kind, most]): ["actions", number, number] => ["actions", usage.daily.toolExecutes[kind as ActionClass] ?? 0, most])];
+  const nearest = shares.flatMap(([what, used, most]) => most ? [{ what, percent: Math.floor(used / most * 100) }] : []).sort((one, two) => two.percent - one.percent)[0];
+
   return {
     ok: reasons.length === 0,
+    ...(nearest === undefined ? {} : { nearest }),
     reasons,
     next: budgetNextSteps(agentId, reasons, unknownBlocked),
     exceededActionClasses: [...new Set(exceededActionClasses)],
+    usedUpActionClasses,
     usage,
     budgetConfigValid: true,
     nativeAdmissionPolicy: nativeAdmissionPolicy(budget.unknownTokenUsage, budget.daily.maxCostUsd !== null, budget.acceptUnknownUsageBefore ?? null)
   };
 }
+
+/** Why the next action of this kind is refused by the number of the workspace, in the words AMC's own agent gets, or null. */
+export const dailyToolBudgetRefusal = (status: Pick<BudgetStatus, "usedUpActionClasses">, actionClass: ActionClass): string | null =>
+  status.usedUpActionClasses.includes(actionClass) ? `daily tool budget exhausted for ${actionClass}` : null;
+
+/** How much of a number of the day is used, in whole percent. A number that AMC cannot count is not among them. */
+export interface NearestLimit { readonly what: "requests" | "tokens" | "dollars" | "actions"; readonly percent: number }
+
+type BudgetStatus = {
+  /** The fullest limit of the day, when there is one. */
+  nearest?: NearestLimit;
+  ok: boolean;
+  reasons: string[];
+  /** What to run or wait for to continue, in plain words; empty when nothing blocks. */
+  next: string[];
+  /** The kinds of action that already went past their number. */
+  exceededActionClasses: ActionClass[];
+  /** The kinds of which none is left today, so that the next one is refused. Open calls count, as in native admission. */
+  usedUpActionClasses: ActionClass[];
+  usage: ReturnType<typeof budgetUsageSnapshot>;
+  budgetConfigValid: boolean;
+  nativeAdmissionPolicy: { unknownTokenUsage: "BLOCK" | "ALLOW_WITH_WARNING"; tokenLimit: "between-dispatch-threshold"; costLimit: "signed-request-reservations" | "disabled"; acceptUnknownUsageBefore: string | null };
+};
 
 export function resetBudgetDay(params: {
   workspace: string;

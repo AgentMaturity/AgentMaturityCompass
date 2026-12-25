@@ -39,7 +39,7 @@ describe("evidenceProducer", () => {
     [{ claimKind: "synthetic_example", source: "bridge" }, "synthetic"],
     [{ source: "dogfood-maturity" }, "synthetic"],
     [{ source: "assurance.executed" }, "synthetic"],
-    ...["eval_import", "import", "watch", "attested_ingest", "chatgpt", "claude_console", "gemini_ui", "generic_json", "generic_text"]
+    ...["eval_import", "import", "watch", "attested_ingest", "chatgpt", "claude_console", "gemini_ui", "generic_json", "generic_text", "livekit"]
       .map((source): [Record<string, unknown>, string] => [{ source }, "import"]),
     ...["manual", "operator", "feedback.ingest", "user", "inferred", "carried", "numeric_self_answer", "default"]
       .map((source): [Record<string, unknown>, string] => [{ source }, "manual"]),
@@ -49,7 +49,7 @@ describe("evidenceProducer", () => {
     [{ source: "constructor" }, "unknown-source"],
     [{ source: "some_new_importer" }, "unknown-source"],
     // Words that label something other than a ledger row never count as AMC runtime.
-    ...["agent", "provider", "backoff", "user-env", "both", "watch_cost_records", "verified-queue", "scorer-declared"]
+    ...["agent", "provider", "backoff", "user-env", "both", "watch_cost_records", "verified-queue", "scorer-declared", "missing", "check", "block"]
       .map((source): [Record<string, unknown>, string] => [{ source }, "unknown-source"]),
     [{ source: 7 }, "unknown-source"],
     [{}, "amc-runtime"]
@@ -127,6 +127,16 @@ const REVIEWED_RUNTIME_OR_NON_EVIDENCE = new Set([
   // Cost research names the records it queried. External evaluations name who selected the population.
   // Both fields belong to the returned report. A ledger event carrying one of these labels has an unknown producer.
   "watch_cost_records", "verified-queue", "scorer-declared",
+  // Onboarding points to an existing signed turn seal. This is a navigation label on a returned reference.
+  "native_session",
+  // src/assurance/stationBoard.ts marks a fictional card without a reference code. A card's source is never meta.source.
+  "missing",
+  // replyFileTarget in src/attest/runManifestSchema.ts labels where a verified reply digest came from.
+  // Neither label identifies a ledger producer. Both must remain unknown as a ledger meta.source.
+  "check", "block",
+  // src/studio/programTurn.ts says that Codex itself holds the sign-in of a chat. src/evidence/recordList.ts labels a
+  // signed row whose details AMC cannot read. Neither is written as a ledger meta.source.
+  "program", "unreadable",
 ]);
 
 function sourceFiles(dir: string): string[] {

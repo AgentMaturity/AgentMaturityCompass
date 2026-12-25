@@ -233,6 +233,14 @@ describe("actual runtime session producers route through the committed async pur
     const f = await providerFixture();
     const sessionInput = { workspace: f.root, userId: f.user.userId, username: f.user.username, roles: f.user.roles };
     const oldSession = await sessions.issueSessionTokenAsync(sessionInput);
+    const { bindDispatchSession, dispatchSessionActive } = await import("../../src/auth/dispatchSession.js");
+    const owner = auth.listVerifiedUsers(f.root).users.find(row => row.roles.includes("OWNER"))!;
+    const ownerSession = await auth.createSessionAsync({ workspace: f.root, user: owner });
+    const creator = "LOCAL_USER:" + owner.userId, requestId = randomUUID();
+    const bound = bindDispatchSession(f.root, { headers: { cookie: "amc_session=" + ownerSession.token } } as import("node:http").IncomingMessage,
+      creator, requestId)!;
+    const live = () => dispatchSessionActive(f.root, creator, requestId, bound);
+    expect(live()).toBe(true);
     const oldCode = pairing.createPairingCode({ workspace: f.root, ttlMs: 60_000 });
     const oldPairing = await pairing.claimPairingCodeAsync({ workspace: f.root, code: oldCode.code });
     expectP256(oldSession.token, f.pem); expectP256(oldPairing.token!, f.pem);
@@ -253,10 +261,12 @@ describe("actual runtime session producers route through the committed async pur
     const currentCode = pairing.createPairingCode({ workspace: f.root, ttlMs: 60_000 });
     const currentPairing = await pairing.claimPairingCodeAsync({ workspace: f.root, code: currentCode.code });
     expectP256(currentSession.token, nextPem); expectP256(currentPairing.token!, nextPem);
+    expect(live()).toBe(true);
     // The existing real owner API publishes the signed, sequenced, anchored revocation list.
     revokeKey(f.root, "session", signingKeyId(f.pem)!, "key-compromise", PASS);
     expect(getPurposeKeyHistory(f.root, "session")).toContain(f.pem); // Do not destroy audit history to reject a credential.
     expect(sessions.verifySessionToken({ workspace: f.root, token: oldSession.token }).ok).toBe(false);
+    expect(live()).toBe(false);
     expect(pairing.verifyPairingToken({ workspace: f.root, token: oldPairing.token! }).ok).toBe(false);
     expect(sessions.verifySessionToken({ workspace: f.root, token: currentSession.token }).ok).toBe(true);
     expect(pairing.verifyPairingToken({ workspace: f.root, token: currentPairing.token! }).ok).toBe(true);

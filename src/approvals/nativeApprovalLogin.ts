@@ -1,6 +1,7 @@
 import { constants, closeSync, fchmodSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, openSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { authenticateUser, createSessionAsync, revokeSessionByToken, verifyTrackedSessionToken } from "../auth/authApi.js";
+import { provePasswordOwner, type AuthenticatorPrompt } from "../auth/ownerProof.js";
+import { authenticateUser, createPasswordSession, revokeSessionByToken, verifyTrackedSessionToken } from "../auth/authApi.js";
 import type { UserRole } from "../auth/roles.js";
 
 export const NATIVE_APPROVAL_PASSWORD_BYTES = 4096;
@@ -61,33 +62,66 @@ function validate(options: NativeApprovalLoginOptions) {
   return { workspace, tokenFile, parent, parentIdentity, ttlMinutes };
 }
 
+/** The name and password of a local account, and an owner's authenticator code. The password is not kept. */
+async function checkLocalPerson(workspace: string, username: string, readPassword: () => Promise<string>, readCode?: AuthenticatorPrompt) {
+  let password = await readPassword();
+  if (!password || Buffer.byteLength(password) > NATIVE_APPROVAL_PASSWORD_BYTES || password.includes("\0")) {
+    fail("PASSWORD_INVALID", "Password input must be nonempty, at most 4096 UTF-8 bytes and contain no NUL bytes.");
+  }
+  const authenticated = authenticateUser({ workspace, username, password });
+  password = "";
+  const { ok, user } = authenticated;
+  if (!ok || user === null || user.status !== "ACTIVE") {
+    return fail("LOGIN_REFUSED", "Login refused. An existing ACTIVE local user with a valid signed users configuration and the correct password is required.");
+  }
+  let ownerGeneration: string | undefined;
+  try { ownerGeneration = await provePasswordOwner(workspace, user, readCode); }
+  catch { fail("OWNER_CHECK", "Link your authenticator in Studio and enter a current code. Without a terminal use --authenticator-file."); }
+  return { user, ownerGeneration };
+}
+
+export interface AnswerSignIn {
+  /** Who is signed in now, read again from the signed accounts. Throws when the sign-in is over. */
+  readonly actor: () => { userId: string; username: string; roles: UserRole[] };
+  readonly end: () => void;
+}
+/** A sign-in that lives only in the memory of this program and is ended with it. No file is written. */
+export async function signInToAnswer(workspace: string, username: string, readPassword: () => Promise<string>, readCode?: AuthenticatorPrompt): Promise<AnswerSignIn> {
+  try {
+    const { user, ownerGeneration } = await checkLocalPerson(workspace, username, readPassword, readCode);
+    const { token } = await createPasswordSession({ workspace, user, ownerGeneration, ttlMs: NATIVE_APPROVAL_TTL_MINUTES.max * 60_000 });
+    const actor = () => {
+      const { ok, payload, authSource } = verifyTrackedSessionToken({ workspace, token });
+      if (!ok || payload === null || authSource !== "LOCAL_USER" || payload.userId !== user.userId) return fail("SESSION_OVER", "Your sign-in is over. Type amc approvals again.");
+      return { userId: payload.userId, username: payload.username, roles: [...payload.roles] };
+    };
+    actor();
+    return { actor, end: () => { revokeSessionByToken({ workspace, token }); } };
+  } catch (error) {
+    if (error instanceof NativeApprovalLoginError) throw error;
+    return fail("LOGIN_FAILED", "AMC could not sign you in here. Check that this folder's keys are open: amc status");
+  }
+}
+
 /**
  * Authenticate an existing signed ACTIVE user, then mint through the existing
  * tracked local-session API. No identity/role defaults or secret return values.
  */
 export async function loginNativeApprovals(
   options: NativeApprovalLoginOptions,
-  readPassword: () => Promise<string>
+  readPassword: () => Promise<string>,
+  readCode?: AuthenticatorPrompt
 ): Promise<NativeApprovalLoginReceipt> {
   let fd: number | undefined;
   let owned: { dev: number; ino: number } | undefined;
   let tokenFile: string | undefined;
   let workspace: string | undefined;
   let token: string | undefined;
-  let password = "";
   let bytes: Buffer | undefined;
   try {
     const validated = validate(options);
     ({ workspace, tokenFile } = validated);
-    password = await readPassword();
-    if (!password || Buffer.byteLength(password) > NATIVE_APPROVAL_PASSWORD_BYTES || password.includes("\0")) {
-      fail("PASSWORD_INVALID", "Password input must be nonempty, at most 4096 UTF-8 bytes and contain no NUL bytes.");
-    }
-    const authenticated = authenticateUser({ workspace, username: options.username, password });
-    password = "";
-    if (!authenticated.ok || authenticated.user === null || authenticated.user.status !== "ACTIVE") {
-      fail("LOGIN_REFUSED", "Login refused. An existing ACTIVE local user with a valid signed users configuration and the correct password is required.");
-    }
+    const { user, ownerGeneration } = await checkLocalPerson(workspace, options.username, readPassword, readCode);
     // Recheck after the asynchronous prompt, then reserve before minting. O_EXCL
     // is the actual existing-file refusal, not just the earlier friendly check.
     const currentParent = lstatSync(validated.parent);
@@ -101,11 +135,11 @@ export async function loginNativeApprovals(
     if (!created.isFile()) fail("TOKEN_FILE_INVALID", "The new token output is not a regular file.");
     fchmodSync(fd, 0o600);
     const scope = options.a4CommentOnly === true ? "a4_comment" as const : undefined;
-    const issued = await createSessionAsync({ workspace, user: authenticated.user, ttlMs: validated.ttlMinutes * 60_000, scope });
+    const issued = await createPasswordSession({ workspace, user, ownerGeneration, ttlMs: validated.ttlMinutes * 60_000, scope });
     token = issued.token;
     const tracked = verifyTrackedSessionToken({ workspace, token, acceptScope: scope });
     if (!tracked.ok || tracked.payload === null || tracked.authSource !== "LOCAL_USER"
-      || tracked.payload.userId !== authenticated.user.userId || tracked.payload.username !== authenticated.user.username || tracked.payload.scope !== scope) {
+      || tracked.payload.userId !== user.userId || tracked.payload.username !== user.username || tracked.payload.scope !== scope) {
       fail("SESSION_REFUSED", "The newly issued tracked local session could not be confirmed; no login file is accepted.");
     }
     bytes = Buffer.from(`${token}\n`, "utf8");
@@ -147,7 +181,7 @@ export async function loginNativeApprovals(
     if ((error as NodeJS.ErrnoException | null)?.code === "EEXIST") fail("TOKEN_FILE_EXISTS", "The token file already exists. Choose a new path; existing files are never overwritten.");
     return fail("LOGIN_FAILED", "Approval login failed. Check local authentication, signing access and the new private file destination; secret and filesystem diagnostics are withheld.");
   } finally {
-    password = ""; token = undefined;
+    token = undefined;
     bytes?.fill(0);
   }
 }

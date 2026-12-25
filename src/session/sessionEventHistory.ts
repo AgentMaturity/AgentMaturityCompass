@@ -7,7 +7,7 @@ import type { SessionStoreBackendId } from "../persistence/sessionEventStore.js"
 import { jsonlEventsPath, jsonlSessionsPath, readEventRows, visitEventRows } from "../persistence/jsonl/jsonlEventLog.js";
 import { readSessionRecords } from "../persistence/jsonl/sessionRecords.js";
 import { verifyStoredSessionEventMetadata, verifyStoredSessionEvents, type StoredSessionTrustRoot } from "../persistence/sessionStoreVerification.js";
-import { admitSessionEnvelope, extractEnvelope } from "./sessionTypes.js";
+import { admitRowEnvelope, rowEnvelope } from "./sessionTypes.js";
 import { exactHistoryId, historyRefuse, openHistoryReader, SessionHistoryLimit, SessionHistoryRefused, WorkspaceHistoryOrphanRefused,
   type SessionHistoryRefusal } from "./sessionHistoryReader.js";
 import { normalizeSha256, sha256Hex } from "../utils/hash.js";
@@ -18,7 +18,7 @@ import { boundProviderKey, keysetPaths } from "../keys/keyset.js";
 import { describeSessionOrphan, verifySessionRecords } from "../persistence/sessionRecordVerification.js";
 import { workspaceSelfTrust, type TrustContext } from "../trust/trustContext.js";
 import { hasCompleteJsonlRecords } from "./jsonlAppendBoundary.js";
-import { openUpdateSqliteLedger } from "../lifecycle/updateEvidenceReader.js";
+import { SqliteSessionEventStore } from "../persistence/sqliteSessionEventStore.js";
 import { visitContainedJsonl, withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { resolveSessionOrphanDispositions, type SessionOrphanFinding } from "./sessionOrphanDisposition.js";
 import { sessionSealVerification } from "./sessionSealVerification.js";
@@ -78,7 +78,7 @@ function assertHistoryRow(row: EvidenceEvent) {
     || !/^[a-f0-9]{64}$/.test(row.event_hash) || !/^[a-f0-9]{64}$/.test(row.payload_sha256)) {
     historyRefuse("TAMPERED", "A persisted event has invalid timestamp or digest fields.");
   }
-  const admission = admitSessionEnvelope(row.meta_json, row.event_type);
+  const admission = admitRowEnvelope(row);
   if (!admission.ok) historyRefuse(admission.code, admission.message);
   return admission.envelope;
 }
@@ -101,7 +101,7 @@ function openingFact(row: EvidenceEvent): OpeningFact {
 }
 
 function openingOf(id: string, events: readonly EvidenceEvent[]): OpeningFact | undefined {
-  const native = events.filter(row => row.session_id === id && extractEnvelope(row.meta_json) !== null);
+  const native = events.filter(row => row.session_id === id && rowEnvelope(row) !== null);
   if (native.length === 0) return undefined;
   return { ...openingFact(native[0]!), closed: native.some(row => row.event_type === "session/close") };
 }
@@ -416,10 +416,16 @@ function readLimitedSqliteHistory(workspace: string, limits: SqliteReadLimit) {
 }
 
 function readHistoryRows(reader: ReturnType<typeof openHistoryReader>, limits?: HistoryReadLimits): {
-  rows: readonly EvidenceEvent[]; records?: readonly SessionRecord[];
+  rows: readonly EvidenceEvent[]; records: SessionRecord[];
 } {
-  if (limits === undefined) return { rows: reader.backend === "jsonl"
-    ? withContainedJsonlReads(() => reader.store.readAllEvents()) : reader.store.readAllEvents() };
+  if (limits === undefined) {
+    if (reader.store instanceof SqliteSessionEventStore) return reader.store.readHistorySnapshot();
+    if (reader.backend !== "jsonl") historyRefuse("UNSUPPORTED_FORMAT", "The selected history reader cannot supply a consistent snapshot.");
+    return withContainedJsonlReads(() => ({
+      rows: reader.store.readAllEvents(), records: [...readSessionRecords(reader.workspace).values()]
+    }));
+  }
+
   // The current delegation verifier reopens the complete JSONL stream without a byte limit.
   if (boundProviderKey(reader.workspace, "ledger-row") !== null) {
     historyRefuse("UNSUPPORTED_FORMAT", "Bounded search cannot verify a provider-backed history.");
@@ -466,8 +472,9 @@ function unreadableSessionReason(code: SessionHistoryRefusal, findingReason?: st
  * verify is returned in \`unreadable\` with its rows left out of \`history\`, instead of refusing every other session.
  * A caller must show each unreadable session, never drop it and never present it as verified.
  */
-export function loadListableSessionHistory(workspace: string) {
-  const { history, unreadable } = loadHistory({ workspace }, { scope: "list" });
+export function loadListableSessionHistory(workspace: string, failed?: (error: string | undefined, count: number) => void):
+  { history: SessionEventHistory; unreadable: readonly UnreadableSession[] } {
+  const { history, unreadable } = loadHistory({ workspace }, { scope: "list", failed });
   return { history, unreadable };
 }
 
@@ -487,19 +494,12 @@ export function inspectSessionOrphans(options: SessionEventHistoryOptions, trust
 }
 
 type HistoryScope = "strict" | "workspace" | "list" | "export" | "continuation";
-type HistoryLoadOptions = { readonly trust?: TrustContext } & (
+type HistoryLoadOptions = { readonly trust?: TrustContext; readonly failed?: (error: string | undefined, count: number) => void } & (
   | { readonly scope?: "strict"; readonly readLimits?: HistoryReadLimits; readonly target?: never }
   | { readonly scope: Exclude<HistoryScope, "strict" | "workspace">; readonly target?: string; readonly readLimits?: HistoryReadLimits }
 );
 const ORPHAN_CODES = { "empty-start": "MISSING", "missing-lifecycle": "MISSING", "missing-open": "TAMPERED",
   "missing-seal": "UNSEALED", "legacy-empty-seal": "TAMPERED" } as const;
-
-function readRecords(reader: ReturnType<typeof openHistoryReader>): SessionRecord[] {
-  if (reader.backend === "jsonl") return [...withContainedJsonlReads(() => readSessionRecords(reader.workspace)).values()];
-  const ledger = openUpdateSqliteLedger(reader.workspace);
-  if (!ledger) historyRefuse("MISSING", "The session lifecycle store is missing.");
-  try { return ledger.getAllSessions(); } finally { ledger.close(); }
-}
 
 function isolatesFinding(finding: SessionOrphanFinding | undefined, scope: HistoryScope, backend: string, target: string | undefined): boolean {
   if (finding === undefined || finding.sessionId === target) return false;
@@ -620,22 +620,24 @@ function verificationPin(options: SessionEventHistoryOptions, trust?: TrustConte
     : { expectedMonitorFingerprint: expectedMonitorFingerprint ?? null, trust };
 }
 
-function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", trust, target, readLimits }: HistoryLoadOptions = {}) {
+function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", trust, target, readLimits, failed }: HistoryLoadOptions = {}) {
   const pin = { ...verificationPin(options, trust), localReadOnly: trust !== undefined || readLimits !== undefined };
   const reader = openHistoryReader(options.workspace, trust === undefined && readLimits === undefined ? undefined : options.workspace);
   try {
     if (reader.backend === "jsonl" && scope !== "strict" && !hasCompleteJsonlRecords(reader.workspace)) {
       historyRefuse("UNREADABLE", "The JSONL history has an incomplete record. Restore the original evidence.");
     }
-    const { rows: all, records: boundedRecords } = readHistoryRows(reader, readLimits);
+    const { rows: all, records } = readHistoryRows(reader, readLimits);
+    const settle = () => { if (readLimits === undefined) reader.assertOnlyAdded(all); else reader.assertUnchanged(); };
+    settle();
     const opened = all.map(row => evidenceWithOpenedMetadata(reader.workspace, row, pin.localReadOnly));
     if (all.length || (scope !== "list" && options.sessionId === undefined)) assertRows(opened);
     if (scope === "strict" && (options.sessionId === undefined || readLimits !== undefined || trust !== undefined)) {
-      return strictRowHistory(options, reader, all, opened, boundedRecords, pin);
+      return strictRowHistory(options, reader, all, opened, records, pin, settle);
     }
-    const records = boundedRecords ?? readRecords(reader);
     const result = (options.verifyPayloads ? verifyStoredSessionEvents : verifyStoredSessionEventMetadata)(reader.workspace, all, pin);
     if (!result.ok || result.trustRoot.monitorFingerprint === null) {
+      failed?.(result.errors[0], all.length);
       historyRefuse("TAMPERED", "Persisted evidence failed native signature, chain or requested payload verification; no rows were returned.");
     }
     // Bounded scoped rereads are for a signed quarantine. Ordinary scoped exports may isolate an orphan without one.
@@ -653,10 +655,13 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
     const kept = checked.filter(record => !hidden.has(record.session_id));
     const sessions = options.sessionId === undefined ? kept : kept.filter(record => record.session_id === options.sessionId);
     const history = historyResult(options, reader, all, events, sessions, result.trustRoot);
-    reader.assertUnchanged();
+    settle();
     return { history, unreadable: Object.freeze(unreadable), findings, warnings: resolved.warnings,
       checkedStoreSessionCount: records.length, rollbackChecked: resolved.rollbackChecked, verifiedStore: { events: readable, sessions: kept } };
   } catch (error) {
+    // Marks outside the store are read after its rows. A check that failed while others wrote may have compared two
+    // versions, so only a store that stood still is called damaged.
+    if (!(error instanceof SessionHistoryRefused) || error.code === "TAMPERED") reader.assertUnchanged();
     if (error instanceof MalformedStoredMetadata) return historyRefuse("TAMPERED", error.message);
     if (error instanceof SessionHistoryRefused) throw error;
     return historyRefuse("UNREADABLE", "Persisted history could not be decoded or verified; no partial rows or fallback history were returned.");
@@ -665,9 +670,8 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
 
 /** Replay stays in its read-only source snapshot. Bounded DSAR reads supply their capped lifecycle records. */
 function strictRowHistory(options: SessionEventHistoryOptions, reader: ReturnType<typeof openHistoryReader>,
-  all: readonly EvidenceEvent[], opened: readonly EvidenceEvent[], boundedRecords: readonly SessionRecord[] | undefined,
-  pin: ReturnType<typeof verificationPin> & { localReadOnly: boolean }) {
-  const records = boundedRecords ?? readRecords(reader);
+  all: readonly EvidenceEvent[], opened: readonly EvidenceEvent[], records: readonly SessionRecord[],
+  pin: ReturnType<typeof verificationPin> & { localReadOnly: boolean }, settle: () => void) {
   const eventSessionIds = new Set(all.map(row => row.session_id));
   for (const record of records) {
     if (!eventSessionIds.has(record.session_id)) assertHistoryRecord(record, record.session_id);
@@ -693,7 +697,7 @@ function strictRowHistory(options: SessionEventHistoryOptions, reader: ReturnTyp
   const events = options.sessionId === undefined ? readable : readable.filter(row => row.session_id === options.sessionId);
   const sessions = options.sessionId === undefined ? rowRecords : rowRecords.filter(record => record.session_id === options.sessionId);
   const history = historyResult(options, reader, all, events, sessions, result.trustRoot, quarantinedSessions);
-  reader.assertUnchanged();
+  settle();
   return { history, unreadable, findings, warnings: resolved?.warnings ?? [], rollbackChecked: resolved?.rollbackChecked ?? false,
     checkedStoreSessionCount: records.length, verifiedStore: { events: readable, sessions: rowRecords } };
 }

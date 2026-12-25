@@ -69,6 +69,8 @@ helm template amc ./deploy/helm/amc -f ./deploy/helm/amc/examples/values-persist
 
 ## Changelog
 
+- In 0.4.2, Studio stops when `amc bootstrap` fails. The launcher reads the workspace from `AMC_WORKSPACE_DIR` so a path with spaces stays intact. Check the failed pod’s logs, correct the configuration and restart it.
+
 - 0.4.1: the ConfigMap sets `AMC_CONTROL_CHECKPOINT_DIR=<amcHomeState.mountPath>/control-checkpoints` (default `/home/amc/.config/amc/state/control-checkpoints`). On 0.4.0 the signed-control checkpoint root defaulted to `$HOME/.amc/control-checkpoints` on the read-only root filesystem. Upgrade notes: `docs/KUBERNETES_HELM_DEPLOYMENT.md`, "Upgrading to chart 0.4.1".
 
 ## Terraform
@@ -81,7 +83,7 @@ The example under `deploy/pulumi/helm-release/` deploys this chart with Pulumi's
 
 ## A4 Forge releases (preview)
 
-With `AMC_A4_PREVIEW=1`, an A4 project's Activate stage signs an agent package and records the release; AMC never runs `helm` or `kubectl`. In v1 a deployment is a same-host restart with a pinned image: the values overlay restarts this hosted Studio, the one that built the agent, whose volume holds the agent's resources. A deployment receipt can be recorded against `target: helm` only for an agent built in this hosted Studio; an agent built elsewhere has no v1 deployment path (`DEPLOYMENT_NOT_SAME_HOST`), and installing a package into another workspace is P2-40.
+A4 is on by default. An A4 project's Activate stage signs an agent package and records the release. The operator runs Helm and kubectl. A v1 deployment restarts the same hosted Studio that built the agent and holds its resources. A deployment receipt can be recorded against `target: helm` only for an agent built in this hosted Studio; an agent built elsewhere has no v1 deployment path (`DEPLOYMENT_NOT_SAME_HOST`), and installing a package into another workspace is P2-40.
 
 The package's `deploy/` directory holds the prepared `values.a4-<releaseId>.yaml` and `deploy/plan.json` (steps, receipt form, gaps; signed `a4-deployment-plan`). The overlay sets `image.repository` and `image.tag`, and names secrets only; the chart's `change-me-*` defaults are never copied. The steps, with `-n <namespace>` when the release answered a valid namespace hint:
 
@@ -89,22 +91,20 @@ The package's `deploy/` directory holds the prepared `values.a4-<releaseId>.yaml
 kubectl exec deploy/amc-amc -c amc-studio -- cat /data/amc/a4-releases/<projectId>/<releaseId>/deploy/values.a4-<releaseId>.yaml > values.a4-<releaseId>.yaml
 kubectl create secret generic amc-a4-lease-<id> --from-file=token=./amc_a4_lease_<releaseId>.txt
 kubectl exec deploy/amc-amc -c amc-studio -- amc doctor --strict --json
-helm upgrade --install amc deploy/helm/amc -f values.a4-<releaseId>.yaml --atomic --wait
-kubectl set env deploy/amc-amc -c amc-studio AMC_A4_PREVIEW=1
+helm upgrade amc deploy/helm/amc --reuse-values -f values.a4-<releaseId>.yaml --atomic --wait
 helm history amc
 ```
 
-Add `--reuse-values` to the overlay's `helm upgrade` line when you run it: with `-f` alone Helm starts again from the chart defaults plus the overlay, so the release loses values set earlier, such as `image.digest` and `env.AMC_EXPECTED_MONITOR_FINGERPRINT`. The generated plan omits the flag (an A4 follow-up).
+Check the release, namespace, chart version and saved values before upgrading. Earlier plans can omit `--reuse-values`, which risks losing values such as `env.AMC_EXPECTED_MONITOR_FINGERPRINT`. Earlier overlays can also replace your registry with the default image repository.
+
+The current overlay sets only the tag. It keeps the configured image repository. A saved `image.digest` takes precedence over the tag. Verify the resulting image with the operator. A new revision can leave the existing pod running. Confirm a new Studio pod is running with the expected image, arranging an approved restart if needed. Use the observed restart time for `restartedAt` before recording success.
 
 Known gaps, each a WAITING item or a note in the plan, never a blocker:
 
 - The overlay pins the image by tag (`IMAGE_TAG_ONLY`): AMC's bootstrap report records no digest of the image the Studio runs, so the overlay leaves the chart's `image.digest` unset. Set it yourself to deploy by digest.
 - The plan reads `TOPOLOGY_QUALIFIED_LOCALLY_ONLY`: decision D-03 keeps Helm documented, and the chart passed its qualification checks locally only (kind, 2026-10-11); its CI qualification is pending.
 - Since chart 0.4.1 the ConfigMap sets `AMC_CONTROL_CHECKPOINT_DIR` to `<amcHomeState.mountPath>/control-checkpoints`, on the state claim and outside the workspace, so signed firewall, guardrail, legal-hold and compiled-control journals keep their checkpoints across restarts. The overlay does not change it.
-- The chart renders a fixed environment list, so the values overlay cannot set `AMC_A4_PREVIEW=1`
-  (`A4_PREVIEW_NOT_SET_BY_CHART`). Set it on the Studio container yourself after each upgrade, for example with the
-  `kubectl set env` step above, which restarts the Studio once more. Without it A4 answers 404 and the receipt cannot be
-  recorded. A chart values key is a later item.
+- The overlay leaves A4 enablement to the operator (`A4_PREVIEW_NOT_SET_BY_CHART`). An explicit `AMC_A4_PREVIEW=0` disables A4 and the receipt route. Respect this choice when reviewing an older plan that suggests setting the flag to 1.
 - The chart does not mount the lease secret; it is for the agent's gateway client.
 - `networkPolicy.allowedEgressCidrs` stays as configured here.
 

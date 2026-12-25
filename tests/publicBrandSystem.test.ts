@@ -47,7 +47,7 @@ describe("AMC public brand system", () => {
     expect(tokens).toContain("--amc-panel: #111111");
     expect(tokens).toContain("--amc-text: #FFFFFF");
     expect(tokens).toContain("--amc-muted: #a0a0a0");
-    expect(tokens).toContain("--amc-accent: #4AEF79");
+    expect(tokens).toContain("--amc-accent: var(--compass-dark-accent)");
     expect(tokens).toContain("--amc-font-sans: 'Inter', system-ui, sans-serif");
     expect(tokens).toContain("--amc-font-mono: 'Space Mono', ui-monospace, monospace");
 
@@ -91,7 +91,7 @@ describe("AMC public brand system", () => {
   test("uses one Docs topbar contract without decorative emoji chrome", () => {
     const dynamic = read("website/docs/index.html");
     const docsScript = read("website/docs/docs.js");
-    expect(dynamic).toContain('class="topbar-tagline">Evidence over claims.</span>');
+    expect(dynamic).toContain('Evidence over claims.');
     expect(dynamic).toContain('href="getting-started.html"');
     expect(dynamic).toContain('href="cli.html"');
     expect(dynamic).toContain('href="adapters.html"');
@@ -101,8 +101,8 @@ describe("AMC public brand system", () => {
 
     for (const path of standaloneDocs) {
       const html = read(path);
-      expect(html, path).toContain('class="topbar-tagline">Evidence over claims.</span>');
-      expect(html, path).toContain('href="./" class="topbar-logo"');
+      expect(html, path).toContain('Evidence over claims.');
+      expect(html, path).toContain('class="o-home" href="../"');
       expect(html, path).not.toMatch(/<(?:h[1-6]|strong|button)[^>]*>[^<]*\p{Extended_Pictographic}/u);
     }
   });
@@ -112,11 +112,11 @@ describe("AMC public brand system", () => {
     expect(existsSync(resolve(process.cwd(), "scripts/render-brand-assets.mjs"))).toBe(true);
     const source = read("scripts/brand/og-card.html");
     expect(source).toContain("Agent Maturity Compass");
-    expect(source).toContain("Build an AI agent for work that gets audited");
-    expect(source).toContain("Build, run and check AI agents for regulated work.");
+    expect(source).toContain("Put AI agents to work.<br>Keep the evidence.");
+    expect(source).toContain("var(--lume)");
+    expect(source).toContain("width:1200px;height:630px");
+    expect(source).toContain("agentmaturity.co");
     expect(source).not.toContain("Run one command");
-    expect(source).toContain("Evidence over claims.");
-    expect(source).toContain("#4AEF79");
     expect(source).not.toMatch(/235|5,031|🧭/u);
 
     const image = readFileSync(resolve(process.cwd(), "website/og-card.png"));

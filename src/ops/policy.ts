@@ -1,10 +1,11 @@
 import type { SignedDigest } from "../crypto/signing/signerTypes.js";
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
 import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { assertPolicySignerCurrent, describePolicySigner, signDigestWithPolicy, signDigestWithPolicyAsync } from "../crypto/signing/signer.js";
 import { signingPurposeForKind } from "../crypto/signing/signerTypes.js";
 import { assertPurposePublicationCurrent, capturePurposePublication } from "../keys/purposePublication.js";
@@ -12,6 +13,7 @@ import { boundProviderKey } from "../keys/keyset.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { loadTrustConfig } from "../trust/trustConfig.js";
 import { readContainedOrNull, writeContained } from "../utils/containedFs.js";
+import { ledgerDekPath } from "../ledger/encryption/dataKeys.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { capturePublicConfigAuthority } from "../config/configSignaturePair.js";
@@ -21,6 +23,8 @@ import { assertRetentionMeetsRegimes } from "./retention/regimeRetention.js";
 export const opsPolicySchema = z.object({
   opsPolicy: z.object({
     version: z.literal(1),
+    /** AMC refuses sites, tool servers, messages and traces on other computers (src/residency/onlyAis.ts). Absent means off. */
+    onlyAis: z.boolean().optional(),
     retention: z.object({
       prunePayloadsAfterDays: z.number().int().min(1),
       archivePayloadsAfterDays: z.number().int().min(1),
@@ -34,7 +38,9 @@ export const opsPolicySchema = z.object({
        * ops-policy.yaml. Absent means "do not prune", which is the behaviour
        * every existing workspace already has.
        */
-      pruneGuardEventsAfterDays: z.number().int().min(1).optional()
+      pruneGuardEventsAfterDays: z.number().int().min(1).optional(),
+      /** False: nobody may open a private chat here. Absent means allowed, so the owner can only close it. */
+      privateChats: z.boolean().optional()
     }),
     encryption: z.object({
       blobEncryptionEnabled: z.boolean(),
@@ -53,6 +59,8 @@ export const opsPolicySchema = z.object({
       excludePaths: z.array(z.string().min(1)),
       includePaths: z.array(z.string().min(1))
     }),
+    /** Settings that an owner suggests to everybody here (src/settings/startSettings.ts). They change nothing by themselves. Absent means none. */
+    startSettings: z.record(z.string(), z.string()).optional(),
     maintenance: z.object({
       autoVacuumOnRetention: z.boolean(),
       vacuumAtMostOnceHours: z.number().int().min(1),
@@ -60,7 +68,13 @@ export const opsPolicySchema = z.object({
       maxLogFileMb: z.number().int().min(1),
       pruneConsoleSnapshotsDays: z.number().int().min(1),
       pruneTransformSnapshotsDays: z.number().int().min(1)
-    })
+    }),
+    /** What every AI may do here at most (src/llm/highestEffort.ts). Optional: a policy signed before stays valid, and absent means no limit. */
+    ais: z.object({
+      highestThinking: z.enum(["any", "low", "medium", "high", "xhigh"]).optional(),
+      /** false: nobody here pays more for a faster answer (src/llm/fastRules.ts). */
+      fastWay: z.boolean().optional()
+    }).optional()
   })
 });
 
@@ -73,6 +87,8 @@ export function opsPolicyPath(workspace: string): string {
 export function opsPolicySigPath(workspace: string): string {
   return `${opsPolicyPath(workspace)}.sig`;
 }
+
+export const a4BackupDirectories = Object.freeze(["a4-projects", "a4-releases"] as const);
 
 export function defaultOpsPolicy(): OpsPolicy {
   return opsPolicySchema.parse({
@@ -98,7 +114,7 @@ export function defaultOpsPolicy(): OpsPolicy {
         defaultBackupEncryption: "PASSPHRASE_AES_256_GCM",
         maxBackupAgeDaysWarning: 7,
         excludePaths: [".amc/studio/sessions", ".amc/studio/tmp", ".amc/cache"],
-        includePaths: [".amc"]
+        includePaths: [".amc", ...a4BackupDirectories]
       },
       maintenance: {
         autoVacuumOnRetention: true,
@@ -121,10 +137,29 @@ export function loadOpsPolicy(workspace: string): OpsPolicy {
     return defaultOpsPolicy();
   }
   const bytes = readFileSync(path);
-  if (lastParsedOpsPolicy?.bytes.equals(bytes)) return structuredClone(lastParsedOpsPolicy.policy);
+  if (lastParsedOpsPolicy?.bytes.equals(bytes)) return lockedUnlessSigned(workspace, structuredClone(lastParsedOpsPolicy.policy));
   const policy = opsPolicySchema.parse(YAML.parse(bytes.toString("utf8")) as unknown);
   if (bytes.length <= MAX_MEMOIZED_OPS_POLICY_BYTES) lastParsedOpsPolicy = { bytes, policy: structuredClone(policy) };
-  return policy;
+  return lockedUnlessSigned(workspace, policy);
+}
+
+const saidUnsigned = new Set<string>();
+/**
+ * Words lie open on the disk only when an owner signed that. A file that turns a lock off and is not signed as it stands counts
+ * with the lock on: the lock on words as in a new folder, and the lock on AMC's own notes where the folder has a key for them.
+ */
+function lockedUnlessSigned(workspace: string, policy: OpsPolicy): OpsPolicy {
+  const { encryption, backups } = policy.opsPolicy;
+  const notesOpen = encryption.ledgerEncryptionEnabled !== true && pathExists(ledgerDekPath(workspace));
+  if (encryption.blobEncryptionEnabled && backups.requireEncryptedBackups && !notesOpen) return policy;
+  if (verifyOpsPolicySignature(workspace).valid) return policy;
+  const file = opsPolicyPath(workspace);
+  if (!saidUnsigned.has(file)) {
+    saidUnsigned.add(file);
+    console.error("The file .amc/ops-policy.yaml turns a lock off, but nobody signed it like this, so AMC keeps the lock on. Read the file, then run amc ops sign.");
+  }
+  return { opsPolicy: { ...policy.opsPolicy, backups: { ...backups, requireEncryptedBackups: true },
+    encryption: { ...encryption, blobEncryptionEnabled: true, ...(notesOpen && { ledgerEncryptionEnabled: true }) } } };
 }
 
 const BODY = ".amc/ops-policy.yaml", SIG = `${BODY}.sig`;
@@ -158,24 +193,54 @@ interface MissingOpsPublication {
   pairReturned(): void;
 }
 const missingOpsPublications = new WeakMap<ReturnType<typeof prepare>, MissingOpsPublication>();
-interface OpsPolicyOptions { onlyIfMissing?: boolean; beforePublish?: () => void }
+interface OpsPolicyOptions {
+  onlyIfMissing?: boolean;
+  beforePublish?: () => void;
+  /** Other bytes in place of the file with the digest `seen`. */
+  replace?: { bytes: Buffer; seen: string };
+  /** Runs once everything is checked and signed, right before the file changes. */
+  signed?: () => void;
+}
+function initialPolicyBytes(workspace: string, previous: ReturnType<typeof pair>): Buffer {
+  const policy = defaultOpsPolicy();
+  // Repeating setup must not silently widen an owner's signed selection or copy paths from an unsigned file.
+  if (previous.body && verifyOpsPolicyBytes(workspace, previous.body, previous.signature).valid) {
+    const prior = opsPolicySchema.parse(YAML.parse(previous.body.toString("utf8"))).opsPolicy.backups;
+    policy.opsPolicy.backups.includePaths = prior.includePaths;
+    policy.opsPolicy.backups.excludePaths = prior.excludePaths;
+  } else if (previous.body || previous.signature ||
+      a4BackupDirectories.some(dir => lstatSync(join(workspace, dir), { throwIfNoEntry: false }))) {
+    // A pre-existing folder (including a link) need not belong to this installation.
+    policy.opsPolicy.backups.includePaths = [".amc"];
+  }
+  return Buffer.from(YAML.stringify(policy));
+}
+
 function prepare(workspace: string, initialize: boolean, options: OpsPolicyOptions = {}, validate = false) {
   const beforePublish = options.beforePublish, onlyIfMissing = options.onlyIfMissing === true;
   beforePublish?.();
   const previous = pair(workspace);
   if (onlyIfMissing && (previous.body !== null || previous.signature !== null)) throw new Error("ops policy pair is no longer absent; retry");
-  const bytes = initialize ? Buffer.from(YAML.stringify(defaultOpsPolicy())) : previous.body;
+  const { replace } = options;
+  if (replace !== undefined && (previous.body === null || sha256Hex(previous.body) !== replace.seen)) throw new Error("ops policy changed since it was read; read it again");
+  const bytes = replace?.bytes ?? (initialize ? initialPolicyBytes(workspace, previous) : previous.body);
   if (bytes === null) throw new Error("ops policy missing");
+  if (initialize && !onlyIfMissing) assertStartingFile(workspace, opsPolicyPath(workspace), bytes, "amc ops sign");
   if (validate || !initialize) {
     const parsed = opsPolicySchema.parse(YAML.parse(bytes.toString("utf8")) as unknown);
     // P2-26: applying (signing) a policy whose pruning undercuts an applicable regime's floor is refused, naming the regime.
     if (!initialize) assertRetentionMeetsRegimes(workspace, parsed);
   }
-  return { workspace, initialize, beforePublish, previous, bytes };
+  return { workspace, initialize, replaces: replace !== undefined, beforePublish, previous, bytes };
 }
 function assertPairCurrent(workspace: string, previous: ReturnType<typeof pair>): void {
   const current = pair(workspace);
   if (!equal(current.body, previous.body) || !equal(current.signature, previous.signature)) throw new Error("ops policy or signature changed while signing; retry");
+}
+/** A replacement that stopped between its two files leaves the policy that was in force, with its signature. */
+function restored({ workspace, replaces, previous }: ReturnType<typeof prepare>): boolean {
+  if (!replaces || previous.body === null) return false;
+  try { writeContained(workspace, BODY, previous.body, 0o644); return true; } catch { return false; }
 }
 function publish(plan: ReturnType<typeof prepare>, signed: SignedDigest, finalAuthority?: () => void): { configPath: string; sigPath: string } {
   const retained = missingOpsPublications.get(plan);
@@ -186,7 +251,7 @@ function publish(plan: ReturnType<typeof prepare>, signed: SignedDigest, finalAu
     const published: string[] = [];
     try {
       if (retained === undefined) {
-        if (plan.initialize) { writeContained(plan.workspace, BODY, plan.bytes, 0o644); published.push(BODY); }
+        if (plan.initialize || plan.replaces) { writeContained(plan.workspace, BODY, plan.bytes, 0o644); published.push(BODY); }
         writeContained(plan.workspace, SIG, signatureBytes(signed), 0o644); published.push(SIG);
       } else {
         retained.beforeBody();
@@ -197,7 +262,7 @@ function publish(plan: ReturnType<typeof prepare>, signed: SignedDigest, finalAu
         writeContained(plan.workspace, SIG, bytes, 0o644); published.push(SIG);
         retained.signatureReturned(bytes); retained.pairReturned();
       }
-    } catch (error) { if (published.length > 0) throw new OpsPolicyPublicationError(Object.freeze([...published]), error); throw error; }
+    } catch (error) { if (published.length > 0 && !restored(plan)) throw new OpsPolicyPublicationError(Object.freeze([...published]), error); throw error; }
     return { configPath: opsPolicyPath(plan.workspace), sigPath: opsPolicySigPath(plan.workspace) };
   } });
 }
@@ -207,15 +272,16 @@ export function signOpsPolicy(workspace: string): string {
   return publish(plan, signed).sigPath;
 }
 async function publishAsync(workspace: string, initialize: boolean, options: OpsPolicyOptions = {}): Promise<{ configPath: string; sigPath: string }> {
-  if (initialize) assertOwnerMode(workspace, "ops init");
+  const byOwner = (): void => { if (initialize || options.replace !== undefined) assertOwnerMode(workspace, "ops init"); };
+  byOwner();
   const plan = prepare(workspace, initialize, options, true), descriptor = describePolicySigner(workspace, "OPS_POLICY");
   const purpose = signingPurposeForKind("OPS_POLICY"), policy = JSON.stringify(loadTrustConfig(workspace));
   const captured = descriptor.mode === "VAULT" ? capturePurposePublication(workspace, purpose) : null;
   const provider = boundProviderKey(workspace, purpose)?.binding.provider ?? "file";
-  const beforeSign = () => { plan.beforePublish?.(); if (initialize) assertOwnerMode(workspace, "ops init"); assertPairCurrent(workspace, plan.previous); };
+  const beforeSign = () => { plan.beforePublish?.(); byOwner(); assertPairCurrent(workspace, plan.previous); };
   const signed = await signDigestWithPolicyAsync({ workspace, kind: "OPS_POLICY", digestHex: sha256Hex(plan.bytes), expectedSigner: descriptor, beforeSign });
   return publish(plan, signed, () => {
-    if (initialize) assertOwnerMode(workspace, "ops init");
+    byOwner();
     assertPolicySignerCurrent(workspace, descriptor);
     if (JSON.stringify(loadTrustConfig(workspace)) !== policy) throw new Error("ops policy signing policy changed while signing");
     if (captured !== null) {
@@ -223,6 +289,7 @@ async function publishAsync(workspace: string, initialize: boolean, options: Ops
       assertPurposePublicationCurrent(workspace, captured, { provider, algorithm: signed.envelope.alg, keyId: descriptor.fingerprint,
         publicKeyPem: descriptor.publicKeyPem, signature: Buffer.from(signed.signature, "base64") });
     }
+    options.signed?.();
   });
 }
 export async function signOpsPolicyAsync(workspace: string, options: OpsPolicyOptions = {}): Promise<string> {
@@ -230,6 +297,11 @@ export async function signOpsPolicyAsync(workspace: string, options: OpsPolicyOp
 }
 export function initOpsPolicyAsync(workspace: string, options: OpsPolicyOptions = {}): Promise<{ configPath: string; sigPath: string }> {
   return publishAsync(workspace, true, options);
+}
+
+/** Signs other bytes in place of the policy with the digest `seen`. They meet the same checks as a file that a person edits. */
+export function replaceOpsPolicyAsync(workspace: string, bytes: Buffer, seen: string, options: Pick<OpsPolicyOptions, "beforePublish" | "signed"> = {}): Promise<{ configPath: string; sigPath: string }> {
+  return publishAsync(workspace, false, { ...options, replace: { bytes, seen } });
 }
 
 /** Internal missing-only attempt. Captures before earlier waits; existing reset/sign APIs remain separate. */
@@ -375,6 +447,20 @@ export function verifyOpsPolicyBytes(workspace: string, body: Buffer | null, sid
       sigPath
     };
   }
+}
+
+/** Parse the exact bytes whose signature we checked. */
+export function readVerifiedOpsPolicy(workspace: string) {
+  const { body, signature } = pair(workspace);
+  const check = verifyOpsPolicyBytes(workspace, body, signature);
+  if (!check.valid || !body) throw new Error(`ops policy invalid: ${check.reason ?? "unknown reason"}`);
+  return { policy: opsPolicySchema.parse(YAML.parse(body.toString("utf8"))), sha256: sha256Hex(body), bytes: body };
+}
+
+/** Whether a person may open a private chat here: yes where the owner said nothing. A file that does not check out closes it, because AMC cannot know what it says. */
+export function privateChatsAllowed(workspace: string): boolean {
+  if (!pathExists(opsPolicyPath(workspace)) && !pathExists(opsPolicySigPath(workspace))) return true;
+  try { return readVerifiedOpsPolicy(workspace).policy.opsPolicy.retention.privateChats !== false; } catch { return false; }
 }
 
 /** Current-file facade; consumers already holding a verified input pair use verifyOpsPolicyBytes without reopening it. */

@@ -116,6 +116,8 @@ export interface OrgNodeScorecard {
   name: string;
   parentId: string | null;
   trustLabel: "HIGH TRUST" | "LOW TRUST" | "UNTRUSTED";
+  /** Absent on older scorecards. Audit controls need a fresh calculation to bind those members. */
+  membershipSha256?: string;
   agentIds: string[];
   countAgentsIncluded: number;
   countHighTrustAgents: number;
@@ -139,6 +141,8 @@ export interface OrgNodeScorecard {
   topSystemicRisks: NodeRiskItem[];
   whyCapped: string[];
   runRefs: string[];
+  /** Bounds of the actual member diagnostics. Older signed scorecards predate this field. */
+  diagnosticTimes?: { earliest: number; latest: number };
   transparencyRefs: string[];
 }
 

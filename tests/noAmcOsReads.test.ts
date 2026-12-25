@@ -16,6 +16,7 @@ const COMMENT = /^\s*(\/\/|\/\*|\*)/;
 const ALLOWED: Record<string, string> = {
   "scripts/research-amc-landscape.mjs": "opt-in research tool that writes its own output folder (AMC_RESEARCH_OUT); no build, test or release step runs it",
   "scripts/verify-amc-landscape.mjs": "re-reads the research tool's own output folder; no build, test or release step runs it",
+  "src/utils/answerJson.ts": "names the folder in the operator's workspace, so that an answer can shorten the path; it opens no file",
   "src/org/orgRun.ts": "joins a path inside the operator's workspace, not the repository's AMC_OS/",
 };
 

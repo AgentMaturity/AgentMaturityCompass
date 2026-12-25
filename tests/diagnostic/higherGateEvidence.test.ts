@@ -24,6 +24,7 @@ import { signNote } from "../../src/transparency/checkpointNote.js";
 import { rebuildTransparencyMerkle } from "../../src/transparency/merkleIndexStore.js";
 import { writeRuntimeFirewallPolicy } from "../../src/runtime/firewall.js";
 import { defaultToolsConfig } from "../../src/toolhub/toolsSchema.js";
+import { budgetsSigPath } from "../../src/budgets/budgets.js";
 import { initToolsConfig, loadVerifiedToolsConfigSnapshot } from "../../src/toolhub/toolhubValidators.js";
 import type { EvidenceEvent } from "../../src/types.js";
 import { sha256Hex } from "../../src/utils/hash.js";
@@ -216,10 +217,15 @@ optionalTsaTest(["G5-ANCHORED-DIAGNOSTIC"])("scores native, anchored and indepen
         return sha256;
       };
       const sha256 = await anchorCheckpoint();
-      const score = async () => {
+      const score = async (damagedCheckpoint = false) => {
         const report = await runDiagnostic({ workspace, agentId: subject, window: "14d", noSign: true });
         const result = report.questionScores.find(row => row.questionId === question);
-        expect(report.verificationPassed, verifyLedgerForIssuance(workspace).errors.join("\n")).toBe(true);
+        const verification = verifyLedgerForIssuance(workspace);
+        if (damagedCheckpoint) {
+          expect(report.verificationPassed).toBe(false);
+          expect(result?.flags).toContain("FLAG_LEDGER_INVALID");
+          expect(verification.errors.join("\n")).toMatch(/Signed ledger checkpoints/);
+        } else expect(report.verificationPassed, verification.errors.join("\n")).toBe(true);
         return result?.finalLevel;
       };
       expect(await score()).toBe(3);
@@ -232,6 +238,17 @@ optionalTsaTest(["G5-ANCHORED-DIAGNOSTIC"])("scores native, anchored and indepen
         new Date(rows[0]!.ts).toISOString(), issueTime, sequence, { expiry: new Date(base + day).toISOString() })));
       publish(2);
       expect(await score()).toBe(5);
+      // The L5 evidence is unchanged. An invalid configuration signature must cap this very run at L3.
+      const signature = budgetsSigPath(workspace), saved = readFileSync(signature);
+      try {
+        writeFileSync(signature, "{}");
+        const limited = await runDiagnostic({ workspace, agentId: subject, window: "14d", noSign: true });
+        const item = limited.questionScores.find(row => row.questionId === question)!;
+        expect(limited.verificationPassed).toBe(true);
+        expect(item.finalLevel).toBe(3);
+        expect(item.flags).toContain("FLAG_CONFIG_UNTRUSTED");
+      } finally { writeFileSync(signature, saved); }
+      expect(await score()).toBe(5);
       await anchorCheckpoint();
       expect(await score()).toBe(5);
       publish(1);
@@ -240,7 +257,11 @@ optionalTsaTest(["G5-ANCHORED-DIAGNOSTIC"])("scores native, anchored and indepen
       const checkpointFile = join(checkpointsDir(workspace), "1.json");
       const original = JSON.parse(readFileSync(checkpointFile, "utf8"));
       writeFileSync(checkpointFile, JSON.stringify({ ...original, checkpoint: { ...original.checkpoint, previousCheckpointSha256: "0".repeat(64) } }));
-      expect(await score()).toBe(3);
+      // Preview shows an unverified capped score. The recorded failure blocks issuance.
+      expect(await score(true)).toBe(3);
+      // A checkpoint file that does not verify fails ledger verification itself, so the run reports its verification as failed.
+      expect(verifyLedgerForIssuance(workspace).errors).toEqual(["Signed ledger checkpoints: the checkpoint files in .amc/time/checkpoints are malformed or do not verify under the trust in use"]);
+      expect(await runDiagnostic({ workspace, agentId: subject, window: "14d", noSign: true })).toMatchObject({ verificationPassed: false });
 
       writeFileSync(checkpointFile, JSON.stringify(original));
       const shortWindow = { ...window, end: new Date(base - 4.5 * day).toISOString() };

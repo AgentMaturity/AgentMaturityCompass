@@ -4,7 +4,9 @@ tests
 *.test.ts
 .github
 whitepaper
-website
+website/**
+!website/tokens.css
+!website/look/fonts/OFL.txt
 .serena
 coverage
 *.tgz
@@ -28,3 +30,11 @@ dist
 tmp
 *.log
 deploy/compose/secrets
+sdk/python/build
+sdk/python/dist
+sdk/python/*.egg-info
+sdk/python/.venv
+sdk/python/**/__pycache__
+sdk/python/.pytest_cache
+sdk/python/tests/**
+!sdk/python/tests/test_amc_client.py

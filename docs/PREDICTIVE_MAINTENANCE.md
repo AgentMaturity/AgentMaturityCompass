@@ -46,6 +46,8 @@ AMC advisories are evidence-bound and deterministic:
 - explicit “why now” evidence refs (event hashes, run IDs)
 - exact next steps mapped to real AMC commands and Transformation OS tasks
 
+While a workspace has fewer observed runs (runs that accepted evidence, most of it observed) than the forecast policy's `evidenceGates.minObservedRuns` (default 4), every run in the look-back window is clean (signed, verified, inside the trust boundary, no invalid receipt), and every gate reason only says that evidence is missing, the forecast raises one `INFO` advisory, "Not enough evidence yet to forecast (n of m observed runs).", in place of the critical "Forecast blocked" and risk-index advisories. A run in the window that was refused, unsigned, unverified or tampered keeps the forecast `CRITICAL` at any evidence level, and the critical advisory stays until that run leaves the look-back window or enough observed runs exist. See [FORECASTING.md](FORECASTING.md#cold-start).
+
 Advisories do not auto-apply changes and do not mark tasks done.
 
 ## Typical Flow

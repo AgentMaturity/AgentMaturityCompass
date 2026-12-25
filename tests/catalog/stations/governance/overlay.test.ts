@@ -18,7 +18,7 @@ describe("Governance experimental overlay (P3-14)", () => {
     const cat = loadCatalog();
     expect(validateCatalog(cat).errors).toEqual([]);
     const pack = cat.packs.get("overlay.governance")?.manifest;
-    expect(pack).toMatchObject({ version: "0.1.0", layer: 1, support: "experimental", stations: ["governance"] });
+    expect(pack).toMatchObject({ version: "0.1.1", layer: 1, support: "experimental", stations: ["governance"] });
     expect(pack?.controls.slice().sort()).toEqual(ids);
     for (const id of ids) {
       const control = cat.controls.get(id);

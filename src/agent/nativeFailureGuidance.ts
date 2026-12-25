@@ -1,3 +1,4 @@
+import { STORE_RECOVERY } from "../session/acceptHeadCommand.js";
 import { DataFlowRefused } from "../dataflow/purposePolicy.js";
 import { parseRequestHeaderMeta, type RequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
@@ -11,21 +12,33 @@ const GUIDANCE = {
   QUOTA: ["The provider reported exhausted account quota or balance.", "Inspect the provider account's allowance and model access before another deliberate run. Waiting or repeating the same request is not evidence that quota has been restored."],
   RATE_LIMIT: ["The provider reported a request-rate limit.", "Inspect the recorded failed attempts and the route's retry policy. Respect the provider delay; do not manually replay a task while its existing attempt is unresolved."],
   CONTEXT_WINDOW_EXCEEDED: ["The request exceeded the model's context window.", "With automatic compaction on, AMC compacts the context once per turn and asks once more only after a signed compaction record; this failure means that was not possible or the request was refused again. Review the history with amc session show <session-id>, then compact deliberately or use a model with a larger context. Nothing was dropped from the record; do not retry by hand without changing the context."],
-  INVALID_REQUEST: ["The provider rejected the request shape or content.", "Inspect the selected model/protocol and request metadata in this session. Correct the request before another deliberate run; do not relax policy checks to make it pass."],
+  INVALID_REQUEST: ["The provider rejected the request shape or content.", "Not every model takes pictures, PDFs or tools: ask without them, or choose another model. Otherwise inspect the selected model/protocol and request metadata in this session. Correct the request before another deliberate run; do not relax policy checks to make it pass."],
   SERVER: ["The provider reported a server error.", "Inspect recorded retry attempts and settlement before continuing. A partial reply is not a completed task; the existing retry policy remains authoritative."],
   TIMEOUT: ["The provider request or stream timed out.", "Inspect this session's failed attempt, retained partial output and budget status before a deliberate resume. A timeout does not prove zero usage or that no work occurred."],
   TRANSPORT: ["The connection to the model provider failed.", "Check that the address below is right and its server is running (a local Ollama needs ollama serve and the model pulled with ollama pull), then run the task again. When the connection never opened, the budget counts the request as costing nothing."],
+  PROXY_UNREADABLE: ["AMC cannot use the proxy that this computer names, so nothing was sent.", "Run amc doctor: it says what is wrong with the address in HTTPS_PROXY."],
+  PROXY_AWAY: ["AMC does not reach the proxy that this computer names, so nothing was sent.", "Check HTTPS_PROXY in your shell, or ask whoever looks after your network. Then ask again."],
+  PROXY_SIGN_IN: ["The proxy wants a name and a password, so nothing was sent.", "Put them into HTTPS_PROXY in your own shell: http://name:password@proxy.example.org:8080. AMC does not show or store them."],
+  PROXY_REFUSES: ["The proxy does not let requests to the address below through, so nothing was sent.", "Ask whoever looks after your network to allow this address."],
+  CERTIFICATE_UNKNOWN: ["This computer does not trust the certificate of the address below, so AMC did not connect and nothing was sent.", "If your company looks into encrypted traffic, ask for its certificate file and name it in your shell: export NODE_EXTRA_CA_CERTS=/path/to/company.pem"],
+  CERTIFICATE_ENDED: ["The certificate of the address below has ended, so AMC did not connect and nothing was sent.", "Check the date of this computer, or ask whoever looks after your network."],
+  CERTIFICATE_OTHER: ["The certificate that AMC got belongs to another address, so AMC did not connect and nothing was sent.", "Ask whoever looks after your network."],
   REFUSAL: ["The provider refused the request or filtered its reply.", "Read the request and any partial reply in this session with amc session show <session-id>. The same request is likely to be refused again; change the request or the model before another deliberate run."],
   MODEL_UNAVAILABLE: ["The provider said the requested model does not exist or is not available to this account.", "Check the model name and the account's model access, then start the run with a model the provider offers (--model). For openai, openai-responses and deepseek, amc models list --provider <id> prints the models the provider reports."],
   EMPTY_RESPONSE: ["The provider returned no usable completed reply.", "Inspect the recorded failed attempt and configured retry policy. No task completion is implied by an empty response."],
   ABORTED: ["The request ended without a completed provider response.", "Inspect the recorded cancellation/termination cause and any partial output before a deliberate continuation. Do not infer zero usage or completion."],
   AMC_NATIVE_BUDGET_REFUSED: ["AMC's signed budget for this agent refused the model request before sending it.", "Run amc budgets status --agent <agent>: it names the limit that was reached and the command, or the wait, that lets you continue (docs/BUDGETS.md, Missing Usage and Recovery)."],
+  AMC_AGENT_RULES_REFUSED: ["AMC could not check the rules of this agent, so nothing runs for it. No question was sent to an AI company.", `Run amc verify all. ${STORE_RECOVERY} If the agent is still refused, an owner must check and save its rules again.`],
   DATA_FLOW_REFUSED: ["Protected-data admission refused this model request before it was sent (P2-02).", "Inspect the recorded refusal reason, processor and purpose, then the signed processor registry (.amc/dataflow/processors.yaml) the operator maintains. Do not retry the same request or remove the registry to bypass admission."],
   AMC_MANAGED_MODEL_REFUSED: ["Your organisation's floor on this machine does not allow this model or provider address, so AMC refused the request before sending it.", "Run amc managed show to see the models your organisation allows, and start the run with one of them (--provider, --model). Only an administrator can change the floor (docs/MANAGED_POLICY.md)."],
+  KILL_SWITCH_ACTIVE: ["An owner stopped AMC or this agent, so AMC sent no question to an AI.", "An owner can look at the stop and end it in AMC under Agents."],
   AMC_RESIDENCY_EGRESS_BLOCKED: ["AMC's residency check refused the model request before sending it.", "Run amc residency status in the workspace folder to see what the registry declares; an owner declares the destination, with its region, and signs the registry with amc residency init --file <registry.yaml> (docs/OPS_HARDENING.md, Residency routing). Do not remove the registry to bypass the check."],
   AMC_EVIDENCE_INTEGRITY: ["Workspace evidence failed verification before a session start or budget admission.", "Run amc verify in the workspace folder: it lists every finding and the row that failed. Rows written with AMC_NO_SIGN=1, or edited rows, fail verification; restore the original evidence. Do not delete or rewrite evidence to bypass this."],
   AMC_PROMPT_HOOK_UNTRUSTED: ["This workspace's prompt hooks (.amc/hooks.json) are not trusted on this machine, so AMC refused the prompt before it was queued. Nothing was sent to the model.", "In the workspace folder run amc native-extension hooks inspect to review the hooks and the files they run, then trust them with the amc native-extension hooks trust command it prints."],
   AMC_PROMPT_HOOK_REFUSED: ["A prompt hook in this workspace refused the prompt before it was queued. Nothing was sent to the model.", "Which hook refused is recorded with this session's hook runs (open the session from Records in the console); to see its own message, run the same prompt with amc agent-loop run in the workspace folder. Change the prompt, or review the hooks with amc native-extension hooks inspect."],
+  AMC_ABOUT_YOU_REFUSED: ["This chat holds lines about you that one of its AIs may not get now, so AMC sent nothing.", "Start a new chat. In the terminal, type /clear. A copy leaves the lines out, but earlier answers can still repeat them."],
+  AMC_NO_CHANGE_TO_SHOW: ["There is no change to look at, so AMC asked the AI nothing.", "Write the name of the task alone for this whole chat, with 3 behind it for answer 3, or with git for all open changes of a Git folder. The page Changes shows what there is."],
+  AMC_CHANGE_NOT_READ: ["AMC could not look at this change, so it asked the AI nothing.", "The page Changes says why. All open changes of a Git folder go only to a chat that works in the folder."],
   METADATA_UNAVAILABLE: ["Recorded failure metadata is missing or inconsistent.", "Inspect amc session show <session-id> and separately run amc agent-loop verify <session-id>. Do not infer a provider failure class or repair history implicitly."],
   UNKNOWN: ["The native operation failed without a supported public failure classification.", "Inspect the session with amc session show <session-id>, then amc agent-loop verify <session-id>; use amc doctor for local setup. Preserve the evidence and avoid automatic retries or policy changes."]
 } as const;
@@ -42,7 +55,7 @@ export interface NativeRunDiagnostic {
   readonly turn: number | null;
   readonly step: number | null;
   readonly guidance: NativeFailureGuidance;
-  /** For TRANSPORT and TIMEOUT: the provider address the request went to (from the signed header's route), when recorded. */
+  /** For TRANSPORT, TIMEOUT and a proxy or a certificate that did not open the way: the provider address the request went to (from the signed header's route), when recorded. */
   readonly origin?: string;
   /** For AMC_NATIVE_BUDGET_REFUSED: AMC's own refusal text, which names the limit and the next step. */
   readonly budgetCause?: string;
@@ -95,7 +108,7 @@ export function nativeFailureGuidance(code: unknown, status?: unknown): NativeFa
 export function liveNativeFailureGuidance(error: unknown): NativeFailureGuidance {
   if (error instanceof DataFlowRefused) return nativeFailureGuidance(error.code);
   const code = own(error, "code");
-  if (code === "AMC_NATIVE_BUDGET_REFUSED" || code === "AMC_MANAGED_MODEL_REFUSED") return nativeFailureGuidance(code);
+  if (code === "AMC_AGENT_RULES_REFUSED" || code === "AMC_NATIVE_BUDGET_REFUSED" || code === "AMC_MANAGED_MODEL_REFUSED" || code === "KILL_SWITCH_ACTIVE") return nativeFailureGuidance(code);
   const failure = own(error, "failure");
   return own(failure, "code") === code && typeof code === "string"
     ? nativeFailureGuidance(code, own(failure, "status")) : nativeFailureGuidance("UNKNOWN");
@@ -145,7 +158,7 @@ export function projectNativeRunDiagnostics(events: readonly EvidenceEvent[], se
     const failure = own(meta, "failure"), code = own(failure, "code");
     const valid = linked && own(meta, "outcome") === "failed" && typeof code === "string"
       && (own(meta, "finishReason") === "error" || own(meta, "finishReason") === "aborted");
-    const origin = valid && (code === "TRANSPORT" || code === "TIMEOUT") ? safeOrigin(header?.physicalRoute?.baseUrl) : null;
+    const origin = valid && (code === "TRANSPORT" || code === "TIMEOUT" || /^(?:PROXY|CERTIFICATE)_/.test(code)) ? safeOrigin(header?.physicalRoute?.baseUrl) : null;
     const budgetCause = valid && code === "AMC_NATIVE_BUDGET_REFUSED" ? safeBudgetCause(own(failure, "message")) : null;
     const residency = valid && code === "AMC_RESIDENCY_EGRESS_BLOCKED" ? safeResidency(own(meta, "residency")) : null;
     rows.push({ eventId: event.id, source: "request-failure", turn, step,

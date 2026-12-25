@@ -1,5 +1,7 @@
-import { cpSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { cpSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { hostLifecycleLock, archiveHostWorkspace, verifiedArchivedDirectory } from "./hostArchive.js";
+import { withLegalHoldLock, holdVerdict } from "../residency/legalHoldRegistry.js";
 import { initWorkspace } from "../workspace.js";
 import { pathExists } from "../utils/fs.js";
 import {
@@ -11,11 +13,10 @@ import {
   initHostDb,
   listHostUsers,
   listWorkspaceRecords,
-  revokeMembershipRole,
-  setWorkspaceStatus
+  revokeMembershipRole
 } from "./hostDb.js";
 import { normalizeWorkspaceId } from "./workspaceId.js";
-import { hostDeletedWorkspacesDir, hostWorkspaceDir } from "./workspacePaths.js";
+import { hostWorkspaceDir } from "./workspacePaths.js";
 
 export function hostInitCli(hostDir: string): void {
   initHostDb(hostDir);
@@ -52,7 +53,7 @@ export function hostWorkspaceCreateCli(params: {
   });
   const dir = hostWorkspaceDir(params.hostDir, workspaceId);
   if (!pathExists(join(dir, ".amc"))) {
-    initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+    initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated", startingRules: true });
   }
   appendHostAudit(params.hostDir, "WORKSPACE_CREATED", null, {
     workspaceId
@@ -60,36 +61,36 @@ export function hostWorkspaceCreateCli(params: {
   return dir;
 }
 
-export function hostWorkspaceDeleteCli(hostDir: string, workspaceId: string): string {
-  const id = normalizeWorkspaceId(workspaceId);
-  const from = hostWorkspaceDir(hostDir, id);
-  const to = join(hostDeletedWorkspacesDir(hostDir), `${id}_${Date.now()}`);
-  if (pathExists(from)) {
-    renameSync(from, to);
-  }
-  setWorkspaceStatus(hostDir, id, "DELETED");
-  appendHostAudit(hostDir, "WORKSPACE_DELETED", null, {
-    workspaceId: id
-  });
-  return to;
+export function hostWorkspaceDeleteCli(hostDir: string, workspaceId: string, options: { resume?: boolean } = {}): string {
+  const release = hostLifecycleLock(hostDir);
+  try { return archiveHostWorkspace(hostDir, workspaceId, null, options.resume); }
+  finally { release(); }
 }
 
 export function hostWorkspacePurgeCli(hostDir: string, workspaceId: string): void {
+  const release = hostLifecycleLock(hostDir);
+  try { purgeWhileStopped(hostDir, workspaceId); }
+  finally { release(); }
+}
+
+function purgeWhileStopped(hostDir: string, workspaceId: string): void {
   const id = normalizeWorkspaceId(workspaceId);
-  const deletedBase = hostDeletedWorkspacesDir(hostDir);
-  if (!pathExists(deletedBase)) {
-    return;
-  }
-  for (const entry of readdirSync(deletedBase, { withFileTypes: true })) {
-    if (!entry.isDirectory()) {
-      continue;
+  const retained = verifiedArchivedDirectory(hostDir, id);
+  withLegalHoldLock(retained, () => {
+    // A workspace purge includes every session, blob and receipt. A scoped
+    // target here would miss holds on other kinds of data in the same tree.
+    const verdict = holdVerdict({ workspace: retained });
+    if (verdict.verdict !== "clear" || verdict.warning) {
+      appendHostAudit(hostDir, "WORKSPACE_PURGE_BLOCKED", null, {
+        workspaceId: id, reason: verdict.verdict === "held" ? "held" : "unverified"
+      });
+      throw new Error("Purge refused. A verified legal hold register for the retained folder must show no applicable holds.");
     }
-    if (!entry.name.startsWith(`${id}_`)) {
-      continue;
-    }
-    rmSync(join(deletedBase, entry.name), { recursive: true, force: true });
-  }
-  setWorkspaceStatus(hostDir, id, "DELETED");
+    appendHostAudit(hostDir, "WORKSPACE_PURGE_STARTED", null, { workspaceId: id, registryDigest: verdict.registryDigest });
+    if (verifiedArchivedDirectory(hostDir, id) !== retained) throw new Error("The retained folder changed.");
+    rmSync(retained, { recursive: true });
+  });
+
   appendHostAudit(hostDir, "WORKSPACE_PURGED", null, {
     workspaceId: id
   });

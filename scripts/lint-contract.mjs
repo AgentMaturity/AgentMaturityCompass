@@ -43,7 +43,15 @@ function preservedFailure() { try { throw new Error("failure"); } finally { cons
   const positive = lint(good);
   assert.equal(positive.status, 0, "Safe counterparts must pass");
   assert.equal(positive.report.diagnostics.length, 0);
-  console.log("Lint contract passed: three unsafe patterns rejected; safe counterparts accepted.");
+
+  // The console ships as plain modules: a page with one wrong import name stays empty, and no compiler says so.
+  writeFileSync(join(scratch, "parts.js"), "export const here = 1;\n");
+  const page = join(scratch, "page.js");
+  writeFileSync(page, `import { gone } from "./parts.js";\nconsole.log(gone);\n`);
+  assert(lint(page).report.diagnostics.some(diagnostic => diagnostic.code.includes("named")), "Missing diagnostic: import/named");
+  writeFileSync(page, `import { here } from "./parts.js";\nconsole.log(here);\n`);
+  assert.equal(lint(page).status, 0, "An import that exists must pass");
+  console.log("Lint contract passed: four unsafe patterns rejected; safe counterparts accepted.");
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }

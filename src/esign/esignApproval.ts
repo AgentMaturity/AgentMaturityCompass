@@ -1,6 +1,6 @@
 import { listApprovalDecisions, loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
-import type { ApprovalDecisionKind, ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
+import { needsPlanReview, PROJECT_PLAN_REVIEW_REQUIRED, type ApprovalDecisionKind, type ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
 import { approvalDecisionRecord } from "./esignRecord.js";
 import { esignRequiredFor } from "./esignQuorum.js";
 import { makeEsignature } from "./esignSign.js";
@@ -34,6 +34,7 @@ export async function approvalEsignFields(input: {
     throw new Error("--sign needs --session-token-file and --expect-request-digest: a signature binds the request you reviewed. Nothing was signed.");
   }
   const request = loadApprovalRequestRecord({ workspace, agentId: input.agentId, approvalRequestId: input.approvalId, requireValidSignature: true });
+  if (needsPlanReview(request)) throw new Error(PROJECT_PLAN_REVIEW_REQUIRED);
   assertSignableApproval(workspace, request, input.decision, reviewer);
   const required = esignRequiredFor(request, input.decision) ? request.esignRequirement! : null;
   const esign = await makeEsignature({ workspace, sessionTokenFile: input.sessionTokenFile, meaning: input.sign,

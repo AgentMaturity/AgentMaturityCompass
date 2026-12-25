@@ -14,9 +14,11 @@ import { readWorkspaceHarness } from "../src/harness/harnessWorkspace.js";
 import type { ManagedState } from "../src/managed/managedPolicy.js";
 import { folderContentVerdict } from "../src/security/workspaceTrust.js";
 import { composeToolsetSkills } from "../src/agent/toolsetSkills.js";
+import { workspaceSkillRoots } from "../src/skills/skillTurn.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { initWorkspace } from "../src/workspace.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
+import { acceptSkillForTest, homeSkillForTest } from "./helpers/homeSkill.js";
 
 const floor = vi.hoisted(() => ({ state: { state: "none" } as unknown }));
 vi.mock("../src/managed/managedPolicy.js", async importOriginal => ({
@@ -82,6 +84,21 @@ describe("harness record review fixes (HP-35)", () => {
     expect((withDefinition.skills as { name: string }[]).map(skill => skill.name)).toContain("credskill");
     expect(read(dir).skills).toEqual([]);
     expect(withDefinition.subagents).not.toEqual(without.subagents);
+  });
+
+  it("reads AMC's own home like a run that names none: its accepted skills count, in an untrusted folder too, its sub-agent files do not", () => {
+    const { dir, home } = folder();
+    const before = read(dir);
+    acceptSkillForTest(dir, homeSkillForTest("weekly", "List what was done."));
+    mkdirSync(join(home, "agents"), { recursive: true });
+    writeFileSync(join(home, "agents", "helper.md"), "---\nname: helper\ndescription: helps\n---\nHelp.\n");
+    const untrusted = temp("amc-harness-untrusted-"); // the same person, a folder nobody trusted
+    initWorkspace({ workspacePath: untrusted, agentId: "default", trustBoundaryMode: "isolated" });
+    for (const one of [read(dir), read(dir, { skillRoots: workspaceSkillRoots(dir) }), read(untrusted)]) {
+      expect(one.skills).toEqual([expect.objectContaining({ name: "weekly", tier: "reviewed" })]);
+      expect(one.subagents).toEqual(before.subagents);
+    }
+    expect(read(dir, { amcHome: home }).subagents).not.toEqual(before.subagents);
   });
 
   it("M3/L7: hooks and MCP servers follow the organisation floor's switches; an untrusted folder's project servers are not counted", () => {

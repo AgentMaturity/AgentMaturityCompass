@@ -6,4 +6,4 @@
 
 `amc domain pack self-assess` is a new alias of `amc domain pack run`, whose help now says it is the questionnaire only. The same test run is the MCP tool `amc_test_industry_pack`, which is refused unless the MCP server runs with `AMC_MCP_ENABLE_INDUSTRY_PACK_TESTS=1`, and Studio's `POST /industry-packs/:id/test` for operators and owners. Two more questions have executed aspects, HLT-DHR-11 and WLT-FW-8, which makes seven across six packs.
 
-freeze-exception: P2-27 — amc domain pack test runs the executed tests of an industry pack; the owner approved this one command as a freeze exception on 2026-12-12
+freeze-exception: P2-27 - amc domain pack test runs the executed tests of an industry pack; the command runs a pack check on 2026-12-12

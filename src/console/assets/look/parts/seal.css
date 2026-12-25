@@ -1,0 +1,68 @@
+/* The seal of parts/seal.js. */
+
+.seal {
+  --seal-1: rgb(127 245 164);
+  --seal-2: rgb(47 192 98);
+  --seal-3: rgb(12 90 42);
+  --seal-4: rgb(13 90 43);
+  --seal-5: rgb(35 161 82);
+  --seal-band: rgb(12 36 21);
+  --seal-rim: rgb(223 255 232 / .5);
+  --seal-n1: rgb(242 255 246);
+  --seal-n2: rgb(159 240 184);
+  --seal-ink: rgb(4 20 10);
+
+  display: block;
+  flex: none;
+  max-width: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 18px 24px rgb(0 0 0 / .42));
+}
+
+.seal.broken,
+.seal.grey {
+  --seal-1: rgb(195 201 197);
+  --seal-2: rgb(138 147 142);
+  --seal-3: rgb(90 99 94);
+  --seal-4: rgb(59 66 62);
+  --seal-5: rgb(106 115 110);
+  --seal-band: rgb(23 27 25);
+  --seal-n1: rgb(255 255 255);
+  --seal-n2: rgb(214 220 216);
+}
+
+.seal-words {
+  font: 700 10.4px var(--font);
+  letter-spacing: .09em;
+  fill: var(--seal-ink);
+}
+
+.seal.made .seal-words {
+  fill: rgb(223 247 231);
+}
+
+.seal-dots {
+  fill: none;
+  stroke: var(--seal-ink);
+  stroke-opacity: .5;
+  stroke-width: 3;
+  stroke-dasharray: .1 9.6;
+  stroke-linecap: round;
+}
+
+.seal.made .seal-dots {
+  stroke: rgb(201 234 213);
+}
+
+.seal .left,
+.seal .right {
+  transform-origin: 100px 100px;
+}
+
+.seal .left {
+  transform: translate(-11px, 5px) rotate(-7deg);
+}
+
+.seal .right {
+  transform: translate(11px, -2px) rotate(6deg);
+}

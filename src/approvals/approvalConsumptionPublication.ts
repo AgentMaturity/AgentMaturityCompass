@@ -1,3 +1,4 @@
+import { isReportDisclosure } from "../audit/disclosureTools.js";
 import { randomUUID } from "node:crypto";
 import { closeSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -168,7 +169,8 @@ export function captureApprovalConsumptionEntry(inputWorkspace: string) {
           assertInputs(); assertOrgPairsCurrent(expected);
           if (!native.linkAcknowledged) {
             verifyOriginalExecution(); assertInputs(); assertOrgPairsCurrent(expected);
-            if (rowShape(listApprovalDecisions({ workspace, agentId: paths.agentId, approvalRequestId: approvalId })) !== rowShape(rows))
+            // `rows` is every signed row on disk, so the re-read asks for every row too: a vote that does not count must not hold a release.
+            if (rowShape(listApprovalDecisions({ workspace, agentId: paths.agentId, approvalRequestId: approvalId, includeUncounted: true })) !== rowShape(rows))
               throw new Error("original approval decision admission differs from captured bytes");
             assertInputs(); assertOrgPairsCurrent(expected);
           }
@@ -182,7 +184,8 @@ export function captureApprovalConsumptionEntry(inputWorkspace: string) {
             const physical = physicalPathWithMissingSuffix(output);
             if (parents.some(parent => isWithin(physical, parent.physical))) throw new Error("audit output would replace an original approval parent");
             const candidate = captureOrgFiles([output]).members[0]!;
-            for (const old of [...before.members, ...decisionBefore.members, ...policies.members])
+            // `expected`, not `before`: AMC replaces some of these files here, and Linux gives a freed inode to the next new file.
+            for (const old of [...expected.members, ...decisionBefore.members, ...policies.members])
               if (physical === physicalPathWithMissingSuffix(old.path) || (candidate.identity !== null && candidate.identity === old.identity))
                 throw new Error("audit output aliases an original approval input");
           }
@@ -282,7 +285,7 @@ export function captureApprovalConsumptionEntry(inputWorkspace: string) {
             try {
               phase = "prepare-consumed"; stable();
               const consumed = approvalConsumedSchema.parse({ v: 1, approvalRequestId: approvalId, agentId: paths.agentId,
-                consumedTs: Date.now(), executionId: selection.executionId ?? null, reason: "approved execution completed" });
+                consumedTs: Date.now(), executionId: selection.executionId ?? null, reason: isReportDisclosure(request.toolName) ? "approval used for audit export" : "approved execution completed" });
               const writes = [{ path: paths.consumption, bytes: Buffer.from(JSON.stringify(consumed, null, 2)) },
                 { path: paths.request, bytes: Buffer.from(JSON.stringify(approvalRequestSchema.parse({ ...request, status: "CONSUMED" }), null, 2)) }];
               for (const item of writes) {

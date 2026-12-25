@@ -34,7 +34,7 @@ function fixture(fail: string[] = [], writeInventory = true, testReport = "valid
       : id === "performance-floors"
         ? performanceReport
         : qualificationReport;
-    if (["full-test-suite", "performance-floors", "supervisord-qualification", "trace-transition-qualification"].includes(id) && reportKind !== "missing") {
+    if (["full-test-suite", "performance-floors", "backup-restore-qualification", "supervisord-qualification", "trace-transition-qualification"].includes(id) && reportKind !== "missing") {
       const option = args.find((arg) => arg.startsWith("--outputFile.json="))!;
       const target = option.slice("--outputFile.json=".length);
       const success = reportKind !== "failed";
@@ -66,17 +66,34 @@ describe("release gate execution and qualification scope", () => {
     const f = fixture();
     const receipt = await releaseGate({ root: f.root, execute: f.execute, ...fullEnvOptions });
     expect(receipt.steps.map((step: { id: string }) => step.id)).toEqual([
-      "console-js-syntax", "openapi-parse", "typecheck", "typecheck-tests", "build", "lint",
+      "console-js-syntax", "openapi-parse", "threat-model-review", "typecheck", "typecheck-tests", "build", "lint",
       "source-duplicates", "source-dead-code", "package-lint", "citations", "packed-install",
       "gap-0626-adversarial-regression", "full-test-suite", "performance-floors", "per-file-coverage",
       "command-inventory", "architecture-boundaries", "docs-drift-public-naming",
-      "runtime-dependency-audit", "cli-and-domain-smoke", "install-persona-qa",
+      "regulatory-currency", "model-pricing", "runtime-dependency-audit", "cli-and-domain-smoke", "backup-restore-qualification", "install-persona-qa",
       "supervisord-qualification", "trace-transition-qualification", "live-deploy-health"
     ]);
+    expect(f.calls.find(call => call.id === "threat-model-review")).toMatchObject({
+      command: "node", args: ["scripts/check-threat-model.mjs", "--release"]
+    });
     const typecheck = f.calls.find((call) => call.id === "typecheck-tests")!;
     expect(typecheck).toMatchObject({ command: "npm", args: ["run", "typecheck:tests"] });
     expect(f.calls.indexOf(typecheck)).toBeLessThan(f.calls.findIndex((call) => call.id === "build"));
   });
+  it("blocks full qualification on unsigned or stale model prices", async () => {
+    const f = fixture(["model-pricing"]);
+    const receipt = await releaseGate({ root: f.root, execute: f.execute, ...fullEnvOptions });
+    expect(receipt.status).toBe("failed");
+    expect(f.calls.find(call => call.id === "model-pricing")?.args).toEqual(["scripts/check-model-pricing.mjs"]);
+  });
+
+  it("fails release qualification when the regulatory register is stale", async () => {
+    const f = fixture(["regulatory-currency"]);
+    const receipt = await releaseGate({ root: f.root, execute: f.execute, ...fullEnvOptions });
+    expect(f.calls.find(call => call.id === "regulatory-currency")?.args).toEqual(["scripts/check-regulatory-currency.mjs"]);
+    expect(receipt.status).toBe("failed");
+  });
+
   it("fails release qualification when the real lint step fails", async () => {
     const f = fixture(["lint"]);
     const receipt = await releaseGate({ root: f.root, execute: f.execute, ...fullEnvOptions });
@@ -89,6 +106,11 @@ describe("release gate execution and qualification scope", () => {
     const receipt = await releaseGate({ root: f.root, execute: f.execute, ...fullEnvOptions });
     expect(f.calls.find(call => call.id === "package-lint")).toMatchObject({ command: "npm", args: ["run", "check:package"] });
     expect(receipt.status).toBe("failed");
+  });
+  it("refuses a stale threat model even if the remaining release steps pass", async () => {
+    const f = fixture(["threat-model-review"]);
+    const receipt = await releaseGate({ root: f.root, execute: f.execute, ...fullEnvOptions });
+    expect(receipt).toMatchObject({ status: "failed", qualification: "failed", counts: { failed: 1, passed: 27 } });
   });
   it("fails release qualification when the citation check fails, after build", async () => {
     const f = fixture(["citations"]);
@@ -114,7 +136,7 @@ describe("release gate execution and qualification scope", () => {
     expect(receipt.steps.every((row: { allowFailure: boolean }) => row.allowFailure === false)).toBe(true);
     expect(receipt.steps.find((row: { id: string }) => row.id === "package-lint").needs).toEqual(["build"]);
     expect(receipt).toMatchObject({ status: "passed", qualification: "complete", partial: false,
-      counts: { executed: 24, passed: 24, failed: 0, skipped: 0, total: 24 } });
+      counts: { executed: 28, passed: 28, failed: 0, skipped: 0, total: 28 } });
     const inventory = receipt.steps.find((step: { id: string }) => step.id === "command-inventory");
     expect(inventory.artifact).toMatchObject({ temporary: true, retained: false });
     expect(inventory.artifact.path.startsWith(f.root)).toBe(false);
@@ -130,6 +152,8 @@ describe("release gate execution and qualification scope", () => {
     expect(f.calls.find((call) => call.id === "full-test-suite")!.args).toContain("--coverage.reportOnFailure");
     const coverage = f.calls.find((call) => call.id === "full-test-suite")!;
     expect(coverage).toMatchObject({ timeoutMs: 7_200_000 });
+    // An inherited switch must not turn the gate's global coverage floors off; an empty value means unset.
+    expect(coverage.env).toEqual({ AMC_COVERAGE_THRESHOLDS: "", AMC_COVERAGE_SHARD: "" });
     expect(coverage.args).toContain("--exclude");
     expect(coverage.args[coverage.args.indexOf("--exclude") + 1]).toBe("tests/performance/**");
     const performance = f.calls.filter((call) => call.id === "performance-floors");
@@ -153,11 +177,11 @@ describe("release gate execution and qualification scope", () => {
     const f = fixture();
     const receipt = await releaseGate({ root: f.root, execute: f.execute, quick: true, liveUrl: "", supervisordPath: "", runTraceTransition: false });
     expect(receipt).toMatchObject({ status: "passed", qualification: "partial", partial: true,
-      counts: { executed: 16, passed: 16, failed: 0, skipped: 8, total: 24 } });
+      counts: { executed: 19, passed: 19, failed: 0, skipped: 9, total: 28 } });
     expect(receipt.steps.filter((step: { status: string }) => step.status === "skipped").map((step: { id: string }) => step.id))
       .toEqual([
         "packed-install", "full-test-suite", "performance-floors", "per-file-coverage",
-        "install-persona-qa", "supervisord-qualification", "trace-transition-qualification", "live-deploy-health"
+        "model-pricing", "install-persona-qa", "supervisord-qualification", "trace-transition-qualification", "live-deploy-health"
       ]);
     expect(f.calls.some((call) => [
       "packed-install", "full-test-suite", "performance-floors", "per-file-coverage",
@@ -165,15 +189,16 @@ describe("release gate execution and qualification scope", () => {
     ].includes(call.id))).toBe(false);
     expect(receipt.summary).toContain("Acceptance is incomplete");
     expect(receipt.summary).not.toContain("Release gate passed");
-    expect(receipt.remediations).toHaveLength(8);
-    expect(existsSync(join(f.root, "tmp", "release-gate"))).toBe(false);
+    expect(receipt.remediations).toHaveLength(9);
+    const recovery = receipt.steps.find((step: { id: string }) => step.id === "backup-restore-qualification");
+    expect(recovery.artifact).toMatchObject({ produced: true, valid: true, retained: true });
   });
 
   it("does not equate an omitted live check with complete qualification in full mode", async () => {
     const f = fixture();
     const receipt = await releaseGate({ root: f.root, execute: f.execute, ...fullEnvOptions, liveUrl: "" });
     expect(receipt).toMatchObject({ status: "passed", qualification: "partial", partial: true,
-      counts: { executed: 23, passed: 23, failed: 0, skipped: 1, total: 24 } });
+      counts: { executed: 27, passed: 27, failed: 0, skipped: 1, total: 28 } });
     expect(receipt.summary).toContain("live-deploy-health");
     expect(receipt.steps.find((step: { id: string }) => step.id === "live-deploy-health").remediation)
       .toBe("live-deploy-health skipped: no supported deployment until D-03 names one (written skip until P2-06).");
@@ -186,7 +211,7 @@ describe("release gate execution and qualification scope", () => {
       supervisordPath: "", runTraceTransition: false
     });
     expect(receipt).toMatchObject({ status: "passed", qualification: "partial", partial: true,
-      counts: { executed: 22, passed: 22, failed: 0, skipped: 2, total: 24 } });
+      counts: { executed: 26, passed: 26, failed: 0, skipped: 2, total: 28 } });
     expect(f.calls.some((call) => ["supervisord-qualification", "trace-transition-qualification"].includes(call.id))).toBe(false);
     const supervisord = receipt.steps.find((step: { id: string }) => step.id === "supervisord-qualification");
     const traceTransition = receipt.steps.find((step: { id: string }) => step.id === "trace-transition-qualification");
@@ -207,7 +232,7 @@ describe("release gate execution and qualification scope", () => {
     const f = fixture();
     const receipt = await releaseGate({ root: f.root, execute: f.execute, ...fullEnvOptions });
     expect(receipt).toMatchObject({ status: "passed", qualification: "complete", partial: false,
-      counts: { executed: 24, passed: 24, failed: 0, skipped: 0, total: 24 } });
+      counts: { executed: 28, passed: 28, failed: 0, skipped: 0, total: 28 } });
     const supervisordCall = f.calls.find((call) => call.id === "supervisord-qualification")!;
     expect(supervisordCall).toMatchObject({
       command: "npx", cwd: f.root, timeoutMs: 180_000,
@@ -225,7 +250,7 @@ describe("release gate execution and qualification scope", () => {
     }
   });
 
-  it.each(["supervisord-qualification", "trace-transition-qualification"])("fails qualification when enabled %s reports skipped tests", async (id) => {
+  it.each(["backup-restore-qualification", "supervisord-qualification", "trace-transition-qualification"])("fails qualification when enabled %s reports skipped tests", async (id) => {
     const f = fixture([], true, "valid", "valid", "skipped");
     const receipt = await releaseGate({ root: f.root, execute: f.execute, ...fullEnvOptions });
     expect(receipt).toMatchObject({ status: "failed", qualification: "failed" });
@@ -239,7 +264,7 @@ describe("release gate execution and qualification scope", () => {
     const dependent = [
       "package-lint", "citations", "packed-install", "gap-0626-adversarial-regression",
       "full-test-suite", "performance-floors", "per-file-coverage", "command-inventory",
-      "cli-and-domain-smoke", "install-persona-qa", "supervisord-qualification", "trace-transition-qualification"
+      "model-pricing", "cli-and-domain-smoke", "backup-restore-qualification", "install-persona-qa", "supervisord-qualification", "trace-transition-qualification"
     ];
     expect(f.calls.some((call) => [...dependent, "cli-smoke-help", "domain-pack-smoke"].includes(call.id))).toBe(false);
     for (const id of dependent) {
@@ -248,7 +273,7 @@ describe("release gate execution and qualification scope", () => {
       expect(result.remediation).toMatch(/Required gates did not pass/);
     }
     expect(receipt).toMatchObject({ status: "failed", qualification: "failed", partial: true,
-      counts: { executed: 12, passed: 11, failed: 1, skipped: 12, total: 24 } });
+      counts: { executed: 14, passed: 13, failed: 1, skipped: 14, total: 28 } });
     expect(readFileSync(f.tracked, "utf8")).toBe("keep tracked inventory unchanged\n");
     expect(existsSync(join(f.root, "tmp", "release-gate"))).toBe(false);
   });
@@ -257,7 +282,7 @@ describe("release gate execution and qualification scope", () => {
     const f = fixture(["packed-install"]);
     const receipt = await releaseGate({ root: f.root, execute: f.execute, ...fullEnvOptions });
     expect(receipt).toMatchObject({ status: "failed", qualification: "failed", partial: false,
-      counts: { executed: 24, passed: 23, failed: 1, skipped: 0, total: 24 } });
+      counts: { executed: 28, passed: 27, failed: 1, skipped: 0, total: 28 } });
     expect(receipt.remediations).toEqual([{ id: "packed-install", status: "failed", remediation: "repair fixture" }]);
   });
 
@@ -292,7 +317,7 @@ describe("release gate execution and qualification scope", () => {
     const f = fixture(["performance-floors"]);
     const receipt = await releaseGate({ root: f.root, execute: f.execute, ...fullEnvOptions });
     expect(receipt).toMatchObject({ status: "failed", qualification: "failed", partial: false,
-      counts: { executed: 24, passed: 23, failed: 1, skipped: 0, total: 24 } });
+      counts: { executed: 28, passed: 27, failed: 1, skipped: 0, total: 28 } });
     expect(receipt.steps.find((step: { id: string }) => step.id === "performance-floors"))
       .toMatchObject({ status: "failed", artifact: { valid: true } });
     expect(receipt.remediations).toEqual([{ id: "performance-floors", status: "failed", remediation: "repair fixture" }]);

@@ -19,12 +19,14 @@ import { requestManualResolution, resolveManually } from "../actions/reconcile.j
 import { apiSuccess } from "../api/apiHelpers.js";
 import { approvalRequestBindingDigest, loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import { appendHumanActionEvent } from "../auth/humanLog.js";
-import { ApprovalStudioError, decideApprovalInStudio } from "../approvals/approvalStudioService.js";
+import { ApprovalStudioError, clearDecisionPassword, decideApprovalInStudio, studioApprovalDecisionInputSchema, type StudioDecisionSigner } from "../approvals/approvalStudioService.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { sha256Hex } from "../utils/hash.js";
 import { getPrivate, putPrivate } from "./a4Blobs.js";
 import { assertEffectVoteAllowed, boundMemberApprovalKeys } from "./a4Effects.js";
+import { assertCurrentStorageVote } from "./a4StorageView.js";
+import { ACTIVATE_PLAN_EFFECT_ID } from "./spec/adapt.js";
 import { assertAllowed, evaluateFor, gateRowOf, livePrincipal, loadA4State, signedA4Floor } from "./a4Gates.js";
 import { assertMember } from "./a4Identity.js";
 import { isRegulated, type A4ReadinessState } from "./a4Readiness.js";
@@ -42,8 +44,10 @@ const base = { expectedHeadSeq: z.number().int().min(0), clientRequestId: z.stri
 const requestSchema = z.strictObject({ ...base, effect: z.enum(["applied", "not_applied"]), externalRef: z.string().trim().min(1).max(512).nullable(),
   note: z.string().trim().min(1).max(4000) });
 const resolveSchema = z.strictObject(base);
-const decideSchema = z.strictObject({ reason: z.string().trim().min(1).max(1000), expectedRequestDigestSha256: z.string().regex(/^[0-9a-f]{64}$/),
-  clientRequestId: base.clientRequestId.optional() });
+const decisionFields = { reason: z.string().trim().min(1).max(1000), expectedRequestDigestSha256: z.string().regex(/^[0-9a-f]{64}$/) };
+// A password-bearing submission must never acquire an idempotency key or leave a hash of the body in the project.
+const decideSchema = z.union([z.strictObject({ ...decisionFields, clientRequestId: base.clientRequestId.optional() }),
+  z.strictObject({ ...decisionFields, esign: studioApprovalDecisionInputSchema.shape.esign.unwrap() })]);
 /** The engine's business refusals (src/actions/reconcile.ts): fixed texts that name no path. */
 const BUSINESS_REFUSAL = /^(dual_control|resolution_not_approved|nothing to resolve)\b|^\S+ already records effect (applied|not_applied); /;
 
@@ -216,16 +220,68 @@ async function resolveResolution(route: A4Route, projectId: string, executionId:
  * outcome_unknown resolution it requested), decided by a live project approver or owner, bound to the request digest
  * they reviewed. A regulated project takes decisions from live-checked (users.yaml) identities only; neither the operator
  * nor Assemble's builders or build-session owners approve a resolution; an APPROVE on an effect gate's request is refused when consumption would refuse it (A4's
- * SoD and membership, the gate's exclusions and the revision's builders). A DENY is always recordable by a member. The
+ * SoD and membership, the gate's exclusions and the revision's builders). Both plan decisions require the current review. The
  * engine records the decision; A4 records no transition, and an effect's counted decisions are re-checked at consumption.
  */
 async function decideEngineRequest(route: A4Route, projectId: string, approvalRequestId: string, verb: "approve" | "deny"): Promise<true> {
+  const { body, request } = await readJson(route, decideSchema, clearDecisionPassword);
+  const esign = "esign" in body ? body.esign : undefined;
+  try {
+    if (request) livePrincipal(route.store, callOf(route));
+    const replay = priorReplay(route.store, request, projectId);
+    if (replay) return (apiSuccess(route.res, replay, 201), true);
+    const { principal, agentId, plan } = checkedDecision(route, projectId, approvalRequestId, verb);
+    let sign: StudioDecisionSigner | undefined;
+    if (esign) {
+      if (!plan || !route.native?.projectSigner || !route.assertAuthority || principal.authSource !== "LOCAL_USER") {
+        throw a4Fail(403, "APPROVAL_REFUSED", "Sign the current plan decision from the project in Studio.");
+      }
+      route.assertAuthority();
+      const signer = route.native.projectSigner(principal.userId, esign);
+      sign = async input => {
+        const signed = await signer(input);
+        // A time server or a ledger write may have yielded to a membership, storage or account change.
+        route.assertAuthority?.();
+        const current = checkedDecision(route, projectId, approvalRequestId, verb);
+        if (!current.plan || current.agentId !== agentId || current.principal.key !== principal.key) {
+          throw a4Fail(409, "APPROVAL_REFUSED", "The plan or signer changed during signing. No decision was recorded.");
+        }
+        return signed;
+      };
+    }
+    const decided = await decideApprovalInStudio({ workspace: route.workspace, agentId, approvalRequestId,
+      actor: { isAdmin: false, username: principal.username, userId: principal.userId, roles: [...principal.roles], authSource: principal.authSource },
+      input: { decision: verb === "approve" ? "APPROVE_EXECUTE" : "DENY", reason: body.reason }, requireExplicitDecision: true,
+      expectedRequestDigestSha256: body.expectedRequestDigestSha256, ...(sign ? { sign } : {}),
+      writeAudit: (entry) => {
+        const payload = { ...entry.payload, agentId: entry.agentId, via: "a4", projectId };
+        const written = appendOpsAuditEvent({ workspace: route.workspace, auditType: entry.auditType, severity: entry.severity, payload });
+        if (entry.auditType === "APPROVAL_DECIDED" || entry.auditType === "CONSOLE_APPROVAL_DECIDED") {
+          try {
+            appendHumanActionEvent({ workspace: route.workspace, type: "HUMAN_APPROVAL_DECISION", agentId: entry.agentId ?? null, username: principal.username, payload });
+          } catch { /* The operations audit row is the record. The human log is a mirror. */ }
+        }
+        return { eventId: written.eventId, receiptId: written.eventId };
+      } });
+    const response = { approvalRequestId, status: decided.approval.status, event: decided.approvalEvent,
+      ...(decided.signature ? { signature: decided.signature } : {}) };
+    if (request) route.store.rememberRequest(request, projectId, response);
+    apiSuccess(route.res, response, 201);
+    return true;
+  } catch (error) {
+    if (error instanceof ApprovalStudioError) {
+      if (error.retryAfterSeconds !== undefined) route.res.setHeader("Retry-After", String(error.retryAfterSeconds));
+      throw a4Fail(error.statusCode, "APPROVAL_REFUSED", error.message);
+    }
+    throw error;
+  } finally {
+    if (esign) esign.password = "";
+  }
+}
+
+export function checkedDecision(route: Pick<A4Route, "workspace" | "store" | "principal">, projectId: string, approvalRequestId: string, verb: "approve" | "deny") {
   const call = callOf(route);
   const principal = livePrincipal(route.store, call);
-  const { body, request } = await readJson(route, decideSchema);
-  // fix3 A-12: the same idempotency as every other A4 mutation; a retried request answers its stored response.
-  const replay = priorReplay(route.store, request, projectId);
-  if (replay) return (apiSuccess(route.res, replay, 201), true);
   assertOwnerMode(route.workspace, verb === "approve" ? "a4 approve" : "a4 deny");
   const now = Date.now();
   const state = loadA4State(route.store, projectId, now);
@@ -244,37 +300,14 @@ async function decideEngineRequest(route: A4Route, projectId: string, approvalRe
     throw a4Fail(400, "SOD_VIOLATION", resolution.body.operatorKey === principal.key ? "requester_not_approver: the operator who stated this resolution cannot approve it."
       : "builder_not_approver: a principal who built at Assemble or owns its build session cannot approve this resolution.");
   }
+  if (opened?.body.effect === ACTIVATE_PLAN_EFFECT_ID) {
+    assertCurrentStorageVote(route.workspace, state, readiness.gates.completion, query.live.driftedSlots, approvalRequestId);
+  }
   if (verb === "approve" && opened !== undefined) {
     assertEffectVoteAllowed(route.workspace, state, gateRowOf(state, String(opened.body.gateId)), approvalRequestId,
       { userId: principal.userId, username: principal.username, roles: [...principal.roles] }, regulated);
   }
-  let decided: Awaited<ReturnType<typeof decideApprovalInStudio>>;
-  try {
-    decided = await decideApprovalInStudio({ workspace: route.workspace, agentId: state.project.agent_id, approvalRequestId,
-      actor: { isAdmin: false, username: principal.username, userId: principal.userId, roles: [...principal.roles] },
-      input: { decision: verb === "approve" ? "APPROVE_EXECUTE" : "DENY", reason: body.reason }, requireExplicitDecision: true,
-      expectedRequestDigestSha256: body.expectedRequestDigestSha256,
-      writeAudit: (entry) => {
-        const payload = { ...entry.payload, agentId: entry.agentId, via: "a4", projectId };
-        const written = appendOpsAuditEvent({ workspace: route.workspace, auditType: entry.auditType, severity: entry.severity, payload });
-        // Mirrored to the human action log as Studio's /approvals path does (writeStudioAuditEvent); best effort, as a4Audit is.
-        if (entry.auditType === "APPROVAL_DECIDED" || entry.auditType === "CONSOLE_APPROVAL_DECIDED") {
-          try {
-            appendHumanActionEvent({ workspace: route.workspace, type: "HUMAN_APPROVAL_DECISION", agentId: entry.agentId ?? null, username: principal.username, payload });
-          } catch {
-            // The ops audit row is the record; the human log is a mirror.
-          }
-        }
-        return { eventId: written.eventId, receiptId: written.eventId };
-      } });
-  } catch (error) {
-    if (error instanceof ApprovalStudioError) throw a4Fail(error.statusCode, "APPROVAL_REFUSED", error.message);
-    throw error;
-  }
-  const response = { approvalRequestId, status: decided.approval.status, event: decided.approvalEvent };
-  if (request) route.store.rememberRequest(request, projectId, response);
-  apiSuccess(route.res, response, 201);
-  return true;
+  return { principal, agentId: state.project.agent_id, plan: opened?.body.effect === ACTIVATE_PLAN_EFFECT_ID };
 }
 
 /** Assemble's POST routes; false when none matches. */

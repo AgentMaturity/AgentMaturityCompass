@@ -33,7 +33,7 @@ nav .links{display:flex;gap:1.25rem;font-size:.9rem;flex-wrap:wrap}
 header.hero{padding:3.5rem 0 2.5rem;border-bottom:1px solid var(--border)}
 .hero h1{font-size:2.1rem;line-height:1.2;margin-bottom:.75rem}
 .hero h1 span{color:var(--accent)}
-.hero p.lead{font-size:1.1rem;color:#e0e0e0;max-width:700px}
+.hero p.lead{font-size:1.1rem;color:var(--ink-2);max-width:700px}
 .labels{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1.25rem;list-style:none}
 .labels li{font-family:var(--mono);font-size:.75rem;font-weight:700;padding:.25rem .6rem;border-radius:4px;border:1px solid rgba(74,239,121,.35);color:var(--accent);background:rgba(74,239,121,.06)}
 .labels li.warn{border-color:rgba(245,158,11,.45);color:var(--amber);background:rgba(245,158,11,.06)}
@@ -44,13 +44,13 @@ p+p,p+ul,ul+p{margin-top:.75rem}
 ul.plain{padding-left:1.2rem}
 ul.plain li{margin:.35rem 0}
 .muted{color:var(--muted)}
-code{font-family:var(--mono);font-size:.88em;background:#1d1d1d;padding:.1rem .35rem;border-radius:4px;overflow-wrap:anywhere}
+code{font-family:var(--mono);font-size:.88em;background:var(--sunk);padding:.1rem .35rem;border-radius:4px;overflow-wrap:anywhere}
 .diagram{margin:1.5rem auto 0;max-width:480px}
 .diagram svg{width:100%;height:auto;display:block}
 .diagram .box{fill:var(--card2);stroke:rgba(74,239,121,.55);stroke-width:1.5}
-.diagram .end{fill:var(--card);stroke:rgba(255,255,255,.25);stroke-width:1.2;stroke-dasharray:4 3}
+.diagram .end{fill:var(--card);stroke:var(--line-2);stroke-width:1.2;stroke-dasharray:4 3}
 .diagram .gate{fill:var(--amber)}
-.diagram .line{stroke:rgba(255,255,255,.45);stroke-width:1.5;fill:none}
+.diagram .line{stroke:var(--edge);stroke-width:1.5;fill:none}
 .diagram .chain{stroke:var(--accent);stroke-width:2;stroke-dasharray:2 5}
 .diagram text{fill:var(--text);font-family:var(--amc-font-sans);font-size:14px}
 .diagram text.k{fill:var(--accent);font-family:var(--amc-font-mono);font-size:12px;font-weight:700}
@@ -62,7 +62,7 @@ code{font-family:var(--mono);font-size:.88em;background:#1d1d1d;padding:.1rem .3
 .stage dl{margin-top:.6rem}
 .stage dt{font-weight:600;font-size:.85rem;color:var(--muted);margin-top:.6rem}
 .stage dd{font-size:.95rem}
-.cmd{background:var(--card);color:#e8e8e8;border:1px solid var(--border);border-radius:6px;padding:1rem 1.1rem;font-family:var(--mono);font-size:.82rem;line-height:1.75;margin:1rem 0;overflow-x:auto;white-space:pre}
+.cmd{background:var(--card);color:var(--ink);border:1px solid var(--border);border-radius:6px;padding:1rem 1.1rem;font-family:var(--mono);font-size:.82rem;line-height:1.75;margin:1rem 0;overflow-x:auto;white-space:pre}
 .cmd .c{color:var(--muted)}
 table{width:100%;border-collapse:collapse;margin-top:1rem;font-size:.92rem}
 th,td{text-align:left;padding:.55rem .6rem;border-bottom:1px solid var(--border);vertical-align:top}
@@ -81,25 +81,32 @@ footer{padding:2rem 0;color:var(--muted);font-size:.85rem;text-align:center}
 :where(a,button,input,select,textarea,summary,[tabindex]:not([tabindex="-1"])):focus-visible{outline:2px solid #4AEF79;outline-offset:3px}
 </style>
 <link rel="stylesheet" href="anatomy.css?v=2">
+<!-- site-head -->
+<link rel="icon" href="look/needle.svg" type="image/svg+xml">
+<script src="look/theme.js"></script>
+<link rel="stylesheet" href="look/tokens.css">
+<link rel="stylesheet" href="look/base.css">
+<link rel="stylesheet" href="look/outside.css">
+<link rel="stylesheet" href="look/site.css">
+<script defer src="look/site.js"></script>
+<link rel="stylesheet" href="look/reading.css">
+<!-- /site-head -->
 </head>
-<body>
+<body class="o-world reading">
 <a href="#main-content" class="skip-link">Skip to content</a>
-<nav aria-label="Site">
-<div class="w">
-  <a href="index.html" class="logo">amc<span style="color:var(--accent)">_</span> <span>/ a4 forge</span></a>
-  <div class="links">
-    <a href="index.html">Home</a>
-    <a href="docs/#A4_FORGE">Guide</a>
-    <a href="https://github.com/AgentMaturity/AgentMaturityCompass">GitHub</a>
-  </div>
-</div>
-</nav>
+<header class="o-top"><a class="o-home" href="./" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="get.html">Get AMC</a></div></header>
+
 
 <main id="main-content" tabindex="-1">
 <header class="hero">
 <div class="w">
   <h1>A4 Forge <span>(preview)</span></h1>
-  <p class="lead">A4 Forge walks one AI agent from a written brief to a recorded deployment in four stages: Aspire, Assemble, Adapt and Activate. A stage moves on only when the people you name approve the exact version in front of them.</p>
+  <p class="lead">Describe the job. Choose the tools. Test the agent. Prepare its release. Each step needs approval of the exact version your team reviewed. Your operator deploys it.</p>
+  <p><a href="index.html#check-example">Try a fictional task</a> before you set up a project. You can test a sample reply in your browser without sending any data to a model.</p>
   <ul class="labels" aria-label="Status">
     <li class="warn">Preview</li>
     <li class="warn">Current source build only, not in the published 1.1.1 release</li>
@@ -235,18 +242,22 @@ footer{padding:2rem 0;color:var(--muted);font-size:.85rem;text-align:center}
 <section aria-labelledby="try">
 <div class="w">
   <h2 id="try">How to try it today</h2>
-  <p>A4 Forge is only in the current source build. Install AMC from source with <code>curl -fsSL https://agentmaturity.co/install-source.sh | sh</code>, or build it by hand as shown <a href="https://github.com/AgentMaturity/AgentMaturityCompass#from-source">from source</a>. The published 1.1.1 release (npm, GitHub Releases, the one-line <code>install.sh</code>) does not have it. It is on as soon as AMC starts. Start AMC and add the people who will approve:</p>
-<pre class="cmd"><span class="c"># in your workspace</span>
+  <p>In a build with the guided preview, sign in as the local owner. Choose <strong>Build an agent</strong>, then <strong>Find a pack</strong>. Try “timetable” or “consent”. Change the task, review its limits and choose the sample reply. You can run the trial yourself. It uses no tools and leaves the project as a draft.</p>
+  <p>For a real reply, select a local model, an eligible ChatGPT account or a supported API key. With the Claude app, copy the prompt and paste the reply back. AMC marks that reply as self-reported. Use fictional data. A provider may charge for a request or count it towards your plan.</p>
+  <h3>Prepare a project for team review</h3>
+  <p>A4 Forge is only in the current source build. Install AMC from source with <code>curl -fsSL https://agentmaturity.co/install-source.sh | sh</code>, or build it by hand as shown <a href="https://github.com/AgentMaturity/AgentMaturityCompass#from-source">from source</a>. The published 1.1.1 release (npm, GitHub Releases, the one-line <code>install.sh</code>) does not have it. It is on as soon as AMC starts. Start AMC. Run <code>amc account</code> in the workspace to create the first owner. Keep the link private. Add the other reviewers from your workspace.</p>
+<pre class="cmd" tabindex="0"><span class="c"># in your workspace</span>
 amc up
 
-<span class="c"># the first console login is an OWNER; add the people who will approve</span>
+<span class="c"># only if you have no owner and did not finish setup in the browser</span>
 amc user init --username &lt;you&gt;
+<span class="c"># after the owner signs in, add reviewers</span>
 amc user add --username &lt;second&gt; --role OWNER,APPROVER
 amc user add --username &lt;third&gt; --role APPROVER,AUDITOR</pre>
-  <p>Sign in to the Compass Console at the address <code>amc up</code> prints, or type <code>amc</code> and choose <strong>Build an agent for my industry</strong>. While the workspace has no project, Home's first card is &ldquo;Build an agent for your industry&rdquo;: pick the industry and the Industry Pack closest to the work, choose who approves each step, name the project and press <strong>Start building</strong>. Creating one needs a signed-in OWNER or OPERATOR. On the <strong>Build an agent</strong> page, <strong>More options</strong> has <strong>Use an example</strong>, which fills in a sample project. It is marked &ldquo;(sample)&rdquo; so the records show it is sample data.</p>
+  <p>Sign in to AMC at the address <code>amc up</code> prints, or type <code>amc menu</code> in a project folder and choose <strong>Give an agent a job</strong>. While the workspace has no project, Home's first card is &ldquo;Build an agent for your industry&rdquo;: pick the industry and the Industry Pack closest to the work, choose who approves each step, name the project and press <strong>Start building</strong>. Creating one needs a signed-in OWNER or OPERATOR. On the <strong>Build an agent</strong> page, <strong>More options</strong> has <strong>Use an example</strong>, which fills in a sample project. It is marked &ldquo;(sample)&rdquo; so the records show it is sample data.</p>
   <p>Each project page opens with a <strong>What to do now</strong> panel. It shows the four stages, the current step, one sentence on what is needed, and one button that takes you to the right control or presses it (Studio checks every action again). Every empty answer field shows an example, and on Aspire, Assemble and Adapt <strong>Use an example</strong> fills the empty fields with answers marked &ldquo;(sample)&rdquo; that you can change before saving. While an approval is open, a <strong>Who must approve</strong> block shows how many different people must approve, the role they need, who may not approve (because they wrote, asked for or built it), who has approved so far, and the command that adds a person. A workspace owner can also add the person right there with <strong>Add a person</strong>, which creates their account and shows their first password once. At Activate on a laptop, the panel has no button and says this is where the preview stops on this Studio.</p>
   <p>You run the stage steps in the console or through the API. The command line can read projects, approve, complete and check them:</p>
-<pre class="cmd">amc approvals login --username &lt;you&gt; --token-file &lt;new file&gt;
+<pre class="cmd" tabindex="0">amc approvals login --username &lt;you&gt; --token-file &lt;new file&gt;
 amc a4 list
 amc a4 guide &lt;projectId&gt;      <span class="c"># next action, head seq, and the exact approve command per open gate</span>
 amc a4 members &lt;projectId&gt; --member LOCAL_USER:&lt;userId&gt; --project-role approver \
@@ -307,11 +318,10 @@ amc down</pre>
 </section>
 </main>
 
-<footer>
-<div class="w">
-  <p>A4 Forge is a preview. No A4 output states that an agent is safe, correct or lawful. <a href="index.html">Agent Maturity Compass</a> · MIT licensed</p>
-</div>
-</footer>
+
 <script src="anatomy.js?v=2"></script>
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a><a href="open.html#o-safety">Report a security problem</a><a href="accessibility.html">Accessibility</a><a href="playground.html">Playground</a><a href="demo.html">Terminal demo</a><a href="a4.html" aria-current="page">Build an agent</a><a href="methodology.html">Methodology</a><a href="executive.html">Executive overview</a><a href="compliance.html">Frameworks</a><a href="compare.html">Compare</a><a href="api.html">API</a><a href="changelog.html">Release notes</a><a href="blog/">Blog</a><a href="blog.html">Blog archive</a><a href="vs-promptfoo.html">AMC and Promptfoo</a><a href="spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
 </body>
 </html>

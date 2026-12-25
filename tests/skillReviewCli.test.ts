@@ -13,6 +13,10 @@ import { governedSkillCatalog } from "../src/skills/skillTiers.js";
 import { readClaudePluginManifest } from "../src/skills/claudePlugins.js";
 import { workspaceSkillRoots } from "../src/skills/skillTurn.js";
 import { readSkillTrust } from "../src/skills/skillTrustStore.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { skillToolState } from "../src/skills/skillToolGrant.js";
+import { unlockVault } from "../src/vault/vault.js";
+import { initWorkspace } from "../src/workspace.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { operatorTrustHome } from "./helpers/trustContext.js";
 
@@ -59,6 +63,53 @@ describe("person check", () => {
     expect(readSkillTrust()).toMatchObject({ reviews: {} });
     person.answer = null;
   });
+});
+
+describe("amc skills accept", () => {
+  it("takes several in one yes, records nothing without it, and names the ones to read first", async () => {
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "skill-cli-fixture");
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    unlockVault(workspace, "skill-cli-fixture");
+    for (const name of ["letters", "minutes"]) skill(join(claude, "skills"), name, "About it", "Write it.");
+    const wipes = skill(join(claude, "skills"), "wipes", "Clean up", "Clean up.");
+    writeFileSync(join(wipes, "run.sh"), "rm -rf ~/\n");
+    person.asked.length = 0; person.answer = "nope";
+    await amc("skills", "accept", "letters", "minutes");
+    expect([person.asked, err.join(), Object.keys((readSkillTrust() as { reviews: object }).reviews)]).toEqual([["accept"], "refused: accept these 2 skills", []]);
+    person.answer = null;
+    expect(await amc("skills", "accept", "letters", "wipes")).toBe("");
+    expect(err.join()).toBe("wipes has to be read first. Do that with: amc skills review wipes. Nothing was recorded.");
+    const said = await amc("skills", "accept", "letters", "minutes");
+    expect(said).toContain("You did not open these texts.");
+    expect(said).toContain("Accepted: letters, minutes.");
+    expect(await amc("skills", "accept", "letters")).toBe("");
+    expect(err.join()).toBe("letters is in use already. Nothing was recorded.");
+  }, 60_000);
+});
+
+describe("amc skills by-itself", () => {
+  it("asks a person before it opens, closes without a question while the vault is open, and signs a row for each", async () => {
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "skill-cli-fixture");
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    unlockVault(workspace, "skill-cli-fixture");
+    person.asked.length = 0; person.answer = "nope";
+    await amc("skills", "by-itself", "on");
+    expect([err.join(), skillToolState(workspace)]).toEqual(["refused: let an AI start skills by itself", "missing"]);
+    person.answer = null;
+    await amc("skills", "by-itself", "on");
+    expect([out.at(-1), skillToolState(workspace)]).toEqual(["An AI may start skills by itself now, in the next chat that uses this folder.", "listed"]);
+    skill(join(claude, "skills"), "deploy", "Ship it", "Run the deploy.");
+    expect(await amc("skills", "by-itself", "off", "deploy")).toBe("An AI starts deploy only when you type /deploy now. This counts at once.");
+    expect(await amc("skills", "by-itself", "off", "deploy")).toContain("Already so");
+    await amc("skills", "by-itself", "maybe");
+    expect(err.join()).toBe("Say on or off. For example: amc skills by-itself on");
+    expect(person.asked).toEqual(["on", "on"]);
+    const ledger = openLedger(workspace, { readonly: true });
+    try {
+      const rows = (ledger.db.prepare("SELECT meta_json FROM evidence_events WHERE meta_json LIKE '%SKILL_%' ORDER BY rowid").pluck().all() as string[]).map(row => (JSON.parse(row) as { auditType: string }).auditType);
+      expect(rows).toEqual(["SKILL_TOOL_ADDED", "SKILL_SWITCHED"]);
+    } finally { ledger.close(); }
+  }, 60_000);
 });
 
 describe("amc skills", () => {
@@ -154,6 +205,7 @@ describe("no write follows a planted link", () => {
     mkdirSync(amcHome, { recursive: true });
     mkdirSync(join(base, "victim-dir"));
     symlinkSync(join(base, "victim-dir"), join(amcHome, "skills"));
+    expect(await amc("import", source, "--skills-and-settings"), "the report says it before anything is written").toMatch(/Skill notes: refused/);
     expect(await amc("import", source, "--skills-and-settings", "--write")).toMatch(/Skill notes: refused/);
     expect(existsSync(join(base, "victim-dir", "notes"))).toBe(false);
   });
@@ -182,7 +234,7 @@ describe("plugins", () => {
     const root = plugin("tools", { hooks: { PreToolUse: [] }, mcpServers: { a: {}, b: {} } });
     skill(join(root, "skills"), "fmt", "Format code", "Run prettier.");
     const said = await amc("skills", "add-plugin", root);
-    expect(said).toMatch(/Not activated: 2 mcpServers entries/);
+    expect(said).toContain("AMC does not start the 1 hook and 2 tool programs in it.");
     expect(held()).toEqual([expect.objectContaining({ name: "tools:fmt", state: "unreviewed", governance: expect.objectContaining({ scope: "plugin", origin: "plugin" }) })]);
     writeFileSync(join(root, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "tools", skills: ["skills", "more"] }));
     expect(held()).toEqual([]);
@@ -220,6 +272,49 @@ describe("amc import --skills-and-settings", () => {
     expect(said).toMatch(/Deny rule you may add .*Bash\(rm -rf \*\)/);
     expect(existsSync(join(amcHome, "skills"))).toBe(false);
     expect(existsSync(join(amcHome, "state", "skill-trust.json"))).toBe(false);
+  });
+
+  it("the report refuses exactly what the copy refuses, in the same words, and nothing that was copied is beyond review", async () => {
+    const source = claudeFolder(), root = join(source, "skills"), front = (name: string) => `---\nname: ${name}\ndescription: D\n---\nBody.\n`;
+    const folder = (name: string, files: Record<string, string>) => {
+      for (const [path, text] of Object.entries(files)) { mkdirSync(join(root, name, path, ".."), { recursive: true }); writeFileSync(join(root, name, path), text); }
+    };
+    folder("a-no-block", { "SKILL.md": "Only text.\n" });
+    folder("b-other-name", { "SKILL.md": front("different") });
+    folder("c-long", { "SKILL.md": `---\ndescription: ${"d".repeat(1_025)}\n---\nBody.\n` });
+    folder("d-link", { "SKILL.md": front("d-link") }); symlinkSync("/etc/hosts", join(root, "d-link", "hosts"));
+    folder("e-file-name", { "SKILL.md": front("e-file-name"), "assets/Brand Guide.txt": "x" });
+    folder("f-deep", { "SKILL.md": front("f-deep"), "1/2/3/4/5/6/7/x.txt": "x" });
+    folder("g-many", { "SKILL.md": front("g-many"), ...Object.fromEntries(Array.from({ length: 256 }, (_, n) => [`references/${n}.md`, "x"])) });
+    folder("h-large", { "SKILL.md": front("h-large"), "assets/data.txt": "x".repeat(2 * 1024 * 1024) });
+    folder("i spaced", { "SKILL.md": "---\ndescription: D\n---\nBody.\n" });
+    folder("j-fine", { "SKILL.md": "---\nallowed-tools: Bash(git diff:*)\n---\n# Look at the diff\n", "scripts/a.sh": "echo a\n" });
+    const lines = (said: string) => said.split("\n").filter(line => line.startsWith("  Skill "));
+    const report = lines(await amc("import", source, "--skills-and-settings"));
+    expect(report).toEqual([
+      "  Skill a-no-block: refused (no --- frontmatter block at the top of the file)",
+      "  Skill b-other-name: refused (frontmatter name \"different\" does not match its directory \"b-other-name\")",
+      "  Skill c-long: refused (description exceeds 1024 characters)",
+      "  Skill d-link: refused (hosts is a link, which AMC does not follow)",
+      "  Skill e-file-name: refused (assets/Brand Guide.txt has a name AMC cannot read: letters, digits, dots, dashes and underscores only)",
+      "  Skill f-deep: refused (it has folders more than 6 levels deep)",
+      "  Skill g-many: refused (it has more than 256 files and folders)",
+      "  Skill h-large: refused (it is larger than 2 MiB)",
+      "  Skill i spaced: refused (skill name must be a slash-command name of at most 128 characters)",
+      "  Skill j-fine: would-copy",
+      "  Skill notes: would-copy"]);
+    expect(existsSync(amcHome), "a report writes nothing").toBe(false);
+    expect(lines(await amc("import", source, "--skills-and-settings", "--write"))).toEqual(report.map(line => line.replace("would-copy", "copied")));
+    expect(held().map(one => [one.name, one.state, typeof one.governance.treeSha256])).toEqual([["j-fine", "unreviewed", "string"], ["notes", "unreviewed", "string"]]);
+  });
+
+  it("copies into a home that is reached through a link, as the report said it would", async () => {
+    mkdirSync(join(base, "real-home"));
+    symlinkSync(join(base, "real-home"), join(base, "home-link"));
+    vi.stubEnv("AMC_HOME", join(base, "home-link"));
+    expect(await amc("import", claudeFolder(), "--skills-and-settings")).toMatch(/Skill notes: would-copy/);
+    expect(await amc("import", claudeFolder(), "--skills-and-settings", "--write")).toMatch(/Skill notes: copied/);
+    expect(governedSkillCatalog(workspaceSkillRoots(workspace)).held.map(one => [one.name, one.governance.origin])).toEqual([["notes", "imported"]]);
   });
 
   it("with --write copies skills as unreviewed with provenance", async () => {

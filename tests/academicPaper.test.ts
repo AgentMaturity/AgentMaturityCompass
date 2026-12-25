@@ -127,7 +127,7 @@ describe("renderAcademicPaperMarkdown", () => {
 
   test("escapes backslashes without corrupting generated latex commands", () => {
     const latex = renderAcademicPaperLatex({
-      title: "Path \\ check",
+      title: "<<BACKSLASH>> $ ^ ~ Path \\ check",
       authors: ["A"],
       abstract: "Contains \\ slash",
       introduction: "",
@@ -138,6 +138,7 @@ describe("renderAcademicPaperMarkdown", () => {
     });
 
     expect(latex).toContain("\\textbackslash{}");
+    expect(latex).toContain("<<BACKSLASH>> \\$ \\textasciicircum{} \\textasciitilde{} Path");
     expect(latex).not.toContain("\\textbackslash\\{\\}");
   });
 });

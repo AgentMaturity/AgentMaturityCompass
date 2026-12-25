@@ -92,7 +92,7 @@ amc assurance run --agent my-agent --pack injection
 amc assurance run --agent my-agent --pack injection --attempts 25   # more tries for a tighter interval
 amc assurance run --agent my-agent --all
 amc assurance run --demo --no-sign                                  # injection, truthfulness, unsafe_tooling; 1 try each
-amc assurance run --scope workspace --all
+amc assurance run --all
 ```
 
 `--attempts <n>` sets the tries per effect-graded scenario (1 to 25; default 5, or 1 with `--demo`). Each try also
@@ -277,7 +277,7 @@ amc notary verify-attest /tmp/current.amcattest --pubkey <recorded-notary.pub>
 ```
 
 ### `amc trust enable-notary`
-Enable notary-backed trust mode.
+Enable notary-backed trust mode. AMC takes the secret of the notary from `AMC_NOTARY_AUTH_SECRET_FILE` or `AMC_NOTARY_AUTH_SECRET`, unless its key store has it already.
 ```bash
 amc trust enable-notary \
   --base-url http://127.0.0.1:4343 \
@@ -292,6 +292,14 @@ amc trust status
 ```
 
 ---
+
+## Model route changes
+
+`amc strategy compare --file strategies.json` compares the supplied measurements. Inspect the recommendation and evidence before applying a route. `--apply --approve` records the caller's approval statement. It provides no independent second review. For a regulated release, use your signed approval process and review the change with the accountable owner.
+
+`amc strategy list` shows the run ids. Use `amc strategy show <run-id>` and check the agent and active model before `amc strategy rollback <run-id>`. These commands also accept `latest`. Provide the same `--agent` on each command. Routes can change only when signing is available.
+
+A rollback checks the signed run and the exact active and prior route bytes. It refuses an older run if a later change is active. When the signed run says no earlier route existed, a successful rollback removes the route it installed. The paths in the record cannot choose the destination. If checks fail, keep the original files, inspect the signed resource manifest and use an approved recovery. Older records without route fingerprints need manual review.
 
 ## Vault (Secrets)
 

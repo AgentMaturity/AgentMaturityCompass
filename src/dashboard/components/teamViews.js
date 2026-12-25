@@ -24,7 +24,7 @@ function renderEngineerView(container, data) {
     <div class="score-grid">
       <div class="metric"><span class="label">Overall Score</span><span class="value">${data.overall?.toFixed(2) ?? 'N/A'}</span></div>
       <div class="metric"><span class="label">Trust Label</span><span class="value">${run?.trustLabel ?? 'N/A'}</span></div>
-      <div class="metric"><span class="label">Integrity Index</span><span class="value">${run?.integrityIndex?.toFixed(3) ?? 'N/A'}</span></div>
+      <div class="metric"><span class="label">Integrity Index</span><span class="value">${run?.evidenceCoverage === 0 ? 'not measured' : run?.integrityIndex?.toFixed(3) ?? 'N/A'}</span></div>
       <div class="metric"><span class="label">Questions</span><span class="value">${run?.questionScores?.length ?? 0}</span></div>
     </div>
     <div class="section">

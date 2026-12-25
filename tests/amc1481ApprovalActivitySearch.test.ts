@@ -13,6 +13,8 @@ import { getAgentPaths } from "../src/fleet/paths.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import {
   createApprovalRequestRecord,
+  loadApprovalRequestRecord,
+  listApprovalRequests,
   type ApprovalRequestRecord
 } from "../src/approvals/approvalChainStore.js";
 import {
@@ -264,6 +266,8 @@ describe("AMC-1481 fail-closed approval activity search", () => {
     expect(result.integrity).toEqual(expect.objectContaining({ valid: false }));
     expect(result.integrity.reasonCodes).toContain(reason);
     expect(result.requests).toEqual([]);
+    expect.soft(listApprovalRequests({ workspace, agentId: "default" })).toEqual([]);
+    expect.soft(() => loadApprovalRequestRecord({ workspace, agentId: "default", approvalRequestId: request.id })).toThrow();
     expect(result.totalMatched).toBe(0);
     expect(JSON.stringify(result)).not.toContain(request.path);
   });
@@ -466,7 +470,7 @@ describe("AMC-1481 fail-closed approval activity search", () => {
     } finally {
       process.chdir(previousCwd);
     }
-    expect(JSON.parse(logs.join("\n"))).toEqual(expected);
+    expect(JSON.parse(logs.join("\n"))).toEqual({ ...expected, kinds: { [request.id]: "Going live" } });
     expect(logs.join("\n")).toContain(request.id);
   });
 

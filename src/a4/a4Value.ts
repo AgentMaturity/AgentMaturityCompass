@@ -5,7 +5,7 @@
  * a row of this agent and none dangles; null otherwise, a dangling ref is a reason, never an omission) and verified
  * (`not_evaluated` until an admitted external record names the KPI and its window, P2-24/P3-21).
  *
- * `createValueReport` appends OBSERVED value events on every call, so it runs once per review: in Review's post-commit
+ * `createValueReportRun` signs the exact period inputs and result once per review: in Review's post-commit
  * step (`recordReviewResults`, run once the review STEP committed, never on a replay or a refusal), which then records
  * the claims, and the ledger rows the monitor record named, as refs by amc-runtime in one transition. `valueView`
  * (GET …/value) only reads: it re-resolves each claim's refs now and appends nothing. Hypotheses are shown predicted
@@ -25,8 +25,8 @@ import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { valueContractSchema } from "../value/valueContracts.js";
-import { createValueReport } from "../value/valueReports.js";
-import { readValueEvents, valueAgentContractPath } from "../value/valueStore.js";
+import { createValueReportRun } from "../value/valueReports.js";
+import { valueAgentContractPath } from "../value/valueStore.js";
 import { ledgerRefClaim, resolveLedgerEvent, verifiedA4Digest } from "./a4Evidence.js";
 import { A4_RUNTIME } from "./a4Gates.js";
 import type { MonitorLedgerRef } from "./a4Monitor.js";
@@ -47,7 +47,7 @@ const BOUNDARY = "Four lanes, never merged: recommended and implemented are what
 
 type Window = { readonly from: string; readonly to: string };
 type Resolution = { resolved: number; dangling: number; tiers: ClaimEvidenceTier[]; newestTs: number | null; reasonCodes: string[] };
-type Row = Pick<EvidenceEvent, "id" | "ts" | "event_hash" | "payload_sha256" | "meta_json" | "writer_sig" | "session_id"> & { row_id: number };
+type Row = Pick<EvidenceEvent, "id" | "ts" | "event_hash" | "payload_sha256" | "meta_json" | "writer_sig" | "session_id" | "runtime" | "event_type"> & { row_id: number };
 
 const iso = (ts: number): string => new Date(ts).toISOString();
 const agentOf = (row: Pick<EvidenceEvent, "meta_json">): unknown => eventMeta(row).agentId ?? eventMeta(row).agent_id;
@@ -60,7 +60,7 @@ const agentOf = (row: Pick<EvidenceEvent, "meta_json">): unknown => eventMeta(ro
  * the walk across claims if a large ledger makes GET …/value slow.
  */
 function resolveRefs(ledger: Ledger, refs: readonly string[], window: Window, agentId: string): Resolution {
-  const rows = new Map((ledger.db.prepare(`SELECT rowid AS row_id, id, ts, event_hash, payload_sha256, meta_json, writer_sig, session_id
+  const rows = new Map((ledger.db.prepare(`SELECT rowid AS row_id, id, ts, event_hash, payload_sha256, meta_json, writer_sig, session_id, runtime, event_type
     FROM evidence_events WHERE ts >= ? AND ts <= ?`).all(Date.parse(window.from), Date.parse(window.to)) as Row[]).map((row) => [row.event_hash, row]));
   const reasons = new Set<string>();
   const found = refs.flatMap((ref) => {
@@ -109,10 +109,10 @@ async function valueClaims(input: ReviewInput, ledger: Ledger): Promise<{ claims
   // Read once: the KPIs and the contract digest come from the bytes whose signature was checked.
   const contract = valueContractSchema.parse(YAML.parse(bytes.toString("utf8")));
   const signed = verifySignedFileWithAuditor(input.workspace, path, bytes).valid;
-  const { report: { snapshot } } = await createValueReport({ workspace: input.workspace, scopeType: "AGENT", scopeId: input.agentId, nowTs: input.now });
+  const { result: { snapshot }, currentEvents: events } = await createValueReportRun({ workspace: input.workspace, scopeType: "AGENT", scopeId: input.agentId, nowTs: input.now });
   const window = { from: iso(snapshot.baselines.startTs), to: iso(snapshot.baselines.endTs) };
-  const events = readValueEvents({ workspace: input.workspace, scope: { type: "AGENT", idHash: sha256Hex(`AGENT:${input.agentId}`).slice(0, 16) },
-    startTs: snapshot.baselines.startTs, endTs: snapshot.baselines.endTs });
+  if (!signed || snapshot.inputs?.contractSha256 !== sha256Hex(bytes)) throw new Error("VALUE_CONTRACT_UNTRUSTED:review contract changed");
+
   const claims = contract.valueContract.kpis.map((kpi) => {
     const producer = `a4:${input.projectId}:value:${input.releaseId}:${kpi.kpiId}`;
     const mine = events.filter((event) => event.kpiId === kpi.kpiId);

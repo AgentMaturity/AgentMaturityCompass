@@ -36,10 +36,11 @@ import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures
  * usable Bubblewrap) or when an operator explicitly opted in to an unconfined
  * shell on macOS. The platform and both backends are pinned in every case, so
  * these results do not depend on the host running the suite. Seatbelt is
- * pinned unavailable here; tests/nativeShellPlatformGate.test.ts covers the
+ * unavailable here unless a case enables it. tests/nativeShellPlatformGate.test.ts covers the
  * Seatbelt-confined macOS decision (P1-05).
  */
 const backend = vi.hoisted(() => ({
+  seatbeltAvailable: false,
   available: { value: { ok: true } as { ok: true } | { ok: false; reason: string } },
   run: vi.fn<(...args: unknown[]) => Promise<SandboxOutcome>>()
 }));
@@ -49,7 +50,8 @@ vi.mock("../src/sandbox/bwrapBackend.js", async importOriginal => ({
 }));
 vi.mock("../src/sandbox/seatbeltNativeShell.js", async importOriginal => ({
   ...(await importOriginal<typeof import("../src/sandbox/seatbeltNativeShell.js")>()),
-  seatbeltNativeShell: () => ({ kind: "seatbelt", available: () => ({ ok: false, reason: "/usr/bin/sandbox-exec is missing." }), run: backend.run })
+  seatbeltNativeShell: () => ({ kind: "seatbelt", available: () => backend.seatbeltAvailable
+    ? { ok: true } : { ok: false, reason: "/usr/bin/sandbox-exec is missing." }, run: backend.run })
 }));
 
 const DARWIN_REFUSAL = "The native shell is refused on macOS: /usr/bin/sandbox-exec is missing, so AMC cannot confine it with Seatbelt. To accept an unconfined shell with your full user rights, pass --unsafe-unconfined-shell (Studio: start it with AMC_UNSAFE_UNCONFINED_SHELL=1).";
@@ -65,6 +67,7 @@ let priorExitListeners: ReturnType<typeof process.listeners> | null = null;
 afterEach(() => {
   Object.defineProperty(process, "platform", platform);
   backend.available.value = { ok: true };
+  backend.seatbeltAvailable = false;
   backend.run.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -119,6 +122,23 @@ describe("macOS", () => {
     expect(audits("NATIVE_SHELL_CONFINEMENT")).toEqual([]);
     expect(toolset.readiness.shell).toEqual({ offered: false, decision: "refused", enforcement: "none", boundary: null,
       reason: DARWIN_REFUSAL, optInSource: null });
+  });
+
+  it("refuses the call if Seatbelt disappears after startup, with no host retry or successful receipt", async () => {
+    pin("darwin");
+    backend.seatbeltAvailable = true;
+    const dir = workspace();
+    const { toolset, audits } = compose(dir);
+    expect(toolset.readiness.shell).toMatchObject({ offered: true, boundary: "macos-seatbelt", optInSource: null });
+    backend.seatbeltAvailable = false;
+    const result = await toolset.seam.execute(bashCall("touch unexpected-run.txt"));
+    expect(result.outcome, String(result.content)).toBe("ERROR");
+    expect(String(result.content)).toContain("no sandbox backend is available");
+    expect(backend.run).not.toHaveBeenCalled();
+    expect(existsSync(join(dir, "unexpected-run.txt"))).toBe(false);
+    expect(audits("NATIVE_SHELL_UNCONFINED_ENABLED")).toEqual([]);
+    expect(audits("NATIVE_SHELL_CONFINEMENT")).toMatchObject([{ confined: false, enforcementLevel: "none",
+      exitCode: null, writableRoots: [], failure: { kind: "unavailable" } }]);
   });
 
   it("an opted-in session warns once and records enforcement none on every shell receipt", async () => {

@@ -15,9 +15,10 @@
  * - a check counts from its first `check-start` row (when the command actually begins), and only when it began after
  *   the last change. Only harness-run checks count (operator `--validate` or the workspace's signed checks): their
  *   command and exit code are in signed meta. A check the model ran by itself is not counted.
- * - background work (a job, terminal or child agent) still running at the end of the turn means no pass.
+ * - background work (a job, terminal or child agent) still running at the end of the turn means no pass, also when checks ran.
  */
 import { publishNativeConnectorEvidence } from "../integrations/connectorPublication.js";
+import { compareFileObservation, expectedFileDigest } from "./fileObservation.js";
 import type { SessionEventRef } from "../session/sessionApiTypes.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { EvidenceEvent } from "../types.js";
@@ -44,9 +45,13 @@ export interface TurnVerification {
   readonly baselineFailed?: readonly string[];
   /** HL-09: present only when above zero: the turn's `native-verification-changed` rows (watched files changed). */
   readonly verificationChanged?: number;
+  /** Present only when true: the checks passed while a background command was running, so they do not count as passed. */
+  readonly passedBeside?: true;
+  /** Successful built-in comparisons, identified by the output event referenced by validation. */
+  readonly matchedFiles?: readonly string[];
 }
 /** Optional status keys, written only when they apply; this build recomputes and compares each. */
-const OPTIONAL_KEYS = ["repaired", "baselineFailed", "verificationChanged"] as const;
+const OPTIONAL_KEYS = ["repaired", "baselineFailed", "verificationChanged", "matchedFiles", "passedBeside"] as const;
 export interface TurnCheckRow extends TurnVerification {
   readonly turn: number;
   readonly verifyOnStop: VerifyOnStopSetting;
@@ -66,12 +71,12 @@ const REASON_CODES: ReadonlySet<string> = new Set(["no-check", "check-before-las
   "check-approval-not-given", "check-refused-before-run", "check-unavailable", "background-work-running", "checked-by-parent",
   "checks-config-unverified", "write-did-not-complete", "check-errored", "unknown-reason"]);
 /** Reasons for which the harness may run the checks at the end of the turn. */
-export const CHECKABLE_REASONS: ReadonlySet<string> = new Set(["no-check", "check-before-last-change"]);
+export const CHECKABLE_REASONS: ReadonlySet<string> = new Set(["no-check", "check-before-last-change", "background-work-running"]);
 const STATUSES: ReadonlySet<string> = new Set(["no-changes", "changed-and-checked-pass", "changed-and-checked-fail", "changed-unchecked"]);
 const SETTINGS: ReadonlySet<string> = new Set(["on", "off", "no-checks", "validate", "config-unverified", "child-parent-checks", "child-no-parent-checks"]);
 /** Built-in tools that can neither write a file nor start a process. Everything else may change files. */
-export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set(["fs.read", "glob", "grep", "ls", "plan", "plan_exit", "todo", "tool_search", "web_fetch",
-  "web_search", "ask_user", "session.spill_read", "session.spill_inspect", "session.spill_query", "skill.load", "get_goal", "job_list", "job_output", "terminal_list", "terminal_read", "echo"]);
+export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set(["fs.read", "folder_read", "glob", "grep", "ls", "plan", "plan_exit", "todo", "tool_search", "web_fetch",
+  "web_search", "ask_user", "session.spill_read", "session.spill_inspect", "session.spill_query", "skill.load", "get_goal", "memory_search", "amc_look", "job_list", "job_output", "terminal_list", "terminal_read", "echo"]);
 /** File tools whose error, as the only kind of change in a turn, is not worth asking a person to approve a check for. */
 const WRITE_TOOLS: ReadonlySet<string> = new Set(["fs.write", "fs.edit", "apply_patch"]);
 const NO_CONTEXT: TurnCheckContext = { setting: "no-checks", backgroundWork: false, finishErrored: false };
@@ -97,7 +102,7 @@ function unavailableReason(run: CheckRun, approvalFor: (callId: unknown) => "all
   if (check.timedOut === true || check.reason === "deadline-exceeded") return "check-timed-out";
   if (check.reason === "cancelled") return "check-cancelled";
   if (check.reason === "execution-denied") return approvalFor(check.callId) === "not-given" ? "check-approval-not-given" : "check-refused-before-run";
-  return "check-unavailable";
+  return check.reason === "day-limit" ? "check-refused-before-run" : "check-unavailable";
 }
 
 /** One turn's status from its rows, with the optional keys that apply. */
@@ -106,10 +111,31 @@ export function computeTurnVerification(allRows: readonly EvidenceEvent[], turn:
   const { verification, runs } = decide(rows, turn, context);
   const deciding = runs.findIndex(run => run.eventId === verification.checkEventId);
   const repaired = verification.status === "changed-and-checked-pass" && runs.slice(0, deciding).some(run => run.status === "failed");
+  // Only for checks that AMC starts itself, so the record of an older `--validate` run reads as before.
+  const passedBeside = verification.reason === "background-work-running" && context.setting === "on" && runs[deciding]?.status === "passed";
   const baselineFailed = baselineFailures(rows, turn);
+  const matchedFiles = matchedFileResults(rows, turn);
   const verificationChanged = rows.filter(row => row.event_type === "audit" && metaOf(row).kind === "native-verification-changed" && metaOf(row).turn === turn).length;
-  return { ...verification, ...(repaired ? { repaired: true } : {}), ...(baselineFailed.length > 0 ? { baselineFailed } : {}),
-    ...(verificationChanged > 0 ? { verificationChanged } : {}) };
+  return { ...verification, ...(repaired ? { repaired: true } : {}), ...(passedBeside ? { passedBeside: true } : {}), ...(baselineFailed.length > 0 ? { baselineFailed } : {}),
+    ...(matchedFiles.length ? { matchedFiles } : {}), ...(verificationChanged > 0 ? { verificationChanged } : {}) };
+}
+
+function matchedFileResults(rows: readonly EvidenceEvent[], turn: number): string[] {
+  const expected = new Map<string, string>();
+  const results: string[] = [];
+  for (const row of rows) {
+    if (row.event_type !== "audit") continue;
+    const meta = metaOf(row);
+    if (meta.kind !== "native-validation" || meta.turn !== turn || typeof meta.callId !== "string") continue;
+    if (meta.phase === "check-start") {
+      const digest = expectedFileDigest(meta);
+      if (digest) expected.set(meta.callId, digest);
+    }
+    const pinned = expected.get(meta.callId);
+    if (meta.phase === "check-result" && meta.status === "passed" && meta.exitCode === 0 && meta.toolOutcome === "OK" &&
+      meta.timedOut === false && pinned && compareFileObservation(pinned, meta.observedSha256) === "passed") results.push(row.id);
+  }
+  return results;
 }
 
 /** HL-08: the failed check ids in the turn's first finished baseline run (`native-verify-baseline` rows). */
@@ -204,6 +230,8 @@ export function turnCheckFrom(value: unknown, eventId: unknown): TurnCheckRow | 
     lastChangeEventId: text(meta.lastChangeEventId), checkEventId: text(meta.checkEventId),
     reason: meta.reason === null || meta.reason === undefined ? null : REASON_CODES.has(String(meta.reason)) ? String(meta.reason) : "unknown-reason", eventId,
     ...(meta.repaired === true ? { repaired: true } : {}),
+    ...(meta.passedBeside === true ? { passedBeside: true } : {}),
+    ...(Array.isArray(meta.matchedFiles) && meta.matchedFiles.every(id => typeof id === "string") ? { matchedFiles: meta.matchedFiles } : {}),
     ...(Array.isArray(meta.baselineFailed) ? { baselineFailed: meta.baselineFailed.filter((id): id is string => typeof id === "string") } : {}),
     ...(Number.isSafeInteger(meta.verificationChanged) ? { verificationChanged: meta.verificationChanged as number } : {}) };
 }
@@ -277,17 +305,18 @@ const REASONS: Readonly<Record<string, string>> = {
   "check-errored": "recording this turn's checks failed",
   "unknown-reason": "the record names a reason this version does not know"
 };
-/** One plain line for a person, e.g. "Turn 3 ran 2 actions that can change files; no check ran afterwards." Escaped for a terminal. */
+/** One plain line for a person, e.g. "Turn 3 ran 2 actions that can change something; no check ran afterwards." Escaped for a terminal. */
 export function describeTurnCheck(row: TurnCheckRow): string {
-  const watched = (row.verificationChanged ?? 0) > 0 ? " The turn also changed files listed under afterEdits.watch." : "";
+  const watched = (row.verificationChanged ?? 0) > 0 ? " It also changed files that you asked AMC to watch, for example tests." : "";
   return escapeTerminalControls(turnCheckWords(row) + watched);
 }
 function turnCheckWords(row: TurnCheckRow): string {
-  const actions = `Turn ${row.turn} ran ${row.changes} action${row.changes === 1 ? "" : "s"} that can change files`;
+  const actions = `Turn ${row.turn} ran ${row.changes} action${row.changes === 1 ? "" : "s"} that can change something`;
   const off = row.verifyOnStop === "off" ? " Checks after edits were turned off for this run." : "";
-  if (row.status === "no-changes") return `Turn ${row.turn} ran no action that can change files.`;
+  if (row.status === "no-changes") return `Turn ${row.turn} ran no action that can change something.`;
   if (row.status === "changed-and-checked-pass") return `${actions}; the configured check ran afterwards and passed.`;
   if (row.status === "changed-and-checked-fail") return `${actions}; the configured check ran afterwards and FAILED. Do not read the reply above as "done".`;
+  if (row.passedBeside === true) return `${actions}. Your checks passed while a background command was running, so they do not count as passed.`;
   const why = row.reason === null || row.reason === "no-check" ? "" : ` (${REASONS[row.reason] ?? "the check did not finish"})`;
   return `${actions}; no check ran afterwards${why}. Nothing in this record shows the result works.${off}`;
 }
@@ -301,4 +330,7 @@ const COULD_NOT_RUN: ReadonlySet<string> = new Set(["check-approval-not-given", 
 export const workspaceCheckFailed = (row: TurnCheckRow | undefined): boolean => row !== undefined
   && (row.verifyOnStop === "on" || row.verifyOnStop === "config-unverified")
   && (row.status === "changed-and-checked-fail" || (row.status === "changed-unchecked" && COULD_NOT_RUN.has(row.reason ?? "")));
-export const needsCheckWarning = (row: TurnCheckRow): boolean => row.status === "changed-unchecked" || row.status === "changed-and-checked-fail";
+/** Unchecked only because nobody set up a check. The terminal says this in the line under the answer; every other state gets a line of its own. */
+export const onlyUnchecked = (row: TurnCheckRow): boolean => row.status === "changed-unchecked" && row.verifyOnStop === "no-checks"
+  && (row.reason === null || row.reason === "no-check") && (row.verificationChanged ?? 0) === 0 && row.passedBeside !== true;
+export const needsCheckWarning = (row: TurnCheckRow): boolean => row.status === "changed-unchecked" || row.status === "changed-and-checked-fail" || (row.verificationChanged ?? 0) > 0;

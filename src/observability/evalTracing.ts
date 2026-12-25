@@ -19,6 +19,7 @@ import type {
 import { noteTelemetryDropped } from "./telemetryDrops.js";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
 import type { DiagnosticReport } from "../types.js";
+import { integrityText } from "../diagnostic/evidenceReadiness.js";
 
 export interface EvalTraceContext {
   agentId: string;
@@ -131,7 +132,7 @@ export function emitEvalRunTelemetry(
       severity: "HIGH",
       state: "open",
       title: "Eval verification failed",
-      description: `IntegrityIndex: ${report.integrityIndex.toFixed(3)}, status: ${report.status}`,
+      description: `IntegrityIndex: ${integrityText(report)}, status: ${report.status}`,
       triggerType: "eval_run",
       triggerId: runId,
       ts,

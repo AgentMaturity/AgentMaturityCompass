@@ -13,11 +13,11 @@ export function benchCard(bench) {
   const trust = bench?.bench?.evidence?.trustLabel ?? bench?.trustLabel ?? "UNKNOWN";
   const integrity = bench?.bench?.evidence?.integrityIndex ?? bench?.evidence?.integrityIndex ?? null;
   return `
-    <div class="card">
+    <div class="card report">
       <div><strong>${esc(id)}</strong></div>
       <div class="muted">scope: ${esc(scope)}</div>
       <div class="muted">trust: ${esc(trust)}</div>
-      <div class="muted">integrity: ${integrity === null ? "n/a" : Number(integrity).toFixed(3)}</div>
+      <div class="muted">integrity: ${integrity === null ? "not measured yet" : Number(integrity).toFixed(3)}</div>
     </div>
   `;
 }

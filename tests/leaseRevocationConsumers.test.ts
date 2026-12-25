@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { verifyManagedLease } from "../src/adapters/managedHookLease.js";
+import { addUser, initUsersConfig, revokeUser } from "../src/auth/authApi.js";
 import { verifyBridgeLease } from "../src/bridge/bridgeAuth.js";
 import { initGatewayConfig } from "../src/gateway/config.js";
 import { startGateway } from "../src/gateway/server.js";
@@ -63,9 +64,9 @@ function newWorkspace(path = directory("amc-lease-consumers-")): string {
   return path;
 }
 
-function issue(workspace: string, scopes: string, routes: string, workspaceId?: string): string {
+function issue(workspace: string, scopes: string, routes: string, workspaceId?: string, principalKey?: string): string {
   return issueLeaseForCli({ workspace, ...(workspaceId ? { workspaceId } : {}), agentId: "default", ttl: "1h", scopes, routes,
-    models: "*", rpm: 1000, tpm: 1_000_000, maxCostUsdPerDay: null }).token;
+    models: "*", rpm: 1000, tpm: 1_000_000, maxCostUsdPerDay: null, ...(principalKey ? { principalKey } : {}) }).token;
 }
 
 const leaseId = (token: string) => (JSON.parse(Buffer.from(token.split(".")[0]!, "base64url").toString("utf8")) as { leaseId: string }).leaseId;
@@ -232,5 +233,25 @@ describe("Studio /leases/status reports from one verified read (P0-30 follow-up)
     } };
     expect(await status()).toMatchObject({ revocationSignatureValid: true, revokedLeaseCount: 1 });
     expect(await status()).toMatchObject({ revocationSignatureValid: false, revokedLeaseCount: null, updatedTs: null });
+  }, 60_000);
+});
+
+describe("every lease consumer ends a user's lease with the user", () => {
+  it.each(consumers)("$name", async (consumer) => {
+    const { workspace, workspaceId, admits } = await consumer.setup();
+    const password = "consumer-fixture-Passw0rd!";
+    initUsersConfig({ workspace, username: "first-owner", password });
+    const leaver = addUser({ workspace, username: "second-owner", roles: ["OWNER"], password });
+    const stays = addUser({ workspace, username: "third-owner", roles: ["OWNER"], password });
+    const leaseFor = (userId?: string) => issue(workspace, consumer.scopes, consumer.routes, workspaceId, userId && `LOCAL_USER:${userId}`);
+    const named = leaseFor(leaver.userId), other = leaseFor(stays.userId), unnamed = leaseFor();
+    expect([await admits(named), await admits(other), await admits(unnamed)], "all users active").toEqual([true, true, true]);
+
+    revokeUser({ workspace, username: "second-owner" });
+    expect([await admits(named), await admits(other), await admits(unnamed)], "one user switched off").toEqual([false, true, true]);
+
+    const users = join(workspace, ".amc", "users.yaml");
+    writeFileSync(users, `${readFileSync(users, "utf8")}# edited\n`);
+    expect([await admits(other), await admits(unnamed)], "user list no longer verifies").toEqual([false, true]);
   }, 60_000);
 });

@@ -1,6 +1,7 @@
 // Every button on a page answers (C-04, C-05): while the requests it started run, it is marked busy; when they end it
 // says "Done" with the time, and a failure nobody caught becomes a plain message beside it instead of a line in the
 // browser console. api.js reports each request here; page modules need no change to get this.
+import { clock } from "./look/dates.js";
 import { plainErrorText } from "./plainError.js";
 
 // A request belongs to the last pressed control while that control's work is still going: started within this long of
@@ -11,7 +12,7 @@ const SETTLE_MS = 400;
 const OWN_FEEDBACK = /\/(?:a4|a4Project|native-tasks)$/;
 let last = null; // { control, at, requests, failed }
 
-const timeNow = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const timeNow = () => clock(Date.now(), { seconds: true });
 
 function note(control, kind, text) {
   const holder = control.parentElement;
@@ -55,6 +56,8 @@ function remember(event) {
   const control = event.target?.closest?.("button, input[type=submit]");
   if (!control || control.disabled || !control.closest("main") || control.closest("nav, .topbar, dialog")) return;
   if (OWN_FEEDBACK.test(control.ownerDocument.location?.pathname || "")) return;
+  // The frame handles its own presses. Tools still use their original handlers.
+  if (control.ownerDocument.body.dataset.look === "new" && !control.closest("#app")) return;
   last = { control, at: Date.now(), requests: 0, failed: false };
   control.parentElement?.querySelectorAll(":scope > .action-done, :scope > .action-error[data-feedback]").forEach((old) => old.remove());
 }

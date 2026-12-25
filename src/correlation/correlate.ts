@@ -1,3 +1,4 @@
+import { evidenceProducer } from "../claims/evidenceProvenance.js";
 import { verifyReceipt } from "../receipts/receipt.js";
 import type { ParsedEvidenceEvent } from "../diagnostic/gates.js";
 import { parseTraceLines } from "./traceSchema.js";
@@ -54,7 +55,11 @@ const TRACE_SOURCE_EVENT_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 function traceSourceEvents(events: ParsedEvidenceEvent[]): ParsedEvidenceEvent[] {
-  return events.filter((event) => TRACE_SOURCE_EVENT_TYPES.has(event.event_type));
+  // Bridge telemetry can carry the same event type and a copied receipt.
+  // A signature on the underlying request cannot establish who printed a trace.
+  return events.filter(event => TRACE_SOURCE_EVENT_TYPES.has(event.event_type)
+    && (event.trustTier === "OBSERVED" || event.trustTier === "OBSERVED_HARDENED")
+    && evidenceProducer(event) === "amc-runtime");
 }
 
 export function correlateTracesAgainstEvidence(params: {

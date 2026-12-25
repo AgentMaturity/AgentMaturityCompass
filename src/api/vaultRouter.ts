@@ -1,3 +1,4 @@
+import { reservedConnectionKey } from "../integrations/reservedConnectionKey.js";
 /**
  * vaultRouter.ts — Vault API routes.
  * Full parity with: amc vault *, amc key *
@@ -65,7 +66,10 @@ export async function handleVaultRoute(
   // GET /api/v1/vault/keys — list public key history
   if (pathname === '/api/v1/vault/keys' && method === 'GET') {
     try {
-      const kind = (queryParam(req.url ?? '', 'kind') ?? 'monitor') as 'monitor' | 'auditor' | 'lease' | 'session';
+      const { KEY_HISTORY_ROLES } = await import('../crypto/keyHistoryEnvelope.js');
+      const asked = queryParam(req.url ?? '', 'kind') ?? 'monitor';
+      const kind = KEY_HISTORY_ROLES.find((role) => role === asked);
+      if (!kind) { apiError(res, 400, `kind must be one of: ${KEY_HISTORY_ROLES.join(', ')}`); return true; }
       const { getPublicKeyHistory } = await import('../crypto/keys.js');
       const keys = getPublicKeyHistory(workspace, kind);
       apiSuccess(res, { kind, keys, count: keys.length });
@@ -93,6 +97,7 @@ export async function handleVaultRoute(
     try {
       const body = await bodyJson<{ key: string; value: string }>(req);
       if (!body.key || !body.value) { apiError(res, 400, 'key and value required'); return true; }
+      if (typeof body.key !== "string" || reservedConnectionKey(body.key)) { apiError(res, 403, "Use Connections to change this setting."); return true; }
       const { setVaultSecret } = await import('../vault/vault.js');
       setVaultSecret(workspace, body.key, body.value);
       apiSuccess(res, { set: true, key: body.key });
@@ -107,6 +112,7 @@ export async function handleVaultRoute(
     try {
       const key = pathname.replace('/api/v1/vault/secret/', '');
       if (!key) { apiError(res, 400, 'key required'); return true; }
+      if (reservedConnectionKey(key)) { apiError(res, 403, "This setting is private."); return true; }
       const { getVaultSecret } = await import('../vault/vault.js');
       const value = getVaultSecret(workspace, key);
       if (value === null) { apiError(res, 404, 'Secret not found'); return true; }

@@ -3,6 +3,17 @@ import { socketIp } from "../studio/clientAddress.js";
 import { ROUTER_SECRET_HEADER } from "../studio/routerSecret.js";
 import { isNativeProtectedPath } from "../studio/nativeAdmission.js";
 
+const STUDIO_BASE = "http://workspace.internal";
+
+/** True when Studio's own parse of this cut path would read another path than the router checked, or would fail. */
+export function readsAsAnotherPath(workspacePath: string): boolean {
+  try {
+    return new URL(workspacePath, STUDIO_BASE).pathname !== workspacePath;
+  } catch {
+    return true;
+  }
+}
+
 /** Native callers must first pass the router's browser proof and current membership checks. */
 export async function proxyStudioWorkspaceRequest(
   req: IncomingMessage,
@@ -20,7 +31,7 @@ export async function proxyStudioWorkspaceRequest(
   forwardHeaders["x-forwarded-for"] = forwarded.clientIp;
   if (forwarded.trustedHttps) forwardHeaders["x-forwarded-proto"] = "https";
   if (runtime.routerSecret !== undefined) forwardHeaders[ROUTER_SECRET_HEADER] = runtime.routerSecret; // follow-up 11: replaces any client copy
-  const targetPathname = new URL(targetPath, "http://workspace.internal").pathname;
+  const targetPathname = new URL(targetPath, STUDIO_BASE).pathname;
   const nativeRequest = isNativeProtectedPath(targetPathname, method);
   let upstreamResponse: IncomingMessage | undefined;
   const fail = (): void => {

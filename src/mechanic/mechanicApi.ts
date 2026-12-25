@@ -1,23 +1,31 @@
 import { mechanicGapForAuthority, mechanicCreatePlanForAuthority, mechanicSimulateForAuthority } from "./mechanicAnalysisPublication.js";
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadLatestMechanicPlan, loadMechanicPlanById, verifyMechanicPlanSignatures } from "./planStore.js";
+import { pathExists } from "../utils/fs.js";
 import {
+  assertTargetsStart,
   initMechanicTargets,
+  mechanicTargetsPath,
   readMechanicTargets,
   saveMechanicTargets,
   verifyMechanicTargetsSignature
 } from "./targetsStore.js";
 import {
+  assertProfilesStart,
   initMechanicProfiles,
+  mechanicProfilesPath,
   listMechanicProfiles,
   applyMechanicProfile,
   verifyMechanicProfilesSignature
 } from "./profiles.js";
 import {
+  assertTuningStart,
   initMechanicTuning,
   loadMechanicTuning,
+  mechanicTuningPath,
   saveMechanicTuning,
   verifyMechanicTuningSignature
 } from "./tuningStore.js";
@@ -70,18 +78,23 @@ export function initMechanicWorkspace(params: {
   scopeType?: "WORKSPACE" | "NODE" | "AGENT";
   scopeId?: string;
 }) {
+  const { workspace } = params;
+  // Asks about every file before the first is written, so a file of the owner never leaves the others half new.
+  assertTargetsStart(workspace);
+  assertProfilesStart(workspace);
+  assertTuningStart(workspace);
   const scope = normalizeScope({
     scopeType: params.scopeType ?? "WORKSPACE",
     scopeId: params.scopeId ?? "workspace"
   });
   const targets = initMechanicTargets({
-    workspace: params.workspace,
+    workspace,
     scope,
     mode: "DESIRED"
   });
-  const profiles = initMechanicProfiles(params.workspace);
+  const profiles = initMechanicProfiles(workspace);
   const tuning = initMechanicTuning({
-    workspace: params.workspace,
+    workspace,
     scope
   });
   return {
@@ -89,6 +102,19 @@ export function initMechanicWorkspace(params: {
     profiles,
     tuning
   };
+}
+
+/** For a setup: writes only what is not there yet, and names it. A file that is there stays, whoever wrote it. */
+export function initMissingMechanicFiles(workspace: string): string[] {
+  const scope = normalizeScope({});
+  const files: ReadonlyArray<readonly [string, () => unknown]> = [
+    [mechanicTargetsPath(workspace), () => initMechanicTargets({ workspace, scope, mode: "DESIRED" })],
+    [mechanicProfilesPath(workspace), () => initMechanicProfiles(workspace)],
+    [mechanicTuningPath(workspace), () => initMechanicTuning({ workspace, scope })]
+  ];
+  const missing = files.filter(([path]) => !pathExists(path));
+  for (const [, write] of missing) write();
+  return missing.map(([path]) => basename(path));
 }
 
 export function mechanicTargetsForApi(workspace: string): {

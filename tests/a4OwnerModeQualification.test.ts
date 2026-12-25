@@ -3,7 +3,7 @@ import { linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
-import { assertOwnerMode, getMode, setMode, type AMCMode } from "../src/mode/mode.js";
+import { assertCommandAllowed, assertOwnerMode, getMode, setMode, type AMCMode } from "../src/mode/mode.js";
 import { sha256Hex } from "../src/utils/hash.js";
 
 // P0-54's original sixteen paths are explicit: future CLI inventory cannot silently remove this contract.
@@ -48,7 +48,7 @@ function observe(path: string, mode: AMCMode) {
   expect(getMode(workspace)).toBe(mode);
   const before = snapshot(workspace);
   let error: unknown;
-  try { assertOwnerMode(workspace, path); } catch (caught) { error = caught; }
+  try { assertCommandAllowed(workspace, path); } catch (caught) { error = caught; }
   const after = snapshot(workspace);
   records.push({ path, mode, error: error instanceof Error ? error.message : null, before, after });
   expect(after).toEqual(before);
@@ -74,7 +74,7 @@ describe("P0-54 actual owner-mode helper contracts", () => {
     expect(new Set(originalA4Paths).size).toBe(16);
     const source = readFileSync("src/mode/mode.ts", "utf8");
     const current = [...source.matchAll(/^\s*"(a4 [^"]+)"/gm)].map(match => match[1]);
-    expect(current.sort()).toEqual([...originalA4Paths, acknowledgePath, ...studioWritePaths].sort());
+    expect(current.sort()).toEqual([...originalA4Paths, "a4 new", acknowledgePath, ...studioWritePaths].sort());
   });
 
   test.each(studioWritePaths)("agent mode refuses the Studio A4 write %s", path => {

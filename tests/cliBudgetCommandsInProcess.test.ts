@@ -2,14 +2,16 @@
  * `amc budgets init|sign|verify|status|reset` (src/cli-budget-commands.ts) parsed in-process through commander, in a
  * temporary workspace (process.cwd is replaced, never changed). process.exit throws; process.exitCode is restored.
  */
-import { appendFileSync, cpSync, mkdtempSync, rmSync, unlinkSync } from "node:fs";
+import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { Command } from "commander";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerBudgetCommands } from "../src/cli-budget-commands.js";
-import { budgetsPath, verifyBudgetsConfigSignature } from "../src/budgets/budgets.js";
+import YAML from "yaml";
+import { budgetsPath, loadBudgetsConfig, signBudgetsConfig, verifyBudgetsConfigSignature } from "../src/budgets/budgets.js";
+import { startingBudgets } from "../src/budgets/startingBudgets.js";
 import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
 
 const exitSentinel = new Error("process.exit called");
@@ -102,6 +104,29 @@ describe("budgets init, verify and sign", () => {
     const json = await run("sign", "--json");
     expect(JSON.parse(json.out[0]!)).toEqual({ ok: false, code: "BUDGET_SIGNING_REFUSED", message: plain.err[0] });
     expect(json.exitCode).toBe(1);
+  });
+});
+
+describe("budgets init writes the numbers of a new folder", () => {
+  it("over AMC's own numbers, for every agent in the file, as often as it is run", async () => {
+    await run("init");
+    await run("init", "--agent", "helper");
+    expect(loadBudgetsConfig(workspace).budgets.perAgent).toEqual({ ...startingBudgets().budgets.perAgent, ...startingBudgets("helper").budgets.perAgent });
+  });
+
+  it("not over a number that somebody chose, and not over a file it cannot check", async () => {
+    const config = loadBudgetsConfig(workspace);
+    config.budgets.perAgent.default!.daily.maxLlmRequests = 7;
+    writeFileSync(budgetsPath(workspace), YAML.stringify(config));
+    signBudgetsConfig(workspace);
+    const chosen = readFileSync(budgetsPath(workspace));
+    expect(await run("init")).toMatchObject({ out: [], exitCode: 1, err: ["Somebody chose these numbers. Change them in House rules, or change .amc/budgets.yaml and run amc budgets sign."] });
+    expect(readFileSync(budgetsPath(workspace)).equals(chosen)).toBe(true);
+    appendFileSync(budgetsPath(workspace), "# edited\n");
+    const refused = await run("init");
+    expect(refused.err[0]).toContain("Run amc budgets verify. When the numbers are right, run amc budgets sign.");
+    expect(refused.exitCode).toBe(1);
+    expect(readFileSync(budgetsPath(workspace), "utf8")).toContain("# edited");
   });
 });
 

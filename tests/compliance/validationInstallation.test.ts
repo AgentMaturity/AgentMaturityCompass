@@ -6,13 +6,13 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkInstalledRelease, installationObservations } from "../../src/compliance/validationInstallation.js";
 import { verifyReleaseBundle } from "../../src/release/releaseVerifier.js";
 import { amcVersion } from "../../src/version.js";
-import type { ReleaseManifest } from "../../src/release/releaseSchema.js";
+import { releaseManifestSchema, type ReleaseManifest } from "../../src/release/releaseSchema.js";
 import { signReleaseManifest } from "../../src/release/releaseSigner.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { pinnedTrust } from "../helpers/trustContext.js";
@@ -203,4 +203,56 @@ describe("the bundle digest a record names", () => {
     expect(result.ok).toBe(true);
     expect(result.report.artifact.sha256).toBe(verified);
   });
+});
+
+describe("a release version that would lead out of the bundle", () => {
+  /** A copy of the bundle whose manifest version is `version`, re-signed by the bundle's own key. */
+  const withVersion = (name: string, version: string, before: (root: string) => void = () => undefined) => variant(bundle.file, name, (root) => {
+    before(root);
+    const manifest = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8")) as ReleaseManifest;
+    const changed = { ...manifest, package: { ...manifest.package, version } };
+    writeFileSync(join(root, "manifest.json"), JSON.stringify(changed, null, 2));
+    writeFileSync(join(root, "manifest.sig"), signReleaseManifest(changed, readFileSync(join(dir, "current", "signing.pem"), "utf8")));
+  });
+
+  it("is refused at parse: the inspect callback never runs and no manifest is returned", () => {
+    const inspect = vi.fn();
+    const result = verifyReleaseBundle(withVersion("parent-step-version", join("..", "outside-version")), pinned(), undefined, inspect);
+    expect(inspect).not.toHaveBeenCalled();
+    expect(result.manifest).toBeUndefined();
+    expect(result.ok).toBe(false);
+  });
+
+  it("does not let the installed-release check extract an npm archive outside the bundle", () => {
+    // The copy sits in a scratch folder under this test's folder; the version reaches it from the verifier's layout.
+    const scratch = join(dir, "outside-package");
+    mkdirSync(scratch);
+    cpSync(join(dir, "unpacked", "amc-release", "artifacts", "npm", `agent-maturity-compass-${amcVersion}.tgz`), join(scratch, "outside-package.tgz"));
+    const npmDir = join(tmpdir(), "made-up-child", "extracted", "amc-release", "artifacts", "npm", "agent-maturity-compass-");
+    const version = `/${relative(npmDir, join(scratch, "outside-package")).split(sep).join("/")}`;
+    const record = check(withVersion("outside-version", version));
+    expect(record.release!.manifestSha256).toBeNull();
+    expect(record.release!.releaseTreeSha256).toBeNull();
+    expect(record.release!.integrityErrors).toEqual(["the bundle could not be read or parsed"]);
+  });
+
+  it.each(["a\\b", "a\u0000b", ".", ".."])("refuses the version %j at parse, on every platform", (version) => {
+    expect(releaseManifestSchema.shape.package.shape.version.safeParse(version).success).toBe(false);
+  });
+});
+
+describe("release versions that stay one path piece", () => {
+  it("accepts a version with a build part at parse", () => {
+    expect(releaseManifestSchema.shape.package.shape.version.safeParse("1.0.0+build.5").success).toBe(true);
+  });
+
+  it.each(["1.0.0-rc.1", "1.0.0+build.5"])("a release at %s is created and verifies with that version", (version) => {
+    const root = join(dir, `piece-${version}`);
+    mkdirSync(root);
+    const made = tinyReleaseBundle(root, version);
+    const result = verifyReleaseBundle(made.file, pinned(made.publicKeyPem));
+    expect(result.errors).toEqual([]);
+    expect(result.ok).toBe(true);
+    expect(result.summary?.version).toBe(version);
+  }, 120_000);
 });

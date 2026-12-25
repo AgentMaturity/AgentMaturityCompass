@@ -4,6 +4,17 @@
 
 These files are kept for the record. They are not product documentation, they are not published on the docs site, and nothing in them is a current measurement. Each was moved here unchanged except for the banner on its first line. Current guides start at [`docs/INDEX.md`](../INDEX.md); the command reference is the generated [`docs/CLI_COMMAND_INVENTORY.md`](../CLI_COMMAND_INVENTORY.md).
 
+## Moved on 2026-12-25 (guides sorted by job)
+
+| File | Why it is archived |
+| --- | --- |
+| `COMPARE_AMC.md` | Compared AMC with kinds of tools and gave no sources. [`HOW_AMC_COMPARES.md`](../HOW_AMC_COMPARES.md) compares it with four named tools and names a page for each answer. |
+| `WHY_AMC.md` | Position paper. The [README](../../README.md) says what AMC does and what it cannot do. |
+| `USE_CASES.md` | Six outlines that began with the old 1.1.1 installer. The eight jobs in [`INDEX.md`](../INDEX.md#what-do-you-want-to-do) take their place. |
+| `SOLO_DEV_PATH.md` | A list of file names for people who work alone. [`SOLO_DEV_QUICKSTART.md`](../SOLO_DEV_QUICKSTART.md) has the steps. |
+| `PLATFORM_PATH.md` | A list of file names for engineering teams. [`RUN_AMC_FOR_A_FIRM.md`](../RUN_AMC_FOR_A_FIRM.md) has the steps. |
+| `SECURITY_PATH.md` | A list of file names for security and compliance. [`SHOW_AN_AUDITOR.md`](../SHOW_AN_AUDITOR.md) has the steps. |
+
 ## Moved on 2026-12-01 (G20 — relabel simulated-persona ratings)
 
 | File | Why it is archived |

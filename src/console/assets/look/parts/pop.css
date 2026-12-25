@@ -1,0 +1,170 @@
+/* A small box beside the button that opened it: a menu, or a few lines to read. menus.js of the chat page opens it, and marks
+   the button with data-near. boxes.css dresses the box, and this sheet gives it its place. */
+
+[data-near] {
+  anchor-name: --c-near;
+}
+
+.c-pop {
+  inset: 0;
+  width: min(430px, 100vw / var(--z) - 28px);
+  height: fit-content;
+  margin: auto;
+}
+
+.c-pop .pop-in {
+  max-height: min(620px, 100dvh / var(--z) - 90px);
+}
+
+/* On that side of its button where more room is, and never higher than this room: a long list scrolls in a low window. */
+@supports (position-area: top) {
+  @media (min-width: 861px) {
+    .c-pop {
+      inset: auto;
+      max-height: calc(100% - 24px);
+      margin: 14px 14px 10px 0;
+      position-anchor: --c-near;
+      position-area: top span-right;
+      position-try-fallbacks: flip-block;
+      position-try-order: most-height;
+      position-visibility: always;
+    }
+
+    .c-pop.c-right {
+      margin: 14px 0 10px 14px;
+      position-area: top span-left;
+    }
+
+    .c-pop[open] {
+      display: flex;
+      flex-direction: column;
+    }
+  }
+}
+
+/* A line that only Pro shows is a line like the others. */
+[data-depth=pro] .c-pop button.pro {
+  display: flex !important;
+}
+
+.menu-head {
+  padding: 10px 12px 6px;
+  overflow: hidden;
+  outline: 0;
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.c-pop .pop-in > p,
+#c-names > p {
+  padding: 4px 12px;
+  color: var(--ink-2);
+}
+
+.c-tongues {
+  width: min(320px, 100vw / var(--z) - 28px);
+}
+
+.c-tongues .pop-in {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.c-tongues .menu-head {
+  grid-column: 1 / -1;
+}
+
+.menu hr {
+  height: 1px;
+  margin: 8px 12px;
+  border: 0;
+  background: var(--line-2);
+}
+
+.c-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 4px 8px 12px;
+}
+
+.c-line > span {
+  flex: 1;
+  white-space: pre-line;
+}
+
+.c-name {
+  display: grid;
+  gap: 10px;
+  padding: 6px 12px 12px;
+}
+
+.ask .c-name {
+  padding: 14px 0 0;
+}
+
+.c-name label {
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+:is(.c-name :is(input, textarea), .c-seek) {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--btn-edge);
+  border-radius: 14px;
+  background: var(--sunk);
+  font-size: 17px;
+}
+
+.c-name textarea {
+  padding: 12px 14px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.c-name > p:is(:empty, .tiny) {
+  margin: 0;
+}
+
+.c-name > p:empty {
+  display: none;
+}
+
+/* The list after a slash. A part without a line that fits goes away with its name. */
+.c-part:not(:has(.c-offer:not([hidden]), [data-act="skill"]:not([hidden]))) {
+  display: none;
+}
+
+.c-mine {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.menu .c-mine > .c-offer {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.menu .c-mine > .icon-btn {
+  flex: none;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  color: var(--ink-2);
+}
+
+.c-mine strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}

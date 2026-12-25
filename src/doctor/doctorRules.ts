@@ -1,5 +1,6 @@
 import { hookReleaseDoctorChecks } from "../watch/hookReleaseCheck.js";
-import { monitorPinStatus } from "../trust/monitorPin.js";
+import { MONITOR_PIN_CHECK_LIST, monitorPinStatus } from "../trust/monitorPin.js";
+import { monitorPinStep } from "../ledger/ledgerIssuanceVerdict.js";
 import { randomBytes } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -32,8 +33,19 @@ import { checkNotaryTrust, loadTrustConfig, verifyTrustConfigSignature } from ".
 import { signDigestWithPolicyAsync } from "../crypto/signing/signer.js";
 import { verifyKeyHistoryChain } from "../crypto/keys.js";
 import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
+import { companyNetworkCheck } from "./companyNetworkCheck.js";
 import { nativeModuleCheck } from "./nativeModuleProbe.js";
+import { diskSpaceCheck } from "./diskSpaceCheck.js";
+import { incidentDetectorCheck } from "./incidentDetectorCheck.js";
+import { localMcpChecks } from "./localMcpChecks.js";
+import { agentRulesChecks } from "./agentRulesCheck.js";
+import { ledgerFullFsync, ledgerSynchronousMode } from "../ledger/ledgerDurability.js";
+import { WINDOWS_REFUSAL } from "../sandbox/nativeShellGate.js";
+import { secretFilesCheck } from "./doctorRepairs.js";
+import { shellFence } from "../sandbox/fencedRun.js";
 import { adminTokenCheck, amcGitignoreCheck } from "./secretFileChecks.js";
+import { neverClosedCheck } from "./neverClosedCheck.js";
+import { startValuesCheck } from "./startValuesCheck.js";
 import { requestDoctorStatus, doctorCarrierCheck } from "./doctorLiveProbe.js";
 import { adoptWorkspaceRecordHead, type RecordLocation } from "../storage/workspaceRecordStore.js";
 import { amcConfigSignatureProblem, verifyAmcConfigSignature } from "../config/amcConfigSignature.js";
@@ -93,11 +105,12 @@ function pushAdapterChecks(checks: DoctorCheck[], workspace: string, includePlug
 }
 
 /**
- * The runtime firewall policy is the precondition `amc init` leaves open:
- * the guard composed onto every native tool call denies with `missing-policy`
+ * A new workspace gets its runtime firewall policy at set-up
+ * (setup/startingRules.ts). One made by an earlier version has none, and the
+ * guard composed onto every native tool call denies with `missing-policy`
  * until a signed policy exists (ADR-0011, tests/firewallDenyByDefault). A
- * workspace in that state cannot run a governed tool turn, so it is a FAIL
- * that names the one command which creates and signs the policy.
+ * workspace in that state cannot run a governed tool turn, so the check
+ * names the one command which creates and signs the policy.
  */
 function pushRuntimeFirewallCheck(checks: DoctorCheck[], workspace: string, strict: boolean): void {
   const id = "runtime-firewall-policy";
@@ -205,7 +218,8 @@ function monitorPinCheck(workspace: string): DoctorCheck {
   try {
     const status = monitorPinStatus(workspace);
     return status.pinned ? { id: "monitor-key-pin", status: "PASS", message: `monitor key ${status.fingerprint.slice(0, 16)}… ${status.how}` }
-      : { id: "monitor-key-pin", status: "WARN", message: `monitor key not pinned: verified artefacts will be refused (${status.how})`, fixHint: "Run: amc trust pin-monitor" };
+      : { id: "monitor-key-pin", status: "WARN", message: `monitor key not pinned: verified artefacts will be refused (${status.how})`,
+        fixHint: status.admission === "not-pinned" ? monitorPinStep(status.fingerprint) : MONITOR_PIN_CHECK_LIST };
   } catch (error) {
     return { id: "monitor-key-pin", status: "WARN", message: `monitor key could not be read: ${safeDoctorError(error, workspace)}`, fixHint: "Run: amc trust pin-monitor --status" };
   }
@@ -226,7 +240,8 @@ function verifiedControls(workspace: string, actionPolicyValid: boolean): NotedC
   read(() => loadVerifiedToolsConfigSnapshot(workspace).config?.tools.allowedTools.map((tool) => ({ ...tool, name: `tools: ${oneLineText(tool.name, 80)}` })) ?? null);
   read(() => {
     const hooks = loadNativeCommandHooks(workspace);
-    return hooks.status === "trusted" ? hooks.handlers.map((handler) => ({ ...handler.controlNote, name: `hooks: ${handler.event} #${handler.index}` })) : null;
+    const all = hooks.status === "trusted" ? [...hooks.handlers, ...(hooks.off ?? [])] : hooks.status === "absent" ? hooks.paused?.off : undefined;
+    return all ? all.map((handler) => ({ ...handler.controlNote, name: `hooks: ${handler.event} #${handler.index}` })) : null;
   });
   return files.length === 0 ? null : files.flat();
 }
@@ -248,6 +263,13 @@ function pushControlNoteChecks(checks: DoctorCheck[], controls: readonly NotedCo
       + "A reason goes in a why field on an Action Policy rule, a tools.yaml tool entry or a hooks.json handler." });
 }
 
+/** Whether the fence around commands is there. `amc sandbox try` shows what it stops. */
+function commandFenceCheck(): DoctorCheck {
+  const fence = shellFence().available();
+  return fence.ok ? { id: "command-fence", status: "PASS", message: "Commands run inside a fence. Try it: amc sandbox try" }
+    : { id: "command-fence", status: "INFO", message: `There is no fence on this computer, so no AI runs commands through AMC. ${fence.reason}` };
+}
+
 export async function runDoctorRules(workspace: string, options: DoctorOptions = {}): Promise<DoctorReport> {
   const checks: DoctorCheck[] = [];
   const strict = options.strict ?? false;
@@ -262,7 +284,11 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
   );
   checks.push(nativeModuleCheck());
   checks.push(amcHomeCheck());
-  for (const check of [amcGitignoreCheck(workspace), adminTokenCheck(workspace)]) if (check !== null) checks.push(check);
+  checks.push(companyNetworkCheck(workspace));
+  checks.push(...localMcpChecks(workspace));
+  if (process.platform === "win32") checks.push({ id: "windows-shell", status: "INFO", message: WINDOWS_REFUSAL });
+  else checks.push(commandFenceCheck());
+  for (const check of [amcGitignoreCheck(workspace), adminTokenCheck(workspace), secretFilesCheck(workspace), startValuesCheck(), neverClosedCheck(workspace)]) if (check !== null) checks.push(check);
 
   // The key history decides which public keys may verify as each role, so a
   // silent insertion there forges every signature of that role. Report a broken
@@ -308,6 +334,15 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
     message: "AMC workspace initialized"
   });
 
+  const sync = ledgerSynchronousMode(), flush = ledgerFullFsync(workspace);
+  const durability = sync === "OFF" || sync === "NORMAL"
+    ? "Reduced durability. Use FULL or EXTRA for crash durability."
+    : flush ? "Crash durable. Requests a full drive flush on macOS for power loss."
+      : "Crash durable. Power loss on macOS can lose recent commits.";
+  checks.push({ id: "ledger-durability", status: "INFO",
+    message: `SQLite ledger synchronous=${sync} fullfsync=${flush ? "on" : "off"} for a new connection in this environment. ${durability}` });
+  checks.push({ id: "studio-restart", status: "INFO",
+    message: "Studio has single-instance limits. Failed login windows survive a restart on the same data volume. Write and signing limits reset on restart. Workspace legal holds persist in the signed registry." });
   const studio = studioStatus(workspace);
   checks.push(
     studio.running
@@ -340,6 +375,8 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
 
   pushRuntimeFirewallCheck(checks, workspace, strict);
   pushWorkspaceRecordHeadCheck(checks, workspace);
+  const detector = incidentDetectorCheck(workspace);
+  if (detector) checks.push(detector);
 
   // AXR-02: never configured, native agent calls meet no Action Policy; said as such rather than as a missing signature.
   // Removed after signing (no signed absence declaration), every governed call is denied until it is restored.
@@ -364,6 +401,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
         fixHint: "Fix .amc/action-policy.yaml, then re-sign: amc fix-signatures" });
     }
   }
+  checks.push(...agentRulesChecks(workspace));
   pushControlNoteChecks(checks, verifiedControls(workspace, actionPolicySig.valid));
   // M-3: the same check the trust boundary applies to every score run; repaired only by `amc verify --sign-config`.
   const amcConfigSig = verifyAmcConfigSignature(workspace);
@@ -506,6 +544,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
   }
 
   pushAdapterChecks(checks, workspace, true);
+  checks.push(diskSpaceCheck(workspace));
 
   const ok = checks.every((row) => row.status !== "FAIL");
   return { ok, checks, mode, workspaceInitialized, strict, liveProbes };

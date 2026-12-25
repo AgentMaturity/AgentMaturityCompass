@@ -1,3 +1,4 @@
+import { stamp } from "./home/facts.js";
 import { askInline, recordRows } from "./pageKit.js";
 import { renderFindingCard } from "./components/findingCard.js";
 import { renderScoreGauge } from "./components/scoreGauge.js";
@@ -13,7 +14,7 @@ function escapeHtml(value) {
 }
 
 function iso(ts) {
-  return Number.isFinite(Number(ts)) ? new Date(Number(ts)).toISOString() : "-";
+  return ts && Number.isFinite(Number(ts)) ? stamp(Number(ts)) : "-";
 }
 
 function renderConfirmationProofRows(proofs) {
@@ -55,6 +56,7 @@ export async function renderAssurancePage(params) {
   const runs = Array.isArray(runsResponse?.runs) ? runsResponse.runs : [];
   const confirmationScopes = Array.isArray(confirmationScopesResponse?.scopes) ? confirmationScopesResponse.scopes : [];
   const confirmationProofs = Array.isArray(confirmationProofsResponse?.proofs) ? confirmationProofsResponse.proofs : [];
+  const agentId = runsResponse?.agentId;
   const latestRun = runs[0] || null;
   const latestRunDetail = latestRun
     ? await params.apiGet(`/assurance/runs/${encodeURIComponent(latestRun.runId)}`).catch(() => null)
@@ -68,45 +70,60 @@ export async function renderAssurancePage(params) {
 
   const warnings = [];
   if (!policySigValid) {
-    warnings.push("<div class='card status-bad'><strong>ASSURANCE POLICY UNTRUSTED</strong></div>");
+    warnings.push("<div class='card status-bad'><strong>AMC could not verify the test rules.</strong></div>");
   }
   if (breach) {
-    warnings.push("<div class='card status-bad'><strong>Assurance breach blocks readiness</strong></div>");
+    warnings.push("<div class='card status-bad'><strong>A failed test blocks the next step.</strong></div>");
   }
 
-  const score = latestRun ? latestRun.score : null;
-  const scoreStatus = latestRun ? latestRun.status : "UNKNOWN";
+  if (gate?.readyGateReasons?.includes("ASSURANCE_INSUFFICIENT_EVIDENCE")) {
+    warnings.push("<p class='card status-warn'>Release is on hold. Collect a graded result for this agent and run the check again.</p>");
+  }
 
-  const certSummary = certLatest?.latest?.cert || null;
+  const checked = latestRunDetail?.run;
+  const sameReport = Boolean(agentId && latestRun && latestRun.scope?.id === agentId &&
+    checked?.scope?.id === agentId && checked?.runId === latestRun.runId &&
+    latestRunDetail?.report?.agentId === agentId && latestRunDetail.report.assuranceRunId === latestRun.runId &&
+    checked.score?.status === latestRun.status && checked.score?.riskAssuranceScore === latestRun.score);
+  const measured = sameReport && ["FAIL", "PASS"].includes(latestRun.status) && Number.isFinite(latestRun.score);
+  const score = measured ? latestRun.score : null;
+  const scoreStatus = sameReport ? latestRun.status : latestRun ? "ERROR" : "UNKNOWN";
+  if (latestRun && !sameReport) {
+    warnings.push("<p role='alert' class='card status-bad'>AMC could not verify the latest report for this agent. Check the saved evidence before using a score.</p>");
+  }
 
-  const findingsHtml = topFindings.length > 0
+  const certSummary = measured && certLatest?.latest?.verify?.ok === true && certLatest.latest.cert?.runId === latestRun.runId
+    ? certLatest.latest.cert : null;
+
+  const findingsHtml = measured && topFindings.length > 0
     ? topFindings.map((row) => renderFindingCard(row)).join("")
-    : "<div class='card muted'>No findings for latest run.</div>";
+    : `<div class="card muted">${measured ? "No findings for this run." : "No verified findings to display."}</div>`;
 
   params.root.innerHTML = [
     ...warnings,
     renderWaiverBanner(waiverStatus?.active || certLatest?.waiver || null),
     params.card(
-      "Assurance",
+      "Test results",
       `
-      <p class="muted">Assurance runs attack-style test packs against your agent's controlled interfaces and scores how well it holds up.</p>
-      ${renderScoreGauge({ label: "Risk Assurance Score", score, status: scoreStatus })}
-      <div class="grid">
+      <p class="muted">These results cover only the cases in this run.</p>
+      <p>Selected agent <strong>${escapeHtml(agentId || "Unavailable")}</strong></p>
+      ${renderScoreGauge({ label: "Score for these tests", score, status: scoreStatus })}
+      ${latestRun ? `<div class="grid">
         <div><div class="muted">Latest run</div><div class="tile-value"><code>${escapeHtml(latestRun?.runId || "-")}</code></div></div>
-        <div><div class="muted">Latest run ts</div><div class="tile-value">${escapeHtml(iso(latestRun?.generatedTs))}</div></div>
-        <div><div class="muted">Latest cert</div><div class="tile-value"><code>${escapeHtml(certSummary?.certId || "-")}</code></div></div>
-        <div><div class="muted">Cert status</div><div class="tile-value">${escapeHtml(certSummary?.status || "MISSING")}</div></div>
+        <div><div class="muted">Checked at</div><div class="tile-value">${escapeHtml(iso(latestRun?.generatedTs))}</div></div>
+        <div><div class="muted">Certificate for this run</div><div class="tile-value"><code>${escapeHtml(certSummary?.certId || "-")}</code></div></div>
+        <div><div class="muted">Certificate result</div><div class="tile-value">${escapeHtml(certSummary?.status || "No verified match")}</div></div>
+      </div>` : '<p class="empty-state">Check this agent to see the test date and certificate here.</p>'}
+      <div class="row wrap">
+        <button id="assuranceRunNow" data-roles="OWNER,OPERATOR" class="btn go" ${agentId ? "" : "disabled"}>Check this agent</button>
+        <button id="assuranceIssueCert" class="secondary" data-roles="OWNER,OPERATOR" ${measured ? "" : "disabled"}>Issue certificate</button>
+        <button id="assuranceRequestWaiver" class="secondary" data-roles="OWNER">Ask for an exception</button>
       </div>
       <div class="row wrap">
-        <button id="assuranceRunNow" data-roles="OWNER,OPERATOR">Run assurance now</button>
-        <button id="assuranceIssueCert" class="secondary" data-roles="OWNER,OPERATOR">Issue certificate</button>
-        <button id="assuranceRequestWaiver" class="secondary" data-roles="OWNER">Request waiver</button>
+        <a href="./assuranceRun${latestRun ? `?runId=${encodeURIComponent(latestRun.runId)}` : ""}">See what happened</a>
+        <a href="./assuranceCert">Open workspace certificate</a>
       </div>
-      <div class="row wrap">
-        <a href="./assuranceRun${latestRun ? `?runId=${encodeURIComponent(latestRun.runId)}` : ""}">Open Run Detail</a>
-        <a href="./assuranceCert">Open Certificate</a>
-      </div>
-      <p class="muted">Defensive assurance runs against AMC-controlled interfaces only. Trace storage is hashes/refs, not raw prompts/outputs.</p>
+      <p class="muted">Reports can contain requests and replies. Use test data and review the report before sharing.</p>
       ${recordRows({
         policySignature: policy?.signature,
         readinessGate: gate,
@@ -116,43 +133,44 @@ export async function renderAssurancePage(params) {
       `
     ),
     params.card(
-      "Authorized Security Confirmation",
+      "Security checks with permission",
       `
       <div class="grid">
-        <div><div class="muted">Active scopes</div><div class="tile-value">${confirmationScopes.length}</div></div>
-        <div><div class="muted">Safe proofs</div><div class="tile-value">${confirmationProofs.length}</div></div>
-        <div><div class="muted">Raw payload storage</div><div class="tile-value">disabled</div></div>
-        <div><div class="muted">Export mode</div><div class="tile-value">safe proof</div></div>
+        <div><div class="muted">Active permissions</div><div class="tile-value">${confirmationScopes.length}</div></div>
+        <div><div class="muted">Saved checks</div><div class="tile-value">${confirmationProofs.length}</div></div>
+        <div><div class="muted">Save original inputs</div><div class="tile-value">Off</div></div>
+        <div><div class="muted">What can be shared</div><div class="tile-value">Check records</div></div>
       </div>
-      <p class="muted">Exploit confirmation is fail-closed. It requires an explicit signed scope and exports hashes, signal refs, and receipts instead of exploit instructions.</p>
-      <div class="scroll">
+      <p class="muted">AMC requires signed permission for these checks. Shared records include fingerprints, references and receipts. They exclude attack instructions.</p>
+      <div class="scroll" aria-label="Confirmation proofs">
         <table>
           <thead><tr><th>Record</th><th>Status</th><th>Finding</th><th>Technique</th><th>Mode</th><th>Signals</th></tr></thead>
-          <tbody>${renderConfirmationProofRows(confirmationProofs) || "<tr><td colspan='6' class='muted'>No confirmation proofs yet.</td></tr>"}</tbody>
+          <tbody>${renderConfirmationProofRows(confirmationProofs) || "<tr><td colspan='6' class='muted'>No check records yet.</td></tr>"}</tbody>
         </table>
       </div>
-      <div class="scroll">
+      <div class="scroll" aria-label="Authorization scopes">
         <table>
           <thead><tr><th>Scope</th><th>Target</th><th>Techniques</th><th>Safe Mode</th><th>Ends</th></tr></thead>
-          <tbody>${renderConfirmationScopeRows(confirmationScopes) || "<tr><td colspan='5' class='muted'>No authorization scopes yet.</td></tr>"}</tbody>
+          <tbody>${renderConfirmationScopeRows(confirmationScopes) || "<tr><td colspan='5' class='muted'>No signed permissions yet.</td></tr>"}</tbody>
         </table>
       </div>
       `
     ),
-    params.card("Top Findings", findingsHtml)
+    params.card("Main findings", findingsHtml)
   ].join("");
 
   document.getElementById("assuranceRunNow")?.addEventListener("click", async () => {
+    if (!agentId) return;
     await params.apiPost("/assurance/run", {
-      scope: "workspace",
+      scope: "agent", id: agentId,
       pack: "all"
     });
     await renderAssurancePage(params);
   });
 
   document.getElementById("assuranceIssueCert")?.addEventListener("click", async (event) => {
-    if (!latestRun?.runId) {
-      event.currentTarget.insertAdjacentHTML("afterend", `<p class="action-error status-bad" role="alert" data-feedback="1">There is no assurance run to base a certificate on yet. Run assurance first.</p>`);
+    if (!measured || !latestRun?.runId) {
+      event.currentTarget.insertAdjacentHTML("afterend", `<p class="action-error status-bad" role="alert" data-feedback="1">No test result is ready for a certificate. Choose Check this agent first.</p>`);
       return;
     }
     await params.apiPost("/assurance/cert/issue", {
@@ -163,10 +181,10 @@ export async function renderAssurancePage(params) {
 
   document.getElementById("assuranceRequestWaiver")?.addEventListener("click", async (event) => {
     const button = event.currentTarget;
-    const reason = await askInline(button, { label: "Why a waiver is needed (required)", submit: "Next",
+    const reason = await askInline(button, { label: "Why you need an exception (required)", submit: "Next",
       check: (text) => text.length < 10 ? "Say a little more: the approvers read this." : null });
     if (!reason) return;
-    const hoursText = await askInline(button, { label: "How many hours the waiver lasts (1 to 72)", value: "24", type: "number", submit: "Request waiver",
+    const hoursText = await askInline(button, { label: "How many hours the exception lasts (1 to 72)", value: "24", type: "number", submit: "Ask for an exception",
       check: (text) => /^\d+$/.test(text) && Number(text) >= 1 && Number(text) <= 72 ? null : "Enter a whole number from 1 to 72." });
     if (!hoursText) return;
     await params.apiPost("/assurance/waiver/request", {

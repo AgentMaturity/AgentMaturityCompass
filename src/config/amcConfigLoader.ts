@@ -202,7 +202,7 @@ export function resolveAssurancePackIds(config: AMCDeclarativeConfig): string[] 
 export function checkThresholds(
   config: AMCDeclarativeConfig,
   report: {
-    integrityIndex: number;
+    integrityIndex: number | null;
     layerScores: Array<{ layerName: string; avgFinalLevel: number }>;
     trustLabel: string;
   },
@@ -212,9 +212,10 @@ export function checkThresholds(
 
   const failures: string[] = [];
 
-  if (report.integrityIndex < thresholds.minIntegrityIndex) {
-    failures.push(
-      `IntegrityIndex ${report.integrityIndex.toFixed(3)} < threshold ${thresholds.minIntegrityIndex}`
+  if ((report.integrityIndex ?? 0) < thresholds.minIntegrityIndex) {
+    failures.push(report.integrityIndex === null
+      ? `IntegrityIndex not measured (no accepted evidence); the threshold is ${thresholds.minIntegrityIndex}`
+      : `IntegrityIndex ${report.integrityIndex.toFixed(3)} < threshold ${thresholds.minIntegrityIndex}`
     );
   }
 

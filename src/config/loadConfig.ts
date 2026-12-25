@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { studioEnvSchema, type StudioEnv } from "./envSchema.js";
 import type { StudioRuntimeConfig } from "./configTypes.js";
+import { workspacePathForKeys } from "../keys/keyRevocations.js";
 import { canonicalOrigin } from "../studio/nativeAdmission.js";
 
 export function readSecretFromEnvOrFile(env: NodeJS.ProcessEnv, key: string): string | null {
@@ -230,6 +231,7 @@ export function loadStudioRuntimeConfig(
   const resolved: StudioRuntimeConfig = {
     ...base,
     ...cleanOverrides,
+    workspaceDir: workspacePathForKeys(cleanOverrides.workspaceDir ?? base.workspaceDir), // a link may lead here
     allowedCidrs: cleanOverrides.allowedCidrs ?? base.allowedCidrs,
     corsAllowedOrigins: cleanOverrides.corsAllowedOrigins ?? base.corsAllowedOrigins
   };

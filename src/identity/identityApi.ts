@@ -1,19 +1,20 @@
 import {
-  appendHostAudit,
   authenticateHostUser,
   listAccessibleWorkspaces,
   listHostUsers
 } from "../workspaces/hostDb.js";
 import type { IdentityConfig } from "./identityConfig.js";
-import { createIdentitySession, resolveIdentitySession, revokeIdentitySession } from "./sessionStore.js";
+import { hostSessionLink } from "../workspaces/hostSessionLink.js";
+import { hostProof, type HostProof } from "../workspaces/hostOwner.js";
+import { resolveIdentitySession, revokeIdentitySession } from "./sessionStore.js";
 import { clearIdentitySessionCookie, identitySessionTokenFromCookie, setIdentitySessionCookie } from "./sessionCookie.js";
 
+/** Verifies only the password. hostLogin must finish any owner challenge before minting a session. */
 export function localPasswordLogin(params: {
   hostDir: string;
   config: IdentityConfig;
   username: string;
   password: string;
-  setCookie: (token: string, maxAgeSeconds: number) => void;
 }): {
   ok: boolean;
   status: number;
@@ -33,27 +34,12 @@ export function localPasswordLogin(params: {
     password: params.password
   });
   if (!auth.ok || !auth.user) {
-    appendHostAudit(params.hostDir, "HUMAN_LOGIN_FAILED", params.username || null, {
-      route: "/host/api/login"
-    });
     return {
       ok: false,
       status: 401,
       error: auth.error ?? "invalid credentials"
     };
   }
-  const session = createIdentitySession({
-    hostDir: params.hostDir,
-    userId: auth.user.userId,
-    authType: "LOCAL",
-    providerId: null,
-    ttlMinutes: params.config.identity.session.ttlMinutes
-  });
-  const maxAge = Math.floor((session.payload.expTs - session.payload.issuedTs) / 1000);
-  params.setCookie(session.token, maxAge);
-  appendHostAudit(params.hostDir, "HUMAN_LOGIN_SUCCESS", auth.user.username, {
-    route: "/host/api/login"
-  });
   return {
     ok: true,
     status: 200,
@@ -78,6 +64,7 @@ export function resolveIdentityRequestContext(params: {
     username: string;
     isHostAdmin: boolean;
     csrfToken: string;
+    proof: HostProof;
   };
 } {
   const token = identitySessionTokenFromCookie(params.cookieHeader, params.config);
@@ -95,6 +82,10 @@ export function resolveIdentityRequestContext(params: {
       userId: session.session.user.userId,
       username: session.session.user.username,
       isHostAdmin: session.session.user.isHostAdmin,
+      proof: {
+        ...(session.session.payload.authType === "LOCAL" ? hostProof(session.session.payload.ownerGeneration) : { authentication: "federated" as const }),
+        parentSession: hostSessionLink(session.session.payload)
+      },
       csrfToken: session.session.csrfToken
     }
   };

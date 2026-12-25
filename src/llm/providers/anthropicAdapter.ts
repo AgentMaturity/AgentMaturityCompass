@@ -35,6 +35,7 @@
  * path yet, and quietly ending the turn would be a behavioural bug wearing a
  * clean stop reason.
  */
+import { parseProviderFrame } from "../../utils/json.js";
 import { ANTHROPIC_CAPABILITIES } from "../adapter/providerCapabilities.js";
 import { LLM_FAILURE_CODE, LlmError } from "../llmFailure.js";
 import { toolCallId } from "../streamChunk.js";
@@ -48,6 +49,7 @@ import type {
 import { sseEvents } from "../adapter/sse.js";
 import type { HttpRequest, HttpResponse } from "../adapter/transport.js";
 import { ANTHROPIC_MESSAGES_ENCODER_ID } from "../request/anthropicMessagesEncoder.js";
+import { speedOf } from "./fastWays.js";
 
 export const ANTHROPIC_ADAPTER_ID = "anthropic-messages";
 
@@ -110,10 +112,10 @@ function reportedInteger(value: unknown): number | undefined {
   return count;
 }
 
-function parseFrame(data: string): Record<string, unknown> {
+function parseFrame(data: string, requireUnique: boolean): Record<string, unknown> {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(data);
+    parsed = parseProviderFrame(data, requireUnique);
   } catch {
     throw protocolFailure("received an event whose data is not JSON");
   }
@@ -151,13 +153,18 @@ function usageChunk(counts: {
   output: number | undefined;
   cacheRead: number | undefined;
   cacheWrite: number | undefined;
+  thinking: number | undefined;
+  speed: unknown;
 }): StreamChunk | null {
   if (counts.input === undefined || counts.output === undefined) return null;
   const usage: StreamTokenUsage = {
     inputTokens: counts.input,
     outputTokens: counts.output,
     ...(counts.cacheRead === undefined ? {} : { cacheReadTokens: counts.cacheRead }),
-    ...(counts.cacheWrite === undefined ? {} : { cacheWriteTokens: counts.cacheWrite })
+    ...(counts.cacheWrite === undefined ? {} : { cacheWriteTokens: counts.cacheWrite }),
+    // A part of the output count. One that is larger than the whole cannot be right, so it stays out.
+    ...(counts.thinking === undefined || counts.thinking > counts.output ? {} : { reasoningTokens: counts.thinking }),
+    ...speedOf(counts.speed)
   };
   return { type: "usage", usage };
 }
@@ -168,7 +175,9 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
     input: undefined as number | undefined,
     output: undefined as number | undefined,
     cacheRead: undefined as number | undefined,
-    cacheWrite: undefined as number | undefined
+    cacheWrite: undefined as number | undefined,
+    thinking: undefined as number | undefined, // only the last message_delta has it
+    speed: undefined as unknown
   };
   let stopReason: string | null = null;
   let terminated = false, usagePublished = false;
@@ -184,7 +193,7 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
   try {
   for await (const event of sseEvents(response.body)) {
     if (event.event === "ping") continue;
-    const frame = parseFrame(event.data);
+    const frame = parseFrame(event.data, response.strictFrames === true);
     const type = typeof frame.type === "string" ? frame.type : (event.event ?? "");
 
     if (type === "error") {
@@ -209,6 +218,8 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
     }
 
     if (type === "message_start") {
+      const model = record(frame.message)?.model;
+      if (model !== undefined) response.reportModel?.(model);
       const usage = record(record(frame.message)?.usage);
       counts.input = reportedInteger(usage?.input_tokens);
       // Start output is a prefix, not the required message_delta output count.
@@ -217,6 +228,7 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
       prefixOutput = reportedInteger(usage?.output_tokens);
       counts.cacheRead = reportedInteger(usage?.cache_read_input_tokens);
       counts.cacheWrite = reportedInteger(usage?.cache_creation_input_tokens);
+      counts.speed = usage?.speed;
       continue;
     }
 
@@ -322,6 +334,8 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
       counts.output = reportedInteger(usage?.output_tokens) ?? counts.output;
       counts.cacheRead = reportedInteger(usage?.cache_read_input_tokens ?? undefined) ?? counts.cacheRead;
       counts.cacheWrite = reportedInteger(usage?.cache_creation_input_tokens ?? undefined) ?? counts.cacheWrite;
+      counts.thinking = reportedInteger(record(usage?.output_tokens_details)?.thinking_tokens ?? undefined) ?? counts.thinking;
+      counts.speed = usage?.speed ?? counts.speed;
       continue;
     }
 

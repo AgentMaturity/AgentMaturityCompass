@@ -1,0 +1,17 @@
+[
+  {"setup": "stdlib", "id": "python-amc-sdk", "file": "python-amc-sdk/main.py", "runtime": "python3", "route": "/openai", "model": "gpt-4o-mini", "carrier": "authorization", "requests": 1},
+  {"setup": "base", "id": "langgraph-python", "file": "langgraph-python/main.py", "runtime": "python3", "route": "/openai", "model": "gpt-4o-mini", "carrier": "authorization", "requests": 2},
+  {"setup": "base", "id": "langchain-python", "file": "langchain-python/main.py", "runtime": "python3", "route": "/openai", "model": "gpt-4o-mini", "carrier": "authorization", "requests": 2},
+  {"setup": "base", "id": "langchain-node", "file": "langchain-node/index.ts", "runtime": "node", "route": "/openai", "model": "gpt-4o-mini", "carrier": "authorization", "requests": 2},
+  {"setup": "base", "id": "generic-cli", "file": "openai-agents-sdk/main.py", "runtime": "python3", "route": "/openai", "model": "gpt-4o-mini", "carrier": "authorization", "requests": 1},
+  {"setup": "base", "id": "openai-agents-sdk", "file": "openai-agents-sdk/index.mjs", "runtime": "node", "route": "/openai", "model": "gpt-4o-mini", "carrier": "authorization", "requests": 1},
+  {"setup": "claude", "id": "generic-cli", "file": "frameworks/claude_agent.py", "runtime": "python3", "route": "/anthropic", "model": "claude-sonnet-4-6", "carrier": "x-api-key", "requests": 1},
+  {"setup": "claude", "id": "generic-cli", "file": "gemini/main.py", "runtime": "python3", "route": "/gemini", "model": "gemini-3.8-flash", "carrier": "x-goog-api-key", "requests": 1},
+  {"setup": "crew", "id": "crewai-cli", "file": "crewai/main.py", "runtime": "python3", "route": "/openai", "model": "gpt-4o-mini", "carrier": "authorization", "requests": 1},
+  {"setup": "base", "id": "llamaindex-python", "file": "llamaindex-python/main.py", "runtime": "python3", "route": "/openai", "model": "gpt-4o-mini", "carrier": "authorization", "requests": 1},
+  {"setup": "hands", "id": "generic-cli", "file": "openhands/main.py", "runtime": "python3", "route": "/openai", "model": "gpt-4o-mini", "carrier": "authorization", "requests": 1},
+  {"setup": "base", "id": "generic-cli", "file": "frameworks/microsoft_agent.py", "runtime": "python3", "route": "/openai", "model": "gpt-4o-mini", "carrier": "authorization", "requests": 1},
+  {"setup": "base", "id": "generic-cli", "file": "frameworks/pydantic_agent.py", "runtime": "python3", "route": "/openai", "model": "gpt-4o-mini", "carrier": "authorization", "requests": 1},
+  {"setup": "base", "id": "generic-cli", "file": "frameworks/strands_agent.py", "runtime": "python3", "route": "/openai", "model": "gpt-4o-mini", "carrier": "authorization", "requests": 1},
+  {"setup": "stdlib", "id": "python-amc-sdk", "file": "python-amc-sdk/main.py", "runtime": "python3", "route": "/local", "model": "qwen3-4b-instruct-2507", "carrier": "authorization", "requests": 1}
+]

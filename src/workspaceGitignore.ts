@@ -19,9 +19,11 @@ const AMC_GITIGNORE = [
   "auth/api-keys.json",
   "bridge/pairing-codes.json",
   "dataflow/token-vault.sqlite*",
+  "unsigned/evidence.sqlite*",
   "hooks/",
   "wire/",
   "diagnostics/",
+  "mcp/*.words",
   ".*-locks/",
   "*.sqlite-shm",
   ""

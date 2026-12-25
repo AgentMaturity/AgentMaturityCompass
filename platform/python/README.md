@@ -1,4 +1,6 @@
-# AMC Python SDK
+# Python demonstration port
+
+For applications, start with the [Python SDK](../../sdk/python/README.md).
 
 > **Scope: the TypeScript core is canonical.**
 >

@@ -11,10 +11,11 @@ import { NATIVE_ORDERED_INPUT_FORMAT, type NativeInputPart } from "../attachment
 import type { NativeImageInput } from "../attachments/nativeImageInput.js";
 import { NATIVE_AUDIO_INPUT_FORMAT, type NativeAudioPart } from "../attachments/nativeAudioInput.js";
 import { advertisesNativeAudio, materializeAcpAudio, nativeAudioPartsToAcp } from "../acp/acpAudioInput.js";
-import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
+import { inputFrameBytes, MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { forwardNativeShellWarnings } from "./nativeShellWarnings.js";
+import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { validClientRequestId } from "../session/loopEventMeta.js";
-import { nativeSdkLaunch, studioPersonWaitCheck } from "./nativeSdkLaunch.js";
+import { letStudioAsk, nativeSdkLaunch, studioCapabilities, studioForkWords, studioPersonWaitCheck, studioTurn, takeLiveText, type StudioTurn } from "./nativeSdkLaunch.js";
 import { personWaitCeilingMs } from "../acp/acpPersonWait.js";
 import { EXECUTION_API_VERSION, type ExecutionStatus } from "../execution/executionContract.js";
 import { admitVerifierReport, approveThroughCli, pendingApprovals, reportedExecution, runPinnedCli, type AMCNativeApproval,
@@ -44,7 +45,6 @@ export type { AMCNativeReadPageOptions, AMCNativeSessionPage } from "./nativeSes
 import { AMCNativeTurn } from "./nativeAgentTurn.js";
 export { AMCNativeTurn } from "./nativeAgentTurn.js";
 export type { SteeringResult as AMCNativeSteeringResult } from "../agent/steering.js";
-
 import { AMCNativeCancelledError, AMCNativeInputError, AMCNativeLimitError, AMCNativeProcessError, AMCNativeProtocolError, AMCNativeRefusedError, asStartupRefusal } from "./nativeAgentErrors.js";
 export { AMCNativeCancelledError, AMCNativeInputError, AMCNativeLimitError, AMCNativeProcessError, AMCNativeProtocolError, AMCNativeRefusedError, AMCNativeResyncRequiredError,
   AMCNativeStartupRefusedError, AMCNativeUnresponsiveError } from "./nativeAgentErrors.js";
@@ -62,18 +62,20 @@ export type AMCNativeMcpStatus = NativeMcpStatus;
   readonly credential?: string;
   readonly baseUrl?: string;
   readonly agentId?: string;
-  readonly tools?: "none" | "workspace";
+  readonly tools?: "none" | "workspace" | "web";
   /** Passes --unsafe-unconfined-shell: macOS without Seatbelt only, an UNCONFINED shell with full user rights; refused on Windows. */
   readonly allowUnconfinedShell?: boolean;
   /** SH-SANDBOX-07: trust this workspace's signed configuration on this machine (consent recorded in the AMC home). */
   readonly trustWorkspace?: boolean;
   /** Pin the signed workspace tool policy for every native tool dispatch. */
   readonly expectedToolsDigest?: string;
+  readonly toolNames?: readonly string[];
   /** Operator-owned file and explicit check IDs; ACP prompts cannot supply commands. */
   readonly validationConfig?: string;
   readonly validationConfigSha256?: string;
   readonly validationRepair?: string;
   readonly validate?: readonly string[];
+  readonly approvalMode?: import("../approvals/approvalModes.js").ApprovalMode;
   readonly approveTools?: string;
   readonly approveRisk?: "low" | "medium" | "high" | "critical";
   /** One reviewed MCP config per server; the runtime reviews every one and mounts each grant with its signed action class. */
@@ -87,13 +89,13 @@ export type AMCNativeMcpStatus = NativeMcpStatus;
   readonly maxTokens?: number;
   /** Reasoning controls, provider-honest (src/llm/reasoningParams.ts): refused for a provider that has no decoded reasoning wire. */
   readonly thinking?: "enabled" | "disabled";
-  readonly reasoningEffort?: string;
-  readonly thinkingBudget?: number;
+  readonly reasoningEffort?: string; readonly thinkingBudget?: number; /** When the older part of a long chat gets a short form: see the same options of `amc acp`. */ readonly contextWindow?: number; readonly compactThreshold?: number; readonly keepRecentSteps?: number; readonly autoCompact?: boolean;
+  /** The longest time of one command, 1 to 10, and how much of its output the agent sees: 16, 32 or 64 (src/agent/commandLimits.ts). */
+  readonly commandMinutes?: number; readonly commandOutputKb?: number;
   readonly cacheRetention?: "short" | "long";
-  readonly maxRetries?: number;
-  readonly retryMaxDelayMs?: number;
+  readonly maxRetries?: number; readonly retryMaxDelayMs?: number;
   /** Ceiling on a provider-requested wait. Defaults to the local ceiling here (not the CLI's 60 s): this client's prompt deadline is `timeoutMs`, and the child cannot see it. */ readonly retryMaxProviderDelayMs?: number;
-  readonly maxSteps?: number;
+  readonly maxSteps?: number; /** Room for one line to the agent, 262144 (the default) to 12582912. */ readonly inputBytes?: number; /** Limits over the whole session, as `amc acp --stop` takes them: `max-cost-usd:5`, `max-tokens:100000`. */ readonly stop?: readonly string[];
   /** Defaults to the CLI shipped in this same installed package. Never resolves another AMC from PATH. */
   readonly command?: readonly [string, ...string[]];
   /**
@@ -189,6 +191,7 @@ export class AMCNativeClient {
   /** Whether the runtime agreed at initialize to send person-wait notices; none is admitted otherwise (review M1-1). */
   private personWaits = false;
   private readonly personWaitCheck: ((sessionId: string, wait: PersonWait) => boolean) | undefined;
+  private readonly studio: StudioTurn;
   private readonly loading = new Map<string, { updates: AMCNativeUpdate[]; bytes: number }>();
   private readonly releasing = new Set<string>();
   private nextId = 1;
@@ -210,6 +213,7 @@ export class AMCNativeClient {
    * This says nothing about a signed release, task success, or tool side effects.
    */
   get processClosed(): boolean { return this.closed; }
+  get closedProcessId(): number | undefined { return this.closed ? this.child.pid : undefined; }
   /** Actual close-event details, also available when an earlier pipe error caused failure. */
   get processExit(): Readonly<{ exitCode: number | null; signal: NodeJS.Signals | null }> | undefined { return this.exitDetails; }
   get state(): "open" | "closing" | "closed" | "failed" {
@@ -230,7 +234,7 @@ export class AMCNativeClient {
     // The child reports its physical process.cwd(). Pin that same directory,
     // so an authorized symlink alias is not mistaken for a second root.
     this.workspace = realpathSync(resolve(options.workspace));
-    this.personWaitCheck = studioPersonWaitCheck(options);
+    this.personWaitCheck = studioPersonWaitCheck(options); this.studio = studioTurn(options); letStudioAsk(this, (method, params) => this.request(method, params));
     this.timeout = options.timeoutMs ?? 120_000;
     if (!Number.isSafeInteger(this.timeout) || this.timeout <= 0 || this.timeout > 2_147_483_647) {
       throw new AMCNativeInputError("timeoutMs must be a positive integer no greater than 2147483647");
@@ -241,7 +245,7 @@ export class AMCNativeClient {
     for (const bound of [options.maxTokens, options.maxSteps]) {
       if (bound !== undefined && (!Number.isSafeInteger(bound) || bound <= 0)) throw new Error("Native token/step bounds must be positive integers");
     }
-    const command = options.command ?? [process.execPath, fileURLToPath(new URL("../cli.js", import.meta.url))];
+    const command = options.command ?? [process.execPath, fileURLToPath(new URL("../amc.js", import.meta.url))];
     if (!Array.isArray(command) || command.length === 0 || typeof command[0] !== "string" || !command[0].trim()
       || Array.from(command).some(value => typeof value !== "string" || value.includes("\0"))) {
       throw new AMCNativeInputError("command must contain an executable followed by string arguments, without a shell");
@@ -257,15 +261,22 @@ export class AMCNativeClient {
       ["--expected-tools-digest", options.expectedToolsDigest],
       ["--validation-config", options.validationConfig], ["--validation-config-sha256", options.validationConfigSha256],
       ["--validation-repair", options.validationRepair],
+      ["--approval-mode", options.approvalMode],
       ["--approve-tools", options.approveTools], ["--approve-risk", options.approveRisk],
       ["--credentials-home", options.credentialsHome], ["--credentials-file", options.credentialsFile], ["--credentials-mode", options.credentialsMode],
-      ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
+      ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget], ["--command-minutes", options.commandMinutes], ["--command-output-kb", options.commandOutputKb],
       ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelayMs], ["--retry-max-provider-delay", options.retryMaxProviderDelayMs ?? options.retryMaxDelayMs ?? 10_000],
-      ["--max-tokens", options.maxTokens], ["--max-steps", options.maxSteps]] as const) {
+      ["--max-tokens", options.maxTokens], ["--max-steps", options.maxSteps], ["--input-bytes", options.inputBytes], ["--context-window", options.contextWindow], ["--compact-threshold", options.compactThreshold], ["--keep-recent-steps", options.keepRecentSteps]] as const) {
       if (value !== undefined) args.push(flag, String(value));
     }
-    args.push(...launch.mcpArgs);
-    for (const [flag, on] of [["--unsafe-unconfined-shell", options.allowUnconfinedShell], ["--trust-workspace", options.trustWorkspace]] as const) if (on === true) args.push(flag);
+    if (options.toolNames !== undefined) {
+      const names = toolNamesSchema.safeParse(options.toolNames);
+      if (options.tools !== "workspace" || !options.expectedToolsDigest || !names.success)
+        throw new AMCNativeInputError("Select one or more distinct tools from a pinned workspace policy.");
+      for (const name of names.data) args.push("--workspace-tool", name);
+    }
+    args.push(...launch.moreArgs);
+    for (const [flag, on] of [["--unsafe-unconfined-shell", options.allowUnconfinedShell], ["--trust-workspace", options.trustWorkspace], ["--no-auto-compact", options.autoCompact === false]] as const) if (on === true) args.push(flag);
     if (options.validate !== undefined) {
       if (!Array.isArray(options.validate) || options.validate.length < 1 || options.validate.length > 8
         || new Set(options.validate).size !== options.validate.length
@@ -307,7 +318,7 @@ export class AMCNativeClient {
       signal?.addEventListener("abort", abort, { once: true });
       const result = await client.request("initialize", { protocolVersion: 1,
         clientCapabilities: { _meta: { "dev.agentmaturity.amc": { currentPlanUpdates: "amc-current-plan-v1", steerPromptId: true,
-          personWaits: { format: PERSON_WAIT_FORMAT, heartbeatMs: personWaitHeartbeatMs(client.timeout) } } } } })
+          personWaits: { format: PERSON_WAIT_FORMAT, heartbeatMs: personWaitHeartbeatMs(client.timeout) }, ...studioCapabilities(client.studio) } } } })
         .catch((error: unknown) => { throw asStartupRefusal(error); });
       if (result.protocolVersion !== 1 || !object(result.agentInfo) || result.agentInfo.name !== "agent-maturity-compass"
         || !object(result.agentCapabilities)) throw new AMCNativeProtocolError("unsupported native agent identity or protocol");
@@ -336,13 +347,13 @@ export class AMCNativeClient {
 
   /**
    * fork (P2-13), the CLI's --fork-from: a new session whose signed open row names the parent's verified final row. It
-   * starts with no inherited model context; the parent, sealed or live, is read and never written. Its own lease applies.
+   * starts with no inherited model context, or with the `whole` conversation (session/fork). The parent is never written.
    */
-  async forkSession(parentSessionId: string): Promise<AMCNativeSession> {
+  async forkSession(parentSessionId: string, whole = false): Promise<AMCNativeSession> {
     this.assertAvailable();
-    if (this.extension().lineageFork !== "verified-parent-reference") throw new AMCNativeRefusedError(-32601, "This installed runtime does not support lineage forks.");
+    if (!whole && this.extension().lineageFork !== "verified-parent-reference") throw new AMCNativeRefusedError(-32601, "This installed runtime does not support lineage forks.");
     if (typeof parentSessionId !== "string" || !parentSessionId.trim()) throw new AMCNativeInputError("Choose the session to fork");
-    return this.adopt(await this.request("_amc/session/fork", { sessionId: parentSessionId, cwd: this.workspace, mcpServers: [] }));
+    return this.adopt(await this.request(whole ? "session/fork" : "_amc/session/fork", { sessionId: parentSessionId, cwd: this.workspace, mcpServers: [], ...(whole ? {} : studioForkWords(this.studio, this.extension())) }));
   }
 
   private extension(): JsonObject {
@@ -361,8 +372,8 @@ export class AMCNativeClient {
     this.sessions.add(result.sessionId);
     return new AMCNativeSession(this, result.sessionId, [], orphanSessions);
   }
-  /** A peer must advertise verified loading. Never substitute a new session for a failed resume. */
-  async resumeSession(sessionId: string): Promise<AMCNativeSession> {
+  /** A peer must advertise verified loading. Never substitute a new session for a failed resume. `withoutHistory`: checked, and not sent. */
+  async resumeSession(sessionId: string, options: { readonly withoutHistory?: boolean } = {}): Promise<AMCNativeSession> {
     this.assertAvailable();
     if (this.negotiatedCapabilities.loadSession !== true) throw new AMCNativeRefusedError(-32601,
       "This installed ACP runtime does not support session loading. Use the native CLI resume workflow.");
@@ -373,7 +384,7 @@ export class AMCNativeClient {
     const history = { updates: [] as AMCNativeUpdate[], bytes: 0 };
     this.loading.set(sessionId, history);
     try {
-      const loaded = await this.request("session/load", { sessionId, cwd: this.workspace, mcpServers: [] });
+      const loaded = await this.request("session/load", { sessionId, cwd: this.workspace, mcpServers: [], ...(options.withoutHistory ? { _meta: { "dev.agentmaturity.amc": { withoutHistory: true } } } : {}) });
       this.assertAvailable();
       const orphanSessions = readSessionOrphanNotice(loaded);
       this.sessions.add(sessionId);
@@ -496,7 +507,8 @@ export class AMCNativeClient {
     }
     const extension = { ...(inputFormat === undefined ? {} : { inputFormat }), ...(clientRequestId === undefined ? {} : { clientRequestId }) };
     // The total deadline leaves out time the turn waited on a person (the clock stops for it).
-    const clock = new NativeTurnClock(personWaitHeartbeatMs(this.timeout), personWaitCeilingMs(this.workspace)), deadline = performance.now() + this.timeout;
+    const turnTimeout = this.studio.turnTimeoutMs ?? this.timeout, deadline = performance.now() + turnTimeout;
+    const clock = new NativeTurnClock(personWaitHeartbeatMs(this.timeout), personWaitCeilingMs(this.workspace));
     let promptId: number | undefined, beforeCursor: string | undefined, beforeHead = -1, beforeTurn = 0;
     let cancelBeforeSubmit = false, cancelRecovery = false;
     const turn: AMCNativeTurn = new AMCNativeTurn(sessionId, () => {
@@ -535,7 +547,7 @@ export class AMCNativeClient {
     }, cursor === undefined ? {} : { cursor });
     const dispatch = (): Promise<JsonObject> => {
       if (signal?.aborted || turn.state === "cancel-requested") return Promise.reject(new AMCNativeCancelledError("Prompt was cancelled before submission"));
-      const timeoutMs = this.resyncOnOverflow ? budget(true) : this.timeout;
+      const timeoutMs = this.resyncOnOverflow ? budget(true) : turnTimeout;
       promptId = this.nextId; this.clocks.set(sessionId, clock);
       return this.request("session/prompt", { sessionId, prompt,
         ...(Object.keys(extension).length === 0 ? {} : { _meta: { "dev.agentmaturity.amc": extension } }) }, timeoutMs, clock);
@@ -586,8 +598,8 @@ export class AMCNativeClient {
   private write(frame: JsonObject): void {
     this.assertAvailable();
     const line = JSON.stringify(frame) + "\n";
-    const bytes = Buffer.byteLength(line);
-    if (bytes - 1 > MAX_WIRE_LINE_BYTES) throw new AMCNativeProtocolError("native request exceeds the ACP ingress frame limit (256 KiB including JSON/base64 overhead)");
+    const bytes = Buffer.byteLength(line), most = inputFrameBytes(this.extension().limits);
+    if (bytes - 1 > most) throw new AMCNativeProtocolError(`native request exceeds the ACP ingress frame limit (${most / 1024} KiB including JSON/base64 overhead)`);
     if (this.outbound.length >= MAX_WRITE_QUEUE_FRAMES) throw new AMCNativeLimitError("write-queue", MAX_WRITE_QUEUE_FRAMES);
     if (this.outboundBytes + this.child.stdin.writableLength + bytes > MAX_WRITE_QUEUE_BYTES) {
       throw new AMCNativeLimitError("write-queue", MAX_WRITE_QUEUE_BYTES);
@@ -619,7 +631,8 @@ export class AMCNativeClient {
         ...(method === "session/load" && typeof params.sessionId === "string" ? { loadingSessionId: params.sessionId } : {}),
         ...(method === "session/prompt" && typeof params.sessionId === "string" ? { promptSessionId: params.sessionId } : {}) };
       this.pending.set(id, entry);
-      if (clock) clock.start(timeoutMs ?? this.timeout, handle => { clearTimeout(entry.timer); entry.timer = handle; }, error => this.fail(error));
+      if (clock) clock.start(timeoutMs ?? this.timeout, handle => { clearTimeout(entry.timer); entry.timer = handle; },
+        error => this.fail(error), this.studio.cancelOnWorkLimit);
       else if (timeoutMs !== null) entry.timer = setTimeout(() => this.fail(new AMCNativeProtocolError(`native request timed out: ${method}`)), timeoutMs);
       try { this.write({ jsonrpc: "2.0", id, method, params }); }
       catch (error) { clearTimeout(entry.timer); this.pending.delete(id); reject(error); }
@@ -685,6 +698,7 @@ export class AMCNativeClient {
           if (clock !== undefined) clock.notice(notice!.wait, notice!.wait === null || notice!.wait === "invalid" || (this.personWaitCheck?.(notice!.sessionId, notice!.wait) ?? true));
           continue;
         }
+        if (takeLiveText(this.studio, frame)) continue;
         if (typeof frame.id !== "number" || !Number.isSafeInteger(frame.id) || frame.method !== undefined) throw new Error("unsolicited frame");
         const pending = this.pending.get(frame.id);
         if (!pending || (frame.result === undefined) === (frame.error === undefined)) throw new Error("uncorrelated reply");
@@ -760,7 +774,6 @@ export class AMCNativeClient {
     }
     return { sessionId, state: "verified", ...admitVerifierReport(run.stdout, sessionId) };
   }
-
   /** Pending signed approval requests for this agent, from the approval engine the CLI reads (approve, P2-13). */
   pendingApprovals(): Promise<readonly AMCNativePendingApproval[]> { return pendingApprovals(this.cli, this.agentId); }
 

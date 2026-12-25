@@ -15,26 +15,27 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="manifest" href="../manifest.json">
   <link rel="stylesheet" href="shared.css?v=20260710c">
+<!-- site-head -->
+<link rel="icon" href="../look/needle.svg" type="image/svg+xml">
+<script src="../look/theme.js"></script>
+<link rel="stylesheet" href="../look/tokens.css">
+<link rel="stylesheet" href="../look/base.css">
+<link rel="stylesheet" href="../look/outside.css">
+<link rel="stylesheet" href="../look/site.css">
+<script defer src="../look/site.js"></script>
+<link rel="stylesheet" href="../look/reading.css">
+<!-- /site-head -->
 </head>
-<body>
+<body class="o-world reading">
 <a href="#main-content" class="skip-link">Skip to content</a>
+<header class="o-top"><a class="o-home" href="../" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="../index.html#o-how">How it works</a><a href="../verify.html">Check a file</a><a href="../docs/">Docs</a><a href="../open.html">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="../index.html#o-how">How it works</a><a href="../verify.html">Check a file</a><a href="../docs/">Docs</a><a href="../open.html">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="../get.html">Get AMC</a></div></header>
 
 <!-- Topbar -->
-<div class="topbar">
-  <button class="menu-btn" onclick="document.getElementById('sidebar').classList.toggle('open')">☰</button>
-  <a href="./" class="topbar-logo">
-    amc<span class="brand-cursor">_</span> docs
-  </a>
-  <span class="topbar-tagline">Evidence over claims.</span>
-  <nav class="topbar-nav">
-    <a href="getting-started.html" class="active">Getting Started</a>
-    <a href="cli.html">CLI Reference</a>
-    <a href="adapters.html">Adapters</a>
-    <a href="compliance.html">Compliance</a>
-    <a href="methodology.html">Methodology</a>
-    <a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank">GitHub ↗</a>
-  </nav>
-</div>
+
 
 <!-- Layout -->
 <div class="layout">
@@ -47,7 +48,7 @@
       <a href="#install">Install AMC</a>
       <a href="#first-run">Your first run</a>
       <a href="#build">Build an agent</a>
-      <a href="#console">Open the console</a>
+      <a href="#console">Open AMC</a>
       <a href="#score">Your score</a>
       <a href="#surfaces">The eight tools</a>
       <a href="#next-steps">Next steps</a>
@@ -72,7 +73,7 @@
     <div class="content">
 
         <h1 id="overview">Getting started</h1>
-        <p class="subtitle">Install AMC from source, run <code>amc</code> in a folder, and pick what to do from a short menu: build an agent for your industry, watch Claude Code or Codex, chat, or open the Compass Console.</p>
+        <p class="subtitle">Try one task, check the answer and keep a signed record. If you have the local Mac preview or can open Studio directly on this computer as the local owner of a writable workspace, <a href="./#START_HERE::first-recorded-action">follow the walkthrough without writing code</a>. For the terminal, start below.</p>
 
         <div class="callout">
           <strong>Want a look first?</strong>
@@ -89,7 +90,7 @@
 git --version</code></pre>
 
         <h2 id="install">Install AMC</h2>
-        <p>The current version is the source build. It is not released yet, and the source reports version 1.2.0. On macOS or Linux, one command installs it:</p>
+        <p>The command below builds the public GitHub branch on macOS or Linux. It prints the commit it installed. Builds can share version 2.0.0 and have different features. Look for <strong>Choose a task</strong> on Agent projects, then <strong>Use this example</strong> after choosing a pack. Check your local owner access first. An older build may only offer a project form. Use a <a href="./#INSTALL::by-hand-development">trusted preview checkout</a> if you have one.</p>
         <pre><code>curl -fsSL https://agentmaturity.co/install-source.sh | sh</code></pre>
         <p>It fetches AMC from GitHub, builds it on your computer (a few minutes, no administrator password) and puts <code>amc</code> on your PATH (the list of folders your terminal looks in, so you can type <code>amc</code> in any folder). It prints the commit it built. Open a new terminal afterwards. Run the same command again to update; if an update fails to build, the version you had keeps working. To remove it, delete the folder <code>~/.amc-source</code> and the line marked <code># AMC source install</code> in your shell profile. To pin a tag or commit, add <code>-s -- --ref &lt;tag or full commit id&gt;</code> after <code>sh</code>.</p>
         <p>Three limits. If the command says the address is not found, build by hand as shown just below. The older <code>install.sh</code> installs the published 1.1.1 (see below). On Windows, <code>irm https://agentmaturity.co/install-source.ps1 | iex</code> does the same, but it has not been tested on a real Windows machine.</p>
@@ -101,23 +102,22 @@ pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link</co
         <p><code>npm link</code> makes the <code>amc</code> command available everywhere. Either way, check it:</p>
         <pre><code>amc --version
 amc doctor</code></pre>
-        <p><code>amc --version</code> prints <code>1.2.0</code>. In a folder AMC has not set up yet, <code>amc doctor</code> checks only the install and ends with "CLI install checks passed".</p>
+        <p>In this checkout, <code>amc --version</code> prints <code>2.0.0</code>. In a folder AMC has not set up yet, <code>amc doctor</code> checks only the install and ends with "CLI install checks passed".</p>
         <div class="callout callout-orange">
           <strong>The one-line installers give an older version.</strong>
           <p><code>curl -fsSL https://agentmaturity.co/install.sh | sh</code>, the PowerShell installer and npm all install the published 1.1.1 release. It has no menu, no A4 Forge and no Claude Code or Codex sign-in. Use the source build above to follow this guide.</p>
         </div>
 
         <h2 id="first-run">Your first run</h2>
-        <p>Make a folder for your work and run <code>amc</code> in it:</p>
-        <pre><code>mkdir my-agent &amp;&amp; cd my-agent
-amc</code></pre>
-        <p>AMC sets up the folder (it writes a <code>.amc</code> folder there) and asks what you want to do. The choices are:</p>
+        <p>Type <code>amc</code> in your home folder. AMC opens chat in your browser and normally keeps your work in <code>~/AMC</code>. Choose <strong>Continue with ChatGPT</strong> if your plan allows it, <strong>Paste a key</strong> or <strong>Use an AI on this computer</strong>. Only an owner can save a key. An online AI receives what you send. Type your question and press <strong>Send</strong>. You can start without an account. Type <code>amc down</code> to stop.</p>
+        <p>In an empty folder AMC starts chat there. In a project folder it offers a menu.</p>
         <ul>
+          <li><strong>Chat with an AI in my browser.</strong> Open a private local chat.</li>
           <li><strong>Watch Claude Code or Codex.</strong> If one of them is installed, AMC offers to watch it, or to sign in to it first. Sign-in happens in the vendor's own tool; AMC never sees a password, token or plan. <code>amc login status</code> shows where each one stands.</li>
-          <li><strong>Try a demo chat.</strong> No account or key needed. The replies come from the built-in stand-in model, which gives canned answers, so the chat says nothing about a real agent.</li>
-          <li><strong>Build an agent for my industry.</strong> Starts A4 Forge (below) in the Compass Console.</li>
-          <li><strong>Open the console in my browser.</strong> Starts AMC and opens the Compass Console.</li>
-          <li><strong>Just show my score.</strong> Scores the folder from the records AMC has. In a new folder it is empty, and the menu says so.</li>
+          <li><strong>Try made-up answers (no account or key needed).</strong> The replies come from the built-in stand-in model, which gives canned answers, so the chat says nothing about a real agent.</li>
+          <li><strong>Give an agent a job.</strong> Opens the project form in AMC.</li>
+          <li><strong>Open AMC in my browser.</strong> Starts AMC on this computer.</li>
+          <li><strong>Score this folder (no score yet).</strong> Scores the folder from the records AMC has. In a new folder it is empty, and the menu says so.</li>
         </ul>
 
         <h2 id="build">Build an agent for regulated work</h2>
@@ -130,10 +130,13 @@ amc</code></pre>
         </ul>
         <p>The <a href="../a4.html">A4 Forge page</a> walks through each step and who signs it off.</p>
 
-        <h2 id="console">Open the console</h2>
+        <h2 id="console">Open AMC</h2>
+        <p>In the terminal menu, choose <strong>Give an agent a job</strong>. The guided trial requires a local owner on this computer. Run <code>amc account</code> in the project folder. Use its private link to make your account and pair an authenticator.</p>
+        <p>Choose <strong>Find a pack</strong>. Type “timetable”. Select <strong>Higher Education</strong> in the results, then choose <strong>Use this example</strong>. Review the job, choose a sample reply and compare the result with the original timetable. A phrase can match even when the reply misses a booking conflict.</p>
+        <p>For a manual start, run <code>amc up</code>. Use the chat link within ten minutes. For an account, type <code>amc account</code>. Only if the sign-in page offers a command, replace <code>&lt;you&gt;</code> with your username and run the second line without the leading <code>#</code>.</p>
         <pre><code>amc up
-amc user init --username &lt;you&gt;   # new workspace only: the first console login (asks for a password)</code></pre>
-        <p><code>amc up</code> starts AMC and its console, called the Compass Console, and prints the address to open. The first time, it asks for a passphrase for the folder's vault, the store of keys AMC signs records with. Then sign in to the Compass Console at the address <code>amc up</code> printed. If the workspace already has logins, an owner adds yours with <code>amc user add</code>. <code>amc down</code> stops AMC again.</p>
+# amc user init --username &lt;you&gt;   # new workspace only: the first console login (asks for a password)</code></pre>
+        <p><code>amc up</code> starts AMC and prints the address to open. It may ask for a passphrase for the folder's vault, the store of keys AMC signs records with. Then sign in to AMC at the address <code>amc up</code> printed. If the workspace already has logins, an owner adds yours with <code>amc user add</code>. <code>amc down</code> stops AMC again.</p>
 
         <h2 id="score">Your score</h2>
         <p>AMC scores an agent from records of what it did, in five areas, on a scale from L0 to L5. Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3, L4 or L5: L3 requires native per-step tool evidence, L4 requires verified anchored sampling, and L5 requires a verified independent scoped attestation. These are levels for individual questions, not the overall score. Self-reported answers reach L1 at most. A score is not a certificate and does not show that an agent meets any law. <a href="methodology.html">How the score works</a>.</p>
@@ -165,7 +168,7 @@ amc user init --username &lt;you&gt;   # new workspace only: the first console l
           <span><a href="index.html">All docs</a></span>
           <span>Next: <a href="cli.html">CLI Reference</a></span>
         </nav>
-      
+
     </div>
   </main>
 </div>
@@ -193,5 +196,8 @@ document.querySelectorAll('pre').forEach(pre => {
   pre.appendChild(btn);
 });
 </script>
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="../index.html#o-how">How it works</a><a href="../verify.html">Check a file</a><a href="../docs/">Docs</a><a href="../open.html">Source code</a><a href="../open.html#o-safety">Report a security problem</a><a href="../accessibility.html">Accessibility</a><a href="../playground.html">Playground</a><a href="../demo.html">Terminal demo</a><a href="../a4.html">Build an agent</a><a href="../methodology.html">Methodology</a><a href="../executive.html">Executive overview</a><a href="../compliance.html">Frameworks</a><a href="../compare.html">Compare</a><a href="../api.html">API</a><a href="../changelog.html">Release notes</a><a href="../blog/">Blog</a><a href="../blog.html">Blog archive</a><a href="../vs-promptfoo.html">AMC and Promptfoo</a><a href="../spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
 </body>
 </html>

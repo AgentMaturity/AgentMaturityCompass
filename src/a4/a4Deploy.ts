@@ -24,6 +24,7 @@ import { a4DeploymentReceiptV1Schema, headSeqSchema, type A4ChainLink, type A4St
 import { A4StoreError, type A4ChangeSpec, type A4Store, type A4TransitionResult } from "./a4Store.js";
 import { currentRelease, DESTINATION_REF, IDENTITY_NOT_EVALUATED, IMAGE_TAG_ONLY_REASON, productionLeaseOf, productionReleaseOf, releaseDestination, rollbackRecorded, rollbackRoute, rollbackStarted,
   rolledBack, rolledBackTarget, TOPOLOGY_QUALIFICATION } from "./spec/activate.js";
+import { assembleSpecOf } from "./spec/assemble.js";
 import { fail } from "./stages/common.js";
 
 const json = (value: unknown): Buffer => Buffer.from(`${JSON.stringify(value, null, 2)}\n`, "utf8");
@@ -48,6 +49,10 @@ export function hostingNow(): { kind: "compose" | "helm" | null; signal: string 
   const marker = ["/.dockerenv", "/run/.containerenv"].find((path) => existsSync(path));
   return marker === undefined ? { kind: null, signal: null } : { kind: "compose", signal: marker };
 }
+
+/** Its rules are signed off, it runs on AMC itself, and this Studio cannot deploy it: the agent works here, for the person who asks it in Chat. */
+export const worksHere = (state: Pick<A4ReadinessState, "project" | "revisions">): boolean =>
+  state.project.stage === "activate" && hostingNow().kind === null && assembleSpecOf(state).spec.path === "native";
 
 export interface DeployPlanInput {
   readonly releaseId: string;
@@ -87,10 +92,10 @@ function composeOverlay(input: DeployPlanInput): string {
 
 function helmOverlay(input: DeployPlanInput): string {
   return [...header(input),
-    "# The overlay leaves the chart's image.digest unset (IMAGE_TAG_ONLY). The chart mounts one volume, the workspace,",
-    "# so AMC_CONTROL_CHECKPOINT_DIR is not set here. Secrets are named only; the chart's change-me-* defaults are never copied.",
-    "# A4_PREVIEW_NOT_SET_BY_CHART: the chart renders a fixed env list, so no values key sets AMC_A4_PREVIEW=1; see deploy/plan.json.",
-    "image:", "  repository: amc-studio", `  tag: "${IMAGE_TAG}"`, ""].join("\n");
+    "# IMAGE_TAG_ONLY: keep the existing repository. An existing image.digest takes precedence over the tag.",
+    "# Since chart 0.4.1 the ConfigMap sets AMC_CONTROL_CHECKPOINT_DIR under amcHomeState.mountPath.",
+    "# This overlay leaves the state volume, secrets and the operator's A4 setting alone.",
+    "image:", `  tag: "${IMAGE_TAG}"`, ""].join("\n");
 }
 
 function composeSteps(input: DeployPlanInput): Step[] {
@@ -123,10 +128,11 @@ function helmSteps(input: DeployPlanInput): Step[] {
     { phase: "preflight", command: `kubectl${ns} create secret generic amc-a4-lease-${input.releaseId.slice(4, 16)} --from-file=token=./amc_a4_lease_${input.releaseId}.txt`,
       note: "Write the lease token (shown once by AMC) to that file first, mode 0600, and delete it afterwards. The chart does not mount this secret yet; it is for the agent's gateway client." },
     { phase: "preflight", command: `${exec} amc doctor --strict --json`, note: "Pre-flight on the running Studio." },
-    { phase: "deploy", command: `helm${ns} upgrade --install amc deploy/helm/amc -f ${name} --atomic --wait`, note: "Restarts the hosted Studio." },
-    { phase: "deploy", command: `kubectl${ns} set env deploy/amc-amc -c amc-studio AMC_A4_PREVIEW=1`,
-      note: "A4_PREVIEW_NOT_SET_BY_CHART: the chart cannot set the A4 preview flag, so set it on the Studio container after each upgrade (this restarts it once more); without it A4 answers 404 and the receipt cannot be recorded." },
+    { phase: "preflight", command: null, note: "Confirm the existing release, namespace, chart version and saved values. The overlay keeps the existing image repository and sets only the tag. The plan's image reference uses the chart default. A saved image digest takes precedence over the tag. Check the resulting image and monitor fingerprint before proceeding." },
+    { phase: "deploy", command: `helm${ns} upgrade amc deploy/helm/amc --reuse-values -f ${name} --atomic --wait`,
+      note: "Upgrade the existing hosted Studio. A4 is on by default. Respect an explicit AMC_A4_PREVIEW=0." },
     { phase: "verify", command: `helm${ns} history amc`, note: "The revision this upgrade made, an integer from helm history, is the receipt's helmRevision (it replaces the form's 0)." },
+    { phase: "verify", command: null, note: "A new revision can leave the pod unchanged. Confirm a new Studio pod is running with the expected image on this installation. If the upgrade did not roll it out, arrange an approved restart first. Use the observed restart time for restartedAt. Do not record success until verified." },
     { phase: "verify", command: `curl -fsS https://${input.destinationRef}/readyz`, note: "Reachability only; AMC cannot yet confirm which build runs where it is deployed." },
     { phase: "verify", command: `${exec} amc verify all --json`, note: "Integrity of the workspace records." },
     { phase: "verify", command: `sha256sum ${name}`, note: "The overlayDigest for the receipt." },
@@ -152,7 +158,8 @@ export function deploymentPlan(input: DeployPlanInput): { files: Array<{ path: s
   const plan = {
     schema: "amc.a4-deployment-plan/v1", releaseId: input.releaseId, projectId: input.projectId, agentId: input.agentId, target: input.target, sameHost: true,
     destinationRef: input.destinationRef, overlay: { path: overlayPath, sha256: sha256Hex(overlay) },
-    image: { pin: "tag", reference: `amc-studio:${IMAGE_TAG}`, digest: null, reasonCode: "IMAGE_TAG_ONLY", reason: IMAGE_TAG_ONLY_REASON },
+    image: { pin: "tag", reference: `amc-studio:${IMAGE_TAG}`, ...(helm ? { referenceScope: "chart-default" } : {}),
+      digest: null, reasonCode: "IMAGE_TAG_ONLY", reason: IMAGE_TAG_ONLY_REASON },
     topology: { reasonCode: TOPOLOGY_QUALIFICATION[input.target].reasonCode, decision: "D-03", ciQualification: "pending" },
     steps,
     receiptForm: { method: "POST", route: `/api/v1/a4/projects/${input.projectId}/releases/${input.releaseId}/deployments`, body: {
@@ -165,8 +172,7 @@ export function deploymentPlan(input: DeployPlanInput): { files: Array<{ path: s
       { reasonCode: TOPOLOGY_QUALIFICATION[input.target].reasonCode, note: `${TOPOLOGY_QUALIFICATION[input.target].note}; a ${input.target} receipt is recordable. WAITING, never BLOCKED.` },
       { reasonCode: "RELEASE_IDENTITY_NOT_EVALUATED", note: `AMC's check establishes reachability only: ${IDENTITY_NOT_EVALUATED}.` },
       ...(helm ? [
-        { reasonCode: "CHECKPOINT_DIR_NOT_SET", note: "The chart mounts one volume (the workspace), so the signed-journal checkpoint root stays in the home directory." },
-        { reasonCode: "A4_PREVIEW_NOT_SET_BY_CHART", note: "The chart renders a fixed env list, so the values overlay cannot set AMC_A4_PREVIEW=1; set it on the Studio container out of band (the deploy step names one way). A chart values key is a later item." },
+        { reasonCode: "A4_PREVIEW_NOT_SET_BY_CHART", note: "The overlay leaves A4 enablement to the operator. If the running Studio disables A4, it cannot record the receipt." },
         { reasonCode: "EGRESS_CIDRS_NOT_SET", note: "networkPolicy.allowedEgressCidrs stays the chart's: no Adapt answer carries CIDRs." }] : [])
     ],
     claimBoundary: CLAIM_BOUNDARY

@@ -25,17 +25,21 @@ afterEach(async () => {
   if (failures.length) throw new AggregateError(failures, "owned freeze fixture cleanup failed");
 });
 export const ownFreezeCloser = (close: () => Promise<void>) => { closers.push(close); };
-export function freezeFixture() {
+export function freezeFixture({ installRules = true } = {}) {
   const root = mkdtempSync(join(tmpdir(), "amc-freeze-publication-")), workspace = join(root, "workspace"); roots.push({ root, workspace });
   vi.stubEnv("AMC_HOME", join(root, "home")); vi.stubEnv("AMC_VAULT_PASSPHRASE", FREEZE_PASS); vi.stubEnv("AMC_NO_SIGN", "0");
   // A person's shell: lifting a freeze refuses a process with an agent marker, and the harness running these tests may set one.
   for (const name of AGENT_ENV_MARKERS) vi.stubEnv(name, "");
   vi.stubEnv("AMC_STORAGE_PROFILE", "FULL"); vi.stubEnv("AMC_SESSION_STORE", "sqlite"); vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
-  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" }); initAlertsConfig(workspace);
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
   const paths = getAgentPaths(workspace, "default"), dir = join(paths.rootDir, "incidents"), provider = loadKeyProvider(workspace, "file");
-  const alertsPath = join(workspace, ".amc", "alerts.yaml"), config = loadAlertsConfig(workspace);
-  config.alerts.channels = []; config.alerts.rules[0]!.actions = ["FREEZE_EXECUTE", "CREATE_INCIDENT"];
-  writeFileSync(alertsPath, JSON.stringify(config)); signAlertsConfig(workspace);
+  const alertsPath = join(workspace, ".amc", "alerts.yaml");
+  if (installRules) {
+    initAlertsConfig(workspace);
+    const config = loadAlertsConfig(workspace);
+    config.alerts.channels = []; config.alerts.rules[0]!.actions = ["FREEZE_EXECUTE", "CREATE_INCIDENT"];
+    writeFileSync(alertsPath, JSON.stringify(config)); signAlertsConfig(workspace);
+  }
   const params = () => ({ workspace, agentId: "default", ruleId: "owned-rule", previousRunId: "owned-before", currentRunId: "owned-after",
     deltas: { overallDrop: 1, integrityDrop: 0.2, correlationDrop: 0.1, maxLayerDrop: 1 }, actionClasses: ["DEPLOY", "WRITE_HIGH"] as ActionClass[],
     reason: "owned freeze reason", remediation: { concept: ["owned concept"], culture: ["owned culture"], capabilities: ["owned capability"], configuration: ["owned configuration"] } });

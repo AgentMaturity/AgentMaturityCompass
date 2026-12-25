@@ -347,14 +347,19 @@ function getIncident(db: Database.Database, incidentId: string): Incident | null
   };
 }
 
+// The creation row stays signed and immutable. Break equal transition times by append order.
+const currentIncidentState = `COALESCE((SELECT t.to_state FROM incident_transitions t
+  WHERE t.incident_id = incidents.incident_id ORDER BY t.ts DESC, t.rowid DESC LIMIT 1), incidents.state)`;
+export const openIncidentCondition: string = `${currentIncidentState} IN ('OPEN', 'INVESTIGATING', 'MITIGATED')`;
+
 function getIncidentsByAgent(db: Database.Database, agentId: string, state?: IncidentState, limit?: number,
   createdBetween?: readonly [number, number]): Incident[] {
-  let query = "SELECT * FROM incidents WHERE agent_id = ?";
-  const params: (string | number)[] = [agentId];
+  let query = agentId === "*" ? "SELECT * FROM incidents WHERE 1" : "SELECT * FROM incidents WHERE agent_id = ?";
+  const params: (string | number)[] = agentId === "*" ? [] : [agentId];
   if (createdBetween) { query += " AND created_ts BETWEEN ? AND ?"; params.push(...createdBetween); }
 
   if (state) {
-    query += " AND state = ?";
+    query += ` AND ${currentIncidentState} = ?`;
     params.push(state);
   }
 
@@ -387,10 +392,9 @@ function getIncidentsByAgent(db: Database.Database, agentId: string, state?: Inc
 }
 
 function getOpenIncidents(db: Database.Database, agentId: string): Incident[] {
-  const states = ["OPEN", "INVESTIGATING", "MITIGATED"];
   const rows = db
-    .prepare(`SELECT * FROM incidents WHERE agent_id = ? AND state IN (?, ?, ?) ORDER BY created_ts DESC`)
-    .all(agentId, ...states) as IncidentRow[];
+    .prepare(`SELECT * FROM incidents WHERE agent_id = ? AND ${openIncidentCondition} ORDER BY created_ts DESC`)
+    .all(agentId) as IncidentRow[];
 
   return rows.map((row) => ({
     incidentId: row.incident_id,
@@ -417,7 +421,7 @@ function getOpenIncidents(db: Database.Database, agentId: string): Incident[] {
 
 function getIncidentTransitions(db: Database.Database, incidentId: string): IncidentTransition[] {
   const rows = db
-    .prepare("SELECT * FROM incident_transitions WHERE incident_id = ? ORDER BY ts ASC")
+    .prepare("SELECT * FROM incident_transitions WHERE incident_id = ? ORDER BY ts ASC, rowid ASC")
     .all(incidentId) as TransitionRow[];
 
   return rows.map((row) => ({
@@ -435,15 +439,15 @@ function getLatestIncidentStates(db: Database.Database, incidentIds: string[]): 
   if (incidentIds.length === 0) {
     return new Map();
   }
-  const placeholders = incidentIds.map(() => "?").join(", ");
+  // One list as JSON: SQLite takes at most 32,766 single values, and a list over all agents can be longer.
   const rows = db
     .prepare(
       `SELECT incident_id, to_state, ts
        FROM incident_transitions
-       WHERE incident_id IN (${placeholders})
-       ORDER BY incident_id ASC, ts DESC`
+       WHERE incident_id IN (SELECT value FROM json_each(?))
+       ORDER BY incident_id ASC, ts DESC, rowid DESC`
     )
-    .all(...incidentIds) as Array<{
+    .all(JSON.stringify(incidentIds)) as Array<{
     incident_id: string;
     to_state: IncidentState;
     ts: number;
@@ -574,11 +578,11 @@ export function unsignedIncidents(workspace: string, agentId: string, now = Date
         return { incidents: [], rejected: 0, unreadable: true };
       }
       const incidents = getIncidentsByAgent(db, agentId, undefined, UNSIGNED_INCIDENT_READ_CAP, window);
-      const { rejected } = db.prepare("SELECT COUNT(*) AS rejected FROM incidents WHERE agent_id = ? AND created_ts NOT BETWEEN ? AND ?")
-        .get(agentId, ...window) as { rejected: number };
+      const { rejected } = db.prepare("SELECT COUNT(*) AS rejected FROM incidents WHERE (? = '*' OR agent_id = ?) AND created_ts NOT BETWEEN ? AND ?")
+        .get(agentId, agentId, ...window) as { rejected: number };
       // One aggregate row per incident, never every transition: a planted store cannot fill memory here.
-      const states = new Map(incidents.length === 0 ? [] : (db.prepare(`SELECT incident_id, to_state, MAX(ts) FROM incident_transitions
-        WHERE incident_id IN (${incidents.map(() => "?").join(", ")}) GROUP BY incident_id`).all(...incidents.map((incident) => incident.incidentId)) as
+      const states = new Map(incidents.length === 0 ? [] : (db.prepare(`SELECT incident_id, ${currentIncidentState} AS to_state FROM incidents
+        WHERE incident_id IN (${incidents.map(() => "?").join(", ")})`).all(...incidents.map((incident) => incident.incidentId)) as
         Array<{ incident_id: string; to_state: IncidentState }>).map((row) => [row.incident_id, row.to_state]));
       const listed = incidents.map((incident) => ({ ...incident, state: states.get(incident.incidentId) ?? incident.state, unsigned: true as const }));
       const wellFormed = listed.every((incident) => INCIDENT_STATES.has(incident.state) && INCIDENT_SEVERITIES.has(incident.severity)
@@ -644,6 +648,12 @@ export function verifyIncidentSignature(
   };
   const digest = sha256Hex(canonicalize(payload));
   return verifyHexDigestAny(digest, incident.signature, publicKeys);
+}
+
+/** Whether AMC signed this incident and no field changed since. AMC signs the whole row, or the hash that covers every field of it. */
+export function incidentIsAuthentic(workspace: string, incident: Incident, publicKeys: string[]): boolean {
+  return computeIncidentHash(incident) === incident.incident_hash
+    && (verifyIncidentSignature(workspace, incident, publicKeys) || verifyHexDigestAny(incident.incident_hash, incident.signature, publicKeys));
 }
 
 export function computeIncidentHash(incident: Omit<Incident, "incident_hash" | "signature">): string {

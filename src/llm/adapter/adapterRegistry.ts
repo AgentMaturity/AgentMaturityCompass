@@ -49,6 +49,7 @@ export class LlmRouteError extends Error {
 
 /** One provider, as an operator configures it. */
 export interface LlmRouteConfig extends Partial<LlmStreamTimeouts> {
+  readonly studioChat?: true;
   /** Explicit operator-reviewed facts. Discovery results never install themselves. */
   readonly reviewedModels?: readonly ModelMetadataSnapshot[];
   /** Stable provider id. Recorded verbatim in every `request/header` row. */
@@ -87,6 +88,7 @@ export interface LlmRouteConfig extends Partial<LlmStreamTimeouts> {
  * Frozen, and holding the adapter instance itself. Nothing here is re-read.
  */
 export interface PinnedRoute {
+  readonly studioChat?: true;
   readonly modelMetadata: ModelMetadataSnapshot | null;
   readonly physicalRoute: PhysicalRouteIdentity;
   readonly routingDecision: VirtualRoutingDecision | null;
@@ -290,6 +292,7 @@ export class AdapterRegistry {
       encoderVersion,
       baseUrl: registration.baseUrl,
       credentialRef: registration.config.credentialRef,
+      ...(registration.config.studioChat ? { studioChat: true as const } : {}),
       timeouts: registration.timeouts,
       retryPolicy: registration.retryPolicy,
       headers: registration.headers,

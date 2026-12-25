@@ -6,8 +6,10 @@
  */
 import { z } from "zod";
 import { consumeApprovedExecution, createApprovalForIntent, verifyApprovalForExecution, type ApprovalRequestInput } from "../approvals/approvalEngine.js";
-import { listApprovalDecisions } from "../approvals/approvalChainStore.js";
-import { approvalRuleForAction, loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { approvalRequestBindingDigest, listApprovalDecisions } from "../approvals/approvalChainStore.js";
+import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
+import { loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { approvalRuleForCall, ownYesCounts, RESOLVE_TOOL } from "../rules/callRule.js";
 import { authorizationRecordV1Schema } from "../contracts/v1/authorizationRecord.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
@@ -203,7 +205,10 @@ export async function reconcile(executionId: string, opts: { readonly workspace:
 }
 
 /** The approvals engine's tool name for an operator's resolution; its quorum is the execution's own action class. */
-export const RESOLVE_TOOL = "amc.action.resolve";
+export { RESOLVE_TOOL };
+
+/** A command or a web page of a chat that the own yes could let run here is settled by as many people as its own question needs, and every other action by the rule of its kind. */
+const settles = (workspace: string, intent: ActionIntentV1 | null): string | undefined => intent !== null && intent.sessionId !== null && ownYesCounts(workspace, intent.toolName) ? intent.toolName : undefined;
 
 /** What an operator states about an execution's effect. Self-reported: AMC did not observe it. */
 export interface ManualResolutionInput {
@@ -244,18 +249,21 @@ function resolutionIntent(executionId: string, head: ActionReceiptV1, intent: Ac
  */
 export function requestManualResolution(executionId: string, input: ManualResolutionInput, quorumFloor?: ApprovalRequestInput["quorumFloor"]): {
   readonly approvalRequestId: string; readonly agentId: string; readonly actionClass: string; readonly requiredApprovals: number;
+  /** Whether somebody else than the operator has to approve it, and the digest that an approval names. */
+  readonly requireDistinctUsers: boolean; readonly requestDigest: string;
 } {
   assertOwnerMode(input.workspace, "action resolve");
   const journal = openActionJournal(input.workspace);
   try {
     const { head, intent } = settleable(journal, executionId);
-    const { payload, stated } = resolutionIntent(executionId, head, intent, input);
+    const { payload, stated } = resolutionIntent(executionId, head, intent, input), settled = settles(input.workspace, intent);
     // The operator stating the resolution raises its approval (P1-78): under distinct users they cannot approve it.
     const created = createApprovalForIntent({ workspace: input.workspace, initiator: stated.operatorId, agentId: head.agentId, intentId: `resolve:${executionId}`,
       toolName: RESOLVE_TOOL, actionClass: payload.actionClass, requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "high",
-      intentPayload: payload, quorumFloor });
+      intentPayload: payload, quorumFloor, ...(settled === undefined ? {} : { settles: settled }) });
     return { approvalRequestId: created.approval.approvalRequestId, agentId: head.agentId, actionClass: payload.actionClass,
-      requiredApprovals: created.approval.requiredApprovals };
+      requiredApprovals: created.approval.requiredApprovals, requireDistinctUsers: created.request.requireDistinctUsers,
+      requestDigest: approvalRequestBindingDigest(created.request) };
   } finally {
     journal.close();
   }
@@ -277,12 +285,14 @@ export function resolveManually(executionId: string, input: ManualResolutionInpu
     const approval = verifyApprovalForExecution({ workspace: input.workspace, approvalId: input.approvalRequestId, expectedAgentId: head.agentId,
       expectedToolName: RESOLVE_TOOL, expectedActionClass: payload.actionClass, expectedIntentHash: intentHash });
     if (!approval.ok) throw new Error(`resolution_not_approved: ${approval.error ?? approval.status ?? "unknown"}`);
-    const approverIds = [...new Set(listApprovalDecisions({ workspace: input.workspace, agentId: head.agentId,
-      approvalRequestId: input.approvalRequestId }).filter((decision) => decision.decision === "APPROVE_EXECUTE").map((decision) => decision.userId))].sort();
+    const approvals = listApprovalDecisions({ workspace: input.workspace, agentId: head.agentId,
+      approvalRequestId: input.approvalRequestId }).filter((decision) => decision.decision === "APPROVE_EXECUTE");
+    const approverIds = [...new Set(approvals.map((decision) => decision.userId))].sort();
     // Dual control follows the signed approval policy: a class whose rule requires distinct users needs an approver other
     // than the operator who states the resolution. A single-user workspace sets requireDistinctUsers false for that class.
-    const rule = approvalRuleForAction(loadApprovalPolicy(input.workspace), payload.actionClass as ActionClass);
-    if (rule.requireDistinctUsers && !approverIds.some((id) => id !== stated.operatorId)) {
+    // The operator is matched as the engine matches an initiator, on user id or username, since callers key it either way.
+    const rule = approvalRuleForCall(loadApprovalPolicy(input.workspace), { toolName: RESOLVE_TOOL, actionClass: payload.actionClass as ActionClass, settles: settles(input.workspace, intent) });
+    if (rule.requireDistinctUsers && !approvals.some((decision) => !isApprovalInitiator({ initiator: stated.operatorId }, decision))) {
       throw new Error("dual_control: this action class requires an approver other than the operator who states the resolution (approval policy requireDistinctUsers)");
     }
     const spent = consumeApprovedExecution({ workspace: input.workspace, approvalId: input.approvalRequestId,

@@ -1,3 +1,4 @@
+import { decemberPriceFixtures } from "./helpers/pricingClock.js";
 import { describe, expect, test } from "vitest";
 import {
   CostLatencyRouter,
@@ -10,6 +11,7 @@ import {
 } from "../src/product/index.js";
 
 describe("Product — CostLatencyRouter", () => {
+  decemberPriceFixtures();
   test("route a task type", () => {
     const router = new CostLatencyRouter();
     const result = router.route("summarization");

@@ -54,7 +54,8 @@ function Install-AmcSource {
   }
 
   Write-Host ""
-  Write-Host "amc_ source install (untested on Windows)" -ForegroundColor Green
+  Write-Host "AMC, built from source" -ForegroundColor Green
+  Write-Host "Untested on Windows" -ForegroundColor Green
   Write-Host "Fetching $Repo ($Ref)"
   $Builds = Join-Path $Prefix "builds"
   New-Item -ItemType Directory -Force -Path $Builds | Out-Null

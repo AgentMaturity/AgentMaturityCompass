@@ -2,7 +2,9 @@
  * Wire images contain data + mimeType, not filenames, local paths or digests.
  * Optional uri is a source annotation, NEVER a fetch instruction.
  */
-import { materializeNativeImages, snapshotNativeImages, NativeImageInputError,
+import { DEEPSEEK_CHAT_ID } from "../llm/providers/deepseekContract.js";
+import { OLLAMA_CHAT_ID } from "../llm/providers/ollamaContract.js";
+import { materializeNativeImages, PDF_MEDIA_TYPE, snapshotNativeImages, NativeImageInputError,
   type NativeImageInput, type NativeImageMediaType, type QueuedNativeImage } from "../attachments/nativeImageInput.js";
 import type { PinnedRoute } from "../llm/adapter/adapterRegistry.js";
 import { ANTHROPIC_MESSAGES_ENCODER_ID } from "../llm/request/anthropicMessagesEncoder.js";
@@ -21,7 +23,7 @@ export interface AcpPromptBlock {
   readonly mimeType?: string;
 }
 const EXTENSIONS: Readonly<Record<NativeImageMediaType, string>> = {
-  "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"
+  "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "application/pdf": "pdf"
 };
 
 /** Capture once at launch: historical encoders and other protocols stay false.
@@ -31,21 +33,26 @@ export function acpSupportsImageInput(route?: AcpPromptRoute): boolean {
   if (route?.capabilities?.features["image-input"] !== "supported") return false;
   return (route.encoderId === ANTHROPIC_MESSAGES_ENCODER_ID && route.encoderVersion >= 4 && route.encoderVersion <= 7
       && route.capabilities.protocol === "anthropic-messages")
-    || (route.encoderId === OPENAI_RESPONSES_ENCODER_ID && (route.encoderVersion === 3 || route.encoderVersion === 4)
+    || (route.encoderId === OPENAI_RESPONSES_ENCODER_ID && route.encoderVersion >= 3 && route.encoderVersion <= 6
       && route.capabilities.protocol === "openai-responses")
     || (route.encoderId === OPENAI_CHAT_ENCODER_ID && route.encoderVersion >= 4 && route.encoderVersion <= 7
       && route.capabilities.protocol === "openai-chat-completions")
     || (route.encoderId === GEMINI_CONTENT_ID && (route.encoderVersion === 1 || route.encoderVersion === 2)
-      && route.capabilities.protocol === "gemini-generate-content");
+      && route.capabilities.protocol === "gemini-generate-content")
+    || (route.encoderId === DEEPSEEK_CHAT_ID && route.encoderVersion === 3 && route.capabilities.protocol === "deepseek-chat-completions")
+    || (route.encoderId === OLLAMA_CHAT_ID && route.encoderVersion === 1 && route.capabilities.protocol === "ollama-chat");
 }
 
 /** Gemini's documented MIME intersection is narrower than the native codec.
  * Refuse before an ACP turn/inbox is admitted; never silently convert GIF.
  */
 export function assertAcpRouteContent(route: AcpPromptRoute | undefined, blocks: readonly AcpPromptBlock[]): void {
-  if (route?.encoderId === GEMINI_CONTENT_ID && (route.encoderVersion === 1 || route.encoderVersion === 2)
-      && blocks.some(block => block.type === "image" && !["image/png", "image/jpeg", "image/webp"].includes(block.mimeType ?? ""))) {
-    throw new AcpFailure(ACP_ERROR.invalidParams, "Gemini native image input supports original PNG, JPEG and WebP only. No image conversion or fallback was performed.");
+  const pdf = blocks.some(block => block.mimeType === PDF_MEDIA_TYPE);
+  if (pdf && ![ANTHROPIC_MESSAGES_ENCODER_ID, OPENAI_RESPONSES_ENCODER_ID, GEMINI_CONTENT_ID].some(id => id === route?.encoderId))
+    throw new AcpFailure(ACP_ERROR.invalidParams, "This AI gets no PDF from AMC. Claude, Gemini and OpenAI Responses do. Nothing was sent.");
+  if ((route?.encoderId === OLLAMA_CHAT_ID || route?.encoderId === GEMINI_CONTENT_ID && (route.encoderVersion === 1 || route.encoderVersion === 2))
+      && blocks.some(block => block.type === "image" && !["image/png", "image/jpeg", "image/webp", PDF_MEDIA_TYPE].includes(block.mimeType ?? ""))) {
+    throw new AcpFailure(ACP_ERROR.invalidParams, "This AI's native image input supports original PNG, JPEG and WebP only. No image conversion or fallback was performed.");
   }
 }
 

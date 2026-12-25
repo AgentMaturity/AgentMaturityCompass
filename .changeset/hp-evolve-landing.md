@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-Agent evolution, part B (HP-37): landing an evolved persona through version approval. New commands:
+Agent evolution, part B: landing an evolved persona through version approval. New commands:
 - `amc evolve export` writes a signed evidence bundle in the evaluation workspace.
 - `amc evolve trust add|list|remove` lets an owner pin an evaluation workspace's key and approve safety suites in the
   deployment workspace.
@@ -23,4 +23,4 @@ strictly and anchored in AMC home's high-water state, so an older copy of the le
 machine; a machine without the record needs `--accept-unanchored-trust`. Only stub workflows are
 verified; no real improvement has been measured. See docs/AGENT_EVOLUTION.md.
 
-freeze-exception: SH-OBS — amc evolve export, amc evolve trust add|list|remove and amc evolve propose, the landing commands of the evolution loop built under HP-37 of the harness-papers plan (lead approval, lane design section 12.9)
+freeze-exception: SH-OBS - amc evolve export, amc evolve trust add|list|remove and amc evolve propose, the landing commands of the evolution loop

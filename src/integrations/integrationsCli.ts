@@ -50,6 +50,8 @@ export function integrationsStatusCli(workspace: string): {
     id: string;
     type: string;
     enabled: boolean;
+    lastDeliveredTs: number | null;
+    example: boolean;
     routedEvents: string[];
   }>;
 } {
@@ -72,10 +74,17 @@ export function integrationsStatusCli(workspace: string): {
     };
   }
   const config = loadIntegrationsConfig(workspace);
+  const receipts = listIntegrationDeliveries(workspace, Number.MAX_SAFE_INTEGER);
+  const delivered = new Map<string, number>();
+  for (const row of receipts) {
+    if (row.delivered && !delivered.has(row.channelId)) delivered.set(row.channelId, row.ts);
+  }
   const channels = config.integrations.channels.map((channel) => ({
     id: channel.id,
     type: channel.type,
     enabled: channel.enabled,
+    lastDeliveredTs: delivered.get(channel.id) ?? null,
+    example: channel.type === "webhook" && channel.url === "http://127.0.0.1:9999/amc",
     routedEvents: Object.entries(config.integrations.routing)
       .filter(([, channelIds]) => channelIds.includes(channel.id))
       .map(([eventName]) => eventName)
@@ -86,7 +95,7 @@ export function integrationsStatusCli(workspace: string): {
     deliveryJournalPath: integrationDeliveryJournalPath(workspace),
     queueStats: integrationQueueStats(workspace),
     queueDeadLetters: listQueueDeadLetters(workspace, { limit: 20 }),
-    recentDeliveries: listIntegrationDeliveries(workspace, 20),
+    recentDeliveries: receipts.slice(0, 20),
     unresolvedDeadLetters: listIntegrationDeadLetters({
       workspace,
       unresolvedOnly: true,

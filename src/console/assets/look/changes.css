@@ -1,0 +1,141 @@
+/* What an answer changed. Every class here starts with h-. A sign stands before each line, so colour is never the only hint. */
+.h-tabs { margin-bottom: 22px; }
+.h-find { display: flex; gap: 10px; max-width: 40em; margin-block: 22px 14px; }
+.h-find input { flex: 1; min-width: 0; min-height: 48px; margin: 0; padding: 10px 18px; border: 1px solid var(--edge); border-radius: var(--r-pill); background: var(--solid); color: var(--ink); appearance: none; }
+.h-way ol { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 10px; padding: 0; list-style: none; }
+.h-way li { display: inline-flex; align-items: center; overflow-wrap: anywhere; }
+.h-way li + li::before { content: "/"; margin-inline: 4px; color: var(--ink-3); }
+.h-list { margin: 0 0 14px; padding: 6px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--solid); list-style: none; }
+.h-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; width: 100%; min-height: 48px; padding: 8px 14px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: start; }
+button.h-entry { cursor: pointer; }
+button.h-entry:hover { background: var(--hover); }
+.h-entry .ico, .h-entry svg { flex: none; }
+.h-name { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+.h-size { color: var(--ink-3); font-size: .9em; white-space: nowrap; }
+.h-one { margin-top: 22px; padding: 20px; }
+.h-file.h-one > p { margin: 6px 0; padding: 0; }
+.h-one pre { max-height: 70vh; margin: 14px 0 0; padding: 14px 16px; overflow: auto; border-radius: 12px; background: var(--sunk); font: 14px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.h-sum { margin-top: 14px; font-size: 18px; }
+.h-count { display: inline-flex; gap: 10px; font-family: var(--mono); font-size: .9em; white-space: nowrap; }
+.h-count .is-new { color: var(--mark-2); }
+.h-count .is-old { color: var(--stop); }
+.h-tools { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-block: 22px 8px; }
+.h-tools + p[role="alert"] { margin-block: 14px 18px; }
+.h-note { margin-block: 14px; max-width: 44em; color: var(--ink-2); }
+
+.h-all { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block: 18px 10px; }
+.h-note .cmd { margin-top: 10px; }
+.h-do { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--line); }
+.h-fates { display: grid; gap: 12px; max-height: 34vh; margin: 14px 0 0; padding: 0; overflow: auto; list-style: none; }
+.h-fates li { display: grid; gap: 2px; }
+.h-fates strong { font: 500 15px/1.45 var(--mono); overflow-wrap: anywhere; }
+.h-fates span { color: var(--ink-2); }
+.ask form, .h-pr { margin-top: 18px; }
+.h-pick { margin: 0 0 16px; padding: 0; border: 0; }
+.h-pick legend { margin-bottom: 8px; padding: 0; font-weight: 600; }
+.h-pick ul { display: grid; gap: 2px; max-height: 28vh; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.h-pick label { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; margin: 0; padding: 10px 0; font-weight: 400; cursor: pointer; }
+.h-pick label:has(:disabled) { cursor: default; }
+.h-pick input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--ink); }
+.h-pick strong { display: block; font: 500 15px/1.45 var(--mono); overflow-wrap: anywhere; }
+.h-pick strong.is-words { font-family: inherit; font-size: inherit; }
+.h-pick label span span { color: var(--ink-2); }
+.h-pick ~ div > label { margin-top: 16px; }
+.h-pick ~ label:is([for="h-commit-word"], [for="h-checks-word"]) { margin-top: 16px; }
+.h-write { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; }
+.h-end { display: block; margin-top: 4px; font: 14px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.h-files { display: grid; gap: 18px; margin: 22px 0 0; padding: 0; list-style: none; }
+.h-file {
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--solid);
+  overflow: clip;
+}
+.h-file > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 56px;
+  padding: 10px 20px;
+  cursor: pointer;
+}
+.h-file > summary::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: solid var(--ink-3);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.h-file[open] > summary::before { transform: rotate(45deg); }
+.h-file > summary::-webkit-details-marker { display: none; }
+.h-file > summary:hover { background: var(--hover); }
+.h-file > summary:focus-visible { outline-offset: -3px; }
+.h-file h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: 500 16px/1.45 var(--mono);
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+.h-kind { color: var(--ink-2); font-size: 15px; white-space: nowrap; }
+.h-file > p { margin: 0; padding: 0 20px 14px; }
+
+.h-frame { max-height: 76vh; overflow: auto; border-top: 1px solid var(--line); background: var(--sunk); }
+.h-frame:focus-visible { outline-offset: -3px; }
+.h-lines { width: 100%; border-collapse: collapse; table-layout: fixed; font: 14px/1.6 var(--mono); }
+.h-lines td { padding: 0; border: 0; vertical-align: top; }
+.h-c-no { width: 4.4em; }
+.h-c-sign { width: 1.6em; }
+.h-lines .h-no {
+  padding-inline-end: 1em;
+  color: var(--ink-3);
+  text-align: end;
+  user-select: none;
+}
+.h-plus { position: relative; width: 100%; min-height: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: end; cursor: pointer; }
+.h-plus::before { content: "+"; position: absolute; inset-inline-start: .5em; color: var(--ink); font-weight: 700; opacity: 0; }
+.h-plus:is(:hover, :focus-visible) { color: var(--ink); }
+.h-plus:is(:hover, :focus-visible)::before { opacity: 1; }
+.h-said td { background: var(--solid); border-block: 1px solid var(--line); }
+.h-said td > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 10px 16px; font: 500 16px/1.5 var(--font); }
+.h-said p { flex: 1 1 11em; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.h-quote { max-height: 6em; margin: 10px 0; padding: 8px 12px; overflow: auto; border-radius: 8px; background: var(--sunk); font: 14px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+#h-tray:not(:empty) { position: sticky; bottom: 0; z-index: 1; margin-top: 18px; }
+.h-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 16px; border: 1px solid var(--line-2); border-radius: var(--r-card); background: var(--solid); }
+.h-tray p { margin: 0; }
+.h-gone { margin-block: 18px; padding: 16px 20px; border: 1px solid var(--line-2); border-radius: var(--r-card); background: var(--solid); }
+.h-gone h2 { margin: 0 0 6px; font-size: 18px; }
+.h-gone ul { display: grid; gap: 14px; margin: 14px 0 0; padding: 0; list-style: none; }
+.h-gone code { overflow-wrap: anywhere; }
+.h-checks li > p { margin: 0; }
+.h-checks pre { max-height: 40vh; margin: 8px 0 0; padding: 12px 14px; overflow: auto; border-radius: 10px; background: var(--sunk); font: 13px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.h-checks summary { min-height: 44px; padding-block: 11px; cursor: pointer; }
+.h-good { color: var(--mark-2); font-weight: 600; }
+.h-bad { color: var(--stop); font-weight: 600; }
+.h-sign { user-select: none; }
+.h-lines .h-text { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; padding-inline-end: 16px; tab-size: 4; }
+tr.is-new td, td.is-new { background: color-mix(in srgb, var(--mark-2) 13%, transparent); }
+tr.is-old td, td.is-old { background: color-mix(in srgb, var(--stop) 13%, transparent); }
+:is(tr.is-new, td.is-new) .h-sign, .h-sign.is-new { color: var(--mark-2); font-weight: 700; }
+:is(tr.is-old, td.is-old) .h-sign, .h-sign.is-old { color: var(--stop); font-weight: 700; }
+.h-lines .is-gap td { padding: 4px 20px; color: var(--ink-3); text-align: center; }
+.is-end .h-text { color: var(--ink-3); }
+.is-two td + td.h-no { border-inline-start: 1px solid var(--line); }
+.h-none { background: var(--hover); }
+
+@media (max-width: 860px) {
+  #h-tray:not(:empty) { bottom: calc(80px + env(safe-area-inset-bottom)); } /* above the bar of places */
+}
+@media (max-width: 640px) {
+  .h-file > summary { flex-wrap: wrap; padding: 12px 14px; }
+  .h-file > p { padding-inline: 14px; }
+  .h-file h2 { flex-basis: calc(100% - 28px); }
+  .h-lines { font-size: 13px; }
+  .h-c-no { width: 3.4em; }
+  .h-lines .h-no { padding-inline-end: .6em; }
+  .h-lines .h-text { padding-inline-end: 8px; }
+}

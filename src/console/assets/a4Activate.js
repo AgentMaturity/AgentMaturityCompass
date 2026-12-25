@@ -6,10 +6,11 @@
 // generic Complete button: a lease token is answered once, kept in this page's memory only and shown until it reloads.
 // Renderers are pure: every server string goes through esc(); statuses, claim kinds and reason codes are printed as Studio
 // returned them. The release, value and monitor views are read on request (Load), never on render.
+import { exact } from "./look/dates.js";
 import { apiNativeRequest } from "./api.js";
 import { registerStageAction, registerStageCard } from "./a4Cards.js";
 import * as view from "./a4View.js";
-import { itemWithRecord } from "./a4Plain.js";
+import { deploymentChecks, itemWithRecord, safetyWords, TEST_SCOPE } from "./a4Plain.js";
 import { decidedByMe, rememberDecided } from "./a4Who.js";
 
 const { esc } = view;
@@ -118,11 +119,12 @@ function releaseRecord(release) {
   const controls = (rows) => list(rows).map((row) => [`<code>${esc(row.controlId)}</code>`, `<code>${esc(row.status)}</code>`, esc(row.evidenceRef ?? "none"),
     `<code>${esc(row.claimKind ?? "none")}</code>`, `<code>${esc(row.satisfiedBy ?? "none")}</code>`, esc(row.reason ?? "")]);
   return `<h4>Release record <code>${esc(release.releaseId)}</code></h4>
+    <p>${esc(safetyWords(release.safetyTest))} ${TEST_SCOPE}</p>
     <p class="muted">Version ${esc(release.version)} · package <code>${esc(release.packageDigest)}</code> · record envelope
       <code>${release.envelopeValid ? "valid under this workspace's keys or its pinned notary" : "does not verify"}</code> · transparency entry <code>${esc(release.transparencyEntryId ?? release.transparency?.reason ?? "none")}</code>
       · previous <code>${esc(release.previousReleaseId ?? "none")}</code> · base <code>${esc(release.baseReleaseId ?? "none")}</code></p>
     <p class="muted">Expert review at the deployment approval: <code>${esc(release.expertReview?.status ?? "not_recorded")}</code>${release.expertReview?.acknowledgement
-      ? ` · acknowledged by <code>${esc(release.expertReview.acknowledgement.by)}</code> until ${esc(new Date(release.expertReview.acknowledgement.expiresTs).toISOString())}: ${esc(release.expertReview.acknowledgement.reason)}`
+      ? ` · acknowledged by <code>${esc(release.expertReview.acknowledgement.by)}</code> until ${esc(exact(release.expertReview.acknowledgement.expiresTs))}: ${esc(release.expertReview.acknowledgement.reason)}`
       : ""}</p>
     <h4>Eight surfaces</h4>${table(["Surface", "Status", "Reason", "Values"], list(release.surfaceTable).map((row) => [`<code>${esc(row.surface)}</code>`,
       `<code>${esc(row.status)}</code>`, esc(row.reason ?? ""), json(row.values)]), "No surface table.")}
@@ -157,7 +159,8 @@ function renderRelease(ctx) {
   const notMet = released ? view.held("Done: this release is recorded; the deployment approval below comes next")
     : view.held("The release approval does not have enough approvals yet");
   const releaseOffer = !quorumMet(direction) ? notMet : !request ? view.held("Open the release request first; the project's approvers then approve it on this card")
-    : requestStatus && requestStatus !== "QUORUM_MET" ? view.held(`The release request needs its approvals on this card first (now ${requestStatus})`) : ctx.allowed.release;
+    : list(releaseItem?.reasonCodes).includes("ASSURANCE_REQUIRED") ? view.held(deploymentChecks(list(releaseItem?.reasonCodes), releaseItem))
+    : requestStatus !== "QUORUM_MET" ? view.held(`The release request needs its approvals on this card first (now ${requestStatus})`) : ctx.allowed.release;
   return `<p class="muted">AMC builds a signed package and prepares the files an operator runs; it never deploys. Recorded: what the operator stated.
       Checked: what AMC's own probe found. v1 deploys by restarting the hosted Studio that built this agent.</p>
     ${proposal ? proposalSummary(proposal) : "<p class=\"muted\">Propose the release first: the draft comes from your answers.</p>"}
@@ -175,24 +178,36 @@ function renderRelease(ctx) {
       lifecycle to production only with every production control evidenced; in version 1 it stays at staging. Turning it down revokes the staging lease.
       On a regulated project an owner acknowledges the pending expert review before requesting it.</p>
     ${["package.transparency", "deployment.receipt", "deployment.amc_check", "monitoring.source", "regulatory_sources_status", "lifecycle.production_controls"].map((id) => status(ctx, id)).join("")}
-    <div class="row wrap">${view.actionButton("Complete the deployment approval", "complete-activate", quorumMet(completion) ? ctx.allowed.progress
+    <div class="row wrap">${view.actionButton("Complete the deployment approval", "complete-activate", quorumMet(completion)
+      ? list(ctx.allowed.progress?.reasonCodes).includes("ASSURANCE_REQUIRED") ? view.held(deploymentChecks(list(ctx.allowed.progress?.reasonCodes))) : ctx.allowed.progress
       : view.held("The deployment approval does not have enough approvals yet"), `data-gate="${esc(completion?.gateId ?? "")}" ${project}`)}</div>
     ${tokenBox(tokens.get(ctx.project.projectId))}
-    ${loadButton(ctx)}${release ? releaseRecord(release) : ""}
+    ${loadButton(ctx)}${release ? `<details data-a4-open="release-tests"><summary>Agent tests since each release</summary>
+      <p>${TEST_SCOPE} Each row uses the latest result since that release was made.</p>
+      <ul>${views(ctx).releases.map(row => `<li>Version ${esc(row.version)} · ${esc(row.releaseId)} · ${esc(safetyWords(row.safetyTest))}</li>`).join("")}</ul>
+    </details>${releaseRecord(release)}` : ""}
     ${release && release.transparencyEntryId === null ? `<div class="row wrap">${view.actionButton("Append the transparency entry", "append-transparency", ctx.allowed.release,
       `data-release="${esc(release.releaseId)}" ${project}`)}</div>` : ""}`;
 }
 
 /**
- * The prepared plan (signed a4-deployment-plan), each command with a copy button; the lease secret is a placeholder. Once
+ * Keep each signed command intact. Earlier Helm upgrades dropped saved values and forced A4 on. Once
  * the release's recorded rollback target was rolled back, the rollback steps (which re-pin it) are marked superseded and
  * lose their copy buttons: the rollback preview says what runs instead (Compose's base file; no Helm command).
  */
 function planSteps(plan, release) {
   if (!isObject(plan)) return "<p class=\"muted\">The signed plan could not be read.</p>";
   const superseded = (step) => step.phase === "rollback" && release.rollbackTargetRolledBack === true;
-  return `${table(["Phase", "Command", "Note"], list(plan.steps).map((step) => [`<code>${esc(step.phase)}</code>`,
+  const steps = list(plan.steps);
+  const outdated = step => plan.target === "helm" && step.phase === "deploy" && typeof step.command === "string" &&
+    ((step.command.includes(" upgrade ") && !step.command.split(/\s+/).includes("--reuse-values")) || step.command.includes("AMC_A4_PREVIEW=1"));
+  const notice = steps.some(outdated) ? `<p class="status-bad"><strong>Earlier Helm instructions.</strong>
+    Keep the original record. Review the marked steps with the operator before using them. An upgrade without <code>--reuse-values</code> can drop saved settings.
+    The old overlay can replace the configured image repository. Check the registry, digest and actual restart with your operator.
+    A4 is on by default. Respect any explicit opt-out. The signed steps below are unchanged.</p>` : "";
+  return `${notice}${table(["Phase", "Command", "Note"], steps.map((step) => [`<code>${esc(step.phase)}</code>`,
     !step.command ? "<span class=\"muted\">by hand</span>" : superseded(step) ? `<code>${esc(step.command)}</code> <span class="status-bad">superseded</span>`
+      : outdated(step) ? `<code>${esc(step.command)}</code> <span class="status-bad">Review before use</span>`
       : `<code>${esc(step.command)}</code> ${copyButton(step.command)}`,
     superseded(step) ? `${esc(step.note)} <span class="muted">Release ${esc(release.rollback?.releaseId)}, the recorded rollback target, was rolled back since:
       preview the rollback for what runs instead.</span>` : esc(step.note)]), "No step.")}
@@ -207,21 +222,23 @@ const receiptRows = (deployments) => list(deployments).map((row) => [`<code>${es
 
 function receiptForm(ctx, release) {
   const target = release.deploymentTarget?.kind;
-  const staging = list(release.leases).filter((lease) => lease.scope === "staging").map((lease) => lease.leaseId);
+  // After the sign-off the next start is the real one, with the live key.
+  const live = ctx.project.step === "completion_approved";
+  const leases = list(release.leases).filter((lease) => lease.scope === (live ? "production" : "staging")).map((lease) => lease.leaseId);
   const offer = ctx.allowed.recordDeployment;
   return `<h4>Record the operator's receipt (${esc(target)})</h4>
     <p class="muted">What the operator ran and saw; it lists what changed and nothing more. Studio refuses it unless this Studio runs under the target,
       and it issues no lease and starts no run.</p>
     <div class="a4-form">
       <label>Kind <select name="receipt-kind"><option value="deploy">deploy</option><option value="rollback">rollback</option></select></label>
-      <label>Environment <select name="receipt-environment"><option value="staging">staging</option><option value="production">production</option></select></label>
+      <label>Environment <select name="receipt-environment"><option value="staging">staging</option><option value="production"${live ? " selected" : ""}>production</option></select></label>
       <label>Operator status <select name="receipt-status"><option value="succeeded">succeeded</option><option value="failed">failed</option><option value="partial">partial</option></select></label>
       <label>Package digest (the rolled-back-to release's for a rollback row; empty for none) <input name="receipt-package" value="${esc(release.packageDigest)}" maxlength="64"></label>
       <label>Overlay digest (sha256sum of the overlay you applied) <input name="receipt-overlay" maxlength="64"></label>
       <label>Image digest (sha256:…; empty while pinned by tag) <input name="receipt-image" maxlength="71"></label>
       <label>Restarted at <input type="datetime-local" name="receipt-restarted" step="1"></label>
       ${target === "helm" ? "<label>Helm revision (from helm history) <input type=\"number\" name=\"receipt-helm\" min=\"1\"></label>" : ""}
-      <label>Lease ids (one per line) <textarea name="receipt-leases" rows="2">${esc(staging.join("\n"))}</textarea></label>
+      <label>Lease ids (one per line) <textarea name="receipt-leases" rows="2">${esc(leases.join("\n"))}</textarea></label>
       <label>Destination <input name="receipt-destination" value="${esc(release.deployPlan?.plan?.destinationRef ?? "")}" maxlength="260"></label>
       <div class="row wrap">${view.actionButton("Record the receipt", "record-receipt", offer, `data-release="${esc(release.releaseId)}" data-target="${esc(target)}"
         data-project="${esc(ctx.project.projectId)}"`)}</div></div>`;
@@ -272,7 +289,7 @@ function renderRollback(ctx) {
     <label>Release rolled back to (empty for none) <input name="rollback-to" maxlength="36"></label>
     <label>Enforce manifest id (empty for none) <input name="rollback-manifest" maxlength="40"></label>
     <label>Reason <textarea name="rollback-reason" rows="2" maxlength="2000"></textarea></label>
-    <div class="row wrap">${view.actionButton("Roll back", "rollback", ctx.allowed.rollback, attrs)}</div>
+    <div class="row wrap">${view.actionButton("Roll back", "rollback", list(itemOf(ctx, "rollback_effect")?.reasonCodes).includes("ASSURANCE_REQUIRED") ? view.held(deploymentChecks(list(itemOf(ctx, "rollback_effect")?.reasonCodes), itemOf(ctx, "rollback_effect"))) : ctx.allowed.rollback, attrs)}</div>
     ${table(["Rollback", "To", "Environment", "Leases revoked", "Lifecycle"], list(release.rollbacks).map((row) => [`<code>${esc(row.rollbackId)}</code>`,
       esc(row.toReleaseId ?? "none"), esc(row.environment), codes(row.leaseIdsRevoked), esc(row.lifecycle)]), "No rollback recorded.")}`;
 }

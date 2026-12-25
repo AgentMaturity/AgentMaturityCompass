@@ -4,6 +4,7 @@
  * authentication mechanism (its section 11), so the lease is the authentication; AMC never opens an unauthenticated
  * listener to match a spec example. The JSON-RPC handling is acsGuardian.ts.
  */
+import { ACS_GUARDIAN_ROUTE } from "../../bridge/leasedHookPaths.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { verifyBridgeLease } from "../../bridge/bridgeAuth.js";
 import { MAX_CONTROL_HOOK_BODY_BYTES } from "../../bridge/hookControl.js";
@@ -11,8 +12,7 @@ import { consumeObservedHookRateLimit } from "../../bridge/hookIngress.js";
 import { writeControlJson } from "../../utils/controlHttpResponses.js";
 import { ACS_ERRORS, handleAcsGuardianRequest } from "./acsGuardian.js";
 
-export const ACS_GUARDIAN_ROUTE = "/hooks/acs/v0.1";
-export const ACS_GUARDIAN_PATH = `/bridge${ACS_GUARDIAN_ROUTE}`;
+export { ACS_GUARDIAN_PATH, ACS_GUARDIAN_ROUTE } from "../../bridge/leasedHookPaths.js";
 
 function refuse(res: ServerResponse, status: number, code: number, reason: string, message: string): true {
   writeControlJson(res, status, { jsonrpc: "2.0", id: null, error: { code, message, data: { reason, message } } });

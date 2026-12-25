@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0
+
+<!-- pending changesets -->
+
+### Major Changes
+
+- Run `amc backup create` before opening a workspace in AMC 2.0.0. Every owner who signs in with a password must pair an authenticator.
+- Start in Chat, keep an answer as a skill and choose what an agent may do. Review requests in Approvals and check the record in Evidence.
+
 ## 1.2.0
 
 ### Minor Changes

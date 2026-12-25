@@ -31,6 +31,7 @@ import {
   inspectTarGzipArchive,
   type TarArchiveLimits,
 } from "../security/safeTarArchive.js";
+import { RegistryRefused } from "../registry/staticRegistry.js";
 
 const PLUGIN_ARCHIVE_LIMITS: TarArchiveLimits = {
   maxEntries: 10_000,
@@ -174,6 +175,9 @@ export function pluginKeygen(params: { outDir: string }): {
   fingerprint: string;
 } {
   const outDir = resolve(params.outDir);
+  if (pathExists(join(outDir, "publisher.key"))) {
+    throw new RegistryRefused("That folder already holds a publisher key (publisher.key). Nothing was changed. Name another folder for a new key.");
+  }
   ensureDir(outDir);
   const pair = generateKeyPairSync("ed25519");
   const privatePem = pair.privateKey.export({ format: "pem", type: "pkcs8" }).toString();

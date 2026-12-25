@@ -115,7 +115,7 @@ test("a build whose session failed at startup is built again from the A4 page's 
   const answers = Object.entries({ ...ASSEMBLE_ANSWERS, path: "native" }).map(([questionId, value]) => ({ questionId, value }));
   for (const tail of ["answers", "understand", "answers", "understand"]) await j.p.ok(alice, `/stages/assemble/${tail}`, tail === "answers" ? { answers } : {});
   await j.p.ok(alice, "/stages/assemble/confirm-understanding", { confirmed: true });
-  await j.p.ok(alice, "/stages/assemble/explain", { level: "practitioner" });
+  const explained = await j.p.ok(alice, "/stages/assemble/explain", { level: "practitioner" });
   await j.p.ok(alice, "/stages/assemble/propose", { spec: {} });
   expect((await j.complete("assemble", await j.approve("assemble", "direction"))).status).toBe(200);
 
@@ -130,6 +130,9 @@ test("a build whose session failed at startup is built again from the A4 page's 
   const retried = (again.body.data!.sessions as Array<{ taskId: string; state: string; sessionId: string | null }>)[0]!;
   expect(retried.taskId).not.toBe(failed.taskId);
   expect(retried).toMatchObject({ state: "idle", sessionId: "session-retry" });
+  // A build is made of short turns on purpose. What a chat may ask for changes none of that.
+  expect([failed, retried].map(({ taskId }) => fake.views.get(taskId))).toEqual([1, 2].map(() => expect.objectContaining({ maxSteps: 8, maxTokens: 1024 })));
+  expect(JSON.stringify(explained.body.data!.explanation)).toContain("Per turn: 8 steps and 1024 tokens");
   expect((await j.p.get(alice)).body.data).toMatchObject({ stage: "assemble", step: "built" });
   // Once a session opened, Build at built is the step order again.
   expect(refusal(await j.p.post(alice, "/stages/assemble/build"))).toEqual([409, "A4_STEP_ORDER"]);

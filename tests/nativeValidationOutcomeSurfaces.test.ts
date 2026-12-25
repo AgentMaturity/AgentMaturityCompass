@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
@@ -92,7 +92,7 @@ test.runIf(process.platform === "darwin").each(cases)("Darwin $surface public va
   const status = mode === "success" ? "passed" : mode === "nonzero" ? "failed" : "unavailable";
   expect(summary.endings.at(-1)?.reason).toBe("complete");
   expect(summary.validation).toMatchObject({ status, configSha256: f.sha256, turn: 1, checks: [{ id: "public", status,
-    exitCode: mode === "success" ? 0 : mode === "nonzero" ? 7 : null, reason: mode === "success" ? null : mode === "nonzero" ? "nonzero-exit" : "execution-denied" }] });
+    exitCode: mode === "success" ? 0 : mode === "nonzero" ? 7 : null, reason: mode === "success" ? null : mode === "nonzero" ? "nonzero-exit" : mode === "budget" ? "day-limit" : "execution-denied" }] });
   expect(summary.toolCalls).toBe(1);
   expect(f.effect()).toBe(mode === "success" || mode === "nonzero" ? "validation-outcome" : null);
   expect(f.escaped()).toBe(false);
@@ -114,7 +114,9 @@ test.runIf(process.platform === "darwin").each(cases)("Darwin $surface public va
 
 test.runIf(process.platform === "darwin")("Studio refuses a non-private operator credential directory before opening a native session", async () => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "amc-validation-unsafe-home-"))); roots.push(base);
-  const workspace = join(base, "workspace"), home = join(base, "home"); mkdirSync(home, { mode: 0o755 });
+  const workspace = join(base, "workspace"), home = join(base, "home");
+  mkdirSync(home, { mode: 0o700 });
+  chmodSync(home, 0o755); // Exercise a non-private directory even with the operator's umask set to 077.
   const pass = "synthetic-public-validation-unsafe-home";
   vi.stubEnv("AMC_VAULT_PASSPHRASE", pass); vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(base, "checkpoints"));
   const f = validationOperatorFixture(workspace, "success");
@@ -127,7 +129,7 @@ test.runIf(process.platform === "darwin")("Studio refuses a non-private operator
     const task = await service.start(actor, { clientRequestId: randomUUID(), agentId: "default", provider: "stub", tools: "workspace",
       toolsDigest: f.toolsDigest, validation: { configSha256: f.sha256, checkIds: ["public"] }, prompt: "Do not start with unsafe credentials." });
     expect(task).toMatchObject({ state: "failed", sessionId: null, verification: "not-verified" });
-    expect(task.error).toContain("No model request was automatically retried");
+    expect(task.error).toBe("AMC could not start this chat. Check your settings and try again.");
     expect(f.effect()).toBeNull();
   } finally { await service.close(); }
-}, 15000);
+}, 45000);

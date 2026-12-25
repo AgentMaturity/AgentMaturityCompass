@@ -3,11 +3,12 @@
  * Uses chalk (already a dep) for colors and formatting.
  */
 
+import { success } from "../cliFormat.js";
 import chalk from "chalk";
 import type { ReplContext } from "./replContext.js";
 import { getSuggestions, findClosest } from "./replParser.js";
 
-const ACCENT = chalk.hex("#4AEF79");
+const ACCENT = success;
 const DIM = chalk.gray;
 const GREEN = chalk.green;
 const RED = chalk.red;

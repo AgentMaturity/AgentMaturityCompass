@@ -13,6 +13,24 @@ import { notReadyWords as studioWords } from "../../src/a4/a4Words.js";
 import { PLAIN, itemWithRecord, notReadyWords, record, short, when } from "../../src/console/assets/a4Plain.js";
 import { renderOutline } from "../../src/console/assets/a4Outline.js";
 import * as view from "../../src/console/assets/a4View.js";
+import { nextMove } from "../../src/console/assets/a4Start.js";
+
+test("ready to finish does not imply the workspace uses the plan", () => {
+  const status = (reason: string) => itemWithRecord({ id: "plan_activated", status: "READY", reasonCodes: [reason] }, "plan_activated");
+  expect(status("PLAN_SIGNED_NOT_ACTIVATED")).toContain("Signed only");
+  expect(status("PLAN_SIGNED_NOT_ACTIVATED")).not.toContain("switched on");
+  expect(status("ACTIVATED_AT_COMPLETION")).toContain("Awaiting completion");
+  expect(status("PLAN_ACTIVATED")).toContain("Applied at completion");
+  expect(status("UNRECOGNIZED")).not.toContain("switched on");
+  const hold = (state: string, matchesReview = true) => view.effectHold({ gate: "completion" }, { items: [
+    { id: "plan_activated", reasonCodes: ["ACTIVATED_AT_COMPLETION"] },
+    { id: "plan_review_opened", reasonCodes: ["APPROVAL_REQUEST:owner-request:sha", state] }
+  ] }, { project: { planStorage: { matchesReview, approvalRequestId: "owner-request", status: matchesReview ? "READY" : "REVIEW_CHANGED" } } });
+  expect(hold("APPROVAL_STATUS:QUORUM_MET", false)).toMatchObject({ allowed: false });
+  expect(hold("REVIEW_STATUS_NOT_READ")).toMatchObject({ allowed: false });
+  expect(hold("APPROVAL_STATUS:PENDING")).toMatchObject({ allowed: false });
+  expect(hold("APPROVAL_STATUS:QUORUM_MET")).toBeNull();
+});
 
 type Table = keyof typeof PLAIN;
 const enums: Array<[Table, readonly string[], string]> = [
@@ -42,6 +60,12 @@ describe("one table of words", () => {
 });
 
 describe("words first, record second", () => {
+  test("a ready backup selection describes settings and does not claim a backup", () => {
+    const status = itemWithRecord({ id: "backup.include_paths", status: "READY", reasonCodes: [] }).split("Show the record")[0];
+    expect(status).toContain("Signed backup settings");
+    expect(status).toContain("backup or restore");
+    expect(status).not.toContain("Backups include the project");
+  });
   test("an item says what it checks and its state; its id and codes stay in the record", () => {
     const html = itemWithRecord({ id: "resources.current", status: "BLOCKED", reasonCodes: ["RESOURCE_DRIFTED", "context.promptPackSha256"], nextAction: null });
     expect(html).toContain("The agent&#39;s files are as recorded");
@@ -85,7 +109,7 @@ describe("the specification as an outline", () => {
   const aspire = { revisionNo: 5, stage: "aspire", spec: {
     schema: "amc.a4-aspire-spec/v1",
     answers: [{ questionId: "agent", value: "Invoice helper", source: "user" }, { questionId: "forbiddenActions", value: "Never pay an invoice\nNever email suppliers", source: "user" },
-      { questionId: "riskTier", value: "critical", source: "inferred" }],
+      { questionId: "riskTier", value: "critical", source: "inferred" }, { questionId: "audience", value: ["My team", "Suppliers"], source: "user" }],
     brief: { agent: "Invoice helper: sorts supplier invoices", problem: "Invoices are sorted by hand", audience: ["Accounts payable clerks", "Finance manager"],
       goals: ["Sort invoices by due date"], riskTier: "critical", governance: "regulated", stations: ["health"] },
     build: { files: [{ path: ".amc/agents/x/context-graph.json", sha256: "a".repeat(64) }] } } };
@@ -97,6 +121,7 @@ describe("the specification as an outline", () => {
     for (const heading of ["What it is for", "Who it is for", "Goals", "What it must never do", "How much could go wrong", "Sectors", "What was built and where"]) {
       expect(html).toContain(`<h5>${heading}</h5>`);
     }
+    expect(html).toContain("My team, Suppliers"); // a list stands as words, not as code
     expect(html).toContain("<li>Never pay an invoice</li><li>Never email suppliers</li>");
     expect(html).toContain("critical; approvals follow the rules for regulated work");
     expect(html).toContain(".amc/agents/x/context-graph.json");
@@ -108,8 +133,10 @@ describe("the specification as an outline", () => {
       { questionId: "autonomy", value: "advise" }, { questionId: "budget", value: "stub budget" }] } });
     expect(html).toContain("<strong>Which AI model builds it?</strong> the stand-in model (canned replies; it says nothing about a real agent) <small class=\"a4-code\">(stub)</small>");
     expect(html).toContain("<strong>How should it be built?</strong> inside AMC <small class=\"a4-code\">(native)</small>");
-    expect(html).toContain("only advise (no tools; it only answers) <small class=\"a4-code\">(advise)</small>");
+    expect(html).toContain("give advice without using workspace tools <small class=\"a4-code\">(advise)</small>");
     expect(html).toContain("</strong> stub budget</li>");
+    const selected = renderOutline("assemble", { spec: { answers: [{ questionId: "autonomy", value: "act_with_approval" }] } });
+    expect(selected).toContain("use only the selected signed tools and get approval for every call");
   });
 
   test("a stage with no revision says so; the JSON stays under the record on the card", () => {
@@ -133,6 +160,30 @@ describe("buttons are only what a person can do now", () => {
     readiness: { gates: { direction: null, completion: gate }, items: [], staleApprovals: [], bindingDigest: "c".repeat(64), selfApprovalAllowed: false, identityCheck: "users_yaml" },
     allowed: { decide: { allowed: false, reasonCodes: ["A4_DUPLICATE_DECISION"] }, requestChanges: { allowed: true, reasonCodes: [] }, hold: { allowed: true, reasonCodes: [] },
       requestGate: { allowed: false, reasonCodes: [] }, progress: { allowed: false, reasonCodes: ["GATE_PENDING"] } } };
+
+  test("checked plan names can release only an otherwise available completion", () => {
+    const approved = { ...gate, stage: "adapt", status: "QUORUM_MET", approvals: 2 };
+    const allowed = { ...ctx.allowed, progress: { allowed: true, reasonCodes: [] } };
+    const reviewed = { ...ctx, stage: "adapt", gates: [approved], allowed,
+      project: { ...ctx.project, stage: "adapt", planStorage: { matchesReview: true, approvalRequestId: "vr" } },
+      readiness: { ...ctx.readiness, gates: { direction: null, completion: approved }, items: [
+        { id: "plan_activated", reasonCodes: ["ACTIVATED_AT_COMPLETION"] },
+        { id: "plan_review_opened", reasonCodes: ["APPROVAL_REQUEST:vr:h", "APPROVAL_STATUS:QUORUM_MET"] }
+      ] } };
+    const complete = (data: object) => view.renderApprovalsBar(data as never).match(/<button [^>]*data-a4-action="complete"[^>]*>/)?.[0];
+    expect(complete(reviewed)).toMatch(/data-reviewers-for="vr" disabled/);
+    expect(nextMove(reviewed as never)).toMatchObject({ act: { press: "complete" } });
+    for (const held of [
+      { ...reviewed, allowed: { ...allowed, progress: { allowed: false, reasonCodes: ["PRINCIPAL_ROLE_INSUFFICIENT"] } } },
+      { ...reviewed, specDraft: true },
+      { ...reviewed, gateChange: { from: gate, to: { ...gate, revisionNo: 13 } } },
+      { ...reviewed, revision: { revisionNo: 13 } },
+    ]) {
+      expect(complete(held)).toContain("disabled");
+      expect(complete(held)).not.toContain("data-reviewers-for");
+      expect(nextMove(held as never)).not.toMatchObject({ act: { press: "complete" } });
+    }
+  });
 
   test("the Approvals card: no greyed button outside More, each one under More says why, and the codes stay in the record", () => {
     const html = view.renderApprovalsBar(ctx as never);

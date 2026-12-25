@@ -1,6 +1,7 @@
+import { isReportDisclosure } from "../audit/disclosureTools.js";
 import type { UserRole } from "../auth/roles.js";
 import type { ApprovalPolicy } from "./approvalPolicySchema.js";
-import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "./approvalSchemas.js";
+import { decisionDigestMatchesIfPresent, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "./approvalSchemas.js";
 import { sha256Hex } from "../utils/hash.js";
 import { esignCountable } from "../esign/esignQuorum.js";
 
@@ -109,12 +110,15 @@ export function evaluateApprovalQuorum(params: {
   const duplicateApproverRejected: string[] = [];
   const deniedBy: string[] = [];
   let received = 0;
+  const disclosure = isReportDisclosure(request.toolName);
+  let ownerCounted = false;
+  const reviewerNames = new Set<string>();
 
   for (const decision of params.decisions) {
     if (decision.approvalRequestId !== request.approvalRequestId) {
       continue;
     }
-    if (decision.requestDigestSha256 !== undefined && decision.requestDigestSha256 !== approvalRequestBindingDigest(request)) continue;
+    if (!decisionDigestMatchesIfPresent(decision, request)) continue;
     if (!hasAllowedRole(decision.roles, allowedRoles)) {
       continue;
     }
@@ -139,6 +143,14 @@ export function evaluateApprovalQuorum(params: {
       continue;
     }
     if (!esignCountable(request, decision)) continue; // HP-40: only where the request carries an esignRequirement
+    if (disclosure) {
+      // Reserve one slot for an owner. Extra reviews remain in the chain, and
+      // the request stays open until a qualified owner has actually signed.
+      if (decision.authentication !== "authenticated" || reviewerNames.has(decision.username)) continue;
+      if (decision.roles.includes("OWNER") && allowedRoles.includes("OWNER")) ownerCounted = true;
+      if (!ownerCounted && received >= request.requiredApprovals - 1) continue;
+      reviewerNames.add(decision.username);
+    }
     approverUserIds.push(decision.userId);
     received += 1;
   }

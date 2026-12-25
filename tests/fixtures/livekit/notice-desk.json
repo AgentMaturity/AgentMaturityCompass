@@ -1,0 +1,110 @@
+{
+  "job_id": "mock-job",
+  "room_id": "mock-room",
+  "room": "Fictional school",
+  "events": [
+    {
+      "type": "user_input_transcribed",
+      "transcript": "When",
+      "is_final": false,
+      "item_id": null,
+      "speaker_id": null,
+      "language": "en",
+      "created_at": 1796800108.0
+    },
+    {
+      "type": "user_input_transcribed",
+      "transcript": "When does the fictional Oak desk open?",
+      "is_final": true,
+      "item_id": null,
+      "speaker_id": null,
+      "language": "en",
+      "created_at": 1796800110.0
+    }
+  ],
+  "audio_recording_path": null,
+  "audio_recording_started_at": null,
+  "options": {
+    "allow_interruptions": true,
+    "discard_audio_if_uninterruptible": true,
+    "min_interruption_duration": 0.5,
+    "min_interruption_words": 0,
+    "min_endpointing_delay": 0.3,
+    "max_endpointing_delay": 2.5,
+    "max_tool_steps": 3,
+    "user_away_timeout": 15.0,
+    "min_consecutive_speech_delay": 0.0,
+    "preemptive_generation": {
+      "enabled": true,
+      "preemptive_tts": false,
+      "max_speech_duration": 10.0,
+      "max_retries": 3
+    },
+    "recording_options": {
+      "audio": false,
+      "traces": false,
+      "logs": false,
+      "transcript": false,
+      "redaction": false
+    }
+  },
+  "chat_history": {
+    "items": [
+      {
+        "id": "fictional-user",
+        "type": "message",
+        "role": "user",
+        "content": [
+          "When does the fictional Oak desk open?"
+        ],
+        "interrupted": false,
+        "extra": {},
+        "metrics": {},
+        "created_at": 1796800110.0
+      },
+      {
+        "id": "fictional-assistant",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          "Tuesday, according to this draft."
+        ],
+        "interrupted": false,
+        "extra": {},
+        "metrics": {},
+        "created_at": 1796800111.0
+      }
+    ]
+  },
+  "timestamp": 1796800113,
+  "usage": [
+    {
+      "type": "llm_usage",
+      "provider": "example",
+      "model": "desk-small"
+    },
+    {
+      "type": "stt_usage",
+      "provider": "example",
+      "model": "speech-1"
+    },
+    {
+      "type": "tts_usage",
+      "provider": "example",
+      "model": "reader-2"
+    }
+  ],
+  "sdk_version": "1.9.2",
+  "agent_name": "",
+  "tags": [],
+  "duration_ms": 13000,
+  "user_turns": 1,
+  "errors": {
+    "llm": 0,
+    "stt": 0,
+    "tts": 0,
+    "realtime": 0,
+    "interruption": 0
+  },
+  "close_reason": null
+}

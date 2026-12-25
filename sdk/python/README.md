@@ -1,6 +1,10 @@
 # `amc-sdk`
 
-Drive an installed AMC native agent from Python. The client uses the standard library and launches one `amc acp` process with a fixed workspace, provider and credential reference. Pin the executable explicitly with `amc_bin` or `AMC_BIN` when multiple AMC installations exist. This wrapper supports AMC runtimes `>=1.2.0,<1.3.0`; initialization refuses a missing, malformed, prerelease or incompatible `agentInfo.version` before opening any session. The Python package version is independent of the CLI version.
+This is the main AMC Python SDK. From the root of the AMC source checkout, use a virtual environment with Python 3.10 or later and run `python -m pip install ./sdk/python`. Check the installation with `python -I -c "from amc_sdk import AmcAgent"`.
+
+Already have a Python app? Use the [Bridge client](BRIDGE.md) from the same installation. If you exported this folder with `amc python-sdk`, install it with `python -m pip install .`. Its `amc_sdk`, `amc_client` and `amc_middleware` imports all come from one package.
+
+Drive an installed AMC native agent from Python. The client uses the standard library and launches one `amc acp` process with a fixed workspace, provider and credential reference. Pin the executable explicitly with `amc_bin` or `AMC_BIN` when multiple AMC installations exist. This wrapper accepts AMC 1.2.x and the exact planned release 2.0.0. Before opening a session it checks `agentInfo.version` and refuses missing, malformed, prerelease or incompatible versions. A version check alone does not confirm the release is available. The Python package version is independent of the CLI version.
 
 ```python
 from amc_sdk import AmcAgent
@@ -21,6 +25,12 @@ The example address is a placeholder for your own local fixture; it does not
 start a provider server.
 
 `provider="stub"` is a local recording demonstration with a canned answer, and remains the Python compatibility default. It does not establish real provider access or successful model work.
+
+## Ask one question
+
+`ask("Why did this fail?", ai="ollama/llama3.2", files=["error.log"]).answer` starts `amc ask` once and gives back its answer and its signed
+record. `watch_approvals(show_to_a_person, …)` starts an agent and calls your function when a step waits for a yes. Both stand in
+[the guide of the kits](../../docs/NATIVE_SDK.md#one-question-one-answer).
 
 ## Receive committed updates and cancel
 
@@ -215,8 +225,9 @@ together with `timeout`.
 Workspace tools retain AMC's signed allowlist/firewall, budget, sandbox and
 owning-session evidence path. MCP requires workspace tools, an explicit signed
 approval gate, reviewed config/catalog digests and existing matching signed
-grants. No discovery or policy mutation happens automatically. Client-supplied
-ACP `mcpServers` remain refused; use the reviewed startup configuration.
+grants. No discovery or policy mutation happens automatically. AMC starts no
+server that a client names in ACP `mcpServers`: it leaves it out and names it in the
+signed record. Use the reviewed startup configuration.
 
 `mcp_config` and `mcp_config_sha256` also take lists: one reviewed config per
 server and, when pinning, one SHA-256 per config in the same order. An unpaired
@@ -241,7 +252,7 @@ handoff/load can mount the same reviewed configuration again.
 Qualification receipts apply only to their recorded source, installed artifacts,
 platforms and exercised behavior. These API descriptions do not extend that scope.
 
-### Regression scope (task10: AUTHORED UNEXECUTED)
+### Test scope
 
 `tests/test_validation.py` covers public options, native result/negative wire
 semantics and pending-request ownership. `tests/test_validation_installed.py`
@@ -260,9 +271,8 @@ installed CLI commands, with reviewed validation/policy pins and expected
 passing/nonzero/unavailable checks (schema documented in the test). Fixture
 checks must fit the consumer's request/cleanup deadlines. No workspace setup,
 signing or provider setup is performed by the test. Without those fixtures that
-lane is skipped, not passed. All new tests remain unexecuted in this authoring
-batch; clean candidate/package/platform, cold verification and release gates
-remain separate and must not reuse these descriptions as acceptance receipts.
+lane is skipped. Check the receipts for the exact CLI, wheel and platform you use.
+Installation, independent verification and release checks each need their own evidence.
 
 ## Execution verbs and phases (P2-13)
 

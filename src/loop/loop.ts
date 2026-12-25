@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { chosenAgentId } from "../fleet/chosenAgent.js";
 import { resolveAgentId, getAgentPaths } from "../fleet/paths.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { runDiagnostic } from "../diagnostic/runner.js";
@@ -63,7 +64,7 @@ export function loopPlan(params: {
   agentId?: string;
   cadence: "weekly" | "daily";
 }): string {
-  const agentId = resolveAgentId(params.workspace, params.agentId);
+  const agentId = resolveAgentId(params.workspace, chosenAgentId(params.workspace, params.agentId));
   const days = params.cadence === "daily" ? 7 : 14;
   return [
     `Loop plan for ${agentId} (${params.cadence})`,
@@ -80,7 +81,7 @@ export function loopSchedule(params: {
   os: "cron" | "launchd" | "systemd";
   cadence: "weekly" | "daily";
 }): string {
-  const agentId = resolveAgentId(params.workspace, params.agentId);
+  const agentId = resolveAgentId(params.workspace, chosenAgentId(params.workspace, params.agentId));
   const cmd = `cd ${params.workspace} && amc loop run --agent ${agentId} --days ${params.cadence === "daily" ? 7 : 14}`;
   if (params.os === "cron") {
     return params.cadence === "daily" ? `0 9 * * * ${cmd}` : `0 9 * * 1 ${cmd}`;
@@ -128,7 +129,7 @@ export async function loopRun(params: {
   transformUpdated: boolean;
 }> {
   const config = loadLoopConfig(params.workspace);
-  const agentId = resolveAgentId(params.workspace, params.agentId);
+  const agentId = resolveAgentId(params.workspace, chosenAgentId(params.workspace, params.agentId));
   const window = `${Math.max(1, params.days)}d`;
 
   const run = await runDiagnostic({

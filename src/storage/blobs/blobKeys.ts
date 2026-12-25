@@ -7,6 +7,7 @@ import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny }
 import { getVaultSecretReadOnly, setVaultSecret, vaultStatus } from "../../vault/vault.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
 import { sha256Hex } from "../../utils/hash.js";
+import { inCheckPass } from "../../utils/checkPass.js";
 import {
   blobKeyCurrentSchema,
   blobKeyCurrentSigSchema,
@@ -228,6 +229,9 @@ export class VaultLockedError extends Error {
   }
 }
 
+/** One check of many saved texts opens the vault file once for each version of the key (src/utils/checkPass.ts). */
+const vaultedKeyText = inCheckPass((workspace: string, keyVersion: number) => getVaultSecretReadOnly(workspace, blobKeySecretName(keyVersion)));
+
 export function readBlobKeyMaterial(workspace: string, keyVersion: number, keyFileBytes?: Buffer): Buffer {
   // Version 0 is issued only by this code path, so it unambiguously means a
   // real random key held beside the blobs.
@@ -253,7 +257,7 @@ export function readBlobKeyMaterial(workspace: string, keyVersion: number, keyFi
   if (keyFileBytes === undefined && !process.env.AMC_VAULT_PASSPHRASE && !vaultStatus(workspace).unlocked) {
     throw new VaultLockedError(keyVersion);
   }
-  const value = getVaultSecretReadOnly(workspace, blobKeySecretName(keyVersion), keyFileBytes);
+  const value = keyFileBytes === undefined ? vaultedKeyText(workspace, keyVersion) : getVaultSecretReadOnly(workspace, blobKeySecretName(keyVersion), keyFileBytes);
   if (!value) {
     throw new Error(`blob key material missing for version ${keyVersion}`);
   }

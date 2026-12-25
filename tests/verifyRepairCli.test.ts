@@ -118,11 +118,15 @@ describe("amc verify --repair", () => {
     const workspace = blobWorkspace();
     tamper(workspace);
     const before = snapshot(workspace);
+    const log = join(workspace, ".amc", "transparency", "log.jsonl");
+    const logBefore = readFileSync(log);
     const result = amc(workspace, ["verify", "--repair", "--apply", "--yes"]);
-    // The store is archived, then plain verify's verdict on what is left: no ledger, so FAILED and exit 1.
+    // The store is archived and the next ledger begins with a record of that. Plain verify's verdict on it: sound, and
+    // checked against no pinned key, so NOT ANCHORED and exit 1.
     expect(result.status, result.output).toBe(1);
     expect(result.output).toContain("signed as REPAIR_RECEIPT");
-    expect(result.output).toContain("Evidence ledger is missing");
+    expect(result.output).toContain("AMC started a new evidence ledger.");
+    expect(result.output).toContain("Ledger verification NOT ANCHORED");
     expect(result.output).not.toContain("Removed");
 
     const quarantine = join(workspace, ".amc", "quarantine");
@@ -133,11 +137,16 @@ describe("amc verify --repair", () => {
     expect(receipt.moved.length).toBeGreaterThan(0);
     const movedFrom = new Set(receipt.moved.map((row) => row.from.replace(/^\.amc\//, "")));
     for (const row of receipt.moved) expect(sha256Hex(readFileSync(join(workspace, row.to)))).toBe(row.sha256);
-    // Every pre-repair file is byte-identical in place or at the quarantine path the receipt names.
+    // Every pre-repair file is byte-identical in place or at the quarantine path the receipt names. Only the transparency
+    // log goes on: it keeps every line it had and gains the record of this archive.
     for (const [rel, sha] of Object.entries(before)) {
       if (movedFrom.has(rel)) expect(receipt.moved.find((row) => row.from === `.amc/${rel}`)?.sha256).toBe(sha);
-      else expect(sha256Hex(readFileSync(join(workspace, ".amc", rel))), rel).toBe(sha);
+      else if (!/^transparency[\\/]/.test(rel)) expect(sha256Hex(readFileSync(join(workspace, ".amc", rel))), rel).toBe(sha);
     }
+    const logAfter = readFileSync(log);
+    expect(logAfter.subarray(0, logBefore.length).equals(logBefore)).toBe(true);
+    expect(logAfter.subarray(logBefore.length).toString("utf8").trim().split("\n").map((line) => JSON.parse(line) as unknown))
+      .toEqual([expect.objectContaining({ type: "EVIDENCE_STORE_ARCHIVED", artifact: { kind: "policy", id, sha256: sha256Hex(receiptBytes) } })]);
     expect(movedFrom.has("evidence.sqlite")).toBe(true);
     // .amc/reports is never moved or modified.
     expect(readFileSync(join(workspace, ".amc", "reports", "kept.md"), "utf8")).toBe("# report\n");
@@ -150,7 +159,7 @@ describe("amc verify --repair", () => {
 
     const later = amc(workspace, ["verify"]);
     expect(later.status, later.output).toBe(1);
-    expect(later.output).toContain("Note: 1 archived evidence store(s) failed verification; latest receipt: .amc/quarantine/");
+    expect(later.output).toContain("Found 1 unverified repair receipt file. Check the contents and signature separately. Last path in name order: .amc/quarantine/");
   });
 });
 

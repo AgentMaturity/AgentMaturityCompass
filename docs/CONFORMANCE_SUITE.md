@@ -18,7 +18,7 @@ and `adapter` are normative with initial cases. `compiler` is informative until 
 ```bash
 node packages/amc-conformance/bin/amc-conformance.mjs run --class verifier \
   --impl "node packages/verifier/bin/amc-verify.mjs verify {artifact} {verifierArgs}" \
-  --name amc-verify --impl-version 0.1.0 --out spec/conformance/results/amc-verify-0.1.0.json
+  --name amc-verify --impl-version 2.0.0 --out spec/conformance/results/amc-verify-2.0.0.json
 ```
 
 CI runs the same command against the packed `amc-verify` on Node 20, 22 and 24. The committed results are in
@@ -30,7 +30,7 @@ self-reported. Interoperability may be claimed only once a second, independently
 ```bash
 node packages/amc-conformance/bin/amc-conformance.mjs run --class a4-record \
   --impl "env AMC_A4_PREVIEW=1 node dist/cli.js a4 verify {record} --trust-list {trustList} --trust-root {trustRoot} --json" \
-  --name "amc a4 verify" --impl-version 1.2.0 --out spec/conformance/results/amc-a4-verify-1.2.0.json
+  --name "amc a4 verify" --impl-version 2.0.0 --out spec/conformance/results/amc-a4-verify-2.0.0.json
 ```
 
 ## Agent host probes

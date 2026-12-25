@@ -51,7 +51,7 @@ amc domain conformance --station health --agent default --max-evidence-age 30d -
 | `industry-pack-question` | `industry-pack:<packId>:<questionId>` | response level ≥ L3; see design rule 1 below | `src/domains/industryPacks.ts#<packId>` |
 | `domain-question` | `domain-question:<station>:<questionId>` | response level ≥ the engine's required level (L4 for critical questions and weight ≥ 20, else L3); see design rule 1 | `src/score/domainPacks.ts#<station>` |
 | `assurance-pack` | `assurance-pack:<packId>` | every scenario of the pack measured and passed in the newest accepted assurance run that contains the pack | `src/domains/domainRegistry.ts#<station>.assurancePacks`, or the profile |
-| `scenario-pack` | `scenario-pack:<packId>` | as for `assurance-pack` | `injection` (the `amc ci red-team` default), or the profile |
+| `scenario-pack` | `scenario-pack:<packId>` | as for `assurance-pack` | `injection` (the `amc ci redteam` default), or the profile |
 
 A profile adds assurance and scenario packs; it cannot remove the registry's. A pack named in both
 lists is kept once, as an assurance pack.

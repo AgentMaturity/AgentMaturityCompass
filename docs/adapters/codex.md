@@ -7,7 +7,7 @@ in the repository.
 
 What AMC offers instead is **observation**: a Codex PostToolUse hook that reports each tool call Codex ran to AMC.
 
-The shortest way to set it up is `amc` in the project folder, then "Watch Codex as it works" in the start menu: it runs `amc up` and the observe install below, after asking. By hand:
+The shortest way to set it up is `amc menu` in the project folder, then "Watch Codex as it works" in the start menu: it runs `amc up` and the observe install below, after asking. By hand:
 
 ```sh
 amc up

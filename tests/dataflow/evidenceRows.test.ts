@@ -1,10 +1,10 @@
 import { createServer, request as httpRequest, type Server } from "node:http";
 import { createServer as createNetServer } from "node:net";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { appendBridgeTelemetryEvent } from "../../src/bridge/bridgeTelemetry.js";
+import { appendBridgeEvidence, appendBridgeTelemetryEvent } from "../../src/bridge/bridgeTelemetry.js";
 import { DETECTOR_SET_DIGEST } from "../../src/dataflow/detectors.js";
 import { initProcessorRegistry } from "../../src/dataflow/processorRegistry.js";
 import { initGatewayConfig } from "../../src/gateway/config.js";
@@ -128,6 +128,33 @@ describe("gateway evidence rows", () => {
 });
 
 describe("bridge evidence rows", () => {
+  test.each([false, true])("credential fields stay private regardless of protected data mode (%s)", protectedMode => {
+    if (protectedMode) optIn();
+    const names = new URL("../../sdk/python/tests/credential-fields.json", import.meta.url);
+    const fields = JSON.parse(readFileSync(names, "utf8")) as string[];
+    const compact = Object.fromEntries(fields.map(key => [key, "opaque"]));
+    const details = { count: 14, prompt_tokens: 315, nextPageToken: "cursor_page", api_key_name: "slot", items: [
+      { ...compact, api_key: "opaque", password: 444, clientSecret: { value: "opaque" }, token: ["opaque"],
+        "x-api-key": "opaque", "db.password": "opaque", "private-key": "opaque",
+        refreshToken: "opaque", Authorization: "opaque", Cookie: "opaque", "ＯＰＥＮＡＩ＿ＡＰＩ＿ＫＥＹ": "opaque" }
+    ] };
+    appendBridgeTelemetryEvent({ workspace, agentId: "default", event: { sessionId: "metadata-report",
+      eventType: "agent_stdout", payload: details, provider: "Bearer synthetic-example+opaque/tail~tail==", complete: true } });
+    appendBridgeEvidence({ workspace, agentId: "default", sessionId: "app-report", eventType: "measurement",
+      payload: details, complete: true });
+    const rows = events().filter(row => row.session_id === "metadata-report" || row.session_id === "app-report");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(payload(row)).not.toContain("opaque");
+      expect(row.meta_json).not.toContain("opaque");
+      const parsed = JSON.parse(payload(row));
+      const stored = row.session_id === "app-report" ? parsed.payload : parsed;
+      expect(stored).toMatchObject({ count: 14, prompt_tokens: 315, nextPageToken: "cursor_page", api_key_name: "slot" });
+      expect(Object.values(stored.items[0])).toEqual(Object.keys(details.items[0]!).map(() => "<AMC_REDACTED>"));
+      expect(row.payload_sha256).toBe(sha256Hex(payload(row)));
+    }
+  });
+
   const telemetry = () => {
     appendBridgeTelemetryEvent({ workspace, agentId: "default", event: { sessionId: "bridge-fixture", eventType: "agent_stdout",
       payload: `charged ${CARD}\nreceipt to ${EMAIL}\nMRN: ${MRN}\n` } });
@@ -140,7 +167,7 @@ describe("bridge evidence rows", () => {
     const stdout = events().find(event => event.event_type === "agent_stdout")!;
     expect(payload(stdout)).toBe("charged <AMC_REDACTED>\nreceipt to <AMC_REDACTED>\n<AMC_REDACTED>\n"); // the MRN span includes its keyword
     expect(stdout.payload_sha256).toBe(sha256Hex(Buffer.from(payload(stdout), "utf8")));
-    expect(meta(stdout)).toMatchObject({ trustTier: "OBSERVED", agentId: "default" });
+    expect(meta(stdout)).toMatchObject({ trustTier: "SELF_REPORTED", source: "bridge-report", agentId: "default" });
     const started = events().find(event => event.event_type === "agent_process_started")!;
     expect(JSON.parse(payload(started))).toEqual({ command: "deploy", args: ["--password=<AMC_REDACTED>", "--region", "eu-west-1"], note: "for <AMC_REDACTED>" });
     expect(plantedIn(everything())).toEqual([]);

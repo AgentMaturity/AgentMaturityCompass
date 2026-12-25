@@ -1,3 +1,4 @@
+import { markdownTableText } from "../utils/markdownTableText.js";
 /**
  * Builds the evidence packet a regulator asks for from existing incident data:
  * the incident, its state transitions and causal edges, the attached regulatory
@@ -233,7 +234,7 @@ export function buildEvidencePacket(input: EvidencePacketInput): IncidentEvidenc
 }
 
 function cell(value: string | number | null): string {
-  return String(value ?? "—").replace(/\|/g, "\\|").replace(/\n/g, " ");
+  return markdownTableText(String(value ?? "—"));
 }
 
 export function renderEvidencePacketMarkdown(packet: IncidentEvidencePacket): string {

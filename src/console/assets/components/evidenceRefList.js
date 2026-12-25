@@ -10,7 +10,7 @@ function esc(value) {
 export function renderEvidenceRefList(refs) {
   const rows = Array.isArray(refs) ? refs.filter((row) => typeof row === "string") : [];
   if (rows.length === 0) {
-    return "<span class='muted'>none</span>";
+    return "<span class='muted'>No records yet</span>";
   }
   return rows.slice(0, 24).map((row) => `<code>${esc(row)}</code>`).join(" ");
 }

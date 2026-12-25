@@ -1,0 +1,28 @@
+// Browser subset of src/surface.json. Keep in sync with the inventory test.
+export const experimentalPages = new Set([
+  "advisories",
+  "benchCompare",
+  "benchPortfolio",
+  "benchRegistry",
+  "benchmarks",
+  "commitments-org",
+  "compare",
+  "contextGraph",
+  "evolve",
+  "experiments",
+  "forecast",
+  "forecastAgent",
+  "forecastNode",
+  "mechanic",
+  "monitoring",
+  "org",
+  "outcomes",
+  "portfolioForecast",
+  "simulator",
+  "systemic",
+  "upgradeWizard",
+  "value",
+  "valueAgent",
+  "valueKpis",
+  "workorders"
+]);

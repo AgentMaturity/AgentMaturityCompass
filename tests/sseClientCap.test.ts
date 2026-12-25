@@ -1,3 +1,4 @@
+import { fixtureLogin, hostFixtureLogin } from "./helpers/ownerFactor.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request as httpRequest, type ClientRequest } from "node:http";
 import { tmpdir } from "node:os";
@@ -42,8 +43,8 @@ function open(port: number, path: string, cookie: string): Promise<{ status: num
   });
 }
 
-async function login(url: string, path: string, username: string, password: string): Promise<string> {
-  const response = await fetch(`${url}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username, password }) });
+async function login(url: string, path: string, username: string, password: string, proof = {}): Promise<string> {
+  const response = await fetch(`${url}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username, password, ...proof }) });
   return String(response.headers.get("set-cookie") ?? "").split(";", 1)[0]!;
 }
 
@@ -88,7 +89,7 @@ describe("event stream caps", () => {
     const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "admin-token-sse-cap" });
     closers.push(() => api.close());
     await expectPerPrincipalLimit(api.port, "/events/org", await login(api.url, "/auth/login", "viewer", "viewer-password"),
-      await login(api.url, "/auth/login", "owner", "owner-password"));
+      await login(api.url, "/auth/login", "owner", "owner-password", fixtureLogin(workspace)));
   }, 120_000);
 
   test("/host/events: 4 streams per host user, the oldest gives way, and the host admin connects", async () => {
@@ -100,6 +101,6 @@ describe("event stream caps", () => {
     closers.push(() => router.close());
     const url = `http://127.0.0.1:${router.port}`;
     await expectPerPrincipalLimit(router.port, "/host/events", await login(url, "/host/api/login", "member", "member-pass-123"),
-      await login(url, "/host/api/login", "admin", "admin-pass-123"));
+      await login(url, "/host/api/login", "admin", "admin-pass-123", hostFixtureLogin(hostDir)));
   }, 120_000);
 });

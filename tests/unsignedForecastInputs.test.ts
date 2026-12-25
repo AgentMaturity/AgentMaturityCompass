@@ -57,7 +57,7 @@ describe("unsigned forecast, bench and passport inputs are absent and named", ()
     writeJson(join(ws, ".amc", "org", "scorecards", "history", `${computedAt}.json`), forgedScorecard(computedAt));
     const signals = collectForecastSignals({ workspace: ws, scope: { type: "WORKSPACE", id: "workspace" } });
     expect(signals.points.maturityOverall).toEqual([]);
-    expect(signals.evidence.latestIntegrityIndex).toBe(0);
+    expect(signals.evidence.latestIntegrityIndex).toBeNull(); // no scorecard was read, so nothing measured it
     expect(signals.ignoredInputs).toEqual([join(".amc", "org", "scorecards", "history", `${computedAt}.json`)]);
   });
 

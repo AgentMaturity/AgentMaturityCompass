@@ -24,11 +24,12 @@ const LIVE_TEXT_MISMATCH_AUDIT = "LIVE_TEXT_MISMATCH";
 /** The one line a person reads when the live text they saw differs from the signed record. */
 export const LIVE_TEXT_MISMATCH_WORDS = "The live text shown differs from the text in the signed record. The signed record is the authoritative text.";
 /**
- * A flush happens at the first text, at the end of each text block and of the reply, and otherwise when this much raw
- * text waits or this long has passed (checked when the next text arrives).
+ * A flush happens at the first text, at the end of each text block and of the reply, and otherwise when this long has
+ * passed (checked when the next text arrives). Every flush signs a row, so its size never starts one: a fast model
+ * would sign many rows a second. Every reading of a session checks all its rows again, and Studio reads at most 16 MiB
+ * of row data of one session, so in a session with more than 1,000 rows the wait grows with the number of rows.
  */
-export const LIVE_TEXT_FLUSH_BYTES = 2048;
-export const LIVE_TEXT_FLUSH_MS = 500;
+export function liveTextPauseMs(sessionRows: number): number { return Math.max(500, sessionRows / 2); }
 
 export type LiveTextVerdict = "complete" | "prefix" | "mismatch";
 export interface LiveTextBlockCommit { readonly ordinal: number; readonly bytes: number; readonly sha256: string }

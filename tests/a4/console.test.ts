@@ -103,7 +103,7 @@ describe("statementHolds", () => {
 test("sw.js precaches both A4 pages", () => {
   const source = readFileSync("src/console/assets/sw.js", "utf8");
   const self = { registration: { scope: "https://studio.example/console/" }, addEventListener: () => {} };
-  const assets = runInNewContext(`${source}\nstaticAssets();`, { self, URL }) as string[];
+  const assets = runInNewContext(`${source}\nstaticAssets();`, { self, URL, importScripts: () => {} }) as string[];
   expect(assets).toEqual(expect.arrayContaining(["/console/a4", "/console/a4Project"]));
 });
 

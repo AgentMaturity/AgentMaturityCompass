@@ -10,6 +10,7 @@ import { questionBank } from "../diagnostic/questionBank.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { assertDistinctPath, containedPath } from "../utils/pathSafety.js";
 import { getAgentPaths } from "../fleet/paths.js";
 import { captureTargetWizardPublication } from "./targetProfilePublication.js";
 
@@ -26,8 +27,15 @@ function targetDir(workspace: string, agentId?: string): string {
   return getAgentPaths(workspace, agentId).targetsDir;
 }
 
+/** A target profile's file in a targets folder. A name a person chose can hold a separator, so it is held to the folder. */
+export function targetProfileFile(folder: string, name: string): string {
+  const file = `${name}.target.json`;
+  containedPath(folder, "the targets folder", file);
+  return join(folder, file);
+}
+
 function targetPath(workspace: string, name: string, agentId?: string): string {
-  return join(targetDir(workspace, agentId), `${name}.target.json`);
+  return targetProfileFile(targetDir(workspace, agentId), name);
 }
 
 function signTargetPayload(workspace: string, payload: Omit<TargetProfile, "signature">): string {
@@ -76,6 +84,7 @@ export function createMaintainedCompatibleTargetProfile(params: {
 export function saveTargetProfile(workspace: string, profile: TargetProfile, agentId?: string): string {
   ensureDir(targetDir(workspace, agentId));
   const file = targetPath(workspace, profile.name, agentId);
+  assertDistinctPath(targetDir(workspace, agentId), file);
   writeFileAtomic(file, JSON.stringify(profile, null, 2), 0o644);
   return file;
 }
@@ -87,7 +96,7 @@ export function parseTargetProfileBytes(bytes: Uint8Array): TargetProfile {
 
 export function loadTargetProfile(workspace: string, name: string, agentId?: string): TargetProfile {
   const primary = targetPath(workspace, name, agentId);
-  const legacyRoot = join(workspace, ".amc", "targets", `${name}.target.json`);
+  const legacyRoot = targetProfileFile(join(workspace, ".amc", "targets"), name);
   const file = pathExists(primary) ? primary : pathExists(legacyRoot) ? legacyRoot : primary;
   if (!pathExists(file)) {
     throw new Error(`Target profile not found: ${file}`);

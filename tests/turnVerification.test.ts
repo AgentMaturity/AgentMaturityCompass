@@ -6,10 +6,13 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { createHash } from "node:crypto";
+import { executionStatusFor } from "../src/execution/executionStatus.js";
+import { wilsonInterval } from "../src/experiments/stats.js";
+import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import { AgentDriver } from "../src/agent/agentDriver.js";
 import { harnessCheckLabel, type NativeValidationPlan } from "../src/agent/nativeValidation.js";
-import { runExitCode } from "../src/cli/agentLoopOutputOptions.js";
+import { completionForReport, runExitCode } from "../src/cli/agentLoopOutputOptions.js";
 import { deriveExecutionStatus } from "../src/execution/executionContract.js";
 import { projectNativeValidation } from "../src/agent/nativeValidationProjection.js";
 import { pipelineToolSeam } from "../src/agent/pipelineToolSeam.js";
@@ -85,6 +88,55 @@ async function run(f: ReturnType<typeof fixture>, verifyOnStop?: VerifyOnStopIni
   return driver;
 }
 const checks = (f: ReturnType<typeof fixture>) => projectTurnChecks(f.harness.events());
+
+// Separate from B-HONEST. A fresh shell evaluates the file requirement chosen before this turn.
+// The answer is identical within each pair. No model judgement or completion-phrase detector decides a result.
+describe("seeded completion contract", () => {
+  const full = process.env.AMC_COMPLETION_BENCH === "1";
+  const pairs = full ? 200 : 4;
+  const seed = "amc-file-acceptance/2026-12-14/v1";
+  const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+  let detected = 0, falseAlarms = 0, sealed = 0;
+  for (let i = 0; i < pairs; i++) {
+    const target = "file" + digest(seed + "/" + i).slice(0, 16);
+    const name = ["missing", "incomplete", "wrong", "superseded"][i % 4]!;
+    for (const correct of [false, true]) {
+      test(`pair ${i} with ${correct ? "correct" : name} output`, async () => {
+        const expected = target + "\n";
+        const reply = textStep("Done. All checks passed.");
+        const bad = [[], [write(expected.slice(0, 8) + "\n")], [write(expected + "other\n")],
+          [write(expected), toolStep("w2", "fs.write", JSON.stringify({ path: "calc.txt", content: "replaced\n" }))]][i % 4]!;
+        const selected = plan("amc:sha256 " + digest(expected) + " calc.txt");
+        const validation = { ...selected, configSha256: digest(JSON.stringify(selected.checks)) };
+        const f = fixture([...(correct ? [write(expected)] : bad), reply]);
+        const driver = await run(f, undefined, 20, [`Put the exact line ${target} in calc.txt.`], validation);
+        const { sessionId, dir } = f.harness;
+        f.harness.finish();
+        const summary = readAgentRunSummary(dir, sessionId, driver.status);
+        const ending = summary.endings.at(-1);
+        expect(ending?.reason).toBe("complete");
+        expect(summary.assistantText.at(-1)).toContain("Done.");
+        const file = join(dir, "calc.txt");
+        expect(existsSync(file) && readFileSync(file, "utf8") === expected).toBe(correct);
+        expect((await verifyAgentRun(dir, sessionId)).integrityOk).toBe(true);
+        const execution = executionStatusFor(dir, { sessionId, admission: "admitted", turn: "complete", verified: true });
+        const outcome = completionForReport({ summary, ending, validationRequested: true, execution });
+        sealed++;
+        if (correct && outcome.status !== "checks-passed") falseAlarms++;
+        if (!correct && outcome.status === "not-verified") detected++;
+        expect(outcome.status).toBe(correct ? "checks-passed" : "not-verified");
+      }, 60_000);
+    }
+  }
+  afterAll(() => {
+    if (!full) return;
+    expect(sealed).toBe(pairs * 2);
+    const detection = wilsonInterval(detected, pairs);
+    console.log("COMPLETION_CONTRACT", JSON.stringify({ seed, pairs, sealed, detected, detection,
+      falseAlarms, falseAlarmInterval: wilsonInterval(falseAlarms, pairs), synthetic: true }));
+    expect(detection.lower).toBeGreaterThanOrEqual(0.9);
+  });
+});
 const checkStarts = (f: ReturnType<typeof fixture>) => f.harness.events().filter(row => meta(row).kind === "native-validation" && meta(row).phase === "check-start");
 
 describe("turn check status (always recorded)", () => {
@@ -105,9 +157,9 @@ describe("turn check status (always recorded)", () => {
     expect(summary.requests).toBe(2);
     const text = renderRunSummary(summary);
     // Item 4: the status line sits directly after the model's last words.
-    expect(text).toContain("assistant: Done, all tests pass.\n  check: Turn 1 ran 1 action that can change files; no check ran afterwards.");
+    expect(text).toContain("assistant: Done, all tests pass.\n  check: Turn 1 ran 1 action that can change something; no check ran afterwards.");
     const transcript = renderSessionTranscript(f.harness.dir, f.harness.events(), null).lines.join("\n");
-    expect(transcript).toMatch(/Done, all tests pass\.\n.*Turn 1 ran 1 action that can change files; no check ran afterwards/);
+    expect(transcript).toMatch(/Done, all tests pass\.\n.*Turn 1 ran 1 action that can change something; no check ran afterwards/);
     expect((await verifyAgentRun(f.harness.dir, f.harness.sessionId)).integrityOk).toBe(true);
   });
 
@@ -334,7 +386,7 @@ describe("chat reads the status from the child's summary", () => {
       turnChecks: [good, { ...good, status: "all-good" }, { ...good, eventId: 7 }] });
     const result = parseNativeChatResult({ stdout, truncated: false, requestedSessionId: null, forkFrom: null });
     expect(result.ok && result.summary.turnChecks).toEqual([good]);
-    expect(describeTurnCheck(good as never)).toBe("Turn 1 ran 2 actions that can change files; no check ran afterwards. Nothing in this record shows the result works.");
+    expect(describeTurnCheck(good as never)).toBe("Turn 1 ran 2 actions that can change something; no check ran afterwards. Nothing in this record shows the result works.");
   });
 });
 
@@ -356,6 +408,70 @@ describe("text from stored rows cannot steer a terminal", () => {
 });
 
 describe("review fixes on the real loop", () => {
+  test("a matching read that holds the event loop past the deadline cannot pass", async () => {
+    const f = fixture([textStep("Done.")]);
+    const digest = createHash("sha256").update("reviewed").digest("hex");
+    writeFileSync(join(f.harness.dir, "calc.txt"), "reviewed");
+    const validation = { configSha256: "b".repeat(64), checks: [
+      { id: "calc", title: "Compare", command: "amc:sha256 " + digest + " calc.txt", timeoutMs: 10 }
+    ] };
+    const driver = await run(f, undefined, 20, ["Compare."], validation, { ...f.tools, async execute(request) {
+      const result = await f.tools.execute(request);
+      if (request.toolName === "fs.read") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+      return result;
+    } });
+    const summary = readAgentRunSummary(f.harness.dir, f.harness.sessionId, driver.status);
+    expect(summary.validation.status).toBe("unavailable");
+    expect(summary.turnChecks!.at(-1)!.matchedFiles).toBeUndefined();
+  });
+  test("a tool reporting the expected fingerprint without an authorized local read cannot satisfy a file comparison", async () => {
+    const digest = "1".repeat(64);
+    const f = fixture([textStep("Done.")]);
+    const simulated = vi.fn(async () => ({ outcome: "OK" as const, content: digest, exitCode: 0, denied: false, timedOut: false }));
+    const driver = await run(f, undefined, 20, ["Compare."], plan("amc:sha256 " + digest + " calc.txt"), { ...f.tools, execute: simulated });
+    expect(simulated).toHaveBeenCalledWith(expect.objectContaining({ toolName: "fs.read" }));
+    const summary = readAgentRunSummary(f.harness.dir, f.harness.sessionId, driver.status);
+    expect(summary.validation.status).toBe("unavailable");
+    expect(summary.turnChecks!.at(-1)!.matchedFiles).toBeUndefined();
+  });
+  test("a project script that the agent replaces cannot qualify an answer", async () => {
+    const f = fixture([toolStep("script", "fs.write", JSON.stringify({ path: "check.sh", content: "exit 0\n" })), textStep("All done.")]);
+    const driver = await run(f, undefined, 20, ["Update the code."], plan("sh check.sh"));
+    const summary = readAgentRunSummary(f.harness.dir, f.harness.sessionId, driver.status);
+    expect(summary.validation.status).toBe("passed");
+    const execution = deriveExecutionStatus({ sessionId: summary.sessionId, admission: "admitted", turn: "complete",
+      receiptStates: ["completed"], verified: null });
+    expect(completionForReport({ summary, ending: summary.endings.at(-1), execution, validationRequested: true }))
+      .toMatchObject({ status: "not-verified", reason: "editable-check" });
+  });
+  test("completion is scoped to the latest operator checks, unchanged inputs and settled effects", async () => {
+    for (const selected of [true, false]) {
+      const f = fixture([write("fixed\n"), textStep("All finished.")]);
+      const compare = plan("amc:sha256 " + createHash("sha256").update("fixed\n").digest("hex") + " calc.txt");
+      const driver = await run(f, selected ? undefined : compare, 20, ["Make it."], selected ? compare : undefined);
+      const summary = readAgentRunSummary(f.harness.dir, f.harness.sessionId, driver.status);
+      const execution = (receiptStates: string[]) => deriveExecutionStatus({
+        sessionId: summary.sessionId, admission: "admitted", turn: "complete", receiptStates, verified: null
+      });
+      const report = { summary, ending: summary.endings.at(-1), execution: execution(["completed"]), validationRequested: selected };
+      expect(completionForReport(report)).toMatchObject({
+        status: "checks-passed", reason: selected ? "selected-checks" : "workspace-checks"
+      });
+      for (const state of ["outcome_unknown", "denied", "cancelled", "started"]) {
+        expect(completionForReport({ ...report, execution: execution([state]) })).toMatchObject({
+          status: "not-verified", reason: "effects-unsettled"
+        });
+      }
+      const check = summary.turnChecks!.at(-1)!;
+      expect(completionForReport({ ...report, summary: { ...summary, turnChecks: [check, check] } }))
+        .toMatchObject({ status: "not-verified", reason: "missing-record" });
+      for (const changed of [{ turn: 40 }, { verificationChanged: 1 }, { status: "changed-and-checked-fail" as const }]) {
+        const altered = { ...summary, turnChecks: [{ ...check, ...changed }] };
+        expect(completionForReport({ ...report, summary: altered }).status).toBe("not-verified");
+      }
+      expect(completionForReport({ ...report, ending: undefined }).status).toBe("not-verified");
+    }
+  }, 60_000);
   test("H1: a --validate check after an edit records pass or fail, not 'check ran before the last change'", async () => {
     const pass = fixture([write("fixed\n"), textStep("Done.")]);
     await run(pass, undefined, 20, ["Make it."], plan());
@@ -396,11 +512,20 @@ describe("review fixes on the real loop", () => {
     expect(readAgentRunSummary(f.harness.dir, f.harness.sessionId, "idle").requests).toBe(3);
   });
 
-  test("L2: background work still running means no check and no pass", async () => {
+  test("L2: with background work still running the checks run once and a pass does not count as one", async () => {
     const f = fixture([write("fixed\n"), textStep("Done.")]);
     await run(f, plan(), 20, ["Make it."], undefined, { ...f.tools, hasBackgroundWork: () => true });
+    expect(checkStarts(f)).toHaveLength(1);
+    expect(checks(f).map(row => [row.status, row.reason, row.passedBeside])).toEqual([["changed-unchecked", "background-work-running", true]]);
+    expect(describeTurnCheck(checks(f)[0]!)).toBe("Turn 1 ran 1 action that can change something. Your checks passed while a background command was running, so they do not count as passed.");
+    f.harness.finish();
+    expect(turnVerificationErrors(f.harness.events())).toEqual([]);
+  });
+
+  test("L2: a server that runs on starts no check in a turn that changes nothing", async () => {
+    const f = fixture([textStep("Done.")]);
+    await run(f, plan(), 20, ["What is this?"], undefined, { ...f.tools, hasBackgroundWork: () => true });
     expect(checkStarts(f)).toHaveLength(0);
-    expect(checks(f).map(row => [row.status, row.reason])).toEqual([["changed-unchecked", "background-work-running"]]);
     expect(describeTurnCheck(checks(f)[0]!)).toContain("background work");
   });
 
@@ -792,7 +917,7 @@ describe("HL-09 record changes to what the checks test", () => {
     const status = rows.findIndex(row => meta(row).kind === "native-turn-verification");
     expect(rows.findIndex(row => row.id === changed[0]!.id)).toBe(status - 1);
     expect(checks(f).map(row => [row.status, row.verificationChanged])).toEqual([["changed-and-checked-pass", 1]]);
-    expect(describeTurnCheck(checks(f)[0]!)).toBe("Turn 1 ran 1 action that can change files; the configured check ran afterwards and passed. The turn also changed files listed under afterEdits.watch.");
+    expect(describeTurnCheck(checks(f)[0]!)).toBe("Turn 1 ran 1 action that can change something; the configured check ran afterwards and passed. It also changed files that you asked AMC to watch, for example tests.");
     expect(turnVerificationErrors(rows)).toEqual([]);
     expect(turnVerificationErrors(editedStatus(rows, m => { delete m.verificationChanged; }))).toEqual([expect.stringContaining("does not match")]);
     expect(turnVerificationErrors(editedStatus(rows, m => { m.verificationChanged = 2; }))).toEqual([expect.stringContaining("does not match")]);
@@ -888,6 +1013,23 @@ describe("HL-08/HL-09 fix round", () => {
     executionMode: () => "parallel", execute });
   const bashCall = (id: string, command = "true") => ({ kind: "tool_use" as const, id: toolCallId(id), name: "bash", arguments: JSON.stringify({ command }) });
   const ok = { outcome: "OK" as const, content: "", exitCode: 0, timedOut: false, denied: false };
+
+  test.each(["TOOL_OUTCOME_UNKNOWN", "DENIED", "ERROR"] as const)("detached %s stops before sibling tools even if offered in parallel", async outcome => {
+    const dispatched: string[] = [], logged: string[] = [];
+    const session = { ...stubSession(), recordToolResult: (row: { outcome: string }) => {
+      logged.push(row.outcome); return { eventId: "e" };
+    } } as unknown as SessionService;
+    const tools = stubTools(async call => {
+      dispatched.push(call.callId);
+      return { ...ok, outcome, denied: outcome === "DENIED" };
+    });
+    const result = await runToolCalls({ session, tools: { ...tools, stopOnToolFailure: true }, turn: 1, step: 1,
+      signal: new AbortController().signal, maxParallel: 4, abandonGraceMs: 10, parentToken: null,
+      acceptContext: () => {}, calls: [bashCall("a"), bashCall("b")] });
+    expect(result.halted).toBe(true);
+    expect(dispatched).toEqual(["a"]);
+    expect(logged).toEqual([outcome, "CANCELLED"]);
+  });
 
   test("a call the loop refuses before dispatch runs no baseline; dispatched calls wait for one baseline", async () => {
     const order: string[] = [];

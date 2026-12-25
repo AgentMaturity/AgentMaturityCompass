@@ -67,6 +67,11 @@ export const CREDENTIALS = {
     requiredFor: "B4 deployment to Vercel via the Vercel CLI (vercel.json target); no workflow references it",
     configureAt: "shell env: a Vercel access token (Vercel Account Settings > Tokens)"
   },
+  AMC_CANARY_KEYS: {
+    actions: ["qualify-providers"],
+    requiredFor: "The scheduled live provider checks use isolated, capped test accounts.",
+    configureAt: "Set AMC_CANARY_KEYS in the provider-qualification environment on GitHub. Set a spending limit separately."
+  },
   AMC_DEPLOY_VERIFY_LEASE: {
     actions: ["deploy-verify"],
     requiredFor: "post-deploy governed turn: scripts/deploy-verify.mjs (or pass --lease-file)",

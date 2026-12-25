@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -166,11 +167,53 @@ describe("quickscore non-interactive CLI output", () => {
     expect(parsed.suggestedCommands).toContain("amc quickscore --answers answers.json --json");
   });
 
+  test("auto scoring distinguishes workspace setup from a recorded turn with no accepted evidence", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "amc-auto-initialized-"));
+    const home = mkdtempSync(join(tmpdir(), "amc-auto-home-"));
+    const env = { PATH: process.env.PATH, HOME: home, AMC_HOME: join(home, ".amc"), NO_COLOR: "1",
+      AMC_CONTROL_CHECKPOINT_DIR: join(home, "checkpoints"), AMC_VAULT_PASSPHRASE: randomUUID(), AMC_VAULT_REMEMBER: "0" };
+    const cli = join(process.cwd(), "dist", "amc.js");
+    const amc = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], {
+      cwd, encoding: "utf8", maxBuffer: 16 * 1024 * 1024,
+      env
+    });
+    expect(amc("init", "--minimal").status).toBe(0);
+    const empty = amc("quickscore", "--auto", "--json");
+    expect(empty.status, empty.stderr).toBe(1);
+    const notice = JSON.parse(empty.stdout);
+    expect(notice).toMatchObject({ agentId: "default", scoreStatus: "AUTO_NO_EVIDENCE", statusDimensions: { result: "not_evaluated" } });
+    expect(notice).not.toHaveProperty("layerScores");
+    expect(notice).not.toHaveProperty("questionScores");
+    const text = amc("quickscore", "--auto", "--eu-ai-act");
+    expect(text.status).toBe(1);
+    expect(text.stdout).toContain("No measured maturity score was produced");
+    expect(text.stdout).not.toContain("Overall: L0");
+    expect(text.stdout).toContain("EU AI Act: not evaluated");
+    const pin = createHash("sha256").update(readFileSync(join(cwd, ".amc/keys/monitor_ed25519.pub"))).digest("hex");
+    for (const fingerprint of [undefined, pin]) {
+      const unsigned = spawnSync(process.execPath, [cli, "quickscore", "--auto", "--json"], {
+        cwd, encoding: "utf8", maxBuffer: 16 * 1024 * 1024,
+        env: { ...env, AMC_NO_SIGN: "1", AMC_EXPECTED_MONITOR_FINGERPRINT: fingerprint }
+      });
+      expect(unsigned.status, unsigned.stderr).toBe(1);
+      expect(JSON.parse(unsigned.stdout)).toMatchObject({ scoreStatus: "AUTO_NO_EVIDENCE",
+        evidenceReadiness: { reasonCodes: ["ARTIFACT_UNSIGNED"] } });
+    }
+    const turn = amc("agent-loop", "run", "Echo sample A", "--provider", "stub", "--tools", "none", "--json");
+    expect(turn.status, turn.stderr).toBe(0);
+    const recorded = amc("quickscore", "--auto", "--json");
+    expect(recorded.status, recorded.stderr).toBe(0);
+    const report = JSON.parse(recorded.stdout);
+    expect(report.recordedActivity.events).toBeGreaterThan(0);
+    expect(report.evidenceCoverage).toBe(0);
+    expect(report.scoreStatus).toBeUndefined();
+  }, 90_000);
+
   test("audit and getting-started docs record the first-run hint fix", () => {
     const audit = readFileSync("docs/archive/AUDIT_50_AGENTS_BATCH5.md", "utf8");
     const gettingStarted = readFileSync("docs/GETTING_STARTED.md", "utf8");
     const quickstart = readFileSync("docs/QUICKSTART.md", "utf8");
-    const readme = readFileSync("README.md", "utf8");
+    const commands = readFileSync("docs/COMMANDS_BY_JOB.md", "utf8");
     const uxAudit = readFileSync("docs/archive/UX_AUDIT_REPORT.md", "utf8");
 
     expect(audit).toContain("First-run interactive hint — ✅ Resolved 2026-06-16");
@@ -181,7 +224,7 @@ describe("quickscore non-interactive CLI output", () => {
     expect(gettingStarted).toContain("Did you mean to run the interactive score?");
     expect(gettingStarted).toContain("AUTO_NO_EVIDENCE");
     expect(quickstart).toContain("AUTO_NO_EVIDENCE");
-    expect(readme).toContain("AUTO_NO_EVIDENCE");
+    expect(commands).toContain("AUTO_NO_EVIDENCE");
     expect(uxAudit).toContain("R25 — non-interactive quickscore fails closed before placeholder scoring");
     expect(uxAudit).not.toContain("Force-interactive `quickscore` with a TTY; continue reducing first-run evidence setup friction");
   });
@@ -265,6 +308,8 @@ describe("quickscore non-interactive CLI output", () => {
     expect(result.stdout).toContain("Markdown (paste in README)");
     expect(result.stdout).toContain("img.shields.io");
     expect(result.stdout).toContain("Assessed via AMC Rapid Score");
+    expect(result.stdout).toMatch(/self-reported L1/i);
+    expect(result.stdout).not.toMatch(/img\.shields\.io\/badge\/AMC[^\s]*-L[2-5]/);
     expect(result.stdout).not.toContain("Studio");
   });
 });

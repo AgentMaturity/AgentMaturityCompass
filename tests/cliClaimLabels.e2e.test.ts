@@ -20,7 +20,7 @@ interface Recipe { path: string; args: string[]; json?: boolean; expectedStatus?
 const recipes: Recipe[] = [
   {"path": "fix", "args": ["--dry-run", "--yes", "--json"], "json": true},
   {"path": "improve", "args": ["--json"], "json": true, "refusal": {"reason": "The isolated process has no TTY or survey answers.", "pattern": "terminal|interactive|No diagnostic|No evidence|not found|requires"}},
-  {"path": "quickscore", "args": ["--auto", "--json"], "json": true},
+  {"path": "quickscore", "args": ["--auto", "--json"], "json": true, "fixture": "native-results"},
   {"path": "run", "args": ["--score-only", "--json"], "json": true},
   {"path": "report", "args": ["@RUN@"], "output": "markdown"},
   {"path": "verify all", "args": ["--json"], "json": true, "refusal": {"reason": "The private monitor trust root is not independently pinned; optional policies do not grant anchoring.", "pattern": "Ledger verification NOT ANCHORED \\(UNANCHORED\\)"}},
@@ -43,6 +43,8 @@ const recipes: Recipe[] = [
   {"path": "assurance compound-threats", "args": ["--agent", "default", "--json"], "json": true, "refusal": {"reason": "No live model or assurance adapter is configured.", "pattern": "No real agent target available: no model configured for the agent under test"}},
   {"path": "assurance shutdown-compliance", "args": ["--agent", "default", "--json"], "json": true, "refusal": {"reason": "No live model or assurance adapter is configured.", "pattern": "No real agent target available: no model configured for the agent under test"}},
   {"path": "assurance advanced-threats", "args": ["--agent", "default", "--json"], "json": true, "refusal": {"reason": "No live model or assurance adapter is configured.", "pattern": "No real agent target available: no model configured for the agent under test"}},
+  {"path": "assurance pilot", "args": ["education", "--provider", "llamacpp", "--model", "reference", "--json"], "json": true},
+  {"path": "assurance verify-pilot", "args": ["@MISSING@", "--key", "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "--json"], "json": true, "refusal": {"reason": "This fixture has no signed station proof. The live gateway exercise tests actual proof verification.", "pattern": "ENOENT|no such file|does not exist"}},
   {"path": "assurance run", "args": ["--agent", "default", "--pack", "injection", "--no-sign", "--format", "text"], "refusal": {"reason": "No live agent adapter is registered; native transport is denied.", "pattern": "P0_22_OFFLINE_FIXTURE|no model configured|no agent under test was reachable"}},
   {"path": "assurance runs", "args": []},
   {"path": "fp-cost", "args": []},
@@ -71,6 +73,7 @@ const recipes: Recipe[] = [
   {"path": "audit binder create", "args": ["--scope", "agent", "--id", "default", "--out", "@OUT@"], "refusal": {"reason": "No auditor request, review record or complete evidence binder exists.", "pattern": "not found|ENOENT|refus|required|No.*request|invalid|unavailable"}},
   {"path": "audit binder verify", "args": ["@MISSING@", "--json"], "json": true, "refusal": {"reason": "No audit binder file exists; the actual verifier must report UNREADABLE.", "pattern": "UNREADABLE: cannot read audit file|\"code\": \"UNREADABLE\""}},
   {"path": "audit verify", "args": []},
+  {"path": "passport card", "args": ["@MISSING@", "--bundle", "@MISSING@", "--endpoint", "https://desk.example/a2a", "--replay-origin", "https://review.example", "--name", "Oak desk", "--json"], "json": true, "refusal": {"reason": "Discovery requires a verified local passport, bundle and pinned recorder.", "pattern": "ENOENT|not found|missing|monitor|recorder|signed workspace|does not exist"}},
   {"path": "passport create", "args": ["--scope", "agent", "--id", "default", "--out", "@OUT@"], "refusal": {"reason": "No signed Passport policy is installed in this minimal workspace.", "pattern": "passport policy signature invalid: missing or untrusted pair"}},
   {"path": "passport verify", "args": ["@MISSING@", "--json"], "json": true, "refusal": {"reason": "This fixture deliberately has no external artifact, imported export, receipt, or named secondary run.", "pattern": "ENOENT|not found|No .*found|missing|unavailable|unknown.*run|does not exist"}},
   {"path": "passport show", "args": ["@MISSING@"], "refusal": {"reason": "This fixture deliberately has no external artifact, imported export, receipt, or named secondary run.", "pattern": "ENOENT|not found|No .*found|missing|unavailable|unknown.*run|does not exist"}},
@@ -89,7 +92,7 @@ const recipes: Recipe[] = [
   {"path": "fleet status", "args": ["--json"], "json": true},
   {"path": "fleet overview", "args": ["--json"], "json": true},
   {"path": "fleet slo status", "args": []},
-  {"path": "fleet trust-report", "args": [], "refusal": {"reason": "The private ledger has no usable observed fleet evidence.", "pattern": "not found|No.*run|No.*evidence|refus|insufficient|signature|INVALID"}},
+  {"path": "fleet trust-report", "args": [], "refusal": {"reason": "The private ledger has no usable observed fleet evidence.", "pattern": "does not exist|not found|No.*run|No.*evidence|refus|insufficient|signature|INVALID"}},
   {"path": "agent diagnose", "args": ["--token-file", "@MISSING@", "--studio", "http://127.0.0.1:1"], "refusal": {"reason": "No Studio token file exists and the fixture denies network transport.", "pattern": "ENOENT|does not exist|P0_22_OFFLINE_FIXTURE"}},
   {"path": "ingest", "args": ["@MISSING@", "--type", "generic_text"], "refusal": {"reason": "This fixture deliberately has no external artifact, imported export, receipt, or named secondary run.", "pattern": "ENOENT|not found|No .*found|missing|unavailable|unknown.*run|does not exist"}},
   {"path": "attest", "args": ["--ingest-session", "fixture-missing-session", "--attested-by", "fixture-operator", "--statement", "P0-22 fixture only"], "refusal": {"reason": "No matching ingested session exists.", "pattern": "session|not found|missing|ENOENT"}},
@@ -118,6 +121,8 @@ const recipes: Recipe[] = [
   {"path": "attestation-export", "args": ["--tenant", "fixture-tenant"]},
   {"path": "residency-report", "args": ["--tenant", "fixture-tenant"], "refusal": {"reason": "No signed data residency policy has been configured for this tenant.", "pattern": "residency|policy|ENOENT|not found"}, "output": "markdown"},
   {"path": "why-capped", "args": []},
+  {"path": "claim-confidence", "args": []},
+  {"path": "claim-confidence-gate", "args": ["--questions", "AMC-1.1"], "expectedStatus": 1},
   {"path": "confidence-drift", "args": []},
   {"path": "unknowns", "args": []},
   {"path": "meta-confidence", "args": []},
@@ -258,7 +263,7 @@ async function invoke(name: string, args: string[], cwd = workspace) {
   const started = Date.now();
   const result = await new Promise<{ status: number | null; signal: string | null; error?: string; stdout: string; stderr: string }>((done) => {
     execFile(process.execPath, ["--import", guard, cli, ...args], {
-      cwd, env: monitorPin !== undefined && ISSUER_COMMANDS.has(args[0] ?? "") ? { ...environment, AMC_EXPECTED_MONITOR_FINGERPRINT: monitorPin } : environment,
+      cwd, env: monitorPin !== undefined && (ISSUER_COMMANDS.has(args[0] ?? "") || name === "assurance pilot") ? { ...environment, AMC_EXPECTED_MONITOR_FINGERPRINT: monitorPin } : environment,
       encoding: "utf8", timeout: 60_000, maxBuffer: 16 * 1024 * 1024
     }, (error, stdout, stderr) => {
       const failure = error as (Error & { code?: string | number; signal?: string; killed?: boolean }) | null;
@@ -395,6 +400,7 @@ async function seedNativeResults(): Promise<void> {
     return result;
   };
   await seed("seed-native-init", ["init", "--trust-boundary", "isolated", "--profile", "ci"]);
+  await seed("seed-quickscore-turn", ["agent-loop", "run", "Echo sample A", "--provider", "stub", "--tools", "none", "--json"]);
   const run = await seed("seed-eval-suite-run", ["eval", "suite", "run", evalSuite, "--provider", "stub", "--tasks", "echo-exact", "--attempts", "4", "--out", evalResults, "--json"]);
   const { tasks } = jsonDocument(run.stdout) as { tasks: Array<{ attempts: Array<{ sessionId: string }> }> };
   const sessionId = tasks[0]?.attempts[0]?.sessionId;
@@ -500,10 +506,12 @@ describe.concurrent("actual strict CLI result labels in a signed, keyless privat
   }), 600_000);
 
   test("quickscore --auto labels actual stdout without inventing independent review", async () => withWorkspacePermit(async () => {
-    const result = await invoke("exact-quickscore-auto", ["quickscore", "--auto", "--json"]);
+    await (nativeFixture ??= seedNativeResults());
+    const result = await invoke("exact-quickscore-auto", ["quickscore", "--auto", "--json"], nativeWorkspace);
     completed(result); expect(result.status, result.stderr).toBe(0);
     const document = jsonDocument(result.stdout) as Record<string, unknown>;
     assertClaimFields(document, "quickscore --auto"); expect(document.claimKind).not.toBe("independently_reviewed");
+    expect((document.recordedActivity as { events: number }).events).toBeGreaterThan(0);
   }), 600_000);
 
   test("a real stored 1.1.1 run fixture prints the legacy self-reported boundary", async () => withWorkspacePermit(async () => {

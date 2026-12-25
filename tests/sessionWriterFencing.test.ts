@@ -166,6 +166,23 @@ test("a claim must raise the epoch by exactly one and may carry only the takeove
   } finally { ledger.close(); }
 });
 
+test("a writer that was taken over cannot end the session, and its attempt stays on record", () => {
+  const dir = workspace(); const stale = new SessionService(dir); stale.open(identity);
+  const sessionId = stale.sessionId; const lastTs = rows(dir, sessionId).at(-1)!.ts;
+  vi.spyOn(Date, "now").mockReturnValue(lastTs + 3 * LEASE_MS);
+  const current = resumeSession({ workspace: dir, sessionId, claimant, ...identity, takeover: { reason: "writer stopped answering" } });
+  vi.restoreAllMocks();
+  const before = rows(dir, sessionId);
+  let refusal = "";
+  try { stale.close({ reason: "completed" }); } catch (error) { refusal = String(error); }
+  expect(refusal).toContain("STALE_EPOCH");
+  expect(refusal).not.toContain("could not be recorded");
+  expect(rows(dir, sessionId)).toEqual(before);
+  expect(fenceRefusals(dir)).toEqual([expect.objectContaining({ sessionId, code: "STALE_EPOCH", stage: "append", eventType: "session/close", writerEpoch: 1, currentEpoch: 2 })]);
+  expect(verifyLedgerIntegrity(dir).chain.ok).toBe(true);
+  stale.disposeWithoutClosing(); current.service.close({ reason: "completed" });
+});
+
 test("a step whose writer was taken over sends no model request", async () => {
   const dir = workspace(); const stale = new SessionService(dir); stale.open(identity);
   const systemPromptEventId = stale.recordSystemPrompt("fenced step fixture").eventId;

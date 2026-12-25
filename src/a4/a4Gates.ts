@@ -1,9 +1,7 @@
 /**
- * A4 documentary gates and the governed transitions around them (P1-57 slice A; design §6). Every function resolves
- * the caller's roles live, refuses (and holds the project automatically) under an active freeze, plans on rows read
- * under the project lock, lets the store sign envelopes outside the ledger transaction, and re-plans on the rows read
- * inside it (`governed`), so a readiness or intent that moved in between rebuilds once and then refuses. Gates reuse the
- * approval engine's shapes and quorum; A4 never writes an engine decision. Effects live in src/a4/a4Effects.ts.
+ * A4 documentary gates (P1-57, design §6). Resolve roles live and hold the project on freeze. Plan under the project
+ * lock, sign outside the ledger transaction, then re-plan inside it. A change can rebuild once before refusal.
+ * Gates reuse approval shapes and quorum. Only the engine writes engine decisions. See a4Effects.ts for effects.
  */
 import { randomBytes } from "node:crypto";
 import { a4RecordAvailable, A4TransitionPublicationError, type A4TransitionAttempt } from "./a4TransitionSigning.js";
@@ -23,25 +21,25 @@ import type { SignKind } from "../crypto/signing/signerTypes.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { runtimeFirewallPolicyPath } from "../runtime/firewall.js";
-import { loadTrustContext } from "../trust/trustContext.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { auditA4 } from "./a4Audit.js";
 import { controlResultsNow } from "./a4Conformance.js";
-import { compactSpec, hydrateSpecJson } from "./a4Derived.js";
+import { loadA4State, stateOf } from "./a4State.js";
+export { loadA4State, storedSpecOf } from "./a4State.js";
 import { memoryRetentionFloor } from "./adaptMemoryPolicy.js";
 import { releaseEntries } from "./a4Transparency.js";
 import { blockingExecutionsIn, engineRequestStatusesIn, unrecordedResolutionsIn } from "./assembleLockout.js";
-import { resolveRefs } from "./a4Evidence.js";
-import { hostSessionsSince, leasePrincipalFacts, liveRolesFor, onePersonSince, usersCreatedSince } from "./a4Identity.js";
+import { deploymentAssuranceFacts } from "./a4Preflight.js";
+import { hostSessionsSince, leasePrincipalFacts, liveRolesFor, usersCreatedSince } from "./a4Identity.js";
 import { verifyA4Chain } from "./a4Verify.js";
 import {
   acknowledgeable, ACKNOWLEDGEABLE_ITEMS, acknowledgedRecords, ACKNOWLEDGEMENT_TTL_MS, evaluateA4Readiness, gateStatus, isRegulated, pendingReviews, PLAN_ACTIVATION_DEFERRED,
   readinessBindingDigest, readinessMoved, riskTierOf, selfApprovalFacts, type A4Action, type A4EffectRow, type A4GateRow, type A4LiveFacts, type A4ReadinessQuery, type A4ReadinessState
 } from "./a4Readiness.js";
 import {
-  A4_STAGES, DEFAULT_A4_GATE_POLICY, a4DecisionRowSchema, a4EvidenceRefRowSchema, a4GatePolicyV1Schema, a4GateRowSchema, a4IntentV1Schema,
-  a4RevisionRowSchema, flatSlots, gatePolicyDigestOf, gatePolicyOf, mapRiskTier, practiceNow, type A4ChainLink, type A4GatePolicyV1, type A4IntentV1, type A4Principal, type A4ReadinessV1, type A4Stage
+  A4_STAGES, DEFAULT_A4_GATE_POLICY, a4GatePolicyV1Schema, a4IntentV1Schema,
+  flatSlots, gatePolicyDigestOf, gatePolicyOf, mapRiskTier, type A4GatePolicyV1, type A4IntentV1, type A4Principal, type A4ReadinessV1, type A4Stage
 } from "./a4Schema.js";
 import { ledgerBackendGap } from "./a4LedgerBackend.js";
 import { notReadyWords } from "./a4Words.js";
@@ -51,8 +49,7 @@ import { assembleSpecOf } from "./spec/assemble.js";
 import { ensureA4Stages } from "./a4Stages.js";
 import {
   A4StoreError, collectLiveFacts, refreshVolatileFacts, type A4Actor, type A4ChangeSpec, type A4RequestKey, type A4Store, type A4TransitionOptions,
-  type A4TransitionResult
-} from "./a4Store.js";
+  type A4TransitionResult } from "./a4Store.js";
 
 /** The authenticated caller of one gate call. Roles are re-read live; the router resolved the rest (src/a4/a4Identity.ts). */
 export interface A4Call {
@@ -129,35 +126,6 @@ export function driftedSlots(workspace: string, slots: Record<string, string | n
 }
 
 /**
- * The rows of one verified snapshot as readiness reads them; refs resolved against the ledger and the trust list now.
- * `integrity` reuses a ledger row's chain verdict within one governed attempt (resolveLedgerEvent).
- */
-function stateOf(store: A4Store, snapshot: ReturnType<A4Store["snapshot"]>, now: number, integrity?: Map<string, boolean>): A4ReadinessState {
-  const refRows = snapshot.rows.a4_evidence_refs.map((row) => a4EvidenceRefRowSchema.parse(row));
-  const resolved = resolveRefs(store.ledger, refRows, loadTrustContext(), now, undefined, integrity);
-  return {
-    project: snapshot.head, chain: snapshot.links, members: snapshot.members,
-    // Readers see each Adapt plan the row binds by sha256 (a4Derived), checked; GET …/revisions/:n answers the stored form (storedSpecOf).
-    revisions: snapshot.rows.a4_revisions.map((row) => a4RevisionRowSchema.parse(row))
-      .map((row) => ({ ...row, spec_json: hydrateSpecJson(store.workspace, snapshot.head.project_id, row) })),
-    gates: snapshot.rows.a4_gates.map((row) => a4GateRowSchema.parse(row)),
-    decisions: snapshot.rows.a4_decisions.map((row) => a4DecisionRowSchema.parse(row)),
-    refs: resolved.map((ref, index) => ({ ...ref, revisionNo: refRows[index]!.revision_no })), effects: snapshot.effects,
-    practice: practiceNow(snapshot.links) && onePersonSince(store.workspace, createdTsOf(snapshot.links))
-  };
-}
-/** The signed CREATED record's time; 0 when absent, so every user counts as added since (fail closed). */
-const createdTsOf = (chain: readonly A4ChainLink[]): number => {
-  const ts = chain.find((link) => link.kind === "CREATED")?.body.ts;
-  return typeof ts === "number" ? ts : 0;
-};
-/** A revision's spec as its row stores it: state carries Adapt's plans hydrated, so a text that is not its digest's is compacted back (a4Derived). */
-export function storedSpecOf(row: Pick<A4ReadinessState["revisions"][number], "stage" | "spec_json" | "spec_digest">): Record<string, unknown> {
-  const spec = JSON.parse(row.spec_json) as Record<string, unknown>;
-  return sha256Hex(row.spec_json) === row.spec_digest ? spec : compactSpec(row.stage, spec).spec;
-}
-
-/**
  * GET …/revisions/:n/resolved (P2-42): the spec with every derived part put back, as stateOf read and checked it against
  * its ref (a missing or changed part refused the load with 409 A4_INTEGRITY_FAILED). Not content-addressed: `specDigest`
  * is the stored form's, which GET …/revisions/:n answers. The Studio pages read this view.
@@ -165,9 +133,6 @@ export function storedSpecOf(row: Pick<A4ReadinessState["revisions"][number], "s
 export const resolvedRevisionOf = (projectId: string, row: A4ReadinessState["revisions"][number]) => ({ schema: "amc.a4-revision-resolved/v1", projectId,
   revisionNo: row.revision_no, stage: row.stage, specDigest: row.spec_digest, spec: JSON.parse(row.spec_json) as Record<string, unknown>,
   boundary: "The specification with its derived parts resolved and checked against their sha256 refs; specDigest hashes the stored form (GET …/revisions/:n)." });
-
-/** The project's rows, read in one verified snapshot; refs resolved against the ledger and the trust list now. */
-export const loadA4State = (store: A4Store, projectId: string, now: number): A4ReadinessState => stateOf(store, store.snapshot(projectId), now);
 
 /** Attempt ids whose executor promise is pending in this process (a4RouterStages adds one before it runs); see effectOwnerLost. */
 export const pendingExecutors = new Set<string>();
@@ -236,7 +201,7 @@ function collectFacts(store: A4Store, state: A4ReadinessState, call: Facts, appr
   const createdTs = state.chain.find((link) => link.kind === "CREATED")?.body.ts;
   const blocking = stage === "assemble" ? blockingExecutionsOf(store, state.project.agent_id) : null;
   return {
-    activeLocal: live.activeLocal, localOwners: live.localOwners, hostPrincipals: live.hostPrincipals, hostedRouter: live.hostedRouter, hostMode: call.hostMode === true,
+    activeLocal: live.activeLocal, localOwners: live.localOwners, localRoles: live.localRoles, hostPrincipals: live.hostPrincipals, hostedRouter: live.hostedRouter, hostMode: call.hostMode === true,
     freeze: live.freeze ? { active: live.freeze.active, incidentIds: live.freeze.incidentIds } : null, readOnly: live.readOnly,
     approvalPolicy, storageHold: store.storageHold && { reason: store.storageHold, nativeBuild: stage === "assemble" && assembleSpecOf(state).spec.path === "native" },
     vaultUnlocked: availability(workspace), signingRoute: route,
@@ -254,7 +219,7 @@ function collectFacts(store: A4Store, state: A4ReadinessState, call: Facts, appr
     engineRequests: stage === "assemble" || stage === "adapt" || stage === "activate" ? engineRequestStatusesIn(workspace, state.project.agent_id, state.chain, blocking ?? []) : null,
     ...(stage === "adapt" ? { controlResults: controlResultsNow(workspace, state), sessionStore: resolveSessionStoreBackend(workspace),
       retentionFloor: memoryRetentionFloor(workspace) } : {}),
-    ...(stage === "activate" ? { packageSigningRoute: collectRoute(workspace, "A4_PACKAGE"), packageTransparency: releaseEntries(workspace, state.chain), ...leasePrincipalFacts(workspace) } : {})
+    ...(stage === "activate" ? { ...deploymentAssuranceFacts(workspace, state.project.agent_id), packageSigningRoute: collectRoute(workspace, "A4_PACKAGE"), packageTransparency: releaseEntries(workspace, state.chain), ...leasePrincipalFacts(workspace) } : {})
   };
 }
 
@@ -507,14 +472,56 @@ export const gateRowOf = (state: A4ReadinessState, gateId: string): A4GateRow =>
 };
 
 
-/**
- * Records one APPROVE or DENY on a documentary gate (design §6.4). The server derives the gate's seq from its own
- * GATE_REQUESTED row and refuses a body naming another; the request digest, the rebuilt intent, the resources and the
- * expiry guard are checked on rows read inside the transaction; SoD is refused at write; an approval that would meet
- * the quorum with fewer places left than pending `role_vote` roles it cannot cast is 409 REQUIRED_REVIEW_PENDING; the
- * decision row carries the binding digest (mandatory), the identity provenance, the self-approval facts and the bound
- * items the approver saw.
- */
+/** Run exactly the same checks on the read snapshot and again under the decision transaction. */
+export function checkGateVote(state: A4ReadinessState, gate: ReturnType<typeof gateStatus>, readiness: A4ReadinessV1, query: A4ReadinessQuery,
+  principal: A4Principal, input: { decision: "approve" | "deny"; reason: string; expectedGateSeq: number; expectedRequestDigestSha256: string;
+    expectedReadinessBindingDigest?: string }, decisionId: string, ts: number) {
+  const { row } = gate, { now } = query;
+  if (input.expectedGateSeq !== gate.requestedSeq) throw fail(409, "A4_GATE_SEQ_MISMATCH", `the gate was requested at seq ${gate.requestedSeq}`, { gateSeq: gate.requestedSeq });
+  if (input.expectedRequestDigestSha256 !== row.binding_digest) throw fail(409, "A4_GATE_STALE", "That is not this gate's request digest.", { moved: ["request"] });
+  assertGateLive(state, row, gate, readiness, query.live.driftedSlots, now);
+  if (input.expectedReadinessBindingDigest !== undefined && input.expectedReadinessBindingDigest !== readinessBindingDigest(readiness.items, parseList(row.bound_items_json))) {
+    throw fail(409, "A4_GATE_STALE", "readiness moved since you looked", { moved: ["readiness"] });
+  }
+  if (now >= row.expires_ts - EXPIRING_GUARD_MS) throw fail(409, "GATE_EXPIRING", "The gate expires within a minute; request it again.");
+  if (state.decisions.some((decision) => decision.gate_id === row.gate_id && decision.approver_key === principal.key)) {
+    throw fail(409, "A4_DUPLICATE_DECISION", "You already decided this gate.");
+  }
+  if (gate.status !== "PENDING") throw fail(409, "A4_GATE_CLOSED", `the gate is ${gate.status}`);
+  // A policy gate is not one of the stage's direction/completion gates: their openness, roles, votes and expiry do not
+  // bar it, and its own were just checked (roles just below). Its proposal was floor-checked at request and is again at
+  // GATE_POLICY_CHANGED, so a policy in force below the floor does not bar it. `lease.principal` bars approvals only: a DENY mints no lease (at Activate it revokes one).
+  assertAllowed(readiness, "decide", [...(row.gate === "policy" ? ["GATE_NOT_OPEN", "GATE_ROLE_NOT_ALLOWED", "A4_DUPLICATE_DECISION", "GATE_EXPIRING", "gate.policy_floor"] : []),
+    ...(input.decision === "deny" ? ["lease.principal"] : [])]);
+  if (!principal.roles.some((role) => gate.request.rolesAllowed.includes(role))) {
+    throw fail(403, "PRINCIPAL_ROLE_INSUFFICIENT", `this gate accepts ${gate.request.rolesAllowed.join(", ")}`);
+  }
+  const facts = selfApprovalFacts(state, query, principal);
+  if (facts.regulated && principal.identityCheck !== "users_yaml") {
+    throw fail(403, "IDENTITY_CHECK_LIMITED", "A regulated project takes decisions from live-checked identities only (host sessions wait for P2-33).");
+  }
+  const approve = input.decision === "approve";
+  const sod = evaluateSod({ gate: { gateId: row.gate_id, gate: row.gate, revisionNo: row.revision_no, requesterKeys: [row.requested_by_key],
+    excludedKeys: parseList(row.excluded_keys_json) }, decisions: gate.counted.map((decision) => ({ approverKey: decision.approver_key,
+    authSource: decision.auth_source, decision: approvalDecisionSchema.parse(JSON.parse(decision.decision_json)).decision as "APPROVE_EXECUTE" | "DENY" })),
+    transitions: state.chain, regulated: facts.regulated, selfApprovalAllowed: facts.selfApprovalAllowed, approver: principal });
+  if (approve && !sod.ok) throw fail(400, "SOD_VIOLATION", sod.violations.map((rule) => rule === "one_plane" ? "CROSS_PLANE" : rule).join(", "), sod);
+  const record = approvalDecisionSchema.parse({ v: 1, approvalDecisionId: decisionId, approvalRequestId: gate.request.approvalRequestId, agentId: state.project.agent_id,
+    userId: principal.userId, username: principal.username, roles: principal.roles, decision: approve ? "APPROVE_EXECUTE" : "DENY", reason: input.reason.trim(),
+    requestDigestSha256: row.binding_digest, decisionTs: ts });
+  const quorum = evaluateApprovalQuorum({ request: gate.request, now, policy: query.policy,
+    decisions: [...gate.counted.map((decision) => approvalDecisionSchema.parse(JSON.parse(decision.decision_json))), record] });
+  // A closed gate takes no vote, so each pending role_vote this approver cannot cast keeps a quorum place open for it;
+  // otherwise other roles would close the gate first and `complete` would wait on a vote nobody can record (design §6.3).
+  const unmet = pendingReviews(state, gate).filter((entry) => entry.kind === "role_vote" && entry.role !== undefined && !principal.roles.includes(entry.role));
+  if (approve && new Set(unmet.map((entry) => entry.role)).size > quorum.remainingRequired) {
+    throw fail(409, "A4_NOT_READY", `this approval would close the gate before: ${unmet.map((entry) => entry.label).join("; ")}`,
+      { reasonCodes: ["REQUIRED_REVIEW_PENDING"], pending: unmet });
+  }
+  return { approve, sod, record, quorum, facts };
+}
+
+/** Records one APPROVE or DENY on a documentary gate. Always repeat the checks on the live rows inside the transaction. */
 export function recordDecision(store: A4Store, projectId: string, input: A4Call & { gateId: string; decision: "approve" | "deny"; reason: string;
   expectedRequestDigestSha256: string; expectedGateSeq: number; expectedReadinessBindingDigest?: string }): A4TransitionResult {
   const principal = livePrincipal(store, input);
@@ -527,47 +534,7 @@ export function recordDecision(store: A4Store, projectId: string, input: A4Call 
     const row = gateRowOf(state, input.gateId);
     const { readiness, query } = evaluateFor(store, state, principal, input, row.stage, now);
     const gate = gateStatus(state, row, query.policy, now);
-    if (input.expectedGateSeq !== gate.requestedSeq) throw fail(409, "A4_GATE_SEQ_MISMATCH", `the gate was requested at seq ${gate.requestedSeq}`, { gateSeq: gate.requestedSeq });
-    if (input.expectedRequestDigestSha256 !== row.binding_digest) throw fail(409, "A4_GATE_STALE", "That is not this gate's request digest.", { moved: ["request"] });
-    assertGateLive(state, row, gate, readiness, query.live.driftedSlots, now);
-    if (input.expectedReadinessBindingDigest !== undefined && input.expectedReadinessBindingDigest !== readinessBindingDigest(readiness.items, parseList(row.bound_items_json))) {
-      throw fail(409, "A4_GATE_STALE", "readiness moved since you looked", { moved: ["readiness"] });
-    }
-    if (now >= row.expires_ts - EXPIRING_GUARD_MS) throw fail(409, "GATE_EXPIRING", "The gate expires within a minute; request it again.");
-    if (state.decisions.some((decision) => decision.gate_id === row.gate_id && decision.approver_key === principal.key)) {
-      throw fail(409, "A4_DUPLICATE_DECISION", "You already decided this gate.");
-    }
-    if (gate.status !== "PENDING") throw fail(409, "A4_GATE_CLOSED", `the gate is ${gate.status}`);
-    // A policy gate is not one of the stage's direction/completion gates: their openness, roles, votes and expiry do not
-    // bar it, and its own were just checked (roles just below). Its proposal was floor-checked at request and is again at
-    // GATE_POLICY_CHANGED, so a policy in force below the floor does not bar it. `lease.principal` bars approvals only: a DENY mints no lease (at Activate it revokes one).
-    assertAllowed(readiness, "decide", [...(row.gate === "policy" ? ["GATE_NOT_OPEN", "GATE_ROLE_NOT_ALLOWED", "A4_DUPLICATE_DECISION", "GATE_EXPIRING", "gate.policy_floor"] : []),
-      ...(input.decision === "deny" ? ["lease.principal"] : [])]);
-    if (!principal.roles.some((role) => gate.request.rolesAllowed.includes(role))) {
-      throw fail(403, "PRINCIPAL_ROLE_INSUFFICIENT", `this gate accepts ${gate.request.rolesAllowed.join(", ")}`);
-    }
-    const facts = selfApprovalFacts(state, query, principal);
-    if (facts.regulated && principal.identityCheck !== "users_yaml") {
-      throw fail(403, "IDENTITY_CHECK_LIMITED", "A regulated project takes decisions from live-checked identities only (host sessions wait for P2-33).");
-    }
-    const approve = input.decision === "approve";
-    const sod = evaluateSod({ gate: { gateId: row.gate_id, gate: row.gate, revisionNo: row.revision_no, requesterKeys: [row.requested_by_key],
-      excludedKeys: parseList(row.excluded_keys_json) }, decisions: gate.counted.map((decision) => ({ approverKey: decision.approver_key,
-      authSource: decision.auth_source, decision: approvalDecisionSchema.parse(JSON.parse(decision.decision_json)).decision as "APPROVE_EXECUTE" | "DENY" })),
-      transitions: state.chain, regulated: facts.regulated, selfApprovalAllowed: facts.selfApprovalAllowed, approver: principal });
-    if (approve && !sod.ok) throw fail(400, "SOD_VIOLATION", sod.violations.map((rule) => rule === "one_plane" ? "CROSS_PLANE" : rule).join(", "), sod);
-    const record = approvalDecisionSchema.parse({ v: 1, approvalDecisionId: decisionId, approvalRequestId: gate.request.approvalRequestId, agentId: state.project.agent_id,
-      userId: principal.userId, username: principal.username, roles: principal.roles, decision: approve ? "APPROVE_EXECUTE" : "DENY", reason: input.reason.trim(),
-      requestDigestSha256: row.binding_digest, decisionTs: ts });
-    const quorum = evaluateApprovalQuorum({ request: gate.request, now, policy: query.policy,
-      decisions: [...gate.counted.map((decision) => approvalDecisionSchema.parse(JSON.parse(decision.decision_json))), record] });
-    // A closed gate takes no vote, so each pending role_vote this approver cannot cast keeps a quorum place open for it;
-    // otherwise other roles would close the gate first and `complete` would wait on a vote nobody can record (design §6.3).
-    const unmet = pendingReviews(state, gate).filter((entry) => entry.kind === "role_vote" && entry.role !== undefined && !principal.roles.includes(entry.role));
-    if (approve && new Set(unmet.map((entry) => entry.role)).size > quorum.remainingRequired) {
-      throw fail(409, "A4_NOT_READY", `this approval would close the gate before: ${unmet.map((entry) => entry.label).join("; ")}`,
-        { reasonCodes: ["REQUIRED_REVIEW_PENDING"], pending: unmet });
-    }
+    const { approve, sod, record, quorum, facts } = checkGateVote(state, gate, readiness, query, principal, input, decisionId, ts);
     const selfApproved = approve && sod.degraded.includes("SOD_DEGRADED_SINGLE_USER");
     const degraded = approve ? sod.degraded : [];
     return { readiness, specs: {

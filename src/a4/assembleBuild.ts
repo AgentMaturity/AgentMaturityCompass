@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { actionEvidenceCoverage } from "../actions/actionEvidenceCoverage.js";
-import { runErasureRefusal, runErasureStatusName, verifyAgentRun } from "../agent/runReport.js";
+import { runErasureRefusal, runErasureStatusName, soundBesideOpenSessions, verifyAgentRun, waitingSessions } from "../agent/runReport.js";
 import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE, HEAD_ANCHOR_REANCHOR_NOTE } from "../session/ledgerHeadAnchor.js";
 import type { NativeTaskApiContext } from "../api/nativeTasksRouter.js";
 import { readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
@@ -34,7 +34,7 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { readPresets, savePresets } from "../presets/agentPresets.js";
 import { registryStatus, residencyRefusalWords } from "../residency/admissionWords.js";
 import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/nativeAdmission.js";
-import { nativeTaskId } from "../studio/nativeTaskDescriptors.js";
+import { NativeTaskDescriptors, nativeTaskId, taskBodyHash } from "../studio/nativeTaskDescriptors.js";
 import { nativeTaskStartSchema } from "../studio/nativeTaskInput.js";
 import { assertNativeStorageAdmission, isResidencyTurnWords } from "../studio/nativeResidency.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskStartRequest, type NativeTaskView } from "../studio/nativeTaskTypes.js";
@@ -74,7 +74,7 @@ interface PlannedSession {
   readonly ownerUsername: string;
   readonly start: NativeTaskStartRequest;
 }
-type Session = { provider: NativeTaskStartRequest["provider"]; model: string | null; tools: "none" | "workspace"; toolsDigest: string | null; maxSteps: number; maxTokens: number };
+type Session = { provider: NativeTaskStartRequest["provider"]; model: string | null; tools: "none" | "workspace"; toolsDigest: string | null; toolNames?: string[]; maxSteps: number; maxTokens: number };
 
 /**
  * P1-78 before Build writes anything: a workspace-tools session under a plan whose identity-binding requires an agent
@@ -109,7 +109,7 @@ function assertSessionPrincipal(workspace: string, principalId: string): void {
  * must still offer the approved provider (credential configured), tool scope (same digest) and validation config (same
  * sha256). Read-only.
  */
-async function plannedSession(ctx: A4ProducerContext, spec: Record<string, unknown>): Promise<PlannedSession> {
+async function plannedSession(ctx: A4ProducerContext, spec: Record<string, unknown>, requested: string[]): Promise<PlannedSession> {
   const native = requireNative(ctx);
   const agentId = ctx.state.project.agent_id;
   const session = spec.session as Session;
@@ -134,19 +134,28 @@ async function plannedSession(ctx: A4ProducerContext, spec: Record<string, unkno
   if (session.tools === "workspace" && (!config.scope.ready || config.scope.digest !== session.toolsDigest)) {
     throw fail(409, "A4_NOT_READY", "The signed tool scope is not ready or changed since the plan was approved; propose again.", { reasonCodes: ["SCOPE_CHANGED"] });
   }
+  const preset = spec.preset as Session & { approveTools?: string };
+  if (session.tools === "workspace" &&
+      ((requested.length && canonicalize(session.toolNames ?? []) !== canonicalize(requested)) ||
+        (session.toolNames && (preset.approveTools !== "WRITE_HIGH" || session.toolsDigest !== preset.toolsDigest ||
+          canonicalize(session.toolNames) !== canonicalize(preset.toolNames ?? []) ||
+          session.toolNames.some(name => !config.scope.tools.some(tool => tool.name === name)))))) {
+    throw fail(409, "A4_NOT_READY", "This plan cannot enforce your tool selection. Propose the build again and review the list before approval.",
+      { reasonCodes: ["SCOPE_CHANGED"] });
+  }
   const plan = spec.validationPlan as { checkIds: string[]; configSha256: string | null };
   if (plan.checkIds.length > 0 && (!config.validation.ready || config.validation.configSha256 !== plan.configSha256)) {
     throw fail(409, "A4_NOT_READY", "The validation config is not ready or changed since the plan was approved; propose again.", { reasonCodes: ["VALIDATION_CONFIG_CHANGED"] });
   }
-  // Every check must be one the operator's config offers, and checks run with the signed workspace bash (the service's own refusals).
-  if (plan.checkIds.some((id) => !config.validation.checks.some((check) => check.id === id))
-    || (plan.checkIds.length > 0 && !config.scope.tools.some((tool) => tool.name === "bash"))) {
-    throw fail(409, "A4_NOT_READY", "A selected validation check is not in the operator's config, or checks are selected without the signed workspace bash; change the validation answer.",
+  const allowed = session.toolNames ?? config.scope.tools.map(tool => tool.name);
+  if (plan.checkIds.some(id => !config.validation.checks.some(check => check.id === id && allowed.includes(check.requiredTool)))) {
+    throw fail(409, "A4_NOT_READY", "A selected check is unavailable or needs a tool outside this plan. Review the checks and selected tools.",
       { reasonCodes: ["ANSWER_INVALID:validation"] });
   }
   const clientRequestId = randomUUID();
   const start: NativeTaskStartRequest = { clientRequestId, agentId, provider: session.provider, ...(session.model === null ? {} : { model: session.model }),
     tools: session.tools, ...(session.tools === "workspace" ? { toolsDigest: session.toolsDigest! } : {}),
+    ...(session.tools === "workspace" ? { toolNames: [...allowed].sort() } : {}),
     ...(plan.checkIds.length > 0 ? { validation: { configSha256: plan.configSha256!, checkIds: plan.checkIds } } : {}),
     prompt: task.prompt, maxSteps: Math.min(session.maxSteps, config.limits.maxSteps), maxTokens: Math.min(session.maxTokens, config.limits.maxTokens) };
   // The body Studio's service parses: one it would refuse is never journaled (Review could never pass on it).
@@ -202,7 +211,7 @@ export async function buildAssemble(ctx: A4ProducerContext): Promise<A4ProducerR
   const preview = enforcePreview(workspace, agentId);
   const presets = native ? readPresets(workspace) : null;
   if (presets !== null && !presets.ok) throw fail(409, "A4_NOT_READY", "The workspace presets file does not verify; restore it or re-sign it.", { reasonCodes: ["PRESETS_UNTRUSTED"] });
-  const planned = native ? await plannedSession(ctx, spec) : null;
+  const planned = native ? await plannedSession(ctx, spec, listValue(answerValues(answers).get("tools")).sort()) : null;
   const graph = writeTypedMultiAgentGraph({ workspace, graph: spec.graph });
   const files = [{ writer: "typed-graph", path: relPath(workspace, graph.graphPath), sha256: sha256Hex(readFileSync(graph.graphPath)) }];
   let preset: { id: string; sha256: string } | null = null;
@@ -247,12 +256,14 @@ async function sessionIntegrity(workspace: string, sessionId: string, headEventH
     // M2-3: payloads Review could not evaluate (a locked vault) are their own status, never a pass.
     : verification.payloadsNotEvaluated?.length ? { status: "payloads-not-evaluated", reason: `${verification.payloadsNotEvaluated.length} payload(s) could not be read (the vault holding their key is locked).` } : null;
   const anchored = verification.trustRoot.anchored;
-  const report = buildVerifierReport({ artifact: { kind: "agent-run", path: `session:${sessionId}`, sha256: headEventHash }, context: trust,
-    integrityErrors: [...(erasure === null ? [] : [`${erasure.status}: ${erasure.reason}`]), ...verification.ledgerErrors, ...verification.sessionChainErrors,
+  // Another chat of the folder that is open now (somebody talks to the agent, for example) says nothing about this session: it is named, and it blocks nothing.
+  const sound = soundBesideOpenSessions(verification), waits = sound ? waitingSessions(verification) : [];
+  const report = buildVerifierReport({ artifact: { kind: "agent-run", path: `session:${sessionId}`, sha256: headEventHash }, context: trust, warnings: waits.slice(0, 32),
+    integrityErrors: [...(erasure === null ? [] : [`${erasure.status}: ${erasure.reason}`]), ...verification.ledgerErrors, ...verification.sessionChainErrors.filter((line) => !waits.includes(line)),
       ...verification.unsignedRowIds.map((id) => `unsigned row ${id}`)].slice(0, 32),
     signatures: verification.trustRoot.monitorAdmission ? [verification.trustRoot.monitorAdmission] : [],
     anchoring: { status: anchored ? "anchored" : "unanchored", detail: anchored ? null : "no expected monitor fingerprint: workspace-key-consistency" } });
-  return { integrityOk: verification.integrityOk && erasure === null, ok: verification.ok && erasure === null, anchored, report, notEvaluated: null, erasure };
+  return { integrityOk: sound && erasure === null, ok: verification.ok && erasure === null, anchored, report, notEvaluated: null, erasure };
 }
 
 type ReceiptMeta = { auditType?: unknown; receiptId?: unknown; artifactSha256?: unknown; compiledPolicy?: { digest?: unknown } | null; downgrades?: unknown };
@@ -366,19 +377,19 @@ function executionPhases(workspace: string, view: NativeTaskView, integrity: Awa
 /**
  * The fields of a task that must be the start Build journaled (the approved plan's bytes): the task id is only the
  * owner's principal and the recorded request id, so a task started under that id with another body is someone else's
- * build. The prompt is not exposed by the view (its first submission's bodyHash is not), so it is not compared here.
+ * build. For closed sessions we also check the signed first submission below.
  */
 function bindingMismatch(view: NativeTaskView, start: NativeTaskStartRequest): string[] {
   const selection = (value: { configSha256: string; checkIds: readonly string[] } | null | undefined) =>
     value === null || value === undefined ? null : canonicalize({ configSha256: value.configSha256, checkIds: [...value.checkIds] });
   const expected: Record<string, unknown> = { clientRequestId: start.clientRequestId, agentId: start.agentId, provider: start.provider, model: start.model ?? null,
-    tools: start.tools, toolsDigest: start.toolsDigest ?? null, validationSelection: selection(start.validation), maxSteps: start.maxSteps, maxTokens: start.maxTokens };
+    tools: start.tools, toolsDigest: start.toolsDigest ?? null, toolNames: canonicalize(start.toolNames ?? null), validationSelection: selection(start.validation), maxSteps: start.maxSteps, maxTokens: start.maxTokens };
   const actual: Record<string, unknown> = { clientRequestId: view.clientRequestId, agentId: view.agentId, provider: view.provider, model: view.model, tools: view.tools,
-    toolsDigest: view.toolsDigest, validationSelection: selection(view.validationSelection), maxSteps: view.maxSteps, maxTokens: view.maxTokens };
+    toolsDigest: view.toolsDigest, toolNames: canonicalize(view.toolNames ?? null), validationSelection: selection(view.validationSelection), maxSteps: view.maxSteps, maxTokens: view.maxTokens };
   return Object.keys(expected).filter((key) => expected[key] !== actual[key]);
 }
-/** What Review records about the prompt binding until the native task lane exposes the first submission's bodyHash. */
-const PROMPT_BINDING = "not_evaluated (the native task view exposes no submission bodyHash to compare with the journaled start)";
+/** This binds the admitted request only. Later turns and provider-side processing remain separate evidence. */
+const PROMPT_BINDING = "signed_first_submission_matched";
 
 /**
  * A build session with no session to resume (never started, or failed before the runtime opened one): Build may run again
@@ -434,6 +445,14 @@ function settledView(ctx: A4ProducerContext, planned: PlannedSession): NativeTas
   if (view.state !== "closed") {
     throw fail(409, "A4_NOT_READY", `Close the build session before Review: on Studio's Native Tasks page, open task ${planned.taskId} and press Close and verify (resume a released one first), `
       + "which closes it, so it takes no turn after what is reviewed.", { reasonCodes: ["BUILD_SESSION_OPEN", `TASK:${planned.taskId}`, `STATE:${view.state}`] });
+  }
+  const start = nativeTaskStartSchema.safeParse(planned.start);
+  const descriptor = new NativeTaskDescriptors(ctx.workspace).read(planned.taskId);
+  if (!start.success || !descriptor || descriptor.principalId !== native.principalId || descriptor.agentId !== planned.start.agentId ||
+      descriptor.sessionId !== view.sessionId || descriptor.taskId !== view.taskId || descriptor.trial || descriptor.detached || descriptor.forkedFrom ||
+      descriptor.submissions[0]?.bodyHash !== taskBodyHash(start.data)) {
+    throw fail(409, "BUILD_SESSION_MISMATCH", "The signed first submission does not match this build. Request changes and build again.",
+      { reasonCodes: ["BUILD_SESSION_MISMATCH", "FIELD:firstSubmission", `TASK:${planned.taskId}`] });
   }
   return view;
 }

@@ -10,7 +10,7 @@
  * export` scoped to a project's agent. Results print their claim label; a refusal exits 1, verify exits by verdict.
  */
 import { exportAttestationLine } from "./attest/exportAttestation.js";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, resolve } from "node:path";
@@ -51,8 +51,8 @@ export const PREVIEW_OFF = "A4 Forge is a preview and is turned off here (AMC_A4
 
 /** `amc a4 guide` with no project: the next step first, then the stage model in plain words. */
 export const GUIDE_START = [
-  "Next: open Studio (`amc up`), sign in, choose Build an agent in the menu and start an agent project. Projects are created and built in Studio;",
-  "  this command line reads them, decides gates and runs the release steps. Then run `amc a4 list` and `amc a4 guide <projectId>` here.",
+  "Next: open Studio (`amc up`), sign in and choose Make an agent in Chat, or type `amc a4 new \"<job>\" --name <name>` here. Studio asks the questions",
+  "  and builds the agent; this command line reads projects, decides gates and runs the release steps. Then run `amc a4 list` and `amc a4 guide <projectId>` here.",
   "",
   "What a project is: one agent's journey from a brief to a recorded deployment, in four stages:",
   "  Aspire (what the agent is for) → Assemble (build it) → Adapt (fit it to your context and rules) → Activate (release and deploy).",
@@ -89,6 +89,14 @@ const projectArg = idArg(PROJECT_ID, "an A4 project id (a4p_ and 32 hex characte
 const gateArg = idArg(GATE_ID, "an A4 gate id (a4gate_ and 32 hex characters)");
 const releaseArg = idArg(RELEASE_ID, "an A4 release id (a4r_ and 32 hex characters)");
 const shaArg = idArg(SHA256, "a sha256 (64 lowercase hex characters)");
+/** Words of a person, as the box of the page takes them. */
+const words = (most: number, what: string) => (value: string): string => {
+  const text = value.trim();
+  if (text === "" || text.length > most) throw new InvalidArgumentError(`Write ${what} with 1 to ${most} letters.`);
+  return text;
+};
+const jobArg = words(2000, "a job");
+const nameArg = words(80, "a name");
 /** A run id names a file under the agent's runs directory: one safe path segment. */
 const runArg = (value: string): string => {
   if (!safeIdSchema.safeParse(value).success) throw new InvalidArgumentError("Expected a run id (one path segment of letters, digits, dot, _ or -).");
@@ -314,6 +322,56 @@ async function openGatePins(tokenFile: string | undefined, projectId: string, re
 }
 
 function registerReads(a4: Command): void {
+  leaf(a4, "catalog-refresh", "Compare a paused local project's catalog. Updating keeps the same policy and requires separate reviewers.")
+    .argument("[action]", "inspect, request, approve, deny, or apply", choice(["inspect", "request", "approve", "deny", "apply"]), "inspect")
+    .requiredOption("--session-token-file <file>", "the signed-in operator's private AMC session token file")
+    .option("--review-digest <sha256>", "comparison printed by inspect, required for every decision", shaArg)
+    .option("--approval-request <id>", "exact request printed by inspect, required to vote or apply")
+    .option("--request-digest <sha256>", "signed request fingerprint printed by inspect, required to vote or apply", shaArg)
+    .action((action: string, opts: Base & { reviewDigest?: string; approvalRequest?: string; requestDigest?: string }) =>
+      run("catalog-refresh", opts, async () => {
+        const keys = { approvalRequestId: opts.approvalRequest, requestDigest: opts.requestDigest };
+        const inspect = action === "inspect";
+        const body = inspect ? undefined : { action, reviewDigest: opts.reviewDigest, ...keys };
+        const result = await route(opts.sessionTokenFile, inspect ? "GET" : "POST", "/catalog-refresh", body);
+        if (opts.json) return console.log(JSON.stringify(result, null, 2));
+        console.log(`${safe(result.projectName)} · catalog ${safe(result.before)} → ${safe(result.after)} · ${safe(result.status)}`);
+        console.log(`${safe(result.received)} of ${safe(result.required)} approvals. The compiled policy and evidence requirements match.`);
+        for (const row of (result.changedControls as Data[])) console.log(`${safe(row.id)}  ${safe(row.title)} (${safe(row.applies)})`);
+        const register = result.registerChange as Data;
+        if (register.original !== register.updated) {
+          console.log(`Register ${safe(register.original)} → ${safe(register.updated)}`);
+          console.log(`Added publisher domains · ${safe(register.addedHosts)}  Removed · ${safe(register.removedHosts)}`);
+          const showFields = (fields: Data[]) => {
+            for (const field of fields) {
+              console.log(`  Previous ${safe(field.field)} · ${safe(JSON.stringify(field.previous))}`);
+              console.log(`  Updated ${safe(field.field)} · ${safe(JSON.stringify(field.updated))}`);
+            }
+          };
+          showFields(register.policyChanges as Data[]);
+          for (const item of register.changes as Data[]) {
+            console.log(`${safe(item.id)}  ${safe(item.title)}`);
+            showFields(item.fields as Data[]);
+          }
+        }
+        for (const row of (result.sourceChanges as Data[])) {
+          const updated = row.updated as Data;
+          console.log(`${safe(updated.controlId)} · ${safe(updated.citationKey)} · ${safe(row.applicability)} · citation in scope: ${safe(row.inScope)}`);
+          for (const [label, ref] of [["Previous", row.previous as Data], ["Updated", updated]] as const) {
+            console.log(`  ${label} · ${safe(ref.edition)} · ${safe(ref.url)} · ${ref.sha256 ? safe(ref.retrievedAt) + " · SHA-256 " + safe(ref.sha256) : "No verified copy"}`);
+          }
+        }
+        console.log("Review each source for this workspace. AMC checks separate accounts. Confirm who controls them.");
+        console.log("A revised source may change meaning. Decline if unsure. To correct an applied update, pause work and request a full plan review.");
+        if (result.expiresAt) console.log(`Review expires ${new Date(Number(result.expiresAt)).toISOString()}`);
+        console.log(`Storage settings ${safe(result.storageRegistrySha256)} · Approval rules ${safe(result.approvalPolicySha256)}`);
+        console.log(`Policy ${safe(result.policyDigest)}`);
+        if (result.status !== "APPLIED") {
+          console.log(`--review-digest ${safe(result.reviewDigest)}`);
+          if (result.approvalRequestId) console.log(`--approval-request ${safe(result.approvalRequestId)} --request-digest ${safe(result.requestDigest)}`);
+        }
+      }));
+
   reader(leaf(a4, "guide", "Print the A4 stage model and, for a project, its next action and the pins a gate decision needs"))
     .argument("[projectId]", "an A4 project id", projectArg)
     .action((projectId: string | undefined, opts: Base) => run("guide", opts, async () => {
@@ -481,6 +539,24 @@ function registerProjectWrites(a4: Command): void {
   const project = (name: string, description: string): Command => writer(leaf(a4, name, description)).argument("<projectId>", "an A4 project id", projectArg);
   const reasoned = (name: string, description: string): Command => project(name, description).requiredOption("--reason <text>", "why (recorded)");
 
+  writer(leaf(a4, "new", "Make a project for a new agent from its job in your own words. No AI gets the words, and no agent starts."), false)
+    .argument("<job>", "what the agent should do, in one or two sentences", jobArg)
+    .requiredOption("--name <name>", "what the agent is called, up to 80 letters", nameArg)
+    .action((job: string, opts: Write & { name: string }) => run("new", opts, async () => {
+      const made = await write("new", opts, "/projects", { name: opts.name, expertise: "novice" }), projectId = String(made.projectId);
+      // The answer has a request id of its own, made from the first one, so that a retry with the same id repeats both and makes neither twice.
+      const again = opts.requestId === undefined ? opts : { ...opts, requestId: createHash("sha256").update(`${opts.requestId}:job`).digest("hex") };
+      let saved: Data;
+      try {
+        saved = await write("new", again, `/projects/${projectId}/stages/aspire/answers`, { expectedHeadSeq: made.seq, answers: [{ questionId: "agent", value: `${opts.name}: ${job}` }] });
+      } catch (error) {
+        console.error(`The project ${projectId} was made, but its job was not saved. Open it in AMC and write the job there.`);
+        throw error;
+      }
+      if (opts.json) return void console.log(JSON.stringify({ projectId, agentId: made.agentId, name: opts.name, headSeq: saved.seq }, null, 2));
+      console.log(`${safe(opts.name)} has a plan now: ${projectId}\nIt does not work yet, and nothing starts before the plan has its yes.\nNext: open Agents in AMC and answer a few short questions, or type amc a4 guide ${projectId}`);
+    }));
+
   project("complete", "Consume an approved gate and run the effect it starts (the API's complete)")
     .requiredOption("--stage <stage>", "the stage the gate belongs to", choice(A4_STAGES))
     .requiredOption("--gate <gateId>", "the approved gate", gateArg)
@@ -640,11 +716,11 @@ function registerReleases(a4: Command): void {
     }));
 }
 
-/** `amc a4 …`: 22 leaves (src/mode/mode.ts blocks the owner-gated ones in agent mode). */
+/** `amc a4 …`: 23 leaves (src/mode/mode.ts blocks the owner-gated ones in agent mode). */
 export function registerA4Commands(program: Command): void {
   const a4 = program.command("a4").description("A4 Forge (preview, on by default; AMC_A4_PREVIEW=0 turns it off): projects, gates, releases and deployments, through the API's own routes")
-    .addHelpText("before", "Next step: `amc a4 guide` explains A4 and what to do first. Projects are created and built in Studio "
-      + "(`amc up`, then Build an agent in the menu); these commands read them, decide gates and run the release steps.\n");
+    .addHelpText("before", "Next step: `amc a4 guide` explains A4 and what to do first. `amc a4 new` makes a project. "
+      + "Studio (`amc up`) asks its questions and builds it; these commands read projects, decide gates and run the release steps.\n");
   registerReads(a4);
   registerDecisions(a4);
   registerProjectWrites(a4);

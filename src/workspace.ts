@@ -1,3 +1,4 @@
+import { beforeServiceUpdate } from "./setup/updateNotice.js";
 import { spawnSync } from "node:child_process";
 import { folderAlreadyInitialised, noteFolderInitialisedWithoutConsent } from "./security/workspaceTrust.js";
 import { join } from "node:path";
@@ -12,6 +13,7 @@ import { createSignedTargetProfile, defaultTargetMapping, saveTargetProfile } fr
 import {
   extractMissingAuthEnvVars,
   initGatewayConfig,
+  initGatewayConfigAsync,
   loadGatewayConfig,
   presetGatewayConfigForProvider,
   routeBaseUrls,
@@ -21,6 +23,7 @@ import {
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "./utils/fs.js";
 import { sha256Hex } from "./utils/hash.js";
 import { canonicalize } from "./utils/json.js";
+import { withWriterAdmission } from "./lifecycle/restoreLock.js";
 import { openLedger } from "./ledger/ledger.js"; import { evidenceStoreExists, recordCreatedWorkspaceIdentity } from "./session/ledgerHeadAnchor.js";
 import { witnessingEnabled, workspaceIsNew } from "./transparency/configWitness.js";
 import { getWorkspacePaths, type WorkspacePaths } from "./workspacePaths.js";
@@ -31,10 +34,12 @@ import {
   verifyAgentConfigSignature,
   verifyFleetConfigSignature
 } from "./fleet/registry.js";
-import { actionPolicyPath, initActionPolicy } from "./governor/actionPolicyEngine.js";
+import { actionPolicyPath, defaultActionPolicy, initActionPolicy } from "./governor/actionPolicyEngine.js";
 import { declareActionPolicyAbsent } from "./governor/actionPolicyStore.js";
+import { startingToolsConfig, switchToolsOn, withWorkingYes } from "./setup/startingRules.js";
 import { initToolsConfig, toolsConfigPath } from "./toolhub/toolhubValidators.js";
 import { budgetsPath, initBudgets } from "./budgets/budgets.js";
+import { startingBudgets } from "./budgets/startingBudgets.js";
 import { adaptersConfigPath, initAdaptersConfig } from "./adapters/adapterConfigStore.js";
 import { bridgeConfigPath, initBridgeConfig } from "./bridge/bridgeConfigStore.js";
 import { initModelTaxonomy, modelTaxonomyPath } from "./bridge/modelTaxonomy.js";
@@ -46,7 +51,7 @@ import { canonPath, initCanon } from "./canon/canonLoader.js";
 import { diagnosticBankPath, initDiagnosticBank } from "./diagnostic/bank/bankLoader.js";
 import { cgxPolicyPath, initCgxPolicy } from "./cgx/cgxStore.js";
 import { initValuePolicy, valuePolicyPath } from "./value/valueStore.js";
-import { initMechanicWorkspace } from "./mechanic/mechanicApi.js";
+import { initMissingMechanicFiles } from "./mechanic/mechanicApi.js";
 import { mechanicTargetsPath } from "./mechanic/targetsStore.js";
 import { benchPolicyPath, initBenchPolicy } from "./bench/benchPolicyStore.js";
 import { initPromptPolicy, promptPolicyPath } from "./prompt/promptPolicyStore.js";
@@ -55,6 +60,7 @@ import { auditPolicyPath, initAuditPolicy } from "./audit/auditPolicyStore.js";
 import { auditMapActivePath, auditMapBuiltinPath, initAuditMaps } from "./audit/auditMapStore.js";
 import { readFileSync } from "node:fs";
 import { signAmcConfig } from "./config/amcConfigSignature.js";
+import { keepFoundSettings, loadRunConfig } from "./config/folderSettings.js";
 import { saveSignedAmcConfig } from "./config/amcConfigSigning.js";
 import { withAmcConfigPublicationLock } from "./config/configPublicationLock.js";
 import { assertNoPendingKeyset } from "./keys/keyset.js";
@@ -185,6 +191,10 @@ export interface InitWorkspaceOptions {
   trustBoundaryMode?: "isolated" | "shared";
   /** `false`: sign a declaration that this workspace has no Action Policy, the AXR-02 "not configured" state (fixtures). */
   actionPolicy?: false;
+  /** `true`: a workspace made now starts with rules under which a yes works (setup/startingRules.ts). Every product caller passes it; an existing workspace never changes. */
+  startingRules?: boolean;
+  /** `true`: only the larger first numbers (budgets/startingBudgets.ts). For `amc init --coding`, which signs rules of its own. */
+  startingNumbers?: boolean;
   /** `false`: no WITNESSING_ENABLED marker, for a scratch ledger that must start empty (Postgres parity) or a pre-2.0 fixture. */
   witnessing?: false;
 }
@@ -258,11 +268,21 @@ export function defaultWorkspaceArtifactBodies(paths: Pick<WorkspacePaths, "guar
 
 export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath: string; contextGraphHash: string } {
   const workspace = opts.workspacePath ?? process.cwd();
+  beforeServiceUpdate(workspace, false);
+  return withWriterAdmission(workspace, () => initialize(workspace, opts));
+}
+
+/** Decided before anything is written: whether this is a new workspace whose first rules let a person's yes work. */
+export const startsWithWorkingRules = (workspace: string, opts: InitWorkspaceOptions): boolean =>
+  opts.startingRules === true && opts.actionPolicy !== false && process.env.AMC_NO_SIGN !== "1" && workspaceIsNew(workspace);
+
+function initialize(workspace: string, opts: InitWorkspaceOptions) {
   const paths = getWorkspacePaths(workspace, opts.agentId);
   // Only a new workspace starts the WITNESSING_ENABLED pair (decided before init writes anything).
   const isNew = workspaceIsNew(workspace), storeExisted = evidenceStoreExists(workspace); // head anchor: decided before the ledger exists
   // HP-19: noted before any key or signature exists, so a run killed part-way never leaves a signed, un-noted folder.
   if (!folderAlreadyInitialised(workspace)) noteFolderInitialisedWithoutConsent(workspace);
+  const starting = startsWithWorkingRules(workspace, opts);
 
   ensureDir(paths.amcDir); ensureAmcGitignore(paths.amcDir); // H1: secrets and runtime state never reach git
   ensureDir(paths.keysDir);
@@ -272,6 +292,7 @@ export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath:
   ensureDir(paths.reportsDir);
   ensureDir(paths.bundlesDir);
 
+  if (isNew) keepFoundSettings(workspace); // before the first key: AMC signs only settings of its own here
   ensureSigningKeys(workspace);
 
   if (!pathExists(trustConfigPath(workspace))) {
@@ -287,8 +308,10 @@ export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath:
   const contextGraphHash = sha256Hex(canonicalize(JSON.parse(contextGraphRaw) as unknown));
 
   const config = loadAMCConfig(workspace);
-  if (opts.trustBoundaryMode) {
-    config.security.trustBoundaryMode = opts.trustBoundaryMode;
+  // `shared` marks every score run INVALID, and then a yes only simulates; a new workspace starts isolated, as amc init writes it.
+  const trustBoundaryMode = opts.trustBoundaryMode ?? (starting ? "isolated" : undefined);
+  if (trustBoundaryMode) {
+    config.security.trustBoundaryMode = trustBoundaryMode;
   }
   saveAMCConfig(workspace, config);
 
@@ -313,14 +336,14 @@ export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath:
 
   if (opts.actionPolicy === false) {
     if (!pathExists(actionPolicyPath(workspace))) declareActionPolicyAbsent(workspace);
-  } else if (!pathExists(actionPolicyPath(workspace))) initActionPolicy(workspace);
+  } else if (!pathExists(actionPolicyPath(workspace))) initActionPolicy(workspace, starting ? withWorkingYes(defaultActionPolicy()) : undefined);
 
   if (!pathExists(toolsConfigPath(workspace))) {
-    initToolsConfig(workspace);
+    initToolsConfig(workspace, starting ? startingToolsConfig() : undefined);
   }
 
   if (!pathExists(budgetsPath(workspace))) {
-    initBudgets(workspace, paths.agentId);
+    initBudgets(workspace, paths.agentId, starting || (isNew && opts.startingNumbers === true) ? startingBudgets(paths.agentId) : undefined);
   }
 
   if (!pathExists(adaptersConfigPath(workspace))) {
@@ -364,11 +387,7 @@ export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath:
   }
 
   if (!pathExists(mechanicTargetsPath(workspace))) {
-    initMechanicWorkspace({
-      workspace,
-      scopeType: "WORKSPACE",
-      scopeId: "workspace"
-    });
+    initMissingMechanicFiles(workspace);
   }
 
   if (!pathExists(benchPolicyPath(workspace))) {
@@ -393,6 +412,7 @@ export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath:
 
   // Sign the security config so its trustBoundaryMode claim is verifiable.
   try { signAmcConfig(workspace); } catch { /* vault locked; amc verify --sign-config can sign later */ }
+  if (starting) switchToolsOn(workspace); // last: a start that breaks off before this leaves a workspace that refuses every tool
 
   return {
     workspacePath: workspace,
@@ -406,7 +426,7 @@ export function runDoctor(workspace = process.cwd()): {
   availableRuntimes: string[];
   gatewayConfigured: boolean;
 } {
-  const config = loadAMCConfig(workspace);
+  const config = loadRunConfig(workspace);
   const detections = detectAllRuntimes(config);
   const lines: string[] = [];
   const available: string[] = [];
@@ -440,7 +460,7 @@ export function runDoctor(workspace = process.cwd()): {
   } else if (fleetSig.signatureExists) {
     lines.push(`WARNING fleet config signature invalid: ${fleetSig.reason}`);
   } else {
-    lines.push("WARNING fleet config missing/unsigned. Run `amc fleet init`.");
+    lines.push(`WARNING fleet config missing/unsigned. Run \`amc ${pathExists(fleetSig.path) ? "fix-signatures" : "fleet init"}\`.`);
   }
 
   const activeAgent = getWorkspacePaths(workspace).agentId;
@@ -695,7 +715,7 @@ export async function quickstartWizard(workspace = process.cwd()): Promise<{
     }
   }
 
-  initGatewayConfig(workspace, gatewayConfig);
+  await initGatewayConfigAsync(workspace, gatewayConfig, true); // a file with settings of the owner stays, and AMC says so
 
   const agentId = getWorkspacePaths(workspace).agentId;
   try {

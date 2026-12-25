@@ -111,7 +111,7 @@ export function unlistedHeader(providerId: string, headerNames: readonly string[
 
 /** Hosts of model providers the forward proxy refuses while `models.allow` is set (beside the floor's own origins). */
 const PROVIDER_HOSTS = new Set(["api.openai.com", "api.anthropic.com", "openrouter.ai", "generativelanguage.googleapis.com", "aiplatform.googleapis.com",
-  "api.x.ai", "api.mistral.ai", "api.groq.com", "api.deepseek.com", "api.together.xyz", "api.fireworks.ai", "api.cohere.com", "api.cohere.ai",
+  "api.grok.com", "api.x.ai", "api.mistral.ai", "api.groq.com", "api.deepseek.com", "api.together.xyz", "api.fireworks.ai", "api.cohere.com", "api.cohere.ai",
   "api.perplexity.ai"]);
 const PROVIDER_HOST_PATTERNS = [/\.openai\.azure\.com$/, /\.services\.ai\.azure\.com$/, /\.cognitiveservices\.azure\.com$/, /-aiplatform\.googleapis\.com$/,
   /^bedrock(?:-[a-z-]+)?\.[a-z0-9-]+\.amazonaws\.com$/];

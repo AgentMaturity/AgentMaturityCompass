@@ -14,7 +14,7 @@ const AMC_I18N = (() => {
       navDomainPacks: 'Domain Packs', navScale: 'Maturity Scale', navResearch: 'Research',
       navEUAct: 'EU AI Act', navGitHub: 'GitHub ↗', navBack: '← Back to AMC',
       // Hero
-      heroTagline: 'MIT Open Source · 1,514 CLI Paths · 3,116 Test Source Files',
+      heroTagline: 'MIT Open Source · 1,635 CLI Paths · 3,917 Test Source Files',
       heroSimpleH1: 'See what your AI agent<br>', heroSimpleH1Strong: 'really does.',
       heroSimpleSub: 'AMC watches Claude Code, Codex or your own agent at work on your machine, keeps a signed record of what it did, and scores it from that record.',
       heroTechH1: 'Install it,<br>type ', heroTechH1Strong: 'amc.',
@@ -507,7 +507,7 @@ const AMC_I18N = (() => {
         el.setAttribute('aria-label', val);
         if (el.textContent.trim()) el.textContent = val;
       } else {
-        el.innerHTML = val;
+        el.replaceChildren(...String(val).split('<br>').flatMap((line, i) => i ? [document.createElement('br'), line] : [line]));
       }
     });
     // Update active state in switcher

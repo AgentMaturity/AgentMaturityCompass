@@ -13,6 +13,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { signHexDigest, getSigningKey } from "../crypto/keys.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { childPath } from "../utils/pathSafety.js";
 import { getCorrectionById } from "./correctionStore.js";
 import { readdirSync } from "node:fs";
 
@@ -82,7 +83,7 @@ function lessonsDir(workspace: string): string {
 }
 
 function lessonFilePath(workspace: string, lessonId: string): string {
-  return join(lessonsDir(workspace), `${lessonId}.json`);
+  return childPath(lessonsDir(workspace), "the lessons folder", `${lessonId}.json`);
 }
 
 function loadAllLessons(workspace: string): Lesson[] {

@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "key": "register",
+  "date": "2026-12-17",
+  "commit": "3e20333dfabd86147eecb63c4f95c381126d5917",
+  "branch": "codex/amc-launch-1214",
+  "node": "v22.23.1",
+  "pnpm": "10.33.0",
+  "os": "darwin",
+  "arch": "arm64",
+  "commands": [
+    {
+      "cmd": "pnpm exec vitest run --maxWorkers=1 tests/a4/catalogRefresh.test.ts tests/a4/firstTask.test.ts tests/a4/sourceReview.test.ts tests/regulatoryCalendar.test.ts tests/regulatoryCurrency.test.ts tests/regulatoryCurrencyRegister.test.ts tests/industryPackRegulatoryRefresh.test.ts tests/industryPackSchema.test.ts tests/industryPacksSplitEquality.test.ts tests/assurance/industryPackManifest.test.ts tests/qualificationReceipts.test.ts tests/catalog/compiler/golden.test.ts tests/citations/lintCitations.test.ts --reporter=default --reporter=json --outputFile.json=pin-iso158.json",
+      "exit": 0,
+      "durationMs": 529390
+    }
+  ],
+  "tests": {
+    "passed": 202,
+    "failed": 0,
+    "total": 202,
+    "skipped": 0
+  },
+  "artifacts": [
+    {
+      "path": "iso.md",
+      "sha256": "0879d0ce67402e6eaca83a05c2b726a7605ea823511ec5027db1744e280e5041"
+    }
+  ],
+  "notes": "This focused run used the recorded source revision. The runner checked for a clean working tree before and after the tests. The command uses a relative output path. This receipt was created after the test completed. The full desktop suite and production qualification have separate results."
+}

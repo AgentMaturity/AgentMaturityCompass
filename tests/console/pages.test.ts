@@ -2,8 +2,11 @@
  * Console page basics (LIVE-UX-05). score.html had no viewport meta (it rendered 980 px wide on a phone), no <main> and
  * no way back, and Home's first quick action promised it "runs diagnostics" while the page only lists CLI commands.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import type { ServerResponse } from "node:http";
+import vm from "node:vm";
 import { describe, expect, test } from "vitest";
+import { serveConsolePath } from "../../src/console/consoleServer.js";
 
 const pages = readdirSync("src/console/pages").filter((file) => file.endsWith(".html"));
 
@@ -21,8 +24,8 @@ describe("the scoring commands page", () => {
   const score = readFileSync("src/console/pages/score.html", "utf8");
 
   test("names Studio, links home first and says where results appear", () => {
-    expect(score).toContain("<title>Maturity score · Compass Console</title>");
-    const main = score.slice(score.indexOf("<main>"));
+    expect(score).toContain("<title>Maturity score · AMC</title>");
+    const main = score.slice(score.indexOf('<main id="main">'));
     expect(main.indexOf('<a href="./home">')).toBeGreaterThan(-1);
     expect(main.indexOf('<a href="./home">')).toBeLessThan(main.indexOf("<h2>"));
     expect(main).toContain("Scores run in the terminal; this page lists the commands.");
@@ -31,11 +34,12 @@ describe("the scoring commands page", () => {
     expect(score).not.toContain("./dashboard");
   });
 
-  test("has the shared shell (nav, top bar via app.js), no emoji and no stale app.js query", () => {
-    expect(score).toContain('<body data-page="score">');
-    expect(score).toContain("<nav>");
+  test("has the shared tool frame, no emoji and no stale app.js query", () => {
+    expect(score).toContain('<body data-look="new" data-page="score">');
+    expect(score).not.toContain("<nav>");
+    expect(score).toContain('href="./assets/look/tool.css"');
     expect(score).toContain('<div id="app">');
-    expect(score).toMatch(/<script type="module" src="\.\/assets\/app\.js\?v=\d{8}[a-z]+"><\/script>/);
+    expect(score).toMatch(/<script type="module" src="\.\/assets\/app\.js"><\/script>/);
     expect(score).not.toContain("20260711a");
     expect(score).not.toMatch(/\p{Extended_Pictographic}/u);
     expect(readFileSync("src/console/assets/app.js", "utf8")).toContain('if (page === "score") return;');
@@ -43,7 +47,7 @@ describe("the scoring commands page", () => {
 
   test("Home's quick action calls it scoring commands, not diagnostics", () => {
     const app = readFileSync("src/console/assets/app.js", "utf8");
-    const card = app.match(/<a class="quick-action-card" href="\.\/score">.*?<\/a>/)?.[0] ?? "";
+    const card = app.match(/<a class="quick-action-card" href="\.\/score\.html">.*?<\/a>/)?.[0] ?? "";
     expect(card).toContain("<em>scoring commands</em>");
     expect(card).not.toContain("run diagnostics");
   });
@@ -52,17 +56,35 @@ describe("the scoring commands page", () => {
 // LIVE-UX-12: one wrong precache path makes cache.addAll reject and the service worker never installs.
 describe("service worker precache", () => {
   const worker = readFileSync("src/console/assets/sw.js", "utf8");
-  const entries = [...worker.matchAll(/assetPath\("([^"]*)"\)/g)].map((match) => match[1]!);
+  const workerContext = vm.createContext({
+    URL, self: { registration: { scope: "http://127.0.0.1/console/" }, addEventListener() {} }
+  });
+
+  const entries: string[] = vm.runInContext(`${worker}\nstaticAssets()`, Object.assign(workerContext, {
+    importScripts(path: string) {
+      expect(path).toBe("./look/noticeWorker.js");
+      vm.runInContext(readFileSync("src/console/assets/look/noticeWorker.js", "utf8"), workerContext);
+    }
+  }));
 
   test("every precached asset exists", () => {
-    const assets = entries.filter((entry) => entry.includes("assets/"));
+    const assets = entries.filter((entry) => entry.startsWith("/console/assets/"));
     expect(assets.length).toBeGreaterThan(10);
-    for (const entry of assets) expect(existsSync(`src/console/${entry}`), entry).toBe(true);
+    expect(new Set(entries).size).toBe(entries.length);
+    // Studio serves the built directory, including the generated A4 modules and shared tokens.
+    expect(readFileSync("dist/console/assets/sw.js", "utf8")).toBe(worker);
+    for (const entry of assets) expect(statSync(`dist${entry}`, { throwIfNoEntry: false })?.isFile(), entry).toBe(true);
+    for (const entry of entries) {
+      const response = { statusCode: 0, setHeader() {}, end() {} };
+      expect(serveConsolePath(entry, response as unknown as ServerResponse), entry).toBe(true);
+      expect(response.statusCode, entry).toBe(200);
+    }
   });
 
   test("the shell, sign-in and round-2 modules are precached", () => {
     for (const name of ["assets/focusableScroll.js", "assets/industryPackView.js", "assets/ops.js", "assets/components/claimBadge.js",
-      "assets/shell.js", "assets/loginView.js"]) expect(entries, name).toContain(name);
+      "assets/complianceEvidence.js", "assets/complianceEvidence.css", "compliance",
+      "assets/shell.js", "assets/loginView.js"]) expect(entries, name).toContain(`/console/${name}`);
   });
 
   test("the cache name moved past v12, so upgraded consoles drop the old entries", () => {

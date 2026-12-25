@@ -11,6 +11,8 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
+import { initActionPolicy, loadActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { permitAgentActions } from "./helpers/actionPolicyFixtures.js";
 
 /**
  * H-02: in a workspace made by `amc init --coding`, a file edit the person approves is written, one they deny is not,
@@ -92,6 +94,17 @@ function recordedModes(sessionId: string): string[] {
 const write = (path: string) => ({ tool: "fs.write", arguments: { path, content: "hello\n" } });
 
 describe("a coding workspace runs an edit only after a person approves it", () => {
+  it("executes a sensitive edit only with a signed decision and ordinary evidence", async () => {
+    permitAgentActions(workspace, "default");
+    const policy = loadActionPolicy(workspace);
+    const rule = policy.actions.find(row => row.actionClass === "WRITE_LOW")!;
+    rule.sensitive = true;
+    initActionPolicy(workspace, policy);
+    const [summary] = await Promise.all([run(write("sensitive.txt"), ["--approval-mode", "default"]), decideNext("APPROVED")]);
+    expect(readFileSync(join(workspace, "sensitive.txt"), "utf8")).toBe("hello\n");
+    expect(recordedModes(summary.sessionId)).toEqual(["fs.write:EXECUTE"]);
+  }, 60000);
+
   it("writes the file after approval and records EXECUTE", async () => {
     const [summary] = await Promise.all([run(write("approved.txt"), ["--approval-mode", "default"]), decideNext("APPROVED")]);
     expect(readFileSync(join(workspace, "approved.txt"), "utf8")).toBe("hello\n");

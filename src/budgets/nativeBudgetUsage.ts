@@ -1,7 +1,11 @@
+import { isBridgeReceipt, measuredUsage, usageNumber } from "./measuredUsage.js";
+export { measuredUsage } from "./measuredUsage.js";
 import { realpathSync } from "node:fs";
+import { connectFailureCode } from "../utils/connectFailure.js";
 import { getPublicKeyHistory, verifyHexDigestAny } from "../crypto/keys.js";
-import { canonicalMetadataForHash } from "../ledger/eventHash.js";
-import { openLedger, type Ledger } from "../ledger/ledger.js";
+import { evidenceWithOpenedMetadata, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
+import type { Ledger } from "../ledger/ledger.js";
+import { openLedgerToRead } from "../ledger/readLedger.js";
 import { openSessionEventStore, readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
 import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { readSessionRecords } from "../persistence/jsonl/sessionRecords.js";
@@ -10,21 +14,33 @@ import { hasCompleteJsonlRecords } from "../session/jsonlAppendBoundary.js";
 import { liveSessionSealCutover, verifyLiveSessionSeal } from "../session/liveSessionSealVerification.js";
 import { openHistoryReader } from "../session/sessionHistoryReader.js";
 import { resolveSessionOrphanDispositions } from "../session/sessionOrphanDisposition.js";
-import { extractEnvelope, SESSION_ENVELOPE_META_KEY, SESSION_GENESIS } from "../session/sessionTypes.js";
+import { isSessionEnvelope, SESSION_ENVELOPE_META_KEY, SESSION_GENESIS, type SessionEnvelope } from "../session/sessionTypes.js";
 import type { ActionClass, EvidenceEvent, SessionRecord } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { operationalEvidenceProblems, type OperationalEvidenceOptions } from "../keys/operationalLedgerReader.js";
+import { MOST_SEARCHES, WEB_AUDIT, searchFee } from "../llm/web/webLimits.js";
 import { nativeUsdUnits } from "./nativeUsdAmount.js";
 
 export const NATIVE_BUDGET_RESERVATION = "NATIVE_BUDGET_RESERVATION";
+/** A call that another program runs itself after AMC's hooks let it go ahead (governor/agentDailyLimit.ts). Counts once for each kind it names. */
+export const AGENT_ACTION_COUNTED = "AGENT_ACTION_COUNTED";
 /** A signed llm reservation for the local stub route: its dispatch cannot reach a paid provider, so it carries no USD. */
 export const LOCAL_STUB_USD_EXPOSURE = "none-local-stub";
 export const actionClasses: readonly ActionClass[] = ["READ_ONLY", "WRITE_LOW", "WRITE_HIGH", "DEPLOY", "SECURITY", "FINANCIAL", "NETWORK_EXTERNAL", "DATA_EXPORT", "IDENTITY"];
 export const toolCounts = (): Record<ActionClass, number> => Object.fromEntries(actionClasses.map(key => [key, 0])) as Record<ActionClass, number>;
+/** One look asks for the metadata of each row many times. It is parsed once for each row that was read, and nobody may change it. */
+const metadata = new WeakMap<EvidenceEvent, { readonly json: string; readonly meta: Record<string, unknown> }>();
 export function budgetMeta(event: EvidenceEvent): Record<string, unknown> {
+  const known = metadata.get(event);
+  if (known?.json === event.meta_json) return known.meta;
   const parsed: unknown = JSON.parse(event.meta_json);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Budget evidence metadata is malformed");
-  return parsed as Record<string, unknown>;
+  const meta = Object.freeze(parsed as Record<string, unknown>);
+  metadata.set(event, { json: event.meta_json, meta });
+  return meta;
+}
+function envelopeOf(row: EvidenceEvent): SessionEnvelope | null {
+  try { const value = budgetMeta(row)[SESSION_ENVELOPE_META_KEY]; return isSessionEnvelope(value) ? value : null; } catch { return null; }
 }
 
 /**
@@ -60,7 +76,7 @@ function readJsonlBudgetSnapshot(workspace: string): BudgetSessionSnapshot {
 
 /** Reads both the native backend and legacy/journal rows, never a caller's event body. */
 export function readBudgetEvents(workspace: string, existing?: Ledger, options: OperationalEvidenceOptions = {}): EvidenceEvent[] {
-  const ledger = existing ?? openLedger(workspace);
+  const ledger = existing ?? openLedgerToRead(workspace);
   try {
     const sqlite = ledger.db.transaction(() => ({ events: ledger.getAllEvents(), records: ledger.getAllSessions() }))();
     const sources: (readonly EvidenceEvent[])[] = [sqlite.events];
@@ -83,14 +99,18 @@ export function readBudgetEvents(workspace: string, existing?: Ledger, options: 
     for (const source of sources) {
       let previous = "GENESIS";
       const sessionHeads = new Map<string, { seq: number; hash: string }>();
-      for (const row of source) {
-        if (row.prev_event_hash !== previous) throw new BudgetEvidenceIntegrityError("Budget evidence chain is incomplete", `row ${row.id}`);
-        const preimage = canonicalMetadataForHash({ id: row.id, ts: row.ts, sessionId: row.session_id, runtime: row.runtime,
-          eventType: row.event_type, payloadPath: row.canonical_payload_path ?? row.payload_path,
-          payloadInline: row.canonical_payload_inline ?? row.payload_inline, metaJson: row.meta_json });
-        if (sha256Hex(`${row.prev_event_hash}${preimage}${row.payload_sha256}`) !== row.event_hash ||
-            !verifyHexDigestAny(row.event_hash, row.writer_sig, keys)) throw new BudgetEvidenceIntegrityError("Budget evidence signature or hash is invalid", `row ${row.id}`, row.writer_sig);
-        const envelope = extractEnvelope(row.meta_json);
+      for (const stored of source) {
+        if (stored.prev_event_hash !== previous) throw new BudgetEvidenceIntegrityError("Budget evidence chain is incomplete", `row ${stored.id}`);
+        // Hash what the writer signed, including plaintext for a row encrypted by a later migration.
+        // Only authenticated metadata can name a request, usage, or a prior reservation.
+        const errors: string[] = [];
+        if (recomputeEventHash(workspace, stored, errors) !== stored.event_hash || errors.length ||
+            !verifyHexDigestAny(stored.event_hash, stored.writer_sig, keys))
+          throw new BudgetEvidenceIntegrityError("Budget evidence signature or hash is invalid", `row ${stored.id}`, stored.writer_sig);
+        let row: EvidenceEvent;
+        try { row = evidenceWithOpenedMetadata(workspace, stored); }
+        catch { throw new BudgetEvidenceIntegrityError("Budget evidence metadata did not authenticate", `row ${stored.id}`); }
+        const envelope = envelopeOf(row);
         const head = sessionHeads.get(row.session_id);
         if (!envelope && (head || SESSION_ENVELOPE_META_KEY in budgetMeta(row))) throw new BudgetEvidenceIntegrityError("Budget evidence session envelope is missing or unsupported", `row ${row.id}`);
         if (envelope) {
@@ -151,24 +171,15 @@ export function budgetSessionAgent(rows: readonly EvidenceEvent[], sessionId: st
   return agentId;
 }
 
-const number = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
-const first = (row: Record<string, unknown>, keys: readonly string[]): number | null => {
-  for (const key of keys) if (row[key] !== undefined && row[key] !== null) return number(row[key]);
-  return null;
-};
-
-/** Totals win over components; aliases and reasoning subsets are never added twice. */
-export function measuredUsage(value: unknown, native: boolean): { tokens: number; tokensKnown: boolean; cost: number; costKnown: boolean } {
-  const usage = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  const total = first(usage, ["total_tokens", "totalTokens"]);
-  const input = first(usage, ["inputTokens", "input_tokens", "prompt_tokens"]);
-  const output = first(usage, ["outputTokens", "output_tokens", "completion_tokens"]);
-  const components = (input ?? 0) + (output ?? 0) + (native ? (number(usage.cacheReadTokens) ?? 0) + (number(usage.cacheWriteTokens) ?? 0) : 0);
-  const tokens = total ?? components;
-  // Historical native 0/0 cannot distinguish missing usage from measured zero.
-  const reported = usage.reported !== false && (!native || usage.reported === true || tokens > 0);
-  const cost = first(usage, ["cost_usd", "costUsd", "total_cost_usd", "totalCostUsd"]);
-  return { tokens, tokensKnown: reported && usage.complete !== false && (total !== null || (input !== null && output !== null)), cost: cost ?? 0, costKnown: cost !== null };
+/** A projection can visit thousands of chats. Validate each signed opening once. */
+export function budgetSessionOwners(rows: readonly EvidenceEvent[]): Map<string, string> {
+  const owners = new Map<string, string>();
+  for (const row of rows) {
+    if (row.event_type !== "session/open") continue;
+    if (owners.has(row.session_id)) throw new Error("Native budget identity requires one signed session/open");
+    owners.set(row.session_id, budgetSessionAgent([row], row.session_id));
+  }
+  return owners;
 }
 
 function completeNativeCost(header: EvidenceEvent, settled: EvidenceEvent | undefined): boolean {
@@ -209,6 +220,30 @@ export function localDayStart(ts: number): number {
 export interface BudgetProjectionOptions {
   /** From the signed budget (`acceptUnknownUsageBefore`): unknown usage recorded before this time no longer blocks. */
   readonly acceptUnknownBefore?: number;
+  /** Whether a name in the records means this agent. Without it, only exactly the same name does. */
+  readonly sameAgent?: (name: unknown) => boolean;
+}
+
+/** Only the gateway owns the charge. The Bridge signs copies before and after the exchange. */
+export function isBridgeCopy(row: EvidenceEvent): boolean {
+  return isBridgeReceipt(row, budgetMeta(row));
+}
+
+export function gatewayRequestKey(row: EvidenceEvent): string {
+  const meta = budgetMeta(row);
+  return JSON.stringify([row.session_id, meta.request_id ?? meta.requestId ?? row.id]);
+}
+
+/** The signed failure often lacks an agent ID. Match it within its session before scoping to the agent. */
+export function confirmedConnectionFailures(rows: readonly EvidenceEvent[], asOf: number): Set<string> {
+  const keys = new Set<string>();
+  for (const row of rows) {
+    if (row.event_type !== "gateway" || !["gateway", "amc"].includes(row.runtime) || row.ts > asOf) continue;
+    const meta = budgetMeta(row);
+    if (meta.stage === "request_error" && typeof meta.request_id === "string" && meta.request_id &&
+        connectFailureCode({ code: meta.connectFailed })) keys.add(gatewayRequestKey(row));
+  }
+  return keys;
 }
 
 export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: string, now: number, options: BudgetProjectionOptions = {}): BudgetUsage {
@@ -216,19 +251,20 @@ export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: stri
   const result: BudgetUsage = { daily: { ...period(), toolExecutes: toolCounts(), toolDenied: toolCounts(), toolPending: toolCounts(), llmPendingRequests: 0,
     llmReservedCostUsd: 0, llmBudgetCostUsd: 0, llmBudgetCostUnits: "0", llmUnreservedCostRequests: 0 }, minute: period() };
   let budgetCostUnits = 0n, reservedCostUnits = 0n;
-  const owners = new Map<string, string>();
-  for (const row of rows) if (row.event_type === "session/open") owners.set(row.session_id, budgetSessionAgent(rows, row.session_id));
+  const owners = budgetSessionOwners(rows);
   const owner = (row: EvidenceEvent): unknown => owners.get(row.session_id) ?? budgetMeta(row).agentId ?? "default";
+  const theirs = options.sameAgent ?? ((name: unknown): boolean => name === agentId);
   const periods = (ts: number): BudgetPeriodUsage[] => ts > now ? [] : [
     ...(ts >= dayStart ? [result.daily] : []), ...(ts >= now - 60_000 ? [result.minute] : [])
   ];
   const headers = new Map<string, EvidenceEvent>();
   const settlements = new Map<string, EvidenceEvent>();
   const reservations = new Map<string, EvidenceEvent>();
+  const searches = new Map<string, EvidenceEvent>();
   const tools = new Map<string, EvidenceEvent>();
   const toolKey = (row: EvidenceEvent, meta: Record<string, unknown>) => `${row.session_id}:${String(meta.toolToken ?? meta.callId ?? row.id)}`;
   for (const row of rows) {
-    if (row.ts > now || owner(row) !== agentId) continue;
+    if (row.ts > now || !theirs(owner(row))) continue;
     const meta = budgetMeta(row);
     if (row.event_type === "request/header") {
       headers.set(row.id, row);
@@ -238,6 +274,10 @@ export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: stri
       if (typeof meta.headerEventId !== "string") throw new Error("Native budget settlement has no request header");
       if (settlements.has(meta.headerEventId)) throw new Error("Duplicate native budget settlement");
       settlements.set(meta.headerEventId, row);
+    }
+    if (row.event_type === "audit" && meta.auditType === WEB_AUDIT && typeof meta.headerEventId === "string") {
+      if (searches.has(meta.headerEventId)) throw new Error("Duplicate search record");
+      searches.set(meta.headerEventId, row);
     }
     if (row.event_type === "audit" && meta.auditType === NATIVE_BUDGET_RESERVATION) {
       if (typeof meta.reservationKey !== "string" || reservations.has(meta.reservationKey)) throw new Error("Invalid or duplicate native budget reservation");
@@ -280,12 +320,25 @@ export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: stri
       const failed = settled?.event_type === "request/failure";
       // Recorded by the runtime itself: refused before the transport, or the connection never opened.
       const neverSent = failed && (settledMeta.dispatchAttempted === false || typeof settledMeta.connectFailed === "string");
+      // Only a signed search report and a matching successful settlement can release the unused searches.
+      if (meta.maxSearches !== undefined && !neverSent) {
+        const maximum = usageNumber(meta.maxSearches), report = searches.get(headerId);
+        const reported = report && !failed && settled && report.session_id === header.session_id ? usageNumber(budgetMeta(report).counted) : null;
+        if (!maximum || maximum > MOST_SEARCHES || !Number.isSafeInteger(maximum)) throw new Error("Invalid search reservation");
+        const n = reported !== null && Number.isSafeInteger(reported) && reported <= maximum ? reported : maximum;
+        if (reservation.ts >= dayStart) {
+          if (settled) result.daily.toolExecutes.NETWORK_EXTERNAL += n;
+          else result.daily.toolPending.NETWORK_EXTERNAL += n;
+          budgetCostUnits += nativeUsdUnits(searchFee(n));
+        }
+        for (const part of periods(reservation.ts)) part.llmCostUsd += searchFee(n);
+      }
       const stub = meta.usdExposure === LOCAL_STUB_USD_EXPOSURE;
-      recordRequest(reservation.ts, settledMeta.usage, true, { free: neverSent || stub, ceiling: number(meta.tokenCeiling),
+      recordRequest(reservation.ts, settledMeta.usage, true, { free: neverSent || stub, ceiling: usageNumber(meta.tokenCeiling),
         nonBlocking: (failed && refusedStatus(settledMeta.httpStatus)) || accepted(reservation.ts) });
       const measured = measuredUsage(settledMeta.usage, true);
       const completeCost = completeNativeCost(header, settled);
-      const reserved = number(meta.reservedCostUsd);
+      const reserved = usageNumber(meta.reservedCostUsd);
       if (meta.reservedCostUsd !== undefined && (reserved === null || reserved === 0)) throw new Error("Native USD reservation amount is invalid");
       if (neverSent && !stub) { /* Nothing reached the provider: the USD ceiling is released and nothing is unpriced. */ }
       else if (reserved !== null && !completeCost) {
@@ -333,19 +386,20 @@ export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: stri
     else result.daily.toolExecutes[action]++;
   }
   const nativeToolCallIds = new Set([...tools.values()].map(row => `${row.session_id}:${String(budgetMeta(row).callId)}`));
-  const legacyResponses = new Set(rows.filter(row => row.event_type === "llm_response").map(row => {
-    const meta = budgetMeta(row); return `${row.session_id}:${String(meta.request_id ?? meta.requestId ?? row.id)}`;
-  }));
-  // The gateway records a request whose upstream connection never opened (nothing listening, no such host).
-  const gatewayNeverSent = new Set(rows.filter(row => row.event_type === "gateway").map(row => ({ row, meta: budgetMeta(row) }))
-    .filter(({ meta }) => meta.stage === "request_error" && typeof meta.connectFailed === "string").map(({ row, meta }) => `${row.session_id}:${String(meta.request_id)}`));
+  const legacyResponses = new Set(rows.filter(row => row.event_type === "llm_response" &&
+    row.ts <= now && !isBridgeCopy(row)).map(gatewayRequestKey));
+  const gatewayNeverSent = confirmedConnectionFailures(rows, now);
   // A gateway request carries the client's own body, so no estimate is taken from it: an unanswered one, or one
   // answered without usage, blocks (only a native reservation, whose body AMC wrote, counts at an estimate).
   for (const row of rows) {
-    if (row.ts > now || owner(row) !== agentId) continue;
+    if (row.ts > now || !theirs(owner(row))) continue;
     const meta = budgetMeta(row);
-    const requestKey = `${row.session_id}:${String(meta.request_id ?? meta.requestId ?? row.id)}`;
-    const unanswered = row.event_type === "llm_request" && !legacyResponses.has(requestKey) && !gatewayNeverSent.has(requestKey);
+    if (isBridgeReceipt(row, meta)) continue;
+    if (row.event_type === "audit" && meta.auditType === AGENT_ACTION_COUNTED && row.ts >= dayStart && Array.isArray(meta.actionClasses)) {
+      for (const action of actionClasses) if (meta.actionClasses.includes(action)) result.daily.toolExecutes[action]++;
+    }
+    const requestKey = row.event_type === "llm_request" ? gatewayRequestKey(row) : null;
+    const unanswered = requestKey !== null && !legacyResponses.has(requestKey) && !gatewayNeverSent.has(requestKey);
     if (unanswered) result.daily.llmUnreservedCostRequests++;
     if (row.event_type === "llm_request") for (const part of periods(row.ts)) {
       part.llmRequests++;
