@@ -276,7 +276,7 @@ In `amc chat`, type `/goal` and what should be true at the end:
 /goal all tests in src/a pass
 ```
 
-AMC asks how many rounds it may use (5, at most 50) and which files must stay as they are. Then it works round by round. After each round AMC itself runs the checks. When a check fails, the next round reads what the check said. The goal is reached only when all checks passed. What the AI says about it does not count.
+One line says what AMC will do: up to 5 rounds, which checks of this folder it runs after each, and your limits. **Enter** starts it. Before that you can type another number of rounds (at most 50), the files that must stay as they are, or both with a comma between them, for example `3, package.json`. `no` starts nothing. Then AMC works round by round. After each round AMC itself runs the checks. When a check fails, the next round reads what the check said. The goal is reached only when all checks passed. What the AI says about it does not count.
 
 - The limits of the chat in tokens and in dollars, and your limit for a month, count over all rounds of the goal.
 - With an AI whose price AMC does not know, a chat with a limit in dollars starts no goal, because AMC could not keep the limit.

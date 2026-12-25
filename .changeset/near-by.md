@@ -13,3 +13,5 @@ When you open a chat after some hours, one line says where the work stands: your
 Two chats can stand side by side. Hold Cmd or Ctrl and press a chat in the list, or choose "Open in a new window" in its menu. The Mac app opens a window, a browser a tab, and each one carries the name of its chat.
 
 When your computer slept, AMC says once what you missed: which answers are ready and which chats wait for you. The Mac app sends its notices for that time as well.
+
+`/goal make the tests pass` is enough. One line says how many rounds, which checks and which limits count, and Enter starts it. A number or names of files before Enter change that.
