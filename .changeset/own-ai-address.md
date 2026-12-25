@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-AMC can ask a server of your firm in the place of an AI company. An owner names the address and the key for it, on the page **Connections** or with `amc models address`. The address counts for everybody in the workspace and stands in the signed file `.amc/ais.yaml`. The usual key of a company never goes to that address, and its key never goes to the company. When the file does not check out, AMC asks no AI and says how to repair it. The menu of the chat, the receipt in the terminal, the record details and an exported session show where the questions went.
+AMC can ask a server of your firm in the place of an AI company. An owner names the address and the key for it, on the page **Connections** or with `amc models address`. The address counts for everybody in the workspace and stands in the signed file `.amc/ais.yaml`. The usual key of a company never goes to that address, and its key, `FIRM_AI_KEY`, never goes to the company. In a folder that came from somebody else the file counts only after a person trusted the folder, and the question about trust names the addresses. When the file does not check out, AMC asks no AI and says how to repair it. The menu of the chat, the receipt in the terminal, the record details and an exported session show where the questions went.
 
 An exported session page has a new line that names these addresses. `amc session verify-export` still takes the pages that older versions wrote.
 

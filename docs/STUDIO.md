@@ -58,13 +58,15 @@ Like every command that signs something, the first line needs the passphrase of 
 In the browser, choose "Pro" and open **Connections**, then **Your AIs**. **A server of your firm** stands at the end of that page, and the page of each AI has **Another address**. Only an owner sees them, on the computer that runs AMC.
 
 - The company says how AMC asks. A server that speaks the way of OpenAI goes under OpenAI, a server for Claude under Anthropic. For Gemini and DeepSeek AMC takes an address without a path. Azure works only where it offers an address that speaks the way of OpenAI with an ordinary key. Nobody has tried AMC with Azure yet.
-- Such a server has a key of its own, with a name of its own. AMC never sends it the usual key of a company, and never sends the key of the server to the company.
+- Such a server has a key of its own. Its name is `FIRM_AI_KEY`, or one like `FIRM_AI_CLAUDE_KEY` when there are several. AMC takes no other name there, so it never sends the server a key that belongs to something else, and never sends the key of the server to the company.
 - The address must begin with `https://`. Only a program on this computer may use `http://127.0.0.1`. Such a program can work without a key when it speaks the way of OpenAI.
 - AMC takes no list of models from a server that has none. Type the name of the model then.
 - Web search, reviewed examples and tests of an agent do not work with another address yet. AMC says so and sends nothing.
 - When the workspace has a signed list of the AIs that may be asked, the new address must stand there too. AMC does not add it.
 
 The address and the name of the key stand in `.amc/ais.yaml`, signed by the workspace. They are also a setting, `ai.addresses`. When the signature does not check out, AMC asks no AI at all, because it cannot know where the words were meant to go. An owner can then put both files back from a copy, or start again with the usual addresses: `amc models address --reset --yes`. `amc models address anthropic --remove --yes` takes one address away.
+
+A folder that you got from somebody else can bring such a file along. It counts only when AMC set the folder up on this computer or a person trusted it here. Until then AMC asks no AI in that folder, sends no key and names the hosts that stand in the file. The question about trust shows them too, on the page **Folders** and with `amc trust workspace`. A server or a build machine needs that yes beforehand: `AMC_TRUST_WORKSPACE=1`. See [WORKSPACE_TRUST.md](WORKSPACE_TRUST.md).
 
 AMC names the address wherever it would name the company: in the menu of the chat, on Connections and in error messages. The record of a chat holds the address of every question. `/receipt` in `amc chat`, "Record details" in the browser and an exported session show it.
 
@@ -77,8 +79,8 @@ An AI company counts the cost for each key. Give an agent a key that nobody else
 Make a new key at the company first. Then choose "Pro" in the browser, open the page of the agent and look for **A key of its own**. Paste the key there. Only an owner sees this part, on the computer that runs AMC. In the terminal:
 
 ```bash
-amc credentials set SHOP_CLAUDE_KEY
-amc credentials agent shop anthropic SHOP_CLAUDE_KEY --yes
+amc credentials set ANTHROPIC_API_KEY_SHOP
+amc credentials agent shop anthropic ANTHROPIC_API_KEY_SHOP --yes
 amc credentials agent
 ```
 
@@ -88,8 +90,10 @@ The second line needs the passphrase of the vault in the shell, like every comma
 - The agent then uses only this key for this company: in chats, in `amc ask` and `amc agent-loop run`, and in examples and tests that ask the company directly. Another key in `--credential` is refused.
 - When the key is missing, the agent asks nothing and AMC says which key it is. AMC never takes the usual key in its place, because the bill would then be wrong.
 - No other agent can use the key by its name.
+- Its name is the usual name of the company's key with a word behind it, like `ANTHROPIC_API_KEY_SHOP`. At a server of your firm it is one like `FIRM_AI_SHOP_KEY`. `amc credentials agent shop anthropic` proposes one, and the page makes one when you leave the name empty.
+- A test that asks the company without the gateway uses this key too, and only at the address that it was signed for. It never sends the usual key of a company to an address that stands only in the settings of the agent.
 - A key belongs to one address. When an owner moves the company to a server of the firm, the agent waits until an owner names a key for that server.
-- `amc credentials agent shop anthropic --remove --yes` goes back to the usual key. The own key stays saved until you take it out: `amc credentials unset SHOP_CLAUDE_KEY`.
+- `amc credentials agent shop anthropic --remove --yes` goes back to the usual key. The own key stays saved until you take it out: `amc credentials unset ANTHROPIC_API_KEY_SHOP`.
 
 The names of the keys stand in `.amc/ais.yaml`, signed by the workspace. They are also a setting, `ai.agent-keys`. Two things still use other keys: the lists of models, which cost nothing, use the usual key, and the gateway for other programs keeps the keys of `.amc/gateway.yaml`. `amc usage --left` asks for the usual keys only.
 

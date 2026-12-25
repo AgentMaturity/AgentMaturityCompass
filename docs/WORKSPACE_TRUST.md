@@ -41,6 +41,10 @@ dropped `approveTools`, a foreign `delegate.provider`) is a changed surface.
 rollback is still refused by the key-set anchoring itself (`FORK_DETECTED`,
 `ROLLBACK_DETECTED`).
 
+The signed file `.amc/ais.yaml`, which can send questions for an AI company to another address, follows the same verdict.
+In a folder that is not trusted AMC asks no AI at all, before it looks for a key, and names the hosts in that file. The
+question about trust lists them. See [STUDIO.md](STUDIO.md).
+
 ## Giving consent
 
 Consent comes only from the operator, never from a file in the workspace:
