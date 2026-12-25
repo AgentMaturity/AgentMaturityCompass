@@ -109,7 +109,7 @@ function readBounded(workspace: string, path: string, size: number): Buffer {
 }
 
 /**
- * The harmless choices a chat ran a session with (provider, model, tool level, limits, reasoning), so `chat --continue`
+ * The harmless choices a chat ran a session with (provider, model, tool level, limits, reasoning, what the AI is told), so `chat --continue`
  * (or `--session`) can resume it without every flag. Kept in the person's AMC home, keyed by the workspace's real path,
  * never inside the workspace, and read only after the workspace is trusted. Where requests go (base URL), which credential
  * and credentials file are used, and every approval setting are never saved or restored: they come from the command line
@@ -118,7 +118,7 @@ function readBounded(workspace: string, path: string, size: number): Buffer {
  * (src/mcp/mcpForChat.ts): a chat goes on with exactly these, and each start checks the yes to them again.
  */
 const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "maxSteps", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget", "commandMinutes", "commandOutputKb",
-  "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "contextWindow", "compactThreshold", "keepRecentSteps"] as const;
+  "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "contextWindow", "compactThreshold", "keepRecentSteps", "style", "aboutMe"] as const;
 type RestoredKey = typeof RESTORED_CHAT_OPTIONS[number];
 export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false; /** The `--stop` conditions, with a space between them. */ readonly stop?: string; readonly servers?: ChatServers };
 

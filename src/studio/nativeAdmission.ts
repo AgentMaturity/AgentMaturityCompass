@@ -71,10 +71,10 @@ export function isNativeStudioPath(pathname: string): boolean {
     || pathname === "/api/v1/folders/here"
     || pathname === "/api/v1/chats" || pathname.startsWith("/api/v1/chats/")
     || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/") || pathname.startsWith("/api/v1/fence/")
-    || isOwnerPath(pathname);
+    || pathname === "/api/v1/told" || pathname === "/api/v1/instructions" || isOwnerPath(pathname);
 }
 
-/** The skills and add-ons of this computer, the hooks of this folder, bringing things from another program, the steps with a tool program, copies of the workspace, putting files back, a commit, a pull request, the checks, the trusted folders, passes for programs, and which acts need a signature: Studio hands these routers the owner who signed in. */
+/** The skills and add-ons of this computer, the hooks of this folder, bringing things from another program, the steps with a tool program, copies of the workspace, putting files back, a commit, a pull request, the checks, the trusted folders, the text of the folder's instruction files, passes for programs, and which acts need a signature: Studio hands these routers the owner who signed in. */
 export function isOwnerPath(pathname: string): boolean {
   return pathname === "/api/v1/changes/put-back" || pathname === "/api/v1/changes/commit" || pathname === "/api/v1/changes/checks" || pathname === "/api/v1/changes/checks/add" || pathname === "/api/v1/changes/pull-request"
     || pathname === "/api/v1/folders" || pathname === "/api/v1/folders/trust" || pathname === "/api/v1/folders/end" || pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
@@ -87,6 +87,7 @@ export function isOwnerPath(pathname: string): boolean {
     || pathname === "/api/v1/bring" || pathname.startsWith("/api/v1/bring/")
     || pathname.startsWith("/api/v1/mcp/servers/")
     || pathname.startsWith("/api/v1/keeping/")
+    || pathname.startsWith("/api/v1/instructions/")
     || pathname === "/api/v1/program-passes" || pathname.startsWith("/api/v1/program-passes/")
     || pathname === "/api/v1/policy/signatures";
 }

@@ -14,7 +14,7 @@ export function problem(error) {
   if (error.code === "PASTED_TOO_LONG") return "This is too long. Paste less at once, up to 200,000 characters.";
   if (error.status === 413) return "This is too long for AMC. Shorten it and try again.";
   if (error.code === "READ_ONLY") return locked;
-  if (/^(SKILL_|HOOKS_|ADDON_|BRING_|MCP_|VAULT_LOCKED|OWNER_HERE|FOLDER_|ALREADY_|LINE_|PLAN_|CHAT_|ASK_|PASSWORD_|TOO_MANY_|TOO_MUCH_|IDENTIFIER_|LIST_CHANGED|NO_ACCESS|DAMAGED|NOT_ALLOWED|BUSY|AGENT_|NO_PERSON|INPUT_INVALID)/.test(error.code)
+  if (/^(SKILL_|HOOKS_|ADDON_|BRING_|FILE_|MCP_|VAULT_LOCKED|OWNER_HERE|FOLDER_|ALREADY_|LINE_|PLAN_|CHAT_|ASK_|PASSWORD_|TOO_MANY_|TOO_MUCH_|IDENTIFIER_|LIST_CHANGED|NO_ACCESS|DAMAGED|NOT_ALLOWED|BUSY|AGENT_|NO_PERSON|INPUT_INVALID)/.test(error.code)
     && error.message) return error.message;
   return issue(error);
 }
@@ -22,7 +22,7 @@ export function problem(error) {
 export async function loadMine(me, page, read) {
   if (!me) return { signedOut: true };
   if (me.thisComputer || !me.nativeCsrfToken || ["local-demo", "bootstrap-admin"].includes(me.userId)) return { account: true };
-  if (page !== "about-you" && !me.roles.includes("OWNER")) return { denied: true, instead: chatRole(me) };
+  if (!["about-you", "folder-instructions"].includes(page) && !me.roles.includes("OWNER")) return { denied: true, instead: chatRole(me) };
   try {
     const [data, settings] = await Promise.all([read(), workspace()]);
     return { ...data, failure: "", readOnly: !!(settings.readOnly || settings.denied), now: Date.now(), at: Date.now() };

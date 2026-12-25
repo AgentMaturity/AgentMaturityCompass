@@ -51,7 +51,7 @@ export interface Shown {
   readonly comes: boolean;
   /** Why it does not come along. */
   readonly why: string | null;
-  /** The text of a skill or a command, or the start command or address of a tool program: exactly what is saved. */
+  /** The text of a skill or a command, or the start command or address of a tool program: exactly what is saved. Of an instruction, the text a person can keep as one. */
   readonly text: string | null;
   /** The lines of an instruction or a note. The page sends the chosen ones to About you; the copy does not touch them. */
   readonly lines: readonly BringLine[];

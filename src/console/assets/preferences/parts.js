@@ -28,8 +28,9 @@ import { rules } from "./parts/rules.js";
 import { sets } from "./parts/sets.js";
 import { stranger } from "./parts/stranger.js";
 import { times } from "./parts/times.js";
+import { told } from "./parts/told.js";
 
-export const PARTS = [rules, fence, stranger, copies, times, holds, locks, requests, helpers, programs, mac, here, models, month, tools, code, places, sets, moving];
+export const PARTS = [told, rules, fence, stranger, copies, times, holds, locks, requests, helpers, programs, mac, here, models, month, tools, code, places, sets, moving];
 export const partsFor = (me) => me.thisComputer ? PARTS.filter(({ everybody }) => everybody) : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);

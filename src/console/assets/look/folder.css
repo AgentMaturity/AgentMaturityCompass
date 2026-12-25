@@ -1,0 +1,44 @@
+/* What this folder tells the AI: the files on the left, one of them open on the right. */
+.f-desk{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,3vw,44px);align-items:start;margin-top:36px}
+.f-list,.f-list ul,.f-first ul{margin:0;padding:0;list-style:none}
+.f-list>li+li{border-top:1px solid var(--line)}
+.f-list>li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.f-list>li>:not(.f-row,.s-sw){grid-column:1/-1}
+.f-list>li>.f-row:last-child,.f-list>li>.f-row:not(:has(+.s-sw)){grid-column:1/-1}
+.f-list .s-sw{min-width:126px;margin-left:12px;font-size:15px}
+.f-broken{display:flex;gap:10px;margin-top:24px}
+.f-row{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:4px 14px;align-items:center;width:100%;min-height:64px;padding:12px 14px;border:0;border-radius:var(--r-ctl);background:none;text-align:left}
+.f-row:not(:disabled):hover{background:var(--hover)}
+.f-row:disabled{cursor:default}
+.f-row[aria-current=true]{background:var(--hover);box-shadow:inset 3px 0 0 var(--ink)}
+.f-row>span{display:grid;gap:2px;min-width:0}
+.f-row strong{font-size:18px;font-weight:600;letter-spacing:-.01em;overflow-wrap:anywhere}
+.f-row small{font-size:15px;line-height:1.4;color:var(--ink-2)}
+.f-row .chip{font-style:normal;font-size:14px;font-weight:600;color:var(--ink-2)}
+.f-row .chip.wait{color:var(--wait)}
+.is-out>.f-row strong{color:var(--ink-2)}
+.f-in{padding-left:38px}
+.f-in .f-row{min-height:48px;padding-block:6px}
+.f-in strong{font-size:16px}
+.f-note{display:flex;gap:8px;margin:0 14px 12px 52px;font-size:15px;line-height:1.4}
+.f-sum{margin:0 14px 12px 52px;overflow-wrap:anywhere}
+.f-first{margin-top:28px;padding-top:22px;border-top:1px solid var(--line-2)}
+.f-first h2{margin-bottom:8px;font-size:20px}
+.f-paper{padding:26px 28px}
+.f-paper h2{overflow-wrap:anywhere}
+.f-paper>.soft{margin-top:6px}
+.f-paper form{margin-top:18px}
+.f-paper .actions{align-items:center}
+.f-done{margin-top:14px;font-weight:600}
+.f-none{display:grid;place-items:center;min-height:220px;text-align:center;color:var(--ink-2)}
+.f-text{display:block;width:100%;max-height:60vh;margin:0;padding:16px 18px;border:1px solid var(--edge);border-radius:var(--r-ctl);background:var(--sunk);font-family:var(--mono);font-size:14.5px;line-height:1.55;overflow:auto;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere}
+pre.f-text{margin-top:18px}
+.f-amc{margin:14px 0;color:var(--ink-3)}
+.f-amc figcaption{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:600}
+.f-amc pre{max-height:220px;margin-top:8px;padding:12px 18px;border:1px dashed var(--line-2);border-radius:var(--r-ctl);font-family:var(--mono);font-size:13.5px;line-height:1.5;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.f-trust{max-width:760px;margin-top:28px;padding:22px 26px}
+.f-trust p{margin:6px 0 14px;color:var(--ink-2)}
+.f-trust .cmd{margin-top:14px}
+.f-more{margin-top:52px}
+.f-more .cmd{margin-top:20px}
+.f-more h3{margin:22px 0 8px}

@@ -91,6 +91,7 @@ export class PromptSeamService extends AmcSeam {
     const seam = composeNativePrompt(config.profile, {
       ...(config.sessionId === undefined ? {} : { sessionId: config.sessionId }),
       ...(config.session === undefined ? {} : { session: config.session }),
+      ...(config.route === undefined ? {} : { route: config.route }),
       ...(config.resourceStatus === undefined ? {} : { resourceStatus: config.resourceStatus }),
       ...(config.newMessageId === undefined ? {} : { newMessageId: config.newMessageId })
     });

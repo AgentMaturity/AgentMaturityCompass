@@ -171,6 +171,15 @@ async function askCodex(_, button, api) {
   await refresh(api);
   api.toast(tools ? "Codex named " + count(tools, "tool program") + "." : "Codex has no tool programs.");
 }
+const instruction = (api, val) => { const [i, n] = val.split("-"); return api.state.groups[i]?.items[n]; };
+async function takeWhole(val, _, api) {
+  const item = instruction(api, val);
+  if (!item?.text) return;
+  api.shut();
+  const about = await change(api, "about-you/always", { text: item.text }, "PUT");
+  if (!api.me) return;
+  api.draw({ about, result: "Kept as your text for every AI. You do not need its single lines as well. Change it or take it away in About you.", results: [] });
+}
 
 function prepare(_, button, api) {
   if ((!api.state.paste && api.state.pending) || api.state.busy || api.state.edit) return;
@@ -208,6 +217,8 @@ export const bringActs = {
   },
   "n-reset": (_, b, api) => api.draw({ pasted: null, first: 0, edit: "" }),
   "n-copy": prepare,
+  "n-whole": (val, button, api) => api.state.about?.always ? api.ask("Replace your text?", "You have a text for every AI already. This one takes its place.",
+    html`${btn("Replace it", { act: "n-whole-now", val })}${btn("Keep mine", { act: "amc-shut", quiet: true })}`) : bringActs["n-whole-now"](val, button, api),
   "n-back": (_, b, api) => api.ask("Take it all back?",
     "This includes the copies you made in this tab during this sign-in. Edited lines and accepted or changed skills stay. Old chats keep the words they were given.",
     html`${btn("Take it all back", { act: "n-undo" })}${btn("Cancel", { act: "amc-shut" })}`),
@@ -220,6 +231,6 @@ export const bringActs = {
       const foundOnly = map => Object.fromEntries(Object.entries(map).filter(([k]) => !k.startsWith("paste-")));
       api.draw({ pasted, picked: foundOnly(api.state.picked), edits: foundOnly(api.state.edits), first: 0 });
     },
-    "n-codex": askCodex, "n-keep": editLine, "n-apply": apply, "n-undo": undo
+    "n-codex": askCodex, "n-whole-now": takeWhole, "n-keep": editLine, "n-apply": apply, "n-undo": undo
   })
 };

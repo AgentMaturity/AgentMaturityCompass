@@ -734,6 +734,10 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc insider-alerts` | Show insider risk alerts | `--actor <id>`<br>`--ack <alertId>` | - |
 | `amc insider-risk-report` | Generate insider risk analytics report | `--window <days>` | - |
 | `amc insider-risk-scores` | Show insider risk scores by actor | - | - |
+| `amc instructions` | Show which instruction files of this folder count for an AI, and why one does not | `--json` | - |
+| `amc instructions add` | Add one line to AGENTS.local.md, for every AI that works in this folder | - | - |
+| `amc instructions off` | Leave one instruction file out, so that no AI gets it | - | - |
+| `amc instructions on` | Let an instruction file count again | - | - |
 | `amc integrate` | Generate integration scaffold for a framework | `--output-dir <dir>`<br>`--project <path>` | - |
 | `amc integrate-list` | List available integration frameworks | - | - |
 | `amc integrations` | Integration hub operations | - | - |
@@ -846,8 +850,13 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc mcp uses` | Count what an MCP server did in this folder in the last 30 days, from the signed record | `--credentials-home <dir>`<br>`--json` | - |
 | `amc me` | Show what AMC keeps about you and gives to the AIs in your chats | `--json` | - |
 | `amc me add` | Keep one sentence about you, for every AI you chat with | `--kind <kind>` | - |
+| `amc me always` | Write one text that every AI you chat with gets, or switch it on or off | `--file <path>`<br>`--off`<br>`--on` | - |
+| `amc me company` | Switch an AI company off, so that none of its AIs gets your lines, or on again | - | - |
 | `amc me forget` | Delete one line, or everything | `--all` | - |
 | `amc me off` | Switch one line off. amc me shows the numbers | - | - |
+| `amc me on` | End the pause | - | - |
+| `amc me pause` | Pause everything: no AI gets your lines or your text until you end the pause | - | - |
+| `amc me way` | Write your own way of answering, which you can choose in a chat with /style own | `--file <path>`<br>`--delete` | - |
 | `amc mechanic` | Mechanic Workbench (targets, plans, simulation) | - | - |
 | `amc mechanic export` | Export latest gap analysis as reward functions, DSPy targets, or fine-tune recipes | `--gap-file <path>`<br>`--format <format>`<br>`--out <path>`<br>`--json` | - |
 | `amc mechanic gap` | - | `--scope <scope>`<br>`--id <id>`<br>`--out <path>` | - |
@@ -1401,6 +1410,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc ticket` | Execution ticket operations | - | - |
 | `amc ticket issue` | Issue short-lived signed execution ticket | `--workorder <id>`<br>`--action <class>`<br>`--tool <name>`<br>`--ttl <ttl>`<br>`--agent <agentId>` | - |
 | `amc ticket verify` | Verify signed execution ticket | - | - |
+| `amc told` | Show what an AI was told for one answer: every part, word for word, and who wrote it | `--turn <number>`<br>`--words`<br>`--out <file>`<br>`--json` | - |
 | `amc tools` | ToolHub tools config | - | - |
 | `amc tools checks` | Checks AMC runs after a turn that changes files (tools.afterEdits.checks) | - | - |
 | `amc tools checks suggest` | Propose checks from the files at this folder's root; --write adds the ones you type and signs tools.yaml | `--json`<br>`--write` | - |

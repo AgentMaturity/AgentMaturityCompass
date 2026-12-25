@@ -13,6 +13,8 @@ interface NewList<T> { readonly was: readonly T[]; readonly is: readonly T[] }
 
 export interface Choices {
   readonly on?: boolean;
+  /** Whether AMC counts which buttons the person presses. */
+  readonly notice?: boolean;
   readonly hiddenFrom?: NewList<string>;
   readonly order?: NewList<MenuAi>;
   /** Only the kinds named here change. null takes the choice for that kind away. */
@@ -46,10 +48,10 @@ function assertNames(order: readonly MenuAi[]): void {
   if (named.some(isOther)) throw new AboutYouError("NAME_TAKEN", 409, "Another AI has this name. Choose another one.");
 }
 
-export function changeChoices(value: AboutYou, { on = value.on, hiddenFrom, order, work = {} }: Choices): AboutYou {
+export function changeChoices(value: AboutYou, { on = value.on, notice = value.notice !== false, hiddenFrom, order, work = {} }: Choices): AboutYou {
   if (order !== undefined) assertNames(order.is);
-  const chosen = (Object.entries(work) as [WorkKind, AiChoice | null][]).reduce(chooseFor, value);
-  return { ...chosen, on, hiddenFrom: [...new Set(listNow(value.hiddenFrom, hiddenFrom))], order: [...listNow(value.order, order)] };
+  const { notice: _, ...chosen } = (Object.entries(work) as [WorkKind, AiChoice | null][]).reduce(chooseFor, value);
+  return { ...chosen, on, ...(notice ? {} : { notice }), hiddenFrom: [...new Set(listNow(value.hiddenFrom, hiddenFrom))], order: [...listNow(value.order, order)] };
 }
 
 function chooseFor(value: AboutYou, [kind, choice]: readonly [WorkKind, AiChoice | null]): AboutYou {
