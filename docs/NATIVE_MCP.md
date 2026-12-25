@@ -101,6 +101,7 @@ amc mcp list              # says for each one: on, off, or a chat needs it
 amc mcp off notion        # new chats start without it; your yes stays
 amc mcp on notion         # on again, without a new look at its tools
 amc mcp on notion --must  # a chat does not start when this one fails
+amc mcp off notion --everywhere  # out of every chat in every folder; back: amc mcp on notion --everywhere
 amc chat --no-mcp         # one chat without any of them
 ```
 

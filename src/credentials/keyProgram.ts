@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { accessSync, constants, statSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, isAbsolute, join, normalize } from "node:path";
 import { z } from "zod";
@@ -17,7 +17,7 @@ export const PASSWORD_PROGRAMS = ["1password", "bitwarden", "pass", "keychain", 
 export type PasswordProgram = typeof PASSWORD_PROGRAMS[number];
 export interface KeyProgram { readonly from: PasswordProgram; /** The whole path of the program, then its words. */ readonly argv: readonly string[] }
 
-const MARK = "amc-asks-a-program:", MOST_MS = 30_000, MOST_BYTES = 16_384, FAILED_FOR_MS = 15_000;
+const MARK = "amc-asks-a-program:", MOST_MS = 30_000, MOST_BYTES = 16_384, FAILED_FOR_MS = 15_000, MOST_READ = 64 * 1_024;
 const word = z.string().min(1).max(1_024).regex(/^[^\p{Cc}]+$/u);
 const kept = z.strictObject({ from: z.enum(PASSWORD_PROGRAMS), argv: z.array(word).min(1).max(33) });
 
@@ -51,7 +51,8 @@ export function keyProgram(from: PasswordProgram, words: readonly string[], work
   if (typed.length === 0) throw new KeyProgramError("Write the program first, and each of its words on a line of its own.");
   const program = from === "own" ? typed[0]! : KNOWN[from].program, path = found(program);
   if (path === null) throw new KeyProgramError(from === "own" ? "AMC did not find this program. Write its whole path, such as /usr/local/bin/my-key." : `AMC did not find ${KNOWN[from].name} on this computer. It looks for the program ${program}.`);
-  if (`${path}/`.startsWith(`${normalize(workspace)}/`)) throw new KeyProgramError("This program stands in the folder where your AIs work, so an AI could change it. Choose one that stands outside.");
+  const real = (one: string): string => { try { return realpathSync(one); } catch { return one; } };
+  if (`${path}/`.startsWith(`${normalize(workspace)}/`) || real(path).startsWith(`${real(workspace)}/`)) throw new KeyProgramError("This program stands in the folder where your AIs work, so an AI could change it. Choose one that stands outside.");
   const parsed = kept.safeParse({ from, argv: [path, ...(from === "own" ? typed.slice(1) : KNOWN[from].words(typed[0]!))] });
   if (!parsed.success) throw new KeyProgramError("AMC cannot use these words. Write at most 32, without signs that cannot be seen.");
   return parsed.data;
@@ -69,17 +70,35 @@ export function programIn(raw: string): KeyProgram | null {
 const ITS_OWN = /^(?:OP_|BW_|BITWARDENCLI_|PASSWORD_STORE_|GNUPGHOME$|GPG_|XDG_|DBUS_SESSION_BUS_ADDRESS$|DISPLAY$|WAYLAND_DISPLAY$)/;
 const ownNames = (env: NodeJS.ProcessEnv): Record<string, string> => Object.fromEntries(Object.entries(env).flatMap(([name, value]) => value !== undefined && ITS_OWN.test(name) ? [[name, value]] : []));
 
-function ask(program: KeyProgram): string {
-  const [path, ...words] = program.argv, name = programName(program);
-  // ponytail: this holds AMC still while the person unlocks the program, at most half a minute and once in a run. Asking beside the work needs a key seam that can wait.
-  const { error, status, stdout } = spawnSync(path!, words, { env: { ...commandEnv(process.env), ...ownNames(process.env) }, cwd: homedir(), stdio: ["ignore", "pipe", "ignore"], timeout: MOST_MS, killSignal: "SIGKILL", maxBuffer: 64 * 1_024, encoding: "utf8", windowsHide: true });
-  const code = (error as NodeJS.ErrnoException | undefined)?.code;
-  if (code === "ETIMEDOUT") throw new KeyProgramError(`${name} did not answer within ${MOST_MS / 1000} seconds. Unlock it, then try again.`);
-  if (code === "ENOENT" || code === "EACCES") throw new KeyProgramError(`AMC cannot start ${name} any more. Look whether it is still on this computer.`);
+interface Answered { readonly error?: NodeJS.ErrnoException | undefined; readonly timedOut: boolean; readonly status: number | null; readonly stdout: string }
+function lineOf(name: string, { error, timedOut, status, stdout }: Answered): string {
+  if (timedOut) throw new KeyProgramError(`${name} did not answer within ${MOST_MS / 1000} seconds. Unlock it, then try again.`);
+  if (error?.code === "ENOENT" || error?.code === "EACCES") throw new KeyProgramError(`AMC cannot start ${name} any more. Look whether it is still on this computer.`);
   if (error || status !== 0) throw new KeyProgramError(`${name} gave no key${typeof status === "number" ? ` and ended with code ${status}` : ""}. Unlock it, and look whether the name is right, then try again.`);
   const line = stdout.split(/\r?\n/, 1)[0]!.trim();
   if (line === "" || Buffer.byteLength(line) > MOST_BYTES || /\p{Cc}/u.test(line)) throw new KeyProgramError(`${name} answered, but its first line is not a key.`);
   return line;
+}
+const started = () => ({ env: { ...commandEnv(process.env), ...ownNames(process.env) }, cwd: homedir(), windowsHide: true });
+
+function ask(program: KeyProgram): string {
+  const [path, ...words] = program.argv;
+  // ponytail: this holds the program of one chat still while the person unlocks, at most half a minute and once in a run. The pages ask beside their work (`warmKey`).
+  const { error, status, stdout } = spawnSync(path!, words, { ...started(), stdio: ["ignore", "pipe", "ignore"], timeout: MOST_MS, killSignal: "SIGKILL", maxBuffer: MOST_READ, encoding: "utf8" }), why = error as NodeJS.ErrnoException | undefined;
+  return lineOf(programName(program), { error: why, timedOut: why?.code === "ETIMEDOUT", status, stdout: stdout ?? "" });
+}
+/** The same without holding this AMC still. What came is remembered as in `keyFrom`. */
+async function askBeside(program: KeyProgram): Promise<string> {
+  const [path, ...words] = program.argv;
+  const answered = await new Promise<Answered>(done => {
+    let stdout = "", timedOut = false, ended = false;
+    const child = spawn(path!, words, { ...started(), stdio: ["ignore", "pipe", "ignore"] }), timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); finish(null); }, MOST_MS);
+    const finish = (status: number | null, error?: NodeJS.ErrnoException) => { if (ended) return; ended = true; clearTimeout(timer); child.stdout.destroy(); done({ error, timedOut, status, stdout }); };
+    child.stdout.setEncoding("utf8").on("data", (part: string) => { stdout += part; if (stdout.length > MOST_READ) { child.kill("SIGKILL"); finish(null); } });
+    child.once("error", error => { finish(null, error); });
+    child.once("close", status => { finish(status); });
+  });
+  return lineOf(programName(program), answered);
 }
 
 /** Until this AMC ends, and nowhere but here. A no counts for a few seconds, so that one question does not open several windows. */
@@ -88,14 +107,15 @@ export function keyFrom(program: KeyProgram): string {
   const id = sha256Hex(JSON.stringify(program)), had = answers.get(id);
   if (had !== undefined && "key" in had) return had.key;
   if (had !== undefined && had.until > Date.now()) throw new KeyProgramError(had.no);
-  try {
-    const key = ask(program);
-    answers.set(id, { key });
-    return key;
-  } catch (error) {
-    if (error instanceof KeyProgramError) answers.set(id, { no: error.message, until: Date.now() + FAILED_FOR_MS });
-    throw error;
-  }
+  try { return remember(id, ask(program)); } catch (error) { return forget(id, error); }
 }
-/** The next question starts the program again. */
-export const askAgain = (program: KeyProgram): void => void answers.delete(sha256Hex(JSON.stringify(program)));
+const remember = (id: string, key: string): string => { answers.set(id, { key }); return key; };
+function forget(id: string, error: unknown): never {
+  if (error instanceof KeyProgramError) answers.set(id, { no: error.message, until: Date.now() + FAILED_FOR_MS });
+  throw error;
+}
+/** Starts the program again, beside the other work of this AMC, and gives back what it says now. */
+export async function warmKey(program: KeyProgram): Promise<string> {
+  const id = sha256Hex(JSON.stringify(program));
+  try { return remember(id, await askBeside(program)); } catch (error) { return forget(id, error); }
+}

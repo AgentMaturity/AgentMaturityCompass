@@ -1,5 +1,5 @@
 import { credentialRef, credentialRefName, type CredentialRef } from "../credentials/credentialRef.js";
-import { askAgain, keyFrom, KeyProgramError, type KeyProgram } from "../credentials/keyProgram.js";
+import { KeyProgramError, warmKey, type KeyProgram } from "../credentials/keyProgram.js";
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { sha256Hex } from "../utils/hash.js";
 import { AI_COMPANY_IDS, companyKeyName, type AiCompanyId } from "./aiCompanies.js";
@@ -14,8 +14,7 @@ export const programRow = (ref: CredentialRef, program: KeyProgram) => ({ auditT
 export async function keepProgram(store: LocalCredentialsService, workspace: string, ref: CredentialRef, program: KeyProgram, at?: { readonly id: AiCompanyId; readonly address?: string }): Promise<KeyTest | null> {
   const own = ownAddresses(workspace).find(({ keyName }) => keyName === credentialRefName(ref)), id = at?.id ?? AI_COMPANY_IDS.find(company => own === undefined ? companyKeyName(company) === ref : company === own.provider);
   if (store.describe(ref).source === "env") throw new KeyProgramError(`The key ${credentialRefName(ref)} comes from the environment here, and that one is used first. Take it out where AMC starts.`);
-  askAgain(program);
-  const key = keyFrom(program);
+  const key = await warmKey(program);
   if (id === undefined) { await store.setProgram(ref, program); return null; }
   return keepCompanyKey(store, workspace, id, key, () => store.setProgram(ref, program), at === undefined ? own?.address : at.address);
 }

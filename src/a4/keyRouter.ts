@@ -10,7 +10,7 @@ import { apiSuccess } from "../api/apiHelpers.js";
 import { credentialRef } from "../credentials/credentialRef.js";
 import { ShadowedWriteError } from "../credentials/credentialsErrors.js";
 import { CredentialVaultLockedError, keyStoreWords } from "../credentials/credentialsVault.js";
-import { askAgain, KeyProgramError } from "../credentials/keyProgram.js";
+import { KeyProgramError, warmKey } from "../credentials/keyProgram.js";
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { beginOpenRouterSignIn, KEY_DAYS, KEY_LIMITS_USD, openRouterSignIn } from "../identity/openRouterSignIn.js";
 import { AI_COMPANIES, AI_COMPANY_IDS, aiCompany, companyKeyName, type AiCompanyId } from "../llm/aiCompanies.js";
@@ -175,7 +175,7 @@ async function answer(route: A4Route, body: z.output<typeof keyBody>): Promise<u
     case "status": return status(route, body.agent);
     case "agent-key": return agentKey(route, body);
     case "save": return save(route, body.provider, body.key, body.confirmed, body.address);
-    case "test": await withStore(route, store => { const program = store.program(credentialRef(ownPlace(route.workspace, body.provider)?.keyName ?? companyKeyName(body.provider))); if (program !== null) askAgain(program); }); return testCompanyKey(route.workspace, body.provider, await savedKey(route, body.provider));
+    case "test": await withStore(route, async store => { const program = store.program(credentialRef(ownPlace(route.workspace, body.provider)?.keyName ?? companyKeyName(body.provider))); if (program !== null) await warmKey(program); }); return testCompanyKey(route.workspace, body.provider, await savedKey(route, body.provider));
     case "search-test": return searchTest(route);
     case "left": return companyLeft(route.workspace, body.provider, await savedKey(route, body.provider));
     case "models": return modelsOf(route, body.provider, isCompany(body.provider) ? await savedKey(route, body.provider, localChatPerson) : null);

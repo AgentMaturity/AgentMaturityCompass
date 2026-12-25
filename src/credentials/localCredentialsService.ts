@@ -19,7 +19,7 @@ import { describeCredentialLayers, resolveCredentialLayers } from "./credentialR
 import type { CredentialDescription, CredentialSource } from "./credentialSources.js";
 import { assertSettableCredentialValue } from "./credentialValue.js";
 import { assertUnshadowedWrite } from "./credentialsErrors.js";
-import { askAgain, asStored, isProgramText, keyFrom, KeyProgramError, programIn, type KeyProgram } from "./keyProgram.js";
+import { asStored, isProgramText, keyFrom, KeyProgramError, programIn, type KeyProgram } from "./keyProgram.js";
 import { patchCredentialsFile } from "./credentialsFileFormat.js";
 import { ensureCredentialsDirectory } from "./credentialsFileWriter.js";
 import {
@@ -219,7 +219,6 @@ export class LocalCredentialsService implements CredentialsService {
     const name = credentialRefName(ref);
     if (reservedCredentialName(name)) throw new Error("This credential name is reserved for unlocking AMC.");
     assertUnshadowedWrite(ref, this.sourceOf(name));
-    askAgain(program);
     await this.queue.run(() => this.writeUnderLock(ref, name, asStored(program)));
   }
 
