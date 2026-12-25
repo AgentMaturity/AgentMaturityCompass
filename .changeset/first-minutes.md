@@ -18,4 +18,6 @@ The page says what an answer costs before you ask: under the message bar of a ne
 
 When an AI asks before a step in Chat, **Yes, once** is the green button, and one line says what happens after each answer. The page rests where the whole question can be read. In Pro, the state of the record of a calm chat stands under **Record details**. What folds shows a plus or a minus. An empty Chat leads to the four first steps, and Home shows your last chats also before you have an account.
 
+In a chat in the terminal, `/browser` opens the same chat on the page.
+
 freeze-exception: SH-UI - `amc session check` Check the signed record of one of your chats, the newest one when you name none.

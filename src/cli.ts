@@ -725,6 +725,7 @@ import {
   adaptersVerifyCli
 } from "./adapters/adapterCli.js";
 import { loadStudioRuntimeConfig } from "./config/loadConfig.js";
+import { openExternalUrl } from "./utils/openExternalUrl.js";
 import { configExplainCli, configPrintCli } from "./config/configCli.js";
 import { runBootstrap } from "./bootstrap/bootstrap.js";
 import { registerQuickSetupCommand } from "./setup/quickSetupCli.js";
@@ -1222,22 +1223,6 @@ async function wrapWithBridgeToken(params: {
   console.log(`session=${wrapSessionId} exit=${exitCode}`);
 
   return exitCode;
-}
-
-function openExternalUrl(url: string): boolean {
-  const platform = process.platform;
-  const command = platform === "darwin" ? "open" : platform === "win32" ? "cmd" : "xdg-open";
-  const args = platform === "win32" ? ["/c", "start", "", url] : [url];
-  try {
-    const child = spawn(command, args, {
-      detached: true,
-      stdio: "ignore"
-    });
-    child.unref();
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function directoryNameForPackName(name: string): string {
