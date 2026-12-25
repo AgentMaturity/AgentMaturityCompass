@@ -19,7 +19,7 @@ import { answeredBy, endLine } from "./aiFacts.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer, PDF } from "./ais.js";
 import { beginning } from "./earlier.js";
 import { shortened } from "./memory.js";
-import { takesPlace } from "./shorten.js";
+import { canShorten, takesPlace } from "./shorten.js";
 import { longLine, nearLine } from "./near.js";
 import { stopLine, stopWords } from "./stopAt.js";
 import { failCard } from "./fails.js";
@@ -225,7 +225,7 @@ function turnOf(turn, index, now) {
       btn("Go on with Codex", { act: "resume-helper" })}</p>`}${
     last && now.task?.helperId && now.task.state === "closed" && html`<p class="c-cut">This chat is closed. ${
       btn("Start a new chat", { act: "new-helper" })}</p>`}${
-    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard(now.fail, later(now))}${last && now.card}</li>`;
+    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard({ ...now.fail, short: canShorten(now, now.task) }, later(now))}${last && now.card}</li>`;
 }
 
 /**
