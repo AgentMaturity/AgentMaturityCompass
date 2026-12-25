@@ -59,7 +59,7 @@ describe("ordered native image input (unexecuted)", () => {
     [{ type: "image", image: imageInput() }, { type: "audio", data: "AAAA" }],
     [{ type: "image", image: imageInput() }, { type: "text", text: "\ud800" }],
     [{ type: "image", image: imageInput() }, { type: "text", text: "ignored extra", extra: true }],
-    Array.from({ length: 9 }, () => ({ type: "image", image: imageInput() })),
+    Array.from({ length: 21 }, () => ({ type: "image", image: imageInput() })),
     [{ type: "image", image: imageInput() }, ...Array.from({ length: 256 }, () => ({ type: "text", text: "" }))]
   ].map(parts => ({ parts })))("hostile public sequence is refused, not normalized into a different claim", ({ parts }) => {
     expect(() => snapshotNativeInputParts(parts as NativeInputPart[])).toThrow(NativeImageInputError);
