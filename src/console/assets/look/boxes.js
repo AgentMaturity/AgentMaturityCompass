@@ -24,7 +24,7 @@ const allWith = (name) => [...document.querySelectorAll(CONTROLS)]
 export function bookmark(control) {
   if (!control?.matches(CONTROLS)) return () => control?.id ? document.getElementById(control.id) ?? undefined : undefined;
   const name = nameOf(control);
-  const at = allWith(name).indexOf(control);
+  const at = Math.max(0, allWith(name).indexOf(control)); // the page was drawn anew before AMC came here: the first one of this name
   return () => (control.isConnected ? control : allWith(name)[at]);
 }
 
