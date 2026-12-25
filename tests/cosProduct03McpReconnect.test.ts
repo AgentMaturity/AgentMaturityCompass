@@ -63,7 +63,7 @@ function sse(wire: Wire, parts: readonly (string | Uint8Array)[], tail: "end" | 
 function harness(hook: Hook = () => undefined, options: Partial<NativeMcpHttpServer> = {}) {
   const calls: Wire[] = [], errors: Error[] = [];
   const headers = { Authorization: `Bearer ${SECRET}` };
-  const server: NativeMcpHttpServer = { transport: "streamable-http", id: "p03", url: ENDPOINT, origin: ORIGIN,
+  const server: NativeMcpHttpServer = { workspace: process.env.AMC_GUARD_RECEIPTS_WORKSPACE!, transport: "streamable-http", id: "p03", url: ENDPOINT, origin: ORIGIN,
     headers, timeoutMs: 5000, notificationLifetimeMs: 60_000, ...options };
   const transport = new NativeMcpHttpTransport(server, server.timeoutMs!);
   const client = new Client({ name: "p03-regression", version: "1" }, { capabilities: {} });
@@ -400,7 +400,7 @@ describe("P03 installed-SDK native HTTP recovery", () => {
 
   test("authentication failure is not replaced by a second failure terminating the same session", async () => {
     const h = harness(wire => wire.rpc?.method === "tools/list" || wire.method === "DELETE" ? reply(401, SECRET) : undefined);
-    await expect(discoverNativeMcpCatalog(h.server, process.cwd())).rejects.toThrow(/headerRefs/);
+    await expect(discoverNativeMcpCatalog(h.server, h.server.workspace!)).rejects.toThrow(/headerRefs/);
     expect(h.posts("initialize")).toHaveLength(1); expect(h.calls.filter(wire => wire.method === "DELETE")).toHaveLength(1);
   });
 

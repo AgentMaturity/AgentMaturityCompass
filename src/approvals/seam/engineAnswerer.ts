@@ -31,8 +31,8 @@
  * they are the entire point of human-in-the-loop. The operator's policy decides
  * how long a question may stay open; this module obeys it.
  */
-import { readFileSync } from "node:fs";
-import { loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../../toolhub/toolhubValidators.js";
+import { readContainedOrNull } from "../../utils/containedFs.js";
+import { loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { ownYesCounts } from "../../rules/callRule.js";
 import {
@@ -128,7 +128,7 @@ function withdraw(workspace: string, agentId: string, approvalRequestId: string)
 /** The question is bound to the list of tools that it was asked under. Only a list that verifies counts as another one. */
 function listChangedSince(workspace: string, { boundHashes }: ApprovalRequestRecord): boolean {
   try {
-    if (sha256Hex(readFileSync(toolsConfigPath(workspace))) === boundHashes.toolsHash) return false;
+    if (sha256Hex(readContainedOrNull(workspace, ".amc/tools.yaml", 4 * 1024 * 1024) ?? "") === boundHashes.toolsHash) return false;
     const { signatureValid, digestSha256 } = loadVerifiedToolsConfigSnapshot(workspace);
     return signatureValid && digestSha256 !== boundHashes.toolsHash;
   } catch { return false; } // half written: the next look tells

@@ -92,6 +92,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/api/bringRouter.ts", why: "An owner copied or took back files. No agent performance is measured." },
   { module: "src/studio/folderKey.ts", why: "An owner confirmed the key that signs the records of a folder, or AMC could not. The record does not measure the agent." },
   { module: "src/studio/folderTrust.ts", why: "An owner trusted a folder or ended it. The record does not measure the agent." },
+  { module: "src/studio/folderStart.ts", why: "An owner started AMC in another folder. The record does not measure the agent." },
   { module: "src/studio/folderChecks.ts", why: "A person added checks to the rules of a folder. The record does not measure the agent." },
   { module: "src/toolhub/personChecks.ts", why: "A person started a check of the folder. The record does not measure the agent." },
   { module: "src/toolhub/commitChange.ts", why: "A person made a commit of chosen files. The record does not measure the agent." },

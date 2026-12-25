@@ -5,16 +5,17 @@
  * everything else have to be the same, or the chat stays bound to its own list. These rules are read from the signed list
  * before each call in any case.
  */
-import { readFileSync, statSync } from "node:fs";
+import { readContained } from "../utils/containedFs.js";
 import { join } from "node:path";
 import YAML from "yaml";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "./toolsSchema.js";
-import { loadVerifiedToolsConfigSnapshot, toolsConfigPath, type VerifiedToolsConfigSnapshot } from "./toolhubValidators.js";
+import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "./toolhubValidators.js";
 
 /** Where AMC keeps an earlier version of a rules file when it signs a new one. The name is the fingerprint of the bytes. */
-export const rulesCopyPath = (workspace: string, digest: string): string => join(workspace, ".amc", "rule-copies", `${digest}.yaml`);
+const copyName = (digest: string): string => `.amc/rule-copies/${digest}.yaml`;
+export const rulesCopyPath = (workspace: string, digest: string): string => join(workspace, copyName(digest));
 
 const isBash = ({ name, context }: ToolDefinition): boolean => name === "bash" && context?.kind !== "mcp";
 const commandLine = (list: ToolsConfig): ToolDefinition | undefined => list.tools.allowedTools.find(isBash);
@@ -40,12 +41,13 @@ const fitting = new Set<string>();
 /** Whether the signed list of now counts for a chat that is bound to `pinned`. */
 export function listFits(workspace: string, pinned: string, { signatureValid, config, digestSha256 }: VerifiedToolsConfigSnapshot): boolean {
   if (!signatureValid || config === null || digestSha256 === null) return false;
-  if (digestSha256 === pinned || fitting.has(`${pinned}:${digestSha256}`)) return true;
+  if (digestSha256 === pinned) return true;
   try {
-    const path = rulesCopyPath(workspace, pinned);
-    if (!/^[a-f0-9]{64}$/.test(pinned) || statSync(path).size > 4 * 1024 * 1024) return false;
-    const bytes = readFileSync(path);
-    if (sha256Hex(bytes) !== pinned || !onlyQuestionsDiffer(toolsConfigSchema.parse(YAML.parse(bytes.toString("utf8"))), config)) return false;
+    if (!/^[a-f0-9]{64}$/.test(pinned)) return false;
+    const bytes = readContained(workspace, copyName(pinned), 4 * 1024 * 1024);
+    if (sha256Hex(bytes) !== pinned) return false;
+    if (fitting.has(`${pinned}:${digestSha256}`)) return true;
+    if (!onlyQuestionsDiffer(toolsConfigSchema.parse(YAML.parse(bytes.toString("utf8"))), config)) return false;
     fitting.add(`${pinned}:${digestSha256}`);
     return true;
   } catch { return false; } // no copy: the chat stays bound to its own list
@@ -54,7 +56,6 @@ export function listFits(workspace: string, pinned: string, { signatureValid, co
 /** The fingerprint of the list that counts for such a chat now: the one of today when it fits, else its own. */
 export function listOfChat(workspace: string, pinned: string): string {
   try {
-    if (sha256Hex(readFileSync(toolsConfigPath(workspace))) === pinned) return pinned;
     const now = loadVerifiedToolsConfigSnapshot(workspace);
     return listFits(workspace, pinned, now) ? now.digestSha256! : pinned;
   } catch { return pinned; }

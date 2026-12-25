@@ -206,15 +206,18 @@ describe("native DeepSeek signed runtime integration (authored; not live accepta
     h.close(); assertCold(h, [first, second, third]);
   });
 
-  test("tools-free signed reasoning replay refuses before header/transport without discarding history", async () => {
-    const h = harness([response(firstReason, "An answer without a tool call.")]);
+  test("a turn without tools keeps the answer and leaves reasoning in the signed record", async () => {
+    const answer = "An answer without a tool call.";
+    const h = harness([response(firstReason, answer), response(secondReason, "Continuing.")]);
     const first = h.runtime.prepare(h.spec([schema("fs.read")]));
     await drain(first.stream()); h.finishStep(first); h.laterUser("Continue without offered tools.");
-    const headersBefore = h.session.readEvents().filter(row => row.event_type === "request/header").map(row => row.id);
-    expect(() => h.runtime.prepare(h.spec(null))).toThrow(/thinking-replay-requires-offered-tools/);
-    expect(h.sent).toHaveLength(1);
-    expect(h.session.readEvents().filter(row => row.event_type === "request/header").map(row => row.id)).toEqual(headersBefore);
-    h.session.endStep({ stopReason: "error", usage: null }); h.close(true); assertCold(h, [first]);
+    const second = h.runtime.prepare(h.spec(null));
+    await drain(second.stream()); h.finishStep(second);
+    const request = body(h.sent[1]!);
+    expect(request.tools).toBeUndefined();
+    expect(request.messages.filter(message => message.role === "assistant")).toEqual([{ role: "assistant", content: answer }]);
+    expect(h.sent[1]!.body.toString()).not.toContain(JSON.stringify(firstReason));
+    h.close(); assertCold(h, [first, second]);
   });
 
   test("a removed historical tool is replayable but never re-authorized by that history", async () => {

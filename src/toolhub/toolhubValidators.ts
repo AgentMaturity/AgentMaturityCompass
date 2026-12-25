@@ -210,7 +210,7 @@ function verifyToolsConfigBytes(workspace: string, explicitPath?: string, contai
     };
   }
   try {
-    const pair = contained ? captureOrgFiles([path, sigPath], workspace) : null;
+    const pair = contained || !explicitPath ? captureOrgFiles([path, sigPath], workspace) : null;
     const bytes = pair ? orgPairBytes(pair, path) : readFileSync(path);
     const signature = pair ? orgPairBytes(pair, sigPath)?.toString("utf8") : readUtf8(sigPath);
     if (bytes === null || signature === undefined) throw new Error("tools config pair changed while it was read");

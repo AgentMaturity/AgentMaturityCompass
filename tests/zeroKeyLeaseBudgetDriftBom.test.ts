@@ -42,6 +42,7 @@ function newWorkspace(): string {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (roots.length > 0) {
     const root = roots.pop();
     if (root) {
@@ -280,6 +281,7 @@ describe("zero-key, leases, budgets, drift, and BOM", () => {
       proxy: { enabled: false, port: 3211, allowlistHosts: [], denyByDefault: true }
     });
     initGatewayConfig(workspace, config);
+    vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
     const gateway = await startGateway({ workspace });
 
     try {

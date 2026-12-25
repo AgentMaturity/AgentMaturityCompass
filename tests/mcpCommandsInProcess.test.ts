@@ -206,7 +206,7 @@ describe("amc mcp add without review, list, get, remove, sign", () => {
     expect(JSON.parse((await amc("get", "user:remote", "--json")).out)).toMatchObject({ ok: true, id: "remote", scope: "user" });
 
     const removed = await amc("remove", "remote", "--scope", "user");
-    expect(removed.out).toBe(`Removed ${join(dirs.user, "remote.json")}.\nIts saved keys are still there, because something else may use them: AMC_INPROC_AUTH_REF.`);
+    expect(removed.out).toBe(`Removed ${join(dirs.user, "remote.json")}.\nIt is gone in your other folders too. A folder where it was on says so at its next chat, until you type there: amc mcp off remote\nIts saved keys are still there, because something else may use them: AMC_INPROC_AUTH_REF.`);
     expect(existsSync(join(dirs.user, "remote.json"))).toBe(false);
     expect(JSON.parse((await amc("remove", "local", "--scope", "project", "--json")).out)).toMatchObject({ ok: true, id: "local", scope: "project" });
     const empty = await amc("list");

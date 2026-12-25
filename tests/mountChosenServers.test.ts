@@ -13,7 +13,7 @@ import type { ReviewedNativeMcpServer } from "../src/setup/nativeMcpConfig.js";
 import { closeNativeMcpFixtures, setupNativeMcpFixture } from "./helpers/nativeMcpStdioFixture.js";
 
 /** Several tool programs start side by side, and one that fails is left out, or ends the start where it is needed. */
-const server = (id: string) => ({ config: { path: `/${id}.json`, sha256: "a".repeat(64), config: { schemaVersion: 1, server: { id, command: "node" } } }, review: {} }) as unknown as ReviewedNativeMcpServer;
+const server = (id: string) => ({ config: { path: `/${id}.json`, sha256: "a".repeat(64), config: { schemaVersion: 1, server: { id, command: "node" } } }, review: { grants: [{ name: "lookup", actionClass: "READ_ONLY" }] } }) as unknown as ReviewedNativeMcpServer;
 const servers = ["notes", "db", "web"].map(server);
 function world(needs: McpNeeds | null, failing: Readonly<Record<string, Error>>) {
   const closed: string[] = [], started: string[] = [], mounts = new Map<string, MountedNativeMcpServer>();

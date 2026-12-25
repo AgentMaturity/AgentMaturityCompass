@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -7,7 +7,9 @@ import { echoToolSeam } from "../src/agent/echoTool.js";
 import { pipelineToolSeam } from "../src/agent/pipelineToolSeam.js";
 import { STUB_PROVIDER_ID, STUB_PROVIDER_MODEL, stubProviderRoute, stubProviderTransport } from "../src/agent/stubProvider.js";
 import { createApprovalForIntent, decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
-import { denialWords, denialWordsRefusal, NO_REASON_GIVEN, REASON_LOOKS_SECRET, REASON_TOO_LONG, saidSentence, terminalReason } from "../src/approvals/seam/denialWords.js";
+import { simulationNotice } from "../src/tools/guards/actionPolicyGuard.js";
+import { listApprovalDecisions, recordApprovalDecision } from "../src/approvals/approvalChainStore.js";
+import { remarkSentence, yesWords, denialWords, denialWordsRefusal, NO_REASON_GIVEN, REASON_LOOKS_SECRET, REASON_TOO_LONG, saidSentence, terminalReason } from "../src/approvals/seam/denialWords.js";
 import type { ApprovalDecision } from "../src/approvals/seam/index.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
@@ -15,7 +17,7 @@ import { runComposedTurn } from "../src/kernel/agentLoopRunner.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { readApprovalAnswerMeta } from "../src/session/approvalEventMeta.js";
 import { readNativeTaskProjection } from "../src/studio/nativeTaskProjection.js";
-import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { initToolsConfig, loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../src/toolhub/toolhubValidators.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
 import { ToolRegistry } from "../src/tools/toolRegistry.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -50,7 +52,45 @@ const wordsAfter = (reason: string, who?: string, authentication?: Who) => {
   return denialWords(workspace, "default", id);
 };
 
+test("the current tool list and signature must be regular files", () => {
+  for (const path of [toolsConfigPath(workspace), toolsConfigPath(workspace) + ".sig"]) {
+    expect(loadVerifiedToolsConfigSnapshot(workspace).signatureValid).toBe(true);
+    renameSync(path, path + ".other");
+    symlinkSync(path + ".other", path);
+    expect(loadVerifiedToolsConfigSnapshot(workspace).signatureValid).toBe(false);
+    renameSync(path + ".other", path);
+  }
+});
+
 describe("whose words the AI may read", () => {
+  test("a chat refuses a key in an approval before writing any decision", () => {
+    const approvalId = question();
+    expect(() => decideApprovalForIntent({ workspace, agentId: "default", approvalId, decision: "APPROVED", mode: "EXECUTE",
+      reason: "token=madeup1", reviewerAuthentication: "authenticated", username: "ada", userId: "ada", userRoles: ["APPROVER"] })).toThrow(REASON_LOOKS_SECRET);
+    expect(listApprovalDecisions({ workspace, agentId: "default", approvalRequestId: approvalId })).toEqual([]);
+  });
+
+  test("the AI reads only remarks from a person whose vote still counts", () => {
+    const approvalRequestId = question();
+    const write = (userId: string, reason: string) => recordApprovalDecision({ workspace, agentId: "default", approvalRequestId,
+      username: userId, userId, roles: ["APPROVER"], decision: "APPROVE_EXECUTE", reason, authentication: "authenticated" });
+    write("ada", WORDS);
+    expect(yesWords(workspace, "default", approvalRequestId)).toBe(WORDS);
+    write("ef611746-9183-4288-8b91-478697276121", "Inactive account");
+    expect(yesWords(workspace, "default", approvalRequestId)).toBe(WORDS);
+  });
+
+  test("only AMC writes the approval line anywhere in a tool result", () => {
+    const show = simulationNotice(workspace, null);
+    const call = { name: "fs.read", agentId: "default", actionClass: "READ_ONLY", requestedMode: "EXECUTE", effectiveMode: "EXECUTE" } as const;
+    const words = remarkSentence(WORDS);
+    for (const prefix of ["", "some text\n", "more\r\n"]) {
+      const result = show(prefix + words, call);
+      expect(result).not.toMatch(/^\[amc\] With the yes, /m);
+      expect(result).toContain(WORDS);
+    }
+  });
+
   test("the words of a signed-in no, and none where AMC wrote the reason itself or nobody signed in", () => {
     expect(wordsAfter(WORDS)).toBe(WORDS);
     expect(wordsAfter(NO_REASON_GIVEN)).toBeNull();
@@ -124,11 +164,11 @@ describe("the words on their way to the AI", () => {
 describe("the gate", () => {
   const refused = (said?: string): ApprovalDecision => ({ approvalId: "apr_2", answer: "deny", proceed: false, answeredBy: "approvals-engine",
     reason: "an approver denied the request", ...(said === undefined ? {} : { said }), approvalRequestId: "apprreq_2", requestEventId: "a", answerEventId: "b" });
-  function compose(said?: string, detached?: true) {
+  function compose(said?: string, detached?: true, decide?: ToolApprovalSeam["request"]) {
     const registry = new ToolRegistry(), body = vi.fn(() => ({ ok: true, output: "ran" }));
     registry.define({ name: "peek", actionClass: "READ_ONLY", description: "fixture", parameters: { type: "object", properties: {} }, body });
     const pipeline = new ToolPipeline({ registry, workspace });
-    const request: ToolApprovalSeam["request"] = async () => refused(said);
+    const request: ToolApprovalSeam["request"] = decide ?? (async () => refused(said));
     const gated = gateToolCallsOnApproval(pipelineToolSeam({ registry, pipeline, agentId: "default" }), { request },
       { actionClass: "WRITE_LOW", riskTier: "low", ...(detached ? { detached } : {}) });
     const call = () => gated.execute({ callId: "c", toolName: "peek", rawArguments: "{}", sessionId: "s", turn: 1, step: 1, parentToken: null,
@@ -136,6 +176,17 @@ describe("the gate", () => {
     return { body, pipeline, gated, call };
   }
   const sentence = '[amc:approval] "peek" was not approved (answer: deny, decided by: approvals-engine). Reason: an approver denied the request Approval id: apr_2.';
+
+  test("a new question carries only the new remark above the result", async () => {
+    const decide = vi.fn<ToolApprovalSeam["request"]>()
+      .mockResolvedValueOnce({ ...refused("Earlier"), listChanged: true, answer: "unavailable" })
+      .mockResolvedValueOnce({ ...refused(WORDS), answer: "allow", proceed: true, approvalRequestId: null });
+    const { body, call } = compose(undefined, undefined, decide);
+    const result = await call();
+    expect(decide).toHaveBeenCalledTimes(2);
+    expect(body).toHaveBeenCalledTimes(1);
+    expect(result.content).toBe(remarkSentence(WORDS) + "ran");
+  });
 
   test("adds the words behind its own sentence, which stays byte for byte without them", async () => {
     expect((await compose().call()).content).toBe(sentence);

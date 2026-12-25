@@ -381,6 +381,24 @@ button {
   color: var(--ink);
 }
 
+/* A press that takes longer than a moment says that AMC works. A short one shows nothing. */
+[data-act][aria-busy=true] {
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button[data-act][aria-busy=true],
+  form[data-act][aria-busy=true] button[type=submit] {
+    animation: amc-works .9s ease-in-out .35s infinite alternate;
+  }
+
+  @keyframes amc-works {
+    to {
+      opacity: .4;
+    }
+  }
+}
+
 .icon-btn {
   display: grid;
   place-items: center;

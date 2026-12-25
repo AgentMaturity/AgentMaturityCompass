@@ -1,3 +1,4 @@
+import { withWorkspaceScope } from "../src/enforce/evidenceEmitter.js";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -238,6 +239,12 @@ describe("enterprise audit export payloads", () => {
 });
 
 describe("webhook delivery with retry and receipts", () => {
+  function inWorkspace<T>(send: () => Promise<T>): Promise<T> {
+    const root = mkdtempSync(join(tmpdir(), "amc-webhook-"));
+    roots.push(root);
+    return withWorkspaceScope(root, send);
+  }
+
   test("computes deterministic exponential backoff when jitter is disabled", () => {
     expect(
       computeBackoffDelayMs({
@@ -283,7 +290,7 @@ describe("webhook delivery with retry and receipts", () => {
 
   test("delivers successfully on first attempt", async () => {
     const attempts: number[] = [];
-    const receipt = await deliverWebhookWithRetry({
+    const receipt = await inWorkspace(() => deliverWebhookWithRetry({
       request: {
         url: "https://hooks.example.com/audit",
         eventType: "AUDIT_EVENT",
@@ -310,7 +317,7 @@ describe("webhook delivery with retry and receipts", () => {
           };
         })()
       }
-    });
+    }));
 
     expect(receipt.delivered).toBe(true);
     expect(receipt.attempts).toHaveLength(1);
@@ -320,7 +327,7 @@ describe("webhook delivery with retry and receipts", () => {
   test("retries with exponential backoff and tracks attempts", async () => {
     const sleeps: number[] = [];
     let callCount = 0;
-    const receipt = await deliverWebhookWithRetry({
+    const receipt = await inWorkspace(() => deliverWebhookWithRetry({
       request: {
         url: "https://hooks.example.com/retry",
         eventType: "INCIDENT",
@@ -354,7 +361,7 @@ describe("webhook delivery with retry and receipts", () => {
           };
         })()
       }
-    });
+    }));
 
     expect(receipt.delivered).toBe(true);
     expect(receipt.attempts).toHaveLength(3);
@@ -363,7 +370,7 @@ describe("webhook delivery with retry and receipts", () => {
 
   test("returns failed receipt after max attempts", async () => {
     const tracker = new WebhookDeliveryTracker();
-    const receipt = await deliverTrackedWebhook({
+    const receipt = await inWorkspace(() => deliverTrackedWebhook({
       tracker,
       request: {
         url: "https://hooks.example.com/fail",
@@ -391,7 +398,7 @@ describe("webhook delivery with retry and receipts", () => {
           };
         })()
       }
-    });
+    }));
 
     expect(receipt.delivered).toBe(false);
     expect(receipt.attempts).toHaveLength(2);

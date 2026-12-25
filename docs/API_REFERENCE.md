@@ -100,7 +100,7 @@ AMC provides 1,635 public CLI command paths in the live command inventory.
 | 81 | `amc approvals` | Answer what an agent asks, one question after the other. |
 | 82 | `amc approvals allowed` | See what runs without a question in this folder, and end it. |
 | 83 | `amc approvals allowed end` | Ask again before one line of that list. |
-| 84 | `amc approvals approve` | Say yes and record your reason. |
+| 84 | `amc approvals approve` | Say yes and record your reason. The AI reads it when a chat of AMC asked. |
 | 85 | `amc approvals deny` | Say no and record your reason. |
 | 86 | `amc approvals list` | See requests for one agent. |
 | 87 | `amc approvals login` | Authenticate an existing local user and write a new private tracked session-token file for native approvals |
@@ -2517,7 +2517,7 @@ Answer what an agent asks, one question after the other.
 
 #### `amc approvals approve`
 
-Say yes and record your reason.
+Say yes and record your reason. The AI reads it when a chat of AMC asked.
 
 
 | Option | Description |

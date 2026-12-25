@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolResultSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -29,7 +29,7 @@ import { testIndustryPackLicence, type TestIndustryPackLicence } from "./helpers
 const DEFAULT_TOOL_NAMES = [
   "amc_list_agents", "amc_quickscore", "amc_get_guide", "amc_check_compliance",
   "amc_transparency_report", "amc_score_sector_pack", "amc_score_agent", "amc_list_evidence",
-  "amc_query_diagnostic", "amc_get_recommendations", "amc_incident_clocks",
+  "amc_query_diagnostic", "amc_get_recommendations", "amc_incident_clocks", "amc_look",
 ];
 /** P1-44's industry pack tools, also listed by default; their claims are covered by tests/industryPackMcpClaims.test.ts. */
 const INDUSTRY_PACK_TOOL_NAMES = ["amc_list_industry_packs", "amc_get_industry_pack", "amc_score_industry_pack", "amc_industry_station_summary", "amc_test_industry_pack"];
@@ -219,7 +219,39 @@ function incidentFixture(workspace: string): string {
 }
 
 describe("AMC MCP claim labels through the SDK", () => {
-  test("discovers the exact 15 default tools with A4 preview disabled", async () => {
+  test("amc_look stays with the agent and folder of this server", async () => {
+    vi.stubEnv("AMC_AGENT_ID", AGENT_ID);
+    const workspace = workspaceFixture(), client = await connectClient(workspace);
+    const ask = (extra: Record<string, string>) => callTool(client, { name: "amc_look", arguments: { about: "watch", ...extra } });
+    expect((await ask({})).content[0]).toMatchObject({ type: "text", text: expect.stringContaining("agent " + AGENT_ID) });
+    expect((await ask({ agentId: "default" })).isError).toBe(true);
+    expect((await ask({ workspace: workspaceFixture() })).isError).toBe(true);
+  });
+
+  test("the fleet card counts only the server agent", async () => {
+    vi.stubEnv("AMC_AGENT_ID", AGENT_ID);
+    const client = await connectClient(workspaceFixture());
+    const answer = await callTool(client, { name: "amc_look", arguments: { about: "fleet" } });
+    expect(answer.content[0]).toMatchObject({ type: "text", text: expect.stringContaining("- Agents: 1") });
+  });
+
+  test("amc_look tells the AI when it cannot count activity", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "amc-card-record-"));
+    roots.push(workspace);
+    mkdirSync(join(workspace, ".amc"));
+    writeFileSync(join(workspace, ".amc", "evidence.sqlite"), "unreadable record");
+    expect(() => {
+      const ledger = openLedger(workspace, { readonly: true, existingOnly: true });
+      try { ledger.getAllEvents(); } finally { ledger.close(); }
+    }).toThrow();
+    const client = await connectClient(workspace);
+    for (const about of ["fleet", "enforce", "watch", "a4"]) {
+      const answer = await callTool(client, { name: "amc_look", arguments: { about } });
+      expect(answer.content[0], about).toMatchObject({ type: "text", text: expect.stringContaining("AMC cannot read this now.") });
+    }
+  });
+
+  test("discovers the exact 17 default tools with A4 preview disabled", async () => {
     const client = await connectClient(workspaceFixture());
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([...DEFAULT_TOOL_NAMES, ...INDUSTRY_PACK_TOOL_NAMES].sort());

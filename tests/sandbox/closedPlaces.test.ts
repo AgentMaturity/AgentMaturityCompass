@@ -73,12 +73,12 @@ describe("what AMC closes in a folder", () => {
     git(ws, "config", "core.hooksPath", "tools/hooks"); git(ws, "config", "include.path", "../shared/git.inc"); git(ws, "config", "includeIf.onbranch:x.path", "../later.inc");
     put("shared/git.inc", "[include]\n\tpath = deep.inc\n"); put("shared/deep.inc", "[core]\n\thooksPath = more/hooks\n");
     const closed = await closedPlaces({ workspace: ws, writable: [ws] }, askGit);
-    expect(inside(closed.places)).toEqual(expect.arrayContaining(["tools/hooks", "more/hooks", "shared/git.inc", "shared/deep.inc", "later.inc"]));
+    expect(inside(closed.places)).toEqual(expect.arrayContaining(["tools", "more", "shared/git.inc", "shared/deep.inc", "later.inc"]));
     const ask = vi.fn(askGit);
     await closedPlaces({ workspace: ws, writable: [ws] }, ask);
     expect(ask).not.toHaveBeenCalled(); // no file changed since
     put("shared/deep.inc", "[core]\n\thooksPath = other/hooks\n");
-    expect(inside((await closedPlaces({ workspace: ws, writable: [ws] }, ask)).places)).toContain("other/hooks");
+    expect(inside((await closedPlaces({ workspace: ws, writable: [ws] }, ask)).places)).toContain("other");
   });
 
   test("in a linked copy a relative folder of hooks counts from the copy", async () => {
@@ -90,7 +90,7 @@ describe("what AMC closes in a folder", () => {
 
   test("an answer that AMC cannot read in full stops the command with a sentence", async () => {
     git(ws, "init", "-q");
-    await expect(closedPlaces({ workspace: ws, writable: [ws] }, async command => ({ ...await askGit(command), droppedBytes: 5 }))).rejects.toThrow("AMC could not read which places the Git settings of this folder name, so no command ran. Try again.");
+    await expect(closedPlaces({ workspace: ws, writable: [ws] }, async command => ({ ...await askGit(command), droppedBytes: 5 }))).rejects.toThrow("AMC could not read which places the Git settings of this folder name, so no command ran. Type git status in your own terminal. When it works there, try again.");
     expect(readSettings("words that mean nothing\0")).toEqual({ hooks: [], files: [] });
   });
 
@@ -147,7 +147,7 @@ describe("names that are closed for commands", () => {
     expect(inside(pathsWithNames(ws, names))).toEqual([".env", "Secrets", "a/x.sqlite", "config/keys"]);
     expect(pathsWithNames(ws, [])).toEqual([]);
     expect(() => pathsWithNames(ws, names, { files: 1, entries: 9, milliseconds: 500 })).toThrow("AMC could not close all secret files in time, so the command did not start.");
-    expect(seatbeltHiddenNames("/w.s/a(b", ["x*"])).toEqual(['(deny file-read* file-write* (regex #"^/w[.]s/a[^/]b/(.*/)?[xX][^/]*(/|$)"))']);
+    expect(seatbeltHiddenNames("/w.s/a(b", ["x*"])).toEqual(['(deny file-read* file-write* (regex #"^/[wW][.][sS]/[aA][^/][bB]/(.*/)?[xX][^/]*(/|$)"))']);
   });
 });
 

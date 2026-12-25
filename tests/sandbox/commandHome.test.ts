@@ -88,6 +88,7 @@ describe.skipIf(!shellFence().available().ok)("inside the real fence", () => {
   test("the second command finds what the first left, another workspace does not, and the home keeps its place", async () => {
     signCommands(at());
     const { project, home: person } = at(), home = commandHomePath(project);
+    vi.stubEnv("NVM_DIR", join(person, ".nvm"));
     mkdirSync(join(person, ".nvm"), { recursive: true });
     await own('mkdir -p "$HOME" && echo kept > "$HOME/found" && printf "[core]\\n\\thooksPath = out\\n" > "$HOME/.gitconfig"');
     expect((await own('cat "$HOME/found"; echo "$NVM_DIR"')).text).toBe(`kept\n${realpathSync(join(person, ".nvm"))}`);

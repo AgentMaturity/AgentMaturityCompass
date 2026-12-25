@@ -38,6 +38,7 @@ const TOKEN_AFTER = "rotation-fixture-beta";
 const cleanups: Array<() => void | Promise<void>> = [];
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   while (cleanups.length > 0) {
     const cleanup = cleanups.pop();
     if (cleanup) await cleanup();
@@ -166,6 +167,7 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
     });
     cleanups.push(() => credentials.close());
 
+    vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
     const gateway = await startGateway({ workspace, credentials });
     cleanups.push(() => gateway.close());
     const lease = leaseFor(workspace);
@@ -206,6 +208,7 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
     });
     cleanups.push(() => credentials.close());
 
+    vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
     const gateway = await startGateway({ workspace, credentials });
     cleanups.push(() => gateway.close());
 
@@ -223,11 +226,11 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
     const first = new LocalCredentialsService({ homeDir: home, projectDir: null, watch: false, env: { AMC_VAULT_PASSPHRASE: "the workspace that saved the key" } });
     await first.set(REF, TOKEN_BEFORE);
     await first.close();
-    cleanups.push(() => { vi.unstubAllEnvs(); });
     vi.stubEnv("AMC_HOME", home);
     vi.stubEnv("AMC_CREDENTIALS_FILE", undefined);
 
     const told: string[] = [];
+    vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
     const gateway = await startGateway({ workspace, logger: { log: () => undefined, error: (line: string) => { told.push(line); } } });
     cleanups.push(() => gateway.close());
     expect(told.join("\n")).toContain("This workspace cannot open the keys saved on this computer.");
@@ -254,6 +257,7 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
     });
     cleanups.push(() => credentials.close());
 
+    vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
     const gateway = await startGateway({ workspace, credentials });
     cleanups.push(() => gateway.close());
 

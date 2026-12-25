@@ -54,7 +54,7 @@ test("reach comes from the ten published mappings and each producer's ceiling is
     expect(row.l3.length).toBeGreaterThan(0);
   }
   expect(practiceReach).toEqual({ total: ids.length, l2: 10, l3: 10 });
-  expect(readFileSync("README.md", "utf8")).toContain(`Practice profile · ${practiceReach.total} checks · ${practiceReach.l2} eligible for L2 · ${practiceReach.l3} eligible for L3`);
+  expect(readFileSync("docs/COMMANDS_BY_JOB.md", "utf8")).toContain(`Practice profile · ${practiceReach.total} checks · ${practiceReach.l2} eligible for L2 · ${practiceReach.l3} eligible for L3`);
   const table = readFileSync("docs/adr/021-evidence-admission.md", "utf8");
   expect(Object.fromEntries(Array.from(table.matchAll(/^\| (\w+) \| L(\d) \|/gm), row => [row[1]!, Number(row[2])]))).toEqual(admission);
 });

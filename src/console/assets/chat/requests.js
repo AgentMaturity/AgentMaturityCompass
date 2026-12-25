@@ -49,7 +49,8 @@ function namedCall(call) {
 
 const deadline = (p, stop) => Number.isFinite(stop) && stop < p.expiresTs ? stop : p.expiresTs;
 
-function waiting(p, stop, now) {
+/** `told`: AMC says in its own sentences what the step does, so the general words for its kind would only repeat or contradict them. */
+function waiting(p, stop, now, told) {
   const end = deadline(p, stop);
   const roles = p.rolesAllowed?.map(role => role.toLowerCase()).join(" or ");
   const rule = Object.hasOwn(actions, p.actionClass) && actions[p.actionClass];
@@ -57,7 +58,7 @@ function waiting(p, stop, now) {
   const kind = p.actionClass === "WRITE_LOW" ? "A small change" : rule;
   const needed = p.required === 1 ? "one yes" : amount(p.required) + " people";
   const votes = p.received ? ", " + amount(p.received) + " said yes" : "";
-  return html`<p>${kind && kind + ". "}It needs ${needed}${votes}. This chat waits until ${when(end, now)}.
+  return html`<p>${kind && !told && kind + ". "}It needs ${needed}${votes}. This chat waits until ${when(end, now)}.
     ${roles && html`<span class="pro">An ${roles} can answer.</span>`}</p>`;
 }
 
@@ -120,7 +121,7 @@ function card(task, p, slot) {
   return html`<article class="c-work c-request native-task-approval" aria-label="Request for permission" tabindex="0" id="c-request-${id}">
     <strong>${requestTitle(p.toolName, call, task)}</strong>
     ${p.helper && html`<p>The helper <bdi>${p.helper}</bdi> asks for this. A helper asks each time.</p>`}
-    ${waiting(facts ? { ...p, received: facts.received } : p, task.runtimeStopsAt, now)}
+    ${waiting(facts ? { ...p, received: facts.received } : p, task.runtimeStopsAt, now, !facts || call?.plain?.length > 0)}
     ${facts && html`${callPaper({ ...s, record: { ...r, call } }, facts, true)}
       ${facts.requirement && html`<p>${facts.requirement}</p>`}
       ${afterYes(s, facts, ended)}`}
@@ -148,10 +149,13 @@ const said = (words, stops) => html`${words && html`<p>“${words}”</p>`}${
 /** "It can run now" is old once the answer is there: the step above says what happened. How long a yes lasts stays true. */
 const afterwards = (result, task) => result?.happened === "allowed" && !writing(task) ? result.lasts?.trim() : result?.detail;
 
+/** The answer is there: its list of steps says what became of a plain yes or no. A yes that lasts still stands here. */
+const over = ({ result }, task) => !writing(task) && !task.queue && (result?.happened === "allowed" ? !result.lasts?.trim() : result?.step === "no");
+
 export function requests({ task, decisions = {}, stale }) {
   if (!task || task.trial) return "";
   const entries = Object.values(decisions).filter(d => d.taskId === task.taskId && d.revision === task.revision);
-  return html`${entries.filter(d => d.result || d.sending && !task.approvals?.some(p => p.approvalRequestId === d.id))
+  return html`${entries.filter(d => d.result && !over(d, task) || d.sending && !task.approvals?.some(p => p.approvalRequestId === d.id))
     .map(d => html`<article role="status" class="c-work"><strong>${d.result?.title || "Recording your answer…"}</strong>
       <p>${afterwards(d.result, task)}</p>${d.result?.step === "no" && said(d.result.reason, task.queue)}${link(task.agentId, d.id)}</article>`)}
     ${task.approvalError || stale ? html`<p>AMC could not confirm pending requests. <a href="./approvals">Open Approvals</a></p>` :

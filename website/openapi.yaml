@@ -4101,6 +4101,11 @@ components:
                 since:
                   type: integer
                   minimum: 0
+                thinks:
+                  type: boolean
+                  description: The AI may think before it answers.
+                  enum:
+                    - true
             - type: object
               additionalProperties: false
               required:
@@ -5186,6 +5191,16 @@ components:
                 additionalProperties: true
                 description: "What AMC's own dated price list says about the AIs of this company, by model. Absent: AMC knows
                   none."
+              ends:
+                type: object
+                additionalProperties:
+                  oneOf:
+                    - type: string
+                    - type: boolean
+                      enum:
+                        - true
+                description: "The AIs of this company that it switches off, by model: the day, or true without a day. Absent:
+                  AMC knows none."
         scope:
           $ref: "#/components/schemas/NativeTaskToolScope"
         validation:
@@ -5617,6 +5632,11 @@ components:
                     description: At a turn/end when the record holds what the AI was thinking before that answer.
                     enum:
                       - true
+                  thought:
+                    type: integer
+                    minimum: 0
+                    description: "With thinking: milliseconds from each request in which the AI was thinking to its first word or
+                      its first step, added up. Left out when the record does not tell."
             thoughts:
               type: object
               additionalProperties: false
@@ -5700,6 +5720,78 @@ components:
           type: string
       description: "Name and task are words of an AI. unchecked: AMC could not check the record of this helper, so
         nothing from it is shown."
+    ChatBackgroundStop:
+      type: object
+      additionalProperties: false
+      required:
+        - command
+      properties:
+        command:
+          type: string
+          maxLength: 256
+          description: The id from the list.
+    ChatBackgroundResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - commands
+          properties:
+            commands:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - id
+                  - command
+                  - state
+                  - startedAt
+                  - endedAt
+                  - ended
+                  - output
+                  - cut
+                properties:
+                  id:
+                    type: string
+                  command:
+                    type: string
+                  state:
+                    type: string
+                    enum:
+                      - asks
+                      - runs
+                      - ended
+                  startedAt:
+                    type: integer
+                    minimum: 0
+                  endedAt:
+                    type: integer
+                    minimum: 0
+                    nullable: true
+                  ended:
+                    type: string
+                    enum:
+                      - done
+                      - failed
+                      - stopped
+                      - null
+                    nullable: true
+                  output:
+                    type: string
+                    description: The end of what it printed, with keys hidden.
+                  cut:
+                    type: boolean
     ChatHelpersResponse:
       type: object
       additionalProperties: false
@@ -18870,6 +18962,209 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ChatHelperStopResponse"
+        "400":
+          description: Invalid request, unknown or repeated query fields, or bounds exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: A verified human session or bootstrap admin token is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Identity, role, origin, CSRF, demo or read-only policy refused the operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Unknown task or task belongs to another owner/agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Revision, request ID, signed scope or task state conflict. Refresh; do not automatically replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Active task or retained task capacity reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "500":
+          description: Task status is uncertain. Inspect recorded state before another submission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Native task service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/native-tasks/{taskId}/background:
+    get:
+      summary: List the commands of a chat that run on in the background, with the end of what each one printed.
+        Empty while the chat is not open
+      tags:
+        - Studio
+        - Native Tasks
+      security:
+        - amcAdminToken: []
+        - amcSessionCookie: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: agentId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-z0-9][a-z0-9_-]*$
+          description: Selected agent; defaults to the workspace selection. A task remains pinned to its original owner
+            and agent.
+      responses:
+        "200":
+          description: Current owned task state or operation outcome; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatBackgroundResponse"
+        "400":
+          description: Invalid request, unknown or repeated query fields, or bounds exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: A verified human session or bootstrap admin token is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Identity, role, origin, CSRF, demo or read-only policy refused the operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Unknown task or task belongs to another owner/agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Revision, request ID, signed scope or task state conflict. Refresh; do not automatically replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Active task or retained task capacity reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "500":
+          description: Task status is uncertain. Inspect recorded state before another submission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Native task service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/native-tasks/{taskId}/background/stop:
+    post:
+      summary: Stop one command in the background. The chat and its answer go on. COMMAND_FINISHED if it does not
+        run any more
+      tags:
+        - Studio
+        - Native Tasks
+      security:
+        - amcAdminToken: []
+        - amcSessionCookie: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: agentId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-z0-9][a-z0-9_-]*$
+          description: Selected agent; defaults to the workspace selection. A task remains pinned to its original owner
+            and agent.
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native task/approval mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+            Admin-token clients may omit it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatBackgroundStop"
+      responses:
+        "200":
+          description: Current owned task state or operation outcome; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatBackgroundResponse"
         "400":
           description: Invalid request, unknown or repeated query fields, or bounds exceeded.
           content:

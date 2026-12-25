@@ -51,7 +51,7 @@ describe("pi-ai routes behind the adapter seam (P1-38, local fixture server)", (
       const body = JSON.parse(wire.body.toString("utf8")) as Record<string, unknown>;
       expect(body).toMatchObject({ model: PI_FIXTURE_MODELS[provider], stream: true, stream_options: { include_usage: true },
         messages: [{ role: "system", content: "Answer from the fixture; this is not a model claim." }, { role: "user", content: [{ type: "text", text: "Say hello." }] }] });
-      expect(chunks).toContainEqual({ type: "block-end", index: 0, block: { kind: "text", text: "Hello from the fixture." } });
+      expect(chunks).toContainEqual({ type: "block-end", index: 1, block: { kind: "text", text: "Hello from the fixture." } });
       expect(chunks).toContainEqual({ type: "usage", usage: { inputTokens: 10, outputTokens: 3 } });
       expect(call.settled?.failure).toBeNull();
     });
@@ -65,7 +65,7 @@ describe("pi-ai routes behind the adapter seam (P1-38, local fixture server)", (
         chatSse({ text: "Read it." })]);
       const first = h.runtime.prepare(h.spec([readTool]));
       const chunks = await drain(first.stream());
-      expect(chunks).toContainEqual({ type: "block-end", index: 1, block: { kind: "tool_use", id: "call_fixture_1", name: "fs.read",
+      expect(chunks).toContainEqual({ type: "block-end", index: 2, block: { kind: "tool_use", id: "call_fixture_1", name: "fs.read",
         providerWireName: wireName, arguments: '{"path":"a.txt"}' } });
       h.session.recordToolResult({ toolCallId: "call_fixture_1", outcome: "OK", exitCode: 0, timedOut: false, denied: false, content: "file text" });
       h.finishStep(first); h.session.startStep();

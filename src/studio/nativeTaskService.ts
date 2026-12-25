@@ -59,18 +59,12 @@ import { liveDoor, LiveWords } from "./nativeTaskLive.js";
 import { nativeTaskReads, SETTLE_MS, UNSETTLED } from "./nativeTaskReads.js";
 import { assertNextMessage, checkStart, startProgram, inUse, nativeTaskWake, nativeTaskPlaces } from "./nativeTaskWake.js";
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
-import { isPersonOnlyProvider, isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits, type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
+import { isPersonOnlyProvider, isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits, type NativeTaskService, type NativeTaskServiceOptions, type NativeTaskView } from "./nativeTaskTypes.js";
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxMessages: NATIVE_TASK_MAX_MESSAGES, maxSteps: MOST_STEPS, steps: USUAL_STEPS, maxTokens: CHAT_MAX_TOKENS, ...LONGEST_TIMES, idleTimeoutMs: 15 * 60_000, maxEvents: MOST_EVENTS, maxEventBytes: MOST_EVENT_BYTES, maxPromptBytes: CHAT_MAX_TEXT_BYTES });
 /** A runtime's start, load or release that takes longer is given up. A reviewed example's one answer has no more time either. */
 const REQUEST_TIMEOUT_MS = 120_000, SWEEP_MS = 10_000;
 /** Reads of one history page before a store that keeps moving is reported as such (each read is synchronous). */
 const PAGE_READ_ATTEMPTS = 5;
-export interface NativeTaskServiceOptions {
-  readonly workspace: string; readonly onApproval?: ApprovalNotice;
-  /** Operator configuration only. Never populated from HTTP input. */
-  readonly validationConfig?: string; readonly credentialsHome?: string; readonly credentialsFile?: string;
-  readonly environment?: NodeJS.ProcessEnv;
-}
 /** One native ACP client per task. This is a fixed AMC protocol binding, not a command bridge. */
 export function createNativeTaskService(options: NativeTaskServiceOptions): NativeTaskService {
   const workspace = resolve(options.workspace), descriptors = new NativeTaskDescriptors(workspace);

@@ -61,6 +61,9 @@ const golden = `(version 1)
 (deny file-write*)
 (allow file-write* (subpath "/synthetic/workspace/build") (subpath "/synthetic/workspace/cache") (subpath "/synthetic/launcher/tmp") (literal "/dev/null"))
 (deny file-read* file-write* (subpath ${signedRootLiteral}) (subpath "/synthetic/operator/.ssh") (subpath "/synthetic/operator/.aws") (subpath "/synthetic/operator/.config/gcloud") (subpath "/synthetic/operator/.azure") (subpath "/synthetic/operator/.gnupg") (subpath "/synthetic/operator/.kube") (subpath "/synthetic/operator/.docker") (subpath "/synthetic/operator/.netrc") (subpath "/synthetic/operator/.npmrc") (subpath "/synthetic/operator/Library/Keychains") (subpath "/synthetic/operator/.amc") (subpath "/synthetic/operator/.okta") (subpath "/synthetic/operator/.vault-token") (subpath "/synthetic/operator/.terraform.d") (subpath "/synthetic/operator/.terraformrc") (subpath "/synthetic/operator/.config/gh") (subpath "/synthetic/operator/.git-credentials") (subpath "/synthetic/operator/.config/git/credentials") (subpath "/synthetic/operator/.pypirc") (subpath "/synthetic/operator/.cargo/credentials.toml") (subpath "/synthetic/custom-deny"))
+;; A terminal of the person holds what the person types. Only one that the command made itself is open.
+(deny file-read-data (regex #"^/dev/(tty|pty)"))
+(allow file-read-data (require-all (regex #"^/dev/(tty|pty)") (extension "com.apple.sandbox.pty")))
 (deny file-write* (require-all (subpath "/synthetic/workspace/build") (vnode-type SOCKET)))
 (deny file-read* file-write* (require-all (subpath "/synthetic/workspace/build") (vnode-type FIFO)))
 (deny file-write* (require-all (subpath "/synthetic/workspace/cache") (vnode-type SOCKET)))
@@ -197,7 +200,7 @@ describe("synthetic Seatbelt prerequisite metadata, not a kernel availability cl
 function policy(): SandboxPolicy { return { writableRoots: [], timeoutMs: 1000, network: "deny" }; }
 function declined(reason: string, cancelled = false) {
   return { confined: false, backend: "seatbelt", failure: { kind: "runner-failure", reason }, exitCode: null,
-    timedOut: false, stdout: "", stderr: "", writableRoots: [], treeExitProven: true, ...(cancelled ? { cancelled: true } : {}) };
+    timedOut: false, stdout: "", stderr: "", writableRoots: [], treeExitProven: true, notStarted: true, ...(cancelled ? { cancelled: true } : {}) };
 }
 describe("native backend prelaunch refusals with a synthetic prerequisite and a forbidden launcher", () => {
   test.each([

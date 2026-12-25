@@ -116,11 +116,18 @@ export function lookAt(question: SurfaceQuestion, now = Date.now()): Look {
   // A stop that AMC cannot check counts as a stop of everything, as at every step. Looking at it raises no alarm of its own.
   const allStopped = once(() => { try { return killSwitchStatus(workspace, undefined, false).unverifiable.length > 0; } catch { return true; } });
   return { ...question, now, set: existsSync(join(workspace, ".amc")),
-    agents: once(() => { try { return [...new Set(["default", ...listAgents(workspace).map(({ id }) => id)])]; } catch { return ["default"]; } }),
-    week: once(() => readWeek(workspace, now)),
+    agents: once(() => { if (question.ownAgentOnly) return [question.agentId]; try { return [...new Set(["default", ...listAgents(workspace).map(({ id }) => id)])]; } catch { return ["default"]; } }),
+    week: once(() => {
+      const week = readWeek(workspace, now);
+      if (week === null && question.ownAgentOnly) throw new Error("AMC cannot read the record.");
+      return week;
+    }),
     waiting: (agentId) => kept(waiting, agentId, () => waitingFor(workspace, agentId, now)),
     stopped: (agentId) => kept(stopped, agentId, () => { try { return allStopped() || activeFreezeStatus(workspace, agentId).active; } catch { return true; } }),
-    projects: once(() => reading(workspace, (ledger) => readA4Store(ledger).listProjects())) };
+    projects: once(() => reading(workspace, (ledger) => {
+      const projects = readA4Store(ledger).listProjects();
+      return question.ownAgentOnly ? projects.filter(row => row.agent_id === question.agentId) : projects;
+    })) };
 }
 
 export const many = (count: number, one: string, more = `${one}s`): string => `${count} ${count === 1 ? one : more}`;

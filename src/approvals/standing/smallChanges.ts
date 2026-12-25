@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { activeUserRecord, listUsers, usersConfigPath } from "../../auth/authApi.js";
+import { activeUserRecord, assertNoUsers, listUsers } from "../../auth/authApi.js";
 import { isoTimeSchema } from "../../contracts/v1/common.js";
 import { readAndVerifyArtifactFileSignature } from "../../lifecycle/artifactSignature.js";
 import { loadInstructionFiles } from "../../prompt/context/instructionFiles.js";
@@ -15,6 +15,7 @@ import { INSTRUCTION_FILES } from "../../shield/agentConfigScanner.js";
 import { PROGRAM_PLACES } from "../../sandbox/closedPlaces.js";
 import { isClosedPath } from "../../toolhub/closedPaths.js";
 import { foldName } from "../../toolhub/protectedPaths.js";
+import { containedExists } from "../../utils/containedFs.js";
 import { pathExists } from "../../utils/fs.js";
 import type { ApprovalRequestRecord } from "../approvalSchemas.js";
 import { endStandingYes, listStandingYes, permissionId, standingDir, standingYesEnded, type StandingYes } from "./record.js";
@@ -110,7 +111,12 @@ export type SmallChangesGiver = { readonly userId: string | null; readonly authe
 /** The folder has one owner, and this is the person: nobody else has to agree, so a yes for one chat needs no permission for the folder. Nothing changes for anybody else. */
 export function ownsAlone(workspace: string, { userId, authentication }: SmallChangesGiver): boolean {
   try {
-    const owners = pathExists(usersConfigPath(workspace)) ? listUsers(workspace).filter(({ status, roles }) => status === "ACTIVE" && roles.includes("OWNER")) : [];
+    if (!containedExists(workspace, ".amc/users.yaml")) {
+      assertNoUsers(workspace);
+      return authentication === "terminal";
+    }
+    if (!containedExists(workspace, ".amc/users.yaml.sig")) return false;
+    const owners = listUsers(workspace).filter(({ status, roles }) => status === "ACTIVE" && roles.includes("OWNER"));
     return authentication === "terminal" ? owners.length <= 1 : owners.length === 1 && owners[0]!.userId === userId;
   } catch { return false; }
 }

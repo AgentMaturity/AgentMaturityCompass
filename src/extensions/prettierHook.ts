@@ -8,7 +8,7 @@
  * and a sentence says so. `.editorconfig` holds only values, so Prettier reads it itself.
  */
 export const PRETTIER_PROGRAM = String.raw`
-const { readFileSync, statSync } = require("node:fs"), { dirname, join } = require("node:path"), { spawnSync } = require("node:child_process");
+const { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } = require("node:fs"), { dirname, join } = require("node:path"), { spawnSync } = require("node:child_process");
 const [prettier, endings] = process.argv.slice(1);
 const KNOWN = new Set(["printWidth", "tabWidth", "useTabs", "semi", "singleQuote", "quoteProps", "jsxSingleQuote", "trailingComma", "bracketSpacing", "objectWrap",
   "bracketSameLine", "jsxBracketSameLine", "arrowParens", "proseWrap", "htmlWhitespaceSensitivity", "vueIndentScriptAndStyle", "endOfLine",
@@ -41,15 +41,23 @@ function settingsFor(file) {
   for (let folder = dirname(file); ; folder = dirname(folder)) {
     for (const name of NAMES) {
       const path = join(folder, name);
-      if (statSync(path, { throwIfNoEntry: false })?.isFile() !== true) continue;
       try {
-        const found = read(name, readFileSync(path, "utf8"));
+        const info = lstatSync(path, { throwIfNoEntry: false });
+        if (!info) continue;
+        if (!info.isFile()) throw new Error("file");
+        const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        let found;
+        try {
+          const opened = fstatSync(fd);
+          if (!opened.isFile() || info.dev !== opened.dev || info.ino !== opened.ino) throw new Error("file");
+          found = read(name, readFileSync(fd, "utf8"));
+        } finally { closeSync(fd); }
         if (found === undefined) continue;
         const overrides = isObject(found) ? found.overrides ?? [] : null;
         if (Array.isArray(overrides) && overrides.every(one => isObject(one) && byName(one.files) && byName(one.excludeFiles)))
           return { settings: { ...plain(found), overrides: overrides.map(({ files, excludeFiles, options }) => ({ files, excludeFiles, options: plain(options) })) } };
       } catch { /* said below, without a word of the file */ }
-      return { refused: "The hook cannot use " + path + ": it is a program, has a form that AMC does not read, or counts for one folder only. The file stays as it is." };
+      return { refused: "The hook cannot use " + path + ": it is not a plain file, is a program, has a form that AMC does not read, or counts for one folder only. The file stays as it is." };
     }
     if (dirname(folder) === folder) return { settings: {} };
   }

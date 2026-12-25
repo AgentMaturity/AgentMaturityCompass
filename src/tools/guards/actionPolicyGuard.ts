@@ -96,7 +96,7 @@ export function actionPolicyMode(workspace: string): (call: ActionPolicyCall) =>
 
 const BY_RULE = "[amc] Ran without a question. Rule: ";
 /** What AMC itself writes on top of an answer: a rule let the call run, a person allowed it with words, or a stage refused it. */
-const OWN_WORDS = /^\[amc\] (?:Ran without a question\. Rule: |With the yes, |(?:visibility|approval|guard|authorization) denied: )/;
+const OWN_WORDS = /^\[amc\] (?:Ran without a question\. Rule: |(?:visibility|approval|guard|authorization) denied: )/;
 /**
  * Why a call that asked for EXECUTE ran as SIMULATE (H-3), as one line appended to its output, so the model, print mode,
  * chat and stream-json all say nothing was executed and why. `otherNarrowing` names a narrowing the policy did not make
@@ -104,7 +104,9 @@ const OWN_WORDS = /^\[amc\] (?:Ran without a question\. Rule: |With the yes, |(?
  * begin with those words, or with those of a refusal. Any other call that ran as requested is returned unchanged.
  */
 export function simulationNotice(workspace: string, otherNarrowing: string | null): (output: string, call: ActionPolicyCall & { readonly effectiveMode: ToolMode; readonly signedRule?: string }) => string {
-  return (output, call) => {
+  return (raw, call) => {
+    // Quote every apparent remark in tool output, including lines below an actual rule or remark.
+    const output = raw.replace(/^([ \t]*)\[amc\] With the yes, /gm, "$1[tool output] With the yes, ");
     if (call.effectiveMode === "EXECUTE" && call.signedRule !== undefined) return `${BY_RULE}${call.signedRule}.\n${output}`;
     if (OWN_WORDS.test(output)) return `\n${output}`;
     // A READ_ONLY body has no effect to withhold: fs.read, glob and grep return real results under SIMULATE, and the

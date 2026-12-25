@@ -7,7 +7,7 @@ import { NATIVE_PRIVATE_CHAT_ENV } from "../src/acp/acpRuntimeContracts.js";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
 import * as regulated from "../src/leases/regulatedProfile.js";
-import { signOpsPolicy } from "../src/ops/policy.js";
+import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../src/ops/policy.js";
 import * as regimes from "../src/ops/retention/regimeRetention.js";
 import { NATIVE_ORDERED_INPUT_FORMAT } from "../src/attachments/nativeOrderedInput.js";
 import { registerTenant } from "../src/compliance/dataResidency.js";
@@ -118,10 +118,14 @@ test("AMC refuses before the first message where it could not delete the words",
   const plan = vi.spyOn(regulated, "regulatedLeaseProfile").mockReturnValue({ regulated: true, maxLeaseTtlMs: null, verified: true });
   await refused("PRIVATE_KEPT", "The rules of this folder keep every chat");
   plan.mockRestore();
-const picture = paddedPng(Buffer.from(IMAGE_PNG_BASE64, "base64"), 70_000).toString("base64");
+  const policy = loadOpsPolicy(at.project);
+  policy.opsPolicy.retention.maxBlobBytes = 65_536;
+  writeFileSync(opsPolicyPath(at.project), JSON.stringify(policy));
+  signOpsPolicy(at.project);
+  const picture = paddedPng(Buffer.from(IMAGE_PNG_BASE64, "base64"), 70_000).toString("base64");
   const { prompt: _, ...rest } = request();
   await expect(service.start(me, { ...rest, input: { format: NATIVE_ORDERED_INPUT_FORMAT, parts: [{ type: "text", text: "What is this?" }, { type: "image", mimeType: "image/png", data: picture }] } }))
-    .rejects.toMatchObject({ code: "NATIVE_PRIVATE_TOO_LARGE", message: expect.stringContaining("too large for a private chat") });
+    .rejects.toMatchObject({ code: "NATIVE_INPUT_TOO_LARGE", message: expect.stringContaining("retention.maxBlobBytes") });
   expect(all()).toEqual([]);
 });
 

@@ -113,12 +113,14 @@ describe("actual tools config publication under config-purpose provider authorit
     await tools.initToolsConfigAsync(f.workspace); f.verify();
   });
 
-  test("tools sign retains its existing agent-mode allowance with real provider crypto", async () => {
-    const f = fixture(); await f.bind(); const before = f.fake.requests.filter(row => row.operation === "Sign").length; setMode(f.workspace, "agent");
+  test("tools sign requires owner mode before calling the provider or changing either file", async () => {
+    const f = fixture(); await f.bind(); const before = f.pair(); setMode(f.workspace, "agent");
     try {
-      await tools.signToolsConfigAsync(f.workspace); f.verify();
-      expect(f.fake.requests.filter(row => row.operation === "Sign")).toHaveLength(before + 1);
+      await expect(tools.signToolsConfigAsync(f.workspace)).rejects.toThrow("Command 'tools sign' is blocked in agent mode");
+      expect(f.fake.requests).toEqual([]); expect(f.pair()).toEqual(before);
     } finally { setMode(f.workspace, "owner"); }
+    await tools.signToolsConfigAsync(f.workspace); f.verify();
+    expect(f.fake.requests.filter(row => row.operation === "Sign")).toHaveLength(1);
   });
 
   test("real owner-bound provider signs init and exact reviewed tools bytes without a lock or vault fallback", async () => {

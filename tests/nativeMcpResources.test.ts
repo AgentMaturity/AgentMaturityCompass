@@ -192,7 +192,9 @@ describe("governed native MCP resources", () => {
   });
 
   test.each(["resources/read", "lookup"])("credential redaction cannot expand %s beyond its final output bound", async name => {
-    const secret = "zx!", text = secret.repeat(60_000);
+    const secret = "zx!", text = secret.repeat(220_000);
+    expect(Buffer.byteLength(text)).toBeLessThan(2 * 1024 * 1024);
+    expect(Buffer.byteLength(text.replaceAll(secret, "[REDACTED]"))).toBeGreaterThan(2 * 1024 * 1024);
     const fixture = setup({ resources: [RESOURCE], tools: [TOOL], readResult: { contents: [{ uri: URI, mimeType: "text/plain", text }] },
       toolResult: { content: [{ type: "text", text }] } }, [name]);
     await fixture.mount([name], { server: { ...fixture.server, env: { AMC_FIXTURE_SECRET: secret } } });

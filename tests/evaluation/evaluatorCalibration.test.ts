@@ -154,9 +154,10 @@ describe("which calibration counts: provenance and failures", () => {
   it("a judge that errors on every item stops when the request budget runs out and stays uncalibrated", async () => {
     const loaded = loadEvalSuite(writeSuite(suiteDir));
     await acceptLabels(loaded, ws);
-    // A cap of 5 a minute, not the default 60: whether 100 stub requests pass 60 inside one minute depends on the machine's load.
+    // A daily cap stays in effect across minute boundaries.
     const budgets = readFileSync(budgetsPath(ws), "utf8");
-    writeFileSync(budgetsPath(ws), budgets.replace(/maxLlmRequests: 60\b/, "maxLlmRequests: 5"));
+    expect(budgets).toMatch(/maxLlmRequests: 500\b/);
+    writeFileSync(budgetsPath(ws), budgets.replace(/maxLlmRequests: 500\b/, "maxLlmRequests: 5"));
     signBudgetsConfig(ws);
     await expect(calibrateJudge({ workspace: ws, provider: STUB, check: judgeCheck(loaded), labels: labelsOf(loaded), label: "t", stubTransport: stubProviderTransport({}) }))
       .rejects.toThrow(/did not complete/);
