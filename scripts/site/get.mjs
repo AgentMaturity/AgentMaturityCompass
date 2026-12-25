@@ -21,7 +21,7 @@ const systems = [
   const script = read("website/" + file);
   const command = script.match(/^#\s+((?:curl -fsSL|irm) https:.*? \| (?:sh|iex))\s*$/m)?.[1];
   const prompt = win ? "Next step: open a new terminal, go to your project folder and type: amc"
-    : "Start AMC now and open the chat in your browser? (Y/n)";
+    : "Start AMC now and chat in this terminal? (Y/n)";
   const first = "AMC, built from source";
   if (!command || !script.includes(prompt) || !script.includes(first)) throw new Error("Check " + file);
   return { id, title, paste, note, file, command, prompt, first, sign: win ? "PS&gt;" : "$" };

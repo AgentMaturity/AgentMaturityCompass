@@ -218,7 +218,7 @@ amc
 ```
 
 In a project with files, type `amc menu` and choose **Give an agent a job** to write a plan, or watch a signed-in helper. For the [guided example](A4_FORGE.md#try-one-task-before-asking-for-approval), open **More** on Home.
-`amc` opens a chat in the terminal, and `amc up` opens it in the browser. For a score, run `amc --no-menu` in the project folder.
+`amc` opens a chat in the terminal, and `amc up` prints a link to the chat in your browser. For a score, run `amc --no-menu` in the project folder.
 A new folder without a terminal needs `amc --yes` before AMC can set it up.
 
 On a clean project, the report can be signed and `VALID` while evidence readiness is `INSUFFICIENT_EVIDENCE`. This is the honest first baseline: the artifact is intact, but AMC has not yet observed enough execution evidence to support external claims.

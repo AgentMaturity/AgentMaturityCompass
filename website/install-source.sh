@@ -180,10 +180,10 @@ amc_source_install() {
   say "AMC $version is installed from commit $commit ($repo)."
   say "It is in $prefix. To remove it, delete that folder and the marked line in your shell profile."
   if [ -t 1 ] && ( : </dev/tty ) 2>/dev/null; then
-    printf '%s ' 'Start AMC now and open the chat in your browser? (Y/n)'
+    printf '%s ' 'Start AMC now and chat in this terminal? (Y/n)'
     if IFS= read -r answer </dev/tty; then
       case "$answer" in
-        ""|y|Y|yes|Yes|YES) (cd "$HOME" && "$prefix/bin/amc" up </dev/tty) || say "To try again, type amc up." ;;
+        ""|y|Y|yes|Yes|YES) (cd "$HOME" && "$prefix/bin/amc" </dev/tty) || say "To try again, type amc." ;;
       esac
     fi
   else

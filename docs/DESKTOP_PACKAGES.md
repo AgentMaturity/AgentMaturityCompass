@@ -3,7 +3,7 @@
 ## Starting from a terminal
 
 [Install the source build](INSTALL.md#option-b-from-github-development) for the current terminal commands.
-Type `amc up` in an empty folder. It opens Chat in the browser on this computer and prints the link.
+Type `amc up` in an empty folder. It prints a link that opens Chat in the browser on this computer.
 The private link works once. Type `amc account` to make the first account and `amc down` to close AMC.
 The packaged launchers below manage their own folders. Check the folder before looking for a record.
 

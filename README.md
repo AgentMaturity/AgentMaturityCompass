@@ -79,7 +79,7 @@ For Windows and other ways, see [installation](docs/INSTALL.md). The Windows sou
 
 ## Three steps
 
-1. **Open the chat.** Open a new terminal in an empty folder and type `amc up`. The chat opens in your browser. No account is needed.
+1. **Open the chat.** Open a new terminal in an empty folder and type `amc up`. Open the link that it prints: it leads to the chat in your browser. No account is needed.
 2. **Ask a question.** Try “The meeting is on Tuesday at the library. What detail is missing?” AMC asks which AI should answer. Use an AI on your computer, a key of an AI company or your ChatGPT plan. An online AI receives what you send and may charge you. To look around first, choose **Look first, with made-up answers**: that needs no key and costs nothing.
 3. **Look at the record.** Type `amc account` in a new terminal in the folder that AMC named, and make your account: a name, a password and the code app of your phone. Then press **Recorded** under the answer to see what AMC wrote down and signed. In a terminal, `amc session check` checks your newest chat. [Check your records](docs/CHECK_RECORDS.md) shows how to check the whole folder.
 

@@ -64,7 +64,7 @@ export function whoSaysYes({ tools, approvalMode, approvalClass }: Pick<ChatRout
   if (tools !== "workspace") return "The AI does not work with your files. @name adds one to a question.";
   if (approvalClass !== undefined) return `The AI may read this folder. AMC asks before steps of the kind ${approvalClass}. The signed rules decide the rest.`;
   switch (approvalMode) {
-    case "default": return "The AI may read this folder. AMC asks before a file changes or a command runs, unless you allowed it before.";
+    case "default": return "The AI may read here. AMC asks before changes or commands not yet allowed.";
     case "accept-edits": return "The AI may read this folder and change files in it. AMC asks before a command runs.";
     case "untrusted": return "AMC asks before everything that the AI does here, also before it reads.";
     case "refuse": return "The AI may read this folder. What needs a yes is not done, and nobody is asked.";
@@ -102,7 +102,7 @@ export const factLines = (facts: ChatFacts, pro: boolean): string[] => pro ? pro
 
 /** How to type. `newLine`: the key of this person that starts a new line, or null in a terminal that cannot redraw a line. That one has fewer keys. */
 export function keyLines(pro: boolean, newLine: string | null): string[] {
-  if (!pro) return ["Type your question. / shows everything, /score and /a4 look at AMC, /exit leaves."];
+  if (!pro) return ["Ask here. / shows everything, /score and /a4 look at AMC, /exit leaves."];
   return [newLine === null ? "Type /help for commands. Ctrl-C asks AMC to cancel or leaves an idle chat."
     : `Type /help for commands. Tab completes them. ${newLine} starts a new line. The up arrow brings earlier questions. Ctrl+C stops the AI, empties the box or leaves.`,
   "Use @path to attach a file. Check the line under each answer to see whether AMC recorded it."];

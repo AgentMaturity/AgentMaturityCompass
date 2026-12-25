@@ -14,7 +14,7 @@ Open a new terminal after the build. [Other installation options](INSTALL.md) in
 
 ## Ask a question
 
-Type `amc up`. The chat opens in your browser. If it does not, open the link that AMC printed. AMC also printed the folder where it works. From your home folder it takes `~/AMC` or `~/AMC-workspace`.
+Type `amc up`. Open the link that AMC prints. It leads to the chat in your browser. AMC also prints the folder where it works. From your home folder it takes `~/AMC` or `~/AMC-workspace`.
 
 1. Type “The clinic opens on Monday. What information is missing from this notice?” and press **Send**.
 2. AMC asks **Which AI should answer?** Take an AI on this computer, your ChatGPT plan or a key. To look around first, take **Look first, with made-up answers**: AMC repeats your words and no AI runs.
