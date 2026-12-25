@@ -10,7 +10,7 @@ On a Mac an owner can also let commands start servers on this computer, for exam
 
 The same page now has switches for what stood only in the file before: whether commands on a Mac may read the rest of your home folder, how long a command runs and how many programs it starts, and whether AMC refuses to write a key into a file.
 
-When a chat read something from the web or from another program, commands that a rule lets run without a question ask again in it, and the question says why. An owner can switch that off, or also close the web sites for commands then. A question about one of your own checks now shows its command on the page **Approvals**, so you can say yes to it there.
+When a chat read something from the web or from another program, commands that a rule lets run without a question ask again in it, and the question says why. A yes that somebody gave for the whole chat ends then too, and a new one counts until the next such text. An owner can switch that off, or also close the web sites for commands then. A question about one of your own checks now shows its command on the page **Approvals**, so you can say yes to it there.
 
 Commits that an AI makes in your chats can carry your name. Write it into the setting **Your name in commits of an AI**, or let AMC take it from your own Git settings. It is empty at first.
 

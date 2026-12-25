@@ -2,6 +2,7 @@
  * More care after strange text, in AMC's own chats: once a chat got something from the web, from another program or from another folder, a
  * command that runs without a question by a signed rule asks again. Read from the signed rows of the chat, so it holds
  * after a new start, and it never goes back within a chat. It does not judge the text: it only knows that one came in.
+ * A yes that a person gave for the whole chat follows the same rule and the same switch: it holds until the next such text.
  * Claude Code and Gemini CLI have the same care in untrustedInputGuard.ts.
  */
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES } from "../agent/nativeToolCapabilities.js";
@@ -13,6 +14,7 @@ import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/
 import type { EvidenceEvent } from "../types.js";
 
 export const AFTER_WEB = "This chat read something from the web, from another program or from another folder before, so AMC asks you.";
+export const AFTER_YES = "This chat read something from the web, from another program or from another folder since the yes for this chat, so AMC asks again.";
 
 /** The tools whose answer comes from AMC or this folder. One more folder that an owner opened is not this folder. What a web tool, a command or a helper brought in has rows of its own. */
 const OWN = new Set([...NATIVE_BUILTIN_CAPABILITIES, ...NATIVE_DELEGATION_CAPABILITIES].map(({ name }) => name).filter((name) => !name.startsWith("acp_delegate") && name !== FOLDER_TOOL).concat("run_code"));
@@ -30,18 +32,20 @@ function bringsText(meta: Record<string, unknown>): boolean {
   }
 }
 
-/** Whether this chat, a helper of it or the chat that it goes on from got such a text. Rows that AMC cannot read count as yes. */
-export function readStrangeText(workspace: string, events: readonly EvidenceEvent[], seen: Set<string> = new Set()): boolean {
+const rowsOf = (workspace: string, sessionId: string): EvidenceEvent[] => readNativeSessionEvents(workspace, sessionId).map((row) => evidenceWithOpenedMetadata(workspace, row));
+
+/** Whether this chat, a helper of it or the chat that it goes on from got such a text, at `since` or later. Rows that AMC cannot read count as yes. */
+export function readStrangeText(workspace: string, events: readonly EvidenceEvent[], since = 0, seen: Set<string> = new Set()): boolean {
   const others: string[] = [];
   try {
-    for (const { event_type: type, meta_json: json, session_id: id } of events) {
+    for (const { event_type: type, meta_json: json, session_id: id, ts } of events) {
       seen.add(id);
       if (type !== "audit" && type !== "session/open" && type !== "agent_delegation_started") continue;
       const meta = JSON.parse(json) as Record<string, unknown>;
-      if (type === "audit" && bringsText(meta)) return true;
+      if (type === "audit" && ts >= since && bringsText(meta)) return true;
       others.push(...sessionsNamed(meta));
     }
-    return others.some((id) => !seen.has(id) && readStrangeText(workspace, readNativeSessionEvents(workspace, id).map((row) => evidenceWithOpenedMetadata(workspace, row)), seen));
+    return others.some((id) => !seen.has(id) && readStrangeText(workspace, rowsOf(workspace, id), since, seen));
   } catch { return true; }
 }
 
@@ -61,4 +65,16 @@ export function chatCare(workspace: string, events: () => readonly EvidenceEvent
     return read = rows === null || readStrangeText(workspace, rows);
   };
   return { asksAgain: () => signedCare(workspace).asks && strange(), closesSites: () => signedCare(workspace).closes && strange() };
+}
+
+/** The AI read what a command in the background printed. That command may have fetched it long before. */
+const readsBackground = ({ event_type: type, meta_json: json }: EvidenceEvent): boolean => type === "audit" && json.includes('"job_output"') && (JSON.parse(json) as Record<string, unknown>)["toolName"] === "job_output";
+
+/** Whether a yes that a person gave for the whole chat at `since` stopped counting, because the chat got such a text after it. */
+export function readSinceYes(workspace: string, sessionId: string, since: number): boolean {
+  if (!signedCare(workspace).asks) return false;
+  try {
+    const rows = rowsOf(workspace, sessionId);
+    return readStrangeText(workspace, rows, since) || (rows.some((row) => row.ts >= since && readsBackground(row)) && readStrangeText(workspace, rows));
+  } catch { return true; }
 }
