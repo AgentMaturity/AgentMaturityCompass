@@ -88,7 +88,6 @@ afterEach(async () => {
   try { await finish(); for (const value of services.splice(0).reverse()) await value.close(); }
   finally { vi.restoreAllMocks(); lockVault(root); rmSync(root, { recursive: true, force: true }); vi.unstubAllEnvs(); }
 });
-
 describe("P10 native task media lifecycle", () => {
 
   test("C20 steers only the current turn owned by this Studio user and agent", async () => {
@@ -112,7 +111,6 @@ describe("P10 native task media lifecycle", () => {
     await expect(s.steer(actor, started.taskId, request)).resolves.toMatchObject({ status: "not-consumed", turn: null });
     expect(pending[0]!.steer).toHaveBeenCalledTimes(1);
   });
-
   test("a session start refused for evidence integrity shows its code and next step on the task, never its findings", async () => {
     vi.mocked(AMCNativeClient.start).mockImplementationOnce(async () => {
       const value = client(); clients.push(value);
@@ -125,7 +123,6 @@ describe("P10 native task media lifecycle", () => {
     expect(started.error).toBe(`AMC_EVIDENCE_INTEGRITY: ${nativeFailureGuidance("AMC_EVIDENCE_INTEGRITY").summary} Next: ${nativeFailureGuidance("AMC_EVIDENCE_INTEGRITY").nextAction}`);
     expect(started.error).not.toMatch(/[\\/]/);
   });
-
   test("a session start refused by an unusable AMC home trust list shows its code and the renewal step on the task, never a path", async () => {
     vi.mocked(AMCNativeClient.start).mockImplementationOnce(async () => {
       const value = client(); clients.push(value);
@@ -137,7 +134,6 @@ describe("P10 native task media lifecycle", () => {
     expect(started.state).toBe("failed");
     expect(started.error).toBe(`TRUST_LIST_EXPIRED: The AMC home trust list on this machine cannot be used, so the session did not start. Next: ${TRUST_LIST_NEXT_STEP}`);
   });
-
   test("C20 cancel still targets the exact turn while a steering receipt is pending", async () => {
     const s = service(), started = await s.start(actor, input());
     type Receipt = Awaited<ReturnType<AMCNativeTurn["steer"]>>;
@@ -150,7 +146,6 @@ describe("P10 native task media lifecycle", () => {
     resolveReceipt({ status: "not-consumed", turn: 1, reason: "cancelled" });
     await expect(result).resolves.toEqual({ status: "not-consumed", turn: 1, reason: "cancelled" });
   });
-
   test("a steer the turn has not read within the answer window answers pending, and its late failure is not the request's", async () => {
     const s = service(), started = await s.start(actor, input());
     type Receipt = Awaited<ReturnType<AMCNativeTurn["steer"]>>;
@@ -167,7 +162,6 @@ describe("P10 native task media lifecycle", () => {
     } finally { vi.useRealTimers(); }
     expect(pending[0]!.steer).toHaveBeenCalledExactlyOnceWith("Use the staging database.");
   });
-
   const stranded = (id = "apprreq_stranded", expiresTs = Date.now() + 3_600_000) => ({ approvalRequestId: id, requestDigestSha256: "b".repeat(64), toolName: "fs.write",
     actionClass: "WRITE_LOW" as const, riskTier: "high" as const, status: "PENDING" as const, required: 1, received: 0, expiresTs, rolesAllowed: ["APPROVER" as const] });
 
@@ -434,7 +428,7 @@ describe("P10 native task media lifecycle", () => {
     expect(options.providers.find(provider => provider.id === "gemini")?.input?.audioMimeTypes).toEqual([]);
     // The providers the CLI/ACP already route are offered here with honest credential and model semantics; none is probed.
     expect(options.providers.find(provider => provider.id === "deepseek")).toMatchObject({ local: false, model: "required",
-      credential: { ref: "DEEPSEEK_API_KEY" }, input: expect.objectContaining({ formats: ["text"] }) });
+      credential: { ref: "DEEPSEEK_API_KEY" }, input: expect.objectContaining({ formats: ["text", "amc-image-input@2"], audioMimeTypes: [] }) });
     expect(options.providers.find(provider => provider.id === "ollama")).toMatchObject({ local: true, model: "required", credential: null,
       input: expect.objectContaining({ formats: ["text", "amc-image-input@2"], audioMimeTypes: [] }) });
     expect(options.providers.find(provider => provider.id === "stub")).toMatchObject({ local: true, model: "fixed", credential: null });
@@ -464,7 +458,7 @@ describe("P10 native task media lifecycle", () => {
     const s = service();
     const ask = (provider: NativeTaskStartRequest["provider"], extra: { model?: string; maxTokens?: number } = {}): NativeTaskStartRequest =>
       ({ clientRequestId: randomUUID(), agentId: "default", provider, tools: "none", prompt: "hello", ...extra });
-    expect((await s.configuration(actor)).limits).toMatchObject({ maxSteps: 256, steps: 64, maxTokens: 64_000, turnTimeoutMs: 3_600_000, lifetimeMs: 10_800_000 });
+    expect((await s.configuration(actor)).limits).toMatchObject({ maxSteps: 256, steps: 128, maxTokens: 64_000, turnTimeoutMs: 3_600_000, lifetimeMs: 10_800_000 });
     await expect(s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 64_001 }))).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
     expect((await s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 64_000 }))).maxTokens).toBe(64_000);
     for (const [provider, model] of [["openai", "gpt-4o-mini"], ["openai", "a-model-the-catalog-does-not-know"], ["stub", undefined]] as const) {
