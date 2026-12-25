@@ -1,5 +1,16 @@
 /* The eight products and A4 in the chat (chat/surfaces/): the quiet row under the box of a new chat, the list behind the
    button "AMC", and the card beside the chat. The place of the card itself stands in made.css. */
+.c-waits {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.c-waits:not(:has(.btn)) {
+  display: none;
+}
+
 .s-dock {
   display: grid;
   gap: 10px;

@@ -24,6 +24,7 @@ import { acts as helpActs, suggest } from "./chat/help.js";
 import { followHelpers, helperActs } from "./chat/helpers.js";
 import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
 import { column, columnLook, find, firstWords, listBox, nameOfChat } from "./chat/list.js";
+import { opening, readWaits } from "./chat/opening.js";
 import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
 import { acts as menuActs, hold, mayGo, takeFiles } from "./chat/menus.js";
 import { acts as kindActs, kinds } from "./chat/kinds.js";
@@ -160,9 +161,9 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
 
 const usualNote = (text, damaged) => text && html`<p class="small" role="status">${text}${damaged && html` <a class="link" href="./about-you">Open About you</a>`}</p>`;
 
-const fresh = (view, me) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
+const fresh = (view, me, state) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}${dock()}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
-  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${usualNote(whyNot(view.can, view.ai), view.can.start?.damaged)}${kinds(view)}${keepMyWork(me)}
+  ${opening(state)}${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${usualNote(whyNot(view.can, view.ai), view.can.start?.damaged)}${kinds(view)}${keepMyWork(me)}
   ${view.chats.length === 0 && !view.work && (view.can.owner || me?.thisComputer) && html`<p class="small"><a class="link" href="./settings#start">Set AMC up in four steps</a></p>`}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
@@ -188,7 +189,7 @@ function render(state) {
   if (state.example) return sample(state.agent, state.agreed, clinicOwner(person));
   const view = now(state), isNew = !view.task && view.turns.length === 0;
   return html`<div class="c-room${isNew && " is-new"}"${columnLook(state)}>${column(state)}
-    <section class="c-talk">${stillOpen(view)}${isNew ? fresh(view, person) : conversation(view, person)}</section></div>`;
+    <section class="c-talk">${stillOpen(view)}${isNew ? fresh(view, person, state) : conversation(view, person)}</section></div>`;
 }
 
 /* ---- after every drawing ---- */
@@ -239,6 +240,7 @@ function mount(main, api) {
   followMade(api);
   followCard(api);
   followDock();
+  readWaits();
   twoAgain(state);
   if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0]));
   if (state.fresh) showQuestion();

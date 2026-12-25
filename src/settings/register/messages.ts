@@ -58,8 +58,8 @@ export const MESSAGE_SETTINGS = {
   },
   "start.page": {
     group: "computer", title: "The page AMC opens with",
-    help: "When you start AMC or sign in. A page that needs an account opens Home until you have one. The link in the terminal opens Chat until you choose another page here.",
+    help: "When you start AMC or sign in. A page that needs an account opens Home until you have one. Until you choose, it is a new chat, and Home stays one press away.",
     find: "start home first page landing open launch begin", pro: true, page: true, takesEffect: "now",
-    control: { kind: "choice", values: { home: "Home", "last-chat": "The last chat", "new-chat": "A new chat", approvals: "Approvals", left: "The page I left" }, default: "home" }
+    control: { kind: "choice", values: { "new-chat": "A new chat", "last-chat": "The last chat", home: "Home", approvals: "Approvals", left: "The page I left" }, default: "new-chat" }
   }
 } as const satisfies Record<string, Setting>;

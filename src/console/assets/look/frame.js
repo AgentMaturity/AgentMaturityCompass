@@ -49,6 +49,7 @@ import { noticeActs, startNotices, tabWaits } from "./notices.js";
 import { openedByItself, rememberPage } from "./startPage.js";
 import { PLACES, workspaceName } from "./places.js";
 import { startVisits } from "./visit.js";
+import { chatRole } from "../self/facts.js";
 
 /** When a session ends, the frame empties every page. Decision pages handle their own cleanup. */
 const EMPTY_THEMSELVES = ["approvals", "memory"];
@@ -120,8 +121,12 @@ export async function start({ page, title, place = page, load = async () => ({})
       const byItself = openedByItself(), notHere = (view) => byItself ? location.replace("./home") : accountPage(view);
       if (me?.thisComputer && !WITHOUT_ACCOUNT.includes(page) && !(page === "about-you" && keepsAboutYou(me))) return notHere();
       if (me?.userId === "local-demo" && NOT_IN_PRACTICE.includes(page)) return notHere(practiceView);
-      // A link of the terminal or the Mac app opens a chat. It goes on to the page that the person chose, if they chose one.
-      if (me && startReady && chosen("start.page") && page === "chat" && globalThis.amcGoToStart?.("chat")) return;
+      // Nobody chose a page: the example, and a role that cannot ask an AI, begin with Home.
+      if (me && byItself && page === "chat" && !chosen("start.page") && (me.userId === "local-demo" || chatRole(me))) return location.replace("./home");
+      // In a new browser the choice of the person comes with the answer who is here, after AMC opened the usual page.
+      if (me && byItself && chosen("start.page") && globalThis.amcGoToStart?.(`${page}${location.search}`)) return;
+      // A link of the terminal or the Mac app opens a chat. It goes on to the page that AMC opens with.
+      if (me && startReady && page === "chat" && !location.search && globalThis.amcGoToStart?.("chat")) return;
       if (me) rememberPage();
       if (me && keep) {
         await load(api);
