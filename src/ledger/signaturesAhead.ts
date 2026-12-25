@@ -1,5 +1,7 @@
 import { getPublicKeyHistory } from "../crypto/keys.js";
 import { verifyAhead } from "../keys/algorithmPolicy.js";
+import { assertNoRestore } from "../lifecycle/restoreLock.js";
+import { assertStorageAdmission } from "../residency/checkEgress.js";
 import { isSha256HexDigest } from "../utils/hash.js";
 import { openLedger } from "./ledger.js";
 
@@ -13,6 +15,9 @@ const MOST_ROWS = 20_000;
  */
 export function beginSignatureChecks(workspace: string): void {
   try {
+    // The same two checks as openLedgerToRead, which may also create or upgrade a store. That is not the task here.
+    assertNoRestore(workspace);
+    assertStorageAdmission(workspace);
     const ledger = openLedger(workspace, { readonly: true });
     let rows: { event_hash: string; writer_sig: string }[];
     try { rows = ledger.db.prepare("SELECT event_hash, writer_sig FROM evidence_events ORDER BY rowid DESC LIMIT ?").all(MOST_ROWS) as typeof rows; }
