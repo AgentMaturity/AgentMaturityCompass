@@ -9,6 +9,7 @@ import { readWholeFile, UnreadableFileError } from "../utils/readWholeFile.js";
 import { changeSettings, openSettings, settingsText } from "../utils/yamlSettings.js";
 import { latestRunFile, readRunReportBytes } from "../diagnostic/runReportResolution.js";
 import { assertOwnerMode } from "../mode/mode.js";
+import { fleetNumber } from "./fleetNumber.js";
 import { fleetAgentsDir, getAgentPaths } from "./paths.js";
 import { agentConfigSchema, fleetEnvironmentSchema, foldersWithoutAgentName, listAgents, loadAgentConfig, saveAgentConfig, type AgentConfig } from "./registry.js";
 
@@ -407,9 +408,9 @@ function renderComplianceMarkdown(health: FleetHealthDashboard, state: FleetGove
     "",
     `- Generated: ${new Date(health.generatedTs).toISOString()}`,
     `- Agents: ${health.agentCount} (scored: ${health.scoredAgentCount})`,
-    `- Baseline Integrity Index: ${health.baselineIntegrityIndex.toFixed(3)}`,
-    `- Avg Integrity Index: ${health.averageIntegrityIndex.toFixed(3)}`,
-    `- Avg Overall Level: ${health.averageOverallLevel.toFixed(2)}`,
+    `- Baseline Integrity Index: ${fleetNumber(health, health.baselineIntegrityIndex, 3)}`,
+    `- Avg Integrity Index: ${fleetNumber(health, health.averageIntegrityIndex, 3)}`,
+    `- Avg Overall Level: ${fleetNumber(health, health.averageOverallLevel, 2)}`,
     `- Overall SLO Status: ${health.overallSloStatus}`,
     "",
     "## Active Policies",
