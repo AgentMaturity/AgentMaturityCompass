@@ -9,6 +9,7 @@ import { SURFACE_WORDS, SURFACES, surfaceText, type Surface, type SurfaceCard, t
 import { surfaceCard, surfaceCards } from "../../surfaces/surfaceCards.js";
 import { openExternalUrl } from "../../utils/openExternalUrl.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
+import { passportPolicyPath } from "../../passport/passportStore.js";
 import { pathExists } from "../../utils/fs.js";
 import { when } from "../nativeInteractiveNavigation.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
@@ -76,6 +77,8 @@ async function show(chat: ChatCommandView, surface: Surface): Promise<string | v
     const command = surface === "a4" && taken.page !== undefined ? undefined : taken.command;
     if (command === "chat") { say("You are in a chat already. Type what the AI should do."); return; }
     if (command !== undefined && runsHere(command)) {
+      // A folder where the page never ran has no rules for passports yet. The page writes the usual ones too.
+      if (taken.run === "passport" && !pathExists(passportPolicyPath(workspace)) && !await runStep(chat, "passport init", true)) return;
       if (!await runStep(chat, command, taken.run !== undefined) || taken.run === undefined) return;
       continue; // the same card with its new facts
     }
