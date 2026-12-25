@@ -36,10 +36,11 @@ export function helperGroup(state, waiting = false) {
   const blocked = folder || files.length;
   if (state.can && ruled(state.can)) return html`<hr><h3 class="c-group">${words?.group || "Helpers that work by themselves"}</h3>
     <p class="c-off">The rules of this workspace do not let your words go to a helper.</p>`;
+  // Only Codex can answer here today. What the other programs wait for is for Pro.
   const row = item => item.id === "codex" && item.enabled && item.digest && !blocked
     ? line("computer", item.name, { act: "choose-helper", val: waiting ? "send" : "choose", cls: "u-way",
       text: chat ? "Start a new chat. Codex will not see this one." : words.payer })
-    : [trustStep(item.reason)].map((step) => html`<p class="c-off"><strong>${item.name}</strong> ${step.words || scope(programs)}</p>${step.asks && trustButton()}`);
+    : [trustStep(item.reason)].map((step) => html`<p class="c-off${item.id !== "codex" && !step.asks && " pro"}"><strong>${item.name}</strong> ${step.words || scope(programs)}</p>${step.asks && trustButton()}`);
   return html`<hr><h3 class="c-group">${words?.group || "Helpers that work by themselves"}</h3>${
     helpers?.length ? helpers.map(row) : html`<p class="c-off">${notice || "AMC could not check the helpers on this computer."}</p>${programs?.account && btn("Make an account", { act: "amc-account", val: "Use a helper" })}`}`;
 }
