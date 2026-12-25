@@ -86,7 +86,6 @@ export interface NativeChatIo {
 
 /** What a line of the person brings along beside its words. */
 type Sent = Pick<WaitingMessage, "whole" | "pictures" | "back">;
-
 /** A second Ctrl+C within this time leaves the chat. */
 const LEAVE_MS = 2000;
 
@@ -94,8 +93,7 @@ const LEAVE_MS = 2000;
 export async function runNativeInteractiveSession(options: NativeChatOptions, io: NativeChatIo): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     io.error('Interactive chat requires a terminal. For one answer in a script, type: amc ask "your question"');
-    io.fail();
-    return;
+    io.fail(); return;
   }
   if (options.session !== undefined && options.forkFrom !== undefined) {
     io.error("Choose --session or --fork-from, not both."); io.fail(); return;
@@ -255,7 +253,6 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     waiting.add(message);
     if (!stopping) wrapLine(`${why === undefined ? "" : `${why} `}It waits until the answer is there.`, process.stdout.columns ?? null).forEach(io.log);
   };
-
   const programFor = (args: readonly string[], display: ChatProgramDisplay) => chatProgram(args, display, { workspace: cwd, entry, agentId: selectedAgentId, passphrase: vaultPassphrase, about: aboutYouEnvOf(told),
     needs: display.stream === true && mcpNow()?.needs ? JSON.stringify(mcpNow()!.needs) : null });
   const nextRun = createNextRun();
@@ -424,8 +421,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       before = null;
     };
     const aiNow = () => route.provider === "stub" ? "made-up answers" : `${escapeTerminalControls(route.model)} (${companyName(route.provider)})`;
-    /** Reads the route again. Refused choices leave everything as it was. */
-    const choose = (choices: NativeChatOptions, ai = route.guide, savedTools = route.tools, servers: ChatServers | null | undefined = route.servers): void => {
+    /** A new chat passes undefined to read the folder's current tool programs. A change of AI keeps the chat's list. */
+    const choose = (choices: NativeChatOptions, ai: NativeFirstUseGuide, savedTools: string | undefined, servers: ChatServers | null | undefined): void => {
       route = readChatRoute({ workspace: cwd, options: choices, guide: ai, savedTools, explicitApproval, validation, fixedTools, servers }); typed = choices;
     };
     /** The address and the key that the person began with. They count only for that company. */
@@ -469,7 +466,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const { options: choices, notes }: { readonly options: NativeChatOptions; readonly notes: readonly string[] } = leaveUnfit({ ...(other ? fresh : typed), ...(next.effort === undefined ? {} : { thinking: undefined, reasoningEffort: undefined, thinkingBudget: undefined }), ...next, provider }, provider, next.model ?? route.model, other ? null : { tools: route.tools, workspace: cwd, agentId: guide.agentId });
       const found = await guideFor(choices), copy = id === null ? null : forkFrom !== null && typeof forkCopy === "object" ? forkCopy : chatCopyFor(cwd, id, { provider, tools: route.tools, ...(agree && { written: true }) });
       if (agree !== undefined && !await agree(copy === "written")) return false;
-      choose(choices, found);
+      choose(choices, found, route.tools, route.servers);
       // With another way of asking the tool programs can stay out, or come back.
       if (JSON.stringify(was.route.mcp.kept) !== JSON.stringify(route.mcp.kept)) route.mcp.says.filter(line => !line.startsWith("This chat began")).forEach(say);
       notes.forEach(say);
