@@ -115,6 +115,7 @@ Start with a question, give an agent a job or check a signed record. Historical 
 - [What this folder tells the AI](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/FOLDER_INSTRUCTIONS.md): which instruction files count, why one does not, and how to change them
 - [What was this AI told?](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/WHAT_AN_AI_WAS_TOLD.md): every part that went to an AI for one answer, word for word
 - [Settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS.md): how you change the way AMC looks and works for you, where AMC keeps it, and which value counts
+- [AMC in the network of a company](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/COMPANY_NETWORK.md): the proxy and the certificate of a company, and what AMC refuses
 - [Helpers](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/HELPERS.md): how the AI of a chat sends out other AIs that read for it, what they may do, how AMC asks an AI at set times, and what the record holds
 - [List of Settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS_LIST.md): every setting with its values
 

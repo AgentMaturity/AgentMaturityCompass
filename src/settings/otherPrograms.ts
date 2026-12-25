@@ -126,13 +126,12 @@ function readOtherProgram(text: string): Brought | null {
     else other.push(firstName(name));
   }
   if (known === 0) return null;
-  // An AMC without the level "Very hard" gets the one below it.
-  const { left: refused, values: fitting } = whatFits(values), extra = "chat.effort" in values && !("chat.effort" in fitting) ? whatFits({ "chat.effort": "high" }).values : {};
+  const { left: refused, values: fitting } = whatFits(values);
   const names = [...new Set(other)];
   return {
     title: `Settings from ${parsed === null ? "Codex" : PI_ONLY.some(name => Object.hasOwn(found, name)) ? "pi" : "Claude Code"}`,
-    values: { ...fitting, ...extra }, lines: [],
-    left: [...left, ...refused.filter(({ why }) => Object.keys(extra).length === 0 || !why.includes("value")),
+    values: fitting, lines: [],
+    left: [...left, ...refused,
       ...names.length === 0 ? [] : [{ what: names.slice(0, 12).join(", ") + (names.length > 12 ? ` and ${names.length - 12} more` : ""), why: "AMC has no setting for this." }]]
   };
 }

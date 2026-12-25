@@ -2,6 +2,7 @@
  * The AIs AMC can ask: the name a person knows, and the company whose computers read the words. HERE is an AI on a
  * computer of the person. PASSED_ON is an AI whose reader AMC cannot name: OpenRouter hands the words on.
  */
+import { AI_COMPANIES } from "../llm/aiCompanies.js";
 import { nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
 import { credentialOptionalOrigin } from "../llm/providers/openaiCompatibleRoutes.js";
 import type { STUDIO_TRIAL_PROVIDERS } from "../llm/studioProviders.js";
@@ -22,6 +23,8 @@ export const AI_IDS: readonly string[] = Object.keys(AIS);
 const find = (ai: string): readonly [string, string] | undefined => Object.hasOwn(AIS, ai) ? AIS[ai as AiId] : undefined;
 export const isKnownAi = (ai: string): boolean => find(ai) !== undefined;
 export const aiName = (ai: string): string => find(ai)?.[0] ?? ai;
+/** Who gets the words. */
+export const companyName = (ai: string): string => AI_COMPANIES.find(one => one.id === ai)?.name ?? aiName(ai);
 /** AMC can reach OpenAI and Gemini in two ways, each with a name of its own. For a person that is one AI: the first name. */
 export const mainAi = (ai: string): string => Object.keys(AIS).find(one => aiName(one) === aiName(ai)) ?? ai;
 

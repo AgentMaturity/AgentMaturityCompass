@@ -6,6 +6,7 @@ import { loadManagedState } from "../../managed/managedPolicy.js";
 import { checkEgress, residencyFetch } from "../../residency/checkEgress.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { readBoundedResponseText } from "../../utils/readBoundedResponseText.js";
+import { noWayOut } from "../../net/networkFailure.js";
 import { oidcFetchJson, verifyJwtIdToken } from "../oidc/jwtVerify.js";
 import { AUTHORIZE, authorizeChatGPT, CHATGPT_API, JWKS, OPENAI_ISSUER, REVOKE, TOKEN } from "./authorization.js";
 import { CredentialVaultLockedError } from "../../credentials/credentialsVault.js";
@@ -16,7 +17,7 @@ import { ControlFileLockError } from "../../lifecycle/controlFileLock.js";
 import { ownerKey, signInStore, SignInRequired, storeFault, TryLater, type KeptSignIn, type OpenStore } from "./keptSignIn.js";
 import { OAuthRefusal } from "../oidc/jwtVerify.js";
 import { registrationFor } from "./registration.js";
-import { planProxyProblem, studioProxyProblem } from "../../studio/firmProxy.js";
+import { studioProxyProblem } from "../../studio/firmProxy.js";
 
 const direct = "chatgpt.tokens.use.direct";
 const bearer = z.string().regex(/^[!-~]{8,16384}$/);
@@ -54,9 +55,9 @@ function permit(workspace: string, url: string) {
   checkEgress({ workspace, channel: "provider", url, providerId: "chatgpt" });
 }
 
-/** Asked before the sign-in and each renewal: both would go around the proxy of a firm. */
-function assertNoProxy(workspace: string) {
-  const problem = planProxyProblem(workspace, process.env);
+/** Asked before the sign-in and each renewal: neither goes around the proxy of a firm. */
+function assertProxyUsable(workspace: string) {
+  const problem = studioProxyProblem(workspace, process.env, "chatgpt");
   if (problem !== null) throw new TryLater(problem);
 }
 
@@ -92,6 +93,8 @@ class ChatGPTSession {
   private catalog?: { items: Choice[]; until: number };
   private timer?: NodeJS.Timeout;
   private state: Phase = "disconnected";
+  /** Why the sign-in did not reach OpenAI, when the proxy or a certificate stood in the way. */
+  private why: string | null = null;
   // Consume codes and rotate refresh tokens only once even when two tabs ask together.
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -134,7 +137,7 @@ class ChatGPTSession {
   }
   private async begin(fresh: boolean, keep: boolean): Promise<Status> {
     if (this.active) throw new Error("Disconnect first");
-    assertNoProxy(this.workspace);
+    assertProxyUsable(this.workspace);
     this.pending?.auth.close();
     this.pending = undefined;
     this.expire(6 * 60_000);
@@ -154,7 +157,7 @@ class ChatGPTSession {
     if (outcome.state !== "received") { this.state = outcome.state; return; }
     const { code, clientId, verifier, nonce, redirect } = outcome.grant;
     let unused: string | undefined;
-    this.state = "failed";
+    this.state = "failed"; this.why = null;
     try {
       assertCurrent();
       permit(this.workspace, TOKEN);
@@ -187,7 +190,7 @@ class ChatGPTSession {
       unused = undefined;
       this.state = "connected";
       this.expire(hour);
-    } catch { /* Never surface an authorization URL, code, body, token, JWT claims or identity error. */ }
+    } catch (error) { this.why = noWayOut(error); /* Never surface an authorization URL, code, body, token, JWT claims or identity error. */ }
     finally { if (unused) await revoke(this.workspace, clientId, unused); }
   }
 
@@ -220,7 +223,7 @@ class ChatGPTSession {
     if (!token || this.state !== "connected") throw new SignInRequired();
     if (!token.saved && now >= token.until) throw new ChatGPTSessionEnded(await this.close(false));
     if (token.access && now >= token.started && token.expires - now >= 50 * 60_000) return token;
-    assertNoProxy(this.workspace);
+    assertProxyUsable(this.workspace);
     const exchange = async (entry: KeptSignIn) => {
       permit(this.workspace, TOKEN);
       const form = new URLSearchParams({ grant_type: "refresh_token", client_id: entry.clientId, refresh_token: entry.refreshToken, resource: CHATGPT_API });
@@ -247,7 +250,7 @@ class ChatGPTSession {
         await this.close(false);
         throw new SignInRequired();
       }
-      throw error instanceof TryLater ? error : new TryLater();
+      throw error instanceof TryLater ? error : new TryLater(noWayOut(error) ?? undefined);
     }
   }
 
@@ -280,11 +283,11 @@ class ChatGPTSession {
       const token = this.active;
       if (!token) {
         if (!this.pending && this.state === "disconnected") connections.delete(this.sessionKey);
-        return { state: this.state };
+        return { state: this.state, ...(this.state === "failed" && this.why !== null ? { notice: this.why } : {}) };
       }
       const models = action === "models" ? await this.list().catch(error => {
         if (error instanceof ChatGPTSessionEnded || error instanceof SignInRequired || error instanceof TryLater) throw error;
-        throw new TryLater();
+        throw new TryLater(noWayOut(error) ?? undefined);
       }) : this.models();
       const current = this.active!;
       return { state: "connected", expiresAt: current.until, renews: current.saved,

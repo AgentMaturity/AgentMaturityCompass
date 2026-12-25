@@ -35,3 +35,5 @@ Pro can let the helpers of a chat do more: **Helpers may** has the choice **Do w
 When a check of the folder needs a yes in a chat, the question shows its command. Forecasts by plan run each day at the planned time. `amc trust pin-monitor` works after a yes in a folder that AMC set up itself.
 
 sdk-api: `AgentSessionInit` gains two optional fields. `chosenBesideList` names extra tools that a caller brings along and that may stand beside a chosen list of tools. `onComposed` hands a caller the system prompt and the hooks of a session before its first step. Additive and optional.
+
+In a goal, `a` at the first question about a check lets that check run after every round. When the rules ask other people, `/goal` says so before it begins, and a limit in dollars for an AI without a known price stops the goal before it costs anything. The price of a chat says when it stands there without its helpers.

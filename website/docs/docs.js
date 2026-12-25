@@ -25,7 +25,7 @@ const CATEGORIES = [
     'NATIVE_EXTENSIONS', 'NATIVE_SANDBOX_UBUNTU', 'NATIVE_SDK', 'NOTARY', 'OPEN_RUBRIC_STANDARD', 'OPEN_STANDARD', 'OPERATIONS', 'OUTCOMES', 'PACKAGE_API_REFERENCE', 'PERSONAS', 'PI_CALLBACK_TELEMETRY', 'PLATFORM_ENGINEER_QUICKSTART', 'PLATFORM_PATH', 'PLATFORM_QUALIFICATION', 'PLAYGROUND', 'PLUGIN_SUPPLY_CHAIN',
     'POST_MARKET_MONITORING', 'PRACTICE', 'PRICING', 'PROCUREMENT_CLAUSES', 'PRODUCT_EDITIONS', 'PROGRAM_PASS', 'PROMPT_POLICY', 'PROVIDERS', 'PUBLIC_ANCHORING', 'QUESTION_BANK', 'RBAC', 'REALTIME', 'RECEIPTS', 'RED_TEAMING_GUIDE', 'REGISTRY', 'REGULATORY_CALENDAR', 'RELEASE_HIGHLIGHTS',
     'REMOTE_EXECUTION_SEAM', 'RUNTIMES', 'RUNTIME_SDK', 'SCOPE_TEMPLATES', 'SDK', 'SDK_VERSIONING', 'SECTOR_PACKS', 'SECURITY', 'SECURITY_ARCHITECTURE_OVERVIEW', 'SECURITY_COMPLIANCE_QUICKSTART', 'SECURITY_DEPLOYMENT', 'SECURITY_PATH', 'SESSION_SPILL_COMMANDS', 'SESSION_SPILL_LIFECYCLE', 'SETTINGS_LIST', 'SHIELD_ENFORCE_REFERENCE', 'SINGLE_BINARY',
-    'SOLO_DEV_PATH', 'SOLO_DEV_QUICKSTART', 'SSO_OIDC', 'STANDARDS_MAPPING', 'STUDIO', 'STUDIO_AGENT_AUTH', 'SUPPLY_CHAIN', 'SUPPORT_POLICY', 'SYSTEM_CAPABILITIES', 'THREAT_MODEL', 'TRANSPARENCY', 'TRANSPARENCY_MERKLE', 'TRANSPARENCY_REPORT', 'TRUSTED_TIME', 'USE_CASES', 'VALIDITY_FRAMEWORK',
+    'SOLO_DEV_PATH', 'SOLO_DEV_QUICKSTART', 'SSO_OIDC', 'COMPANY_NETWORK', 'STANDARDS_MAPPING', 'STUDIO', 'STUDIO_AGENT_AUTH', 'SUPPLY_CHAIN', 'SUPPORT_POLICY', 'SYSTEM_CAPABILITIES', 'THREAT_MODEL', 'TRANSPARENCY', 'TRANSPARENCY_MERKLE', 'TRANSPARENCY_REPORT', 'TRUSTED_TIME', 'USE_CASES', 'VALIDITY_FRAMEWORK',
     'VAULT', 'WAIVERS', 'WHY_AMC', 'WINDOWS_PREVIEW', 'ZERO_KEYS', 'adapters/CONTROL_MATRIX', 'adapters/LANDING_CLAUDE_CODE', 'adapters/LANDING_CREWAI', 'adapters/LANDING_GENERIC_CLI', 'adapters/LANDING_LANGCHAIN', 'adapters/LANDING_OPENAI', 'adapters/README', 'adapters/SUPPORT_MATRIX', 'adapters/SUPPORT_POLICY', 'adapters/autogen', 'adapters/claude-code',
     'adapters/claude-code-hooks', 'adapters/codex', 'adapters/crewai', 'adapters/deepseek-harness', 'adapters/gemini', 'adapters/generic-cli', 'adapters/hermes', 'adapters/langchain-node', 'adapters/langchain-python', 'adapters/langgraph-python', 'adapters/llamaindex', 'adapters/openai-agents-sdk', 'adapters/openclaw', 'adapters/openhands', 'adapters/pi', 'adapters/python-amc-sdk',
     'adapters/semantic-kernel', 'adr/024-durable-execution-on-the-ledger', 'adr/026-public-log-anchoring-dependency', 'agent-framework-compatibility', 'assurance/EXECUTED_TESTS', 'assurance/JUDGE_CALIBRATION', 'compliance/SOC2_TYPE_II_CONTROLS_MAPPING', 'compliance/eu-ai-act-checklist', 'compliance/iso-42001-aims-manual', 'compliance/nist-rmf-profile', 'deep-dive/INDEX', 'deep-dive/evaluation-assurance-plane', 'deep-dive/governance-execution-plane', 'deep-dive/operations-ecosystem-plane', 'deep-dive/runtime-control-plane', 'deep-dive/trust-evidence-plane',
@@ -72,7 +72,7 @@ const ALL_DOCS = [
   'RED_TEAMING_GUIDE','REGISTRY','RELEASE_RUNBOOK','RELEASING','RUNTIMES','RUNTIME_SDK',
   'SANDBOX','SCIM','SCORING_METHODOLOGY', 'source-reviews/TRACE_EVALUATION_ARCHIVE','SDK','SDK_VERSIONING','SECTOR_PACKS','SECURITY',
   'SECURITY_ARCHITECTURE_OVERVIEW','SECURITY_DEPLOYMENT','SHIELD_ENFORCE_REFERENCE',
-  'SOLO_USER','SCOPE_TEMPLATES','SSO_OIDC','SSO_SAML','STANDARDS_MAPPING','STUDIO','SUPPLY_CHAIN',
+  'SOLO_USER','SCOPE_TEMPLATES','SSO_OIDC','COMPANY_NETWORK','SSO_SAML','STANDARDS_MAPPING','STUDIO','SUPPLY_CHAIN',
   'SYSTEM_CAPABILITIES','THREAT_MODEL','TICKETS','TOOLHUB','TRANSPARENCY',
   'TRANSPARENCY_MERKLE','TRANSPARENCY_REPORT','TRUTHGUARD','UPGRADE_AUTOPILOT',
   'VALIDITY_FRAMEWORK','VALUE_CONTRACTS','VALUE_GATES',
@@ -199,7 +199,7 @@ const PUBLIC_DOC_IDS = new Set([
   // Security, runtime policy, and identity
   'SECURITY', 'SECURITY_ARCHITECTURE_OVERVIEW', 'SECURITY_DEPLOYMENT', 'THREAT_MODEL',
   'HARDENING', 'RED_TEAMING_GUIDE', 'SHIELD_ENFORCE_REFERENCE', 'ENCRYPTION_AT_REST',
-  'HARDWARE_TRUST', 'ZERO_KEYS', 'VAULT', 'KEY_HISTORY', 'KEY_PROVIDERS', 'RBAC', 'IDENTITY', 'SSO_OIDC', 'SUPPLY_CHAIN', 'PLUGIN_SUPPLY_CHAIN',
+  'HARDWARE_TRUST', 'ZERO_KEYS', 'VAULT', 'KEY_HISTORY', 'KEY_PROVIDERS', 'RBAC', 'IDENTITY', 'SSO_OIDC', 'COMPANY_NETWORK', 'SUPPLY_CHAIN', 'PLUGIN_SUPPLY_CHAIN',
 
   // Governance and policy
   'GOVERNANCE', 'MODEL_GOVERNANCE', 'CONTROL_PROJECTION', 'CONTROL_SIMULATION', 'ACTION_EVIDENCE_LOGIC', 'SCOPE_TEMPLATES', 'POLICY_PACKS', 'PROMPT_POLICY', 'APPROVALS',
@@ -627,7 +627,7 @@ function showWelcome() {
         <div class="stat-card"><div class="num">${PUBLIC_DOCS.length}</div><div class="label">Guides</div></div>
         <div class="stat-card"><div class="num">${PUBLIC_CATEGORIES.length}</div><div class="label">Categories</div></div>
         <div class="stat-card"><div class="num">244</div><div class="label">Score questions</div></div>
-        <div class="stat-card"><div class="num">1,622</div><div class="label">CLI Paths</div></div>
+        <div class="stat-card"><div class="num">1,624</div><div class="label">CLI Paths</div></div>
         <div class="stat-card"><div class="num">41</div><div class="label">Industry Packs</div></div>
         <div class="stat-card"><div class="num">16</div><div class="label">Framework Adapters</div></div>
       </div>

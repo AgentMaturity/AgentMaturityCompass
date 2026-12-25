@@ -3,7 +3,12 @@ import { codexTrialRoute, codexTrialTransport } from "../llm/providers/codexApp.
 import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { chatgptAdapter } from "../llm/providers/chatgptAdapter.js";
 import { closedToolsRow } from "../skills/skillEvidence.js";
-import { personTask, personTransport, webAsking } from "./acpPersonChat.js";
+import { withSummary } from "../llm/thinkingSummary.js";
+import { withFine } from "../llm/fineValues.js";
+import { whyNotFast } from "../llm/fastRules.js";
+import { withFast } from "../llm/providers/fastWays.js";
+import { waitsFor } from "../llm/patience.js";
+import { chatAnswers, personTask, personTransport, webAsking } from "./acpPersonChat.js";
 import { keyForAgent, notThereYet, ownPlace } from "../llm/workspaceAis.js";
 import type { WebRules } from "../llm/web/webLimits.js";
 import { webAtOwnAddress } from "../studio/nativeWeb.js";
@@ -11,7 +16,7 @@ import { aiName } from "../you/aboutYouCompanies.js";
 import { helpersOfProgram } from "../studio/helpersOfChat.js";
 import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { checkedResponse } from "../llm/checkedResponse.js";
-import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
+import { isPersonOnlyProvider, STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { aiWords } from "../llm/aiFailures.js";
 import { onDeviceChatEncoder } from "../llm/request/onDeviceChatEncoder.js";
 import { onDeviceModel, ON_DEVICE_ORIGIN, onDeviceTransport } from "../llm/providers/onDevice.js";
@@ -58,7 +63,7 @@ import type { EditorName } from "../approvals/editorYes.js";
 import { readNativeApprovalActor } from "../setup/nativeApprovalIdentity.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
-import type { AcpForkSessionFactory, AcpForkSessionParams } from "./acpRuntimeContracts.js";
+import type { AcpForkSessionFactory, AcpForkSessionParams, NativeTaskWay } from "./acpRuntimeContracts.js";
 import { forkSession } from "../session/sessionResume.js";
 import { nativeStartNotice } from "../session/nativeSessionService.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
@@ -168,6 +173,8 @@ export interface AcpStdioInit {
   readonly trustWorkspace?: boolean;
   /** `--ask-user`: ask_user goes to the client as `_amc/ask_user`, answers signed host-side (WP40). Workspace tools only. */
   readonly askUser?: boolean;
+  /** How the answers of this program work. In no digest: the next program of the same session may work as usual. */
+  readonly way?: NativeTaskWay;
   /** `--web-search-searxng`: the opt-in web_search provider origin (WP40). Workspace tools only. */
   readonly webSearchSearxng?: string;
   readonly expectedToolsDigest?: string;
@@ -239,15 +246,18 @@ export interface AcpStdioHandle {
 export function acpRouteFor(init: AcpStdioInit): (LlmRouteConfig & { readonly webRules?: WebRules }) | { readonly error: string } {
   if (init.tools === "web" && !personTask(init)) return { error: "Choose The web in a signed Studio chat with an API key." };
   const route = providerRoute(init);
-  if ("error" in route || !init.steeringTaskId || init.trialReview || init.detachedTask) return route;
+  if ("error" in route || !init.steeringTaskId || init.trialReview) return route;
+  const { patience: minutes = null, effort, retries } = chatAnswers(init) ?? {};
+  const local = init.providerId === "ondevice" || STUDIO_LOCAL_PROVIDERS.some(id => id === init.providerId), waits = waitsFor({ minutes, effort, local });
+  if (init.detachedTask) return { ...route, ...waits };
   if (init.tools === "web") {
     let asking: ReturnType<typeof webAsking>;
     try { asking = webAsking(init); } catch (error) { return { error: error instanceof Error ? error.message : "AMC could not read the rules for the web." }; }
     const { rules: webRules, ...versions } = asking;
-    return { ...route, adapter: { ...route.adapter, ...versions }, ...(webRules === null ? {} : { webRules }), connectTimeoutMs: 120_000, firstByteTimeoutMs: 180_000 };
+    return { ...route, adapter: { ...route.adapter, ...versions }, ...(webRules === null ? {} : { webRules }), ...(minutes === null ? { connectTimeoutMs: 120_000, firstByteTimeoutMs: 180_000 } : waits) };
   }
-  const local = init.providerId === "ondevice" || STUDIO_LOCAL_PROVIDERS.some(id => id === init.providerId);
-  return { ...route, studioChat: true, connectTimeoutMs: local ? 300_000 : 120_000, firstByteTimeoutMs: local ? 300_000 : 180_000 };
+  // The mark asks a silent AI once more. A person who chose "never" gets one question. Where AMC itself decides, the mark stays.
+  return { ...route, ...(retries === 0 && !isPersonOnlyProvider(init.providerId) ? {} : { studioChat: true }), ...waits };
 }
 
 function providerRoute(init: AcpStdioInit): LlmRouteConfig | { readonly error: string } {
@@ -340,7 +350,12 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     init.compaction || init.unconfinedShell || init.askUser || init.webSearchSearxng || init.mcpConfig || init.mcp?.length)) {
     throw new Error("Detached execution needs a confined Studio task under its original owner.");
   }
-  const requestParams = { ...paramsFor(route.providerId, maxTokens, init), ...(webRules === undefined ? {} : { webRules }) };
+  const answers = chatAnswers(init), model = route.models?.[0], plainParams = paramsFor(route.providerId, maxTokens, { ...init, model,
+    workspace: answers === null ? init.workspace : undefined }); // the runtime lowers the recorded level of a chat of Studio
+  const chatParams = answers === null || model === undefined ? plainParams : withFine(route.providerId, model, withSummary(route.providerId, model, plainParams, answers.summary), answers.fine);
+  // The limit in dollars and the owner's rule can be newer than the chat. Then it goes on at the usual speed.
+  const spedParams = answers?.fast && whyNotFast(route.providerId, model ?? "", init.workspace, init.agentId) === null ? withFast(route.providerId, chatParams) : chatParams;
+  const requestParams = webRules === undefined ? spedParams : { ...spedParams, webRules };
   if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
   const compaction = init.compaction;
   const mode = init.approvalMode === undefined ? undefined : composeApprovalMode(init);
@@ -357,6 +372,10 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   const helpers = helpersOfProgram(init);
   const modeIdentity = { ...(mode ? { approvalMode: mode.mode, gatesClasses: mode.gate ? [...mode.gate.gatesClasses].sort() : null } : {}),
     ...(helpers ? { helpers: { atOnce: helpers.atOnce, minutes: helpers.minutes, ...(helpers.may === "chat" ? { may: helpers.may } : {}) } } : {}) };
+  // This way asks before reading too. Its answers have the gate of `untrusted`, and both identities below keep the mode of the chat.
+  const askAll = init.way === "ask-all" && mode?.gate !== undefined && !mode.gate.refuses, composed = askAll ? composeApprovalMode({ approvalMode: "untrusted" }) : mode;
+  // Without a mode the gate stands before every call already. Where nothing asks, nothing starts.
+  if (init.way === "ask-all" && !askAll && actionClass === undefined) throw new Error("This chat cannot ask before every step, so AMC did not start it.");
   init = mergeScopedMcpSelection(init, init.workspace);
   if (init.mcpConfigSha256 !== undefined && init.mcpConfig === undefined) throw new NativeMcpConfigError("ACP MCP digest pin requires an explicit config path.", "mcp-config-unpaired");
   if (init.mcpConfig !== undefined && (tools !== "workspace" || !approval)) throw new Error("ACP MCP requires --tools workspace and a signed approval gate.");
@@ -454,7 +473,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
           : init.tools === "web" || route.providerId === "chatgpt" || route.providerId === "ondevice" ? personTransport(init, session.sessionId, transport ?? fetchTransport) : transport;
         // Every live piece signs a row, so only this chat's own answers have them, and only for a client that shows them.
         const live = agent.liveText && !init.trialReview && !init.detachedTask && session.sessionId === params.sessionId;
-        return new LlmRuntime({ session, credentials, registry, ...(guarded ? { transport: guarded } : {}),
+        return new LlmRuntime({ session, credentials, registry, levelFromRecord: answers !== null, ...(guarded ? { transport: guarded } : {}),
           ...(live ? { onLiveText: liveTextNotifier((method, notice) => agent.connection.notify(method, notice)) } : {}) });
       },
       route: {
@@ -472,8 +491,11 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       policyDigest: sha256Hex(JSON.stringify({ tools: init.tools ?? tools, signedTools: tools === "workspace" ? loadVerifiedToolsConfigSnapshot(params.workspace).digestSha256 : null, approval, ...modeIdentity, mcp: mcpIdentity,
         ...(validation === undefined ? {} : { validation }),
         ...toolScope })),
-      ...(mode ? { composedApproval: mode } : {}),
+      ...(composed ? { composedApproval: composed } : {}), ...(init.way === "plan" ? { planMode: true as const } : init.way === "read" ? { planMode: "read" as const } : {}),
+      ...(init.steeringTaskId !== undefined && init.askUser !== true && init.toolNames?.includes("ask_user") ? { questionsEndAnswer: true as const } : {}),
       tools, maxSteps: steps, ...shellOptIn, commandLimits: init.commandLimits, ...trustOptIn, ...(compaction === undefined ? {} : { compaction }), ...toolScope,
+      // A chat with tool programs and without the folder changes no file here, so the checks of the folder stay out.
+      ...(mcp.length > 0 && toolNames?.length === 1 && toolNames[0] === "tool_search" ? { verifyOnStop: false as const } : {}),
       ...(validation === undefined ? {} : { validation }), ...lease,
       // `agent` exists by the time any session is composed; its connection carries the client request.
       ...(init.askUser === true ? { askUser: acpAskUserAnswerer({ workspace: params.workspace, request: (method, body, signal) => agent.connection.request(method, body, signal) }) } : {}),
@@ -495,7 +517,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     return prepareAcpNativeSession({
     // The original signed identity pins this recovery rule. A replacement writer can only summarize prior work.
     session: resumed && init.detachedTask ? recoveryOnly(session) : session, signal, ...(resumed ? { claimant } : {}),
-    ...(approval && !(resumed && init.detachedTask) ? { approval } : {}), ...(helpers ? { helpers } : {}), ...(mcp.length ? { mcp: mcp.map(entry => entry.config) } : {}),
+    ...(approval && !(resumed && init.detachedTask) ? { approval: askAll ? composed!.gate! : approval } : {}), ...(helpers ? { helpers } : {}), ...(mcp.length ? { mcp: mcp.map(entry => entry.config) } : {}),
     ...(init.credentialsHome === undefined ? {} : { credentialsHome: init.credentialsHome }),
     ...(init.credentialsFile === undefined ? {} : { credentialsFile: init.credentialsFile }),
     initiator: init.initiator ?? cliInitiator(),

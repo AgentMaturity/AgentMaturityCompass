@@ -1,5 +1,6 @@
 import { deviceQuestionProblem } from "../llm/request/onDeviceChatEncoder.js";
 import { z } from "zod";
+import { chatWaySchema } from "./chatWay.js";
 import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { chatMcpNames } from "../mcp/chatMcpRecord.js";
 import { MAX_CHAT_LINE_BYTES } from "../wire/ndjsonFraming.js";
@@ -72,13 +73,15 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
   tools: z.enum(["none", "workspace", "web"]), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   toolNames: toolNamesSchema.optional(), mcp: chatMcpNames.optional(),
   validation: nativeTaskValidationSelectionSchema.optional(), acceptanceChecks: nativeTaskValidationSelectionSchema.optional(),
-  detached: z.literal(true).optional(), ...payload,
-  maxSteps: z.number().int().min(1).max(MOST_STEPS).optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional(), setup: setupPin.optional()
+  detached: z.literal(true).optional(), way: chatWaySchema.optional(), wayBefore: z.literal("ask-all").optional(), smallChanges: z.literal(true).optional(), ...payload,
+  maxSteps: z.number().int().min(1).max(MOST_STEPS).optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional(), fast: z.literal(true).optional(), setup: setupPin.optional()
 }).strict().superRefine((value, context) => {
   exactlyOne(value, context);
+  if (value.fast && (value.tools === "web" || value.detached)) context.addIssue({ code: "custom", message: "Only a chat without the web can use the faster way." });
   if (value.tools === "web" && value.detached) context.addIssue({ code: "custom", message: "Only a chat can use the web." });
   if ((value.tools === "workspace") !== (value.toolsDigest !== undefined))
     context.addIssue({ code: "custom", message: "Workspace tools require the displayed scope digest; no-tools tasks must omit it." });
+  if (value.smallChanges && (value.tools !== "workspace" || value.detached || value.way)) context.addIssue({ code: "custom", message: "Small changes run without a question only in a chat with a folder that works as usual." });
   if (value.toolNames && (value.tools !== "workspace" || value.detached))
     context.addIssue({ code: "custom", message: "Choose individual tools only for an interactive workspace task." });
   if ((value.validation || value.acceptanceChecks) && value.tools !== "workspace") context.addIssue({ code: "custom", message: "Public checks require signed workspace tools." });
@@ -97,7 +100,7 @@ export const nativeTaskForkSchema = z.object({ clientRequestId: z.string().uuid(
   .strict().refine(({ clientRequestId: _id, expectedRevision: _revision, words, whole, newTools, replaces: _replaces, ...rest }) => words ? !whole && !newTools
     : Object.keys(rest).length === 0 && (whole || (!newTools && !_replaces)), "The other fields need words: true or whole: true.");
 export const nativeTaskTurnSchema = z.object({ clientRequestId: z.string().uuid(),
-  expectedRevision: messageNumber, byItself: z.literal(true).optional(), ...payload
+  expectedRevision: messageNumber, way: chatWaySchema.optional(), wayBefore: z.literal("ask-all").optional(), byItself: z.literal(true).optional(), ...payload
 }).strict().superRefine(exactlyOne).transform(value => value as NativeTaskTurn);
 
 /** Any request to the chats, and the ones that carry a message with its pictures. */

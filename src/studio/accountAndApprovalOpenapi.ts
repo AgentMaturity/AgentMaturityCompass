@@ -51,7 +51,9 @@ const access = {
 const authority = "A named reviewer must approve. The admin token can only deny. An electronic signature requires a local user session and the reviewed request digest.";
 const roles = { type: "array", minItems: 1, items: { ...text, enum: [...USER_ROLES] } };
 const fullName = { ...text, minLength: 1, maxLength: 256 };
-const account = object({ userId: text, username: text, fullName, roles, status: text, createdTs: number, namedTs: number }, ["userId","username","roles","status","createdTs"]);
+const account = object({ userId: text, username: text, fullName, roles, status: text, createdTs: number, namedTs: number,
+  endsTs: { ...number, description: "The account ends at this moment." }, ended: { type: "boolean", description: "It has ended by its day. The status then reads REVOKED." },
+  lent: { type: "object", description: "Roles beside the own ones, until when, and for whom." } }, ["userId","username","roles","status","createdTs"]);
 const owner = { access: owners, sessionOnly: true, data: object({ user: account, auditEventId: { type: ["string","null"] } }) };
 
 export function accountAndApprovalOperations(): Paths {
@@ -62,11 +64,13 @@ export function accountAndApprovalOperations(): Paths {
       body: object({ fullName }, ["fullName"]), responses: { "409": { description: "Name already set or taken." } } },
     { method: "POST", path: "/users/add", summary: "Create a console account", ...owner,
       responses: { "409": { description: "Name already taken." } },
-      body: object({ username: text, fullName, password: { ...password, minLength: 12, description: "Choose a password different from the username." }, roles },
+      body: object({ username: text, fullName, password: { ...password, minLength: 12, description: "Choose a password different from the username." }, roles, endsTs: { ...number, description: "The account ends at this moment, within a year." } },
         ["username", "password", "roles"]) },
     { method: "POST", path: "/users/revoke", summary: "Revoke a console account", ...owner,
       body: object({ username: text }, ["username"]) },
     { method: "POST", path: "/users/roles", summary: "Replace the roles on an account", ...owner,
+      description: "Rights that were lent to this person end with it.",
+      data: object({ user: account, lentEnded: { type: "boolean", description: "True when lent rights ended." }, auditEventId: { type: ["string","null"] } }, ["user", "auditEventId"]),
       body: object({ username: text, roles }, ["username", "roles"]) },
     { method: "POST", path: "/users/password", summary: "Set a new password for somebody else", ...owner,
       description: "The owner who is signed in types a fresh code from their own authenticator. Every sign-in of the account ends. The person and the other owners read about it in /auth/me.",

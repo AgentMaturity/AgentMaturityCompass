@@ -5,6 +5,7 @@ import { notAllowed, testCompanyKey } from "../llm/companyKeys.js";
 import { BrokenKeyError, CompanyAnswerError, listCompanyModels, placedKey, type CompanyKey, type CompanyModels } from "../llm/companyRequest.js";
 import { hostOf, usualBase } from "../llm/workspaceAis.js";
 import { factsOf, type ModelFacts } from "../llm/modelFacts.js";
+import { noWayOut } from "../net/networkFailure.js";
 import { nativeTaskInputCapabilities } from "../studio/nativeTaskInput.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { a4Fail, assertQuery, readJson, type A4Route } from "./a4Router.js";
@@ -36,7 +37,7 @@ export async function modelsOf(route: Pick<A4Route, "workspace">, provider: AiCo
     // Only the key test knows what each company means with its answer: Google and xAI say 400 to a wrong key.
     const tested = (error instanceof CompanyAnswerError || error instanceof BrokenKeyError) && key !== null ? await testCompanyKey(route.workspace, provider, key) : null;
     if (tested?.test === "refused") throw a4Fail(422, "A4_KEY_REFUSED", tested.reason);
-    throw unavailable(`AMC could not read the list of models from ${name}. Try again in a few minutes, or type the name of the model.`);
+    throw unavailable(noWayOut(error) ?? `AMC could not read the list of models from ${name}. Try again in a few minutes, or type the name of the model.`);
   }
   if (listed === null) throw unavailable(`AMC has no list of models for ${name}. Type the name of the model as ${name} writes it.`);
   if (listed.models.length === 0) throw unavailable(`${name} lists no model that can chat. ${isLocal(provider) ? "Load one there" : `Check your ${name} account`}, or type the name of the model.`);

@@ -107,6 +107,7 @@ function inWords(error: unknown): NativeTaskServiceError {
     if (error.kind === "size") return no("PAGE_SIZE", 422, "This page is too big for AMC.");
     if (error.kind === "unknown") return no("PAGE_UNKNOWN", 422, "AMC does not find this site. Look at the address again.");
     if (error.kind === "inside") return no("PAGE_INSIDE", 403, "This address leads into an own network. AMC does not open it.");
+    if (error.kind === "way") return no("PAGE_WAY", 502, error.reason);
     return no("PAGE_REFUSED", 403, "AMC may not open this page here.");
   }
   const { name, code } = Object(error) as { readonly name?: unknown; readonly code?: unknown };

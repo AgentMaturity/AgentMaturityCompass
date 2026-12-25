@@ -177,6 +177,10 @@ export type LoopNotification =
       readonly attempt: number;
       readonly decision: "retry" | "give-up";
       readonly delayMs: number | null;
+      /** Which company was asked, and the code of its failure. */
+      readonly asked?: { readonly provider: string; readonly code: string };
+      /** AMC waits for its own number for one minute. No AI failed. */
+      readonly minute?: true;
     }
   | { readonly kind: "error"; readonly turn: number; readonly step: number; readonly error: unknown }
   /** HP-09: a move to a signed fallback route, or a fallback passed over, in plain words; the signed audit row is the record. */

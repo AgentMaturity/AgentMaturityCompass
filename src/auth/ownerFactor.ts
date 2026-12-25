@@ -10,7 +10,9 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { secretEquals } from "../utils/secretEquals.js";
 import { workspaceFactorKey } from "../vault/vault.js";
+import type { UserRole } from "./roles.js";
 import { acceptedStep } from "./totp.js";
+import type { UserRecord } from "./userSchema.js";
 
 export type FactorAccount = { root: string; kind: "workspace" | "host"; userId: string; username: string };
 const hex = z.string().regex(/^[a-f0-9]{64}$/);
@@ -45,6 +47,7 @@ function load(account: FactorAccount, readOnly = false): State | null {
   const bytes = readContainedOrNull(account.root, file(account), 8192);
   if (!bytes) return null;
   const { state, tag } = JSON.parse(bytes.toString("utf8"));
+  if (state === undefined && tag === undefined) return null; // an owner took the phone off (forgetFactor)
   if (readOnly) return stateSchema.parse(state);
   const expected = mac(rootKey(account, false), account, "state", canonicalize(state)).toString("hex");
   if (!secretEquals(expected, tag)) throw new Error("Authenticator record cannot be verified.");
@@ -79,6 +82,21 @@ export function factorGeneration(account: FactorAccount): string | null {
 
 export function factorConfigured(account: FactorAccount): boolean {
   return load(account) !== null;
+}
+
+/**
+ * New roles are all that counts from now on, so whatever was lent ends. An owner who becomes something else keeps the second
+ * step, also while a new phone is being linked. A file that cannot be read stops the sign-in, as it does for everybody (secondStep.ts).
+ */
+export function withNewRoles(workspace: string, { lent: _lent, ...user }: UserRecord, roles: UserRole[]): UserRecord {
+  let phone = false;
+  try { phone = user.roles.includes("OWNER") && !roles.includes("OWNER") && factorConfigured({ kind: "workspace", root: workspace, userId: user.userId, username: user.username }); } catch { phone = true; }
+  return { ...user, roles, ...(phone && { secondStep: true as const }) };
+}
+
+/** The phone and the spare codes of this account do not count any more. Another phone can be linked then. */
+export function forgetFactor(account: FactorAccount): void {
+  locked(account, () => writeContained(account.root, file(account), "{}", 0o600));
 }
 
 function fail(account: FactorAccount, state: State) {

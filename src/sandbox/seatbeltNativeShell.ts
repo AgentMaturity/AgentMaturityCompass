@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, wri
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { runProcess } from "../exec/runProcess.js";
+import { commandCertificates } from "./egress/commandCertificates.js";
 import { EgressUnavailable, proxyEnvironment, startPolicyEgress, withRefusals } from "./egress/sessionEgress.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
 import { PROCESS_LIMIT_LIMITATION, ProcessCapUnavailable, ROOT_PROCESS_LIMIT_LIMITATION, processLimit, withProcessLimit } from "./processCap.js";
@@ -194,7 +195,7 @@ export function seatbeltNativeShell(): SandboxBackend {
         const env: Record<string, string> = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", ...policy.toolNames, HOME: policy.home ?? privateTmp, TMPDIR: privateTmp, LANG: "en_US.UTF-8", ...NON_INTERACTIVE_ENV };
         try { proxy = await startPolicyEgress(policy) ?? undefined; }
         catch (error) { return declined(error instanceof EgressUnavailable ? error.message : "AMC's network filter could not start; nothing was run."); }
-        if (proxy?.url) Object.assign(env, proxyEnvironment(proxy.url));
+        if (proxy?.url) Object.assign(env, proxyEnvironment(proxy.url), commandCertificates(launcher));
         let servers = await localServers(workspace, policy.localServers);
         const homeReading = policy.homeReading === undefined ? undefined : { closed: closedHomes(), open: openInHome({ workspace, writable: writableRoots, also: policy.readAlso }) };
         const profilePath = join(launcher, "profile.sb");

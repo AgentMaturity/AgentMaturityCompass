@@ -426,7 +426,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   [store getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
     dispatch_group_t group = dispatch_group_create();
     for (NSHTTPCookie *cookie in cookies) {
-      if (![cookie.name isEqualToString:@"amc_session"] && ![cookie.name isEqualToString:@"amc_owner_check"]) continue;
+      if (![cookie.name hasPrefix:@"amc_session"] && ![cookie.name isEqualToString:@"amc_owner_check"]) continue;
       dispatch_group_enter(group);
       [store deleteCookie:cookie completionHandler:^{ dispatch_group_leave(group); }];
     }

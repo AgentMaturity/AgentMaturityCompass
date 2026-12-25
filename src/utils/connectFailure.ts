@@ -2,8 +2,11 @@
  * Error codes that mean the connection to the far end never opened, so not one byte of a request reached it:
  * nothing listening (ECONNREFUSED), no such host (ENOTFOUND, EAI_AGAIN), no route (EHOSTUNREACH, ENETUNREACH).
  * A reset, a timeout or a TLS failure is not on this list: the far end may have read part of the request.
+ * The last ones are AMC's own (net/networkFailure.ts): the company's proxy did not open the way, or AMC refused the
+ * certificate, which it checks before the first word of a request.
  */
-const NEVER_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH"]);
+const NEVER_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH",
+  "PROXY_UNREADABLE", "PROXY_SIGN_IN", "PROXY_REFUSES", "CERTIFICATE_UNKNOWN", "CERTIFICATE_ENDED", "CERTIFICATE_OTHER"]);
 
 function ownCode(value: unknown): unknown {
   if (value === null || typeof value !== "object") return undefined;

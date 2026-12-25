@@ -950,7 +950,8 @@ class Turn:
                 pass
 
 
-_REASONING_PROVIDERS = ("deepseek", "anthropic", "gemini", "gemini-audio", "ollama")
+_REASONING_PROVIDERS = ("deepseek", "anthropic", "gemini", "gemini-audio", "openai", "openai-responses", "ollama",
+                        "groq", "mistral", "xai", "openrouter", "together", "fireworks", "vllm", "llamacpp")
 _MAX_RETRY_DELAY_MS = 2_147_483_647
 
 
@@ -1060,7 +1061,7 @@ class AmcAgent:
         # provider's exact vocabulary and bounds at startup, before any model request.
         if thinking is not None or reasoning_effort is not None or thinking_budget is not None:
             if provider not in _REASONING_PROVIDERS:
-                raise ValueError("thinking, reasoning_effort and thinking_budget reach deepseek, anthropic, gemini and ollama; unused options are not ignored")
+                raise ValueError(f"thinking, reasoning_effort and thinking_budget reach {', '.join(_REASONING_PROVIDERS)}; unused options are not ignored")
             if thinking is not None and thinking not in ("enabled", "disabled"):
                 raise ValueError("thinking must be enabled or disabled")
             if reasoning_effort is not None and (not isinstance(reasoning_effort, str) or not reasoning_effort or "\0" in reasoning_effort):

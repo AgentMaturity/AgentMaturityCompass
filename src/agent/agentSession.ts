@@ -50,6 +50,8 @@ import { applySkillToolRestriction, prepareSkillTurn, workspaceSkillRoots } from
 import { activeSkillGuard } from "../skills/skillSessionGuard.js";
 import type { GovernedSkill } from "../skills/skillTiers.js";
 import type { ContextPlugin } from "../prompt/context/contextTypes.js";
+import { handOver } from "./handOver.js";
+import { planModePreStep } from "./planMode.js";
 import { SKILL_CONTEXT_ORDER } from "../skills/skillPrompt.js";
 import { promptHookRefusal } from "../extensions/nativeCommandHooks.js";
 import { consentedToolsDigest, requireWorkspaceTrust, suppliedTrustConsent, type TrustConsentSource } from "../security/workspaceTrust.js";
@@ -122,6 +124,10 @@ export interface AgentSessionInit {
   readonly toolNames?: readonly string[];
   /** A detached writer must journal even low impact writes and reads. */
   readonly journalAllCalls?: true;
+  /** Every answer of this session object only reads (./planMode.ts). "read": without a plan at the end. */
+  readonly planMode?: true | "read";
+  /** A question of the AI ends its answer, and the reply is the next message (./handOver.ts). */
+  readonly questionsEndAnswer?: true;
   /** Explicit acceptance of an unconfined macOS shell; see `AgentToolsetOptions.unconfinedShell`. */
   readonly unconfinedShell?: ExplicitShellOptIn;
   readonly commandLimits?: CommandLimits | undefined;
@@ -316,19 +322,20 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
     // so a run that actually called a tool left rows referencing a session with no
     // row of its own, and `amc verify` reported "references missing session". Tool
     // evidence also simply belongs to the session whose turn caused it.
+    const questions = init.questionsEndAnswer ? handOver() : undefined;
     const makeToolset = () => agentToolset({
       workspace,
       agentId: init.agentId,
       sessionId,
       ...(init.composedApproval ? { approvalMode: init.composedApproval.mode } : {}),
-      ...(init.journalAllCalls ? { journalAllCalls: true } : {}),
+      ...(init.journalAllCalls ? { journalAllCalls: true } : {}), ...(init.planMode ? { planMode: init.planMode } : {}),
       ...(init.fileBoundary === undefined ? {} : { fileBoundary: init.fileBoundary }),
       ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }),
       ...(init.chosenBesideList === undefined ? {} : { chosenBesideList: init.chosenBesideList }),
       ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
       ...(toolNames === undefined ? {} : { toolNames }),
       ...(init.unconfinedShell === undefined ? {} : { unconfinedShell: init.unconfinedShell }), commandLimits: init.commandLimits,
-      ...(init.askUser === undefined ? {} : { askUser: init.askUser }),
+      ...(init.askUser === undefined ? {} : { askUser: init.askUser }), ...(questions ? { questions: questions.tool } : {}),
       ...(init.webSearchProvider === undefined ? {} : { webSearchProvider: init.webSearchProvider }),
       ...(init.nativeTerminal === undefined ? {} : { nativeTerminal: init.nativeTerminal }),
       ...lease,
@@ -406,7 +413,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       // GAP-WP39: the same prompt profile and context pre-step as `amc agent-loop` -- workspace instruction files, time
       // and governance reach this session too. The caller's system prompt is the deployment's persona.
       const profile = agentPromptProfile({ workspace, agentId: init.agentId, persona: init.systemPrompt,
-        chatWithoutTools: init.aboutYou !== undefined && init.tools === "none", approvalGated: init.approvalGated === true,
+        chatWithoutTools: init.aboutYou !== undefined && init.tools === "none", approvalGated: init.approvalGated === true, planMode: init.planMode ?? false,
         ...(trial.switches === undefined || trial.switches.length === 0 ? {} : { switches: trial.switches }),
         ...(init.missionContext === true ? { missionContext: true } : {}), ...(trial.instructionFiles === false ? { instructionFiles: false as const } : {}),
         ...(init.fixedContext === true ? { contextPlugins: [], literalSystemText: true } : {}),
@@ -422,7 +429,11 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
           ...nativeLeaseFields(workspace, init.agentId, lease.leaseToken),
           ...(init.acceptedWork === undefined ? {} : { acceptedWork: init.acceptedWork }) } } : {}),
         prompt: { profile },
-        ...(init.composedApproval ? { approvalSettings: { approvalMode: init.composedApproval.mode, approvalGate: init.composedApproval.gate } } : {}),
+        approvalSettings: { ...(init.composedApproval ? { approvalMode: init.composedApproval.mode, approvalGate: init.composedApproval.gate } : {}), ...(init.planMode ? { planMode: { withheldTools: [] } } : {}) },
+        aroundPreStep: (inner) => {
+          const planned = init.planMode ? planModePreStep(session, { withheldTools: toolset?.planModeWithheld ?? [], ...(init.planMode === "read" ? { way: "read" as const } : {}) }, inner) : inner;
+          return questions?.preStep(planned) ?? planned;
+        },
         makeLlm: init.makeLlm,
         route: init.route,
         resourceStatus: init.resourceStatus ?? (() => projectNativeResourceStatus({ skillRoots: workspaceSkillRoots(workspace) })),

@@ -93,10 +93,10 @@ export function starterProfileFlag(opts: { coding?: boolean; regulated?: boolean
 /**
  * fs.read, fs.write and fs.edit over the workspace (`--coding`: ls, glob and grep too), and bash confined by the OS (P1-05) with no egress. With
  * `webHosts` (`--coding --web-allow-host`, P2-13), web_fetch and web_search too, granted exactly those origins in the
- * signed policy; web_search still refuses every call until a caller composes a search provider. The other S8 tools
- * (ask_user, todo, plan) stay off in both profiles.
+ * signed policy; web_search still refuses every call until a caller composes a search provider. `coding` also
+ * brings the to-do list, the plan and the questions of the AI; `--regulated` keeps them off.
  */
-const starterTools = (webHosts: readonly string[], coding: boolean): string => starterToolsText({ webHosts, spillRead: coding, search: coding });
+const starterTools = (webHosts: readonly string[], coding: boolean): string => starterToolsText({ webHosts, spillRead: coding, search: coding, record: coding });
 
 /**
  * The coding profile's Action Policy: the default, except that a file edit (WRITE_LOW) or a shell command (WRITE_HIGH)

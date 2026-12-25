@@ -13,6 +13,7 @@ import { ACP_MAX_TURN_UPDATE_BYTES } from "./acpCommittedUpdates.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { projectCurrentAcpPlan } from "./acpPlanProjection.js";
+import { summaryOf } from "../session/openaiItemMeta.js";
 import { failedRequestBlocks } from "../session/historyRule.js";
 import { NativeAudioProvenanceError, validateNativeAudioProvenance } from "../session/nativeAudioProvenance.js";
 
@@ -173,6 +174,7 @@ function updateFor(workspace: string, event: EvidenceEvent, includeThoughts: boo
     if (kind !== "text" && !(includeThoughts && kind === "thinking")) return null;
     const text = payloadText(workspace, event, replay);
     if (text === null) return null;
+    if (kind === "thinking" && text === "") return { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: summaryOf(meta["openai"]) } };
     return { sessionUpdate: kind === "text" ? "agent_message_chunk" : "agent_thought_chunk", content: { type: "text", text } };
   }
 

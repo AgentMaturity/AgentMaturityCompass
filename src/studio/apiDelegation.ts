@@ -9,7 +9,7 @@ import { resolveApiRolePolicy } from "../api/accessPolicy.js";
 import type { NativeTaskApiContext } from "../api/nativeTasksRouter.js";
 import type { NativeTaskService } from "./nativeTaskTypes.js";
 import { localOwner, projectSigner, type StudioSigningOptions } from "./studioEsignRoutes.js";
-import { assertNativeBrowserAdmission, isOwnerPath, isOwnerSetupWrite, isSignedObservation, isNativeStudioPath, NativeAdmissionError } from "./nativeAdmission.js";
+import { assertNativeBrowserAdmission, isOwnAccountPath, isOwnerPath, isOwnerSetupWrite, isSignedObservation, isNativeStudioPath, NativeAdmissionError } from "./nativeAdmission.js";
 import { ADMIN_TOKEN_REFUSED_CODE, ADMIN_TOKEN_STATEMENT_REFUSED } from "../approvals/adminTokenApproval.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
 
@@ -258,6 +258,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
           nativeCsrfToken: actor.nativeCsrfToken, admissionActor: actor,
           ...(signing && params.pathname.startsWith("/api/v1/a4/projects/") ? { projectSigner: projectSigner(signing) } : {}),
           ...(owner ? { owner } : {}),
+          ...(signing && isOwnAccountPath(params.pathname) ? { passwords: signing } : {}),
           executionAllowed: params.nativeExecutionAllowed ?? (() => false) };
       }
     }

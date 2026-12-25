@@ -56,10 +56,15 @@ export function initials(name) {
   return ends.map((part) => [...part][0].toUpperCase()).join("");
 }
 
+/** How a person chose to be shown. Only for the pages of that person: in lists, in approvals and in records the name for signing in stays. */
+export function shownAs(me) {
+  const own = me?.settings ?? {}, name = own["account.shown-name"]?.trim() || undefined, colour = own["account.colour"];
+  return { name, letters: own["account.letters"]?.trim() || (name && initials(name)), colour: colour === "name" ? undefined : colour };
+}
+
 /** A person: initials on a quiet tint that is always the same for one name. Without a name, a drawing of a person. */
-export function face(name, size = 40) {
-  const letters = initials(name);
-  const tint = [...String(name ?? "")].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) % 360, 150);
+export function face(name, size = 40, { letters = initials(name), colour } = {}) {
+  const tint = colour ? `var(--face-${colour})` : [...String(name ?? "")].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) % 360, 150);
   return html`<span class="face" style="--h:${tint};--sz:${size}px" aria-hidden="true">${letters || ico("person", size * 0.56)}</span>`;
 }
 

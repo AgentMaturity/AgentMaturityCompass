@@ -5,7 +5,7 @@ import type { TurnCheckRow } from "./turnVerification.js";
 export const completionStatuses = ["checks-passed", "not-verified", "not-checkable"] as const;
 export const completionReasons = [
   "selected-checks", "workspace-checks", "no-checks", "turn-incomplete", "effects-unsettled", "missing-record",
-  "checks-unavailable", "checks-failed", "checks-modified", "checks-outdated", "multiple-turns", "editable-check"
+  "checks-unavailable", "checks-failed", "checks-modified", "checks-outdated", "multiple-turns", "editable-check", "day-limit"
 ] as const;
 export interface TaskCompletion {
   readonly status: typeof completionStatuses[number];
@@ -38,6 +38,7 @@ export function taskCompletion({ turn, check, validation, requested, execution, 
   if (interrupted || !execution || execution.phases.admission !== "succeeded" || execution.phases["model-completion"] !== "succeeded") {
     return unverified("turn-incomplete");
   }
+  if (validation.turn === turn && validation.checks.some(item => item.reason === "day-limit")) return unverified("day-limit");
   if (execution.phases["side-effect-completion"] !== "succeeded" || execution.recheckFailures.length) return unverified("effects-unsettled");
   if (turn === null || !check || check.turn !== turn || execution.phases["evidence-verification"] === "failed") return unverified("missing-record");
   if (check.verificationChanged) return unverified("checks-modified");
@@ -64,6 +65,7 @@ export function describeCompletion(value: TaskCompletion): string {
     return `Checks passed for the ${scope}. Review the answer before relying on it.`;
   }
   if (value.reason === "multiple-turns") return "No check available for the whole run. Review each child and its checks.";
+  if (value.reason === "day-limit") return "Not verified. This workspace reached its limit for today, so the check did not run.";
   if (value.reason === "editable-check") return "Not verified. A command passed, but it can depend on files the agent could change.";
   if (value.status === "not-checkable") return "No check available. Choose how to test the result before the next run.";
   return "Not verified. Review the task record, actions and checks before using the answer.";

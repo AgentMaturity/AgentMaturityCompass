@@ -69,13 +69,15 @@ function outputFor(check, outputs) {
   </details>`;
 }
 
+const CHECK_WHY = { "execution-denied": "A rule or a person did not allow it.", "day-limit": "This workspace reached its limit for today. An owner can change it in House rules." };
+
 export function checks(task) {
   const result = task?.validation;
   if (!result || result.status === "not-requested" && !task.validationSelection) return "";
   if (task.history?.status !== "authenticated") return html`<p>AMC could not check the record. No check results are available.</p>`;
   return html`<section class="c-work" aria-label="Checks"><strong>Checks${Number.isInteger(result.turn) && ` · Turn ${result.turn}`}</strong>
     ${result.checks.map(c => html`<p>${c.title} · ${checkWords(c)}${Number.isInteger(c.exitCode) && ` · Exit ${c.exitCode}`}
-      ${c.reason}</p>${c.outputEventId && outputFor(c, task.validationOutputs)}`)}
+      ${CHECK_WHY[c.reason] ?? c.reason}</p>${c.outputEventId && outputFor(c, task.validationOutputs)}`)}
     ${task.validationSelection?.checkIds.filter(id => !result.checks.some(c => c.id === id))
       .map(id => html`<p>${id} · No result recorded</p>`)}
     ${!result.checks.length && html`<p>${result.status === "pending" ? "Waiting for checks." : "No checks recorded."}</p>`}

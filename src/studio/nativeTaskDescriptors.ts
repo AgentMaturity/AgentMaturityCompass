@@ -14,6 +14,7 @@ import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { MOST_STEPS } from "../agent/answerSteps.js";
 import { chosenForChat } from "../settings/settingTypes.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
+import { chatWaySchema } from "./chatWay.js";
 import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
 import { trialBinding } from "./nativeTrialBinding.js";
 import { turnFailureSchema } from "./nativeResidency.js";
@@ -36,6 +37,8 @@ export const taskDescriptorSchema = z.object({
   mcp: chatMcpSchema.optional(),
   // The settings the chat started with (src/settings/chatSettings.ts); omitted likewise.
   settings: chosenForChat.optional(),
+  // The person chose the faster way, for more money, when this chat started. A copy of the chat does not have it.
+  fast: z.literal(true).optional(),
   // What one "Go on for … more" adds to a limit of the chat (src/studio/nativeTaskStop.ts); omitted likewise.
   stopSteps: z.strictObject({ "chat.stop-usd": z.number().positive().optional(), "chat.stop-tokens": z.number().positive().optional() }).optional(),
   approvalMode: z.enum(["default", "untrusted", "plan"]).optional(),
@@ -45,6 +48,12 @@ export const taskDescriptorSchema = z.object({
   dispatchSession: z.strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/), ownerGeneration: z.string().regex(/^[a-f0-9]{32}$/).optional(),
     signerIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).optional() }).optional(),
   detached: z.literal(true).optional(),
+  // How the AI works for the last message (src/studio/chatWay.ts); omitted for the usual way.
+  way: chatWaySchema.optional(),
+  // Only beside the way "plan": the chat asked before every step until then. Omitted likewise.
+  wayBefore: z.literal("ask-all").optional(),
+  // What the last answer put in front of the person, for the list of chats; gone with the next message. Never its words.
+  handed: z.enum(["plan", "question"]).optional(),
   validation: nativeTaskValidationSelectionSchema.optional(),
   maxSteps: z.number().int().min(1).max(MOST_STEPS), maxTokens: z.number().int().min(1).max(CHAT_MAX_TOKENS),
   createdAt: z.number().int().nonnegative(), updatedAt: z.number().int().nonnegative(),
@@ -85,6 +94,8 @@ export const taskDescriptorSchema = z.object({
     || (value.tools === "web" && (value.detached || value.leaseId || !["anthropic", "openai-responses"].includes(value.provider)))
     || (value.approvalMode && (value.tools !== "workspace" || value.detached || value.trial || value.demo))
     || (value.toolNames && value.tools !== "workspace")
+    || (value.wayBefore && value.way !== "plan")
+    || (value.way && (value.tools !== "workspace" || value.detached || value.validation))
     || (value.mcp && (value.tools !== "workspace" || value.demo || value.trial || value.detached))
     || (value.dispatchSession && !value.trial?.approvedPlan)
     || (value.trial && (value.demo || value.tools !== "none" || value.revision !== 1 || value.maxSteps !== 1 || value.maxTokens !== 1024 || value.forkedFrom))

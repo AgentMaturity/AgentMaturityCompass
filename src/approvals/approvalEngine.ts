@@ -1,4 +1,4 @@
-import { currentToolVotes, requesterExcluded } from "./approvalEligibility.js";
+import { currentToolVotes, requesterExcluded, studioRule } from "./approvalEligibility.js";
 import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
 import { NATIVE_UPDATE_APPROVAL_SCHEMA, planReviewRoute, needsPlanReview, PROJECT_PLAN_REVIEW_REQUIRED } from "./approvalSchemas.js";
 import { approvalAssuranceError } from "./approvalAssurance.js";
@@ -506,8 +506,10 @@ export function decideApprovalForIntent(params: {
   const reviewerUsername = params.username ?? "owner";
   // Initiator is never approver where distinct users are required (P1-78): by the signed request's own rule, or by the
   // class's rule in the signed approval policy now (the lookup operator resolutions use, P1-04).
-  if (params.decision === "APPROVED" && requesterExcluded(request, { userId: reviewerUserId, username: reviewerUsername },
-    () => approvalRuleForCall(loadApprovalPolicy(params.workspace), request).requireDistinctUsers)) {
+  if (params.decision === "APPROVED" && requesterExcluded(params.workspace, request, { userId: reviewerUserId, username: reviewerUsername }, () => {
+    const policy = loadApprovalPolicy(params.workspace);
+    return { rolesAllowed: studioRule(policy, request).rolesAllowed, requireDistinctUsers: approvalRuleForCall(policy, request).requireDistinctUsers };
+  })) {
     throw new Error("initiator cannot approve their own request; this action class requires a different approver (approval policy requireDistinctUsers)");
   }
   if (request.requireDistinctUsers && params.decision === "APPROVED") {

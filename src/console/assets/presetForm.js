@@ -14,7 +14,7 @@ const SETUPS = "setups";
 const TOOLS = { ls: "See which files there are", glob: "Find files by their name", grep: "Search in files", "fs.read": "Read files", "fs.write": "Write files", "fs.edit": "Change files", bash: "Run commands", tool_search: "Find a tool by what it does",
   job_start: "Start a long command", job_list: "See its long commands", job_output: "Read what a long command says", job_kill: "Stop a long command" };
 const ASKING = { default: "Before it changes something", untrusted: "Before every step", plan: "Never: it only reads and plans" };
-const LEVELS = { off: "No thinking", low: "A little", medium: "Medium", high: "Hard", max: "As hard as it can" };
+const LEVELS = { off: "No thinking", low: "A little", medium: "Medium", high: "Hard", xhigh: "Very hard", max: "As hard as it can" };
 const EMPTY = { name: "", about: "", words: "", provider: "", model: null, tools: "none", toolNames: null, asking: "default", maxSteps: null, settings: {} };
 
 /** Everybody who chats can read the list. Without an account there is none. */

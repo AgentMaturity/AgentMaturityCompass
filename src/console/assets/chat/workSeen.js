@@ -25,12 +25,15 @@ export function work(list, id, finished, task, again) {
 const kept = new Map(), reading = new Set();
 export const forgetThoughts = () => kept.clear();
 
-const said = ({ text, cut, gone }) => html`${text ? html`<div class="c-thinking" tabindex="0" role="region" aria-label="What it was thinking">${text}</div>` : ""}${
+/** GPT puts the title of a part between stars. */
+const said = ({ text, cut, gone }) => html`${text ? html`<div class="c-thinking" tabindex="0" role="region" aria-label="What it was thinking">${text.replace(/^\*\*(.+?)\*\*/gm, "$1")}</div>` : ""}${
   cut && html`<p>The rest stands in the record.</p>`}${gone && html`<p>AMC does not keep ${text ? "all of it" : "it"} any more.</p>`}`;
 
+/** These companies keep the thinking itself back and write a few lines about it. */
+const SUMMARISES = /^(?:anthropic|openai(?:-responses)?|gemini(?:-audio)?)$/;
 /** The folded line above a finished answer. thought: the row that ends this answer, when the record holds some thinking. */
-export const thinking = ({ thought }) => thought && html`<details class="c-work${chosen("look.steps") !== "every" && html` pro`}" id="c-thought-${thought.slice(0, 16)}"
-  data-thought="${thought}"><summary>What it was thinking</summary><div>${kept.has(thought) ? said(kept.get(thought)) : html`<p>AMC reads the record…</p>`}</div></details>`;
+export const thinking = ({ thought }, { provider } = {}) => thought && html`<details class="c-work${chosen("look.steps") !== "every" && html` pro`}" id="c-thought-${thought.slice(0, 16)}"
+  data-thought="${thought}"><summary>What it was thinking</summary>${SUMMARISES.test(provider ?? "") && html`<p>The company writes this summary. It says what the AI thought about. What the AI did stands in the steps.</p>`}<div>${kept.has(thought) ? said(kept.get(thought)) : html`<p>AMC reads the record…</p>`}</div></details>`;
 
 /** After such a line was opened, also by a new drawing. */
 export async function readThoughts({ target }, api) {

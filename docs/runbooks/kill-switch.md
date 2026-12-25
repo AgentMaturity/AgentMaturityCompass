@@ -22,7 +22,7 @@ to continue.
 status=$(curl --silent --show-error --fail -c "$COOKIES" -o /dev/null \
   --write-out '%{http_code}' -X POST "$AMC_URL/auth/login" \
   -H "content-type: application/json" --data-binary @"$LOGIN_FILE") || exit 1
-if [ "$status" != 200 ] || ! grep -q '[[:space:]]amc_session[[:space:]]' "$COOKIES"; then
+if [ "$status" != 200 ] || ! grep -q -E '[[:space:]]amc_session(_[0-9a-f]{10})?[[:space:]]' "$COOKIES"; then
   echo "Sign-in incomplete. Use the emergency stop or manual fallback." >&2
   exit 1
 fi

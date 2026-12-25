@@ -14,9 +14,49 @@ AMC Studio enforces local-first role-based access control using signed `/.amc/us
 - Passwords are stored as salted scrypt hashes in `/.amc/users.yaml`.
 - `/.amc/users.yaml` is signed (`/.amc/users.yaml.sig`) by auditor key.
 - If users signature is invalid, Studio enters read-only protection for write endpoints.
-- Console authentication uses `POST /auth/login` and HttpOnly `amc_session` cookie.
+- Console authentication uses `POST /auth/login` and an HttpOnly cookie. Its name is `amc_session_` and ten letters that stand for the folder.
 - Admin bootstrap token remains available for CLI/emergency operations.
 - Internal `/api/v1` routes reject agent and lease credentials even when those credentials carry gateway or ToolHub scopes.
+
+## Stay signed in, and lock AMC
+
+A sign-in with a password lasts eight hours. In **Settings**, **Your account**, **Stay signed in** makes it shorter for you. A change counts from your next sign-in.
+
+An owner sets the most hours for everybody in **People and roles**, **Rules for signing in**: 1 hour, 8 hours or 1 day. The rule stands in the signed list of accounts, and a signed row says who changed it. When you choose more than the rule allows, AMC saves nothing and says so. Every AMC that opens this folder must have this version. An older one drops the rule when it saves the list.
+
+**Lock AMC** in the menu under your letters locks every window of this browser. Only your password opens it again, and you go on where you were. Your AIs, chats and handed-over work go on meanwhile. **Settings**, **Your account**, **Lock after** does it by itself when nobody types or moves the mouse for 5 minutes, 15 minutes or 1 hour. It is off until you choose a time. Five wrong passwords make the lock wait 15 minutes. **Sign in as somebody else** signs you out.
+
+While AMC is locked, every request of this sign-in gets 401 with the code `LOCKED`. `POST /auth/lock` locks, `POST /auth/unlock` with the password opens, and `POST /auth/here` says that somebody is there. A page of AMC sends the last one at most once a minute. AMC keeps only the last moment. Signed rows say when AMC was locked and opened.
+
+What a lock does not do: somebody who can open the files of this computer can still read them, so use the lock of your computer too. Whoever types `amc` in a terminal here can still open the chats by a link. A sign-in by a link, by a company or in a hosted workspace has no password here, so it cannot be locked. Sign out instead.
+
+## A second step at the sign-in
+
+An owner always signs in with the password and six numbers from an app on the phone. Everybody else can add this second step in **Your profile**, **How you sign in**, **Add a second step**: type your password, scan the picture, type the six numbers and keep the eight recovery codes. Your other sign-ins end. In a terminal AMC asks for the six numbers too.
+
+An owner can ask it of everybody in **People and roles**, **Rules for signing in**, **Who needs a second step**. All who have no phone linked are signed out, and their next sign-in begins with linking one. The owner's own phone must be linked first. Every owner reads a notice when somebody links a phone.
+
+Lost your phone? Sign in and choose **Use a recovery code**. Without the codes, ask an owner: **Take the second step off** beside your name in People needs the six numbers of that owner. Every sign-in of yours ends then, and you and the other owners read who did it. Nobody can take the second step off an owner.
+
+The signed list of accounts says who has a second step. When the file of the phone is missing or damaged, AMC refuses the sign-in and never goes on with the password alone. Every AMC that opens this folder must have this version. An older one drops the second step and the rule when it saves the list.
+
+`POST /api/v1/account/second-step` checks the password and starts the linking, `POST /api/v1/account/second-step/off` is for owners, and `POST /api/v1/account/sign-in-rules` takes `hours` and `secondStep`. Each change writes a signed row, never with a key or a code.
+
+## An account that ends, and somebody who answers for you
+
+An account can have a **last day**, for example for an auditor on a visit. Choose it when you add or invite the person, or later in **People and roles**, **More**. At the end of that day on your computer the account counts as switched off: nobody signs in with it, and its open sign-ins stop. The records stay. An owner can change the day at any time, also when it has passed. An owner without a last day always remains.
+
+While somebody is away, another person can answer. An owner opens **More** beside the name of the absent person, then **Somebody answers for …**, and chooses the person, the right (Approver, Auditor or both) and the last day. The person says yes under their own name, once for each question, and with a lent right never for their own question. AMC signs them out at the beginning and at the end, because their rights change. **End it now** takes the right back, and so do new roles for this person. The rights of an owner cannot be lent. A day lies within a year.
+
+The signed list of accounts keeps the own roles and the lent ones apart, and every read decides what counts now. `GET /users` and `amc user list` show the own roles, and beside them what is lent and until when. Every AMC that opens this folder must have this version. An older one drops the days when it saves the list: then a lent right is gone, and an account with a last day stays open.
+
+`POST /api/v1/account/ends` and `POST /api/v1/account/lent` are for owners. Each change writes a signed row with who gave what to whom, and until when.
+
+## How you are shown, and the name for signatures
+
+On **Your profile**, **Change how you are shown** sets the name AMC greets you with, one or two letters and a colour. Only you see them. In People, in approvals and in all records your name for signing in stays, so nobody can look like somebody else. They are settings of your account: `account.shown-name`, `account.letters` and `account.colour`. With **Pro** on they stand in **Settings**, **Your account** too.
+
+You set your name for signatures once. When it has a mistake, an owner opens **People and roles**, **More**, **Correct the name** and types the six numbers from their own phone. Signatures that are there already keep the old name, because it stands in each of them. `POST /api/v1/account/name-for-signatures` does the same, and a signed row keeps the old name and the new one.
 
 ## Module API least-privilege policy
 
@@ -38,7 +78,8 @@ Vault secret reads are owner-only. Studio log reads require `OPERATOR`, `AUDITOR
 
 ## Commands
 - `amc user init`
-- `amc user add --username <name> --role <ROLE>`
+- `amc user add --username <name> --role <ROLE>` (with `--until 2027-01-08`: the last day of the account)
+- `amc user lend <name> --role approver --until 2027-01-08 --for <absent-name>`, and `amc user lend <name> --end`
 - `amc user list`
 - `amc user revoke <username>`
 - `amc user role set <username> --roles OWNER,APPROVER`

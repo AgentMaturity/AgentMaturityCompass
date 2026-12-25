@@ -130,7 +130,9 @@ export interface NativeAgentInit {
   readonly compositionSources?: readonly CompositionSource[];
   /** HP-35: the caller's harness inputs (credentials home, run extras such as a sub-agent's definition). */
   readonly harness?: CallerHarnessInputs;
-  readonly approvalSettings?: Pick<import("../harness/harnessSettings.js").RunSettingInputs, "approvalMode" | "approvalGate">;
+  readonly approvalSettings?: Pick<import("../harness/harnessSettings.js").RunSettingInputs, "approvalMode" | "approvalGate" | "planMode">;
+  /** Stands around the step hook of the prompt, built once the tools are there. */
+  readonly aroundPreStep?: (inner: LoopHooks["preStep"]) => LoopHooks["preStep"];
 }
 
 export interface NativeAgent {
@@ -173,7 +175,7 @@ export function composeNativeAgent(init: NativeAgentInit): NativeAgent {
       // Rendered before any row: an unknown `{{variable}}` throws with nothing sent.
       systemPrompt = renderPrompt(assembly);
       promptSections = assembly.sections.map(section => section.name);
-      hooks = { ...NO_HOOKS, preStep: prompt.preStep };
+      hooks = { ...NO_HOOKS, preStep: init.aroundPreStep?.(prompt.preStep) ?? prompt.preStep };
     } else {
       systemPrompt = init.prompt.text;
       promptAssembly = systemPrompt;

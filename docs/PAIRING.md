@@ -45,18 +45,38 @@ Relevant audit events:
 
 ## LAN Mode
 
-Studio binds to localhost by default. LAN mode opens it to a network you name:
+### Over SSH
+
+This way is encrypted, needs no pairing code and opens no door. When you work on the computer that runs AMC over SSH, `amc` and `amc account` print the line to type on the computer in front of you:
 
 ```bash
-amc studio lan enable --bind 0.0.0.0 --port 3212 --cidr 192.168.1.0/24
+ssh -L 3212:127.0.0.1:3212 you@server
+```
+
+Then open the link or the address that AMC printed, on the computer in front of you. The port has to be the same on both sides. If it is in use there, start AMC on another port: `amc down`, then `AMC_STUDIO_PORT=3300 amc`.
+
+### In your own network
+
+Studio answers only its own computer by default. An owner lets a network in under **Settings**, **This computer**, **Open AMC from another computer** (shown with **Pro**), at the computer where AMC runs. The page offers the networks of this computer, never an address that the whole internet can reach, and asks for the password. It counts after you close AMC and open it again.
+
+The way is not encrypted. Somebody in the same network could read your password and your chats. Use it only in a network that you trust, or use the way over SSH.
+
+The same in a terminal. Without `--cidr` the command names your networks and changes nothing:
+
+```bash
+amc studio lan enable --port 3212 --cidr 192.168.1.0/24
 amc studio lan disable
 ```
 
-The LAN config is signed at `.amc/studio/lan.yaml` (`.sig` beside it). The signed `--bind`, `--port` and `--cidr` values take effect when `AMC_BIND`, `AMC_STUDIO_PORT` and `AMC_ALLOWED_CIDRS` are unset; a set variable or a `studio start` flag wins.
+The choice is signed at `.amc/studio/lan.yaml` (`.sig` beside it). `AMC_BIND`, `AMC_STUDIO_PORT`, `AMC_ALLOWED_CIDRS` and the flags of `amc studio start` count first when they are set. A signed port other than 3212 counts also while no network is let in. If 3212 is busy, AMC takes a free port by itself; a port that you chose stays, and AMC says when it is busy. A change on the page writes a signed row: who, which networks, which port, on or off.
 
-When LAN pairing is required:
+The AMC app opens for its own computer only. It does not start in a workspace that lets a network in, so turn that off before you use the app there. The page is made for a computer. A phone may show it, but it is not made for that yet.
 
-1. A signed-in owner opens **Your profile** and chooses **Create pairing code** under **Pair another device**. An owner can also run `amc pair create --ttl 10m` in the workspace. Give the ten-minute code privately to the person signing in.
+The computer that runs AMC needs no pairing code for itself. If a reverse proxy stands in front of AMC, name it with `AMC_TRUSTED_PROXY_CIDRS` (`docs/SECURITY_DEPLOYMENT.md`), so that AMC does not take everybody behind it for this computer.
+
+Another device needs a pairing code:
+
+1. A signed-in owner opens **Your profile** and chooses **Create pairing code** under **Pair another device**, or **Make a code for a new device** in the settings. An owner can also run `amc pair create --ttl 10m` in the workspace. Give the ten-minute code privately to the person signing in.
 2. On the other device, open **Advanced: pairing code** on the sign-in page. Enter the code and your own account details. Choose **Sign in**.
 3. AMC claims the code with `POST /pair/claim` and sets a pairing cookie before `/auth/login`.
 

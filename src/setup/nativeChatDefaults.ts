@@ -4,11 +4,17 @@ import type { CommandLimitOptions } from "../agent/commandLimits.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { joinStops } from "../agent/runLimits.js";
 import { instructionNote } from "../cli-instructions-commands.js";
-import { forOneStart, startOptions, type StartOptions } from "../cli/ask/forOneStart.js";
+import { forOneStart } from "../cli/ask/forOneStart.js";
+import { withoutUnfit } from "../cli/fineFlags.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
+import { FINE_NAMES, type FineFlags } from "../llm/fineValues.js";
+import { fastTimes } from "../llm/providers/fastWays.js";
+import { FINE_IDS } from "../settings/chat/fine.js";
 import { keepsOwnInstruction } from "../prompt/ownInstruction.js";
-import { chatChoices, programOptions, recordedChoices, type ChatAi } from "../settings/chatSettings.js";
-import { assertOwnWay, settingsFrom, settingsOf } from "../settings/settingsStore.js";
+import { chatChoices, programOptions, recordedChoices, type ChatAi, type Choices } from "../settings/chatSettings.js";
+import { settingAt, type SettingId } from "../settings/register.js";
+import { assertOwnWay, settingsFrom, settingsOf, type Settings } from "../settings/settingsStore.js";
+import { inWords } from "../settings/settingTypes.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
 import { CHAT_ABOUT_YOU_ENV, chatAboutYouEnv } from "../you/aboutYouChat.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
@@ -16,37 +22,95 @@ import { OWN_WAY } from "../you/ownWay.js";
 import { loadChatSettings } from "./nativeChatInput.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
 
+/** How an AI answers in a chat, beside its level of thinking. */
+export interface AnswerFlags extends FineFlags {
+  readonly cacheRetention?: string;
+  readonly maxRetries?: string;
+  readonly retryMaxDelay?: string;
+  readonly retryMaxProviderDelay?: string;
+  readonly patience?: string;
+  readonly fast?: boolean;
+}
+
 /**
  * Chat defaults: the workspace tools when this workspace is ready for them (signed allowlist, firewall, a verifying
  * Action Policy), else the echo demo (stub) or none; the output limit Studio's chats share (`chatMaxTokens`); and whether
  * the signed Action Policy runs effects on approval.
  */
-export function chatDefaults(workspace: string, provider: string, model: string | null, set?: readonly string[]):
+export function chatDefaults(workspace: string, provider: string, model: string | null):
   { readonly tools: string; readonly maxTokens: string; readonly asksBeforeEffects: boolean } {
   // Workspace tools by default only under a signed Action Policy: "not configured" passes readiness but governs nothing.
   let ready = false;
   try { ready = actionPolicyState(workspace) === "signed" && checkToolsetReadiness(workspace).ready; } catch { ready = false; }
   return {
     tools: ready ? "workspace" : provider === "stub" ? "echo" : "none",
-    maxTokens: String(chatMaxTokens(provider, model, { length: forOneStart(set)["chat.max-tokens"] ?? settingsOf(terminalPerson(workspace), { workspace }).get("chat.max-tokens") })),
+    maxTokens: chatRoom(workspace, null, { provider, model }, {}),
     asksBeforeEffects: executeOnApprovalClasses(workspace).size > 0
   };
 }
 
+/** The output tokens one answer gets in the terminal when nobody typed a number: the length that the person chose, or more for an AI that thinks hard. */
+export function chatRoom(workspace: string, agentId: string | null, ai: Pick<ChatAi, "provider" | "model">, options: Pick<NativeChatOptions, "maxTokens" | "session" | "effort" | "reasoningEffort" | "set">): string {
+  const length = keptWith(workspace, options.session === undefined ? forOneStart(options.set) : {}).get("chat.max-tokens");
+  return options.maxTokens ?? String(chatMaxTokens(ai.provider, ai.model, { effort: options.effort ?? options.reasoningEffort, length, workspace, agentId: agentId ?? "default" }));
+}
+
+/** What the person keeps, with the settings typed for this start (`--set`) over it. A level typed there also comes before the kept level of this one AI. */
+function keptWith(workspace: string, asked: Choices): Pick<Settings, "get" | "source"> {
+  const kept = settingsOf(terminalPerson(workspace), { workspace }), given = settingsFrom(asked);
+  const from = (id: SettingId) => id in asked || (id === "ai.effort" && "chat.effort" in asked) ? given : kept;
+  return { get: id => from(id).get(id), source: id => from(id).source(id) };
+}
+
 /**
- * How hard the AI thinks in a new chat, as the person usually wants it (docs/SETTINGS.md), or as the AI needs it. A flag
- * about thinking leaves all of it to the person. A chat that goes on keeps what it started with, so there only the needs
- * of the AI count. A setting typed for this start (`--set`) comes before the kept ones, and before the chat of a copy.
+ * How the AI thinks and answers in a new chat, as the person usually wants it (docs/SETTINGS.md), or as the AI needs it. A
+ * typed flag wins, and a flag about thinking leaves all of it to the person. A chat that goes on keeps what it started with,
+ * so there only the needs of the AI count. A setting typed for this start (`--set`) comes before the kept ones, and before
+ * the chat of a copy.
  */
-export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget">, ai: ChatAi):
-  { readonly flags: Pick<NativeChatOptions, "effort"> & StartOptions; readonly note?: string } {
-  const asked = typed.session === undefined ? forOneStart(typed.set) : {}, level = asked["chat.effort"], more = startOptions(asked, ai);
-  if ([typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: more };
-  const mine = level === undefined ? settingsOf(terminalPerson(workspace), { workspace }) : settingsFrom({ "chat.effort": level });
-  const { value, from, note } = chatChoices(ai, mine, {}, level !== undefined).find(choice => choice.id === "chat.effort")!;
-  if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined && level === undefined)) return { flags: more };
+export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget"> & AnswerFlags, chosen: ChatAi):
+  { readonly flags: Pick<NativeChatOptions, "effort"> & AnswerFlags; readonly note?: string } {
+  const asked = typed.session === undefined ? forOneStart(typed.set) : {}, level = asked["chat.effort"], mine = keptWith(workspace, asked);
+  const thinks = typed.effort ?? (typed.thinking === "disabled" ? "off" : typed.thinking);
+  const choices = chatChoices({ ...chosen, workspace, ...(thinks === undefined ? {} : { effort: thinks }) }, mine, {}, level !== undefined);
+  const counts = (id: SettingId): boolean => typed.session === undefined && (typed.forkFrom === undefined || id in asked);
+  /** The value that somebody chose and that this AI takes. */
+  const value = (id: SettingId): string | undefined => {
+    const one = choices.find(choice => choice.id === id)!;
+    return counts(id) && one.from !== "default" && one.value !== null && one.value !== "auto" ? String(one.value) : undefined;
+  };
+  // A typed limit for AMC's own pauses can be higher than the kept one, so it leaves both to the flags.
+  const pause = typed.retryMaxDelay === undefined ? value("chat.longest-pause") : undefined;
+  const rest: AnswerFlags = {
+    cacheRetention: typed.cacheRetention ?? (value("chat.cache") === "longer" ? "long" : undefined),
+    patience: typed.patience ?? value("chat.patience"),
+    maxRetries: typed.maxRetries ?? value("chat.retries"),
+    retryMaxProviderDelay: typed.retryMaxProviderDelay ?? (pause === undefined ? undefined : String(Number(pause) * 1000)),
+    ...Object.fromEntries(Object.entries(FINE_IDS).map(([id, name]) => [name, typed[name] ?? value(id as keyof typeof FINE_IDS)]))
+  };
+  if ([typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: rest };
+  const { value: effort, from, note } = choices.find(choice => choice.id === "chat.effort")!;
+  if (from !== "ai" && !counts("chat.effort")) return { flags: rest };
   // The note matters where the AI decides, or where the person's own choice does not count.
-  return { flags: value === "auto" ? more : { ...more, effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note: level === undefined ? note : note.replace("Your usual choice", "The choice for this chat") } : {}) };
+  const stepsAside = from === "default" && (mine.source("chat.effort") !== "default" || mine.source("ai.effort") !== "default");
+  return { flags: { ...rest, ...(effort === "auto" ? {} : { effort: String(effort) }) },
+    ...(note !== undefined && (from === "ai" || stepsAside) ? { note: level === undefined ? note : note.replace("Your usual choice", "The choice for this chat") } : {}) };
+}
+
+/**
+ * The typed choices that this other AI can take, for `/model` in a chat, and a sentence for each one that goes. `place`: where
+ * the chat runs, when the level of the AI before goes along too. `auto` puts the level back to the AI, also over a kept one.
+ */
+export function leaveUnfit<T extends AnswerFlags & Pick<NativeChatOptions, "effort" | "set">>(options: T, provider: string, model: string, place: Pick<ChatAi, "tools" | "workspace" | "agentId"> | null): { readonly options: T; readonly notes: readonly string[] } {
+  if (options.effort === "auto") return leaveUnfit({ ...options, effort: undefined, set: [...options.set ?? [], "chat.effort=auto"] }, provider, model, place);
+  const levels = place === null || options.effort === undefined ? null : chatChoices({ provider, model, ...place }, settingsFrom({})).find(one => one.id === "chat.effort")!;
+  if (levels !== null && !(levels.offered ?? []).includes(options.effort!)) {
+    const left = leaveUnfit({ ...options, effort: undefined }, provider, model, null);
+    return { ...left, notes: [`This AI does not have the level “${inWords(settingAt("chat.effort").control, options.effort!)}”, so AMC leaves that out.`, ...left.notes] };
+  }
+  const { flags, lost } = withoutUnfit(provider, model, options), slower = options.fast === true && fastTimes(provider, model) === null;
+  return { options: { ...options, ...flags, ...(slower ? { fast: undefined } : {}) },
+    notes: [...(slower ? ["This AI has no faster way that AMC can use, so it answers at its usual speed and price."] : []), ...(lost === "" ? [] : [`This AI takes no ${lost}, so AMC leaves that out.`])] };
 }
 
 const COMMAND_NUMBERS = ["chat.command-time", "chat.command-output"] as const;
@@ -131,4 +195,12 @@ export function chatApprovalMode(options: Pick<NativeChatOptions, "tools" | "app
   if (options.approvalMode !== undefined || options.approveTools !== undefined) return options.approvalMode;
   const tools = options.tools ?? defaults.tools;
   return (options.tools === undefined && tools === "workspace") || (tools === "workspace" && defaults.asksBeforeEffects) ? "default" : undefined;
+}
+
+/** "Ask before everything" as the usual start (`start.way`), for a new chat with the tools of the folder: the same as
+ *  `--approval-mode untrusted`. What the person typed about asking, and a preset, count instead. */
+export function askAllAtStart(options: NativeChatOptions): NativeChatOptions {
+  if ([options.session, options.forkFrom, options.approvalMode, options.approveTools, options.preset, options.plan].some(given => given !== undefined)
+    || settingsOf(terminalPerson(options.workspace), { workspace: options.workspace }).get("start.way") !== "ask-all") return options;
+  return (options.tools ?? chatDefaults(options.workspace, "", null).tools) === "workspace" ? { ...options, approvalMode: "untrusted" } : options;
 }

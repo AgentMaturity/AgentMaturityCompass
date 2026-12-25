@@ -6,6 +6,21 @@ export function population(users, count) {
   return `${["", "", "Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten"][n] ?? n} people.`;
 }
 
+export const lasting = hours => hours === 24 ? "1 day" : hours === 1 ? "1 hour" : `${hours} hours`;
+
+/** "Friday, 8 January", with the year when it is another one. */
+export function dayWords(ts) {
+  const day = new Date(ts), year = day.getFullYear() !== new Date().getFullYear() && { year: "numeric" };
+  return `${day.toLocaleDateString("en-GB", { weekday: "long" })}, ${day.toLocaleDateString("en-GB", { day: "numeric", month: "long", ...year })}`;
+}
+/** The value of a date field, and back to the last moment of that day on this computer. NaN: no day. */
+export const fieldDay = ts => new Date(ts).toLocaleDateString("sv-SE");
+export const endOfDay = day => new Date(`${day}T23:59:59.999`).getTime();
+export const inAYear = () => { const day = new Date(); day.setFullYear(day.getFullYear() + 1); return fieldDay(day); };
+
+/** What somebody may do now, with what is lent. */
+export const counting = p => [...p.roles, ...(p.lent?.roles ?? [])];
+
 export const signInName = text => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .replace(/[^a-z0-9]+/g, ".").replace(/^\.|\.$/g, "");
 
@@ -43,7 +58,7 @@ export function tables(policy, active) {
     money.twoPeople === security.twoPeople && money.roles.length === security.roles.length &&
     money.roles.every(role => security.roles.includes(role));
   const group = (title, rule) => ({ title, rule,
-    members: rule?.votes ? active.filter(p => p.roles.some(role => rule.roles.includes(role))) : [] });
+    members: rule?.votes ? active.filter(p => counting(p).some(role => rule.roles.includes(role))) : [] });
   return [
     { title: "Plans and sign-offs", members: [], project: true },
     group("Small changes", kinds.WRITE_LOW), group("Bigger changes", kinds.WRITE_HIGH),

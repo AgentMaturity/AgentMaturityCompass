@@ -4,7 +4,7 @@
 
 Every person has settings now, on one page and in the terminal. The page **Settings** has a search, a list of what you changed, and a way back for one setting or for all of them. AMC keeps them for your account, so they are the same in every browser and in the Mac app. `amc settings` shows and changes them in a terminal. An organisation can fix values with `person.settings` in its managed policy.
 
-You can choose how hard the AI thinks, for one chat or for all new chats, in the browser and in `amc chat`. AMC shows only the levels that the chosen AI takes. The signed record of a chat holds the settings it started with. A chat with DeepSeek that uses no folder starts without thinking, because DeepSeek takes earlier thinking back only beside tools.
+You can choose how hard the AI thinks, for one chat or for all new chats, in the browser and in `amc chat`. AMC shows only the levels that the chosen AI takes. The signed record of a chat holds the settings it started with.
 
 The settings page and `amc settings` also show settings that count for everybody in a workspace, for example when a copy is too old and whether every copy needs a password. An owner can change them there. AMC signs the file, keeps the owner's comments in it, and leaves a signed note that says who changed what. A change that makes AMC less strict needs a second yes, or `--yes` in the terminal.
 

@@ -1,6 +1,7 @@
 import { apiGet, checkOwner, login, logout, setAdminToken, whoami } from "../api.js";
 import { safeNextPage } from "../loginView.js";
 import { copy, shut } from "../look/boxes.js";
+import { unlock } from "./locked.js";
 import { showAccount } from "../look/parts/account.js";
 
 function finish() {
@@ -78,6 +79,9 @@ async function admin(form, api) {
 /** @type {Record<string, Function>} */
 export const acts = {
   login: signIn, check: confirm, admin,
+  async unlock(form) {
+    if (await unlock(form)) finish(); else location.reload();
+  },
   keep: (_, api) => showAccount("Keep my work", api.state.me),
   "amc-shut": shut,
   reload: () => location.reload(),

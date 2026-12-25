@@ -40,7 +40,6 @@ import {
   writeStudioState,
   type StudioState
 } from "./studioState.js";
-import { withFirmProxy } from "./firmProxy.js";
 import { firstOwnerChannel, type FirstOwnerChannel } from "./firstOwner.js";
 import { assertDesktopSettings, DESKTOP_SESSION_PROTOCOL, DesktopSettingsError, studioSignatures } from "./studioSettings.js";
 export { DESKTOP_SESSION_PROTOCOL, DesktopSettingsError };
@@ -57,6 +56,8 @@ import { assertStandaloneWorkspace } from "../workspaces/standaloneWorkspace.js"
 import { isPublicBind } from "../config/loadConfig.js";
 import { assertProxyTrustNamed, assertPublicBindAcknowledged, resolveListenPolicy } from "./listenPolicy.js";
 import { assertPortFree, closeStartedThenThrow, listenOnPolicyPort } from "./studioLifecycle.js";
+import { networkEnvironment } from "../net/companyNetwork.js";
+import { withSavedNetwork } from "../net/networkFile.js";
 import { previousStudioApiPort } from "./studioBridge.js";
 import { VAULT_LOCKED_MESSAGE } from "../vault/vaultLockedError.js";
 
@@ -648,7 +649,7 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
   const child = spawn(process.execPath, args, {
     detached: true,
     stdio: ["ignore", outFd, errFd],
-    env: withFirmProxy(workspace, studioUpdateEnv(workspace))
+    env: options.hostDir ? studioUpdateEnv(workspace) : networkEnvironment(withSavedNetwork(studioUpdateEnv(workspace), workspace))
   });
   // P0-62: a daemon that dies during startup is reported at once with its exit, and a live one is given
   // STUDIO_DAEMON_START_MS, not a fixed 6 s that a loaded host can outlast while the daemon is still booting.

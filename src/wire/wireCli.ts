@@ -78,7 +78,7 @@ export function registerWireCommands(program: Command): void {
         credentials = new LocalCredentialsService({ projectDir: workspace, includeDotenv: false, watch: false });
         const ownerCredentials = credentials;
         execution = { route: { providerId: route.providerId, model: route.models?.[0] ?? STUB_PROVIDER_MODEL,
-          params: paramsFor(route.providerId, maxTokens, opts) },
+          params: paramsFor(route.providerId, maxTokens, { ...opts, workspace }) },
           makeLlm: session => new LlmRuntime({ session, registry, credentials: ownerCredentials,
             ...(route.providerId === "stub" ? { transport: stubProviderTransport() } : {}) }),
           tools: "none", maxSteps, systemPrompt: "Complete the accepted wire task within this native session's governance.",

@@ -102,7 +102,7 @@ function unavailableReason(run: CheckRun, approvalFor: (callId: unknown) => "all
   if (check.timedOut === true || check.reason === "deadline-exceeded") return "check-timed-out";
   if (check.reason === "cancelled") return "check-cancelled";
   if (check.reason === "execution-denied") return approvalFor(check.callId) === "not-given" ? "check-approval-not-given" : "check-refused-before-run";
-  return "check-unavailable";
+  return check.reason === "day-limit" ? "check-refused-before-run" : "check-unavailable";
 }
 
 /** One turn's status from its rows, with the optional keys that apply. */

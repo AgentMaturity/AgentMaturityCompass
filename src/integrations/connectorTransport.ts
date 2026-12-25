@@ -1,15 +1,17 @@
+import { namedCertificates } from "../net/certificates.js";
 import { request as httpsRequest } from "node:https";
 import * as tls from "node:tls";
 import { z } from "zod";
 import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
-import { canonicalHost, decideEgress, isNonPublicAddress, pinnedLookup, resolveAndCheck } from "../enforce/egressAllowlist.js";
+import { canonicalHost, decideEgress, isNonPublicAddress, type EgressCheck, type resolveAndCheck } from "../enforce/egressAllowlist.js";
+import { checkWayOut, recordUnchecked, wayOut } from "../net/outgoing.js";
 import { checkScopedEgress } from "../residency/checkEgress.js";
 import { isConnectorDestination, isConnectorSecretRef, type ConnectorChannel } from "./integrationSchema.js";
 import { normalizeWebhookDeliveryError, type WebhookHttpResponse } from "./webhookDelivery.js";
 
 type Request = { url: string; method: "POST" | "PATCH"; body: string; headers: Record<string, string> };
 type WireRequest = Omit<Request, "url"> & {
-  url: URL; addresses: readonly string[]; timeoutMs: number; ca?: string; ticketCreate: boolean;
+  url: URL; addresses: readonly string[]; throughProxy?: EgressCheck["throughProxy"]; timeoutMs: number; ca?: string; ticketCreate: boolean;
 };
 type Dependencies = {
   resolve?: Parameters<typeof resolveAndCheck>[2];
@@ -140,7 +142,7 @@ function pinnedSend(input: WireRequest): Promise<WebhookHttpResponse> {
     };
     // Fresh socket and one approved DNS result set. node:https never follows a redirect.
     const request = httpsRequest(input.url, {
-      method: input.method, agent: false, rejectUnauthorized: true, lookup: pinnedLookup(input.addresses),
+      method: input.method, rejectUnauthorized: true, ...wayOut(input.url.protocol, input),
       ca: connectorCas(input.ca),
       signal: AbortSignal.timeout(input.timeoutMs),
       headers: { ...input.headers, "content-length": String(Buffer.byteLength(input.body)) }
@@ -156,11 +158,14 @@ function pinnedSend(input: WireRequest): Promise<WebhookHttpResponse> {
 
 function connectorCas(organizationCa?: string): string[] {
   const system = tls.getCACertificates?.("system") ?? [];
-  return [...(system.length > 0 ? system : tls.rootCertificates), ...(organizationCa ? [organizationCa] : [])];
+  // The store of a computer may hold only what somebody added there, so it counts beside the usual public list.
+  return [...tls.rootCertificates, ...system, ...namedCertificates(), ...(organizationCa ? [organizationCa] : [])];
 }
 
 function transportError(error: unknown): Error {
   if (error instanceof Error && error.message === RESPONSE_TOO_LARGE) return new Error(RESPONSE_TOO_LARGE);
+  // The proxy of the company said no: nothing was sent.
+  if ((error as { code?: unknown } | null)?.code === "ERR_PROXY_TUNNEL") return new Error("TRANSPORT_CONNECTION_REFUSED");
   const normalized = normalizeWebhookDeliveryError(error);
   const publicCodes = ["TRANSPORT_TIMEOUT", "TRANSPORT_DNS_ERROR", "TRANSPORT_CONNECTION_REFUSED", "TRANSPORT_CONNECTION_RESET", "TRANSPORT_TLS_ERROR"];
   return new Error(publicCodes.includes(normalized) ? normalized : "TRANSPORT_ERROR");
@@ -199,15 +204,16 @@ export async function sendConnectorRequest(input: ConnectorDelivery, dependencie
   const headers = wireHeaders(request.headers, authorization(type, secret));
   refuseCredentialCopies(type, secret, url, body);
   const hosts = admittedHosts(workspace, url);
-  const check = await resolveAndCheck(url.hostname, { allowHosts: hosts }, dependencies.resolve);
+  const check = await checkWayOut(url.hostname, url.port || 443, { allowHosts: hosts }, dependencies.resolve);
   if (!check.decision.allowed || check.addresses.some(isNonPublicAddress)) throw new Error(EGRESS_REFUSED);
   // DNS is an async boundary. Recheck policy and caller authority before opening the pinned socket.
   if (!decideEgress(url.hostname, check.addresses, { allowHosts: admittedHosts(workspace, url) }).allowed) throw new Error(EGRESS_REFUSED);
   beforeSend?.();
+  recordUnchecked(check, url.hostname, url.port || 443, workspace);
   const ticketCreate = method === "POST" && ((type === "jira" && url.pathname === "/rest/api/3/issue")
     || (type === "servicenow" && url.pathname === "/api/now/table/incident"));
   let response: WebhookHttpResponse;
-  try { response = await (dependencies.send ?? pinnedSend)({ url, addresses: check.addresses, method, body, headers, timeoutMs, ca: channel.ca, ticketCreate }); }
+  try { response = await (dependencies.send ?? pinnedSend)({ url, addresses: check.addresses, ...(check.throughProxy ? { throughProxy: true } : {}), method, body, headers, timeoutMs, ca: channel.ca, ticketCreate }); }
   catch (error) { throw transportError(error); }
   return checkReply(type, response, ticketCreate);
 }

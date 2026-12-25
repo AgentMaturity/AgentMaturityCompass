@@ -1,6 +1,6 @@
 import chalk from "chalk";
-import { toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { sessionDetailLines } from "./nativeChatFailure.js";
+import { toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import type { NativeChatChildSummary } from "./nativeChatResult.js";
 import type { ChatContextReading } from "./nativeChatDisplay.js";
 
@@ -49,6 +49,13 @@ function renderChatUsage(totals: ChatUsageTotals): string {
   return `${counted} · ${cost}`;
 }
 
+/** /status lines about the workspace tools, from this process's own readiness check. */
+export function toolsetNotes(readiness: ToolsetReadiness): string[] {
+  const confinement = toolsetConfinementNotice(readiness);
+  return [`Tool writes are scoped to: ${readiness.writeScope.length > 0 ? readiness.writeScope.join(", ") : "(nothing)"}.`,
+    `Action policy: ${readiness.actionPolicy}.`, ...(confinement === null ? [] : [confinement])];
+}
+
 /** The same phrase for the usage of an answer's summary. */
 export const usageInWords = (usage: unknown): string => renderChatUsage(chatUsageTotals(usage));
 
@@ -73,7 +80,7 @@ export function renderExitSummary(input: { readonly sessionId: string; readonly 
   const ending = input.summary?.endings.at(-1);
   const turns = input.summary?.endings.length ?? 0;
   return [
-    `Chat ${input.sessionId} · ${turns} turn${turns === 1 ? "" : "s"}${ending === undefined ? "" : ` · last turn ${ending.reason}`}`,
+    `Chat ${input.sessionId} · ${turns} turn${turns === 1 ? "" : "s"}${ending === undefined ? "" : ` · last turn ${ending.reason === "blocked" ? "ended by AMC before its next step" : ending.reason}`}`,
     `Usage: ${renderChatUsage(chatUsageTotals(input.summary?.usage))}`,
     `Continue in this folder: ${input.resume}`,
     `Check the record: ${input.verify}`,
@@ -88,13 +95,6 @@ export function renderCostLines(summary: NativeChatChildSummary | null): string[
   if (totals.standIn || totals.requests === 0) return [`This chat: ${renderChatUsage(totals)}.`];
   return [`This chat: ${renderChatUsage(totals)}.`, ...(totals.costUsd === null ? ["AMC has no price for this AI, or the AI did not report its tokens."] : totals.costComplete ? [] : ["For some answers AMC knows no price, so the cost can be higher."]),
     "Estimates use the model price list AMC ships with; the AI company’s bill is what counts."];
-}
-
-/** /status lines about the workspace tools, from this process's own readiness check. */
-export function toolsetNotes(readiness: ToolsetReadiness): string[] {
-  const confinement = toolsetConfinementNotice(readiness);
-  return [`Tool writes are scoped to: ${readiness.writeScope.length > 0 ? readiness.writeScope.join(", ") : "(nothing)"}.`,
-    `Action policy: ${readiness.actionPolicy}.`, ...(confinement === null ? [] : [confinement])];
 }
 
 /** /status: everything the exit summary and the per-turn lines leave out. */

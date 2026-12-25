@@ -110,7 +110,7 @@ export interface AgentPromptProfileOptions {
   /** Opt in to the agent's validated mission, constraints and escalation graph as literal runtime context. */
   readonly missionContext?: boolean;
   /** This turn runs in plan mode (SH-LOOP-04). The plugin is registered either way; only its text changes. */
-  readonly planMode?: boolean;
+  readonly planMode?: boolean | "read";
   /**
    * Replaces the default plugin set outright.
    *
@@ -213,7 +213,7 @@ function defaultContextPlugins(options: AgentPromptProfileOptions): readonly Con
     // Without AMC's home, for the same reason: a flagged skill accepted there must not stop the chats opened before it.
     // The session's skill discovery row says it is withheld instead (src/skills/skillEvidence.ts).
     ...(withheldSkills(() => workspaceSkillRoots(options.workspace, "")).length === 0 ? [] : [withheldSkillsContextPlugin(() => workspaceSkillRoots(options.workspace, ""))]),
-    createPlanModeContextPlugin(options.planMode === true),
+    createPlanModeContextPlugin(options.planMode ?? false),
     createTimeContextPlugin({
       ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone })

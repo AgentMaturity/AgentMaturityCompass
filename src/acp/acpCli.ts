@@ -5,7 +5,7 @@ import { browserPerson } from "../you/aboutYouPerson.js";
 import { startAcpStdio } from "./acpStdioMain.js";
 import { serveAcpStartupRefusal } from "./acpStartupRefusal.js";
 import { openKeyForEditor } from "./editorKey.js";
-import { NATIVE_DETACHED_TASK_ENV, NATIVE_PRIVATE_CHAT_ENV, NATIVE_TRIAL_REVIEW_ENV, NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "./acpRuntimeContracts.js";
+import { NATIVE_DETACHED_TASK_ENV, NATIVE_PRIVATE_CHAT_ENV, NATIVE_TRIAL_REVIEW_ENV, NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV, NATIVE_TASK_WAY_ENV, NATIVE_TASK_WAYS } from "./acpRuntimeContracts.js";
 import { takeNativeTaskLease } from "./nativeTaskLease.js";
 import { takeNativeTaskSteeringId } from "./acpSteering.js";
 import { registerAcpHostCommands } from "./client/acpHostsCli.js";
@@ -60,7 +60,7 @@ export function registerAcpCommands(program: Command): void {
     .option("--mcp <id>", "Mount a scoped MCP server by id (project:<id> or user:<id> when both exist); repeatable", (id: string, previous: string[] = []) => [...previous, id])
     .option("--max-tokens <n>", "Positive output-token bound per model request", "512")
     .option("--thinking <mode>", "enabled or disabled: DeepSeek, Anthropic (adaptive, or manual with --thinking-budget), Gemini and Ollama")
-    .option("--reasoning-effort <effort>", "Sent verbatim: DeepSeek low|high|max, Anthropic low|medium|high|xhigh|max (output_config.effort), Gemini MINIMAL|LOW|MEDIUM|HIGH, Ollama low|medium|high|max")
+    .option("--reasoning-effort <effort>", "Sent verbatim: DeepSeek low|high|max, Anthropic low|medium|high|xhigh|max (output_config.effort), Gemini MINIMAL|LOW|MEDIUM|HIGH|XHIGH, Ollama low|medium|high|max")
     .option("--thinking-budget <tokens>", "Anthropic manual budget_tokens (Claude 4.5/4.6; >= 1024, below --max-tokens) or Gemini thinkingBudget")
     .option(...COMMAND_MINUTES)
     .option(...COMMAND_OUTPUT_KB)
@@ -124,6 +124,8 @@ export function registerAcpCommands(program: Command): void {
       delete process.env[NATIVE_TRIAL_REVIEW_ENV];
       const detachedTask = process.env[NATIVE_DETACHED_TASK_ENV];
       delete process.env[NATIVE_DETACHED_TASK_ENV];
+      const way = process.env[NATIVE_TASK_WAY_ENV];
+      delete process.env[NATIVE_TASK_WAY_ENV];
       const privateChat = process.env[NATIVE_PRIVATE_CHAT_ENV] === "1";
       delete process.env[NATIVE_PRIVATE_CHAT_ENV];
       const sdk = process.env[NATIVE_SDK_LAUNCH_ENV];
@@ -134,8 +136,11 @@ export function registerAcpCommands(program: Command): void {
         const leaseToken = takeNativeTaskLease();
         const taskId = takeNativeTaskSteeringId();
         const compaction = compactionFromFlags(opts);
+        const known = NATIVE_TASK_WAYS.find((one) => one === way);
+        if (known !== way) throw new Error("AMC does not know this way of working, so it did not start the chat.");
         const editor = openKeyForEditor(process.cwd(), opts.editor);
         handle = startAcpStdio({
+          ...(known === undefined ? {} : { way: known }),
           ...(taskId === undefined ? {} : { steeringTaskId: taskId }),
           ...(sdk === "sdk" || sdk === "denied" ? { sdkSteering: sdk } : {}),
           ...(leaseToken ? { leaseToken } : {}),

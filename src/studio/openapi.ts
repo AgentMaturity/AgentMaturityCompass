@@ -2136,7 +2136,7 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
           type: "apiKey",
           in: "cookie",
           name: "amc_session",
-          description: "Console session cookie (RBAC)",
+          description: "Console session cookie (RBAC). Studio sets amc_session_ and ten letters that stand for the folder. It still reads amc_session of an older version.",
         },
         gatewayLease: { type: "apiKey", in: "header", name: "x-amc-lease",
           description: "AMC lease for the selected agent, model and Gateway route." },

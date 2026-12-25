@@ -12,7 +12,7 @@ import {
   type ServerResponse
 } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { connect as netConnect, isIP, type LookupFunction } from "node:net";
+import { connect as netConnect, isIP } from "node:net";
 import { resolve } from "node:path";
 import type { Duplex } from "node:stream";
 import { URL } from "node:url";
@@ -20,7 +20,9 @@ import { openLedger } from "../ledger/ledger.js";
 import { openGatewaySession } from "./gatewaySession.js";
 import { createCloseFence, type CloseFence } from "./gatewayClose.js";
 import { getPublicKeyPem } from "../crypto/keys.js";
-import { canonicalHost, isNonPublicAddress, resolveAndCheck, type EgressCheck } from "../enforce/egressAllowlist.js";
+import { canonicalHost, isNonPublicAddress, type EgressCheck } from "../enforce/egressAllowlist.js";
+import { checkWayOut, lookedUp, wayOut } from "../net/outgoing.js";
+import { openTunnel } from "../net/upstreamTunnel.js";
 import {
   gatewayConfigSnapshot,
   resolveGatewayConfigEnv,
@@ -242,7 +244,7 @@ async function requestUpstreamWithResilience(params: {
   maxRetries: number;
   retryBaseDelayMs: number;
   retryNonIdempotent: boolean;
-  lookup?: LookupFunction;
+  egress: EgressCheck;
   signal?: AbortSignal; // the close fence's: aborting destroys the pending upstream request
   failures?: unknown[]; // every attempt's error, so the caller can tell whether any byte reached the upstream
 }): Promise<IncomingMessage> {
@@ -262,10 +264,10 @@ async function requestUpstreamWithResilience(params: {
         () =>
           new Promise<IncomingMessage>((resolvePromise, rejectPromise) => {
             const impl = params.targetUrl.protocol === "https:" ? httpsRequest : httpRequest;
-            // A pinned lookup needs a new socket: the keep-alive pool is keyed by name and would reuse a socket to another address.
+            // The way out is always a new socket: the keep-alive pool is keyed by name and would reuse a socket to another address.
             const outgoing = impl(
               params.targetUrl,
-              { method: params.method, headers: params.headers, signal: params.signal ? AbortSignal.any([params.signal, cancellation.signal]) : cancellation.signal, ...(params.lookup ? { lookup: params.lookup, agent: false } : {}) },
+              { method: params.method, headers: params.headers, signal: params.signal ? AbortSignal.any([params.signal, cancellation.signal]) : cancellation.signal, ...wayOut(params.targetUrl.protocol, params.egress) },
               (res) => resolvePromise(res)
             );
             outgoing.setTimeout(params.timeoutMs, () => {
@@ -531,13 +533,13 @@ function bestEffortJsonInfo(bytes: Buffer, pathname?: string, openaiCompatible =
 }
 
 /** One proxied connection's egress check, made as it opens (P1-66); the caller connects only to the returned addresses. */
-async function hostAllowed(params: { config: GatewayConfig; fieldGuard: FieldGuard }, host: string): Promise<EgressCheck> {
+async function hostAllowed(params: { config: GatewayConfig; fieldGuard: FieldGuard }, host: string, port: number): Promise<EgressCheck> {
   // Without deny-by-default any name or public IP literal passes by name; every address still meets the non-public rule.
   const name = canonicalHost(host);
   const anyHost = !params.config.proxy.denyByDefault && (isIP(name) === 0 || !isNonPublicAddress(name));
   // A gateway entry covers the host and its subdomains. A leading-dot entry matched nothing here before and still does.
   const allowHosts = [...params.config.proxy.allowlistHosts.flatMap((entry) => entry.startsWith(".") ? [] : [entry, `.${entry}`]), ...(anyHost ? [name] : [])];
-  const egress = await resolveAndCheck(host, { allowHosts });
+  const egress = await checkWayOut(host, port, { allowHosts });
   const guarded = egress.decision.allowed ? await params.fieldGuard.targetRefused(host, egress.addresses) : null;
   return guarded === null ? egress : { addresses: egress.addresses, unresolved: guarded.unresolved, decision: { allowed: false, reason: guarded.reason } };
 }
@@ -701,7 +703,7 @@ function createProxyServer(params: {
     const ownRules = proxyRefused({ workspace: params.workspace, agentId: proxyAgentId, requestId, logger: params.logger, append: params.appendEvidence });
     if (ownRules !== null) { res.writeHead(403, { "content-type": "text/plain" }).end(ownRules); return; }
     // A host outside the allowlist is refused before any DNS query; a listed one is resolved now and checked by address.
-    const egress = await hostAllowed(params, host);
+    const egress = await hostAllowed(params, host, port);
     if (!egress.decision.allowed) {
       recordRefusal(requestId, proxyAgentId, host, port, egress, { sessionType: "proxy", sessionId: params.gatewaySessionId() });
       res.statusCode = egress.unresolved === true ? 502 : 403;
@@ -742,7 +744,7 @@ function createProxyServer(params: {
         maxRetries: resilience.upstreamMaxRetries,
         retryBaseDelayMs: resilience.upstreamRetryBaseDelayMs,
         retryNonIdempotent: resilience.retryNonIdempotent,
-        lookup: pinnedLookup(egress.addresses), signal: params.fence.signal
+        egress, signal: params.fence.signal
       });
     } catch (error) {
       const status = gatewayErrorStatusCode(error);
@@ -750,7 +752,7 @@ function createProxyServer(params: {
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify(gatewayErrorBody(error)));
       // resolvedAddresses: the checked addresses the failed connection was pinned to.
-      const row = { request_id: requestId, destinationHost: host, destinationPort: port, resolvedAddresses: egress.addresses, method, stage: "request_error", status };
+      const row = { request_id: requestId, destinationHost: host, destinationPort: port, resolvedAddresses: egress.addresses, ...lookedUp(egress), method, stage: "request_error", status };
       params.appendEvidence({ eventType: "gateway", payload: JSON.stringify({ ...row, proxyType: "http", error: error instanceof Error ? error.message : String(error) }),
         meta: { ...row, proxyMode: true, trustTier: "OBSERVED" } });
       return;
@@ -764,31 +766,9 @@ function createProxyServer(params: {
     }
     res.end(responseBody);
 
-    params.appendEvidence({
-      eventType: "gateway",
-      payload: JSON.stringify({
-        request_id: requestId,
-        proxyType: "http",
-        destinationHost: host,
-        destinationPort: port,
-        resolvedAddresses: egress.addresses,
-        method,
-        bytesIn: body.length,
-        bytesOut: responseBody.length,
-        durationMs: Date.now() - startedTs
-      }),
-      meta: {
-        request_id: requestId,
-        proxyMode: true,
-        destinationHost: host,
-        destinationPort: port,
-        resolvedAddresses: egress.addresses,
-        method,
-        bytesIn: body.length,
-        bytesOut: responseBody.length,
-        trustTier: "OBSERVED"
-      }
-    });
+    const row = { request_id: requestId, destinationHost: host, destinationPort: port, resolvedAddresses: egress.addresses, ...lookedUp(egress), method, bytesIn: body.length, bytesOut: responseBody.length };
+    params.appendEvidence({ eventType: "gateway", payload: JSON.stringify({ ...row, proxyType: "http", durationMs: Date.now() - startedTs }),
+      meta: { ...row, proxyMode: true, trustTier: "OBSERVED" } });
   };
   // A rejected handler (a client reset during a body read, a ledger write failure) ends its own connection, never the gateway process.
   const contain = (end: () => void) => (error: unknown): void => { params.logger.error(`gateway proxy error: ${withoutUrlQueries(String(error))}`); end(); };
@@ -864,7 +844,7 @@ function createProxyServer(params: {
       clientSocket.end(`HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\nContent-Length: ${Buffer.byteLength(refusal)}\r\n\r\n${refusal}`, () => clientSocket.destroy());
       return;
     }
-    const egress = await hostAllowed(params, host);
+    const egress = await hostAllowed(params, host, port);
     if (!egress.decision.allowed) {
       recordRefusal(requestId, proxyAgentId, host, port, egress, { proxyMode: true });
       clientSocket.write(egress.unresolved === true ? "HTTP/1.1 502 Bad Gateway\r\n\r\n" : "HTTP/1.1 403 Forbidden\r\n\r\n");
@@ -878,17 +858,30 @@ function createProxyServer(params: {
       if (!(error instanceof EgressBlocked)) throw error;
       clientSocket.end("HTTP/1.1 403 Forbidden\r\nX-AMC-Error-Code: AMC_RESIDENCY_EGRESS_BLOCKED\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", () => clientSocket.destroy()); return;
     }
+    const facts = { request_id: requestId, destinationHost: host, destinationPort: port, resolvedAddresses: egress.addresses, ...lookedUp(egress) };
+    const tunnelRow = (row: Record<string, unknown>, more: Record<string, unknown> = {}): void => params.appendEvidence({ eventType: "gateway",
+      payload: JSON.stringify({ ...row, proxyType: "connect", ...more }), meta: { ...row, proxyMode: true, trustTier: "OBSERVED" } });
+    // Behind the proxy of the company the line is open before the client hears of it.
+    const line = egress.throughProxy === true ? await openTunnel(host, port, AbortSignal.any([params.fence.signal, AbortSignal.timeout(resilience.proxyConnectTimeoutMs)])).catch(() => null) : undefined;
+    if (line === null) {
+      tunnelRow({ ...facts, connectedAddress: null, bytesIn: 0, bytesOut: 0, reason: "company_proxy_refused" });
+      clientSocket.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", () => clientSocket.destroy());
+      return;
+    }
+    if (clientSocket.destroyed) { line?.destroy(); return; } // the client left while the line opened
     // Only the checked addresses (a pinned lookup keeps every one as a fallback), never a fresh resolution.
     let connectedAddress: string | null = null;
-    const upstreamSocket = netConnect({ port, host, lookup: pinnedLookup(egress.addresses) }, () => {
-      connectedAddress = upstreamSocket.remoteAddress ?? null; // which checked address the tunnel reached
+    const opened = (): void => {
+      connectedAddress = line === undefined ? upstreamSocket.remoteAddress ?? null : null; // which checked address the tunnel reached
       clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (head.length > 0) {
         upstreamSocket.write(head);
       }
       clientSocket.pipe(upstreamSocket);
       upstreamSocket.pipe(clientSocket);
-    });
+    };
+    const upstreamSocket = line ?? netConnect({ port, host, lookup: pinnedLookup(egress.addresses) }, opened);
+    if (line !== undefined) opened();
 
     let bytesIn = head.length;
     let bytesOut = 0;
@@ -905,9 +898,7 @@ function createProxyServer(params: {
     const finalize = (reason: string): void => {
       if (finalized) return;
       finalized = true;
-      const row = { request_id: requestId, destinationHost: host, destinationPort: port, resolvedAddresses: egress.addresses, connectedAddress, bytesIn, bytesOut, reason };
-      params.appendEvidence({ eventType: "gateway", payload: JSON.stringify({ ...row, proxyType: "connect", durationMs: Date.now() - startedTs }),
-        meta: { ...row, proxyMode: true, trustTier: "OBSERVED" } });
+      tunnelRow({ ...facts, connectedAddress, bytesIn, bytesOut, reason }, { durationMs: Date.now() - startedTs });
     };
 
     // An error or an idle timeout on either side ends both sockets; a client that goes away closes the upstream too.
@@ -1356,6 +1347,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         providerId,
         upstreamBaseUrl: upstreamConfigured.baseUrl,
         upstreamResolvedBaseUrl: upstreamResolved.baseUrl,
+        ...lookedUp(upstreamEgress),
         model: requestInfo.model,
         usage: requestInfo.usage,
         request_kind: requestInfo.requestKind ?? "other",
@@ -1416,7 +1408,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         maxRetries: practiceBatch ? 0 : resilience.upstreamMaxRetries,
         retryBaseDelayMs: resilience.upstreamRetryBaseDelayMs,
         retryNonIdempotent: !operation && !practiceBatch && resilience.retryNonIdempotent,
-        lookup: pinnedLookup(upstreamEgress.addresses), signal: fence.signal, failures: upstreamFailures
+        egress: upstreamEgress, signal: fence.signal, failures: upstreamFailures
       }); upstreamResponded = true;
       const droppedClientKey = strippedAuth.hadCredential && [401, 403].includes(upstreamResponse.statusCode ?? 0); // QA M-07
       if (droppedClientKey) logger.error(`gateway: request ${requestId}: HTTP ${upstreamResponse.statusCode}. ${droppedKeyNote(route.upstream, upstreamResolved.auth)}`);

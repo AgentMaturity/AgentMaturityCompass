@@ -16,7 +16,7 @@
 .s-row select, .s-row input, .s-row textarea { width: 100%; min-height: 48px; padding: 10px 16px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sunk); font-size: 16px; }
 .s-row select { width: auto; max-width: 100%; }
 .s-row :disabled { opacity: .62; cursor: default; }
-.s-number { display: flex; gap: 10px; align-items: center; color: var(--ink-2); }
+.s-number { display: flex; gap: 10px; align-items: center; color: var(--ink-2); white-space: nowrap; }
 .s-row .s-number input { width: 8.4em; font-variant-numeric: tabular-nums; }
 .s-words { display: flex; gap: 12px; align-items: end; }
 .s-words textarea { resize: vertical; line-height: 1.45; }

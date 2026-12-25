@@ -484,6 +484,7 @@ import {
   scimTokenCreateCli
 } from "./identity/identityCli.js";
 import { createPairingCode } from "./pairing/pairingCodes.js";
+import { networkWords } from "./pairing/ownNetworks.js";
 import { captureLanModeEnableBeforeUnlock, captureLanModeDisableBeforeUnlock, disableLanModeAsync as disableLanMode, enableLanModeAsync as enableLanMode, lanModePath, loadLanMode, verifyLanModeSignature } from "./pairing/lanMode.js";
 import { createBridgePairingCode } from "./bridge/bridgeAuth.js";
 import { redactBridgeText } from "./bridge/bridgeRedaction.js";
@@ -4396,8 +4397,9 @@ studioLan
   .description("Enable LAN mode with pairing gate")
   .option("--bind <host>", "bind address", "0.0.0.0")
   .option("--port <port>", "port", "3212")
-  .option("--cidr <cidr...>", "allowed CIDRs")
+  .option("--cidr <cidr...>", "the networks that may open AMC, for example 192.168.1.0/24")
   .action(async (opts: { bind: string; port: string; cidr?: string[] }) => {
+    if (opts.cidr === undefined) throw new Error(`Nothing was changed. Say with --cidr which network may open AMC. ${networkWords()}`);
     const workspace = process.cwd(), params = { workspace, bind: opts.bind, port: Number(opts.port), allowedCIDRs: opts.cidr === undefined ? undefined : [...opts.cidr], requirePairing: true };
     const original = captureLanModeEnableBeforeUnlock(params);
     if (!vaultStatusNow(workspace).unlocked) {

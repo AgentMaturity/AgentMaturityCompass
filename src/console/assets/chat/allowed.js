@@ -15,9 +15,9 @@ export const readAllowed = () => read().catch(() => []);
 
 /** `here`: the chat itself shows them. Approvals has no chat, so each one names its agent. */
 export function allowedSteps(steps, here = false) {
-  const now = Date.now(), left = steps?.filter(step => Date.parse(step.until) > now) ?? [];
+  const now = Date.now(), left = steps?.filter(step => step.until === null || Date.parse(step.until) > now) ?? [];
   // A copy of the page from before an update knows no kinds, so everything but this one kind is a step.
-  const small = left.filter(({ covers }) => covers === "small-changes"), others = left.filter(({ covers }) => covers === "exception" || covers === "note");
+  const small = left.filter(({ covers }) => covers === "small-changes"), others = left.filter(({ covers }) => ["exception", "note", "rule"].includes(covers));
   const rest = left.filter(step => !small.includes(step) && !others.includes(step)), many = rest.length > 1;
   return html`${!here && left.length > 0 && html`<h2>Runs without a question</h2>`}${small.map(({ id, agentName, givenBy, mine, from, until }) => html`<div class="c-work c-small"><p>${!here && agentName + ". "}Small changes run without a question${!here && " in a chat"}.
       ${mine ? "You" : givenBy} allowed it at ${clock(Date.parse(from))}. It ends with the chat, or at ${clock(Date.parse(until))}.</p>
@@ -25,8 +25,8 @@ export function allowedSteps(steps, here = false) {
     <ul>${rest.map(({ id, command, folder, agentName, givenBy, mine, from, until }) => html`<li>
       ${command ? html`<code>${command}</code>` : "A command that AMC cannot show"}
       <p>${!here && agentName + ". "}In ${folder && folder !== "." ? folder : "the main folder"}. ${mine ? "You" : givenBy} allowed it at ${clock(Date.parse(from))}. It ends with the chat, or at ${clock(Date.parse(until))}.</p>
-      <button type="button" class="btn" data-act="allowed-end" data-val="${id}" aria-label="End it now: ${command || "this step"}">End it now</button></li>`)}</ul></details>`}${others.map(({ id, words }) => html`<div class="c-work c-small"><p dir="auto">${words}</p>
-      ${id && html`<button type="button" class="btn" data-act="allowed-end" data-val="${id}">End the exception</button>`}</div>`)}`;
+      <button type="button" class="btn" data-act="allowed-end" data-val="${id}" aria-label="End it now: ${command || "this step"}">End it now</button></li>`)}</ul></details>`}${others.map(({ id, covers, words }) => html`<div class="c-work c-small"><p dir="auto">${words}</p>
+      ${id && html`<button type="button" class="btn" data-act="allowed-end" data-val="${id}">End the exception</button>`}${covers === "rule" && html`<a class="btn" href="./ai-rules#which-commands">Open the rules</a>`}</div>`)}`;
 }
 
 /**
@@ -46,6 +46,19 @@ export function loadAllowed(api, again = false) {
     if (steps === null) api.set({ allowed: { ...allowed, key: "" } });
     else if (JSON.stringify(allowed.steps) !== JSON.stringify(steps)) api.draw({ allowed: { ...allowed, steps } });
   });
+}
+
+/** "Small changes without a question" in the menu of the message box, in a chat that runs. AMC writes the yes for this chat down. */
+export async function letSmall(api) {
+  try {
+    await apiNativeRequest(PATH, { method: "POST", body: { sessionId: api.state.chat.task.sessionId }, nativeCsrfToken: getCurrentUser()?.nativeCsrfToken });
+    loadAllowed(api, true);
+  } catch (error) { api.toast(error.message, { stay: true }); }
+}
+
+/** "Ask as usual" in the menu of the message box, while small changes run. */
+export async function endSmall(button, api) {
+  for (const { id, covers } of api.state.allowed?.steps ?? []) if (covers === "small-changes") await endHere(id, button, api);
 }
 
 /** The line under the message box does not say that the AI asks before a change while small changes run. */

@@ -1,6 +1,6 @@
 /**
- * The chats of a person at the terminal: `amc sessions list`, and `amc session open`, `rename`, `away`, `back`, `find` and
- * `delete`. The rows come from src/session/chatRows.ts; docs/CHATS.md explains the commands. `open` starts `amc chat`, which checks the
+ * The chats of a person at the terminal: `amc sessions list`, and `amc session open`, `rename`, `away`, `back`, `find`,
+ * `plan` and `delete`. The rows come from src/session/chatRows.ts; docs/CHATS.md explains the commands. `open` starts `amc chat`, which checks the
  * chat itself before it writes in it.
  */
 import { randomUUID } from "node:crypto";
@@ -8,12 +8,14 @@ import { hostname } from "node:os";
 import { createInterface } from "node:readline/promises";
 import type { Command } from "commander";
 import chalk from "chalk";
+import { sayKeptToPlan } from "./cli-session-plan-command.js";
 import { resolveAgentId } from "./fleet/paths.js";
 import { assertChatPerson, chatBy, chatsNamed, listChats, renameChat, shortNumbers, type ChatList, type ChatRow } from "./session/chatRows.js";
 import { prepareForkConversation } from "./session/forkConversation.js";
 import { resumeSession } from "./session/sessionResume.js";
 import { loadChatSettings } from "./setup/nativeChatInput.js";
 import { isPrivateChat, PRIVATE_COPY } from "./setup/nativeChatOpening.js";
+import { WAITS } from "./setup/nativeInteractiveNavigation.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "./setup/nativeChatVault.js";
 import type { ChatToDelete } from "./studio/nativeTaskDelete.js";
 import { NativeTaskDescriptors } from "./studio/nativeTaskDescriptors.js";
@@ -45,7 +47,7 @@ const STATES: Readonly<Record<ChatRow["state"], string | null>> = { open: null, 
 function rowLine(row: ChatRow, number: string): string {
   const ai = row.ai && [row.ai.provider, row.ai.model].filter(Boolean).join(" ");
   return oneLineText([`${number}  ${row.name}`, when(row.at), row.messages === 1 ? "1 message" : `${row.messages} messages`, ai,
-    row.begun === "browser" ? "begun in the browser" : null, row.state === "busy" && row.begun === "browser" ? "an answer is being written" : STATES[row.state], row.away ? "put away" : null, row.project === undefined ? null : `project ${row.project}`].filter(Boolean).join(" · "), 1024);
+    row.waits === undefined ? null : WAITS[row.waits], row.begun === "browser" ? "begun in the browser" : null, row.state === "busy" && row.begun === "browser" ? "an answer is being written" : STATES[row.state], row.away ? "put away" : null, row.project === undefined ? null : `project ${row.project}`].filter(Boolean).join(" · "), 1024);
 }
 
 /** The lines of `amc sessions list`. A record that cannot be read stands first, for every agent, and is never left out. */
@@ -204,6 +206,8 @@ export function registerSessionListCommands(session: Command, start: StartAmc = 
     say(project === undefined ? `This chat has no project now: “${row.name}”` : `“${row.name}” belongs to “${project}” now. To see what your projects cost, type: amc usage --by project`);
   });
   person(session.command("delete <chat>").description("Delete the words of one of your chats, after a question. A signed note stays."), (list, row, workspace) => deleteHere(workspace, list, row, ask));
+  const plan = session.command("plan <chat>").description("Compare the files that a chat changed with the files that its plan named.").option("--json", "Output as JSON");
+  person(plan, (_list, row, workspace) => { sayKeptToPlan(workspace, row.sessionId, plan.opts<{ json?: boolean }>().json === true); });
   session.command("find <words...>").description("Find the chats in which you or the AI said these words.")
     .option("--agent <id>", "Choose which agent's chats to use.")
     .action((words: string[], _options: unknown, command: Command) => withList(command, async (list, workspace) => {

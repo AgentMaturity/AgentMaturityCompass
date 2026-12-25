@@ -111,7 +111,7 @@ Choose **New private chat** under **New chat**. The words of a private chat go w
 
 Closing the window ends nothing, because AMC deletes only after your press. In the list, **Private** stands below the name of such a chat. The next time the page says **A private chat is still open**, with **End it now**. Until you end it, the words stand sealed on this computer, as in every chat. When the AI runs at a company, that company still gets them and has its own rules.
 
-The AI gets no lines from **About you** in a private chat, and AMC does not offer to remember a wish from it. When another AI goes on with a private chat, or you copy it on the page, the copy is private too. An ordinary chat cannot become private later. The terminal copies no private chat: `amc chat`, `/resume`, `amc session open` and `amc ask --from` say so and copy nothing.
+The AI gets no lines from **About you** in a private chat, and AMC does not offer to remember a wish from it. A private chat with GPT has no summary of the thinking. When another AI goes on with a private chat, or you copy it on the page, the copy is private too. An ordinary chat cannot become private later. The terminal copies no private chat: `amc chat`, `/resume`, `amc session open` and `amc ask --from` say so and copy nothing.
 
 AMC refuses before the chat begins where it could not delete the words:
 
@@ -159,6 +159,7 @@ In a workspace with several accounts the page shows no chats of the terminal, al
 | `amc session rename 3f2a "The garden"` | Gives it another name. `""` brings back its first words |
 | `amc session project 3f2a "North Clinic"` | Gives it a project. `""` takes the project off |
 | `amc usage --by project` | Shows what your projects cost |
+| `amc session plan 3f2a` | Says which files that the chat changed stood in its plan, and which did not |
 | `amc session delete 3f2a` | Deletes its words, after a question |
 | `amc session away 3f2a`, `amc session back 3f2a` | Puts it away, brings it back |
 | `amc session away --older-than 90d` | Puts away all that nobody used for 90 days |

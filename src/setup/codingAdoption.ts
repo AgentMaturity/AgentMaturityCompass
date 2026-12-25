@@ -28,6 +28,7 @@ import { approvalPolicyPath, canCreateFirstApprovalPolicy, defaultApprovalPolicy
 import { approvalPolicySchema } from "../approvals/approvalPolicySchema.js";
 import { verifyAmcConfigSignature } from "../config/amcConfigSignature.js";
 import { loadRuntimeFirewallPolicy } from "../runtime/firewall.js";
+import { sha256Hex } from "../utils/hash.js";
 import { peopleState } from "../auth/firstPerson.js";
 import { listVerifiedUsers, usersConfigPath } from "../auth/authApi.js";
 import { passwordPolicyProblem } from "../auth/passwordHash.js";
@@ -36,7 +37,6 @@ import { actionPolicySchema } from "../governor/actionPolicySchema.js";
 import { keysetAnchoring } from "../keys/keyset.js";
 import { loadVerifiedToolsConfigSnapshot, toolsConfigPath, verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
 import { defaultToolsConfig, toolsConfigSchema } from "../toolhub/toolsSchema.js";
-import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { localVaultPassphrasePath } from "../vault/localPassphrase.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";

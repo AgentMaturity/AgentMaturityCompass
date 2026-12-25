@@ -64,7 +64,8 @@ export function terminalMayDecide(workspace: string, item: ApprovalInboxItem, sh
   try { return terminalApproverAllowed(approvalRuleForCall(loadApprovalPolicy(workspace), item.request)); }
   catch { return false; }
 }
-export const CHAT_YES_MEANS = "this same command in this folder runs without a question until this chat ends, 8 hours at most. A text from the web can end this sooner.";
+export const CHAT_YES_MEANS = "this same command in this folder runs without a question until this chat ends, 8 hours at most. A text from the web can end this sooner. An owner can let it run in every chat on the page What an AI may do.";
+const CHECK_YES_MEANS = "AMC runs this same check after each round or answer without a question until this chat or goal ends, 8 hours at most. A text from the web can end this sooner.";
 const SMALL_MEANS = "the agent changes files in this folder without asking you, in this chat. Commands, sending, deleting and moving still ask. It ends with the chat, after 8 hours, or with /allowed end. A text from the web can end it sooner.";
 const ROLE_WORDS: Record<string, string> = { OWNER: "an owner", APPROVER: "an approver", AUDITOR: "an auditor", OPERATOR: "an operator", VIEWER: "a viewer", AGENT: "an agent" };
 type CallView = ReturnType<typeof describeReportedCall>;
@@ -173,25 +174,27 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     }
   };
   /** The yes to this step is recorded already. When AMC cannot keep it for the chat, the next question comes as always. */
-  const keepForChat = async (item: ApprovalInboxItem, step: AskedStep, small: boolean, decisionId: string, account: string): Promise<string> => {
+  const keepForChat = async (item: ApprovalInboxItem, step: AskedStep, small: boolean, check: boolean, decisionId: string, account: string): Promise<string> => {
     const { agentId, approvalRequestId } = item.request;
     try {
       const yes = listApprovalDecisions({ workspace, agentId, approvalRequestId }).find(row => row.approvalDecisionId === decisionId);
       if (yes === undefined) throw new Error("no such answer");
       const { until } = await giveYesForChat(workspace, item.request, step, yes, small ? "small-changes" : "step");
+      if (check) return `This check runs without a question until this chat or goal ends, or until ${clock(Date.parse(until))}. Recorded at this terminal by ${account} (no sign-in).`;
       return `${small ? "Small changes are allowed" : "Allowed"} for this chat until ${clock(Date.parse(until))}. Recorded at this terminal by ${account} (no sign-in). /allowed shows it and ends it.`;
     } catch { return "Allowed once. AMC could not keep the yes for the whole chat, so it asks again next time."; }
   };
   /** y then Enter at this terminal allows this one call, a or s also later steps of this chat, n refuses it. After any other word the question comes again; Esc and Ctrl+C stop the turn. Signed in this process. */
   const decideHere = async (event: Raised, item: ApprovalInboxItem, signal: AbortSignal): Promise<void> => {
-    const step = event.harnessCheck === undefined ? askedStep(workspace, item.request) : null;
+    const step = askedStep(workspace, item.request), check = event.harnessCheck !== undefined;
     const forChat = step !== null && chatYesRefusal(workspace, item.request, step, true) === null ? step : null;
     // Only where an owner has allowed it on the page: nobody is signed in here.
     const small = step !== null && smallChangesRefusal(workspace, item.request, step, true) === null ? step : null;
-    if (forChat !== null) say(`With a, ${CHAT_YES_MEANS}`);
+    if (forChat !== null) say(check ? `With a, ${CHECK_YES_MEANS}` : `With a, ${CHAT_YES_MEANS}`);
     if (small !== null) say(`With s, ${SMALL_MEANS}`);
     const stops = options.answer === undefined ? "Anything else" : "Esc";
     const prompt = small !== null ? `Allow this? y (yes, once), s (yes, and all small changes in this chat) or n (no), then Enter. ${stops} stops the AI: ` : forChat === null ? `Allow this once? y (yes) or n (no), then Enter. ${stops} stops the AI: `
+      : check ? `Allow this? y (yes, once), a (yes, each time it checks) or n (no), then Enter. ${stops} stops the AI: `
       : `Allow this? y (yes, once), a (yes, for this chat) or n (no), then Enter. ${stops} stops the AI: `;
     const answer = options.answer === undefined ? await ask(prompt, signal) : closed || cancelled || signal.aborted ? null
       : await options.answer(prompt, signal, small !== null ? ["y", "s", "n"] : forChat === null ? ["y", "n"] : ["y", "a", "n"]).catch(() => null);
@@ -211,7 +214,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       decision, mode: item.request.effectiveMode, reviewerAuthentication: "terminal", username: account, userId: account, userRoles: ["OWNER"],
       expectedRequestDigestSha256: approvalRequestBindingDigest(item.request),
       reason: words || terminalReason(decision === "APPROVED", account) });
-    if (lasts !== null) { say(await keepForChat(item, lasts, lasts === small, approval.lastDecisionId, account)); return; }
+    if (lasts !== null) { say(await keepForChat(item, lasts, lasts === small, check, approval.lastDecisionId, account)); return; }
     say(decision === "APPROVED"
       ? `Allowed once. Recorded as approved at this terminal by ${account} (no sign-in); it covers only this call. ${approvalOutcomeFields(workspace, item.request.agentId, item.request.approvalRequestId).sentence ?? ""}`
       : `Refused. Recorded at this terminal; the agent is told no${words ? " and reads your words" : ""}, and the turn goes on.`);

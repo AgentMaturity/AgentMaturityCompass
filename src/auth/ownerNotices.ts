@@ -1,5 +1,6 @@
 /**
- * What a person reads the next time: somebody else set a password, or an owner was made or taken away in a terminal. An
+ * What a person reads the next time: somebody else set a password, an owner was made or taken away in a terminal, or
+ * somebody who is not an owner linked a phone or lost the second step. An
  * entry is part of the signed list of accounts, so it is saved in the same write as the change it speaks of. It stays
  * until everybody it names in `unread` has read it or is switched off.
  */
@@ -33,10 +34,11 @@ export function withOwnerNotices(before: UsersFile | null, after: UsersFile, act
     const was = before.users.find(row => row.userId === user.userId);
     // An owner who works on the Users page is signed in with a phone, and the record names that owner. A terminal knows no name.
     const kind = actor.kind === "cli" && isOwner(user) !== isOwner(was) ? isOwner(user) ? "new-owner" : "owner-gone"
-      : was && was.passwordChangedTs !== user.passwordChangedTs && by?.userId !== user.userId ? "new-password" : null;
+      : was && was.passwordChangedTs !== user.passwordChangedTs && by?.userId !== user.userId ? "new-password"
+      : was && !was.secondStep && user.secondStep && !isOwner(user) && !isOwner(was) ? "phone-linked" : was?.secondStep && !user.secondStep ? "step-off" : null;
     if (!kind) return [];
-    // Whose password it was reads it too, whatever the role: somebody else knows the new one.
-    const unread = [...new Set(kind === "new-password" ? [...readers, user.userId] : readers)].filter(id => id !== by?.userId);
+    // Whose password or second step it was reads it too, whatever the role.
+    const unread = [...new Set(kind === "new-password" || kind === "step-off" ? [...readers, user.userId] : readers)].filter(id => id !== by?.userId);
     return [{ kind, ts, userId: user.userId, username: user.username, ...("osUser" in actor && { osUser: actor.osUser }), ...(by && { by: by.username }),
       ...(actor.kind === "spare-code" && { codesLeft: actor.codesLeft }), unread }];
   });

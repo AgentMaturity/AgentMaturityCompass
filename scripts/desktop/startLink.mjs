@@ -36,7 +36,7 @@ async function login(workspace, port, username) {
     process.exitCode = 1;
     return;
   }
-  const pattern = response.status === 202 ? /^amc_owner_check=(mfa1_[A-Za-z0-9_-]{43});/ : /^amc_session=([A-Za-z0-9%._~-]+);/;
+  const pattern = response.status === 202 ? /^amc_owner_check=(mfa1_[A-Za-z0-9_-]{43});/ : /^amc_session(?:_[0-9a-f]{10})?=([A-Za-z0-9%._~-]+);/;
   const cookie = response.ok && response.headers.getSetCookie().map(line => pattern.exec(line)?.[1]).find(Boolean);
   await response.body?.cancel();
   if (cookie) { process.stdout.write(cookie + "\n"); return; }

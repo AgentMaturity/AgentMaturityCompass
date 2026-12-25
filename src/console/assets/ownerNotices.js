@@ -9,8 +9,9 @@ const time = (ts) => {
   return `${when.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}, ${when.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
 };
 
-function how({ osUser, by, codesLeft }) {
+function how({ kind, osUser, by, codesLeft }) {
   if (codesLeft !== undefined) return `with a spare code, in a terminal on the computer that keeps this workspace (computer account: ${osUser}). Spare codes left: ${codesLeft}.`;
+  if (kind === "phone-linked") return "on the page for signing in.";
   if (osUser === undefined) return `by ${by} on the Users page.`;
   return by === undefined ? `with the amc command on the computer that keeps this workspace (computer account: ${osUser}).`
     : `by ${by} with the amc command (computer account: ${osUser}).`;
@@ -20,7 +21,10 @@ function how({ osUser, by, codesLeft }) {
 const closeTheVault = "change its passphrase there: amc vault passphrase. Then start AMC again: amc down, amc up.";
 
 function whatToDo({ kind, username, by, codesLeft }, { mine, owner }) {
-  if (kind === "new-password" && mine && by !== undefined) return `${by} knows this password. To choose your own, run amc user password ${commandName(username)} in a terminal on the computer that keeps this workspace. You did not ask for it? Talk to somebody else in charge.`;
+  if (kind === "new-password" && mine && by !== undefined) return `${by} knows this password. To choose your own, open Your profile and press Change it beside Your password. You did not ask for it? Talk to somebody else in charge.`;
+  if (kind === "step-off" && mine) return `Your old phone and recovery codes do not count any more. To link a new phone, open Your profile and press Add a second step. You did not ask for it? Talk to ${by} in person.`;
+  if (kind === "step-off") return `You did not expect this? Ask ${by} or ${username} in person.`;
+  if (kind === "phone-linked") return `From now on AMC asks ${username} for six numbers at the sign-in. You have nothing to do.`;
   if (!owner) return `${mine ? "" : "You are not an owner here any more. "}You did not expect this? Talk to an owner in person.`;
   if (kind === "new-password" && mine) return `Was that not you? Then somebody has your spare codes and can open the vault on that computer. First ${closeTheVault} ${codesLeft > 0
     ? 'After that sign in, choose "Use a recovery code" at the second step and link your phone again. You get eight new codes. Then set' : "After that set"} a new password: amc user password ${commandName(username)}.`;
@@ -43,6 +47,8 @@ export function noticeWords(notice, me) {
   const title = notice.kind === "new-password" ? `A new password was set for ${mine ? "you" : name}`
     : notice.kind === "new-owner" ? `${name} is an owner now`
     : notice.kind === "owner-gone" ? (mine ? "You are not an owner here any more" : `${name} is not an owner any more`)
+    : notice.kind === "phone-linked" ? `${name} linked a phone`
+    : notice.kind === "step-off" ? `The second step of ${mine ? "your account" : name} is off`
     : `Something changed for the account ${name}`;
   return { title, line: `${time(notice.ts)}, ${how(notice)}`, todo: whatToDo(notice, { mine, owner: (me.roles || []).includes("OWNER") }) };
 }

@@ -12,24 +12,24 @@
   ],
   "sites": [
     {
-      "siteId": "src/a4/a4DeployVerify.ts:request:2b85ddfe0c17ab33:1",
+      "siteId": "src/a4/a4DeployVerify.ts:request:33fd2b97298e3e53:1",
       "path": "src/a4/a4DeployVerify.ts",
       "line": 67,
       "call": "request",
-      "source": "req = request({ hostname: host, port, path, method: \"GET\", agent: false, lookup: pinnedLookup([address]), ca: systemCas(), rejectUnauthorized: true,",
+      "source": "req = request({ hostname: host, port, path, method: \"GET\", ...wayOut(\"https:\", { addresses: address === null ? [] : [address], throughProxy }), ca: systemCas(), rejectUnauthorized: true,",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Owner-run `amc a4 verify` GETs of the operator's own deployment /readyz and /healthz check network-tool residency with the A4 store's workspace immediately before each request, as AMC's own traffic (agentId system: kill-exempt). The typed refusal propagates, never recorded as a failed check. resolveAndCheck pinning, no redirects and the 5 s / 256 KiB bounds remain."
+      "reason": "Owner-run `amc a4 verify` GETs of the operator's own deployment /readyz and /healthz check network-tool residency with the A4 store's workspace immediately before each request, as AMC's own traffic (agentId system: kill-exempt). The typed refusal propagates, never recorded as a failed check. resolveAndCheck pinning, no redirects and the 5 s / 256 KiB bounds remain. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
-      "siteId": "src/a4/a4DeployVerify.ts:fetch:da825159f004c93e:1",
+      "siteId": "src/a4/a4DeployVerify.ts:fetch:09a77709e73be25e:1",
       "path": "src/a4/a4DeployVerify.ts",
       "line": 116,
       "call": "fetch",
-      "source": "return fetch(host!, port, address, path, signal);",
+      "source": "return fetch(host!, port, address, path, signal, ...(egress.throughProxy ? [true] : []));",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "probeDestination receives the A4 store workspace, verifies the same operator destination and health path for each GET, and sends the matched DNS-pinned address through fetchPinned; no credential or probe turn is sent."
+      "reason": "probeDestination receives the A4 store workspace, verifies the same operator destination and health path for each GET, and sends the matched DNS-pinned address through fetchPinned; no credential or probe turn is sent. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
       "siteId": "src/adapters/hookForwarder.ts:fetch:0d31ed41b2bd054a:1",
@@ -491,14 +491,14 @@
       "reason": "The legacy sync signer sends signing request bytes and authentication headers through a child HTTP client to the hostname, port and path from the selected notary URL. The child has no trusted workspace or final-hop residency check."
     },
     {
-      "siteId": "src/crypto/signing/signer.ts:send:38a54b086cba4381:1",
+      "siteId": "src/crypto/signing/signer.ts:send:bcd3f61718a18f80:1",
       "path": "src/crypto/signing/signer.ts",
-      "line": 156,
+      "line": 153,
       "call": "send",
       "source": "request = send(params.unixSocketPath ? { method: \"POST\", socketPath: params.unixSocketPath, path: params.path, signal: controller.signal,",
       "status": "gated",
       "gate": "checkEgress via checkScopedEgress",
-      "reason": "Async notary signing passes the captured signer workspace; it checks the configured URL again after DNS and sends authenticated signing bytes via the pinned native request. Unix transport selects only the configured socket path."
+      "reason": "Async notary signing passes the captured signer workspace; it checks the configured URL again after DNS and sends authenticated signing bytes via the pinned native request. Unix transport selects only the configured socket path. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
       "siteId": "src/dashboard/archive/templates/api.js:fetch:1bd37f88e20015ad:1",
@@ -651,29 +651,29 @@
       "reason": "The remote reviewed-case run POSTs the case prompt, an idempotency key and the route's optional bearer to the profile's route endpoint with redirect \"error\". The source shows a preflight that calls checkScopedEgress(w, \"provider\", route.endpoint) immediately before this fetch; that gate has not been reviewed for this inventory, so no gated claim is made. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
     },
     {
-      "siteId": "src/gateway/server.ts:impl:6beb549ac58f8de6:1",
+      "siteId": "src/gateway/server.ts:impl:a7541f122a8881f9:1",
       "path": "src/gateway/server.ts",
-      "line": 264,
+      "line": 267,
       "call": "impl",
       "source": "const outgoing = impl(",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Both final gateway HTTP paths check the trusted workspace registry before every attempt, outside breaker accounting. CONNECT tunnels are listed separately."
+      "reason": "Both final gateway HTTP paths check the trusted workspace registry before every attempt, outside breaker accounting. CONNECT tunnels are listed separately. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
-      "siteId": "src/gateway/server.ts:netConnect:06266b61bdf90358:1",
+      "siteId": "src/gateway/server.ts:netConnect:39c4fe21faa695f5:1",
       "path": "src/gateway/server.ts",
-      "line": 881,
+      "line": 882,
       "call": "netConnect",
-      "source": "const upstreamSocket = netConnect({ port, host, lookup: pinnedLookup(egress.addresses) }, () => {",
+      "source": "const upstreamSocket = line ?? netConnect({ port, host, lookup: pinnedLookup(egress.addresses) }, opened);",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Strict CONNECT authority parsing supplies the actual socket host and port and an HTTPS root registry locator. After DNS and allowlist admission, a final synchronous checkEgress precedes netConnect using the trusted gateway workspace, lease-verified agent, network-tool channel and explicit unknown data classes. Typed residency refusal returns before socket creation. This seam does not prove TLS, an encrypted request path or payload classification, or physical region."
+      "reason": "Strict CONNECT authority parsing supplies the actual socket host and port and an HTTPS root registry locator. After DNS and allowlist admission, a final synchronous checkEgress precedes netConnect using the trusted gateway workspace, lease-verified agent, network-tool channel and explicit unknown data classes. Typed residency refusal returns before socket creation. This seam does not prove TLS, an encrypted request path or payload classification, or physical region. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
       "siteId": "src/gateway/server.ts:httpRequest:4c1d7cf70942f294:1",
       "path": "src/gateway/server.ts",
-      "line": 1602,
+      "line": 1595,
       "call": "httpRequest",
       "source": "const req = httpRequest(healthUrl, { method: \"GET\", timeout: 1000 }, (res) => {",
       "status": "blocked-pending",
@@ -701,24 +701,24 @@
       "reason": "Fetch the current account's models from OpenAI only after verifying its sign-in and plan grant. Managed origin and provider residency checks precede the GET. Redirects are refused."
     },
     {
-      "siteId": "src/identity/oidc/jwtVerify.ts:send:763ebedfbcbe7313:1",
+      "siteId": "src/identity/oidc/jwtVerify.ts:send:a522e498e3d61c4b:1",
       "path": "src/identity/oidc/jwtVerify.ts",
       "line": 70,
       "call": "send",
-      "source": "const req = send(url, { method: options.method ?? \"GET\", signal, agent: false, lookup: pinned,",
+      "source": "const req = send(url, { method: options.method ?? \"GET\", signal, ...wayOut(url.protocol, { ...check, addresses: check.addresses.slice(0, 1) }),",
       "status": "blocked-pending",
       "targetPR": "R2a",
-      "reason": "OIDC discovery, JWKS and token exchange enforce network bounds, but identity-region applicability is not covered by this slice."
+      "reason": "OIDC discovery, JWKS and token exchange enforce network bounds, but identity-region applicability is not covered by this slice. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
-      "siteId": "src/integrations/connectorTransport.ts:httpsRequest:a93575d81f61250e:1",
+      "siteId": "src/integrations/connectorTransport.ts:httpsRequest:498ffb4f06106fee:1",
       "path": "src/integrations/connectorTransport.ts",
-      "line": 142,
+      "line": 144,
       "call": "httpsRequest",
       "source": "const request = httpsRequest(input.url, {",
       "status": "gated",
       "gate": "checkEgress via checkScopedEgress",
-      "reason": "Connector delivery passes the owning workspace, signed channel and prepared JSON; the credential is bound to the signed destination, policy is checked again after DNS, and pinnedSend opens an HTTPS connection with the same selected URL and addresses."
+      "reason": "Connector delivery passes the owning workspace, signed channel and prepared JSON; the credential is bound to the signed destination, policy is checked again after DNS, and pinnedSend opens an HTTPS connection with the same selected URL and addresses. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
       "siteId": "src/integrations/webhookDelivery.ts:requestImpl:d2bb731b4da46e76:1",
@@ -781,9 +781,9 @@
       "reason": "LlmRuntime dispatch uses the workspace and route pinned at preparation. checkEgress admits the pinned provider URL before dispatchWithTimeouts calls the native or injected transport with serialized request bytes and redirects disabled. Injection must honor the transport contract."
     },
     {
-      "siteId": "src/llm/adapter/transport.ts:fetch:f57de9ebcc3140b7:1",
+      "siteId": "src/llm/adapter/transport.ts:fetch:d81988f95cdeba9c:1",
       "path": "src/llm/adapter/transport.ts",
-      "line": 137,
+      "line": 157,
       "call": "fetch",
       "source": "const response = await fetch(request.url, {",
       "status": "gated",
@@ -849,6 +849,36 @@
       "status": "gated",
       "gate": "checkEgress",
       "reason": "MCP OAuth challenge, metadata, token and registration requests check mcp-http residency and the kill switch with the operator workspace carried by resolveNativeMcpServer/authorizeNativeMcpCatalog (scoped fallback for direct library calls) immediately before fetch, outside the request catch. Typed refusal propagates past NativeMcpOAuthRefused and the config's oauthFailure mapping. Agent-path traffic: a kill refuses it. Unknown classes; identity-region applicability is the registry's."
+    },
+    {
+      "siteId": "src/net/certificates.ts:request:c5676ba02fe671e8:1",
+      "path": "src/net/certificates.ts",
+      "line": 90,
+      "call": "request",
+      "source": "const asked = request(address, { method: \"HEAD\", signal: AbortSignal.timeout(10_000) }, (response) => {",
+      "status": "gated",
+      "gate": "checkEgress",
+      "reason": "An owner presses \"Try it\" in Settings or \"Look who opens the traffic\" in Connections. src/net/tryWayOut.ts asks assertMayAsk (managed policy, workspace rules, stop switch) for the address of that AI company (its usual one, or the one that an owner signed), then starts src/net/tryNetwork.ts, which sends HEAD / without a key and without words. This request reads the certificates that the company's address shows."
+    },
+    {
+      "siteId": "src/net/tryNetwork.ts:fetch:dddd93b75571b62d:1",
+      "path": "src/net/tryNetwork.ts",
+      "line": 17,
+      "call": "fetch",
+      "source": "await fetch(address, { method: \"HEAD\", redirect: \"manual\", signal: AbortSignal.timeout(15_000) }).catch(wayOutFailure(address));",
+      "status": "gated",
+      "gate": "checkEgress",
+      "reason": "An owner presses \"Try it\" in Settings or \"Look who opens the traffic\" in Connections. src/net/tryWayOut.ts asks assertMayAsk (managed policy, workspace rules, stop switch) for the address of that AI company (its usual one, or the one that an owner signed), then starts src/net/tryNetwork.ts, which sends HEAD / without a key and without words. This request shows whether the address is reached. Redirects are not followed."
+    },
+    {
+      "siteId": "src/net/upstreamTunnel.ts:send:b6149d7e51fe33b7:1",
+      "path": "src/net/upstreamTunnel.ts",
+      "line": 17,
+      "call": "send",
+      "source": "const asked = send({ host: at.hostname.replace(/^\\[|\\]$/g, \"\"), port: at.port || (at.protocol === \"https:\" ? 443 : 80),",
+      "status": "gated",
+      "gate": "checkEgress",
+      "reason": "Opens a CONNECT line through the proxy of the company. Only the gateway tunnel and the proxy of fenced commands call it, each after its allowlist and its checkEgress for the same host and port. The proxy's own name and password go to that proxy only."
     },
     {
       "siteId": "src/observability/otelExportTransport.ts:fetch:c21cb4233d507042:1",
@@ -2051,24 +2081,24 @@
       "reason": "wrapFetch's ordinary dispatch checks provider residency and the kill switch (wrapFetch's configured workspace or the scoped fallback; agent from its configured agentId) synchronously before every attempt, outside the retry try block, so a typed refusal is never retried, caught or turned into a fallback, and a kill landing between attempts refuses the retry. Redirects are returned, never followed (redirect manual unless the caller asked for error), so a 3xx cannot reach an unchecked host."
     },
     {
-      "siteId": "src/sandbox/egress/shellEgressProxy.ts:httpRequest:1e2b1e2ca6ad10a5:1",
+      "siteId": "src/sandbox/egress/shellEgressProxy.ts:httpRequest:719886dee28e64d1:1",
       "path": "src/sandbox/egress/shellEgressProxy.ts",
-      "line": 215,
+      "line": 235,
       "call": "httpRequest",
-      "source": "const upstream = httpRequest({ host: destination.host, lookup: pinnedLookup(addresses), port: destination.port, method: request.method, path: `${url.pathname}${url.search}`, headers, setHost: false }, reply => {",
+      "source": "const upstream = httpRequest({ host: destination.host, ...wayOut(\"http:\", check), port: destination.port, method: request.method, path: `${url.pathname}${url.search}`, headers, setHost: false }, reply => {",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Each allowlist-admitted proxied HTTP request and CONNECT tunnel checks network-tool residency and the kill switch with the composition's trusted workspace and the executing agent (from the tool execution, never the proxied request) after DNS and allowlist admission, immediately before the socket. Refusal is a recorded deny row and 403; a running command is not interrupted and an open tunnel stays open. CONNECT uses the HTTPS root locator, as the gateway does."
+      "reason": "Each allowlist-admitted proxied HTTP request and CONNECT tunnel checks network-tool residency and the kill switch with the composition's trusted workspace and the executing agent (from the tool execution, never the proxied request) after DNS and allowlist admission, immediately before the socket. Refusal is a recorded deny row and 403; a running command is not interrupted and an open tunnel stays open. CONNECT uses the HTTPS root locator, as the gateway does. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
-      "siteId": "src/sandbox/egress/shellEgressProxy.ts:connect:016235b296d79ed0:1",
+      "siteId": "src/sandbox/egress/shellEgressProxy.ts:connect:4506fb4f11489604:1",
       "path": "src/sandbox/egress/shellEgressProxy.ts",
-      "line": 237,
+      "line": 275,
       "call": "connect",
-      "source": "const upstream = connect({ host: destination.host, port: destination.port, lookup: pinnedLookup(addresses) }, () => {",
+      "source": "const upstream = line ?? connect({ host: destination.host, port: destination.port, lookup: pinnedLookup(check.addresses) }, opened);",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Each allowlist-admitted proxied HTTP request and CONNECT tunnel checks network-tool residency and the kill switch with the composition's trusted workspace and the executing agent (from the tool execution, never the proxied request) after DNS and allowlist admission, immediately before the socket. Refusal is a recorded deny row and 403; a running command is not interrupted and an open tunnel stays open. CONNECT uses the HTTPS root locator, as the gateway does."
+      "reason": "Each allowlist-admitted proxied HTTP request and CONNECT tunnel checks network-tool residency and the kill switch with the composition's trusted workspace and the executing agent (from the tool execution, never the proxied request) after DNS and allowlist admission, immediately before the socket. Refusal is a recorded deny row and 403; a running command is not interrupted and an open tunnel stays open. CONNECT uses the HTTPS root locator, as the gateway does. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
       "siteId": "src/sandbox/fenceTry.ts:connect:58f8312936548ef6:1",
@@ -2587,14 +2617,14 @@
       "reason": "The executor checks trusted workspace or ALS scope before socket construction; both AMC callers supply workspace. Preflight denials are definite failures, not unknown effects."
     },
     {
-      "siteId": "src/tools/builtin/nativeToolBreadth/governedFetch.ts:send:a7477a122e4f00d5:1",
+      "siteId": "src/tools/builtin/nativeToolBreadth/governedFetch.ts:send:c1fefa4ecab02693:1",
       "path": "src/tools/builtin/nativeToolBreadth/governedFetch.ts",
-      "line": 163,
+      "line": 154,
       "call": "send",
-      "source": "const request = send(url, { method: \"GET\", headers: authorization ? { ...REQUEST_HEADERS, authorization } : REQUEST_HEADERS, signal, agent: false, lookup: pinned }, (response) => {",
+      "source": "const request = send(url, { method: \"GET\", headers: authorization ? { ...REQUEST_HEADERS, authorization } : REQUEST_HEADERS, signal, ...wayOut(url.protocol, check) }, (response) => {",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Native web_fetch, each web_search GET and a page that a person pasted into a chat carry captured workspace, agent and authorization scope. checkScopedEgress runs after DNS and again at private dispatch. The address is pinned, redirects refused and bytes capped. Only web_search with an active signed grant may add a destination-bound bearer after a recorded decision."
+      "reason": "Native web_fetch, each web_search GET and a page that a person pasted into a chat carry captured workspace, agent and authorization scope. checkScopedEgress runs after DNS and again at private dispatch. The address is pinned, redirects refused and bytes capped. Only web_search with an active signed grant may add a destination-bound bearer after a recorded decision. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
       "siteId": "src/trust/trustConfig.ts:httpRequest:440b5f760cfe913f:1",

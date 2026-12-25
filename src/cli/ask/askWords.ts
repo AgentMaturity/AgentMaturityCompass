@@ -1,4 +1,5 @@
 /** Every sentence of `amc ask`. A refusal says why, and what works instead. */
+import { aiWords } from "../../llm/aiFailures.js";
 import { KEPT_FOLDER_WORDS } from "../../vault/keptFolder.js";
 
 /** A reason to stop that a person can act on. Anything else that is thrown is a fault. */
@@ -44,8 +45,8 @@ export const NOTHING_CHANGED = "The AI wanted to change something. Here it may o
 export const PROBLEMS: Readonly<Record<string, string>> = {
   AUTH: "The AI company did not accept your key. Save a new one at a terminal: amc credentials set, and then its name, for example ANTHROPIC_API_KEY.",
   QUOTA: "The credit of your account at the AI company is used up.",
-  RATE_LIMIT: "The AI company takes no more questions for the moment. Try again in a minute.",
-  SERVER: "The AI company has a problem at the moment. Try again later.",
+  RATE_LIMIT: aiWords({ code: "AI_BUSY" }, false),
+  SERVER: aiWords({ code: "AI_BUSY" }, false),
   TIMEOUT: "The AI took too long. Try again, or choose another one with --ai.",
   TRANSPORT: "AMC could not reach the AI. Check that it is running and that its address is right. Ollama on this computer starts with: ollama serve",
   MODEL_UNAVAILABLE: "The AI company does not know this model, or your account may not use it. Choose another one with --ai.",

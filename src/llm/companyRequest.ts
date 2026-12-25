@@ -8,10 +8,12 @@
 import { z } from "zod";
 import { assertManagedDirectModel } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
+import { assertWayOut, wayOutFailure } from "../net/networkFailure.js";
 import { checkEgress } from "../residency/checkEgress.js";
 import { readBoundedResponseText } from "../utils/readBoundedResponseText.js";
 import { containsCredential } from "./adapter/credentialGuard.js";
-import { chatModels, companyListFor, keepEnds, readListPage, type CompanyList, type CompanyModel, type ListPage } from "./companyModels.js";
+import { chatModels, companyListFor, keepEnds, ONE_LOCAL_MODEL, readListPage, type CompanyList, type CompanyModel, type ListPage } from "./companyModels.js";
+import { rememberAbilities, rememberOne } from "./modelAbilities.js";
 import { studioProxyProblem } from "../studio/firmProxy.js";
 import { placeOf, usualBase, type AiPlace } from "./workspaceAis.js";
 
@@ -19,9 +21,13 @@ export const modelId = z.string().min(1).max(512).refine(value => !/[\s\u0000-\u
 /** A model's name as a person may read it. */
 const shown = z.string().max(200).refine(value => !/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/u.test(value));
 const MAX_RESPONSE_BYTES = 1_048_576;
+/** One model of Ollama comes with the names of all its parts. */
+const MAX_ONE_MODEL_BYTES = 8_388_608;
 const MAX_PAGES = 10;
 /** For all pages of one list together. */
 const TIME_LIMIT_MS = 10_000;
+/** For one question to a program on this computer, while a person waits for a box to open. */
+const LOCAL_LIMIT_MS = 2000;
 
 /** What a company answered instead of a list. Its text stays out: it can repeat the request. */
 export class CompanyAnswerError extends Error {
@@ -62,7 +68,8 @@ export function assertMayAsk(workspace: string, providerId: string, url: string)
 /** The one way out: nothing is sent where `assertMayAsk` throws, and no answer can send AMC to another address. */
 export async function askCompany(workspace: string, providerId: string, url: string, init: RequestInit): Promise<Response> {
   assertMayAsk(workspace, providerId, url);
-  return fetch(url, { ...init, redirect: "error" });
+  assertWayOut(url);
+  return fetch(url, { ...init, redirect: "error" }).catch(wayOutFailure(url));
 }
 
 /** One path of the company behind its address. */
@@ -157,9 +164,29 @@ export async function listCompanyModels(workspace: string, providerId: string, p
       complete = page.next === null;
     }
   } catch (error) { if (listed.size === 0) throw error; }
-  const { models, suggested } = chatModels(request.list, [...listed].map(([id, row]) => ({ id, row })));
+  const { models, suggested, abilities } = chatModels(request.list, [...listed].map(([id, row]) => ({ id, row })));
+  rememberAbilities(providerId, abilities);
   keepEnds(providerId, models);
   return { models: models.map((model) => containsCredential(model.name, key) || !shown.safeParse(model.name).success ? { ...model, name: model.id } : model), suggested, complete };
+}
+
+/**
+ * Asks a model server on this computer which levels of thinking this model takes, and keeps the answer. Only Ollama and
+ * llama.cpp say it. Without an answer nothing is known, and a person can try the usual levels.
+ */
+export async function learnLocalModel(workspace: string, providerId: string, model: string | null): Promise<void> {
+  const one = Object.hasOwn(ONE_LOCAL_MODEL, providerId) ? ONE_LOCAL_MODEL[providerId]! : null;
+  if (one === null || !modelId.safeParse(model).success) return;
+  try {
+    const at = requestAt(providerId, placeOf(workspace, providerId));
+    if (at === null) return;
+    const response = await askCompany(workspace, providerId, urlAt(at, one.path), { signal: AbortSignal.timeout(LOCAL_LIMIT_MS), headers: { accept: "application/json", "content-type": "application/json" },
+      ...(one.body === undefined ? {} : { method: "POST", body: JSON.stringify(one.body(model!)) }) });
+    if (!response.ok) return void await response.body?.cancel();
+    const answer = JSON.parse(await readBoundedResponseText(response, MAX_ONE_MODEL_BYTES, { missing: "", overflow: "" })) as unknown;
+    const said = one.says(z.record(z.string(), z.unknown()).parse(answer));
+    if (said !== null) rememberOne(providerId, model!, said);
+  } catch { /* the server is away, or a rule forbids the question: the chat itself says so */ }
 }
 
 /** What the company answers to one question with this key: the status, and for a 400 its text, which names the cause. Null: AMC knows no such question. */

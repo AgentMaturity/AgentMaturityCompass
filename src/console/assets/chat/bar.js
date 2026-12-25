@@ -5,10 +5,10 @@ import { fileReview, RESTS, setupProblem } from "./setup.js";
 import { agent } from "./taskAddress.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
-import { goesTo, madeUp, modelOf, nameOf, PDF, pickName } from "./ais.js";
-import { smallRuns } from "./allowed.js";
+import { goesTo, madeUp, modelOf, nameOf, PDF, pickName, whyOlder } from "./ais.js";
 import { ring } from "./memory.js";
 import { codex, scope } from "./programView.js";
+import { hasWay, underField, wayPill } from "./ways.js";
 import { nameOfServer } from "./serverNames.js";
 import { missing, theirNames } from "./servers.js";
 import { newRules } from "./whole.js";
@@ -64,22 +64,24 @@ export function write(text) {
 const chip = ({ name, type, mimeType, own, made }, index) => html`<li>${type === "image" && mimeType !== PDF ? ownPicture(own) : ico("file", 18)}<span>${name}${made && html`<small>${made}</small>`}</span>
   <button type="button" class="c-x"  data-act="drop" data-val="${index}" aria-label="Take ${name} out">${ico("close", 16)}</button></li>`;
 
-const pill = (act, name, label, { icon, cls = "" } = {}) => html`<button type="button" class="c-pill ${cls}" data-act="${act}"
-  aria-label="${label}">${
+/** `off`: why it cannot be pressed now. */
+export const pill = (act, name, label, { icon, cls = "", off = "" } = {}) => html`<button type="button" class="c-pill ${cls}" data-act="${act}"
+  aria-label="${label}"${off && html` disabled title="${off}"`}>${
   icon && ico(icon, 20)}<span>${name}</span>${ico("down", 16)}</button>`;
+
+/** The way to the settings of the chat. It says the level that somebody chose, and carries a dot for another choice.
+ *  No aria-label: the open box finds its button again by that (look/boxes.js), and the level changes under it. */
+const tuneButton = ({ tune, level = "", task, servers }) => html`<button type="button" class="${level ? "c-pill" : `c-round${Object.keys(withoutPrivate(tune)).length > 0 || !task && servers ? " on" : ""}`}" data-act="tune">${ico("sliders", level ? 20 : 22)}<span class="sr">How the AI works in this chat${level && ":"}</span>${level && html`<span>${level}</span>`}</button>`;
 
 const round = (busy, stopping, blocked) => (busy
   ? html`<button type="button" id="nativeTaskCancel" class="c-send stop" data-act="stop" aria-label="Stop"${stopping && html` disabled`}><i></i></button>`
   : html`<button class="c-send" id="nativeTaskSubmit"${blocked && html` title="Requires OPERATOR or OWNER and a ready chat"`} aria-label="Send"${blocked && html` disabled`}>${ico("send", 24)}</button>`);
 
 /** What stands under the field: where the next words go, and what the AI may use. */
-/** What stands under the field: where the next words go, and what the AI may use. A set-up says itself when it asks. */
-function line(ai, folder, web, mcp, setup, small) {
-  if (!ai) return "Write first. Then you choose which AI answers.";
-  const may = [folder && "the folder of this workspace", mcp && theirNames(mcp)].filter(Boolean).join(" and ");
-  const asks = small ? "" : setup && setup.asking === undefined ? ", as its set-up says" : `, and asks before ${setup?.asking === "untrusted" ? "every step" : "it changes something"}`;
-  return [setup && `Set-up: ${setup.name}.`, web ? "It may search the web." : may && (setup?.asking === "plan" ? `It may read ${may}, and changes nothing.` : `It may use ${may}${asks}.`),
-    mcp && missing(mcp), goesTo(ai)].filter(Boolean).join(" ");
+function line(view) {
+  if (!view.ai) return "Write first. Then you choose which AI answers.";
+  const may = [view.folder && "the folder of this workspace", view.mcp && theirNames(view.mcp)].filter(Boolean).join(" and ");
+  return [view.setup && `Set-up: ${view.setup.name}.`, view.web ? "It may search the web." : may && underField(view, may), view.mcp && missing(view.mcp), goesTo(view.ai)].filter(Boolean).join(" ");
 }
 /** What it may use, on the button: a folder, the web, tool programs, or only this chat. */
 function allowedPill({ folder, web, mcp }) {
@@ -90,8 +92,11 @@ function allowedPill({ folder, web, mcp }) {
   return pill("may", name, `What it may use: this chat and ${name}`, { icon: "connections" });
 }
 
-/** What the empty field says. */
-const hint = (ai) => `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)}${ai?.helperId ? "" : ", or type / for more"}`;
+/** A plan stands in front of the person and has no answer yet. */
+export const plansOpen = ({ task, declined }) => Boolean(task?.handed?.kind === "plan" && !task.handed.unconfirmed && !task.handed.answered && declined !== task.handed.turn);
+
+/** What the empty field says. `reply`: a plan waits, and the next words change it. */
+const hint = (ai, reply) => reply ? "What should be different?" : `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)}${ai?.helperId ? "" : ", or type / for more"}`;
 
 /**
  * @param {object} now { typed, ai, busy, stopping, folder, files }
@@ -106,7 +111,7 @@ export const bar = (view, big) => {
   return html`<form class="c-bar pane" data-act="send"${
   big && html` data-lamp="1.15"`}>${!ai?.helperId && waitingList(view)}
   <label class="sr" for="c-in">Your message</label>
-  <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai)}">${typed}</textarea>
+  <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai, !busy && view.way === "plan" && plansOpen(view))}">${typed}</textarea>
   ${files.length > 0 && html`<ul class="c-files" id="nativeTaskAttachmentList" aria-label="Goes along">${files.map(chip)}</ul>`}
   ${files.some(({ mimeType }) => mimeType === PDF) && html`<p class="c-goes">The AI reads each page as words and as a picture. A page can cost 1,500 to 3,000 tokens, again with each step. The whole file goes out, also its author and title.</p>`}
   ${pageWords(files)}<div id="c-page">${pageCard(view)}</div>
@@ -116,11 +121,12 @@ export const bar = (view, big) => {
   <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${
     ico("plus", 22)}</button>
     ${ai?.helperId ? html`<i></i>` : html`${allowedPill(view)}
-    <button type="button" class="c-round${Object.keys(withoutPrivate(view.tune)).length > 0 || !task && view.servers ? " on" : ""}" data-act="tune" aria-label="How the AI works in this chat">${ico("sliders", 22)}</button><i></i>`}
+    ${hasWay(view) && wayPill(view)}
+    ${tuneButton(view)}<i></i>`}
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? pickName(ai) : "Choose an AI", `Which AI answers: ${ai ? pickName(ai) : "none yet"}`, { cls: "who" })}${
     submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem && problem !== RESTS || badFiles)}</div>
   ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<div class="c-under"><p class="c-goes">${ai?.helperId
-    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : line(ai, folder, view.web, view.mcp, view.setup, smallRuns(view))}</p>${ring(task)}</div>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : `${line(view)} ${task ? "" : whyOlder(view.can, ai)}`.trim()}</p>${ring(task)}</div>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
     ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;
 };
 

@@ -11,6 +11,7 @@ import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { terminalApproverAllowed } from "../approvalQuorum.js";
 import { answeredInEditor } from "../editorYes.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
+import type { ActionClass } from "../../types.js";
 import { isSmallChange, smallChangesPermission } from "./smallChanges.js";
 import { loadStandingYes, rulesFingerprint, standingYesEnded, type StandingYes } from "./record.js";
 
@@ -31,26 +32,31 @@ export function plainQuestion(request: ApprovalRequestRecord): boolean {
 const isCovered = (record: StandingYes, request: ApprovalRequestRecord): boolean => request.agentId === record.agentId && request.actionClass === record.actionClass
   && (record.covers === "step" ? request.toolName === record.toolName : isSmallChange(request));
 
-/** The person's answer as it would count for this question today, or null when the yes does not hold any more. A text from outside ends it. */
-export function voteOfStandingYes(workspace: string, record: StandingYes, request: ApprovalRequestRecord, now = Date.now()): ApprovalDecisionRecord | null {
+/** What the person signed: the answer to a question that they read, or for small changes allowed before a question the record itself. */
+function signedYes(workspace: string, { agentId, approvalRequestId, approvalDecisionId, givenBy }: StandingYes): Pick<ApprovalDecisionRecord, "decision" | "authentication" | "userId" | "roles"> | null {
+  if (approvalRequestId === null) return { decision: "APPROVE_EXECUTE", ...givenBy };
+  const yes = listApprovalDecisions({ workspace, agentId, approvalRequestId }).find((row) => row.approvalDecisionId === approvalDecisionId);
+  return yes?.decision === "APPROVE_EXECUTE" && yes.userId === givenBy.userId && yes.authentication === givenBy.authentication ? yes : null;
+}
+
+/** The roles with which the person's yes would count for this question today, or null when it does not hold any more. A text from outside ends it. Without a question: whether it holds at all. */
+export function voteOfStandingYes(workspace: string, record: StandingYes, request: ApprovalRequestRecord | null, now = Date.now()): Pick<ApprovalDecisionRecord, "roles"> | null {
   const vote = voteBeforeReading(workspace, record, request, now);
   return vote === null || readSinceYes(workspace, record.sessionId, Date.parse(record.from)) ? null : vote;
 }
 
 /** The same without a look at what the chat read since then. Only for the sentence that says why AMC asks again. */
-export function voteBeforeReading(workspace: string, record: StandingYes, request: ApprovalRequestRecord, now = Date.now()): ApprovalDecisionRecord | null {
-  const { givenBy } = record, terminal = givenBy.authentication === "terminal";
-  if (!plainQuestion(request) || !isCovered(record, request)
+export function voteBeforeReading(workspace: string, record: StandingYes, request: ApprovalRequestRecord | null, now = Date.now()): Pick<ApprovalDecisionRecord, "roles"> | null {
+  const terminal = record.givenBy.authentication === "terminal";
+  if ((request !== null && (!plainQuestion(request) || !isCovered(record, request) || !oneYesIsEnough(request, terminal)))
     || now < Date.parse(record.from) || now >= Date.parse(record.until) || standingYesEnded(workspace, record.standingId)
     || (record.covers === "small-changes" && smallChangesPermission(workspace)?.permissionId !== record.permissionId)) return null;
-  const today = approvalRuleForCall(loadApprovalPolicy(workspace), request);
-  if (!oneYesIsEnough(request, terminal) || !oneYesIsEnough(today, terminal) || rulesFingerprint(workspace, record.agentId) !== record.rulesSha256) return null;
-  const yes = listApprovalDecisions({ workspace, agentId: record.agentId, approvalRequestId: record.approvalRequestId })
-    .find((row) => row.approvalDecisionId === record.approvalDecisionId);
-  if (yes?.decision !== "APPROVE_EXECUTE" || yes.userId !== givenBy.userId || yes.authentication !== givenBy.authentication) return null;
-  const [vote] = currentToolVotes(workspace, request, [yes]);
-  const roles = vote?.roles.filter((role) => request.rolesAllowed.includes(role) && today.rolesAllowed.includes(role)) ?? [];
-  return roles.length === 0 ? null : { ...yes, roles };
+  const today = approvalRuleForCall(loadApprovalPolicy(workspace), request ?? { toolName: record.toolName, actionClass: record.actionClass as ActionClass }), yes = signedYes(workspace, record);
+  if (yes === null || !oneYesIsEnough(today, terminal) || rulesFingerprint(workspace, record.agentId) !== record.rulesSha256) return null;
+  // The account of the person is read again each time, with its roles of today.
+  const { intentId, rolesAllowed } = request ?? { intentId: "apr_", rolesAllowed: today.rolesAllowed }, [vote] = currentToolVotes(workspace, { intentId, rolesAllowed }, [yes]);
+  const roles = vote?.roles.filter((role) => rolesAllowed.includes(role) && today.rolesAllowed.includes(role)) ?? [];
+  return roles.length === 0 ? null : { roles };
 }
 
 /** Whether this answer, or the answer that is about to be written, stands on a yes for the chat that holds now. */

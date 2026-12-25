@@ -57,7 +57,7 @@ interface StudioEsignContext {
   trustForwarded: boolean;
 }
 
-export type StudioSigningOptions = Pick<StudioEsignContext, "signingThrottle" | "trustForwarded">;
+export type StudioSigningOptions = Pick<SigningRequest, "signingThrottle" | "trustForwarded" | "linkPhone">;
 const DECIDER_ROLES: UserRole[] = ["APPROVER", "OWNER", "AUDITOR"];
 const STATEMENT_ROUTE = /^\/api\/approvals\/([^/]+)\/([^/]+)\/signing-statement$/;
 const DECIDE_ROUTE = /^\/approvals\/(?:([^/]+)\/approve|requests\/([^/]+)\/decide)$/;

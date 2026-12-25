@@ -1,9 +1,11 @@
+import { noWayOut, wayOutFailure } from "../../net/networkFailure.js";
+import { trustFor } from "../../net/certificates.js";
 import { constants, createPublicKey, verify, type JsonWebKeyInput, type KeyObject } from "node:crypto";
-import { lookup } from "node:dns/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { isIP, type LookupFunction } from "node:net";
+import { isIP } from "node:net";
 import { isNonPublicAddress } from "../../enforce/egressAllowlist.js";
+import { checkWayOut, recordUnchecked, wayOut } from "../../net/outgoing.js";
 
 export interface JwtClaims {
   [key: string]: unknown;
@@ -55,19 +57,18 @@ export async function oidcFetchJson(raw: string, options: { method?: "GET" | "PO
       const host = url.hostname.replace(/^\[|\]$/g, "");
       const loopback = process.env.AMC_IDENTITY_ALLOW_INSECURE_LOOPBACK === "1"
         && /^https?:\/\/(127\.0\.0\.1|\[::1\])(?::[0-9]+)?(?:[/?]|$)/i.test(raw);
-      const addresses = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true, verbatim: true });
+      const port = url.port || (url.protocol === "https:" ? 443 : 80), check = await checkWayOut(host, port, { allowHosts: [host] });
       if (signal.aborted) throw new OidcRequestError("OIDC request timed out");
-      if (addresses.length === 0 || addresses.some(({ address }) => !isIP(address) || (!loopback && isNonPublicAddress(address)))) {
+      if (check.unresolved === true) throw new OidcRequestError("OIDC request failed");
+      if (!check.decision.allowed || check.addresses.some(address => !isIP(address) || (!loopback && isNonPublicAddress(address)))) {
         throw new OidcRequestError("OIDC private destination refused");
       }
-      const address = addresses[0]!.address, family = isIP(address);
-      const pinned: LookupFunction = (_name, settings, callback) => {
-        if (settings.all) callback(null, [{ address, family }]); else callback(null, address, family);
-      };
       const body = options.form?.toString();
+      trustFor(raw);
+      recordUnchecked(check, host, port);
       const send = url.protocol === "https:" ? httpsRequest : httpRequest;
       return new Promise<ObjectJson>((resolve, reject) => {
-        const req = send(url, { method: options.method ?? "GET", signal, agent: false, lookup: pinned,
+        const req = send(url, { method: options.method ?? "GET", signal, ...wayOut(url.protocol, { ...check, addresses: check.addresses.slice(0, 1) }),
           headers: { accept: "application/json", ...(body === undefined ? {} : {
             "content-type": "application/x-www-form-urlencoded", "content-length": String(Buffer.byteLength(body)) }) } }, response => {
           const status = response.statusCode ?? 0;
@@ -101,7 +102,9 @@ export async function oidcFetchJson(raw: string, options: { method?: "GET" | "PO
     };
     return await Promise.race([work(), expired]);
   } catch (error) {
-    throw error instanceof OidcRequestError ? error : new OidcRequestError("OIDC request failed");
+    if (error instanceof OidcRequestError) throw error;
+    try { wayOutFailure(raw)(error); } catch (told) { if (noWayOut(told) !== null) throw told; } // a proxy or a certificate, in AMC's own words
+    throw new OidcRequestError("OIDC request failed");
   } finally { signal.removeEventListener("abort", onAbort); }
 }
 
