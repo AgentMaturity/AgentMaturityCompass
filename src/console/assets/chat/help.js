@@ -9,15 +9,32 @@ import { now, openChat, put } from "./flow.js";
 import { stopWaiting, waitFor, wentOut } from "./later.js";
 import { pinAlong } from "./marks.js";
 import { leavesNow, plainChat, take } from "./menus.js";
-import { searchRules, setupProblem, webAccess } from "./setup.js";
+import { searchRules, setupProblem, webAccess, withWork } from "./setup.js";
 import { takesOver } from "./takeOver.js";
 import { moveList } from "./waiting.js";
 
 /** The question begins a new chat, with the same AI. */
-async function inNewChat(api, folder) {
-  const { text, files, lost } = question(api), { ai } = api.state;
-  if (!await plainChat(api, { ai, folder, work: Boolean(folder) }, lost ? text : "")) return undefined;
+/** @param {{ tune?: object, servers?: string[] | null }} [more] what the new chat begins with: its choices, and its tool programs */
+async function inNewChat(api, folder, { tune = {}, servers = null } = {}) {
+  const { text, files, lost } = question(api), { ai, way } = api.state;
+  if (!await plainChat(api, { ai, folder, work: Boolean(folder), tune, way: folder || !servers ? way : undefined, servers }, lost ? text : "")) return undefined;
   return lost ? refuse(api, "Add the file again, then send your words. AMC does not keep files for a second try.") : ask(api, text, files);
+}
+
+/** The same question without the wish for a summary, which OpenAI refused. A chat that keeps its settings cannot go on so. */
+function withoutSummary(_, __, api) {
+  const { task, folder } = now(api.state), tune = { ...api.state.tune, "chat.summary": "never" };
+  if (task && withWork(task)) return inNewChat(api, folder ? api.state.can.scope.digest : null, { tune });
+  api.set({ tune });
+  return again(api, api.state.ai, { changed: true });
+}
+
+/** The same question at the usual speed. A chat keeps the speed it started with, so it goes on in a copy or in a new chat. */
+function slower(_, __, api) {
+  const { task, folder } = now(api.state), { fast: _fast, ...tune } = api.state.tune ?? {};
+  if (task && withWork(task)) return inNewChat(api, folder ? api.state.can.scope.digest : null, { tune: { ...task.settings, ...tune } });
+  api.set({ tune });
+  return again(api, api.state.ai, { changed: true });
 }
 
 /** The words go back into the field, so that the person can change them. */
@@ -59,7 +76,7 @@ async function goNext(api, takeOver) {
   if (!fail?.next || stale || changing || readOnly || chat.task.revision !== fail.revision) return;
   // The web counts as the person set it since the last answer. An AI that cannot search gets the chat without it.
   const web = Boolean(wanted) && webAccess(can, fail.next).available && !searchRules(can, fail.next, true); // that service needs a chat of its own
-  const attempt = fail.attempt?.web === web ? fail.attempt : { id: newNumber(), copy: newNumber(), upTo: fail.upTo, ai: fail.next, words: { prompt: fail.prompt }, web, takeOver };
+  const attempt = fail.attempt?.web === web ? fail.attempt : { id: newNumber(), copy: newNumber(), upTo: fail.upTo, ai: fail.next, words: { prompt: fail.prompt }, web, takeOver, way: chat.task.way };
   api.set({ changing: true, fail: { ...fail, attempt } });
   try {
     const child = await deliver(attempt, chat.task);
@@ -84,7 +101,7 @@ async function goOn(api, { taskId, revision }) {
   const { state } = api, { chat, open, fail } = state;
   if (!api.me || open !== taskId || chat?.task.revision !== revision || !fail || state.sent || state.changing || state.stale || state.readOnly || setupProblem(state)) return;
   wentOut(taskId, now(state).turns.at(-1).n + 1);
-  await again(api, known(chat.task), true);
+  await again(api, known(chat.task), { byItself: true });
 }
 
 export const acts = {
@@ -104,5 +121,7 @@ export const acts = {
   back,
   "ask-other": (_, __, api) => take(api, api.state.fail.other),
   "ask-new": (_, __, api) => inNewChat(api, now(api.state).folder ? api.state.can.scope.digest : null),
-  "ask-plain": (_, __, api) => inNewChat(api, null)
+  "ask-bare": withoutSummary,
+  "ask-slow": slower,
+  "ask-plain": (_, __, api) => inNewChat(api, null, { servers: [] })
 };

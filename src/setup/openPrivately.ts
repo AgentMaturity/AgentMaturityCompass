@@ -9,11 +9,14 @@ export function listenerProof(token: string, nonce: string, pid: number, port: n
   return createHmac("sha256",token).update(JSON.stringify(["amc/studio-listener/v1", nonce, pid, port])).digest("hex");
 }
 
+/** Where a Studio listens that answers this computer: only here, or also for a network that an owner let in. */
+const ANSWERS_HERE = ["127.0.0.1", "0.0.0.0"];
+
 export async function verifiedStudio(workspace: string): Promise<{ base: string; links: boolean } | null> {
   try {
     const state = readStudioState(workspace);
     if (!state || !Number.isSafeInteger(state.pid) || state.pid <= 0 || !processRunning(state.pid) || state.untrustedConfig ||
-        state.localDemoDigest || state.catalogRecovery || state.lanEnabled || state.host !== "127.0.0.1" ||
+        state.localDemoDigest || state.catalogRecovery || !ANSWERS_HERE.includes(state.host) ||
         !Number.isInteger(state.apiPort) || state.apiPort <= 0 || state.apiPort > 65535) return null;
     const port = state.apiPort, nonce = randomBytes(24).toString("hex");
     const expected = listenerProof(readAdminToken(workspace), nonce, state.pid, port);

@@ -108,7 +108,7 @@ export function simulationNotice(workspace: string, otherNarrowing: string | nul
     if (call.effectiveMode === "EXECUTE" && call.signedRule !== undefined) return `${BY_RULE}${call.signedRule}.\n${output}`;
     if (OWN_WORDS.test(output)) return `\n${output}`;
     // A READ_ONLY body has no effect to withhold: fs.read, glob and grep return real results under SIMULATE, and the
-    // few that do hold back (ask_user, tool search) say so in their own output.
+    // few that do hold back (ask_user, a tool of an MCP server) say so in their own output.
     if (call.requestedMode !== "EXECUTE" || call.effectiveMode !== "SIMULATE" || call.actionClass === "READ_ONLY") return output;
     const verdict = actionPolicyVerdict(workspace, call);
     const reasons = verdict?.mode === "SIMULATE" ? (verdict.reasons ?? []) : [];

@@ -1,3 +1,4 @@
+import { FINE_NAMES } from "../llm/fineValues.js";
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -6,6 +7,7 @@ import { imageTypeForFilename } from "../attachments/nativeImageInput.js";
 import { isOffice, OFFICE_MOST_BYTES, officeWords } from "../attachments/officeFile.js";
 import { askedLines, takeLines } from "../cli/ask/fileLines.js";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
+import { chatServersSchema, type ChatServers } from "../mcp/mcpForChat.js";
 import { canonicalImportRefusal } from "../prompt/context/instructionImports.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import { FILE_NAMES, namesIn } from "./nativeChatFiles.js";
@@ -32,8 +34,9 @@ export interface AttachedPrompt {
  * inside this workspace; AMC state, version control, dependencies, credential and environment files are refused, like
  * instruction imports. An `@word` that names no file (a mention, an e-mail handle) stays plain text. `named` files (--file) go
  * along under the same rules.
+ * `others`: words that name something else, such as a page of a tool program (nativeChatExtras.ts).
  */
-export function attachMentionedFiles(workspace: string, text: string, named: readonly string[] = []): AttachedPrompt {
+export function attachMentionedFiles(workspace: string, text: string, named: readonly string[] = [], others: ReadonlySet<string> = new Set()): AttachedPrompt {
   const blocks: string[] = [];
   const notes: string[] = [], refused: string[] = [], pictures: string[] = [];
   const attach = (title: string, content: string): void => {
@@ -42,7 +45,7 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
   };
   const seen = new Set<string>();
   let total = 0;
-  const mentioned = [...text.matchAll(FILE_NAMES)].map(match => match[1] ?? match[2]!.replace(/[.,;:!?)]+$/, ""));
+  const mentioned = [...text.matchAll(FILE_NAMES)].filter(match => match[2] === undefined || !others.has(match[2])).map(match => match[1] ?? match[2]!.replace(/[.,;:!?)]+$/, ""));
   for (const [index, written] of [...named, ...mentioned].entries()) {
     if (written === "" || seen.has(written)) continue;
     seen.add(written);
@@ -117,17 +120,18 @@ function readBounded(workspace: string, path: string, size: number): Buffer {
 }
 
 /**
- * The harmless choices a chat ran a session with (provider, model, tool level, limits, reasoning, what the AI is told), so `chat --continue`
+ * The harmless choices a chat ran a session with (provider, model, tool level, fewer tools, limits, reasoning, what the AI is told), so `chat --continue`
  * (or `--session`) can resume it without every flag. Kept in the person's AMC home, keyed by the workspace's real path,
  * never inside the workspace, and read only after the workspace is trusted. Where requests go (base URL), which credential
  * and credentials file are used, and every approval setting are never saved or restored: they come from the command line
  * each time, and resume itself refuses a session whose recorded composition differs. The unconfined shell, MCP servers,
- * extensions, presets and validation are never restored either.
+ * extensions, presets and validation are never restored either. The servers that were switched on are kept by name and digest
+ * (src/mcp/mcpForChat.ts): a chat goes on with exactly these, and each start checks the yes to them again.
  */
-const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "maxSteps", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget", "commandMinutes", "commandOutputKb",
-  "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "contextWindow", "compactThreshold", "keepRecentSteps", "style", "aboutMe"] as const;
+const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "onlyTools", "maxSteps", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget", "commandMinutes", "commandOutputKb",
+  "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "patience", "contextWindow", "compactThreshold", "keepRecentSteps", ...FINE_NAMES, "style", "aboutMe"] as const;
 type RestoredKey = typeof RESTORED_CHAT_OPTIONS[number];
-export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false; /** The `--stop` conditions, with a space between them. */ readonly stop?: string };
+export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false; /** The `--stop` conditions, with a space between them. */ readonly stop?: string; readonly servers?: ChatServers };
 
 function settingsDir(workspace: string, amcHome: string): string {
   let real: string;
@@ -142,7 +146,7 @@ function settingsPath(workspace: string, sessionId: string, amcHome: string): st
 export function saveChatSettings(workspace: string, sessionId: string, settings: ChatSettings, amcHome = resolveAmcHome()): void {
   const path = settingsPath(workspace, sessionId, amcHome);
   if (path === null) return;
-  const kept = Object.fromEntries([...RESTORED_CHAT_OPTIONS, "autoSummary", "autoCompact", "stop"].flatMap(key => {
+  const kept = Object.fromEntries([...RESTORED_CHAT_OPTIONS, "autoSummary", "autoCompact", "stop", "servers"].flatMap(key => {
     const value = (settings as Record<string, unknown>)[key];
     return value === undefined ? [] : [[key, value]];
   }));
@@ -162,13 +166,14 @@ export function loadChatSettings(workspace: string, sessionId: string, amcHome =
     const settings: Record<string, string | false> = {};
     for (const key of [...RESTORED_CHAT_OPTIONS, "stop"]) if (typeof row.settings[key] === "string" && row.settings[key] !== "") settings[key] = row.settings[key] as string;
     for (const key of ["autoSummary", "autoCompact"]) if (row.settings[key] === false) settings[key] = false;
-    return settings as ChatSettings;
+    const servers = chatServersSchema.safeParse(row.settings.servers);
+    return { ...settings as ChatSettings, ...(servers.success ? { servers: servers.data } : {}) };
   } catch { return null; }
 }
 
 /** The choices of the chat before go when an old chat brings its own. */
 export const withoutChatSettings = <T extends object>(options: T): T =>
-  ({ ...options, ...Object.fromEntries([...RESTORED_CHAT_OPTIONS, "autoSummary", "autoCompact", "stop"].map(key => [key, undefined])) });
+  ({ ...options, ...Object.fromEntries([...RESTORED_CHAT_OPTIONS, "autoSummary", "autoCompact", "fast", "stop"].map(key => [key, undefined])) });
 
 /**
  * Fill in what the person did not pass from a session's saved settings; anything passed on the command line wins. The tool

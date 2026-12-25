@@ -12,8 +12,7 @@ const when = (since) => since === null ? "AMC was set up in it." : `Trusted sinc
 
 const row = (one) => html`<li class="pane fo-row">${ico("folder", 26)}<div><h3><bdi>${nameOf(one.path)}</bdi>${one.here && html` <span class="fo-tag">This folder</span>`}</h3>
     <p class="fo-path"><bdi>${one.path}</bdi></p>
-    <p class="soft">${one.state === "gone" ? "This folder is not there any more. Take it off the list." : when(one.since)}
-      ${one.address && "Your sign-in here ends when you sign in there."}</p>
+    <p class="soft">${one.state === "gone" ? "This folder is not there any more. Take it off the list." : when(one.since)}</p>
     ${one.state === "stopped" && (one.command ? html`<p>AMC does not run there. Type this in a terminal:</p>${cmd(one.command, null)}` : html`<p>AMC does not run there. Go to this folder in a terminal and type amc.</p>`)}</div>
   <div class="actions">${one.address && btn("Open it", { to: one.address })}${btn(one.state === "gone" ? "Take it off the list…" : "Stop trusting it…", { act: "fo-end", val: one.id })}</div></li>`;
 

@@ -1,5 +1,7 @@
 import { handleProgramTasksRoute } from "./programTasksRouter.js";
 import { handleMcpServersRoute } from "./mcpServersRouter.js";
+import { handleMcpServerAddRoute } from "./mcpServerAddRouter.js";
+import { handleMcpServerStepsRoute } from "./mcpServerStepsRouter.js";
 /**
  * api/index.ts — Central API route dispatcher.
  *
@@ -62,6 +64,7 @@ import { handleMarketplaceRoute } from '../marketplace/marketplaceRouter.js';
 import { handleDomainProofRoute } from './domainProofRouter.js';
 import { chatMessageBytes, handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
 import { handleAboutYouRoute } from './aboutYouRouter.js';
+import { handleAccountRoute } from './accountRouter.js';
 import { handleInstructionsRoute } from './instructionsRouter.js';
 import { handleToldRoute } from './toldRouter.js';
 import { handleSettingsRoute } from './settingsRouter.js';
@@ -77,6 +80,7 @@ import { handleFoldersRoute } from './foldersRouter.js';
 import { handleHooksRoute } from '../extensions/hooksRouter.js';
 import { handleAddonsRoute } from './pluginAddons.js';
 import { handleBringRoute } from './bringRouter.js';
+import { handleKeepingRoute } from './keepingRouter.js';
 import { handleHelperKindsRoute } from './helperKindsRouter.js';
 import { handleOtherProgramsRoute } from './otherProgramsRouter.js';
 import { handleSetupsRoute } from './setupsRouter.js';
@@ -149,9 +153,9 @@ export const PUBLIC_API_V1_PATHS = new Set<string>([
 
 export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
   {
-    id: 'mcp-servers', description: 'Saved tool programs in user and project scope',
-    prefixes: ['/api/v1/mcp/servers'], methods: ['GET'], auth: 'protected', validationPolicy: 'router-local',
-    handler: handleMcpServersRoute
+    id: 'mcp-servers', description: 'Saved tool programs in user and project scope, and what the owner does with one of them (docs/NATIVE_MCP.md)',
+    prefixes: ['/api/v1/mcp/servers'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'router-local',
+    handler: async (...request) => await handleMcpServersRoute(...request) || await handleMcpServerAddRoute(...request) || handleMcpServerStepsRoute(...request)
   },
   {
     id: 'usage', description: 'Recorded AI costs by company, model, agent and local day',
@@ -189,21 +193,13 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleChatsRoute
   },
   {
-    id: 'native-tasks',
-    description: 'Authenticated standalone native task sessions in Studio',
-    prefixes: ['/api/v1/native-tasks'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'native-tasks', description: 'Authenticated standalone native task sessions in Studio',
+    prefixes: ['/api/v1/native-tasks'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleNativeTasksRoute
   },
   {
-    id: 'skills',
-    description: "The owner's skills: which work, which wait and why, one of them to read, and the decision about it (docs/NATIVE_SKILLS.md)",
-    prefixes: ['/api/v1/skills'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'skills', description: "The owner's skills: which work, which wait and why, one of them to read, and the decision about it (docs/NATIVE_SKILLS.md)",
+    prefixes: ['/api/v1/skills'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleSkillsRoute
   },
   {
@@ -252,17 +248,23 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleBringRoute
   },
   {
+    id: 'account', description: 'This computer and its people: the way out through the network of a company (docs/COMPANY_NETWORK.md), and the own password',
+    prefixes: ['/api/v1/account'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleAccountRoute
+  },
+  {
     id: 'program-passes', description: 'Passes with which a program of the owner can only read: the list, a new one, and the end of one (docs/PROGRAM_PASS.md)',
     prefixes: ['/api/v1/program-passes'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleProgramPassRoute
   },
   {
-    id: 'about-you',
-    description: "The signed-in person's own file: what they told AMC about themselves, and which AI gets it (docs/ABOUT_YOU.md)",
-    prefixes: ['/api/v1/about-you'],
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'keeping', description: 'Records and copies: copies of the workspace, and what an owner decides about how records are kept (docs/BACKUPS.md)',
+    prefixes: ['/api/v1/keeping'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleKeepingRoute
+  },
+  {
+    id: 'about-you', description: "The signed-in person's own file: what they told AMC about themselves, and which AI gets it (docs/ABOUT_YOU.md)",
+    prefixes: ['/api/v1/about-you'], methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleAboutYouRoute
   },
   {
@@ -291,21 +293,13 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleExampleRoute
   },
   {
-    id: 'a4',
-    description: 'A4 Forge projects and gates (preview, on by default: 404 A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0)',
-    prefixes: ['/api/v1/a4'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'a4', description: 'A4 Forge projects and gates (preview, on by default: 404 A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0)',
+    prefixes: ['/api/v1/a4'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleA4Route
   },
   {
-    id: 'operator',
-    description: 'Operator workflow: plan diff and activation, blocker inbox, review packets, opt-in review timing (P2-22)',
-    prefixes: ['/api/v1/operator'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'operator', description: 'Operator workflow: plan diff and activation, blocker inbox, review packets, opt-in review timing (P2-22)',
+    prefixes: ['/api/v1/operator'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleOperatorRoute
   },
   {

@@ -108,7 +108,8 @@ function recordUsage(usage: StreamTokenUsage | null, complete = true): RecordedU
     outputTokens: usage?.outputTokens ?? 0,
     cacheReadTokens: usage?.cacheReadTokens ?? null,
     cacheWriteTokens: usage?.cacheWriteTokens ?? null,
-    reasoningTokens: usage?.reasoningTokens ?? null
+    reasoningTokens: usage?.reasoningTokens ?? null,
+    ...(usage?.speed === undefined ? {} : { speed: usage.speed })
   };
 }
 

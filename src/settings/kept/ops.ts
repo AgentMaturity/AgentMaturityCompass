@@ -14,6 +14,19 @@ export const opsKeeper = keeper<OpsPolicy>({
       at: "opsPolicy.retention.privateChats", group: "rules", title: "Private chats", pro: true, help: "Whether people may open a chat whose words AMC deletes when they end it.",
       find: "private incognito temporary chat delete history", takesEffect: "now", control: { kind: "switch", default: true }
     },
+    "ai.highest-thinking": {
+      at: "opsPolicy.ais.highestThinking", group: "ai", title: "Highest level of thinking",
+      help: "Nobody here can ask an AI to think harder than this. When nobody chooses a level, AMC asks for this one where the AI would think harder by itself.",
+      careful: "AMC cannot limit how hard an AI thinks when it cannot set its level, for example with a ChatGPT plan. The list of allowed AIs decides whether such an AI may be used.",
+      find: "effort thinking reasoning level limit maximum cost", pro: true, takesEffect: "now",
+      control: { kind: "choice", values: { any: "Any level", low: "A little", medium: "Medium", high: "Hard", xhigh: "Very hard" }, default: "any" }
+    },
+    "ai.fast-way": {
+      at: "opsPolicy.ais.fastWay", group: "ai", title: "Faster, for more money",
+      help: "Some companies answer faster for two times the usual price or more. While this is on, a person can choose that for one chat.",
+      find: "fast mode speed priority service tier price cost", pro: true, takesEffect: "now",
+      control: { kind: "switch", default: true }
+    },
     [START_SETTINGS]: {
       at: "opsPolicy.startSettings", group: "sets", title: "Suggested settings", pro: true,
       help: "Everybody who works here finds them as the set Usual here, sees each change, and decides.",
@@ -28,6 +41,22 @@ export const opsKeeper = keeper<OpsPolicy>({
       at: "opsPolicy.backups.requireEncryptedBackups", group: "records", title: "Copies need a password",
       help: "AMC makes no copy that anybody could open.", careful: "Without the password nobody can open a copy, also not you.",
       find: "backup encrypted password lock passphrase", takesEffect: "now", control: { kind: "switch", default: true }
+    },
+    "records.words-days": {
+      at: "opsPolicy.retention.prunePayloadsAfterDays", group: "records", title: "Keep the words",
+      help: "When you tidy up, AMC removes the words of older chats and calls. What happened, when and by whom stays signed.",
+      careful: "Nobody can read those words afterwards, and AMC cannot bring them back.", find: "retention delete old chats payload text history how long", pro: true, takesEffect: "now",
+      control: { kind: "number", min: 1, max: 36500, unit: "days", default: 14 }
+    },
+    "records.archive-days": {
+      at: "opsPolicy.retention.archivePayloadsAfterDays", group: "records", title: "Move records into the archive",
+      help: "When you tidy up, older records go into signed archive files in this workspace. AMC never deletes an archive file.", find: "retention archive segment old records", pro: true, takesEffect: "now",
+      control: { kind: "number", min: 1, max: 36500, unit: "days", default: 7 }
+    },
+    "records.checks-days": {
+      at: "opsPolicy.retention.pruneGuardEventsAfterDays", group: "records", title: "Keep the notes of checks",
+      help: "AMC notes each check before an agent acts. When you tidy up, it removes older notes. Leave this empty to keep them all.", find: "retention guard events delete", pro: true, takesEffect: "now",
+      control: { kind: "number", min: 1, max: 36500, unit: "days", empty: "All of them", default: null }
     },
     "records.log-days": {
       at: "opsPolicy.maintenance.rotateLogsDays", group: "records", title: "Keep AMC's own logs",

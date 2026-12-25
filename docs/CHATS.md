@@ -104,13 +104,15 @@ AMC keeps the words, and says so, when:
 
 To delete the words of one chat, AMC moves the records up to its last one into the signed archive, as the usual clean-up does. The other chats keep their words and go on.
 
+**By itself.** In **Settings**, **Privacy and history**, choose after how many days the words of closed chats go: 7, 30 or 90 (`list.words-go-after`). AMC then deletes the words of a chat that long after you closed it for good, with the same rules as above. It asks you once, when you choose the days. From then on it does so while it runs, and does not ask again. Chats that you closed before count too. The question before you close a chat then names the days. An open chat stays, and so does every chat that AMC would refuse to delete. In a terminal the choice needs `--yes`: `amc settings set list.words-go-after 30 --yes`. Only for an account of this AMC. When a host keeps your account, or the account has ended, the setting deletes nothing. Chats of the terminal are not touched, and neither are chats without an account. The usual choice is Never.
+
 ## Have a private chat
 
 Choose **New private chat** under **New chat**. The words of a private chat go when you end it. Press **End it** at the top of the chat or in its menu. AMC asks once, closes the chat for good and deletes its words, in the same way as **Delete this chat**. What stays is the same too: a signed record that a chat took place, when, and with which AI, without the words.
 
 Closing the window ends nothing, because AMC deletes only after your press. In the list, **Private** stands below the name of such a chat. The next time the page says **A private chat is still open**, with **End it now**. Until you end it, the words stand sealed on this computer, as in every chat. When the AI runs at a company, that company still gets them and has its own rules.
 
-The AI gets no lines from **About you** in a private chat, and AMC does not offer to remember a wish from it. When another AI goes on with a private chat, or you copy it on the page, the copy is private too. An ordinary chat cannot become private later. A private chat that you go on with in the terminal gets an ordinary copy there.
+The AI gets no lines from **About you** in a private chat, and AMC does not offer to remember a wish from it. A private chat with GPT has no summary of the thinking. When another AI goes on with a private chat, or you copy it on the page, the copy is private too. An ordinary chat cannot become private later. A private chat that you go on with in the terminal gets an ordinary copy there.
 
 AMC refuses before the chat begins where it could not delete the words:
 
@@ -160,6 +162,7 @@ In a workspace with several accounts the page shows no chats of the terminal, al
 | `amc session rename 3f2a "The garden"` | Gives it another name. `""` brings back its first words |
 | `amc session project 3f2a "North Clinic"` | Gives it a project. `""` takes the project off |
 | `amc usage --by project` | Shows what your projects cost |
+| `amc session plan 3f2a` | Says which files that the chat changed stood in its plan, and which did not |
 | `amc session delete 3f2a` | Deletes its words, after a question |
 | `amc session away 3f2a`, `amc session back 3f2a` | Puts it away, brings it back |
 | `amc session away --older-than 90d` | Puts away all that nobody used for 90 days |

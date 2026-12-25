@@ -11,6 +11,23 @@ export function loginState({ setup, prompt, owner, me, mac } = {}) {
   return setup === "command" && !mac ? "command" : "password";
 }
 
+/** The companies people may sign in with on a shared server. The address is made here from the id. One that the answer names is never followed. */
+export function companySignIns(answer) {
+  const rows = Array.isArray(answer?.providers) ? answer.providers : [];
+  const companies = rows.filter(row => /^[A-Za-z0-9-]{1,64}$/.test(row?.id) && ["OIDC", "SAML"].includes(row.type) && typeof row.displayName === "string" && row.displayName.trim())
+    .map(({ id, type, displayName }) => ({ id, name: displayName.trim().slice(0, 80), href: `/host/api/auth/${type.toLowerCase()}/${id}/login` }));
+  return { companies, onlyCompany: companies.length > 0 && answer.localAuth?.passwordLoginEnabled === false };
+}
+
+/** What to say after a company sent somebody back. The name comes from the list, never from the address. */
+export function refusedBy(hash, companies) {
+  const [, what, id] = /^#(refused|unopened)=([A-Za-z0-9-]{0,64})$/.exec(hash) ?? [];
+  if (!what) return "";
+  const name = companies.find(one => one.id === id)?.name ?? "your company";
+  return what === "refused" ? `${name === "your company" ? "Your company" : name} did not let you in here. Ask whoever looks after your accounts.`
+    : `AMC could not open the sign-in of ${name}. Try again later, or ask whoever looks after this server.`;
+}
+
 /** @returns {string} */
 export function accountName(me) {
   return me?.thisComputer && me.account === false ? "You, on this computer (no account yet)" : me?.username || "You";
@@ -39,6 +56,7 @@ const tooMany = "Too many attempts. Wait a minute before trying again.";
 /** @returns {string} Only known replies. A server response could contain a credential. */
 export function problem(step, error, help = true) {
   if (error?.status === 429) return tooMany;
+  if (error?.code === "SECOND_STEP_LOST") return "AMC cannot check your second step. Ask an owner to take it off.";
   if (error?.status >= 500) return "AMC could not finish that step. Try again in a moment.";
   if (step === "first") return "Check the setup code and username. Choose a password different from your name, with at least 12 characters.";
   if (step === "link" || step === "recovery") return "That code did not work. Check it or start sign-in again.";

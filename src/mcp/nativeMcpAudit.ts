@@ -9,7 +9,9 @@ import { oneLineText } from "../utils/terminalEscape.js";
 const pinAudit = { auditType: "NATIVE_MCP_PIN", schemaVersion: "2026-11-25" } as const;
 const pinStatuses = { "tools-read": "tools read before the review", created: "pin created", pinned: "earlier pin record", "catalog-mismatch": "catalog mismatch", "launch-refused": "launch refused",
   "binary-pinned": "binary pinned", "entry-file-pinned": "entry file pinned; imports not pinned", "catalog-pinned": "catalog pinned; server code not pinned",
-  "acknowledged-unpinned": "not pinned (acknowledged)", "reviewed-before-pinning": "reviewed before pinning" } as const;
+  "acknowledged-unpinned": "not pinned (acknowledged)", "reviewed-before-pinning": "reviewed before pinning",
+  "signed-in": "a person signed in to it", "signed-out": "a person signed out of it",
+  "switched-on": "switched on in this folder", needed: "switched on, and a chat needs it", "switched-off": "switched off in this folder", "left-out": "a chat went on without it", "person-asked": "started because a person asked for what it offers", "page-attached": "a person added one of its pages to a message", "taken-away": "removed with its tools in this folder" } as const;
 const changeKeys = ["added", "changed", "removed"] as const;
 
 type NativeMcpPinAudit = Readonly<{
@@ -22,11 +24,16 @@ export function recordNativeMcpPinAudit(workspace: string, row: NativeMcpPinAudi
   if (process.env.AMC_NO_SIGN === "1") throw new Error("MCP pin decisions require signed evidence.");
   const receipt = { ...row, ...pinAudit };
   if (record !== undefined) { record(receipt); return null; }
+  return recordMcpRow(workspace, receipt, row.configDigest);
+}
+
+/** One signed row in a short session of its own, for what belongs to no open chat. */
+export function recordMcpRow(workspace: string, receipt: Record<string, unknown>, policyDigest?: string): string {
   const session = new SessionService(workspace);
   try {
     const digest = sha256Hex(canonicalize(receipt));
     session.open({ sessionId: `mcp-pin-${randomUUID()}`, agentId: "mcp-pin", runtime: "unknown", harnessVersion: "amc-native-mcp-pin-v1",
-      compositionDigest: digest, policyDigest: row.configDigest ?? digest });
+      compositionDigest: digest, policyDigest: policyDigest ?? digest });
     session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: receipt });
     session.close({ reason: "MCP pin decision recorded" });
     return session.sessionId;

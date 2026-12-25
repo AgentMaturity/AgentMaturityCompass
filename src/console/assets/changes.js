@@ -65,7 +65,7 @@ async function review(scope, button, api) {
     }
     const { task } = await readChat(chat);
     if (!["idle", "failed"].includes(task.state) && !task.canResume) return api.toast("This chat takes no question now. Open it to see why.", { stay: true });
-    await deliver({ id: newNumber(), words: { prompt: `/review${scope === "chat" ? "" : ` ${scope === "git" ? "git" : answer}`}` }, ai: task }, task);
+    await deliver({ id: newNumber(), words: { prompt: `/review${scope === "chat" ? "" : ` ${scope === "git" ? "git" : answer}`}` }, ai: task, way: task.way === "plan" ? "read" : task.way }, task); // as strict as the last message
     location.assign(`./chat?${new URLSearchParams({ ...(agent !== "default" && { agent }), chat })}`);
   } catch (error) {
     if (error.status === 401) throw error;

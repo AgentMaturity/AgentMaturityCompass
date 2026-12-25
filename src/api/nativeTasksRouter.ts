@@ -1,6 +1,8 @@
 import { assertNativeTaskData, messageNumber, NATIVE_MESSAGE_BYTES, NATIVE_REQUEST_BYTES, wordsRefusal, nativeTaskForkSchema as forkSchema, nativeTaskStartSchema as startSchema, nativeTaskTurnSchema as turnSchema } from "../studio/nativeTaskInput.js";
 import { listedCosts } from "../llm/modelFacts.js";
+import { pricedOlderWay } from "../budgets/answerRoom.js";
 import { refusedChatRoutes } from "../studio/chatNext.js";
+import { stopSmallChanges } from "../studio/chatSmallChanges.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { resolveAgentId } from "../fleet/paths.js";
@@ -12,6 +14,7 @@ import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { openPage, openPageSchema, pageAccess } from "../studio/openPage.js";
 import { assertSkillStarts } from "../studio/nativeTaskSkill.js";
 import { streamLiveWords } from "./nativeTaskLiveStream.js";
+import { isOwnerHere } from "./mcpServersRouter.js";
 
 /** Supplied only by Studio's authenticated, origin-checked delegation boundary. */
 export interface NativeTaskApiContext {
@@ -21,6 +24,8 @@ export interface NativeTaskApiContext {
   readonly projectSigner?: ReturnType<typeof import("../studio/studioEsignRoutes.js").projectSigner>;
   /** Only for the addresses of isOwnerPath and /api/v1/told, and only when an owner signed in at this computer. */
   readonly owner?: LocalOwner;
+  /** Only for the addresses of isOwnAccountPath. */
+  readonly passwords?: import("../studio/studioPassword.js").SigningRequest;
   readonly principalId: string;
   readonly demo: boolean;
   readonly nativeCsrfToken: string | null;
@@ -99,7 +104,7 @@ export function sendFailure(res: ServerResponse, error: unknown): void {
 
 export async function handleNativeTasksRoute(
   pathname: string, method: string, req: IncomingMessage, res: ServerResponse,
-  context: { workspace: string; nativeTasks?: NativeTaskApiContext; revalidateAuthority?: () => boolean }
+  context: { workspace: string; nativeTasks?: NativeTaskApiContext; roles?: ReadonlySet<string>; revalidateAuthority?: () => boolean }
 ): Promise<boolean> {
   const prefix = "/api/v1/native-tasks";
   if (pathname !== prefix && !pathname.startsWith(`${prefix}/`)) return false;
@@ -113,9 +118,10 @@ export async function handleNativeTasksRoute(
       const configuration = await native.service.configuration(actorFor(context.workspace, native, params.get("agentId")));
       // Studio's only opt-in is the service's, from its operator environment at start; `shell.reason` is the banner text (P0-06).
       const refused = refusedChatRoutes(context.workspace, configuration.providers.map(row => row.id));
+      const olderOnly = pricedOlderWay(context.workspace, configuration.agentId);
       const providers = configuration.providers.map(row => {
         const costs = row.address === undefined ? listedCosts(row.id) : {}; // another address has its own prices
-        return { ...row, ...(refused.has(row.id) && { refused: "rules" }), ...(Object.keys(costs).length > 0 && { costs }) };
+        return { ...row, ...(refused.has(row.id) && { refused: "rules" }), ...(Object.keys(costs).length > 0 && { costs }), ...(row.id === "openai" && olderOnly.length > 0 && { olderOnly }) };
       });
       apiSuccess(res, { ...configuration, providers, nativeCsrfToken: native.nativeCsrfToken, executionBlocked: !native.executionAllowed(),
         pages: pageAccess(context.workspace, actorFor(context.workspace, native, params.get("agentId"))), shell: nativeShellReadiness(context.workspace, native.service.shellOptIn ?? undefined) });
@@ -160,6 +166,7 @@ export async function handleNativeTasksRoute(
       }
       const actor = actorFor(context.workspace, native, input.agentId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider, tools: input.tools, detached: input.detached });
+      if (input.mcp && !isOwnerHere(req, native, context.roles)) throw new NativeTaskServiceError("MCP_OWNER", 403, "Only the owner of this workspace can use tool programs in a chat, at this computer.");
       if (!input.detached) assertSkillStarts(context.workspace, input as NativeTaskPrompt);
       apiSuccess(res, await native.service.start({ ...actor, pageChat: true }, input), 202);
       return true;
@@ -359,6 +366,7 @@ export async function handleNativeTasksRoute(
       : action === "resume" ? await native.service.resume(actor, taskId, expectedRevision)
       : action === "archive" ? await native.service.archive(actor, taskId, expectedRevision)
       : await native.service.verify(actor, taskId, expectedRevision);
+    if (action === "cancel") await stopSmallChanges(context.workspace, actor, result.sessionId);
     apiSuccess(res, result, action === "cancel" ? 202 : 200);
     return true;
   } catch (error) { sendFailure(res, error); return true; }

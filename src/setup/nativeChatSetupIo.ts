@@ -22,9 +22,10 @@ async function orNull<T>(question: () => Promise<T>): Promise<T | null> {
 }
 
 /** The order that the person at this terminal keeps. A file or an account that AMC cannot check chooses nothing. */
-export async function usualAis(workspace: string): Promise<readonly UsualAi[]> {
-  const order = chatStartOf(terminalPerson(workspace))?.ais ?? [];
-  if (order.length === 0) return [];
+export async function usualAis(workspace: string, agentId?: string): Promise<readonly UsualAi[]> {
+  const saved = chatStartOf(terminalPerson(workspace))?.ais ?? [];
+  if (saved.length === 0) return [];
+  const { forNewChat } = await import("../studio/chatNext.js"), order = saved.map(forNewChat(workspace, agentId));
   const refused = await refusedHere(workspace, order.map(({ provider }) => provider));
   return order.map(({ provider, model }) => ({ provider, model, name: aiName(provider), refused: refused.has(provider) }));
 }
@@ -79,6 +80,7 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
         }, options.provider);
       } catch { return "type"; } // the questions for the names say what is wrong with this folder or this file
       finally { await store?.close(); }
-    }
+    },
+    openaiWay: async ({ workspace, agentId }, model) => (await import("../studio/chatNext.js")).openaiWays(workspace, agentId)(model)
   };
 }

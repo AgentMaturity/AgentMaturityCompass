@@ -5,27 +5,32 @@ import { canName, signature } from "../self/signature.js";
 import { commandName, recoveryCode } from "../login/facts.js";
 import { html } from "../look/html.js";
 import { ico, word } from "../look/icons.js";
-import { btn, cmd, initials } from "../look/kit.js";
+import { btn, cmd, initials, shownAs } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
 import { account, connectionNote, owner, time } from "../self/facts.js";
-import { lead, command, close, waiting } from "../self/parts.js";
+import { lead, close, waiting } from "../self/parts.js";
 import { identity, note, chatUse } from "./facts.js";
+import { passwordActs } from "./password.js";
+import { shownActs } from "./shown.js";
+import { dayWords } from "../people/facts.js";
 
-function badge(person, workspace, personal) {
+/** `own` is how the person chose to be shown. The name under the decisions then stands below. */
+function badge(person, workspace, personal, own) {
   return html`<div class="y-hang" data-lamp="1.2"><i class="y-strap"></i><i class="y-strap"></i><i class="y-clip"></i>
     <div class="y-badge ${personal ? "" : "new"}"><i class="y-slot"></i>
-    <span class="y-ring" aria-hidden="true"><b>${initials(person.name) || ico("person")}</b></span>
-    <strong><bdi>${person.name}</bdi></strong><span>${person.roles}</span><span class="soft">${workspace}</span>
-    <p>${word(28)}<span>${personal ? "Decisions are recorded under this name" : "Sign in with your own account."}</span></p></div></div>`;
+    <span class="y-ring" aria-hidden="true"><b${own.colour && html` style="--h:var(--face-${own.colour})"`}>${(own.letters ?? initials(person.name)) || ico("person")}</b></span>
+    <strong><bdi>${own.name ?? person.name}</bdi></strong><span>${person.roles}</span><span class="soft">${workspace}</span>
+    <p>${word(28)}<span>${personal ? own.name ? html`Decisions are recorded under <bdi>${person.name}</bdi>` : "Decisions are recorded under this name" : "Sign in with your own account."}</span></p></div></div>`;
 }
 
-function ways(isOwner) {
-  const rows = [["pass", 12, "Your password", "At least 12 characters. Change it in the terminal.", "How to change it"]];
-  if (isOwner) rows.push(["phone", 6, "Six numbers from your phone", "An app on your phone shows them. An owner needs them at sign-in.", "How to use another phone"],
+function ways(isOwner, second) {
+  const rows = [["pass", 12, "Your password", "At least 12 characters. When you change it, all your other sign-ins end.", "Change it", "password-open"]];
+  if (second) rows.push(["phone", 6, "Six numbers from your phone", `An app on your phone shows them. ${isOwner ? "An owner needs" : "You need"} them at sign-in.`, "How to use another phone", "how"],
     ["codes", 8, "Eight recovery codes", recoveryCode]);
-  return html`<div><h2>How you sign in</h2><ul class="y-ways">${rows.map(([key, n, title, text, how]) => html`
+  else rows.push(["phone", 6, "A second step", "An app on your phone shows six numbers. With them, your password alone lets nobody in.", "Add a second step", "step-open"]);
+  return html`<div><h2>How you sign in</h2><ul class="y-ways">${rows.map(([key, n, title, text, how, act]) => html`
     <li><span class="y-${key}" aria-hidden="true">${Array.from({ length: n }, () => html`<i>${key === "phone" ? "•" : ""}</i>`)}</span>
-    <div><h3>${title}</h3><p>${text}</p>${how && btn(how, { act: "how", val: key })}</div></li>`)}</ul></div>`;
+    <div><h3>${title}</h3><p>${text}</p>${how && btn(how, { act })}</div></li>`)}</ul></div>`;
 }
 
 const plates = (ais) => ais === undefined ? "Looking for your AIs…" : ais === null ? "AMC cannot read your AIs now."
@@ -51,8 +56,8 @@ function signIns({ sessions }, person) {
   return html`<section class="y-in block"><div class="head"><h2>Where you are signed in</h2>
     ${rows.some(row => !row.here) && btn("End all the others", { act: "endOthers" })}</div>
     ${rows.length ? html`<ul class="card">${rows.map(row => html`<li class="y-session">
-      <div><strong>${row.here ? "This window" : "Another sign-in"}</strong>
-      <p>Since ${time(row.since)}. Ends by itself on ${time(row.until)}.</p></div>
+      <div><strong>${row.here ? "This window" : row.browser ? `${row.browser} ${row.place}` : "Another sign-in"}</strong>
+      <p>${row.browser && row.system !== "a computer" && `${row.here ? `${row.browser} on` : "On"} ${row.system}. `}Since ${time(row.since)}. Ends by itself on ${time(row.until)}.</p></div>
       ${btn("End it", { act: "endSession", val: row.id })}</li>`)}</ul>` :
       html`<div class="card y-session"><div><strong>This window</strong><p>${person.window}</p>
       <p>AMC cannot read your sign-ins now.</p></div>${btn("End it", { act: "amc-out" })}</div>`}
@@ -65,15 +70,17 @@ export function view(state) {
   const { me, workspace = "Local workspace", ais } = state;
   const person = identity(me), personal = account(me), isOwner = owner(me);
   const rows = [["Name for signing in", me.username || person.name], ["Role in the files", me.roles.join(", ")], ["A sign-in lasts", person.length]];
-  if (isOwner) rows.push(["Phone code", "Six numbers, new every 30 seconds"], ["Recovery codes", "AMC keeps only their hashes."]);
+  if (isOwner || me.secondStep) rows.push(["Phone code", "Six numbers, new every 30 seconds"], ["Recovery codes", "AMC keeps only their hashes."]);
   return html`<div class="y-me"><div>${lead(isOwner ? "You are the owner." : "This is you in AMC.", personal ? "Your name stands beside every decision you make." : "This is not a personal account.")}
     <div class="y-may"><div><h2>You may</h2><ul>
     ${person.may.map(([text, path]) => html`<li>${ico("check")}<a class="link" href="${path}">${text}</a></li>`)}
     <li>${ico("check")}<a class="link" href="./evidence">read the records</a></li></ul></div>
     <div><h2>Nobody may</h2><ul><li class="no">${ico("close")}<span>approve their own plan in a regulated job</span></li></ul></div></div>
-    <div class="actions">${personal ? btn("Settings", { go: true, to: "./settings" }) : btn("Sign in", { go: true, to: "./login" })}${canName(me) && btn("Set my name for signatures", { act: "name" })}</div></div>
-    ${badge({ ...person, name: me.fullName || person.name }, me.createdTs ? `${workspace}, since ${time(me.createdTs).split(",")[0]}` : workspace, personal)}</div>
-    ${personal && html`<div class="y-two">${ways(isOwner)}
+    ${me.lent && html`<p>${me.lent.for ? `You answer for ${me.lent.for}` : "You have more rights"} until ${dayWords(me.lent.untilTs)}. You do it under your own name, and never for your own questions.</p>`}
+    ${me.endsTs && html`<p>The last day of this account is ${dayWords(me.endsTs)}.</p>`}
+    <div class="actions">${personal ? btn("Settings", { go: true, to: "./settings" }) : btn("Sign in", { go: true, to: "./login" })}${personal && btn("Change how you are shown", { act: "shown-open" })}${canName(me) && btn("Set my name for signatures", { act: "name" })}</div></div>
+    ${badge({ ...person, name: me.fullName || person.name }, me.createdTs ? `${workspace}, since ${time(me.createdTs).split(",")[0]}` : workspace, personal, shownAs(me))}</div>
+    ${personal && html`<div class="y-two">${ways(isOwner, isOwner || me.secondStep)}
     <section class="paper y-last"><h2>Your AIs</h2><div class="y-plates">${plates(ais)}</div>
     ${isOwner && !state.remote ? btn("Connect an AI", { to: "./connect?what=ai" }) : html`<p>${connectionNote(me)}</p>`}</section></div>
     ${isOwner && html`<section id="pair" class="block"><h2>Pair another device</h2>
@@ -124,11 +131,9 @@ export const acts = {
   },
   endSession: (id, _, api) => end(api, id),
   endOthers: (_, button, api) => end(api),
-  how(value, _, { ask, me }) {
-    if (value === "pass") return ask("Change your password",
-      "This works only in the terminal, on the computer where AMC runs. AMC then signs you out everywhere.",
-      html`${command(password(me.username), "Enter the passwords in the terminal.")}
-      ${owner(me) && command(`${password(me.username)} --spare-code`, "If you forgot your password, use one unused recovery code.")}${close()}`);
+  ...passwordActs,
+  ...shownActs,
+  how(_, __, { ask }) {
     ask("Use another phone", recoveryCode + " Sign out, then sign in again with your password. Press “Use a recovery code” and type one recovery code. The old phone stops working and all sign-ins end immediately. Finish linking your new phone and keep the eight new codes.",
       html`${btn("Sign out now", { act: "amc-out" })}${close()}`);
   }

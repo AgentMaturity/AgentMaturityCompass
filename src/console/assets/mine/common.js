@@ -14,7 +14,7 @@ export function problem(error) {
   if (error.code === "PASTED_TOO_LONG") return "This is too long. Paste less at once, up to 200,000 characters.";
   if (error.status === 413) return "This is too long for AMC. Shorten it and try again.";
   if (error.code === "READ_ONLY") return locked;
-  if (/^(SKILL_|HOOKS_|ADDON_|BRING_|FILE_|LINE_|PLAN_|CHAT_|ASK_|PASSWORD_|TOO_MANY_|TOO_MUCH_|IDENTIFIER_|LIST_CHANGED|NO_ACCESS|DAMAGED|NOT_ALLOWED|BUSY|AGENT_|NO_PERSON|INPUT_INVALID)/.test(error.code)
+  if (/^(SKILL_|HOOKS_|ADDON_|BRING_|FILE_|MCP_|VAULT_LOCKED|OWNER_HERE|FOLDER_|ALREADY_|LINE_|PLAN_|CHAT_|ASK_|PASSWORD_|TOO_MANY_|TOO_MUCH_|IDENTIFIER_|LIST_CHANGED|NO_ACCESS|DAMAGED|NOT_ALLOWED|BUSY|AGENT_|NO_PERSON|INPUT_INVALID)/.test(error.code)
     && error.message) return error.message;
   return issue(error);
 }
@@ -57,6 +57,7 @@ export function writes(actions, lock = "busy") {
   return Object.fromEntries(Object.entries(actions).map(([name, act]) => [name, async (value, control, api) => {
     if (api.state[lock] || api.state.readOnly || !api.me) return;
     api.set({ [lock]: true });
+    api.quiet?.(); // what went wrong before belongs to the try before
     try {
       await act(value, control, api);
     } catch (error) {

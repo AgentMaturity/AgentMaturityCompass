@@ -24,7 +24,7 @@ import { at, ownHome } from "./home.js";
 
 ownHome();
 const CLAUDE = { provider: "anthropic", model: "claude-opus-5", tools: "none" };
-const flags = (set: readonly string[], typed: { session?: string; forkFrom?: string } = {}, ai = CLAUDE): Readonly<Record<string, unknown>> => usualThinking(at.project, { set, ...typed }, ai).flags;
+const flags = (set: readonly string[], typed: { session?: string; forkFrom?: string } = {}, ai = CLAUDE): Readonly<Record<string, unknown>> => ({ ...usualThinking(at.project, { set, ...typed }, ai).flags });
 
 /** A value of the setting that is not its default, as a person types it. */
 function another(control: SettingControl): readonly [string, SettingValue] {

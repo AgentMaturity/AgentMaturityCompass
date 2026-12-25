@@ -3,9 +3,9 @@ import { time } from "../self/facts.js";
 export const canMeasure = me => me.roles?.some(role => ["OWNER", "OPERATOR"].includes(role));
 
 export function backup(report) {
-  if (report?.lastBackupTs === null) return "AMC finds no copy among its last 500 seals.";
-  const stamp = time(report?.lastBackupTs);
-  return stamp ? `Last copy on ${stamp}.` : "AMC cannot read the last copy now.";
+  if (report?.lastBackupTs === null) return "There is no copy yet.";
+  const stamp = time(report?.lastBackupTs), days = report?.warningThresholdDays;
+  return stamp ? `Last copy on ${stamp}.${report.warning ? ` That is more than ${days} day${days === 1 ? "" : "s"} ago.` : ""}` : "AMC cannot read the last copy now.";
 }
 
 export function checks(rows) {

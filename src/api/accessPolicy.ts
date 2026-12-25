@@ -1,5 +1,5 @@
 import type { UserRole } from "../auth/roles.js";
-import { isOwnerPath } from "../studio/nativeAdmission.js";
+import { isOwnAccountPath, isOwnerPath, OWNER_FOR_PEOPLE_PATHS, SECOND_STEP_PATH, SIGN_IN_RULES_PATH } from "../studio/nativeAdmission.js";
 
 export type ApiAccessClass = "read" | "analyze" | "verify" | "attest" | "approve" | "operate" | "owner";
 
@@ -110,6 +110,7 @@ const OWNER_MUTATION_PREFIXES = [
   "/api/v1/guardrails",
   "/api/v1/fleet",
   "/api/v1/policy",
+  "/api/v1/account/network",
   "/api/v1/ci/policy",
   "/api/v1/enforce/resources",
   "/api/v1/assurance/policy",
@@ -177,14 +178,14 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
   }
 
   // Skills, and bringing things from another program: the answers name folders of this computer and hold the text of its files.
-  if (isOwnerPath(pathname) || matchesPrefix(pathname, "/api/v1/a4/examples")) {
+  if (isOwnerPath(pathname) || pathname === SIGN_IN_RULES_PATH || pathname === `${SECOND_STEP_PATH}/off` || OWNER_FOR_PEOPLE_PATHS.includes(pathname) || matchesPrefix(pathname, "/api/v1/a4/examples")) {
     return { access: "owner", roles: [...OWNER_ROLES] };
   }
   if (/^\/api\/v1\/native-tasks\/(files|[^/]+\/(draft|next|output))$/.test(pathname)) return { access: "operate", roles: [...OPERATOR_ROLES] };
   if (matchesPrefix(pathname, "/api/v1/chats") || matchesPrefix(pathname, "/api/v1/program-chats") || matchesPrefix(pathname, "/api/v1/changes") || matchesPrefix(pathname, "/api/v1/folders")) return { access: "operate", roles: [...OPERATOR_ROLES] };
 
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
-    if (pathname === "/api/v1/mcp/servers" || pathname.startsWith("/api/v1/vault/secret/")) {
+    if (pathname === "/api/v1/mcp/servers" || matchesPrefix(pathname, "/api/v1/account/network") || pathname.startsWith("/api/v1/vault/secret/")) {
       return { access: "owner", roles: [...OWNER_ROLES] };
     }
     if (pathname === "/api/v1/config/logs") {
@@ -225,8 +226,8 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
     return { access: "analyze", roles: [...HUMAN_READ_ROLES] };
   }
 
-  // Everybody who can sign in reads and changes what AMC keeps about themselves and their own settings. The routers open no other person's file.
-  if (matchesPrefix(pathname, "/api/v1/about-you") || matchesPrefix(pathname, "/api/v1/settings")) {
+  // Everybody who can sign in reads and changes what AMC keeps about themselves, their own settings and their own password. The routers open no other person's file.
+  if (matchesPrefix(pathname, "/api/v1/about-you") || matchesPrefix(pathname, "/api/v1/settings") || isOwnAccountPath(pathname)) {
     return { access: "read", roles: [...HUMAN_READ_ROLES] };
   }
 

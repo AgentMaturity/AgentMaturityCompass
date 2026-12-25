@@ -57,12 +57,23 @@ export interface FirstWords { readonly eventId: string | null; readonly title: s
 /** A chat, as far as its name needs it. */
 type Named = Pick<Entry, "descriptor" | "words">;
 
+const FILES = "\n\nAttached UTF-8 text (reference data included in this prompt, not separate uploaded objects):\n";
+/** What the person wrote, without the files that Chat put behind it. */
+export function withoutFiles(text: string): string {
+  const at = text.lastIndexOf(FILES);
+  if (at < 0) return text;
+  try { return Array.isArray(JSON.parse(text.slice(at + FILES.length))) ? text.slice(0, at) : text; }
+  catch { return text; /* The person typed this line. */ }
+}
+
 const words = new Intl.Segmenter("en", { granularity: "word" });
 /** The first lines of a message name the chat better than what stands below them. A short greeting is no name. */
 const beginningOf = (text: string): string => { const first = text.trim().split(/\n[ \t]*\n/u, 1)[0]!; return first.length >= 20 ? first : text; };
-/** The first words of a text on one line, at most 60 characters, never cut inside a word unless one word is longer than that. */
+/** What the terminal put behind the words of the person: a file, or what a tool program offered. */
+const ADDED = /\n\n(?:\[amc: |Attached file [^\n]+:\n[`~]{3})/;
+/** The first words that a person wrote, on one line, at most 60 characters, never cut inside a word unless one word is longer than that. */
 export function firstWordsOf(text: string): string {
-  const line = beginningOf(text).replace(/[\s\p{Cc}]+/gu, " ").trim();
+  const written = withoutFiles(text).split(ADDED, 1)[0]!, line = beginningOf(written.trim() ? written : text).replace(/[\s\p{Cc}]+/gu, " ").trim();
   let name = "", length = 0;
   for (const { segment } of words.segment(line)) {
     length += [...segment].length;

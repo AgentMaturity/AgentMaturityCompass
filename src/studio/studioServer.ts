@@ -69,7 +69,6 @@ import { loadValuePolicyReadOnly as loadValuePolicy, verifyValuePolicySignature 
 import { valueSchedulerTick } from "../value/valueScheduler.js";
 import { StartingFileKeptError } from "../utils/readWholeFile.js";
 import { timeCheckpointTick } from "../time/checkpoint.js";
-import { endNightTests, nightTestsTick } from "../loop/nightRun.js";
 import { emitValueSse } from "../value/valueSse.js";
 import {
   assuranceCertIssueForApi,
@@ -134,6 +133,8 @@ import { createSigningThrottle } from "./loginThrottle.js";
 import { handleStudioEsignRoutes, withDecisionCode } from "./studioEsignRoutes.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps, resolveClientAddress } from "./clientAddress.js";
 import { allowedHostnamesFrom, hostAllowed } from "./hostAllow.js";
+import { needsSecondStep } from "../auth/userSchema.js";
+import { answerLockRoute, lockedAnswer } from "../auth/lock.js";
 import { bindSessionAuthority, type SessionAuthority } from "../auth/sessionAuthority.js";
 import { routerSecretValid } from "./routerSecret.js";
 import { applySecurityHeaders, isConsoleStaticAsset } from "./securityHeaders.js";
@@ -198,15 +199,15 @@ import { driftCheckForStudio } from "../drift/studioDriftCheck.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import YAML from "yaml";
 import {
-  activeUserRecord, setOwnFullName, addUserAsync, revokeUserAsync, setUserRolesAsync, createUsersMutationGuard, ownerNoticesFor, publicUsersMutationRecord, readOwnerNoticesAsync, respondUsersMutationError, sessionActor,
-  clearSessionCookie,
+  activeUserRecord, signInRule, setOwnFullName, addUserAsync, revokeUserAsync, setUserRolesAsync, createUsersMutationGuard, ownerNoticesFor, publicUsersMutationRecord, readOwnerNoticesAsync, respondUsersMutationError, sessionActor,
   listUsers as listHumanUsers,
   revokeSessionByToken,
   sessionFromRequest,
+  signInFrom,
   verifyUsersConfigSignature, verifyTrackedSessionToken
 } from "../auth/authApi.js";
 import { manageSignIns } from "../auth/sessionRecords.js";
-import { parseCookieHeader } from "../auth/sessionTokens.js";
+import { clearSignIn } from "../auth/browserSignIn.js";
 import { accountRequest, InvalidName, nameRequest } from "../auth/printedName.js";
 import { noticesReadSchema } from "../auth/ownerNotices.js";
 import { passwordFromOwnerSchema, PasswordRefusedError, setPasswordAsOwner } from "../auth/passwordFromOwner.js";
@@ -278,6 +279,7 @@ import { orgCommitmentPath } from "../org/orgCommitments.js";
 import { prepareOrgConfigUpdateLog } from "../org/orgPublication.js";
 import { listOrgRuns, loadOrgRun, orgRunRoleDefinitions, orgRunSummaryForUi, parseOrgRoleList, runOrg } from "../org/orgRun.js";
 import { scheduleRecordCheck, watchRecords } from "./recordChecks.js";
+import { endNightTests, nightTestsTick, watchByTheClock } from "./studioClock.js";
 import { followHouse, writesHouseRule } from "../org/houseEvents.js";
 import { OrgSseHub } from "../org/orgSse.js";
 import {
@@ -438,7 +440,8 @@ import { passportPublicationFailure } from "../passport/passportPublication.js";
 import { emitPassportSse } from "../passport/passportSse.js";
 import { handleStudioPassportBadge } from "./passportBadgeRead.js";
 import { listenerProof } from "../setup/openPrivately.js";
-import { startLink, linkDone, mayStartHere } from "./startLink.js";
+import { organisationMessage } from "../managed/organisationView.js";
+import { directSameOrigin, fromThisComputer, startLink, linkDone, mayStartHere } from "./startLink.js";
 import { regulatedWorkspace } from "./regulatedWorkspace.js";
 import { peopleState } from "../auth/firstPerson.js";
 import { endThisComputerSessions } from "../auth/sessionRecords.js";
@@ -1208,7 +1211,6 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   const scheduledWork = () => {
     try {
       drainIntegrationQueue();
-      // Not behind the readiness below: a failed attack test closes that, and the tests have to run again to open it.
       nightTestsTick(options.workspace);
       const orgWorkspace = resolve(options.workspace), orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (shuttingDown) throw new Error("scheduler org recompute stopped"); if (resolve(options.workspace) !== orgWorkspace) throw new Error("original scheduler workspace changed while preparing optional org recompute"); }, emitOrgEvent); const readinessWorkspace = options.workspace;
       const readiness = buildReadiness({ ...options, workspace: orgWorkspace }, () => {
@@ -1351,14 +1353,16 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       const accountOnly = pathname.startsWith("/api/v1/a4/");
       const outside = !isThisComputerRoute(pathname, method, req.url);
       if (outside || !pathname.startsWith("/auth/")) {
-        const cookie = parseCookieHeader(req.headers.cookie, "amc_session");
+        const cookie = signInFrom(options.workspace, req.headers.cookie);
         if (cookie && !secretEquals(req.headers["x-amc-admin-token"], options.token) &&
             verifyTrackedSessionToken({ workspace: options.workspace, token: cookie, acceptScope: "this_computer" }).payload?.scope === "this_computer" &&
             (outside || regulatedWorkspace(options.workspace) || (accountOnly && peopleState(options.workspace) !== "first"))) {
           json(res, 403, ACCOUNT_NEEDED); return;
         }
       }
-      if (pathname === "/auth/start" || pathname === "/auth/login" || pathname === "/auth/first-owner" || pathname === "/auth/owner-check") {
+      const locked = secretEquals(req.headers["x-amc-admin-token"], options.token) ? null : await lockedAnswer(options.workspace, req, pathname);
+      if (locked) { orgSse.checkClients(); json(res, 401, locked); return; }
+      if (pathname === "/auth/start" || pathname === "/auth/login" || pathname === "/auth/first-owner" || pathname === "/auth/owner-check" || pathname === "/auth/unlock") {
         if (!authLimiter(`auth:${clientIp}`)) {
           json(res, 429, { error: "too many login attempts" });
           return;
@@ -1393,7 +1397,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         const nonce = req.headers["x-amc-challenge"];
         const active = typeof nonce === "string" && /^[a-f0-9]{48}$/.test(nonce) ? bootstrapAuthority() : null;
         if (active && typeof nonce === "string" && req.socket.localPort && !options.routerSecret && !options.trustedProxyHops &&
-            !options.trustedProxyCidrs?.length && options.host === "127.0.0.1") {
+            !options.trustedProxyCidrs?.length && (options.host === "127.0.0.1" || (options.host === "0.0.0.0" && fromThisComputer(req, req.socket.localPort)))) {
           res.setHeader("x-amc-listener", listenerProof(active.token, nonce, process.pid, req.socket.localPort));
           if (takesLinks()) res.setHeader("x-amc-links", "1");
         }
@@ -1427,7 +1431,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           json,
           apiLimiter,
           privilegedApiLimiter,
-          nativeTaskService, toolhub, catalogRecoveryOnly: !!recoveryHead, signing: { signingThrottle, trustForwarded },
+          nativeTaskService, toolhub, catalogRecoveryOnly: !!recoveryHead, signing: { signingThrottle, trustForwarded, linkPhone: passwords.link },
           nativeExecutionAllowed: () => !requiresReadOnlyMode(options.workspace),
           nativeAllowedOrigins: isNativeProtectedPath(pathname, method) ? nativeAllowedBrowserOrigins(options.host,
             (server.address() as { port?: number } | null)?.port ?? options.port,
@@ -1531,6 +1535,13 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       if (pathname === "/auth/first-owner" && setupOwner) {
         const result = await setupOwner(req, () => readBody(req, Math.min(8192, options.maxRequestBytes ?? 8192)));
         json(res, result.status, result.body);
+        return;
+      }
+
+      if (pathname === "/auth/organisation" && method === "GET") {
+        // Before the sign-in, because whoever cannot sign in needs the contact most. Only these two texts.
+        if (!healthLimiter(`organisation:${clientIp}`)) { json(res, 429, { error: "rate limited" }); return; }
+        json(res, 200, { message: organisationMessage() });
         return;
       }
 
@@ -1715,7 +1726,10 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         if (lanMode.enabled && lanMode.requirePairing && lanSig.valid) {
-          const paired = pairingCookieValid(options.workspace, req.headers.cookie);
+          // Whoever sits at this computer needs no code for it. Behind a proxy AMC cannot tell who that is.
+          const here = !options.trustedProxyHops && !options.trustedProxyCidrs?.length && req.socket.localPort !== undefined &&
+            (method === "GET" ? fromThisComputer(req, req.socket.localPort) : directSameOrigin(req, req.socket.localPort));
+          const paired = here || pairingCookieValid(options.workspace, req.headers.cookie);
           if (!paired) {
             json(res, 403, { error: "pairing required before login" });
             return;
@@ -1734,10 +1748,12 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
 
+      if (await answerLockRoute({ workspace: options.workspace, req, res, pathname, origins: traceAdmission.origins(), throttle: signingThrottle,
+        read: () => readBody(req, 16_384), answer: (status, body) => json(res, status, body), closeNews: () => orgSse.checkClients() })) return;
       if ((pathname === "/auth/sessions" && req.method === "GET") || (pathname === "/auth/logout" && req.method === "POST")) {
         const raw = req.method === "POST" ? await readBody(req, options.maxRequestBytes ?? 1_048_576) : undefined;
         const { ok, payload } = sessionFromRequest({ workspace: options.workspace, req });
-        const token = parseCookieHeader(req.headers.cookie, "amc_session");
+        const token = signInFrom(options.workspace, req.headers.cookie);
         const result = manageSignIns(options.workspace, token, ok && !!payload && !payload.scope && payload.userId !== "local-demo", raw);
         if (result) {
           if (req.method === "POST" && result.status === 200) orgSse.checkClients();
@@ -1752,7 +1768,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           });
         }
         orgSse.checkClients();
-        clearSessionCookie(res, "/", requestUsesHttps(req, trustForwarded));
+        clearSignIn(options.workspace, req, res, requestUsesHttps(req, trustForwarded));
         clearPairingCookie(res);
         if (payload) await nativeTaskService?.endPlanChats?.("session:LOCAL_USER:" + payload.userId);
         const outcome = payload ? await endSignIns(options.workspace, {
@@ -1791,7 +1807,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         json(res, 200, {
           ...(marked && { thisComputer: true, account: peopleState(options.workspace) === "owner" }),
           userId: session.payload.userId,
-          ...(own && { createdTs: own.createdTs, fullName: own.fullName }),
+          ...(own && { createdTs: own.createdTs, fullName: own.fullName, endsTs: own.endsTs, lent: own.lent, secondStep: needsSecondStep(own, signInRule(options.workspace)) }),
           ...sessionSettings(marked ? null : `${session.authSource}:${session.payload.userId}`),
           nativeCsrfToken: nativeCsrfTokenForSession(session.payload),
           username: session.payload.username,
@@ -5144,6 +5160,11 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
 
+      const ownerMayWrite = (): boolean => {
+        if (!requireRouteRoles(["OWNER"])) return false;
+        if (requiresReadOnlyMode(options.workspace)) { json(res, 403, { error: "users signature invalid; write operations blocked" }); return false; }
+        return true;
+      };
       if (pathname === "/users" && req.method === "GET") {
         if (!requireRouteRoles(["OWNER"])) {
           return;
@@ -5153,8 +5174,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         const users = listHumanUsers(options.workspace).map((user) => ({
           userId: user.userId,
           username: user.username, fullName: user.fullName,
-          roles: user.roles,
-          status: user.status,
+          roles: user.ownRoles ?? user.roles, lent: user.lent, endsTs: user.endsTs, ended: user.ended,
+          status: user.status, secondStep: user.secondStep,
           createdTs: user.createdTs
         }));
         json(res, 200, { users });
@@ -5162,13 +5183,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       }
 
       if (pathname === "/users/add" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
-        if (requiresReadOnlyMode(options.workspace)) {
-          json(res, 403, { error: "users signature invalid; write operations blocked" });
-          return;
-        }
+        if (!ownerMayWrite()) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const input = accountRequest.safeParse(body ? JSON.parse(body) : {});
         if (!input.success || !parseUserRoles(input.data.roles).length) {
@@ -5179,7 +5194,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         const user = await addUserAsync({
           workspace: options.workspace,
           username: parsed.username,
-          password: parsed.password, fullName: parsed.fullName,
+          password: parsed.password, fullName: parsed.fullName, endsTs: parsed.endsTs,
           roles: parseUserRoles(parsed.roles)
         }, { assertAuthorized: assertUsersMutationAuthorized, actor: sessionActor(auth), onAudit });
         json(res, 200, { auditEventId,
@@ -5194,13 +5209,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       }
 
       if (pathname === "/users/revoke" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
-        if (requiresReadOnlyMode(options.workspace)) {
-          json(res, 403, { error: "users signature invalid; write operations blocked" });
-          return;
-        }
+        if (!ownerMayWrite()) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const parsed = body ? (JSON.parse(body) as { username?: string }) : {};
         if (!parsed.username) {
@@ -5219,13 +5228,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       }
 
       if (pathname === "/users/roles" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
-        if (requiresReadOnlyMode(options.workspace)) {
-          json(res, 403, { error: "users signature invalid; write operations blocked" });
-          return;
-        }
+        if (!ownerMayWrite()) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const parsed = body ? (JSON.parse(body) as { username?: string; roles?: string[] }) : {};
         if (!parsed.username || !Array.isArray(parsed.roles)) {
@@ -5237,18 +5240,12 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           username: parsed.username,
           roles: parseUserRoles(parsed.roles)
         }, { assertAuthorized: assertUsersMutationAuthorized, actor: sessionActor(auth), onAudit });
-        json(res, 200, { user: publicUsersMutationRecord(user), auditEventId });
+        json(res, 200, { user: publicUsersMutationRecord(user), ...(user.lentEnded && { lentEnded: true }), auditEventId });
         return;
       }
 
       if (pathname === "/users/password" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
-        if (requiresReadOnlyMode(options.workspace)) {
-          json(res, 403, { error: "users signature invalid; write operations blocked" });
-          return;
-        }
+        if (!ownerMayWrite()) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const parsed = passwordFromOwnerSchema.safeParse(body ? JSON.parse(body) : {});
         if (!parsed.success) {
@@ -8519,6 +8516,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       drainIntegrationQueue();
       schedulerTimer = setInterval(scheduledWork, 60_000);
       server.once("close", scheduleRecordCheck(options.workspace));
+      watchByTheClock(server, options.workspace, () => !shuttingDown && !requiresReadOnlyMode(options.workspace));
       server.once("close", watchRecords(options.workspace, orgSse));
     }
     started = true;

@@ -1,8 +1,8 @@
 import type { IncomingMessage } from "node:http";
 import type { StudioApiAuthContext } from "./apiDelegation.js";
-import { authenticateUser, sessionFromRequest } from "../auth/authApi.js";
-import { parseCookieHeader } from "../auth/sessionTokens.js";
+import { authenticateUser, sessionFromRequest, signInFrom } from "../auth/authApi.js";
 import type { UserRole } from "../auth/roles.js";
+import type { LinkPhone } from "../auth/secondStep.js";
 import { sha256Hex } from "../utils/hash.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps } from "./clientAddress.js";
 import type { SigningThrottle } from "./loginThrottle.js";
@@ -13,6 +13,8 @@ export interface SigningRequest {
   clientIp: string;
   trustForwarded: boolean;
   signingThrottle: SigningThrottle;
+  /** Starts linking a phone in this browser (src/auth/secondStep.ts). */
+  linkPhone?: LinkPhone;
   auth: Pick<StudioApiAuthContext, "isAdmin" | "agentId" | "userId" | "sessionAuthSource">;
 }
 
@@ -23,7 +25,7 @@ export function sessionSigner(ctx: SigningRequest): Signer | null {
   const { auth } = ctx;
   if (auth.isAdmin || auth.agentId !== null || auth.sessionAuthSource !== "LOCAL_USER" || !auth.userId) return null;
   const session = sessionFromRequest({ workspace: ctx.workspace, req: ctx.req });
-  const token = parseCookieHeader(ctx.req.headers.cookie, "amc_session");
+  const token = signInFrom(ctx.workspace, ctx.req.headers.cookie);
   if (!session.ok || session.payload === null || session.authSource !== "LOCAL_USER" || !token || session.payload.userId !== auth.userId) return null;
   return { userId: session.payload.userId, username: session.payload.username, roles: [...session.payload.roles] as UserRole[], sessionToken: token,
     sessionIssuedTs: session.payload.issuedTs };

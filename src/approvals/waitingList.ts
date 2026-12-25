@@ -12,6 +12,7 @@ import { assertSigningAvailable } from "../esign/esignEnforce.js";
 import { esignRequiredFor } from "../esign/esignQuorum.js";
 import { approvalCallField } from "../evidence/sessionAudit.js";
 import { listAgents, loadAgentConfig } from "../fleet/registry.js";
+import { mcpToolWords } from "../mcp/mcpToolWords.js";
 import { redactReasoningMemoryItem } from "../learning/reasoningMemory.js";
 import { listHeldReasoningMemory, noteShownWhole, studioMemoryDecisions, studioReviewAllowed } from "../learning/reasoningMemoryReview.js";
 import { itemIntegrityProblem } from "../learning/reasoningMemoryGate.js";
@@ -41,7 +42,7 @@ type Vote = { username: string; decision: string; ts: number };
 export interface WaitingItem extends Offer {
   canDecide?: string[] | number; status?: string; id: string; kind: "call" | "step" | "gate" | "memory" | "evidence" | "other";
   agentId: string; agentName: string; projectId?: string; projectName?: string; stage?: string; gate?: string; revisionNo?: number;
-  toolName?: string; actionClass?: string; riskTier?: string; summary?: string; stopped?: boolean; afterYes?: AfterYes;
+  toolName?: string; /** "add_note of notes" for a tool of a tool program. */ toolWords?: string; actionClass?: string; riskTier?: string; summary?: string; stopped?: boolean; afterYes?: AfterYes;
   askedBy: { username: string | null; you: boolean | null }; createdTs: number; expiresTs: number | null;
   required: number; received: number; decided: Vote[]; rolesAllowed: readonly UserRole[]; needsSignature: boolean;
 }
@@ -91,7 +92,7 @@ function approval(reader: Reader, inbox: WaitingApproval, toolhub: ApiRouteConte
     if (!inbox.contextIntegrity.valid) return { you: "blocked", why: [inbox.contextIntegrity.reasonCode ?? "CONTEXT_UNTRUSTED"] };
     if (r.toolName === SUBJECT_ERASURE_APPROVAL_TOOL) return { you: "terminal" };
     if (!p) return { you: admin ? "only_no" : "unknown" };
-    if (requesterExcluded(r, p, () => rule.requireDistinctUsers)) return { you: "only_no" };
+    if (requesterExcluded(workspace, r, p, () => rule)) return { you: "only_no" };
     if (rule.requireDistinctUsers && alreadyApproved(votes, p)) return { you: "decided" };
     if (needsSignature && (p.authSource !== "LOCAL_USER" || !r.esignRequirement?.roles.some(role => p.roles.includes(role))))
       return { you: "only_no", why: ["ESIGN_REQUIRED"] };
@@ -102,12 +103,12 @@ function approval(reader: Reader, inbox: WaitingApproval, toolhub: ApiRouteConte
     return { you: "decide" };
   };
   if (inbox.status === "PENDING") reader.eligible.set(r.approvalRequestId, reader.people.filter(p =>
-    !requesterExcluded(r, p, () => rule.requireDistinctUsers) && !alreadyApproved(votes, p) && ["decide", "terminal"].includes(offer(p).you)));
-  const ai = r.toolName === AI_REVIEW_TOOL;
+    !requesterExcluded(workspace, r, p, () => rule) && !alreadyApproved(votes, p) && ["decide", "terminal"].includes(offer(p).you)));
+  const ai = r.toolName === AI_REVIEW_TOOL, programTool = mcpToolWords(workspace, r.toolName);
   const call = ai || /^(apr_|hook-|intent_)/.test(r.intentId);
   const step = needsPlanReview(r) || /^(a4-|catalog-refresh-)/.test(r.intentId);
   return { status: inbox.status, id: r.approvalRequestId, ...reader.agent(r.agentId), kind: call ? "call" : step ? "step" : "other",
-    ...(secretRegions(r.toolName).length ? {} : { toolName: r.toolName }), actionClass: r.actionClass, riskTier: r.riskTier,
+    ...(secretRegions(r.toolName).length ? {} : { toolName: r.toolName }), ...(programTool ? { toolWords: programTool } : {}), actionClass: r.actionClass, riskTier: r.riskTier,
     ...(ai && { summary: aiReviewFor(workspace, r)?.paper.title ?? "Change the AIs allowed here" }),
     askedBy: asker(reader, r.initiator), createdTs: r.createdTs, expiresTs: r.expiresTs,
     required: quorum.required, received: quorum.received, rolesAllowed, needsSignature,

@@ -13,6 +13,7 @@ import { mcpHeaderValue, mcpParamHeaders, type McpParamHeader } from "./protocol
 import { NATIVE_MCP_AUTHORIZE_HINT, parseNativeMcpBearerChallenge, type NativeMcpOAuthChallenge } from "./oauth/discovery.js";
 import { NATIVE_MCP_OAUTH_REFRESH_MARGIN_MS, type NativeMcpOAuthReceipt } from "./oauth/authorize.js";
 import { getWorkspaceScope } from "../enforce/evidenceEmitter.js";
+import { noWayOut } from "../net/networkFailure.js";
 import { residencyFetch, EgressBlocked } from "../residency/checkEgress.js";
 
 export { NativeMcpHttpRefused } from "./nativeMcpReconnect.js";
@@ -332,7 +333,7 @@ export class NativeMcpHttpTransport implements Transport {
 
   private authFailure(status: number, challenge: NativeMcpOAuthChallenge): string {
     if (!this.oauth) {
-      return "MCP HTTP authentication refused. Configure explicit headerRefs, or auth.kind \"oauth2\" and run `amc agent-loop mcp-catalog --authorize`; OAuth is never enrolled automatically.";
+      return "MCP HTTP authentication refused: the server wants a sign-in or a key. Look at it again with amc mcp review <its name>, which offers the sign-in, or configure headerRefs. OAuth is never enrolled automatically.";
     }
     if (status === 403 && challenge.error === "insufficient_scope") {
       return `MCP server requires OAuth scopes the stored grant lacks${challenge.scopes ? ` (${challenge.scopes.join(" ")})` : ""}. Add them to auth.scopes if this run needs them. ${NATIVE_MCP_AUTHORIZE_HINT}`;
@@ -420,6 +421,8 @@ export class NativeMcpHttpTransport implements Transport {
       }
       if (scope.controller.signal.aborted) throw nativeMcpAbortFailure();
       if (error instanceof NativeMcpHttpRefused) throw error;
+      const way = noWayOut(error);
+      if (way !== null) throw new NativeMcpHttpRefused(way, "REFUSED");
       throw new NativeMcpReconnectTransient(openTimedOut);
     }
   }

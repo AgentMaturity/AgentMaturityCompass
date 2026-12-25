@@ -1,7 +1,7 @@
 /**
  * AMC's own check of a recorded deployment (P1-62 slice B; design §10.4 Verify deployment, §16 rule 13; D-18 option 1).
  * Owner only, token-less, and only to the deploy receipt's `destinationRef` (a body never names a URL): the host goes
- * through `resolveAndCheck` (P1-66; every A/AAAA record through `decideEgress`, an empty resolution refused, a non-public
+ * through `checkWayOut` (P1-66; every A/AAAA record through `decideEgress`, an empty resolution refused, a non-public
  * address refused unless listed — and AMC lists none), the connection is pinned to the checked address with the host as
  * TLS servername, TLS verifies against the system CA set pinned here, any 3xx fails, 5 s and 256 KiB bound it, and every
  * remote body is parsed strictly. Neither `/readyz` nor `/healthz` exposes a release digest and verify sends no credential, so
@@ -13,8 +13,8 @@ import { request } from "node:https";
 import { isIP } from "node:net";
 import tls from "node:tls";
 import { z } from "zod";
-import { pinnedLookup } from "../gateway/requestFieldGuard.js";
-import { isNonPublicAddress, resolveAndCheck, type EgressCheck } from "../enforce/egressAllowlist.js";
+import { isNonPublicAddress, type EgressCheck } from "../enforce/egressAllowlist.js";
+import { checkWayOut, wayOut } from "../net/outgoing.js";
 import { checkEgress } from "../residency/checkEgress.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { loadTrustContext } from "../trust/trustContext.js";
@@ -42,18 +42,18 @@ const readyzSchema = z.strictObject({ status: z.enum(["READY", "NOT_READY"]), re
   checks: z.record(z.string().max(128), z.unknown()), ts: z.number() });
 const healthzSchema = z.strictObject({ status: z.enum(["ok", "degraded"]), version: z.string().max(64), uptime: z.number(), dbStatus: z.enum(["ok", "degraded"]) });
 
-/** The system CA set, pinned per request so a process-wide CA override cannot widen it; Node's bundled roots where no system store is readable. */
+/** Node's bundled roots and the store of the computer, pinned per request so a process-wide CA override or a named file cannot widen it. */
 function systemCas(): string[] {
   const read = (tls as { getCACertificates?: (type: "system") => string[] }).getCACertificates;
   const system = typeof read === "function" ? read("system") : [];
-  return system.length > 0 ? system : [...tls.rootCertificates];
+  return [...tls.rootCertificates, ...system];
 }
 
 type Fetched = { status: number; body: Buffer } | { error: string };
 const TLS_CODES = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ALTNAME|ERR_TLS|ERR_SSL/;
 
-/** One GET to the checked address over TLS: no redirect followed, no credential, no keep-alive socket, 256 KiB, within `signal`. */
-function fetchPinned(host: string, port: number, address: string, path: string, signal: AbortSignal): Promise<Fetched> {
+/** One GET to the checked address over TLS, or through the proxy of the company: no redirect followed, no credential, no keep-alive socket, 256 KiB, within `signal`. */
+function fetchPinned(host: string, port: number, address: string | null, path: string, signal: AbortSignal, throughProxy = false): Promise<Fetched> {
   return new Promise((resolve) => {
     let settled = false;
     const done = (value: Fetched): void => {
@@ -64,7 +64,7 @@ function fetchPinned(host: string, port: number, address: string, path: string, 
     };
     let req: ReturnType<typeof request>;
     try {
-      req = request({ hostname: host, port, path, method: "GET", agent: false, lookup: pinnedLookup([address]), ca: systemCas(), rejectUnauthorized: true,
+      req = request({ hostname: host, port, path, method: "GET", ...wayOut("https:", { addresses: address === null ? [] : [address], throughProxy }), ca: systemCas(), rejectUnauthorized: true,
         ...(isIP(host) === 0 ? { servername: host } : {}), headers: { accept: "application/json", "user-agent": "amc-a4-verify" }, signal },
         (res) => {
         const status = res.statusCode ?? 0;
@@ -108,12 +108,12 @@ export async function probeDestination(workspace: string, destinationRef: string
   fetch: typeof fetchPinned = fetchPinned): Promise<ProbeResult> {
   const [host, rawPort] = destinationRef.split(":");
   const port = rawPort === undefined ? 443 : Number(rawPort);
-  const address = egress.addresses[0]!;
+  const address = egress.addresses[0] ?? null;
   // One 5 s deadline for both requests.
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   const get = (path: string): Promise<Fetched> => {
     checkEgress({ workspace, channel: "network-tool", url: `https://${destinationRef}${path}`, agentId: "system", dataClasses: null, purpose: "a4-deploy-verify" });
-    return fetch(host!, port, address, path, signal);
+    return fetch(host!, port, address, path, signal, ...(egress.throughProxy ? [true] : []));
   };
   const readyz = await get("/readyz");
   const healthz = await get("/healthz");
@@ -133,7 +133,7 @@ export async function probeDestination(workspace: string, destinationRef: string
   const redirect = [readyz, healthz].some((fetched) => "error" in fetched && fetched.error === "REDIRECT_REFUSED");
   const notEvaluated = (name: string): Check => ({ name, status: "not_evaluated", detail: IDENTITY_NOT_EVALUATED });
   const checks: Check[] = [
-    { name: "destination", status: "passed", detail: `the receipt's destinationRef ${destinationRef}, resolved and checked: ${egress.decision.reason}` },
+    { name: "destination", status: "passed", detail: `the receipt's destinationRef ${destinationRef}, ${address === null ? "allowed by its name" : "resolved and checked"}: ${egress.decision.reason}` },
     { name: "readyz", status: readyOk ? "passed" : "failed", detail: readyOk ? "READY" : `${readyCode}${"status" in readyz ? ` (HTTP ${readyz.status})` : ""}` },
     { name: "healthz", status: "status" in healthz && healthz.status === 200 && health.value !== null ? "passed" : "failed",
       detail: health.value !== null ? `${health.value.status}, version ${health.value.version}` : health.code ?? `HTTP ${"status" in healthz ? healthz.status : "?"}` },
@@ -188,7 +188,7 @@ export async function verifyDeployment(store: A4Store, projectId: string, releas
   } else {
     const host = destination.split(":")[0]!;
     // A non-public IP literal is never listed, so it is refused like a name that resolves inward (no signed opt-in exists in v1).
-    const egress = await resolveAndCheck(host, { allowHosts: isIP(host) !== 0 && isNonPublicAddress(host) ? [] : [host] });
+    const egress = await checkWayOut(host, destination.split(":")[1] ?? 443, { allowHosts: isIP(host) !== 0 && isNonPublicAddress(host) ? [] : [host] });
     if (!egress.decision.allowed && egress.unresolved !== true) {
       throw fail(409, "VERIFY_EGRESS_REFUSED", `AMC does not connect to ${host}: ${egress.decision.reason}`, { addresses: egress.addresses });
     }

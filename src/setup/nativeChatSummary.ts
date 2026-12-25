@@ -1,6 +1,6 @@
 import chalk from "chalk";
-import { toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { sessionDetailLines } from "./nativeChatFailure.js";
+import { toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import type { NativeChatChildSummary } from "./nativeChatResult.js";
 import type { ChatContextReading } from "./nativeChatDisplay.js";
 
@@ -52,6 +52,13 @@ function renderChatUsage(totals: ChatUsageTotals, free = false): string {
 /** The same phrase for the usage of an answer's summary. `free`: the AI runs on this computer. */
 export const usageInWords = (usage: unknown, free = false): string => renderChatUsage(chatUsageTotals(usage), free);
 
+/** /status lines about the workspace tools, from this process's own readiness check. */
+export function toolsetNotes(readiness: ToolsetReadiness): string[] {
+  const confinement = toolsetConfinementNotice(readiness);
+  return [`Tool writes are scoped to: ${readiness.writeScope.length > 0 ? readiness.writeScope.join(", ") : "(nothing)"}.`,
+    `Action policy: ${readiness.actionPolicy}.`, ...(confinement === null ? [] : [confinement])];
+}
+
 function renderContext(reading: ChatContextReading | null): string | null {
   if (reading === null || reading.promptTokens === null || reading.windowTokens === null || reading.windowTokens <= 0) return null;
   const full = Math.round(reading.promptTokens / reading.windowTokens * 100);
@@ -73,7 +80,7 @@ export function renderExitSummary(input: { readonly sessionId: string; readonly 
   const ending = input.summary?.endings.at(-1);
   const turns = input.summary?.endings.length ?? 0;
   return [
-    `Chat ${input.sessionId} · ${turns} turn${turns === 1 ? "" : "s"}${ending === undefined ? "" : ` · last turn ${ending.reason}`}`,
+    `Chat ${input.sessionId} · ${turns} turn${turns === 1 ? "" : "s"}${ending === undefined ? "" : ` · last turn ${ending.reason === "blocked" ? "ended by AMC before its next step" : ending.reason}`}`,
     `Usage: ${renderChatUsage(chatUsageTotals(input.summary?.usage))}`,
     `Continue in this folder: ${input.resume}`,
     `Check the record: ${input.verify}`,
@@ -102,11 +109,4 @@ export function renderStatusLines(input: { readonly scope: readonly string[]; re
   if (input.resume !== null) lines.push(`Continue in this folder: ${input.resume}`);
   if (input.verify !== null) lines.push(`Check the record: ${input.verify}`);
   return lines;
-}
-
-/** /status lines about the workspace tools, from this process's own readiness check. */
-export function toolsetNotes(readiness: ToolsetReadiness): string[] {
-  const confinement = toolsetConfinementNotice(readiness);
-  return [`Tool writes are scoped to: ${readiness.writeScope.length > 0 ? readiness.writeScope.join(", ") : "(nothing)"}.`,
-    `Action policy: ${readiness.actionPolicy}.`, ...(confinement === null ? [] : [confinement])];
 }

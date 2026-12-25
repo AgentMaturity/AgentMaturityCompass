@@ -109,7 +109,8 @@ approval is bound to the delegate it was given for:
 It runs only with a person's signed approval (an approval through AMC's approval engine; a plain yes with no signed
 approval behind it is not enough). To let a delegate's
 permission requests reach a person, also list `acp_delegate_permission` with class `WRITE_HIGH`; without it every
-request is answered no. To use file or terminal access, list `fs.read`, `fs.write` or `bash` as well.
+request is answered no. A chat in the browser answers every such request with no, because the page cannot show what the
+other program asks. To use file or terminal access, list `fs.read`, `fs.write` or `bash` as well.
 
 **From the command line.** For a one-off task:
 

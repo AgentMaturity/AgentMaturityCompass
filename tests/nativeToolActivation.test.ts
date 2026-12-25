@@ -19,6 +19,7 @@ import { initToolsConfig, loadVerifiedToolsConfigSnapshot, toolsConfigPath, tool
 import type { ToolDefinition } from "../src/tools/toolTypes.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
+import { initWorkspace } from "../src/workspace.js";
 import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
 
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -33,13 +34,13 @@ const deferred = (name = "activation_lookup"): ToolDefinition => ({ name, action
 interface SearchResult { name: string; description: string; parameters: Record<string, unknown>; schemaDigestSha256: string }
 interface Activation { name: string; schemaDigestSha256: string; revision: number; evidenceRef: string }
 
-function fixture(definitions = [deferred()], options: { mode?: "code"; grants?: Grant[] } = {}) {
+function fixture(definitions = [deferred()], options: { mode?: "code"; grants?: Grant[]; rules?: "of a new folder" } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-native-tool-activation-")));
   const workspace = join(root, "project"); mkdirSync(workspace);
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-native-activation-fixture");
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "external-control-checkpoints"));
-  initWorkspaceWithoutActionPolicy({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" }); // AXR-02 "not configured": never had an Action Policy; this file is not about it.
+  (options.rules === undefined ? initWorkspaceWithoutActionPolicy : initWorkspace)({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" }); // AXR-02 "not configured": never had an Action Policy; this file is not about it.
   initBudgets(workspace, "default"); writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
   const grants: Grant[] = options.grants ?? definitions.map(({ name, actionClass }) => ({ name, actionClass }));
   const config = defaultToolsConfig();
@@ -158,6 +159,24 @@ describe("native deferred-schema activation", () => {
     expect(f.names()).not.toContain(name);
     expect((await f.call(name, { query: "revoked execution" })).outcome).toBe("DENIED");
     expect(calls()).toHaveLength(1);
+  });
+
+  test("rules that only try out reads still let a tool be loaded, and the call behind it stays a try", async () => {
+    const name = nativeMcpToolName("activation", "lookup"), grants = [{ name: "lookup", actionClass: "READ_ONLY" as const }];
+    const f = fixture([], { grants: [{ name, actionClass: "READ_ONLY" }], rules: "of a new folder" });
+    const statePath = join(f.workspace, "remote-state.json"), logPath = join(f.workspace, "remote-calls.jsonl");
+    writeFileSync(statePath, JSON.stringify({ tools: [{ name: "lookup", description: "Reviewed remote lookup", inputSchema: parameters }] }));
+    const server = { id: "activation", command: process.execPath, args: ["-e", SERVER, statePath, logPath], timeoutMs: 2_000 };
+    const { digest } = await discoverNativeMcpCatalog(server, f.workspace);
+    const mounted = await mountNativeMcpServer({ server, workspace: f.workspace, agentId: "default", toolset: f.tools, expectedCatalogDigest: digest, grants });
+    cleanups.push(() => mounted.close());
+    const loaded = await f.activate((await f.search("lookup")).find(schema => schema.name === name)!);
+    expect(JSON.parse(String(loaded.content))).toMatchObject({ activation: { name, revision: 1 } });
+    expect(f.activationRows()).toHaveLength(1);
+    f.nextStep();
+    expect(f.names()).toContain(name);
+    expect(String((await f.call(name, { query: "a try" })).content)).toContain("The program was not called. The signed rules of this folder only try out tools of the kind Reading only");
+    expect(existsSync(logPath)).toBe(false);
   });
 
   test("search remains bounded and rejects mixed, missing and malformed activation arguments", async () => {

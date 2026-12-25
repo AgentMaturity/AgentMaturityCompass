@@ -23,7 +23,7 @@ export const sets = {
     ...s.view.keeps ? [{ title: "Keep my settings as a set", text: "Then you can come back to them with one press.", find: "save profile preset own", control: btn("Give it a name", { act: "sets-name" }) }] : [],
     ...suggestLines(s)
   ],
-  more: (_, s) => !s.me.thisComputer && html`<p class="s-where">A set changes only your own settings. To fix the AI, the words and the tools of a chat, make an agent on <a href="./agents">Agents</a>.</p>`,
+  more: (_, s) => !s.me.thisComputer && html`<p class="s-where">A set changes only your own settings. To fix the AI, the words and the tools of a chat, make a set-up on <a href="./fleet">Agents</a>.</p>`,
   acts: {
     "sets-suggest": (_, __, api) => suggestBox(api),
     "sets-see"(id, _, api) {

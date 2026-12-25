@@ -20,7 +20,7 @@ export const nativeTaskValidationSelectionSchema = z.object({
 /** Operator file only. Public inspection never returns commands, file paths or output. */
 export function inspectNativeTaskValidation(path: string | undefined, demo: boolean): NativeTaskValidationConfiguration {
   if (demo) return { ready: false, configSha256: null, checks: [], message: "Public validation checks are not available in the demo workspace: demo tasks run with no tools, and checks need signed workspace tools. Use a workspace you operate to select them." };
-  if (!path) return { ready: false, configSha256: null, checks: [], message: "No public checks are configured by the Studio operator. Validation will be not requested." };
+  if (!path) return { ready: false, configSha256: null, checks: [], message: "Nobody set up checks for this AMC, so it does not check the answer." };
   try {
     const loaded = loadNativeValidationConfiguration(path);
     return { ready: true, configSha256: loaded.sha256, checks: loaded.config.checks.map(({ id, title, command }) => ({ id, title, requiredTool: requiredValidationTool(command) })),

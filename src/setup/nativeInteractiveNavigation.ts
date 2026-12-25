@@ -4,6 +4,7 @@ import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { assertSessionOwnerAvailable } from "../session/sessionOwnership.js";
 import { foldSurfaceEntries } from "../session/surfaceProjection.js";
+import { sessionWaits } from "../studio/handedOver.js";
 import { firstWordsOf } from "../studio/nativeTaskNames.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -12,13 +13,16 @@ import { renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 import { chatsOf, seesEveryChat, sentWords } from "./nativeChatHistory.js";
 
 /** Derived navigation only: selection never claims a writer or grants execution. */
-export type NativeInteractiveSessionSummary = NativeSessionSummary;
+export type NativeInteractiveSessionSummary = NativeSessionSummary & { readonly waits?: "plan" | "question" | undefined };
 
-/** Every recorded session, newest first. The selector itself lives in src/session/latestSession.ts. */
+/** The words of the list of chats in the console. What the plan or the question says is not among them. */
+export const WAITS = { plan: "has a plan for you", question: "asks you something" } as const;
+
+/** Every recorded session, newest first, without the one-line records that say yes to a tool program or switch it (src/mcp/nativeMcpAudit.ts). The selector itself lives in src/session/latestSession.ts. */
 export function listNativeInteractiveSessions(workspace: string, agentId: string, history = loadSessionEventHistory({ workspace })): NativeInteractiveSessionSummary[] {
   const heads = new Map(history.events.map(row => [row.session_id, row]));
   // A chat whose program is gone is open nowhere any more.
-  return summarizeNativeSessions(workspace, agentId, history).map(chat => chat.state === "active" && !answers(heads.get(chat.sessionId)!) ? { ...chat, state: "interrupted" } : chat);
+  return summarizeNativeSessions(workspace, agentId, history).filter(row => row.agentId !== "mcp-pin").map(chat => chat.state === "active" && !answers(heads.get(chat.sessionId)!) ? { ...chat, state: "interrupted" } : chat);
 }
 function answers(head: EvidenceEvent): boolean { try { assertSessionOwnerAvailable(head); return false; } catch { return true; } }
 
@@ -37,9 +41,11 @@ export interface NativeChatRow {
  */
 export function listChats(workspace: string, agentId: string): NativeChatRow[] {
   const history = loadSessionEventHistory({ workspace }), mine = chatsOf(history.events, agentId), named = seesEveryChat(workspace);
-  const names = new Map<string, string>(), ais = new Map<string, NativeChatRow["ai"]>();
+  const names = new Map<string, string>(), ais = new Map<string, NativeChatRow["ai"]>(), own = new Map<string, EvidenceEvent[]>();
   for (const row of history.events) {
     if (!mine.has(row.session_id)) continue;
+    const rows = own.get(row.session_id);
+    if (rows === undefined) own.set(row.session_id, [row]); else rows.push(row);
     if (row.event_type === "request/header") {
       const asked = parseRequestHeaderMeta(row.meta_json);
       if (asked !== null) ais.set(row.session_id, { provider: asked.providerId, model: asked.model });
@@ -50,7 +56,7 @@ export function listChats(workspace: string, agentId: string): NativeChatRow[] {
   }
   return listNativeInteractiveSessions(workspace, agentId, history).filter(chat => mine.has(chat.sessionId) && chat.turns > 0 && names.get(chat.sessionId) !== ""
     && !(chat.state === "sealed" && chat.parentSessionId !== null && chat.turns === 1))
-    .map(chat => ({ chat, name: named ? names.get(chat.sessionId) ?? null : null, ai: ais.get(chat.sessionId) ?? null }));
+    .map(chat => ({ chat: { ...chat, waits: chat.state === "sealed" ? undefined : sessionWaits(workspace, own.get(chat.sessionId) ?? []) }, name: named ? names.get(chat.sessionId) ?? null : null, ai: ais.get(chat.sessionId) ?? null }));
 }
 
 /** The first words of the chat that `amc chat --continue` takes, empty when AMC cannot show them, null when there is no such chat. */
@@ -74,6 +80,7 @@ function when(at: number, now: number): string {
 export function renderChatRow({ chat, name, ai }: NativeChatRow, now = Date.now()): string {
   return escapeTerminalControls([name ?? "Chat without words to show", when(chat.updatedAt, now), `${chat.turns} answer${chat.turns === 1 ? "" : "s"}`,
     ...(ai === null ? [] : [ai.provider === "stub" ? "made-up answers" : oneLineText(ai.model, 60)]),
+    ...(chat.waits === undefined ? [] : [WAITS[chat.waits]]),
     ...(chat.state === "active" ? ["open in another window"] : chat.state === "sealed" ? ["closed"] : chat.state === "interrupted" ? ["broke off"] : [])].join(" · "));
 }
 
@@ -89,7 +96,7 @@ export function lastWords(workspace: string, sessionId: string, columns: number 
 }
 
 export function renderNativeInteractiveSession(row: NativeInteractiveSessionSummary): string {
-  return escapeTerminalControls(`Session ${row.sessionId} · ${row.source} · ${row.state} · agent ${row.agentId ?? "unknown"} · ${row.turns} turns`
+  return escapeTerminalControls(`Session ${row.sessionId} · ${row.source} · ${row.state} · agent ${row.agentId ?? "unknown"} · ${row.turns} turns${row.waits === undefined ? "" : ` · ${WAITS[row.waits]}`}`
     + ` · parent ${row.parentSessionId ?? "none"} · head ${row.headEventId}`
     + ` · ${row.canResume ? "inspect, verify, resume or fork" : "inspect/verify; resume blocked (requires released native history for this agent)"}`);
 }

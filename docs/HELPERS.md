@@ -10,7 +10,7 @@ A helper is another AI that the AI of your chat sends out. Other programs call i
 
 Then ask as usual, for example: "Send a helper through each part of this folder and tell me what is still open." The AI decides when it sends one out. The chat shows it as a step, **Asked a helper**, with the answer of the helper.
 
-Usually helpers only read. They list, find and read files, and they have no tool that the chat itself lacks. A helper cannot send out more helpers. It works with the same AI and the same key as the chat. Each helper asks the AI by itself, and that costs extra.
+Usually helpers only read. They list, find and read files, and they have no tool that the chat itself lacks. The [tool programs](NATIVE_MCP.md#on-and-off-in-a-folder) of the chat stay with the chat: a helper does not get them. A helper cannot send out more helpers. It works with the same AI and the same key as the chat. Each helper asks the AI by itself, and that costs extra.
 
 Pro shows two limits: how many helpers of one chat work at the same time (3, at most 8), and how many minutes one helper has (5). A helper always has less time than the answer, so the AI can still use what the others found.
 
@@ -213,14 +213,14 @@ You look at the entry first, then **Sign and save** puts it into the signed file
 **Start a chat** on the page Agents begins one, and so does the list of AIs in a chat, under **Set-ups**. In a terminal, `amc chat --preset "Careful reader"` does the same.
 
 - The values come from the signed file. One chat can be stricter than its set-up, for example with fewer steps or without helpers, and not looser. In the terminal the options that you type still count, as before.
-- A set-up with its own list of tools cannot have helpers.
+- A set-up with its own list of tools cannot have helpers, and your [tool programs](NATIVE_MCP.md#on-and-off-in-a-folder) stay out of its chats. A set-up that uses the tools of the folder works with both.
 - **Before every step** asks you each time. **Never: it only reads and plans** lets it change nothing.
 - A chat keeps its set-up. When an owner changes or removes the set-up, that chat stays readable and cannot go on. Start a new one.
 - When the signed list of tools changes, an owner opens a set-up with its own list of tools and signs it again.
 
 The record of the chat holds the name and the fingerprint of the set-up. The audit log holds who saved or removed it. An entry that needs something that only the terminal has, for example a second AI to fall back on, works there and stands on the page in Pro.
 
-The file has two optional fields for this: `approvalMode` (`default`, `untrusted` or `plan`) and `effort` (`off`, `low`, `medium`, `high` or `max`). An entry without them keeps its fingerprint.
+The file has two optional fields for this: `approvalMode` (`default`, `untrusted` or `plan`) and `effort` (`off`, `low`, `medium`, `high`, `xhigh` or `max`). An entry without them keeps its fingerprint.
 
 ## Hear of a worse score
 
@@ -279,11 +279,12 @@ In `amc chat`, type `/goal` and what should be true at the end:
 AMC asks how many rounds it may use (5, at most 50) and which files must stay as they are. Then it works round by round. After each round AMC itself runs the checks. When a check fails, the next round reads what the check said. The goal is reached only when all checks passed. What the AI says about it does not count.
 
 - The limits of the chat in tokens and in dollars, and your limit for a month, count over all rounds of the goal.
+- With an AI whose price AMC does not know, a chat with a limit in dollars starts no goal, because AMC could not keep the limit.
 - `/goal` alone shows the last goal: its rounds, its last check and its time.
 - `/goal again` starts the last goal once more, with the same words and the same files that must stay. When one of these is not as it was at the start of that goal, AMC asks first. Nothing starts without your yes, and the new record names both fingerprints. The other files are as the last round left them.
 - **Ctrl+C** stops it.
 
-AMC asks before a check as it asks before any other command, and the goal ends when nobody allows it. In a new workspace the signed approval rules ask two other people before a command. If you work there alone, the check cannot run and the goal is not reached. [Dual control approvals](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DUAL_CONTROL_APPROVALS.md) explains these rules. It also ends when the same check fails in the same way three times, or when a file changed that must stay.
+AMC asks before a check as it asks before any other command, and the goal ends when nobody allows it. Where your own yes is enough, type `a` at the first question: that check then runs after every round without a question, until the goal ends. Where the signed approval rules ask other people before a command, each check waits for them, and AMC says so before the first round. [Dual control approvals](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DUAL_CONTROL_APPROVALS.md) explains these rules. It also ends when the same check fails in the same way three times, or when a file changed that must stay.
 
 A goal needs a check. `amc tools checks suggest --write` finds the ones of the project, and an owner chooses and signs them. `/checks` runs them once. You can also start the chat with `--validation-config` and `--validate`, or write a check into `.amc/tools.yaml` yourself and run `amc tools sign`:
 

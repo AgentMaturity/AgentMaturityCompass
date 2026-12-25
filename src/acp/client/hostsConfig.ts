@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import YAML from "yaml";
 import { z } from "zod";
 import { captureRawConfigPairForAsync, verifyRawConfigSignature, type ConfigSignaturePairOptions } from "../../config/configSignaturePair.js";
+import { networkNames, proxyHasPassword } from "../../net/companyNetwork.js";
 import { mcpExecutablePinSchema, reviewMcpExecutable, McpExecutableRefused, type McpExecutablePin } from "../../mcp/mcpExecutablePin.js";
 import { assertOwnerMode } from "../../mode/mode.js";
 import { admitFolderContent, FOLDER_NOT_TRUSTED_WORDS } from "../../security/workspaceTrust.js";
@@ -109,9 +110,16 @@ export function loadVerifiedHosts(workspace: string): LoadedHosts {
   catch (error) { return refuse(`.amc/hosts.yaml is not valid: ${error instanceof z.ZodError ? error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`).join("; ") : String(error)}`); }
 }
 
-/** The program's environment: the shells' allow-list plus the signed extras. Never AMC secrets or provider keys. */
+const namesProxy = (delegate: HostsDelegate): boolean => Object.keys(delegate.env).some(name => /^(?:https?|all)_proxy$/i.test(name));
+/** A helper has a way out of its own, so it gets the proxy too, but never a password in it: its output goes back to an AI. */
+export function helperNetworkRefusal(delegate: HostsDelegate): string | null {
+  return !proxyHasPassword(process.env) || namesProxy(delegate) ? null
+    : "Your proxy wants a password, and AMC does not hand it to another program. An owner can name a proxy for this helper in .amc/hosts.yaml.";
+}
+
+/** The program's environment: the shells' allow-list, the names of the network and the signed extras. Never AMC secrets or provider keys. */
 function delegateEnv(delegate: HostsDelegate): Record<string, string> {
-  return { ...commandEnv(process.env), ...Object.fromEntries(Object.entries(delegate.env).filter(([name]) => !forbiddenEnv(name))) };
+  return { ...commandEnv(process.env), ...(proxyHasPassword(process.env) || namesProxy(delegate) ? {} : networkNames(process.env)), ...Object.fromEntries(Object.entries(delegate.env).filter(([name]) => !forbiddenEnv(name))) };
 }
 
 /** The launch the pin is taken over. `cwd` is where relative paths resolve; review uses the system temporary folder. */

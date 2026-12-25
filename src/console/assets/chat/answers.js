@@ -1,5 +1,6 @@
 // What a person can do with an answer, and with a whole chat: copy it, ask for it in another form, open it as a page, go
 // on from it in a new chat, give the chat a name, take it out of the list.
+import { chosen } from "../choices.js";
 import { recordMenu } from "./record.js";
 import { onWeb, withWork } from "./setup.js";
 import { fill, html } from "../look/html.js";
@@ -27,7 +28,7 @@ import { canShorten } from "./shorten.js";
 import { act, answerAsk, askDeletion, canForget, canMove, deleteWords, forgetLine, rename, signal } from "./server.js";
 import { GO_ON, WAYS, WISHES, answerText, asWords, buildLink } from "./talk.js";
 import { usageFacts } from "../nativeTasksView.js";
-import { canChange, over, sumOf, wordsOnly } from "./turns.js";
+import { canChange, over, sentHelpers, sumOf, turnsOf, wordsOnly } from "./turns.js";
 import { dropList } from "./waiting.js";
 
 const turnAt = (api, index) => now(api.state).turns[index];
@@ -211,16 +212,16 @@ const pinLine = ({ sorted }, { taskId }) => { const on = isPinned({ taskId }, so
 
 /** What the chat cost until now. Tokens are the pieces in which an AI counts words, so they stand there in Pro only. AMC gives
  *  the two counts as they were reported and never adds them. */
-function soFar(task, sum) {
+function soFar(task, sum, events) {
   const cost = sumOf(sum), counts = usageFacts(task), count = (field) => (counts.usage.totals[field].observedTokens ?? 0).toLocaleString("en-GB");
   const tokens = counts && `${counts.usage.status === "partial" ? "At least " : ""}${count("inputTokens")} tokens in, ${count("outputTokens")} out`;
-  return (cost || tokens) && html`<p class="c-sum${!cost && html` pro`}">This chat so far: ${cost && `${cost}. `}${tokens && html`<span class="pro">${tokens}.</span>`}</p>`;
+  return (cost || tokens) && html`<p class="c-sum${!cost && html` pro`}">This chat so far${turnsOf(events, task).some(sentHelpers) && ", without its helpers"}: ${cost && `${cost}. `}${tokens && html`<span class="pro">${tokens}.</span>`}</p>`;
 }
 
 function chatMenu(_, button, api) {
   const { task } = api.state.chat, away = !task.trial && !task.archived && awayLine(api.state, task);
   const out = way => line("close", GONE[way].line, { act: "gone", val: way, text: GONE[way].small });
-  menu(api, button, nameNow(api), html`${soFar(task, api.state.sum)}${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
+  menu(api, button, nameNow(api), html`${soFar(task, api.state.sum, api.state.chat.events)}${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
     ${!task.trial && task.memory && line("memory", "What the AI remembers", { act: "memory" })}${canShorten(api.state, task) && line("list", "Shorten now", { act: "shorten", text: "The AI writes a short form, and you choose" })}
     ${!task.trial && !task.archived && pinLine(api.state, task)}${!task.trial && !task.archived && projectLine(api.state, task)}${canUnread(api.state) && line("chat", "Mark as unread", { act: "mark-unread", val: task.taskId, text: "It gets a dot in the list" })}${line("save", "Save it as a file", { act: "save-chat" })}${
       !isPrivate({ task }) && canScript(now(api.state)) && line("computer", "Do this from a script", { act: "script" })}${
@@ -250,7 +251,8 @@ export const NO_MARKS = { away: null, pinned: null, seen: null, back: null };
 async function gone(way, _, api) {
   const { title, button } = GONE[way];
   const { taskId } = api.state.chat.task;
-  let { text } = GONE[way];
+  const days = chosen("list.words-go-after"), goes = way === "archive" && Number(days) > 0 && api.state.sorted && !api.state.sorted.here;
+  let text = goes ? `Nobody can write in this chat again. You can still read it under “Put away”. After ${days} days AMC deletes its words, as you chose in the settings.` : GONE[way].text;
   if (way !== "archive") {
     api.ask(title, "One moment. AMC looks whether it can delete this chat.", "");
     try { ({ question: text } = await askDeletion(taskId)); }

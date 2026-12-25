@@ -27,8 +27,6 @@ export interface ChatOwn {
   readonly free: () => boolean;
   /** `all`: every detail. Without it the lines that fit how much the person wants to see. */
   readonly status: (all: boolean) => readonly StatusLine[];
-  /** The tool servers of the last answer. */
-  readonly servers: () => readonly string[];
   /** The first words of the messages that wait until the answer is there. */
   readonly waiting: () => readonly string[];
   /** The record of the answer that is being written, or of the last one. */
@@ -50,5 +48,7 @@ export interface ChatOwn {
   readonly goOnFrom: (note: string) => void;
   /** Opens these words in the editor of the person. What the person saves stands in the box afterwards. */
   readonly write: (words: string) => Promise<void>;
+  /** Opens the vault again, for a record that the person signs here. */
+  readonly openVault: () => void;
   readonly leave: () => void;
 }

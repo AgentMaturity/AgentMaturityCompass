@@ -71,7 +71,8 @@ const GOVERNANCE_PREFIXES = [
   ...DSAR_SIGNING_PATHS,
   "watch profiler-start", "compliance regulatory-check",
   "account", "user", "trust", "rules", "sandbox sites", "sandbox servers", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
-  "connect hooks remove", "native-extension hooks trust", "native-extension hooks untrust", "lease issue", "gateway", "ticket issue", "workorder", "notary sign", "mcp add", "mcp sign", "skills by-itself", "skills plugin", "plugin off", "plugin on", "pass"
+  "connect hooks remove", "native-extension hooks trust", "native-extension hooks untrust", "lease issue", "gateway", "ticket issue", "workorder", "notary sign",
+  "mcp add", "mcp bring", "mcp sign", "mcp review", "mcp on", "mcp remove", "mcp test", "mcp login", "mcp logout", "skills by-itself", "skills plugin", "plugin off", "plugin on", "pass"
 ];
 
 /** D4: the owner-only commands plus the signing prefixes; an entry's command part is the text before any ` --`. */

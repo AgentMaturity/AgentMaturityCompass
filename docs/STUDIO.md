@@ -29,19 +29,9 @@ Vault passphrase:
 
 ## Behind the proxy of a firm
 
-Some firms let requests out only through a proxy. `amc up` takes the names that other programs take from the shell too:
+AMC takes `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` and `NODE_EXTRA_CA_CERTS` from the shell, in large or small letters. An owner can also type the proxy and pick the certificate in **Settings**, **This computer**, **Company network**. Chats, a ChatGPT plan, lists of models, web pages, messages and the packages that an agent loads then go through the proxy. When AMC cannot use it, nothing is sent and AMC says why. A program on this computer, such as Ollama, is always asked directly.
 
-| Name | What it does |
-| --- | --- |
-| `HTTPS_PROXY`, or `HTTP_PROXY` when the first is not set | The proxy, for example `http://proxy.example.org:8080` |
-| `NO_PROXY` | Names that are asked without the proxy. AMC adds this computer itself, so Ollama and similar programs stay direct |
-| `NODE_EXTRA_CA_CERTS` | A file with more certificates to trust, when the firm uses its own |
-
-Set them before `amc up`. When AMC runs already, type `amc down` first. Chats in the browser and AMC's own questions to AI companies, such as the list of models, then use the proxy. With "Pro", the page Connections says so under **Your AIs**. It never shows a user name or a password of the proxy.
-
-A chat never goes around a proxy that is set. When AMC cannot use it, nothing is sent and the chat says why. AMC takes proxies that begin with `http://` or `https://`, and needs Node 22.21 or Node 24. AMC has no switch that ignores certificates. A ChatGPT plan does not work behind a proxy yet: use an AI with a key there.
-
-`amc chat`, `amc ask`, `amc review`, `amc models list`, `amc usage --left` and `amc credentials set` use the proxy in the same way. A key that you paste into `amc chat` is kept there without a test: `amc models list` shows whether it works. `amc studio start` and the other commands run in your own shell as it is. Set these two names there too: `NODE_USE_ENV_PROXY=1`, so that Node uses the proxy, and `NO_PROXY=localhost,127.0.0.1,::1` together with what you have there already, so that the questions for an AI on this computer do not go to the proxy. Do not set `NODE_TLS_REJECT_UNAUTHORIZED` there: Node would accept every certificate. Tools that open web pages do not use the proxy yet.
+A name in the shell counts when AMC starts. When AMC runs already, type `amc down` first. With "Pro", the page Connections says how requests leave this computer. Every detail stands in [AMC in the network of a company](COMPANY_NETWORK.md).
 
 ## A server of your firm instead of an AI company
 

@@ -1,6 +1,7 @@
 import { chatRole } from "../self/facts.js";
 import { clinicOwner } from "../example/facts.js";
 import { QUARTERS } from "../look/parts/dial.js";
+import { companyLine } from "../look/parts/company.js";
 import { emptyMonth } from "../look/parts/emptyMonth.js";
 import { installed, stops } from "./routes.js";
 import { ownYesQuestion } from "../aiRules/ownYes.js";
@@ -8,7 +9,8 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn, cmd } from "../look/kit.js";
 import { keepMyWork } from "../look/parts/account.js";
-import { agentUrl, builder, clock, cost, day, deadline, demo, greetingName, owner, planUrl, projects, records, stamp } from "./facts.js";
+import { asksLine } from "../chat/handed.js";
+import { agentUrl, builder, chatsHere, clock, cost, day, deadline, demo, greetingName, owner, planUrl, projects, records, stamp } from "./facts.js";
 import { blocked, jobDoor, notices, stopWords, summary, update } from "./common.js";
 
 const PARTS = ["aspire", "assemble", "adapt", "activate"];
@@ -56,19 +58,18 @@ function scene(q, now) {
     <span>${q.id ? deadline(q.expiresTs, now) : "Check it before carrying it out."}</span></div></div></div></div>`;
 }
 
-const chatsOf = s => s.tasks?.tasks?.filter(t => !t.trial && !t.archived && t.agentId === s.id) ?? [];
-
 /** The second day of a person without an account: the last chats stand where the welcome stood. */
 const again = s => html`<div class="h-page"><div class="h-calm"><h1 id="homeGreeting"><span class="dim">${hello(s)}</span> Go on where you stopped.</h1>
   ${desk(s)}${keepMyWork(s.me)}</div>${shelf(s)}</div>`;
 
 /** The desk: agents that wait for this person first, then the last chats. One place stays for a chat. */
 function desk(s, steps = []) {
-  const chats = chatsOf(s);
-  const list = [...steps.slice(0, chats.length ? 2 : 3).map(step => ({ to: step.to, title: step.name, line: step.text, small: QUARTERS[PARTS.indexOf(step.part)] })),
-    ...chats.map(t => ({ to: `./chat?agent=${encodeURIComponent(s.id)}&chat=${encodeURIComponent(t.taskId)}`,
-      title: t.title || t.model || (t.provider === "stub" ? "Made-up answers" : t.provider), line: t.title && (t.model || t.provider),
-      small: stamp(t.updatedAt), last: t.provider === "stub" && "No AI ran." }))].slice(0, 3);
+  const chats = chatsHere(s), asking = chats.filter(asksLine).length;
+  const agents = steps.slice(0, chats.length ? 2 : 3).map(step => ({ to: step.to, title: step.name, line: step.text, small: QUARTERS[PARTS.indexOf(step.part)] }));
+  const cards = chats.map(t => ({ to: `./chat?agent=${encodeURIComponent(s.id)}&chat=${encodeURIComponent(t.taskId)}`,
+      title: t.title || t.model || (t.provider === "stub" ? "Made-up answers" : t.provider), line: asksLine(t) ? `It ${asksLine(t)}.` : t.title && (t.model || t.provider),
+      small: stamp(t.updatedAt), last: t.provider === "stub" && "No AI ran." }));
+  const list = [...cards.slice(0, asking), ...agents, ...cards.slice(asking)].slice(0, 3);
   return html`<div class="h-desk" data-lamp="1.1">
     ${s.tasks === null && html`<p>AMC could not read your last chats.</p>`}
     <ul class="h-chats" aria-label="${steps.length ? "Where you left off" : "Your last chats"}">${list.map((card, i) =>
@@ -224,8 +225,8 @@ function more(s, d) {
 export function view(s) {
   const problem = blocked(s, "Home");
   if (problem) return problem;
-  if (s.me.thisComputer) return chatsOf(s).length ? again(s) : first(s, "Welcome to AMC.");
+  if (s.me.thisComputer) return chatsHere(s).length ? again(s) : first(s, "Welcome to AMC.");
   const d = day(s);
   return html`<div class="h-page ${s.offline ? "stale" : ""}" id="homeStart" data-a4-access="${owner(s.me) ? "owner" : "operator"}">
-    ${notices(s)}${owner(s.me) && s.house?.approvals?.askTwoAgain?.length > 0 && ownYesQuestion(s.house.approvals.askTwoAgain, s.writing)}${headline(s, d)}${d.kind !== "first" && today(s)}${more(s, d)}${(!demo(s.me) || s.offline || s.kill === null) && update(s)}</div>`;
+    ${notices(s)}${owner(s.me) && s.house?.approvals?.askTwoAgain?.length > 0 && ownYesQuestion(s.house.approvals.askTwoAgain, s.writing)}${headline(s, d)}${companyLine(s.company?.message)}${d.kind !== "first" && today(s)}${more(s, d)}${(!demo(s.me) || s.offline || s.kill === null) && update(s)}</div>`;
 }

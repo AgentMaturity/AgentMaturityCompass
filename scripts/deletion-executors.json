@@ -882,7 +882,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:1",
       "path": "src/cli.ts",
-      "line": 1515,
+      "line": 1518,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -892,7 +892,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:2",
       "path": "src/cli.ts",
-      "line": 1521,
+      "line": 1524,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -902,7 +902,7 @@
     {
       "siteId": "src/cli.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/cli.ts",
-      "line": 2310,
+      "line": 2313,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1821,7 +1821,7 @@
     {
       "siteId": "src/mcp/mcpScopes.ts:unlinkSync:bc562751faae2cd3:1",
       "path": "src/mcp/mcpScopes.ts",
-      "line": 199,
+      "line": 208,
       "call": "unlinkSync",
       "source": "catch (error) { try { unlinkSync(pending); } catch { /* already gone */ } throw error; }",
       "status": "blocked-pending",
@@ -1831,7 +1831,7 @@
     {
       "siteId": "src/mcp/mcpScopes.ts:unlinkSync:bc562751faae2cd3:2",
       "path": "src/mcp/mcpScopes.ts",
-      "line": 200,
+      "line": 210,
       "call": "unlinkSync",
       "source": "if (checkOnly) { unlinkSync(pending); return { path, sha256: sha256Hex(Buffer.from(bytes)) }; }",
       "status": "blocked-pending",
@@ -1839,19 +1839,18 @@
       "reason": "The mcpScopes.ts entry uses its caller-selected path, store, or DB handle. The effect (if (checkOnly) { unlinkSync(pending); return { path, sha256: sha256Hex(Buffer.from(bytes)) }; }) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
-      "siteId": "src/mcp/mcpScopes.ts:unlinkSync:0dd27ce13d5a0f28:1",
+      "siteId": "src/mcp/mcpScopes.ts:unlinkSync:062f6f1485055a30:1",
       "path": "src/mcp/mcpScopes.ts",
-      "line": 202,
+      "line": 222,
       "call": "unlinkSync",
-      "source": "if (existsSync(`${path}.sig`)) unlinkSync(`${path}.sig`);",
-      "status": "blocked-pending",
-      "targetPR": "R3c",
-      "reason": "The mcpScopes.ts entry uses its caller-selected path, store, or DB handle. The effect (if (existsSync(`${path}.sig`)) unlinkSync(`${path}.sig`);) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
+      "source": "for (const name of readdirSync(dirname(path))) if (own.test(name)) unlinkSync(join(dirname(path), name));",
+      "status": "non-data-exempt",
+      "reason": "The owner removes a tool program that he saved, so the yes for it and the words that were shown with it go too. This only takes a permission away. The signed log keeps every review and every use."
     },
     {
       "siteId": "src/mcp/mcpScopes.ts:unlinkSync:93a6cdaefeafdf4e:1",
       "path": "src/mcp/mcpScopes.ts",
-      "line": 209,
+      "line": 230,
       "call": "unlinkSync",
       "source": "unlinkSync(path);",
       "status": "blocked-pending",
@@ -1859,14 +1858,13 @@
       "reason": "The mcpScopes.ts entry uses its caller-selected path, store, or DB handle. The effect (unlinkSync(path);) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
-      "siteId": "src/mcp/mcpScopes.ts:unlinkSync:0dd27ce13d5a0f28:2",
+      "siteId": "src/mcp/mcpScopes.ts:rmSync:c1cee5db081e7d85:1",
       "path": "src/mcp/mcpScopes.ts",
-      "line": 210,
-      "call": "unlinkSync",
-      "source": "if (existsSync(`${path}.sig`)) unlinkSync(`${path}.sig`);",
-      "status": "blocked-pending",
-      "targetPR": "R3c",
-      "reason": "The mcpScopes.ts entry uses its caller-selected path, store, or DB handle. The effect (if (existsSync(`${path}.sig`)) unlinkSync(`${path}.sig`);) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
+      "line": 231,
+      "call": "rmSync",
+      "source": "rmSync(mcpWordsPath(path), { force: true });",
+      "status": "non-data-exempt",
+      "reason": "The owner removes a tool program that he saved, so the yes for it and the words that were shown with it go too. This only takes a permission away. The signed log keeps every review and every use."
     },
     {
       "siteId": "src/notary/notaryAttestation.ts:rmSync:4296d96fd346817b:1",
@@ -1931,7 +1929,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:replace backup output:bfb05e3751425039:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 238,
+      "line": 239,
       "call": "replace backup output",
       "source": "writeFileAtomic(outFile, archiveBytes, output.before?.mode ?? 0o600);",
       "status": "gated",
@@ -1941,7 +1939,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:replace backup output:06056bc8a9c71ed2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 481,
+      "line": 482,
       "call": "replace backup output",
       "source": "writeFileAtomic(outFile, archiveBytes, mode); progress.archiveWriteReturned = true;",
       "status": "gated",
@@ -1951,12 +1949,31 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:rmSync:04c09e657b2051e2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 747,
+      "line": 753,
       "call": "rmSync",
       "source": "if (existed || stage !== scratch) rmSync(scratch, { recursive: true, force: true });",
       "status": "gated",
       "gate": "withDeletionGate via withBackupDeletion (backup.restore-scratch)",
       "reason": "Committed restore removes emptied staging in the same operator workspace gate."
+    },
+    {
+      "siteId": "src/ops/backup/copyPlan.ts:deleteVaultSecret:edab1dde2c4ec59a:1",
+      "path": "src/ops/backup/copyPlan.ts",
+      "line": 59,
+      "call": "deleteVaultSecret",
+      "source": "if (!deleteVaultSecret(workspace, SECRET)) return;",
+      "status": "non-data-exempt",
+      "reason": "The owner ends the plan for copies, so its times and its password leave the vault. This invalidates that password only: no copy, record or held item goes, and the signed log keeps that the plan ended."
+    },
+    {
+      "siteId": "src/ops/backup/copyPlan.ts:unlinkSync:31d3f915000832b5:1",
+      "path": "src/ops/backup/copyPlan.ts",
+      "line": 69,
+      "call": "unlinkSync",
+      "source": "withBackupDeletion([realpathSync(workspace)], \"backup.copy-plan-tidy\", () => { for (const { file } of old) unlinkSync(join(folder, file)); });",
+      "status": "gated",
+      "gate": "withDeletionGate via withBackupDeletion (backup.copy-plan-tidy)",
+      "reason": "The owner's plan removes only the oldest copies that it made itself, above the number that he chose, and only after a new copy was read back. Each run holds the gate of the workspace, so while something is held every copy stays."
     },
     {
       "siteId": "src/ops/maintenance/cachePrune.ts:unlinkSync:abc626f9da66bbf2:1",
@@ -2298,7 +2315,7 @@
     {
       "siteId": "src/sandbox/bwrapBackend.ts:rmSync:f311a1459737794d:1",
       "path": "src/sandbox/bwrapBackend.ts",
-      "line": 333,
+      "line": 336,
       "call": "rmSync",
       "source": "if (temporary) rmSync(temporary, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2364,7 +2381,7 @@
     {
       "siteId": "src/sandbox/seatbeltBackend.ts:rmSync:796fc8c32bc5e476:1",
       "path": "src/sandbox/seatbeltBackend.ts",
-      "line": 173,
+      "line": 174,
       "call": "rmSync",
       "source": "rmSync(profileDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2374,7 +2391,7 @@
     {
       "siteId": "src/sandbox/seatbeltNativeShell.ts:rmSync:046a6218d4127c76:1",
       "path": "src/sandbox/seatbeltNativeShell.ts",
-      "line": 257,
+      "line": 258,
       "call": "rmSync",
       "source": "if (launcher) rmSync(launcher, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2572,7 +2589,7 @@
     {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:e92cc33b55de4abb:1",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 141,
+      "line": 151,
       "call": "rmSync",
       "source": "const interrupted = (): void => { rmSync(temp, { recursive: true, force: true }); process.exit(130); };",
       "status": "blocked-pending",
@@ -2582,7 +2599,7 @@
     {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:5dc6f8ffa41ab291:1",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 152,
+      "line": 163,
       "call": "rmSync",
       "source": "rmSync(join(repo, \".git\"), { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2592,7 +2609,7 @@
     {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:e92cc33b55de4abb:2",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 165,
+      "line": 176,
       "call": "rmSync",
       "source": "rmSync(temp, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2737,7 +2754,7 @@
     {
       "siteId": "src/studio/studioSupervisor.ts:unlinkSync:0bf9036c70f4fbce:1",
       "path": "src/studio/studioSupervisor.ts",
-      "line": 105,
+      "line": 106,
       "call": "unlinkSync",
       "source": "unlinkSync(filePath);",
       "status": "blocked-pending",

@@ -2,7 +2,7 @@
 // `now` makes of it what the parts draw. ask.js sends the questions.
 import { btn } from "../look/kit.js";
 import { grow } from "../look/words.js";
-import { COMPANIES, PLAN, known, madeUp, nameOf, offerOf, ordered, PDF, recall, same, takeNext } from "./ais.js";
+import { COMPANIES, PLAN, forNew, known, madeUp, nameOf, offerOf, ordered, PDF, recall, same, takeNext } from "./ais.js";
 import { draft, write } from "./bar.js";
 import { endedBadly } from "./fails.js";
 import { keptChoices, staying } from "./kept.js";
@@ -10,8 +10,11 @@ import { follow, pour, tail, writing } from "./live.js";
 import { tellOnce } from "./near.js";
 import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
+import { onlyPrograms, programsOf } from "./servers.js";
 import { onWeb, searchRules, usualWeb, webFor, withWork, workingRules } from "./setup.js";
+import { startWith } from "./start.js";
 import { chatLocation } from "./taskAddress.js";
+import { isPrivate } from "./private.js";
 import { along } from "./reading.js";
 import { unreadBack } from "./steer.js";
 import { alive, endsAt, joined, turnsOf } from "./turns.js";
@@ -46,8 +49,9 @@ export function now(state) {
     notice: state.notice && state.notice === state.can?.scope?.message ? workingRules(state) || state.notice : state.notice,
     stopping: Boolean(state.stopping || (waits && sent.stop)) || task?.state === "cancel-requested",
     web: Boolean(state.web), // in a chat that runs: what counts from the next message on (web.js)
-    folder: task ? task.tools === "workspace" && !onWeb(task) : state.folder,
-    search: task ? onWeb(task) && task.tools === "workspace" : searchRules(state.can, state.ai, state.web)
+    folder: task ? task.tools === "workspace" && !onWeb(task) && !onlyPrograms(task) : state.folder,
+    search: task ? onWeb(task) && task.tools === "workspace" : searchRules(state.can, state.ai, state.web),
+    mcp: programsOf(state, task)
   };
 }
 
@@ -58,14 +62,18 @@ export function available(can, ai) {
     && (!ai.model || !offer.models || offer.models.some(model => model.id === ai.model));
 }
 
-const mine = can => ordered(can).filter(ai => available(can, ai));
+/** These AIs as a new chat takes them, each one once, without the ones that cannot answer now. `now`: the AI of the open chat, which keeps
+ *  its way to OpenAI. */
+const fitting = (can, ais, now) => ais.map(ai => forNew(can, ai, now)).filter((ai, index, all) =>
+  available(can, ai) && all.findIndex(one => same(one, ai)) === index);
+const mine = (can, now) => fitting(can, ordered(can), now);
 /** The menu: the AIs that the person chose for it, in their order. Without any, the last six that this browser knows. */
-export const inMenu = (can, without) => {
-  const own = mine(can).filter(ai => !without || !same(ai, without));
-  return own.length ? own : usable(can).slice(0, 6);
+export const inMenu = (can, without, now = without) => {
+  const own = mine(can, now).filter(ai => !without || !same(ai, without));
+  return own.length ? own : usable(can, now).slice(0, 6);
 };
 /** The AIs that can answer now: the ones that this browser knows, the last chosen one first, then the others of the order. */
-export const usable = can => [...recall(), ...ordered(can).filter(ai => !recall().some(one => same(one, ai)))].filter(ai => available(can, ai));
+export const usable = (can, now) => fitting(can, [...recall(), ...ordered(can)], now);
 
 /** The AI that a new chat takes by itself: the person's usual one, then this browser's last one, the AI of the newest chat,
  *  and a configured one. Made-up answers are always a choice. */
@@ -74,13 +82,13 @@ export function aiFor(can, newest) {
   const company = can.providers.find(({ id, credential, refused }) => !refused && credential?.configured && Object.hasOwn(COMPANIES, id));
   const ready = company?.id ?? can.providers.find(p => p.id === PLAN && !p.refused)?.id;
   return mine(can)[0] ?? usable(can)[0]
-    ?? (newest && !newest.helperId && !madeUp(newest) && available(can, newest) ? known(newest) : null) ?? (ready ? known({ provider: ready }) : null);
+    ?? (newest && !newest.helperId && !madeUp(newest) && available(can, newest) ? forNew(can, known(newest)) : null) ?? (ready ? known({ provider: ready }) : null);
 }
 
 /** Why a new chat does not begin with the usual AI of this person, or "". */
 export function whyNot(can, ai) {
   if (can.start?.damaged) return `AMC cannot read what you saved about yourself, so ${ai ? `${nameOf(ai)} answers` : "choose an AI"}.`;
-  const usual = ordered(can)[0];
+  const usual = forNew(can, ordered(can)[0]);
   if (!usual || available(can, usual)) return "";
   const offer = offerOf(can, usual), reason = offer?.refused ? "The rules here do not allow it"
     : offer?.credential?.configured === false ? "AMC has no key for it now" : "It is not available here now";
@@ -92,7 +100,7 @@ export const put = (all, task, old) => [task, ...all.filter(({ taskId }) => task
   .filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
 
 export const failOf = ({ can, chat }, kind, ai, more) => ({
-  kind, ai, stop: chat?.task.stop, owner: can.owner, through: can.proxy?.through, other: usable(can).find((one) => one.provider !== ai.provider && !madeUp(one)), ...more
+  kind, ai, stop: chat?.task.stop, owner: can.owner, through: can.proxy?.through, other: usable(can).find((one) => one.provider !== ai.provider && one.provider !== forNew(can, ai).provider && !madeUp(one)), ...more
 });
 
 /** When AMC restarts, an answer counts as cancelled, and AMC does not say by whom. This page knows: its stream broke, and the
@@ -105,7 +113,7 @@ function badEnd(state, { task, events }, ai) {
   if (task.helperId) return null;
   const turn = turnsOf(events, task).at(-1), kind = endedBadly(task, turn) ?? (cutOff(state, task) ? "restarted" : null);
   return kind && failOf(state, kind, ai, {
-    why: ["locked", "proxy"].includes(kind) ? task.error : undefined, text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, pdf: turn?.pictures.some(({ mimeType }) => mimeType === PDF), closed: task.state === "closed"
+    why: ["locked", "proxy", "programs"].includes(kind) ? task.error : undefined, programs: Boolean(task.mcp), text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, pdf: turn?.pictures.some(({ mimeType }) => mimeType === PDF), closed: task.state === "closed"
   });
 }
 
@@ -114,12 +122,15 @@ const RULES_CHANGED = "The rules of the folder changed. Choose the folder again.
  *  Work after leaving is never brought back. */
 function begun({ can, chats }) {
   const kept = can.demo ? {} : keptChoices();
-  const ai = [!can.demo && takeNext(), kept.ai].find((one) => one && available(can, one)) ?? aiFor(can, chats?.[0]), own = !kept.ai || ai && same(ai, kept.ai);
-  const folder = kept.folder && kept.folder === can.scope?.digest && can.scope.ready && offerOf(can, ai)?.tools !== false ? kept.folder : null;
+  const ai = [!can.demo && forNew(can, takeNext()), kept.ai].find((one) => one && available(can, one)) ?? aiFor(can, chats?.[0]), own = !kept.ai || ai && same(ai, kept.ai);
+  const first = startWith({ can }, ai), old = Boolean(kept.folder) && kept.folder !== can.scope?.digest;
+  const without = kept.plain || kept.web || old || isPrivate({ tune: kept.tune }); // what the person chose here, before the usual start
+  const chosen = kept.folder && !old && can.scope.ready && offerOf(can, ai)?.tools !== false ? kept.folder : null, folder = chosen ?? (without ? null : first.folder);
   const web = kept.web === undefined ? usualWeb(can, ai) : webFor(can, ai, kept.web);
   return {
-    ai, folder, work: Boolean(folder), web: !folder && web, settings: staying(kept.settings),
-    tune: own ? kept.tune ?? {} : {}, notice: kept.folder && kept.folder !== can.scope?.digest ? RULES_CHANGED : ""
+    ai, folder, way: !kept.way ? first.way : can.scope?.ways?.includes(kept.way) || kept.way === "small" && can.scope?.smallChanges ? kept.way : undefined, beforePlan: kept.beforePlan, without: !without && first.without, work: Boolean(folder), web: !folder && web, settings: staying(kept.settings),
+    servers: Array.isArray(kept.servers) ? kept.servers : null,
+    tune: own ? kept.tune ?? {} : {}, notice: old ? RULES_CHANGED : without ? "" : first.notice
   };
 }
 
@@ -128,10 +139,11 @@ export function stateFor(state, chat) {
   const start = chat ? null : begun(state), ai = chat ? known(chat.task) : start.ai, open = chat?.task.taskId ?? "new";
   return {
     open, chat, ai, offered: null, wishId: null, steering: false, steered: [], changing: false, stale: false, pending: null, reviews: null,
-    observed: Date.now(), settings: {}, tune: {}, work: withWork(chat?.task), decisions: {}, notice: "",
+    observed: Date.now(), settings: {}, tune: {}, servers: null, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null, unread: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
-    times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", kind: "", web: onWeb(chat?.task), folder: null, setup: null, two: null, halted: null, shortLeft: null, near: null, ...start
+    times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", kind: "", web: onWeb(chat?.task), folder: null, setup: null, way: chat?.task.way, beforePlan: chat?.task.wayBefore,
+    without: false, declined: null, picks: null, goOn: null, goOnEnd: null, two: null, halted: null, shortLeft: null, near: null, ...start
   };
 }
 
@@ -275,8 +287,8 @@ async function seen(api, next) {
     return api.draw({ ...patch, stopping: false, sent: null, notice: "Another window changed this chat." });
   }
   const changed = before.events.length !== chat.events.length || before.task.state !== chat.task.state
-    || JSON.stringify([before.task.approvals, before.task.plans, before.task.queue, before.task.approvalError])
-      !== JSON.stringify([chat.task.approvals, chat.task.plans, chat.task.queue, chat.task.approvalError]);
+    || JSON.stringify([before.task.approvals, before.task.plans, before.task.queue, before.task.approvalError, before.task.waiting?.again])
+      !== JSON.stringify([chat.task.approvals, chat.task.plans, chat.task.queue, chat.task.approvalError, chat.task.waiting?.again]);
   if (changed) api.draw(patch); else api.set(patch);
 }
 

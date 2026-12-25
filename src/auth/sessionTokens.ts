@@ -1,8 +1,11 @@
 import { randomUUID, sign } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import { z } from "zod";
 import { getSigningKey } from "../crypto/keys.js";
 import { verifySessionCredentialSignature } from "./sessionCredentialSignature.js";
 import { signWithPurposeKey } from "../keys/purposeProviders.js";
+import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { userRoleSchema } from "./userSchema.js";
 
@@ -113,6 +116,21 @@ export function verifySessionToken(params: {
   } catch (error) {
     return { ok: false, payload: null, error: String(error) };
   }
+}
+
+/** An older version of AMC used this name in every folder. Its token still counts, in the folder that made it. */
+export const OLD_SESSION_COOKIE = "amc_session";
+export const SESSION_COOKIE_OF_A_FOLDER = /^amc_session_[0-9a-f]{10}$/;
+
+export function sessionCookie(workspace: string): string {
+  let folder: string;
+  try { folder = realpathSync(workspace); } catch { folder = resolve(workspace); }
+  return `${OLD_SESSION_COOKIE}_${sha256Hex(folder).slice(0, 10)}`;
+}
+
+/** A sign-in that has ended still belongs to the folder that made it. */
+export function ofThisFolder(workspace: string, token: string): boolean {
+  return verifySessionToken({ workspace, token }).payload !== null;
 }
 
 export function parseCookieHeader(rawCookieHeader: string | undefined, name: string): string | null {

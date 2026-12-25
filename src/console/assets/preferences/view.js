@@ -31,7 +31,7 @@ function preview({ me, theme = "auto" }) {
 
 /** The groups that have something in them for this person. */
 const groupsOf = (s) => {
-  const used = new Set([...rowsOf(s), ...partsFor(s.me)].map(({ group }) => group));
+  const used = new Set([...rowsOf(s), ...partsFor(s)].map(({ group }) => group));
   return s.view.groups.filter(({ id }) => used.has(id));
 };
 /** The address names a group, or one setting of it. */
@@ -52,7 +52,7 @@ const lineWords = (line, group) => ({ ...line, group, line: true, name: line.tit
 /** What the page shows now, so that preferences.js reads only the parts that are on the screen. */
 export function shown(s) {
   // What an owner suggests has a line of its own in "Sets and moving".
-  const rows = rowsOf(s).filter(({ id }) => id !== SUGGEST), parts = partsFor(s.me), typed = (s.typed ?? "").trim();
+  const rows = rowsOf(s).filter(({ id }) => id !== SUGGEST), parts = partsFor(s), typed = (s.typed ?? "").trim();
   // Who looks for a setting or changed it sees it, also when Simple leaves it out of its group.
   const whole = (hits) => hits.map((one) => ({ ...one, pro: false }));
   if (typed) {
@@ -97,7 +97,7 @@ export function partView(s) {
   const now = shown(s);
   if (now.typed || now.mine) return found(s, now);
   const { part } = s.at, group = s.view.groups.find(({ id }) => id === part);
-  const hidden = now.hits.filter((one) => one.pro).length;
+  const hidden = [...now.hits, ...now.parts.flatMap((one) => linesOf(s, one))].filter((one) => one.pro).length;
   return html`<h2 id="set-head" tabindex="-1">${group.title}</h2><p class="s-about">${group.about}</p>
     ${part === "look" && preview(s)}${list(now.hits.filter(({ id }) => id !== "look.theme"))}${shared(s, now.hits)}
     ${hidden > 0 && html`<p class="simple-only s-hidden">${hidden === 1 ? "One more setting is" : `${hidden} more settings are`} shown with Pro. ${btn("Show Pro", { act: "amc-detail", val: "pro", quiet: true })}</p>`}

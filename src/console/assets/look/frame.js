@@ -18,7 +18,7 @@
 // api.draw({ … }) changes it and draws the whole page again. The focus, the place on the page and typed words stay.
 //   So empty a field yourself before you draw. An element with data-result is read aloud and comes into view.
 // fill(element, html`…`) from html.js draws one part. Use it for what arrives while a person reads or types.
-// api.show, ask, shut, toast, say, copy: a box, a question, close it, a note, the voice, the clipboard (boxes.js).
+// api.show, ask, shut, toast, quiet, say, copy: a box, a question, close it, a note, take the note away, the voice, the clipboard (boxes.js).
 //
 // An error of load or of an act becomes plain words (plainError.js), and the person can go on. Names of acts that start
 // with "amc-" belong to the frame. Without a person who is signed in, the frame says so and load does not run.
@@ -27,7 +27,7 @@ import { startReady } from "../startCode.js";
 import { startSheet, startView } from "./parts/start.js";
 import { accountNeeded, accountView, macApp, practiceView, showAccount } from "./parts/account.js";
 import { startStopBand } from "./stops.js";
-import { apiGet, withBase, keepChoices, logout, forgetPendingCount, pendingApprovalCount, whoami } from "../api.js";
+import { apiGet, getCurrentUser, withBase, keepChoices, lockAmc, logout, forgetPendingCount, pendingApprovalCount, whoami } from "../api.js";
 import { chosen } from "../choices.js";
 import { plainErrorText } from "../plainError.js";
 import { showShellNotice } from "../shell.js";
@@ -35,7 +35,7 @@ import { BOXES, ask, bookmark, clearBoxes, copy, quiet, say, show, shut, startBo
 import { openFind } from "./find.js";
 import { fill, html } from "./html.js";
 import { ico, word } from "./icons.js";
-import { btn, face } from "./kit.js";
+import { btn, face, shownAs } from "./kit.js";
 import { lightUp } from "./light.js";
 import { choicesNow, openMoreMenu, openPersonMenu } from "./menus.js";
 import { PLACES, workspaceName } from "./places.js";
@@ -68,7 +68,7 @@ export async function start({ page, title, place = page, load = async () => ({})
     },
     show: (...args) => { if (!state.signedOut) show(...args); },
     ask: (...args) => { if (!state.signedOut) ask(...args); }, shut,
-    toast: (...args) => { if (!state.signedOut) toast(...args); },
+    toast: (...args) => { if (!state.signedOut) toast(...args); }, quiet,
     say: text => { if (!state.signedOut) say(text); }, copy
   };
   function endVisit() {
@@ -82,6 +82,11 @@ export async function start({ page, title, place = page, load = async () => ({})
     showShellNotice("signedOut");
   }
   if (protectedPage) window.addEventListener("amc-session-ended", endVisit);
+  window.addEventListener("amc-person-changed", () => {
+    if (!me || state.signedOut) return;
+    me = getCurrentUser();
+    frame.showPerson(me);
+  });
   const accountPage = (view = accountView) => {
     startSheet(document);
     fill(frame.page, view(page, title, macApp()));
@@ -185,7 +190,7 @@ function showPerson(world, me) {
       <span>You are looking at an example. Made-up data. No AI ran.</span>
       ${btn("Use AMC for real", { act: "amc-real" })}</aside>`));
   }
-  fill(world.querySelector(".me"), face(me?.thisComputer ? "" : me?.username));
+  fill(world.querySelector(".me"), face(me?.thisComputer ? "" : me?.username, 40, shownAs(me)));
   showApprovals(world);
 }
 
@@ -325,6 +330,7 @@ const frameActs = (api, frame, begin) => ({
   "amc-look": (look) => pick("amc-look", "look.theme", look),
   "amc-detail": (detail) => pick("amc-detail", "look.depth", detail),
   "amc-copy": (text, button) => copy(text, { button }),
+  "amc-lock": () => api.me?.thisComputer ? showAccount("Lock AMC", api.me, "", api.me.account ? "Sign in with your password first. Then you can lock AMC." : "Make an account first. Then you can lock AMC.") : lockAmc(),
   "amc-out": async () => {
     // Also when AMC did not answer: the page for signing in then says what is wrong.
     await logout().catch(() => undefined);

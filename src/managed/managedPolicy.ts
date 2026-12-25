@@ -53,7 +53,13 @@ const originSchema = z.string().max(512).refine(value => {
   try { return new URL(value).origin === value; } catch { return false; }
 }, "must be an origin such as https://api.anthropic.com (scheme, host, optional port; no path)");
 
+/** Words of the organisation for everybody at the page. One line without marks that hide something or turn the direction of writing. */
+const plainLine = (longest: number) => z.string().max(longest).regex(/^(?=.*\S)[^\p{Cc}\p{Zl}\p{Zp}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]+$/u,
+  "must be one line of plain words, without control characters and without marks that hide something or turn the direction of writing");
+
 const managedFloorSchema = z.strictObject({
+  // Shown on the sign-in page too, so everybody who reaches it can read it. Always as text, never as a link.
+  message: z.strictObject({ text: plainLine(500), contact: plainLine(200).optional() }).optional(),
   tools: z.strictObject({
     deny: z.array(toolKeySchema).max(512).optional(),
     allowOnly: z.array(toolKeySchema).max(512).optional(),
@@ -76,6 +82,8 @@ const managedFloorSchema = z.strictObject({
     // Review M4-3: the gateway's forward proxy refuses model-provider hosts (the default) or every host.
     proxyTraffic: z.enum(["refuse-provider-hosts", "refuse-all"]).optional()
   }).optional(),
+  // The highest level of thinking for every AI on this machine. The lower one of this and the workspace's own counts (src/llm/highestEffort.ts).
+  thinking: z.strictObject({ highest: z.enum(["low", "medium", "high", "xhigh"]) }).optional(),
   shell: z.strictObject({ allowUnconfined: z.boolean() }).optional(),
   extensions: z.strictObject({ workspaceCommandHooks: z.boolean().optional(), workspaceMcpServers: z.boolean().optional(), unreviewedSkills: z.boolean().optional(), mcpSampling: z.boolean().optional() }).optional(),
   // What a person tells AMC about themselves (src/you/): false keeps it from every AI on this machine, true also lets a

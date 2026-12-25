@@ -10,7 +10,7 @@ export const canName = me => account(me) && Number.isFinite(me.createdTs) && !me
 export function askName(api, next = false) {
   const label = "Your name for signatures";
   api.show(html`<form class="y-invite" data-act="saveName" data-val="${next ? "invite" : ""}">
-    <h2>${label}</h2><p>You can set this name only once. Check the spelling before you save it. You still sign in as ${api.me.username}.</p>
+    <h2>${label}</h2><p>You can set this name only once. Check the spelling before you save it. Later only an owner can correct it. You still sign in as ${api.me.username}.</p>
     <label>First and last name<input id="signatureName" name="fullName" autocomplete="name" maxlength="256" required autofocus></label>
     <div class="actions"><button type="submit" class="btn go">Save my name</button>
     ${next && btn("Invite without setting my name", { act: "openInvite" })}${close("Cancel")}</div></form>`,

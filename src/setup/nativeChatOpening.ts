@@ -1,4 +1,5 @@
 /** What an earlier chat was begun with, so that `amc chat --session` and /resume go on with it as it is. */
+import { askedBeforeAll } from "../harness/harnessRows.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { ChangesRefused, chatHistory } from "../session/sessionRewindChanges.js";
 import { programOptions } from "../settings/chatSettings.js";
@@ -15,12 +16,13 @@ function browserChat(workspace: string, id: string): NativeTaskDescriptor | unde
   catch { return undefined; } // Without the list of the browser's chats the check of the settings still refuses a chat of another program.
 }
 
-function choicesInBrowser({ provider, model, tools, maxSteps, maxTokens, settings }: NativeTaskDescriptor): ChatSettings {
+function choicesInBrowser({ provider, model, tools, maxSteps, maxTokens, settings, mcp }: NativeTaskDescriptor): ChatSettings {
   const { stop, autoCompact, ...rest } = programOptions(provider, settings ?? {});
   return {
     provider, ...(provider === "stub" || model === null ? {} : { model }), tools: tools === "workspace" ? "workspace" : "none", maxSteps: String(maxSteps), maxTokens: String(maxTokens),
     ...Object.fromEntries(Object.entries(rest).flatMap(([key, value]) => value === undefined ? [] : [[key, String(value)]])),
-    ...(autoCompact === false ? { autoCompact } : {}), ...(stop === undefined ? {} : { stop: stop.join(" ") })
+    ...(autoCompact === false ? { autoCompact } : {}), ...(stop === undefined ? {} : { stop: stop.join(" ") }),
+    ...(mcp === undefined ? {} : { servers: mcp.map(({ id, sha256 }) => ({ name: id, sha256 })) })
   };
 }
 
@@ -36,11 +38,20 @@ function choicesInRecord(workspace: string, sessionId: string): ChatSettings | n
   }
 }
 
-/** `browser`: another program wrote it, so it goes on in a copy only. Throws when it may not go on here at all. */
-export function chatBegun(workspace: string, id: string): { readonly settings: ChatSettings | null; readonly browser: boolean; readonly sessionId: string } {
+/** Whether the person was asked before every step at the end of this chat. The signed row of its last answer says so, and for a chat of the browser its own record. */
+function wasAsked(workspace: string, sessionId: string, chat: NativeTaskDescriptor | undefined): boolean {
+  if (chat !== undefined) return chat.way === "ask-all" || chat.wayBefore !== undefined || chat.approvalMode === "untrusted";
+  try { return askedBeforeAll(chatHistory(workspace, sessionId)); }
+  catch { return false; } // The chat's own start reads the same record and says what is wrong with it.
+}
+
+/** `browser`: another program wrote it, so it goes on in a copy only. `asks`: what the person had chosen about being asked, where
+ *  that is stricter than usual. Throws when it may not go on here at all. */
+export function chatBegun(workspace: string, id: string): { readonly settings: ChatSettings | null; readonly browser: boolean; readonly sessionId: string; readonly asks: { readonly approvalMode?: "untrusted" } } {
   const chat = browserChat(workspace, id), sessionId = chat?.sessionId ?? id;
   if (isPrivate(chat)) throw new Error("This is a private chat. It goes on only in the browser, where its words go when you end it.");
-  return { settings: chat === undefined ? loadChatSettings(workspace, sessionId) ?? choicesInRecord(workspace, sessionId) : choicesInBrowser(chat), browser: chat !== undefined, sessionId };
+  return { settings: chat === undefined ? loadChatSettings(workspace, sessionId) ?? choicesInRecord(workspace, sessionId) : choicesInBrowser(chat), browser: chat !== undefined, sessionId,
+    asks: wasAsked(workspace, sessionId, chat) ? { approvalMode: "untrusted" } : {} };
 }
 
 export interface ChatOpening {
@@ -52,14 +63,17 @@ export interface ChatOpening {
   readonly words: string | null;
 }
 
+/** What the person typed about asking counts, and so does a set-up. */
+const typedAsking = ({ approvalMode, approveTools, preset, tools }: NativeChatOptions): boolean => [approvalMode, approveTools, preset].some(given => given !== undefined) || tools === "none";
+
 /** The choices for a chat that the person named at the start. Read only after the folder is trusted. */
-export function openingOf(options: NativeChatOptions, workspace: string): ChatOpening {
-  const id = options.session ?? options.forkFrom;
-  if (id === undefined) return { options, saved: null, copy: false, words: null };
-  const { settings, browser, sessionId } = chatBegun(workspace, id);
+export function openingOf(typed: NativeChatOptions, workspace: string): ChatOpening {
+  const id = typed.session ?? typed.forkFrom;
+  if (id === undefined) return { options: typed, saved: null, copy: false, words: null };
+  const { settings, browser, sessionId, asks } = chatBegun(workspace, id), options = typedAsking(typed) ? typed : { ...typed, ...asks };
   if (!browser) return options.session === undefined ? { options, saved: null, copy: false, words: null }
     : { options, saved: settings, copy: false, words: settings === null ? null : `Continuing chat ${id} with its original settings.` };
   // What was chosen for the AI of one company says nothing about another's.
   const same = options.provider === undefined || options.provider === settings!.provider;
-  return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: same ? settings : { tools: settings!.tools, stop: settings!.stop }, copy: options.session !== undefined, words: BROWSER_COPY };
+  return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: same ? settings : { tools: settings!.tools, stop: settings!.stop, servers: settings!.servers }, copy: options.session !== undefined, words: BROWSER_COPY };
 }

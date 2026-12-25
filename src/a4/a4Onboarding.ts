@@ -14,6 +14,7 @@ import { witnessA4Project } from "../transparency/configWitness.js";
 import { z } from "zod";
 import { apiSuccess } from "../api/apiHelpers.js";
 import { InvalidName, NameConflict } from "../auth/printedName.js";
+import { EndDayError } from "../auth/userSchema.js";
 import { addUserAsync, listUsers } from "../auth/authApi.js";
 import { hostingNow } from "./a4Deploy.js";
 import { canCreateFirstApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
@@ -94,7 +95,7 @@ const inviteFields = {
   clientRequestId: clientRequestIdSchema
 };
 const inviteSchema = z.strictObject({ ...inviteFields, expectedHeadSeq: headSeqSchema });
-const peopleSchema = z.strictObject({ ...inviteFields, fullName: z.string().max(256).optional(),
+const peopleSchema = z.strictObject({ ...inviteFields, fullName: z.string().max(256).optional(), endsTs: z.number().int().optional(),
   workspaceRoles: z.union([z.tuple([z.enum(["OPERATOR", "VIEWER"])]), inviteFields.workspaceRoles]).default(["APPROVER"]) });
 
 /** Five groups of four from an alphabet without look-alikes: about 100 bits, easy to read out. Shown once, never stored in clear. */
@@ -130,7 +131,7 @@ export async function inviteMember(route: A4Route, projectId: string | null): Pr
   let auditEventId: string | null = null;
   const password = existing === undefined ? firstPassword() : null;
   const user = existing ?? await addUserAsync({ workspace: route.workspace, username: body.username, roles: body.workspaceRoles,
-    fullName: "fullName" in body ? body.fullName : undefined, password: password! }, {
+    fullName: "fullName" in body ? body.fullName : undefined, endsTs: "endsTs" in body ? body.endsTs : undefined, password: password! }, {
     onAudit: id => { auditEventId = id; },
     assertAuthorized: () => {
       route.assertAuthority?.();
@@ -138,7 +139,7 @@ export async function inviteMember(route: A4Route, projectId: string | null): Pr
     },
     actor: { kind: "session", userId: principal.userId, username: principal.username }
   }).catch((error: unknown) => {
-    if (error instanceof InvalidName) throw a4Fail(400, "INPUT_INVALID", error.message);
+    if (error instanceof InvalidName || error instanceof EndDayError) throw a4Fail(400, error instanceof EndDayError ? "DAY_REFUSED" : "INPUT_INVALID", error.message);
     if (error instanceof NameConflict) throw a4Fail(409, "NAME_TAKEN", error.message);
     throw error;
   });

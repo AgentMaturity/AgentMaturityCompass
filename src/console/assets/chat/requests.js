@@ -11,6 +11,7 @@ import { workspaceName } from "../look/places.js";
 import { owner } from "../self/facts.js";
 import { actions } from "../self/policy.js";
 import { loadAllowed } from "./allowed.js";
+import { forEveryChat } from "./always.js";
 import { readEarlier } from "../approvals/earlier.js";
 import { ownerWords, STILL_ASKS } from "../approvals/smallChanges.js";
 import { noButton, noForm } from "./no.js";
@@ -116,7 +117,7 @@ function card(task, p, slot) {
   const small = !task.queue && !slot?.onceOnly && ["yes", "owner"].includes(r?.smallChanges) && r.smallChanges;
   const why = slot?.error || (ended ? "Time is up. Check the record in Approvals." : reason);
   return html`<article class="c-work c-request native-task-approval" aria-label="Request for permission" tabindex="0" id="c-request-${id}">
-    <strong>${requestTitle(p.toolName, call)}</strong>
+    <strong>${requestTitle(p.toolName, call, task)}</strong>
     ${p.helper && html`<p>The helper <bdi>${p.helper}</bdi> asks for this. A helper asks each time.</p>`}
     ${waiting(facts ? { ...p, received: facts.received } : p, task.runtimeStopsAt, now)}
     ${facts && html`${callPaper({ ...s, record: { ...r, call } }, facts, true)}
@@ -133,7 +134,8 @@ function card(task, p, slot) {
         [["yes", "Yes, once"], forChat && ["yes", "Yes, for this chat", "chat"], small && ["yes", SMALL, "small-changes"], ["no", "No"]].filter(Boolean).map(([step, words, lasts]) =>
           lasts && small === "owner" ? html`<button type="button" class="btn" data-act="allsmall" data-val="${id}">${words}</button>` : html`<button type="button" class="${step === "yes" && !lasts ? "btn go" : "btn"}" data-act="decide" data-val="${step}" data-lasts="${lasts || ""}" data-request="${id}"
           data-binding="${r.requestBindingDigestSha256}" aria-describedby="${lasts ? "c-lasts-" : "c-means-"}${id}">${words}</button>`)}${noButton(id)}</div>
-          <p class="small" id="c-means-${id}">“Yes, once” counts for this step only. After “No” ${task.queue ? "this work stops." : "the AI goes on without it, and “No, because …” tells it why."}</p></div>`}
+          <p class="small" id="c-means-${id}">“Yes, once” counts for this step only. After “No” ${task.queue ? "this work stops." : "the AI goes on without it, and “No, because …” tells it why."}</p></div>
+        ${forEveryChat(s, { forChat: r.chatYes === true, off: Boolean(task.queue || p.helper) })}`}
     <p>${link(task.agentId, id)}</p></article>`;
 }
 

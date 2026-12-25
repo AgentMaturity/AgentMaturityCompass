@@ -34,7 +34,13 @@ the checks described below.
 
 `todo`, `plan` and `ask_user` are classed `READ_ONLY` because they change
 nothing in the workspace or outside it. They only write AMC's own signed session
-records. Each one still has to be listed in the signed tools policy.
+records. Each one still has to be listed in the signed tools policy. For the same
+reason they do their work while the signed Action Policy only simulates reads:
+the list is kept and the question reaches the person. `skill.load`, which hands
+over a skill that a person accepted, belongs to the same short list in
+`src/tools/builtin/nativeToolBreadth/nativeReceipt.ts`. A dry run that a person
+asked for still keeps nothing. No other tool goes by that list, and every change
+to a file is decided by the policy as before.
 
 ## Granting them (signed `.amc/tools.yaml`)
 
@@ -86,6 +92,15 @@ The composed `networkEgressGuard` and tool-allowlist guard compare the
 those guards only if its bare host is listed too. For `web_search`, both guards
 check the provider's declared `origin`, never a URL the model passes; without a
 provider the call names no destination and is denied.
+
+## Fewer tools for one chat
+
+A chat has the tools of the signed list. For one chat a person can take some away, and never add one.
+
+- Console, with **Pro**: **What may it use in this chat?**, **A folder**, **Choose the tools**. All ticks are on. The ticked tools go out with the first message as `toolNames`, with the digest of the list, and stay fixed for the chat. `scope.chatTools` in `GET /api/v1/native-tasks/options` names every tool that a new chat has. Background work takes no choice, and neither does an agent whose exact tools somebody approved.
+- Terminal: `amc chat --only-tools fs.read,ls,glob` and `amc agent-loop run --tools workspace --only-tools fs.read,ls,glob "…"`. A name that the folder does not offer is refused, and AMC prints the names that it offers. The option is also refused beside a preset with its own signed choice, `--delegate`, MCP tools and `--tool-mode code`, and when a chosen check needs a tool that is missing. `amc chat --continue` takes the choice along.
+
+`todo`, `plan`, `plan_exit` and `ask_user` stay when the folder offers them: they only write into the record of the chat. Starting a job needs commands, so the job tools go with `bash`. A command can read and change files too, so taking away **Write files** alone does not stop a command from writing.
 
 ## Egress
 
@@ -212,8 +227,10 @@ the `ToolBody` contract has no denial channel; guard denials stay `TOOL_CALL_DEN
   an operator repairs it.
 - **Session id:** the session id is read on every call, because `agentToolset`'s
   `sessionId` is a getter that a fork or resume rebinds after construction.
-- **Studio:** no session event type exists for todo or plan, so the records are
-  file-backed and Studio does not render them yet.
+- **Studio:** the chat shows the list above the message box, with a mark for each
+  step ("3 of 7 done"). A press opens it. When both lists exist it shows the one
+  from `todo`. It is the AI's own list: AMC checks its signature and not whether
+  a step is really done.
 
 ## ask_user, precisely
 
@@ -234,6 +251,55 @@ It does not prove which human answered. `answeredBy` is recorded as the
 surface's claim and is not verified. Signatures checked against the workspace's
 own keys are a local audit trail only.
 
+**In a chat of the console** the tool has the same name and arguments, and it
+does not wait (`src/agent/handOver.ts`). It records the questions in one signed
+`NATIVE_QUESTION_READY` row, and the answer of the AI ends there with a
+`loop/veto` by `question`. The chat draws the questions from that row, with the
+choices as buttons, a field for other words and **You decide**. The reply is the
+next message of the person, today or later. It is an ordinary signed message and
+never a permission: a change after it still asks for a yes. A question whose
+row does not hold what was signed is not drawn. Such chats have the tool when
+the signed list has `ask_user`, the workspace has ordinary rules, the chat does
+not work in the background, and the person's setting `chat.questions` was on
+when the chat started. The terminal and `amc acp --ask-user` keep the form that
+waits.
+
+**Finding the chat again.** While a plan or a question waits, the signed record
+of the chat holds one word, `handed: "plan"` or `"question"`, and the next
+message takes it away. The list of chats says "has a plan for you" or "asks you
+something", and Home shows these chats first. `/resume` in `amc chat` and
+`amc sessions list` read the same from the rows of the session. Open pages hear
+the event `CHAT_WAITS`, which names neither the chat nor what waits. The words
+of a plan or a question stand only in the chat itself.
+
+**Kept to the plan?** Under finished work the console says which changed files
+the plan had named: "4 of 5 changed files were in the plan. Not in it:
+package.json." `amc session plan <chat>` says the same for one of your chats, by
+its number or its name, with `--json` for a program. It compares names and asks no AI, so it does not say whether the work
+is good.
+
+- The plan is the last one before the work. When you changed its words, your
+  words count. After a second plan, new changes are compared with that one.
+- A file counts as named when its path, its name or a folder of it with a slash
+  at the end (`src/console/`) stands in the plan.
+- Only changes by `fs.write`, `fs.edit` and `apply_patch` are listed. Commands
+  are counted, and what a command or a helper changed is not in the list.
+- When the record of the chat does not check out, AMC compares nothing.
+
+**Go on until the list is done.** The open to-do list of a chat in the console
+has the button "Go on by itself until this is done", with up to 3, 5, 10 or 20
+more answers. After each answer AMC sends "Go on with your list. (AMC sent this
+for you, 2 of 5.)". The record holds the message with these words. Each one
+costs a question to the AI.
+
+- It is off in every new chat, and it lives in the open page: another chat, a
+  reload or a closed page ends it.
+- It stops when the list is done, when the last answer got nothing on it done,
+  at the number you allowed, when the AI hands over a plan or a question, when a
+  step got no yes, after a fault, at "Stop", and when you or another window
+  write to the chat. One sentence says which.
+- It never says yes for you. A change still waits for your answer.
+
 ## Published tool schemas
 
 `amc tools list --schemas [--json] [--tool <name>]` prints every native
@@ -252,12 +318,13 @@ Source: `src/tools/builtin/nativeToolSchemas.ts`, `src/toolhub/toolSchemasCli.ts
 
 ## Not covered here
 
-- **Enabling:** no default template or shipped `.amc/tools.yaml` lists these
-  tools. The only starter profile that lists any is `amc init --coding
-  --web-allow-host <host>`, which grants `web_fetch` and `web_search` the named
-  origins; `--regulated` lists none. `ask_user`, `todo` and `plan` stay off in
-  both profiles, and there is no `ask_user` answerer surface or shared workspace
-  egress allowlist yet.
+- **Enabling:** a new folder and `amc init --coding` list `todo`, `plan`,
+  `plan_exit` and `ask_user`; `--regulated` lists none of them, and a chat with a
+  regulated folder leaves them out. An older folder gets them when its owner signs
+  the offer at "Review working rules", as long as nobody changed its list. The web
+  tools are listed only by `amc init --coding --web-allow-host <host>`, which
+  grants `web_fetch` and `web_search` the named origins. There is no shared
+  workspace egress allowlist yet.
 - **Ledger tail:** the read-time check verifies every row up to the newest one it
   finds. Deleting the newest rows of an open session together with restoring an
   older record file is not caught by that read. A native session writer's head

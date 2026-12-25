@@ -1,11 +1,11 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
-import { btn, cmd, face } from "../look/kit.js";
+import { btn, cmd, face, seg } from "../look/kit.js";
 import { account, owner, rolesOf } from "../self/facts.js";
 import { duration, who } from "../self/policy.js";
 import { lead, waiting } from "../self/parts.js";
 import { locked } from "../self/reads.js";
-import { biggerChanges, population, tables } from "./facts.js";
+import { biggerChanges, counting, dayWords, lasting, population, tables } from "./facts.js";
 
 function chairs(active, selected, invite, votes = 0, project = false) {
   const chosen = active.findIndex(row => row.username === selected);
@@ -39,10 +39,14 @@ function room(groups, selected, invite) {
 
 function actions(p, s, bar) {
   const name = p.username;
-  if (bar && name === s.me.username) return btn("Your profile", { to: "./profile" });
-  if (s.readOnly || !owner(s.me) || p.status !== "ACTIVE") return "";
+  const more = !s.shared && btn("More", { act: "more", val: name });
+  const write = !s.readOnly && owner(s.me);
+  if (bar && name === s.me.username) return html`${btn("Your profile", { to: "./profile" })}${write && more}`;
+  if (write && p.ended) return more;
+  if (!write || p.status !== "ACTIVE") return "";
   return html`${!bar && btn("Change role", { act: "roles", val: name })}
     ${name !== s.me.username && !s.shared && btn("New password", { act: "reset", val: name })}
+    ${more}
     ${btn(bar ? `Take ${name} out` : "Take out", { act: "revoke", val: name, quiet: true })}`;
 }
 
@@ -50,15 +54,22 @@ function roster(s, active, chosen) {
   return html`${chosen && html`<section class="pane y-bar"><div class="y-who" role="group" aria-label="The people">
     ${active.map(p => html`<button type="button" data-act="who" data-val="${p.username}" aria-pressed="${String(p === chosen)}"
     aria-label="${p.username === s.me.username ? "You, " : ""}${p.username}">${face(p.fullName || p.username, 44)}<span>${p.fullName || p.username}</span></button>`)}</div>
-    <p class="y-tell" data-tell><strong>${chosen.fullName || chosen.username}</strong> · ${rolesOf(chosen.roles)}</p>
+    <p class="y-tell" data-tell><strong>${chosen.fullName || chosen.username}</strong> · ${rolesOf(counting(chosen))}${chosen.endsTs && `. Until ${dayWords(chosen.endsTs)}.`}</p>
     <div class="y-do">${actions(chosen, s, true)}</div></section>`}
     <section class="block"><div class="head"><h2>Users</h2>
     ${!s.readOnly && owner(s.me) && btn("Add", { act: "add" })}</div><div class="card table-wrap">
     <table class="y-users"><thead><tr><th>Name for signing in</th><th>Name for signatures</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead>
-    <tbody id="userRows">${s.users.map(p => html`<tr><td>${p.username}</td><td>${p.fullName || "Not set"}</td><td>${rolesOf(p.roles)}</td>
-    <td>${p.status === "ACTIVE" ? "Active" : "Taken out"}</td><td><div class="y-do">${actions(p, s, false)}</div></td></tr>`)}</tbody></table>
+    <tbody id="userRows">${s.users.map(p => html`<tr><td>${p.username}</td><td>${p.fullName || "Not set"}</td><td>${rolesOf(p.roles)}${p.lent && html`<br><small>Also ${rolesOf(p.lent.roles)}${p.lent.for && ` for ${p.lent.for}`} until ${dayWords(p.lent.untilTs)}</small>`}</td>
+    <td>${p.ended ? `Ended on ${dayWords(p.endsTs)}` : p.status !== "ACTIVE" ? "Taken out" : html`${p.secondStep ? "Active, second step" : "Active"}${p.endsTs && html`<br><small>Until ${dayWords(p.endsTs)}</small>`}`}</td><td><div class="y-do">${actions(p, s, false)}</div></td></tr>`)}</tbody></table>
     </div></section>`;
 }
+
+/** What an owner decides about signing in, for everybody. */
+const signingIn = ({ signIn }) => html`<section class="block"><h2>Rules for signing in</h2><p>Every AMC that opens this folder must have this version. An older one drops these rules when it saves the list of accounts.</p><ul class="card"><li class="y-session">
+    <div><strong>Stay signed in at most</strong><p>After this time everybody types the password again. It counts from the next sign-in. People can choose less in their settings.</p></div>
+    ${seg("hours", String(signIn.hours), [1, 8, 24].map(hours => [String(hours), lasting(hours)]), "Stay signed in at most")}</li>
+    <li class="y-session"><div><strong>Who needs a second step</strong><p>Six numbers from an app on the phone, after the password. People without a linked phone link one at their next sign-in.</p></div>
+    ${seg("stepRule", signIn.secondStep ? "all" : "owners", [["owners", "Only owners"], ["all", "Everybody"]], "Who needs a second step")}</li></ul></section>`;
 
 export function view(s) {
   const pending = waiting(s, "People and roles");
@@ -85,13 +96,14 @@ export function view(s) {
       ${chosen && html`<div class="y-one" data-lamp="1.1">${chairs(active, chosen.username, invite)}</div>`}</div>`}
     ${groups.length > 0 && room(groups, chosen.username, invite)}
     ${s.message && html`<p data-result>${s.message}</p>`}${s.stale && html`<p role="status">${s.stale}</p>`}
-    ${see && s.users && roster(s, active, chosen)}
+    ${see && s.users && roster(s, active, chosen)}${write && s.signIn && signingIn(s)}
     <section class="y-foot"><div class="note"><h2>Nobody approves their own plan</h2><p>In a regulated job, nobody can approve a plan they wrote.</p></div>
     <div class="note"><h2>There can be a second owner</h2><p>An owner can add one. Linking a phone needs a step in the terminal.</p></div>
     <div class="note"><h2>House rules</h2><p>${biggerChanges(s.policy)}</p><a class="link" href="./house-rules">Open the house rules</a></div></section>
     ${see && html`<p>A second owner needs one step in the terminal. Run <code>amc user protect &lt;name&gt;</code> and give them the setup code.</p>
     ${cmd("amc user list", "Accounts and their roles.")}
     ${cmd("amc user add --username <name> --role OWNER --password-file first.txt --full-name \"<full name>\"", "Add a second owner.")}
+    ${cmd("amc user lend <name> --role approver --until 2027-01-08", "Let somebody answer until a day while another person is away.")}
     ${cmd("amc user role set <name> --roles APPROVER,AUDITOR", "Replace all roles and end this person’s sign-ins.")}
     ${cmd("amc user revoke <name>", "Take this person out for good. The records stay.")}
     ${cmd("amc user password <name> --as-user <your-name>", "Set a password for another person. All their sign-ins end.")}`}`;

@@ -11,6 +11,7 @@ import { reasoningItem } from "../../session/openaiItemMeta.js";
 import { parseProviderFrame } from "../../utils/json.js";
 import { aiWords, planFailure } from "../aiFailures.js";
 import { LLM_FAILURE_CODE, LlmError, parseProviderRetryAfterMs } from "../llmFailure.js";
+import { speedOf } from "./fastWays.js";
 import { toolCallId, type StreamChunk, type StreamTokenUsage } from "../streamChunk.js";
 import type { LlmAdapter } from "../adapter/adapterTypes.js";
 import { OPENAI_RESPONSES_REASONING_CAPABILITIES } from "../adapter/providerCapabilities.js";
@@ -222,7 +223,7 @@ export async function* decodeResponses(response: HttpResponse, plan = false, web
       const value = object(frame.response); if (!value) return fail("terminal event has no response");
       string(value.id, "terminal response ID", true);
       if (responseId !== null && value.id !== responseId) return fail("terminal response identity mismatch");
-      const reported = responseUsage(value.usage); if (reported !== null) yield { type: "usage", usage: reported };
+      const reported = responseUsage(value.usage); if (reported !== null) yield { type: "usage", usage: { ...reported, ...speedOf(value.service_tier) } };
       if (type === "response.failed") {
         if (plan) {
           yield { type: "finish", reason: { kind: "error", failure: streamedFailure(object(value.error)?.code) } };
@@ -269,6 +270,10 @@ export async function* decodeResponses(response: HttpResponse, plan = false, web
   }
   return fail("connection ended before a terminal response event");
 }
+/** OpenAI names the field of the request that it does not take. Its own words stay out. */
+function refusesSummary(body: string): boolean {
+  try { return object(object(JSON.parse(body))?.error)?.param === "reasoning.summary"; } catch { return false; }
+}
 export const openaiResponsesAdapter: LlmAdapter = {
   // 4: an incomplete content_filter reply and a refusal part end as REFUSAL (HL-49).
   id: OPENAI_RESPONSES_ADAPTER_ID, version: 5, encoderId: OPENAI_RESPONSES_ENCODER_ID, encoderVersion: 5,
@@ -280,5 +285,8 @@ export const openaiResponsesAdapter: LlmAdapter = {
       body: input.body, ...(input.signal === undefined ? {} : { signal: input.signal }) };
   },
   decode: decodeResponses,
-  describeFailure: input => openaiAdapter.describeFailure?.(input) ?? {}
+  describeFailure: input => {
+    const hint = openaiAdapter.describeFailure?.(input) ?? {};
+    return input.status === 400 && refusesSummary(input.bodyText) ? { ...hint, code: LLM_FAILURE_CODE.INVALID_REQUEST, message: aiWords({ code: "SUMMARY_REFUSED" }, false) } : hint;
+  }
 };

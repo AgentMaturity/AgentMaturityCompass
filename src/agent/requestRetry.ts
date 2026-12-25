@@ -328,7 +328,7 @@ async function dispatchOnRoute(
         const delayMs = minute + Math.round(init.retry.random() * 1000); // chats that wait do not all begin in the same moment
         init.session.recordLoopEvent({ kind: "retry", attempt, headerEventId: call.headerEventId, outcomeEventId: settled.outcomeEventId, decision: "retry",
           reason: `the signed number for one minute is used up; the next request fits in ${delayMs}ms`, delayMs, delaySource: "backoff", attemptsRemaining: MOST_MINUTE_WAITS - waits });
-        init.notify({ kind: "retry", turn, step, attempt, decision: "retry", delayMs });
+        init.notify({ kind: "retry", turn, step, attempt, decision: "retry", delayMs, minute: true });
         await init.retry.sleep(delayMs, signal);
         signal.throwIfAborted();
         continue;
@@ -351,7 +351,7 @@ async function dispatchOnRoute(
         delaySource: verdict.delaySource,
         attemptsRemaining: verdict.attemptsRemaining
       });
-      init.notify({ kind: "retry", turn, step, attempt, decision: verdict.decision, delayMs: verdict.delayMs });
+      init.notify({ kind: "retry", turn, step, attempt: attempt - waits, decision: verdict.decision, delayMs: verdict.delayMs, asked: { provider: route.providerId, code: error.failure.code } });
       if (verdict.decision === "give-up") {
         // A context-window overflow may still be compacted and asked once more (HP-05); the driver records the outage
         // only when the turn ends on it (noteOverflowOutage).

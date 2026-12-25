@@ -14,7 +14,9 @@ const KEPT = "Your words are kept.";
 const AGAIN = ["Try again", { act: "again" }], CHANGE = ["Change my words", { act: "back" }];
 const CHOOSE = ["Choose another AI", { act: "who" }], NEW = ["Ask in a new chat", { act: "ask-new" }];
 const PLAIN = ["Ask with Only this chat", { act: "ask-plain" }];
+const WITHOUT = ["Ask without tool programs", { act: "ask-plain" }];
 const HOUSE = ["Open House rules", { to: "./house-rules" }];
+const NETWORK = ["Set up the company network", { to: "./settings#computer" }];
 /** Another AI that can answer now, when this browser knows one. */
 const other = ({ other: ai }) => (ai ? [`Let ${nameOf(ai)} answer`, { act: "ask-other" }] : CHOOSE);
 
@@ -55,7 +57,11 @@ const FAILS = {
   off: ({ ai }) => [`${companyOf(ai)} does not answer.`, `${KEPT} Start ${companyOf(ai)} on this computer, then try again.`, AGAIN],
   fault: ({ ai, returnsAt }) => [`${nameOf(ai)} cannot answer right now.`,
     `${KEPT} ${returnsAt ? `Try again ${moment(returnsAt)}.` : "Try again in a minute."}`, AGAIN],
-  cannot: (at) => [`${nameOf(at.ai)} does not take this question.`,
+  programs: ({ why }) => ["A tool program did not come along.", `${KEPT} ${why ?? ""}`, WITHOUT],
+  programsChanged: ({ why }) => ["The tool programs of this chat changed.", `${KEPT} ${why ?? ""}`, NEW],
+  slow: ({ ai, why }) => [why || `${nameOf(ai)} could not answer the faster way.`, `${KEPT} ${why ? "" : "The AI company may have no room there right now. "}You can ask at the usual speed and price.`,
+    ["Ask at the usual speed", { act: "ask-slow" }]],
+  cannot: (at) => at.programs ? [`${nameOf(at.ai)} does not take this question.`, `${KEPT} Not every AI can use tool programs. Ask without them, or choose another AI.`, WITHOUT] : [`${nameOf(at.ai)} does not take this question.`,
     `${KEPT} ${at.pdf ? "The PDF may be the reason. Take out its password, or send a part of it. " : at.pictures ? "The picture may be the reason. " : ""}Another AI can answer them.`, other(at)],
   limit: () => ["Your spending limit is older than this version of AMC.",
     html`${KEPT} Look at the limit and sign it again in the terminal: <code>amc budgets sign</code>`, AGAIN],
@@ -73,6 +79,8 @@ const FAILS = {
   toolong: () => ["That is too long for the small AI.", `${KEPT} Ask in fewer words, or let another AI answer.`, CHANGE],
   signs: () => ["The small AI cannot read the signs <|.", `${KEPT} Take them out, then send your words again.`, CHANGE],
   thinking: ({ ai }) => [`${nameOf(ai)} thought until its answer had no room left.`, `${KEPT} Ask for less at once.`, CHANGE],
+  summary: () => ["OpenAI gives summaries only to organisations that it has checked.", `${KEPT} Ask without a summary, or have yours checked at OpenAI.`,
+    ["Ask without a summary", { act: "ask-bare" }]],
   refusal: ({ ai }) => [`${nameOf(ai)} stopped this answer because of its own rules.`,
     `${KEPT} Ask in other words, or let another AI answer.`, CHANGE],
   overlong: ({ ai }) => [`This chat is too long for ${nameOf(ai)}.`, `${KEPT} A new chat has room for them. This one stays as it is.`, NEW],
@@ -96,12 +104,24 @@ const FAILS = {
     ["Open the record", { to: "./evidence?agent=default" }]],
   rules: (at) => [`The rules of this workspace keep your words from ${companyOf(at.ai)}.`,
     `${KEPT} Another AI can answer them.`, other(at)],
+  proxyUnreadable: ({ owner }) => ["AMC cannot use the proxy that this computer names.", html`${KEPT} Nothing was sent. In the terminal, <code>amc doctor</code> says why.`, owner ? NETWORK : AGAIN],
+  proxyAway: ({ owner }) => ["AMC does not reach the proxy of your company.", `${KEPT} Nothing was sent. Ask whoever looks after your network.`, owner ? NETWORK : AGAIN],
+  proxySignIn: () => ["The proxy of your company wants a name and a password.",
+    html`${KEPT} Nothing was sent. Put them into <code>HTTPS_PROXY</code> in your own shell and start AMC there. AMC does not show or store them.`, AGAIN],
+  proxyRefuses: ({ ai }) => [`The proxy of your company does not let requests to ${companyOf(ai)} through.`,
+    `${KEPT} Nothing was sent. Ask whoever looks after your network.`, AGAIN],
+  certificateUnknown: ({ ai, owner }) => [`This computer does not trust the certificate of ${companyOf(ai)}.`,
+    `${KEPT} AMC did not connect, and nothing was sent. If your company looks into encrypted traffic, ask for its certificate file and name it in Settings, This computer.`, owner ? NETWORK : AGAIN],
+  certificateEnded: ({ ai }) => [`The certificate of ${companyOf(ai)} has ended.`, `${KEPT} AMC did not connect, and nothing was sent. Check the date of this computer.`, AGAIN],
+  certificateOther: ({ ai }) => [`AMC did not get the certificate of ${companyOf(ai)}, but one of another address.`,
+    `${KEPT} AMC did not connect, and nothing was sent. Ask whoever looks after your network.`, AGAIN],
   addresses: ({ owner }) => ["AMC cannot check where questions for an AI go.", html`${KEPT} Nothing was sent. The signed file with the addresses does not check out. An owner
     can put it back from a copy, or start again with the usual addresses in the terminal: <code>amc models address --reset</code>`, owner ? AGAIN : CHOOSE],
   moved: () => ["An owner gave this AI another address.", `${KEPT} Nothing went to the old address. Send them again: AMC then uses the new one.`, AGAIN],
   locked: ({ why }) => ["The place where AMC keeps your keys is locked.", why || `${KEPT} Unlock it, then try again.`, AGAIN],
   untrusted: () => ["This computer does not trust this folder yet.",
     `${KEPT} Its settings may come from somebody else. Look at them first. Then send your words again.`, ["Look at it and decide…", { act: "fo-trust" }]],
+  way: ({ why }) => ["AMC cannot work in this way here.", `${why ?? ""} ${KEPT} Choose another way of working at the message box.`.trim(), AGAIN],
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
   web: () => ["This AI cannot search the web here.", "Choose another AI or ask without the web.", PLAIN],
   webBlocked: () => ["Web search is off here.", "Ask without the web or check with an owner.", PLAIN],
@@ -116,13 +136,16 @@ const FAILS = {
 
 /** What the codes of AMC mean for a person: first a refused request, then the reasons why an answer failed. */
 const KINDS = {
+  NATIVE_WAY_REFUSED: "way", SMALL_CHANGES_REFUSED: "way",
+  NATIVE_MCP_NOT_READY: "programs", NATIVE_MCP_TWICE: "programs", NATIVE_MCP_TOO_MANY: "programs", NATIVE_MCP_NEEDED: "programs",
+  NATIVE_MCP_OWNER: "programs", NATIVE_MCP_WATCHED: "programs", NATIVE_MCP_CHANGED: "programsChanged",
   NATIVE_ORIGIN_REQUIRED: "origin", NATIVE_HOST_DENIED: "origin", NATIVE_ORIGIN_DENIED: "origin",
   NATIVE_READ_ONLY: "signatures", NATIVE_CHAT_STOP_REACHED: "stop", NATIVE_MONTH_USED_UP: "month", NATIVE_MONTH_UNCOUNTED: "month", NATIVE_EVIDENCE_UNAVAILABLE: "closed", ACCOUNT_NEEDED: "account",
   NATIVE_PROXY_UNUSABLE: "proxy", PROXY_UNUSABLE: "proxy", NATIVE_AGENT_KEY: "proxy", NATIVE_PERSON_ONLY: "person", NATIVE_CREDENTIAL_MISSING: "missing",
   NATIVE_CREDENTIAL_LOCKED: "locked", NATIVE_TURN_LIMIT: "full", NATIVE_CHAT_TOO_LONG: "full", NATIVE_TASK_RECORD_FULL: "full",
   NATIVE_INPUT_TOO_LARGE: "long", NATIVE_TASK_HISTORY_LIMIT: "many", NATIVE_CAPACITY: "four", [MOVED_ON]: "window",
   NATIVE_TASK_CONTINUED: "window", NATIVE_TASK_CHANGED: "window", NATIVE_STALE_REVISION: "window", NATIVE_TURN_BUSY: "window", NATIVE_TOOLS_NOT_READY: "folder",
-  NATIVE_WEB_UNAVAILABLE: "web", NATIVE_WEB_BLOCKED: "webBlocked", NATIVE_WEB_SITES: "choice", NATIVE_VALUE_REFUSED: "choice", NATIVE_SKILL_NOT_STARTED: "skill", WEB_REFUSED: "webRefused",
+  NATIVE_FAST_UNAVAILABLE: "slow", NATIVE_WEB_UNAVAILABLE: "web", NATIVE_WEB_BLOCKED: "webBlocked", NATIVE_WEB_SITES: "choice", NATIVE_VALUE_REFUSED: "choice", NATIVE_SKILL_NOT_STARTED: "skill", WEB_REFUSED: "webRefused",
   NATIVE_SCOPE_CHANGED: "folder", NATIVE_WORKSPACE_NOT_TRUSTED: "folder", NATIVE_RESIDENCY_REFUSED: "rules",
   NATIVE_NOT_RESUMABLE: "closed", NATIVE_RECOVERY_REFUSED: "closed", NATIVE_RESUME_REFUSED: "closed", NATIVE_TASK_CLOSED: "closed",
   NATIVE_TASK_ARCHIVED: "closed", NATIVE_TASK_DESCRIPTOR_UNTRUSTED: "closed", NATIVE_ALREADY_ACTIVE: "window",
@@ -135,8 +158,10 @@ const KINDS = {
   A4_MODELS_UNAVAILABLE: "off", PLAN_USED_UP: "plan", PLAN_NOT_ALLOWED: "planless", SIGN_IN_AGAIN: "signin", AI_BUSY: "fault",
   AI_CANNOT: "cannot", NO_CONTACT: "away", KEY_REFUSED: "refused", QUOTA: "used", OLD_SPENDING_LIMIT: "limit",
   DAY_LIMIT: "day", MINUTE_LIMIT: "minute", SIZE_UNKNOWN: "unsized", NO_PRICE: "unpriced", PICTURE_LIMIT: "pictureLimit",
-  DEVICE_LENGTH: "toolong", DEVICE_MARK: "signs", THINKING_LIMIT: "thinking",
-  AI_REFUSED: "refusal", CHAT_TOO_LONG: "overlong"
+  DEVICE_LENGTH: "toolong", DEVICE_MARK: "signs", THINKING_LIMIT: "thinking", SUMMARY_REFUSED: "summary",
+  AI_REFUSED: "refusal", CHAT_TOO_LONG: "overlong",
+  PROXY_UNREADABLE: "proxyUnreadable", PROXY_AWAY: "proxyAway", PROXY_SIGN_IN: "proxySignIn", PROXY_REFUSES: "proxyRefuses",
+  CERTIFICATE_UNKNOWN: "certificateUnknown", CERTIFICATE_ENDED: "certificateEnded", CERTIFICATE_OTHER: "certificateOther"
 };
 
 /** The list of the AIs of a company: two companies have none, and only an owner may ask for the others. */
@@ -147,7 +172,7 @@ const NO_COPY = /^NATIVE_FORK_/;
 
 /** Why a chat never began: AMC says it in a sentence, without a code. */
 const NEVER_BEGAN = [
-  [/no key for this AI company/, "missing"], [/key store|cannot open the keys/, "locked"],
+  [/a chat here needs it/, "programs"], [/no key for this AI company/, "missing"], [/key store|cannot open the keys/, "locked"],
   [/amc trust workspace/, "untrusted"], [/Sign in to ChatGPT/, "signin"], [/ proxy .*Nothing was sent\.$|kind of proxy/, "proxy"]
 ];
 
@@ -171,10 +196,13 @@ export function endedBadly(task, turn) {
   const { state, turnEndReason: end, history, failure, error } = task;
   if (error?.startsWith?.(rulesNotice)) return "aiRules";
   if (noAddresses(error)) return "addresses";
-  if (failure) return failure.code === "NO_CONTACT" && onThisComputer(task) ? "off" : KINDS[failure.code] ?? "unknown";
+  if (failure) {
+    if (task.fast && ["AI_BUSY", "AI_CANNOT"].includes(failure.code)) return "slow";
+    return failure.code === "NO_CONTACT" && onThisComputer(task) ? "off" : KINDS[failure.code] ?? "unknown";
+  }
   if (task.stop) return null; // the line under the answer says it (stopAt.js)
   if (state === "failed" && typeof error === "string" && error.startsWith("AMC could not check the rules of this agent, so nothing runs for it.")) return "agentRules";
-  if (end === "blocked") return "rule";
+  if (end === "blocked") return task.handed && !task.handed.answered ? null : "rule"; // an answer that hands something over ends in the same way
   if (end === "interrupted" || (end === "cancelled" && error)) return "restarted"; // an error: AMC itself broke off
   if (state === "failed" && history?.status === "not-started") {
     return NEVER_BEGAN.find(([words]) => words.test(error))?.[1] ?? "unstarted";
@@ -188,7 +216,7 @@ export function endedBadly(task, turn) {
 export const whatHappened = (kind, ai) => (FAILS[kind] ?? FAILS.unknown)({ ai })[0];
 
 /** @param {{ kind: string, ai: object, other?: object, text?: string, why?: string, returnsAt?: number, pictures?: boolean,
- *  closed?: boolean, owner?: boolean, next?: {name: string, online: boolean, sentence: string} }} fail
+ *  closed?: boolean, programs?: boolean, owner?: boolean, next?: {name: string, online: boolean, sentence: string} }} fail
  *  @param {unknown} [more] what stands at the end of the card (later.js) */
 export function failCard(fail, more = "") {
   const [title, text, help] = (FAILS[fail.kind] ?? FAILS.unknown)(fail);

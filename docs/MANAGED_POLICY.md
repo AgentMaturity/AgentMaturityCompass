@@ -69,6 +69,7 @@ What each setting does:
 
 | Setting | Effect |
 |---|---|
+| `message.text`, `message.contact` | One line of your organisation, and whom to ask (up to 500 and 200 characters). See "What people see" below. |
 | `tools.deny` | These tools never run. |
 | `tools.allowOnly` | Only these tools run. A tool that is not built into AMC runs only when it is named here in full. |
 | `tools.shellEgress: false` | The native shell is refused while this workspace's signed `bash` entry grants any network host, and the unconfined-shell opt-in is refused (an unconfined shell has the network). |
@@ -77,6 +78,7 @@ What each setting does:
 | `models.allow` | A model request that AMC sends itself, or forwards through the gateway's routes, goes out only to a listed provider, at a listed address, for a model that matches a listed pattern. The gateway's forward proxy does not open a model provider's host while it is set (see the list of what is bound, below). |
 | `models.nonModelPaths` | Optional, with `models.allow`. Path prefixes (such as `/v1/models`) that the gateway forwards without the model check, for endpoints that are not model calls. The header check still applies. Default: none, so every request that is not a listed model call is refused. |
 | `models.proxyTraffic` | Optional, with `models.allow`. `refuse-provider-hosts` (the default) makes the gateway's forward proxy refuse known model-provider hosts and the hosts of the origins in `models.allow`; `refuse-all` makes it refuse every host. |
+| `thinking.highest` | `low`, `medium`, `high` or `xhigh`. No AI on this machine is asked to think harder than this. The lower one of this and the workspace's own value counts ([The highest level that an owner allows](NATIVE_PROVIDERS.md#the-highest-level-that-an-owner-allows)). It cannot limit an AI whose level AMC cannot set. An older AMC that does not know this setting refuses the whole floor. |
 | `shell.allowUnconfined: false` | `--unsafe-unconfined-shell` (and Studio's matching setting) is refused; the shell is not offered. |
 | `extensions.workspaceCommandHooks: false` | The folder's command hooks (`.amc/hooks.json`) do not run at all; the session says so once, on the terminal and in its evidence. |
 | `extensions.workspaceMcpServers: false` | No MCP server is started or connected, whether the folder, the person's home settings or a `--mcp-config` names it, local (stdio) or remote; a session that asks for one is refused with the reason, so none of its tools exist. |
@@ -189,6 +191,25 @@ floor sets `extensions.workspaceMcpServers: false`.
 Model patterns are matched exactly, with capital letters counted: `*` stands for a run of letters, digits and
 `. _ : @ -` only (never `/`, `%`, `?`, `#` or a line break). A pattern with any other character refuses the floor.
 The address is the request's own origin (scheme, host and port), worked out from the route AMC is about to use.
+
+### What people see
+
+With a floor installed, everybody who can open Settings, also without an account, finds "Rules of your organisation"
+there, under "What an AI may do": one plain sentence for each setting of the floor, and with Pro the name of the setting, the
+dates and the keys that signed. A personal setting that the floor fixed has a link to it. Without a floor the part does not
+appear. When AMC cannot use the floor, the part says so and names `amc managed show`.
+
+`message` puts a line of your organisation there, on Home and on the sign-in page:
+
+```json
+"message": { "text": "Example Company looks after this computer.", "contact": "help@example.org" }
+```
+
+- Everybody who reaches the sign-in page can read it, also without an account. Put nothing secret in it.
+- It is shown as text. An address in it is not a link. Control characters, line breaks and marks that hide text or turn the
+  direction of writing refuse the floor, and `amc managed sign` refuses to sign them.
+- It comes from the signed floor only. When AMC cannot use the floor, no line is shown.
+- An older AMC does not know `message` and refuses the whole floor, so no AI works there. Update AMC on every computer first.
 
 ## Installing it (a person or MDM)
 

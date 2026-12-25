@@ -8,9 +8,10 @@ import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { hostOf, ownPlace, usualBase } from "../llm/workspaceAis.js";
 import { monthLine } from "../studio/personMonth.js";
+import { companyName } from "../you/aboutYouCompanies.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
-import { companyName } from "./chat-commands/model.js";
 import type { ChatRoute } from "./nativeChatRoute.js";
+import { chatScope } from "./nativeChatScope.js";
 
 /** Everything that the first lines depend on, as it is at this moment. */
 export interface ChatFacts {
@@ -76,6 +77,7 @@ const UNCONFINED = "Commands run outside the fence here, with all your rights, b
 
 function simpleLines(facts: ChatFacts): string[] {
   const { workspace, route, preset, extensions, checks, plan, unconfined } = facts, { agentId } = route.guide;
+  const programs = [...route.namedMcp, ...route.mcp.kept.map(({ name }) => name.slice(name.indexOf(":") + 1))];
   const month = monthLine(workspace, terminalPerson(workspace), route);
   return [
     `${aiInWords(route)} · folder ${basename(workspace)}${agentId === "default" ? "" : ` · agent ${agentId}`}`,
@@ -83,39 +85,17 @@ function simpleLines(facts: ChatFacts): string[] {
     ...(unconfined ? [UNCONFINED] : []),
     ...(preset === null ? [] : [`This chat follows the signed set-up ${preset}.`]),
     ...(facts.delegate ? ["The AI may give parts of the work to helpers."] : []),
-    ...(route.mcpArgs.length > 0 ? ["Tool programs are on. /mcp shows them."] : []),
+    ...(programs.length > 0 ? [`Tool programs in this chat: ${programs.join(", ")}. /mcp shows them.`] : []),
     ...(extensions.length > 0 ? [`Add-ons are on: ${extensions.join(", ")}.`] : []),
     ...(checks.length > 0 ? [`Checks after each answer: ${checks.join(", ")}.`] : []),
     ...(month === null ? [] : [month])
   ];
 }
 
-function proLines(facts: ChatFacts): string[] {
+const proLines = (facts: ChatFacts): string[] => {
   const { workspace, route, preset, extensions, checks, plan, sessionId, forkFrom } = facts;
-  const { provider, model, guide, tools, gateActive, modeGated, approvalMode, approvalClass, approvalRisk, maxSteps, maxTokens } = route, refuses = approvalMode === "refuse";
-  const asks = "When a rule asks first, read the request here. If you can decide alone, type y or n and press Enter. Otherwise a signed-in reviewer decides.";
-  const month = monthLine(workspace, terminalPerson(workspace), route);
-  return [
-    `Chat with ${provider === "stub" ? "made-up answers" : `${model} (${provider})`} · agent ${guide.agentId}`,
-    ...(guide.baseUrl === null ? [] : [`AI address: ${guide.baseUrl}`]),
-    ...(guide.credential === null ? [] : [`Key name: ${guide.credential.ref}. Source: ${guide.credential.source ?? "unavailable"}. AMC has not checked access yet.`]),
-    ...(preset === null ? [] : [`Signed native preset: ${preset}; changes require a new reviewed chat.`]),
-    ...(facts.delegate ? ["Native in-process delegation enabled under the signed tool grant, configured scope and depth bound."] : []),
-    whoGetsWords(facts),
-    tools === "workspace"
-      ? `Tools for this folder are on${facts.typedTools === undefined ? " (use --tools none to turn them off)" : ""}. Signed rules decide what can run. ${refuses ? "Actions that need a yes are refused." : gateActive ? "Some actions need approval." : "Allowed actions run without asking anyone."}`
-      : tools === "echo" ? "The agent can repeat text. It cannot edit files here." : "No tools. The AI cannot edit files through this chat.",
-    ...(approvalMode === null ? [] : [`Approval mode: ${approvalMode}${refuses ? ". What needs a yes is not done, and nobody is asked. The AI goes on without it." : modeGated ? `. ${asks}` : " (nothing executes: every call outside READ_ONLY is simulated)."}`]),
-    ...(approvalClass === undefined ? [] : [`Approval required: ${approvalClass}, risk ${approvalRisk}. ${asks}`]),
-    ...(route.mcpArgs.length > 0 ? ["MCP tools use each reviewed catalog and pinned config. Each turn starts and disposes its own configured servers; a changed catalog or config refuses the run. /mcp shows each mount."] : []),
-    ...(extensions.length > 0 ? [`Signed native extensions: ${extensions.join(", ")}. /extensions lists their commands and reviewed digests.`] : []),
-    ...(checks.length > 0 ? [`Public task checks: ${checks.join(", ")}. Existing shell permissions and approvals still apply.`] : []),
-    `Limits per question: ${maxSteps} steps. Each AI answer can use up to ${maxTokens} tokens.`,
-    ...(month === null ? [] : [month]),
-    ...(plan === null ? [] : [plan]),
-    ...(sessionId === null && forkFrom === null ? [] : [`Chat: ${sessionId ?? "new"}${forkFrom === null ? "" : `. Continues from ${forkFrom}.`}`])
-  ];
-}
+  return chatScope({ route, options: { tools: facts.typedTools, delegate: facts.delegate }, goesTo: whoGetsWords(facts), presetId: preset, extensions, checks, plan, month: monthLine(workspace, terminalPerson(workspace), route), sessionId, forkFrom });
+};
 
 export const factLines = (facts: ChatFacts, pro: boolean): string[] => pro ? proLines(facts) : simpleLines(facts);
 

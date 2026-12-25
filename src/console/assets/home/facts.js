@@ -1,8 +1,12 @@
+import { asksLine } from "../chat/handed.js";
 import { callTitle } from "../chat/workFacts.js";
 import { canCreate, isOwner } from "../a4Who.js";
+import { shownAs } from "../look/kit.js";
 
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function greetingName(me, note) {
+  const shown = shownAs(me).name;
+  if (shown) return shown;
   const line = note?.on && note.allowed !== false && !note.damaged && Array.isArray(note.lines)
     && note.lines.findLast(l => l?.kind === "name" && l.on && typeof l.text === "string" && l.text.trim());
   if (line) {
@@ -58,7 +62,7 @@ export function request(q) {
   const details = {
     memory: [`${name} wants to remember something`, `./memory?agent=${agent}`, "memory"],
     evidence: [`A request for evidence from ${name}`, "./auditRequests", "evidence"],
-    call: [aiRequest(q) ? q.summary || "Change the AIs allowed here" : callTitle(name, q.toolName), `./approvals?agent=${agent}&approval=${encodeURIComponent(q.id)}`, "toolbox"]
+    call: [aiRequest(q) ? q.summary || "Change the AIs allowed here" : callTitle(name, q.toolWords ?? q.toolName), `./approvals?agent=${agent}&approval=${encodeURIComponent(q.id)}`, "toolbox"]
   };
   const [title, to, icon] = q.projectId ? [`${name} needs a review`, planUrl(q), "file"]
     : details[q.kind] ?? [`A request from ${name}`, `./approvals?agent=${agent}&approval=${encodeURIComponent(q.id)}`, "approvals"];
@@ -130,6 +134,12 @@ export function hasWork(s, id = s.id ?? "default") {
 
 export const connected = row => row.watchedRuns > 0 || row.hooks?.length > 0;
 
+/** The chats of the person on this page, first the ones that wait for an answer. */
+export function chatsHere(s) {
+  const chats = s.tasks?.tasks?.filter(t => !t.trial && !t.archived && t.agentId === s.id) ?? [];
+  return [...chats.filter(asksLine), ...chats.filter(t => !asksLine(t))];
+}
+
 export function day(s) {
   const d = decisions(s);
   const result = (kind, title, extra = {}) => ({ ...d, kind, title, ...extra });
@@ -145,14 +155,16 @@ export function day(s) {
       (s.page === "home" && !Array.isArray(s.inbox?.items))) return result("partial", "Check what’s waiting.");
   if (!d.person) return result("partial", d.list.length === 1 ? "1 request is open." : `${d.list.length} requests are open.`);
   if (d.partial) return result("partial", "Check what’s waiting.");
-  if (!d.list.length && !s.kill.active && s.inventory?.lastSeenKnown && s.projects?.projects?.length === 0 &&
-      [...s.inventory.agents, ...s.inventory.unregistered].every(a => !connected(a) && !a.freeze?.active) && !hasWork(s)) {
-    return result("first", "What do you need?");
-  }
   const steps = projects(s).flatMap(p => {
     const text = nextFor(s.inbox?.items?.find(row => row.projectId === p.projectId), p, s.me);
     return text ? [{ name: p.name, text, part: p.stage, to: planUrl(p) }] : [];
   });
+  const asking = chatsHere(s).filter(asksLine).length;
+  if (asking) return result("quiet", `${number(asking)} chat${asking === 1 ? " waits" : "s wait"} for you.`, { steps });
+  if (!d.list.length && !s.kill.active && s.inventory?.lastSeenKnown && s.projects?.projects?.length === 0 &&
+      [...s.inventory.agents, ...s.inventory.unregistered].every(a => !connected(a) && !a.freeze?.active) && !hasWork(s)) {
+    return result("first", "What do you need?");
+  }
   if (steps.length) return result("quiet", `${number(steps.length)} agent${steps.length === 1 ? " waits" : "s wait"} for you.`, { steps });
   return result("quiet", s.me.roles?.every(r => r === "VIEWER") ? "Nothing waits for your decision." : "Nothing needs you.");
 }

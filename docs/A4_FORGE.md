@@ -1235,7 +1235,7 @@ release was packaged for (its own revision's proposal, which the signed `deploy/
 revision's answers) fails at once (`DESTINATION_MISMATCH`). The host goes through `resolveAndCheck`: a destination that
 resolves to a private, link-local or mapped address is refused (409 `VERIFY_EGRESS_REFUSED`, naming the address), and
 nothing is recorded. AMC lists no private address, and no signed opt-in exists in v1. The connection is pinned to the
-checked address. TLS verifies against the system CA set, any 3xx fails, and the check is bounded at 5 s and 256 KiB.
+checked address. TLS verifies against the public CA list of Node and the store of the computer, any 3xx fails, and the check is bounded at 5 s and 256 KiB.
 `/readyz` READY gives `reachable`; a 503, a redirect, a refused certificate or a mismatch gives `failed`. The image,
 package and plan-head checks are `not_evaluated` ("AMC cannot yet confirm which build runs where it is deployed: the
 destination offers no source of the release's digest that AMC can check"; reason code `KEY:P2-40`), so

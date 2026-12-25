@@ -33,19 +33,26 @@ async function ask(argv: readonly string[]): Promise<string> {
   return stdout.text;
 }
 
-/** Each listening port and the number of its program. The name of a program stands in the line too, so only the last number before the fixed fields counts. */
+/** What `nettop` prints once: each program as "name.number,,", then its connections. `netstat` prints nothing to a program that no app may answer for, for example in tmux. */
+const LISTENERS = ["/usr/bin/nettop", "-L1", "-n", "-x", "-m", "tcp", "-J", "state"];
+/** Each listening port and the number of its program. */
 function listeningPorts(text: string): { readonly port: number; readonly pid: number }[] {
-  if (!/^Proto\s.*Local Address.*process:pid/m.test(text)) throw new ServersClosed(PORTS_UNKNOWN);
-  return text.split("\n").filter((line) => /\sLISTEN\s/.test(line)).map((line) => {
-    const [, port, pid] = /^tcp\S*\s+\d+\s+\d+\s+\S+[.:](\d+)\s+\S+\s+LISTEN\s.*:(\d+)\s+[0-9a-f]+\s+[0-9a-f]+\s+[0-9a-f]+\s/.exec(line) ?? [];
-    if (!isPort(Number(port)) || pid === undefined) throw new ServersClosed(PORTS_UNKNOWN);
-    return { port: Number(port), pid: Number(pid) };
+  const [head, ...lines] = text.split("\n").filter(Boolean);
+  let pid = Number.NaN, seen = false;
+  const listening = lines.flatMap((line) => {
+    const [, at, state] = /^tcp[46] (\S+)<->\S+,([^,]*),$/.exec(line) ?? [];
+    if (at === undefined) { pid = Number(/\.(\d+),,$/.exec(line)?.[1]); return []; }
+    seen = true;
+    if (state !== "Listen") return [];
+    return [{ port: Number(/[.:](\d+)$/.exec(at)?.[1]), pid }];
   });
+  if (head !== ",state," || !seen || listening.some((one) => !isPort(one.port) || Number.isNaN(one.pid))) throw new ServersClosed(PORTS_UNKNOWN);
+  return listening;
 }
 
 /** The ports that a command may not reach now. `reach`: the ones that the owner opened. */
 async function closedPorts(workspace: string, reach: readonly number[]): Promise<readonly number[]> {
-  const own = amcPorts(workspace), listening = listeningPorts(await ask(["/usr/sbin/netstat", "-anv", "-p", "tcp"]));
+  const own = amcPorts(workspace), listening = listeningPorts(await ask(LISTENERS));
   const groups = [...runningGroups].filter(([, folder]) => folder === workspace).map(([group]) => group);
   // A group that AMC cannot read makes the port count as one of another program.
   const groupOf = groups.length === 0 ? new Map<number, number>() : new Map((await ask(["/bin/ps", "-axo", "pid=,pgid="])).split("\n").map((line) => line.trim().split(/\s+/).map(Number) as [number, number]));

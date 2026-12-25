@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { defineTool } from "../toolRegistry.js";
 import type { ToolDefinition } from "../toolTypes.js";
-import { receiptedBody, type NativeReceiptRecorder } from "./nativeToolBreadth/nativeReceipt.js";
+import { onlySimulated, receiptedBody, type NativeReceiptRecorder } from "./nativeToolBreadth/nativeReceipt.js";
 import { NativeToolRefusal } from "./nativeToolBreadth/originPolicy.js";
 import {
   recordDigest,
@@ -70,6 +70,14 @@ export interface AskUserItem {
   readonly allowOther: boolean;
   /** More than one selection is accepted. */
   readonly multiSelect: boolean;
+}
+
+/** The questions of a call within the limits of the tool, or a ZodError. */
+export function askedItems(input: unknown): readonly AskUserItem[] {
+  const args = argsSchema.parse(input);
+  return ("questions" in args ? args.questions : [args]).map((item) => ({
+    question: item.question, choices: item.choices ?? null, allowOther: item.allowOther ?? false, multiSelect: item.multiSelect ?? false
+  }));
 }
 
 export interface AskUserQuestionRecord {
@@ -172,44 +180,44 @@ export interface AskUserToolOptions {
   readonly timeoutMs?: number;
 }
 
+/** Both forms of the tool take these arguments. */
+export const ASK_USER_PARAMETERS = {
+  type: "object",
+  properties: {
+    question: { type: "string" },
+    choices: { type: "array", items: { type: "string" } },
+    allowOther: { type: "boolean" },
+    multiSelect: { type: "boolean" },
+    questions: {
+      type: "array",
+      maxItems: MAX_QUESTIONS,
+      description: "Several questions answered together; use instead of question/choices.",
+      items: {
+        type: "object",
+        properties: {
+          question: { type: "string" },
+          choices: { type: "array", items: { type: "string" } },
+          allowOther: { type: "boolean" },
+          multiSelect: { type: "boolean" }
+        },
+        required: ["question"],
+        additionalProperties: false
+      }
+    }
+  },
+  additionalProperties: false
+};
+
 export function askUserTool(options: AskUserToolOptions): ToolDefinition {
   const currentSession = sessionIdResolver(options.sessionId);
   return defineTool({
     name: "ask_user",
     actionClass: "READ_ONLY",
     description: "Ask the human operator a question and wait for their signed answer. Never auto-answered.",
-    parameters: {
-      type: "object",
-      properties: {
-        question: { type: "string" },
-        choices: { type: "array", items: { type: "string" } },
-        allowOther: { type: "boolean" },
-        multiSelect: { type: "boolean" },
-        questions: {
-          type: "array",
-          maxItems: MAX_QUESTIONS,
-          description: "Several questions answered together; use instead of question/choices.",
-          items: {
-            type: "object",
-            properties: {
-              question: { type: "string" },
-              choices: { type: "array", items: { type: "string" } },
-              allowOther: { type: "boolean" },
-              multiSelect: { type: "boolean" }
-            },
-            required: ["question"],
-            additionalProperties: false
-          }
-        }
-      },
-      additionalProperties: false
-    },
+    parameters: ASK_USER_PARAMETERS,
     body: receiptedBody("NATIVE_ASK_USER", options.record, async (execution, allow) => {
-      const args = argsSchema.parse(execution.arguments);
-      const questions: AskUserItem[] = ("questions" in args ? args.questions : [args]).map((item) => ({
-        question: item.question, choices: item.choices ?? null, allowOther: item.allowOther ?? false, multiSelect: item.multiSelect ?? false
-      }));
-      if (execution.effectiveMode === "SIMULATE") return { ok: true, output: "[amc: SIMULATE ask_user; no question asked]" };
+      const questions = askedItems(execution.arguments);
+      if (onlySimulated(execution)) return { ok: true, output: "[amc: SIMULATE ask_user; no question asked]" };
       const answerer = options.answerer;
       if (!answerer) throw new NativeToolRefusal("ask_user", "no human answerer is composed for this session; ask_user never auto-answers");
 

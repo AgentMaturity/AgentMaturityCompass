@@ -17,7 +17,7 @@ import type { SandboxBackend, SandboxOutcome, SandboxPolicy } from "./sandboxTyp
 import { FenceStop, outermost, refusedByFence, within } from "./writeGrant.js";
 
 /** At the top of the folder. Programs of the person start what stands there. */
-const PROGRAM_PLACES = [".vscode", ".idea", ".cursor", ".claude", ".codex", ".gemini", ".pi", ".mcp.json", ".husky"];
+export const PROGRAM_PLACES = [".vscode", ".idea", ".cursor", ".claude", ".codex", ".gemini", ".pi", ".mcp.json", ".husky"];
 /** In a Git folder. `commondir` sends Git to another folder for hooks and settings; Git writes `config.lock` before `config`. */
 const GIT_PLACES = ["hooks", "config", "config.lock", "config.worktree", "commondir"];
 const GIT_CHILDREN = 100;

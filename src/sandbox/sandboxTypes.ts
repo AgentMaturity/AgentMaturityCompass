@@ -83,6 +83,8 @@ export interface ShellEgressRow {
   readonly reason: string;
   /** On the row a tunnel records once open: the checked address it reached. */
   readonly connectedAddress?: string | null;
+  /** Only for a connection that the proxy of the company carries. */
+  readonly lookedUp?: "checked here" | "looked up by the proxy";
 }
 
 /**

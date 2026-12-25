@@ -1,7 +1,8 @@
-// What a person chose for a new chat, until its first question is out: the AI, the web, the folder, the limits and the choices
-// of "How the AI works", or the name of a whole set-up. It stands beside the draft (bar.js) in this window only, so a reload loses nothing.
+// What a person chose for a new chat, until its first question is out: the AI, the web, the folder, the way, the tool programs, the
+// limits and the choices of "How the AI works", or the name of a whole set-up. It stands beside the draft (bar.js) in this window only, so a reload loses nothing.
 import { windowKey } from "./bar.js";
 import { same } from "./ais.js";
+import { startWith } from "./start.js";
 import { usualWeb } from "./setup.js";
 
 const key = () => windowKey("amc-chat-choices", "new");
@@ -13,15 +14,18 @@ const filled = (part) => Object.keys(part ?? {}).length > 0 && part;
 export const staying = ({ maxSteps, maxTokens, ...ofFolder } = {}, folder = null) =>
   ({ ...(maxSteps && { maxSteps }), ...(maxTokens && { maxTokens }), ...(folder && ofFolder) });
 
-/** `usual`: the AI that a new chat takes by itself. It is not a choice, unless other choices were made for it. */
-export function keepChoices({ open, chat, can, ai, web, folder, settings, tune, setup }, usual) {
+/** `usual`: the AI that a new chat takes by itself. It is not a choice, unless other choices were made for it. Nor is what a new
+ *  chat begins with. `plain`: the person took the folder of the usual start away. */
+export function keepChoices({ open, chat, can, ai, web, folder, way, beforePlan, without, settings, tune, servers, setup }, usual) {
   const id = key();
   if (!id || open !== "new" || chat || can?.demo || ai?.helperId) return;
+  const begins = startWith({ can }, ai);
   // web: null stands for "wanted, and this AI cannot search". It is a choice only when it is not what this person usually wants.
   const wanted = web !== false, choseWeb = !folder && wanted !== (usualWeb(can, ai) !== false);
   const kept = {
-    ...(ai && (filled(tune) || !usual || !same(ai, usual)) && { ai }), ...(choseWeb && { web: wanted }), ...(folder && { folder }),
-    ...(filled(staying(settings)) && { settings: staying(settings) }), ...(filled(tune) && { tune }), ...(setup && { setup: setup.name })
+    ...(ai && (filled(tune) || !usual || !same(ai, usual)) && { ai }), ...(choseWeb && { web: wanted }), ...(folder && folder !== begins.folder && { folder }),
+    ...(!folder && !without && (begins.folder || begins.without) && { plain: true }), ...(way !== begins.way && { way: way ?? "usual" }), ...(way === "plan" && beforePlan === "ask-all" && { beforePlan }),
+    ...(filled(staying(settings)) && { settings: staying(settings) }), ...(filled(tune) && { tune }), ...(servers && { servers }), ...(setup && { setup: setup.name })
   };
   try {
     if (filled(kept)) sessionStorage.setItem(id, JSON.stringify(kept));

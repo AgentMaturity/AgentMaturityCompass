@@ -5,12 +5,14 @@ import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import {
-  COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, houseName, known, madeUp, modelOf, nameOf, noPdf, offerOf, onThisComputer, pickName, readsPdf, remember, same, sees, stays
+  COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, forNew, houseName, known, madeUp, modelOf, nameOf, noPdf, offerOf, onThisComputer, pickName, readsPdf, remember, same, sees, stays
 } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { again, lastQuestion, question } from "./ask.js";
 import { inMenu, now, openChat } from "./flow.js";
 import { canMove, modelsOf, setups, skills } from "./server.js";
+import { acts as offerActs, offerLines } from "./offers.js";
+import { programsLine } from "./servers.js";
 import { staying } from "./kept.js";
 import { fitPictures, readMedia } from "./pictures.js";
 import { blankLeft, ownQuestions, questionLines } from "./keptQuestions.js";
@@ -20,7 +22,8 @@ import { everything } from "./slash.js";
 import { costOf, factsLine, pricesNote } from "./aiFacts.js";
 import { acts as usualActs, usualLine } from "./usual.js";
 import { audio, checkWeb, folderOptions, inKB, usualWeb, webAccess, webFor, workingRules } from "./setup.js";
-import { setupLines, startWith } from "./setups.js";
+import { setupLines, takeSetup } from "./setups.js";
+import { startWith } from "./start.js";
 import { fitTo, fixed } from "./tune.js";
 import { acts as webActs, changeWeb } from "./web.js";
 import { wordsOnly } from "./turns.js";
@@ -67,10 +70,11 @@ const houseOf = (provider) => (provider === PLAN ? "your ChatGPT plan" : houseNa
 export function choices({ can, ai: now }, { without, pick = take } = {}) {
   offered = [];
   picked = pick;
-  const listed = inMenu(can, without), here = !without && now && !listed.some((one) => same(one, now)) && !madeUp(now) && now.model && !now.helperId;
+  const listed = inMenu(can, without, without ?? now), here = !without && now && !listed.some((one) => same(one, now)) && !madeUp(now) && now.model && !now.helperId;
   const known = here ? [...listed, now] : listed, own = small(can).filter((ai) => !offerOf(can, ai)?.refused && !known.some((one) => same(one, ai)));
   const ais = [...known, ...own].filter((ai) => !without || !same(ai, without));
-  const more = can.providers.filter(p => !p.refused).filter(({ id, credential }) => id === PLAN || ((Object.hasOwn(COMPANIES, id) || id === "openai-responses") && credential?.configured)
+  const more = can.providers.filter(p => !p.refused).filter(({ id, credential }, _, open) => id === PLAN || (Object.hasOwn(COMPANIES, id) && credential?.configured)
+    || (id === "openai-responses" && credential?.configured && !open.some((one) => one.id === "openai" && one.credential?.configured)) // the list of OpenAI holds the same AIs
     || (Object.hasOwn(PROGRAMS, id) && ais.some(({ provider }) => provider === id)));
   return html`${unavailable(can)}${ais.map((ai) => offer({ ...ai, cost: ai.cost ?? costOf(can, ai) }, without ? null : now))}${more.length > 0 && html`<hr>`}${more.map(({ id }) =>
     line("list", id === "openai-responses" ? "OpenAI Responses" : `All AIs of ${houseOf(id)}`, { act: "models", val: id }))}`;
@@ -105,7 +109,7 @@ async function models(provider, _, api) {
   const { ai } = api.state, first = ({ id }) => id !== found.suggested;
   const all = [...found.models].sort((one, two) => first(one) - first(two));
   api.show(html`${head}${all.length > 12 && seekField()}${all.map(({ id, ...facts }) =>
-    offer({ leaves: null, pictures: null, ...facts, provider, model: id }, ai))}${pricesNote(all)}`, look);
+    offer(forNew(api.state.can, { leaves: null, pictures: null, ...facts, provider, model: id }, ai), ai))}${pricesNote(all)}`, look);
 }
 
 /** Filters the lines below it (`seek` in chat.js). `skill`: the letters after a slash. */
@@ -120,7 +124,8 @@ const nameField = (provider) => html`<form class="c-name" data-act="named" data-
 function named(provider, _, api) {
   const box = document.getElementById("c-model");
   if (!box.reportValidity()) return undefined;
-  return picked(api, known({ provider, model: box.value.trim() }));
+  const ai = forNew(api.state.can, known({ provider, model: box.value.trim() }), api.state.ai);
+  return picked(api, known(ai));
 }
 
 /** True when every answer so far came from a program on this computer. */
@@ -180,7 +185,8 @@ async function goOnWith(api, ai, next) {
   api.shut();
   remember(ai);
   checkWeb(api, ai);
-  if (noFolder(api.state, ai)) api.set({ folder: null, settings: staying(api.state.settings) });
+  if (api.state.without && !api.state.chat) api.set(startWith(api.state, ai));
+  else if (noFolder(api.state, ai)) api.set({ folder: null, settings: staying(api.state.settings) });
   if (api.state.fail) return again(api, ai);
   api.draw({ ai, next, fresh: false, setup: null });
   field()?.focus();
@@ -192,7 +198,7 @@ async function goOnWith(api, ai, next) {
 export async function plainChat(api, more, text) {
   await openChat(api, "new");
   if (api.state.open !== "new" || api.state.chat || api.state.sent || api.state.pending || api.state.signedOut) return false;
-  api.draw({ web: false, folder: null, work: false, settings: {}, tune: {}, notice: "", ...more });
+  api.draw({ web: false, folder: null, work: false, way: undefined, without: false, settings: {}, tune: {}, servers: null, notice: "", ...more });
   if (!text) return true;
   const typed = [text, field()?.value].filter(Boolean).join("\n\n");
   write(typed);
@@ -203,7 +209,8 @@ export async function plainChat(api, more, text) {
 async function takeNew(index, _, api) {
   const { web } = api.state, ai = remember(offered[index]), { text, files } = api.state.fail ? question(api) : { text: "", files: [] };
   api.shut();
-  if (!await plainChat(api, { ai, files, web: webFor(api.state.can, ai, Boolean(web)) || usualWeb(api.state.can, ai) }, text)) return;
+  const first = startWith(api.state, ai);
+  if (!await plainChat(api, { ai, files, ...first, web: !first.folder && (webFor(api.state.can, ai, Boolean(web)) || usualWeb(api.state.can, ai)) }, text)) return;
   field()?.focus();
 }
 
@@ -212,7 +219,7 @@ async function takeNew(index, _, api) {
 /** The small AI and a ChatGPT plan answer words only. */
 const noFolder = ({ can }, ai) => offerOf(can, ai)?.tools === false;
 /** Why nobody can choose the folder now. The server puts what an owner has to do behind "run: ". */
-const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
+export const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
   if (ready && !ai) return "Choose an AI to see if it can use a folder.";
   if (ready) return `${nameOf(ai)} cannot use a folder. An AI with a key can.`;
   if (message.includes("amc firewall enable")) return "Folder access is off.";
@@ -226,11 +233,12 @@ function may(_, button, api) {
   const ready = !can.demo && can.scope.ready && !(ai && noFolder(api.state, ai));
   const why = view.folder && chat ? "This chat works in a folder. Start a new chat for the web." : chat && access.service && !web ? "The web needs a chat of its own with this AI." : chat ? fixed(view) : "", locked = Boolean(why || view.pending || view.waits);
   menu(api, button, "What may it use in this chat?", html`
-    ${line("chat", "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
+    ${line("chat", view.mcp.names.length > 0 ? "No folder" : "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
       text: "The AI gets this chat. AMC opens no folder for it." })}
     ${line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
     ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder), off: Boolean(chat) || locked || !ready,
       text: ready ? "The AI reads the files of this workspace. It asks you before it changes one." : notReady(api.state) })}
+    ${programsLine(view)}
     ${why && html`<p class="c-why">${why}</p>`}${(chat || locked) && btn("Start a new chat", { act: "new-access" })}
     ${workingRules(api.state)}${(folder || view.work) && folderOptions(view)}`);
 }
@@ -241,7 +249,8 @@ async function newAccess(_, __, api) {
   api.shut();
   await openChat(api, "new");
   if (api.state.open !== "new" || api.state.chat || api.state.sent || api.state.pending || api.state.signedOut) return;
-  api.draw({ ai, web: webFor(api.state.can, ai, api.state.web !== false) });
+  const first = startWith(api.state, ai);
+  api.draw({ ai, ...first, web: !first.folder && webFor(api.state.can, ai, api.state.web !== false) });
   if (value) {
     keepDraft(open, "");
     write(value);
@@ -255,8 +264,9 @@ function use(what, _, api) {
   api.shut();
   if (view.chat) return folder || view.pending || view.waits ? undefined : changeWeb(api, web);
   if (view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return undefined;
-  if (Boolean(folder) === Boolean(view.folder) && web === view.web) return void api.set({ web }); // chosen now, not only usual
-  api.draw({ web, folder, setup: null, settings: staying(api.state.settings, folder), work: Boolean(folder) || api.state.work });
+  const plain = api.state.without && { without: false, notice: "" };
+  if (Boolean(folder) === Boolean(view.folder) && web === view.web) return void api.set({ web, ...plain }); // chosen now, not only usual
+  api.draw({ web, folder, setup: null, ...plain, settings: staying(api.state.settings, folder), work: Boolean(folder) || api.state.work });
   const url = new URL(location.href);
   if (folder) url.searchParams.set("folder", "1");
   else url.searchParams.delete("folder");
@@ -283,10 +293,11 @@ async function add(_, button, api) {
   if (sign) {
     const slash = typed();
     if (!slash) return undefined; // the person wrote on, so this is a message that begins with the sign
-    menu(api, button, "What do you want to do?", html`${seekField(slash[1])}${everything(api.state, questions, cards)}`);
+    menu(api, button, "What do you want to do?", html`${seekField(slash[1])}${everything(api.state, questions, cards, offerLines(api))}`);
     document.querySelector("dialog [data-seek]")?.dispatchEvent(new Event("input", { bubbles: true }));
     return undefined;
   }
+  const theirs = offerLines(api);
   menu(api, button, "Add to your message", html`
     ${line("file", "A file", { act: "pick", val: "file", text: `Text, Word, Excel, PowerPoint or code, up to ${inKB(api.state.can.limits.maxPromptBytes)} of words` })}
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
@@ -296,7 +307,8 @@ async function add(_, button, api) {
     ${hasPictureKey(api.state) && line("picture", "Make a picture", { act: "picture", text: "OpenAI makes it with your key" })}
     ${audio(api.state) && line("file", "WAV audio", { act: "pick", val: "audio" })}
     ${questions.length > 0 && html`<h2 class="menu-head">Your questions</h2>${questionLines(questions)}`}
-    ${cards.length > 0 && html`<h2 class="menu-head">A skill</h2>${cards}`}`);
+    ${cards.length > 0 && html`<h2 class="menu-head">A skill</h2>${cards}`}
+    ${theirs.length > 0 && html`<h2 class="menu-head">From your tool programs</h2>${theirs}`}`);
   return undefined;
 }
 
@@ -338,7 +350,7 @@ export function readFirst(api, work) {
 }
 
 /** What the words are and where they go. */
-const aim = ({ state: { open, ai, web, folder, settings, tune } }) => JSON.stringify([field()?.value, open, ai?.provider, ai?.model, ai?.helperId, web, folder, settings, tune]);
+const aim = ({ state: { open, ai, web, folder, way, setup, settings, tune } }) => JSON.stringify([field()?.value, open, ai?.provider, ai?.model, ai?.helperId, web, folder, way, setup?.name, settings, tune]);
 
 /**
  * Each press that sends words asks this first. Reading large pictures takes a while, and the person decided about these words, these files,
@@ -405,10 +417,10 @@ function skill(name, _, api) {
 }
 
 export const acts = {
-  ...usualActs, ...webActs,
+  ...usualActs, ...webActs, ...offerActs,
   who, models, named, may, "folder-settings": may, "new-access": newAccess, use, add, pick, drop, skill,
   take: (index, _, api) => picked(api, offered[index]),
-  "take-setup": async (name, _, api) => startWith(api, name),
+  "take-setup": async (name, _, api) => takeSetup(api, name),
   "take-all": (index, _, api) => moveOn(api, offered[index]),
   "take-new": takeNew
 };

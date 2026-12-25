@@ -14,6 +14,8 @@ import { evidenceWithOpenedMetadata, PROTECTED_META_FIELD } from "../../ledger/e
 import { openLedger } from "../../ledger/ledger.js";
 import { verifyRowIntegrity } from "../../persistence/sessionStoreVerification.js";
 import { readApprovalAnswerMeta } from "../../session/approvalEventMeta.js";
+import { commandRulesView } from "../../rules/commandRules.js";
+import { loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
 import { workspaceSelfTrust } from "../../trust/trustContext.js";
 import type { ActionClass, EvidenceEvent } from "../../types.js";
 import { askedBy } from "../approvalStudioService.js";
@@ -28,8 +30,8 @@ export interface ChatRow {
   readonly id: string; readonly covers: "step" | "small-changes"; readonly sessionId: string; readonly agentId: string; readonly agentName: string;
   readonly command: string | null; readonly folder: string | null; readonly givenBy: string; readonly mine: boolean; readonly from: string; readonly until: string;
 }
-/** An exception or a note, said in full. `id` is null where nobody can end it from here. */
-export interface OtherRow { readonly id: string | null; readonly covers: "exception" | "note"; readonly words: string; readonly until: string }
+/** An exception, a note or a signed rule for one command, said in full. `id` is null where nobody can end it from here, `until` where it has no last day. */
+export interface OtherRow { readonly id: string | null; readonly covers: "exception" | "note" | "rule"; readonly words: string; readonly until: string | null }
 
 const agentName = (workspace: string, agentId: string): string => {
   try { return loadAgentConfig(workspace, agentId).agentName; } catch { return agentId; }
@@ -40,18 +42,26 @@ const kinds = (classes: readonly ActionClass[]): string => classes.map((kind) =>
 /** The yeses for a chat that this reader may see, and so also end. */
 function chatYeses(workspace: string, reader: ListReader, sessionId?: string): StandingStep[] {
   return standingYesNow(workspace, sessionId).filter(({ record, request }) => reader.owner || (reader.userId !== null
-    && (record.givenBy.userId === reader.userId || askedBy(request, { userId: reader.userId, authSource: reader.authSource }))));
+    && (record.givenBy.userId === reader.userId || (request !== null && askedBy(request, { userId: reader.userId, authSource: reader.authSource })))));
 }
 
 export function chatRows(workspace: string, reader: ListReader, sessionId?: string): ChatRow[] {
   return chatYeses(workspace, reader, sessionId).map(({ record, request }) => {
-    const asked = askedStep(workspace, request), step = asked && shellStep(asked.call);
+    const asked = request && askedStep(workspace, request), step = asked && shellStep(asked.call);
     return { id: record.standingId, covers: record.covers, sessionId: record.sessionId, agentId: record.agentId, agentName: agentName(workspace, record.agentId),
       command: step?.command ?? null, folder: step?.workdir ?? null, givenBy: record.givenBy.username, mine: record.givenBy.userId === reader.userId, from: record.from, until: record.until };
   });
 }
 
-/** Exceptions and notes belong to the whole folder, so only an owner reads them here. */
+/** The commands that the signed rules let run without a question, in every chat here. An owner takes one out on the page about the rules. */
+function ruleRows(workspace: string): OtherRow[] {
+  const { config, signatureValid } = loadVerifiedToolsConfigSnapshot(workspace);
+  if (config === null || !signatureValid) return [];
+  const { skip, asks } = commandRulesView(workspace, config);
+  return asks !== null ? [] : skip.map((command): OtherRow => ({ id: null, covers: "rule", until: null, words: `${command} runs without a question in every chat here. A signed rule says so. An owner takes it out under What an AI may do.` }));
+}
+
+/** Exceptions, notes and rules belong to the whole folder, so only an owner reads them here. */
 export function otherRows(workspace: string, reader: ListReader): OtherRow[] {
   if (!reader.owner) return [];
   const exceptions = scopedExceptionStatus(workspace).honoured.map(({ exceptionId, control, scope, window, requestedBy, reason }): OtherRow => {
@@ -60,7 +70,7 @@ export function otherRows(workspace: string, reader: ListReader): OtherRow[] {
       words: `An exception. The rule ${control.controlId} does not count for ${scope.agentIds.map((id) => agentName(workspace, id)).join(", ")} with ${scope.toolNames.join(", ")}${
         scope.resourceIds === null ? "" : `, only for ${scope.resourceIds.join(", ")}`}, until ${day(window.notAfter)}. ${asked} asked for it: ${reason}` };
   });
-  return [...exceptions, ...openNotes(workspace)];
+  return [...exceptions, ...openNotes(workspace), ...ruleRows(workspace)];
 }
 
 /**

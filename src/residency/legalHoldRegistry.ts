@@ -37,6 +37,8 @@ const legacyReleaseSchema = z.strictObject({ schemaVersion: z.literal("amc.legac
   active: z.literal(false), legacyRecordSha256: digest, releasedTs: timestamp, acceptedBy: z.literal("owner") });
 type LegacyRelease = z.infer<typeof legacyReleaseSchema>;
 const modernSchema = z.union([legalHoldSchema, legacyReleaseSchema]);
+/** The tenant of a hold in a folder that belongs to no tenant. Once the folder gets one, such a hold blocks every deletion, as any foreign hold does. */
+export const LOCAL_TENANT = "this-workspace";
 const identitySchema = z.strictObject({ tenantId: term, workspaceId: term });
 type Identity = z.infer<typeof identitySchema>;
 // Read the original signed format, but never let profile or tenant-record revisions change the identity pair.
@@ -289,10 +291,10 @@ export function holdVerdict(input: { workspace: string; target?: DeletionRequest
     const snapshot = readLegalHoldRegistry(input.workspace), now = Date.now();
     if (snapshot.unverifiedLegacy.length) return freeze({ verdict: "unknown", reason: "signature_invalid" });
     const active = snapshot.holds.filter(hold => hold.active && (hold.expiresTs === null || hold.expiresTs > now));
-    if (active.some(hold => !snapshot.identity || hold.scope.tenantId !== snapshot.identity.tenantId)) return freeze({ verdict: "unknown", reason: "tenant_unmapped" });
-    const identity = snapshot.identity;
-    const held = active.filter(hold => identity && hold.scope.tenantId === identity.tenantId
-      && (!hold.scope.workspaceIds.length || hold.scope.workspaceIds.includes(identity.workspaceId))
+    const identity = snapshot.identity, tenantId = identity?.tenantId ?? LOCAL_TENANT;
+    // Without an identity nobody can tell which folder a list of workspaces means.
+    if (active.some(hold => hold.scope.tenantId !== tenantId || (!identity && hold.scope.workspaceIds.length))) return freeze({ verdict: "unknown", reason: "tenant_unmapped" });
+    const held = active.filter(hold => (!identity || !hold.scope.workspaceIds.length || hold.scope.workspaceIds.includes(identity.workspaceId))
       && (!input.target || !hold.scope.dataKinds.length || hold.scope.dataKinds.includes(input.target.kind))
       && ((!input.target?.sessionIds?.length && !input.target?.sessionHashes?.length) || !hold.scope.sessionIds.length
         || hold.scope.sessionIds.some(id => input.target?.sessionIds?.includes(id) || input.target?.sessionHashes?.includes(sha256Hex(Buffer.from(id, "utf8"))))));

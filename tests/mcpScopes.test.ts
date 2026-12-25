@@ -184,7 +184,7 @@ describe("real surfaces", () => {
     expect(added.status, added.stderr + added.stdout).toBe(0);
     expect(added.stdout).toContain("the server's own words");
     expect(added.stderr).toMatch(/unconfined.*files.*network/i);
-    expect(added.stdout).toContain("Use it: amc agent-loop chat --mcp fixture --tools workspace --approve-tools READ_ONLY");
+    expect(added.stdout).toContain("fixture is on in this folder. Start a chat: amc chat");
     expect(JSON.parse(amc("list", "--json").stdout).servers).toMatchObject([{ id: "fixture", reviewed: true, signatureValid: true, mountable: true }]);
     const allowed = loadToolsConfig(workspace).tools.allowedTools.map((tool) => [tool.name, tool.actionClass]);
     expect(allowed).toEqual(expect.arrayContaining([["tool_search", "READ_ONLY"], [nativeMcpToolName("fixture", "lookup"), "READ_ONLY"]]));

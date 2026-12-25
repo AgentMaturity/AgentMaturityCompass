@@ -3,6 +3,8 @@ import { ON_CHAT_YES } from "../session/approvalEventMeta.js";
 import { decisionTypes, personAnswered, type RecordStrength } from "./recordStrength.js";
 
 export type Fields = Record<string, unknown>;
+/** Names in the records that mean AMC itself or the whole workspace, not an agent, for example for the yes to a tool program ("mcp-pin"). No list of agents shows them. */
+export const NOT_AGENTS: ReadonlySet<string> = new Set(["system", "workspace", "unknown", "any", "mcp-pin"]);
 export type RecordKind = "chat" | "action" | "decision" | "change" | "other";
 
 export function name(value: unknown): string | null {
@@ -146,6 +148,8 @@ export const sentences: Readonly<Record<string, string>> = {
   HUMAN_LOGIN_SUCCESS: "A person signed in.",
   HUMAN_LOGIN_FAILED: "A sign-in failed.",
   HUMAN_LOGIN_THROTTLED: "AMC limited sign-in attempts.",
+  HUMAN_LOGIN_LOCKED: "AMC was locked for a person.",
+  HUMAN_LOGIN_OPENED: "A person opened AMC again with the password.",
   CONSOLE_BUDGETS_UPDATED: "The spending limits changed.",
   STANDING_YES_GIVEN: "Somebody allowed steps for a whole chat.",
   STANDING_YES_ENDED: "Somebody ended a yes for a whole chat.",
@@ -332,7 +336,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "NATIVE_MCP_PIN": "AMC recorded a choice of tool connection.",
   "NATIVE_MCP_PROMPT": "AMC recorded a prompt from a tool connection.",
   "NATIVE_PLAN": "AMC recorded an agent plan.",
-  "NATIVE_PLAN_MODE": "AMC recorded a planning setting.",
+  "NATIVE_PLAN_MODE": "AMC let an answer only read.",
   "NATIVE_SCHEDULE_CLOSE_INTERRUPTED": "A scheduled job was interrupted while closing.",
   "NATIVE_SHELL_CONFINEMENT": "AMC recorded limits on a command.",
   "NATIVE_SHELL_EGRESS": "AMC recorded network access for a command.",
@@ -444,6 +448,18 @@ export const sentences: Readonly<Record<string, string>> = {
   "step/end": "An agent ended a step.",
 };
 
+const dayOf = (ts: unknown): string => typeof ts === "number" ? new Date(ts).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "a day";
+/** An account that ends by itself, and somebody who answers for a person who is away. */
+function accountTimes(meta: Fields, who: string): string | null {
+  const account = name(meta.username) ?? "an account", lent = object(meta.lent), away = name(lent.for);
+  if (meta.action === "ends") return `${who} chose ${dayOf(meta.endsTs)} as the last day of ${account}.`;
+  if (meta.action === "ends-never") return `${who} took the end day off ${account}.`;
+  if (meta.action === "lent") return `${who} lets ${account} ${away ? `answer for ${away}` : "have more rights"} until ${dayOf(lent.untilTs)}.`;
+  if (meta.action === "name-corrected") return `${who} corrected the name for signatures of ${account} from “${name(meta.formerName) ?? "?"}” to “${name(meta.fullName) ?? "?"}”.`;
+  if (meta.action === "roles" && meta.lentEnded === true) return `${who} changed the account for ${account}. The lent rights of ${account} ended with it.`;
+  return meta.action === "lent-end" ? `${who} ended the lent rights of ${account}.` : null;
+}
+
 export function sentenceFor(type: string, meta: Fields, who: string | null, strength: RecordStrength): string {
   let sentence = Object.hasOwn(sentences, type) ? sentences[type]! : "AMC recorded an event.";
   if (meta.source === "unreadable") return "AMC cannot open the details of this record.";
@@ -465,6 +481,11 @@ export function sentenceFor(type: string, meta: Fields, who: string | null, stre
   }
   if (type === "HUMAN_LOGIN_SUCCESS" && who) sentence = who + " signed in.";
   if (type === "USER_CHANGE" && name(meta.username)) sentence = (who ?? "Someone") + " changed the account for " + name(meta.username) + ".";
+  if (type === "USER_CHANGE" && meta.action === "signed-out") sentence = `${who ?? "Someone"} ended all sign-ins of ${name(meta.username) ?? "an account"} in the terminal.`;
+  if (type === "USER_CHANGE" && meta.action === "sign-in-rules") sentence = `${who ?? "Someone"} changed the rules for signing in.`;
+  if (type === "USER_CHANGE" && meta.action === "second-step-on") sentence = `${name(meta.username) ?? "Someone"} linked a phone for signing in.`;
+  if (type === "USER_CHANGE" && meta.action === "second-step-off") sentence = `${who ?? "Someone"} took the second step off ${name(meta.username) ?? "an account"}.`;
+  if (type === "USER_CHANGE") sentence = accountTimes(meta, who ?? "Someone") ?? sentence;
   if (type === "FLEET_AGENT_FROZEN" && who) sentence = who + " stopped an agent.";
   if (type === "FLEET_AGENT_FREEZE_LIFTED" && who) sentence = who + " let an agent work again.";
   if (type === "KILL_SWITCH_ACTIVATED" && meta.mode === "stop_all" && object(meta.scope).kind === "workspace") {

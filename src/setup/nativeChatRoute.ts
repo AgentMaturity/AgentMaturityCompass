@@ -3,15 +3,19 @@ import { checkToolsetReadiness, type ToolsetReadiness } from "../agent/agentTool
 import { parseRunLimits } from "../agent/runLimits.js";
 import { approvalModeGatedClasses, parseApprovalMode } from "../approvals/approvalModes.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
+import { fineArgs, fineFlags } from "../cli/fineFlags.js";
+import { onlyTools } from "../cli/onlyTools.js";
 import { isActionClass } from "../governor/actionCatalog.js";
+import type { ActionClass } from "../types.js";
+import { chatWithoutMcp, mcpForChat, type ChatServers, type McpForChat } from "../mcp/mcpForChat.js";
 import { mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
-import { chatApprovalMode, chatCommandLimits, chatDefaults, usualLimits, usualSteps, usualThinking } from "./nativeChatDefaults.js";
+import { chatApprovalMode, chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "./nativeChatDefaults.js";
 import type { ChatSettings } from "./nativeChatInput.js";
 import type { NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
 import { assertMonth, monthStop, withMonth } from "../studio/personMonth.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
-import { NativeMcpConfigError, reviewNativeMcpConfigurations } from "./nativeMcpConfig.js";
+import { NativeMcpConfigError, reviewNativeMcpConfigurations, type ReviewedNativeMcpServer } from "./nativeMcpConfig.js";
 import type { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
 
 /**
@@ -27,6 +31,8 @@ export interface ChatRoute {
   readonly model: string;
   /** `none`, `echo` or `workspace`. */
   readonly tools: string;
+  /** With `--only-tools`: everything that this chat has. */
+  readonly onlyTools: readonly string[] | null;
   readonly maxSteps: string;
   readonly maxTokens: string;
   readonly approvalMode: string | null;
@@ -35,13 +41,19 @@ export interface ChatRoute {
   /** The mode asks a person first, so this terminal gets its requests. */
   readonly modeGated: boolean;
   readonly gateActive: boolean;
+  /** The tool servers that the person named by hand. They stay for the whole chat. */
   readonly mcpArgs: readonly string[];
+  readonly namedMcp: readonly string[];
+  /** The ones that are on, or that the chat began with (src/mcp/mcpForChat.ts). Their switches are not in `args`. */
+  readonly mcp: McpForChat;
+  /** The ones that this chat goes on with, also while a choice such as planning keeps them out. */
+  readonly servers: ChatServers;
   /** This AI takes pictures. */
   readonly sees: boolean;
   /** Words for the person about this choice. */
   readonly notes: readonly string[];
   readonly thinkingNote: string | undefined;
-  /** The switches for each question. */
+  /** The switches for each question, without those of `mcp`. */
   readonly args: readonly string[];
   /** The same with other limits (`--stop`): what is left of the person's month can be less. */
   readonly argsWith: (stop: readonly string[] | undefined) => readonly string[];
@@ -60,14 +72,18 @@ export interface ChatRouteInput {
   /** What the person typed beside a mode, before the preset's values came in: refused there, a preset's is replaced. */
   readonly explicitApproval: { readonly tools: string | undefined; readonly risk: string | undefined };
   readonly validation: ReturnType<typeof resolveNativeValidationSelection>;
+  /** The tool programs that this chat goes on with; undefined for a new chat, which takes those of today, null when nobody knows. */
+  readonly servers: ChatServers | null | undefined;
+  /** A preset brought its own list of tools. */
+  readonly fixedTools: boolean;
 }
 
-/** The switches for these tool servers. The run child repeats the review against the forwarded pins before any server starts. */
-function serverSwitches(workspace: string, tools: string, approvalClass: string | undefined, paths: readonly string[], pins: readonly string[] | undefined): string[] {
-  if (tools !== "workspace" || approvalClass === undefined || !isActionClass(approvalClass)) {
-    throw new NativeMcpConfigError("MCP chat requires explicit --tools workspace and --approve-tools. Catalog discovery and grant review are separate explicit steps.");
+/** These tool servers, reviewed. The run child repeats the review against the forwarded pins before any server starts. */
+function namedServers(workspace: string, tools: string, asks: ActionClass | null, paths: readonly string[], pins: readonly string[] | undefined): readonly ReviewedNativeMcpServer[] {
+  if (tools !== "workspace" || asks === null) {
+    throw new NativeMcpConfigError("MCP chat needs the tools of this folder (--tools workspace) and a way of asking (--approval-mode default, or --approve-tools). Catalog discovery and grant review are separate explicit steps.");
   }
-  return reviewNativeMcpConfigurations(paths, pins, workspace, approvalClass).flatMap(({ config }) => ["--mcp-config", config.path, "--mcp-config-sha256", config.sha256]);
+  return reviewNativeMcpConfigurations(paths, pins, workspace, asks);
 }
 
 /** The limits for the next question, with what is left of the person's month among them. Throws when nothing is left. `sessionId` null: a new chat. */
@@ -80,24 +96,21 @@ export function stopsThisMonth(workspace: string, { options, provider, model }: 
 /** Reads the route, or throws with the words that the person sees. */
 export function readChatRoute(input: ChatRouteInput): ChatRoute {
   const { workspace, guide, validation, explicitApproval } = input, provider = guide.provider!, model = guide.model!, notes: string[] = [];
-  const computed = chatDefaults(workspace, provider, guide.model, input.options.set);
+  const computed = chatDefaults(workspace, provider, guide.model);
   const defaults = input.savedTools === undefined ? computed : { ...computed, tools: input.savedTools };
   const tools = input.options.tools ?? defaults.tools;
   if (!["none", "echo", "workspace"].includes(tools)) throw new Error("Choose --tools none, echo, or workspace.");
-  const maxTokens = input.options.maxTokens ?? defaults.maxTokens, maxSteps = usualSteps(workspace, input.options, provider);
-  const typedStops = parseRunLimits(input.options.stop);
+  const maxSteps = usualSteps(workspace, input.options, provider), typedStops = parseRunLimits(input.options.stop);
   if (!typedStops.ok) throw new Error(typedStops.reason);
-  const ai = { provider, model: guide.model, tools }, usual = usualThinking(workspace, input.options, ai);
-  let options: NativeChatOptions = { ...input.options, ...usual.flags, ...chatCommandLimits(workspace, input.options), ...usualLimits(workspace, input.options, ai) };
+  const ai = { provider, model: guide.model, tools, agentId: guide.agentId }, usual = usualThinking(workspace, input.options, ai);
+  let options: NativeChatOptions = { ...input.options, ...usual.flags, ...chatCommandLimits(workspace, input.options), ...usualLimits(workspace, input.options, { ...ai, workspace }) };
+  const maxTokens = chatRoom(workspace, guide.agentId, { provider, model }, options);
   const defaultedMode = chatApprovalMode(options, defaults);
   if (defaultedMode !== undefined) options = { ...options, approvalMode: defaultedMode };
   if (![maxTokens, maxSteps].every(value => /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value)))) throw new Error("--max-tokens and --max-steps must be positive integers.");
   // Each turn's run child applies the same rules; checked here so a refusal comes before the first turn, not during it.
-  paramsFor(provider, Number(maxTokens), { ...options, tools });
+  paramsFor(provider, Number(maxTokens), { ...options, tools, model: guide.model ?? undefined, workspace, agentId: guide.agentId });
   const to = nativeRouteFor(provider, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }), ...(guide.credential === null ? {} : { credential: guide.credential.ref }) }, guide.model ?? undefined, workspace);
-  if (provider === "deepseek" && tools === "none" && options.thinking !== "disabled" && options.effort !== "off") {
-    throw new Error("Tools-free DeepSeek chat requires --thinking disabled from its first turn. Signed reasoning is never discarded; select tools explicitly for thinking replay.");
-  }
   const mode = options.approvalMode === undefined ? undefined : parseApprovalMode(options.approvalMode);
   if (mode !== undefined && !mode.ok) throw new Error(mode.reason);
   if (mode !== undefined && (explicitApproval.tools !== undefined || explicitApproval.risk !== undefined)) {
@@ -114,14 +127,23 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   if ((approvalClass !== undefined && !isActionClass(approvalClass)) || !["low", "medium", "high", "critical"].includes(approvalRisk) || (options.approveRisk !== undefined && approvalClass === undefined)) {
     throw new Error("Choose a valid --approve-tools action class and --approve-risk low, medium, high, or critical.");
   }
-  options = mergeScopedMcpSelection(options, workspace);
+  options = { ...options, ...mergeScopedMcpSelection({ ...options, mcp: options.mcp === false ? undefined : options.mcp }, workspace), mcp: options.mcp };
   if (options.mcpConfigSha256 !== undefined && options.mcpConfig === undefined) throw new Error("--mcp-config-sha256 requires --mcp-config.");
-  let mcpArgs: string[] = [];
-  try { if (options.mcpConfig !== undefined && options.mcpConfig.length > 0) mcpArgs = serverSwitches(workspace, tools, approvalClass, options.mcpConfig, options.mcpConfigSha256); }
+  const picked = onlyTools(workspace, options.onlyTools, { toolMode: tools, preset: input.fixedTools, delegate: options.delegate === true,
+    mcp: (options.mcpConfig ?? []).length > 0, code: false, checks: validation?.checks });
+  if (typeof picked === "string") throw new Error(picked);
+  const asksPerson = modeGated || approvalClass !== undefined, reviewClass = approvalClass !== undefined && isActionClass(approvalClass) ? approvalClass : "WRITE_HIGH";
+  let named: readonly ReviewedNativeMcpServer[] = [];
+  try { if (options.mcpConfig !== undefined && options.mcpConfig.length > 0) named = namedServers(workspace, tools, asksPerson ? reviewClass : null, options.mcpConfig, options.mcpConfigSha256); }
   catch (error) { throw error instanceof NativeMcpConfigError ? error : new Error("MCP chat preflight refused before server startup."); }
-  // Checked before the first task: each turn's run refuses a workspace that is not ready, and chat would stop there. MCP and
-  // delegation add tools only the run knows, so those chats are left to the run's own check.
-  const readiness: ToolsetReadiness | null = tools === "workspace" && mcpArgs.length === 0 && options.delegate !== true ? checkToolsetReadiness(workspace) : null;
+  const mcpArgs = named.flatMap(({ config }) => ["--mcp-config", config.path, "--mcp-config-sha256", config.sha256]);
+  const mcp = mcpForChat({ workspace, credentialsHome: options.credentialsHome, began: input.servers, approvalClass: reviewClass,
+    without: options.mcp === false ? "" : picked !== undefined ? "This chat has its own list of tools, so tool programs stay out." : chatWithoutMcp({ tools, toolsTyped: input.options.tools !== undefined, fixedTools: input.fixedTools, onlyPlans: mode?.mode === "plan", asks: asksPerson }),
+    typed: { paths: options.mcpConfig ?? [], pins: options.mcpConfigSha256 } });
+  if (mcp.stop !== null) throw new Error(mcp.stop);
+  // Checked before the first task: each turn's run refuses a workspace that is not ready, and chat would stop there. Servers
+  // named by hand and delegation add tools only the run knows, so those chats are left to the run's own check.
+  const readiness: ToolsetReadiness | null = tools === "workspace" && mcpArgs.length === 0 && options.delegate !== true ? checkToolsetReadiness(workspace, { additionalCapabilities: mcp.reviewed.flatMap(({ review }) => review.capabilities) }) : null;
   if (readiness !== null && !readiness.ready) {
     throw new Error(["Workspace tools are not ready in this folder, so chat did not start:", ...readiness.blockers.map(line => `  - ${line}`),
       "Run the command on each line above, then start chat again (a new folder set up with `amc init --coding` has all of these). To chat without tools, start again with --tools none."].join("\n"));
@@ -134,12 +156,13 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   const argsWith = (stop: readonly string[] | undefined) => ["--agent", guide.agentId, "--provider", provider, ...(guide.baseUrl === null ? [] : ["--base-url", guide.baseUrl]), "--model", model,
     ...(options.credentialsHome === undefined ? [] : ["--credentials-home", options.credentialsHome]), "--credentials-file", credentialFile,
     ...(guide.credential === null ? [] : ["--credential", guide.credential.ref]),
-    "--tools", tools, "--max-steps", maxSteps, "--max-tokens", maxTokens, ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
+    "--tools", tools, ...(options.onlyTools === undefined ? [] : ["--only-tools", options.onlyTools]), "--max-steps", maxSteps, "--max-tokens", maxTokens, ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
     ...(options.webSearchSearxng === undefined ? [] : ["--web-search-searxng", options.webSearchSearxng]),
     ...([["--effort", options.effort], ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
       ["--command-minutes", options.commandMinutes], ["--command-output-kb", options.commandOutputKb],
       ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelay],
-      ["--retry-max-provider-delay", options.retryMaxProviderDelay]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]),
+      ["--retry-max-provider-delay", options.retryMaxProviderDelay], ["--patience", options.patience]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]),
+    ...(options.fast === true ? ["--fast"] : []), ...fineArgs(options),
     // Each turn's child run validates these; they are forwarded verbatim, never defaulted here.
     ...(options.contextWindow === undefined ? [] : ["--context-window", options.contextWindow]),
     ...(options.compactThreshold === undefined ? [] : ["--compact-threshold", options.compactThreshold]),
@@ -150,11 +173,12 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
     ...(mode === undefined ? [] : ["--approval-mode", mode.mode]), ...mcpArgs, ...validationArgs,
     ...(options.verifyOnStop === false ? ["--no-verify-on-stop"] : [])];
   // The stand-in model takes no --model, --base-url or --credential (its guide refuses them).
-  const settings = Object.fromEntries(Object.entries({ provider, ...(provider === "stub" ? {} : { model }), tools, maxSteps, maxTokens,
+  const settings = Object.fromEntries(Object.entries({ provider, ...(provider === "stub" ? {} : { model }), tools, onlyTools: options.onlyTools, maxSteps, maxTokens,
     effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, commandMinutes: options.commandMinutes, commandOutputKb: options.commandOutputKb, cacheRetention: options.cacheRetention,
-    maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay,
+    maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay, patience: options.patience, ...fineFlags(options),
     contextWindow: options.contextWindow, compactThreshold: options.compactThreshold, keepRecentSteps: options.keepRecentSteps,
-    autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined, stop: options.stop?.length ? options.stop.join(" ") : undefined
+    autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined, stop: options.stop?.length ? options.stop.join(" ") : undefined,
+    servers: mcp.kept.length === 0 ? undefined : mcp.kept
   }).filter(([, value]) => value !== undefined)) as ChatSettings;
-  return { options, guide, provider, model, tools, maxSteps, maxTokens, approvalMode: mode?.mode ?? null, approvalClass, approvalRisk, modeGated, gateActive, mcpArgs, sees: to.adapter.capabilities?.features["image-input"] === "supported", notes, thinkingNote: usual.note, args: argsWith(options.stop), argsWith, validationArgs, settings };
+  return { options, guide, provider, model, tools, onlyTools: picked?.names ?? null, maxSteps, maxTokens, approvalMode: mode?.mode ?? null, approvalClass, approvalRisk, modeGated, gateActive, mcpArgs, namedMcp: named.map(({ config }) => config.config.server.id), mcp, servers: mcp.kept.length === 0 ? input.servers ?? [] : mcp.kept, sees: to.adapter.capabilities?.features["image-input"] === "supported", notes, thinkingNote: usual.note, args: argsWith(options.stop), argsWith, validationArgs, settings };
 }
