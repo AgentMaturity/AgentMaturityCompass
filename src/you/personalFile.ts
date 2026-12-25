@@ -2,14 +2,15 @@
  * One small JSON file per person: `<AMC home>/state/<folder>/<account number>.json`, or `this-computer.json` for the
  * terminal without an account. 0600, written atomically under a lock, never in a workspace.
  *
- * A folder that somebody set up for themselves has an account with the name of their computer account, and each folder
- * gives it another number. Such an account uses `this-computer.json` too ({@link countsHere}), so what a person told AMC
- * once counts in every folder. An account that already has a file keeps it.
+ * A folder that somebody sets up for themselves on this computer has an account with the name of their computer account,
+ * and each folder gives it another number. Such an account uses `this-computer.json` too ({@link countsHere}), so what a
+ * person told AMC once counts in every folder. That ends when somebody else joins the folder ({@link countsForItself}).
+ * An account that already has a file keeps it.
  *
  * Only a person writes it: a process with an agent marker, or a workspace in agent mode, is refused, as a skill review
  * is (src/skills/skillTrustStore.ts). A file that is damaged is never used and never written over.
  */
-import { lstatSync, mkdirSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
@@ -128,13 +129,27 @@ const own = new PersonalFile<OwnAccounts>({ folder: "this-person", maxBytes: 256
 const usable = (value: OwnAccounts | "damaged"): OwnAccounts => value === "damaged" ? NO_ACCOUNTS : value;
 
 /**
- * This account is the person at this computer: the only account of a folder, with the name of the computer account. Writes
- * once for each account. Nothing depends on it: when AMC may not write now, the account keeps things of its own.
+ * This account is the person at this computer. Say it only where the person makes the account, here and with the name of
+ * their computer account: what stands in a folder never says who somebody is. Nothing depends on it: when AMC may not
+ * write now, the account keeps things of its own.
  */
 export function countsHere(account: string, options: PersonalFileOptions = {}): void {
-  try {
-    if (!usable(own.read(THIS_COMPUTER, options)).accounts.includes(account)) own.change(THIS_COMPUTER, value => ({ ...value, accounts: [...value.accounts, account] }), options);
-  } catch { /* an AI runs AMC now, or another window writes: the next command of the person says it again */ }
+  try { own.change(THIS_COMPUTER, value => ({ ...value, accounts: [...value.accounts, account] }), options); }
+  catch { /* an AI runs AMC now, or another window writes */ }
+}
+
+/** Somebody else joins the folder of these accounts. From now on they have files of their own, which begin as copies. */
+export function countsForItself(accounts: readonly string[], options: PersonalFileOptions = {}): void {
+  const here = accounts.filter(account => usable(own.read(THIS_COMPUTER, options)).accounts.includes(account));
+  if (here.length === 0) return;
+  const home = options.amcHome ?? resolveAmcHome();
+  for (const entry of readdirSync(join(home, "state"), { withFileTypes: true })) {
+    const folder = entry.name;
+    if (!entry.isDirectory() || folder === "this-person") continue;
+    const kept = readContainedOrNull(home, `state/${folder}/${THIS_COMPUTER}.json`, 4 * 1024 * 1024);
+    if (kept !== null) for (const account of here) if (readContainedOrNull(home, `state/${folder}/${account}.json`, 4 * 1024 * 1024) === null) writeContained(home, `state/${folder}/${account}.json`, kept, 0o600);
+  }
+  own.change(THIS_COMPUTER, value => ({ ...value, accounts: value.accounts.filter(account => !here.includes(account)) }), options);
 }
 
 function partOf<P>(read: () => Buffer | null, part: z.ZodType<P>): P | null {

@@ -5,7 +5,7 @@ import { cliActor } from "./userAudit.js";
 import { writeStudioAuditEvent } from "../studio/studioAudit.js";
 import { hashPassword } from "./passwordHash.js";
 import { keepForAccount } from "../you/aboutYouStore.js";
-import { countsHere } from "../you/personalFile.js";
+import { countsForItself, countsHere } from "../you/personalFile.js";
 import { createUserRecord, type UserRecord } from "./userSchema.js";
 
 export function firstPerson(users: readonly UserRecord[]): UserRecord | undefined {
@@ -46,11 +46,17 @@ export function recordNaming(workspace: string, {username, userId, roles}: UserR
  * same files as every other folder. Another name gets a copy of the lines from the time before it had one. The account
  * counts without them too.
  */
-export function keepWhatWasSaid({ userId, username, namedTs }: UserRecord): void {
-  if (isComputerAccount(username)) { countsHere(userId); return; }
+export function keepWhatWasSaid(workspace: string, { userId, username, namedTs }: UserRecord): void {
+  if (isComputerAccount(username)) { countsHere(userId, { workspace }); return; }
   if (namedTs === undefined) return;
   try { keepForAccount(userId); }
   catch { process.stderr.write("AMC could not take your lines from About you along to your account. They stay in the file for this computer. Open About you and look at what is there.\n"); }
+}
+
+/** Somebody else is about to join the folder. When this cannot be done, nobody joins. */
+export function keepApart(users: readonly UserRecord[]): void {
+  try { countsForItself(users.map(({ userId }) => userId)); }
+  catch { throw new Error("Nobody was added. AMC has to give your account settings of its own first, and could not write them. Try again in your own terminal or on the page."); }
 }
 
 function isComputerAccount(username: string): boolean {

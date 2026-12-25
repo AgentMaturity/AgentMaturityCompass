@@ -10,11 +10,11 @@ One file for each person, in the AMC home folder (`AMC_HOME`, or `~/.config/amc`
 | --- | --- |
 | signed in with your account | `state/about-you/<account number>.json` |
 | at this computer without an account of your own: at a terminal, or in the browser that `amc` or the Mac app opened | `state/about-you/this-computer.json` |
-| signed in with the only account of a folder, and it has the name of your computer account, as after `amc init --coding` | `state/about-you/this-computer.json` |
+| signed in with the account that you made for yourself in a new folder, with the name of your computer account, as `amc init --coding` does, while nobody else has an account there | `state/about-you/this-computer.json` |
 
 So the page About you, the terminal, every folder where you made no account and every folder that you set up for yourself show the same lines. A new folder does not begin with an empty page. The page opens this file only in a browser on the computer where AMC runs.
 
-When you give yourself an account with another name in a folder, AMC copies the file once to your account, with the companies that you switched off. It never writes over a file that the account has. From then on the account has its own lines, and the other file stays for the terminal and for other folders. An account that already has a file keeps using it. AMC remembers which accounts are you in `state/this-person/this-computer.json`, as numbers without a name. Chats from the time before go on with your account. When AMC could not copy the file, it says so where it runs.
+When you give yourself an account with another name in a folder, AMC copies the file once to your account, with the companies that you switched off. It never writes over a file that the account has. From then on the account has its own lines, and the other file stays for the terminal and for other folders. An account that already has a file keeps using it. AMC remembers which accounts are you in `state/this-person/this-computer.json`, as numbers without a name. It writes a number there only when you make the account on this computer, never because of what stands in a folder. When you add somebody to such a folder, your account there gets copies first, with your settings and your list of old chats, and has files of its own from then on. Chats from the time before go on with your account. When AMC could not copy the file, it says so where it runs.
 
 It holds:
 
