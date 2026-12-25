@@ -4487,6 +4487,9 @@ components:
           type: string
           enum:
             - committed
+        file:
+          type: string
+          description: The file that this step names, as a path from the workspace.
         refused:
           type: object
           additionalProperties: false
@@ -6226,6 +6229,35 @@ components:
                     - control
                 programDir:
                   type: string
+    A4Picture:
+      type: object
+      additionalProperties: false
+      required:
+        - agentId
+        - words
+        - shape
+        - quality
+      properties:
+        agentId:
+          type: string
+          maxLength: 128
+          pattern: ^[a-z0-9][a-z0-9_-]*$
+          description: The agent of the open chat. Its limits count.
+        words:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        shape:
+          type: string
+          enum:
+            - square
+            - wide
+            - tall
+        quality:
+          type: string
+          enum:
+            - quick
+            - fine
     A4CompanyKeys:
       oneOf:
         - type: object
@@ -22044,6 +22076,109 @@ paths:
                 $ref: "#/components/schemas/A4Error"
         "500":
           description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+  /v1/a4/connections/picture:
+    post:
+      summary: Have OpenAI make one picture with the saved key
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A4Picture"
+      responses:
+        "200":
+          description: Whoever may chat on this computer. The JPEG as base64, its SHA-256, its size, what it cost and
+            the row of the record. AMC keeps no copy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Response"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or
+            project membership refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0, or an unknown project, gate or route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
+            RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems).
+            A4_KEY_MISSING, PICTURE_LIMITS, PICTURE_BUSY, PICTURE_NO_RECORD or PROXY_UNUSABLE. Nothing was
+            sent."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "422":
+          description: "PICTURE_WORDS, PICTURE_KEY or PICTURE_MONEY: OpenAI refused the words, the key or the account."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "502":
+          description: "PICTURE_LATER, PICTURE_GONE or PICTURE_FAILED: no picture came from OpenAI."
           content:
             application/json:
               schema:

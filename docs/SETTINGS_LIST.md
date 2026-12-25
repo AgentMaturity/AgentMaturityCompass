@@ -293,9 +293,9 @@ With a number that is too large, a long chat ends with an error. Ollama holds wh
 
 ### My limit for a month
 
-AMC adds up what your chats in this workspace cost in a month, by the prices that it knows, and stops at this number. Answers that are running end first.
+AMC adds up what your chats and pictures in this workspace cost in a month, by the prices that it knows, and stops at this number. Answers that are running end first.
 
-It is an estimate and not a bill. It counts for your own chats. The limits of the workspace stay.
+It is an estimate and not a bill. It counts for your own chats and pictures. The limits of the workspace stay.
 
 - Name: `limit.month-usd`
 - Can be: a number from 1 to 100000 dollars
