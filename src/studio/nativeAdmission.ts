@@ -230,6 +230,8 @@ const THIS_COMPUTER_ROUTES = [
   /^GET \/api\/v1\/folders\/here$/,
   // Which ways out of this computer are open, without the names of the places. What went out stays closed.
   /^GET \/api\/v1\/leaves$/,
+  // What AMC knows about an agent, as small cards: numbers and names of agents, nothing from a chat. Every step on a card has its own check.
+  /^GET \/api\/v1\/surfaces(?:\/[a-z0-9]{2,8})?$/,
   // The chat list, choices, words and recorded history.
   /^GET \/api\/v1\/native-tasks(?:\/(?:options|[a-f0-9]{64}(?:\/(?:timeline|live|memory))?))?$/,
   // Chat actions only. The body and stored task get their own execution checks.

@@ -25,6 +25,7 @@ import { handleSettingsRoute } from './settingsRouter.js';
 import { handleSetupsRoute } from './setupsRouter.js';
 import { handleSigningKeysRoute } from './signingKeysRouter.js';
 import { handleSkillsRoute } from './skillsRouter.js';
+import { handleSurfacesRoute } from './surfacesRouter.js';
 import { handleToldRoute } from './toldRouter.js';
 
 export const PERSON_ROUTES: readonly ApiRouteDefinition[] = [
@@ -114,6 +115,10 @@ export const PERSON_ROUTES: readonly ApiRouteDefinition[] = [
   {
     id: 'leaves', description: 'Which ways out of this computer are open, and what went out (docs/WHAT_LEAVES.md)',
     prefixes: ['/api/v1/leaves'], methods: ['GET'], auth: 'protected', validationPolicy: 'router-local', handler: handleLeavesRoute
+  },
+  {
+    id: 'surfaces', description: 'The eight product surfaces and A4 as small cards for the chat (docs/CHAT_WITH_AN_AI.md)',
+    prefixes: ['/api/v1/surfaces'], methods: ['GET'], auth: 'protected', validationPolicy: 'router-local', handler: handleSurfacesRoute
   },
   {
     id: 'signing-keys', description: 'The public halves of the keys that sign here (docs/KEY_LIFECYCLE.md)',
