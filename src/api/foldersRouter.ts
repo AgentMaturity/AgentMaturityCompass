@@ -47,10 +47,18 @@ export async function handleFoldersRoute(pathname: string, method: string, req: 
       return true;
     }
     // The key that signs the records here. The word about it counts for this computer, so it is given at this computer.
-    if (pathname === "/api/v1/folders/key" && (method === "GET" || method === "POST")) {
+    const ownerHere = (): ReturnType<typeof ownerOf> => {
       const owner = ownerOf(context);
       if (!directChatPerson(req, context.nativeTasks)) throw new StepRefusal(403, "FOLDER_PRIVATE", `Open AMC on the computer where it runs. ${KEY_NOTHING}`);
-      if (method === "GET") { apiSuccess(res, folderKey(workspace)); return true; }
+      return owner;
+    };
+    if (pathname === "/api/v1/folders/key" && method === "GET") {
+      ownerHere();
+      apiSuccess(res, folderKey(workspace));
+      return true;
+    }
+    if (pathname === "/api/v1/folders/key" && method === "POST") {
+      const owner = ownerHere();
       const input = await ownerInput(req, context, key, KEY_NOTHING);
       try {
         const confirmed = await confirmFolderKey(workspace, input, owner, current);

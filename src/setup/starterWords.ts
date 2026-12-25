@@ -82,6 +82,7 @@ function simpleLines(facts: ChatFacts): string[] {
   return [
     `${aiInWords(route)} · folder ${basename(workspace)}${agentId === "default" ? "" : ` · agent ${agentId}`}`,
     whoGetsWords(facts), ...(plan !== null ? [plan] : route.provider === "stub" ? [] : [whoSaysYes(route)]),
+    ...(route.onlyTools === null ? [] : [`This chat only has these tools: ${route.onlyTools.join(", ")}.`]),
     ...(unconfined ? [UNCONFINED] : []),
     ...(preset === null ? [] : [`This chat follows the signed set-up ${preset}.`]),
     ...(facts.delegate ? ["The AI may give parts of the work to helpers."] : []),
