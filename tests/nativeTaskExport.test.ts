@@ -78,14 +78,16 @@ it("says in the terminal when the words of a chat could not be read, and does no
   const session = terminalChat(["The secret garden"]), said: string[] = [];
   vi.spyOn(process, "cwd").mockReturnValue(at.folder);
   vi.spyOn(console, "log").mockImplementation((line: string) => { said.push(line); });
-  const save = async (): Promise<string> => {
+  const save = async (name: string): Promise<string> => {
     const program = new Command();
     registerSessionExportCommands(program);
-    await program.parseAsync(["export", session, "--out", join(at.folder, "chat.html"), "--include-content", "--decrypt-content"], { from: "user" });
+    await program.parseAsync(["export", session, "--out", join(at.folder, name), "--include-content", "--decrypt-content"], { from: "user" });
     return said.splice(0).join("\n");
   };
-  expect(await save()).toContain("content included,");
+  expect(await save("open.html")).toContain("content included,");
+  const original = readFileSync(join(at.folder, "open.html"), "utf8");
   lockVault(at.folder); vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
-  expect(await save()).toContain("content not readable");
+  expect(await save("chat.html")).toContain("content not readable");
+  expect(readFileSync(join(at.folder, "open.html"), "utf8")).toEqual(original);
   expect(readFileSync(join(at.folder, "chat.html"), "utf8")).not.toContain("secret garden");
 });
