@@ -13,7 +13,9 @@ import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
 /** `user:notes` or `project:notes`, so that two servers with one name stay apart. */
 export const mcpUseName = z.string().regex(/^(?:user|project):[a-zA-Z0-9_-]{1,32}$/);
 const fileSchema = z.strictObject({ type: z.literal("amc.mcp-use"), version: z.literal(1),
-  folders: z.record(z.string().regex(/^[a-f0-9]{16}$/), z.record(mcpUseName, z.enum(["on", "must"]))) });
+  folders: z.record(z.string().regex(/^[a-f0-9]{16}$/), z.record(mcpUseName, z.enum(["on", "must"]))),
+  /** Off in all folders, whatever a folder says. Only servers of the person: one of a project stands in its own folder. */
+  nowhere: z.array(z.string().regex(/^user:[a-zA-Z0-9_-]{1,32}$/)).max(256).optional() });
 type McpUse = Readonly<z.infer<typeof fileSchema>>;
 /** `must`: a chat does not start without it. */
 export type McpUseState = "on" | "must" | "off";
@@ -38,7 +40,31 @@ const options = (workspace: string, amcHome: string | undefined) => ({ workspace
 /** The servers that are on in this folder, by name, or "damaged": then none starts. */
 export function mcpInUse(workspace: string, amcHome?: string): Readonly<Record<string, "on" | "must">> | "damaged" {
   const use = file.read(THIS_COMPUTER, options(workspace, amcHome));
-  return use === "damaged" ? use : use.folders[workspaceScope(workspace)] ?? {};
+  return use === "damaged" ? use : Object.fromEntries(Object.entries(use.folders[workspaceScope(workspace)] ?? {}).filter(([name]) => !use.nowhere?.includes(name)));
+}
+
+/** The servers that the person switched off in all folders. A list that AMC cannot read names none, and then none starts by itself. */
+export function mcpOffEverywhere(amcHome?: string): readonly string[] {
+  const use = file.read(THIS_COMPUTER, amcHome === undefined ? {} : { amcHome });
+  return use === "damaged" ? [] : use.nowhere ?? [];
+}
+export const offEverywhereWords = (id: string): string => `${id} is off in all folders. Switch it on again first: amc mcp on ${id} --everywhere`;
+
+/** Off in all folders, or back: then each folder counts again as it was. The same rules for the row as below. */
+export function switchMcpEverywhere(workspace: string, name: string, off: boolean, amcHome?: string): { readonly recorded: boolean } {
+  let recorded = true;
+  file.change(THIS_COMPUTER, use => {
+    const { nowhere = [], ...rest } = use;
+    if (nowhere.includes(name) === off) return use;
+    try { recordNativeMcpPinAudit(workspace, { serverId: name.slice(name.indexOf(":") + 1), status: off ? "off-everywhere" : "counts-again" }); }
+    catch {
+      if (!off) throw new McpUseError("NO_RECORD", "AMC could not write its record, so nothing was switched on (is the vault unlocked? amc vault unlock).");
+      recorded = false;
+    }
+    const now = off ? [...nowhere, name].sort() : nowhere.filter(one => one !== name);
+    return now.length === 0 ? rest : { ...rest, nowhere: now };
+  }, options(workspace, amcHome));
+  return { recorded };
 }
 
 /**
@@ -49,6 +75,7 @@ export function switchMcp(workspace: string, name: string, to: McpUseState, amcH
   const scope = workspaceScope(workspace);
   let recorded = true;
   file.change(THIS_COMPUTER, use => {
+    if (to !== "off" && use.nowhere?.includes(name)) throw new McpUseError("OFF_EVERYWHERE", offEverywhereWords(name.slice(name.indexOf(":") + 1)));
     const { [name]: now, ...others } = use.folders[scope] ?? {};
     if ((now ?? "off") === to) return use;
     try { recordNativeMcpPinAudit(workspace, { serverId: name.slice(name.indexOf(":") + 1), status: ({ on: "switched-on", must: "needed", off: "switched-off" } as const)[to] }); }

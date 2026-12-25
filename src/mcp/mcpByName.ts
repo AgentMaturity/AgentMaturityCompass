@@ -4,7 +4,7 @@
  */
 import { McpReviewStopped, signInForMcpTools, type McpSignInPerson } from "./mcpReviewSteps.js";
 import { findScopedMcp, McpScopeError, scopedMcpDirs, type ScopedMcpConfig } from "./mcpScopes.js";
-import { mcpInUse, switchMcp } from "./mcpUse.js";
+import { mcpInUse, switchMcp, switchMcpEverywhere } from "./mcpUse.js";
 import { whyMcpFailed } from "./mcpCheck.js";
 
 export const MCP_NOT_RECORDED = "AMC could not write that into its record (is the vault unlocked? amc vault unlock).";
@@ -22,6 +22,13 @@ export function switchMcpOnByName(workspace: string, name: string, must: boolean
   if (here !== "allowed") throw new McpScopeError(`${id} ${here === "changed" ? "changed since your yes" : "is not allowed in this folder yet"}. Look at its tools first: amc mcp review ${id}`);
   switchMcp(workspace, `${scope}:${id}`, must ? "must" : "on", home);
   return entry;
+}
+
+/** Only one of the person's own. One of a project stands in that folder only. */
+export function switchMcpEverywhereByName(workspace: string, name: string, off: boolean, home?: string): { readonly id: string; readonly recorded: boolean } {
+  const { id, scope } = findScopedMcp(workspace, name, scopedMcpDirs(workspace, home));
+  if (scope !== "user") throw new McpScopeError(`${id} belongs to this folder only. Switch it off here: amc mcp off ${id}`);
+  return { id, ...switchMcpEverywhere(workspace, `user:${id}`, off, home) };
 }
 
 /** Also one whose file is gone. `name` is the full one, `saved` whether its file is still there. */

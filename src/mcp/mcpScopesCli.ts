@@ -6,7 +6,7 @@ import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
 import { loadNativeMcpConfiguration, mcpSignaturePath, NativeMcpConfigError, nativeMcpConfigurationBytes, recordAcceptedMcpBinding, recordProjectMcpReview } from "../setup/nativeMcpConfig.js";
 import { registerMcpAddCommand } from "./mcpAddCli.js";
 import { jsonForTerminal, shownServerText } from "./mcpAddReview.js";
-import { MCP_USE_UNREADABLE, mcpInUse, type McpUseState } from "./mcpUse.js";
+import { MCP_USE_UNREADABLE, mcpInUse, mcpOffEverywhere, type McpUseState } from "./mcpUse.js";
 import { registerMcpDailyCommands } from "./mcpDailyCli.js";
 import { removeMcp } from "./mcpRemove.js";
 import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
@@ -29,7 +29,8 @@ export function scopeOf(value: string | undefined): McpScope {
   return value as McpScope;
 }
 /** The yes of this folder in words, with the next step. */
-function hereWords({ here, id, use }: { readonly here: ScopedMcpConfig["here"]; readonly id: string; readonly use: McpUseState | null }): string {
+function hereWords({ here, id, use }: { readonly here: ScopedMcpConfig["here"]; readonly id: string; readonly use: McpUseState | "nowhere" | null }): string {
+  if (use === "nowhere") return `off in all folders: amc mcp on ${id} --everywhere`;
   const on = { on: " · on", must: " · on, a chat needs it", off: ` · off (amc mcp on ${id})` };
   return here === "allowed" ? `allowed in this folder${use === null ? "" : on[use]}` : `${here === "not-yet" ? "not allowed in this folder yet" : "changed since your yes"}: amc mcp review ${id}`;
 }
@@ -58,11 +59,11 @@ export function registerMcpScopeCommands(mcp: Command): void {
       try {
         const dirs = dirsFor(opts);
         const listed = listScopedMcpConfigs(process.cwd(), dirs);
-        const inUse = mcpInUse(process.cwd(), opts.credentialsHome);
+        const inUse = mcpInUse(process.cwd(), opts.credentialsHome), nowhere = mcpOffEverywhere(opts.credentialsHome);
         const servers = listed.entries.map(entry => {
           const validReview = entry.signatureValid !== false && entry.reviewBindingValid !== false && entry.rollbackStatus !== "refused";
           const pinState = validReview ? nativeMcpPinState(entry.config) : "unreviewed";
-          return { id: entry.id, scope: entry.scope, here: entry.here, use: inUse === "damaged" ? null : inUse[`${entry.scope}:${entry.id}`] ?? "off" as const, path: entry.path, sha256: entry.sha256, transport: entry.transport, reviewed: entry.reviewed,
+          return { id: entry.id, scope: entry.scope, here: entry.here, use: inUse === "damaged" ? null : nowhere.includes(`${entry.scope}:${entry.id}`) ? "nowhere" as const : inUse[`${entry.scope}:${entry.id}`] ?? "off" as const, path: entry.path, sha256: entry.sha256, transport: entry.transport, reviewed: entry.reviewed,
             signatureValid: entry.signatureValid, reviewBindingValid: entry.reviewBindingValid, rollbackStatus: entry.rollbackStatus, reviewGeneration: entry.config.reviewGeneration ?? null,
             pinState, pinLabel: nativeMcpPinLabel(pinState), allowUnchangedSubset: validReview && nativeMcpAllowsUnchangedSubset(entry.config.pin),
             auth: entry.transport === "streamable-http" && "auth" in entry.config.server && entry.config.server.auth !== undefined
@@ -95,7 +96,7 @@ export function registerMcpScopeCommands(mcp: Command): void {
     .option("--credentials-home <dir>", "AMC home for the user scope").option("--json", "machine-readable output")
     .action((selection: string, opts: { credentialsHome?: string; json?: boolean }) => {
       try {
-        const [entry] = resolveScopedMcpSelection(process.cwd(), [selection], dirsFor(opts)).entries;
+        const [entry] = resolveScopedMcpSelection(process.cwd(), [selection], dirsFor(opts), undefined, { toStart: false }).entries;
         if (opts.json) console.log(JSON.stringify({ ok: true, ...entry }, null, 2));
         else console.log(`${entry!.scope}:${entry!.id} ${entry!.path} sha256=${entry!.sha256} ${entry!.reviewed ? "reviewed" : "unreviewed"}\n${jsonForTerminal(entry!.config)}`);
       } catch (error) { fail(error, opts.json === true); }
@@ -117,7 +118,7 @@ export function registerMcpScopeCommands(mcp: Command): void {
         prepared.assertCurrent();
         const signaturePath = mcpSignaturePath(process.cwd(), path);
         writeFileAtomic(signaturePath, prepared.signatureBytes, 0o600);
-        const [entry] = resolveScopedMcpSelection(process.cwd(), [`${scope}:${id}`], dirsFor({})).entries;
+        const [entry] = resolveScopedMcpSelection(process.cwd(), [`${scope}:${id}`], dirsFor({}), undefined, { toStart: false }).entries;
         if (scope === "project" && loaded.config.reviewGeneration !== undefined) recordProjectMcpReview(process.cwd(), loaded);
         recordAcceptedMcpBinding(process.cwd(), loaded);
         const evidenceSession = loaded.config.pin ? recordNativeMcpPinAudit(process.cwd(), {

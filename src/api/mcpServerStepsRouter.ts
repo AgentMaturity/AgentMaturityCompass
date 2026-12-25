@@ -11,7 +11,7 @@ import { mcpTimingOf, saveMcpTiming } from "../mcp/mcpTiming.js";
 import { McpReviewStopped } from "../mcp/mcpReviewSteps.js";
 import { findScopedMcp, McpScopeError, scopedMcpDirs, type McpScope, type ScopedMcpConfig } from "../mcp/mcpScopes.js";
 import { serverExtras, ServerExtraRefused, takeServerPage, takeServerRequest } from "../mcp/serverExtras.js";
-import { McpUseError, mcpUseName, switchMcp } from "../mcp/mcpUse.js";
+import { mcpInUse, McpUseError, mcpUseName, switchMcp, switchMcpEverywhere } from "../mcp/mcpUse.js";
 import { mcpUses, mcpUseWords } from "../mcp/mcpUses.js";
 import { changedMeanwhile, StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
@@ -33,7 +33,7 @@ import { answerRefusal, notUnderstood, ownerInput, ownerOf, type OwnerRouteConte
 export interface McpStepContext extends OwnerRouteContext { readonly roles?: ReadonlySet<string> }
 
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
-const tryBody = z.strictObject({ sha256 }), switchBody = z.strictObject({ sha256, to: z.enum(["on", "off", "must"]) });
+const tryBody = z.strictObject({ sha256 }), switchBody = z.strictObject({ sha256, to: z.enum(["on", "off", "must", "off-everywhere", "back"]) });
 const signOutBody = z.strictObject({ sha256, sure: z.literal(true).optional() });
 const place = z.string().min(1).max(200), placeStep = z.union([z.strictObject({ give: z.literal("folder"), place, save: z.boolean() }), z.strictObject({ give: z.literal("web"), place }),
   z.strictObject({ take: z.enum(["folder", "web"]), place })]);
@@ -118,7 +118,7 @@ async function offersOf(workspace: string, entry: ScopedMcpConfig): Promise<unkn
 /** The answer went out already. */
 const ENDED = Symbol("ended");
 const NOTHING = "Nothing was changed.", NOT_REMOVED = "Nothing was removed.";
-const SWITCH = { on: "switch on", off: "switch off", must: "need" } as const;
+const SWITCH = { on: "switch on", off: "switch off", must: "need", "off-everywhere": "switch off in all folders", back: "take back that it is off in all folders" } as const;
 
 const inSeconds = ({ callMs, allMs, loading }: ReturnType<typeof mcpTimingOf>) => ({ callSeconds: callMs / 1_000, allSeconds: allMs / 1_000, loading });
 /** Other seconds or another way to load the tools: the password, a signed row with both values, and new signatures. */
@@ -210,6 +210,13 @@ export async function handleMcpServerStepsRoute(pathname: string, method: string
       async () => ({ text: await ("page" in input ? takeServerPage(workspace, entry, input.page) : takeServerRequest(workspace, entry, input.request, input.given)) })));
     const switching = pathParam(pathname, "/api/v1/mcp/servers/:name/switch");
     if (switching && method === "POST") return await step(switching.name!, switchBody, NOTHING, async (owner, name, entry, { to }) => {
+      if (to === "off-everywhere" || to === "back") {
+        if (entry.scope !== "user") throw new StepRefusal(409, "MCP_THIS_FOLDER", "This one belongs to this folder only. Switch it off for new chats instead.");
+        if (to === "back" || vaultStatus(workspace).unlocked) await recordMcpStep(context, owner, NOTHING, SWITCH[to], name);
+        switchMcpEverywhere(workspace, name, to !== "back");
+        const use = mcpInUse(workspace);
+        return { use: to !== "back" ? "nowhere" : use === "damaged" ? "unknown" : use[name] ?? "off" };
+      }
       if (to !== "off" && entry.here !== "allowed") throw new StepRefusal(409, "MCP_NOT_ALLOWED", "Look at its tools and allow them first. Then you can switch it on.");
       // Off takes something away, so a locked vault does not keep it on. switchMcp says the same.
       if (to !== "off" || vaultStatus(workspace).unlocked) await recordMcpStep(context, owner, NOTHING, SWITCH[to], name);

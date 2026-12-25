@@ -5,7 +5,7 @@ import { shownServerText } from "../mcp/mcpAddReview.js";
 import { mcpKeysOf } from "../mcp/mcpRemove.js";
 import { mcpTimingOf } from "../mcp/mcpTiming.js";
 import { mayReadPages } from "../mcp/serverExtras.js";
-import { mcpInUse } from "../mcp/mcpUse.js";
+import { mcpInUse, mcpOffEverywhere } from "../mcp/mcpUse.js";
 import { mcpToolTokens } from "../mcp/mcpWords.js";
 import { READY_SERVERS } from "../mcp/readyServers.js";
 import { nativeMcpHttpEndpoint } from "../mcp/nativeMcpHttpTransport.js";
@@ -39,7 +39,7 @@ async function signedIn(workspace: string, { server }: NativeMcpConfiguration): 
 
 const tokens = (about: number | undefined) => about === undefined ? {} : { tokens: about };
 async function savedServers(workspace: string) {
-  const { entries, problems } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace)), use = mcpInUse(workspace), trusted = admitFolderContent(workspace).loaded;
+  const { entries, problems } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace)), use = mcpInUse(workspace), nowhere = mcpOffEverywhere(), trusted = admitFolderContent(workspace).loaded;
   return {
     ready: READY_SERVERS,
     servers: await Promise.all(entries.map(async ({id,scope,transport,reviewed,signatureValid,rollbackStatus,here,config,path,sha256}) => {
@@ -48,7 +48,7 @@ async function savedServers(workspace: string) {
       return { id, scope, transport, reviewed, signatureValid, tools: tools.map(({ name }) => name), kinds: tools.map(({ kind }) => kind), ...(mayReadPages(config) ? { pages: true } : {}), state,
         sha256, path, runs: runsOf(config.server), keys: mcpKeysOf({ config }),
         timing: mcpTimingOf(config), ...tokens(here === "allowed" ? mcpToolTokens({ path, config }) : undefined),
-        use: use === "damaged" ? "unknown" : use[`${scope}:${id}`] ?? "off", ...await signedIn(workspace, config) };
+        use: use === "damaged" ? "unknown" : nowhere.includes(`${scope}:${id}`) ? "nowhere" : use[`${scope}:${id}`] ?? "off", ...await signedIn(workspace, config) };
     })),
     problems: problems.map(({scope,path}) => {
       const id = basename(path, ".json");

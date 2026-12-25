@@ -6,6 +6,7 @@ import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { loadNativeMcpConfiguration, MCP_ROLLBACK_WORDS, mcpBindingRollbackStatus, mcpNotYetAllowedHere, mcpNotYetWords, mcpReviewRefusalMessage, nativeMcpConfigSignatureStatus,
   nativeMcpGrantBindingStatus, NativeMcpConfigError, projectMcpRollbackStatus, type LoadedNativeMcpConfiguration, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
+import { mcpOffEverywhere, offEverywhereWords } from "./mcpUse.js";
 import { sha256Hex } from "../utils/hash.js";
 import { writeFileAtomic } from "../utils/fs.js";
 
@@ -60,7 +61,7 @@ export interface ScopedMcpConfig {
   readonly config: NativeMcpConfiguration;
 }
 export interface ScopedMcpProblem { readonly scope: McpScope; readonly path: string; readonly reason: string }
-interface McpScopeReadOptions { readonly noFollow?: boolean }
+interface McpScopeReadOptions { readonly noFollow?: boolean; /** To show or sign it, not to start it: also one that is off in all folders. */ readonly toStart?: false }
 
 /** Owner-only regular file in a directory nobody else can write; the check is on the opened descriptor. */
 export function assertPrivateFile(path: string, uid: number | undefined = typeof process.getuid === "function" ? process.getuid() : undefined): void {
@@ -152,8 +153,10 @@ export function resolveScopedMcpSelection(workspace: string, selection: readonly
   options?: McpScopeReadOptions): { readonly paths: string[]; readonly pins: string[]; readonly entries: ScopedMcpConfig[] } {
   const paths: string[] = [], pins: string[] = [], entries: ScopedMcpConfig[] = [];
   const snapshot = selection.length === 0 ? undefined : loadVerifiedToolsConfigSnapshot(workspace, undefined, { contained: true });
+  const nowhere = selection.length === 0 || options?.toStart === false ? [] : mcpOffEverywhere(dirname(dirs.user));
   for (const item of selection) {
     const entry = findScopedMcp(workspace, item, dirs, snapshot, uid, options), { id } = entry;
+    if (nowhere.includes(`${entry.scope}:${id}`)) return refuse(offEverywhereWords(id), "mcp-off-everywhere");
     if (entry.scope === "project" && entry.signatureValid !== true) return refuse(`${entry.path} needs a valid BUNDLE signature in ${entry.path}.sig; review it, then run amc mcp sign ${id} --scope project --expect-digest ${entry.sha256}.`, "mcp-scope-unsigned");
     const message = (reason: Parameters<typeof mcpReviewRefusalMessage>[3], text: string) =>
       mcpReviewRefusalMessage(workspace, entry.id, entry.sha256, reason, text);

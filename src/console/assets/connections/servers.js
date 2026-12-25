@@ -19,7 +19,7 @@ const isOn = ({ use }) => use === "on" || use === "must";
 /** The state in one sentence. What the last try said on this page goes first. */
 const SAVED = { "not-here": "Not allowed here yet. Look at its tools first.", changed: "Changed since your yes. Look at its tools again.",
   "not-trusted": "This computer does not trust this folder yet, and the program belongs to the folder.", unreviewed: "Not allowed here yet. Look at its tools first." };
-const USED = { on: "On. Each new chat in this folder starts it.", must: "On. A chat does not start without it.", off: "Off. Your yes to its tools stays.",
+const USED = { on: "On. Each new chat in this folder starts it.", must: "On. A chat does not start without it.", off: "Off. Your yes to its tools stays.", nowhere: "Off in all your folders. Your yes to its tools stays.",
   unknown: "AMC cannot read which programs are on, so none starts by itself." };
 const TRIED = { works: ({ tools, ms }) => `Works. ${count(tools, "tool")}, ${(ms / 1000).toFixed(1)} seconds.`, changed: () => SAVED.changed,
   "sign-in": () => "Wants a sign-in.", failed: ({ transport }) => transport === "stdio" ? "Did not start." : "Did not answer.", "not-allowed": () => SAVED["not-here"] };
@@ -27,9 +27,9 @@ const stateOf = (one, tried) => tried ? TRIED[tried.state]({ ...one, ...tried })
 
 /** On or off for new chats in this folder. */
 function onOff(one, setting = "on") {
-  const id = `server-${setting}-${one.scope}-${one.id}`, on = setting === "must" ? one.use === "must" : isOn(one);
+  const id = `server-${setting}-${one.scope}-${one.id}`, on = setting === "must" ? one.use === "must" : setting === "all" ? one.use !== "nowhere" : isOn(one);
   return html`<button type="button" class="s-sw" role="switch" id="${id}" data-act="serverSwitch" data-val="${nameOf(one)} ${setting}" aria-checked="${String(on)}"
-    aria-label="${setting === "must" ? `Do not start a chat without ${one.id}` : `${one.id} in new chats`}"${(one.state !== "reviewed" || one.use === "unknown") && !on && html` disabled`}><i></i>${on ? "On" : "Off"}</button>`;
+    aria-label="${setting === "must" ? `Do not start a chat without ${one.id}` : setting === "all" ? `${one.id} in all my folders` : `${one.id} in new chats`}"${(setting === "all" ? one.use === "unknown" : (one.state !== "reviewed" || ["unknown", "nowhere"].includes(one.use)) && !on) && html` disabled`}><i></i>${on ? "On" : "Off"}</button>`;
 }
 
 const away = html`<a class="l-back" href="${LIST}">${ico("back")} Tool programs</a>`;
@@ -83,6 +83,7 @@ function one(s, server) {
     <div class="actions">${wants && btn("Sign in", { act: "serverSignIn", val: name, go: true })}${allowed && btn("Try it", { act: "serverTry", val: name, go: !wants, off: Boolean(trying) })}
       ${btn(changed ? "Look at what changed" : "Look at its tools", { act: "serverLook", val: name, go: !allowed })}${btn("What it did", { act: "serverUses", val: name })}${server.signedIn && btn("Sign out", { act: "serverSignOut", val: name })}${btn("Remove it", { act: "serverRemove", val: name })}</div>
     <ul class="s-rows l-servers"><li class="s-row"><div><h2>In new chats</h2><p>Each new chat in this folder starts it. One chat can still leave it out.</p></div>${onOff(server)}</li>
+      ${server.scope === "user" && html`<li class="s-row"><div><h2>In my folders</h2><p>${server.use === "nowhere" ? "Off everywhere. Switch it on, and each folder counts as it was before." : "Off keeps it out of every chat in every folder, whatever a folder says."}</p></div>${onOff(server, "all")}</li>`}
       ${allowed && html`<li class="s-row pro"><div><h2>Needed</h2><p>A chat does not start when this program does not start.</p></div>${onOff(server, "must")}</li>`}</ul>
     <section class="block"><h2>What it may do</h2>${kinds(server).length > 0 ? info(kinds(server)) : html`<p>No tool is allowed yet.</p>`}</section>
     ${allowed && timing(server)}
@@ -154,7 +155,7 @@ export const serverActs = {
       api.say(["What it did.", ...did.tools.map((tool) => `${tool.name}: ${tool.says}`), ...did.notes].join(" "));
     },
     serverSwitch: async (value, _, api) => {
-      const [name, setting] = value.split(" "), one = find(api, name), to = setting === "must" ? one.use === "must" ? "on" : "must" : isOn(one) ? "off" : "on", { use } = await step(api, one, "switch", { to });
+      const [name, setting] = value.split(" "), one = find(api, name), to = setting === "all" ? one.use === "nowhere" ? "back" : "off-everywhere" : setting === "must" ? one.use === "must" ? "on" : "must" : isOn(one) ? "off" : "on", { use } = await step(api, one, "switch", { to });
       api.draw({ mcp: keep(api.state.mcp, name, { use }) });
       api.say(`${one.id}. ${USED[use]}`);
     },
