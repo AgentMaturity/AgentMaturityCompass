@@ -32,6 +32,8 @@ export function forOneStart(set: readonly string[] = []): Choices {
     if (setting.once === true) throw new AskRefusal(`${name} is a choice for a new chat on the page of AMC. A chat in the terminal cannot take it.`);
     if (setting.chat !== true) throw new AskRefusal(`${name} belongs to "${SETTING_GROUPS[setting.group].title}". It has no meaning for one chat.`);
     assertValue(name, value);
+    // Only a chat on the page reads helper limits from its signed record.
+    if (setting.group === "helpers") throw new AskRefusal(`Choose ${name} on the Chat page. A terminal chat cannot use this setting.`);
     return [name, value];
   }));
 }
