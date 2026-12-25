@@ -208,7 +208,7 @@ describe("native Responses signed-image encoder and runtime (not executed)", () 
     expect(acpSupportsImageInput({ ...pinned, encoderId: "unknown" })).toBe(false);
     expect(acpSupportsImageInput({ ...pinned, capabilities: null })).toBe(false);
     expect(acpSupportsImageInput({ ...pinned, capabilities: { ...pinned.capabilities!, protocol: "deepseek-chat-completions" } })).toBe(false);
-    expect(publicLlm.DEEPSEEK_CAPABILITIES.features["image-input"]).toBe("unsupported");
+    expect(publicLlm.DEEPSEEK_CAPABILITIES.features["image-input"]).toBe("supported");
     expect(publicLlm.OPENAI_CHAT_CAPABILITIES.features["image-input"]).toBe("supported");
   });
   test("multiple original formats retain ordering; image-only has no invented empty input_text", () => {
@@ -229,9 +229,9 @@ describe("native Responses signed-image encoder and runtime (not executed)", () 
       imagePart(Buffer.from("https://never-fetch.invalid/image.png")), imagePart(oversized)
     ];
     for (const part of invalid) expect(() => openaiResponsesEncoderV3.encode({ ...input(), messages: [{ role: "user", parts: [part] }] })).toThrow();
-    expect(() => openaiResponsesEncoderV3.encode({ ...input(), messages: [{ role: "user", parts: Array.from({ length: 9 }, () => imagePart()) }] })).toThrow(/limits/);
+    expect(() => openaiResponsesEncoderV3.encode({ ...input(), messages: [{ role: "user", parts: Array.from({ length: 101 }, () => imagePart()) }] })).toThrow(/limits/);
     const large = Buffer.alloc(3 * 1024 * 1024); PNG.copy(large); // Header-only size fixture, not codec validation.
-    expect(() => openaiResponsesEncoderV3.encode({ ...input(), messages: [{ role: "user", parts: Array.from({ length: 3 }, () => imagePart(large)) }] })).toThrow(/limits/);
+    expect(() => openaiResponsesEncoderV3.encode({ ...input(), messages: [{ role: "user", parts: Array.from({ length: 7 }, () => imagePart(large)) }] })).toThrow(/limits/);
     for (const params of [{ input: [] }, { previous_response_id: "remote-state" }, { tools: [] }, { stream: false }, { tool_choice: { type: "function", name: "unoffered" } }]) {
       expect(() => openaiResponsesEncoderV3.encode({ ...input(), params })).toThrow();
     }
