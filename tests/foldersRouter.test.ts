@@ -142,9 +142,10 @@ test("a folder whose signed rules changed is trusted again, and a damaged list d
   // A second yes writes the list again, as the first one did.
   const again = (await source("GET", LIST)).data;
   expect((await source("POST", "/api/v1/folders/trust", { digest: again.here.digest, password: "right" })).status).toBe(200);
+  const previous = process.env.AMC_TRUST_WORKSPACE;
   vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
   expect((await source("POST", "/api/v1/folders/end", { id: workspaceScope(f.workspace), password: "right" })).error).toContain("Start it without that. Nothing was changed.");
-  vi.unstubAllEnvs();
+  vi.stubEnv("AMC_TRUST_WORKSPACE", previous);
 
   const good = readFileSync(store);
   writeFileSync(store, "{");
