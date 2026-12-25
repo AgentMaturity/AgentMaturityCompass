@@ -15,6 +15,8 @@
  */
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { keysetAnchoring } from "../keys/keyset.js";
+import { broughtAis } from "../llm/workspaceAis.js";
 import { loadInstructionFiles } from "../prompt/context/instructionFiles.js";
 import { ruleFiles } from "../prompt/context/ruleFiles.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
@@ -31,8 +33,8 @@ import { noteFolderInitialisedWithoutConsent, recordFolderConsent } from "./work
 const SHOWN = 20, MAX_FILE_BYTES = 1024 * 1024;
 
 /** One thing that a folder brings along. `count` counts the programs inside one hooks file. */
-export interface FolderItem { readonly kind: "instructions" | "skill" | "command" | "hooks" | "keys" | "helper" | "server"; readonly name: string; readonly count?: number }
-const LABEL: Readonly<Record<FolderItem["kind"], string>> = { instructions: "instruction file", skill: "skill", command: "command", hooks: "hooks file", keys: "credentials file", helper: "kind of helper", server: "MCP server" };
+export interface FolderItem { readonly kind: "instructions" | "skill" | "command" | "hooks" | "keys" | "address" | "helper" | "server"; readonly name: string; readonly count?: number }
+const LABEL: Readonly<Record<FolderItem["kind"], string>> = { instructions: "instruction file", skill: "skill", command: "command", hooks: "hooks file", keys: "credentials file", address: "address that gets the questions for AIs or the web searches:", helper: "kind of helper", server: "MCP server" };
 
 /** Display only: what would load from this folder once trusted, and whether every source could be listed. `digest` changes with the names and with the text of the instruction, hooks, helper and server files. */
 export function folderGatedContent(workspace: string): { readonly lines: readonly string[]; readonly complete: boolean; readonly items: readonly FolderItem[]; readonly digest: string } {
@@ -50,6 +52,8 @@ export function folderGatedContent(workspace: string): { readonly lines: readonl
   });
   // HL-24: trust also lets the folder's .env supply provider keys. Listed before the MCP servers, which can be many.
   list(() => { if (existsSync(join(workspace, ".env"))) found.push({ kind: "keys", name: ".env" }); });
+  // Where this computer set the folder up itself, an owner here named these addresses.
+  list(() => { const ais = keysetAnchoring(workspace).state === "committed" ? null : broughtAis(workspace); if (ais !== null) { found.push(...ais.hosts.map(name => ({ kind: "address" as const, name }))); texts.push(ais.digest); } });
   const files = (kind: "helper" | "server", at: string, folder: string, end: string): void => list(() => {
     try { for (const name of readdirSync(at).sort()) if (name.endsWith(end)) { found.push({ kind, name: `${folder}/${name}` }); texts.push(sha256Hex(readContainedOrNull(workspace, `${folder}/${name}`, MAX_FILE_BYTES) ?? "")); } }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }

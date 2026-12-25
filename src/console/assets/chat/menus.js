@@ -5,7 +5,7 @@ import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import {
-  COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, known, madeUp, modelOf, nameOf, noPdf, offerOf, onThisComputer, pickName, readsPdf, remember, same, sees, stays
+  COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, houseName, known, madeUp, modelOf, nameOf, noPdf, offerOf, onThisComputer, pickName, readsPdf, remember, same, sees, stays
 } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { again, lastQuestion, question } from "./ask.js";
@@ -61,7 +61,7 @@ function whereTo(ai) {
 /** The small AI of the Mac app. It needs no choice of a model, so it stands in the list by itself. */
 const small = (can) => (offerOf(can, { provider: SMALL })?.models ?? []).map(({ id, name }) =>
   ({ provider: SMALL, model: id, name, leaves: false, pictures: false }));
-const houseOf = (provider) => (provider === PLAN ? "your ChatGPT plan" : companyOf({ provider }));
+const houseOf = (provider) => (provider === PLAN ? "your ChatGPT plan" : houseName({ provider }));
 
 /** The AIs of the menu, then a way to the others of the same companies. The one that answers now has a mark. */
 export function choices({ can, ai: now }, { without, pick = take } = {}) {
@@ -142,9 +142,10 @@ export function leavesNow({ turns }, ai) {
 export async function take(api, ai) {
   if (offerOf(api.state.can, ai)?.refused) return api.toast(refused);
   const view = now(api.state), { task, fail } = view, was = task && known(task), bound = view.folder && noFolder(api.state, ai);
-  if (view.web && !webAccess(view.can, ai).available && (task || fail)) {
+  const access = webAccess(view.can, ai);
+  if (view.web && (task ? !access.available || access.service && !same(ai, was) : fail && !access.available)) {
     offered = [ai];
-    return api.ask("Start a new chat", webAccess(view.can, ai).text + " The new chat will use Only this chat.",
+    return api.ask("Start a new chat", `${access.text} ${access.service ? `${nameOf(ai)} does not see what was said here.` : "The new chat will use Only this chat."}`,
       btn("Start a new chat", { act: "take-new", val: 0 }));
   }
   const plain = wordsOnly(fail ? view.turns.slice(0, -1) : view.turns); // a question that failed is not copied but asked again
@@ -200,9 +201,9 @@ export async function plainChat(api, more, text) {
 }
 
 async function takeNew(index, _, api) {
-  const ai = remember(offered[index]), { text, files } = api.state.fail ? question(api) : { text: "", files: [] };
+  const { web } = api.state, ai = remember(offered[index]), { text, files } = api.state.fail ? question(api) : { text: "", files: [] };
   api.shut();
-  if (!await plainChat(api, { ai, files, web: usualWeb(api.state.can, ai) }, text)) return;
+  if (!await plainChat(api, { ai, files, web: webFor(api.state.can, ai, Boolean(web)) || usualWeb(api.state.can, ai) }, text)) return;
   field()?.focus();
 }
 
@@ -221,9 +222,9 @@ const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
 };
 
 function may(_, button, api) {
-  const view = now(api.state), { can, chat, ai, web, folder } = view, access = webAccess(can, ai);
+  const view = now(api.state), { can, chat, ai, web, folder } = view, access = webAccess(can, ai, view);
   const ready = !can.demo && can.scope.ready && !(ai && noFolder(api.state, ai));
-  const why = view.folder && chat ? "This chat works in a folder. Start a new chat for the web." : chat ? fixed(view) : "", locked = Boolean(why || view.pending || view.waits);
+  const why = view.folder && chat ? "This chat works in a folder. Start a new chat for the web." : chat && access.service && !web ? "The web needs a chat of its own with this AI." : chat ? fixed(view) : "", locked = Boolean(why || view.pending || view.waits);
   menu(api, button, "What may it use in this chat?", html`
     ${line("chat", "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
       text: "The AI gets this chat. AMC opens no folder for it." })}
@@ -322,10 +323,14 @@ function showReading({ state }) {
 
 /** Reads the chosen files once, one choice after the other. What stands beside the words is what goes out. */
 export function takeFiles(api, files) {
+  return readFirst(api, (here) => readFiles(api, files, here));
+}
+/** Something that stands beside the words later. A message waits for it. `work` gives why it does not go along, or "". */
+export function readFirst(api, work) {
   const { open } = api.state, before = lastQuestion();
   // The first question of a new chat can get its number meanwhile, or another AI goes on in a copy. That is still the same chat.
   const here = () => api.state.open === open || (lastQuestion() !== before && lastQuestion().open === open && lastQuestion().taskId === api.state.open);
-  const run = Promise.resolve(reading).catch(() => "").then(async (why) => await readFiles(api, files, here) || why)
+  const run = Promise.resolve(reading).catch(() => "").then(async (why) => await work(here) || why)
     .finally(() => { if (reading === run) { reading = null; showReading(api); } });
   reading = run;
   setTimeout(showReading, SOON, api);

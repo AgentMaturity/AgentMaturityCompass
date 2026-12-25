@@ -1,7 +1,7 @@
 // What a person can do with an answer, and with a whole chat: copy it, ask for it in another form, open it as a page, go
 // on from it in a new chat, give the chat a name, take it out of the list.
 import { recordMenu } from "./record.js";
-import { withWork } from "./setup.js";
+import { onWeb, withWork } from "./setup.js";
 import { fill, html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import { ico } from "../look/icons.js";
@@ -133,7 +133,7 @@ async function changeQuestion(index, _, api) {
     const tune = await carried(task, ai).catch(() => ({}));
     await openChat(api, "new");
     if (api.state.open !== "new" || api.state.chat) return;
-    api.draw({ ai, tune, web: task.tools === "web", folder: null, settings: {}, work: false });
+    api.draw({ ai, tune, web: onWeb(task), folder: null, settings: {}, work: false });
   } else {
     api.toast("AMC copies the chat up to here. This takes some seconds.");
     const { taskId } = await act(task, "fork", { clientRequestId: newNumber(), words: true, upTo: n - 1 });
