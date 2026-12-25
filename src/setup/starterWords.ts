@@ -42,6 +42,10 @@ export const aiInWords = ({ provider, model }: Pick<ChatRoute, "provider" | "mod
 /** How Ollama names an AI that it runs in its own cloud. */
 const IN_ITS_CLOUD = /[-:]cloud$/;
 
+/** Nobody sends a bill for this AI. One that a program here passes on to another computer can cost money. */
+export const costsNothing = (workspace: string, route: Pick<ChatRoute, "provider" | "guide" | "model">): boolean =>
+  answersWhere(workspace, route).here && !IN_ITS_CLOUD.test(route.model);
+
 /** Who gets the words, and who sends a bill. */
 export function whoGetsWords({ workspace, route }: Pick<ChatFacts, "workspace" | "route">): string {
   if (route.provider === "stub") return "No AI runs. AMC repeats your words, so that you can look around.";

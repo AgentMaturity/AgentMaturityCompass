@@ -40,17 +40,17 @@ export function chatUsageTotals(usage: unknown): ChatUsageTotals {
 }
 
 /** Tokens and cost so far, in one phrase. Cost is a catalog estimate unless the provider reported it, so it says so. */
-function renderChatUsage(totals: ChatUsageTotals): string {
+function renderChatUsage(totals: ChatUsageTotals, free = false): string {
   if (totals.standIn) return "no AI used, no cost";
   if (totals.requests === 0) return "no model requests yet";
   const counted = totals.inputTokens === null && totals.outputTokens === null ? "AI did not report token use"
     : `${tokens(totals.inputTokens ?? 0)} tokens in, ${tokens(totals.outputTokens ?? 0)} out`;
-  const cost = totals.costUsd === null ? "cost unknown" : `cost about $${totals.costUsd.toFixed(totals.costUsd < 0.01 ? 4 : 2)}${totals.costComplete ? "" : " or more"} (estimated)`;
+  const cost = totals.costUsd === null ? free ? "no cost" : "cost unknown" : `cost about $${totals.costUsd.toFixed(totals.costUsd < 0.01 ? 4 : 2)}${totals.costComplete ? "" : " or more"} (estimated)`;
   return `${counted} · ${cost}`;
 }
 
-/** The same phrase for the usage of an answer's summary. */
-export const usageInWords = (usage: unknown): string => renderChatUsage(chatUsageTotals(usage));
+/** The same phrase for the usage of an answer's summary. `free`: the AI runs on this computer. */
+export const usageInWords = (usage: unknown, free = false): string => renderChatUsage(chatUsageTotals(usage), free);
 
 function renderContext(reading: ChatContextReading | null): string | null {
   if (reading === null || reading.promptTokens === null || reading.windowTokens === null || reading.windowTokens <= 0) return null;
@@ -61,13 +61,13 @@ function renderContext(reading: ChatContextReading | null): string | null {
 
 /** The dim line under each reply: recorded or not, the turn's ending, session usage so far, and context fill. */
 export function renderTurnFooter(input: { readonly recorded: boolean; readonly turn: number | undefined; readonly ending: string | undefined;
-  readonly usage: unknown; readonly context: ChatContextReading | null }): string {
+  readonly usage: unknown; readonly context: ChatContextReading | null; readonly free?: boolean }): string {
   const parts = [input.recorded ? "reply recorded" : "no reply recorded",
-    `turn ${input.turn ?? "?"} ${input.ending === "blocked" ? "ended by AMC before its next step (blocked)" : input.ending ?? "has no recorded ending"}`, renderChatUsage(chatUsageTotals(input.usage)), renderContext(input.context)];
+    `turn ${input.turn ?? "?"} ${input.ending === "blocked" ? "ended by AMC before its next step (blocked)" : input.ending ?? "has no recorded ending"}`, usageInWords(input.usage, input.free), renderContext(input.context)];
   return chalk.dim(`${parts.filter(part => part !== null).join(" · ")}`);
 }
 
-/** At most six lines on leaving chat, the last one says what the AI did when it used tools; the details are in /status. */
+/** On leaving a chat with Pro (starterStatus.ts has the short form): at most six lines, the last one says what the AI did when it used tools; the details are in /status. */
 export function renderExitSummary(input: { readonly sessionId: string; readonly summary: NativeChatChildSummary | null;
   readonly receipt?: string | null; readonly resume: string; readonly verify: string }): string[] {
   const ending = input.summary?.endings.at(-1);
@@ -82,10 +82,11 @@ export function renderExitSummary(input: { readonly sessionId: string; readonly 
 }
 
 /** /cost: the tokens and the cost of the chat. /status has the parts of the estimate. */
-export function renderCostLines(summary: NativeChatChildSummary | null): string[] {
+export function renderCostLines(summary: NativeChatChildSummary | null, free = false): string[] {
   if (summary === null) return ["No answer came since you opened this chat, so there is nothing to count yet. After the next answer /cost counts the whole chat."];
   const totals = chatUsageTotals(summary.usage);
   if (totals.standIn || totals.requests === 0) return [`This chat: ${renderChatUsage(totals)}.`];
+  if (free && totals.costUsd === null) return [`This chat: ${renderChatUsage(totals, free)}. This AI runs on this computer.`];
   return [`This chat: ${renderChatUsage(totals)}.`, ...(totals.costUsd === null ? ["AMC has no price for this AI, or the AI did not report its tokens."] : totals.costComplete ? [] : ["For some answers AMC knows no price, so the cost can be higher."]),
     "Estimates use the model price list AMC ships with; the AI company’s bill is what counts."];
 }

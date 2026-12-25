@@ -48,7 +48,7 @@ async function ask(chat: ChatCommandView, sessionId: string, words: string): Pro
   log(line);
   renderMarkdown(answer, process.stdout.columns ?? null).forEach(log);
   log(line);
-  say(`Beside the chat · ${usageInWords(result.summary.usage)}. ${AS_IT_WAS}`);
+  say(`Beside the chat · ${usageInWords(result.summary.usage, chat.own.free())}. ${AS_IT_WAS}`);
 }
 
 export const btw: ChatCommand = {

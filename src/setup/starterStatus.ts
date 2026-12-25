@@ -1,0 +1,77 @@
+/** /status and the end of a terminal chat for a person who wants the short form. Pro and `/status all` have every line (nativeChatSummary.ts). */
+import type { ToolsetReadiness } from "../agent/agentToolset.js";
+import { resolveAgentId } from "../fleet/paths.js";
+import { listChats } from "../session/chatRows.js";
+import { resolveLatestSession } from "../session/latestSession.js";
+import { monthLine } from "../studio/personMonth.js";
+import { terminalPerson } from "../you/aboutYouPerson.js";
+import type { ChatContextReading } from "./nativeChatDisplay.js";
+import type { NativeChatChildSummary } from "./nativeChatResult.js";
+import { usageInWords } from "./nativeChatSummary.js";
+import { renderNativeGuideCommand } from "./nativeFirstUseGuide.js";
+import { aiInWords, costsNothing, whoGetsWords, whoSaysYes, type ChatFacts } from "./starterWords.js";
+
+const inTry = <T>(work: () => T, otherwise: T): T => { try { return work(); } catch { return otherwise; } };
+
+/** The two commands to go on and to check, as short as they can be for this chat. `flags`: what the person typed and AMC does not keep. */
+export function shortCommands(workspace: string, agentId: string, sessionId: string, flags: readonly string[]): { readonly resume: string; readonly check: string } {
+  const agent = agentId === inTry(() => resolveAgentId(workspace), null) ? [] : ["--agent", agentId];
+  const latest = inTry(() => resolveLatestSession({ workspace, agentId }), null);
+  const goesOn = latest?.ok === true && latest.session.sessionId === sessionId && latest.newerInBrowser === undefined;
+  const newest = inTry(() => listChats(workspace, agentId).rows.find(row => row.sessionId !== null)?.sessionId, null) === sessionId;
+  const line = (...argv: readonly string[]): string => renderNativeGuideCommand({ cwd: workspace, argv: ["amc", ...argv] });
+  return { resume: line("chat", ...agent, ...flags, ...(goesOn ? ["--continue"] : ["--session", sessionId])), check: line("session", "check", ...(newest ? [] : [sessionId]), ...agent) };
+}
+
+function filled(reading: ChatContextReading | null): string {
+  if (reading === null || reading.promptTokens === null) return "nothing is in it yet.";
+  if (reading.windowTokens === null || reading.windowTokens <= 0) return "AMC does not know how much this AI reads at once.";
+  const full = Math.round(reading.promptTokens / reading.windowTokens * 100);
+  return `about ${full}% of what this AI reads at once.${full >= 60 ? " /compact makes the chat shorter." : ""}`;
+}
+
+/** Where the tools of the AI may write, and whether it can run commands. Null without tools for the folder. */
+function limits(toolset: ToolsetReadiness | null): string | null {
+  if (toolset === null) return null;
+  const where = toolset.writeScope.length === 0 ? "It may change no file" : toolset.writeScope.some(path => ["**", "./**", "**/*", "./**/*"].includes(path)) ? "It may change files in this folder" : `It may change files only in ${toolset.writeScope.join(", ")}`;
+  return `${where}. ${!toolset.shell.offered ? "It cannot run commands here." : toolset.shell.boundary === null ? "Commands run outside the fence, with all your rights." : "Commands run inside a fence of your computer."}`;
+}
+
+export interface ShortStatus {
+  readonly facts: ChatFacts;
+  readonly toolset: ToolsetReadiness | null;
+  readonly summary: NativeChatChildSummary | null;
+  readonly context: ChatContextReading | null;
+  /** Null before the first answer. */
+  readonly commands: { readonly resume: string; readonly check: string } | null;
+}
+
+/** Prose is `say`, a line with a command is `copy`: it stays in one piece. */
+export type StatusLine = { readonly say: string } | { readonly copy: string };
+
+export function shortStatus({ facts, toolset, summary, context, commands }: ShortStatus): StatusLine[] {
+  const { workspace, route, plan } = facts, may = limits(toolset), month = monthLine(workspace, terminalPerson(workspace), route);
+  return [
+    { say: `AI: ${aiInWords(route)}. ${whoGetsWords(facts)}` },
+    { say: `Folder: ${workspace}` },
+    { say: `Your yes: ${plan ?? whoSaysYes(route)}` },
+    ...(may === null ? [] : [{ say: `Limits: ${may}` }]),
+    { say: `How full: ${filled(context)}` },
+    { say: `Used: ${summary === null ? "no answer yet" : usageInWords(summary.usage, costsNothing(workspace, route))}.${month === null ? "" : ` ${month}`}` },
+    ...(commands === null ? [{ say: "Nothing is recorded yet. The record begins with your first question." }]
+      : [{ copy: `Go on later: ${commands.resume}` }, { copy: `Check the record: ${commands.check}` }]),
+    { say: "/status all shows every detail." }
+  ];
+}
+
+/** What a person reads when they leave: what the AI did, what it used, how to go on and how to check. */
+export function shortEnd(summary: NativeChatChildSummary | null, receipt: string | null, commands: { readonly resume: string; readonly check: string }, free: boolean): StatusLine[] {
+  const last = summary?.endings.at(-1)?.reason;
+  return [
+    ...(receipt === null ? [] : [{ say: receipt }]),
+    ...(last === undefined || last === "complete" ? [] : [{ say: "The last answer did not come to its end." }]),
+    ...(summary === null ? [] : [{ say: `Used in this chat: ${usageInWords(summary.usage, free)}.` }]),
+    { copy: `Go on in this folder: ${commands.resume}` },
+    { copy: `Check the record: ${commands.check}` }
+  ];
+}
