@@ -30,7 +30,7 @@ test("unknown items still fail", async () => {
   await expect(stream[Symbol.asyncIterator]().next()).rejects.toThrow(/unsupported/);
 });
 
-test("Responses v5 refuses changed models, missing items, effort and other protocols", async () => {
+test("Responses v5 keeps effort and refuses changed models, missing items and other protocols", async () => {
   const item = JSON.stringify({ type: "reasoning", id: "rs", summary: [], encrypted_content: "opaque" });
   const request = { system: null, tools: null, params: {}, model: "a", messages: [
     { role: "assistant" as const, parts: [{ kind: "thinking" as const, text: "", openai: { version: 1 as const, model: "a", item } }] }
@@ -39,7 +39,9 @@ test("Responses v5 refuses changed models, missing items, effort and other proto
   expect(() => assertRequestCapabilities(ANTHROPIC_CAPABILITIES, request)).toThrow();
   expect(() => old.encode(request)).toThrow();
   expect(() => encoder.encode({ ...request, model: "b" })).toThrow();
-  expect(() => encoder.encode({ ...request, params: { reasoning: { effort: "low" } } })).toThrow();
+  const withEffort = encoder.encode({ ...request, params: { reasoning: { effort: "low" } } });
+  expect(JSON.parse(withEffort.toString())).toMatchObject({ input: [JSON.parse(item)], reasoning: { effort: "low" } });
+  expect(() => encoder.encode({ ...request, params: { reasoning_effort: "low" } })).toThrow();
   expect(() => encoder.encode({ ...request, messages: [{ role: "assistant", parts: [{ kind: "thinking", text: "" }] }] })).toThrow();
   const plain = { ...request, messages: [{ role: "user" as const, parts: [{ kind: "text" as const, text: "hello" }] }] };
   expect(encoder.encode(plain)).toEqual(old.encode(plain));
