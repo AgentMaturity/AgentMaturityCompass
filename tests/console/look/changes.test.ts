@@ -96,13 +96,13 @@ test("an owner sees Put back, and everybody else reads whom to ask and the comma
 });
 
 test("the box says what happens to each file before it asks for the password, and asks for none when nothing can go back", () => {
-  const plan = { answer: 3, files: [{ path: "a.txt", what: "back", later: [4, 5] }, { path: "b.txt", what: "gone", later: [] }], stays: [{ path: "c.txt", why: "It stays as it is." }], otherSteps: 1 };
-  const box = String(putBackView(plan));
+  const plan = { files: [{ path: "a.txt", what: "back", later: [4, 5] }, { path: "b.txt", what: "gone", later: [] }], stays: [{ path: "c.txt", why: "It stays as it is." }], otherSteps: 1 };
+  const box = String(putBackView({ answer: 3, plans: { files: plan }, chat: null }));
   for (const words of ["Put 2 files back?", "What answers 4 and 5 wrote in it goes too.", "The AI made it. It goes away.", "What a command, a helper or another program changed stays as it is.", "What the AI wrote in these files is gone afterwards."]) {
     expect(box).toContain(words);
     expect(box.indexOf(words)).toBeLessThan(box.indexOf('type="password"'));
   }
-  expect(String(putBackView({ ...plan, files: [{ path: "a.txt", what: "already", later: [4] }] }))).not.toContain('type="password"');
+  expect(String(putBackView({ answer: 3, plans: { files: { ...plan, files: [{ path: "a.txt", what: "already", later: [4] }] } }, chat: null }))).not.toContain('type="password"');
 });
 
 describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () => {

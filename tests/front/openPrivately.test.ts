@@ -70,6 +70,6 @@ test("a Studio that takes no links gets none, and the person reads what to type"
     server.close();
     vi.unstubAllEnvs();
   }
-  expect(said).toContain("The running AMC takes no link. An agent or a build may have started it. Type amc down, then amc.");
+  expect(said).toContain("The running AMC takes no link. An agent or a build may have started it. Type amc down, then amc up.");
   expect(existsSync(join(workspace, ".amc/studio/start-codes/chat.json"))).toBe(false);
 }, 120000);

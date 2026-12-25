@@ -72,7 +72,7 @@ test("a file that AMC cannot read chooses nothing", async () => {
 
 test("amc models first puts one AI in front, and says where that counts", async () => {
   const said = await type("first", "Claude", "claude-x");
-  expect(said).toContain("Claude (claude-x) answers first in every new chat of this terminal now.");
+  expect(said).toContain("Claude (claude-x) answers first in every new chat on this computer now, here and in the browser.");
   expect(said).toContain("An account with a name has its own order.");
   changeAboutYou(THIS_COMPUTER, value => ({ ...value, order: value.order.map(ai => ({ ...ai, called: "Slow one" })) }));
   await type("first", "openai", "gpt-x");
@@ -85,7 +85,7 @@ test("amc models first puts one AI in front, and says where that counts", async 
 test("the account with the name of the computer account has one order for the terminal and the browser", async () => {
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
   initUsersConfig({ workspace, username: "somebody-else", password: "fixture-password-1" });
-  expect(await type("first", "claude", "claude-x")).toContain("of this terminal now.");
+  expect(await type("first", "claude", "claude-x")).toContain("on this computer now, here and in the browser.");
   addUser({ workspace, username: userInfo().username, password: "fixture-password-2", roles: ["OWNER"] });
   expect(usersConfigPath(workspace)).toContain(workspace);
   expect(await usualAis(workspace)).toEqual([]); // the terminal belongs to the account now

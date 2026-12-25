@@ -81,7 +81,8 @@ function toLoopOutcome(outcome: PipelineOutcome, aborted: boolean): ToolCallOutc
     content: outcome.output,
     exitCode: outcome.exitCode,
     timedOut: outcome.timedOut,
-    denied: false
+    denied: false,
+    ...(outcome.pictures === undefined ? {} : { pictures: outcome.pictures })
   };
 }
 

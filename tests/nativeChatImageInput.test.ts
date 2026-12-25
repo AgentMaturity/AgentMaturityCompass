@@ -316,7 +316,9 @@ describe("native Chat signed-image encoder and runtime (not executed)", () => {
       { kind: "image", bytes: PNG, mediaType: "image/png", sha256: "0".repeat(64) },
       imagePart(Buffer.from("https://never-fetch.invalid/image.png")), imagePart(oversized)];
     for (const part of invalid) expect(() => openaiChatEncoderV4.encode({ ...input(), messages: [{ role: "user", parts: [part] }] })).toThrow();
-    expect(() => openaiChatEncoderV4.encode({ ...input(), messages: Array.from({ length: 101 }, () => ({ role: "user" as const, parts: [imagePart()] })) })).toThrow(/limits/);
+    const history = Array.from({ length: 100 }, () => ({ role: "user" as const, parts: [imagePart()] }));
+    expect(() => openaiChatEncoderV4.encode({ ...input(), messages: history })).not.toThrow();
+    expect(() => openaiChatEncoderV4.encode({ ...input(), messages: [...history, history[0]!] })).toThrow(/limits/);
     const large = Buffer.alloc(3 * 1024 * 1024); PNG.copy(large); // Size/header fixture, not codec validation.
     expect(() => openaiChatEncoderV4.encode({ ...input(), messages: Array.from({ length: 7 }, () => ({ role: "user" as const, parts: [imagePart(large)] })) })).toThrow(/limits/);
     expect(() => openaiChatEncoderV4.encode({ ...input(), system: "x".repeat(32 * 1024 * 1024) })).toThrow(/request-body bound/);
@@ -367,13 +369,16 @@ describe("native Chat signed-image encoder and runtime (not executed)", () => {
     const abort = new AbortController(), call = h.runtime.prepare({ ...h.spec, signal: abort.signal }); abort.abort();
     await expect(drain(call.stream())).rejects.toThrow(/cancelled before budget/); expect(h.sent).toHaveLength(1); h.close("error");
   });
-  // HL-49: a provider refusal ends the stream as a refusal, no longer as an unsupported field.
-  test("an image request records thinking separately from the text reply", async () => {
+  test("image replies keep reasoning separate from the answer", async () => {
     const h = harness(openaiAdapter, [chatImageStream({ unsupportedDelta: { reasoning_content: "opaque thinking" } })]);
     const chunks = await drain(h.runtime.prepare(h.spec).stream());
-    expect(chunks).toContainEqual({ type: "block-end", index: 0, block: { kind: "thinking", text: "opaque thinking" } });
-    expect(h.session.readEvents().some(row => row.event_type === "tool/call")).toBe(false);
-    h.close();
+    expect(chunks).toContainEqual({ type: "thinking-delta", index: 0, text: "opaque thinking" });
+    expect(chunks).not.toContainEqual(expect.objectContaining({ type: "text-delta", text: "opaque thinking" }));
+    expect(chunks.filter(chunk => (chunk as { type: string }).type === "block-end")).toEqual([
+      { type: "block-end", index: 0, block: { kind: "thinking", text: "opaque thinking" } },
+      { type: "block-end", index: 1, block: { kind: "text", text: "Native image fixture response" } }
+    ]);
+    expect(h.session.readEvents().some(row => row.event_type === "tool/call")).toBe(false); h.close();
   });
   test.each([[{ audio: { id: "audio" } }, /unsupported/], [{ refusal: "not representable" }, /refused/]] as const)("image admission does not widen unsupported output: %j", async (unsupportedDelta, message) => {
     const h = harness(openaiAdapter, [chatImageStream({ unsupportedDelta })]);

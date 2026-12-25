@@ -186,22 +186,18 @@ describe("no organisation floor: decisions identical to base f5677e4a7", () => {
         trust: verdict.state === "trusted" ? `${verdict.state}/${verdict.reason}` : verdict.state };
     }
     if (process.env.AMC_RECORD_MANAGED_BASELINE === "1") writeFileSync(BASELINE, `${JSON.stringify(corpus, null, 1)}\n`);
-    // These tools are absent from the recorded lists. Pin every mode
-    // and class to the existing unlisted-tool decisions without rewriting the historical fixture.
+    // For tools outside these historical lists, pin each class and mode to the recorded unlisted-tool decision.
     const recorded = JSON.parse(readFileSync(BASELINE, "utf8")) as {
       gate: Record<string, boolean> } & Record<typeof KINDS[number], { governed: Record<string, string | null> }>;
-    const unlisted = ["memory_search", "folder_read", "amc_look"];
-    for (const [key, value] of Object.entries(recorded.gate)) {
-      if (key.includes("|not.declared|")) for (const tool of unlisted) recorded.gate[key.replace("|not.declared|", `|${tool}|`)] = value;
-    }
-    // Refuse gates the same classes as default. The answer differs after the gate.
-    for (const [key, value] of Object.entries(recorded.gate)) {
-      if (key.startsWith("mode-default|")) recorded.gate[key.replace("mode-default|", "mode-refuse|")] = value;
-    }
-    for (const kind of KINDS) for (const [key, reason] of Object.entries(recorded[kind].governed)) {
-      if (key.startsWith("not.declared|")) {
-        expect(reason).not.toBeNull();
-        for (const tool of unlisted) recorded[kind].governed[key.replace("not.declared", tool)] = reason!.replace("not.declared", tool);
+    for (const tool of ["memory_search", "amc_look", "folder_read"]) {
+      for (const [key, value] of Object.entries(recorded.gate)) {
+        if (key.includes("|not.declared|")) recorded.gate[key.replace("|not.declared|", "|" + tool + "|")] = value;
+      }
+      for (const kind of KINDS) for (const [key, reason] of Object.entries(recorded[kind].governed)) {
+        if (key.startsWith("not.declared|")) {
+          expect(reason).not.toBeNull();
+          recorded[kind].governed[key.replace("not.declared", tool)] = reason!.replace("not.declared", tool);
+        }
       }
     }
     // One question for a start in the background: job_start does not ask where the bash inside it asks. A rule that wants a
@@ -212,6 +208,10 @@ describe("no organisation floor: decisions identical to base f5677e4a7", () => {
     for (const kind of ["coding", "loose"] as const) for (const actionClass of ["WRITE_LOW", "WRITE_HIGH"]) {
       const { governed } = recorded[kind];
       governed[`job_start|${actionClass}|EXECUTE`] = governed[`job_start|${actionClass}|SIMULATE`]!;
+    }
+    // Refuse gates the same calls as default and denies them without a question.
+    for (const [key, value] of Object.entries(recorded.gate)) {
+      if (key.startsWith("mode-default|")) recorded.gate[key.replace("mode-default|", "mode-refuse|")] = value;
     }
     expect(corpus).toEqual(recorded);
   }, 180_000);

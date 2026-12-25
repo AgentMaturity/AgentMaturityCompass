@@ -12,6 +12,10 @@ import { terminalApproverAllowed } from "../approvals/approvalQuorum.js";
 import { cliInitiator, decideApprovalForIntent } from "../approvals/approvalEngine.js";
 import { denialWordsRefusal, terminalReason } from "../approvals/seam/denialWords.js";
 import { closedSetFor } from "../rules/commandSites.js";
+import { commitWithoutName } from "../sandbox/commitName.js";
+import { changeSettings, SettingsError } from "../settings/settingsStore.js";
+import { nameFromGit } from "../toolhub/personCommit.js";
+import { terminalPerson } from "../you/aboutYouPerson.js";
 import { ListRefusal } from "../rules/listChange.js";
 import { canAlways, canOpenSites, signAlways, signSites } from "../rules/alwaysHere.js";
 import { chatYesRefusal, giveYesForChat, readingEndedYes, shellStep, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
@@ -209,9 +213,11 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     const command = forChat === null || check || event.helper !== undefined ? null : shellStep(forChat.call), always = command !== null && canAlways(workspace, command) ? command.command : null;
     const asked = step === null || event.helper !== undefined ? null : shellStep(step.call), shut = asked === null || !canOpenSites(workspace) ? null : closedSetFor(workspace, asked.command);
     if (shut !== null) say(`This command needs the web sites for ${shut.title}. They are closed, so it would fail. Type w to open them.`);
+    const person = terminalPerson(workspace), own = asked !== null && person !== null && commitWithoutName(workspace, person, asked.command) ? await nameFromGit(workspace) : null;
+    if (own !== null) say(`Git does not know your name in this folder yet, so this commit would fail. Type c to commit as ${own.name} <${own.address}>, the name from your own Git settings.`);
     // A question from outside the chats of AMC has nobody who hands the words on.
     const tells = item.request.intentId.startsWith("apr_");
-    const letters = ["y", ...(small !== null ? ["s"] : forChat !== null ? ["a"] : []), ...(always !== null ? ["f"] : []), ...(shut !== null ? ["w"] : []), ...(tells ? ["t"] : []), "n", "?"];
+    const letters = ["y", ...(small !== null ? ["s"] : forChat !== null ? ["a"] : []), ...(always !== null ? ["f"] : []), ...(shut !== null ? ["w"] : []), ...(own !== null ? ["c"] : []), ...(tells ? ["t"] : []), "n", "?"];
     const readLetter = async (words: string, allowed: readonly string[]): Promise<string> => (options.answer === undefined ? await ask(words, signal)
       : closed || cancelled || signal.aborted ? null : await options.answer(words, signal, allowed).catch(() => null) ?? "")?.trim().toLowerCase() ?? "";
     const yes = small !== null ? "y (yes, once), s (yes, and all small changes in this chat)" : forChat === null ? "y (yes)"
@@ -229,6 +235,10 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       }
       word = await readLetter(prompt, letters);
       if (closed || cancelled || channelLost) return;
+      if (word === "c" && own !== null) {
+        try { changeSettings(person!, { "code.chat-name": `${own.name} <${own.address}>` }); say("Commits in your chats carry this name now. Answer the question to go on."); }
+        catch (error) { if (!(error instanceof SettingsError)) throw error; say(error.message); }
+      }
       if ((word === "f" && always !== null) || (word === "w" && shut !== null)) {
         options.unlockVault?.();
         const confirm = async (question: string): Promise<boolean> => ["y", "yes"].includes(await readLetter(`${question} y (sign) or n (go back), then Enter: `, ["y", "n"]));
@@ -247,7 +257,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
         word = "?"; more = null;
         say("Nothing changed.");
       }
-    } while (word === "?" && !signal.aborted);
+    } while ((word === "?" || (word === "c" && own !== null)) && !signal.aborted);
     const lasts = word === "a" ? forChat : word === "s" ? small : null;
     const decision = word === "y" || word === "yes" || (word === "t" && tells) || lasts !== null ? "APPROVED" : word === "n" || word === "no" ? "DENIED" : null;
     if (decision === null || signal.aborted) { say("Stopping this turn; nothing was allowed."); cancelTurn(); return; }

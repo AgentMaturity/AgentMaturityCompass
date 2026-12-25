@@ -8,7 +8,7 @@ const fine = { group: "ai", chat: true, pro: true, takesEffect: "chat" } as cons
 export const FINE_SETTINGS = {
   "chat.temperature": {
     ...fine, title: "Temperature", find: "temperature creative exact random sampling",
-    help: "Low makes the answers more alike and exact. High makes them more varied. Empty means that the AI decides. Claude, Gemini and the newest GPT take none.",
+    help: "Low makes answers more alike and exact, while high adds variety. Leave it empty to let the AI decide. Claude, Gemini and the newest GPT take no temperature.",
     control: { kind: "number", min: temperature.min, max: temperature.max, step: temperature.step, default: null, empty: "Automatic" }
   },
   "chat.top-p": {

@@ -100,6 +100,7 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 | `/keys [words]` | Shows your keys and gives an action other ones. |
 | `/vim` | Switches vim keys on, and off again. |
 | `/research QUESTION` | A longer search in the files of this folder. The AI writes a plan, you change it line by line, and Enter starts. AMC asks one part after the other and then for a report with numbered sources. `/research` alone goes on after a stop. The page Chat shows the same search. |
+| `/recap` | Says where the work stands, from the record and without an AI: your last question, the changed files, the open steps and what waits. `/recap more` asks the AI |
 | `/btw QUESTION`, `/side` | Asks something beside the chat, for example what a word means. The AI answers in a copy of the chat, without tools, and the chat goes on as it was: its AI never sees the question or the answer. |
 | `/queue` | Shows the messages that wait until the answer is there. |
 | `/show` | Opens the last step of the last answer that had steps, `/show 3` step 3, `/show all` every step, read again from the checked record. `/show thinking` shows what the AI thought, when its company gives those words. Ctrl+T shows or hides the thoughts of the last answer, also while the AI works. |

@@ -79,7 +79,10 @@ describe("prepareSkillTurn in a trusted folder", () => {
   it("lists what the workspace has for an unknown name", () => {
     const root = trusted();
     skill(root, "deploy", "Deploy");
-    expect(prepareSkillTurn({ workspace: root, prompt: "/lnit" })).toEqual({ ok: false, reason: "no skill named \"lnit\"; this workspace has: deploy" });
+    expect(prepareSkillTurn({ workspace: root, prompt: "/lnit" })).toEqual({
+      ok: false, unknown: { name: "lnit", known: ["deploy", "init", "review", "security-review", "simplify"] },
+      reason: "no skill named \"lnit\"; this workspace has: deploy, init, review, security-review, simplify"
+    });
   });
 });
 

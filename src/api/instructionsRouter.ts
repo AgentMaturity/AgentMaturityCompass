@@ -15,7 +15,7 @@ import { answerRefusal, notUnderstood, ownerInput, ownerOf, type OwnerRouteConte
 const PREFIX = "/api/v1/instructions";
 const change = z.strictObject({ name: z.string().min(1).max(4_096), text: z.string(), sha256: z.string().regex(/^[a-f0-9]{64}$/).nullable() });
 const line = z.strictObject({ text: z.string().max(10_000) });
-const choice = z.strictObject({ name: z.string().min(1).max(4_096), counts: z.boolean() });
+const choice = z.strictObject({ name: z.string().min(1).max(4_096), counts: z.boolean(), sha256: z.string().regex(/^[a-f0-9]{64}$/).optional() });
 
 const listFor = (workspace: string) => {
   const list = folderInstructions(workspace);
@@ -71,7 +71,7 @@ export async function handleInstructionsRoute(pathname: string, method: string, 
       return true;
     }
     if (pathname === "/api/v1/instructions/counts" && method === "PUT") {
-      const saved = await changed(req, context, choice, ({ name, counts }, who) => switched(workspace, planSwitch(workspace, name, counts), who));
+      const saved = await changed(req, context, choice, ({ name, counts, sha256 }, who) => switched(workspace, planSwitch(workspace, name, counts, sha256), who));
       if (saved !== null) apiSuccess(res, saved);
       return true;
     }

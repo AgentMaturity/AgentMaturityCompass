@@ -1,0 +1,95 @@
+// The AI needs its first command while commands are off in this folder, or a web page whose site is closed. The paper stands in
+// the chat, the owner signs on the same form as under "What an AI may do", and the chat goes on in a copy that takes its
+// place, because a running chat keeps its tools.
+import { why } from "../aiRules/ownYes.js";
+import { commandsForm, pagesForm } from "../aiRules/view.js";
+import { readApi } from "../hpKit.js";
+import { apiNativeRequest } from "../api.js";
+import { html } from "../look/html.js";
+import { btn } from "../look/kit.js";
+import { owner } from "../self/facts.js";
+import { close } from "../self/parts.js";
+import { look } from "./always.js";
+import { ask } from "./ask.js";
+import { now } from "./flow.js";
+import { act } from "./server.js";
+import { copyWhole, openNow, wanted } from "./whole.js";
+
+const WORDS = {
+  command: { label: "The AI needs a command", off: "The AI wants to run a command. Commands are off in this folder.", on: "The AI wants to run a command. Commands are on in this folder now.",
+    open: "Let agents run commands here…", go: "Go on with commands", still: "AMC still asks you before each command.", next: "Commands are on. The chat goes on here.", said: "Go on: you can run commands now.", no: "Go on without commands." },
+  page: { label: "The AI needs a web page", off: "The AI wants to open a web page. Its site is closed in this folder.", on: "The AI wants to open a web page. Its site is open in this folder now.",
+    open: "Open this site here…", go: "Go on with the page", still: "AMC still asks you before each page and shows its whole address.", next: "The site is open. The chat goes on here.", said: "Go on: you can open this page now.", no: "Go on without this page." }
+};
+
+/** In place of a question with an answer. "" when the AI asked something else. */
+export function neededPaper(view) {
+  const { task, me, readOnly, changing } = view, need = wanted(task ?? undefined);
+  if (!need) return "";
+  const { kind, text, reason } = need, words = WORDS[kind], on = openNow(view);
+  return html`<section class="pane c-handed" aria-label="${words.label}"><p><strong>${on ? words.on : words.off}</strong></p>
+    <pre dir="auto" tabindex="0">${text}</pre><p><bdi>${reason}</bdi></p>
+    ${readOnly ? "" : html`<div class="actions">${on ? btn(words.go, { act: "needed-go", go: true, off: changing })
+    : owner(me) && btn(words.open, { act: "needed-open", go: true, off: changing })}${btn("Not now", { act: "needed-no", quiet: true, off: changing })}</div>`}
+    <p class="small">${on || owner(me) ? words.still : "An owner of this workspace opens this, under What an AI may do."}</p></section>`;
+}
+
+async function goOn(api) {
+  const need = wanted(api.state.chat?.task);
+  if (!need) return;
+  const copied = await copyWhole(api, (clientRequestId) => act(api.state.chat.task, "fork", { clientRequestId, whole: true, newTools: true, asked: true, replaces: true }),
+    { replaces: true, next: WORDS[need.kind].next });
+  if (copied) await ask(api, WORDS[need.kind].said);
+}
+
+/** The form for one address, also at a question whose yes would only try the page out. */
+async function openForm(api, page) {
+  const { sites } = await readApi("/api/v1/policy/ai-rules");
+  api.set({ needs: page });
+  api.show(pagesForm(new URL(page).hostname, sites?.ownYes), { label: "Open web pages here", look: "ask" });
+}
+
+/** One press, one try: what goes wrong stands in a note. */
+const press = (work) => async (value, button, api) => {
+  button.disabled = true;
+  try { await work(value, api); }
+  catch (error) { api.toast(why(error), { stay: true }); }
+  finally { button.disabled = false; }
+};
+
+export const neededActs = {
+  "needed-open": press(async (_, api) => {
+    const need = wanted(api.state.chat?.task);
+    if (need?.kind === "page") return openForm(api, need.text);
+    const { commands, sites, reach } = await readApi("/api/v1/policy/ai-rules");
+    if (commands.refusal !== null) return api.toast(commands.refusal, { stay: true });
+    api.show(commandsForm(commands, sites?.ownYes, reach?.sets), { label: "Let agents run commands", look: "ask" });
+  }),
+  "pages-open": press((page, api) => openForm(api, page)),
+  askCommands(_, form, api) {
+    const fields = new FormData(form);
+    return look({ commands: true, ownYes: fields.has("ownYes"), ownYesWeb: fields.has("ownYesWeb"), sets: fields.getAll("sets") }, "Once you sign, the chat goes on and the AI can ask you for its command.", api, { then: goOn });
+  },
+  askPages(_, form, api) {
+    const change = { pages: new URL(api.state.needs).hostname, ownYesWeb: new FormData(form).has("ownYesWeb") };
+    return wanted(api.state.chat?.task) ? look(change, "Once you sign, the chat goes on and the AI can ask you for this page.", api, { then: goOn })
+      : look(change, "Once you sign, a yes really opens the page. AMC may ask you about this step again, because it can do more than before.", api);
+  },
+  /** The name that the person's own Git settings hold, shown before it counts as their setting. */
+  "commit-name": press(async (_, api) => {
+    const { name } = await readApi("/api/v1/settings/commit-name");
+    api.set({ needs: name });
+    api.show(html`<form class="y-invite" data-act="commitAs"><h2 tabindex="-1">Commit as <bdi>${name}</bdi>?</h2>
+      <p>This is the name from your own Git settings. Commits that an AI makes in your chats then carry it. You change it in Settings, under “Your name in commits of an AI”.</p>
+      <div class="actions"><button class="btn go" type="submit">Use this name</button>${close("Cancel")}</div></form>`, { label: "Your name in commits", look: "ask" });
+  }),
+  commitAs: press(async (_, api) => {
+    await apiNativeRequest("/api/v1/settings/commit-name", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { name: api.state.needs } });
+    api.shut();
+    api.draw({ decisions: Object.fromEntries(Object.entries(api.state.decisions ?? {}).map(([id, slot]) =>
+      [id, slot.screen ? { ...slot, screen: { ...slot.screen, record: { ...slot.screen.record, needsName: undefined } } } : slot])) });
+    api.toast("Commits in your chats carry your name now. Answer the question to go on.");
+  }),
+  "needed-go": (_, __, api) => goOn(api),
+  "needed-no": (_, __, api) => { const need = wanted(now(api.state).task ?? undefined); return need && ask(api, WORDS[need.kind].no); }
+};

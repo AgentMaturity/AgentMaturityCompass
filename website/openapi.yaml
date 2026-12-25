@@ -3192,6 +3192,12 @@ components:
             chat that are still in it. Its record names the old list too."
           enum:
             - true
+        asked:
+          type: boolean
+          description: "With whole and newTools: the last answer of the old chat asked for commands or for a web page
+            while they were closed in the folder, and the signed list has them now. The copy gets them too."
+          enum:
+            - true
       anyOf:
         - required:
             - words
@@ -3217,6 +3223,8 @@ components:
                   - replaces
               - required:
                   - newTools
+              - required:
+                  - asked
               - required:
                   - stepsStay
       description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other
@@ -3780,6 +3788,12 @@ components:
                     type: boolean
                   multiSelect:
                     type: boolean
+                  command:
+                    type: string
+                    description: The AI needs this command, and commands were off in the folder. question says why.
+                  page:
+                    type: string
+                    description: The AI needs this web page, and its site was closed in the folder. question says why.
             unconfirmed:
               type: boolean
               description: The answer was asked to plan, and its record does not say that it only read.

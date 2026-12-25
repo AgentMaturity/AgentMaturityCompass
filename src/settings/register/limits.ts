@@ -12,14 +12,14 @@ export const LIMIT_SETTINGS = {
   },
   "chat.stop-usd": {
     group: "chat", title: "Stop a chat at a price",
-    help: "AMC adds up what a chat costs, by the prices that it knows, and stops after the step that reaches this number. You can press Go on.",
+    help: "AMC estimates the cost of this chat using the prices it knows. It stops after the step that reaches this amount. You can press Go on.",
     careful: "It is an estimate and not a bill. The last step can cost more than what was left.",
     find: "budget dollars money cost limit price spend", pro: true, chat: true, takesEffect: "chat",
     control: { kind: "number", min: 0.1, max: 1_000, step: 0.01, unit: "dollars", default: null }
   },
   "chat.stop-tokens": {
     group: "chat", title: "Stop a chat at a number of tokens",
-    help: "AMC counts what goes to the AI and what comes back, over the whole chat, and stops after the step that reaches this number.",
+    help: "AMC counts tokens sent and received over the whole chat. It stops after the step that reaches this number.",
     find: "budget tokens limit goal", pro: true, chat: true, takesEffect: "chat",
     control: { kind: "number", min: 10_000, max: 1_000_000_000, unit: "tokens", default: null }
   },
@@ -32,14 +32,14 @@ export const LIMIT_SETTINGS = {
   },
   "chat.shorten": {
     group: "chat", title: "When AMC shortens a long chat",
-    help: "An AI can hold only so much. Before its memory is full, AMC asks it for a short form of the older part. Your own words and the record stay whole. Late keeps the newest 6 steps word for word, the others the newest 2.",
+    help: "Before the memory fills up, AMC asks the AI to shorten the older part of the chat. Your words and the record stay whole. Late keeps the last six steps word for word, other timings keep two.",
     careful: "Never: a long chat then ends when the memory is full. Early costs one more request sooner, and the AI forgets details sooner.",
     find: "compact compaction context window summary memory full", pro: true, chat: true, takesEffect: "chat",
     control: { kind: "choice", values: { early: "Early", normal: "Normal", late: "Late", never: "Never" }, default: "normal" }
   },
   "ai.memory-size": {
     group: "ai", title: "How much my own AIs can hold",
-    help: "For an AI that AMC does not know, such as one in Ollama. Write its name and its number of tokens, one AI in a line: qwen3:8b = 32000",
+    help: "For an AI outside the AMC list, enter its name and token count on one line. For example, enter qwen3:8b = 32000.",
     careful: "With a number that is too large, a long chat ends with an error. Ollama holds what its own setting for the length of the context says.",
     find: "context window length tokens ollama lm studio local model size memory", pro: true, chat: true, takesEffect: "chat",
     control: { kind: "map", most: 50, longest: 8, between: [4_000, 10_000_000], default: {} }
@@ -58,14 +58,14 @@ export const LIMIT_SETTINGS = {
   },
   "limit.month-usd": {
     group: "ai", title: "My limit for a month",
-    help: "AMC adds up what your chats and pictures in this workspace cost in a month, by the prices that it knows, and stops at this number. Answers that are running end first.",
+    help: "AMC estimates what your chats and pictures in this workspace cost each month using the prices it knows. At this amount it stops new requests. Answers already running can finish.",
     careful: "It is an estimate and not a bill. It counts for your own chats and pictures. The limits of the workspace stay.",
     find: "budget dollars money cost limit month monthly price spend", page: true, takesEffect: "now",
     control: { kind: "number", min: 1, max: 100_000, step: 0.01, unit: "dollars", default: null }
   },
   "limit.notice": {
     group: "messages", title: "Tell me before a limit",
-    help: "AMC says once a day in the chat when a limit for the day is nearly used up, and once when a chat comes near its price.",
+    help: "AMC warns you once a day as you approach a daily limit. It also warns you once when a chat nears its cost limit.",
     find: "budget warning quota percent usage notice", pro: true, page: true, takesEffect: "now",
     control: { kind: "choice", values: { 50: "At 50 percent", 80: "At 80 percent", 95: "At 95 percent", never: "Never" }, default: "80" }
   },

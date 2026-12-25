@@ -217,6 +217,6 @@ test("the terminal and website explain how to enter chat and how to keep it", ()
     expect(source).toContain("amc down");
     expect(source).not.toMatch(/(?:terminal prints|enter the) (?:a )?private setup code/i);
   }
-  expect(read("website/install-source.sh")).toContain("Start AMC now and open the chat in your browser? (Y/n)");
+  expect(read("website/install-source.sh")).toContain("Start AMC now and chat in this terminal? (Y/n)");
   expect(read("docs/SECURITY.md")).toContain("Cookies are shared across ports");
 });

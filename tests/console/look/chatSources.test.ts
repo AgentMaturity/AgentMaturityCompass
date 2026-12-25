@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import type { WebRecord } from "../../../src/llm/web/webEvidence.js";
-import { talk } from "../../../src/console/assets/chat/talk.js";
+import { buildLink, talk } from "../../../src/console/assets/chat/talk.js";
 import { turnsOf } from "../../../src/console/assets/chat/turns.js";
 import { clinic, withChat } from "./clinic.js";
 import { BUSY_MAC, startBrowser } from "./standIn.js";
@@ -116,6 +116,7 @@ test("only a successful copy offers one editable agent brief for the open chat",
   await acts.copy("0", {}, api);
   await acts.copy("0", {}, api);
   expect(view().match(/Let an agent do this/g)).toHaveLength(1);
-  expect(view()).toContain("./a4?new=1#chat=" + chat.view.taskId + "&amp;agent=default");
+  expect(view()).toContain('data-act="agent-make" data-val="0"');
+  expect(buildLink({ ...state, task: chat.view, fail: null }, turnsOf(chat.events, chat.view)[0], true)).toBe("./a4?new=1#chat=" + chat.view.taskId + "&agent=default");
   vi.unstubAllGlobals();
 });

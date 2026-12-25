@@ -4,6 +4,7 @@ vi.mock("../src/managed/managedPaths.js", async () => (await import("./helpers/m
 import { fence } from "./helpers/mockFence.js";
 import { everything, folder, listText, press, refused, removeFolders, sign, view } from "./helpers/aiRules.js";
 import { installLayer, removeLayer } from "./helpers/managedLayer.js";
+import * as auth from "../src/auth/authApi.js";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
 import { defaultActionPolicy, initActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { deletesOrSends, questionFor, signedRuleFor } from "../src/rules/commandQuestions.js";
@@ -64,7 +65,12 @@ test("a hand-written rule changes nothing for a command that deletes, sends or l
 }, 60_000);
 
 test("the field refuses a command that must keep its question, and writes nothing", async () => {
-  const dir = await alone(), before = everything(dir), said = async (text: string) => refused(await press(dir, rule("skip", text))).at(-1);
+  const dir = await alone();
+  // Use one signed-in session for every request so the files include the session from the start.
+  const user = auth.listVerifiedUsers(dir).users.find(one => one.username === "ana")!;
+  const session = auth.createSession({ workspace: dir, user });
+  vi.spyOn(auth, "createSession").mockReturnValue(session);
+  const before = everything(dir), said = async (text: string) => refused(await press(dir, rule("skip", text))).at(-1);
   expect(await said("node")).toBe("node can run anything, so this would be a yes to everything. Name the whole command, for example node build.js.");
   expect(await said("npm")).toBe("npm can run anything, so this would be a yes to everything. Name the whole command, for example npm test.");
   for (const command of ["git push", "rm -r dist", "npm publish"]) expect(await said(command), command).toBe("Deleting and sending always ask.");
@@ -91,8 +97,16 @@ test("without the fence, with open names, with two people or with a stricter hou
   initActionPolicy(dir, policy);
   expect(answer(dir, "npm test")).toBe("free");
   await sign(dir, { closed: { commands: false } });
-  expect(await state()).toEqual(asks("First close the secret files for commands, under Read files."));
-  await sign(dir, { closed: { commands: true } });
+  expect(await state()).toEqual(["asks", "First close the secret files for commands, under Read files.", undefined]);
+  expect(answer(dir, "ls")).toBe("asks");
+  const before = listText(dir);
+  expect(await press(dir, rule("skip", "ls"))).toMatchObject({ status: 200, data: { signed: false,
+    words: expect.arrayContaining([expect.stringContaining("Commands may not read or change these files:"), "Runs without a question from now on: ls."]) } });
+  expect(listText(dir)).toBe(before);
+  await sign(dir, rule("skip", "ls"));
+  expect(line(dir)!.nativeSandbox!.hiddenNames).toEqual(expect.arrayContaining(listOf(dir).tools.allowedTools.find(tool => tool.name === "fs.read")!.deny!.paths!.filter(path => path.includes(".env"))));
+  expect(answer(dir, "ls")).toBe("free");
+  expect(answer(dir, "npm test")).toBe("free");
   await sign(dir, { ownYes: "two" });
   expect(await state()).toEqual(asks("Two people have to say yes to a command here, so a rule cannot take the question away."));
   expect(signedRuleFor(dir, { name: "bash", arguments: { command: "npm test" } })).toBeNull();

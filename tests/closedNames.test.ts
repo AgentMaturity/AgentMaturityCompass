@@ -18,7 +18,7 @@ const rows = (dir: string): readonly ToolDefinition[] => (YAML.parse(listText(di
 const row = (dir: string, name: string): ToolDefinition => rows(dir).find((tool) => tool.name === name)!;
 const opens = (dir: string, tool: string, path: string): boolean => validateToolRequest({ workspace: dir, tool: row(dir, tool), args: { path } }).ok;
 const close = (name: string, on = true) => ({ closed: { name, on } });
-const withCommands = (list = startingToolsConfig()): string => folder({ tools: { ...list.tools, version: 2, allowedTools: [...list.tools.allowedTools, fencedCommandTool()] } });
+const withCommands = (list = startingToolsConfig()): string => folder({ tools: { ...list.tools, version: 3, allowedTools: [...list.tools.allowedTools, fencedCommandTool()] } });
 const hidden = (dir: string): readonly string[] | undefined => row(dir, "bash").nativeSandbox?.hiddenNames;
 
 beforeEach(() => { vi.stubEnv("AMC_VAULT_PASSPHRASE", "closed-names"); Object.assign(fence, { there: true, commands: [], end: {} }); });

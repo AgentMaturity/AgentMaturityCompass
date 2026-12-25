@@ -1,7 +1,9 @@
 import type { ChildProcess } from "node:child_process";
 import { join, resolve } from "node:path";
-import { escapeTerminalControls, signAskUserAnswer, type AskUserAnswerer, type AskUserItem, type AskUserQuestion, type AskUserQuestionRecord, type SignedAskUserAnswer } from "../tools/builtin/askUserTool.js";
+import { escapeTerminalControls, needOf, signAskUserAnswer, type Need, type AskUserAnswerer, type AskUserItem, type AskUserQuestion, type AskUserQuestionRecord, type SignedAskUserAnswer } from "../tools/builtin/askUserTool.js";
 import { readSignedRecord, sessionRecordDir } from "../tools/builtin/nativeToolBreadth/signedSessionRecords.js";
+import { signNeed, staysOffHere } from "../rules/alwaysHere.js";
+import { ListRefusal } from "../rules/listChange.js";
 import { ownSentence } from "../utils/terminalMarkdown.js";
 
 /**
@@ -90,6 +92,10 @@ export interface NativeAskUserPromptOptions {
   readonly ready?: (signal: AbortSignal) => Promise<void>;
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
+  /** Opens the vault in this process before something is signed, when the chat holds its passphrase. */
+  readonly unlockVault?: () => void;
+  /** What the AI needed is open now, and the next message can use it: these words stand ready in the box. */
+  readonly opened?: (words: string) => void;
 }
 
 /** Parent side: answer the child's signed questions on the terminal, one at a time. */
@@ -102,6 +108,27 @@ export function createNativeInteractiveAskUser(options: NativeAskUserPromptOptio
     if (!options.child.connected) return;
     try { options.child.send({ type: ANSWERED, v: 1, questionId, answer }); } catch { /* the tool fails on its own timeout or close */ }
   };
+  /** The AI needs a command or a web page that is closed in this folder: one key brings the paper that the page signs too. Returns what the AI reads. */
+  const openForIt = async (need: Need, { command, page, question: reason }: AskUserItem, signal: AbortSignal): Promise<string> => {
+    const about = need === "command" ? { wants: "The AI wants to run a command. Commands are off in this folder.", no: "Commands stay off. Go on without them.", key: "f lets agents run commands here",
+      done: "Commands are on. AMC asks you before each one.", next: "Go on: you can run commands now." }
+      : { wants: "The AI wants to open a web page. Its site is closed in this folder.", no: "The site stays closed. Go on without this page.", key: "f opens this site for agents",
+        done: "The site is open. AMC asks you before each page.", next: "Go on: you can open this page now." };
+    options.log(about.wants);
+    for (const line of (command ?? page ?? "").split("\n")) options.log(`  ${escapeTerminalControls(line)}`);
+    options.log(ownSentence(escapeTerminalControls(reason)));
+    options.unlockVault?.();
+    const stays = staysOffHere(workspace, need);
+    if (stays !== null) { options.log(ownSentence(stays)); return `${about.no} ${stays}`; }
+    if ((await options.question(`${about.key}, Enter goes on without it: `, signal))?.trim().toLowerCase() !== "f") return about.no;
+    try {
+      const confirm = async (text: string): Promise<boolean> => /^y(es)?$/i.test((await options.question(`${text} (y/N) `, signal))?.trim() ?? "");
+      if (!await signNeed(workspace, page === undefined ? {} : { page }, (line) => options.log(ownSentence(line)), confirm)) return about.no;
+    } catch (error) { options.error(error instanceof ListRefusal ? error.message : "AMC could not sign this, and nothing changed."); return about.no; }
+    options.log(`${about.done} Press Enter to go on.`);
+    options.opened?.(about.next);
+    return "The person opened it. It counts from the next message on. End this answer now with one short sentence.";
+  };
   const ask = async (asked: Asked, signal: AbortSignal): Promise<SignedAskUserAnswer | null> => {
     const file = readSignedRecord<AskUserQuestionRecord>(workspace, join(sessionRecordDir(workspace, asked.sessionId), "ask-user", `${asked.questionId}.question.json`), "monitor");
     if (!file || file.record.kind !== "amc.native.ask_user.question" || file.record.questionId !== asked.questionId || file.record.sessionId !== asked.sessionId) {
@@ -110,6 +137,8 @@ export function createNativeInteractiveAskUser(options: NativeAskUserPromptOptio
     const question: AskUserQuestion = { ...file.record, questionSha256: file.digestSha256 };
     await options.ready?.(signal);
     if (closed || signal.aborted) return null;
+    const [needed] = question.questions as [AskUserItem], need = needOf(needed);
+    if (need !== undefined) return signAskUserAnswer(workspace, question, [[await openForIt(need, needed, signal)]], "native-chat-terminal");
     options.log("The AI asks you:");
     const answers: string[][] = [];
     for (const [index, item] of question.questions.entries()) {

@@ -7,7 +7,7 @@ import { pictureActs } from "./chat/newPicture.js";
 import { account, chatRole, localStudio } from "./self/facts.js";
 import { greetingName } from "./home/facts.js";
 import { clinicOwner } from "./example/facts.js";
-import { acts as answerActs, canGoOn, recap } from "./chat/answers.js";
+import { acts as answerActs, canGoOn } from "./chat/answers.js";
 import { readFolderNote } from "./chat/folderNote.js";
 import { retryBox } from "./chat/admission.js";
 import { admissionActs, ask, halt } from "./chat/ask.js";
@@ -21,7 +21,7 @@ import { enterLooks, finderActs, hearFind } from "./chat/finder.js";
 import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, whyNot } from "./chat/flow.js";
 import { goOnActs, goOnLine, goOnOffer, goOnWithList } from "./chat/goOn.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
-import { backgroundActs, followBackground } from "./chat/background.js";
+import { backgroundActs, followBackground, forgetBackground } from "./chat/background.js";
 import { followHelpers, helperActs } from "./chat/helpers.js";
 import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
 import { column, columnLook, find, firstWords, listBox, nameOfChat } from "./chat/list.js";
@@ -50,6 +50,7 @@ import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, 
 import { allsmall, decide, readRequests } from "./chat/requests.js";
 import { keptNote, planActs, planBefore, planCard, steps } from "./chat/plan.js";
 import { planEditActs } from "./chat/planEdit.js";
+import { neededActs, neededPaper } from "./chat/needed.js";
 import { bringQuestion, handedQuestionActs, questionCard } from "./chat/question.js";
 import { tellit, whynot } from "./chat/no.js";
 import { again } from "./chat/again.js";
@@ -78,6 +79,8 @@ import { everyChatActs } from "./chat/always.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as toldActs } from "./chat/told.js";
 import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
+import { acts as besideActs, hearBeside } from "./chat/beside.js";
+import { acts as standActs, countFiles, stands } from "./chat/stands.js";
 import { goOnStudy, studyActs, studyLine } from "./chat/study.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
 import { moveSeconds } from "./chat/waits.js";
@@ -169,6 +172,7 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
 
 const usualNote = (text, damaged) => text && html`<p class="small" role="status">${text}${damaged && html` <a class="link" href="./about-you">Open About you</a>`}</p>`;
 
+const sameInTerminal = ({ agent }) => cmd(agent === "default" ? "amc chat" : `amc chat --agent ${agent}`, "The same in the terminal");
 const fresh = (view, me, state) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}${dock()}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
   ${opening(state)}${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${endLine(view)}${usualNote(whyNot(view.can, view.ai), view.can.start?.damaged)}${kinds(view)}${keepMyWork(me)}
@@ -176,21 +180,21 @@ const fresh = (view, me, state) => view.role ? html`${view.chats.length > 0 && t
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
   ${dock()}${view.stale && html`<button type="button" class="btn" data-act="recheck">Refresh status</button>`}
-  ${view.work && taskSetup(view)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}</div>`;
+  ${view.work && taskSetup(view)}${!view.ai?.helperId && sameInTerminal(view)}</div>`;
 
 const menuButton = (work, { helperId }) => html`<button type="button" class="c-round" data-act="chat-menu" aria-label="${helperId ? "Save this chat or put it away" : work ? "More for this chat" : "Name, save or remove this chat"}">${
   ico("more", 22)}</button>`;
 const titleOf = view => view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you);
 const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}${titleOf(view)}</h1>${!view.readOnly && view.task && menuButton(view.work, view.task)}${projectLink(view)}</header>${findField(view)}
-  <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${promise(view)}${!view.stale && talk({ ...view, card: planCard(view) || questionCard(view) || keptNote(view) })}${!view.pending && record(view)}</div>
+  <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${promise(view)}${!view.stale && talk({ ...view, card: planCard(view) || neededPaper({ ...view, me }) || questionCard(view) || keptNote(view) })}${!view.pending && record(view)}</div>
   ${readingButtons()}<div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}
     ${view.role ? roleNote(view.role) : html`${retryBox(view)}${view.stale && html`<button class="btn" id="nativeTaskReconnect" data-act="recheck">Reconnect and refresh status</button>`}
-    ${!view.stale && allowedHere(view)}${!view.stale && planBefore(view.task ?? undefined)}${!view.stale && steps(view.task, goOnOffer(view))}${goOnLine(view)}${view.task?.trial || view.task?.queue ? html`
+    ${!view.stale && allowedHere(view)}${!view.stale && planBefore(view.task ?? undefined)}${!view.stale && steps(view.task, goOnOffer(view))}${goOnLine(view)}${stands(view)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
       <button class="btn" data-act="new">New chat</button>` : view.task?.terminal ? terminalEnd(view) : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
-      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${recap(view)}${studyLine(view)}${bar(view)}`}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && cmd("amc chat", "The same in the terminal")}`}</div>`;
+      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${studyLine(view)}${bar(view)}`}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && sameInTerminal(view)}`}</div>`;
 
 let person = null;
 function render(state) {
@@ -243,6 +247,7 @@ function mount(main, api) {
   followHelpers(api);
   followBackground(api);
   void readFolderNote(api);
+  void countFiles(api);
   noteNews(api);
   reading(api);
   findAgain();
@@ -274,6 +279,7 @@ function mount(main, api) {
   hearFind(api, () => api.show(listBox(api.state), { label: "Your chats", look: "menu c-pop" }), signal);
   startReading(signal);
   startFind(signal);
+  hearBeside(signal);
   dropFiles(main, { ready: () => Boolean(field()) && !api.state.readOnly && !document.getElementById("pop").open,
     take: (files) => { void takeFiles(api, files); }, refuse: (why) => api.toast(why, { stay: true }) }, signal);
   addEventListener("amc-session-ended", () => {
@@ -289,6 +295,7 @@ function mount(main, api) {
     shutMade();
     forgetCard();
     forgetCards();
+    forgetBackground();
     stopWaiting();
     person = null;
   }, { once: true });
@@ -347,7 +354,10 @@ function typed(box, api, event) {
   reviewAgain(api);
   // What waits for a reload: a question that did not arrive, and what stands in the field.
   keepDraft(state.open, [!state.sent?.there && state.sent?.text, box.value].filter(Boolean).join("\n\n"));
-  if (box.value === "/" && !state.ai?.helperId && !event.inputType?.startsWith("delete")) document.querySelector('[data-act="add"]').click();
+  if (box.value === "/" && !state.ai?.helperId && !event.inputType?.startsWith("delete")) {
+    document.querySelector('[data-act="add"]').click();
+    box.focus(); // a pressed button takes the focus. The list loads first, and the next letters belong to the message until it stands there
+  }
   atSign(event, box, api);
   pageTyped(event, api);
 }
@@ -405,7 +415,7 @@ const acts = {
   ...finderActs, ...findActs, ...asideActs,
   ...admissionActs,
   ...setupActs,
-  ...answerActs, ...toldActs,
+  ...answerActs, ...standActs, ...besideActs, ...toldActs,
   ...programActs,
   ...menuActs,
   ...tuneActs,
@@ -428,7 +438,7 @@ const acts = {
   ...rememberActs,
   ...planActs,
   ...planEditActs,
-  ...wayMenuActs, ...everyChatActs,
+  ...wayMenuActs, ...everyChatActs, ...neededActs,
   ...handedQuestionActs,
   ...goOnActs,
   ...waitingActs,

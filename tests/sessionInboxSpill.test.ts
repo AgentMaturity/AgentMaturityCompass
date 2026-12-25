@@ -26,7 +26,7 @@ import { recordNativeAudioMessage } from "../src/agent/nativeAudioMessage.js";
 import { recordNativeImageMessage } from "../src/agent/nativeImageMessage.js";
 import { encodeNativeOrderedInput, NATIVE_ORDERED_INPUT_FORMAT, snapshotNativeInputParts, type NativeInputPart } from "../src/attachments/nativeOrderedInput.js";
 import { encodeNativeAudioInput, NATIVE_AUDIO_INPUT_FORMAT, snapshotNativeAudioParts, type NativeAudioPart } from "../src/attachments/nativeAudioInput.js";
-import { encodeNativeImageInput, MAX_NATIVE_IMAGE_BYTES, NATIVE_IMAGE_INPUT_FORMAT, snapshotNativeImages, type NativeImageInput } from "../src/attachments/nativeImageInput.js";
+import { encodeNativeImageInput, MAX_NATIVE_IMAGE_BYTES, MAX_NATIVE_IMAGE_INPUT_BYTES, NATIVE_IMAGE_INPUT_FORMAT, snapshotNativeImages, type NativeImageInput } from "../src/attachments/nativeImageInput.js";
 import { validateAcpOrderedHistory } from "../src/acp/acpHistoryContinuity.js";
 import { projectSessionUpdates } from "../src/acp/acpProjection.js";
 import { validateNativeAudioProvenance } from "../src/session/nativeAudioProvenance.js";
@@ -271,10 +271,10 @@ describe("queued inputs above the per-event cap are retained through the signed 
   test("above retention.maxBlobBytes a queued input is refused at the door with that key named, nothing recorded and the lane empty", () => {
     const h = opened();
     const blobCap = sessionSpillCap(h.root);
-    // Two maximal images: their base64 in the queued row is above the default blob cap. Measured, not assumed.
+    // Two images at the aggregate input limit: their base64 in the queued row is above the default blob cap. Measured, not assumed.
     const parts: NativeInputPart[] = [
       { type: "image", image: { filename: "a.png", mediaType: "image/png", bytes: png(MAX_NATIVE_IMAGE_BYTES) } },
-      { type: "image", image: { filename: "b.png", mediaType: "image/png", bytes: png(MAX_NATIVE_IMAGE_BYTES) } }
+      { type: "image", image: { filename: "b.png", mediaType: "image/png", bytes: png(MAX_NATIVE_IMAGE_INPUT_BYTES - MAX_NATIVE_IMAGE_BYTES) } }
     ];
     const encoded = Buffer.byteLength(encodeNativeOrderedInput(snapshotNativeInputParts(parts)), "utf8");
     expect(encoded).toBeGreaterThan(blobCap);

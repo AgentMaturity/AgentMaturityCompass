@@ -54,7 +54,7 @@ test("a message goes in whole; what the engine does not take waits once, however
   answer(2, { status: "strange" });
   talk.close();
   expect(missed).toEqual([["too early", undefined], ["five", undefined], ["four", undefined]]);
-  expect(said).toEqual(["The AI got this: [pasted text 1, 48 lines]", ...["three", "two"].map(words => `AMC cannot tell whether the AI got this: ${words} /inspect shows what is recorded.`)]);
+  expect(said).toEqual(["The AI got this: [pasted text 1, 48 lines]", ...["three", "two"].map(words => `AMC cannot tell whether the AI got this: "${words}". /inspect shows what is recorded.`)]);
 });
 
 test("a program that has gone, or a terminal without a person, gets nothing", () => {
@@ -75,7 +75,7 @@ test("a channel that breaks is said, and the message is not sent a second time",
   ready();
   child.send = () => { throw new Error("closed"); };
   talk.say(plainMessage("lost"));
-  expect(said[0]).toContain("AMC cannot tell whether the AI got this: lost");
+  expect(said[0]).toBe("AMC cannot tell whether the AI got this: \"lost\". /inspect shows what is recorded.");
   expect(missed).toEqual([]);
   talk.close();
 });

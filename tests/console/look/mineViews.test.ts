@@ -1,12 +1,13 @@
 import { existsSync } from "node:fs";
 import { expect, test } from "vitest";
 import { view } from "../../../src/console/assets/mine/view.js";
+import { giveActs } from "../../../src/console/assets/skills/take.js";
 import { acts } from "../../../src/console/assets/mine/actions.js";
 
 const line = { id: "a", number: 7, kind: "work", text: "<b>" + "言".repeat(1000), on: true, from: "you", at: null };
-const note = { lines: [line], companies: [], hiddenFrom: [], order: [], work: {}, on: true, allowed: true,
+const note = { lines: [line], companies: [], hiddenFrom: [], order: [], work: {}, on: true, allowed: true, notice: true, everywhere: false,
   noticed: [{ ask: "ask", text: "Shorter", because: "Two chats." }], goesAlong: { text: "exact <b>", lines: 1, characters: 6 },
-  limits: { lines: 24, lineCharacters: 160, onCharacters: 1500 } };
+  limits: { lines: 24, lineCharacters: 160, onCharacters: 1500, textCharacters: 4000, wayNameCharacters: 40, wayCharacters: 1000 } };
 function check(result: unknown, actions: object): string {
   const text = String(result);
   expect(text.match(/<h1\b/g)).toHaveLength(1);
@@ -53,7 +54,7 @@ test("the box groups long lists, preserves duplicate names and keeps unreadable 
   expect(list({ skills: [{ ...card, digest: null, state: "changed" }] })).not.toContain("?skill=");
 });
 test("the owner reads numbered inert text, hidden files, limits and reasons before deciding", () => {
-  const one = (patch: object) => check(paperView({ paper, ...patch }), skillActs);
+  const one = (patch: object) => check(paperView({ paper, ...patch }), { ...skillActs, ...giveActs });
   expect(one({})).toContain("&lt;img&gt;");
   expect(one({})).toContain("Script");
   expect(one({})).toContain("Closed for the rest");

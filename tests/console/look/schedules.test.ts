@@ -19,7 +19,7 @@ describe("a plan in words and in the fields of the form", () => {
     vi.stubEnv("TZ", "Europe/Berlin");
     try {
       const at = Date.parse("2026-12-25T14:00:00Z"), said = (when: PlanCard["when"], timeZone: string | null = "Europe/Berlin") => whenWords({ when, timeZone });
-      expect(said({ kind: "once", at })).toBe("Once, on Friday, 25 December 2026 at 15:00");
+      expect(said({ kind: "once", at })).toBe("Once, on Friday 25 December 2026 at 15:00");
       expect(said({ kind: "days", days: [0, 1, 2, 3, 4, 5, 6], hour: 8, minute: 0 })).toBe("Every day at 08:00");
       expect(said({ kind: "days", days: [1, 2, 3, 4, 5], hour: 8, minute: 5 }, "Asia/Tokyo")).toBe("Every working day at 08:05 (Asia/Tokyo)");
       expect(said({ kind: "days", days: [1, 3], hour: 7, minute: 30 })).toBe("Every Monday, Wednesday at 07:30");

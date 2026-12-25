@@ -1,3 +1,4 @@
+import * as choices from "../src/setup/terminalChoices.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -141,7 +142,8 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("keeps a home-only skill resolvable on the first child, follow-up and printed resume", async () => {
+  it.each([true, false])("keeps a home-only skill available on both turns and resume with detailed startup %s", async pro => {
+    vi.spyOn(choices, "seesAll").mockReturnValue(pro);
     const amcHome = process.env.AMC_HOME!, checkpoints = join(root, "checkpoint-store");
     vi.stubEnv("AMC_HOME", relative(process.cwd(), amcHome));
     vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", relative(process.cwd(), checkpoints));
@@ -169,14 +171,14 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
       expect(command.stdin).toMatch(/^\/home-only /);
     }
     expect(option(seam.commands[1]!.argv, "--session")).toBe("simulated-child-session");
-    const resume = logs.find(line => line.startsWith("Go on in this folder:"));
+    const resume = logs.find(line => line.startsWith(pro ? "Continue in this folder:" : "Go on in this folder:"));
     expect(resume).toContain("--trust-workspace");
     expect(resume).toContain(renderNativeGuideCommand({ cwd: workspace, argv: ["--credentials-home", home] }));
     expect(resume).toContain(renderNativeGuideCommand({ cwd: workspace, argv: ["--credentials-file", file] }));
     expect(resume).toContain("--session simulated-child-session");
     expect([...logs, ...errors].join("\n")).not.toContain(secret);
     expect(seam.killed).toEqual([]);
-    expect(logs.join("\n")).toContain("Used in this chat: no model requests yet.");
+    expect(logs.join("\n")).toContain(pro ? "Usage: no model requests yet" : "Used in this chat: no model requests yet.");
   });
 
   it("preserves the same home on an explicitly resumed session while workspace skills still win", async () => {
@@ -207,8 +209,9 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
     expect(logs.find(line => line.startsWith("Go on in this folder:"))).not.toContain("--credentials-home");
   });
 
-  it("shows only the configured credential reference and source before a real-provider route is used", async () => {
-    seam.answers = ["/status all", "/exit"];
+  it.each([true, false])("shows only the configured credential reference and source before use with detailed startup %s", async pro => {
+    vi.spyOn(choices, "seesAll").mockReturnValue(pro);
+    seam.answers = pro ? ["/exit"] : ["/status all", "/exit"];
     await runNativeInteractiveSession(options({ provider: "openai", model: "fixture-model", credential: "OPENAI_API_KEY" }), {
       log: line => logs.push(line), error: line => errors.push(line), fail
     });

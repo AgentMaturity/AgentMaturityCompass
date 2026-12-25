@@ -37,7 +37,7 @@ export async function loadPart(me, params) {
   const key = draftKey(project.headSeq);
   const state = { part, stage, name: project.name, project, readiness, options, ask, saved, values: saved, key, draftKey, mayChange, reopen,
     owner: isOwner(me), languages: navigator.languages, job: { ...earlier, job: answersFromPlan(prior).answers.job }, setup: earlier,
-    providers: native?.providers, scope: native?.scope, seen: [], history: [], edits: {}, back: false,
+    providers: native?.providers, start: native?.start, scope: native?.scope, seen: [], history: [], edits: {}, back: false,
     plan: `./a4Project?project=${encodeURIComponent(id)}&stage=${stage}` };
   const questions = partQuestions(state);
   const filling = mayChange && questions.some(q => !complete(q, saved) && (!q.optional || ask));

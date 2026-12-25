@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { TERMINAL_CONTROLS } from "../../utils/terminalEscape.js";
 import { join } from "node:path";
 import { z } from "zod";
+import { staysClosed } from "../../rules/commandsWanted.js";
 import { defineTool } from "../toolRegistry.js";
 import type { ToolDefinition } from "../toolTypes.js";
 import { onlySimulated, receiptedBody, type NativeReceiptRecorder } from "./nativeToolBreadth/nativeReceipt.js";
@@ -61,6 +62,10 @@ const itemSchema = z.object({
   multiSelect: z.boolean().optional()
 }).strict();
 
+/** The command that the AI would run where commands are off, or the page that it would open while its site is closed (src/rules/commandsWanted.ts). */
+const needSchemas = { command: z.object({ command: shown(4_000), question: shown(2_000).default("It needs this command to go on.") }).strict(),
+  page: z.object({ page: shown(2_000).regex(/^\S+$/), question: shown(2_000).default("It needs this page to go on.") }).strict() };
+
 /** One question inline, or up to four in `questions`; either way one signed question and one signed answer. */
 const argsSchema = z.union([itemSchema, z.object({ questions: z.array(itemSchema).min(1).max(MAX_QUESTIONS) }).strict()]);
 
@@ -71,10 +76,16 @@ export interface AskUserItem {
   readonly allowOther: boolean;
   /** More than one selection is accepted. */
   readonly multiSelect: boolean;
+  /** Not a question with an answer: the AI needs this command, and commands are off in this folder. `question` says why. */
+  readonly command?: string;
+  /** The same for a web page whose site is closed: its whole address. */
+  readonly page?: string;
 }
 
-/** The questions of a call within the limits of the tool, or a ZodError. */
-export function askedItems(input: unknown): readonly AskUserItem[] {
+/** The questions of a call within the limits of the tool, or a ZodError. `needs`: what it may name instead of a question. */
+export function askedItems(input: unknown, needs: readonly Need[] = []): readonly AskUserItem[] {
+  for (const need of needs) if (typeof input === "object" && input !== null && need in input)
+    return [{ ...needSchemas[need].parse(input), choices: null, allowOther: false, multiSelect: false }];
   const args = argsSchema.parse(input);
   return ("questions" in args ? args.questions : [args]).map((item) => ({
     question: item.question, choices: item.choices ?? null, allowOther: item.allowOther ?? false, multiSelect: item.multiSelect ?? false
@@ -179,6 +190,8 @@ export interface AskUserToolOptions {
   /** Omitted means no human is reachable, and every call refuses. */
   readonly answerer?: AskUserAnswerer;
   readonly timeoutMs?: number;
+  /** What the AI may name instead of a question, because it is closed in this folder. */
+  readonly needs?: readonly Need[];
 }
 
 /** Both forms of the tool take these arguments. */
@@ -209,15 +222,32 @@ export const ASK_USER_PARAMETERS = {
   additionalProperties: false
 };
 
+/** What the AI may name instead of a question. */
+export type Need = "command" | "page";
+const NEED_WORDS: Readonly<Record<Need, string>> = {
+  command: " Commands are switched off in this folder. When the work needs one, such as a test or a build, do not only say so: "
+    + "call this tool with command, the exact command that you would run, and question, one short sentence that says why. The person then decides whether to switch commands on.",
+  page: " When you need a web page and web_fetch is missing or its site is not on the list, call this tool with page, the whole https address, and question, one short sentence that says why. The person then decides whether AMC opens this site."
+};
+const NEED_PARAMETERS: Readonly<Record<Need, object>> = {
+  command: { type: "string", description: "The command that you need. Only while commands are switched off, and only together with question." },
+  page: { type: "string", description: "The https address of the page that you need. Only while its site is closed, and only together with question." } };
+/** What the tool says and takes on top. */
+export const needWords = (needs: readonly Need[]): string => needs.map((need) => NEED_WORDS[need]).join("");
+export const askParameters = (needs: readonly Need[]) => ({ ...ASK_USER_PARAMETERS, properties: { ...ASK_USER_PARAMETERS.properties, ...Object.fromEntries(needs.map((need) => [need, NEED_PARAMETERS[need]])) } });
+export const needOf = ({ command, page }: AskUserItem): Need | undefined => command !== undefined ? "command" : page !== undefined ? "page" : undefined;
+
 export function askUserTool(options: AskUserToolOptions): ToolDefinition {
-  const currentSession = sessionIdResolver(options.sessionId);
+  const currentSession = sessionIdResolver(options.sessionId), needs = options.needs ?? [];
   return defineTool({
     name: "ask_user",
     actionClass: "READ_ONLY",
-    description: "Ask the human operator a question and wait for their signed answer. Never auto-answered.",
-    parameters: ASK_USER_PARAMETERS,
+    description: "Ask the human operator a question and wait for their signed answer. Never auto-answered." + needWords(needs),
+    parameters: askParameters(needs),
     body: receiptedBody("NATIVE_ASK_USER", options.record, async (execution, allow) => {
-      const questions = askedItems(execution.arguments);
+      const questions = askedItems(execution.arguments, needs);
+      const stays = await staysClosed(execution.workspace, questions[0]!, true);
+      if (stays !== null) throw new NativeToolRefusal("ask_user", `AMC did not ask. ${stays}`);
       if (onlySimulated(execution)) return { ok: true, output: "[amc: SIMULATE ask_user; no question asked]" };
       const answerer = options.answerer;
       if (!answerer) throw new NativeToolRefusal("ask_user", "no human answerer is composed for this session; ask_user never auto-answers");

@@ -43,7 +43,7 @@ describe("three tries", () => {
     signCommands(at());
     const { good, sentence, tries } = await tryFence({ workspace: at().project, person: null, via: "terminal", backend: brokenFence() });
     expect([good, results(tries)]).toEqual([false, { look: "worked", outside: "not-stopped", network: "not-stopped" }]);
-    expect(sentence).toContain("The fence did not stop everything.");
+    expect(sentence).toBe("The fence did not stop everything: write a file outside of this folder, and call another program over the network. Switch commands off here and tell the people who make AMC.");
   }, 60_000);
 
   test("without a fence nothing runs; with commands off it tries the narrowest limits; without curl it says so", async () => {
@@ -62,7 +62,8 @@ describe("three tries", () => {
   const fence = seatbeltNativeShell();
   (process.platform === "darwin" && fence.available().ok ? test : test.skip)("the fence of this Mac stops both", async () => {
     signCommands(at());
-    expect((await tryFence({ workspace: at().project, person: null, via: "terminal", backend: fence })).good).toBe(true);
+    const result = await tryFence({ workspace: at().project, person: null, via: "terminal", backend: fence });
+    expect(result.good, JSON.stringify(result.tries)).toBe(true);
   }, 60_000);
 });
 

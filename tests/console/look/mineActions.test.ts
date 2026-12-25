@@ -64,7 +64,7 @@ test("a failed second group keeps a way back for exactly the first group's addit
   const part = { from: "codex", items: ["one"], digest, lines: [] };
   const reviewed = { groups, chosen: [], selected: [part, { ...part, items: ["two"] }] };
   let sent = false;
-  const api = visit({ groups, reviewed, receipts: [] }, () => {
+  const api = visit({ found: [{ id: "codex", name: "Codex" }], groups, reviewed, receipts: [] }, () => {
     if (sent) return Response.json({ ok: false, code: "BRING_CHANGED", error: "Look again." }, { status: 409 });
     sent = true;
     return ok({ brought: 1, of: 1, left: [], undo: id });

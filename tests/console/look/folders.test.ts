@@ -15,7 +15,7 @@ const gone = { ...mine, id: "2".repeat(16), path: "/Users/sam/old", here: false,
 
 test("the note counts what the folder brings in words, and names are text", () => {
   expect(broughtWords(card.items)).toBe("1 instruction file, 2 skills and 1 program that starts by itself");
-  expect(broughtWords([{ kind: "hooks", name: "x", count: 3 }, { kind: "server", name: "y" }])).toBe("3 programs that start by themselves and 1 tool server");
+  expect(broughtWords([{ kind: "hooks", name: "x", count: 3 }, { kind: "server", name: "y" }])).toBe("3 programs that start by themselves and 1 tool program");
   expect(String(cardView(card))).toMatch(/Nothing of it counts until you trust the folder\.[^]*Trust it…[^]*Look only/);
   const box = String(trustView(card, { mayDecide: true, me: OWNER }));
   expect(box).toContain("&lt;b&gt;");

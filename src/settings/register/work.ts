@@ -10,13 +10,13 @@ export const WORK_SETTINGS = {
   },
   "start.way": {
     group: "chat", title: "Way of working in new chats",
-    help: "How the AI works in a new chat with a folder. You can choose another way for each message. A chat in the terminal takes Plan first and Ask before everything from here. “Small changes without a question” is a yes for one chat, so you give it in the chat and it is not in this list.",
+    help: "Choose how the AI works with a folder, or change it for one message. The terminal also uses Plan first and Ask before everything. Only the chat itself can ask you to allow small changes without a question.",
     find: "plan first only read ask before everything mode way", page: true, takesEffect: "chat",
     control: { kind: "choice", values: { usual: "Ask as usual", plan: "Plan first, change nothing", read: "Only read", "ask-all": "Ask before everything" }, default: "usual" }
   },
   "chat.questions": {
     group: "chat", title: "The AI may ask me questions",
-    help: "When an AI that works in a folder needs a decision, it asks you in the chat and waits for your next message. Off: it decides by itself or asks in its answer.",
+    help: "An AI working in a folder can ask for a decision and wait for your next message. Turn this off to let it decide or ask in its answer.",
     find: "ask question choice decision", pro: true, takesEffect: "chat",
     control: { kind: "switch", default: true }
   }

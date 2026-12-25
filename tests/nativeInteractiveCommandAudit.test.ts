@@ -79,7 +79,7 @@ describe("native command operational audit", () => {
     expect(publish).toHaveBeenCalledTimes(2);
   });
 
-  it.each(["sessions", "resume", "bookmarks", "inspect", "help", "verify", "mcp", "extensions", "exit"])("keeps /%s read-only", async command => {
+  it.each(["resume", "bookmarks", "inspect", "help", "verify", "mcp", "extensions", "exit"])("keeps /%s read-only", async command => {
     const publish = vi.spyOn(humanAudit, "appendHumanActionEventAsync");
     await expect(runNativeInteractiveCommand({ ...selection, command }, async () => "read only")).resolves.toBe("read only");
     expect(publish).not.toHaveBeenCalled();

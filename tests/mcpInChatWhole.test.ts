@@ -78,7 +78,7 @@ test("the AI finds the tool, loads it, a person says y, and the program gets the
   await f.amc(folder, "off", "db");
   const back = await chat(["/resume", "1", "hello again"]);
   expect(back.problems, back.said).toEqual([]);
-  expect(back.said).toContain("This chat goes on with small (Ollama)");
+  expect(back.said).toContain("This chat goes on with small (Ollama) and the tools for this folder.");
   expect(back.said).toContain("You asked: hello");
 
   // Now the other way round: what started then fails now, and the chat goes on all the same.

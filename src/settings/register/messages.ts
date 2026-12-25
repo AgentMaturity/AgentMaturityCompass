@@ -12,7 +12,7 @@ export const MESSAGE_SETTINGS = {
   },
   "messages.needs-me": {
     group: "messages", title: "Tell me when an agent needs me",
-    help: "Your browser or the Mac app shows a notice when an agent waits for your yes or no and AMC is not in front.",
+    help: "When you leave AMC, your browser or Mac app can tell you an agent needs a decision.",
     find: "notification notice alert approval permission waiting request", page: true, takesEffect: "now",
     control: { kind: "switch", default: true }
   },
@@ -25,7 +25,7 @@ export const MESSAGE_SETTINGS = {
   },
   "messages.progress": {
     group: "messages", title: "News during long work",
-    help: "While an answer takes long and you are away, a notice says how long the AI works and how many steps it took. It names no file and no command, and no AI is asked for it. In quiet hours it does not come.",
+    help: "While you are away, a notice says how long the AI has worked and how many steps it took. It names no file or command and needs no AI request. No notice comes during quiet hours.",
     find: "progress status update long running task notification report steps", page: true, takesEffect: "now", pro: true,
     control: { kind: "choice", values: { never: "Never", "10m": "Every 10 minutes", "30m": "Every 30 minutes", "60m": "Every hour" }, default: "never" }
   },

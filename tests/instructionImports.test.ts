@@ -29,7 +29,8 @@ describe("precedence", () => {
     expect(INSTRUCTION_FILE_NAMES).toEqual([".cursorrules", "GEMINI.md", "CLAUDE.md", "AMC.md", "AGENTS.md"]);
     put("AGENTS.md", "agents\n"); put("AMC.md", "amc\n"); put("CLAUDE.md", "claude\n");
     const project = instructionCandidates({ workspace, workspaceOnly: true }).map(candidate => candidate.displayPath);
-    expect(project.slice(0, 5)).toEqual([".cursorrules", "GEMINI.md", "CLAUDE.md", "AMC.md", "AGENTS.md"]);
+    expect(project).toEqual([".cursorrules", "GEMINI.md", "CLAUDE.md", ".claude/CLAUDE.md", "AMC.md", ".claude/AGENTS.md", "AGENTS.md",
+      "CLAUDE.local.md", "AMC.local.md", "AGENTS.override.md", "AGENTS.local.md"]);
     expect(project).toContain("AMC.local.md");
     expect(chooseGuardrailsTarget(workspace)).toBe(STRONGEST_INSTRUCTION_FILE);
     const load = loadInstructionFiles({ workspace, workspaceOnly: true });

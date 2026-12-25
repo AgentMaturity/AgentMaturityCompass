@@ -185,7 +185,7 @@ describe("chat display of a turn child's stderr", () => {
     view.clear();
   });
 
-  it("hides the cancellation footer and keeps unknown lines, colour and visible controls", () => {
+  it("hides the child cancellation line and keeps errors, colours and escaped controls", () => {
     const { view, err } = display();
     view.child("native error at turn 1, step 1: TRANSPORT\nturn 1 ended: cancelled\n\u001b[33mwarn\u001b[39m \u001b]0;title\u0007x\n");
     view.end();

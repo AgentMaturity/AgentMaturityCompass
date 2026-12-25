@@ -36,7 +36,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); removeFolders(); });
 
 test("the one who asked says yes once, the command runs, and the record says that it was the same person", async () => {
   const dir = await ownYesFolder(), call = await run(dir, [STARTED_IT]);
-  expect(call).toMatchObject({ outcome: "OK", content: "it ran", asked: ["bash"], refusedVotes: [] });
+  expect(call).toMatchObject({ outcome: "OK", content: '[amc] With the yes, the person wrote: "test answer" Take it into account.\nit ran', asked: ["bash"], refusedVotes: [] });
   expect(fence.commands).toHaveLength(1);
   const request = asked(dir, call.requestIds[0]!);
   expect(request).toMatchObject({ requiredApprovals: 1, requireDistinctUsers: false, initiator: STARTED_IT.userId });

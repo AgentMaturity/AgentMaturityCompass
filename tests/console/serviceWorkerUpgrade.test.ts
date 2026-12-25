@@ -20,7 +20,7 @@ async function activate(cacheKeys: string[]): Promise<{ navigated: string[]; del
     }
   };
   const caches = { keys: async () => cacheKeys, delete: async (key: string) => { seen.deleted.push(key); return true; } };
-  vm.runInNewContext(source, { self, caches, URL, Response, fetch: async () => new Response("") });
+  vm.runInNewContext(source, { self, caches, URL, Response, importScripts: () => {}, fetch: async () => new Response("") });
   let work: Promise<unknown> = Promise.resolve();
   listeners.activate!({ waitUntil: (promise) => { work = promise; } });
   await work;

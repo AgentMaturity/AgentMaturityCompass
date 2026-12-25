@@ -87,7 +87,7 @@ describe("each kind of setting", () => {
   test("a number has its limits and its unit, and says what an empty field means", () => {
     const five = text(one("number", { value: 7, from: "you" }));
     expect(five).toMatch(/<input type="number"[^>]* min="1" max="9" step="1"\s+value="7" placeholder="5"><span>minutes<\/span>/);
-    expect(text(one("automatic"))).toMatch(/ min="0" max="2" step="0\.1"\s+value="" placeholder="Automatic"><\/span>/);
+    expect(text(one("automatic"))).toMatch(/ min="0" max="2" step="0\.1"\s+value="" placeholder="No limit"><\/span>/);
   });
 
   test("words have a field of their size and a button that saves", () => {
@@ -159,7 +159,7 @@ describe("what a person writes", () => {
   test("has words for the voice of the page", () => {
     const said = (kind: Kind, value: Shown["value"]) => valueWords(one(kind, { value })) as string;
     expect([said("six", "fri"), said("switch", true), said("switch", false), said("number", 7), said("automatic", null), said("automatic", 0.3)])
-      .toEqual(["Friday", "On", "Off", "7 minutes", "Automatic", "0.3"]);
+      .toEqual(["Friday", "On", "Off", "7 minutes", "No limit", "0.3"]);
   });
 
   test("a setting has one name in the page", () => { expect(nameOf("keys.new-chat.mac")).toBe("set-keys-new-chat-mac"); });

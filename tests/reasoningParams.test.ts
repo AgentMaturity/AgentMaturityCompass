@@ -2,7 +2,7 @@
  * SH-PROVIDERS-02: reasoning controls mapped per native provider, refused where the wire is not decoded.
  *
  * Mutation checks: remove the budget bound → (2) fails;
- * let the default branch pass `reasoning_effort` through for openai → (5) fails; drop Gemini's both-given refusal → (3) fails;
+ * let the default branch pass `reasoning_effort` through for Azure → (5) fails; drop Gemini's both-given refusal → (3) fails;
  * drop the Anthropic effort vocabulary check → (2) fails on "HIGH"; send adaptive for a budget → (2) fails.
  */
 import { describe, expect, test } from "vitest";

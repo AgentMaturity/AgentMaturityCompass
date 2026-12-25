@@ -8,20 +8,19 @@ const KEEP_MS = 10 * 60_000;
 
 /**
  * In the program that waits: comes back when the question is there, or false when none came. It stands before the program
- * reads the folder for its answer, so what changed in the meantime counts for the question. Meanwhile it works out the
- * signatures of the rows that are there now: that gives no verdict, and the check of the question reads every row again.
+ * reads the folder for its answer, so what changed in the meantime counts for the question. Looking up the signing keys
+ * can record a high-water mark, so even the preliminary signature checks wait for input.
  * Only the command that answers a question waits; for every other one the variable says nothing.
  */
 export async function questionHasCome(command: string, input: Readable = process.stdin): Promise<boolean> {
   const early = process.env[CHAT_NEXT_RUN_ENV] === "1";
   delete process.env[CHAT_NEXT_RUN_ENV]; // for this program only, not for those that it starts
   if (!early || command !== "agent-loop run") return true;
-  const signatures = beginSignatureChecks(process.cwd());
   if (input.readableLength === 0 && !input.readableEnded) {
     await new Promise<void>(come => { for (const event of ["readable", "end", "error", "close"]) input.once(event, () => { come(); }); });
   }
   if (input.readableLength === 0) return false;
-  await signatures; // several cores end this sooner than the check, which works out what is missing one by one
+  await beginSignatureChecks(process.cwd());
   return true;
 }
 

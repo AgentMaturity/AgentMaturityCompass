@@ -20,8 +20,8 @@ const state = { changing: false, pending: null, readOnly: false, chat: null, sta
   open: "new", sent: null, times: [], can, ai: CLAUDE, agent: "default", web: true, folder: false, task: null, files: [], settings: {}, typed: "" };
 
 test("web uses the selected AI's terms, excludes folder work and stays selected on reopening", () => {
-  expect(startOptions({ web: true, folder: "old", settings: { detached: true, toolNames: [], validation: {}, acceptanceChecks: [], maxTokens: 400 }, tune: { "chat.steps": 4 } }))
-    .toEqual({ tools: "web", maxTokens: 400, settings: { "chat.steps": 4 } });
+  expect(startOptions({ web: true, folder: "old", settings: { detached: true, toolNames: [], validation: {}, acceptanceChecks: [], maxTokens: 400 }, tune: { "chat.max-tokens": "short" } }))
+    .toEqual({ tools: "web", settings: { "chat.max-tokens": "short" } });
   expect(String(bar(state, true))).toContain("What it may use: the web");
   expect(String(taskSetup(state))).toContain(web.cost);
   expect(String(folderOptions(state))).not.toMatch(/Only this chat|detached|Check the work with/);

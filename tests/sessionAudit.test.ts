@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
 import { handleEvidenceRoute } from "../src/api/evidenceRouter.js";
 import type { ApprovalRequestRecord } from "../src/approvals/approvalChainStore.js";
@@ -394,6 +395,7 @@ describe("session audit for the console", () => {
     expect(sessionAuditExport(workspace, orphan, "json")).toEqual({ status: 409, error: reason });
     // HP-52 scopes an intact export after checking the entire signed event chain.
     expect(sessionAuditExport(workspace, id, "json")).toMatchObject({ status: 200, contentType: "application/json; charset=utf-8" });
+    clearAgentMarkersForTest();
     expect(chatLines(listChats(workspace, "default"), { full: true })).toEqual([expect.stringContaining(`${orphan} · cannot be read (MISSING)`), expect.stringContaining(id)]);
   });
 

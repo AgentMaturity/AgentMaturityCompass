@@ -48,10 +48,10 @@ async function latestJson(): Promise<Record<string, unknown>> {
 }
 
 describe("amc agent-loop run --continue", () => {
-  it("refuses with NO_SESSION_TO_CONTINUE when nothing is eligible, and never starts a new session", async () => {
+  it("explains how to begin a chat when nothing is eligible, and never starts a new session", async () => {
     const result = await run(["hello", "--continue"]);
     expect(result.failed).toBe(true);
-    expect(result.errors.join("\n")).toContain("NO_SESSION_TO_CONTINUE");
+    expect(result.errors.join("\n")).toContain("There is no chat in this folder yet. To begin one, type: amc chat");
     const ledger = openLedger(workspace, { readonly: true });
     try { expect(ledger.getAllEvents().filter(row => row.event_type === "session/open")).toHaveLength(0); } finally { ledger.close(); }
   });

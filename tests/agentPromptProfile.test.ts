@@ -278,10 +278,13 @@ describe("amc system-prompt — the operator surface", () => {
       ".cursorrules",
       "GEMINI.md",
       "CLAUDE.md",
+      ".claude/CLAUDE.md",
       "AMC.md",
+      ".claude/AGENTS.md",
       "AGENTS.md",
       "CLAUDE.local.md",
       "AMC.local.md",
+      "AGENTS.override.md",
       "AGENTS.local.md"
     ]);
     expect(report.included.map((file) => file.displayPath)).toEqual(["AGENTS.md"]);

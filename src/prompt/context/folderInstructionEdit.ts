@@ -10,6 +10,7 @@ import { changedMeanwhile, StepRefusal } from "../../studio/localOwner.js";
 import { containedExists, isPlainRelativePath, writeContained } from "../../utils/containedFs.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { plainLine } from "../../you/aboutYouText.js";
+import { aboveFiles } from "./aboveFiles.js";
 import { FILE_LIMIT, folderInstructions, kilobytes } from "./folderInstructions.js";
 import { DEFAULT_MAX_INSTRUCTION_FILE_BYTES, readBoundedInstructionText } from "./instructionFiles.js";
 import { switchInstructionFile } from "./instructionSwitches.js";
@@ -27,11 +28,13 @@ export interface OpenedInstruction {
   readonly before: string;
   readonly amc: string | null;
   readonly after: string;
-  /** False for a file that another one takes in, and for a link. */
+  /** False for a file that another one takes in, for one above this folder, and for a link. */
   readonly changeable: boolean;
 }
 
 const unknown = (): StepRefusal => new StepRefusal(404, "FILE_UNKNOWN", "This file is not in the list any more. Open the list again.");
+
+const unreadable = (): StepRefusal => new StepRefusal(409, "FILE_UNREADABLE", "AMC cannot open this file here. It is a link, it is no text, or it is too long. Look at it in the folder itself.");
 
 /** AMC's own part of a text. A mark that stands alone is no part: the person can take it out. */
 function parts(name: string, text: string): Pick<OpenedInstruction, "before" | "amc" | "after"> {
@@ -63,6 +66,11 @@ const plainFile = (root: string, name: string): boolean => {
 };
 
 export function openInstruction(workspace: string, name: string): OpenedInstruction {
+  const above = aboveFiles(workspace).find(file => file.name === name);
+  if (above !== undefined) {
+    if (above.sha256 === null) throw unreadable();
+    return { name, sha256: above.sha256, before: above.content, amc: null, after: "", changeable: false };
+  }
   const root = realpathSync(workspace), { files } = folderInstructions(workspace);
   const listed = files.find(file => file.name === name);
   if (listed === undefined && !files.some(file => file.takesIn.some(one => one.name === name))) {
@@ -73,7 +81,7 @@ export function openInstruction(workspace: string, name: string): OpenedInstruct
   if (listed?.sameAs && !plainFile(root, name)) return openInstruction(workspace, listed.sameAs);
   const read = readBoundedInstructionText(root, name, MOST_BYTES);
   if (read === null || read.bytes > MOST_BYTES) {
-    throw new StepRefusal(409, "FILE_UNREADABLE", "AMC cannot open this file here. It is a link, it is no text, or it is too long. Look at it in the folder itself.");
+    throw unreadable();
   }
   return { name, sha256: sha256Hex(read.content), ...parts(name, read.content), changeable: listed !== undefined && plainFile(root, name) };
 }
@@ -135,10 +143,17 @@ export function planLine(workspace: string, words: string): PlannedInstruction {
   return planInstruction(workspace, name, `${text}${text === "" ? "" : "\n"}- ${line}\n`, sha256);
 }
 
-export interface PlannedSwitch { readonly name: string; readonly counts: boolean; /** False: it is so already. */ readonly changes: boolean; readonly run: () => void }
+export interface PlannedSwitch { readonly name: string; readonly counts: boolean; /** Of the text that was decided about, for a file above this folder. */ readonly sha256?: string; /** False: it is so already. */ readonly changes: boolean; readonly run: () => void }
 
-/** Leaves one file of the list out, or takes it back in. Checked before anything is written. */
-export function planSwitch(workspace: string, name: string, counts: boolean): PlannedSwitch {
+/** Leaves one file of the list out, or takes it back in. Checked before anything is written. `read`: the checksum of the text that the person saw, for a file above this folder. */
+export function planSwitch(workspace: string, name: string, counts: boolean, read?: string): PlannedSwitch {
+  const above = aboveFiles(workspace).find(one => one.name === name);
+  if (above !== undefined) {
+    const { sha256, state } = above;
+    if (sha256 === null) throw unreadable();
+    if (counts && read !== undefined && read !== sha256) throw new StepRefusal(409, "FILE_CHANGED", "This file changed after you opened it. Open the list again and read it once more.");
+    return { name, counts, sha256, changes: counts ? state !== "counts" : state !== "off", run: () => switchInstructionFile(workspace, name, counts, sha256) };
+  }
   const file = folderInstructions(workspace).files.find(one => one.name === name);
   if (file === undefined) throw unknown();
   if (!counts && file.always) throw new StepRefusal(409, "FILE_ALWAYS_COUNTS", "AMC's rules for this folder stand in this file, so it always counts.");

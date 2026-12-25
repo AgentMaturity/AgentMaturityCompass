@@ -18,7 +18,7 @@ export const THINK_SETTINGS = {
   },
   "chat.retries": {
     group: "ai", title: "Try again when the service is busy",
-    help: "How often AMC asks again before it gives up. 0 means never. A silent AI is asked again once at most.",
+    help: "Choose how often AMC tries again, or choose zero for no retries. If the AI stays silent, AMC retries at most once.",
     careful: "Each try can cost money.",
     find: "retry retries busy overloaded again attempts", chat: true, pro: true, takesEffect: "chat",
     control: { kind: "number", min: 0, max: 10, unit: "times", default: 5 }

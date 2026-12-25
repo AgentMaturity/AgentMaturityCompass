@@ -106,13 +106,14 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
       { waitFor: "/fo", send: "\t" },
       { waitFor: "rk", send: "\r" },
       { waitFor: "There is no chat yet\\.", resize: [38, 12] },
-      { waitFor: "you> ", send: "\u0003" }
+      { waitFor: "you> ", send: "\u0003" },
+      { waitFor: "again to leave", send: "\u0003" }
     ], { term: "xterm-256color" });
     expect(result.code, result.output).toBe(0);
-    expect(result.output).toContain("Tab completes");
+    expect(result.output).toContain("Ctrl+C empties the box or stops the work. Twice leaves.");
     expect(result.output).toContain("/fork");
     expect(result.output).not.toContain("Running stub/");
-    measured("discover-fork-keyboard-resize", result, 6);
+    measured("discover-fork-keyboard-resize", result, 7);
   }, 110_000);
 
   test("run a task, inspect recorded evidence, and read the explicit validation state", async () => {
@@ -122,7 +123,7 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
       { waitFor: "reply recorded" },
       { waitFor: "you> ", send: "/inspect\r" },
       { waitFor: "Transcript \\(what the model saw\\)" },
-      { waitFor: "you> ", send: "/status\r" },
+      { waitFor: "you> ", send: "/status all\r" },
       { waitFor: "Public task validation" },
       { waitFor: "you> ", send: "/exit\r" }
     ]);
@@ -132,7 +133,8 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
     // The step stands on the screen before the words that came after it.
     expect(result.output).toMatch(/✓ Used echo[^\n]*\r?\n(?:.*\r?\n)*?.*stub provider/);
     expect(result.output.match(/Used echo/g)).toHaveLength(1);
-    const sessionId = /Chat ([A-Za-z0-9._-]+) · 1 turn · last turn complete/.exec(result.output)?.[1];
+    expect(result.output).toContain("reply recorded · turn 1 complete");
+    const sessionId = /Session ([A-Za-z0-9._-]+) · \d+ events/.exec(result.output)?.[1];
     expect(sessionId, result.output).toBeDefined();
     const events = readNativeSessionEvents(root, sessionId!);
     expect(events.some(row => row.event_type === "turn/seal"), result.output).toBe(true);
@@ -165,10 +167,10 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
       { waitFor: "you> ", send: "/exit\r" }
     ]);
     // Chat wraps its prose at the terminal width, so the sentence is compared with line breaks folded.
-    expect(result.output.replace(/\s+/g, " ")).toContain("Approval mode: default. When a rule asks first, read the request here.");
+    expect(result.output.replace(/\s+/g, " ")).toContain("This approval needs a signed-in reviewer: type approve, deny or cancel, then give a sign-in file from `amc approvals login`.");
     expect(result.output).not.toContain("requires an AMC parent with a dedicated IPC channel");
     expect(result.output).toContain("The agent wants to: Call the tool \"echo\"");
-    expect(result.output).toContain("turn 1 ended: cancelled");
+    expect(result.output).toContain("turn 1 cancelled");
     expect(result.output).toMatch(/✗ Did not use echo/);
     measured("gated-approval-mode-chat", result, 3);
   }, 110_000);
@@ -248,19 +250,19 @@ test.skipIf(process.platform === "win32")("creates and navigates a signed bookma
   const before = readNativeSessionEvents(root, id);
   const result = await terminal(root, [...route(root), "--session", id], [
     { waitFor: "you> ", send: "/bookmark\r" },
-    { waitFor: "Bookmark name", send: "daily checkpoint\r" },
-    { waitFor: "Sealed turn number", send: "\r" },
+    { waitFor: "Name of the bookmark", send: "daily checkpoint\r" },
+    { waitFor: "Which answer", send: "\r" },
     { waitFor: "Bookmark saved" },
     { waitFor: "you> ", send: "/bookmarks\r" },
     { waitFor: "daily checkpoint" },
-    { waitFor: "Bookmark number", send: "1\r" },
-    { waitFor: "Verified bookmark" },
+    { waitFor: "Look at which one", send: "1\r" },
+    { waitFor: "AMC checked its record" },
     { waitFor: "turn/seal" },
     { waitFor: "you> ", send: "/exit\r" }
   ]);
   expect(result.code, result.output).toBe(0);
   expect(result.output).toContain("daily checkpoint");
-  expect(result.output).toContain("no writer acquired");
+  expect(result.output).toContain("Nothing was changed. /resume goes on with a chat.");
   expect(result.output).not.toContain("Running stub/");
   expect(readNativeSessionEvents(root, id)).toEqual(before);
 }, 110_000);

@@ -65,7 +65,7 @@ describe("amc me", () => {
     const { said, failed } = await amcMe();
     expect(failed).toBe(false);
     expect(said).toContain('AMC keeps no lines about you yet. Add one: amc me add "Short answers first."');
-    expect(said).toMatch(/^About you, for the terminal of this computer\./);
+    expect(said).toMatch(/^About you, for you at this computer: here, on the page About you, and in every folder where you have no account\. An account has its own lines\./);
     expect(existsSync(file())).toBe(false);
   });
 
@@ -76,7 +76,7 @@ describe("amc me", () => {
     expect(kept().lines.map(line => [line.kind, line.from])).toEqual([["answers", "you"], ["work", "you"]]);
     const { said } = await amcMe();
     expect(said).toMatch(/\n1\. Short answers first\.\n {3}You wrote it on \d{1,2} \w+ \d{4}\.\n2\. I run a bakery\.\n/);
-    expect(said).toContain("In your own chats, the AI gets the lines that are on.");
+    expect(said).toContain("In your own chats, the AI gets what is on here.");
 
     expect((await amcMe("off", "1")).said).toContain("Off: Short answers first.");
     expect(lines()).toEqual([["Short answers first.", false], ["I run a bakery.", true]]);
@@ -91,7 +91,7 @@ describe("amc me", () => {
 
   test("says which lines the AI gets: one about tools stays with AMC", async () => {
     await amcMe("add", "I use a spreadsheet.", "--kind", "tools");
-    const stays = "AMC keeps the lines about your tools for itself. No AI gets them.", goes = "In your own chats, the AI gets the lines that are on.";
+    const stays = "AMC keeps the lines about your tools for itself. No AI gets them.", goes = "In your own chats, the AI gets what is on here.";
     expect((await amcMe()).said).toContain(stays);
     expect((await amcMe()).said).not.toContain(goes);
     await amcMe("add", "Short answers first.");
@@ -169,12 +169,12 @@ describe("amc me", () => {
       asked: [{ id: "a".repeat(32), signal: "answers.steps", chat: "123456789abcdef0" }]
     }));
     const { said } = await amcMe();
-    expect(said).toContain("You paused your lines, so AMC adds them to no message. Old chats keep the words they were given.");
+    expect(said).toContain("You paused your lines, so AMC adds them to no message. To end the pause: amc me on. Old chats keep the words they were given.");
     expect(said).toContain("These get no lines: OpenAI, OpenRouter.");
     expect(said).toContain("Your AIs, first one first: Claude (claude-x), ChatGPT (gpt-x).");
     expect(said).toContain("Your choice: For texts, ask Claude first.");
     expect(said.match(/Noticed, not used yet: .*/g)).toEqual(["Noticed, not used yet: You pressed As steps in two chats."]);
-    expect(said).not.toContain("gets the lines that are on");
+    expect(said).not.toContain("gets what is on here");
     expect(JSON.parse((await amcMe("--json")).said)).toEqual(JSON.parse(JSON.stringify(aboutYouView(project, THIS_COMPUTER))));
   });
 
@@ -221,8 +221,10 @@ describe("whose lines", () => {
     const person = account(userInfo().username);
     await amcMe("add", "Short answers first.");
     expect(kept(person).lines).toHaveLength(1);
-    expect(existsSync(file())).toBe(false);
-    expect((await amcMe()).said).toMatch(/^About you, for your account in this folder\./);
+    expect(kept(person)).toEqual(kept());
+    expect(existsSync(file())).toBe(true);
+    expect(existsSync(file(person))).toBe(false);
+    expect((await amcMe()).said).toMatch(/^About you\. It counts in every folder on this computer, here and on the page\./);
   });
 
   test("are nobody's when the list of accounts was changed by hand", async () => {

@@ -54,7 +54,10 @@ def run(*args, answer=b"y", code=0):
 
 try:
     first_up = os.environ.get("FIRST_UP") == "1"
-    started = run("up") if first_up else run()
+    if not first_up:
+        os.environ["AMC_OPEN_CHAT"] = "1"
+    started = run("up")
+    os.environ.pop("AMC_OPEN_CHAT", None)
     if first_up:
         assert b"To score this folder: amc run" in started
         assert b"AMC Full Assessment" not in started and b"Vault passphrase:" not in started
@@ -67,7 +70,11 @@ try:
     assert b"To score this folder: amc run" in repeated
     assert b"AMC Full Assessment" not in repeated
     assert b"not checked yet" in repeated and b"waiting for approval" in repeated
-    assert len(repeated.strip().splitlines()) <= 6
+    port = os.environ["AMC_STUDIO_PORT"].encode()
+    assert b"ssh -L " + port + b":127.0.0.1:" + port in repeated
+    assert b"Then open the link above there." in repeated
+    assert b"Is port " + port + b" in use" in repeated
+    assert len(repeated.strip().splitlines()) <= 9
     again = link.search(repeated)
     assert again and again[1] != first[1]
     assert b"you> " in run("chat", "--provider", "stub", "--tools", "none")

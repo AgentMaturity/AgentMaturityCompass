@@ -20,7 +20,7 @@ test.each(["old", "new"])("a 401 after a limited session has restart words on th
   await expect(api.apiGet("/status")).rejects.toMatchObject({ status: 401 });
   const notice = doc.getElementById("shellNotice");
   expect(notice?.textContent).toContain("This link has done its work.");
-  expect(notice?.textContent).toContain("Type amc again.");
+  expect(notice?.textContent).toContain("Type amc up.");
   expect(notice?.textContent).not.toContain("You are signed out");
   expect(api.getCurrentUser()).toBeNull();
 });

@@ -18,12 +18,13 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
 
 pageIsThere("chat");
 
-test("a question changes only where AMC can copy what stands before it, and never for a person who only reads", () => {
+test("a person can change each question of a quiet chat, including one with pictures or a folder", () => {
   const turn = (n: number, more = {}) => ({ n, you: "Words", files: [], pictures: [], say: "Yes.", steps: [], ...more });
   const view = { task: { taskId: "a", title: "A chat", tools: "none" }, turns: [turn(1), turn(2, { pictures: [{}] }), turn(3)], busy: false, two: null, readOnly: false, stale: false, pending: null };
-  expect([0, 1, 2].map((index) => canChange(view, index))).toEqual([true, false, false]);
+  expect([0, 1, 2].map((index) => canChange(view, index))).toEqual([true, true, true]);
+  expect(canChange({ ...view, task: { ...view.task, tools: "workspace" } }, 1)).toBe(true);
   for (const patch of [{ readOnly: true }, { busy: true }, { stale: true }, { two: {} }, { pending: {} }, { task: null },
-    ...["workspace", "trial", "queue", "helperId"].map((name) => ({ task: { ...view.task, ...(name === "workspace" ? { tools: name } : { [name]: "x" }) } }))])
+    ...["terminal", "trial", "queue", "helperId"].map((name) => ({ task: { ...view.task, [name]: "x" } }))])
     expect(canChange({ ...view, ...patch }, 0), JSON.stringify(patch)).toBe(false);
 });
 

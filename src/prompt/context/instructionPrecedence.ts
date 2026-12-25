@@ -84,7 +84,7 @@ export const LOCAL_OVERLAY_FILE_NAMES: readonly string[] = Object.freeze(["CLAUD
 export const CLAUDE_FOLDER_FILE_NAMES: readonly string[] = Object.freeze([".claude/CLAUDE.md", ".claude/AGENTS.md"]);
 
 /** Every name in one folder, weakest first. The rule files (./ruleFiles.ts) stand before {@link RULES_BELOW}. */
-const FOLDER_FILE_NAMES: readonly string[] = [
+export const FOLDER_FILE_NAMES: readonly string[] = [
   ...INSTRUCTION_FILE_NAMES.flatMap(name => CLAUDE_FOLDER_FILE_NAMES.includes(`.claude/${name}`)
     ? name === "AGENTS.md" ? [`.claude/${name}`, name] : [name, `.claude/${name}`] : [name]),
   ...LOCAL_OVERLAY_FILE_NAMES

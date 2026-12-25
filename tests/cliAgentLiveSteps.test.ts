@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { liveWords, startLiveSteps } from "../src/cli-agent-live-steps.js";
+import { createChatDisplay } from "../src/setup/nativeChatDisplay.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { readStepLine, openSteps, stepLines, type StepFrame } from "../src/setup/nativeChatSteps.js";
 import { todoTool } from "../src/tools/builtin/todoTool.js";
@@ -54,7 +55,7 @@ test("only the steps of this answer go out, each once and in order, before the w
   expect(sent).toHaveLength(5);
 });
 
-test("a change goes out with its lines, a key in it stays hidden, and thinking is not sent", () => {
+test("a change shows its lines, keys stay hidden and the chat shows thinking only on request", () => {
   watch();
   writer.recordAssistantBlock({ blockIndex: 0, blockKind: "thinking", stopReason: null, content: "secret thoughts" } as never);
   const key = `sk-ant-api03-${"x".repeat(90)}AA`;
@@ -63,7 +64,14 @@ test("a change goes out with its lines, a key in it stays hidden, and thinking i
   step("s", "bash", { command: `curl -H "x-api-key: ${key}" x` }, "ok");
   now();
   expect(sent.join("")).not.toContain(key);
-  expect(sent.join("")).not.toContain("secret thoughts");
+  const shown: string[] = [];
+  const display = createChatDisplay({ write: text => shown.push(text), writeError: text => shown.push(text), columns: () => 80, spinner: false });
+  expect(frames().filter(frame => frame.kind === "thought")).toEqual([{ kind: "thought", text: "secret thoughts" }]);
+  for (const line of sent) display.child(line);
+  expect(shown.join("")).not.toContain("secret thoughts");
+  expect(display.toggleThoughts()).toBe(true);
+  expect(shown.join("")).toContain("secret thoughts");
+  display.end();
   const [created, edited] = frames().filter(one => one.kind === "ended");
   expect(created).toMatchObject({ lines: ["+one", expect.stringMatching(/^\+\[REDACTED/)], all: 2 });
   expect(edited).toMatchObject({ all: 33, at: 2 });

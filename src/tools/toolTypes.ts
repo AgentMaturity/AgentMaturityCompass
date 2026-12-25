@@ -173,6 +173,8 @@ export interface ToolOutcome {
   readonly fileChanges?: readonly FileChange[];
   /** Said on the call's row when it ran beside a background command, or was one (toolPipeline.ts). */
   readonly beside?: "other changes did not wait for it" | "a background command was running";
+  /** Pictures for the AI, copied from the body result (src/agent/toolPictures.ts). No row of the call holds their bytes. */
+  readonly pictures?: readonly ToolPicture[];
   /** A refusal's name (HP-13: `ambiguous-canonical`, `canonical-budget`), copied from the body result for the audit row. */
   readonly refusal?: string;
 }
@@ -202,6 +204,9 @@ export interface FileChange {
   readonly canonicalMatches?: readonly { readonly edit: number; readonly form: string }[];
 }
 
+/** A picture that a tool read or got: its name for the AI, and its bytes. */
+export interface ToolPicture { readonly name: string; readonly bytes: Buffer }
+
 /** What a tool body receives and returns. */
 export interface ToolBodyResult {
   /** Explicit application result, independent of exitCode/timedOut. */
@@ -219,6 +224,8 @@ export interface ToolBodyResult {
   readonly externalRef?: string;
   /** Every file this body wrote or deleted, for the audit row's payload (and resume, which reads it). Digests and sizes only. */
   readonly fileChanges?: readonly FileChange[];
+  /** Pictures that the AI gets with its next request, when it can look at pictures. */
+  readonly pictures?: readonly ToolPicture[];
   /** A refusal's name, never its text, for the audit row (HP-13). */
   readonly refusal?: string;
 }

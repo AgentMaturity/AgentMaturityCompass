@@ -1,4 +1,3 @@
-import { SECRET_PATHS } from "../src/toolhub/closedPaths.js";
 import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -34,6 +33,7 @@ import { inspectRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
 import { applyStarterProfile, runStarterInit, starterProfileFlag } from "../src/setup/starterProfiles.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
+import { SECRET_PATHS } from "../src/toolhub/closedPaths.js";
 import { loadVerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
 import { lockVault } from "../src/vault/vault.js";
 import { freePort } from "./helpers/piHookFixtures.js";

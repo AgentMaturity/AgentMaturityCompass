@@ -1,5 +1,5 @@
 /** A chat in the browser starts with its person's settings, keeps them in its signed record, and its program gets them. */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -11,7 +11,7 @@ vi.mock("../../src/session/sessionEventHistory.js", async original => {
   const real = await original<typeof import("../../src/session/sessionEventHistory.js")>();
   return { ...real, loadSessionEventHistory: (params: Parameters<typeof real.loadSessionEventHistory>[0]) => {
     const history = real.loadSessionEventHistory(params);
-    return long.bytes === 0 ? history : { ...history, historySha256: String(long.bytes).padStart(64, "0"), events: [...history.events, { ...history.events.at(-1)!, meta_json: "x".repeat(long.bytes) }] };
+    return long.bytes === 0 ? history : { ...history, historySha256: createHash("sha256").update(history.historySha256 + ":" + long.bytes).digest("hex"), events: [...history.events, { ...history.events.at(-1)!, meta_json: "x".repeat(long.bytes) }] };
   } };
 });
 
@@ -148,7 +148,7 @@ describe("a new chat of the page", () => {
     expect(vi.mocked(AMCNativeClient.start)).toHaveBeenCalledTimes(2);
   }, 60_000);
 
-  test("with DeepSeek and no folder takes the usual level or an explicit choice", async () => {
+  test("uses the person's effort with DeepSeek and no folder", async () => {
     expect(await start(DEEPSEEK)).toMatchObject({ settings: undefined, program: {} });
     changeSettings(PERSON, { "chat.effort": "max" });
     expect(await start(DEEPSEEK)).toMatchObject({ settings: { "chat.effort": "max" }, program: { reasoningEffort: "max" } });
@@ -179,8 +179,8 @@ describe("helpers", () => {
   const refused = (input: Partial<NativeTaskStart>, actor = me) => service.start(actor, request({ ...CLAUDE, settings: ON, ...input })).then(() => { throw new Error("expected a refusal"); }, (error: unknown) => error);
 
   test("a chat with a folder keeps the choice in its record, and so does the one that goes on from it", async () => {
-    const folder = await withFolder(), old = await start({ ...CLAUDE, ...folder, settings: { ...ON, "chat.helpers.at-once": 2 } });
-    expect(old.settings).toEqual({ ...ON, "chat.helpers.at-once": 2 });
+    const folder = await withFolder(), old = await start({ ...CLAUDE, ...folder, settings: { ...ON, "chat.helpers.at-once": 2, "chat.helpers.minutes": 59 } });
+    expect(old.settings).toEqual({ ...ON, "chat.helpers.at-once": 2, "chat.helpers.minutes": 59 });
     const { taskId } = await service.fork(me, old.id, { clientRequestId: randomUUID(), expectedRevision: record(old.id).revision });
     expect((await ready(taskId)).settings).toEqual(old.settings);
     changeSettings(PERSON, ON);
@@ -198,6 +198,7 @@ describe("helpers", () => {
       expect((await service.configuration(me)).limits.turnTimeoutMs).toBe(10 * 60_000);
       expect(await refused({ ...folder, settings: { ...ON, "chat.helpers.minutes": 10 } })).toMatchObject({ statusCode: 409, message: "One answer may take 10 minutes here, so a helper gets at most 9." });
     } finally { cap.mockRestore(); }
+    expect(await refused({ ...folder, settings: { ...ON, "chat.helpers.minutes": 60 } })).toMatchObject({ code: "NATIVE_VALUE_REFUSED", statusCode: 400, message: 'AMC cannot use this value for "Minutes for each helper". It can be a number from 1 to 59.' });
     expect(service.chatAi!({ ...CLAUDE, tools: "workspace" })).toMatchObject({ noHelpers: null });
     expect(service.chatAi!({ ...CLAUDE, tools: "none" })).toEqual({ ...CLAUDE, tools: "none", workspace: at.project });
     vi.stubEnv("AMC_SESSION_STORE", "jsonl");
@@ -234,10 +235,13 @@ describe("a chat that goes on from another one", () => {
     expect(await goOn(old, CLAUDE)).toMatchObject({ settings: { "chat.effort": "high" }, program: { reasoningEffort: "high" } });
   }, 60_000);
 
-  test("keeps the chat default and uses the level saved for a new model", async () => {
+  test("a copy keeps automatic effort across companies until the person asks for another level", async () => {
     const plain = await start(DEEPSEEK);
     expect(await goOn(plain)).toMatchObject({ settings: undefined, program: {} });
     expect(await goOn(plain, CLAUDE)).toMatchObject({ settings: undefined, program: {} });
+    changeSettings(PERSON, { "chat.effort": "high" });
+    expect(await goOn(plain, CLAUDE)).toMatchObject({ settings: undefined, program: {} });
+    expect(await goOn(plain, { ...CLAUDE, settings: { "chat.effort": "high" } })).toMatchObject({ settings: { "chat.effort": "high" }, program: { reasoningEffort: "high" } });
     changeSettings(PERSON, { "chat.effort": "low" });
     expect(await goOn(plain, CLAUDE)).toMatchObject({ settings: undefined, program: {} });
     changeSettings(PERSON, { "ai.effort": ["anthropic/claude-opus-5 high"] });
@@ -312,7 +316,7 @@ describe("only a chat of the page gets them", () => {
     };
     expect(await settingsAt(me, request(CLAUDE))).toEqual([usual, { reasoningEffort: "high" }]);
     expect(await settingsAt(agent, request(CLAUDE))).toEqual([undefined, {}]);
-    expect(await settingsAt(agent, request(DEEPSEEK))).toEqual([undefined, {}]); // a page chat records "off" here
+    expect(await settingsAt(agent, request(DEEPSEEK))).toEqual([undefined, {}]);
     const input = request({ ...CLAUDE, maxSteps: 1, maxTokens: 1024 }), { contextDigest } = trialContext(at.project, "default", "anthropic");
     const binding = trialReview(agent, input, { contextDigest, projectId: `a4p_${"a".repeat(32)}`, headDigest: "3".repeat(64), headSeq: 2, answersDigest: "1".repeat(64), packDigest: null, connection: "configured" });
     expect(await settingsAt(agent, input, { binding, assertCurrent() {} })).toEqual([undefined, {}]);

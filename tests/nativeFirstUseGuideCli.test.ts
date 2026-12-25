@@ -40,7 +40,7 @@ describe("native first-use CLI discovery", () => {
     program.command("login").command("status");
     program.command("doctor");
     const help = renderGroupedHelp(program);
-    expect(help).toContain("  amc                              Open AMC or choose a job.");
+    expect(help).toContain("  amc                              Chat with an AI in this folder.");
     expect(help).toContain("  amc up / amc down                Start or close AMC.");
     expect(help).toContain("  amc login status                 Check helper sign-ins.");
     expect(help).toContain("  amc doctor                       Check this folder.");

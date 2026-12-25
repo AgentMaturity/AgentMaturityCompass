@@ -115,25 +115,36 @@ async function taken({ workspace, question, say }: ChatCommandView, before: Read
   return flags;
 }
 
+/** The limits that hold over all rounds, from the settings of the person or of this chat. */
+function limitWords(switches: readonly string[]): string {
+  const of = (name: string) => switches.map(one => new RegExp(`^${name}:([\\d.]+)$`).exec(one)?.[1]).find(Boolean), dollars = of("max-cost-usd"), tokens = of("max-tokens");
+  const limits = [...(dollars === undefined ? [] : [`${dollars} dollars`]), ...(tokens === undefined ? [] : [`${Number(tokens).toLocaleString("en-US")} tokens`])];
+  return limits.length === 0 ? "" : ` It stops at ${limits.join(" or ")}.`;
+}
+
+/** What the person changes in the plan of a goal: a number of rounds, and files that must stay. Enter alone changes nothing, and null starts nothing. */
+function changed(typed: string | null, kept: readonly string[] | null): { readonly most: number; readonly handsOff: readonly string[] } | null {
+  if (typed === null || /^no?$/i.test(typed.trim())) return null;
+  const parts = typed.split(",").map(part => part.trim()).filter(part => part !== "" && !/^y(?:es)?$/i.test(part)), numbers = parts.filter(part => /^-?\d+$/.test(part)), files = parts.filter(part => !numbers.includes(part));
+  const most = numbers.length === 0 ? USUAL_ROUNDS : Number(numbers[0]);
+  if (numbers.length > 1 || most < 1 || most > MOST_ROUNDS) throw new Error(`Type one number from 1 to ${MOST_ROUNDS}. Nothing was started.`);
+  if (kept !== null && files.length > 0) throw new Error("The last goal keeps its files. Type the goal in new words to name other ones. Nothing was started.");
+  return { most, handsOff: kept ?? files };
+}
+
 async function work(chat: ChatCommandView, text: string, before: Readonly<Record<string, string>> | null): Promise<void> {
-  const { workspace, say, error } = chat;
-  const many = await chat.question(`How many rounds at most? (${USUAL_ROUNDS}) `);
-  if (many === null) return;
-  const most = many.trim() === "" ? USUAL_ROUNDS : Number(many);
-  if (!Number.isSafeInteger(most) || most < 1 || most > MOST_ROUNDS) throw new Error(`Type a number from 1 to ${MOST_ROUNDS}. Nothing was started.`);
-  let handsOff = Object.keys(before ?? {});
-  if (before === null) {
-    const files = await chat.question("Which files must stay as they are? Put commas between them. (none) ");
-    if (files === null) return;
-    handsOff = files.split(",").map(file => file.trim()).filter(Boolean);
-  }
+  const { workspace, say, error } = chat, kept = before === null ? null : Object.keys(before);
+  say(escapeTerminalControls(`AMC works on this in up to ${rounds(USUAL_ROUNDS)} and runs the checks of this folder after each: ${chat.checks()!.checks.map(({ title }) => title).join(", ")}.${limitWords(chat.switches())} ${whoSaysYes(workspace)}`));
+  const plan = changed(await chat.question(kept === null ? "Enter starts it. Or type another number of rounds, files that must stay as they are, or no: " : "Enter starts it. Or type another number of rounds, or no: "), kept);
+  if (plan === null) return say("Nothing was started.");
+  const { most, handsOff } = plan;
   for (const file of handsOff) {
     const problem = handsOffPathProblem(workspace, file);
     if (problem !== null) throw new Error(`${problem.replace("--goal-hands-off ", "")}. Nothing was started.`);
   }
   const took = await taken(chat, before ?? {});
   if (took === null) return;
-  say(`AMC works on it now, ${rounds(most)} at most. After each round it runs the checks: ${chat.checks()!.checks.map(({ title }) => title).join(", ")}. ${whoSaysYes(workspace)} Ctrl+C stops it.`);
+  say(escapeTerminalControls(`AMC works on it now, ${rounds(most)} at most.${handsOff.length > 0 ? ` These files must stay as they are: ${handsOff.join(", ")}.` : ""} Ctrl+C stops it.`));
   const run = await chat.run(["--delegate", "--goal-rounds", String(most), ...handsOff.flatMap(file => ["--goal-hands-off", file]), ...took], text);
   let result: { readonly sessionId: string; readonly goalRounds: GoalRoundsResult };
   try { result = JSON.parse(run.stdout) as typeof result; if (!result.goalRounds) throw new Error(); }
@@ -169,8 +180,7 @@ export const goal: ChatCommand = {
     if (text !== "again") return work(chat, text, null);
     const last = lastGoal(workspace, agentId);
     if (last === null) throw new Error("There is no goal to start again. Type /goal and what should be true at the end.");
-    const files = Object.keys(last.handsOff);
-    chat.say(escapeTerminalControls(`Again: ${last.text}${files.length > 0 ? ` These files must stay as they are: ${files.join(", ")}.` : ""}`));
+    chat.say(escapeTerminalControls(`Again: ${last.text}`));
     return work(chat, last.text, last.handsOff);
   }
 };

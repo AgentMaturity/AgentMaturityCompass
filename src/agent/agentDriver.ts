@@ -37,6 +37,7 @@ import {
 } from "./loopTypes.js";
 import { runStep, type LoopLlm, type LoopRoute, type StepRunnerInit } from "./stepRunner.js";
 import { EMPTY_TOOL_SEAM, type AgentToolSeam } from "./toolSeam.js";
+import { ToolPictures } from "./toolPictures.js";
 import { firstStop, sentByPerson, TurnGuards, turnPolicies, type TurnPolicy } from "./turnGuards.js";
 import { aboutCost, lastStepTokens, requestsOf } from "../budgets/aboutUsage.js";
 import { projectNativeCost, sentRequests } from "../budgets/nativeCostProjection.js";
@@ -93,6 +94,7 @@ type Phase =
 export class AgentDriver {
   readonly inbox: LoopInbox;
   private readonly steering: TurnSteering;
+  private readonly pictures: ToolPictures;
 
   private readonly session: SessionService;
 
@@ -162,6 +164,7 @@ export class AgentDriver {
       acceptContext: (text: string) => {
         this.inbox.insert("next-step", text, "tool", { wake: false, demotedFrom: null });
       },
+      acceptPicture: (picture) => this.pictures.accept(picture),
       notify: (notification: LoopNotification) => {
         this.hooks.notify(notification);
       },
@@ -175,6 +178,7 @@ export class AgentDriver {
       const breach = this.limits?.recordUsage(usage, "compaction-summary");
       if (breach) this.limitReached(breach);
     };
+    this.pictures = new ToolPictures(init.session, this.inbox, this.stepInit.route);
     this.compactor = window === null ? null : new AutoCompactor({ ...compaction, contextWindowTokens: window }, this.stepInit, onSummaryUsage);
     init.route.failover?.onMove(route => {
       const next = routeCompaction(route);
@@ -604,7 +608,7 @@ export class AgentDriver {
 
         let stopReason: string | null = null;
         let usage: TokenUsage | null = null;
-        let overflow: unknown = null; // HP-05: a context-window refusal this turn may compact for once
+        let noPicture = false, overflow: unknown = null; // HP-05: a context-window refusal this turn may compact for once
         try {
           for (const message of decision.messages) {
             if (message.audioParts !== undefined) {
@@ -628,7 +632,7 @@ export class AgentDriver {
             }
             this.head = recordNativeImageMessage(this.session, message) ?? this.head;
           }
-          const init = repair?.active ? { ...repair.stepInit(this.stepInit), acceptContext: acceptRepairContext } : this.stepInit;
+          const init = repair?.active ? { ...repair.stepInit(this.stepInit), acceptContext: acceptRepairContext, acceptPicture: undefined } : this.stepInit;
           const outcome = await runStep(this.steering.bindRequest(init, () => this.guards.clearRepeats()),
             turnRef.turn, step, repair?.active ? repair.signal : signal);
           stopReason = outcome.stopReason;
@@ -638,7 +642,8 @@ export class AgentDriver {
           if (ending === null || ending.reason !== "max_tokens") ending = outcome.ending;
         } catch (error: unknown) {
           stopReason = signal.aborted ? "cancelled" : "error";
-          if (signal.aborted || repair?.active || this.compactor?.canRecover(error, turnRef.turn) !== true) throw error;
+          noPicture = !signal.aborted && !repair?.active && this.pictures.refused(error, decision.messages);
+          if (!noPicture && (signal.aborted || repair?.active || this.compactor?.canRecover(error, turnRef.turn) !== true)) throw error;
           overflow = error;
         } finally {
           // ALWAYS. This is what keeps a cancelled turn balanced at step
@@ -658,6 +663,7 @@ export class AgentDriver {
         if (stop?.scope === "run") this.limitCancel(stop.cause);
         else if (stop?.scope === "turn") this.cancel(stop.cause, { by: "turn-guard", keepInbox: true });
         signal.throwIfAborted();
+        if (noPicture) { this.pictures.takeBack(decision.messages); target = "next-step"; continue; }
         if (overflow !== null) {
           await this.compactor!.recoverOverflow(turnRef.turn, step, overflow, signal, () => firstStop(this.policies) === null && step < this.config.maxStepsPerTurn);
           target = "next-step";

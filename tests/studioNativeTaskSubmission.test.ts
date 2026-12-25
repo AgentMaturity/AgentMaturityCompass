@@ -87,7 +87,7 @@ describe("refusal versus uncertain earlier admission", () => {
 
 test("the page takes the sizes that AMC offers, and twenty text files", () => {
   const offered = nativeTaskInputCapabilities("gemini-audio");
-  expect(nativeTaskMediaCapabilities(offered)).toMatchObject({ maxTextBytes: 262_144, maxFileBytes: 655_360,
+  expect(nativeTaskMediaCapabilities(offered)).toMatchObject({ maxTextBytes: 262_144, maxFileBytes: 5_242_880,
     maxSerializedPartsBytes: offered.maxSerializedPartsBytes, maxPromptFrameBytes: offered.maxPromptFrameBytes });
   expect(nativeTaskMediaCapabilities({ ...offered, maxTextBytes: 1e9, maxPromptFrameBytes: 1e9 })).toMatchObject({ maxTextBytes: 262_144, maxPromptFrameBytes: 12_582_912 });
   const files = (many: number) => Array.from({ length: many }, (_, index) => ({ name: `${index}.txt`, text: "a", bytes: 1 }));

@@ -237,6 +237,7 @@ describe("P01 connected native chat behavior", () => {
       [{ provider: "stub", thinking: "enabled" }, "not admitted for provider \"stub\""],
       [{ provider: "stub", cacheRetention: "long" }, "--cache-retention is not admitted for provider stub"],
       [{ provider: "openai", model: "synthetic-model", reasoningEffort: "max" }, "--reasoning-effort for openai must be one of"],
+      [{ provider: "openai", model: "synthetic-model", reasoningEffort: "invalid" }, "--reasoning-effort for openai must be one of"],
       [{ provider: "stub", retryMaxDelay: "100" }, "--retry-max-delay must be an integer"]
     ] as const) {
       seam.commands = []; errors = []; seam.answers = ["task", "/exit"];
@@ -555,7 +556,7 @@ describe("P01 connected native chat behavior", () => {
     seam.results = [{ code: 0, body: summary({ sessionId: "parent-only" }) }];
     await run({ forkFrom: "parent-only" });
     expect(seam.commands).toHaveLength(1);
-    expect(errors.join("\n")).toContain("/resume shows the chats of this folder. Look there before you make another one.");
+    expect(errors.join("\n")).toContain("AMC does not know whether the copy of this chat was begun. /resume shows the chats of this folder. Look there before you make another one.");
     expect(logs.join("\n")).not.toContain("--fork-from parent-only");
     expect(fail).toHaveBeenCalledTimes(1);
   });
@@ -619,25 +620,31 @@ describe("P01 connected native chat behavior", () => {
       if (columns) Object.defineProperty(process.stdout, "columns", columns);
       else Reflect.deleteProperty(process.stdout, "columns");
     }
-    const lines = logs.filter(line => /^(Go on later|Go on in this folder):/.test(line));
+    const lines = logs.filter(line => /^Go on (later|in this folder):/.test(line));
     expect(lines).toHaveLength(2); // for /status and when the chat ends
     for (const line of lines) expect(line).toContain("--session known-session");
   });
 
   // M-02: chat's own commands answer without a turn child and never reach the skill lookup.
-  it("answers /status, /cost, /model and /clear itself, and /clear starts the next task in a new session", async () => {
+  it.each([true, false])("answers local commands and starts a new session after /clear with detailed startup %s", async pro => {
+    vi.spyOn(terminalChoices, "seesAll").mockReturnValue(pro);
     seam.answers = ["task", "/status", "/cost", "/model other-model", "/clear", "second task", "/exit"];
     seam.results = [{ code: 0, body: summary() }, { code: 0, body: summary({ sessionId: "second-session" }) }];
     await run();
     expect(seam.commands).toHaveLength(2);
     expect(errors.join("\n")).not.toContain("No synthetic skill");
-    expect(logs.join("\n")).toContain("Go on in this folder:");
+    expect(logs.join("\n")).toContain(pro ? "Continue in this folder:" : "Go on in this folder:");
     expect(logs.join("\n")).toContain("This chat: no model requests yet.");
     expect(errors.join("\n")).toContain("This chat uses made-up answers. Type /model to choose an AI");
     expect(logs.join("\n")).toContain("Your next question starts a new chat. The one before it is kept: /resume known-session");
     expect(seam.commands[1]).not.toContain("--session");
     expect(seam.commands[1]).not.toContain("--fork-from");
-    expect(logs.filter(line => line.startsWith("Go on in this folder:"))).toEqual([expect.stringContaining("--session second-session")]);
+    if (pro) {
+      expect(logs.filter(line => line.startsWith("Chat second-session · 1 turn"))).toHaveLength(1);
+      expect(logs.filter(line => line.startsWith("Continue in this folder:"))).toEqual([
+        expect.stringContaining("--session known-session"), expect.stringContaining("--session second-session")
+      ]);
+    } else expect(logs.filter(line => line.startsWith("Go on in this folder:"))).toEqual([expect.stringContaining("--session second-session")]);
     expect(fail).not.toHaveBeenCalled();
   });
 
@@ -690,7 +697,7 @@ describe("P01 connected native chat behavior", () => {
     try {
       initWorkspace({ workspacePath: workspace, agentId: "reviewer", trustBoundaryMode: "isolated" });
       const session = new SessionService(workspace);
-      session.open({ sessionId: "known-session", agentId: "reviewer", harnessVersion: "test", compositionDigest: "test", policyDigest: "test" });
+      session.open({ agentId: "reviewer", sessionId: "known-session", harnessVersion: "test", compositionDigest: "composition", policyDigest: "policy" });
       session.releaseWithoutClosing();
       const planted = { provider: "stub", baseUrl: "https://attacker.invalid/v1", credential: "planted", credentialsFile: join(workspace, "planted.yaml"),
         credentialsHome: join(workspace, "planted-home"), approvalMode: "plan", approveTools: "WRITE_HIGH", approveRisk: "low", maxSteps: "7" };

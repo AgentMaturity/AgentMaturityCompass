@@ -14,7 +14,6 @@ import { workspaceName } from "./places.js";
 
 const ATTRIBUTES = ["title", "placeholder"], TEXT = "";
 const LEFT = "script, style, noscript, textarea, .sr";
-const root = document.documentElement;
 /** Node → { "" for its text, or an attribute: { was, shown } }. Only what is covered now stands here. */
 const kept = new Map();
 let on = false, ends = 0, frame = 0, seen = new WeakMap();
@@ -58,7 +57,7 @@ function look(records) {
   }
   watcher.takeRecords(); // these are the changes made here
 }
-const watcher = new MutationObserver(look);
+let watcher;
 
 /** A page can set a value without a sign, so the fields are looked at before every picture. */
 function coverFields() {
@@ -73,6 +72,8 @@ function coverFields() {
 /* ---- the start and the end ---- */
 
 function begin() {
+  const root = document.documentElement;
+  watcher ??= new MutationObserver(look);
   on = true;
   root.dataset.covered = "";
   watcher.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRIBUTES });
@@ -92,7 +93,7 @@ function end() {
   kept.clear();
   seen = new WeakMap();
   for (const field of document.querySelectorAll("[data-cover]")) field.removeAttribute("data-cover");
-  delete root.dataset.covered; // last, so that no yes goes out while something is still covered
+  delete document.documentElement.dataset.covered; // last, so that no yes goes out while something is still covered
   on = false;
 }
 

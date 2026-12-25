@@ -15,6 +15,7 @@ import { readPinnedPresentation } from "../../toolhub/toolhubExecutors/pinnedRea
 import { readPresentation } from "./fsReadPresentation.js";
 import { readOfficePresentation } from "./fsOfficeRead.js";
 import { recordCheckedDigest } from "./fileAcceptance.js";
+import { pictureOf } from "./toolPicture.js";
 import { confinedRoot, insideWorkspace } from "./workspacePath.js";
 
 export { insideWorkspace } from "./workspacePath.js";
@@ -89,7 +90,8 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
       actionClass: "READ_ONLY",
       description:
         "Read a regular file from the workspace, with file content capped at maxBytes on UTF-8 character boundaries. " +
-        "Binary content (a NUL byte in the first 8 KB) is described by media type, size and sha256, not shown. " +
+        "A picture (PNG, JPEG, GIF or WebP) comes to you with your next message, when you can look at pictures. " +
+        "Other binary content (a NUL byte in the first 8 KB) is described by media type, size and sha256, not shown. " +
         "Of a Word, Excel, PowerPoint or OpenDocument file the words are shown, as Markdown or comma-separated rows. " +
         "With offset or limit, returns numbered UTF-8 lines: each line is its number " +
         "right-aligned in 6 columns, a tab, then the text. The number and tab are not part of the file; leave them out " +
@@ -121,7 +123,13 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
           return { ok: true, output: "Read the file for an operator comparison.", bytes: 0 };
         }
         if (office === null) ledger.recordReadDigest(execution.agentId, full, shown.digest, shown.seen);
-        return { ok: true, output: shown.output, bytes: shown.retainedBytes };
+        // Nothing kept of a file that has bytes: it is no text.
+        const picture = office === null && range === null && execution.fileBoundary === undefined && shown.retainedBytes === 0 && shown.bytes > 0 ? pictureOf(args.path, shown.bytes, () => {
+          const parts: Buffer[] = [], { digest } = scanRegularFile(full, chunk => { parts.push(Buffer.from(chunk)); }, undefined, shown.bytes);
+          if (digest !== shown.digest) throw new Error(`"${args.path}" changed while being read. Read it again.`);
+          return Buffer.concat(parts);
+        }) : null;
+        return { ok: true, output: `${shown.output}${picture?.note ?? ""}`, bytes: shown.retainedBytes, ...(picture?.pictures !== undefined && { pictures: picture.pictures }) };
       }
     }),
 

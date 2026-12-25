@@ -21,6 +21,15 @@ export const alwaysButton = (screen) => mayRule(screen) && html`<button type="bu
 /** Before the answers: a command that loads packages fails while its web sites are closed. */
 export const sitesLine = ({ record, me }) => record.needsSites && html`<p class="c-sites"><span>This command needs the web sites for ${record.needsSites.title}. They are closed, so it would fail.</span> ${owner(me)
   ? html`<button type="button" class="btn quiet" data-act="rule-sites" data-val="${record.needsSites.id}">Open these sites</button>` : "An owner opens them under What an AI may do."}</p>`;
+/** Before the answers: this yes would open no page, because AMC only tries out the network here. */
+export const pagesLine = ({ record, me }) => {
+  const paper = [record.call?.paper ?? []].flat()[0];
+  return record.request.toolName === "web_fetch" && record.afterYes === "simulated" && paper?.kind === "web" && html`<p class="c-sites"><span>AMC only tries this out here, so the page would not open.</span> ${owner(me)
+    ? html`<button type="button" class="btn quiet" data-act="pages-open" data-val="${paper.address}">Open web pages here…</button>` : "An owner changes this under What an AI may do."}</p>`;
+};
+/** Before the answers: Git does not know the person, so this commit would fail. */
+export const nameLine = ({ record }) => record.needsName && html`<p class="c-sites"><span>This step makes a commit, and Git does not know your name here yet.</span>
+  <button type="button" class="btn quiet" data-act="commit-name">Commit under your name…</button></p>`;
 export const neverLine = (screen) => mayRule(screen) && html`<details class="c-every"><summary>Never run this command here</summary><p>This makes a rule for this command. AMC shows it to you before you sign.</p>
     <div class="actions"><button type="button" class="btn quiet" data-act="rule-never" data-val="${screen.record.request.approvalRequestId}">Never, in this folder</button></div></details>`;
 
@@ -31,10 +40,11 @@ const paper = (seen, change, words, api) => {
     { label: "Read what changes", look: "ask" });
 };
 
-async function look(change, words, api, lastWeek = false) {
+/** `then`: what comes after the signature, when the step that waits does not go on by itself. */
+export async function look(change, words, api, { lastWeek = false, then } = {}) {
   try {
     const seen = await ask(api, { change, ...(lastWeek && { lastWeek: true }) });
-    api.set({ ruled: { change, seen, words } });
+    api.set({ ruled: { change, seen, words, then } });
     paper(seen, change, words, api);
   } catch (error) { api.shut(); api.toast(why(error), { stay: true }); }
 }
@@ -47,15 +57,19 @@ const open = (list) => (id, _button, api) => {
 
 /** `after`: what the page says and shows once the rule is signed. */
 const signing = (after) => ({
-  week: (_, __, api) => look(api.state.ruled.change, api.state.ruled.words, api, true),
+  week: (_, __, api) => look(api.state.ruled.change, api.state.ruled.words, api, { ...api.state.ruled, lastWeek: true }),
   async sign(_, form, api) {
     const { change, seen } = api.state.ruled, ticked = new FormData(form).getAll("weaker");
     if (!seen.weaker.every((__, i) => ticked.includes(String(i)))) return api.toast("Confirm each point first.");
+    const field = seen.password && form.elements.password;
     try {
-      await ask(api, { change, approve: seen.digest, confirmed: seen.weaker });
+      await ask(api, { change, approve: seen.digest, confirmed: seen.weaker, ...(field && { password: field.value }) });
       api.shut();
       await after(api);
-    } catch (error) { api.shut(); api.toast(why(error), { stay: true }); }
+    } catch (error) {
+      if (field && error.code === "PASSWORD_WRONG") { field.value = ""; field.focus(); return api.toast(error.message); }
+      api.shut(); api.toast(why(error), { stay: true });
+    }
   }
 });
 
@@ -65,7 +79,8 @@ export const everyChatActs = {
   "rule-sites": (id, _button, api) => look({ reach: { sets: [id], on: true } }, "Once you sign, commands in this folder can reach these web sites. AMC then asks you about the step again, because it can do more than before.", api),
   ...signing(async (api) => {
     api.draw({ can: await options() });
-    api.toast(api.state.ruled.change.reach ? "AMC signed the change and asks about the step again." : "AMC signed the rule. The AI goes on.");
+    if (api.state.ruled.then) return api.state.ruled.then(api);
+    api.toast(api.state.ruled.change.reach || api.state.ruled.change.pages ? "AMC signed the change and asks about the step again." : "AMC signed the rule. The AI goes on.");
   })
 };
 

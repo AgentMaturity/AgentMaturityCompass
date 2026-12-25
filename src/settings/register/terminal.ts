@@ -19,13 +19,13 @@ export const TERMINAL_SETTINGS = {
     control: { kind: "choice", values: { terminal: "As the terminal does", never: "Never" }, default: "terminal" }
   },
   "terminal.vim": {
-    group: "keys", title: "Vim keys in the terminal", help: "In the message box of amc chat. Esc leaves the writing and i writes again. In the chat itself: /keys vim",
+    group: "keys", title: "Vim keys in the terminal", help: "In the amc chat message box, Esc leaves writing mode and i returns to it. You can also type /keys vim in the chat.",
     find: "vi editor modal normal insert mode", pro: true, takesEffect: "now",
     control: { kind: "switch", default: false }
   },
   "terminal.keys": {
     group: "keys", title: "Keys in the terminal",
-    help: "Other keys for amc chat, when your terminal needs the first ones itself. The names are line, search, editor, thinking and picture, one on each line, for example search=ctrl+f. In the chat itself: /keys",
+    help: "Choose other keys if your terminal uses the usual ones. Use line, search, editor, thinking or picture, one per line, as in search=ctrl+f. Type /keys in the chat to see them.",
     find: "shortcut hotkey keybinding key binding remap tmux ctrl", pro: true, takesEffect: "now",
     control: { kind: "map", most: 10, longest: 20, default: {} }
   },

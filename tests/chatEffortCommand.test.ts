@@ -40,6 +40,8 @@ test("a level by its name or from the list counts from the next question on, in 
 test("a level that this AI lacks, and an AI without levels, are said", async () => {
   expect((await chat(["/effort max"], gemini)).problems).toEqual(["This AI has these levels: auto, off, low, medium, high."]);
   expect((await chat(["/effort"], { provider: "stub" })).problems).toEqual(["AMC cannot set this for this AI yet. The AI decides by itself."]);
+  const mistral = await chat(["/effort high", "Hello"], { provider: "mistral", model: "mistral-large-latest", env: { MISTRAL_API_KEY: "a-key-of-this-test" } });
+  expect(flagIn(mistral, "--effort")).toEqual(["high"]);
   const deepseek = await chat(["/effort high", "Hello"], { provider: "deepseek", model: "deepseek-v4-flash" });
   expect(deepseek.problems).toEqual([]);
   expect(flagIn(deepseek, "--effort")).toEqual(["high"]);

@@ -194,7 +194,7 @@ describe("lines", () => {
   });
 
   test("a line has at most 160 characters, a person at most 24 lines", () => {
-    expect(ABOUT_YOU_LIMITS).toEqual({ lines: 24, lineCharacters: 160, onCharacters: 1500 });
+    expect(ABOUT_YOU_LIMITS).toEqual({ lines: 24, lineCharacters: 160, onCharacters: 1500, textCharacters: 4000, wayCharacters: 1000, wayNameCharacters: 40 });
     expect(refusal(() => add("a".repeat(161))).code).toBe("LINE_TOO_LONG");
     add(...Array.from({ length: 24 }, (_, i) => `Line ${i}`));
     const full = refusal(() => add("One more."));

@@ -58,7 +58,7 @@ describe("an owner switches a tool off and on again", () => {
 
   it("keeps the owner's remarks, and a tool that comes back has all its limits", async () => {
     const dir = folder(), path = join(dir, ".amc/tools.yaml"), list = startingToolsConfig();
-    const mine = toolsConfigSchema.parse({ tools: { ...list.tools, version: 2, allowedTools: [...list.tools.allowedTools,
+    const mine = toolsConfigSchema.parse({ tools: { ...list.tools, allowedTools: [...list.tools.allowedTools.filter(tool => tool.name !== "grep"),
       { name: "grep", actionClass: "READ_ONLY", allow: { paths: ["./docs/**"] }, deny: { paths: ["**/closed/**"] }, maxBytes: 77, why: "only the docs" }] } });
     writeFileSync(path, `# The rules of Mia, looked at in December.\n${YAML.stringify(mine).replace("denyByDefault: true", "denyByDefault: true # never change this")}# the end\n`);
     signToolsConfig(dir);
@@ -87,7 +87,7 @@ describe("an owner switches a tool off and on again", () => {
 
 describe("AMC signs nothing", () => {
   it("in a list that somebody changed without a signature", async () => {
-    const dir = folder(), text = `${listText(dir)}# changed\n`, words = "Somebody changed the list of tools without a signature. AMC runs no tool until an owner has looked at it: amc tools verify.";
+    const dir = folder(), text = `${listText(dir)}# changed\n`, words = "Somebody changed the list of tools without a signature. AMC runs no tool until an owner has looked at .amc/tools.yaml and signed it: amc tools sign.";
     writeFileSync(join(dir, ".amc/tools.yaml"), text);
     expect(refused(await press(dir, off("ls")))).toEqual([409, "RULES_NOT_TRUSTED", words]);
     expect(await view(dir)).toMatchObject({ problem: words, rows: [], tools: [] });
@@ -138,7 +138,9 @@ describe("AMC signs nothing", () => {
 
 describe("what changed since a chat began", () => {
   it("names every change in words, with the tools that came and went", async () => {
-    const dir = folder(), began = sha256Hex(listText(dir));
+    const dir = folder();
+    await sign(dir, off("todo"));
+    const began = sha256Hex(listText(dir));
     expect(sinceThen(dir, began)).toEqual({ known: true, words: [], came: [], gone: [] });
     await sign(dir, off("ls"));
     await sign(dir, on("todo"));
@@ -154,15 +156,15 @@ describe("what changed since a chat began", () => {
 describe("the page says what really happens", () => {
   it("in six rows and one line for each tool", async () => {
     const list = startingToolsConfig(), server = { kind: "mcp", server: { id: "notes", name: "Notes", version: "1", transport: "stdio", configSha256: "c".repeat(64) } } as const;
-    const dir = folder(toolsConfigSchema.parse({ tools: { ...list.tools, allowedTools: [...list.tools.allowedTools, { name: "grep", actionClass: "READ_ONLY", deny: list.tools.allowedTools.find(({ name }) => name === "fs.read")!.deny }, { name: "git.push", actionClass: "DEPLOY" },
+    const dir = folder(toolsConfigSchema.parse({ tools: { ...list.tools, allowedTools: [...list.tools.allowedTools, { name: "git.push", actionClass: "DEPLOY" },
       { name: "notes_find", actionClass: "READ_ONLY", context: server }] } }));
     const seen = await view(dir);
     expect(seen.rows.map(({ title, sentence }) => `${title}. ${sentence}`)).toEqual([
-      "Read files. Yes, without a question. Secret files stay closed. The text search also reads files that are closed.",
+      "Read files. Yes, without a question. Secret files stay closed.",
       "Change files. Yes, after a yes from one person. Secret files stay closed.",
       "Run commands. No. Commands are off in this folder.",
       "Open web pages. No. An AI cannot open web pages here.",
-      "Ask helpers. No. An AI does its work alone here.",
+      "Ask helpers. Yes, without a question. A helper only reads, unless its chat lets it do more.",
       "Use tool programs. Only tried out in this folder, also after a yes. 1 tool is switched on."
     ]);
     const tool = (name: string) => seen.tools.find((one) => one.name === name);
@@ -170,8 +172,13 @@ describe("the page says what really happens", () => {
     expect(tool("fs.write")!.details[0]).toBe("Works in the whole folder.");
     expect(tool("notes_find")).toMatchObject({ now: "Only tried out in this folder, also after a yes.", action: { page: "integrations", label: "Change this in Connections" } });
     expect(tool("git.push")).toMatchObject({ why: "Only for programs that work through ToolHub." });
-    expect(tool("todo")).toMatchObject({ on: false, now: "No. This tool is off.", action: { names: ["todo"], on: true } });
+    expect(tool("todo")).toMatchObject({ on: true, now: "Yes, without a question.", action: { names: ["todo"], on: false } });
     expect(tool("bash")).toMatchObject({ on: false, action: { commands: true, label: "Let agents run commands" }, why: null });
+    await sign(dir, off("todo"));
+    await sign(dir, off("delegate"));
+    const reduced = await view(dir);
+    expect(reduced.rows.find(row => row.title === "Ask helpers")!.sentence).toBe("No. An AI does its work alone here.");
+    expect(reduced.tools.find(one => one.name === "todo")).toMatchObject({ on: false, now: "No. This tool is off.", action: { names: ["todo"], on: true } });
     expect(refused(await press(dir, off("notes_find")))).toEqual([409, "NOT_POSSIBLE", "notes_find belongs to a tool program. Change this in Connections."]);
   }, 240_000);
 
@@ -195,14 +202,14 @@ describe("the page says what really happens", () => {
 });
 
 describe("the words of a change", () => {
-  const list = startingToolsConfig(), withTool = (tool: object, version: 1 | 2 = 1) => toolsConfigSchema.parse({ tools: { ...list.tools, version, allowedTools: [...list.tools.allowedTools, tool] } });
+  const list = startingToolsConfig(), withTool = (tool: object) => toolsConfigSchema.parse({ tools: { ...list.tools, allowedTools: [...list.tools.allowedTools, tool] } });
   const bash = { name: "bash", actionClass: "WRITE_HIGH", deny: { argvRegexDenylist: ["(^|\\s)sudo(\\s|$)", "^git\\s+push(\\s|$)"] } };
 
   it("a new version alone, or an example alone, is not less strict", () => {
-    expect(changes.lessStrict(list, { tools: { ...list.tools, version: 2 } })).toEqual([]);
-    const example = withTool({ ...bash, ruleExamples: [{ rule: "(^|\\s)sudo(\\s|$)", match: ["sudo ls"] }] }, 2);
-    expect(changes.lessStrict(withTool(bash, 2), example)).toEqual([]);
-    expect(changes.lessStrict(example, withTool(bash, 2))).toEqual([]);
+    expect(changes.lessStrict(list, { tools: { ...list.tools, version: 4 } })).toEqual([]);
+    const example = withTool({ ...bash, ruleExamples: [{ rule: "(^|\\s)sudo(\\s|$)", match: ["sudo ls"] }] });
+    expect(changes.lessStrict(withTool(bash), example)).toEqual([]);
+    expect(changes.lessStrict(example, withTool(bash))).toEqual([]);
   });
 
   it("each point that is less strict is a sentence, and an unknown point is shown as it is", () => {
@@ -211,7 +218,7 @@ describe("the words of a change", () => {
     const more = withTool({ ...bash, requireExecTicket: false, allow: { binariesAllowlist: ["node"] } }), was = withTool({ ...bash, requireExecTicket: true, allow: { binariesAllowlist: ["git"] } });
     expect(changes.lessStrict(was, more).map((point) => weakerWords(point, was, more))).toEqual(["Run a command: it may start more: node.", "tools: allowedTools[bash].requireExecTicket true -> false"]);
     const fence = { kind: "os-native" as const, writableDirectories: ["."] }, open = { ...fence, writableDirectories: [".", "out"], egress: { allowHosts: ["example.org"] }, maxProcesses: 512 };
-    const said = "Commands can change files in this folder.", all = `${said} They can also change files in: out. They can start up to 512 programs at once. They can reach: example.org.`;
+    const said = "Commands can change files in this folder.", all = `${said} They can also change files in: out. They can start up to 512 programs at once. They can reach: example.org. A command can also send something to a site that is open, not only load from it.`;
     for (const [nativeSandbox, words] of [[fence, said], [open, all]] as const) {
       const fenced = withTool({ ...bash, nativeSandbox: { ...nativeSandbox, writableDirectories: [...nativeSandbox.writableDirectories] } });
       expect(changes.lessStrict(withTool(bash), fenced).map((point) => weakerWords(point, withTool(bash), fenced))).toEqual([words]);

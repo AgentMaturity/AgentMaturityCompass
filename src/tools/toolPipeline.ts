@@ -554,7 +554,7 @@ export class ToolPipeline {
       output,
       ...(result.effect === undefined ? {} : { effect: result.effect }),
       ...(result.fileChanges === undefined || result.fileChanges.length === 0 ? {} : { fileChanges: result.fileChanges }),
-      ...(result.refusal === undefined ? {} : { refusal: result.refusal }),
+      ...(result.refusal === undefined ? {} : { refusal: result.refusal }), ...(result.ok && result.pictures?.length ? { pictures: result.pictures } : {}),
       bytes: result.bytes ?? Buffer.byteLength(output, "utf8")
     };
   }

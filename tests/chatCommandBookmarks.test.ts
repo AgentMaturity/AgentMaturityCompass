@@ -29,7 +29,7 @@ describe("/bookmark", () => {
     const one = chat(["before the change", " 3 "]);
     await bookmark.run("", one.view);
     expect(store.create).toHaveBeenLastCalledWith("/work", { name: "before the change", sessionId: "chat-1", turn: 3 });
-    expect(one.lines).toEqual(["Bookmark saved: before the change · session chat-1 · turn 3 · seal a1b2"]);
+    expect(one.lines).toEqual(["Bookmark saved: before the change, at answer 3 of this chat. /bookmarks lists them."]);
     await bookmark.run("", chat(["last", ""]).view);
     expect(store.create).toHaveBeenLastCalledWith("/work", { name: "last", sessionId: "chat-1" });
   });
@@ -40,8 +40,8 @@ describe("/bookmark", () => {
   });
 
   test("refuses a number that is none, and a chat without a record", async () => {
-    for (const turn of ["0", "-1", "two", "1.5"]) await expect(bookmark.run("", chat(["a name", turn]).view)).rejects.toThrow("Choose a positive sealed turn number.");
-    for (const over of [{ sessionId: null }, { copyWaits: true }]) await expect(bookmark.run("", chat(["a name", "1"], over).view)).rejects.toThrow("Run a task or select its recorded session");
+    for (const turn of ["0", "-1", "two", "1.5"]) await expect(bookmark.run("", chat(["a name", turn]).view)).rejects.toThrow("Type the number of an answer: 1 is the first one.");
+    for (const over of [{ sessionId: null }, { copyWaits: true }]) await expect(bookmark.run("", chat(["a name", "1"], over).view)).rejects.toThrow("This chat goes on in a copy with your next question. Ask it first.");
     expect(store.create).not.toHaveBeenCalled();
   });
 });
@@ -54,11 +54,11 @@ describe("/bookmarks", () => {
     await bookmarks.run("", one.view);
     expect(store.navigate).toHaveBeenCalledWith("/work", "before the change", saved);
     expect(one.lines.join("\n")).not.toContain("\u001b");
-    expect(one.lines.slice(2)).toEqual([
-      "2. before the change · session chat-1 · turn 3",
-      "Verified bookmark: before the change · session chat-1 · turn 3 · seal a1b2",
+    expect(one.lines.slice(1)).toEqual([
+      "2. before the change · answer 3 · chat chat-1",
+      "before the change · answer 3 · chat chat-1. AMC checked its record (a1b2):",
       "  assistant/block · row-1 · c3d4",
-      "Bookmark inspection complete; no writer acquired. Use /resume to select a session for a new task."
+      "Nothing was changed. /resume goes on with a chat."
     ]);
   });
 
@@ -69,7 +69,7 @@ describe("/bookmarks", () => {
     expect(none.lines).toHaveLength(1);
     store.list.mockReturnValue([saved]);
     for (const answer of ["", null]) await bookmarks.run("", chat([answer]).view);
-    for (const answer of ["2", "0", "first"]) await expect(bookmarks.run("", chat([answer]).view)).rejects.toThrow("Choose a listed bookmark number.");
+    for (const answer of ["2", "0", "first"]) await expect(bookmarks.run("", chat([answer]).view)).rejects.toThrow("This number is not in the list.");
     expect(store.navigate).not.toHaveBeenCalled();
   });
 });

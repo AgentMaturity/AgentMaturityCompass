@@ -20,8 +20,8 @@ ownHome();
 const flags = (...typed: string[]): Parameters<typeof commandLimitsOf>[0] => new Command().exitOverride().configureOutput({ writeErr: () => {} }).option(...COMMAND_MINUTES).option(...COMMAND_OUTPUT_KB).parse(typed, { from: "user" }).opts();
 
 test("a chat hands on only what differs from AMC's own numbers", () => {
-  expect(programOptions("anthropic", { "chat.command-time": 5, "chat.command-output": "16" })).toEqual({ commandMinutes: 5, commandOutputKb: 16 });
-  expect(programOptions("ollama", { "chat.command-time": 10, "chat.command-output": "64" })).toEqual({});
+  expect(programOptions("anthropic", { "chat.command-time": 5, "chat.command-output": "16" })).toEqual({ maxRetries: 5, retryMaxProviderDelayMs: 60_000, commandMinutes: 5, commandOutputKb: 16 });
+  expect(programOptions("ollama", { "chat.command-time": 10, "chat.command-output": "64" })).toEqual({ maxRetries: 5, retryMaxProviderDelayMs: 60_000 });
 });
 
 test("the options take the values of the settings and nothing else", () => {

@@ -37,7 +37,7 @@ describe("the words of a notice", () => {
   test("a password from another owner: the person learns who knows it, whatever the role", () => {
     const page = noticeWords({ kind: "new-password", ts, username: "max", by: "ada" }, max);
     expect([page.title, page.line]).toEqual(["A new password was set for you", `${when}, by ada on the Users page.`]);
-    expect(page.todo).toMatch(/^ada knows this password\. .*amc user password max .*Talk to somebody else in charge\.$/);
+    expect(page.todo).toMatch(/^ada knows this password\. .*open Your profile and press Change it beside Your password\. .*Talk to somebody else in charge\.$/);
     const command = noticeWords({ kind: "new-password", ts, username: "max", by: "ada", osUser: "maria" }, bob);
     expect([command.line, command.todo]).toEqual([`${when}, by ada with the amc command (computer account: maria).`,
       "You did not expect this? Ask max in person. ada knows the new password until max changes it."]);

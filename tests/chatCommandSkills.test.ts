@@ -57,8 +57,11 @@ test("/skills shows the bundled skills and lists at most 30 matches", async () =
     put(join(at.project, `.amc/skills/note-${n}/SKILL.md`), skill(`note-${n}`, "A note."));
     put(join(at.home, `skills/plan-${n}/SKILL.md`), skill(`plan-${n}`, "A plan."));
   }
-  const { said } = await chat("/skills note-", "", "/skills waiting");
-  expect(said).toContain("1 more. Type /skills and a word to find one.");
+  const filtered = await chat("/skills note-", "", "/skills waiting");
+  expect(filtered.said).toContain("1 more. Type /skills and a word to find one.");
+  expect(filtered.said).toContain("1 more on the page Skills.");
+  const { said } = await chat("/skills", "", "/skills waiting");
+  expect(said).toContain("5 more. Type /skills and a word to find one.");
   expect(said).toContain("1 more on the page Skills.");
 }, 60_000);
 

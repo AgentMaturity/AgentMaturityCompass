@@ -23,7 +23,6 @@ import { projectNativeRunUsage } from "../src/agent/nativeRunUsage.js";
 import type { NativeTaskActor, NativeTaskInputPart, NativeTaskService, NativeTaskStartRequest } from "../src/studio/nativeTaskTypes.js";
 import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
 import { wavBytes } from "./fixtures/nativeSignedAudio.js";
-
 // Control-flow unit tests: only the child client and history projection are doubles.
 // Actual descriptor signing/deduplication is retained. These are NOT native runtime,
 // writer-resume or evidence acceptance; real signed media projection is covered separately.
@@ -89,7 +88,6 @@ afterEach(async () => {
   finally { vi.restoreAllMocks(); lockVault(root); rmSync(root, { recursive: true, force: true }); vi.unstubAllEnvs(); }
 });
 describe("P10 native task media lifecycle", () => {
-
   test("C20 steers only the current turn owned by this Studio user and agent", async () => {
     const s = service(), started = await s.start(actor, input());
     const request = { expectedRevision: started.revision, text: "Update the ongoing task." };
@@ -164,7 +162,6 @@ describe("P10 native task media lifecycle", () => {
   });
   const stranded = (id = "apprreq_stranded", expiresTs = Date.now() + 3_600_000) => ({ approvalRequestId: id, requestDigestSha256: "b".repeat(64), toolName: "fs.write",
     actionClass: "WRITE_LOW" as const, riskTier: "high" as const, status: "PENDING" as const, required: 1, received: 0, expiresTs, rolesAllowed: ["APPROVER" as const] });
-
   test("a runtime the client stopped as unresponsive keeps that reason, and what was withdrawn, after its process exits and across a restart", async () => {
     const withdraw = vi.spyOn(approvalEngine, "cancelApprovalRequestForIntent").mockImplementation(() => ({}) as ReturnType<typeof approvalEngine.cancelApprovalRequestForIntent>);
     const s = service(), started = await s.start(actor, input());
@@ -179,7 +176,6 @@ describe("P10 native task media lifecycle", () => {
     expect(s.poll(actor, started.taskId).task).toMatchObject({ state: "failed", error: words, runtimeStopsAt: null });
     expect(service().poll(actor, started.taskId).task.error).toBe(words);
   });
-
   test("M1-4: a crash, a refusal and an unreadable store each say exactly what was withdrawn", async () => {
     const withdraw = vi.spyOn(approvalEngine, "cancelApprovalRequestForIntent").mockImplementation(() => ({}) as ReturnType<typeof approvalEngine.cancelApprovalRequestForIntent>);
     // MUTATION: withdraw only for an unresponsive runtime (the old rule) and the crash withdraws nothing.
@@ -198,7 +194,6 @@ describe("P10 native task media lifecycle", () => {
     await finish(new AMCNativeUnresponsiveError("work", 120_000));
     await vi.waitFor(() => expect(unread.poll(actor, third.taskId).task.error).toContain("The session's approval requests could not be read, so none was withdrawn; check the signed approval inbox."));
   });
-
   test("M1-1: Studio's client pauses only for a pending request of this task's own session, with the expiry the notice claims", async () => {
     // MUTATION: make sessionWaitJustified return true and the invented approval is admitted.
     const s = service();
@@ -453,14 +448,18 @@ describe("P10 native task media lifecycle", () => {
     expect(vi.mocked(AMCNativeClient.start).mock.calls).toHaveLength(calls);
   });
 
-  // One answer stopped at 1,024 tokens and after two minutes, whatever model the person had chosen.
-  test("a chat may ask for 64,000 tokens and works for an hour, and without a number it gets what the terminal gives the same model", async () => {
+  test.each(["gpt-4o-mini", "gpt-5.5"])("%s accepts up to 64,000 tokens per answer", async model => {
     const s = service();
-    const ask = (provider: NativeTaskStartRequest["provider"], extra: { model?: string; maxTokens?: number } = {}): NativeTaskStartRequest =>
+    const ask = (maxTokens: number): NativeTaskStartRequest => ({ clientRequestId: randomUUID(), agentId: "default", provider: "openai", model, tools: "none", prompt: "hello", maxTokens });
+    await expect(s.start(actor, ask(64_001))).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
+    expect((await s.start(actor, ask(64_000))).maxTokens).toBe(64_000);
+  });
+
+  test("a chat works for an hour and defaults to the terminal token limit for the same model", async () => {
+    const s = service();
+    const ask = (provider: NativeTaskStartRequest["provider"], extra: { model?: string } = {}): NativeTaskStartRequest =>
       ({ clientRequestId: randomUUID(), agentId: "default", provider, tools: "none", prompt: "hello", ...extra });
     expect((await s.configuration(actor)).limits).toMatchObject({ maxSteps: 256, steps: 128, maxTokens: 64_000, turnTimeoutMs: 3_600_000, lifetimeMs: 10_800_000 });
-    await expect(s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 64_001 }))).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
-    expect((await s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 64_000 }))).maxTokens).toBe(64_000);
     for (const [provider, model] of [["openai", "gpt-4o-mini"], ["openai", "a-model-the-catalog-does-not-know"], ["stub", undefined]] as const) {
       const task = await s.start(actor, ask(provider, model === undefined ? {} : { model }));
       expect(task).toMatchObject({ state: "running", maxTokens: Number(chatDefaults(root, provider, model ?? null).maxTokens) });

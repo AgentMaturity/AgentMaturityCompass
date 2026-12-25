@@ -16,6 +16,7 @@ import {
 import { instructionCandidates, RULES_BELOW } from "./instructionPrecedence.js";
 import { organisationText } from "./organisationContext.js";
 import { scanInstructionLoad, sentOnce } from "./instructionsContext.js";
+import { aboveFiles } from "./aboveFiles.js";
 import { holdsAmcPart, leftOutFiles } from "./instructionSwitches.js";
 import { RULE_FOLDERS, ruleFiles, type RuleFiles } from "./ruleFiles.js";
 
@@ -40,6 +41,18 @@ export interface FolderInstruction {
   readonly notes: readonly string[];
 }
 
+/** A file above this folder in the same repository. It counts only after an owner switched on this very text. */
+export interface AboveInstruction {
+  readonly name: string;
+  readonly folder: string;
+  readonly state: "counts" | "off" | "new" | "changed" | "no-room" | "too-long" | "unreadable";
+  readonly why: string | null;
+  readonly bytes: number;
+  /** Of the text as it is now. Whoever switches it on decides about this text. */
+  readonly sha256: string | null;
+  readonly notes: readonly string[];
+}
+
 export interface FolderInstructions {
   /** The words that an organisation gives every AI on this computer, before these files and in every folder. Null: there are none. */
   readonly organisation: string | null;
@@ -48,6 +61,8 @@ export interface FolderInstructions {
   readonly why: string | null;
   /** An owner left files out, and the signature of that list is not good. So every file counts. */
   readonly switchesBroken: boolean;
+  /** The files above this folder, up to the top of its Git repository. Weakest first, and all weaker than `files`. */
+  readonly above: readonly AboveInstruction[];
   /** Weakest first, as an AI gets them. */
   readonly files: readonly FolderInstruction[];
   /** Findings of `amc harness audit` about these files together. */
@@ -117,6 +132,15 @@ function entry(workspace: string, name: string, load: InstructionLoad, planted: 
   return state === null ? [] : [{ name, ...state, always: false, sameAs: same?.duplicateOf ?? null, bytes, sha256: null, takesIn: [], notes: [] }];
 }
 
+const ABOVE_WHY: Readonly<Record<AboveInstruction["state"], string | null>> = {
+  counts: null, off: "It is switched off.", new: "It comes from outside this folder, so it is off until you switch it on.", changed: "Its text changed after somebody switched it on. Read it again, then switch it on.",
+  "no-room": `All files together may have ${ALL_LIMIT}, and the files of this folder come first.`, "too-long": `The limit is ${FILE_LIMIT}.`, unreadable: "AMC cannot read it as a text file. A link does not count here."
+};
+const aboveList = (root: string, load: InstructionLoad): AboveInstruction[] => aboveFiles(root).map(({ name, folder, state: now, bytes, sha256, notes }) => {
+  const state = now === "counts" && !load.included.some(one => one.candidate.displayPath === name) ? "no-room" : now;
+  return { name, folder, state, why: ABOVE_WHY[state], bytes, sha256, notes };
+});
+
 /** Reads the folder now. It changes nothing and does not trust the folder. */
 export function folderInstructions(workspace: string): FolderInstructions {
   const load = loadInstructionFiles({ workspace, workspaceOnly: true }), root = realpathSync(workspace);
@@ -129,6 +153,7 @@ export function folderInstructions(workspace: string): FolderInstructions {
     organisation: organisationText(),
     trusted: verdict.loaded, why: verdict.loaded ? null : verdict.reason === "store-unreadable" ? NO_TRUST_LIST : NOT_TRUSTED,
     switchesBroken: leftOutFiles(root).broken,
+    above: aboveList(root, load),
     files: names.flatMap(name => entry(root, name, shown, planted, rules)),
     // A file that was left out has its own sentence in the list.
     findings: instructionFindings(workspace, undefined, []).filter(one => one.code !== "instruction-file-omitted").map(one => one.detail),

@@ -122,6 +122,6 @@ it("reads all open changes of a Git folder, or says why it cannot", async () => 
 it("a chat with nothing to review sends nothing to the AI", async () => {
   const { sessionId, answers, offered } = await skillChat(folder.workspace, [], ["/review"]);
   expect(sessionId).not.toBe(chat);
-  expect(answers).toEqual([{ ok: false, failureCodes: ["AMC_NO_CHANGE_TO_SHOW"], reason: expect.stringMatching(/^There is no change to look at, so AMC asked the AI nothing\. Write \/review /) }]);
+  expect(answers).toEqual([{ ok: false, failureCodes: ["AMC_NO_CHANGE_TO_SHOW"], reason: "There is no change to look at, so AMC asked the AI nothing. Write the name of the task alone for this whole chat, with 3 behind it for answer 3, or with git for all open changes of a Git folder. The page Changes shows what there is." }]);
   expect(offered).toEqual([]);
 }, 60_000);

@@ -64,8 +64,8 @@ it("refuses, by name, when nothing is eligible: an active writer, an interrupted
     if (latest.ok) throw new Error("unreachable");
     expect(latest.code).toBe("NO_SESSION_TO_CONTINUE");
     const reasons = Object.fromEntries(latest.skipped.map(row => [row.sessionId, row.reason]));
-    expect(reasons.live).toMatch(/active/);
-    expect(reasons.interrupted).toMatch(/writer state is (active|interrupted)/);
+    expect(reasons.live).toBe("open in another window");
+    expect(reasons.interrupted).toMatch(/^(open in another window|its last answer broke off)$/);
     expect(reasons["reviewer-only"]).toMatch(/agent reviewer/);
   } finally { live.releaseWithoutClosing(); }
 });
@@ -121,7 +121,7 @@ it("prints ledger-sourced ids with terminal controls escaped: amc session latest
     await program.parseAsync(["session", "latest", "--agent", "default"], { from: "user" });
   } finally { console.log = original.log; console.error = original.error; process.chdir(cwd); process.exitCode = 0; }
   const printed = lines.join("\n");
-  expect(printed).toContain("NO_SESSION_TO_CONTINUE");
+  expect(printed).toContain("No chat here can go on as it is. To choose one, or a copy of it, type: amc session open");
   expect(printed).toContain("\\u001b]0;pwned\\u0007");
   expect(printed).not.toContain("\u001b]0;");
   const { continuedSession, resolveContinuityRun } = await import("../src/cli/agentLoopContinuityOptions.js");

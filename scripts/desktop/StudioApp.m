@@ -86,6 +86,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)hearNotices;
 - (void)startClock;
 - (void)forgetNews;
+- (void)lookAgainAfterSleep;
 - (void)lookForNews:(NSDictionary *)status;
 - (void)noteWork:(NSNumber *)working;
 - (void)noteSignedOut;
@@ -460,7 +461,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     decisionHandler(accepted ? WKNavigationActionPolicyDownload : WKNavigationActionPolicyCancel);
     return;
   }
-  BOOL local = [self isConsoleURL:url], another = link && local && (action.modifierFlags & NSEventModifierFlagCommand);
+  BOOL local = [self isConsoleURL:url], another = link && local && (!action.targetFrame || (action.modifierFlags & NSEventModifierFlagCommand));
   if (action.targetFrame && !another && (local || [url.absoluteString isEqual:@"about:blank"])) {
     decisionHandler(WKNavigationActionPolicyAllow);
     return;

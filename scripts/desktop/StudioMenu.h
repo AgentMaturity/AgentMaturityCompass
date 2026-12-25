@@ -206,7 +206,7 @@ static BOOL AMCKnownPage(NSString *page) {
   [self startQuickAsk];
   [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidWakeNotification
     object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-      [self forgetNews];
+      [self lookAgainAfterSleep];
       [self clearStatus];
       [self refreshStatus];
     }];

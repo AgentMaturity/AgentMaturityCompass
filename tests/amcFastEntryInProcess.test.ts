@@ -22,6 +22,11 @@ let compileCacheDirs: string[] = [];
 let hooks: { resolve: ResolveHook }[] = [];
 
 function mockStartup(api: { compileCache: boolean; registerHooks: boolean }) {
+  // The proxy restart needs a real executable. This entry runs with a synthetic argv[1].
+  vi.doMock("../src/net/companyNetwork.js", () => ({
+    networkEnvironment: (env: NodeJS.ProcessEnv) => env,
+    startAgain: () => { throw new Error("The in-process entry must stay in this worker."); }
+  }));
   vi.doMock("../src/cli.js", () => { cliLoads += 1; return {}; });
   vi.doMock("../src/storage/nativeGuard.js", () => { guardLoads += 1; return {}; });
   vi.doMock("node:module", async (importOriginal) => {
@@ -59,6 +64,7 @@ beforeEach(() => {
 
 afterEach(() => {
   process.argv = savedArgv;
+  vi.doUnmock("../src/net/companyNetwork.js");
   vi.doUnmock("../src/cli.js");
   vi.doUnmock("../src/storage/nativeGuard.js");
   vi.doUnmock("node:module");

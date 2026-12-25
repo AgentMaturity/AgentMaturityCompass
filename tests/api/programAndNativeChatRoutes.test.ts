@@ -153,10 +153,10 @@ test("only the direct owner sees saved server names, safe tool names and unreada
     const result = await request(path);
     expect(result).toMatchObject({ status: 200, cache: "no-store", data: {
       servers: expect.arrayContaining([expect.objectContaining({ id: "lookup", state: "unreviewed", tools: [] }),
-        expect.objectContaining({ id: "search", state: "changed", tools: ["find"] })]),
+        expect.objectContaining({ id: "search", state: "not-trusted", signatureValid: false, tools: ["find"], kinds: ["READ_ONLY"], runs: `${process.execPath} private-argument` })]),
       problems: expect.arrayContaining([expect.objectContaining({ id: "broken", reasonCode: "CONFIG_UNREADABLE" }),
         expect.objectContaining({ id: null, reasonCode: "CONFIG_UNREADABLE" })]) } });
-    expect(JSON.stringify(result)).not.toContain("private-argument");
+    expect(JSON.stringify(await request(path, undefined, { forwarded: "for=127.0.0.1" }))).not.toContain("private-argument");
     state.current = false;
     expect(await request(path)).toMatchObject({ status: 401 });
   } finally { await close(); }

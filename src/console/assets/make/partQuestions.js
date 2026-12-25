@@ -1,6 +1,6 @@
 // Questions for the three later parts. Only a confirmed paper contributes values to a write.
 import { choiceLabel, labelFor, missingToolMessage, toolLimits, validToolAnswer } from "../a4Choices.js";
-import { companyOf, PROGRAMS } from "../chat/ais.js";
+import { companyOf, madeUp, nameOf, ordered, PROGRAMS, recall } from "../chat/ais.js";
 
 export const STAGES = { setup: "assemble", rules: "adapt", live: "activate" };
 export const partOf = stage => Object.keys(STAGES).find(key => STAGES[key] === stage);
@@ -12,21 +12,25 @@ const question = (id, short, ask, help, choices = [], extra = {}) => ({ id, shor
 const free = (id, short, ask, help, ideas, values, name = v => v) =>
   question(id, short, ask, help, unique([...ideas, ...list(values[id])]).map(v => choice(v, name(v))), { many: true, add: true });
 
-function aiChoices(providers = []) {
+/** The AIs that the person uses in Chat stand first; the usual one is chosen until they take another. */
+const inChat = ({ providers = [], start }) => [...ordered({ start }), ...recall()].filter(ai => ai.model && !madeUp(ai) && providers.some(p => p.id === ai.provider && p.refused !== "rules"))
+  .map((ai, at) => choice(`${ai.provider}:${ai.model}`, nameOf(ai), at ? "You use it in Chat" : "Your usual AI"));
+function aiChoices(state) {
+  const { providers = [] } = state, first = inChat(state);
   const ais = providers.filter(p => p.refused !== "rules" && p.id !== "stub" && !["ondevice", "chatgpt", "codex"].includes(p.id)
     && (p.local || p.credential?.configured || (!p.credential && p.models?.length)));
-  return [...ais.flatMap(p => {
+  return [...first, ...ais.flatMap(p => {
     const title = companyOf({ provider: p.id }) + (p.id.endsWith("-responses") ? " Responses" : p.id.endsWith("-audio") ? " Audio" : "");
     return p.models?.length ? p.models.map(m => choice(`${p.id}:${m.id}`, `${title} · ${m.name || m.id}`))
       : [choice(p.id + ":", title, p.local ? "If installed on this computer" : "")];
-  }), ...(providers.some(p => p.id === "stub" && p.refused === "rules") ? [] : [choice("stub", "Practice AI. Made-up answers, no key, no cost.")])];
+  }), ...(providers.some(p => p.id === "stub" && p.refused === "rules") ? [] : [choice("stub", "Practice AI. Made-up answers, no key, no cost.")])].filter((one, at, all) => all.findIndex(({ value }) => value === one.value) === at);
 }
 
 const acting = values => values.autonomy === "act_with_approval";
 const actions = { READ_ONLY: "Read only", WRITE_LOW: "Make small changes", WRITE_HIGH: "Make important changes",
   DEPLOY: "Put changes into use", SECURITY: "Change security settings", FINANCIAL: "Handle money",
   NETWORK_EXTERNAL: "Contact other services", DATA_EXPORT: "Send data out", IDENTITY: "Manage accounts" };
-function setup({ job = {}, values, options, scope, providers }) {
+function setup({ job = {}, values, options, scope, providers, start }) {
   const goals = list(job.goals);
   const work = (goals.length ? goals : list(job.problem ?? job.job)).flatMap(g => g.split(/(?<=[.!?])\s+/));
   const tools = scope?.ready && Array.isArray(scope.tools) ? [...scope.tools].sort((a, b) => Number(b.actionClass === "READ_ONLY") - Number(a.actionClass === "READ_ONLY")) : [];
@@ -40,7 +44,7 @@ function setup({ job = {}, values, options, scope, providers }) {
     ], { keys: ["autonomy", act ? "path" : "tools"] }),
     ...(act ? [question("tools", "Tools", "Which tools may it use?", "Choose only what it needs. AMC asks before each use.",
       tools.map(t => choice(t.name, choiceLabel("tools", t.name, true), toolLimits(t, actions[t.actionClass]))), { many: true })] : []),
-    question("providers", "Its AI", "Which AI does the work?", "Choose one AI for this agent.", aiChoices(providers)),
+    question("providers", "Its AI", "Which AI does the work?", "Choose one AI for this agent.", aiChoices({ providers, start }), { initial: inChat({ providers, start })[0]?.value }),
     ...(!act ? [question("path", "Who runs it", "Who runs it?", "Choose where the work happens.",
       paths.map(p => choice(p, p === "native" ? "AMC, on this computer" : labelFor(p))), { initial: "native" })] : [])
   ];
@@ -179,7 +183,7 @@ export function problem(state, id, v) {
   if (id === "destinationRef" && !destination.test(v[id] ?? "")) return "Use a lowercase host name and optional port. Leave out https://, paths and sign-in details.";
   if (id === budgets[0] && budgets.some(key => !/^[1-9][0-9]{0,8}$/.test(v[key]))) return "Use two whole numbers from 1 to 999,999,999.";
   if (!filled(v[id])) return "Choose an answer or fill in the field first.";
-  if (id === "providers" && !aiChoices(state.providers).some(c => c.value.endsWith(":") ? v.providers.startsWith(c.value) : v.providers === c.value)) return "Choose an AI from the current list.";
+  if (id === "providers" && !aiChoices(state).some(c => c.value.endsWith(":") ? v.providers.startsWith(c.value) : v.providers === c.value)) return "Choose an AI from the current list.";
   if (id === "tools") return !validToolAnswer(state.scope, v.tools) ? "Choose tools from the current list." : missingToolMessage(v.tools);
   if (id === "providers" && v.providers !== "stub" && !/^[^:]+:.{1,200}$/.test(v.providers)) return "Enter the model name your AI company uses.";
   if (id === "modelAllowlist") {

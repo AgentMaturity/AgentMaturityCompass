@@ -46,6 +46,14 @@ async function chat(prompt: string): Promise<{ state: string; given: string }> {
   return { state: task.state, given };
 }
 
+async function refusedSkill(prompt: string, name: string, body: string, removed = false): Promise<void> {
+  const reply = await fixture.request(CHATS, { body: fixture.input(prompt) });
+  expect(reply.status).toBe(removed ? 404 : 409);
+  expect(reply.body).toMatchObject({ ok: false, code: "NATIVE_SKILL_NOT_STARTED", error: removed ? "AMC has no skill /" + name + ". Skills of this folder count once somebody trusts it on the page Folders." : expect.stringContaining(`skill "${name}" is not loaded`) });
+  expect(reply.body).not.toHaveProperty("data");
+  expect(JSON.stringify(reply.body)).not.toContain(body);
+}
+
 it("a chat loads an imported skill when a person types /name after the owner accepted it on the page, not before and not after they removed it", async () => {
   const other = join(fixture.root, "made-up-claude");
   mkdirSync(join(other, "skills", "weekly-report"), { recursive: true });
@@ -55,8 +63,7 @@ it("a chat loads an imported skill when a person types /name after the owner acc
   const worked = "List what was done, then what is open.";
 
   expect(await cardOf("weekly-report")).toMatchObject({ state: "waiting", start: null, acceptedBy: null });
-  const before = await chat("/weekly-report for July");
-  expect([before.state, before.given.includes(worked)]).toEqual(["failed", false]);
+  await refusedSkill("/weekly-report for July", "weekly-report", worked);
 
   const wrong = await decide("weekly-report", "accept", "not-the-password");
   expect([wrong.status, wrong.body.code, wrong.body.error]).toEqual([403, "PASSWORD_WRONG", "That is not your password. Nothing was changed."]);
@@ -67,7 +74,7 @@ it("a chat loads an imported skill when a person types /name after the owner acc
   expect(after.given).toContain(worked);
 
   expect((await decide("weekly-report", "remove")).body.data).toMatchObject({ state: "refused", start: null });
-  expect((await chat("/weekly-report for August")).state).toBe("failed");
+  await refusedSkill("/weekly-report for August", "weekly-report", worked, true);
   expect((await decide("weekly-report", "accept")).body.data).toMatchObject({ state: "ready" });
   expect((await chat("/weekly-report for August")).given).toContain(worked);
 }, 240_000);
@@ -90,8 +97,7 @@ it("what the owner brings from Claude Code waits, works in a chat after they acc
 
   const worked = "Write what I did yesterday.";
   expect(await cardOf("standup")).toMatchObject({ state: "waiting", from: "Brought from Claude Code" });
-  const waiting = await chat("/standup");
-  expect([waiting.state, waiting.given.includes(worked)]).toEqual(["failed", false]);
+  await refusedSkill("/standup", "standup", worked);
   expect((await decide("standup", "accept")).body.data).toMatchObject({ state: "ready" });
   expect((await chat("/standup")).given).toContain(worked);
 

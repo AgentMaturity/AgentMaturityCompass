@@ -37,9 +37,21 @@ The project names are your own marks. The signed record does not hold them.
 
 You can ask a question and open another chat while the AI writes. When the answer is there, the chat gets a dot in the list, and **1 new answer** above the list opens it. The dot goes when you have the answer in front of you. To read an answer later, choose **Mark as unread** in the menu of the chat. With **Pro**, **Show** has **Only new answers**. Chats of the terminal and of helpers get no dot.
 
+When you come back after your computer slept, or after the page was out of sight, AMC looks once at all chats and says in one line what you missed, for example "While you were away: 1 answer is ready. 1 chat waits for you." The Mac app sends its notices for that time too, if you have them on.
+
+## See where the work stands
+
+When you open a chat after more than three hours, a line above the message box says where it stands: when you asked last and what, how many files changed, how many steps of the AI's list are left, and what waits for you. AMC reads this in the record and asks no AI. A short chat without files, steps or open questions gets no such line.
+
+Type `/recap` to see it at any time, on the page and in the terminal. **Ask the AI for more**, or `/recap more` in the terminal, sends a question to the AI.
+
 ## Hide the list, or give it another width
 
 The small arrow beside **New chat** hides the list, so the chat has the window for itself. **Chats** above the chat brings it back. AMC keeps that. In **Settings**, under **Chat**, you can also make the list narrow or wide. In the terminal: `amc settings set list.hidden on` and `amc settings set list.width wide`. In a small window the list always opens with **Chats**.
+
+## Put two chats side by side
+
+Hold Cmd on a Mac, or Ctrl elsewhere, and press a chat in the list: it opens in a new window of the Mac app, or in a new tab of your browser. The middle button of a mouse does the same, and so does **Open in a new window** in the menu of the chat. Each window carries the name of its chat. The chat that you had open stays where it is.
 
 ## Tidy many chats
 

@@ -27,12 +27,24 @@ When the AI asks, read the exact step. Press **Yes, once**, **No**, or **No, bec
 
 ## Commands
 
-In a new folder, commands are off. There are two ways to switch them on:
+In a new folder, commands are off. When the AI needs one, it shows you the command in the chat. An owner presses **Let agents run commands here…**, reads what changes and signs. The chat goes on, and AMC asks you before the command runs. In the terminal chat, `f` does the same where one yes is enough.
+
+You can also switch commands on before you begin:
 
 - **In the browser**, an owner opens the menu under the initials, chooses **Settings**, then **What an AI may do**, and presses **Let agents run commands**.
 - **In a terminal**, type `amc menu` in the folder and choose **Set up file edits and commands**. AMC says what changes and asks for a passphrase and an owner account.
 
 AMC runs commands inside a fence: they can change this folder and cannot reach the internet unless an owner allows a site. On Windows there is no fence yet, so AMC does not switch commands on there.
+
+The first time the AI wants to make a commit and Git does not know your name in the folder, the question says so. **Commit under your name…** shows the name and the address from your own Git settings. Press **Use this name**, and commits in your chats carry it. In the terminal chat, type `c`. You change the name in **Settings**, under **Your name in commits of an AI**.
+
+## Web pages
+
+In a new folder, all web sites are closed. When the AI needs a page, it shows you the address in the chat. An owner presses **Open this site here…**, reads what changes and signs. The chat goes on. AMC asks you before each page and shows its whole address, because an address can carry words out of your folder. All other sites stay closed.
+
+If you work alone, tick **My own yes is enough to open web pages**. Without it, two people have to say yes.
+
+A question can say “AMC only tries this out here, so the page would not open.” Then a yes would not reach the internet. **Open web pages here…** changes that, once an owner signs. AMC then asks about the page again.
 
 ## See what changed, and take it back
 
@@ -47,6 +59,12 @@ AMC runs commands inside a fence: they can change this folder and cannot reach t
 | Prepare a pull request | **Prepare a pull request…**, with **Pro** on | `/pr` |
 
 Putting back covers the files that the AI changed with its own file tools. It does not undo what a command did. AMC never pushes for you.
+
+## Let the AI look at a picture
+
+Name the picture that lies in the folder, for example "look at shot.png". The AI reads it with its file tool, and AMC sends the picture with the next request. A picture that a tool program gives back goes the same way.
+
+A picture can have up to 5 MB: PNG or JPEG, and WebP or GIF where the AI company takes them. An AI that cannot look at pictures is told so, and the chat goes on without it. A file that is closed to the AI stays closed.
 
 ## Tell the AI how you work here
 

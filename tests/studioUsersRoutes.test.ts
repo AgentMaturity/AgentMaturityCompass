@@ -157,7 +157,7 @@ describe("an owner sets a new password for somebody else", () => {
     expect(await send({ ...memberNew, username: "nobody", oneTimeCode })).toMatchObject({ status: 404 });
     expect(await send({ ...memberNew, username: "gone", oneTimeCode })).toMatchObject({ status: 409, body: { error: "The account gone is switched off. A new password does not switch it on again." } });
     const own = await send({ ...memberNew, username: "OWNER", oneTimeCode });
-    expect([own.status, own.body.error]).toEqual([409, expect.stringContaining("amc user password owner")]);
+    expect([own.status, own.body.error]).toEqual([409, "This is your own account. Change your password on Your profile: it asks for the one you have now. Nothing changed."]);
     const owner = listUsers(workspace).find((user) => user.username === "owner")!;
     await expect(setPasswordAsOwner(workspace, { ...owner, sessionAuthSource: "WORKSPACE_ROUTER" }, { ...memberNew, oneTimeCode }, () => undefined)).rejects.toMatchObject({ status: 409, message: expect.stringContaining("host administrator") as string });
     lockVault(workspace);

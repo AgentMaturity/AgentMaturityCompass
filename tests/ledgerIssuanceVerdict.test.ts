@@ -138,7 +138,11 @@ const DECISIONS: Record<string, Decision> = {
   "src/lifecycle/monitoringEvidence.ts": issues("monitoring and post-market reports: no session counts as verified without a clean whole-ledger verdict; run checks use the operator's trust"),
   "src/compliance/validationSessions.ts": issues("validation package: suite and operations rows need a clean verdict under the trust its evidenceKeys record"),
   "src/evolve/evolveBundle.ts": issues("evolve export: refuses on a not-clean verdict; reconcileBundle's verified: true is the importer reading the export-time check"),
-  "src/passport/passportInputs.ts": issues("passport inputs use the live issuance verdict"),
+  "src/passport/passportInputs.ts": {
+    decision: "checks the live ledger for the passport and reuses the verdict while the store key stays the same",
+    reason: "the collector needs the issuance verdict and the maker can request a fresh check",
+    mustContain: "const passes = verifyLedgerForIssuance(workspace).ok;"
+  },
   "src/passport/passportCollector.ts": issues("passport: VERIFIED also needs a clean verdict now (LEDGER_NOT_CLEAN otherwise)"),
   "src/passport/passportApi.ts": issues("badge: a cached VERIFIED passport shows INFO while the live ledger does not pass; passport entries record their own events"),
   "src/domains/conformance/conformanceRun.ts": issues("conformance run: stored assurance reports are reused only after a clean verdict"),
@@ -303,6 +307,7 @@ describe("every issuer, found by what it produces, has a decision and a reason",
   });
 
   it("the run verifier and its consumers withhold a path not anchored here (the head-anchor lane's re-anchor status)", () => {
+    expect(readFileSync(join(root, "src/cli-session-check-command.ts"), "utf8")).toContain("verifyAgentRun(workspace, id, trust,");
     expect(readFileSync(join(root, "src/agent/runReport.ts"), "utf8")).toContain("anchorNeedsPerson(");
     expect(readFileSync(join(root, "src/a4/assembleBuild.ts"), "utf8")).toContain("\"head-anchor-reanchor-needed\"");
     expect(readFileSync(join(root, "src/harness/harnessCli.ts"), "utf8")).toContain("\"reanchor-needed\"");

@@ -32,6 +32,7 @@
  * `request/failure` rows, where the provider reported it, rather than summed
  * here into a number no single request corresponds to.
  */
+import type { ToolPicture } from "../tools/toolTypes.js";
 import type { LlmCallSpec, PreparedCall } from "../llm/adapter/llmRuntime.js";
 import type { PinnedRoute } from "../llm/adapter/adapterRegistry.js";
 import { droppedBlocks, type StreamAssembly } from "../llm/blockAssembler.js";
@@ -89,6 +90,8 @@ export interface StepRunnerInit {
   readonly retryRuntime: LoopRetryRuntime;
   /** Where a tool's `additionalContext` goes — the driver's inbox. */
   readonly acceptContext: (text: string) => void;
+  /** Where a tool's pictures go (./toolPictures.ts). */
+  readonly acceptPicture?: ((picture: ToolPicture) => void) | undefined;
   /** Live-only mirror of what the step is doing. Never load-bearing for the log. */
   readonly notify: (notification: LoopNotification) => void;
   /** The driver's per-turn guards over model-requested calls; validation checks never pass through them. */
@@ -219,6 +222,7 @@ export async function runStep(
       // parent token to carry here and none is guessed.
       parentToken: null,
       acceptContext: init.acceptContext,
+      acceptPicture: init.acceptPicture,
       calls,
       ...(init.guards === undefined ? {} : { guards: init.guards }),
       ...(init.beforeChanges === undefined ? {} : { beforeChanges: () => init.beforeChanges!(turn, step, signal) })

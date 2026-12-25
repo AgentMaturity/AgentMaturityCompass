@@ -13,8 +13,8 @@ const card = full({
   page: { ...text, description: "The page of the console with everything about it." },
   at: { type: ["integer", "null"], description: "When it was measured, in milliseconds. Null: nothing was measured." }
 });
-const query = { agentId: { ...text, default: "default" } }, responses = { "400": { description: "AMC did not understand the request." }, "404": { description: "The workspace has no agent with this name." } };
-const about = "Reading measures nothing and changes nothing. An owner and an auditor see everything on a card. Everybody else gets numbers and names of agents.";
+const query = { agentId: { ...text, default: "default" }, view: { ...text, enum: ["counts"], description: "Ask for the numbers that can go to an AI." } }, responses = { "400": { description: "AMC did not understand the request." }, "404": { description: "The workspace has no agent with this name." } };
+const about = "Reading measures nothing and changes nothing. An owner and an auditor see everything on a card. Everybody else gets counts.";
 
 export const surfacesOperations = (): Paths => protectedEndpoints("Products", [
   { method: "GET", path: "/surfaces", summary: "Read what the eight products and A4 say about an agent", description: about, query, data: full({ cards: list(card) }), responses },

@@ -61,6 +61,7 @@ describe("what a person reads when no answer came", () => {
       .toEqual(["missing", "locked", "locked", "untrusted", "signin", "unstarted"]);
     expect(read({ kind: "locked", why: closed })).toContain("start it again with: amc up");
     expect(read({ kind: "untrusted" })).toContain("Look at them first. Then send your words again. Look at it and decide…");
+    expect(String(failCard({ kind: "untrusted", ai: CLAUDE } as never))).toContain('data-act="fo-trust"');
     expect(String(failCard({ ai: CLAUDE, text: "My question", kind: "untrusted" } as never))).toContain('data-act="fo-trust"');
     expect(read({ kind: "unstarted" })).toBe("AMC could not start this chat. Your words are kept. Try again");
   });

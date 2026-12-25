@@ -1,3 +1,4 @@
+import { broughtByTool } from "../agent/toolPictures.js";
 import { isToolContext } from "../agent/agentDriverSupport.js";
 import { UNSIGNED } from "../agent/runReport.js";
 import { compactionSummaryRows } from "../agent/compaction/summaryPrompt.js";
@@ -122,7 +123,7 @@ export function projectSessionUpdates(
     }
     const currentPlan = options.includeCurrentPlans ? projectCurrentAcpPlan(workspace, event, events) : null;
     const update = currentPlan ?? (options.includeUser && event.event_type === "user/attachment"
-      ? projectAcpAttachment(workspace, event, events)
+      ? broughtByTool(event, events) ? null : projectAcpAttachment(workspace, event, events)
       : options.includeUser && event.event_type === "user/message"
         ? userUpdate(personText(workspace, event, events, replay)) : updateFor(workspace, event, options.includeThoughts === true, replay));
     if (update) {

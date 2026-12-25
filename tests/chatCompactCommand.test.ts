@@ -92,6 +92,7 @@ test("a chat that is short, that cannot be copied, or whose AI does not answer s
   seedChat(at.project, "whole", "Read it", "Done", { result: "x".repeat(40_000) });
   const copy = await chat("whole", "/compact");
   expect(copy.draft).toEqual(expect.arrayContaining(["--fork-from", "whole"]));
+  expect(copy.problems).toEqual(["AMC has no short form of this chat. Nothing was changed. Write it yourself and use /compact @file.md."]);
   const whole = await withUnsupportedHistory(() => chat("whole", "/compact"));
   expect(whole.draft).toBeUndefined();
   expect(whole.problems).toEqual(["AMC cannot write the short form of this chat yet: the chat cannot be copied. Write it yourself and use /compact @file.md."]);

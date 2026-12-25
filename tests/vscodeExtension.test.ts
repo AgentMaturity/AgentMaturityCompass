@@ -253,19 +253,18 @@ describe("AMC VS Code CLI", () => {
     expect(mocks.error.mock.calls.flat().join(" ")).not.toContain("secret stderr");
   });
 
-  it("lists pending approvals and puts an unsubmitted, digest-bound decision in the terminal", async () => {
+  it("lists pending approvals and leaves the approval inbox command unsubmitted in the terminal", async () => {
     mocks.input.mockResolvedValueOnce("default");
     reply({ integrity: { valid: true }, requests: [{
       approvalRequestId: approvalId, requestDigestSha256: fingerprint, agentId: "default",
       status: "PENDING", actionClass: "READ_ONLY", riskTier: "low",
     }] });
     pickFirst();
-    mocks.info.mockResolvedValueOnce("Open deny command");
     await run("amc.pendingApprovals");
     expect(mocks.execFile.mock.calls.map((call) => call[1])).toEqual([["approvals", "list", "--agent", "default", "--status", "pending", "--json"]]);
     expect(mocks.createTerminal).toHaveBeenCalledWith(expect.objectContaining({ cwd: root, env: { AMC_EDITOR_CLI: local } }));
     expect(mocks.sendText).toHaveBeenCalledWith(
-      expect.stringContaining(`approvals deny --agent default --expect-request-digest ${fingerprint} ${approvalId}`), false);
+      process.platform === "win32" ? "& $env:AMC_EDITOR_CLI approvals" : '"$AMC_EDITOR_CLI" approvals', false);
   });
 
   it("rechecks workspace trust before opening an approval terminal", async () => {
@@ -274,10 +273,9 @@ describe("AMC VS Code CLI", () => {
       approvalRequestId: approvalId, requestDigestSha256: fingerprint, agentId: "default",
       status: "PENDING", actionClass: "READ_ONLY", riskTier: "low",
     }] });
-    pickFirst();
-    mocks.info.mockImplementationOnce(async () => {
+    mocks.pick.mockImplementationOnce(async (items: unknown[]) => {
       mocks.workspace.isTrusted = false;
-      return "Open approve command";
+      return items[0];
     });
     await run("amc.pendingApprovals");
     expect(mocks.createTerminal).not.toHaveBeenCalled();

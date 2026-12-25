@@ -26,8 +26,11 @@ beforeEach(() => {
 });
 afterEach(() => { rmSync(root, { recursive: true, force: true }); vi.unstubAllEnvs(); });
 
-test("a picture behind @ goes along with its question only", async () => {
-  const talked = await talk(runNativeInteractiveSession, at, ["What is @\"my photo.png\"?", "And now?"], { provider: "anthropic", model: "claude-opus-5" });
+test.each([
+  { provider: "anthropic", model: "claude-opus-5" },
+  { provider: "deepseek", model: "deepseek-chat", effort: "off" }
+])("a picture behind @ goes along with its question only for $provider", async route => {
+  const talked = await talk(runNativeInteractiveSession, at, ["What is @\"my photo.png\"?", "And now?"], route);
   expect(flagIn(talked, "--image")).toEqual([join(at.project, "my photo.png"), undefined]);
   expect(talked.questions[0]).toBe("What is @\"my photo.png\"?");
   expect(talked.said).toContain("Attached the picture @my photo.png.");

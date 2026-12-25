@@ -43,7 +43,7 @@ interface Typed { readonly said: string; readonly asked: string[]; readonly runs
 async function type(words: string, answers: (string | null)[] = [], view: Partial<ChatCommandView> = {}, during?: () => void): Promise<Typed> {
   const said: string[] = [], asked: string[] = [], runs: Typed["runs"][number][] = [];
   const hear = (line: string) => { said.push(line); };
-  await goal.run(words, { workspace, agentId: "default", provider: "stub", model: null, tools: "workspace", sessionId: null, copyWaits: false, summary: null, own: planning(false),
+  await goal.run(words, { workspace, agentId: "default", provider: "stub", model: null, tools: "workspace", sessionId: null, copyWaits: false, summary: null, own: planning(false), switches: () => [],
     say: hear, log: hear, error: hear, checks: () => goalCheckPlan({ workspace }), amc: () => Promise.reject(new Error("not used")),
     question: prompt => { asked.push(prompt); return Promise.resolve(answers.shift() ?? null); },
     run: async (flags, prompt) => {
@@ -60,10 +60,11 @@ async function type(words: string, answers: (string | null)[] = [], view: Partia
 
 test("rounds go on until the signed check passes, and /goal shows it from the record", async () => {
   sign("test -f ready.txt");
-  const { said, asked, runs } = await type("all tests in src/a pass", ["", " README.md, notes/a.txt "], {}, () => { writeFileSync(join(workspace, "ready.txt"), "now"); });
-  expect(asked).toHaveLength(2);
+  const { said, asked, runs } = await type("all tests in src/a pass", [" README.md, notes/a.txt "], {}, () => { writeFileSync(join(workspace, "ready.txt"), "now"); });
+  expect(asked).toEqual(["Enter starts it. Or type another number of rounds, files that must stay as they are, or no: "]);
   expect(runs).toEqual([{ prompt: "all tests in src/a pass", flags: ["--delegate", "--goal-rounds", "5", "--goal-hands-off", "README.md", "--goal-hands-off", "notes/a.txt"] }]);
-  expect(said).toContain("5 rounds at most. After each round it runs the checks: All tests.");
+  expect(said).toContain("AMC works on this in up to 5 rounds and runs the checks of this folder after each: All tests.");
+  expect(said).toContain("5 rounds at most. These files must stay as they are: README.md, notes/a.txt.");
   expect(said).toContain("Round 2 of 5");
   expect(said).toContain("The goal is reached after 2 rounds. The checks passed.");
   const last = lastGoal(workspace, "default")!;
@@ -75,25 +76,30 @@ test("rounds go on until the signed check passes, and /goal shows it from the re
 
 test("the same failure three times ends it, and /goal again takes the same words and the same files", async () => {
   sign("false");
-  const first = await type("the page is green", ["4", "README.md"]);
+  const first = await type("the page is green", ["4, README.md"]);
   expect(first.said).toContain("The goal is not reached after 3 rounds: the checks failed in the same way three times.");
   expect(first.said).not.toContain("The goal is reached");
   sign("true");
   const again = await type("again", ["2"]);
-  expect(again.asked).toHaveLength(1);
+  expect(again.asked).toEqual(["Enter starts it. Or type another number of rounds, or no: "]);
   expect(again.runs).toEqual([{ prompt: "the page is green", flags: ["--delegate", "--goal-rounds", "2", "--goal-hands-off", "README.md"] }]);
   expect(again.said).toContain("The goal is reached after 1 round.");
 }, 120_000);
 
 test("a file that must stay ends the goal when it changes", async () => {
   sign("false");
-  const { said } = await type("the page is green", ["5", "README.md"], {}, () => { writeFileSync(join(workspace, "README.md"), "changed"); });
+  const { said } = await type("the page is green", ["5, README.md"], {}, () => { writeFileSync(join(workspace, "README.md"), "changed"); });
   expect(said).toContain('The goal is not reached after 2 rounds: README.md changed in round 2, and it had to stay as it was.');
 }, 120_000);
 
-test("a check that nobody allowed is said in words", async () => {
+test.each([
+  { reply: "", flags: [] },
+  { reply: "2.5, many", flags: ["--goal-hands-off", "2.5", "--goal-hands-off", "many"] },
+])("the chat explains a denied check after the reply '$reply'", async ({ reply, flags }) => {
   const stdout = JSON.stringify({ sessionId: "s", goalRounds: { rounds: 1, stoppedBy: "check-unavailable", reason: "check tests could not run (execution-denied) after round 1", lastText: "", answerHashes: [], completionVerified: false } });
-  const { said } = await type("it works", ["", ""], { run: () => Promise.resolve({ stdout }) });
+  const run = vi.fn(() => Promise.resolve({ stdout }));
+  const { said } = await type("it works", [reply], { run });
+  expect(run).toHaveBeenCalledExactlyOnceWith(["--delegate", "--goal-rounds", "5", ...flags], "it works");
   expect(said).toContain("The goal is not reached after 1 round: check tests could not run because a rule or a person did not allow it after round 1.");
 });
 
@@ -106,8 +112,8 @@ test("nothing starts without a check, a signed list, the tools or good answers",
   await refused("it works", "This chat only plans now. /mode usual lets the AI work, then give the goal again.", [], { own: planning(true) });
   await refused("it works", "Start the chat with --tools workspace.", [], { tools: "none" });
   await refused("again", "There is no goal to start again.");
-  for (const many of ["0", "51", "2.5", "many"]) await refused("it works", "Type a number from 1 to 50.", [many]);
-  await refused("it works", "is not a plain relative path inside the workspace", ["", "../outside.txt"]);
+  for (const many of ["0", "51", "-1", "2, 5"]) await refused("it works", "Type one number from 1 to 50. Nothing was started.", [many]);
+  await refused("it works", "is not a plain relative path inside the workspace", ["../outside.txt"]);
   sign("true", false);
   await refused("it works", "Helpers are not in the signed tool list of this folder.");
   sign("true", true, false);
@@ -116,6 +122,7 @@ test("nothing starts without a check, a signed list, the tools or good answers",
   await refused("it works", "A goal needs a check that says when it is reached.");
   expect((await type("")).said).toBe("No goal yet. Type /goal and what should be true at the end.");
   sign("true");
+  expect((await type("it works", ["no"])).runs).toEqual([]);
   expect((await type("it works", [null])).runs).toEqual([]); // the chat closes at the question
 }, 120_000);
 
