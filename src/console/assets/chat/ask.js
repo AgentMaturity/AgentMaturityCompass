@@ -19,7 +19,7 @@ import { archive, deliver, tuned, webMoves } from "./send.js";
 import { act, modelsOf } from "./server.js";
 import { goesWithout, takeAlong } from "./servers.js";
 import { carried, chosenFor, fitTo, uncounted } from "./tune.js";
-import { along, startsOver, turnsOf } from "./turns.js";
+import { along, startsOver, turnsOf, wordsOnly } from "./turns.js";
 import { afterPlan, hasWay, wayFor } from "./ways.js";
 import { moveList, wentOut } from "./waiting.js";
 
@@ -97,9 +97,10 @@ export const lastQuestion = () => last;
  * @param {number} [upTo] how many questions of the chat go along when another AI goes on. Left out: all of them
  * @param {boolean} [wish] one of the wishes under an answer
  * @param {boolean} [byItself] the question waited until the AI was free, and nobody pressed now
+ * @param {boolean} [changed] an earlier question in other words. The words before it go into a new chat, and the old chat stays
  * @returns false when nothing went out. Then the words still stand in the field.
  */
-export async function ask(api, words, files = [], upTo, wish = false, byItself = false) {
+export async function ask(api, words, files = [], upTo, wish = false, byItself = false, changed = false) {
   // Sending is the press that lets a resting chat go on. When AMC refuses, the state says why, and nothing goes out.
   // A message with another way starts the program anew by itself, so it needs no start before that.
   const view = now(api.state), chat = view.task, way = wayFor(view), newWay = hasWay(view) && way !== chat?.way;
@@ -112,7 +113,7 @@ export async function ask(api, words, files = [], upTo, wish = false, byItself =
   const { body, no } = pack(state, text, files, ai);
   if (no) return refuse(api, no);
   const told = turnsOf(state.chat?.events ?? [], {});
-  const sent = { id: newNumber(), copy: newNumber(), upTo, byItself, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune, servers: state.servers, setup: state.chat ? null : state.setup, way, wayBefore: beforeOf(state, way), newWay,
+  const sent = { id: newNumber(), copy: newNumber(), upTo, byItself, ...(changed && { beside: true }), open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune, servers: state.servers, setup: state.chat ? null : state.setup, way, wayBefore: beforeOf(state, way), newWay,
     before: upTo ?? told.length };
   // A wish under an answer can be pressed while another question is still in the field.
   const typed = field()?.value ?? "", sending = clean(typed) === asked;
@@ -121,7 +122,7 @@ export async function ask(api, words, files = [], upTo, wish = false, byItself =
   keepDraft(open, [text, !sending && typed].filter(Boolean).join("\n\n"));
   wentOut(open, sent.id);
   api.draw({ sent, wishId: wish ? sent.id : null, notice: "", typed: sending ? "" : typed, fail: null, files: sending ? [] : state.files,
-    fresh: false, used: [], ask: null, next: "", two: null });
+    fresh: false, used: [], ask: null, next: "", two: null, change: null });
   api.say(`${nameOf(ai)} is writing.`);
   await go(api, sent);
   return true;
@@ -146,7 +147,8 @@ async function go(api, sent) {
     if (!stillHere(api, sent)) return;
     const exact = (sent.folder || api.state.work || withWork(before)) && (!before || sent.upTo === undefined && same(ai, before) && !webMoves(sent.web, before) && !tuned(sent.tune));
     const search = before ? null : searchRules(api.state.can, ai, sent.web);
-    const goes = before && along({ task: before, turns: turnsOf(api.state.chat.events, before) }, ai, sent.upTo);
+    // With a changed question only what stands before it goes along: its words, and never the later steps.
+    const goes = before && sent.beside ? (wordsOnly(turnsOf(api.state.chat.events, before).filter(({ n }) => n <= sent.upTo)) ? "words" : "written") : before && along({ task: before, turns: turnsOf(api.state.chat.events, before) }, ai, sent.upTo);
     const chosen = { ...sent, ai, search, goes, tune: before ? sent.tune : await chosenFor({ ...sent, search }, ai) };
     if (!stillHere(api, sent)) return;
     if (!sent.uncounted && !(before && same(ai, before)) && await uncounted(chosen, ai)) return failed(api, sent, "uncounted", {}, { ...sent, uncounted: true });
@@ -166,7 +168,7 @@ async function go(api, sent) {
 const stillHere = ({ state }, sent) => state.sent?.id === sent.id && state.open === sent.open;
 
 async function arrived(api, sent, task) {
-  const stays = sent.goes === "written" && task.taskId !== sent.open; // the old chat keeps its steps, so it keeps its place too
+  const stays = (sent.beside || sent.goes === "written") && task.taskId !== sent.open; // the old chat keeps its steps, so it keeps its place too
   const all = put(api.state.chats, task, stays ? undefined : sent.open), written = !writing(task);
   last = { ...sent, taskId: task.taskId };
   if (sent.open !== "new" && !stays) void pinAlong(api, sent.open, task.taskId);
@@ -240,7 +242,7 @@ export async function halt(api) {
 export const askedHere = (task) => Boolean(last && last.taskId === task?.taskId && last.id === task.lastClientRequestId);
 
 /** The files of a question that is asked again. After a reload AMC knows only their names. Then the person adds them again. */
-function filesOf(turn, task) {
+export function filesOf(turn, task) {
   const files = askedHere(task) && last.text === turn.you ? last.files : [];
   return files.length === turn.files.length + turn.pictures.length ? files : null;
 }

@@ -45,12 +45,14 @@ export const OPENAI_CHAT_CAPABILITIES: ProviderCapabilities = contract("openai-c
   { usage: "reported-required", cache: "automatic", thinking: "output-text-only-no-replay", toolErrorRepresentation: "amc-text-envelope-v1" });
 /**
  * SH-PROVIDERS-01: a third-party server speaking the Chat Completions dialect. Only what the shared decoder proves on
- * any such server is supported; image input and the cache counters stay unknown until a route-specific test proves them;
+ * any such server is supported. A picture goes as an `image_url` part with its bytes, the form that Groq, Mistral, OpenRouter,
+ * Together, Fireworks, vLLM and llama.cpp document (read 2026-12-25); a model that sees no pictures answers with an error.
+ * The cache counters stay unknown until a route-specific test proves them;
  * thinking is recorded and never sent back; audio, image output, video input, prompt-cache control and the tool-result
  * error flag are unsupported (the shared decoder refuses or never emits them).
  */
 export const OPENAI_COMPATIBLE_CAPABILITIES = provenContract("openai-chat-completions",
-  { "text-input": "supported", "text-output": "supported", "tool-calls": "supported", "tool-replay": "supported", usage: "supported",
+  { "text-input": "supported", "text-output": "supported", "image-input": "supported", "tool-calls": "supported", "tool-replay": "supported", usage: "supported",
     "tool-result-error-text": "supported", "tool-result-error-flag": "unsupported", "thinking-output": "supported", "thinking-replay": "unsupported",
     "audio-input": "unsupported", "audio-output": "unsupported", "image-output": "unsupported", "video-input": "unsupported", "prompt-cache-control": "unsupported" },
   { usage: "reported-required", cache: "none", thinking: "output-text-only-no-replay", toolErrorRepresentation: "amc-text-envelope-v1" });
@@ -72,7 +74,7 @@ export const OPENAI_RESPONSES_CAPABILITIES = contract("openai-responses", [...BA
 export const OPENAI_RESPONSES_REASONING_CAPABILITIES: ProviderCapabilities = contract("openai-responses",
   [...BASE, "image-input", "thinking-output", "thinking-replay", "tool-result-error-text", "cache-read-usage", "cache-write-usage"],
   { usage: "reported-required", cache: "automatic", thinking: "signed-parts-replay", toolErrorRepresentation: "amc-text-envelope-v1" });
-export const DEEPSEEK_CAPABILITIES = contract("deepseek-chat-completions", [...BASE, "thinking-output", "thinking-replay", "tool-result-error-text", "cache-read-usage"],
+export const DEEPSEEK_CAPABILITIES = contract("deepseek-chat-completions", [...BASE, "image-input", "thinking-output", "thinking-replay", "tool-result-error-text", "cache-read-usage"],
   { usage: "reported-required", cache: "automatic", thinking: "full-text-replay-with-tools", toolErrorRepresentation: "amc-text-envelope-v1" });
 export const GEMINI_CAPABILITIES: ProviderCapabilities = Object.freeze({
   ...contract("gemini-generate-content", [...BASE, "image-input", "thinking-output", "thinking-replay", "tool-result-error-text", "cache-read-usage"],

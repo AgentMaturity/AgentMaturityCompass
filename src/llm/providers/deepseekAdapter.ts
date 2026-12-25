@@ -220,7 +220,7 @@ export function deepseekFailure(input: AdapterFailureInput): AdapterFailureHint 
 export const deepseekAdapter: LlmAdapter = {
   // Adapter 2: content_filter and a refusal delta end as REFUSAL (HL-49); the encoder keeps its own version.
   id: DEEPSEEK_CHAT_ID, version: 2,
-  encoderId: DEEPSEEK_CHAT_ID, encoderVersion: 2,
+  encoderId: DEEPSEEK_CHAT_ID, encoderVersion: 3,
   capabilities: DEEPSEEK_CAPABILITIES,
   assertParams: params => { deepseekParams(params); },
   envelope: deepseekEnvelope, decode: decodeDeepseek, describeFailure: deepseekFailure

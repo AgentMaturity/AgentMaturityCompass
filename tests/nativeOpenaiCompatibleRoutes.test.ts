@@ -1,7 +1,7 @@
 /**
  * SH-PROVIDERS-01: named OpenAI-compatible native routes and Azure OpenAI.
  *
- * Mutation checks, each named in its test: drop the loopback credential rule → (2) fails; set `image-input` supported on
+ * Mutation checks, each named in its test: drop the loopback credential rule → (2) fails; set `audio-input` supported on
  * OPENAI_COMPATIBLE_CAPABILITIES → (5) fails; remove RETENTION_ADAPTERS from cacheRetentionEncoders → (6) fails; make
  * paramsFor fall into the Anthropic default for compat ids → (7) fails at encode.
  */
@@ -9,6 +9,7 @@ import { describe, expect, test } from "vitest";
 import { discoverNativeProviders, nativeRouteFor, paramsFor } from "../src/cli-agent-options.js";
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
 import { assertRequestCapabilities, LlmCapabilityError, OPENAI_COMPATIBLE_CAPABILITIES } from "../src/llm/adapter/providerCapabilities.js";
+import type { EncodablePart } from "../src/llm/request/requestSpec.js";
 import { OPENAI_COMPATIBLE_ROUTES, openaiCompatibleAdapter, azureOpenaiAdapter } from "../src/llm/providers/openaiCompatibleRoutes.js";
 import { parseRequestHeaderMeta } from "../src/session/requestHeaderMeta.js";
 import { chatSse, drain, runtimeHarness } from "./helpers/fixtureProviderHarness.js";
@@ -79,11 +80,12 @@ describe("SH-PROVIDERS-01 native OpenAI-compatible routes", () => {
     expect(parseRequestHeaderMeta(header.meta_json)?.physicalRoute?.adapterId).toBe("azure-openai-chat");
   });
 
-  test("(5) an image part is refused before a header exists because image-input is unknown on a generic endpoint (mutation: mark it supported → fails)", () => {
-    expect(OPENAI_COMPATIBLE_CAPABILITIES.features["image-input"]).toBe("unknown");
-    expect(() => assertRequestCapabilities(OPENAI_COMPATIBLE_CAPABILITIES, { model: "m", system: null, tools: null, params: {},
-      messages: [{ role: "user", parts: [{ kind: "image", sha256: "a".repeat(64), mediaType: "image/png" }] }] }))
-      .toThrow(LlmCapabilityError);
+  test("(5) a picture is admitted on the shared route, sound is refused before a header exists (mutation: mark audio-input supported → fails)", () => {
+    expect(OPENAI_COMPATIBLE_CAPABILITIES.features["image-input"]).toBe("supported");
+    const asked = (part: EncodablePart) => () => assertRequestCapabilities(OPENAI_COMPATIBLE_CAPABILITIES,
+      { model: "m", system: null, tools: null, params: {}, messages: [{ role: "user", parts: [part] }] });
+    expect(asked({ kind: "image", sha256: "a".repeat(64), mediaType: "image/png" })).not.toThrow();
+    expect(asked({ kind: "audio", sha256: "a".repeat(64), mediaType: "audio/wav", bytes: Buffer.alloc(0) })).toThrow(LlmCapabilityError);
     for (const adapter of [openaiCompatibleAdapter, azureOpenaiAdapter]) expect(adapter.capabilities).toBe(OPENAI_COMPATIBLE_CAPABILITIES);
   });
 

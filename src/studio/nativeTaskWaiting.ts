@@ -2,6 +2,7 @@
  * What a person sees while no word has come: since when AMC waits for the AI, or when it asks again and how often it will.
  * The one place for the words: the page gets the sentence with the task, the chat in the terminal writes it beside its wheel.
  */
+import { asksToThink } from "../llm/highestEffort.js";
 import { LLM_FAILURE_CODE } from "../llm/llmFailure.js";
 import { readLoopRetryMeta } from "../session/loopEventMeta.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
@@ -12,7 +13,8 @@ import { companyName } from "../you/aboutYouCompanies.js";
 export const WAITING_REASONS = ["busy", "away", "silent", "broken", "minute"] as const;
 type WaitingReason = (typeof WAITING_REASONS)[number];
 /** `attempt` and `of` count what the company was asked. A wait for AMC's own number for one minute is no try. */
-export type NativeTaskWaiting = { readonly since: number }
+/** `thinks`: AMC let the AI think before it answers, the catalog says that this AI does, or it did so earlier in this chat. */
+export type NativeTaskWaiting = { readonly since: number; readonly thinks?: true }
   | { readonly again: number; readonly reason: WaitingReason; readonly words: string; readonly attempt: number; readonly of: number | null };
 
 export function waitingWords(reason: WaitingReason, provider: string): string {
@@ -48,12 +50,19 @@ function minuteWaits(rows: readonly EvidenceEvent[], before: number): number {
   return waits;
 }
 
+const thoughtBefore = (rows: readonly EvidenceEvent[], before: number): boolean => rows.some((row, at) => at < before && row.event_type === "assistant/block"
+  && (JSON.parse(row.meta_json) as { blockKind?: unknown }).blockKind === "thinking");
+
 /** Reads the open answer from rows that are authenticated already. Undefined when AMC waits for no AI. */
 export function waitingOf(rows: readonly EvidenceEvent[]): NativeTaskWaiting | undefined {
   for (let at = rows.length - 1; at >= 0; at -= 1) {
     const row = rows[at]!;
     switch (row.event_type) {
-      case "request/header": return { since: row.ts };
+      case "request/header": {
+        const header = parseRequestHeaderMeta(row.meta_json);
+        const thinks = header && (asksToThink(header.params, header.modelMetadata?.reasoning ?? null) ?? thoughtBefore(rows, at));
+        return { since: row.ts, ...(thinks ? { thinks: true as const } : {}) };
+      }
       case "loop/retry": {
         const retry = readLoopRetryMeta(row.meta_json);
         if (!retry || retry.decision !== "retry") return undefined;

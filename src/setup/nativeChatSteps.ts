@@ -4,6 +4,7 @@ import { readApprovalAnswerMeta } from "../session/approvalEventMeta.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { extractSpillRef } from "../session/spill/spillTypes.js";
+import { thinkingRows, thoughtsOf } from "../studio/chatReads.js";
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { LIVE_FRAME } from "../llm/adapter/liveTextPreview.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
@@ -44,6 +45,10 @@ export type StepFrame =
   | { readonly kind: "begun"; readonly id: string; readonly tool: string; readonly target: string }
   | EndedStep
   | { readonly kind: "list"; readonly name: "todo" | "plan"; readonly items: readonly { readonly text: string; readonly status: string }[] }
+  /** The AI thinks. */
+  | { readonly kind: "thinking" }
+  /** What it thought, once that is recorded. */
+  | { readonly kind: "thought"; readonly text: string }
   /** AMC cannot check the record any more, so no further step is shown. */
   | { readonly kind: "lost" };
 
@@ -104,7 +109,7 @@ export function createStepReader(workspace: string) {
   let count = 0;
   return {
     /** What this row says about a step, or null. `whole` keeps every line. */
-    read(event: EvidenceEvent, whole = false): Exclude<StepFrame, { kind: "chat" | "list" | "lost" }> | null {
+    read(event: EvidenceEvent, whole = false): Exclude<StepFrame, { kind: "chat" | "list" | "lost" | "thinking" }> | null {
       const row = meta(event), id = row.toolCallId;
       if (event.event_type === "turn/start") { count = 0; calls.clear(); }
       if (event.event_type === "approval/request" && typeof row.approvalId === "string" && typeof id === "string") asked.set(row.approvalId, id);
@@ -115,6 +120,10 @@ export function createStepReader(workspace: string) {
         if (call !== undefined && answer?.answer === "unavailable" && answer.approvalRequestId !== null) open.add(call);
       }
       if (event.event_type === "audit") { const call = simulatedCall(row); if (call !== null) tried.add(call); }
+      if (event.event_type === "assistant/block" && row.blockKind === "thinking") {
+        const text = thoughtsOf(workspace, [event]).text.trim();
+        return text === "" ? null : { kind: "thought", text };
+      }
       if (typeof id !== "string") return null;
       if (event.event_type === "tool/call") {
         const name = typeof row.toolName === "string" ? row.toolName : "tool", tool = mcpToolWords(workspace, name) ?? name;
@@ -162,9 +171,20 @@ function headOf(step: EndedStep): string {
   return `  ${SIGNS[step.ending]()} ${words}`;
 }
 
+/** What the AI thought, set apart from what it says. */
+export const thoughtLines = (text: string, columns: number | null): string[] =>
+  text.split("\n").flatMap(line => wrapLine(escapeTerminalControls(line.replace(/\t/g, "  ")), columns === null ? null : Math.max(columns - 4, 21))).map(line => chalk.dim(`  │ ${line}`.trimEnd()));
+
+/** What the AI thought before its last answer in this chat, read from the checked record. Empty when nothing is kept. */
+export function lastThoughts(workspace: string, sessionId: string): string {
+  const answer = [...thinkingRows(loadSessionEventHistory({ workspace, sessionId }).events).values()].at(-1) ?? [];
+  return answer.length === 0 ? "" : thoughtsOf(workspace, answer).text.trim();
+}
+
 /** A step for the screen, or the to-do list, or the sentence that ends the view. */
 export function stepLines(step: StepFrame, columns: number | null): string[] {
-  if (step.kind === "chat" || step.kind === "begun") return [];
+  if (step.kind === "chat" || step.kind === "begun" || step.kind === "thinking") return [];
+  if (step.kind === "thought") return thoughtLines(step.text, columns);
   if (step.kind === "lost") return ["AMC could not check the record while it was written, so it shows no steps. The answer is checked at its end, as always."];
   if (step.kind === "list") {
     const done = step.items.filter(one => one.status === "completed" || one.status === "done").length, title = step.name === "todo" ? "To do" : "Plan";

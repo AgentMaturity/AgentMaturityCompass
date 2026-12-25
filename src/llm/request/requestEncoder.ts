@@ -38,6 +38,8 @@ export interface RequestEncoder {
   readonly version: number;
   /** Count messages read from the signed projection but omitted from the wire request. */
   leftOut?(request: EncodableRequest): number;
+  /** The parameters that this history allows. Asked once, before the header is signed; derivation reads them from the header. */
+  fit?(request: EncodableRequest): Record<string, unknown>;
   encode(request: EncodableRequest): Buffer;
 }
 

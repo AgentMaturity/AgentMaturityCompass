@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v90";
+const CACHE_NAME = "amc-console-v91";
 importScripts("./look/noticeWorker.js");
 
 function scopeBasePath() {
@@ -458,6 +458,8 @@ function staticAssets() {
     assetPath("assets/chat/setups.js"),
     assetPath("assets/chat/turns.js"),
     assetPath("assets/chat/two.js"),
+    assetPath("assets/chat/findHere.js"),
+    assetPath("assets/chat/aside.js"),
     assetPath("leaves"),
     assetPath("assets/leaves.js"),
     assetPath("assets/leaves/view.js"),

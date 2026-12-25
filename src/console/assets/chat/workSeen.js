@@ -2,6 +2,7 @@
 import { chosen } from "../choices.js";
 import { fill, html } from "../look/html.js";
 import { rows } from "./server.js";
+import { tookWords } from "./turns.js";
 import { stepLine } from "./workFacts.js";
 import { steps } from "./workView.js";
 
@@ -32,8 +33,8 @@ const said = ({ text, cut, gone }) => html`${text ? html`<div class="c-thinking"
 /** These companies keep the thinking itself back and write a few lines about it. */
 const SUMMARISES = /^(?:anthropic|openai(?:-responses)?|gemini(?:-audio)?)$/;
 /** The folded line above a finished answer. thought: the row that ends this answer, when the record holds some thinking. */
-export const thinking = ({ thought }, { provider } = {}) => thought && html`<details class="c-work${chosen("look.steps") !== "every" && html` pro`}" id="c-thought-${thought.slice(0, 16)}"
-  data-thought="${thought}"><summary>What it was thinking</summary>${SUMMARISES.test(provider ?? "") && html`<p>The company writes this summary. It says what the AI thought about. What the AI did stands in the steps.</p>`}<div>${kept.has(thought) ? said(kept.get(thought)) : html`<p>AMC reads the record…</p>`}</div></details>`;
+export const thinking = ({ thought, thinking: took }, { provider } = {}) => thought && chosen("look.steps") !== "answer" && html`<details class="c-work" id="c-thought-${thought.slice(0, 16)}"
+  data-thought="${thought}"><summary>${took ? `Thought for ${tookWords(took)}` : "What it was thinking"}</summary>${SUMMARISES.test(provider ?? "") && html`<p>The company writes this summary. It says what the AI thought about. What the AI did stands in the steps.</p>`}<div>${kept.has(thought) ? said(kept.get(thought)) : html`<p>AMC reads the record…</p>`}</div></details>`;
 
 /** After such a line was opened, also by a new drawing. */
 export async function readThoughts({ target }, api) {

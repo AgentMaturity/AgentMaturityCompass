@@ -1,7 +1,7 @@
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 import { usualBase } from "../llm/workspaceAis.js";
 import type { ChatRoute } from "./nativeChatRoute.js";
-import type { NativeChatOptions } from "./nativeInteractiveSession.js";
+import type { NativeChatOptions } from "./nativeChatOptions.js";
 
 interface ChatScopeInput {
   readonly route: ChatRoute;

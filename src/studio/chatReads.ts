@@ -4,6 +4,7 @@ import { UNSIGNED } from "../agent/runReport.js";
 import { projectNativeCost } from "../budgets/nativeCostProjection.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
 import { readEventPayload } from "../session/eventPayload.js";
+import { LIVE_TEXT_COMMITTED_AUDIT } from "../session/liveTextCommitRule.js";
 import { summaryOf } from "../session/openaiItemMeta.js";
 import { failedRequestBlocks } from "../session/historyRule.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
@@ -101,6 +102,32 @@ export function thinkingRows(rows: readonly EvidenceEvent[]): ReadonlyMap<string
       && !inSummary(row) && (JSON.parse(row.meta_json) as { blockKind?: unknown }).blockKind === "thinking" && (row.payload_sha256 !== NOTHING || summaryIn(row) !== "")) open.push(row);
   }
   return answers;
+}
+
+/**
+ * How long the AI was thinking before each answer, by the hash of the turn/end: from every request with some thinking to its first
+ * word, or to its end when it wrote none. The time on the way to the company counts too, because nobody can tell the two apart.
+ * An answer has no time when a request wrote words and the record does not say when they began.
+ */
+export function thinkingTimes(rows: readonly EvidenceEvent[], thinking: ReadonlyMap<string, readonly EvidenceEvent[]>): ReadonlyMap<string, number> {
+  const thought = new Set([...thinking.values()].flat().map(({ id }) => id)), times = new Map<string, number>();
+  let sum: number | null = 0, request: { from: number; first?: number; end?: number; thinks: boolean; words: boolean } | null = null;
+  const close = (): void => {
+    const until = request?.first ?? (request?.words ? undefined : request?.end);
+    if (request?.thinks) sum = sum === null || until === undefined ? null : sum + Math.max(0, until - request.from);
+    request = null;
+  };
+  for (const row of rows) {
+    const { event_type: type, ts } = row;
+    if (type === "turn/start") { request = null; sum = 0; }
+    else if (type === "request/header") { close(); request = { from: ts, thinks: false, words: false }; }
+    else if (type === "turn/end") { close(); if (sum) times.set(row.event_hash, sum); sum = 0; }
+    else if (request === null) continue;
+    else if (type === "request/response") request.end = ts;
+    else if (type === "assistant/block") { if (thought.has(row.id)) request.thinks = true; else request.words = true; }
+    else if (type === "audit" && request.first === undefined && row.meta_json.includes(LIVE_TEXT_COMMITTED_AUDIT)) request.first = ts;
+  }
+  return times;
 }
 
 /** The words of these rows, with their secrets hidden before the text is cut. */

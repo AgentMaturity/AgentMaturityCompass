@@ -208,7 +208,7 @@ function renderTerminal(report: DiagnosticReport, claim: ClaimEnvelope): string 
   lines.push(chalk.bold("   Layer Scores"));
   for (const layer of report.layerScores) {
     const bar = progressBar(layer.avgFinalLevel, 5, 20);
-    lines.push(`   ${chalk.white(layer.layerName.padEnd(28))} ${bar} ${layer.avgFinalLevel.toFixed(2)}/5`);
+    lines.push(`   ${chalk.reset(layer.layerName.padEnd(28))} ${bar} ${layer.avgFinalLevel.toFixed(2)}/5`);
   }
   lines.push("");
 

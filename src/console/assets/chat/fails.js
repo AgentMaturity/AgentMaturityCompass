@@ -61,8 +61,9 @@ const FAILS = {
   programsChanged: ({ why }) => ["The tool programs of this chat changed.", `${KEPT} ${why ?? ""}`, NEW],
   slow: ({ ai, why }) => [why || `${nameOf(ai)} could not answer the faster way.`, `${KEPT} ${why ? "" : "The AI company may have no room there right now. "}You can ask at the usual speed and price.`,
     ["Ask at the usual speed", { act: "ask-slow" }]],
-  cannot: (at) => at.programs ? [`${nameOf(at.ai)} does not take this question.`, `${KEPT} Not every AI can use tool programs. Ask without them, or choose another AI.`, WITHOUT] : [`${nameOf(at.ai)} does not take this question.`,
-    `${KEPT} ${at.pdf ? "The PDF may be the reason. Take out its password, or send a part of it. " : at.pictures ? "The picture may be the reason. " : ""}Another AI can answer them.`, other(at)],
+  cannot: (at) => at.programs && !at.pdf && !at.pictures ? [`${nameOf(at.ai)} does not take this question.`, `${KEPT} Not every AI can use tool programs. Ask without them, or choose another AI.`, WITHOUT] : [`${nameOf(at.ai)} does not take this question.`,
+    `${KEPT} ${at.pdf ? "The PDF may be the reason. Take out its password, or send a part of it. " : at.pictures ? "The picture may be the reason. " : ""}${
+      at.programs ? "Not every AI can use tool programs either. " : ""}Another AI can answer them.`, other(at)],
   limit: () => ["Your spending limit is older than this version of AMC.",
     html`${KEPT} Look at the limit and sign it again in the terminal: <code>amc budgets sign</code>`, AGAIN],
   stop: ({ stop }) => [stop?.holds ? stopWords(stop) : "This chat reached the limit that you chose for it.", `${KEPT} They go out when you go on.`, stop?.holds && !stop.fixed ? wayPast(stop) : NEW],
@@ -83,7 +84,7 @@ const FAILS = {
     ["Ask without a summary", { act: "ask-bare" }]],
   refusal: ({ ai }) => [`${nameOf(ai)} stopped this answer because of its own rules.`,
     `${KEPT} Ask in other words, or let another AI answer.`, CHANGE],
-  overlong: ({ ai }) => [`This chat is too long for ${nameOf(ai)}.`, `${KEPT} A new chat has room for them. This one stays as it is.`, NEW],
+  overlong: ({ ai, short }) => [`This chat is too long for ${nameOf(ai)}.`, `${KEPT} ${short ? "Shorten the chat, or ask in a new one." : "A new chat has room for them. This one stays as it is."}`, NEW],
   empty: ({ ai }) => [`${nameOf(ai)} gave an empty answer.`, KEPT, AGAIN],
   full: () => ["This chat is full.", `${KEPT} A new chat has room for them. This one stays as it is.`, NEW],
   closed: () => ["This chat cannot go on.", `${KEPT} A new chat can take them. What was said here stays.`, NEW],
@@ -228,12 +229,12 @@ export const whatHappened = (kind, ai) => (FAILS[kind] ?? FAILS.unknown)({ ai })
  *  @param {unknown} [more] what stands at the end of the card (later.js) */
 export function failCard(fail, more = "") {
   const [title, text, help] = (FAILS[fail.kind] ?? FAILS.unknown)(fail);
-  const next = fail.kind !== "aiRules" && fail.next;
+  const next = fail.kind !== "aiRules" && fail.next, shorter = fail.kind === "overlong" && fail.short && btn("Shorten now", { act: "shorten", quiet: Boolean(next) });
   if (next && fail.goes) return html`<p class="c-note" role="status">${ico("retry", 18)}<span>${takingOver(fail)}</span></p>`;
   if (next) return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2>
     <div class="actions">${btn("Ask " + next.name + " instead" + (next.online ? ", online" : ""), { act: "ask-next", go: true })}
-      ${btn(CHOOSE[0], { act: "who", quiet: true })}</div><p>${next.sentence}</p>
+      ${btn(CHOOSE[0], { act: "who", quiet: true })}${shorter}</div><p>${next.sentence}</p>
       ${fail.kind === "away" && fail.through && html`<p>AMC asked ${companyOf(fail.ai)} through the proxy ${fail.through}.</p>`}${more}</div></div>`;
   return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2><p>${text}</p>
-    <div class="actions">${btn(help[0], { ...help[1], go: true })}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${["choice", "untrusted"].includes(fail.kind) && btn(...AGAIN)}</div>${more}</div></div>`;
+    <div class="actions">${btn(help[0], { ...help[1], go: true })}${shorter}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${["choice", "untrusted"].includes(fail.kind) && btn(...AGAIN)}</div>${more}</div></div>`;
 }

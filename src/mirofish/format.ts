@@ -1,10 +1,11 @@
 /**
  * Mirofish CLI output formatting — consistent with AMC cliFormat.ts patterns.
  */
+import { success } from "../cliFormat.js";
 import chalk from "chalk";
 import type { SimulationResult, StressResult } from "./types.js";
 
-const g = chalk.hex("#00ff41");
+const g = success;
 const amber = chalk.hex("#f59e0b");
 const red = chalk.hex("#ef4444");
 const dim = chalk.gray;
@@ -44,7 +45,7 @@ export function formatSimulationText(result: SimulationResult): string {
   // Overall score
   const oc = levelColor(result.overallMean);
   lines.push(
-    `  ${chalk.white.bold("Overall Score")}  ${oc(result.overallMean.toFixed(2))} / 5.00` +
+    `  ${chalk.bold("Overall Score")}  ${oc(result.overallMean.toFixed(2))} / 5.00` +
     `  ${dim(`[${result.overallCi95[0].toFixed(2)} – ${result.overallCi95[1].toFixed(2)}] 95% CI`)}`
   );
   lines.push(`  ${bar(result.overallMean, 5, 30)}`);
@@ -191,7 +192,7 @@ export function formatStressText(result: StressResult): string {
 
     for (const bp of result.breakingPoints) {
       const dirLabel = bp.direction === "increasing" ? "↑" : "↓";
-      lines.push(`  ${red("•")} ${chalk.white.bold(bp.dimension)} ${dirLabel} ${amber(bp.thresholdValue.toFixed(2))}`);
+      lines.push(`  ${red("•")} ${chalk.bold(bp.dimension)} ${dirLabel} ${amber(bp.thresholdValue.toFixed(2))}`);
       for (const gate of bp.failedGates) {
         lines.push(`    ${dim("└")} ${dim(gate)}`);
       }
@@ -214,7 +215,7 @@ export function formatScenarioList(
   lines.push("");
 
   for (const s of scenarios) {
-    lines.push(`  ${g("•")} ${chalk.white.bold(s.name)}`);
+    lines.push(`  ${g("•")} ${chalk.bold(s.name)}`);
     lines.push(`    ${dim(s.description.trim().split("\n")[0]!)}`);
     if (s.tags.length > 0) {
       lines.push(`    ${muted(s.tags.map((t) => `#${t}`).join(" "))}`);

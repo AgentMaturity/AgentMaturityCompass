@@ -304,7 +304,7 @@ describe("native Chat signed-image encoder and runtime (not executed)", () => {
     expect(acpSupportsImageInput({ ...pinned, capabilities: null })).toBe(false);
     expect(acpSupportsImageInput({ ...pinned, encoderId: "unknown" })).toBe(false);
     expect(acpSupportsImageInput({ ...pinned, capabilities: { ...pinned.capabilities!, protocol: "deepseek-chat-completions" } })).toBe(false);
-    expect(publicLlm.DEEPSEEK_CAPABILITIES.features["image-input"]).toBe("unsupported");
+    expect(publicLlm.DEEPSEEK_CAPABILITIES.features["image-input"]).toBe("supported");
   });
   test.each(["assistant", "tool", "system"] as const)("%s images cannot acquire a user role", role => {
     expect(() => openaiChatEncoderV4.encode({ ...input(), messages: [{ role, parts: [imagePart()] }] })).toThrow();

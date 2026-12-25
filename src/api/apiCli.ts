@@ -1,3 +1,4 @@
+import { success } from "../cliFormat.js";
 import type { Command } from "commander";
 import chalk from "chalk";
 import { API_ROUTE_REGISTRY } from "./index.js";
@@ -60,7 +61,7 @@ export function registerApiCommands(program: Command): void {
           const pathText = routePath(prefix).padEnd(34);
           const authText = route.auth.padEnd(9);
           console.log(
-            `  ${chalk.bold.cyan(methodText)} ${chalk.white(pathText)} ${chalk.gray(authText)} ${chalk.gray(route.validationPolicy)} ${route.description}`
+            `  ${chalk.bold.cyan(methodText)} ${chalk.reset(pathText)} ${chalk.gray(authText)} ${chalk.gray(route.validationPolicy)} ${route.description}`
           );
         }
       }
@@ -94,9 +95,9 @@ export function registerApiCommands(program: Command): void {
       console.log("  Online:    https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/API_REFERENCE.md");
       console.log("");
       console.log(chalk.bold("  Quick start:"));
-      console.log(`  1. Start Studio:      ${chalk.hex("#4AEF79")("amc up")}`);
-      console.log(`  2. Workspace status:  ${chalk.hex("#4AEF79")("printf 'x-amc-admin-token: %s\\n' \"$(cat .amc/studio/admin.token)\" | curl -H @- http://localhost:3212/api/v1/config/status")}`);
-      console.log(`  3. List all routes:   ${chalk.hex("#4AEF79")("amc api routes")}`);
+      console.log(`  1. Start Studio:      ${success("amc up")}`);
+      console.log(`  2. Workspace status:  ${success("printf 'x-amc-admin-token: %s\\n' \"$(cat .amc/studio/admin.token)\" | curl -H @- http://localhost:3212/api/v1/config/status")}`);
+      console.log(`  3. List all routes:   ${success("amc api routes")}`);
       console.log("");
       console.log(chalk.bold("  Authentication:"));
       console.log("  A protected /api/v1 route accepts only a console session (sign in to the console; the session is");

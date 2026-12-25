@@ -1,3 +1,4 @@
+import { success } from "../cliFormat.js";
 import chalk from "chalk";
 import type { Command } from "commander";
 import { stdin } from "node:process";
@@ -138,7 +139,7 @@ export function registerHookIntegrationCommands(
         console.log(JSON.stringify({ ...result, warnings }, null, 2));
         return;
       }
-      console.log(chalk.hex("#4AEF79")(opts.dryRun ? "AMC hook install plan" : result.changed ? "AMC hook installed" : "AMC hook already installed"));
+      console.log(success(opts.dryRun ? "AMC hook install plan" : result.changed ? "AMC hook installed" : "AMC hook already installed"));
       for (const warning of warnings) console.log(chalk.yellow(`Warning: ${warning}`));
       console.log(`Provider: ${result.provider}`);
       console.log(`Mode: ${result.mode}`);
@@ -233,7 +234,7 @@ export function registerHookIntegrationCommands(
             + "Restart the Bridge: a running Bridge keeps the latch it holds in memory." : "Hook audit latch: not latched.");
         }
         const color = health.status === "observed"
-          ? chalk.hex("#4AEF79")
+          ? success
           : health.status === "fail_closed"
             ? chalk.red
             : chalk.yellow;
@@ -277,7 +278,7 @@ export function registerHookIntegrationCommands(
         console.log(JSON.stringify(result, null, 2));
         return;
       }
-      console.log(chalk.hex("#4AEF79")(opts.dryRun ? "AMC hook removal plan" : result.changed ? "AMC hook removed" : "AMC hook not installed"));
+      console.log(success(opts.dryRun ? "AMC hook removal plan" : result.changed ? "AMC hook removed" : "AMC hook not installed"));
       console.log(`Provider: ${result.provider}`);
       console.log("Files:");
       printFileChanges(result.files);
@@ -298,7 +299,7 @@ export function registerHookIntegrationCommands(
       if (opts.json) {
         console.log(JSON.stringify(lifecycle, null, 2));
       } else {
-        const color = lifecycle.valid ? chalk.hex("#4AEF79") : chalk.red;
+        const color = lifecycle.valid ? success : chalk.red;
         console.log(color(`AMC hook action: ${lifecycle.status}`));
         console.log(`Agent: ${lifecycle.agentId}`);
         console.log(`Action: ${lifecycle.actionId}`);
