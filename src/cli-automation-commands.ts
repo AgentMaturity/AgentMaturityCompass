@@ -23,6 +23,8 @@ function registerAsk(program: Command, setUp: AskHost["setUp"]): void {
     .option("--json", "print one JSON object for a program")
     .option("--shape <file>", "get an object that a program can read; the file holds its JSON schema")
     .option("--continue", "go on with the newest question of this folder, in a copy")
+    .option("--append-system-prompt, --instructions <text>", "what holds for the answer, for example: Answer in German.")
+    .addOption(more("--set-up", "set AMC up in this folder first when it is new here; for a server or a CI job"))
     .addOption(more("--also <company/model>", "ask this AI the same question, and show both answers"))
     .addOption(more("--from <record>", "go on with this record, in a copy"))
     .addOption(more("--provider <id>", "the AI company alone; with --model it is the same as --ai"))
