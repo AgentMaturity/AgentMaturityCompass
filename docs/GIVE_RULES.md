@@ -33,6 +33,8 @@ Only an owner changes rules. AMC first shows what changes and what becomes less 
 | Let an AI open a web site | **Which sites** | |
 | Bring rules from Claude Code or Codex | **Bring rules from Claude Code or Codex** | `amc rules bring <file>` |
 
+The rules about commands need a folder in which agents may run commands. In a new folder commands are off: choose **Let agents run commands** first. [Let an AI work in a folder](WORK_IN_A_FOLDER.md#commands) says how.
+
 A command that starts with the words of a **Never** rule does not run, also behind `sudo` or `&&`. AMC does not see what a script does inside.
 
 ## Stricter rules for one agent

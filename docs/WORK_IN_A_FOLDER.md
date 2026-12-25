@@ -6,7 +6,7 @@ The AI can read the files of one folder, change them and run commands there. You
 
 **In the browser.** Open a terminal in the folder and type `amc up`. Make your account with `amc account` when AMC asks for one. Then open **Chat**, press **What it may use** and choose **A folder**.
 
-**In a terminal.** Type `amc init --coding` once in the folder. This lets an AI ask you for changes and commands. Then type `amc chat` and choose an AI.
+**In a terminal.** Go to the folder, type `amc chat` and choose an AI. It may read the folder and asks you before it changes a file.
 
 Write the job as you would to a colleague, for example: “The date in notes/menu.md is wrong. Find the right one in notes/plan.md and correct it.”
 
@@ -27,7 +27,12 @@ When the AI asks, read the exact step. Press **Yes, once**, **No**, or **No, bec
 
 ## Commands
 
-A new folder that plain `amc` made has commands switched off. An owner opens the menu under the initials, chooses **Settings**, then **What an AI may do**, and presses **Let agents run commands**. AMC runs commands inside a fence: they can change this folder and cannot reach the internet unless an owner allows a site. On Windows there is no fence yet, so AMC does not switch commands on there.
+In a new folder, commands are off. There are two ways to switch them on:
+
+- **In the browser**, an owner opens the menu under the initials, chooses **Settings**, then **What an AI may do**, and presses **Let agents run commands**.
+- **In a terminal**, type `amc` in the folder and choose **Set up file edits and commands**. AMC says what changes and asks for a passphrase and an owner account.
+
+AMC runs commands inside a fence: they can change this folder and cannot reach the internet unless an owner allows a site. On Windows there is no fence yet, so AMC does not switch commands on there.
 
 ## See what changed, and take it back
 

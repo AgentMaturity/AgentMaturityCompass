@@ -6,7 +6,7 @@
 2. You can start without an account on a Mac or with a new local browser link. If you land on **Home**, choose **Open Chat**.
 3. Type “What’s missing from a train ticket that says only noon?” Read the line below the box to see where your words go before you press **Send**.
 4. If **Which AI should answer?** opens, choose **Look first, with made-up answers** to try recording for free. AMC repeats your words without asking an AI.
-5. Read any steps above the answer, then choose **Recorded** when it appears. On **Evidence**, read **What AMC recorded** and check the answer separately against the ticket.
+5. Read any steps above the answer, then choose **Recorded** when it appears. That page needs an account: type `amc account` in the folder that AMC named, or choose **Make an account** in the Mac app. On **Evidence**, read **What AMC recorded** and check the answer separately against the ticket.
 6. On **Home**, choose **See an agent at work** (look under **More** if needed). Local owners see AMC stop a letter at the fictional North Clinic, and others can choose **Yes, once** in a Chat sample.
 7. Back in Chat, [use your own AI](#use-your-own-ai) for a real answer. As an owner, choose **Keep this as a skill** to reuse the instructions or open **More** and choose **Let an agent do this** to start a plan.
 
@@ -39,7 +39,7 @@ To start an agent from your chat, name it, review the first question and choose 
 
 ### Use a terminal
 
-In an empty folder, `amc` starts Chat in the browser. For a conversation in the terminal, type `amc chat --tools none`. To test recording without an AI, type `amc chat --provider stub --tools none`. Type `/exit`, then `amc verify` in the folder AMC printed. If the check fails, use `amc verify --repair` for an explanation. [Check the recorder fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace) with the owner before trusting a new key.
+In an empty folder, `amc` starts Chat in the browser. For a conversation in the terminal, type `amc chat` and choose an AI from the list. **Look around first, with made-up answers** tests recording without an AI. Type `/exit`, then `amc session check` in the folder AMC printed. The first time, it asks you to confirm the key that signs the records with `amc trust pin-monitor`. In a folder that somebody else made, [compare the fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace) with the owner first.
 
 Run a local demonstration, then check its signed record. This uses made-up answers and an echo tool. No AI account or paid request is needed. It checks recording and replay. It does not establish model quality or a maturity level.
 

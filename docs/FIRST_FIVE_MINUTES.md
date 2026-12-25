@@ -14,55 +14,51 @@ Open a new terminal after the build. [Other installation options](INSTALL.md) in
 
 ## Ask a question
 
-Type `amc`. The private link opens Chat on this computer. If it does not open, follow the link yourself.
-In your home folder AMC uses `~/AMC` or `~/AMC-workspace`. Read the folder line before you continue.
+Type `amc`. The chat opens in your browser. If it does not, open the link that AMC printed. AMC also printed the folder where it works. From your home folder it takes `~/AMC` or `~/AMC-workspace`.
 
-Type “The clinic opens on Monday. What information is missing from this notice?”
-Check where your words will go and press **Send**. If AMC asks which AI should answer, choose one. An online answer can cost money.
-Look for a question about opening hours. Reject an answer that invents the hours.
+1. Type “The clinic opens on Monday. What information is missing from this notice?” and press **Send**.
+2. AMC asks **Which AI should answer?** Take an AI on this computer, your ChatGPT plan or a key. To look around first, take **Look first, with made-up answers**: AMC repeats your words and no AI runs.
+3. Read the line below the box. It says where your words go. An answer from a company can cost money.
 
-## Choose an AI
+A good answer asks about the opening hours. A bad one invents them.
 
-For a terminal chat, type `amc chat --tools none`. Enter the AI company and model name.
-If AMC asks for a key, use its hidden prompt. The company receives your words and may charge you.
-[See the connection options](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md).
+Prefer the terminal? Type `amc chat` and choose an AI from the list. `/help` shows the commands, `/exit` leaves.
+[Every way to connect an AI](CONNECT_AIS_AND_TOOLS.md).
 
-To try the recorder without an AI, type `amc chat --provider stub --tools none`.
-AMC repeats your words. Read the line under the answer. Type `/exit` to leave the chat.
+## Keep your work
 
-## Give an agent a job
+The first chat needs no account. For everything else, open a new terminal in the folder that AMC named and type `amc account`. It asks for a name and a password and shows a code for the authenticator app on your phone. Keep the recovery codes in a private place.
 
-In a project with files, `amc` shows a menu. Move with the arrow keys and press Enter.
-Available choices depend on your folder, AI keys and installed helpers.
+## Look at the record
 
-- **Chat here in the terminal** asks an AI about this folder. AMC finds an AI that runs on this computer by itself.
-- **Give an agent a job** opens the five questions for a new plan after you agree. For the [guided example](A4_FORGE.md#try-one-task-before-asking-for-approval), open **More** on Home.
-- **Try made-up answers** lets you see how recording works.
-- **Score this folder** uses records AMC already has. A new folder may have no score.
-- **Watch Claude Code** or **Watch Codex** appears when that helper is signed in.
-  AMC asks before adding a hook to the project. The other program reports calls. Watching cannot prevent them.
-  In Codex, check that you trust the folder and the hook under `/hooks`.
-- If you see **Set up file edits and commands**, review the folder and its rules first.
-  Sign in as the owner if asked. Review the exact change before saying yes.
+Press **Recorded** under an answer. This page needs your account. It shows what AMC wrote down and signed.
 
-AMC can preselect a previous choice if it is still available.
-It will not preselect a choice that starts services, opens a browser or changes your setup.
+In a terminal, in the same folder:
 
-## Check a record
+```sh
+amc trust pin-monitor     # once: say yes to the key that signs the records here
+amc session check         # check your newest chat
+```
 
-In the folder AMC printed, type `amc verify`.
-If AMC does not trust the recorder key, [compare its fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace).
-Use a copy you trust from outside the folder. Do not approve a mismatch.
-A signature cannot tell you whether the work was right.
+**Checked** means that nobody changed the record since AMC signed it. It does not mean that the answer is right.
+To check the whole folder, see [check your records](CHECK_RECORDS.md).
 
-Type `amc sessions list` to find chats, and `amc session open` with a name from the list to go on with one. Type `amc doctor` if something needs fixing.
-For an assessment from the folder, type `amc run`. For a questionnaire, type `amc score`.
+## Work in a folder with files
+
+In a folder that holds files, `amc` shows a menu instead of the browser. Move with the arrow keys and press Enter. What it offers depends on your folder and on what is installed.
+
+- **Chat here in the terminal** or **Chat with an AI in my browser** asks an AI.
+- **Set up file edits and commands** lets an AI ask you for changes in this folder. [Let an AI work in a folder](WORK_IN_A_FOLDER.md) goes on from there.
+- **Try made-up answers** shows how recording works, without an AI.
+- **Give an agent a job** opens the five questions for a plan. Nothing starts. [Build an agent](BUILD_AN_AGENT.md) has the steps.
+- **Score this folder** uses the records that AMC has already. A new folder has no score.
+- **Watch Claude Code** or **Watch Codex** appears when that program is signed in. AMC asks before it adds a hook to the project. It writes down what the program reports and cannot stop it.
 
 ## When you are done
 
-Keep the link private. It works once for ten minutes.
-Type `amc account` to create the first account and pair an authenticator. Keep your recovery codes private.
-Type `amc down` where you started AMC. If you need help, see [first-run problems](TROUBLESHOOTING.md#first-run-problems).
+Type `amc down` in the folder where you started AMC. The private link works once, for ten minutes, so do not share it.
+Next time, type `amc` again, or `amc sessions list` to see your chats in the terminal.
+Does something not work? Type `amc doctor`, or see [first-run problems](TROUBLESHOOTING.md#first-run-problems).
 
 ## Words you will meet
 

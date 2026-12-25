@@ -3,8 +3,8 @@
 [Install the source build](INSTALL.md#option-b-from-github-development) or follow [one recorded action](START_HERE.md#first-recorded-action) in the browser.
 In an empty folder, type `amc chat --provider stub --tools none`.
 Ask “Which train has no departure time?” and use made-up data.
-The recorder repeats your text. Type `/exit`, then `amc verify`.
-For a real answer, type `amc chat --tools none`. Check who receives your question before sending it.
+The recorder repeats your text. Type `/exit`, then `amc session check`. It says what to do when it cannot confirm the key yet.
+For a real answer, type `amc chat` and choose an AI. Check who receives your question before sending it.
 
 ## Try a task on your own
 

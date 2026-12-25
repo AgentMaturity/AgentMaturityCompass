@@ -7,11 +7,12 @@ Somebody asks what your agent did and who allowed it. This page takes you from t
 Type `amc down` in the folder, so that no chat is open. Then:
 
 ```sh
-amc trust pin-monitor     # once: confirm the key that signs the records here
-amc verify                # check the records of the folder
+amc trust pin-monitor     # once: say yes to the key that signs the records here
+amc session check         # check your newest chat
+AMC_VAULT_PASSPHRASE_FILE=.amc/local-vault-passphrase amc verify   # check the whole folder
 ```
 
-If AMC says that it could not confirm something, it names the next step. [Check your records](CHECK_RECORDS.md) explains each answer. Start AMC again with `amc up`.
+The last line is for a folder that AMC set up by itself. In a folder with a passphrase of your own, name the file that holds it. [Check your records](CHECK_RECORDS.md) explains each answer. Start AMC again with `amc up`.
 
 ## 2. Make the file
 
@@ -23,9 +24,13 @@ Sign in as an owner on the computer that runs AMC.
 4. Tick **I read what goes out**.
 5. Choose **Make the file** for a copy on this computer. **Ask to send it outside** asks two other people first.
 
-In a terminal: `amc audit binder create --scope workspace --out case.amcaudit`.
+In a terminal:
 
-AMC sends nothing. You hand the file over yourself.
+```sh
+AMC_VAULT_PASSPHRASE_FILE=.amc/local-vault-passphrase amc audit binder create --scope workspace --out case.amcaudit
+```
+
+It prints the name of the file and its **AMC2** code. AMC sends nothing. You hand the file over yourself.
 
 ## 3. Hand it over
 

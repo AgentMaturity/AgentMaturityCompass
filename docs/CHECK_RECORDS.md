@@ -3,10 +3,12 @@
 AMC writes a signed record of the steps that reach it. This page shows how you, or somebody who does not trust you, can check it.
 
 ```sh
-amc verify
+amc trust pin-monitor     # once: say yes to the key that signs the records here
+amc session check         # check your newest chat
+amc verify                # check the whole folder
 ```
 
-Run it in the folder whose records you want to check. For one chat that somebody sent you as a file, use `amc session verify-export` ([Save a chat](CHATS.md#save-a-chat)). To check without AMC, use the [standalone verifier](STANDALONE_VERIFIER.md).
+Type them in the folder whose records you want to check. `amc session check` says **Checked**, **Half checked** or that the record does not check out, and what to do next. For another chat, take its number from `amc sessions list`. For one chat that somebody sent you as a file, use `amc session verify-export` ([Save a chat](CHATS.md#save-a-chat)). To check without AMC, use the [standalone verifier](STANDALONE_VERIFIER.md).
 
 ## When it could not confirm all the records
 
@@ -15,15 +17,18 @@ Run it in the folder whose records you want to check. For one chat that somebody
 | It says | It means | Do this |
 | --- | --- | --- |
 | `NOT EVALUATED`, payloads not evaluated | The words inside the records are locked with the passphrase of the folder. AMC checked the signatures and not these words. | Give the passphrase, as below. |
-| `NOT ANCHORED` | AMC found the key inside the folder. Somebody who can change the records could change that key too. | Name the fingerprint that you wrote down. |
+| `NOT ANCHORED` | AMC found the key inside the folder. Somebody who can change the records could change that key too. | Type `amc trust pin-monitor`, or name the fingerprint that you wrote down. |
 
-`amc account` shows the fingerprint and asks whether to trust the key on this computer. When AMC made the passphrase itself, it is in a file of the folder, and this command gives both:
+When AMC made the passphrase itself, it is in a file of the folder. After you confirmed the key, this command gives a full answer:
 
 ```sh
-AMC_VAULT_PASSPHRASE_FILE=.amc/local-vault-passphrase amc verify --expect-monitor <fingerprint>
+AMC_VAULT_PASSPHRASE_FILE=.amc/local-vault-passphrase amc verify
 ```
 
-It ends with **The records passed the check** and exit code 0 when both are right.
+On another computer, add `--expect-monitor <fingerprint>` with the number that you wrote down.
+While AMC runs, it says that a session is open. Type `amc down` first.
+
+It ends with **The records passed the check** and exit code 0.
 
 This works only in a folder that AMC made on this computer. For records that somebody sent you, use `amc session verify-export` or the [standalone verifier](STANDALONE_VERIFIER.md), and get the fingerprint from that person in another way than the file.
 
