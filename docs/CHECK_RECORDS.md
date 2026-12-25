@@ -10,6 +10,8 @@ amc verify                # check the whole folder
 
 Type them in the folder whose records you want to check. `amc session check` says **Checked**, **Half checked** or that the record does not check out, and what to do next. For another chat, take its number from `amc sessions list`. For one chat that somebody sent you as a file, use `amc session verify-export` ([Save a chat](CHATS.md#save-a-chat)). To check without AMC, use the [standalone verifier](STANDALONE_VERIFIER.md).
 
+On the page, an owner opens the menu under the initials, chooses **Folders** and presses **Confirm the key**. It does the same as the first command. Keep a copy of the fingerprint outside the folder.
+
 ## When it could not confirm all the records
 
 `amc verify` can say **AMC could not confirm all the records** in a folder where nothing is wrong. The lines below that sentence name the reason.
