@@ -24,6 +24,7 @@ export function asAmcCalls(words: readonly string[]): string[] {
   const [first = "", second = "", ...rest] = words, own = SAME.get(first);
   if (/\S\s+\S/.test(first)) return ["chat", ...words]; // `amc "What is in this folder?"`: no command has a space in it
   if (words.length === 1 && CARDS.has(first)) return ["look", first];
+  if (first === "sessions" && words.length === 1) return ["sessions", "list"];
   if (first === "sessions" && OF_ONE_CHAT.has(second)) return ["session", ...words.slice(1)];
   if (first === "session" && ["list", "bring", "brought"].includes(second)) return ["sessions", ...words.slice(1)];
   if (own === CONTINUE && SAME.get(second) === ASK) return ["ask", "--continue", ...rest];
