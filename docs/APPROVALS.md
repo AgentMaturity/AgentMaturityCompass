@@ -64,7 +64,7 @@ An agent often runs the same command again and again, for example `npm test`. In
 - the command would run without AMC's fence;
 - the chat asks before every step, or a rule wants a person for it, such as **Always asks** for a command.
 
-**See it and end it.** Above the message box, Chat says "2 steps run without a question in this chat." Open that line to see them and choose **End it now**. **Approvals** shows the same list to the person who said yes, to the person whose chat it is and to owners. In the terminal chat, `/allowed` lists them and `/allowed end 1` ends the first one. The yes also ends when the rules or the version of AMC change, and when the person who gave it loses the role.
+**See it and end it.** Above the message box, Chat says "2 steps run without a question in this chat." Open that line to see them and choose **End it now**. **Approvals** shows the same list to the person who said yes, to the person whose chat it is and to owners. In the terminal chat, `/allowed` lists them and `/allowed end 1` ends the first one. The yes also ends when the chat reads something from the web (see [below](#when-a-yes-for-the-chat-ends-early)), when the rules or the version of AMC change, and when the person who gave it loses the role.
 
 **For every chat.** An owner sees **Decide it for every chat** below a question about one command in the main folder. **Always, in this folder** lets exactly this command run without a question. **Never** refuses every command that begins with these words. Both change the signed rules on **What an AI may do**. AMC first shows what changes, and signs nothing before you press **Sign this change**. The question that waits then ends, because it was asked under the old rules. Press **Go on under the new rules** to go on with the chat.
 
@@ -91,7 +91,15 @@ If you also allow a command for the same chat, such as `npm test`, the agent can
 
 **Choose it before the first question.** Once an owner has allowed it, choose **Small changes without a question** under the way of working at the message box, for a new chat or for one that runs. In the terminal chat, type `/mode small`. AMC writes a signed record that names the chat and you.
 
-**See it and end it.** Above the message box, Chat says "Small changes run without a question." Press **Ask me again** to end it for this chat. Stopping an answer in Chat ends it too. In the terminal chat, use `/allowed` and `/allowed end 1`, or `/mode usual`. An owner ends it for the whole folder, and in every chat at once, with **End it** in **House rules**. It also ends when that owner loses the role.
+**See it and end it.** Above the message box, Chat says "Small changes run without a question." Press **Ask me again** to end it for this chat. Stopping an answer in Chat ends it too. In the terminal chat, use `/allowed` and `/allowed end 1`, or `/mode usual`. An owner ends it for the whole folder, and in every chat at once, with **End it** in **House rules**. It also ends when that owner loses the role, and in a chat that read something from the web.
+
+### When a yes for the chat ends early
+
+A web page, the answer of another program or a file from another folder can hold orders for the AI, and AMC cannot tell. So a yes for the whole chat, for one command or for small changes, stops counting when the chat reads such a text after it. The next time AMC asks and says why. A yes that you give then counts until the next such text.
+
+A command that reaches a web site counts as such a text too. So a command that loads something from the web asks each time.
+
+An owner can switch this off for the folder: **What an AI may do**, **Run commands**, in **Pro** under **After the web**. The same switch counts for commands that a rule lets run without a question.
 
 Programs can use `lasts: "small-changes"` in the same decide call, with `weaker: true` when a signed-in owner also allows it for the folder. `POST /api/v1/approvals/standing/small-changes` allows it for the folder alone.
 

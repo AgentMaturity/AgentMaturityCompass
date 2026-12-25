@@ -12,7 +12,7 @@ import { startWith } from "./start.js";
 const WAYS = [
   { way: "usual", icon: "person", name: "Ask as usual", text: "The AI asks you before it changes something.",
     under: "It may use the folder of this workspace, and asks before it changes something." },
-  { way: "small", icon: "edit", name: "Small changes without a question", short: "Small changes", text: "The AI makes small changes to files without asking you. Everything else needs a yes as usual. It ends with the chat, or when you stop an answer.",
+  { way: "small", icon: "edit", name: "Small changes without a question", short: "Small changes", text: "The AI makes small changes to files without asking you. Everything else needs a yes as usual. It ends with the chat, when you stop an answer, or when the AI read something from the web.",
     under: "It may use the folder of this workspace. Small changes run without a question." },
   { way: "plan", icon: "list", name: "Plan first, change nothing", short: "Plan first", text: "The AI only reads, shows you a plan and stops.",
     under: "It only reads in the folder of this workspace and shows you a plan." },

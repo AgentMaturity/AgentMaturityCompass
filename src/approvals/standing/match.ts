@@ -5,6 +5,7 @@
  */
 import { listApprovalDecisions, countedApprovalDecisions } from "../approvalChainStore.js";
 import { currentToolVotes } from "../approvalEligibility.js";
+import { readSinceYes } from "../../enforce/ownChatInput.js";
 import { approvalRuleForCall } from "../../rules/callRule.js";
 import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { terminalApproverAllowed } from "../approvalQuorum.js";
@@ -37,8 +38,14 @@ function signedYes(workspace: string, { agentId, approvalRequestId, approvalDeci
   return yes?.decision === "APPROVE_EXECUTE" && yes.userId === givenBy.userId && yes.authentication === givenBy.authentication ? yes : null;
 }
 
-/** The roles with which the person's yes would count for this question today, or null when it does not hold any more. Without a question: whether it holds at all. */
+/** The roles with which the person's yes would count for this question today, or null when it does not hold any more. A text from outside ends it. Without a question: whether it holds at all. */
 export function voteOfStandingYes(workspace: string, record: StandingYes, request: ApprovalRequestRecord | null, now = Date.now()): Pick<ApprovalDecisionRecord, "roles"> | null {
+  const vote = voteBeforeReading(workspace, record, request, now);
+  return vote === null || readSinceYes(workspace, record.sessionId, Date.parse(record.from)) ? null : vote;
+}
+
+/** The same without a look at what the chat read since then. Only for the sentence that says why AMC asks again. */
+export function voteBeforeReading(workspace: string, record: StandingYes, request: ApprovalRequestRecord | null, now = Date.now()): Pick<ApprovalDecisionRecord, "roles"> | null {
   const terminal = record.givenBy.authentication === "terminal";
   if ((request !== null && (!plainQuestion(request) || !isCovered(record, request) || !oneYesIsEnough(request, terminal)))
     || now < Date.parse(record.from) || now >= Date.parse(record.until) || standingYesEnded(workspace, record.standingId)

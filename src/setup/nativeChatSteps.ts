@@ -48,7 +48,7 @@ export type StepFrame =
 
 /** A tool in words: while it works, afterwards, and what did not happen. */
 const WORDS: Readonly<Record<string, readonly [string, string, string]>> = {
-  "fs.read": ["Reads", "Read", "read"], ls: ["Looks into", "Looked into", "look into"], glob: ["Looks for", "Looked for", "look for"],
+  "fs.read": ["Reads", "Read", "read"], folder_read: ["Reads in another folder:", "Read in another folder:", "read in another folder:"], ls: ["Looks into", "Looked into", "look into"], glob: ["Looks for", "Looked for", "look for"],
   grep: ["Searches for", "Searched for", "search for"], "fs.write": ["Writes", "Wrote", "write"], "fs.edit": ["Changes", "Changed", "change"],
   apply_patch: ["Changes files", "Changed files", "change files"], bash: ["Runs", "Ran", "run"], job_start: ["Starts", "Started", "start"],
   web_fetch: ["Opens", "Opened", "open"], web_search: ["Searches the web for", "Searched the web for", "search the web for"],
@@ -60,7 +60,7 @@ const WORDS: Readonly<Record<string, readonly [string, string, string]>> = {
 /** Tools whose words are the lines of a file, so they get colours. */
 export const CHANGES: ReadonlySet<string> = new Set(["fs.write", "fs.edit", "apply_patch"]);
 /** Tools whose first line says little: how many lines there were is enough. */
-const READS = new Set(["fs.read", "ls", "glob", "grep"]);
+const READS = new Set(["fs.read", "folder_read", "ls", "glob", "grep"]);
 
 const phrase = (tool: string, target: string, when: 0 | 1 | 2): string => {
   const words = Object.hasOwn(WORDS, tool) ? WORDS[tool]![when] : `${(["Uses", "Used", "use"] as const)[when]} ${tool}`;

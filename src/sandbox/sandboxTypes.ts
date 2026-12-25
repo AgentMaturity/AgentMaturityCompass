@@ -61,6 +61,8 @@ export interface SandboxPolicy {
   readonly toolNames?: Readonly<Record<string, string>>;
   /** Present only with a signed egress allowlist: hosts reachable through AMC's per-call proxy. */
   readonly allowHosts?: readonly string[];
+  /** On a Mac: the command may start servers on this computer, and use these ports of other programs (localPorts.ts). */
+  readonly localServers?: { readonly reach: readonly number[] };
   /** Processes the command may add to the user's kernel-charged count at launch (RLIMIT_NPROC); absent applies no cap. */
   readonly maxProcesses?: number;
   /** Receives every egress proxy decision before it takes effect; a throw denies that connection. */
@@ -122,6 +124,8 @@ export interface SandboxOutcome {
     readonly network: "denied" | "proxy-allowlist";
     readonly allowHosts: readonly string[];
     readonly processLimit: { readonly mechanism: "rlimit-nproc"; readonly max: number } | null;
+    /** The command could start servers on this computer. How many ports of other programs were closed for it, and not which. */
+    readonly localServers?: { readonly closedPorts: number };
     /** Files and folders of the write grants that AMC closed, because they share content with a file outside (writeGrant.ts). */
     readonly closed?: { readonly files: number; readonly folders: readonly string[]; readonly folderCount: number };
     /** Places where programs of the person start what stands there: Git's hooks and settings, folders of editors (closedPlaces.ts). */

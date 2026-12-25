@@ -43,6 +43,35 @@ holds a key-shaped secret, switch on the content guard (`contentGuard` in the
 signed `.amc/tools.yaml`, described in `docs/TOOLHUB.md`). It refuses the write
 and names up to three secret types with their lines, never the value.
 
+## Your own words
+
+You can add a list of your own: **Settings**, **Privacy and history**, **Words that an AI
+does not see**, or in a terminal:
+
+```bash
+amc settings set code.hidden-words "Sam Fox" "Birch Street"
+```
+
+Each entry has 3 to 100 characters, and the list holds 50. The same filter then replaces
+each entry by `[AMC_REDACTED:own_word]` in what a file, a web page, a command or a
+connected program returns in your chats, whatever the case of its letters and also inside
+a longer word. It counts from the next call on. `TOOL_OUTPUT_REDACTED` holds how often a
+word was hidden and never which one. The output of a command that you start with `!` in the
+chat is filtered as well before it goes along with your message.
+
+The list belongs to you, not to the folder. The terminal and an account in the browser
+each keep their own, and without an account the browser chat hides nothing.
+
+- What you write or attach yourself goes to the AI as it is, and so do the name of the
+  folder and the instructions that AMC reads for an agent from its files.
+- A program can change a text before AMC sees it, for example into base64. AMC does not
+  find a word in it then.
+- A JSON result in which a word stands as a number or behind an escape is withheld whole.
+- When AMC cannot read your settings or the list of accounts, it shows the AI no tool output at all and says why,
+  because it cannot know which words to hide.
+- Claude Code, Gemini CLI and other programs that work under the hooks of AMC are not
+  covered.
+
 ## The full output of a long shell call
 
 A `bash` call keeps at most 64,000 bytes of each stream in its result: the head

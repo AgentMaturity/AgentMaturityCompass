@@ -82,7 +82,7 @@ import { nativeApprovalInstructions } from "./setup/nativeApprovalInstructions.j
 import { nativeMcpSamplingRun } from "./cli/nativeMcpSamplingRun.js";
 import { nativeApprovalRaised } from "./cli/nativeApprovalRaised.js";
 import { applyNativeDelegationPreset } from "./setup/nativePresetDelegation.js";
-import type { ActionClass } from "./types.js"; import { recordedLoopSteps, USUAL_STEPS } from "./agent/answerSteps.js";
+import type { ActionClass } from "./types.js"; import { USUAL_STEPS } from "./agent/answerSteps.js"; import { recordedLoopSteps } from "./agent/recordedSteps.js";
 import { loadNativeImageFiles } from "./attachments/nativeImageFiles.js";
 import { loadNativeAudioManifest } from "./attachments/nativeAudioFiles.js";
 import type { NativeAudioPart } from "./attachments/nativeAudioInput.js";

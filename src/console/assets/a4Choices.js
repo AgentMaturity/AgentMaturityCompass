@@ -46,7 +46,7 @@ const words = term => Object.hasOwn(labels, term) ? labels[term] : title(term.re
 export const labelFor = term => term.includes(".") ? term.split(".").map(words).join(" · ") : words(term);
 
 const toolLabels = {
-  "fs.read": "Read files", "fs.write": "Write files", "fs.edit": "Edit files", apply_patch: "Apply file changes",
+  "fs.read": "Read files", folder_read: "Read in other folders", "fs.write": "Write files", "fs.edit": "Edit files", apply_patch: "Apply file changes",
   ls: "List a folder", glob: "Find files by name", grep: "Search text in files", bash: "Run a command",
   tool_search: "Find tools", memory_search: "Search memory", ask_user: "Ask you a question",
   web_fetch: "Read a web page", web_search: "Search the web", todo: "Track tasks", plan: "Plan work",

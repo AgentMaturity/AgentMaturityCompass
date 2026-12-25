@@ -166,9 +166,10 @@ export class ToolPipeline {
     const definition = forCall(this.init.registry.visible(input.agentId).get(input.name), input.arguments);
     // A call the organisation floor (HP-22) or the agent's own rules want a person for is bound too, so the person approves this exact call.
     if (!definition || (!this.authorizes(definition) && this.needsPerson(definition.name, input.agentId) === null)) return null;
-    return authorizationIntentFor({ workspace: this.init.workspace, ...this.boundary(), name: definition.name, actionClass: definition.actionClass,
+    const intent = authorizationIntentFor({ workspace: this.init.workspace, ...this.boundary(), name: definition.name, actionClass: definition.actionClass,
       // The intent a person is asked to approve is the call as it runs once approved.
       effectiveMode: this.entryMode(definition, input, true), arguments: input.arguments }, this.init.authorizationContext?.());
+    return intent.ok && this.ruleOf(input) !== null && this.init.asksAgain?.() === true ? { ...intent, afterWeb: true } : intent;
   }
 
   /** Why a person says yes to every call of this tool first, whatever a gate asks about: the organisation floor or the agent's own rules. Null: no such reason. */
@@ -181,6 +182,11 @@ export class ToolPipeline {
 
   /** The signed rule that lets this call of a chat run without a question, or null. What is stricter than the gate of the chat keeps its question. */
   signedRule(input: Pick<ToolCallInput, "name" | "agentId" | "arguments" | "parentToken">): string | null {
+    const rule = this.ruleOf(input);
+    return rule !== null && this.init.asksAgain?.() === true ? null : rule;
+  }
+
+  private ruleOf(input: Pick<ToolCallInput, "name" | "agentId" | "arguments" | "parentToken">): string | null {
     const definition = forCall(this.init.registry.visible(input.agentId).get(input.name), input.arguments), asking = definition === undefined ? [] : this.gates.filter((gate) => gate.gates(definition));
     if (definition === undefined || asking.length === 0 || (input.parentToken ?? null) !== null || !this.authorizes(definition) || this.init.approvalRequiredFor?.has(definition.actionClass)
       || this.init.boundApprovalRequiredFor?.has(definition.actionClass) || this.needsPerson(input.name, input.agentId) !== null) return null;

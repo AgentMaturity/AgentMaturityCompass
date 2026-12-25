@@ -8,6 +8,7 @@ import { NON_INTERACTIVE_ENV, commandEnv } from "../../utils/providerKeys.js";
 import { defineTool } from "../toolRegistry.js";
 import { DefiniteFailureError, type ToolBodyResult, type ToolDefinition, type ToolExecution } from "../toolTypes.js";
 import type { SandboxOutcome } from "../../sandbox/sandboxTypes.js";
+import { signedTimes } from "../../sandbox/nativeSandboxPolicy.js";
 import type { ShellProcessCleanup } from "../../exec/processTypes.js";
 import { insideWorkspace } from "./fsTools.js";
 import { droppedNotice, withLocatorEdges, type FullCapture } from "./fullCapture.js";
@@ -94,8 +95,10 @@ export function bashTool(deps: BashToolDeps = {}): ToolDefinition {
       const parsed = bashArgs.safeParse(execution.arguments);
       if (!parsed.success) throw new DefiniteFailureError(parsed.error.message, { cause: parsed.error });
       // The time of a background command comes from job_start, which allows more than the ten minutes of this tool.
-      const longest = harnessCheckLabel(execution.rootCallId).harnessCheck === undefined ? (deps.limits?.minutes ?? LONGEST_COMMAND_MINUTES) * 60_000 : 600_000;
-      const args = { ...parsed.data, timeoutMs: Math.min(parsed.data.timeoutMs, longest), ...execution.background };
+      const check = harnessCheckLabel(execution.rootCallId).harnessCheck !== undefined, signed = check || deps.runConfined === undefined ? null : signedTimes(execution.workspace);
+      const longest = check ? 600_000 : Math.min((deps.limits?.minutes ?? LONGEST_COMMAND_MINUTES) * 60_000, signed?.longest ?? 600_000);
+      const asked = execution.arguments["timeoutMs"] === undefined && signed !== null ? signed.usual : parsed.data.timeoutMs;
+      const args = { ...parsed.data, timeoutMs: Math.min(asked, longest), longest: signed?.longest, ...execution.background };
       let cwd: string;
       try {
         cwd = insideWorkspace(execution.workspace, args.workdir ?? ".").full;
@@ -118,13 +121,13 @@ export function bashTool(deps: BashToolDeps = {}): ToolDefinition {
 }
 
 async function runConfinedBash(deps: BashToolDeps, run: NonNullable<BashToolDeps["runConfined"]>, execution: ToolExecution,
-  args: z.output<typeof bashArgs>, cwd: string, capture: FullCapture | null): Promise<ToolBodyResult> {
+  args: z.output<typeof bashArgs> & { readonly longest?: number | undefined }, cwd: string, capture: FullCapture | null): Promise<ToolBodyResult> {
   const outcome = await run(execution, args.command, args.timeoutMs, cwd, capture === null ? undefined : (stream, text) => capture.write(stream, text));
   const sections = [outcome.stdout, outcome.stderr].filter(Boolean);
   // The confined backends cap each stream at the same bytes as the host shell.
   const kept = outcome.droppedBytes && capture !== null ? await capture.keep(sections.join("\n"), execution.signal) : null;
   if (outcome.droppedBytes) sections.push(droppedNotice(outcome.droppedBytes, outputBytes(deps.limits), kept));
-  if (outcome.timedOut) sections.push(timeNotice(deps, execution, args.timeoutMs, outcome.treeExitProven === true));
+  if (outcome.timedOut) sections.push(timeNotice(deps, execution, args.timeoutMs, outcome.treeExitProven === true, args.longest));
   if (outcome.cancelled) sections.push("[amc: shell cancelled]");
   if (outcome.exitCode !== 0) sections.push(`[amc: exit ${outcome.exitCode ?? "unknown"}]`);
   appendCleanupNotice(sections, outcome, deps);
@@ -194,10 +197,10 @@ async function runHostBash(deps: BashToolDeps, execution: ToolExecution,
 }
 
 /** What the AI reads when a command met its limit, and what helps when it needs longer. */
-function timeNotice({ hasJobs, limits }: BashToolDeps, execution: ToolExecution, ms: number, stopped: boolean): string {
+function timeNotice({ hasJobs, limits }: BashToolDeps, execution: ToolExecution, ms: number, stopped: boolean, signed?: number): string {
   const [count, unit] = ms >= 60_000 ? [ms / 60_000, "minute"] : [ms / 1_000, "second"], shown = Math.round(count * 100) / 100;
   return `[amc: ${stopped ? "stopped" : "the time ran out"} after ${shown} ${unit}${shown === 1 ? "" : "s"}${
-    execution.background === undefined && limits !== undefined && limits.minutes * 60_000 === ms ? ", the longest time in this chat" : ""}.${
+    execution.background === undefined && limits !== undefined && limits.minutes * 60_000 === ms ? ", the longest time in this chat" : execution.background === undefined && signed === ms ? ", the longest time in this folder" : ""}.${
     execution.background === undefined && hasJobs?.() === true ? " A command that needs longer can be started with job_start." : ""}]`;
 }
 

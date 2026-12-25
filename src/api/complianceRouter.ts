@@ -261,7 +261,7 @@ export async function handleComplianceRoute(
   // ── Policy routes (/api/v1/policy/*) ───────────────────────────
   if (pathname.startsWith('/api/v1/policy')) {
     if (pathname === '/api/v1/policy/settings' && (method === 'GET' || method === 'POST')) return handleKeptSettingsRoute(pathname, method, req, res, workspace, revalidateAuthority, browserOwnerId);
-    if (pathname === '/api/v1/policy/ai-rules' || pathname === '/api/v1/policy/ai-rules/earlier' || pathname === '/api/v1/policy/ai-rules/try' || pathname === '/api/v1/policy/ai-rules/sentences' || pathname === '/api/v1/policy/ai-rules/bring') return handleAiRulesRoute(pathname, method, req, res, workspace, revalidateAuthority, browserOwnerId, signing);
+    if (pathname === '/api/v1/policy/ai-rules' || pathname === '/api/v1/policy/ai-rules/earlier' || pathname === '/api/v1/policy/ai-rules/try' || pathname === '/api/v1/policy/ai-rules/sentences' || pathname === '/api/v1/policy/ai-rules/checks' || pathname === '/api/v1/policy/ai-rules/bring') return handleAiRulesRoute(pathname, method, req, res, workspace, revalidateAuthority, browserOwnerId, signing);
     if (pathname === '/api/v1/policy/working-rules' || pathname === '/api/v1/policy/agent-rules') return handleRulesRoute(pathname, method, req, res, workspace, revalidateAuthority, browserOwnerId);
     if (pathname === '/api/v1/policy/action/evidence-logic' && method === 'GET') {
       try {

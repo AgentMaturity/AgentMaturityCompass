@@ -23,6 +23,8 @@ export const NATIVE_BUILTIN_CAPABILITIES: readonly NativeToolCapability[] = Obje
   { name: "ls", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "glob", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "grep", actionClass: "READ_ONLY", readsWorkspace: true },
+  // Reads in a folder outside the workspace that an owner opened for one agent. Defined only for that agent.
+  { name: "folder_read", actionClass: "READ_ONLY" },
   { name: "tool_search", actionClass: "READ_ONLY" },
   { name: "memory_search", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "session.spill_read", actionClass: "READ_ONLY" },

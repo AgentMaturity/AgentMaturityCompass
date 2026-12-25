@@ -56,6 +56,7 @@
 /* nothing waits: your last chats lie in the light, the bar in front of them */
 .h-calm{display:grid;justify-items:center;text-align:center}
 .h-calm .sub{margin-inline:auto}
+.w-day .sub .link{display:inline-flex;align-items:center;min-height:44px}
 .h-calm .actions{margin-top:58px}
 .h-calm .h-then{width:min(100%,680px);margin-top:28px;text-align:left}
 .h-desk{width:min(100%,940px);margin-top:46px}

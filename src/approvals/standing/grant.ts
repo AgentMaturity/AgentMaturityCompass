@@ -18,7 +18,7 @@ import { alwaysAsks, deletesOrSends } from "../../rules/commandQuestions.js";
 import { approvalRuleForCall } from "../../rules/callRule.js";
 import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
-import { oneYesIsEnough, plainQuestion, voteOfStandingYes } from "./match.js";
+import { oneYesIsEnough, plainQuestion, voteBeforeReading, voteOfStandingYes } from "./match.js";
 import { instructsAnAi, isSmallChange, smallChangesPermission } from "./smallChanges.js";
 import { endStandingYes, listStandingYes, parseStandingYes, rulesFingerprint, standingDir, STANDING_YES_MS, type StandingYes } from "./record.js";
 
@@ -171,17 +171,28 @@ export function standingYesNow(workspace: string, sessionId?: string): StandingS
   });
 }
 
+/** The yes for this chat that covers this step, or null. `vote` says whether one still counts. */
+function yesFor(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, vote: typeof voteOfStandingYes): StandingYes | null {
+  const records = listStandingYes(workspace).filter((row) => row.sessionId === asked.sessionId && row.agentId === request.agentId);
+  if (records.length === 0) return null;
+  const step = stepFingerprint(workspace, request, asked), chat = chatFingerprint(asked, request.agentId);
+  return records.find((row) => row.stepSha256 === (row.covers === "step" ? step : chat) && vote(workspace, row, request) !== null) ?? null;
+}
+
+/** AMC asks although this step had a yes for the chat, because the chat read something from outside since then. */
+export function readingEndedYes(workspace: string, request: ApprovalRequestRecord, asked: AskedStep): boolean {
+  try { return yesFor(workspace, request, asked, voteBeforeReading) !== null && yesFor(workspace, request, asked, voteOfStandingYes) === null; }
+  catch { return false; }
+}
+
 /**
  * Answers a new question when the same step has a yes for this chat that still holds. The answer is signed and names that
  * yes. False: nothing was answered, so a person is asked as always. Any doubt is such a case.
  */
 export function answerOnStandingYes(workspace: string, request: ApprovalRequestRecord, asked: AskedStep): boolean {
   try {
-    const records = listStandingYes(workspace).filter((row) => row.sessionId === asked.sessionId && row.agentId === request.agentId);
-    if (records.length === 0) return false;
-    const step = stepFingerprint(workspace, request, asked), chat = chatFingerprint(asked, request.agentId);
-    const record = records.find((row) => row.stepSha256 === (row.covers === "step" ? step : chat) && voteOfStandingYes(workspace, row, request) !== null);
-    if (record === undefined || (record.covers === "step" ? chatYesRefusal : smallChangesRefusal)(workspace, request, asked, record.givenBy.authentication === "terminal") !== null) return false;
+    const record = yesFor(workspace, request, asked, voteOfStandingYes);
+    if (record === null || (record.covers === "step" ? chatYesRefusal : smallChangesRefusal)(workspace, request, asked, record.givenBy.authentication === "terminal") !== null) return false;
     const { userId, username } = record.givenBy, vote = voteOfStandingYes(workspace, record, request);
     if (vote === null) return false;
     const { approval } = decideApprovalForIntent({ workspace, agentId: request.agentId, approvalId: request.approvalRequestId, decision: "APPROVED", mode: "EXECUTE",

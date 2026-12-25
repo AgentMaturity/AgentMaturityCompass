@@ -35,6 +35,7 @@
  * forced every gated call exclusive would serialize work for a reason that has
  * nothing to do with the tools.
  */
+import { AFTER_WEB } from "../enforce/ownChatInput.js";
 import { NOBODY_TO_ASK, type BoundApprovalGate } from "../tools/toolPipelineTypes.js";
 import type { AuthorizationIntentResult } from "../actions/authorize.js";
 import { saidSentence } from "../approvals/seam/denialWords.js";
@@ -146,13 +147,13 @@ async function ask(approval: ToolApprovalSeam, options: ToolApprovalGateOptions,
     actionClass: intent?.payload.actionClass ?? reviewedClass ?? (call.onlyReads ? "READ_ONLY" : options.actionClass),
     ...(options.detached ? { classFloor: options.actionClass, humanRequired: true as const } : beforeEveryStep(options) ? { humanRequired: true as const } : {}),
     riskTier: options.riskTier,
-    question: intent === null ? `The agent wants to call "${call.toolName}" ${call.where}.` : `${intent.question} ${call.where}.`,
+    question: intent === null ? `The agent wants to call "${call.toolName}" ${call.where}.` : `${intent.question} ${call.where}.${intent.afterWeb === undefined ? "" : ` ${AFTER_WEB}`}`,
     // Hashed into the engine request's `intentHash`, so the grant is bound to THESE facts and a later call with
     // different ones cannot spend it.
     intentPayload: intent?.payload ?? call.legacyPayload,
     ...(intent?.reviewFiles ? { reviewFiles: intent.reviewFiles } : {}),
     // Not hashed, not stored: what a person at a prompt is shown.
-    display: call.display,
+    display: intent?.afterWeb === undefined ? call.display : { ...call.display, afterWeb: true },
     ...(call.mayStand === true && options.detached !== true ? { mayStand: true as const } : {}),
     ...(call.argumentCoercions === undefined ? {} : { argumentCoercions: call.argumentCoercions }),
     // The turn's signal, so a cancelled turn withdraws the question instead of leaving a live grant behind.
