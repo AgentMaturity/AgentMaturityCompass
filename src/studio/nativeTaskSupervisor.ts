@@ -447,8 +447,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     ...service,
     assertDraftCapacity() {
       hooks.capacity(2);
-      if (descriptors.list().length > 254) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409,
-        "Two drafts need space for two task records. Archive earlier completed tasks first.");
+      descriptors.assertRoom(2);
     },
     stopDraftPair: id => stopPair(workspace, id, settleChild),
     ...(enabled ? { triggerWorkflow: workflows.trigger } : {}),
