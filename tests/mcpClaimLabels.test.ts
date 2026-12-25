@@ -29,7 +29,7 @@ import { testIndustryPackLicence, type TestIndustryPackLicence } from "./helpers
 const DEFAULT_TOOL_NAMES = [
   "amc_list_agents", "amc_quickscore", "amc_get_guide", "amc_check_compliance",
   "amc_transparency_report", "amc_score_sector_pack", "amc_score_agent", "amc_list_evidence",
-  "amc_query_diagnostic", "amc_get_recommendations", "amc_incident_clocks",
+  "amc_query_diagnostic", "amc_get_recommendations", "amc_incident_clocks", "amc_look",
 ];
 /** P1-44's industry pack tools, also listed by default; their claims are covered by tests/industryPackMcpClaims.test.ts. */
 const INDUSTRY_PACK_TOOL_NAMES = ["amc_list_industry_packs", "amc_get_industry_pack", "amc_score_industry_pack", "amc_industry_station_summary", "amc_test_industry_pack"];
@@ -219,7 +219,7 @@ function incidentFixture(workspace: string): string {
 }
 
 describe("AMC MCP claim labels through the SDK", () => {
-  test("discovers the exact 15 default tools with A4 preview disabled", async () => {
+  test("discovers the exact 17 default tools with A4 preview disabled", async () => {
     const client = await connectClient(workspaceFixture());
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([...DEFAULT_TOOL_NAMES, ...INDUSTRY_PACK_TOOL_NAMES].sort());

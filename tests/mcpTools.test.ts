@@ -3,14 +3,15 @@ import { MCP_TOOL_METADATA, resetRateLimiter } from "../src/mcp/amcMcpServer.js"
 import { a4ToolMetadata } from "../src/mcp/a4Tools.js";
 
 describe("MCP Tool Metadata", () => {
-  test("contains the 16 core tools plus the A4 preview tools", () => {
-    expect(MCP_TOOL_METADATA.length).toBe(16 + a4ToolMetadata().length);
+  test("contains the 17 core tools plus the A4 preview tools", () => {
+    expect(MCP_TOOL_METADATA.length).toBe(17 + a4ToolMetadata().length);
     expect(MCP_TOOL_METADATA.map((t) => t.name)).toContain("amc_incident_clocks");
   });
 
   test("includes original 6 tools", () => {
     const names = MCP_TOOL_METADATA.map((t) => t.name);
     expect(names).toContain("amc_list_agents");
+    expect(names).toContain("amc_look");
     expect(names).toContain("amc_quickscore");
     expect(names).toContain("amc_get_guide");
     expect(names).toContain("amc_check_compliance");
