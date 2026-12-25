@@ -259,6 +259,7 @@ export const NON_RESULT_COMMANDS: readonly NonResultCommand[] = [
   non("evolve export", "writes a loop's signed evidence bundle after checking it; the verdict it carries is shown by amc evolve show, which labels it"),
   non("history", "lists run IDs, times and signature statuses; no score or level (amc report <runId> labels each run)"),
   non("assurance history", "lists assurance run IDs, modes and signature statuses; no score (amc assurance runs labels them)"),
+  non("explain", "says what a word of AMC means, or what a question of the score asks; no agent is assessed"),
   non("score lean-profile", "describes AMC's lean module profile; no agent is assessed"),
   non("score evidence-coverage", "counts which AMC questions have automated evidence sources; no agent is assessed"),
   non("score industry-list", "lists the built-in industry trust models; reference data"),

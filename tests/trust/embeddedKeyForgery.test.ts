@@ -1085,7 +1085,7 @@ describe("console seal check (src/console/assets/app.js)", () => {
   test("shows the server's verdict and labels the client-side check consistency only", () => {
     const app = readFileSync(resolve("src/console/assets/app.js"), "utf8");
     expect(app).not.toContain("Client seal signature: <strong>");
-    expect(app).toContain("Server verdict");
-    expect(app).toMatch(/consistency only/);
+    expect(app).toContain("AMC read the whole log and checked it");
+    expect(app).toMatch(/if the entries fit together, but not who signed them/);
   });
 });

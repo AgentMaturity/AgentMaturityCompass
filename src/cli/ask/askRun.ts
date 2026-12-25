@@ -14,11 +14,12 @@ import { styleWords } from "../../prompt/answerStyles.js";
 import { keepsOwnInstruction } from "../../prompt/ownInstruction.js";
 import { OWN_WAY } from "../../you/ownWay.js";
 import { homeFolder } from "../../setup/homeFolder.js";
+import { WHOLE_CHAT } from "../../studio/nativeTaskNames.js";
 import { monthStop, withMonth } from "../../studio/personMonth.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { openKeptFolder } from "../../vault/keptFolder.js";
 import { rememberNobodyHere } from "../../vault/nobodyHere.js";
-import { interactiveOperator } from "../../vault/operatorContext.js";
+import { agentMarker, interactiveOperator } from "../../vault/operatorContext.js";
 import { unlockWithPassphraseFile } from "../../vault/passphraseFile.js";
 import { learnLocalModel } from "../../llm/companyRequest.js";
 import { unlockVault, vaultExists, vaultStatus } from "../../vault/vault.js";
@@ -33,7 +34,7 @@ import { setupDeps } from "./askSetup.js";
 import { SessionResumeRefused } from "../../session/sessionResume.js";
 import { SettingsError } from "../../settings/settingsStore.js";
 import { assertForOneStart, asSwitches, forOneStart } from "./forOneStart.js";
-import { AskRefusal, FAULT, LOCKED, MOVED, NEW_FOLDER, NO_COPY, NO_QUESTION, NO_TOOL_RULES, NOBODY_FOR_A_YES, SET_UP, STAYED_LOCKED, waitsForYes, WRONG_FILE } from "./askWords.js";
+import { AskRefusal, FAULT, LOCKED, MOVED, NEW_FOLDER, NEW_FOLDER_ASK, NO_COPY, NO_QUESTION, NO_TOOL_RULES, NOBODY_FOR_A_YES, SET_UP, STAYED_LOCKED, waitsForYes, WRONG_FILE } from "./askWords.js";
 import { readShape } from "./shapeFile.js";
 import { tellOrQuestion, tellReady } from "./tellReady.js";
 
@@ -45,6 +46,10 @@ export interface AskOptions {
   readonly tools?: typeof ASK_TOOLS[number]; readonly stop?: readonly string[];
   readonly continue?: boolean; readonly from?: string;
   readonly shape?: string;
+  /** What holds for the answer beside the question. It stands behind the question, as in a chat on the page. */
+  readonly instructions?: string;
+  /** Set the folder up on the way, also without a person: for a fresh server or a CI job. */
+  readonly setUp?: boolean;
   /** `name=value`: chat settings for this question only. */
   readonly set?: readonly string[];
   /** A message when the question has ended: in the channels for this moment, or in one that is named. */
@@ -178,9 +183,12 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     const shape = opts.shape === undefined ? null : readShape(opts.shape, process.cwd());
     goToFolder(person);
     if (opts.tools === "ask" && !person()) throw new AskRefusal(NOBODY_FOR_A_YES);
-    const { question, pictures } = await questionOf(words, opts, host, process.cwd() !== typedIn), folder = process.cwd(), images = [...(opts.image ?? []), ...pictures];
+    const { question: asked, pictures } = await questionOf(words, opts, host, process.cwd() !== typedIn), folder = process.cwd(), images = [...(opts.image ?? []), ...pictures];
+    const extra = opts.instructions?.trim() ?? "", question = extra === "" ? asked : asked + WHOLE_CHAT + extra;
     if (!existsSync(join(folder, ".amc"))) {
-      if (!person()) throw new AskRefusal(NEW_FOLDER);
+      if (!person() && opts.setUp !== true) throw new AskRefusal(NEW_FOLDER_ASK);
+      // Another assistant could not open this folder afterwards, so it does not get it by setting it up.
+      if (agentMarker() !== null) throw new AskRefusal(LOCKED["agent-marker"]);
       host.setUp(folder, "default");
       host.error(SET_UP);
     }
