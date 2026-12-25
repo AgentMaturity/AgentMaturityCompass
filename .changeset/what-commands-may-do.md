@@ -16,7 +16,7 @@ Commits that an AI makes in your chats can carry your name. Write it into the se
 
 An owner can open one more folder outside the workspace for reading, for one agent, with **More folders** on the same page or `amc rules folders add`. The agent lists, reads and searches there and changes nothing. Files that usually hold keys stay closed.
 
-A person can write a list of names, places or numbers that an AI does not see (**Settings**, **Privacy and history**). The tools of their chats then return a placeholder in place of each one.
+A person can write a list of names, places or numbers that an AI does not see (**Settings**, **Privacy and history**). The tools of their chats then return a placeholder in place of each one. A file with your settings leaves this list and your name for commits out, unless you save it with **About you**.
 
 freeze-exception: SH-UI - `amc rules folders` Show which folders outside this one an agent may read.
 freeze-exception: SH-UI - `amc rules folders add` Let an agent read one more folder.
