@@ -33,7 +33,7 @@ const OFFICIAL_HOSTS = Object.freeze([
 ]);
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const cell = (v) => String(v).replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
+const cell = (v) => String(v).replaceAll("|", "\\|").replace(/\s*\n\s*/g, " ");
 const present = (v) => v !== undefined && v !== null && String(v).trim() !== "";
 const orDash = (v) => (present(v) ? cell(v) : "—");
 const list = (v) => (Array.isArray(v) ? v : []);

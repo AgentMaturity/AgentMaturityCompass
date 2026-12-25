@@ -24,31 +24,38 @@ export function sanitize(text: string, options: SanitizeOptions = {}): SanitizeR
   let result = text;
   let removedCount = 0;
 
-  // Strip script tags
-  result = result.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, () => { removedCount++; return ''; });
-
-  // Strip event handlers
-  result = result.replace(/\s+on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, () => { removedCount++; return ''; });
-
-  // Strip javascript: URIs
-  result = result.replace(/javascript\s*:/gi, () => { removedCount++; return ''; });
-
-  // Strip data: URIs
-  result = result.replace(/data\s*:[^;\s,]+;[^"'\s)]+/gi, () => { removedCount++; return ''; });
-
-  // Strip CSS expressions
-  result = result.replace(/expression\s*\([^)]*\)/gi, () => { removedCount++; return ''; });
-
-  if (options.stripHtml) {
-    result = result.replace(/<[^>]+>/g, () => { removedCount++; return ''; });
-  }
-
-  if (options.stripUrls) {
-    result = result.replace(/https?:\/\/[^\s<>"']+/gi, () => { removedCount++; return '[URL]'; });
-  }
-
   if (options.normalizeUnicode) {
     result = result.split('').map(ch => CONFUSABLES[ch] ?? ch).join('');
+  }
+
+  // This produces text for the CLI and JSON. HTML views must still encode it.
+  const remove = (): string => { removedCount++; return ''; };
+  for (let pass = 0; ; pass++) {
+    const before = result;
+    const start = /<script(?=[\s/>]|$)/gi;
+    const end = /<\/script(?=[\s/>])[^>]*(?:>|$)/gi;
+    const parts: string[] = [];
+    let at = 0;
+    for (let match = start.exec(result); match; match = start.exec(result)) {
+      parts.push(result.slice(at, match.index));
+      removedCount++;
+      end.lastIndex = start.lastIndex;
+      at = end.exec(result) ? end.lastIndex : result.length;
+      start.lastIndex = at;
+    }
+    parts.push(result.slice(at));
+    result = parts.join('')
+      .replace(/[\s/]on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, remove)
+      .replace(/javascript\s*:/gi, remove)
+      .replace(/data\s*:[^;\s,]+;[^"'\s)]+/gi, remove)
+      .replace(/expression\s*\([^)]*\)/gi, remove);
+    if (options.stripHtml) result = result.replace(/<[^<>]+>/g, remove);
+    if (options.stripUrls) {
+      result = result.replace(/https?:\/\/[^\s<>"']+/gi, () => { removedCount++; return '[URL]'; });
+    }
+    if (result === before) break;
+    // Bound work on deeply nested input. Never return a partially checked string.
+    if (pass === 15) { result = ''; break; }
   }
 
   if (options.maxLength && result.length > options.maxLength) {

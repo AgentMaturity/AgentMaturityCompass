@@ -7,7 +7,7 @@ function extractBearerToken(req: IncomingMessage): string | null {
   if (!raw || typeof raw !== "string") {
     return null;
   }
-  const match = /^Bearer\s+(.+)$/i.exec(raw.trim());
+  const match = /^Bearer\s+(\S.*)$/i.exec(raw.trim());
   if (!match) {
     return null;
   }

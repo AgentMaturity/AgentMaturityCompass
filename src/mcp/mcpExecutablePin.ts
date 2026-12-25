@@ -58,7 +58,17 @@ const darwinShims = new Set(["ar", "as", "bison", "c++", "c89", "c99", "cc", "cl
   "mig", "nm", "objdump", "otool", "pip3", "python3", "ranlib", "size", "sourcekit-lsp", "strings", "strip", "swift",
   "swiftc", "yacc"]);
 // tclsh8.6, lua5.4, ksh93, node-v20: a version suffix does not make a launcher or interpreter a plain program.
-const unversioned = (name: string) => name.replace(/-?v?\d+(?:\.\d+)*$/, "");
+const unversioned = (name: string): string => {
+  let at = name.length;
+  while (at && /\d/.test(name[at - 1]!)) {
+    at--;
+    if (at > 1 && name[at - 1] === "." && /\d/.test(name[at - 2]!)) at--;
+  }
+  if (at === name.length) return name;
+  if (name[at - 1] === "v") at--;
+  if (name[at - 1] === "-") at--;
+  return name.slice(0, at);
+};
 const indirectName = (name: string) => indirectNames.has(name) || indirectNames.has(unversioned(name))
   // An interpreter name the entry-file detection does not read (bun1, node-v20) cannot be pinned on its arguments.
   || (!interpreterName.test(name) && interpreterName.test(unversioned(name)));

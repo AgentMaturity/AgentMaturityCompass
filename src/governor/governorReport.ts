@@ -1,3 +1,4 @@
+import { markdownTableText } from "../utils/markdownTableText.js";
 import type { ActionClass, ExecutionMode, RiskTier, TargetProfile } from "../types.js";
 import { ACTION_CLASSES } from "./actionCatalog.js";
 import {
@@ -102,7 +103,7 @@ export function renderGovernorMatrixMarkdown(matrix: GovernorMatrix): string {
   ];
   for (const row of matrix.rows) {
     lines.push(
-      `| ${row.actionClass} | ${row.simulateAllowed ? "yes" : "no"} | ${row.executeAllowed ? "yes" : "no"} | ${(row.reasons[0] ?? "").replace(/\|/g, "\\|")} |`
+      `| ${row.actionClass} | ${row.simulateAllowed ? "yes" : "no"} | ${row.executeAllowed ? "yes" : "no"} | ${markdownTableText((row.reasons[0] ?? ""))} |`
     );
   }
   lines.push("");

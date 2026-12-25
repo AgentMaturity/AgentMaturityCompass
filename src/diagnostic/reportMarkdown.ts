@@ -1,3 +1,4 @@
+import { markdownTableText } from "../utils/markdownTableText.js";
 import type { MetricValidationReport } from "../types.js";
 
 /** Markdown helpers for the diagnostic report (moved out of runner.ts to keep it within its line budget). */
@@ -10,7 +11,7 @@ export function markdownHeatmap(diff: Array<{ questionId: string; current: numbe
 }
 
 export function markdownCell(input: string): string {
-  return input.replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
+  return markdownTableText(input).replace(/\s+/g, " ").trim();
 }
 
 export function markdownMetricValidation(metricValidation: MetricValidationReport | undefined): string {

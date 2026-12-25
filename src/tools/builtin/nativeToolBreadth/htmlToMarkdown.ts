@@ -1,3 +1,4 @@
+import { markdownTableText } from "../../../utils/markdownTableText.js";
 /**
  * HTML to markdown or plain text for `web_fetch` (SH-TOOLS-03), with no dependency and no DOM.
  *
@@ -212,7 +213,7 @@ export function renderHtml(html: string, options: RenderOptions): RenderedHtml {
   };
   const endRow = (): void => {
     cell = null;
-    if (rowCells.length > 0) tableRows.push(rowCells.map((parts) => parts.join("").trim().replace(/\|/g, "\\|")));
+    if (rowCells.length > 0) tableRows.push(rowCells.map((parts) => markdownTableText(parts.join("").trim())));
     rowCells = [];
   };
   const flushTable = (): void => {

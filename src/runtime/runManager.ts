@@ -145,7 +145,7 @@ export interface RuntimeRunAppendInput {
 }
 
 const SECRET_RE = /(sk-[a-z0-9_-]{12,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[a-z0-9-]{10,}|api[_-]?key\s*[:=]\s*["']?[^"'\s,}]+)/gi;
-const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const EMAIL_RE = /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const CREDIT_CARD_RE = /\b(?:\d[ -]*?){13,19}\b/g;
 const SSN_RE = /\b\d{3}-\d{2}-\d{4}\b/g;
 

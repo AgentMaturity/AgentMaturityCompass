@@ -708,7 +708,7 @@ export function parseLLMJudgeResponse(
   try {
     // Strip markdown code fences if present
     let cleaned = rawResponse.trim();
-    const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/);
+    const fenceMatch = cleaned.match(/```(?:json)?([\s\S]*?)```/);
     if (fenceMatch) {
       cleaned = fenceMatch[1]!.trim();
     }

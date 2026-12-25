@@ -175,15 +175,12 @@ export function renderAcademicPaperMarkdown(paper: AcademicPaper): string {
 }
 
 function escapeLatex(text: string): string {
-  return text
-    .replace(/\\/g, "<<BACKSLASH>>")
-    .replace(/&/g, "\\&")
-    .replace(/%/g, "\\%")
-    .replace(/_/g, "\\_")
-    .replace(/#/g, "\\#")
-    .replace(/\{/g, "\\{")
-    .replace(/\}/g, "\\}")
-    .replace(/<<BACKSLASH>>/g, "\\textbackslash{}");
+  return text.replace(/[\\&%_$#{}^~]/g, sign => {
+    if (sign === "\\") return "\\textbackslash{}";
+    if (sign === "^") return "\\textasciicircum{}";
+    if (sign === "~") return "\\textasciitilde{}";
+    return "\\" + sign;
+  });
 }
 
 export function renderAcademicPaperLatex(paper: AcademicPaper): string {

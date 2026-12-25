@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -104,7 +105,7 @@ export async function agentCall(input: {
     cancelApprovalRequestForIntent({ workspace, agentId, approvalId: approvalRequestId });
   };
   let writer: ComposedToolSession | undefined;
-  const sessionId = `agent-call-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const sessionId = `agent-call-${Date.now()}-${randomUUID()}`;
   process.chdir(workspace);
   const sending = Object.entries(SENDING_TOOLS);
   const toolset = agentToolset({ workspace, agentId, sessionId, additionalCapabilities: sending.map(([name, actionClass]) => ({ name, actionClass })),

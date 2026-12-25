@@ -383,3 +383,13 @@ test("PATCH sends the resolution through the shared request and returns the enve
   expect(await ctx.apiPatch("/api/v1/incidents/report", body)).toEqual({ ok: true, data: { state: "RESOLVED" } });
   expect(request).toHaveBeenCalledWith("/api/v1/incidents/report", expect.objectContaining({ method: "PATCH", body }));
 });
+
+test("approval badges accept only positive integer counts", async () => {
+  const { setNavBadge } = await import("../../src/console/assets/shell.js");
+  const insertAdjacentHTML = vi.fn();
+  const doc = { querySelector: () => ({ querySelector: () => null, insertAdjacentHTML }) };
+  for (const count of [null, 0, -1, "2", 1.5, ["3"]]) setNavBadge(doc, "./approvals", count);
+  expect(insertAdjacentHTML).not.toHaveBeenCalled();
+  setNavBadge(doc, "./approvals", 52);
+  expect(insertAdjacentHTML).toHaveBeenCalledWith("beforeend", expect.stringContaining("50+"));
+});

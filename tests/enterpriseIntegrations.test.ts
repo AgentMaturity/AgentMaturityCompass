@@ -73,6 +73,14 @@ describe("scim adapter scaffold", () => {
     return { adapter, store };
   }
 
+  test("only trailing slashes are removed from a SCIM route", async () => {
+    const { adapter } = newAdapter();
+    const send = (path: string) => adapter.handle({ method: "POST", path, headers: {} });
+    const run = "/".repeat(30_000);
+    expect((await send("/scim/v2/Users" + run)).status).toBe(401);
+    expect((await send("/scim/v2" + run + "Users")).status).toBe(404);
+  });
+
   test("provisions a user via POST /scim/v2/Users", async () => {
     const { adapter } = newAdapter();
     const response = await adapter.handle({

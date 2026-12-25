@@ -59,7 +59,7 @@ describe("generation and rendering defaults", () => {
     const first = packet.questionBank.questions[0]!;
     first.options = [];
     const markdown = renderPublicMethodologyReproducibilityMarkdown(packet);
-    expect(markdown).toContain(`| ${first.id} | ${first.layerName.replace(/\|/g, "\\|")} | ${first.title.replace(/\|/g, "\\|").replace(/\n/g, " ")} |  |  |`);
+    expect(markdown).toContain(`| ${first.id} | ${first.layerName.replaceAll("|", "\\|")} | ${first.title.replaceAll("|", "\\|").replace(/\n/g, " ")} |  |  |`);
   });
 
   it("renders a missing per-case layer score as 0.00", () => {

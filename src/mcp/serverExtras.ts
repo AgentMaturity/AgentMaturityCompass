@@ -48,10 +48,14 @@ async function sameAsAtTheYes(offers: NativeMcpOffers, config: NativeMcpConfigur
   return catalog;
 }
 
+function withoutNotes(message: string): string {
+  return message.replace(/ \[[^\]]*(?:\]|$)/g, part => part.endsWith("]") ? "" : part);
+}
+
 /** Plain words for the person. What a program wrote about itself has every hidden sign made visible. */
 function refusal(error: unknown, id: string): ServerExtraRefused {
   if (error instanceof ServerExtraRefused) return error;
-  if (error instanceof NativeMcpPromptRefused && error.reason !== "connection") return new ServerExtraRefused(shownServerText(error.message.replace(/ \[[^\]]*\]/g, ""), 768));
+  if (error instanceof NativeMcpPromptRefused && error.reason !== "connection") return new ServerExtraRefused(shownServerText(withoutNotes(error.message), 768));
   return new ServerExtraRefused(error instanceof NativeMcpPromptRefused ? `${id} did not answer with it.` : `${id} did not answer: ${whyMcpFailed(error)}`);
 }
 
@@ -97,7 +101,7 @@ export async function takeServerPage(workspace: string, entry: ScopedMcpConfig, 
       if (!words.trim() || UNPRINTABLE.test(words)) throw new ServerExtraRefused("This page is empty, or it holds signs that are no text.");
       if (containsSecret(words)) throw new ServerExtraRefused("This page holds a key of the program, so it cannot go into a message.");
       if (found.length > 0 || neutraliseAmcMarkers(words).rewritten > 0) {
-        throw new ServerExtraRefused(`AMC's scan stopped this page: ${found.length > 0 ? describeUntrustedFindings(found).replace(/ \[[^\]]*\]/g, "") : "it looks like a mark of AMC"}.`);
+        throw new ServerExtraRefused(`AMC's scan stopped this page: ${found.length > 0 ? withoutNotes(describeUntrustedFindings(found)) : "it looks like a mark of AMC"}.`);
       }
       return words;
     }, true);
