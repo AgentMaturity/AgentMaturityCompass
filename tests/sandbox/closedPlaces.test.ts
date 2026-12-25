@@ -91,7 +91,7 @@ describe("what AMC closes in a folder", () => {
   test("an answer that AMC cannot read in full stops the command with a sentence", async () => {
     git(ws, "init", "-q");
     await expect(closedPlaces({ workspace: ws, writable: [ws] }, async command => ({ ...await askGit(command), droppedBytes: 5 }))).rejects.toThrow("AMC could not read which places the Git settings of this folder name, so no command ran. Type git status in your own terminal. When it works there, try again.");
-    expect(readSettings("words that mean nothing\0")).toEqual({ hooks: [], files: [] });
+    expect(readSettings("words that mean nothing\0")).toEqual({ hooks: [], files: [], inside: [] });
   });
 
   test("with mounts each folder around a closed place becomes a mount point, and what is not there gets no mount", () => {
