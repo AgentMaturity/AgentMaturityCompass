@@ -406,7 +406,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (opening.words !== null) say(opening.words);
     else if (forkFrom !== null) io.log("AMC copies the checked chat into a new one. If it cannot read the history, it refuses the copy.");
     if (route.thinkingNote !== undefined) say(route.thinkingNote);
-    startNotes(cwd, route.tools, told).forEach(say);
+    startNotes(cwd, route.tools, told, options.credentialsHome).forEach(say);
     const old = options.session ?? options.forkFrom;
     if (old !== undefined) showEnd(old);
     keyLines(pro, process.env.TERM === "dumb" ? null : inWords(keysFor("line", readChatKeys(cwd)))).forEach(line => { say(chalk.dim(line)); });

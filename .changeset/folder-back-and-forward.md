@@ -10,6 +10,4 @@ The chat page lists the commands that run in the background, with what they prin
 
 The page Folders starts AMC in another folder that you trust. The vault password of that folder has to be remembered on this computer.
 
-The ready hook for Prettier takes over the plain settings of your project, such as `singleQuote` and `printWidth`.
-
 After `amc init --coding`, AMC says exactly what commands may read. When its fence closed the folder `.amc` for a command, it says so.

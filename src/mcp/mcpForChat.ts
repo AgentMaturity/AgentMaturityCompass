@@ -5,11 +5,13 @@
  * Each server passes the same review as one that is named with `--mcp`. One that does not pass stays out and is named, and
  * only one that the person marked as needed ends the start.
  */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 import { reviewNativeMcpConfigurations, type ReviewedNativeMcpServer } from "../setup/nativeMcpConfig.js";
 import type { ActionClass } from "../types.js";
 import { MCP_NEEDED_WORDS, type McpNeeds } from "./mcpNeeds.js";
-import { findScopedMcp, McpScopeError, resolveScopedMcpSelection, scopedMcpDirs } from "./mcpScopes.js";
+import { findScopedMcp, listScopedMcpConfigs, McpScopeError, resolveScopedMcpSelection, scopedMcpDirs } from "./mcpScopes.js";
 import { MCP_USE_UNREADABLE, mcpInUse, mcpUseName } from "./mcpUse.js";
 import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
 
@@ -31,6 +33,14 @@ export interface McpForChat {
   readonly stop: string | null;
 }
 const NO_MCP_FOR_CHAT: McpForChat = { kept: [], args: [], needs: null, reviewed: [], says: [], copy: false, stop: null };
+
+/** The tool programs that the person could use here after one more step, in a sentence; null when there are none. Only looks. */
+export function waitingMcp(workspace: string, credentialsHome?: string): string | null {
+  const saved = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace, credentialsHome)).entries, waits = saved.filter(({ here }) => here === "not-yet");
+  if (waits.length === 1) return `The tool program ${waits[0]!.id} waits for your look before an AI can use it: amc mcp review ${waits[0]!.scope}:${waits[0]!.id}`;
+  if (waits.length > 1) return `${waits.length} tool programs wait for your look before an AI can use them: amc mcp list`;
+  return saved.length === 0 && existsSync(join(workspace, ".mcp.json")) ? "This folder names tool programs in the file .mcp.json. To see them and take them over: amc mcp bring" : null;
+}
 
 /** Why this chat cannot take tool programs, or null. */
 export function chatWithoutMcp(chat: { readonly tools: string; readonly toolsTyped: boolean; readonly fixedTools: boolean; readonly onlyPlans: boolean; readonly asks: boolean }): string | null {
