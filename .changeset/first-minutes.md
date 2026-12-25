@@ -12,4 +12,6 @@ The menu of `amc` begins with **Chat here in the terminal** and names the AI tha
 
 In the browser the sheet **Which AI should answer?** names the AIs that run on this computer at its top. One press takes one, and the words that wait go out.
 
+A page that waits for a step offers the step. An owner can confirm the key that signs the records of a folder in the browser, on the pages Schedules, Home, Score and Folders, with the fingerprint on the screen and the password. Hooks, Skills and Chat offer the button that trusts the folder. `GET` and `POST /api/v1/folders/key` answer only an owner who signed in at this computer. `amc trust pin-monitor` and `amc trust workspace` do the same in a terminal.
+
 freeze-exception: SH-UI - `amc session check` Check the signed record of one of your chats, the newest one when you name none.

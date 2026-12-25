@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { directChatPerson } from "../studio/chatDraft.js";
+import { confirmFolderKey, folderKey, KEY_NOTHING } from "../studio/folderKey.js";
 import { endFolderTrust, folderCard, folderList, NOTHING, trustThisFolder } from "../studio/folderTrust.js";
 import { StepRefusal } from "../studio/localOwner.js";
 import { apiSuccess } from "./apiHelpers.js";
@@ -12,6 +13,7 @@ import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ow
  */
 const password = z.string().min(1).max(1_024);
 const trust = z.strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/), password });
+const key = z.strictObject({ fingerprint: z.string().regex(/^[a-f0-9]{64}$/), password });
 const end = z.strictObject({ id: z.string().regex(/^[a-f0-9]{16}$/), password });
 
 export async function handleFoldersRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
@@ -41,6 +43,18 @@ export async function handleFoldersRoute(pathname: string, method: string, req: 
       try {
         const list = await endFolderTrust(workspace, input, owner, current);
         if (list !== null) apiSuccess(res, list);
+      } finally { input.password = ""; }
+      return true;
+    }
+    // The key that signs the records here. The word about it counts for this computer, so it is given at this computer.
+    if (pathname === "/api/v1/folders/key" && (method === "GET" || method === "POST")) {
+      const owner = ownerOf(context);
+      if (!directChatPerson(req, context.nativeTasks)) throw new StepRefusal(403, "FOLDER_PRIVATE", `Open AMC on the computer where it runs. ${KEY_NOTHING}`);
+      if (method === "GET") { apiSuccess(res, folderKey(workspace)); return true; }
+      const input = await ownerInput(req, context, key, KEY_NOTHING);
+      try {
+        const confirmed = await confirmFolderKey(workspace, input, owner, current);
+        if (confirmed !== null) apiSuccess(res, confirmed);
       } finally { input.password = ""; }
       return true;
     }

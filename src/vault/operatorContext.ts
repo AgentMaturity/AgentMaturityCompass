@@ -180,7 +180,7 @@ export interface OperatorFactor {
   readonly user: string;
   readonly host: string;
   /** How the signing vault was unlocked for this command. */
-  readonly how: "typed-passphrase" | "owner-sign-in" | "no-vault";
+  readonly how: "typed-passphrase" | "owner-sign-in" | "owner-password" | "no-vault";
   /** What was checked, in words. */
   readonly checked: string;
 }

@@ -4,6 +4,7 @@ import { ico } from "../look/icons.js";
 import { btn, cmd } from "../look/kit.js";
 import { back, lede } from "../look/parts/facts.js";
 import { headWords } from "./card.js";
+import { keySection } from "./key.js";
 
 /** The last part of a path is the name that a person knows. */
 const nameOf = (path) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
@@ -16,7 +17,7 @@ const row = (one) => html`<li class="pane fo-row">${ico("folder", 26)}<div><h3><
     ${one.state === "stopped" && (one.command ? html`<p>AMC does not run there. Type this in a terminal:</p>${cmd(one.command, null)}` : html`<p>AMC does not run there. Go to this folder in a terminal and type amc.</p>`)}</div>
   <div class="actions">${one.address && btn("Open it", { to: one.address })}${btn(one.state === "gone" ? "Take it off the list…" : "Stop trusting it…", { act: "fo-end", val: one.id })}</div></li>`;
 
-export function foldersView({ owner, list }) {
+export function foldersView({ owner, list, key }) {
   if (!owner) return html`${back("./settings", "Settings")}${lede("Folders.", "An owner decides which folders AMC trusts.", "Ask an owner of this folder.")}`;
   const { here, folders } = list, open = here.state !== "trusted";
   return html`${back("./settings", "Settings")}${lede("Folders.", folders.length === 0 ? "You trust no folder yet." : folders.length === 1 ? "You trust one folder." : `You trust ${folders.length} folders.`,
@@ -25,6 +26,7 @@ export function foldersView({ owner, list }) {
       <p>${here.words ?? (headWords(here) || "This folder brings nothing of its own now.")}</p>
       ${here.state !== "unreadable" && html`<div class="actions">${btn("Trust it…", { act: "fo-trust", go: true })}</div>`}</section>`}
     ${folders.length > 0 && html`<ul class="fo-list" role="list">${folders.map(row)}</ul>`}
+    ${keySection(key)}
     ${cmd("amc trust workspace --status", "Shows in a terminal if you trust the folder there.")}`;
 }
 
