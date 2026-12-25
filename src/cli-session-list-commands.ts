@@ -16,6 +16,7 @@ import { resumeSession } from "./session/sessionResume.js";
 import { loadChatSettings } from "./setup/nativeChatInput.js";
 import { isPrivateChat, PRIVATE_COPY } from "./setup/nativeChatOpening.js";
 import { WAITS } from "./setup/nativeInteractiveNavigation.js";
+import { plainLines } from "./setup/terminalChoices.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "./setup/nativeChatVault.js";
 import type { ChatToDelete } from "./studio/nativeTaskDelete.js";
 import { NativeTaskDescriptors } from "./studio/nativeTaskDescriptors.js";
@@ -48,6 +49,15 @@ function rowLine(row: ChatRow, number: string): string {
   const ai = row.ai && [row.ai.provider, row.ai.model].filter(Boolean).join(" ");
   return oneLineText([`${number}  ${row.name}`, when(row.at), row.messages === 1 ? "1 message" : `${row.messages} messages`, ai,
     row.waits === undefined ? null : WAITS[row.waits], row.begun === "browser" ? "begun in the browser" : null, row.state === "busy" && row.begun === "browser" ? "an answer is being written" : STATES[row.state], row.away ? "put away" : null, row.project === undefined ? null : `project ${row.project}`].filter(Boolean).join(" · "), 1024);
+}
+
+/** Without a name the person takes a chat from the list, the newest first. Null when they take none. */
+async function chooseChat(workspace: string, list: ChatList, ask: AskPerson): Promise<ChatRow | null> {
+  const rows = list.rows.filter(row => !row.away), short = shortNumbers(list.rows);
+  if (rows.length === 0) throw new Error("There is no chat here yet. Start one: amc chat");
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Name the chat, by its number or its name: amc session open <chat>. To see them all: amc sessions list");
+  const { rowPicker } = await import("./setup/starterAi.js");
+  return rowPicker({ plain: plainLines(workspace), log: say, ask })("Go on with which chat?", rows.map(row => ({ name: rowLine(row, short.get(row.number)!), value: row })));
 }
 
 /** The lines of `amc sessions list`. A record that cannot be read stands first, for every agent, and is never left out. */
@@ -177,13 +187,17 @@ export function registerSessionListCommands(session: Command, start: StartAmc = 
     return shortNumbers(list.rows).get(row.number)!;
   };
 
-  person(session.command("open <chat>").description("Go on with one of your chats. Name it by its number or its name."), async (list, row, workspace) => {
-    const next = goOn(workspace, list, row);
-    if (typeof next === "string") throw new Error(next);
-    say(row.name);
-    if (next.note !== undefined) say(next.note);
-    process.exitCode = await start(["chat", "--agent", list.agentId, ...next.args]);
-  });
+  session.command("open [chat] [question...]").description("Go on with one of your chats. Name it by its number or its name, or choose it from the list.")
+    .option("--agent <id>", "Choose which agent's chats to use.")
+    .action((chat: string | undefined, question: string[], _options: unknown, command: Command) => withList(command, async (list, workspace) => {
+      const row = chat === undefined ? await chooseChat(workspace, list, ask) : chatBy(list.rows, chat);
+      if (row === null) return say("No chat was opened.");
+      const next = goOn(workspace, list, row);
+      if (typeof next === "string") throw new Error(next);
+      say(row.name);
+      if (next.note !== undefined) say(next.note);
+      process.exitCode = await start(["chat", "--agent", list.agentId, ...next.args, ...question]);
+    }));
   person(session.command("rename <chat> <name>").description("Give one of your chats another name. An empty name (\"\") brings back its first words."), (list, row, workspace, name) => {
     say(`The chat is now called: “${renameChat(workspace, list, row, name)}”`);
   });

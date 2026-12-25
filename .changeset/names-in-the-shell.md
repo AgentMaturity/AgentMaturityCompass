@@ -1,0 +1,7 @@
+---
+"agent-maturity-compass": minor
+---
+
+The shell knows the names that people bring from Claude Code, Codex and pi. `amc "a question"` begins a chat, `amc -c` goes on with the newest one, `amc -r` and `amc resume` show your chats to choose from, and `amc exec` and `amc --print` give only the answer, as `amc -p` does. `amc --model <name>` begins a chat with this AI, and `amc config set` and `amc settings <name> <value>` change a setting. For words such as `plugins`, `logout` or `cost`, AMC names its own command. `amc session open` without a name shows your chats, and words behind the name are the next message.
+
+`/model ollama/llama3.2` in the terminal chat and `amc models first ollama/llama3.2` take the company and the AI in one word, as `--ai` does.

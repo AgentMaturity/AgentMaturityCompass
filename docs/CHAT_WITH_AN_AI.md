@@ -58,6 +58,17 @@ Type the names you know. On the page, `/` in an empty message opens a list, and 
 | `/output-style` | How the AI works in this chat | How the AI answers |
 | `/config`, `/theme` | Settings | It names the command for your shell |
 
+In your shell, these mean the same as in the other programs:
+
+| You type | What AMC does |
+| --- | --- |
+| `amc "What is in this folder?"` | Begins a chat with this question |
+| `amc -c` | Goes on with the newest chat of this folder |
+| `amc -r` or `amc resume` | Shows your chats, and you choose one. `amc -r <number or name>` opens it at once |
+| `amc -p "…"` or `amc exec "…"` | Gives only the answer, for a script |
+| `amc --model <name>` | Begins a chat with this AI |
+| `amc config set <name> <value>` | Changes a setting. `amc settings <name> <value>` is the same |
+
 [Bring what you have](CONNECT_AIS_AND_TOOLS.md#bring-what-you-have) copies skills, tools and settings from Claude Code or Codex. [Old chats](CHATS.md#old-chats-from-other-programs) can come along too.
 
 ## Look at the record

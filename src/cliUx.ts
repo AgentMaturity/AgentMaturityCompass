@@ -1,4 +1,5 @@
 import { Help, type Command } from "commander";
+import { calledByOthers } from "./cli/otherNames.js";
 import { fold, logo, success } from "./cliFormat.js";
 import surface from "./surface.json" with { type: "json" };
 
@@ -64,6 +65,8 @@ export function suggestCommandPaths(input: string, commandPaths: string[], limit
   if (!query) {
     return [];
   }
+  const known = calledByOthers(query);
+  if (known !== undefined) return known.slice(0, limit);
 
   const ranked = commandPaths
     .map((path) => {

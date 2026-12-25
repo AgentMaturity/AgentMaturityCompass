@@ -2,15 +2,16 @@
 import { Option, type Command } from "commander";
 import type { EditorOptions } from "./acp/editorSetup.js";
 import type { AskHost, AskOptions } from "./cli/ask/askRun.js";
+import { asAmcCalls } from "./cli/otherNames.js";
 import type { MakeOptions } from "./cli/passCommand.js";
 import type { ReviewOptions } from "./review/reviewCommand.js";
 
 const collect = (value: string, previous: string[] = []): string[] => [...previous, value];
 const more = (flags: string, words: string): Option => new Option(flags, words).helpGroup("More:");
 
-/** `amc -p "…"`, as other assistants have it, is `amc ask "…"`. */
+/** Names that people know from other assistants: `amc -p "…"` is `amc ask "…"`, and `amc -c` goes on with the newest chat. */
 export function withShortForm(argv: readonly string[]): string[] {
-  return argv[2] === "-p" ? [...argv.slice(0, 2), "ask", ...argv.slice(3)] : [...argv];
+  return [...argv.slice(0, 2), ...asAmcCalls(argv.slice(2))];
 }
 
 function registerAsk(program: Command, setUp: AskHost["setUp"]): void {

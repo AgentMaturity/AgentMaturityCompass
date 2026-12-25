@@ -1,0 +1,32 @@
+/**
+ * What people type who know Claude Code, Codex or pi. `asAmcCalls` gives the words of AMC's own command where it does the
+ * same, and `calledByOthers` names AMC's commands for a word that is no command here. docs/CHAT_WITH_AN_AI.md shows both.
+ * The page and the terminal chat have tables of their own: console/assets/look/otherNames.js and setup/chat-commands/find.ts.
+ */
+
+const ASK = ["ask"], CONTINUE = ["chat", "--continue"], OPEN = ["session", "open"];
+/** The first word stands for these words. What comes behind it goes along. */
+const SAME: ReadonlyMap<string, readonly string[]> = new Map([
+  ["-p", ASK], ["--print", ASK], ["exec", ASK], ["-c", CONTINUE], ["--continue", CONTINUE], ["-r", OPEN], ["--resume", OPEN], ["resume", OPEN],
+  ["--ai", ["chat", "--ai"]], ["--model", ["chat", "--model"]], ["--effort", ["chat", "--effort"]]
+]);
+
+/** The words of a command line, without the program itself, as AMC calls them. */
+export function asAmcCalls(words: readonly string[]): string[] {
+  const [first = "", second = "", ...rest] = words, own = SAME.get(first);
+  if (/\S\s+\S/.test(first)) return ["chat", ...words]; // `amc "What is in this folder?"`: no command has a space in it
+  if (own === CONTINUE && SAME.get(second) === ASK) return ["ask", "--continue", ...rest];
+  if (own === OPEN && second === "--last") return [...CONTINUE, ...rest];
+  if (first === "config" && ["get", "list", "set"].includes(second)) return ["settings", second, ...rest];
+  if (first === "settings" && /^[a-z]+\.[a-z0-9.-]+$/.test(second)) return ["settings", rest.every(word => word.startsWith("-")) ? "get" : "set", second, ...rest];
+  return own === undefined ? [...words] : [...own, ...words.slice(1)];
+}
+
+const CHATS = ["sessions list", "session open", "session find"], ADD_ONS = ["plugin list", "skills plugins"], CHANGED = ["session changes", "session rewind"];
+const CALLED: ReadonlyMap<string, readonly string[]> = new Map([
+  ["agents", ["agent list", "sessions list"]], ["apply", CHANGED], ["auth", ["login", "credentials list", "account"]], ["chats", CHATS], ["conversations", CHATS],
+  ["cost", ["usage", "models list"]], ["diff", CHANGED], ["extensions", ADD_ONS], ["logout", ["credentials unset", "account"]], ["model", ["models list", "models first"]],
+  ["new", ["chat"]], ["permissions", ["rules"]], ["plugins", ADD_ONS], ["rewind", CHANGED], ["theme", ["settings list look"]], ["undo", ["session rewind", "settings undo"]]
+]);
+/** AMC's own commands for a word that another assistant has, or undefined. */
+export const calledByOthers = (word: string): readonly string[] | undefined => CALLED.get(word.trim().toLowerCase());

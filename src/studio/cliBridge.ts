@@ -19,6 +19,7 @@
 import { spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { asAmcCalls } from "../cli/otherNames.js";
 import { quietly } from "../net/companyNetwork.js";
 import { bridgedCliChildEnv } from "../utils/providerKeys.js";
 
@@ -236,7 +237,7 @@ function listsActivityOnly(argv: readonly string[]): boolean {
  * changed a file there.
  */
 function ownPersonCommand(argv: readonly string[]): string | null {
-  const [command = "", sub = ""] = argv[0] === "-p" ? ["ask"] : commandWords(argv);
+  const [command = "", sub = ""] = commandWords(argv);
   if (["me", "settings", "leaves", "told", "account", "editor", "ask", "review"].includes(command)) return command;
   if (command === "instructions" && ["add", "off", "on"].includes(sub)) return `instructions ${sub}`;
   if (command === "sandbox" && sub === "try") return "sandbox try";
@@ -320,7 +321,7 @@ export function cliBatchRefusal(req: unknown, access: CliBridgeAccess): CliBridg
 
 /* ── The argv one request spawns: validated and executed from this one function ── */
 function buildArgv(req: CliExecRequest): string[] {
-  const argv = parseArgv(normalizeCliCommand(req.command.trim()));
+  const argv = asAmcCalls(parseArgv(normalizeCliCommand(req.command.trim()))); // judged as the command that will run
   if (req.format === "json" && !argv.includes("--json")) argv.push("--json");
   for (const [k, v] of Object.entries(req.args ?? {})) {
     argv.push(k.startsWith("--") ? k : `--${k}`);
