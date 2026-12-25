@@ -44,8 +44,6 @@ import { presetChoices } from "../presets/agentPresets.js";
 import { goalParts } from "./nativeChatGoal.js";
 import { assertForOneStart } from "../cli/ask/forOneStart.js";
 import { readChatRoute, stopsThisMonth, type ChatRoute } from "./nativeChatRoute.js";
-import { monthLine } from "../studio/personMonth.js";
-import { terminalPerson } from "../you/aboutYouPerson.js";
 import { aboutYouEnvOf, NOT_ABOUT_ME, startNotes, toldInChat, type ChatTold } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
@@ -61,7 +59,8 @@ import { createChatNotice, type ChatNotice } from "./nativeChatNotice.js";
 import { receiptOf } from "./nativeChatReceipt.js";
 import { chatOwnCommands } from "./nativeChatOwnCommand.js";
 import { renderExitSummary, renderTurnFooter, renderStatusLines, toolsetNotes } from "./nativeChatSummary.js";
-import { plainLines } from "./terminalChoices.js";
+import { factLines, fenceMatters, keyLines, type ChatFacts } from "./starterWords.js";
+import { plainLines, seesAll } from "./terminalChoices.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
 import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 
@@ -394,44 +393,17 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       say("/inspect shows all of it. Your next question goes on from here.");
     };
     const say = (line: string) => { for (const part of wrapLine(line, process.stdout.columns ?? null)) io.log(part); };
-    const scopeLines = (): string[] => {
-      const { provider, model, guide, tools, gateActive, modeGated, approvalMode, approvalClass, approvalRisk, maxSteps, maxTokens } = route, refuses = approvalMode === "refuse";
-      const lines: string[] = [], say = (line: string) => { lines.push(line); };
-      say(`Chat with ${provider === "stub" ? "made-up answers" : model + " (" + provider + ")"} · agent ${guide.agentId}`);
-      if (guide.baseUrl !== null) say(`AI address: ${guide.baseUrl}`);
-      if (guide.credential !== null) say(`Key name: ${guide.credential.ref}. Source: ${guide.credential.source ?? "unavailable"}. AMC has not checked access yet.`);
-      if (profile.presetId !== null) say(`Signed native preset: ${profile.presetId}; changes require a new reviewed chat.`);
-      if (options.delegate) say("Native in-process delegation enabled under the signed tool grant, configured scope and depth bound.");
-      say(provider === "stub" ? "No AI runs. AMC repeats your words so you can check the record." : "Your words go to the selected AI. The AI company may charge you.");
-      say(tools === "workspace"
-        ? `Tools for this folder are on${options.tools === undefined ? " (use --tools none to turn them off)" : ""}. Signed rules decide what can run. ${refuses ? "Actions that need a yes are refused." : gateActive ? "Some actions need approval." : "Allowed actions run without asking anyone."}`
-        : tools === "echo" ? "The agent can repeat text. It cannot edit files here."
-          : "No tools. The AI cannot edit files through this chat.");
-      const asks = "When a rule asks first, read the request here. If you can decide alone, type y or n and press Enter. Otherwise a signed-in reviewer decides.";
-      if (approvalMode !== null) say(`Approval mode: ${approvalMode}${refuses ? ". What needs a yes is not done, and nobody is asked. The AI goes on without it." : modeGated ? `. ${asks}` : " (nothing executes: every call outside READ_ONLY is simulated)."}`);
-      if (approvalClass !== undefined) say(`Approval required: ${approvalClass}, risk ${approvalRisk}. ${asks}`);
-      if (route.mcpArgs.length > 0) say("MCP tools use each reviewed catalog and pinned config. Each turn starts and disposes its own configured servers; a changed catalog or config refuses the run. /mcp shows each mount.");
-      if (extensions.list().length > 0) say(`Signed native extensions: ${extensions.list().map(item => item.id).join(", ")}. /extensions lists their commands and reviewed digests.`);
-      if (validation) say(`Public task checks: ${validation.checks.map(check => check.title).join(", ")}. Existing shell permissions and approvals still apply.`);
-      say(`Limits per question: ${maxSteps} steps. Each AI answer can use up to ${maxTokens} tokens.`);
-      const month = monthLine(cwd, terminalPerson(cwd), route);
-      if (month !== null) say(month);
-      if (planMode) say(planStart.restored ? PLAN_MODE_RESTORED : PLAN_MODE_ON);
-      if (sessionId || forkFrom) say(`Chat: ${sessionId ?? "new"}${forkFrom === null ? "" : `. Continues from ${forkFrom}.`}`);
-      return lines;
-    };
-    scopeLines().forEach((line, at) => { say(at === 0 ? chalk.bold(line) : line); });
+    const pro = seesAll(cwd);
+    const facts = (): ChatFacts => ({ workspace: cwd, route, typedTools: options.tools, preset: profile.presetId, delegate: options.delegate === true, unconfined: options.unsafeUnconfinedShell === true, sessionId, forkFrom,
+      extensions: extensions.list().map(item => item.id), checks: validation?.checks.map(check => check.title) ?? [], plan: !planMode ? null : planStart.restored ? PLAN_MODE_RESTORED : PLAN_MODE_ON });
+    factLines(facts(), pro).forEach((line, at) => { say(at === 0 ? chalk.bold(line) : line); });
     if (opening.words !== null) say(opening.words);
     else if (forkFrom !== null) io.log("AMC copies the checked chat into a new one. If it cannot read the history, it refuses the copy.");
-    say(chalk.dim(process.env.TERM === "dumb"
-      ? "Type /help for commands. Ctrl-C asks AMC to cancel or leaves an idle chat."
-      : "Type /help for commands. Tab completes them. Ctrl+J starts a new line. The up arrow brings earlier questions. Ctrl+C stops the AI, empties the box or leaves."));
-    say(chalk.dim("Use @path to attach a file. Check the line under each answer to see whether AMC recorded it."));
     if (route.thinkingNote !== undefined) say(route.thinkingNote);
     startNotes(cwd, route.tools, told).forEach(say);
     const old = options.session ?? options.forkFrom;
     if (old !== undefined) showEnd(old);
-    say("Ask a question, or type /exit to leave. Try: What is missing from a meeting invite with no time?");
+    keyLines(pro, process.env.TERM === "dumb").forEach(line => { say(chalk.dim(line)); });
     interface Place { readonly route: ChatRoute; readonly typed: NativeChatOptions; readonly sessionId: string | null; readonly selectedHistory: NativeInteractiveSessionSummary | null; readonly previousSummary: NativeChatChildSummary | null; readonly planMode: boolean; readonly forkFrom: string | null; readonly forkCopy: typeof forkCopy; readonly told: ChatTold }
     const here = (): Place => ({ route, typed, sessionId, selectedHistory, previousSummary, planMode, forkFrom, forkCopy, told });
     /** The chat before the copy that waits, or before the old chat that was opened. It goes on when nothing comes of that. */
@@ -511,7 +483,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const toolset = route.tools === "workspace" ? toolsetNow() : null;
       const shell = toolset === null ? null : `Shell: ${toolset.shell.offered ? `offered, ${toolset.shell.boundary ?? "UNCONFINED"}` : "not offered"}${toolset.shell.reason ? ` (${toolset.shell.reason})` : ""}. File tools: limited by policy; process confinement: ${toolset.sandboxReason ?? "unknown"}.`;
       const known = sessionId ?? forkFrom;
-      return renderStatusLines({ scope: scopeLines(), notes: toolset === null ? [] : toolsetNotes(toolset), shell, summary: previousSummary,
+      return renderStatusLines({ scope: factLines(facts(), true), notes: toolset === null ? [] : toolsetNotes(toolset), shell, summary: previousSummary,
         resume: sessionId === null ? null : resumeCommand(sessionId, true), verify: known === null ? null : renderNativeVerifyHint(cwd, known) });
     };
     const commandView: ChatCommandView = { workspace: cwd, agentId: guide.agentId,
@@ -541,7 +513,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       },
       later: words => { waiting.add(plainMessage(words)); },
       own: { commands: CHAT_COMMANDS, skills: () => [...skillNames()], extensions, get plan() { return { on: planMode, refusal: planRefusal() }; },
-        scope: scopeLines, status: statusLines, servers: () => mcpView.render(), waiting: waiting.show, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith,
+        scope: () => factLines(facts(), pro), status: statusLines, servers: () => mcpView.render(), waiting: waiting.show, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith,
         until: async (label, work) => {
           const held = cancelActiveCommand;
           if (plain) say(`${label}.`); else chatDisplay.busy(label);
@@ -612,7 +584,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // Once per chat, from this process's own readiness check (never from the child's output); not on a resumed session.
       if (!confinementShown && route.tools === "workspace" && options.session === undefined) {
         confinementShown = true;
-        const notice = toolsetConfinementNotice(toolsetNow());
+        const toolset = toolsetNow(), notice = fenceMatters(pro, toolset) ? toolsetConfinementNotice(toolset) : null;
         // A notice, not an error: written to the terminal's error stream as the child's own notice used to be.
         if (notice !== null) above(() => { for (const part of wrapLine(notice, process.stdout.columns ?? null)) process.stderr.write(`${chalk.dim(part)}\n`); });
       }
