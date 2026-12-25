@@ -8,11 +8,13 @@
  * - A part that does something while it loads (it registers itself, counts writes, checks the database engine) is loaded
  *   at the start. The rule finds these parts by itself: a top-level statement that is a call.
  * - `import.meta.url` is the address of the original file in dist, so files beside a part are found where they are.
- * - Packages stay in node_modules, dist/kernel/amcRuntime.js (a bundle with its own licences) and a part that asks
- *   `import.meta` for more than its address stay files of their own.
+ * - Packages stay in node_modules. Node finds their files by the rules for `import`, so AMC gets the same file of a package
+ *   as without packing (some have a second one for `require`, some have none). dist/kernel/amcRuntime.js (a bundle with its own
+ *   licences) and a part that asks `import.meta` for more than its address stay files of their own.
  */
 import { build, transform } from "esbuild";
 import { readFileSync, rmSync, statSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import { dirname, relative, resolve } from "node:path";
 import ts from "typescript";
 
@@ -26,7 +28,9 @@ const staysOwnFile = file => OWN_FILE.has(file) || /\bimport\.meta\.(?!url\b)\w/
 /** What a required module looks like to the code that imported it, the way Node shows it to an ES module. */
 const BANNER = `"use strict";
 const __amcDist = require("node:url").pathToFileURL(__dirname + "/").href;
-const __amcTypes = require("node:util").types;
+const __amcTypes = require("node:util").types, __amcPath = require("node:url").fileURLToPath;
+let __amcResolve;
+const __amcFrom = name => require(__amcPath(__amcResolve(name)));
 const __amcPackage = m => __amcTypes.isModuleNamespaceObject(m) ? m
   : Object.defineProperty(Object.create(typeof m === "object" || typeof m === "function" ? m : null), "default", { value: m, enumerable: true });`;
 
@@ -50,7 +54,8 @@ async function onFirstUse(file, code) {
   for (const statement of source.statements) {
     const found = requireOf(statement);
     if (found === null) continue;
-    const { name, whole, from } = found, load = `require(${JSON.stringify(from)})`, own = from.startsWith(".");
+    const { name, whole, from } = found, own = from.startsWith(".");
+    const load = `${own || isBuiltin(from) ? "require" : "__amcFrom"}(${JSON.stringify(from)})`;
     const value = !whole ? load : !own ? `__amcPackage(${load})` : from.endsWith(".json") ? `{ default: ${load} }` : load;
     // esbuild gives names of its own (import_…) to every import except \`import * as name\`. Only those are replaced safely.
     const later = name.startsWith("import_") && !from.startsWith("node:");
@@ -90,7 +95,7 @@ function partsThatActAtTheStart(entry) {
 
 const programs = Object.entries(PROGRAMS).map(([name, from]) => ({ name, entry: resolve(dist, from), first: partsThatActAtTheStart(resolve(dist, from)) }));
 const load = file => `require(${JSON.stringify(`./${placeOf(file)}`)});`;
-const START = programs.map(({ name, entry, first }) => `exports.${name} = () => { ${first.map(load).join(" ")} return ${load(entry)} };`).join("\n");
+const START = "exports.resolveWith = resolve => { __amcResolve = resolve; };\n" + programs.map(({ name, entry, first }) => `exports.${name} = () => { ${first.map(load).join(" ")} return ${load(entry)} };`).join("\n");
 const result = await build({
   stdin: { contents: START, resolveDir: dist, sourcefile: "start.cjs", loader: "js" }, outfile: output, bundle: true, format: "cjs", platform: "node", target: "node22", packages: "external",
   minifyWhitespace: true, legalComments: "inline", logLevel: "warning", metafile: true, banner: { js: BANNER },

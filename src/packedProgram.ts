@@ -13,6 +13,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export interface PackedProgram {
+  /** Says which file a package name means, by the rules for `import`. */
+  readonly resolveWith: (resolve: (name: string) => string) => void;
   /** Runs dist/cli.js. */
   readonly cli: () => void;
   /** Loads dist/adapters/hookForward.js. */
@@ -36,5 +38,7 @@ export function packedProgram(): PackedProgram | null {
   const packed = fileURLToPath(new URL("./amc-program.cjs", import.meta.url));
   if (registerHooks === undefined || !existsSync(packed)) return null;
   if (existsSync(new URL("../src/cli.ts", import.meta.url)) && newerPartIn(fileURLToPath(new URL("./", import.meta.url)), statSync(packed).mtimeMs)) return null;
-  return nodeModule.createRequire(import.meta.url)(packed) as PackedProgram;
+  const program = nodeModule.createRequire(import.meta.url)(packed) as PackedProgram;
+  program.resolveWith(name => import.meta.resolve(name));
+  return program;
 }
