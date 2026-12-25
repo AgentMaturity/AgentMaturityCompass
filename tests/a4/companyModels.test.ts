@@ -13,11 +13,12 @@ import { companyStandIn, type Asked, type CompanyStandIn } from "./companyStandI
 
 let companies: CompanyStandIn, key: string;
 beforeEach(async () => {
+  vi.setSystemTime(new Date("2026-12-25T12:00:00Z"));
   key = randomBytes(24).toString("hex");
   for (const { id } of AI_COMPANIES) vi.stubEnv(companyKeyName(id), undefined);
   companies = await companyStandIn();
 });
-afterEach(async () => { await companies.close(); vi.unstubAllGlobals(); cleanupGovernanceFixtures(); });
+afterEach(async () => { vi.useRealTimers(); await companies.close(); vi.unstubAllGlobals(); cleanupGovernanceFixtures(); });
 
 const models = (f: A4Workspace, provider: string) =>
   a4(f.workspace, f.owner, "POST", "/api/v1/a4/connections/keys", { action: "models", provider }, { local: true });
@@ -46,7 +47,8 @@ test("Anthropic: every page, with its own names and facts; the newest Opus is su
     ["https://api.anthropic.com", "GET", "/v1/models?limit=1000"], ["https://api.anthropic.com", "GET", "/v1/models?limit=1000&after_id=claude-opus-5-6"]]);
   for (const { headers } of companies.asked) expect([headers["x-api-key"], headers["anthropic-version"], headers.authorization]).toEqual([key, "2023-06-01", undefined]);
   expect(ids(data)).toEqual(["claude-opus-6-0", "claude-sonnet-5-6", "claude-opus-5-6", "claude-opus-5-5", "claude-instant"]);
-  expect(data.models[1]).toEqual({ id: "claude-sonnet-5-6", name: "Claude sonnet-5-6", pictures: true, maxOutput: 64000, ...plain });
+  expect(data.models[1]).toEqual({ id: "claude-sonnet-5-6", name: "Claude sonnet-5-6", pictures: true, maxOutput: 64000, ends: null, reads: 1_000_000,
+    cost: { reads: 2, writes: 10, longAnswer: 1.4, more: null, asOf: "2026-12-24", source: "https://platform.claude.com/docs/en/about-claude/pricing" } });
   expect(data.models[4]).toEqual({ id: "claude-instant", name: "Claude instant", pictures: null, maxOutput: null, ...plain });
   expect(ends(data)).toEqual({ "claude-opus-6-0": true });
   expect(data.models[3]).toMatchObject({ id: "claude-opus-5-5", reads: 1_000_000, cost: { reads: 4, writes: 20 } });
@@ -60,7 +62,8 @@ test("OpenAI: speech, pictures, search numbers and old completion models stay ou
       "gpt-4o-transcribe", "tts-1-hd", "whisper-1", "omni-moderation-latest", "babbage-002", "davinci-002", "gpt-3.5-turbo-instruct", "sora-2", "dall-e-3", "gpt-5.4-mini-tts"].map((id) => gpt(id, "2026-12-15"))] }));
   expect(companies.asked.map(({ origin, path, headers }) => [origin, path, headers.authorization])).toEqual([["https://api.openai.com", "/v1/models", `Bearer ${key}`]]);
   expect(ids(data)).toEqual(["gpt-6.4-astra-preview", "gpt-6.1-astra", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-4o"]);
-  expect(data.models[2]).toEqual({ id: "gpt-6.3-astra", name: "gpt-6.3-astra", pictures: null, maxOutput: null, ...plain });
+  expect(data.models[2]).toEqual({ id: "gpt-6.3-astra", name: "gpt-6.3-astra", pictures: null, maxOutput: null, ends: null, reads: 1_050_000,
+    cost: { reads: 8, writes: 40, longAnswer: 5.6, more: "long", asOf: "2026-12-25", source: "https://developers.openai.com/api/docs/models/gpt-6.3-astra" } });
   expect(ends(data)).toEqual({ "gpt-6.1-astra": "2027-02-01", "gpt-4o": "2027-01-14" });
   expect(data.suggested).toBe("gpt-6.3-astra");
 });
@@ -75,7 +78,8 @@ test("Google: the next page is asked with its token, and only models that answer
     "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&pageToken=a%2Fb%2Bc%3D"]);
   for (const { headers, path } of companies.asked) { expect(headers["x-goog-api-key"]).toBe(key); expect(path).not.toContain(key); }
   expect(ids(data)).toEqual(["gemini-4.5-carbon-preview", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3-carbon"]);
-  expect(data.models[1]).toEqual({ id: "gemini-4-carbon", name: "GEMINI-4-CARBON", pictures: null, maxOutput: 65536, ...plain, reads: 1_048_576 });
+  expect(data.models[1]).toEqual({ id: "gemini-4-carbon", name: "GEMINI-4-CARBON", pictures: null, maxOutput: 65536, ends: null, reads: 1_048_576,
+    cost: { reads: 4, writes: 20, longAnswer: 2.8, more: null, asOf: "2026-12-25", source: "https://aistudio.google.com/docs/pricing#gemini-4-carbon" } });
   expect(data.suggested).toBe("gemini-4-carbon");
 });
 
@@ -87,18 +91,18 @@ test.each<[AiCompanyId, string, object, string[], string, object]>([
   ["groq", "https://api.groq.com/openai/v1/models", { object: "list", data: [
     { id: "llama-3.3-70b-versatile", created: day("2024-12-06"), active: true }, { id: "openai/gpt-oss-120b", created: day("2025-08-05"), active: true }, { id: "old-model", created: 1, active: false },
     ...["whisper-large-v3", "meta-llama/llama-prompt-guard-2-22m", "openai/gpt-oss-safeguard-20b", "canopylabs/orpheus-v1-english"].map((id) => ({ id, created: day("2026-01-01"), active: true }))] },
-    ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"], "openai/gpt-oss-120b", { id: "openai/gpt-oss-120b", name: "openai/gpt-oss-120b", pictures: false, maxOutput: null, ...plain }],
+    ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"], "openai/gpt-oss-120b", { id: "openai/gpt-oss-120b", name: "openai/gpt-oss-120b", pictures: null, maxOutput: null, ...plain }],
   ["mistral", "https://api.mistral.ai/v1/models", { object: "list", data: [
     { id: "mistral-large-4-0", name: "Mistral Large 4", released_at: "2026-10-01", deprecation: null, capabilities: { completion_chat: true, vision: true } },
     { id: "mistral-large-2", name: "Mistral Large 2", released_at: "2026-11-01", deprecation: "2027-01-01T00:00:00Z", capabilities: { completion_chat: true, vision: false } },
     { id: "mistral-large-latest", released_at: "2026-12-01", deprecation: null, capabilities: { completion_chat: true, vision: true } },
     { id: "mistral-embed", capabilities: { completion_chat: false } }, { id: "voxtral-mini", capabilities: { completion_chat: false, audio: true } }] },
-    ["mistral-large-latest", "mistral-large-2", "mistral-large-4-0"], "mistral-large-4-0", { id: "mistral-large-latest", name: "mistral-large-latest", pictures: false, maxOutput: null, ...plain }],
+    ["mistral-large-latest", "mistral-large-2", "mistral-large-4-0"], "mistral-large-4-0", { id: "mistral-large-latest", name: "mistral-large-latest", pictures: true, maxOutput: null, ...plain }],
   ["xai", "https://api.grok.com/v1/language-models", { models: [
     { id: "grok-4.20-0309", created: day("2026-03-09"), input_modalities: ["text"], output_modalities: ["text"] },
     { id: "grok-4.7", created: day("2026-11-20"), input_modalities: ["text", "image"], output_modalities: ["text"] },
     { id: "grok-imagine", created: day("2026-12-01"), input_modalities: ["text"], output_modalities: ["image"] }] },
-    ["grok-4.7", "grok-4.20-0309"], "grok-4.7", { id: "grok-4.7", name: "grok-4.7", pictures: false, maxOutput: null, ...plain }]
+    ["grok-4.7", "grok-4.20-0309"], "grok-4.7", { id: "grok-4.7", name: "grok-4.7", pictures: true, maxOutput: null, ...plain }]
 ])("%s: its own address, the models that can chat, and the newest strong one", async (provider, address, answer, offered, suggested, first) => {
   const data = await list(provider, () => answer);
   expect(companies.asked.map(({ origin, path, headers }) => [origin + path, headers.authorization])).toEqual([[address, `Bearer ${key}`]]);
@@ -118,7 +122,7 @@ test("OpenRouter: pages are counted by AMC, and the address the answer offers fo
   expect(companies.asked.map(({ origin, path }) => origin + path)).toEqual(["https://openrouter.ai/api/v1/models?limit=200&output_modalities=text",
     "https://openrouter.ai/api/v1/models?limit=200&output_modalities=text&offset=4"]);
   expect(ids(data)).toEqual(["some/model:free", "google/gemini-4-carbon", "anthropic/claude-opus-5.5", "anthropic/claude-opus-5.6"]);
-  expect(data.models[3]).toEqual({ id: "anthropic/claude-opus-5.6", name: "Name of anthropic/claude-opus-5.6", pictures: false, maxOutput: 128000, ...plain, reads: 200_000 });
+  expect(data.models[3]).toEqual({ id: "anthropic/claude-opus-5.6", name: "Name of anthropic/claude-opus-5.6", pictures: true, maxOutput: 128000, ...plain, reads: 200_000 });
   expect(ends(data)).toEqual({ "anthropic/claude-opus-5.5": "2027-01-01" });
   expect(data.suggested).toBe("anthropic/claude-opus-5.6");
 });
@@ -132,7 +136,7 @@ test("a model server on this computer needs no key, says which model runs elsewh
   const model = (id: string, leaves: boolean | null, pictures: false | null) => ({ id, name: id, pictures, maxOutput: null, ...plain, leaves });
   expect((await models(f, "ollama")).body.data).toEqual({ models: [model("big:671b", true, null), model("other:120b", true, null), model("my-cloud-notes:latest", false, null),
     model("unsaid:latest", null, null)], suggested: "my-cloud-notes:latest", complete: true });
-  expect((await models(f, "lmstudio")).body.data).toEqual({ models: [model("qwen3-4b", null, false), model("gemma-4", null, false)], suggested: "qwen3-4b", complete: true });
+  expect((await models(f, "lmstudio")).body.data).toEqual({ models: [model("qwen3-4b", null, null), model("gemma-4", null, null)], suggested: "qwen3-4b", complete: true });
   await models(f, "vllm"); await models(f, "llamacpp");
   expect(companies.asked.map(({ origin, path }) => origin + path)).toEqual(["http://127.0.0.1:11434/api/tags", "http://127.0.0.1:1234/v1/models", "http://127.0.0.1:8000/v1/models", "http://127.0.0.1:9931/v1/models"]);
   for (const { headers } of companies.asked) expect([headers.authorization, headers["x-api-key"]]).toEqual([undefined, undefined]);
