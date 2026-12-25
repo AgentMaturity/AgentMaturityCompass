@@ -36,7 +36,7 @@ describe("native chat read-only MCP receipt view", () => {
     const view = createNativeInteractiveMcpView();
     view.accept({ type: "amc/native-approval-raised", v: 1 });
     expect(view.render().join("\n")).toContain("No MCP mount receipt");
-    expect(view.render().join("\n")).toContain("unavailable");
+    expect(view.render()).toEqual(["No MCP mount receipt has been received. After your next question it says here which programs started."]);
   });
   it("reports only receipt fields and keeps existing progress without serializing credentials", () => {
     const mount = mounted();
