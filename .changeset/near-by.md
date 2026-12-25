@@ -11,3 +11,5 @@ An AI that can look at pictures gets a picture that lies in the folder when it r
 When you open a chat after some hours, one line says where the work stands: your last question, the changed files, the steps that are left and what waits for you. It comes from the record, without an AI. `/recap` says the same at any time, on the page and in the terminal.
 
 Two chats can stand side by side. Hold Cmd or Ctrl and press a chat in the list, or choose "Open in a new window" in its menu. The Mac app opens a window, a browser a tab, and each one carries the name of its chat.
+
+When your computer slept, AMC says once what you missed: which answers are ready and which chats wait for you. The Mac app sends its notices for that time as well.

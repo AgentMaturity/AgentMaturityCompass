@@ -86,6 +86,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)hearNotices;
 - (void)startClock;
 - (void)forgetNews;
+- (void)lookAgainAfterSleep;
 - (void)lookForNews:(NSDictionary *)status;
 - (void)noteWork:(NSNumber *)working;
 - (void)noteSignedOut;

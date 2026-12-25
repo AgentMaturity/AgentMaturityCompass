@@ -37,6 +37,8 @@ The project names are your own marks. The signed record does not hold them.
 
 You can ask a question and open another chat while the AI writes. When the answer is there, the chat gets a dot in the list, and **1 new answer** above the list opens it. The dot goes when you have the answer in front of you. To read an answer later, choose **Mark as unread** in the menu of the chat. With **Pro**, **Show** has **Only new answers**. Chats of the terminal and of helpers get no dot.
 
+When you come back after your computer slept, or after the page was out of sight, AMC looks once at all chats and says in one line what you missed, for example "While you were away: 1 answer is ready. 1 chat waits for you." The Mac app sends its notices for that time too, if you have them on.
+
 ## See where the work stands
 
 When you open a chat after more than three hours, a line above the message box says where it stands: when you asked last and what, how many files changed, how many steps of the AI's list are left, and what waits for you. AMC reads this in the record and asks no AI. A short chat without files, steps or open questions gets no such line.

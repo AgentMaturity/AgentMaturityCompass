@@ -48,6 +48,12 @@ static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches, BOOL aw
   AMCLookNumber++;
 }
 
+// After sleep an answer that was on its way counts no more. The last look stays, so the next one tells what came meanwhile.
+- (void)lookAgainAfterSleep {
+  AMCLookSince = nil;
+  AMCLookNumber++;
+}
+
 - (void)lookForNews:(NSDictionary *)status {
   if (!self.watches) { [self forgetNews]; return; }
   if (!status || (AMCLookSince && AMCLookSince.timeIntervalSinceNow > -20)) return;
