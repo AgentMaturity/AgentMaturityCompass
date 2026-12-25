@@ -51,9 +51,9 @@ export const MESSAGE_SETTINGS = {
     control: { kind: "list", most: 4, longest: 9, default: [], values: OUTSIDE_NEWS }
   },
   "start.tips": {
-    group: "look", title: "Tips on Home",
-    help: "One small tip a day at the end of Home, when nothing needs you.",
-    find: "tip hint help learn beginner", page: true, takesEffect: "now", pro: true,
+    group: "look", title: "Tips",
+    help: "One small tip a day at the end of Home, when nothing needs you. In the terminal, a line at the start of a chat when tool programs wait for you.",
+    find: "tip hint help learn beginner home", page: true, takesEffect: "now", pro: true,
     control: { kind: "switch", default: true }
   },
   "start.page": {

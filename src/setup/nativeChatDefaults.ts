@@ -7,6 +7,7 @@ import { instructionNote } from "../cli-instructions-commands.js";
 import { forOneStart } from "../cli/ask/forOneStart.js";
 import { withoutUnfit } from "../cli/fineFlags.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
+import { waitingMcp } from "../mcp/mcpForChat.js";
 import { FINE_NAMES, type FineFlags } from "../llm/fineValues.js";
 import { fastTimes } from "../llm/providers/fastWays.js";
 import { FINE_IDS } from "../settings/chat/fine.js";
@@ -168,9 +169,12 @@ export interface ChatTold {
 }
 
 export const NOT_ABOUT_ME = "The AI gets nothing that AMC knows about you. The rules of this folder still count.";
-/** What a chat says at its start about what its AI is told. */
-export const startNotes = (workspace: string, tools: string, told: ChatTold): readonly string[] =>
-  [...(told.aboutMe ? [] : [NOT_ABOUT_ME]), ...(tools === "workspace" ? instructionNote(workspace) : [])];
+/** What a chat says at its start about what its AI is told, and what the person could still add. */
+export function startNotes(workspace: string, tools: string, told: ChatTold, credentialsHome?: string): readonly string[] {
+  if (tools !== "workspace") return told.aboutMe ? [] : [NOT_ABOUT_ME];
+  const waits = settingsOf(terminalPerson(workspace), { workspace }).get("start.tips") ? waitingMcp(workspace, credentialsHome) : null;
+  return [...(told.aboutMe ? [] : [NOT_ABOUT_ME]), ...instructionNote(workspace), ...(waits === null ? [] : [waits])];
+}
 /** What the program that asks the AI has to know of it. */
 export const aboutYouEnvOf = (told: ChatTold): ReturnType<typeof chatAboutYouEnv> => chatAboutYouEnv(told.aboutMe, told.style === OWN_WAY);
 

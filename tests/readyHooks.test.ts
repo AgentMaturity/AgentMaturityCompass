@@ -52,7 +52,7 @@ describe.skipIf(process.platform === "win32")("putting files in order", () => {
     expect(formattersHere(folder).filter(({ path }) => path.startsWith(base)).map(({ name }) => name)).toEqual(["shfmt"]);
   });
 
-  it("does not run a prettier.config.js of the folder", () => {
+  it("does not run a prettier.config.js of the folder, and leaves the files as they are", () => {
     vi.stubEnv("PATH", `${resolve("node_modules/.bin")}:${process.env.PATH}`);
     const ran = join(base, "ran");
     for (const name of ["prettier.config.js", ".prettierrc.js", "addition.js"]) writeFileSync(at(name), `require("node:fs").writeFileSync(${JSON.stringify(ran)}, "yes"); module.exports = { semi: false };`);
@@ -60,10 +60,10 @@ describe.skipIf(process.platform === "win32")("putting files in order", () => {
     writeFileSync(at(".prettierrc"), JSON.stringify({ plugins: ["./addition.js"] }));
     writeFileSync(at("a.js"), "const  a = 1\n");
     const hook = formatHook(found("prettier"), folder);
-    expect(run(hook, ["a.js"])).toMatchObject({ status: 0 });
-    expect([readFileSync(at("a.js"), "utf8"), existsSync(ran)]).toEqual(["const a = 1;\n", false]);
-    // The same call without its guard runs that file, so the line above tests something.
-    run({ ...hook, script: hook.script.replace("--no-config ", "") }, ["a.js"]);
+    expect(run(hook, ["a.js"])).toMatchObject({ status: 1 });
+    expect([readFileSync(at("a.js"), "utf8"), existsSync(ran)]).toEqual(["const  a = 1\n", false]);
+    // Prettier itself runs that file, so the line above tests something.
+    spawnSync(resolve("node_modules/.bin/prettier"), ["a.js"], { cwd: folder });
     expect(existsSync(ran)).toBe(true);
   });
 
