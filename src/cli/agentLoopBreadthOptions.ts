@@ -5,7 +5,7 @@ import type { AgentToolsetOptions } from "../agent/agentToolset.js";
 import type { AgentStatus } from "../agent/loopTypes.js";
 import { readAgentRunSummary, renderRunSummary } from "../agent/runReport.js";
 import { renderNativeInteractiveToolResults } from "../setup/nativeInteractiveResults.js";
-import { describeRunLimit, type RunLimitBreach } from "../agent/runLimits.js";
+import { describeRunLimit, wayOnFrom, type RunLimitBreach } from "../agent/runLimits.js";
 import { describeTurnStop } from "../agent/turnGuards.js";
 import { executionStatusFor } from "../execution/executionStatus.js";
 import { renderNativeVerifyHint } from "../setup/nativeFirstUseGuide.js";
@@ -182,7 +182,7 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
         io.log("Verify the recorded evidence (this does not evaluate answer quality):\n  " + renderNativeVerifyHint(process.cwd(), summary.sessionId));
       }
       if (outcome.guardStop !== undefined) io.error(chalk.yellow(`${describeTurnStop(outcome.guardStop)} The signed loop/cancel row names it. To carry on, continue the session with new instructions (--continue).`));
-      if (outcome.runLimit !== undefined) io.error(chalk.yellow(`Run limit reached: ${describeRunLimit(outcome.runLimit)}. The signed loop/cancel row names it; queued work was dropped and no more is admitted. To go on, use the session again with a larger --stop.`));
+      if (outcome.runLimit !== undefined) io.error(chalk.yellow(`Run limit reached: ${describeRunLimit(outcome.runLimit)}. The signed loop/cancel row names it; queued work was dropped and no more is admitted. ${wayOnFrom(outcome.runLimit, summary.sessionId)}`));
       reportExitCode(io, exitCode);
     }
   };

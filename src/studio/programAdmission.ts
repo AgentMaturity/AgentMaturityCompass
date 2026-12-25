@@ -94,7 +94,7 @@ export function programPerson(req: IncomingMessage, workspace: string, native?: 
     if (process.env.AMC_NO_SIGN === "1") return "AMC runs without signatures, so it cannot keep a record of a helper.";
     if (managedForeignChildRefusal(loadManagedState()) !== null) return "The rules of your organisation do not allow other programs here.";
     if (workspaceTrustVerdict(workspace).state !== "trusted")
-      return "Look at this folder and trust it first. In a terminal, type amc trust workspace.";
+      return "Look at this folder and trust it first. In a terminal: amc trust workspace";
     if (loadNativeCommandHooks(workspace).status !== "absent")
       return "This folder starts commands of its own (hooks). AMC does not start a helper beside them.";
     const firewall = inspectRuntimeFirewallPolicy(workspace);

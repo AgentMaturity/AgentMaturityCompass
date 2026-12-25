@@ -42,6 +42,7 @@ export function registerAcpCommands(program: Command): void {
     .option("--unsafe-unconfined-shell", "macOS without Seatbelt only: offer the native shell UNCONFINED, with your full user rights; ignored where Seatbelt or Bubblewrap confines it, refused on Windows")
     .option("--trust-workspace", "trust this workspace's signed configuration (key set, tools policy and presets) on this machine, recording the consent in the AMC home; otherwise a workspace this machine never trusted is refused (AMC_TRUST_WORKSPACE=1 for headless hosts)")
     .option("--keep-chats", "Put a chat aside when the editor closes it, and list these chats so that the editor can go on with one")
+    .option("--editor <name>", "The editor that starts this: zed or jetbrains. It may send a yes when a person allowed that with amc editor")
     .option("--ask-user", "Send ask_user to the client as _amc/ask_user and sign its answer host-side; requires workspace tools")
     .option("--web-search-searxng <origin>", "Opt-in web_search provider: a SearXNG JSON origin, also granted under web_search in the signed tools policy")
     .option("--expected-tools-digest <sha256>", "Refuse any workspace tool call after its signed policy digest changes")
@@ -69,7 +70,7 @@ export function registerAcpCommands(program: Command): void {
     .option("--retry-max-delay <ms>", "Local backoff ceiling in milliseconds (500 to 2147483647, default 10000)")
     .option("--retry-max-provider-delay <ms>", "Ceiling on a provider-requested wait; defaults to --retry-max-delay (10000) because a client's prompt deadline is invisible here; never below it")
     .option("--max-steps <n>", "Positive model-step bound per turn (default 64, stub 2)")
-    .option("--stop <condition>", "Limit over the whole session, repeatable: max-cost-usd:D, max-tokens:N, max-turns:N, repeated-calls:N, denials:N, malformed-responses:N or timeout-ms:N. AMC stops after the step that passes it, and signs the stop", (condition: string, previous: string[] = []) => [...previous, condition])
+    .option("--stop <condition>", "Limit over the whole session, repeatable: max-cost-usd:D, max-tokens:N, max-turns:N, repeated-calls:N, denials:N, malformed-responses:N or timeout-ms:N. With uncounted:about a stopped or failed request counts by an estimate. AMC stops after the step that passes it, and signs the stop", (condition: string, previous: string[] = []) => [...previous, condition])
     .option("--input-bytes <n>", "Longest line the client may send (262144 to 12582912, default 262144); a picture grows by a third on its way as text")
     .option("--context-window <tokens>", "Override the reviewed model context window for automatic compaction")
     .option("--compact-threshold <fraction>", "Use ratio trigger instead of the catalog token reserve (0.5-0.95)")
@@ -88,6 +89,7 @@ export function registerAcpCommands(program: Command): void {
       credentialsMode: string;
       tools: string;
       unsafeUnconfinedShell?: boolean;
+      editor?: string;
       askUser?: boolean;
       keepChats?: boolean;
       webSearchSearxng?: string;
@@ -137,7 +139,7 @@ export function registerAcpCommands(program: Command): void {
         const compaction = compactionFromFlags(opts);
         const known = NATIVE_TASK_WAYS.find((one) => one === way);
         if (known !== way) throw new Error("AMC does not know this way of working, so it did not start the chat.");
-        openKeyForEditor(process.cwd());
+        const editor = openKeyForEditor(process.cwd(), opts.editor);
         handle = startAcpStdio({
           ...(known === undefined ? {} : { way: known }),
           ...(taskId === undefined ? {} : { steeringTaskId: taskId }),
@@ -154,6 +156,7 @@ export function registerAcpCommands(program: Command): void {
           tools: opts.tools as "none" | "workspace" | "web",
           ...(opts.unsafeUnconfinedShell === true ? { unconfinedShell: true } : {}), ...commandLimitsOf(opts),
           ...(opts.trustWorkspace === true ? { trustWorkspace: true } : {}),
+          ...(editor === null ? {} : { editor }),
           ...(opts.askUser === true ? { askUser: true } : {}),
           ...(opts.keepChats === true ? { keepChats: true } : {}),
           ...(opts.webSearchSearxng === undefined ? {} : { webSearchSearxng: opts.webSearchSearxng }),

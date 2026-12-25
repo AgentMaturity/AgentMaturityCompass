@@ -9,6 +9,7 @@ import { readSinceYes } from "../../enforce/ownChatInput.js";
 import { approvalRuleForCall } from "../../rules/callRule.js";
 import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { terminalApproverAllowed } from "../approvalQuorum.js";
+import { answeredInEditor } from "../editorYes.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
 import type { ActionClass } from "../../types.js";
 import { isSmallChange, smallChangesPermission } from "./smallChanges.js";
@@ -70,8 +71,8 @@ export function standsOnYes(workspace: string, request: ApprovalRequestRecord,
   } catch { return false; }
 }
 
-/** The answers that count for this question now: those of people, and those that stand on a yes for the chat. */
+/** The answers that count for this question now: those of people, those that stand on a yes for the chat, and those from an editor that may send them. */
 export function countedVotes(workspace: string, request: ApprovalRequestRecord, rows: readonly ApprovalDecisionRecord[]): ApprovalDecisionRecord[] {
   const counted = new Set(countedApprovalDecisions(rows));
-  return rows.filter((row) => counted.has(row) || standsOnYes(workspace, request, row));
+  return rows.filter((row) => counted.has(row) || standsOnYes(workspace, request, row) || answeredInEditor(workspace, request, row));
 }

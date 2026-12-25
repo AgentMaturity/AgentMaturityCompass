@@ -69,8 +69,8 @@ export function lastGoal(workspace: string, agentId: string): LastGoal | null {
 const SAME_FAILURE = "the checks failed in the same way three times";
 /** The record keeps the words of the program. A person reads these. */
 const plain = (reason: string): string => reason
-  .replace(/^the limit max-cost-usd:([\d.]+)(.*) was reached$/, (_, usd: string, unknown: string) => unknown ? "AMC does not know what one request cost, so it cannot hold your limit in dollars" : `your limit of ${usd} dollars is reached`)
-  .replace(/^the limit max-tokens:(\d+)(.*) was reached$/, (_, tokens: string, unknown: string) => unknown ? "the AI did not say how many tokens it used, so AMC cannot hold your limit" : `your limit of ${tokens} tokens is reached`)
+  .replace(/^the limit max-cost-usd:([\d.]+)(.*) was reached$/, (_, usd: string, unknown: string) => /no known cost/.test(unknown) ? "AMC does not know what one request cost, so it cannot hold your limit in dollars" : `your limit of ${usd} dollars is reached`)
+  .replace(/^the limit max-tokens:(\d+)(.*) was reached$/, (_, tokens: string, unknown: string) => /usage/.test(unknown) ? "the AI did not say how many tokens it used, so AMC cannot hold your limit" : `your limit of ${tokens} tokens is reached`)
   .replace("(execution-denied)", "because a rule or a person did not allow it").replace("(day-limit)", "because this workspace reached its limit for today. An owner can change it in House rules").replace(SAME_FAILURE_REASON, SAME_FAILURE)
   .replace(/^hands-off path "(.*)" changed in round (\d+)$/, "$1 changed in round $2, and it had to stay as it was");
 /** What the rules say about a check, before the first round costs anything. */

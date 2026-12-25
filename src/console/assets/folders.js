@@ -1,7 +1,7 @@
 // The page Folders: the folder of this AMC, the other folders that this computer trusts, and the end of a yes (src/api/foldersRouter.ts).
 import { apiNativeRequest } from "./api.js";
 import { folderActs, wordsOf } from "./folders/card.js";
-import { endView, foldersView } from "./folders/view.js";
+import { cameFrom, endView, foldersView } from "./folders/view.js";
 import { start } from "./look/frame.js";
 import { owner } from "./self/facts.js";
 
@@ -13,7 +13,7 @@ void start({
   page: "folders", title: "Folders", place: "settings", render: foldersView,
   load: async ({ me }) => owner(me) ? { owner: true, ...await read() } : { owner: false, list: null },
   acts: {
-    ...folderActs({ after: async (api) => api.draw(await read()) }),
+    ...folderActs({ after: async (api) => cameFrom() ? location.assign(cameFrom()) : api.draw(await read()) }),
     "fo-end": (id, _, api) => {
       ending = api.state.list.folders.find((one) => one.id === id);
       api.show(endView(ending), { label: "Stop trusting this folder", look: "ask" });

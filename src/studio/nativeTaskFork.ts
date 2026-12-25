@@ -179,7 +179,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       const refusal = typeof reason === "string" && /^[A-Z_]{1,64}$/.test(reason) ? reason : undefined;
       entry.error = (mode.words || mode.whole) && refusal === "UNSUPPORTED_FORMAT" // all else that has this reason was refused before
         ? "The old chat holds a text that AMC now hides as a secret, so its words cannot be copied. Start a new chat."
-        : `AMC could not go on from the old chat. ${whyNot(error)}`;
+        : `AMC could not go on from the old chat. ${whyNot(error, hooks.workspace)}`;
       entry.admissionRefused = error instanceof NativeTaskServiceError || refusal !== undefined;
       await hooks.stop(entry); entry.state = "failed";
       if (refusal) throw new NativeTaskServiceError(`FORK_${refusal}`, 409, entry.error);

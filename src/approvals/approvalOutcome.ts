@@ -185,7 +185,7 @@ function outcomeOf(workspace: string, item: ApprovalInboxItem): ApprovalOutcome 
   if (status === "PENDING") return inForce(workspace, item, true);
   if (status === "CONSUMED") return recorded(workspace, item);
   if (status === "QUORUM_MET") return recorded(workspace, item) ?? inForce(workspace, item, false);
-  const given = [...countedApprovalDecisions(item.decisions), ...item.decisions.filter((row) => row.standing !== undefined)];
+  const given = [...countedApprovalDecisions(item.decisions), ...item.decisions.filter((row) => row.standing !== undefined || row.editor !== undefined)];
   const votes = evaluateApprovalQuorum({ request: { ...request, status: "PENDING" }, decisions: given, now: request.createdTs });
   if (votes.status === "QUORUM_MET") return recorded(workspace, item) ?? { afterYes: null, happened: "unclear", sentence: "The yes is too old now. AMC has no record that a call used it." };
   return ended(votes.received > 0 ? "It did not run. Too few people said yes in time." : "It did not run. Nobody answered in time.");

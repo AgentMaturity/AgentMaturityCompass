@@ -11,6 +11,8 @@ import { peopleState } from "../auth/firstPerson.js";
 import { existsSync } from "node:fs";
 import chalk from "chalk";
 import inquirer from "inquirer";
+import { trustForUpstreams, waitingUpstreams } from "../gateway/folderUpstreams.js";
+import { loadGatewayConfig } from "../gateway/config.js";
 import { usersConfigPath } from "../auth/authApi.js";
 import { buildDashboard } from "../dashboard/build.js";
 import { agentMarker } from "../vault/operatorContext.js";
@@ -196,6 +198,10 @@ export async function printUpSummary(workspace: string, state: import("./studioS
     const message = alreadyRunning ? "AMC is already running in this folder." : "AMC is running.";
     process.stdout.write(`${message} Open http://${host}:${state.apiPort}/console\n`);
   }
+  try {
+    const waiting = waitingUpstreams(workspace, loadGatewayConfig(workspace));
+    if (waiting.size > 0) process.stderr.write(`${trustForUpstreams(waiting)}\n`);
+  } catch { /* A file that AMC cannot read is told below, with the other signed settings. */ }
   const { latestRunSummary } = await import("../diagnostic/runReportResolution.js");
   const latest = latestRunSummary(workspace, agentId);
   if (state.untrustedConfig) {

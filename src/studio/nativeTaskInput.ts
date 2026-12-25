@@ -147,7 +147,7 @@ export type PreparedNativeTaskInput =
   | { readonly kind: "image"; readonly parts: readonly QueuedNativeInputPart[] }
   | { readonly kind: "audio"; readonly parts: readonly QueuedNativeAudioPart[] };
 
-export const inputBytes = (input: PreparedNativeTaskInput): number =>
+const inputBytes = (input: PreparedNativeTaskInput): number =>
   Buffer.byteLength(input.kind === "text" ? input.text : input.kind === "image" ? encodeNativeOrderedInput(input.parts) : encodeNativeAudioInput(input.parts), "utf8");
 export function assertQueuedInputWithinCap(input: PreparedNativeTaskInput, cap: number): void {
   const bytes = inputBytes(input);

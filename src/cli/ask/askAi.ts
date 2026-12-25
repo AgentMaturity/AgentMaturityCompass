@@ -6,6 +6,7 @@ import { assertSessionContinuationControls } from "../../session/sessionContinua
 import { loadSessionEventHistory, type SessionEventHistory } from "../../session/sessionEventHistory.js";
 import { resolveChatSetup, type ChatSetupDeps } from "../../setup/nativeChatSetup.js";
 import { NATIVE_FIRST_USE_PROVIDERS } from "../../setup/nativeFirstUseGuide.js";
+import { isPrivateChat, PRIVATE_COPY } from "../../setup/nativeChatOpening.js";
 import { studioProxyProblem } from "../../studio/firmProxy.js";
 import { assertMonth } from "../../studio/personMonth.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
@@ -35,10 +36,11 @@ function mayGoOn(history: SessionEventHistory, id: string): boolean {
 export function earlierRecord(workspace: string, agentId: string, named: string | undefined): EarlierRecord {
   const history = loadSessionEventHistory({ workspace });
   const asked = summarizeNativeSessions(workspace, agentId, history).filter(one => one.source === "native" && one.turns > 0);
-  const fits = named === undefined ? asked.filter(one => one.agentId === agentId && mayGoOn(history, one.sessionId)).slice(0, 1)
+  const fits = named === undefined ? asked.filter(one => one.agentId === agentId && mayGoOn(history, one.sessionId) && !isPrivateChat(workspace, one.sessionId)).slice(0, 1)
     : asked.filter(one => one.sessionId === named || (named.length >= 4 && one.sessionId.startsWith(named)));
   if (fits.length !== 1) throw new AskRefusal(named === undefined ? NOTHING_EARLIER : NO_RECORD(oneLineText(named, 60)));
   const id = fits[0]!.sessionId;
+  if (isPrivateChat(workspace, id)) throw new AskRefusal(PRIVATE_COPY);
   const header = history.events.filter(row => row.session_id === id && row.event_type === "request/header").at(-1);
   const meta = header === undefined ? null : parseRequestHeaderMeta(header.meta_json);
   return { id, ai: meta === null ? null : { provider: meta.providerId, model: meta.providerId === "stub" ? null : meta.model } };

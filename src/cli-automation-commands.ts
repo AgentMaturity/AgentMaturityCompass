@@ -46,16 +46,24 @@ function registerAsk(program: Command, setUp: AskHost["setUp"]): void {
 
 function registerEditor(program: Command): void {
   program.command("editor")
-    .description("Show the text that puts AMC into Zed or JetBrains.")
-    .argument("<name>", "zed or jetbrains")
+    .description("Put AMC into Zed or JetBrains, and say whether the editor may show AMC's questions.")
+    .argument("[name]", "zed or jetbrains; without a name AMC shows which editor may show its questions")
+    .option("--take-back", "this editor may not show AMC's questions in this folder any more")
     .option("--ai <company/model>", "only this AI, for example ollama/llama3.2")
     .option("--passphrase-file <path>", "the full path of a private file with the passphrase of this folder")
     .addOption(more("--base-url <address>", "the address of your own AI server"))
     .addOption(more("--credential <name>", "the name of the key to use, never the key"))
     .addHelpText("after", "\nThe text goes to the output, the steps go to the error output. AMC writes nothing into the files of the editor.\nGuide: docs/ACP.md")
-    .action(async (name: string, opts: EditorOptions) => {
-      const [{ editorSetup }, { AskRefusal }] = await Promise.all([import("./acp/editorSetup.js"), import("./cli/ask/askWords.js")]);
+    .action(async (name: string | undefined, opts: EditorOptions & { readonly takeBack?: boolean }) => {
+      const [{ editorSetup, UNKNOWN_EDITOR }, { AskRefusal }, { editorsNow, takeEditorBack }, { editorNamed }] = await Promise.all([import("./acp/editorSetup.js"), import("./cli/ask/askWords.js"),
+        import("./acp/editorQuestions.js"), import("./approvals/editorYes.js")]);
       try {
+        const known = name === undefined ? null : editorNamed(name);
+        if (opts.takeBack === true) {
+          if (known === null) throw new AskRefusal(name === undefined ? "Name the editor, for example: amc editor zed --take-back" : UNKNOWN_EDITOR);
+          return console.log(await takeEditorBack(process.cwd(), known, opts.passphraseFile));
+        }
+        if (name === undefined) return console.log(editorsNow(process.cwd()).join("\n"));
         const text = await editorSetup(name, opts, line => { console.error(line); });
         console.error(`${text.where}\n`);
         console.log(JSON.stringify(text.block, null, 2));

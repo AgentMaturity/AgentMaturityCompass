@@ -28,7 +28,7 @@ const namedChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "SKILL_S
 const changes = new Set([...namedChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
   "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "WORKSPACE_TOOL_LIST_STARTED", "WORKSPACE_TOOL_LIST_CHANGED", "OWN_YES_FOR_COMMANDS_STARTED", "OWN_YES_FOR_COMMANDS_CHANGED", "OWN_YES_FOR_COMMANDS_KEPT", "OWN_YES_FOR_WEB_PAGES_STARTED", "OWN_YES_FOR_WEB_PAGES_CHANGED", "OWN_YES_FOR_WEB_PAGES_KEPT", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED",
-  "STANDING_YES_GIVEN", "STANDING_YES_ENDED", "SMALL_CHANGES_ALLOWED", "SMALL_CHANGES_ENDED"]);
+  "STANDING_YES_GIVEN", "STANDING_YES_ENDED", "SMALL_CHANGES_ALLOWED", "SMALL_CHANGES_ENDED", "EDITOR_QUESTIONS_ALLOWED", "EDITOR_QUESTIONS_ENDED"]);
 const requests = new Set(["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "approval/request"]);
 
 export function recordType(event: string, meta: Fields): string {
@@ -155,6 +155,8 @@ export const sentences: Readonly<Record<string, string>> = {
   STANDING_YES_ENDED: "Somebody ended a yes for a whole chat.",
   SMALL_CHANGES_ALLOWED: "An owner lets people allow small changes for a whole chat in this folder.",
   SMALL_CHANGES_ENDED: "An owner ended small changes without a question in this folder.",
+  EDITOR_QUESTIONS_ALLOWED: "Somebody let an editor show the questions of this folder and send the answers.",
+  EDITOR_QUESTIONS_ENDED: "Somebody took back that an editor sends answers.",
   CONSOLE_APPROVAL_RULE_UPDATED: "An owner changed who must say yes.",
   POLICY_PACK_APPLIED: "A set of rules was applied.",
   WORKSPACE_RULES_SWITCH_STARTED: "An owner began to switch on a set of rules.",
