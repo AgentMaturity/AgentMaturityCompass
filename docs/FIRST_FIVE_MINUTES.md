@@ -62,6 +62,8 @@ Does something not work? Type `amc doctor`, or see [first-run problems](TROUBLES
 
 ## Words you will meet
 
+In a terminal, `amc explain fence` says what a word means and names its guide. `amc explain` lists all the words.
+
 These older terms also appear in technical reports and file names.
 
 | Word | What it means |

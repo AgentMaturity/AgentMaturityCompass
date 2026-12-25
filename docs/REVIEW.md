@@ -52,7 +52,7 @@ Git runs inside AMC's fence: it can write nothing and reach no network. On a com
 ## The record
 
 Each question has a signed record of its own, with the question, the answer and the AI. A second record names the parts, their fingerprints and
-the remarks. Keys in a remark are blacked out. `amc agent-loop verify` checks a record, and `amc session export` writes it into a file.
+the remarks. Keys in a remark are blacked out. `amc session check <number>` checks a record, and `amc session export` writes it into a file.
 
 ## For programs
 

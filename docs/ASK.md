@@ -118,12 +118,15 @@ To start a program of your own instead, use a hook at `Stop` ([Hooks](NATIVE_HOO
 After the answer comes one line:
 
 ```
-Record 1f2e3d4c, Ollama (llama3.2). Check it: amc agent-loop verify 1f2e3d4c-… --expect-monitor <monitor sha256>
+Record 1f2e3d4c, Ollama (llama3.2). Check it: amc session check 1f2e3d4c
 ```
 
-The check compares the record with the key of the folder, so it needs the fingerprint of that key from a place outside
-the folder. Note it once, on the day the folder is set up: `shasum -a 256 .amc/keys/monitor_ed25519.pub`. When you put
-it into `AMC_EXPECTED_MONITOR_FINGERPRINT`, the line shows a command without it. [What the check says](EVIDENCE_TRUST.md).
+Type that command. At first AMC says **Half checked**: it needs your yes to the key of the folder. Give it once with
+`amc trust pin-monitor`, and check again. [Check the records](CHECK_RECORDS.md) explains the answers.
+
+For a program, `--json` gives the command `amc agent-loop verify` with the whole number of the record. It wants the fingerprint
+of the key from a place outside the folder: `shasum -a 256 .amc/keys/monitor_ed25519.pub` shows it. Put it into
+`AMC_EXPECTED_MONITOR_FINGERPRINT`, and the command works without it.
 
 `--quiet` leaves the line out. The record is written all the same.
 
