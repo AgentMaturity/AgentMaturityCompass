@@ -238,7 +238,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
         : parent.tookOver && (words || whole) && (upTo ?? parent.tookOver.message) >= parent.tookOver.message ? parent.tookOver : undefined;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
         sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...tools,
-        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...(parent.setup ? { setup: { ...parent.setup } } : {}), ...next,
+        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...(parent.setup ? { setup: { ...parent.setup } } : {}), ...(parent.way === "ask-all" ? { way: parent.way } : {}), ...next,
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: chosenSteps(parsed.data.settings) ?? parent.maxSteps,
         maxTokens: maxTokens ?? (keepsLength ? parent.maxTokens : chatMaxTokens(ai.provider, ai.model, { length: next.settings?.["chat.max-tokens"] })),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId, ...(tools && { toolsDigest: parent.toolsDigest! }) }, ...(tookOver ? { tookOver } : {}),
