@@ -2,6 +2,14 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
+import { ANSWERS } from "../../src/settings/chat/answers.js";
+import { COMMANDS } from "../../src/settings/chat/commands.js";
+import { FINE } from "../../src/settings/chat/fine.js";
+import { HELPERS } from "../../src/settings/chat/helpers.js";
+import { LONG_CHATS } from "../../src/settings/chat/limits.js";
+import { STYLE } from "../../src/settings/chat/style.js";
+import { THINKING } from "../../src/settings/chat/thinking.js";
+import { WEB_SEARCH } from "../../src/settings/chat/web.js";
 import { isSettingId, settingAt, SETTING_IDS } from "../../src/settings/register.js";
 import { SETTING_GROUPS, settingIdShape, TAKES_EFFECT, valueSchema, type Setting } from "../../src/settings/settingTypes.js";
 
@@ -19,7 +27,15 @@ const STYLED = /\[data-(look-[a-z0-9-]+)/g;
 
 const sources = filesOf("src", /\.(?:ts|js|css|html)$/).filter(({ path }) => !path.startsWith(join(ROOT, "src/settings/register")));
 const read = new Set(found(sources, QUOTED)), styled = new Set(found(sources, STYLED));
+/** The same attributes read in JavaScript through documentElement.dataset, where data-look-line-width becomes lookLineWidth. */
+const fromRoot = sources.filter(({ path, text }) => path.endsWith(".js") && /documentElement\??\.dataset/.test(text));
+for (const key of found(fromRoot, /["'`](look[A-Z][a-zA-Z0-9]*)["'`]/g)) styled.add(key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`));
 const tested = new Set(found(filesOf("tests", /\.ts$/).filter(({ path }) => path !== import.meta.filename), QUOTED));
+
+// Studio reads some choices straight from the signed chat, without a switch for the program.
+const inStudio = found(filesOf("src/studio", /\.ts$/), /(?:settings|choices)\?\.\["([a-z.-]+)"\]/g);
+const options = [ANSWERS, COMMANDS, FINE, HELPERS, LONG_CHATS, STYLE, THINKING, WEB_SEARCH];
+const forChat = new Set([...options.flatMap(group => Object.keys(group)), ...inStudio]);
 
 describe.each(SETTING_IDS)("%s", id => {
   const setting = settingAt(id), { title, help, careful, control } = setting;
@@ -28,7 +44,7 @@ describe.each(SETTING_IDS)("%s", id => {
     expect(settingIdShape.safeParse(id).success).toBe(true);
     expect(Object.keys(SETTING_GROUPS)).toContain(setting.group);
     expect(Object.keys(TAKES_EFFECT)).toContain(setting.takesEffect);
-    expect(setting.chat === true, "a setting of a chat, and no other one, starts with chat.").toBe(id.startsWith("chat."));
+    expect(setting.chat === true, id).toBe(forChat.has(id));
   });
 
   test("starts with a value that its own control takes", () => {
@@ -57,7 +73,13 @@ describe.each(SETTING_IDS)("%s", id => {
 
 test("the register holds every setting of every file in its folder, each one once", async () => {
   const files = readdirSync(join(ROOT, "src/settings/register"));
-  const ids = await Promise.all(files.map(async name => Object.values(await import(join(ROOT, "src/settings/register", name)) as Record<string, Record<string, Setting>>).flatMap(group => Object.keys(group))));
+  // A control may export its list of choices for use by the code that acts on them.
+  const choices = new Set<unknown>(SETTING_IDS.map(id => settingAt(id).control).flatMap(control => "values" in control ? [control.values] : []));
+  const ids = await Promise.all(files.map(async name => {
+    const groups = await import(join(ROOT, "src/settings/register", name)) as Record<string, Record<string, Setting | string>>;
+    return Object.values(groups).flatMap(group => choices.has(group) ? [] : Object.keys(group));
+  }));
+  for (const id of forChat) expect(isSettingId(id), id).toBe(true);
   expect(ids.flat().sort()).toEqual([...SETTING_IDS].sort());
 });
 

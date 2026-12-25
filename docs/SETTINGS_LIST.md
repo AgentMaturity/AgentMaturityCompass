@@ -132,9 +132,9 @@ On follows your computer. Off stops all movement in AMC.
 - Without your choice: on
 - Counts: at once
 
-### Tips on Home
+### Tips
 
-One small tip a day at the end of Home, when nothing needs you.
+One small tip a day at the end of Home, when nothing needs you. In the terminal, a line at the start of a chat when tool programs wait for you.
 
 - Name: `start.tips`
 - Can be: on or off
@@ -315,7 +315,7 @@ The AI may use the folder of this workspace from the first message. It asks you 
 
 ### Way of working in new chats
 
-How the AI works in a new chat with a folder. You can choose another way for each message. A chat in the terminal takes Plan first and Ask before everything from here.
+Choose how the AI works with a folder, or change it for one message. The terminal also uses Plan first and Ask before everything. Only the chat itself can ask you to allow small changes without a question.
 
 - Name: `start.way`
 - Can be: `usual` (Ask as usual), `plan` (Plan first, change nothing), `read` (Only read), `ask-all` (Ask before everything)
@@ -324,7 +324,7 @@ How the AI works in a new chat with a folder. You can choose another way for eac
 
 ### The AI may ask me questions
 
-When an AI that works in a folder needs a decision, it asks you in the chat and waits for your next message. Off: it decides by itself or asks in its answer.
+An AI working in a folder can ask for a decision and wait for your next message. Turn this off to let it decide or ask in its answer.
 
 - Name: `chat.questions`
 - Can be: on or off
@@ -344,7 +344,7 @@ More steps can cost more when you pay an AI by use.
 
 ### Stop a chat at a price
 
-AMC adds up what a chat costs, by the prices that it knows, and stops after the step that reaches this number. You can press Go on.
+AMC estimates the cost of this chat using the prices it knows. It stops after the step that reaches this amount. You can press Go on.
 
 It is an estimate and not a bill. The last step can cost more than what was left.
 
@@ -355,7 +355,7 @@ It is an estimate and not a bill. The last step can cost more than what was left
 
 ### Stop a chat at a number of tokens
 
-AMC counts what goes to the AI and what comes back, over the whole chat, and stops after the step that reaches this number.
+AMC counts tokens sent and received over the whole chat. It stops after the step that reaches this number.
 
 - Name: `chat.stop-tokens`
 - Can be: a number from 10000 to 1000000000 tokens
@@ -375,7 +375,7 @@ Thinking counts too, so an AI that thinks hard can use up a short length before 
 
 ### When AMC shortens a long chat
 
-An AI can hold only so much. Before its memory is full, AMC asks it for a short form of the older part. Your own words and the record stay whole. Late keeps the newest 6 steps word for word, the others the newest 2.
+Before the memory fills up, AMC asks the AI to shorten the older part of the chat. Your words and the record stay whole. Late keeps the last six steps word for word, other timings keep two.
 
 Never: a long chat then ends when the memory is full. Early costs one more request sooner, and the AI forgets details sooner.
 
@@ -503,7 +503,7 @@ Which AI answers, and how hard it thinks.
 
 ### How much my own AIs can hold
 
-For an AI that AMC does not know, such as one in Ollama. Write its name and its number of tokens, one AI in a line: qwen3:8b = 32000
+For an AI outside the AMC list, enter its name and token count on one line. For example, enter qwen3:8b = 32000.
 
 With a number that is too large, a long chat ends with an error. Ollama holds what its own setting for the length of the context says.
 
@@ -514,7 +514,7 @@ With a number that is too large, a long chat ends with an error. Ollama holds wh
 
 ### My limit for a month
 
-AMC adds up what your chats and pictures in this workspace cost in a month, by the prices that it knows, and stops at this number. Answers that are running end first.
+AMC estimates what your chats and pictures in this workspace cost each month using the prices it knows. At this amount it stops new requests. Answers already running can finish.
 
 It is an estimate and not a bill. It counts for your own chats and pictures. The limits of the workspace stay.
 
@@ -547,7 +547,7 @@ The time limit for the whole answer still counts.
 
 ### Try again when the service is busy
 
-How often AMC asks again before it gives up. 0 means never. A silent AI is asked again once at most.
+Choose how often AMC tries again, or choose zero for no retries. If the AI stays silent, AMC retries at most once.
 
 Each try can cost money.
 
@@ -589,7 +589,7 @@ A line looks like this: openai/gpt-6.3-astra high.
 
 ### Temperature
 
-Low makes the answers more alike and exact. High makes them more varied. Empty means that the AI decides. Claude, Gemini and the newest GPT take none.
+Low makes answers more alike and exact, while high adds variety. Leave it empty to let the AI decide. Claude, Gemini and the newest GPT take no temperature.
 
 - Name: `chat.temperature`
 - Can be: a number from 0 to 2
@@ -737,7 +737,7 @@ Your message can wait for the answer, or go into the running work of a chat with
 
 ### Mark spelling mistakes
 
-In the message field of a chat. Your browser makes the marks. Some browsers can send text away to check it. That is a choice in the browser.
+Your browser marks spelling in the message field. Some browsers can send text away to check it. Your browser settings control this.
 
 - Name: `keys.spelling`
 - Can be: `computer` (Like your browser), `on` (On), `off` (Off)
@@ -746,7 +746,7 @@ In the message field of a chat. Your browser makes the marks. Some browsers can 
 
 ### Shortcuts
 
-Give an action other keys, or none. A terminal writes all your own keys at once, for example with: amc settings set keys.own new-chat=mod+shift+y
+Choose other keys for an action or leave it without keys. Set all your keys at once in the terminal with a command like amc settings set keys.own new-chat=mod+shift+y.
 
 - Name: `keys.own`
 - Can be: up to 40 entries with a name
@@ -755,7 +755,7 @@ Give an action other keys, or none. A terminal writes all your own keys at once,
 
 ### Vim keys in the terminal
 
-In the message box of amc chat. Esc leaves the writing and i writes again. In the chat itself: /keys vim
+In the amc chat message box, Esc leaves writing mode and i returns to it. You can also type /keys vim in the chat.
 
 - Name: `terminal.vim`
 - Can be: on or off
@@ -764,7 +764,7 @@ In the message box of amc chat. Esc leaves the writing and i writes again. In th
 
 ### Keys in the terminal
 
-Other keys for amc chat, when your terminal needs the first ones itself. The names are line, search and editor, one on each line, for example search=ctrl+f. In the chat itself: /keys
+Choose other keys if your terminal uses the usual ones. Use line, search, editor, thinking or picture, one per line, as in search=ctrl+f. Type /keys in the chat to see them.
 
 - Name: `terminal.keys`
 - Can be: up to 10 entries with a name
@@ -786,7 +786,7 @@ Your browser or the Mac app shows a notice. AMC must stay open there.
 
 ### Tell me when an agent needs me
 
-Your browser or the Mac app shows a notice when an agent waits for your yes or no and AMC is not in front.
+When you leave AMC, your browser or Mac app can tell you an agent needs a decision.
 
 - Name: `messages.needs-me`
 - Can be: on or off
@@ -806,7 +806,7 @@ Your computer keeps notices in a list. Others can read them there.
 
 ### News during long work
 
-While an answer takes long and you are away, a notice says how long the AI works and how many steps it took. It names no file and no command, and no AI is asked for it. In quiet hours it does not come.
+While you are away, a notice says how long the AI has worked and how many steps it took. It names no file or command and needs no AI request. No notice comes during quiet hours.
 
 - Name: `messages.progress`
 - Can be: `never` (Never), `10m` (Every 10 minutes), `30m` (Every 30 minutes), `60m` (Every hour)
@@ -846,7 +846,7 @@ Everybody who reads that place sees the name of the agent, the time and how it e
 
 ### Tell me before a limit
 
-AMC says once a day in the chat when a limit for the day is nearly used up, and once when a chat comes near its price.
+AMC warns you once a day as you approach a daily limit. It also warns you once when a chat nears its cost limit.
 
 - Name: `limit.notice`
 - Can be: `50` (At 50 percent), `80` (At 80 percent), `95` (At 95 percent), `never` (Never)
@@ -881,7 +881,7 @@ Nobody can bring those words back.
 
 Write names, places or numbers, one on each line. When a file, a web page or a command in your chats holds one, the AI sees a placeholder there.
 
-What you write or attach yourself goes to the AI as it is, and so does the name of the folder. This counts for the chats of AMC, not for Claude Code or another program. An AI cannot rewrite a line in which it sees a placeholder.
+Your messages, attachments and the folder name reach the AI unchanged. This applies to AMC chats only. The AI cannot rewrite a line containing a placeholder.
 
 - Name: `code.hidden-words`
 - Can be: up to 50 entries
@@ -1028,7 +1028,7 @@ Everybody who can read the commit sees the number, but not the chat.
 
 ### Your name in commits of an AI
 
-The commands of an AI in your chats do not know your name, so Git refuses their commits. Write Sam Fox <sam@example.org>, and they carry your name. Empty means no name. A folder that has a name of its own keeps that one.
+Enter a name and address like Sam Fox <sam@example.org> for Git commits made by your chat. Leave it empty to give the chat no name. A folder with its own name keeps it.
 
 The commands of your chats can read this name and this address.
 
