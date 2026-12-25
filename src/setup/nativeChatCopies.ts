@@ -17,17 +17,17 @@ function inTheWay(prepare: () => unknown): string | null {
   catch (error) { return error instanceof SessionHistoryRefused && error.code === "UNSUPPORTED_FORMAT" ? error.message : null; }
 }
 
-/** The copy in which this chat can go on with this AI. Throws words for the person when there is none. Writes nothing. */
-export function chatCopyFor(workspace: string, sessionId: string, next: { readonly provider: string; readonly tools: string }): ChatCopy {
+/** The copy in which this chat can go on with this AI. Throws words for the person when there is none; `instead` is what can be done then. Writes nothing. */
+export function chatCopyFor(workspace: string, sessionId: string, next: { readonly provider: string; readonly tools: string }, instead = "/new starts a new chat, there every AI can be chosen."): ChatCopy {
   let rows: readonly EvidenceEvent[];
   try { rows = loadSessionEventHistory({ workspace, sessionId }).events.map(row => evidenceWithOpenedMetadata(workspace, row)).filter(row => extractEnvelope(row.meta_json) !== null); }
   catch { return "whole"; } // The program that copies says what is wrong with the record.
   if (next.tools === "none" && inTheWay(() => prepareForkWords(workspace, rows, {})) === null) return "words";
   if (inTheWay(() => prepareForkConversation(workspace, selectForkPrefix(rows).rows)) !== null) {
-    throw new Error("AMC cannot copy this chat yet: it holds a long result, a sound, or steps that only its own AI can read. Nothing was changed. /new starts a new chat, there every AI can be chosen.");
+    throw new Error(`AMC cannot copy this chat yet: it holds a long result, a sound, or steps that only its own AI can read. Nothing was changed. ${instead}`);
   }
   const others = [...answerWriters(rows).values()].some(writer => writer.provider !== next.provider);
-  if (next.provider === "ollama" && others && rows.some(row => row.event_type === "tool/call")) throw new Error("Ollama cannot take over the steps of another AI. Nothing was changed. /new starts a new chat, there every AI can be chosen.");
+  if (next.provider === "ollama" && others && rows.some(row => row.event_type === "tool/call")) throw new Error(`Ollama cannot take over the steps of another AI. Nothing was changed. ${instead}`);
   return "whole";
 }
 
@@ -40,8 +40,22 @@ export function recordGone(workspace: string, sessionId: string): string | null 
   }
 }
 
-/** True only when the record shows that nothing went to an AI since then: no chat that began after it holds a request, and `opened`, an old chat that goes on, holds no new one. */
-export function nothingWasSent(workspace: string, since: number, opened: string | null = null): boolean {
+/** Why the program of an answer did not begin, for the person. `code`: what the program named. `other`: the person is about to go back to another chat. */
+export function refusedInWords(workspace: string, sessionId: string | null, code: string | null, other: boolean): string {
+  const gone = sessionId === null ? null : recordGone(workspace, sessionId), copy = other ? "" : " /fork goes on in a copy of it.";
+  if (gone !== null) return gone;
+  if (code === "LIVE_WRITER") return `This chat is still open somewhere else: in a terminal, in the browser, or in a program that has not ended yet. Nothing was sent to an AI. Close it there and ask again.${copy}`;
+  if (code === "CONFIGURATION_MISMATCH") return `This chat was begun with other settings, for example another address of the AI, another way of asking or other rules of this folder, and a chat keeps what it began with. Nothing was sent to an AI.${copy}`;
+  if (code === "SEALED") return `This chat is closed for good. Nothing was sent to an AI.${copy}`;
+  return `AMC could not ${sessionId === null ? "begin" : "go on with"} this chat. Nothing was sent to an AI.`;
+}
+
+/** With these the program of an answer refuses before it writes or sends anything. */
+const BEFORE_ANYTHING: ReadonlySet<string | null> = new Set(["CONFIGURATION_MISMATCH", "LIVE_WRITER", "SEALED"]);
+
+/** True only when the program refused at the start, or when the record shows that nothing went to an AI since then: no chat that began after it holds a request, and `opened`, an old chat that goes on, holds no new one. */
+export function nothingWasSent(workspace: string, since: number, opened: string | null = null, refused: string | null = null): boolean {
+  if (BEFORE_ANYTHING.has(refused)) return true;
   try {
     const { events } = loadSessionEventHistory({ workspace }), old = new Set<string>(), begun = new Set<string>();
     for (const row of events) if (!old.has(row.session_id) && !begun.has(row.session_id)) (row.ts < since ? old : begun).add(row.session_id);

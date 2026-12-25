@@ -212,7 +212,7 @@ function turnOf(turn, index, now) {
   const last = index === now.turns.length - 1, waits = last && now.busy;
   const by = tookOver(now.task, turn, index);
   const said = turn.say || turn.steps.length > 0 || (last && now.task && (now.task.stop || cut(now.task, turn.say)));
-  return html`${!by && change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${last && rememberCard(now, turn)}${by && html`<p class="c-note">${ico("retry", 18)}<span>${by}</span></p>`}${shortened(now.task, turn)}${
+  return html`${!by && change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${last && rememberCard(now, turn)}${by && html`<p class="c-note">${ico("retry", 18)}<span>${by}</span></p>`}${now.task?.wentByItself?.includes(turn.n) && html`<p class="c-note">${ico("send", 18)}<span>This message waited and went out by itself.</span></p>`}${shortened(now.task, turn)}${
     waits ? writingNow(turn, index, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
       : !turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${
     turn.notices?.map(text => html`<p class="c-note" role="status">${ico("alert", 18)}<span>${text}</span></p>`)}${

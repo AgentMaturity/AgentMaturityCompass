@@ -5,7 +5,6 @@
  */
 import { budgetForAgent, loadVerifiedBudgetsConfig } from "../budgets/budgets.js";
 import { kindOutcomes, rulesInForce, type RulesInForce } from "../governor/yesOutcomes.js";
-import { FENCE_HIDES_NAMES } from "../sandbox/fenceFields.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { BACKGROUND_TOOLS, fencedCommandTool } from "../setup/startingRules.js";
 import { SECRET_PATHS } from "../toolhub/closedPaths.js";
@@ -36,9 +35,9 @@ function commandLine(now: ToolsConfig, earlier: Earlier): CommandLine {
   const here = byName(now).get("bash"), before = here === undefined ? lastList(earlier, "bash").list : undefined;
   const last = here ?? before?.tools.allowedTools.find(({ name }) => name === "bash") ?? fencedCommandTool();
   const { questions, ...line } = last, always = questions?.always === undefined ? {} : { questions: { always: questions.always } };
-  const { remote: _remote, egress: _egress, ...fence } = last.nativeSandbox ?? FENCE, then = before?.tools.version ?? now.tools.version;
-  const hidden = FENCE_HIDES_NAMES ? { hiddenNames: [...new Set([...SECRET_PATHS, ...namesOfToday(now)])] } : {};
-  return { tool: { ...line, ...always, nativeSandbox: { ...fence, homeReading: "closed", ...hidden } }, version: FENCE_HIDES_NAMES ? 4 : then > now.tools.version ? then : now.tools.version };
+  const { remote: _remote, egress: _egress, ...fence } = last.nativeSandbox ?? FENCE;
+  const hiddenNames = [...new Set([...SECRET_PATHS, ...namesOfToday(now)])];
+  return { tool: { ...line, ...always, nativeSandbox: { ...fence, homeReading: "closed", hiddenNames } }, version: 4 };
 }
 
 const edit = (workspace: string): ListEdit => (document, now) => {
@@ -86,8 +85,7 @@ function aboutCommands({ workspace }: RulesInForce, tool: ToolDefinition): strin
   let perDay: number | undefined;
   try { perDay = budgetForAgent(loadVerifiedBudgetsConfig(workspace), "default")?.daily.maxToolExecutes.WRITE_HIGH; } catch { perDay = 0; }
   return ["Commands run inside a fence. They can change files in this folder, and they cannot reach the network. AMC asks before each one.",
-    ...(tool.nativeSandbox?.hiddenNames === undefined ? [`A command can read every file in this folder, also secret ones such as .env.${readsOutside("it", tool)} So look at it before you say yes.`]
-      : [`${CLOSED_FOR_COMMANDS} ${KEPT_IN_GIT}${readsOutside("it", tool)}`]),
+    `${CLOSED_FOR_COMMANDS} ${KEPT_IN_GIT}${readsOutside("it", tool)}`,
     ...(never.length > 0 ? [`These never run: ${never.join(", ")}.`] : []),
     ...(perDay === undefined ? [] : [perDay === 1 ? "1 command may run here in a day." : `${perDay} commands may run here in a day.`])];
 }

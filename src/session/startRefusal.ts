@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { verifyHexDigestAny } from "../crypto/keys.js";
 import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
+import { KEYS_CLOSED_FINDING } from "../ledger/sessionVerification.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -38,10 +39,11 @@ function printableFinding(finding: string | undefined): string {
 
 /** Names the first finding (the row id when a row failed), how many more there are, and where to see them. */
 export function historyAuthenticationRefusal(prefix: string, errors: readonly string[], cause?: unknown): LlmError {
-  const first = printableFinding(errors[0]);
+  // A row that failed its check comes before the news that others could not be checked.
+  const first = printableFinding(errors.find(finding => finding !== KEYS_CLOSED_FINDING) ?? errors[0]);
   const more = errors.length > 1 ? ` (and ${errors.length - 1} more)` : "";
-  const error = new LlmError(`${prefix} First failure: ${first}${more}. Run amc verify (or amc agent-loop verify <session-id>) `
-    + "to see every finding, and restore the original evidence before starting a session.", EVIDENCE_INTEGRITY,
+  const error = new LlmError(first === KEYS_CLOSED_FINDING ? `${first} ${KEYS_CLOSED_NEXT_STEP}` : `${prefix} First failure: ${first}${more}. `
+    + "Run amc verify (or amc agent-loop verify <session-id>) to see every finding, and restore the original evidence before starting a session.", EVIDENCE_INTEGRITY,
   cause === undefined ? undefined : { cause });
   firstFailures.set(error, { first, findingsSha256: sha256Hex(canonicalize(errors)) });
   return error;
@@ -102,6 +104,9 @@ export function startRefusalFinding(error: unknown): string | undefined {
   return error instanceof LlmError ? firstFailures.get(error)?.first : undefined;
 }
 
+const KEYS_CLOSED_NEXT_STEP = "Type the command yourself in a terminal: AMC then opens the keys of this folder, or asks for the passphrase. "
+  + "For a script, name a file with the passphrase in AMC_VAULT_PASSPHRASE_FILE.";
+
 /** The AMC home trust list stops every session start until it is renewed; damaged evidence is not the cause. */
 export const TRUST_LIST_NEXT_STEP = "Every session start on this machine stops until the AMC home trust list (<AMC home>/trust/amc-trust-list.json) "
   + "is renewed: raise list.sequence, move list.expiresAt forward, empty signatures and sign it again with your root key "
@@ -123,6 +128,7 @@ export function startRefusalNextAction(finding: string): string | undefined {
   // Whole-message matches on AMC's own fixed texts only: a finding carries store values (session ids, row content), and
   // stored text must never choose a step that changes trust state. A session id here has no spaces, so it cannot spell the rest.
   if (/^TRUST_LIST_(EXPIRED|SIGNATURE_INVALID|INVALID): [^\n]{1,300}$/.test(finding)) return TRUST_LIST_NEXT_STEP;
+  if (finding === KEYS_CLOSED_FINDING) return KEYS_CLOSED_NEXT_STEP;
   if (CUTOVER_FINDINGS.some(pattern => pattern.test(finding))) return CUTOVER_NEXT_STEP;
   return undefined;
 }

@@ -1,9 +1,8 @@
-import { existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import YAML from "yaml";
 import { fence } from "./helpers/mockFence.js";
-import { names } from "./helpers/hiddenNames.js";
 import { agentCall, OWNER_ONE } from "./helpers/agentCall.js";
 import { everything, folder, listText, press, refused, removeFolders, sign, view } from "./helpers/aiRules.js";
 import { HOOK_PROGRAMS } from "./helpers/hookPrograms.js";
@@ -22,7 +21,7 @@ const close = (name: string, on = true) => ({ closed: { name, on } });
 const withCommands = (list = startingToolsConfig()): string => folder({ tools: { ...list.tools, version: 2, allowedTools: [...list.tools.allowedTools, fencedCommandTool()] } });
 const hidden = (dir: string): readonly string[] | undefined => row(dir, "bash").nativeSandbox?.hiddenNames;
 
-beforeEach(() => { vi.stubEnv("AMC_VAULT_PASSPHRASE", "closed-names"); Object.assign(fence, { there: true, commands: [], end: {} }); names.hides = false; });
+beforeEach(() => { vi.stubEnv("AMC_VAULT_PASSPHRASE", "closed-names"); Object.assign(fence, { there: true, commands: [], end: {} }); });
 afterEach(() => { vi.unstubAllEnvs(); removeFolders(); clearPiDigestCache(); });
 
 test("one name closes the file for every file tool, in capital letters, through a link and also when it comes later", async () => {
@@ -109,7 +108,6 @@ test("AMC refuses a name that closes everything, a place outside and a key, and 
 }, 60_000);
 
 test("commands keep to the same names after every change, and letting them open one is less strict", async () => {
-  names.hides = true;
   const dir = withCommands();
   expect((await view(dir)).closed).toMatchObject({ commands: "open", notes: [expect.stringContaining("Commands can still read them."), expect.stringContaining("tests, fail once")] });
   await sign(dir, close("customers.csv"));
@@ -131,7 +129,6 @@ test("commands keep to the same names after every change, and letting them open 
 }, 60_000);
 
 test("commands that are switched on from now on keep the names, and the form says what that means", async () => {
-  names.hides = true;
   const dir = folder();
   await sign(dir, close("customers.csv"));
   const about = (await view(dir)).commands!.about.join(" ");
@@ -142,7 +139,6 @@ test("commands that are switched on from now on keep the names, and the form say
 }, 60_000);
 
 test("a pattern by hand and a terminal are named, because commands cannot keep to them", async () => {
-  names.hides = true;
   const { tools } = startingToolsConfig(), hand = "./only/here/**";
   const dir = withCommands({ tools: { ...tools, allowedTools: [...tools.allowedTools.map((tool) => tool.deny?.paths ? { ...tool, deny: { paths: [...tool.deny.paths, hand] } } : tool), { name: "terminal_open", actionClass: "WRITE_HIGH" } as ToolDefinition] } });
   await sign(dir, { closed: { commands: true } });
@@ -150,22 +146,12 @@ test("a pattern by hand and a terminal are named, because commands cannot keep t
   expect(commandsKeepNames(YAML.parse(listText(dir)) as ToolsConfig)).toBe(false);
 }, 60_000);
 
-test("while the fence cannot close names, AMC does not say that it does, and starts no command that would need it", async () => {
-  const dir = withCommands();
-  expect((await view(dir)).closed).toMatchObject({ commands: "cannot", notes: ["Commands can still read them. Look at each command before you say yes."] });
-  expect(refused(await press(dir, { closed: { commands: true } })).at(-1)).toBe("The fence cannot close files for commands here.");
-  expect((await view(folder())).commands!.about.join(" ")).toContain("also secret ones such as .env.");
-  const list = (nativeSandbox: object, version: number) => ({ tools: { ...startingToolsConfig().tools, version, allowedTools: [{ ...fencedCommandTool(), nativeSandbox: { ...fencedCommandTool().nativeSandbox, ...nativeSandbox } }] } });
-  expect(toolsConfigSchema.safeParse(list({ hiddenNames: ["**/.env"] }, 3)).error?.issues[0]?.message).toContain("version: 4");
-  const by = folder(list({ hiddenNames: ["**/.env"] }, 4) as unknown as ToolsConfig);
-  const call = await agentCall({ workspace: by, tool: "bash", args: { command: "ls" }, voters: [OWNER_ONE, { userId: "ben", roles: ["OWNER"] }] });
-  expect([fence.commands, call.outcome === "OK"]).toEqual([[], false]);
-  names.hides = true;
+test("where a command would run in a container elsewhere, AMC does not say that it closes names, and starts none that would need it", async () => {
   const remote = { backend: "container", container: { cli: "/usr/bin/docker", image: `x@sha256:${"a".repeat(64)}` } };
-  expect(() => nativeShellSandboxPolicy(folder(list({ hiddenNames: ["**/.env"], remote }, 4) as unknown as ToolsConfig), 1_000)).toThrow("AMC cannot do that where this command would run");
+  const list = (nativeSandbox: object, version = 4) => ({ tools: { ...startingToolsConfig().tools, version, allowedTools: [...startingToolsConfig().tools.allowedTools, { ...fencedCommandTool(), nativeSandbox: { ...fencedCommandTool().nativeSandbox, ...nativeSandbox } }] } }) as unknown as ToolsConfig;
+  const dir = folder(list({ remote }));
+  expect((await view(dir)).closed!.commands).toBe("cannot");
+  expect(refused(await press(dir, { closed: { commands: true } })).at(-1)).toBe("The fence cannot close files for commands here.");
+  expect(toolsConfigSchema.safeParse(list({ hiddenNames: ["**/.env"] }, 3)).error?.issues[0]?.message).toContain("version: 4");
+  expect(() => nativeShellSandboxPolicy(folder(list({ hiddenNames: ["**/.env"], remote })), 1_000)).toThrow("AMC cannot do that where this command would run");
 }, 60_000);
-
-test("the switch for commands goes on together with the fence that closes names", async () => {
-  const real = await vi.importActual<typeof import("../src/sandbox/fenceFields.js")>("../src/sandbox/fenceFields.js");
-  expect(real.FENCE_HIDES_NAMES).toBe(existsSync("src/sandbox/hiddenNames.ts"));
-});

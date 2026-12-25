@@ -1,5 +1,4 @@
 /** Which files the signed list closes by their name, whether a command keeps to the same names, and which commands only look. closedNames.ts changes the names. */
-import { FENCE_CLOSES_GIT, FENCE_HIDES_NAMES } from "../sandbox/fenceFields.js";
 import { PROTECTED_DENY_GLOBS, SECRET_PATHS } from "../toolhub/closedPaths.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 
@@ -21,10 +20,10 @@ export const closedIn = (list: ToolsConfig): string[] => [...new Set(fileTools(l
 /** What the file tools close and a command can still open. Null: the fence closes no names here. */
 export function openForCommands(list: ToolsConfig): readonly string[] | null {
   const fence = list.tools.allowedTools.find(({ name, context }) => name === "bash" && context?.kind !== "mcp")?.nativeSandbox, hidden = fence?.hiddenNames;
-  return !FENCE_HIDES_NAMES || hidden === undefined || fence?.remote !== undefined ? null : [...SECRET_PATHS, ...closedIn(list)].filter((glob) => !hidden.includes(glob));
+  return hidden === undefined || fence?.remote !== undefined ? null : [...SECRET_PATHS, ...closedIn(list)].filter((glob) => !hidden.includes(glob));
 }
 /** Whether a command can open none of the files that are closed for the file tools. */
 export const commandsKeepNames = (list: ToolsConfig): boolean => openForCommands(list)?.length === 0;
 
 /** Commands that only look at this folder, for "Let agents look around without a question". `git diff` prints what stands in files, so it is none of them. */
-export const LOOKING: readonly string[] = ["ls", "ls -la", "pwd", ...(FENCE_CLOSES_GIT ? ["git status", "git status --short", "git log --oneline -20", "git branch"] : [])];
+export const LOOKING: readonly string[] = ["ls", "ls -la", "pwd", "git status", "git status --short", "git log --oneline -20", "git branch"];
