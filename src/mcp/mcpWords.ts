@@ -52,7 +52,7 @@ function toolLines(tool: Omit<NativeMcpCatalogTool, "name">): string[] {
     ...Object.keys(rest).length > 0 ? [json(rest)] : [], ...[tool.annotations, tool.outputSchema, tool.execution].filter(part => part !== null).map(json)];
 }
 
-interface McpBeforeAndNow { readonly before: readonly string[]; readonly now: readonly string[] }
+type McpBeforeAndNow = { readonly before: readonly string[]; readonly now: readonly string[] };
 export interface McpChanges {
   readonly removed: readonly string[];
   /** `words` is null when the kept words are gone or do not fit. */
