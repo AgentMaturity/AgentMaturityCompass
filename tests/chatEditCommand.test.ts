@@ -89,6 +89,7 @@ test("AMC says before anything is sent when a picture cannot go along", () => {
   expect(picturesRefusal([good], true)).toBeNull();
   expect(picturesRefusal([good], false)).toContain("This AI cannot look at pictures. Nothing was sent.");
   expect(picturesRefusal([good, bad], true)).toContain("AMC cannot use one of these pictures. It takes PNG, JPEG, GIF and WebP up to");
-  expect(picturesRefusal(Array.from({ length: 9 }, () => good), true)).toContain("Up to 8 pictures");
+  expect(picturesRefusal(Array.from({ length: 20 }, () => good), true)).toBeNull();
+  expect(picturesRefusal(Array.from({ length: 21 }, () => good), true)).toContain("Up to 20 pictures");
   expect(statSync(good).isFile()).toBe(true);
 });

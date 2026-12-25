@@ -90,7 +90,7 @@ test("a chat that is short, that cannot be copied, or whose AI does not answer s
   expect((await chat("old", "/compact")).said).toContain("There is not much to shorten yet.");
   seedChat(at.project, "whole", "Read it", "Done", { result: "x".repeat(40_000) });
   const whole = await chat("whole", "/compact");
-  expect(whole.problems).toEqual(["AMC cannot write the short form of this chat yet: the chat cannot be copied. Write it yourself and use /compact @file.md."]);
+  expect(whole.problems).toEqual(["AMC has no short form of this chat. Nothing was changed. Write it yourself and use /compact @file.md."]);
   seedChat(at.project, "long", "Read it", long, { thought: "Hm" });
   amcEnds(argv => isDraft(argv) ? 1 : 0);
   const silent = await chat("long", "/compact", "Go on");

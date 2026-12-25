@@ -64,8 +64,9 @@ test("a chat with steps goes along whole and without tools; with DeepSeek, and w
   expect(whole.side).not.toContain("--fork-words");
   expect(whole.side![whole.side!.indexOf("--tools") + 1]).toBe("none");
   const deepseek = await chat(["/btw What does net mean?"], { provider: "deepseek", model: "deepseek-chat" });
-  expect(deepseek.side).toBeUndefined();
-  expect(deepseek.problems).toEqual(["AMC cannot copy this chat yet, so a side question would not know what was said.", "failed"]);
+  expect(deepseek.side).toEqual(expect.arrayContaining(["--fork-from", "old", "--provider", "deepseek", "--tools", "none"]));
+  expect(deepseek.side).toEqual(expect.arrayContaining(["--fork-words", "--leave-steps"]));
+  expect(deepseek.problems).toEqual([]);
   amcEnds(argv => isSide(argv) ? 1 : undefined);
   const failed = await chat(["/btw What does net mean?", "Go on"]);
   expect(failed.problems).toEqual(["The side question got no answer. This chat goes on as it was.", "failed"]);
