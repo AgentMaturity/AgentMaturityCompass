@@ -50,7 +50,11 @@ function chosenIn(workspace: string, now: number): (person: string | null, news:
   lookedAt.set(workspace, now);
   return (person, news) => {
     if (person === null) return null;
-    if (!chosen.has(person)) chosen.set(person, new Set(settingsOf(person, { workspace }).get("messages.outside")));
+    if (!chosen.has(person)) {
+      // Only the person's own choice counts. An organisation that fixes the setting can take the news away, never switch it on.
+      const settings = settingsOf(person, { workspace });
+      chosen.set(person, new Set(settings.source("messages.outside") === "you" ? settings.get("messages.outside") : []));
+    }
     const key = `${workspace}\n${person}\n${news}`;
     if (!chosen.get(person)!.has(news)) { wantedSince.delete(key); return null; }
     if (!wantedSince.has(key)) wantedSince.set(key, before ?? now - RECENT);

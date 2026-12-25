@@ -57,7 +57,7 @@ amc integrations add team-slack --type slack --url https://hooks.slack.com \
 
 ### News about the work of one person
 
-Such news goes out only after two ticks. An owner ticks it for a place under **Messages to people**. Then each person ticks it for themselves in **Settings**, **Sounds and messages**, **Send my news to Slack or a web address** (Pro), or, in a terminal whose computer account has the name of their AMC account, types `amc settings set messages.outside answers schedules`. Both are off at first. It needs an account. An organisation that fixes settings on this computer can fix this one too, and the page then says so.
+Such news goes out only after two ticks. An owner ticks it for a place under **Messages to people**. Then each person ticks it for themselves in **Settings**, **Sounds and messages**, **Send my news to Slack or a web address** (Pro), or, in a terminal whose computer account has the name of their AMC account, types `amc settings set messages.outside answers schedules`. Both are off at first. It needs an account. Only your own choice counts: when an organisation fixes this setting for the computer, AMC sends no such news, and the page says so.
 
 | Event | When | The choice of the person |
 |---|---|---|
