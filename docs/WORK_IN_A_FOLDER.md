@@ -40,8 +40,10 @@ AMC runs commands inside a fence: they can change this folder and cannot reach t
 | --- | --- | --- |
 | See the changed lines | **What changed** under the answer | `/diff` |
 | Put the files back | **Put back** or **Put all back** on that page | `/rewind` |
+| Go back with the chat too | **Put all back**, then **The files and the chat** or **Only the chat** | `/rewind 3`, then `both` |
+| See and stop a command in the background | The line under the last answer, such as **1 command runs in the background** | The AI lists and stops them when you ask |
 | Run your tests | **Run my checks**, with **Pro** on | `/checks` |
-| Commit | **Commit these files…**, with **Pro** on | `/commit` |
+| Commit | **Commit these files…** | `/commit` |
 | Prepare a pull request | **Prepare a pull request…**, with **Pro** on | `/pr` |
 
 Putting back covers the files that the AI changed with its own file tools. It does not undo what a command did. AMC never pushes for you.
