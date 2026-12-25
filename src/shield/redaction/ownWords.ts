@@ -6,7 +6,7 @@
  * What a word cannot be found in: a text that a program changed first (base64, one letter on each line), and a word that
  * two reads of a stream cut in half.
  */
-import { personOfChat } from "../../sandbox/commitName.js";
+import { nobodysChat, personOfChat } from "../../sandbox/commitName.js";
 import { settingsOf } from "../../settings/settingsStore.js";
 import type { ToolExecution } from "../../tools/toolTypes.js";
 import { hideWords, redactionCountsFor, secretRedactionFilter } from "./toolOutputRedaction.js";
@@ -14,14 +14,14 @@ import { hideWords, redactionCountsFor, secretRedactionFilter } from "./toolOutp
 const LETTER_OF_PATTERN = /[\\^$.*+?()[\]{}|/]/g;
 /** Matches everything, for a list that AMC cannot read: then nothing is shown. */
 const ALL = "[^]+";
-const UNREADABLE = "[AMC_REDACTED:output_withheld] AMC cannot read the person's list of words to hide, so it shows nothing here. The person sees the reason with: amc settings";
+const UNREADABLE = "[AMC_REDACTED:output_withheld] AMC cannot read the person's list of words to hide, so it shows nothing here. The person sees the reason with: amc settings, or amc verify all";
 
 /** The words as one pattern, longest first, each as typed and in both ways that Unicode writes an accent. Null: none. */
 export function ownWordsPattern(workspace: string): string | null {
   let words: readonly string[];
   try {
-    const settings = settingsOf(personOfChat(workspace));
-    if (settings.problem !== null) return ALL;
+    const person = personOfChat(workspace), settings = settingsOf(person, { workspace });
+    if (settings.problem !== null || (person === null && !nobodysChat())) return ALL;
     words = settings.get("code.hidden-words");
   } catch { return ALL; }
   const forms = new Set(words.flatMap(word => { const one = word.trim(); return [one, one.normalize("NFC"), one.normalize("NFD")]; }));

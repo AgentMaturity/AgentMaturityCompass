@@ -45,7 +45,7 @@ export function chatOwnCommands(at: { readonly workspace: string; readonly agent
     },
     goAlong: message => {
       if (waiting.length === 0) return message;
-      const output = withoutOwnWords(outputForChat(waiting), at.workspace);
+      const output = outputForChat(waiting.map(run => ({ ...run, text: withoutOwnWords(run.text, at.workspace) })));
       waiting = [];
       return `${message}\n\n${output}`;
     }

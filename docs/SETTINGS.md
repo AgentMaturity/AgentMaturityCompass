@@ -20,7 +20,7 @@ AMC keeps only what you changed, in one file for each person. The file is in the
 
 This file is not signed, and nothing in it gives a right. It holds no key and no password. Rules for agents, approvals and limits stay in the signed files of the workspace. A setting of yours can make AMC stricter than these rules, never looser.
 
-AMC does not change the file for a program that an AI agent started. When AMC cannot read the file, it works with its own values and says so. **Put everything back** then starts a new file.
+AMC does not change the file for a program that an AI agent started. When AMC cannot read the file, it works with its own values and says so. Only the chats stop there: their AI sees no output of a tool until AMC can read the file, because [the words that it must not see](TOOL_OUTPUT_REDACTION.md#your-own-words) may stand in it. **Put everything back** then starts a new file.
 
 ## Which value counts
 

@@ -67,7 +67,7 @@ each keep their own, and without an account the browser chat hides nothing.
 - A program can change a text before AMC sees it, for example into base64. AMC does not
   find a word in it then.
 - A JSON result in which a word stands as a number or behind an escape is withheld whole.
-- When AMC cannot read your settings, it shows the AI no tool output at all and says why,
+- When AMC cannot read your settings or the list of accounts, it shows the AI no tool output at all and says why,
   because it cannot know which words to hide.
 - Claude Code, Gemini CLI and other programs that work under the hooks of AMC are not
   covered.

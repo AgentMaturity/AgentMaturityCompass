@@ -13,6 +13,8 @@ let chatOf: string | null | undefined;
 /** Studio starts the program of a chat and says whose chat it is. Null: nobody with an account. */
 export function commitsFor(person: string | null): void { chatOf = person; }
 export const personOfChat = (workspace: string): string | null => chatOf === undefined ? terminalPerson(workspace) : chatOf;
+/** Studio said that nobody with an account stands behind this chat. Otherwise null means that AMC could not find out. */
+export const nobodysChat = (): boolean => chatOf === null;
 
 const WRITTEN = /^([^<>]+?) *<([^<>\s]+@[^<>\s]+)>$/u;
 
