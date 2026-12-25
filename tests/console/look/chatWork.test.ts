@@ -127,7 +127,7 @@ test.each(["yes", "no"])("a slow %s takes one vote and displays the server recei
   });
   const { whoami } = await import("../../../src/console/assets/api.js");
   await whoami();
-  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  vi.stubGlobal("document", { querySelectorAll: () => [], getElementById: () => null });
   const first = decide(step, button, api);
   await decide(step, button, api);
   expect(String(requests({ task, decisions: state.decisions, stale: false }))).toContain("Recording your answer");
@@ -444,9 +444,12 @@ test("the chat list and outcome call attention to pending requests and failures"
   expect(row(waiting)).toContain("waits for a yes");
   expect(row(waiting, { [screen.id]: { ...task, screen } })).toContain("waits for your yes");
   const shown = (patch: object) => String(record({ task: { ...task, ...patch }, turns: [{}] }));
-  expect(shown({})).toMatch(/class="pro"[^>]*>[^<]*<p id="nativeTaskOutcome"/);
-  for (const issue of [{ verification: "failed" }, { validation: { status: "pending" } }, { state: "failed" }])
-    expect(shown(issue)).not.toMatch(/class="pro"[^>]*>[^<]*<p id="nativeTaskOutcome"/);
+  const inDetails = /<details class="c-work pro" id="c-record">(?:(?!<\/details>)[\s\S])*<p id="nativeTaskOutcome"/;
+  expect(shown({})).toMatch(inDetails);
+  for (const issue of [{ verification: "failed" }, { validation: { status: "pending" } }, { state: "failed" }]) {
+    expect(shown(issue)).not.toMatch(inDetails);
+    expect(shown(issue).split("<details")[0]).toContain('id="nativeTaskOutcome"');
+  }
   expect(stepLine({ text: "ls", status: "failed" })).toBe("List files · failed");
   expect(stepLine({ text: "fs.read notes.txt", status: "failed" })).toBe("Read notes.txt · failed");
   expect(stepLine({ text: "bash npm test", status: "cancelled" })).toBe("Run npm test · stopped");
