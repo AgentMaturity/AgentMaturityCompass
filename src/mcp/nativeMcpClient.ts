@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { managedExtensionRefusal, noteMountedMcpTool } from "../managed/managedFloor.js";
+import { ManagedMcpRefused, managedMcpServerRefusal, noteMountedMcpTool } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -89,10 +89,10 @@ export interface NativeMcpGrant {
   readonly alias?: string;
 }
 
-/** HP-22: no MCP server process is started or connected while the floor says extensions.workspaceMcpServers false (or is refused). */
-function assertManagedMcpAllowed(): void {
-  const refusal = managedExtensionRefusal(loadManagedState(), "workspaceMcpServers");
-  if (refusal !== null) throw new Error(refusal);
+/** HP-22: no MCP server process is started or connected while the floor says extensions.workspaceMcpServers false, is refused, or does not list this server. */
+function assertManagedMcpAllowed(server: NativeMcpServer): void {
+  const refusal = managedMcpServerRefusal(loadManagedState(), server);
+  if (refusal !== null) throw new ManagedMcpRefused(refusal);
 }
 
 export function nativeMcpToolName(serverId: string, remoteName: string): string {
@@ -188,7 +188,7 @@ function withDiagnostics(error: Error, diagnostics: DiagnosticsTail): Error {
 }
 
 function parameters(server: NativeMcpServer, workspace: string, sampling?: NativeMcpSamplingHandler): { transport: Transport; client: Client; timeout: number; maxTotal: number; diagnostics: DiagnosticsTail } {
-  assertManagedMcpAllowed();
+  assertManagedMcpAllowed(server);
   if (!/^[a-zA-Z0-9_-]{1,32}$/.test(server.id)) throw new Error("MCP server id must be 1–32 letters, digits, underscores or hyphens");
   const timeout = server.timeoutMs ?? 30_000;
   if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 300_000) throw new Error("MCP timeout must be between 1 and 300000 milliseconds");
@@ -560,7 +560,7 @@ export async function mountNativeMcpServerForSession(options: Parameters<typeof 
       while (restarts < NATIVE_MCP_STDIO_RESTARTS && !closed) {
         const attempt = ++restarts;
         await nativeMcpWait(Math.min(NATIVE_MCP_RECONNECT_LIMITS.maxBackoffMs, NATIVE_MCP_RECONNECT_LIMITS.initialDelayMs * 2 ** (attempt - 1)), stopRestart.signal);
-        assertManagedMcpAllowed();
+        assertManagedMcpAllowed(server);
         transport = stdioTransport(server as NativeMcpStdioServer, workspace, diagnostics, sampling);
         try {
           const again = await negotiate(client, transport, server, timeout, stopRestart.signal, capabilities);

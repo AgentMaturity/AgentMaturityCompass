@@ -4,6 +4,7 @@
  */
 import { loadNativeMcpConfiguration, NativeMcpConfigError, resolveNativeMcpServer } from "../setup/nativeMcpConfig.js";
 import { shownServerText } from "./mcpAddReview.js";
+import { ManagedMcpRefused } from "../managed/managedFloor.js";
 import { McpExecutableRefused } from "./mcpExecutablePin.js";
 import { wantsSignIn } from "./mcpReviewSteps.js";
 import type { ScopedMcpConfig } from "./mcpScopes.js";
@@ -29,7 +30,7 @@ export function whyMcpFailed(error: unknown): string {
   const last = [...lines].reverse().find(line => /error|refused|cannot|not found|denied|missing/i.test(line) && !/^\s*at /.test(line)) ?? lines.at(-1);
   if (last !== undefined) return shownServerText(last.trim(), 300);
   // Only these carry AMC's own fixed sentences. Everything else could hold text of the program or the network.
-  return error instanceof McpExecutableRefused || error instanceof NativeMcpConfigError || error instanceof NativeMcpHttpRefused
+  return error instanceof ManagedMcpRefused || error instanceof McpExecutableRefused || error instanceof NativeMcpConfigError || error instanceof NativeMcpHttpRefused
     || (error instanceof Error && error.name === "NativeMcpProtocolRefused") ? error.message : "it could not be started, or it did not answer with its tools.";
 }
 
