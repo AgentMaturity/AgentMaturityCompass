@@ -11,7 +11,7 @@ import { excludeFromLiveTraffic } from "../../budgets/measuredUsage.js";
 import { eventMeta } from "../../claims/evidenceProvenance.js";
 import { activeFreezeStatus } from "../../drift/freezeEngine.js";
 import { columns, opened, typeOf, type Summary } from "../../evidence/recordList.js";
-import { listAgents } from "../../fleet/registry.js";
+import { listAgents, loadAgentConfig } from "../../fleet/registry.js";
 import { openLedger, type Ledger } from "../../ledger/ledger.js";
 import { killSwitchStatus } from "../../runtime/killSwitch.js";
 import { getApprovalInboxItem } from "../../approvals/approvalInbox.js";
@@ -125,5 +125,7 @@ export function lookAt(question: SurfaceQuestion, now = Date.now()): Look {
 
 export const many = (count: number, one: string, more = `${one}s`): string => `${count} ${count === 1 ? one : more}`;
 export const day = (at: number): string => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-/** The default agent has no name of its own. */
-export const nameOf = (agentId: string): string => agentId === "default" ? "Your first agent" : agentId;
+/** The name that its owner gave it, as the pages show it. */
+export function nameOf(workspace: string, agentId: string): string {
+  try { return loadAgentConfig(workspace, agentId).agentName; } catch { return agentId === "default" ? "Default Agent" : agentId; }
+}

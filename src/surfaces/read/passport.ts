@@ -19,8 +19,9 @@ export function readPassport({ workspace, agentId, now }: Look): Answer {
     const found = trust === null ? null : verifyPassportArtifactFile({ file, workspace, trust }), passport = found?.passport;
     if (found == null || passport == null || passport.scope.type !== "AGENT" || !whole.startsWith(passport.scope.idHash)) continue;
     const ended = found.errors.some(({ code }) => code === "PASSPORT_EXPIRED"), back = found.errors.some(({ code }) => code === "PASSPORT_REVOKED");
-    const says = found.ok ? `The passport of ${day(passport.generatedTs)} still checks out. You can give it to somebody else.` : ended ? "The newest passport has run out. Make a new one." : back ? "The newest passport was taken back. Make a new one." : "The newest passport does not pass its check. Make a new one.";
-    return { state: found.ok ? "good" : "look", brief: found.ok ? "One that checks out" : ended ? "Has run out" : back ? "Was taken back" : "Does not check out", says, at: passport.generatedTs,
+    const info = passport.status.label === "INFORMATIONAL", good = found.ok && !info;
+    const says = found.ok ? `The passport of ${day(passport.generatedTs)} still checks out${info ? ", but it is for information only. It says more when AMC has measured a level" : ". You can give it to somebody else"}.` : ended ? "The newest passport has run out. Make a new one." : back ? "The newest passport was taken back. Make a new one." : "The newest passport does not pass its check. Make a new one.";
+    return { state: good ? "good" : "look", brief: good ? "One that checks out" : found.ok ? "For information only" : ended ? "Has run out" : back ? "Was taken back" : "Does not check out", says, at: passport.generatedTs,
       facts: [{ label: "Made", value: day(passport.generatedTs) }, ...(passport.expiresTs === undefined ? [] : [{ label: passport.expiresTs < now ? "Ran out" : "Good until", value: day(passport.expiresTs) }]),
         { label: "Level", value: passport.maturity.overall === null ? "Not measured yet" : `${passport.maturity.overall.toFixed(1)} of 5` }, { label: "What it says", value: LABELS[passport.status.label] }],
       steps: found.ok ? [check, { ...make, label: "Make a new one" }] : [make, check] };
