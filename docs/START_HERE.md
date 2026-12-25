@@ -32,6 +32,7 @@ To start an agent from your chat, name it, review the first question and choose 
 
 ### Keep going
 
+- In a terminal, type `amc session check` to check your newest chat and `amc verify` to check the whole folder. In a new folder both say **Half checked** until you confirm its key once: type `amc trust pin-monitor`, or press **Confirm the key** on **Folders**. [What each answer means](CHECK_RECORDS.md)
 - Open your picture menu and choose **People and roles** to see who can decide. With local password sign-in, only owners also need an authenticator app. Review requests in [Approvals](APPROVALS.md).
 - Choose **Bring your things** from the same menu to review skills and settings from **Claude Code and Codex** before copying them. In **About you**, check what AMC has learned or choose **Pause**. Old chats keep the words they received.
 - For a single test without tools, a local owner can open **More** on Home and choose **Try a guided example** in a writable workspace. A shared website or forwarded connection cannot run it. [Try the job and check the saved reply](A4_FORGE.md#try-one-task-before-asking-for-approval), [repeat it with fresh input](A4_FORGE.md#run-the-same-task-with-another-example) or [change a permission](A4_FORGE.md#check-a-change-in-permission). [Ask someone to check the reply](A4_FORGE.md#ask-someone-to-check-one-reply).
