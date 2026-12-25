@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { workspaceScope } from "../src/keys/highWater.js";
@@ -245,6 +246,7 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
 
   it("--yes reviews, allows and signs a project server; then a failed --force re-add keeps it unchanged", async () => {
     const { workspace, dirs, log, script } = workspaceFixture(true);
+    clearAgentMarkersForTest();
     const added = await amc("add", "fixture", "--scope", "project", "--action-class", "READ_ONLY", "--yes", "--", process.execPath, script, log);
     expect(added.code, added.err).toBe(0);
     expect(added.out).toContain("the server's own words");
@@ -304,6 +306,7 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
 
   it("says and records that a server gets its saved key before it starts, and starts nothing without the record", async () => {
     const { workspace, dirs, log, script } = workspaceFixture(true);
+    clearAgentMarkersForTest();
     vi.stubEnv("AMC_INPROC_TOKEN_REF", "stand-in");
     const keyed = await amc("add", "keyed", "--scope", "project", "--env-ref", "TOKEN=AMC_INPROC_TOKEN_REF", "--yes", "--", process.execPath, script, log);
     expect(keyed.code, keyed.err).toBe(0);

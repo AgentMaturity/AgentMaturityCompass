@@ -14,7 +14,7 @@ const launch = (more: Partial<NativeTaskDescriptor> = {}, setup: Partial<ChatPro
 
 test("from the record alone, with the name of the key and never the key", () => {
   expect(launch()).toEqual({ workspace: "/work", command: ["amc"], env: { HOME: "/home", [NATIVE_TASK_INITIATOR_ENV]: `LOCAL_USER:${PERSON}` }, ...CLAUDE, agentId: "default", tools: "none",
-    credential: "ANTHROPIC_API_KEY", credentialsMode: "operator-only", maxSteps: 4, maxTokens: 900, inputBytes: 12_582_912, maxRetries: 5, retryMaxProviderDelayMs: 60_000 });
+    credential: "ANTHROPIC_API_KEY", credentialsMode: "operator-only", maxSteps: 4, maxTokens: 900, inputBytes: 12 * 1024 * 1024, maxRetries: 5, retryMaxProviderDelayMs: 60_000 });
   for (const name of ["model", "credential"]) expect(launch(SAMPLE)).not.toHaveProperty(name);
   expect(launch({ principalId: "bootstrap-admin" }).env).toMatchObject({ [NATIVE_TASK_INITIATOR_ENV]: "bootstrap-admin" });
 });

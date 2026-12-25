@@ -48,7 +48,7 @@ export function assertForOneStart(set: readonly string[] | undefined, start: { r
   // An AI that works in one way only answers with that way, and says why.
   for (const { id, value, note } of chatChoices(ai, settingsFrom({}), asked)) {
     if (asked[id] === undefined) continue;
-    if (settingAt(id).group === "helpers" || id.startsWith("web.")) throw new AskRefusal(`AMC takes ${id} only on the page Chat.`);
+    if (id.startsWith("web.")) throw new AskRefusal(`AMC takes ${id} only on the page Chat.`);
     if (!isDeepStrictEqual(value, asked[id])) throw new AskRefusal(`This AI cannot take ${id} from you here.${note === undefined ? "" : ` ${note}`}`);
   }
 }

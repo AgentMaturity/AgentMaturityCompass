@@ -13,11 +13,12 @@ import { companyStandIn, type Asked, type CompanyStandIn } from "./companyStandI
 
 let companies: CompanyStandIn, key: string;
 beforeEach(async () => {
+  vi.setSystemTime(new Date("2026-12-25T12:00:00Z"));
   key = randomBytes(24).toString("hex");
   for (const { id } of AI_COMPANIES) vi.stubEnv(companyKeyName(id), undefined);
   companies = await companyStandIn();
 });
-afterEach(async () => { await companies.close(); vi.unstubAllGlobals(); cleanupGovernanceFixtures(); });
+afterEach(async () => { vi.useRealTimers(); await companies.close(); vi.unstubAllGlobals(); cleanupGovernanceFixtures(); });
 
 const models = (f: A4Workspace, provider: string) =>
   a4(f.workspace, f.owner, "POST", "/api/v1/a4/connections/keys", { action: "models", provider }, { local: true });

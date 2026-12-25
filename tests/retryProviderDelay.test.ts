@@ -28,7 +28,7 @@ describe("SH-PROVIDERS-04 provider-driven retry delays", () => {
     for (const harness of open.splice(0)) { try { harness.finish(); } catch { /* closed */ } rmSync(harness.dir, { recursive: true, force: true }); }
   });
 
-  test("only Studio chats wait longer and make a second request after silence", async () => {
+  test("Studio chats use the route wait and make a second request after silence", async () => {
     const chat = { workspace: "/unused", agentId: "default", systemPrompt: "Hello", steeringTaskId: "a".repeat(64), model: "fixture" };
     const company = acpRouteFor({ ...chat, providerId: "openai" });
     expect(company).toMatchObject({ studioChat: true, connectTimeoutMs: 300_000, firstByteTimeoutMs: 300_000, streamIdleTimeoutMs: 300_000 });

@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { agentToolset } from "../src/agent/agentToolset.js";
 import { NATIVE_DELEGATION_CAPABILITIES } from "../src/agent/nativeToolCapabilities.js";
+import { providerToolWireName } from "../src/llm/request/providerToolNames.js";
 import { activateKillSwitch } from "../src/runtime/killSwitch.js";
+import { readApprovalAnswerMeta, readApprovalRequestMeta } from "../src/session/approvalEventMeta.js";
 import { helpersOfProgram, helpersRefusal } from "../src/studio/helpersOfChat.js";
 import { nativeTaskId, NativeTaskDescriptors } from "../src/studio/nativeTaskDescriptors.js";
 import { startingToolsConfig } from "../src/setup/startingRules.js";
@@ -59,15 +61,28 @@ describe("a helper", () => {
     expect(rows(workspace, "the-chat").filter(row => row.meta_json.includes("delegation/hook-control"))).toEqual([]);
   });
 
-  test("has no tool that its chat lacks", async () => {
+  test.each(["provider", "refuse"])("has no tool that its chat lacks with %s checks", async mode => {
     const workspace = folder();
     const { session, sent } = await chat(workspace, [
       [toolStepMulti([ask("Search.")]), textStep("ok")], [toolStep("g", "grep", '{"pattern":"words"}'), textStep("no luck")]
-    ], { helpers: helpers(), toolNames: ["fs.read"], approvalMode: "refuse" });
+    ], { helpers: helpers(), toolNames: ["fs.read"], ...(mode === "provider" ? { providerNames: true as const } : { approvalMode: "refuse" as const }) });
     await session.prompt("Go"); await session.close();
     const helper = sent.filter(({ who }) => who === 1);
-    expect(helper[0]!.tools).toEqual(["fs.read"]);
+    expect(helper[0]!.tools).toEqual([mode === "provider" ? providerToolWireName("fs.read") : "fs.read"]);
     expect(helper[1]!.body).not.toContain("the words of the file");
+    const approvals = rows(workspace).filter(row => row.event_type.startsWith("approval/"));
+    if (mode === "provider") {
+      expect(helper[1]!.body).toContain("is not available in this session");
+      expect(approvals).toEqual([]);
+    } else {
+      expect(helper[1]!.body).toContain("Nobody is here to say yes, so AMC did not do this step.");
+      expect(approvals.map(row => row.event_type)).toEqual(["approval/request", "approval/answer"]);
+      const request = readApprovalRequestMeta(approvals[0]!.meta_json);
+      expect(request).toMatchObject({ toolName: "grep" });
+      expect(readApprovalAnswerMeta(approvals[1]!.meta_json)).toMatchObject({
+        approvalId: request!.approvalId, answer: "unavailable", approvalRequestId: null
+      });
+    }
   });
 
   test("works beside another one, and the one that is too many hears the limit", async () => {

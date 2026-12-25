@@ -101,17 +101,16 @@ describe("SH-PROVIDERS-02 reasoning params", () => {
     expect(() => paramsFor("ollama", 64, { thinkingBudget: "5" })).toThrow(/not an Ollama wire option/);
   });
 
-  test("(5) each provider takes its own reasoning fields and refuses unknown switches", () => {
+  test("(5) reasoning effort follows each route and unsupported controls name the limit", () => {
     expect(paramsFor("deepseek", 64, { thinking: "enabled", reasoningEffort: "high" })).toMatchObject({ thinking: { type: "enabled" }, reasoning_effort: "high" });
     expect(() => paramsFor("deepseek", 64, { thinkingBudget: "5" })).toThrow(/not a DeepSeek wire option/);
     for (const id of ["openai", "openai-responses", "groq"]) {
-      expect(paramsFor(id, 64, { reasoningEffort: "high" })).toMatchObject(
-        id === "openai-responses" ? { reasoning: { effort: "high" } } : { reasoning_effort: "high" });
-      expect(() => paramsFor(id, 64, { thinking: "enabled" })).toThrow(/has no switch that turns thinking on/);
+      expect(paramsFor(id, 64, { reasoningEffort: "high" })).toMatchObject(id === "openai-responses" ? { reasoning: { effort: "high" } } : { reasoning_effort: "high" });
+      expect(() => paramsFor(id, 64, { thinking: "enabled" })).toThrow(`${id} has no switch that turns thinking on`);
     }
     for (const id of ["azure-openai", "stub"]) {
       expect(() => paramsFor(id, 64, { reasoningEffort: "high" })).toThrow(/not admitted for provider/);
-      expect(() => paramsFor(id, 64, { thinking: "enabled" })).toThrow(/not admitted for provider/);
+      expect(() => paramsFor(id, 64, { thinking: "enabled" })).toThrow(`not admitted for provider "${id}"`);
     }
   });
 });

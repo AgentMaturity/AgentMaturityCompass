@@ -5,6 +5,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import YAML from "yaml";
 import { afterEach, describe, expect, test } from "vitest";
+import { bodyFromChunks } from "../src/llm/adapter/transport.js";
 import { checkAcpDefinition } from "../src/acp/acpSchema.js";
 import { flattenPrompt } from "../src/acp/acpPromptInput.js";
 import { decodeNativeOrderedInput, NATIVE_ORDERED_INPUT_FORMAT } from "../src/attachments/nativeOrderedInput.js";
@@ -69,8 +70,28 @@ describe("ordered image input through public ACP (unexecuted)", () => {
     expect(firstUserWire("openai", h.sent[0]!.body)).toEqual(expectedImageWire("openai", [{ type: "image", mimeType: "image/png", data: IMAGE_PNG_BASE64 },
       { type: "text", text: "[linked resource: https://never-fetch.invalid/reference]" }, { type: "text", text: "suffix" }]));
   });
-  test.each(["deepseek", "stub"])("%s cannot inherit ordered-image capability by protocol analogy", async provider => {
-    const { h, sessionId, initialized } = await openedOrdered(orderedWorkspace(), provider);
+  test("DeepSeek advertises ordered images and sends the signed parts in order", async () => {
+    const chunk = { id: "fixture-response", model: "fixture-model", object: "chat.completion.chunk" };
+    const reply = { ...chunk, choices: [{ index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: null }] };
+    const end = { ...chunk, choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+      usage: { prompt_tokens: 10, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 10, completion_tokens: 1, total_tokens: 11 } };
+    const { h, root, sessionId, initialized } = await openedOrdered(orderedWorkspace(), "deepseek", {
+      transport: async () => ({ status: 200, headers: { "content-type": "text/event-stream" },
+        body: bodyFromChunks([`data: ${JSON.stringify(reply)}\n\ndata: ${JSON.stringify(end)}\n\ndata: [DONE]\n\n`]) })
+    });
+    expect(initialized.result).toMatchObject({ agentCapabilities: { _meta: { "dev.agentmaturity.amc": { orderedImageInput: NATIVE_ORDERED_INPUT_FORMAT } } } });
+    expect((await h.call("session/prompt", orderedRequest(sessionId))).error).toBeUndefined();
+    expect(h.sent).toHaveLength(1);
+    // The signed input keeps the empty text part. DeepSeek omits it from the request.
+    const input = h.sessions.get(sessionId)!.readEvents().find(row => row.event_type === "loop/inbox" && JSON.parse(row.meta_json).payloadFormat === NATIVE_ORDERED_INPUT_FORMAT)!;
+    const payload = readEventPayload(root, input);
+    if (payload.status !== "ok") throw new Error(`Input ${payload.status}`);
+    const parts = decodeNativeOrderedInput(payload.bytes);
+    expect(parts.map(part => part.type === "text" ? part.text : part.image.mediaType)).toEqual(["  before\n", "image/png", "", "after first", "image/gif", "after second  "]);
+    expect(firstUserWire("openai", h.sent[0]!.body)).toEqual(expectedImageWire("openai", orderedBlocks().filter(block => block.text !== "")));
+  });
+  test("the stub refuses ordered images before committing a prompt", async () => {
+    const { h, sessionId, initialized } = await openedOrdered(orderedWorkspace(), "stub");
     expect(JSON.stringify(initialized.result)).not.toContain(NATIVE_ORDERED_INPUT_FORMAT);
     const before = h.sessions.get(sessionId)!.readEvents();
     expect((await h.call("session/prompt", orderedRequest(sessionId))).error?.code).toBe(-32602);

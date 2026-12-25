@@ -88,7 +88,7 @@ describe("a folder", () => {
     expect(all.filter((name) => guard(name, { path: "letters/a.txt", patch: "" }) === undefined), "without a list").toEqual(all);
     await save({ folder: "letters" });
     const run = all.filter((name) => guard(name, { path: "letters/a.txt", patch: "*** Begin Patch\n*** Add File: letters/b.txt\n+b\n*** End Patch" }) === undefined);
-    expect(run).toEqual(["fs.read", "fs.write", "fs.edit", "apply_patch", "ls", "glob", "grep", "tool_search", "web_fetch", "web_search", "ask_user", "todo", "plan", "plan_exit", "get_goal", "http.fetch"]);
+    expect(run).toEqual(["fs.read", "fs.write", "fs.edit", "apply_patch", "ls", "glob", "grep", "tool_search", "amc_look", "web_fetch", "web_search", "ask_user", "todo", "plan", "plan_exit", "get_goal", "http.fetch"]);
     expect(guard("memory_search", { query: "secret" })).toBe(`${ONLY} AMC cannot hold memory_search to it.`);
   });
 });

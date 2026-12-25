@@ -16,6 +16,7 @@ vi.mock("../../src/session/sessionEventHistory.js", async original => {
 });
 
 import { NATIVE_TRIAL_REVIEW_ENV } from "../../src/acp/acpRuntimeContracts.js";
+import * as profile from "../../src/leases/regulatedProfile.js";
 import { initApprovalPolicy } from "../../src/approvals/approvalPolicyEngine.js";
 import { initUsersConfig } from "../../src/auth/authApi.js";
 import { AMCNativeClient, type AMCNativeClientOptions } from "../../src/sdk/nativeAgentClient.js";
@@ -192,6 +193,11 @@ describe("helpers", () => {
     const folder = await withFolder({ AMC_DETACHED_TASKS: "1" });
     expect(await refused({})).toMatchObject({ code: "NATIVE_AI_LACKS_VALUE", statusCode: 409, message: "Helpers read the files of a folder. Start a chat with a folder first." });
     expect(await refused({ ...folder, toolNames: ["fs.read"] })).toMatchObject({ statusCode: 409, message: "This agent has a fixed list of tools. Helpers are not on it." });
+    const cap = vi.spyOn(profile, "regulatedLeaseProfile").mockReturnValue({ regulated: true, verified: true, maxLeaseTtlMs: 30 * 60_000 });
+    try {
+      expect((await service.configuration(me)).limits.turnTimeoutMs).toBe(10 * 60_000);
+      expect(await refused({ ...folder, settings: { ...ON, "chat.helpers.minutes": 10 } })).toMatchObject({ statusCode: 409, message: "One answer may take 10 minutes here, so a helper gets at most 9." });
+    } finally { cap.mockRestore(); }
     expect(await refused({ ...folder, settings: { ...ON, "chat.helpers.minutes": 60 } })).toMatchObject({ code: "NATIVE_VALUE_REFUSED", statusCode: 400, message: 'AMC cannot use this value for "Minutes for each helper". It can be a number from 1 to 59.' });
     expect(service.chatAi!({ ...CLAUDE, tools: "workspace" })).toMatchObject({ noHelpers: null });
     expect(service.chatAi!({ ...CLAUDE, tools: "none" })).toEqual({ ...CLAUDE, tools: "none", workspace: at.project });
@@ -236,6 +242,10 @@ describe("a chat that goes on from another one", () => {
     changeSettings(PERSON, { "chat.effort": "high" });
     expect(await goOn(plain, CLAUDE)).toMatchObject({ settings: undefined, program: {} });
     expect(await goOn(plain, { ...CLAUDE, settings: { "chat.effort": "high" } })).toMatchObject({ settings: { "chat.effort": "high" }, program: { reasoningEffort: "high" } });
+    changeSettings(PERSON, { "chat.effort": "low" });
+    expect(await goOn(plain, CLAUDE)).toMatchObject({ settings: undefined, program: {} });
+    changeSettings(PERSON, { "ai.effort": ["anthropic/claude-opus-5 high"] });
+    expect(await goOn(plain, CLAUDE)).toMatchObject({ settings: { "chat.effort": "high" }, program: { reasoningEffort: "high" } });
   }, 60_000);
 });
 

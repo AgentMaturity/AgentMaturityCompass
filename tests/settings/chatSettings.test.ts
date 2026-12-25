@@ -14,7 +14,7 @@ import { ownHome } from "./home.js";
 
 ownHome();
 const ai = (provider: string, model: string | null, tools = "none"): ChatAi => ({ provider, model, tools });
-const CLAUDE = ai("anthropic", "claude-opus-5"), ALWAYS = ai("anthropic", "claude-opus-5-5"), OLLAMA = ai("ollama", "a-model"), OPENAI = ai("openai", "a-model"),
+const CLAUDE = ai("anthropic", "claude-opus-5"), ALWAYS = ai("anthropic", "claude-opus-5-5"), OLLAMA = ai("ollama", "a-model"), OPENAI = ai("openai", "a-model"), STUB = ai("stub", null),
   DEEPSEEK = ai("deepseek", "deepseek-chat"), DEEPSEEK_FOLDER = ai("deepseek", "deepseek-chat", "workspace"), GEMINI = ai("gemini", "gemini-3-pro-preview");
 const usual = (effort?: string) => settingsFrom(effort === undefined ? {} : { "chat.effort": effort }, {});
 const effort = (to: ChatAi, kept = usual(), asked?: Choices, tried?: boolean): ChatChoice => chatChoices(to, kept, asked, tried).find(({ id }) => id === "chat.effort")!;
@@ -54,7 +54,7 @@ describe("what an AI cannot do", () => {
     ["DeepSeek without a folder has no medium", DEEPSEEK, "medium", `This AI cannot use "Medium" for "How hard the AI thinks". ${NOT_EVERY}`],
     ["DeepSeek has no medium", DEEPSEEK_FOLDER, "medium", `This AI cannot use "Medium" for "How hard the AI thinks". ${NOT_EVERY}`],
     ["a Claude model that always thinks", ALWAYS, "off", `This AI cannot use "No thinking" for "How hard the AI thinks". ${NOT_EVERY}`],
-    ["the sample takes no level", ai("stub", null), "low", `This AI cannot use "A little" for "How hard the AI thinks". ${NOT_YET}`]
+    ["the stub takes no level", STUB, "low", `This AI cannot use "A little" for "How hard the AI thinks". ${NOT_YET}`]
   ])("a choice for this chat is refused: %s", (_name, to, asked, words) => {
     expect(refusal(() => effort(to, usual(), { "chat.effort": asked }))).toEqual(["AI_LACKS_VALUE", 409, words]);
   });
@@ -67,6 +67,7 @@ describe("what an AI cannot do", () => {
   });
 
   test("the organisation's choice steps aside in the same way", () => {
+    expect(effort(STUB, settingsFrom({}, { "chat.effort": "low" }))).toMatchObject({ value: "auto", from: "default", note: `Your organisation's choice "A little" does not count here. ${NOT_YET}` });
     expect(effort(OPENAI, settingsFrom({}, { "chat.effort": "low" }))).toMatchObject({ value: "auto", from: "default", note: `Your organisation's choice "A little" does not count here. ${UNKNOWN}` });
   });
 
@@ -78,15 +79,17 @@ describe("what an AI cannot do", () => {
   });
 
   test("a person who chose nothing also reads what is missing, and nothing where every level is there", () => {
-    expect([CLAUDE, ALWAYS, OLLAMA, OPENAI, DEEPSEEK, DEEPSEEK_FOLDER, GEMINI].map(to => effort(to).note)).toEqual([undefined, NOT_EVERY, UNKNOWN, UNKNOWN, NOT_EVERY, NOT_EVERY, UNKNOWN]);
+    expect([CLAUDE, ALWAYS, OLLAMA, OPENAI, STUB, DEEPSEEK, DEEPSEEK_FOLDER, GEMINI].map(to => effort(to).note)).toEqual([undefined, NOT_EVERY, UNKNOWN, UNKNOWN, NOT_YET, NOT_EVERY, NOT_EVERY, UNKNOWN]);
   });
 
-  test("DeepSeek accepts the same choices with and without a folder", () => {
+  test("DeepSeek takes the same levels with and without a folder", () => {
+    const levels = ["off", "low", "high", "max"];
     for (const to of [DEEPSEEK, DEEPSEEK_FOLDER]) {
-      expect(effort(to)).toMatchObject({ value: "auto", from: "default", offered: ["off", "low", "high", "max"] });
-      for (const value of ["high", "off"]) expect(effort(to, usual(value))).toMatchObject({ value, from: "you" });
-      expect(effort(to, settingsFrom({}, { "chat.effort": "max" }))).toMatchObject({ value: "max", from: "organisation" });
-      for (const value of ["off", "auto"]) expect(effort(to, usual("high"), { "chat.effort": value })).toMatchObject({ value, from: "chat" });
+      const limits = { id: "chat.effort", offered: levels, known: levels };
+      expect(effort(to)).toEqual({ ...limits, value: "auto", from: "default", note: NOT_EVERY });
+      for (const value of levels) expect(effort(to, usual(value))).toEqual({ ...limits, value, from: "you", note: NOT_EVERY });
+      expect(effort(to, settingsFrom({}, { "chat.effort": "max" }))).toEqual({ ...limits, value: "max", from: "organisation", note: NOT_EVERY });
+      for (const value of ["off", "auto"]) expect(effort(to, usual("high"), { "chat.effort": value })).toEqual({ ...limits, value, from: "chat" });
     }
   });
 });
@@ -98,6 +101,7 @@ test("the record holds each choice that somebody or the AI made, and nothing for
   expect(recorded(CLAUDE, usual("high"), { "chat.effort": "auto" })).toEqual({ "chat.effort": "auto" }); // a later chat must not take the usual one again
   expect(recorded(CLAUDE, settingsFrom({}, { "chat.effort": "low" }))).toEqual({ "chat.effort": "low" });
   expect(recorded(DEEPSEEK)).toEqual({});
+  expect(recorded(DEEPSEEK, usual("off"))).toEqual({ "chat.effort": "off" });
   expect(recorded(OPENAI, usual(), { "chat.effort": "low" })).toEqual({ "chat.effort": "low" });
   expect(recorded(OPENAI, usual("high"))).toEqual({});
   expect(recordedChoices([{ id: "chat.effort", value: null, from: "you" }])).toEqual({});
@@ -137,10 +141,17 @@ describe("helpers", () => {
   const rows = (to: ChatAi, kept = usual(), asked?: Choices) => chatChoices(to, kept, asked).filter(({ id }) => id.startsWith("chat.helpers"));
 
   test("a chat with a folder has the choice, and its record holds only what differs", () => {
-    expect(rows(folder)).toMatchObject([{ id: "chat.helpers", value: false, from: "default" }, { id: "chat.helpers.may", value: "read" }, { id: "chat.helpers.at-once", value: 3 }, { id: "chat.helpers.minutes", value: 5 }]);
+    expect(rows(folder)).toMatchObject([
+      { id: "chat.helpers", value: false, from: "default" }, { id: "chat.helpers.may", value: "read" },
+      { id: "chat.helpers.effort", value: "chat", from: "default", offered: ["chat", ...ALL], known: ["chat", ...ALL] },
+      { id: "chat.helpers.at-once", value: 3 }, { id: "chat.helpers.minutes", value: 5 }
+    ]);
     expect(recordedChoices(rows(folder))).toEqual({});
     expect(recordedChoices(rows(folder, on, { "chat.helpers.at-once": 8 }))).toEqual({ "chat.helpers": true, "chat.helpers.at-once": 8 });
     expect(helperLimits({ "chat.helpers": true, "chat.helpers.at-once": 8 })).toEqual({ atOnce: 8, minutes: 5, may: "read" });
+    const chosen = recordedChoices(rows(folder, on, { "chat.helpers.effort": "low" }));
+    expect(chosen).toEqual({ "chat.helpers": true, "chat.helpers.effort": "low" });
+    expect(helperLimits(chosen)).toEqual({ atOnce: 3, minutes: 5, may: "read", effort: "low" });
     expect(helperLimits({ "chat.helpers.at-once": 8 })).toBeNull();
   });
 
@@ -154,9 +165,9 @@ describe("helpers", () => {
 
   test("a helper has less time than the answer", () => {
     const why = "One answer may take 10 minutes here, so a helper gets at most 9.";
-    expect(rows(folder, usual(), { "chat.helpers.minutes": 9 })[3]).toMatchObject({ value: 9, from: "chat" });
+    expect(rows(folder, usual(), { "chat.helpers.minutes": 9 }).find(({ id }) => id === "chat.helpers.minutes")).toMatchObject({ value: 9, from: "chat" });
     expect(refusal(() => rows(folder, usual(), { "chat.helpers.minutes": 10 }))).toEqual(["AI_LACKS_VALUE", 409, why]);
-    expect(rows(folder, settingsFrom({ "chat.helpers.minutes": 30 }, {}))[3]).toMatchObject({ value: 5, note: `Your usual choice "30 minutes" does not count here. ${why}` });
-    expect(rows({ ...folder, answerMinutes: 3 })[3]).toMatchObject({ value: 2, from: "ai" });
+    expect(rows(folder, settingsFrom({ "chat.helpers.minutes": 30 }, {})).find(({ id }) => id === "chat.helpers.minutes")).toMatchObject({ value: 5, note: `Your usual choice "30 minutes" does not count here. ${why}` });
+    expect(rows({ ...folder, answerMinutes: 3 }).find(({ id }) => id === "chat.helpers.minutes")).toMatchObject({ value: 2, from: "ai" });
   });
 });

@@ -56,8 +56,8 @@ export function delegatedMethods(): Map<string, string[]> {
   result.set("/api/v1/incidents/{}", incidentMethods(api("incident")));
   // One line at the top of the handler refuses every other method.
   for (const [path, file, line, method] of [
-    ["/api/v1/surfaces", "src/api/surfacesRouter.ts", 'if (method !== "GET" || !agentIdSchema.safeParse(agentId).success', "GET"],
-    ["/api/v1/surfaces/{}", "src/api/surfacesRouter.ts", 'if (method !== "GET" || !agentIdSchema.safeParse(agentId).success', "GET"],
+    ["/api/v1/surfaces", "src/api/surfacesRouter.ts", 'if (method !== "GET" || !agentIdSchema.safeParse(agentId).success || (view !== null && view !== "counts")', "GET"],
+    ["/api/v1/surfaces/{}", "src/api/surfacesRouter.ts", 'if (method !== "GET" || !agentIdSchema.safeParse(agentId).success || (view !== null && view !== "counts")', "GET"],
     ["/auth/unlock", "src/auth/lock.ts", 'if (req.method !== "POST" || !LOCK_ROUTES.includes(pathname)) return false;', "POST"],
     ["/api/v1/leaves", "src/api/leavesRouter.ts", 'if (method !== "GET" || new URL(', "GET"], ["/api/v1/leaves/went", "src/api/leavesRouter.ts", 'if (method !== "GET" || new URL(', "GET"],
     ["/api/v1/setting-changes", "src/api/settingChangesRouter.ts", ' || method !== "GET") return false;', "GET"], ["/api/v1/signing-keys", "src/api/signingKeysRouter.ts", ' || method !== "GET") return false;', "GET"],

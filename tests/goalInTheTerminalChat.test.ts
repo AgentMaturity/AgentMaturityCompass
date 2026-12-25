@@ -30,7 +30,7 @@ afterEach(() => { rmSync(join(at.project, ".."), { recursive: true, force: true 
 const chat = (lines: string[], more = {}) => talk(runNativeInteractiveSession, at, lines, { provider: "anthropic", model: "claude-opus-5", tools: "workspace", approvalMode: "default", ...more });
 
 test("the run asks the person as the chat does, and cannot be steered", async () => {
-  const { runs, questions, said } = await chat(["/goal the page is green", "3", "", "Hello"]);
+  const { runs, questions, said } = await chat(["/goal the page is green", "3", "Hello"]);
   expect(questions).toEqual(["the page is green", "Hello"]);
   const [goal, message] = runs;
   expect(goal!.join(" ")).toContain("--interactive-approvals --interactive-ask-user --json --delegate --goal-rounds 3 -- -");
@@ -39,7 +39,8 @@ test("the run asks the person as the chat does, and cannot be steered", async ()
   for (const flag of ["--interactive-steer", "--stream", "--session", "--keep-open"]) expect(goal).not.toContain(flag);
   expect(message).not.toContain("--goal-rounds");
   expect(message).not.toContain("--session");
-  expect(said).toContain("After each round it runs the checks: All tests.");
+  expect(said).toContain("AMC works on this in up to 5 rounds and runs the checks of this folder after each: All tests.");
+  expect(said).toContain("AMC works on it now, 3 rounds at most. Ctrl+C stops it.");
 }, 60_000);
 
 test("a chat that runs no checks has no goal, and /help all names the command", async () => {

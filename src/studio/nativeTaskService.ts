@@ -150,7 +150,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "AMC already used this request for another chat. Load the page again.");
     }
   }
-  const { shellOptIn, offeredTools, chatAi, toolsNow, assertToolPin } = nativeTaskTools({ workspace, amcHome, unconfinedShell, validationConfig, turnTimeoutMs: LIMITS.turnTimeoutMs });
+  const { shellOptIn, offeredTools, chatAi, toolsNow, assertToolPin } = nativeTaskTools({ workspace, amcHome, unconfinedShell, validationConfig });
   function persist(entry: Entry, patch: Partial<Pick<NativeTaskDescriptor, "sessionId" | "pendingTurn" | "closed" | "leaseId" | "retiringLeaseIds" | "lastFailure" | "continuedBy" | "settings" | "stopSteps" | "handed">>): void {
     descriptors.lock(() => {
       const current = descriptors.read(entry.descriptor.taskId);

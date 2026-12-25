@@ -60,11 +60,21 @@ describe("a message of the terminal chat", () => {
     expect(got(await message("hello", { chat: false }))).toEqual([]);
   });
 
-  test("a sole account without its own lines shares the lines of this computer", async () => {
+  test("uses the same lines for a matching account created here", async () => {
     tellAmc(home, THIS_COMPUTER, [{ kind: "answers", text: "Short answers first." }]);
     const { userId } = initUsersConfig({ workspace: project, username: userInfo().username, password: "correct-horse-battery-staple" }).owner;
     expect(got(await message("hello"))).toEqual(["Short answers first."]);
     removeAboutYou(userId, { amcHome: home });
+    expect(got(await message("hello"))).toEqual([]);
+    tellAmc(home, userId, [{ kind: "answers", text: "Long answers." }]);
+    expect(got(await message("hello"))).toEqual(["Long answers."]);
+  });
+
+  test("keeps a matching account created elsewhere separate from the computer account", async () => {
+    tellAmc(home, THIS_COMPUTER, [{ kind: "answers", text: "Short answers first." }]);
+    vi.stubEnv("AMC_HOME", join(home, "other"));
+    const { userId } = initUsersConfig({ workspace: project, username: userInfo().username, password: "correct-horse-battery-staple" }).owner;
+    vi.stubEnv("AMC_HOME", home);
     expect(got(await message("hello"))).toEqual([]);
     tellAmc(home, userId, [{ kind: "answers", text: "Long answers." }]);
     expect(got(await message("hello"))).toEqual(["Long answers."]);

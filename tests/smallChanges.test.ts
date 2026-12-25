@@ -192,7 +192,8 @@ describe("in a real chat", () => {
     };
     try {
       await write("notes/one.txt", { person: typing("n") });
-      expect(prompts[0]).toContain("s (yes, and all small changes in this chat)");
+      expect(prompts).toEqual([expect.stringContaining("s (yes, and all small changes in this chat)")]);
+      expect(smallChangesPermission(workspace)).toBeNull();
       addUser({ workspace, username: "ines", password: PASSWORD, roles: ["OWNER"] });
       logs.length = 0;
       await write("notes/one.txt", { person: typing("n") });

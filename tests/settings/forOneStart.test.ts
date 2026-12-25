@@ -1,5 +1,5 @@
 /** `--set name=value`: a chat setting for one start of `amc ask` or `amc chat`. */
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
 vi.mock("../../src/setup/nativeInteractiveCommandAudit.js", () => ({ runNativeInteractiveCommand: async (_input: unknown, run: () => Promise<unknown>) => run() }));
@@ -71,6 +71,10 @@ describe("a setting for one start", () => {
       return;
     }
     expect(forOneStart(set)).toEqual({ [id]: value });
+    if (id === "chat.stop-usd") {
+      vi.setSystemTime(new Date("2026-12-25T12:00:00Z"));
+      onTestFinished(() => { vi.useRealTimers(); });
+    }
     const local = ["ai.memory-size", "chat.temperature", "chat.top-p", "chat.top-k", "chat.seed"].includes(id);
     const ai = local ? { provider: "ollama", model: "my-model", tools: "none" }
       : { ...CLAUDE, model: "claude-haiku-5-5", tools: id.startsWith("web.") ? "web" : "workspace" };
@@ -95,6 +99,9 @@ describe("a setting for one start", () => {
     expect(switches).not.toEqual(asSwitches(options({ set: [] })));
     if (id === "chat.stop-usd") {
       expect(switches).toContain("max-cost-usd:" + word);
+      const openai = { provider: "openai", model: "gpt-4o", tools: "none" };
+      assertForOneStart(set, { thinking: false }, openai);
+      expect(asSwitches(usualLimits(at.project, { set }, openai))).toContain("max-cost-usd:" + word);
       expect(() => assertForOneStart(set, { thinking: false }, { ...CLAUDE, model: "no-quoted-price" })).toThrow("AMC does not know what this AI costs.");
     }
     const valueOf = (flag: string) => switches.includes(flag) ? switches[switches.indexOf(flag) + 1] : undefined;
@@ -144,6 +151,12 @@ describe("amc chat --set", () => {
     changeSettings(THIS_COMPUTER, { "chat.effort": "low" });
     expect(flagIn(await chat(["Hello", "/model claude-sonnet-5", "Again", "/clear", "New"], { set: ["chat.effort=high"] }), "--effort")).toEqual(["high", "high", "high"]);
     expect(flagIn(await chat(["Hello"], {}), "--effort")).toEqual(["low"]);
+  }, 60_000);
+
+  test("Haiku leaves out high effort and explains why", async () => {
+    const talked = await chat(["Hello", "/model claude-haiku-4-5", "Again", "/model claude-opus-5", "And again"], { set: ["chat.effort=high"] });
+    expect(flagIn(talked, "--effort")).toEqual(["high", undefined, "high"]);
+    expect(talked.said).toContain('The choice for this chat "Hard" does not count here.');
   }, 60_000);
 
   test("a level explicitly chosen for one chat goes along to a model with unknown levels", async () => {

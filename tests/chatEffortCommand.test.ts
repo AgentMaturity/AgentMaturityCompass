@@ -43,5 +43,6 @@ test("a level that this AI lacks, and an AI without levels, are said", async () 
   const mistral = await chat(["/effort high", "Hello"], { provider: "mistral", model: "mistral-large-latest", env: { MISTRAL_API_KEY: "a-key-of-this-test" } });
   expect(flagIn(mistral, "--effort")).toEqual(["high"]);
   const deepseek = await chat(["/effort high", "Hello"], { provider: "deepseek", model: "deepseek-v4-flash" });
+  expect(deepseek.problems).toEqual([]);
   expect(flagIn(deepseek, "--effort")).toEqual(["high"]);
 }, 60_000);

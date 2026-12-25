@@ -10,6 +10,7 @@ vi.mock("node:child_process", async original => (await import("./helpers/termina
 import { chatCopyFor, nothingWasSent } from "../src/setup/nativeChatCopies.js";
 import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
 import { initWorkspace } from "../src/workspace.js";
+import { withUnsupportedHistory } from "./helpers/refuseChatCopy.js";
 import { seedChat } from "./helpers/recordedChat.js";
 import { amcEnds, amcPrints, asTerminal, flagIn, talk } from "./helpers/terminalChat.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
@@ -87,6 +88,13 @@ test("without a saved key, with a name in two words, or without consent to leave
   expect(talked.runs[0]).toEqual(expect.arrayContaining(["--model", "claude-opus-5", "--session", "long"]));
 }, 60_000);
 
+test("a chat with unsupported history keeps its model and effort", async () => {
+  seed("long", { result: "x".repeat(40_000) });
+  const talked = await withUnsupportedHistory(() => chat(["/model claude-sonnet-5", "/effort low", "Go on"], { session: "long" }));
+  expect(talked.problems).toEqual(Array<string>(2).fill("AMC cannot copy this chat yet: it holds a long result, a sound, or steps that only its own AI can read. Nothing was changed. /new starts a new chat, there every AI can be chosen."));
+  expect(talked.runs[0]).toEqual(expect.arrayContaining(["--model", "claude-opus-5", "--session", "long"]));
+}, 60_000);
+
 test("a copy for another model and effort keeps tool steps with a long result", async () => {
   seed("long", { result: "x".repeat(40_000) });
   const talked = await chat(["/model claude-sonnet-5", "/effort low", "Go on"], { session: "long" });
@@ -109,8 +117,7 @@ test("when the record does not show that nothing was sent, the chat stops as bef
   seed("old");
   amcPrints(argv => { if (!argv.includes("--fork-from")) return undefined; seed("copy"); return ""; }); amcEnds(argv => argv.includes("--fork-from") ? 1 : 0);
   const talked = await chat(["/model claude-sonnet-5", "Go on", "Again"], { session: "old" });
-  expect(talked.problems[0]).toBe("failed");
-  expect(talked.problems[1]).toContain("RESULT_INVALID");
+  expect(talked.problems).toEqual(["failed", expect.stringContaining("RESULT_INVALID"), expect.stringContaining("Look there before you make another one.")]);
   expect(talked.runs).toHaveLength(1);
 }, 60_000);
 

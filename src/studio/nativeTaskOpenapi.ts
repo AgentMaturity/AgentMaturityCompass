@@ -1,6 +1,6 @@
 import { NATIVE_TASK_WAYS } from "../acp/acpRuntimeContracts.js";
 import { aiCodes } from "../llm/aiFailures.js";
-import { MOST_STEPS } from "../agent/answerSteps.js";
+import { CAREFUL_STEPS, MOST_STEPS, USUAL_STEPS } from "../agent/answerSteps.js";
 import { completionStatuses, completionReasons } from "../agent/taskCompletion.js";
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { STUDIO_TRIAL_CONNECTIONS } from "../llm/studioProviders.js";
@@ -183,7 +183,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       detached: { type: "boolean", const: true, description: "Preview. A local owner can queue one text prompt on an enabled, confined SQLite Studio. After a committed prompt, automatic recovery can only summarize with tools disabled." },
       acceptanceChecks: { ...ref("NativeTaskValidationSelection"), description: "For detached work with workspace tools. Choose these signed checks or validation, never both." },
       way, wayBefore, smallChanges: { type: "boolean", const: true, description: "Let small changes to files run without a question in this chat from the first message on. Only for a signed-in person who may say yes to such a change alone, once an owner allowed it for the folder (scope.smallChanges). It ends with the chat, with a stop, when the signed rules change, and after 8 hours." },
-      prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: MOST_STEPS, description: "The most steps for one answer. Without it a chat of the page has the ones its person keeps, or 64, and every other task has 8." },
+      prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: MOST_STEPS, description: `The most steps for one answer. Without a chosen limit, a chat on the page gets ${USUAL_STEPS} steps and other tasks get ${CAREFUL_STEPS}.` },
       maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS, description: "The most tokens the model may write in one answer. Without it AMC chooses a limit that fits the model." },
       settings: { ...chatSettings, description: "Choices for this chat by the name of the setting, from GET /settings/chat. They win over the ones the person keeps." },
       fast: { type: "boolean", const: true, description: "The faster way of this AI for this one chat, at a higher price. GET /settings/chat says whether the AI has it and what it costs. Not with the web and not for detached work." },

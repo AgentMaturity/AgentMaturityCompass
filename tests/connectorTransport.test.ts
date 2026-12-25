@@ -253,7 +253,9 @@ describe("connector credentials", () => {
   });
 });
 
-test("native HTTPS uses a dedicated verified TLS socket with only the checked addresses", async () => {
+test("native HTTPS uses a dedicated verified TLS socket with only the checked addresses", async ({ onTestFinished }) => {
+  onTestFinished(() => { vi.unstubAllEnvs(); });
+  for (const key of ["NO_PROXY", "no_proxy"]) vi.stubEnv(key, new URL(destination).hostname);
   const response = Object.assign(Readable.from([Buffer.from("{}")]), { statusCode: 200 });
   const end = vi.fn((_body: string) => undefined);
   httpsRequest.mockImplementation((_url, _options, receive) => {

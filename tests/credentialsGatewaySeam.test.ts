@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { trustWorkspace } from "../src/security/workspaceTrust.js";
 import { initWorkspace } from "../src/workspace.js";
 import { initGatewayConfig, type GatewayConfig } from "../src/gateway/config.js";
 import { startGateway } from "../src/gateway/server.js";
@@ -167,7 +168,7 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
     });
     cleanups.push(() => credentials.close());
 
-    vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
+    trustWorkspace(workspace, "command");
     const gateway = await startGateway({ workspace, credentials });
     cleanups.push(() => gateway.close());
     const lease = leaseFor(workspace);
@@ -208,7 +209,7 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
     });
     cleanups.push(() => credentials.close());
 
-    vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
+    trustWorkspace(workspace, "command");
     const gateway = await startGateway({ workspace, credentials });
     cleanups.push(() => gateway.close());
 
@@ -230,7 +231,7 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
     vi.stubEnv("AMC_CREDENTIALS_FILE", undefined);
 
     const told: string[] = [];
-    vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
+    trustWorkspace(workspace, "command");
     const gateway = await startGateway({ workspace, logger: { log: () => undefined, error: (line: string) => { told.push(line); } } });
     cleanups.push(() => gateway.close());
     expect(told.join("\n")).toContain("This workspace cannot open the keys saved on this computer.");
@@ -257,7 +258,7 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
     });
     cleanups.push(() => credentials.close());
 
-    vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
+    trustWorkspace(workspace, "command");
     const gateway = await startGateway({ workspace, credentials });
     cleanups.push(() => gateway.close());
 
