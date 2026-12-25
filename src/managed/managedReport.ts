@@ -64,6 +64,7 @@ function settingRows(floor: ManagedFloor, view: WorkspaceView | null): ManagedSe
     row("shell.allowUnconfined", floor.shell?.allowUnconfined, undefined, false),
     row("extensions.workspaceCommandHooks", floor.extensions?.workspaceCommandHooks, undefined, false),
     row("extensions.workspaceMcpServers", floor.extensions?.workspaceMcpServers, undefined, false),
+    row("extensions.onlyMcpServers", floor.extensions?.onlyMcpServers?.map(one => "url" in one ? one.url : [one.command, ...one.args ?? []].join(" ")), undefined, false),
     row("extensions.unreviewedSkills", floor.extensions?.unreviewedSkills, undefined, false),
     row("extensions.mcpSampling", floor.extensions?.mcpSampling, undefined, false),
     row("signing.required", floor.signing?.required, undefined, false),

@@ -64,6 +64,15 @@ export const ORGANISATION_TEXT_LONGEST = 8_000;
 const plainText = (longest: number) => z.string().max(longest).regex(/^(?=[^]*\S)(?:[^\p{Cc}\p{Zl}\p{Zp}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]|[\n\t])+$/u,
   "must be plain words in one or more lines, without control characters and without marks that hide something or turn the direction of writing");
 
+/** One tool server (MCP) of the organisation: by its address, or by the whole command that starts it. Never by the name that a workspace gives it. */
+const mcpServerSchema = z.union([
+  z.strictObject({ url: z.string().max(2_048).refine(value => {
+    try { const { protocol, username, password, hash } = new URL(value); return ["https:", "http:"].includes(protocol) && username === "" && password === "" && hash === ""; } catch { return false; }
+  }, "must be the whole address of a tool server, without a user name, a password or a part after #") }),
+  // `env`: the names of the values that may go along to the program. A value can change what the program does.
+  z.strictObject({ command: plainLine(4_096), args: z.array(z.string().max(4_096).regex(/^[^\0]*$/)).max(256).optional(), env: z.array(z.string().max(128).regex(/^[A-Za-z_][A-Za-z0-9_]*$/)).max(64).optional() })
+]);
+
 const managedFloorSchema = z.strictObject({
   // Shown on the sign-in page too, so everybody who reaches it can read it. Always as text, never as a link.
   message: z.strictObject({ text: plainLine(500), contact: plainLine(200).optional() }).optional(),
@@ -92,7 +101,8 @@ const managedFloorSchema = z.strictObject({
   // The highest level of thinking for every AI on this machine. The lower one of this and the workspace's own counts (src/llm/highestEffort.ts).
   thinking: z.strictObject({ highest: z.enum(["low", "medium", "high", "xhigh"]) }).optional(),
   shell: z.strictObject({ allowUnconfined: z.boolean() }).optional(),
-  extensions: z.strictObject({ workspaceCommandHooks: z.boolean().optional(), workspaceMcpServers: z.boolean().optional(), unreviewedSkills: z.boolean().optional(), mcpSampling: z.boolean().optional() }).optional(),
+  extensions: z.strictObject({ workspaceCommandHooks: z.boolean().optional(), workspaceMcpServers: z.boolean().optional(), unreviewedSkills: z.boolean().optional(), mcpSampling: z.boolean().optional(),
+    onlyMcpServers: z.array(mcpServerSchema).max(128).optional() }).optional(),
   // What a person tells AMC about themselves (src/you/): false keeps it from every AI on this machine, true also lets a
   // regulated project use it, where it is off otherwise. `settings` fixes personal settings (src/settings/) for everybody here;
   // `startSettings` is only what they begin with, and a person may change it (src/settings/startValues.ts).

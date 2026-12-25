@@ -82,6 +82,7 @@ What each setting does:
 | `shell.allowUnconfined: false` | `--unsafe-unconfined-shell` (and Studio's matching setting) is refused; the shell is not offered. |
 | `extensions.workspaceCommandHooks: false` | The folder's command hooks (`.amc/hooks.json`) do not run at all; the session says so once, on the terminal and in its evidence. |
 | `extensions.workspaceMcpServers: false` | No MCP server is started or connected, whether the folder, the person's home settings or a `--mcp-config` names it, local (stdio) or remote; a session that asks for one is refused with the reason, so none of its tools exist. |
+| `extensions.onlyMcpServers` | Only these MCP servers start or are called. See "Only these tool servers" below. An older AMC that does not know this setting refuses the whole floor, so update AMC everywhere before you use it. |
 | `extensions.mcpSampling` | With a floor installed, only `true` permits MCP servers to request model calls. An absent key, `false`, or a refused floor disables sampling while other allowed MCP operations stay available. The per-server signature and human approval requirements still apply. |
 | `extensions.unreviewedSkills: false` | Only signed skills load (a skill signed by a key this machine's trust list admits). Reviewed skills and the skills in AMC's own folders that otherwise load unreviewed stay listed but do not load. An older AMC that does not know this setting refuses the whole floor. See NATIVE_SKILLS.md. |
 | `person.aboutYou` | What a person told AMC about themselves ([About you](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/ABOUT_YOU.md)). `false` keeps it from every AI on this machine. `true` also lets a regulated project use it, where it is off otherwise. Absent, an ordinary project uses it and a regulated project does not. A person can still read and delete their lines. An older AMC that does not know this setting refuses the whole floor. |
@@ -186,12 +187,34 @@ only its declared class is known, except that a declared class the floor denies 
 approval class, every call to a tool that is not built in needs a person's approval, whatever class it declares.
 
 The MCP server id is a label the workspace chooses on every plane, so `allowOnly` for an MCP tool is a grant by label,
-not by the server's command or address. Pinning a server by its command or URL is planned for a later version; a strict
-floor sets `extensions.workspaceMcpServers: false`.
+not by the server's command or address. `extensions.onlyMcpServers` pins the servers by their address or command (see "Only
+these tool servers"); a strict floor sets `extensions.workspaceMcpServers: false`.
 
 Model patterns are matched exactly, with capital letters counted: `*` stands for a run of letters, digits and
 `. _ : @ -` only (never `/`, `%`, `?`, `#` or a line break). A pattern with any other character refuses the floor.
 The address is the request's own origin (scheme, host and port), worked out from the route AMC is about to use.
+
+### Only these tool servers
+
+`extensions.onlyMcpServers` names each MCP server by what it is, not by the name that a person gave it:
+
+```json
+"extensions": { "onlyMcpServers": [
+  { "url": "https://tools.example.org/mcp" },
+  { "command": "/usr/local/libexec/example-crm-mcp", "args": ["--read-only"], "env": ["CRM_TOKEN"] }
+] }
+```
+
+- `url` has to be the same address, with its path and its query. The scheme and the host may have capital letters.
+- `command` and `args` have to be the same words in the same order. `env` lists the names of the values that the server may get.
+  AMC refuses a server that would get another one, because a value can change what a program does.
+- Give the full path of a program in a folder that only root can change. AMC compares the words, not the content of the file. A
+  short name such as `npx` is looked up in the `PATH` of the person, and a package that it fetches can be another one tomorrow.
+- An empty list allows no server. `workspaceMcpServers: false` wins over the list.
+- AMC checks each server before it starts or calls it, and again before it starts a stopped one anew. A refusal names the setting. A server that already runs in an open
+  chat goes on until the chat ends.
+- The list counts for the MCP servers that AMC itself uses. It does not reach what Claude Code, Codex or another program starts by itself.
+- It says which servers may run. Which of their tools an AI may use stays with `tools` and the signed list of the workspace.
 
 ### What people see
 

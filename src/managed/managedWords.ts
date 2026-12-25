@@ -73,6 +73,7 @@ const MANAGED_WORDS: Readonly<Record<string, Sentence>> = {
   "shell.allowUnconfined": whether("Who starts AMC may let commands run outside the fence.", "Commands run only inside the fence."),
   "extensions.workspaceCommandHooks": whether("A folder may bring its own programs that check the work of an AI.", "Programs that a folder brings to check the work of an AI do not run."),
   "extensions.workspaceMcpServers": whether("An AI may use tools from other programs (MCP).", "An AI gets no tools from other programs (MCP)."),
+  "extensions.onlyMcpServers": say<string[]>((servers) => servers.length === 0 ? "An AI gets no tools from other programs (MCP)." : `An AI gets tools from other programs (MCP) only from: ${and(servers)}.`),
   "extensions.unreviewedSkills": whether("Skills may be used without a signature.", "Only signed skills may be used."),
   "extensions.mcpSampling": whether("Tools from other programs (MCP) may ask an AI too, after a person said yes.", "Tools from other programs (MCP) may not ask an AI."),
   "signing.required": whether("AMC signs every chat. Without signing no chat starts.", "The organisation does not ask for signing."),
