@@ -31,7 +31,7 @@ export function refuseHookDecisions(workspace: string): void {
 
 export const NOT_NOW: Readonly<Partial<Record<HooksState, string>>> = {
   none: "There are no hooks in this folder.", works: "These hooks are trusted already.", off: "These hooks are trusted already, and switched off.", gone: "The file with the hooks is gone.", invalid: "AMC cannot use the file with the hooks. Repair it first.",
-  "folder-not-trusted": "Trust this folder first, with amc trust workspace in a terminal.", "turned-off": "Your organisation switched the hooks of folders off."
+  "folder-not-trusted": "Trust this folder first. In a terminal: amc trust workspace", "turned-off": "Your organisation switched the hooks of folders off."
 };
 export const changed = (): StepRefusal => refuse("HOOKS_CHANGED", "The file changed. Look at it again.");
 /** The store's own reasons name values that no person typed on the page. */

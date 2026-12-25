@@ -3416,7 +3416,7 @@ async function renderFirewall() {
       </div>
       <div class="hero-actions">
         <span class="pill ${status.enabled ? "ok" : "warn"}">${status.enabled === true ? "Firewall on" : status.enabled === false ? "Firewall off" : "Firewall status unknown"}</span>
-        ${status.enabled && status.mode ? `<span class="pill">${htmlEscape(status.mode)}</span>` : ""}
+        ${status.enabled && status.mode ? `<span class="pill">${htmlEscape({ observe: "Only watches", warn: "Warns", block: "Refuses" }[status.mode] ?? status.mode)}</span>` : ""}
       </div>
     </section>
     <div class="grid two">

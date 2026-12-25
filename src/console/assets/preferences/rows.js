@@ -94,7 +94,7 @@ export function row(one, does = "set") {
       ${one.own && one.from !== "ai" && html`<p class="s-note">${one.value === "own" && one.own.note} <a href="./about-you#v-way">${one.own.written ? "Change your own way" : "Write your own way"}</a></p>`}
       <p class="s-from">${from(one, does)}${one.file && html`<span>For everybody here</span>`}
         ${does === "set" && one.takesEffect !== "At once" && html`<span>${one.takesEffect}</span>`}<code class="pro">${one.id}</code></p></div>
-    ${field(one, name, does)}</li>`;
+    ${!(one.control.kind === "number" && one.offered?.length === 0 && one.value === null) && field(one, name, does)}</li>`; // this AI takes no number: only the note says why
 }
 
 export const backButton = (count) => count > 0 && btn("Put everything back", { act: "set-all-back", quiet: true });

@@ -17,7 +17,11 @@ const STUCK = {
   deadline: () => "This chat reached its longest time."
 };
 
-export function stopWords(stop) {
+/** A stopped or failed request says nothing about its size. AMC counts it by an estimate on the high side. */
+const ABOUT = " AMC counted a request that was stopped or failed by an estimate.";
+export const stopWords = (stop) => why(stop) + (stop.about ? ABOUT : "");
+
+function why(stop) {
   if (stop.condition === "month") return stop.unmeasured ? "AMC does not know what one of the steps cost, and you have a limit for a month. So it stopped here."
     : "This answer reached what was left of your limit for the month, so AMC stopped it.";
   if (!stop.holds) return STUCK[stop.condition]?.(stop.at) ?? "AMC stopped it at a limit.";

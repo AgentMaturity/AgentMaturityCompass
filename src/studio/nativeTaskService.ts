@@ -10,7 +10,7 @@ import { nativeTaskFork, type CopyMode } from "./nativeTaskFork.js";
 import { validateTrial, trialContext, assertContinuable, type TrialLaunch } from "./nativeTrial.js";
 import { approvalUpdates, type ApprovalNotice, answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, planPassStopWords, restingError, stopOutcomeWords, workspaceToolBlockers } from "./nativeTaskGuidance.js";
 import { assertNativeTaskValidationPin, inspectNativeTaskValidation, nativeTaskValidationView } from "./nativeTaskValidation.js";
-import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, inputBytes, dispatchNativeTaskInput, nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, type PreparedNativeTaskInput, NATIVE_TASK_MAX_PARTS_BYTES, CHAT_MAX_TEXT_BYTES, NATIVE_MESSAGE_BYTES, wordsRefusal } from "./nativeTaskInput.js";
+import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, dispatchNativeTaskInput, nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, type PreparedNativeTaskInput, NATIVE_TASK_MAX_PARTS_BYTES, CHAT_MAX_TEXT_BYTES, NATIVE_MESSAGE_BYTES, wordsRefusal } from "./nativeTaskInput.js";
 import { sessionSpillCap } from "../session/sessionPayloadCap.js";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,7 +35,7 @@ import { assertNoStop, goPast, stopOf } from "./nativeTaskStop.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { assertChatMonth, assertMonth, chatMonthStop } from "./personMonth.js";
 import { nearLimit } from "./nativeTaskNear.js";
-import { assertPrivateInput, checkedPrivate } from "./nativeTaskPrivate.js";
+import { checkedPrivate } from "./nativeTaskPrivate.js";
 import { chosenSteps, recordedSize, settingsForChat } from "./nativeTaskSettings.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { webOptions, requireWeb } from "./nativeWeb.js";
@@ -92,7 +92,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   const { file } = resolveCredentialsPaths({ env: environment, homeDir: amcHome,
     ...(options.credentialsFile ? { path: options.credentialsFile } : {}) });
   const { describeProviders, childEnvironment, removeChatKey, openKeyStore, describeKeys, keyRefusal } = taskConnections(workspace, environment, { amcHome, file }, queuedInputCap);
-  const command = [process.execPath, fileURLToPath(new URL("../cli.js", import.meta.url))] as const;
+  const command = [process.execPath, fileURLToPath(new URL("../amc.js", import.meta.url))] as const;
   const entries = new Map<string, Entry>(), openLive = liveDoor(), names = nativeTaskNames(workspace, descriptors);
   let shuttingDown = false, shutdown: Promise<void> | undefined;
   function assertActor(actor: NativeTaskActor): void {
@@ -403,6 +403,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         // The outcome comes from that one authenticated snapshot, and is recorded only through the descriptor's
         // compare-and-set on the revision it was decided for (persist throws TASK_CHANGED otherwise).
         const snapshot = entry.projection, reason = snapshot?.ending;
+        // A limit that was passed before took the question back, so no answer began. The page offers the ways on.
+        if (snapshot?.endingId === precedingEndingId && snapshot?.stopCause) { entry.state = "idle"; entry.error = null; persist(entry, { pendingTurn: false }); return; }
         if (!snapshot || !reason || snapshot.endingId === precedingEndingId) throw new Error("No new authenticated turn ending");
         if (entry.descriptor.revision !== revision) throw new NativeTaskServiceError("TASK_CHANGED", 409, "The task changed while its turn settled; no outcome was recorded from it.");
         entry.near = nearLimit(workspace, entry.descriptor, snapshot.spentUsd);
@@ -530,7 +532,6 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         if (slow !== null) throw new NativeTaskServiceError("FAST_UNAVAILABLE", 409, slow);
         const ai = { provider: input.provider, model: input.model ?? null, tools: input.tools, background: input.detached === true, agentId: actor.agentId };
         const chosen = actor.pageChat ? checkedPrivate(workspace, actor.principalId, ai, settingsForChat(actor.principalId, chatAi(ai, { trial, toolNames: input.toolNames, detached: input.detached }), input.settings)) : {};
-        assertPrivateInput(workspace, chosen, inputBytes(preparedInput));
         const now = Date.now();
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
@@ -644,7 +645,6 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         assertChatMonth(workspace, entry.descriptor);
         // The program holds the price that it began with. The month may have more now.
         if (entry.client && entry.projection?.stopCause?.condition === "max-cost-usd") await stop(entry);
-        assertPrivateInput(workspace, entry.descriptor, inputBytes(preparedInput));
         const signal = await wake(actor, entry, input.way);
         checkStart(entry, signal);
       }

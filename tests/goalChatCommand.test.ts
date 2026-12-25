@@ -103,7 +103,7 @@ test("nothing starts without a check, a signed list, the tools or good answers",
     await expect(type(words, answers, { run, ...view })).rejects.toThrow(says);
     expect(run).not.toHaveBeenCalled();
   };
-  await refused("it works", "Leave plan mode first with /plan.", [], { own: planning(true) });
+  await refused("it works", "This chat only plans now. /mode usual lets the AI work, then give the goal again.", [], { own: planning(true) });
   await refused("it works", "Start the chat with --tools workspace.", [], { tools: "none" });
   await refused("again", "There is no goal to start again.");
   for (const many of ["0", "51", "2.5", "many"]) await refused("it works", "Type a number from 1 to 50.", [many]);

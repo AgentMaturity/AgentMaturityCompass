@@ -52,9 +52,10 @@ export function behind(file, facts) {
     mine.some(madeUp) && "Made-up data. No AI ran.", ...yes, checks && (checks === "passed" ? "Checks passed." : "Checks failed.")].filter(Boolean).join(" ");
 }
 
+const isBack = (time) => html`<p class="soft">Back since ${moment(time).slice(3)}.</p>`;
 const KIND = { new: "New file", removed: "Removed", changed: "" };
 function fileView(file, at, { data, side, scope, owner, opens }) {
-  const goesBack = owner && scope !== "git" && data.files.length > 1, there = file.kind !== "removed";
+  const goesBack = owner && scope !== "git" && data.files.length > 1, there = file.back ? file.kind !== "new" : file.kind !== "removed";
   const words = behind(file, data.facts ?? []);
   return html`<li><details class="h-file" id="h-file-${at}"${data.files.length <= OPEN_AT_ONCE && html` open`}>
     <summary><h2><bdi>${file.path}</bdi></h2>${KIND[file.kind] && html`<span class="h-kind">${KIND[file.kind]}</span>`}${counts(file)}</summary>
@@ -63,7 +64,7 @@ function fileView(file, at, { data, side, scope, owner, opens }) {
     ${file.why && html`<p>${file.why}</p>`}
     ${file.text && linesView(file, side, at)}
     ${file.cut && html`<p class="soft">More lines changed than AMC shows here. Open the file to see them all.</p>`}
-    ${(goesBack || there) && html`<div class="h-do">${there && openButtons(file.path, firstLine(file.text), opens)}${goesBack && btn(html`Put back<span class="sr"> ${file.path}</span>`, { act: "h-back", val: file.path })}</div>`}
+    ${(goesBack || there) && html`<div class="h-do">${there && openButtons(file.path, firstLine(file.text), opens)}${file.back ? data.files.length > 1 && isBack(file.back) : goesBack && btn(html`Put back<span class="sr"> ${file.path}</span>`, { act: "h-back", val: file.path })}</div>`}
   </details></li>`;
 }
 
@@ -93,15 +94,15 @@ const command = ({ back, files }) => `amc session rewind ${back.session} --to-tu
  *  Who may put files back sees that button too. Everybody else reads whom to ask. */
 function doing({ scope, data, owner, done }) {
   if (!data?.files.length) return "";
-  const canGoBack = scope !== "git" && data.back;
+  const canGoBack = scope !== "git" && data.back, left = data.files.filter(({ back: since }) => !since), since = Math.max(...data.files.map((file) => file.back ?? 0));
   return html`${done && canGoBack && html`<p class="h-note" data-result role="status">${done.back.length > 0 && html`${done.back.length === 1 ? "This file is" : "These files are"} back: ${done.back.join(", ")}. The message field of your chat holds a sentence that tells the AI. `}${
     done.left.length > 0 && `AMC could not put back ${done.left.join(", ")}, because it changed at that moment.`}</p>`}
-    <div class="h-all">${!data.working && btn("Let an AI review this", { act: "h-review", val: scope })}${
-      canGoBack && owner && btn(data.files.length === 1 ? "Put it back" : "Put all back", { act: "h-back", val: "" })}${
-      !data.working && owner && html`<span class="pro">${btn("Run my checks", { act: "h-checks" })}</span><span class="pro">${btn("Commit these files…", { act: "h-commit" })}</span><span class="pro">${btn("Prepare a pull request…", { act: "h-pr" })}</span>`}</div>
-    ${!data.working && html`<p class="soft h-hint">“Let an AI review this” sends these changes to the AI of this chat as your next question.</p>`}
-    ${data.files.some(({ text }) => text) && html`<p class="soft h-hint">Press the number of a line to write a remark for the AI.</p>`}
-    ${canGoBack && !owner && html`<div class="h-note"><p>Only an owner of this workspace can put files back. Ask one, or run this command in the folder of this chat.</p><div class="cmd"><code>${command(data)}</code><button type="button" class="icon-btn"
+    <div class="h-all">${!left.length ? isBack(since) : html`${!data.working && btn("Let an AI review this", { act: "h-review", val: scope })}${
+      canGoBack && owner && btn(data.files.length === 1 ? "Put it back" : left.length < data.files.length ? "Put the rest back" : "Put all back", { act: "h-back", val: "" })}`}${
+      !data.working && owner && html`<span class="pro">${btn("Run my checks", { act: "h-checks" })}</span>${left.length > 0 && html`<span class="pro">${btn("Commit these files…", { act: "h-commit" })}</span><span class="pro">${btn("Prepare a pull request…", { act: "h-pr" })}</span>`}`}</div>
+    ${!data.working && left.length > 0 && html`<p class="soft h-hint">“Let an AI review this” sends these changes to the AI of this chat as your next question.</p>`}
+    ${left.some(({ text }) => text) && html`<p class="soft h-hint">Press the number of a line to write a remark for the AI.</p>`}
+    ${canGoBack && !owner && left.length > 0 && html`<div class="h-note"><p>Only an owner of this workspace can put files back. Ask one, or run this command in the folder of this chat.</p><div class="cmd"><code>${command(data)}</code><button type="button" class="icon-btn"
       data-act="h-back-copy" data-val="${command(data)}" aria-label="Copy the command">${ico("copy", 18)}</button></div></div>`}`;
 }
 

@@ -139,7 +139,7 @@ function alsoChanges(workspace: string, before: string): string[] {
   } catch { chats = ["A chat that is open now may have to be started again, because the list of tools changes."]; }
   const trust = workspaceTrustVerdict(workspace);
   return [...endWords(questionsThatEnd(workspace, 1)), ...chats, "Rules for one agent stay as they are when they are stricter.",
-    ...(trust.state === "trusted" && trust.reason === "consented" ? ["Trust this folder again afterwards: amc trust workspace."] : []),
+    ...(trust.state === "trusted" && trust.reason === "consented" ? ["Trust this folder again afterwards. In a terminal: amc trust workspace"] : []),
     ...(canGoBack(workspace) ? ["House rules can go back to the rules before the working rules. After this change that way back is gone."] : [])];
 }
 

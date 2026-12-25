@@ -57,7 +57,7 @@ import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
 import { forgetThoughts, readThoughts } from "./chat/workSeen.js";
 import { notice as noticeWish, rememberActs } from "./chat/remember.js";
 import { keepChoices, keptChoices } from "./chat/kept.js";
-import { talk } from "./chat/talk.js";
+import { keepTick, talk } from "./chat/talk.js";
 import { fromAddress } from "./chat/setups.js";
 import { onTick, tidyActs } from "./chat/tidy.js";
 import { showLevel, tuneActs } from "./chat/tune.js";
@@ -287,7 +287,7 @@ function mount(main, api) {
   addEventListener("amc-requests-changed", () => {
     if (!document.hidden && !document.querySelector("dialog[open]") && !now(api.state).busy) void refresh(api).catch(() => undefined);
   }, { signal });
-  document.addEventListener("input", ({ target }) => { seek(target, api); onTick(target, api, fill); }, { signal });
+  document.addEventListener("input", ({ target }) => { seek(target, api); onTick(target, api, fill); if (target.matches(".w-wrap input")) keepTick(target); }, { signal });
   document.addEventListener("keydown", stepThrough, { signal });
   document.addEventListener("toggle", (event) => { // it does not bubble
     void readThoughts(event, api);

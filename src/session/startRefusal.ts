@@ -25,6 +25,10 @@ export const START_REFUSAL_RECORD_WINDOW_MS = 3_600_000;
 /** A refusal row dated more than this ahead of the clock does not count as recorded. */
 const RECORD_CLOCK_SKEW_MS = 60_000;
 
+/** Somebody's program ended before it closed its part of the record. Nothing is damaged, and `amc verify --repair` closes it. */
+export const NEVER_CLOSED_FINDING = "The record of this folder has a part that was never closed.";
+export const NEVER_CLOSED_NEXT_STEP = "In a terminal, amc verify --repair shows it and changes nothing. Then amc verify --repair --apply closes it.";
+
 interface RefusalFacts { readonly first: string; readonly findingsSha256: string }
 const firstFailures = new WeakMap<LlmError, RefusalFacts>();
 
@@ -40,9 +44,10 @@ function printableFinding(finding: string | undefined): string {
 /** Names the first finding (the row id when a row failed), how many more there are, and where to see them. */
 export function historyAuthenticationRefusal(prefix: string, errors: readonly string[], cause?: unknown): LlmError {
   // A row that failed its check comes before the news that others could not be checked.
-  const first = printableFinding(errors.find(finding => finding !== KEYS_CLOSED_FINDING) ?? errors[0]);
+  const first = errors.length > 0 && errors.every(finding => /^Session \S+ missing seal$/.test(finding)) ? NEVER_CLOSED_FINDING
+    : printableFinding(errors.find(finding => finding !== KEYS_CLOSED_FINDING) ?? errors[0]);
   const more = errors.length > 1 ? ` (and ${errors.length - 1} more)` : "";
-  const error = new LlmError(first === KEYS_CLOSED_FINDING ? `${first} ${KEYS_CLOSED_NEXT_STEP}` : `${prefix} First failure: ${first}${more}. `
+  const error = new LlmError(first === KEYS_CLOSED_FINDING || first === NEVER_CLOSED_FINDING ? `${first} ${startRefusalNextAction(first)}` : `${prefix} First failure: ${first}${more}. `
     + "Run amc verify (or amc agent-loop verify <session-id>) to see every finding, and restore the original evidence before starting a session.", EVIDENCE_INTEGRITY,
   cause === undefined ? undefined : { cause });
   firstFailures.set(error, { first, findingsSha256: sha256Hex(canonicalize(errors)) });
@@ -129,6 +134,7 @@ export function startRefusalNextAction(finding: string): string | undefined {
   // stored text must never choose a step that changes trust state. A session id here has no spaces, so it cannot spell the rest.
   if (/^TRUST_LIST_(EXPIRED|SIGNATURE_INVALID|INVALID): [^\n]{1,300}$/.test(finding)) return TRUST_LIST_NEXT_STEP;
   if (finding === KEYS_CLOSED_FINDING) return KEYS_CLOSED_NEXT_STEP;
+  if (finding === NEVER_CLOSED_FINDING) return NEVER_CLOSED_NEXT_STEP;
   if (CUTOVER_FINDINGS.some(pattern => pattern.test(finding))) return CUTOVER_NEXT_STEP;
   return undefined;
 }

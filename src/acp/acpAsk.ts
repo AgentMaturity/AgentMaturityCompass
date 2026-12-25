@@ -5,6 +5,7 @@
  */
 import { WHAT } from "../governor/workingRules.js";
 import type { ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
+import { editorMayAnswer } from "../approvals/editorYes.js";
 import { esignRequiredFor } from "../esign/esignQuorum.js";
 import { approvalCallFor } from "../evidence/sessionAudit.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
@@ -44,12 +45,16 @@ function fenced(lines: readonly string[]): string {
   return `${fence}\n${text}\n${fence}`;
 }
 
-/** `signIn`: AMC was started with the sign-in of somebody who may answer. `reason`: and with the reason that a yes is recorded with. */
-export function acpAsk(workspace: string, request: ApprovalRequestRecord, signIn: boolean, reason: boolean): AcpAsk {
+/**
+ * `from`: AMC was started with the sign-in of somebody who may answer, or a person allowed this editor to send a yes, or
+ * neither. `reason`: a sign-in came with the reason that a yes is recorded with.
+ */
+export function acpAsk(workspace: string, request: ApprovalRequestRecord, from: "sign-in" | "editor" | null, reason: boolean): AcpAsk {
   const call = approvalCallFor(workspace, request, "PENDING"), whole = call.approveHere === true && isShown(call) && plainLines(call.lines).length <= MAX_TEXT;
-  const signature = esignRequiredFor(request, request.effectiveMode === "EXECUTE" ? "APPROVE_EXECUTE" : "APPROVE_SIMULATE"), mayAllow = signIn && whole && !signature;
-  const why = signature ? "To say yes, sign this step with your password in Approvals." : !signIn ? "To say yes here, start AMC with your sign-in file. Or answer in Approvals."
-    : !whole ? "The whole step is not shown here, so you cannot say yes here. Read it in Approvals." : reason ? null
+  const signature = esignRequiredFor(request, request.effectiveMode === "EXECUTE" ? "APPROVE_EXECUTE" : "APPROVE_SIMULATE"), others = from === "editor" && !editorMayAnswer(workspace, request), mayAllow = from !== null && whole && !signature && !others;
+  const why = signature ? "To say yes, sign this step with your password in Approvals." : from === null ? "To say yes here, open a terminal in this folder and type amc editor with the name of your editor, or start AMC with your sign-in file. Or answer in Approvals."
+    : others ? "The rules of this folder want somebody who signed in to say yes. Answer in Approvals."
+    : !whole ? "The whole step is not shown here, so you cannot say yes here. Read it in Approvals." : reason || from === "editor" ? null
     : "A yes needs a reason. If this editor sends none, the yes does not count and the turn ends. Start AMC with --reviewer-reason to set one.";
   const parts = [
     ...(isShown(call) ? [fenced(call.lines), ...(call.adjusted === undefined ? [] : [fenced([call.adjusted])]), ...(call.plain?.length ? [fenced(call.plain)] : [])]

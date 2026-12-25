@@ -118,6 +118,8 @@
   font-size: 15px;
 }
 .page :is(.status-bad, .status-warn, .status-ok):empty { display: none; }
+.page .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.page .hero-actions > .pill { min-height: 0; }
 .page .btn { white-space: normal; overflow-wrap: anywhere; max-width: 100%; padding-block: 10px; }
 .page .btn:disabled { color: var(--ink-2); background: var(--sunk); border-color: var(--edge); cursor: not-allowed; }
 .page .btn.danger { border-color: currentColor; }

@@ -882,7 +882,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:1",
       "path": "src/cli.ts",
-      "line": 1520,
+      "line": 1522,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -892,7 +892,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:2",
       "path": "src/cli.ts",
-      "line": 1526,
+      "line": 1528,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -902,7 +902,7 @@
     {
       "siteId": "src/cli.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/cli.ts",
-      "line": 2315,
+      "line": 2318,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",

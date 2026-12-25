@@ -6,7 +6,6 @@
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { loadOpsPolicy, privateChatsAllowed } from "../ops/policy.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
-import { sessionPayloadCap } from "../session/sessionPayloadCap.js";
 import type { ChatAi } from "../settings/chatSettings.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { cannotSign, isHeld, keptDays } from "./nativeTaskDelete.js";
@@ -41,10 +40,4 @@ export function checkedPrivate<S extends Settings>(workspace: string, principalI
   if (cannotSign(workspace)) refuse("PRIVATE_NO_SIGN", "AMC cannot sign in this folder now, so it could not end a private chat. It began none.");
   assertRulesAllowIt(workspace);
   return chosen;
-}
-
-/** A larger input stands in its own locked file behind a signed row, and AMC cannot take that one out. */
-export function assertPrivateInput(workspace: string, chat: Settings, bytes: number): void {
-  if (isPrivate(chat) && bytes > sessionPayloadCap(workspace)) throw new NativeTaskServiceError("PRIVATE_TOO_LARGE", 413,
-    "This is too large for a private chat, because AMC could not take it out again. Send less at once, or use an ordinary chat.");
 }

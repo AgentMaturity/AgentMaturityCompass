@@ -20,17 +20,17 @@ const chosenFor = ({ condition }: StopCause): ChosenStop | undefined => Object.h
 /** Where the last answer stopped, or undefined when nothing holds the chat now. */
 export function stopOf(chat: Stoppable, cause: StopCause | null | undefined): NativeTaskStop | undefined {
   if (!cause) return undefined;
-  const setting = chosenFor(cause), at = cause.bound;
+  const setting = chosenFor(cause), at = cause.bound, about = cause.about ? { about: true as const } : {};
   if (setting === undefined) return { condition: cause.condition, at, holds: false };
   const now = chat.settings?.[setting], step = chat.stopSteps?.[setting];
   if (typeof now !== "number" || now > at) {
     // Not the number of the chat, and nobody raised it or took it away since: what was left of the month (personMonth.ts).
     const month = setting === "chat.stop-usd" && (step === undefined || typeof now === "number" && Math.abs(now - step - at) > 0.005);
-    return month ? { condition: "month", at, holds: false, ...(cause.unmeasured ? { unmeasured: true } : {}) } : undefined;
+    return month ? { condition: "month", at, holds: false, ...(cause.unmeasured ? { unmeasured: true } : {}), ...about } : undefined;
   }
-  if (settingsFrom({}).source(setting) === "organisation") return { condition: cause.condition, at, holds: true, fixed: true };
+  if (settingsFrom({}).source(setting) === "organisation") return { condition: cause.condition, at, holds: true, ...about, fixed: true };
   const more = step ?? now, { control } = settingAt(setting);
-  return { condition: cause.condition, at, holds: true,
+  return { condition: cause.condition, at, holds: true, ...about,
     ...(cause.unmeasured ? { unmeasured: true } : control.kind === "number" && now + more <= control.max ? { more } : {}) };
 }
 

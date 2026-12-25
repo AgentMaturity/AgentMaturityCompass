@@ -7,7 +7,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, unlinkSync,
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { authorizationRecordDigest } from "../src/actions/authorizationRecord.js";
-import { runHookForward } from "../src/adapters/hookForwarder.js";
+import { runHookForward } from "../src/adapters/hookForward.js";
 import { installHookIntegration } from "../src/adapters/hookIntegration.js";
 import { claudeActionId, claudeSessionSha256 } from "../src/adapters/hookProviders/claudeCode.js";
 import { claudeHookSchemasFor } from "../src/adapters/hookProviders/claudeCodePayloads.js";

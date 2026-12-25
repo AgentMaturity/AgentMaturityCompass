@@ -3,6 +3,7 @@
  * can run them over the rows after its verified mark (sessionStartMark.ts) as well as over the whole store.
  */
 import { verifyHexDigestAny } from "../crypto/keys.js";
+import { inCheckPass } from "../utils/checkPass.js";
 import { sha256Hex } from "../utils/hash.js";
 import { buildRetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import { verifyReceipt } from "../receipts/receipt.js";
@@ -29,8 +30,13 @@ export type AuditCollector = { wanted: ReadonlySet<string>; found: Map<string, S
 /**
  * Per-row checks over `events` in store order. `from` continues the global chain after a prefix this machine already
  * authenticated (sessionStartMark.ts): `previous` is that prefix's last hash, `knownHash` finds a receipt's row in it.
+ * All rows are one check pass: every row and every payload is read and checked, the folder's own settings are read once.
  */
-export function verifyEvents(
+export function verifyEvents(...args: Parameters<typeof verifyEachEvent>): void {
+  inCheckPass(() => { verifyEachEvent(...args); })();
+}
+
+function verifyEachEvent(
   events: readonly EvidenceEvent[],
   workspace: string,
   errors: string[],

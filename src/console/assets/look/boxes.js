@@ -4,6 +4,7 @@ import { fill, html } from "./html.js";
 import { btn } from "./kit.js";
 import { ico } from "./icons.js";
 import { hide as covered, isCovered } from "./coverRule.js";
+import { trustFirst } from "./parts/facts.js";
 
 export const BOXES = html`<dialog id="pop"><div class="pop-in"></div></dialog>
   <section id="toast" aria-label="Note" hidden></section><p id="live" class="sr" aria-live="polite"></p>`;
@@ -43,11 +44,11 @@ let hide = 0;
 export function toast(text, { stay = false, button } = {}) {
   const note = part("toast");
   clearTimeout(hide);
-  fill(note, html`<span>${text}</span>${button}${stay && html`<button type="button" class="icon-btn" data-act="amc-quiet"
+  fill(note, html`<span>${trustFirst(text)}</span>${button}${stay && html`<button type="button" class="icon-btn" data-act="amc-quiet"
     aria-label="Close">${ico("close", 20)}</button>`}`);
   note.hidden = false;
   if (!stay) hide = setTimeout(quiet, button ? NOTE_WITH_BUTTON : NOTE_STAYS);
-  say(text);
+  say(note.querySelector("span").textContent);
 }
 /** A signed-out page must also clear the dialog, the last notice and any pending announcement. */
 export function clearBoxes() {

@@ -28,7 +28,7 @@ import {
   mapProviderHookEvent,
   removeHookIntegration
 } from "../src/adapters/hookIntegration.js";
-import { forwardProviderHookEvent, hookWorkspace } from "../src/adapters/hookForwarder.js";
+import { forwardProviderHookEvent, hookWorkspace } from "../src/adapters/hookForward.js";
 import { CLAUDE_CONTROL_STATUS_MESSAGE, CLAUDE_OBSERVE_SESSION_HOOKS, CLAUDE_STATUS_MESSAGE, claudeActionId } from "../src/adapters/hookProviders/claudeCode.js";
 import { HOOK_CONTROL_INTEGRATION_ID, HOOK_INTEGRATION_ID } from "../src/adapters/hookProviders/installFiles.js";
 import { boundClaudeCode } from "./helpers/claudeCodeHookFixtures.js";

@@ -245,7 +245,7 @@ export class AMCNativeClient {
     for (const bound of [options.maxTokens, options.maxSteps]) {
       if (bound !== undefined && (!Number.isSafeInteger(bound) || bound <= 0)) throw new Error("Native token/step bounds must be positive integers");
     }
-    const command = options.command ?? [process.execPath, fileURLToPath(new URL("../cli.js", import.meta.url))];
+    const command = options.command ?? [process.execPath, fileURLToPath(new URL("../amc.js", import.meta.url))];
     if (!Array.isArray(command) || command.length === 0 || typeof command[0] !== "string" || !command[0].trim()
       || Array.from(command).some(value => typeof value !== "string" || value.includes("\0"))) {
       throw new AMCNativeInputError("command must contain an executable followed by string arguments, without a shell");

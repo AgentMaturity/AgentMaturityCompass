@@ -29,6 +29,7 @@ import {
   routeBaseUrls,
   type GatewayConfig
 } from "./config.js";
+import { holdUpstreams, trustForUpstreams } from "./folderUpstreams.js";
 import { applyUpstreamAuth, missingUpstreamAuthRefs, upstreamCredentials } from "./upstreamAuth.js";
 import type { CredentialsService } from "../credentials/credentialsService.js";
 import { AGENT_AUTH_HEADER_KEYS, AGENT_AUTH_QUERY_KEYS, redactBody, redactHeaders, redactRequestTarget } from "./redaction.js";
@@ -924,13 +925,10 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
   options = { ...options, workspace: resolve(options.workspace) };
   const logger = options.logger ?? console;
   const { config, signature } = gatewayConfigSnapshot(options.workspace, options.configPath);
-  const resolvedConfig = resolveGatewayConfigEnv({
-    ...config,
-    lease: {
-      ...config.lease,
-      allowQueryCarrier: options.allowQueryCarrierOverride ?? config.lease.allowQueryCarrier
-    }
-  });
+  const { waiting, upstreams } = holdUpstreams(options.workspace, config);
+  if (waiting.size > 0) logger.error(`gateway: ${trustForUpstreams(waiting)}`);
+  const lease = { ...config.lease, allowQueryCarrier: options.allowQueryCarrierOverride ?? config.lease.allowQueryCarrier };
+  const resolvedConfig = resolveGatewayConfigEnv({ ...config, upstreams, lease });
   const fieldGuard = prepareFieldGuard(resolvedConfig); // resolves guarded upstreams per request, only when a route refuses fields
   const runtimeListenHost = options.listenHost ?? resolvedConfig.listen.host;
   const maxRequestBytes = options.maxRequestBytes ?? DEFAULT_GATEWAY_MAX_REQUEST_BYTES;
@@ -1056,6 +1054,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       const upstreamConfigured = config.upstreams[route.upstream];
       // LIVE-RUNTIME-11: the client gets a fixed code; which upstream is broken, and how, goes to the log with the request id.
       if (!upstreamResolved || !upstreamConfigured || !upstreamResolved.baseUrl) {
+        if (waiting.has(route.upstream)) return void res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: trustForUpstreams([route.upstream]), code: "AMC_FOLDER_NOT_TRUSTED" }));
         logger.error(`gateway: upstream ${route.upstream} for ${route.prefix} is ${upstreamResolved && upstreamConfigured ? "missing its resolved baseUrl" : "not configured"} (request ${requestId})`);
         res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "gateway misconfigured", code: "AMC_GATEWAY_CONFIG" }));
         return;

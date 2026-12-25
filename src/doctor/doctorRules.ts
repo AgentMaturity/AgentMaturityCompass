@@ -44,6 +44,7 @@ import { WINDOWS_REFUSAL } from "../sandbox/nativeShellGate.js";
 import { secretFilesCheck } from "./doctorRepairs.js";
 import { shellFence } from "../sandbox/fencedRun.js";
 import { adminTokenCheck, amcGitignoreCheck } from "./secretFileChecks.js";
+import { neverClosedCheck } from "./neverClosedCheck.js";
 import { startValuesCheck } from "./startValuesCheck.js";
 import { requestDoctorStatus, doctorCarrierCheck } from "./doctorLiveProbe.js";
 import { adoptWorkspaceRecordHead, type RecordLocation } from "../storage/workspaceRecordStore.js";
@@ -287,7 +288,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
   checks.push(...localMcpChecks(workspace));
   if (process.platform === "win32") checks.push({ id: "windows-shell", status: "INFO", message: WINDOWS_REFUSAL });
   else checks.push(commandFenceCheck());
-  for (const check of [amcGitignoreCheck(workspace), adminTokenCheck(workspace), secretFilesCheck(workspace), startValuesCheck()]) if (check !== null) checks.push(check);
+  for (const check of [amcGitignoreCheck(workspace), adminTokenCheck(workspace), secretFilesCheck(workspace), startValuesCheck(), neverClosedCheck(workspace)]) if (check !== null) checks.push(check);
 
   // The key history decides which public keys may verify as each role, so a
   // silent insertion there forges every signature of that role. Report a broken

@@ -10,11 +10,16 @@ import type { NativeChatOptions } from "./nativeInteractiveSession.js";
 
 export const BROWSER_COPY = "This chat was begun in the browser. It goes on here in a copy. The chat in the browser stays as it is.";
 
+/** The words of a private chat go when the person ends it on the page, so no command of a person makes a copy that stays. */
+export const PRIVATE_COPY = "This chat is private. Its words go when you end it, so AMC copies it only on the page.";
+
 /** `id`: the number of the chat in the record, or the one in the address of its page. */
 function browserChat(workspace: string, id: string): NativeTaskDescriptor | undefined {
   try { return [...new NativeTaskDescriptors(workspace).scan()].find(chat => chat.sessionId !== null && (chat.sessionId === id || chat.taskId === id)); }
   catch { return undefined; } // Without the list of the browser's chats the check of the settings still refuses a chat of another program.
 }
+
+export const isPrivateChat = (workspace: string, id: string): boolean => isPrivate(browserChat(workspace, id));
 
 function choicesInBrowser({ provider, model, tools, maxSteps, maxTokens, settings, mcp }: NativeTaskDescriptor): ChatSettings {
   const { stop, autoCompact, ...rest } = programOptions(provider, settings ?? {});
@@ -49,7 +54,7 @@ function wasAsked(workspace: string, sessionId: string, chat: NativeTaskDescript
  *  that is stricter than usual. Throws when it may not go on here at all. */
 export function chatBegun(workspace: string, id: string): { readonly settings: ChatSettings | null; readonly browser: boolean; readonly sessionId: string; readonly asks: { readonly approvalMode?: "untrusted" } } {
   const chat = browserChat(workspace, id), sessionId = chat?.sessionId ?? id;
-  if (isPrivate(chat)) throw new Error("This is a private chat. It goes on only in the browser, where its words go when you end it.");
+  if (isPrivate(chat)) throw new Error(PRIVATE_COPY);
   return { settings: chat === undefined ? loadChatSettings(workspace, sessionId) ?? choicesInRecord(workspace, sessionId) : choicesInBrowser(chat), browser: chat !== undefined, sessionId,
     asks: wasAsked(workspace, sessionId, chat) ? { approvalMode: "untrusted" } : {} };
 }

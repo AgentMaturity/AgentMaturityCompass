@@ -56,7 +56,7 @@ import { aboutYouEnvOf, askAllAtStart, leaveUnfit, NOT_ABOUT_ME, startNotes, tol
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatBox } from "./nativeChatBox.js"; import { inWords, keysFor, readChatKeys } from "./nativeChatKeys.js";
-import { createChatDisplay, isSetupLine } from "./nativeChatDisplay.js";
+import { createChatDisplay, isSetupLine, RUN_LIMIT } from "./nativeChatDisplay.js";
 import { createNextRun } from "./nativeChatNextRun.js";
 import { chatProgram, type ChatProgramDisplay } from "./nativeChatProgram.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
@@ -237,10 +237,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   // An approval's letter, typed after the prompt and then Enter; typed-ahead and pasted text never answer (nativeApprovalAnswer.ts).
   const answer = (prompt: string, signal: AbortSignal, letters: readonly string[]): Promise<string | null> => {
     if (closed || signal.aborted || pendingAnswer !== null) return Promise.resolve(null);
-    chatDisplay.hold(true, "question");
+    chatDisplay.hold(true, "answer");
     const restore = box.stash();
     return readApprovalAnswer({ terminal, input: process.stdin, output: process.stdout, question }, prompt, signal, letters)
-      .finally(() => { box.listen(); chatDisplay.hold(false, "question"); if (!closed) restore(); }); // the answer switched the codes for pasting off
+      .finally(() => { box.listen(); chatDisplay.hold(false, "answer"); if (!closed) restore(); }); // the answer switched the codes for pasting off
   };
   const cancel = () => {
     if (cancelActiveCommand !== null) cancelActiveCommand();
@@ -648,7 +648,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const split = live === "" ? -1 : fresh.findIndex((_, at) => flat(fresh.slice(at).join(" ")) === live);
       const shownLive = split >= 0;
       // A copy and an old chat hold older answers. They are no answer to this question.
-      const found = shownLive || previous !== null || (pendingFork ?? priorSession) === null || hasAnswer(cwd, sessionId), noAnswer = found !== true;
+      const found = shownLive || previous !== null || (pendingFork ?? priorSession) === null || hasAnswer(cwd, sessionId), limited = chatDisplay.failure() === RUN_LIMIT, noAnswer = found !== true || (limited && live === "");
       if (found === null) say("AMC could not read the record of this chat, so it cannot show which answer belongs to this question.");
       // Earlier replies of a session this chat already showed (a /model fork) are not repeated.
       const unshown = noAnswer ? [] : shownLive ? ((pendingFork !== null && previousSummary !== null) || endShown === (pendingFork ?? priorSession) ? [] : fresh.slice(0, split)) : fresh;
@@ -667,7 +667,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
       say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
-      const stopped = ending?.reason === "cancelled" && !outcome.truncated && summary.driverStatus !== "failed";
+      const stopped = (limited || ending?.reason === "cancelled") && !outcome.truncated && summary.driverStatus !== "failed";
       // Exit code 6 with every step on the screen: the person saw what did not run, so one line is enough.
       const seen = outcome.code === 6 && ending?.reason === "complete" && !outcome.cancelRequested && !outcome.truncated && summary.driverStatus !== "failed" && chatDisplay.record() !== null;
       // An AI that did not answer has a reason in the record, and that is one sentence.

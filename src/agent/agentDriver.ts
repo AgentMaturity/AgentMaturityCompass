@@ -38,6 +38,7 @@ import {
 import { runStep, type LoopLlm, type LoopRoute, type StepRunnerInit } from "./stepRunner.js";
 import { EMPTY_TOOL_SEAM, type AgentToolSeam } from "./toolSeam.js";
 import { firstStop, sentByPerson, TurnGuards, turnPolicies, type TurnPolicy } from "./turnGuards.js";
+import { aboutCost, lastStepTokens, requestsOf } from "../budgets/aboutUsage.js";
 import { projectNativeCost, sentRequests } from "../budgets/nativeCostProjection.js";
 import { freezeNativeValidationPlan, NativeValidationTurn, type NativeValidationPlan } from "./nativeValidation.js";
 import { NativeValidationRepair, NativeValidationRepairStop } from "./nativeValidationRepair.js";
@@ -80,7 +81,7 @@ export interface AgentDriverInit {
    * session's earlier steps reported; `priorUnmeasured` fails the budget closed when
    * some of them reported nothing. `family`: the count that a run shares with its children.
    */
-  readonly runLimits?: { readonly limits: RunLimits; readonly priorTokens?: number; readonly priorUnmeasured?: boolean; readonly family?: LimitFamily };
+  readonly runLimits?: { readonly limits: RunLimits; readonly priorTokens?: number; readonly priorUnmeasured?: boolean; readonly priorAbout?: true; readonly family?: LimitFamily };
 }
 
 /** Two live states plus one terminal one. */
@@ -185,7 +186,10 @@ export class AgentDriver {
     this.limits = init.runLimits === undefined ? null
       // ponytail: the cost limit re-reads the session at each step and turn, only while one is set.
       : new RunLimitTracker(init.runLimits.limits, init.runLimits.priorTokens ?? 0, init.runLimits.priorUnmeasured === true,
-        () => projectNativeCost(sentRequests(this.session.readEvents()), this.session.sessionId), init.runLimits.family);
+        () => {
+          const { workspace, sessionId } = this.session, rows = sentRequests(this.session.readEvents()), cost = projectNativeCost(rows, sessionId);
+          return init.runLimits?.limits.about ? aboutCost(workspace, requestsOf(rows), cost) : cost;
+        }, init.runLimits.family, () => lastStepTokens(this.session.workspace, this.session.readEvents(), init.runLimits?.limits.about === true), init.runLimits.priorAbout);
     this.policies = turnPolicies(this.limits, this.guards);
     if (this.limits?.deadlineMs !== undefined) {
       // Armed from construction: the deadline bounds the whole run, idle time included, like a child's timeout-ms.
@@ -728,6 +732,9 @@ export class AgentDriver {
       try { this.turnChecks.record(turnRef.turn, this.stepInit.tools, finishErrored); }
       catch (error) { ending = { reason: "error", error }; this.notifyError(error); }
       await this.closeTurn(turnRef.turn, ending, signal);
+      // Stopped at a request that passed a limit: the record says so now, and not only when the next question comes.
+      const over = signal.aborted && this.limitEnding === null && this.phase.kind === "running" ? this.limits?.recordCost() ?? null : null;
+      if (over !== null && over.unmeasured !== true) this.limitCancel(over);
       if (cleanupFailure !== undefined) {
         this.setPhase({ kind: "failed", cause: cleanupFailure.error, turn: turnRef.turn });
       }

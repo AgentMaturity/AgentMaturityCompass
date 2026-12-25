@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { runHookForward } from "../src/adapters/hookForwarder.js";
+import { runHookForward } from "../src/adapters/hookForward.js";
 import { claudeActionId } from "../src/adapters/hookProviders/claudeCode.js";
 import { clearPiDigestCache } from "../src/adapters/pi/piInstall.js";
 import { verifyProviderHookControlResult } from "../src/bridge/hookControl.js";

@@ -4,7 +4,7 @@ import { agentMarker } from "../vault/operatorContext.js";
 import type { SteeringOwner } from "../agent/steering.js";
 import chalk from "chalk";
 import { Option, type Command } from "commander";
-import { parseRunLimits, type RunLimits } from "../agent/runLimits.js";
+import { ABOUT, parseRunLimits, type RunLimits } from "../agent/runLimits.js";
 import { listenForChatSteerFrames, listenForSteerFrames, type SteerTarget } from "../agent/steerIpc.js";
 import { newerInBrowserText, resolveLatestSession } from "../session/latestSession.js";
 import { SessionResumeRefused } from "../session/sessionResume.js";
@@ -13,7 +13,7 @@ import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import type { AgentLoopCliIo, RunOptions } from "../cli-agent-options.js";
 import { liveNativeFailureGuidance, renderNativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
 import { KEYS_CLOSED_FINDING } from "../ledger/sessionVerification.js";
-import { startRefusalFinding, startRefusalNextAction } from "../session/startRefusal.js";
+import { NEVER_CLOSED_FINDING, startRefusalFinding, startRefusalNextAction } from "../session/startRefusal.js";
 import { DEFAULT_HANDOFF_NOTE_LIMIT, handoffFlags } from "../session/handoffNote.js";
 import type { NativeValidationPlan } from "../agent/nativeValidation.js";
 import { ONLY_TOOLS_HELP, onlyTools, type OnlyTools } from "./onlyTools.js";
@@ -40,7 +40,7 @@ const NOTE_HELP = `with --continue-from: the handoff note file (UTF-8 text), rec
 
 const CONTINUE_HELP = "continue the most recent released native session for this agent in this workspace (the same flags as its original run are required)";
 const STOP_HELP = "repeatable run limit: max-turns:N (highest session turn number that may open), max-tokens:N (provider-reported tokens over the session), "
-  + "timeout-ms:N (wall clock from start) or max-cost-usd:D (indicative cost over the session; stops if a request has no known cost); a breach is a signed cancel with cause limit. "
+  + "timeout-ms:N (wall clock from start) or max-cost-usd:D (indicative cost over the session; stops if a request has no known cost); uncounted:about lets max-tokens and max-cost-usd count a stopped or failed request by an estimate in place of ending there; a breach is a signed cancel with cause limit. "
   + "Stricter turn guards: repeated-calls:N (2-5, default: the 5th identical call in one turn ends it), malformed-responses:N (1-3, default 3), denials:N (1-5, default 5 refusals in one turn)";
 
 function collect(value: string, previous: string[] = []): string[] { return [...previous, value]; }
@@ -139,7 +139,7 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
     session = chosen;
     (opts.json ? io.error : io.log)(chalk.dim(escapeTerminalControls(`continuing session ${chosen}`)));
   }
-  if (limits.conditions.length > 0) (opts.json ? io.error : io.log)(chalk.dim(`run limits: ${limits.conditions.join(", ")}; a breach ends the run with a signed limit cause`));
+  if (limits.conditions.length > 0) (opts.json ? io.error : io.log)(chalk.dim(`run limits: ${limits.conditions.filter(one => one !== ABOUT).join(", ")}; a breach ends the run with a signed limit cause${limits.limits.about ? ", and a stopped or failed request counts by an estimate" : ""}`));
   if (opts.plan) (opts.json ? io.error : io.log)(chalk.dim("plan mode: only READ_ONLY tools run in this turn; execute the plan with a later turn without --plan"));
   const interactiveSteer = opts.interactiveSteer === true;
   const chatOwner = interactiveSteer ? chatSteeringOwner(io) : undefined;
@@ -185,7 +185,7 @@ export function reportEvidenceIntegrityRefusal(io: AgentLoopCliIo, error: unknow
   const finding = startRefusalFinding(error);
   const live = liveNativeFailureGuidance(error);
   if (finding === undefined || live.code !== "AMC_EVIDENCE_INTEGRITY") return false;
-  const next = startRefusalNextAction(finding), closed = finding === KEYS_CLOSED_FINDING;
+  const next = startRefusalNextAction(finding), closed = finding === KEYS_CLOSED_FINDING || finding === NEVER_CLOSED_FINDING;
   const guidance = next === undefined ? live : { ...live, nextAction: next, ...(closed && { summary: finding }) };
   if (json) io.log(JSON.stringify({ ok: false, refused: { code: guidance.code, summary: guidance.summary, nextAction: guidance.nextAction, firstFailure: finding } }));
   // In words on stderr too: native chat runs this command with --json and shows the child's stderr to the person.

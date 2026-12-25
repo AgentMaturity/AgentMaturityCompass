@@ -66,7 +66,7 @@ export function planCard(view) {
   const editor = !readOnly && plansOpen(view) && planEditor(view);
   if (editor) return html`<section class="pane c-handed" aria-label="The plan of the AI">${editor}</section>`;
   return html`<section class="pane c-handed" aria-label="The plan of the AI">${plan.text !== undefined && html`<div class="words c-text">${asWords(plan.text)}</div>`}
-    ${!readOnly && plansOpen(view) && html`<div class="actions">${btn("Do it", { act: "plan-do", go: true })}${btn("Edit", { act: "plan-edit" })}${btn("Change it", { act: "plan-change" })}${btn("More", { act: "plan-more", quiet: true })}${btn("No", { act: "plan-no", quiet: true })}</div>
+    ${!readOnly && plansOpen(view) && html`<div class="actions">${btn("Do it", { act: "plan-do", go: true })}${btn("Edit it myself", { act: "plan-edit" })}${btn("Change it", { act: "plan-change" })}${btn("More", { act: "plan-more", quiet: true })}${btn("No", { act: "plan-no", quiet: true })}</div>
     <p class="small">${stillAsks(view)}</p>`}
     ${plan.sha256 && html`<p class="pro mono">${plan.sha256}</p>`}</section>`;
 }

@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { applyToolRouting, switchCompositionProblem, type HarnessSwitchName } from "./harnessSwitches.js";
 import type { CompactionRule } from "./compaction/promptPressure.js";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
-import { describeRunLimit } from "./runLimits.js";
+import { describeRunLimit, wayOnFrom } from "./runLimits.js";
 import type { AgentDriver, AgentShutdownResult } from "./agentDriver.js";
 import { shutdownTimeoutMs } from "./agentShutdown.js";
 import { composeNativeAgent, settleFailedComposition, type NativeAgent } from "./nativeAgentComposition.js";
@@ -534,7 +534,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         try {
           if (resumed !== null) await reconcileOnResume();
           const limit = driver.runLimitEnding;
-          if (limit !== null) return { ok: false, reason: `the session reached its limit ${describeRunLimit(limit)}; resume it with a larger --stop to go on` };
+          if (limit !== null) return { ok: false, reason: `the session reached its limit ${describeRunLimit(limit)}. ${wayOnFrom(limit, session.sessionId)}` };
           const previous = clientRequestId === undefined ? undefined : driver.inbox.requestReceipt(clientRequestId);
           const receipt = await enqueue();
           if (typeof receipt === "string") return { ok: false, reason: receipt };

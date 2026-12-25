@@ -81,7 +81,8 @@ These options follow, with the words the editor shows:
 - `reject_go_on`, "No, go on" (always): records a signed no and leaves the turn open. The AI reads that the step was not
   approved and goes on. With a pinned login the no carries that name, and a reason from the client goes to the AI. Without
   one the record says that nobody signed in. When the no cannot be recorded, the turn is cancelled.
-- `allow_once`, "Yes, once" (only with `--reviewer-session-token-file <path>`, for a step that is shown whole and needs no
+- `allow_once`, "Yes, once" (with `--editor` and the permission of `amc editor`, see "Questions in the editor", or with
+  `--reviewer-session-token-file <path>`, for a step that is shown whole and needs no
   signature; otherwise the question says where to answer): the operator pinned an active tracked workspace login
   (a private 0600 file) at launch. Selecting it re-checks the inbox item's integrity, that it is still `PENDING` with the
   digest the client was shown, that the login's roles may decide it, then records the decision through
@@ -141,11 +142,22 @@ into the files of the editor.
 - There is one entry for each AI in your own order (`amc me`), so you pick the AI by picking the entry.
   `--ai ollama/llama3.2` makes one entry for that AI.
 - The entry works only for this folder. For another project, type the command there.
-- The AI may read the files of the folder. A change is only played through and nothing is written. Changes
-  after a yes need three things: a passphrase file (below), `default` in place of `plan`, and a reviewer login
-  (`--reviewer-session-token-file`, above).
+- The AI may read the files of the folder. Whether it may also change something after your yes is your answer to one
+  question, see "Questions in the editor" below. Without that yes a change is only played through and nothing is written.
 - The entry holds full paths, because an editor that was started from the desktop does not know where programs are.
   After an update of AMC or of Node, type the command again.
+
+**Questions in the editor.** At a terminal `amc editor zed` asks once: "Let Zed show AMC's questions and send your answer?"
+The usual answer is no. With a yes the entry holds `--approval-mode default --editor zed` in place of `plan`: Zed asks you
+before each step that changes something, and AMC takes the answer that Zed sends as yours. AMC keeps the yes signed, for
+this folder and this editor. Whoever uses the editor on this computer can then say yes in this folder.
+
+- "Yes, once" stands there only for a step that is shown whole, needs no signature, and that the rules of the folder leave
+  to one person who did not sign in. Everything else waits for a person in Approvals.
+- The signed answer names the editor and says that nobody signed in. The record of the chat says that an editor showed its
+  questions.
+- `amc editor` shows which editor may do this. `amc editor zed --take-back` ends it at once, also in a chat that is open.
+- A copy of the folder in another place asks again. In agent mode, and when another assistant starts AMC, no yes counts.
 
 **Yesterday's chats.** The entries hold `--keep-chats`. With it AMC puts a chat aside when the editor closes it, and the
 editor can list the chats of this folder and go on with one. The list shows the day and the number of questions, no words.
@@ -154,7 +166,8 @@ out when the signed rules for tools have changed since. A chat that was put asid
 over as a file yet; `amc agent-loop chat` has the same rule. Without the switch every chat ends for good with the connection.
 
 **The key of the folder.** A folder that AMC set up by itself opens on this computer, and the record says that nobody was
-at a terminal. A step that needs a yes is then refused at once. Such a folder stays closed for another assistant, in agent
+at a terminal. A step that needs a yes is then refused at once, unless you let this editor show the questions (above); the
+refusal names the command. Such a folder stays closed for another assistant, in agent
 mode, and when it came from another computer. A folder with a passphrase of your own needs a private file outside the
 folder, by its full path: `amc editor zed --passphrase-file /full/path/to/file`. When the key stays locked, `amc acp`
 answers the editor with the reason `AMC_KEY_LOCKED` and one sentence.

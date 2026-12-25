@@ -101,8 +101,9 @@ export function approvalPeopleHtml(row, detail = null) {
   const decisions = list(detail?.decisions ?? row?.decisions);
   const required = num(row?.quorum?.required ?? detail?.quorum?.required);
   const received = num(row?.quorum?.received ?? detail?.quorum?.received);
-  // An approval counts only when the person signed in (or answered at the chat's terminal); a deny always counts.
-  const counts = (d) => d.decision === "DENY" || d.authentication === "authenticated" || d.authentication === "terminal";
+  // An approval counts only when the person signed in, answered at the chat's terminal or in an editor that they allowed, or
+  // said yes for the whole chat; a deny always counts.
+  const counts = (d) => d.decision === "DENY" || d.authentication === "authenticated" || d.authentication === "terminal" || Boolean(d.editor ?? d.standing);
   const chips = decisions.map((d) => {
     const words = DECISION_WORDS[d.decision] ?? plainCode(d.decision);
     return counts(d) ? personChip(d.username ?? "someone", String(d.decision).startsWith("APPROVE") ? "done" : "stop", words)

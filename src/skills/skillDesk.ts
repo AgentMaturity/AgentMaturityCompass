@@ -324,7 +324,7 @@ function* readDesk(workspace: string, name: string | undefined, read: SkillReadi
     allOnlyWhenAsked: switches === "corrupt" || switches.all !== undefined,
     notes: [
       ...(switches === "corrupt" ? [`AMC cannot read ${join(resolveAmcHome(), SKILL_SWITCHES_REL)}, so no AI starts a skill by itself. Move that file aside, then choose again.`] : []),
-      ...(admitFolderContent(resolve(workspace)).loaded || !bringsSkills(workspace) ? [] : ["Nobody has trusted this project's folder on this computer, so the skills in it are not read. To trust it, run in the terminal: amc trust workspace"]),
+      ...(admitFolderContent(resolve(workspace)).loaded || !bringsSkills(workspace) ? [] : ["Nobody has trusted this project's folder on this computer, so the skills in it are not read. In a terminal: amc trust workspace"]),
       ...found.filter((one): one is HeldSkill => one.name.startsWith("*")).map(one => sentence(`AMC could not read ${oneLine(one.sourcePath) || "everything"}: ${inPlainWords(one.reason)}`))
     ]
   };

@@ -2,6 +2,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadOpsPolicy, verifyOpsPolicySignature } from "../../ops/policy.js";
 import { assertStorageAdmission } from "../../residency/checkEgress.js";
+import { inCheckPass } from "../../utils/checkPass.js";
 import { writeFileAtomic } from "../../utils/fs.js";
 
 export const PROTECTED_LEDGER_MARKER = ".amc/protected-ledger";
@@ -17,9 +18,10 @@ export function hasProtectedLedgerMarker(workspace: string): boolean {
   return true;
 }
 
-export function protectedLedgerEnabled(workspace: string): boolean {
+/** Asked up to four times for each saved text, so one check of many rows reads it once (src/utils/checkPass.ts). */
+export const protectedLedgerEnabled = inCheckPass(function protectedLedgerEnabled(workspace: string): boolean {
   return hasProtectedLedgerMarker(workspace) || loadOpsPolicy(workspace).opsPolicy.encryption.protectedLedger === true;
-}
+});
 
 export function pinProtectedLedger(workspace: string): boolean {
   if (hasProtectedLedgerMarker(workspace)) return true;

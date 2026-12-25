@@ -325,7 +325,7 @@ function guardRows(run: Run): void {
 }
 function finish(run: Run): void {
   gate(run);
-  try { finishRetentionTail({ workspace: run.workspace, policy: run.policy, pruneBeforeTs: run.pruneBeforeTs, only: run.chosen !== null, result: run.result,
+  try { finishRetentionTail({ workspace: run.workspace, policy: run.policy, pruneBeforeTs: run.pruneBeforeTs, only: run.chosen, result: run.result,
     gate: () => gate(run), before: stage => { run.phase = stage; run.progress.attemptedStages.push(stage); },
     completed: stage => run.progress.completedStages.push(stage) });
   } finally { run.progress.confirmedSpillCount = run.result.prunedSpillCount; }

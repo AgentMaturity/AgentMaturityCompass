@@ -5,13 +5,15 @@
  */
 import { compactionSummaryRows } from "../agent/compaction/summaryPrompt.js";
 import { projectTurnChecks } from "../agent/turnVerification.js";
+import { newestSignedRows } from "../governor/newestSignedRow.js";
+import { insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
 import { listApprovalDecisions } from "../approvals/approvalChainStore.js";
 import { isContextSnapshot } from "../prompt/assembly/interpolate.js";
 import { answerWriters } from "../session/answerWriters.js";
 import { readApprovalAnswerMeta, readApprovalRequestMeta } from "../session/approvalEventMeta.js";
 import { messageCounter } from "../session/forkWords.js";
 import { changesOf, chatHistory, ChangesRefused, filesOfAnswer, type ChangedFile } from "../session/sessionRewindChanges.js";
-import { turnOf, wordsOf } from "../session/sessionRewind.js";
+import { changesIn, currentDigest, FILE_TOOLS, metaOf, REWIND_FINISHED_AUDIT, turnOf, wordsOf } from "../session/sessionRewind.js";
 import type { EvidenceEvent } from "../types.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 
@@ -29,7 +31,8 @@ export interface AnswerFacts {
 }
 export interface ChatChanges {
   readonly answer: number | null;
-  readonly files: readonly PageFile[];
+  /** `back`: since when the file holds again what it held before this answer or chat, because somebody put it back; else null. */
+  readonly files: readonly (PageFile & { readonly back: number | null })[];
   readonly otherSteps: number;
   readonly facts: readonly AnswerFacts[];
   /** The AI still works in this chat, so the list can grow. */
@@ -97,6 +100,19 @@ export function filesToPutBack(workspace: string, chat: NativeTaskDescriptor, me
   return { toTurn: turn ? turn - 1 : 0, files: files.map(({ path, later }) => ({ path, later: [...messages].filter(([, of]) => later.includes(of)).map(([number]) => number) })) };
 }
 
+/** Which files somebody put back and nobody changed since, with the time. The signed row of the put-back must be newer than the last change. */
+function putBackSince(workspace: string, sessionId: string, rows: readonly EvidenceEvent[], toTurn: number): (path: string) => number | null {
+  let done: EvidenceEvent[] = [];
+  // ponytail: the newest 200 of the folder; an older one only loses its sentence.
+  try { done = newestSignedRows(workspace, [REWIND_FINISHED_AUDIT], 200).filter((row) => metaOf(row).subjectId === sessionId); } catch { /* without a row that verifies the page says nothing */ }
+  if (done.length === 0) return () => null;
+  const changes = changesIn(workspace, rows.filter((row) => turnOf(row) > toTurn)).filter((change) => FILE_TOOLS.has(change.tool));
+  return (path) => {
+    const mine = changes.filter((change) => change.path === path), since = done.filter((row) => row.ts >= (mine.at(-1)?.row.ts ?? Infinity)).at(-1)?.ts;
+    try { return since !== undefined && currentDigest(insideWorkspaceNoLinks(workspace, path).full) === mine[0]!.beforeSha256 ? since : null; } catch { return null; }
+  };
+}
+
 export function chatChanges(workspace: string, chat: NativeTaskDescriptor, message?: number): ChatChanges {
   const working = stillWorking(chat);
   if (chat.sessionId === null) return { answer: message ?? null, files: [], otherSteps: 0, facts: [], working, head: null, back: null };
@@ -108,7 +124,8 @@ export function chatChanges(workspace: string, chat: NativeTaskDescriptor, messa
   if (turn === 0) return { answer: message ?? null, files: [], otherSteps: 0, facts: [], working, head, back: null };
   const changes = changesOf(workspace, chat.sessionId, rows, { lines: MAX_LINES, ...(turn === undefined ? {} : { answer: turn }) });
   const numbers = new Map([...messages].map(([number, of]) => [of, number])), writers = answerWriters(rows), checks = projectTurnChecks(rows);
-  const files = forPage(changes.files, saidYes(workspace, chat.agentId, rows)).map((file) => ({ ...file, answers: file.answers.map((of) => numbers.get(of) ?? of) }));
+  const toTurn = turn ? turn - 1 : 0, backSince = putBackSince(workspace, chat.sessionId, rows, toTurn);
+  const files = forPage(changes.files, saidYes(workspace, chat.agentId, rows)).map((file) => ({ ...file, back: backSince(file.path), answers: file.answers.map((of) => numbers.get(of) ?? of) }));
   const facts = [...new Set(changes.files.flatMap((file) => file.answers))].map((of): AnswerFacts => {
     const writer = rows.filter((row) => row.event_type === "assistant/block" && turnOf(row) === of).map((row) => writers.get(row.id)).filter(Boolean).at(-1);
     const status = checks.find((one) => one.turn === of)?.status;
@@ -116,5 +133,5 @@ export function chatChanges(workspace: string, chat: NativeTaskDescriptor, messa
       provider: writer?.provider ?? null, model: writer?.model ?? null,
       checks: status === "changed-and-checked-pass" ? "passed" : status === "changed-and-checked-fail" ? "failed" : null };
   });
-  return { answer: message ?? null, files, otherSteps: changes.otherSteps, facts, working, head, back: { session: chat.sessionId, toTurn: turn ? turn - 1 : 0 } };
+  return { answer: message ?? null, files, otherSteps: changes.otherSteps, facts, working, head, back: { session: chat.sessionId, toTurn } };
 }

@@ -239,7 +239,7 @@ async function ledTo(trees: Trees, ask: AskInside): Promise<LedTo> {
   const started = outcome.confined && outcome.failure === null;
   if (!started || outcome.exitCode !== 0 || (outcome.droppedBytes ?? 0) > 0 || outcome.stdout.includes(NO_ANSWER)) {
     // This computer may have no Git, or one that does not start in here. That does no harm where no setting names a place.
-    if (started && own.every(saysNothing)) return { hooks: [], files: own.filter(path => existsSync(path)), inside: [] };
+    if (started && !((outcome.droppedBytes ?? 0) > 0) && own.every(saysNothing)) return { hooks: [], files: own.filter(path => existsSync(path)), inside: [] };
     throw new FenceStop("AMC could not read which places the Git settings of this folder name, so no command ran. Type git status in your own terminal. When it works there, try again.");
   }
   const led = readSettings(outcome.stdout, trees);

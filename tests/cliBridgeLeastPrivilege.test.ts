@@ -27,7 +27,7 @@ vi.mock("node:child_process", async importOriginal => {
   return {
     ...actual,
     spawn(file: string, args: readonly string[], options: { env: NodeJS.ProcessEnv }) {
-      if (!String(args[0] ?? "").endsWith("cli.js")) return (actual.spawn as (...a: unknown[]) => unknown)(file, args, options);
+      if (!String(args[0] ?? "").endsWith("amc.js")) return (actual.spawn as (...a: unknown[]) => unknown)(file, args, options);
       spawns.push({ argv: args.slice(1), env: options.env });
       const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
       setImmediate(() => { child.stdout.emit("data", Buffer.from('{"ok":true}')); child.emit("close", 0); });

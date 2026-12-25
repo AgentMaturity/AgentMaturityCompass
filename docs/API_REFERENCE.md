@@ -439,7 +439,7 @@ AMC provides 1,631 public CLI command paths in the live command inventory.
 | 420 | `amc drift report` | - |
 | 421 | `amc e2e` | End-to-end smoke verification |
 | 422 | `amc e2e smoke` | Run go-live smoke tests: local, docker, or helm-template |
-| 423 | `amc editor` | Show the text that puts AMC into Zed or JetBrains. |
+| 423 | `amc editor` | Put AMC into Zed or JetBrains, and say whether the editor may show AMC's questions. |
 | 424 | `amc emergency-override` | Request a signed break-glass record (as governor-override); after one bound approval rerun with --activate |
 | 425 | `amc enforce` | Policy enforcement and guardrails |
 | 426 | `amc enforce ato-detect` | Detect account takeover attempts (demo) |
@@ -1982,6 +1982,7 @@ Serve the Agent Client Protocol on stdio (for editors; prints nothing but frames
 | `--unsafe-unconfined-shell` | - |
 | `--trust-workspace` | - |
 | `--keep-chats` | - |
+| `--editor <name>` | - |
 | `--ask-user` | - |
 | `--web-search-searxng <origin>` | - |
 | `--expected-tools-digest <sha256>` | - |
@@ -5369,11 +5370,12 @@ Run go-live smoke tests: local, docker, or helm-template
 
 #### `amc editor`
 
-Show the text that puts AMC into Zed or JetBrains.
+Put AMC into Zed or JetBrains, and say whether the editor may show AMC's questions.
 
 
 | Option | Description |
 |--------|-------------|
+| `--take-back` | - |
 | `--ai <company/model>` | - |
 | `--passphrase-file <path>` | - |
 | `--base-url <address>` | - |

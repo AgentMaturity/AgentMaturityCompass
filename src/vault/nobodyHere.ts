@@ -1,19 +1,33 @@
 /**
  * Folders that this process opened while nobody sat at a terminal. Two things follow in every run there: the signed
  * record says so, and a step that needs a yes is refused at once, because nobody will answer.
- * This can only refuse. It never gives a yes.
+ * This can only refuse. It never gives a yes. An editor that a person allowed to show questions gets them (editorYes.ts).
  */
 import { realpathSync } from "node:fs";
 import { oneLineText } from "../utils/terminalEscape.js";
 
 type Told = (sentence: string) => void;
-const folders = new Map<string, Told | undefined>();
+interface Editor {
+  readonly name: string;
+  /** Read anew at each question, so taking the permission back works at once. */
+  readonly asks: () => boolean;
+}
+const folders = new Map<string, { readonly told?: Told; readonly hint?: string }>(), editors = new Map<string, Editor>();
 const real = (workspace: string): string => { try { return realpathSync(workspace); } catch { return workspace; } };
 
-export function rememberNobodyHere(workspace: string, told?: Told): void { folders.set(real(workspace), told); }
+/** `hint`: what a person can do so that such a step gets a question. */
+export function rememberNobodyHere(workspace: string, told?: Told, hint?: string): void { folders.set(real(workspace), { told, hint }); }
 export function nobodyIsHere(workspace: string): boolean { return folders.has(real(workspace)); }
 
-/** The signed row of such a run; its sentence stands in src/evidence/recordSentences.ts. */
+export function rememberEditor(workspace: string, editor: Editor): void { editors.set(real(workspace), editor); }
+/** The editor that may show the questions of this run now, else null. */
+export function editorAsks(workspace: string): string | null {
+  const editor = editors.get(real(workspace));
+  return editor?.asks() === true ? editor.name : null;
+}
+
+/** The signed row of a run in such an editor, and the one of a run without anybody; their sentences stand in src/evidence/recordSentences.ts. */
+export const EDITOR_SHOWS_QUESTIONS = "EDITOR_SHOWS_QUESTIONS";
 export const NOBODY_AT_TERMINAL = "NOBODY_AT_TERMINAL";
 
 interface Step {
@@ -38,8 +52,9 @@ export function stepInWords({ toolName, display }: Step): string {
 
 /** The refusal when this step asks for a yes that nobody can give, else null: somebody may still answer. */
 export function refusedForNobody(workspace: string, step: Step): string | null {
-  if (!nobodyIsHere(workspace)) return null;
-  const sentence = `Nobody is here to say yes, so AMC did not do this step: ${stepInWords(step)}.`;
-  folders.get(real(workspace))?.(sentence);
+  const folder = folders.get(real(workspace));
+  if (folder === undefined || editorAsks(workspace) !== null) return null;
+  const sentence = `Nobody is here to say yes, so AMC did not do this step: ${stepInWords(step)}.${folder.hint === undefined ? "" : ` ${folder.hint}`}`;
+  folder.told?.(sentence);
   return sentence;
 }

@@ -6,9 +6,10 @@ import { day } from "../../look/dates.js";
 function words(data) {
   if (data === undefined) return "Adding up your chats…";
   if (!data?.month) return "AMC could not count this month, so it cannot hold a limit. Check the records.";
-  const { usd, uncounted, since } = data.month, limit = chosen("limit.month-usd");
-  return `${usd.toFixed(2)} dollars since ${day(since, { year: false })}${typeof limit === "number" ? `, of ${limit} dollars` : ""}.${
-    uncounted > 0 ? ` ${uncounted === 1 ? "One request has" : `${uncounted} requests have`} no known price and ${uncounted === 1 ? "is" : "are"} not in it.` : ""}`;
+  const { usd, estimated, uncounted, since } = data.month, limit = chosen("limit.month-usd");
+  return `${estimated > 0 ? "About " : ""}${usd.toFixed(2)} dollars since ${day(since, { year: false })}${typeof limit === "number" ? `, of ${limit} dollars` : ""}.${
+    uncounted > 0 ? ` ${uncounted === 1 ? "One request has" : `${uncounted} requests have`} no known price and ${uncounted === 1 ? "is" : "are"} not in it.` : ""}${
+    estimated > 0 ? ` ${estimated === 1 ? "One request was stopped or failed. Its price is" : `${estimated} requests were stopped or failed. Their price is`} an estimate.` : ""}`;
 }
 
 export const month = {

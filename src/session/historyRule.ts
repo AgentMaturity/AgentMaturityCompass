@@ -22,6 +22,7 @@
  * and thinking recorded by a `deepseek-chat` request is no history for a DeepSeek request without tools. AMC refused such
  * a request before, so no recorded one changes (`leftOutThoughts` in src/llm/request/historyRuleTwo.ts).
  */
+import { rowMetadata } from "../ledger/encryption/sameRow.js";
 import type { EvidenceEvent } from "../types.js";
 import { OVERFLOW_DECISION_AUDIT } from "./overflowRetryRule.js";
 import { liveTextCommitProblems } from "./liveTextCommitRule.js";
@@ -31,7 +32,7 @@ const CURRENT_HISTORY_RULE: HistoryRule = 2;
 
 type Meta = Record<string, unknown>;
 function metaOf(row: EvidenceEvent): Meta {
-  try { return JSON.parse(row.meta_json) as Meta; } catch { return {}; }
+  try { return rowMetadata(row) as Meta; } catch { return {}; }
 }
 
 /** The rule one header's meta records: absent is rule 1. */

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { CODEX_FORWARD_PATH, codexLostObservationsPath, forwardCodexObservation, runCodexObserveForwarder } from "../src/adapters/codex/codexObserveForwarder.js";
+import { CODEX_FORWARD_PATH, codexLostObservationsPath, forwardCodexObservation, runCodexObserveForwarder } from "../src/adapters/codex/codexForward.js";
 import { inspectHookHealth } from "../src/watch/hookHealthDiagnostics.js";
 import { codexActionId } from "../src/adapters/codex/codexIdentity.js";
 import { registerHookIntegrationCommands } from "../src/adapters/hookIntegrationCli.js";
