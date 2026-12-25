@@ -32,7 +32,7 @@ function headline({ list: { above: higher, files, trusted } }) {
   if (files.length + taken === 0) return ["This folder tells the AI nothing yet.", ""];
   if (!trusted) return ["This folder has instructions.", "They do not count yet."];
   return [counts === 1 ? "One file tells the AI how to work here." : `${counts || "No"} files tell the AI how to work here.`,
-    out && (out === 1 ? "One does not count." : `${out} do not count.`)];
+    out > 0 && (out === 1 ? "One does not count." : `${out} do not count.`)];
 }
 
 const inside = (one, s) => html`<li class="f-in"><button type="button" class="f-row" data-act="f-open" data-val="${one.name}"
