@@ -66,12 +66,20 @@ const views: [string, string, ...string[]][] = [
   ["benchmarks", "Benchmarks", "Results saved here", "Results from elsewhere", "Ask to publish"],
   ["transparency", "Transparency log", "Fingerprint of the whole log (Merkle root)", "Latest 100 entries"],
   ["policypacks", "Policy packs", "Describe", "Diff", "Apply"],
+  ["leaves", "What leaves this computer", "What went out"],
+  ["trust", "Keys for signing", "The keys"],
   ["login", "Sign in", "Welcome back.", "Pair another device"]
 ];
 const rows = guide.split("## Main Views")[1]!.split("## Role restrictions")[0]!.split("\n").filter(line => line.startsWith("- "));
 
 test("the console guide lists each main view once", () => {
-  expect(rows).toHaveLength(views.length);
+  const help = rows.filter(line => line.startsWith("- **Help**"));
+  expect(help).toHaveLength(1);
+  for (const label of ["Guide to this page", "How AMC works", "Keyboard shortcuts", "Words in AMC", "What is new", "Try an example"]) {
+    expect(help[0]).toContain(label);
+    expect(read("src/console/assets/look/help.js")).toContain(label);
+  }
+  expect(rows).toHaveLength(views.length + help.length);
   expect(new Set(views.map(([route]) => route)).size).toBe(views.length);
 });
 
