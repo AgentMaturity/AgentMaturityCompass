@@ -279,6 +279,7 @@
       "memory retrieve",
       "memory show",
       "memory writeback",
+      "menu",
       "models",
       "models address",
       "models first",

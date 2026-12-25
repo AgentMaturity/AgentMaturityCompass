@@ -1,10 +1,10 @@
 /**
- * Bare `amc` in a person's terminal: one menu of what can work right now, the best choice pre-selected, so the first
- * useful thing is one or two keypresses away (watch Claude Code or Codex, chat, open the console, or the score).
+ * `amc` alone in a person's terminal is `amc chat` (opensChat). `amc menu` is one menu of what can work right now, the best
+ * choice pre-selected (watch Claude Code or Codex, chat, open the console, or the score).
  *
  * Every action runs the existing command (`amc up`, `amc connect hooks install`, `amc agent-loop chat`, `amc login`) as a
  * child with the terminal attached, so each keeps its own vault gates, agent-marker refusals and confirmations. The menu
- * itself never runs without a terminal or under an agent marker (shouldShowFrontDoor); everything else keeps the old path.
+ * itself never runs without a terminal or under an agent marker.
  * Decisions are pure functions; terminal, process and file I/O come in through FrontDoorIo.
  */
 import { logo } from "../cliFormat.js";
@@ -22,6 +22,7 @@ import { writeFileAtomic } from "../utils/fs.js";
 import { inspectSignIn, type SignInReport } from "./agentSignIn.js";
 import { codingAdoptionBlockers, hasCodingSetup } from "./codingAdoption.js";
 import { codingMoveInterrupted } from "./codingMove.js";
+import { interactiveOperator } from "../vault/operatorContext.js";
 import { vaultExists, vaultOpensWith } from "../vault/vault.js";
 import { NATIVE_FIRST_USE_PROVIDERS } from "./nativeFirstUseGuide.js";
 import { lastChatName } from "./nativeInteractiveNavigation.js";
@@ -54,10 +55,14 @@ export interface MenuOption {
   readonly name: string;
 }
 
-/** Bare `amc` with no argument at all, AMC_NO_MENU unset, the menu not switched off (terminal.menu), a terminal on both ends, and a person (interactiveOperator). */
+/** `amc` with no argument at all, AMC_NO_MENU unset, the chat not switched off (terminal.menu), a terminal on both ends, and a person (interactiveOperator). */
 export function shouldShowFrontDoor(input: { args: readonly string[]; env: NodeJS.ProcessEnv; stdinTTY: boolean; stdoutTTY: boolean; operatorOk: boolean }): boolean {
   return input.args.length === 0 && !input.env.CI && !input.env.GITHUB_ACTIONS && input.env.AMC_NO_MENU !== "1" && input.stdinTTY && input.stdoutTTY && input.operatorOk && menuWanted();
 }
+
+/** `amc` alone opens a chat for a person at a terminal, as `claude`, `codex` and `pi` do. A pipe, a script and an AI get the score of the folder. */
+export const opensChat = (args: readonly string[]): boolean => args.length === 0 && shouldShowFrontDoor({ args, env: process.env,
+  stdinTTY: process.stdin.isTTY === true, stdoutTTY: process.stdout.isTTY === true, operatorOk: interactiveOperator({ workspace: process.cwd() }).ok });
 
 const AGENTS = {
   claude: { watch: "watch-claude", signIn: "sign-in-claude", name: "Claude Code", provider: "claude-code", binary: "claude" },
@@ -112,16 +117,13 @@ export function defaultChoice(state: FrontDoorState): FrontDoorChoice {
   return BEST.find((choice) => offered.has(choice)) ?? "score";
 }
 
-const NEXT_LABEL: Partial<Record<FrontDoorChoice, string>> = {
-  "watch-claude": "Watch Claude Code", "watch-codex": "Watch Codex", "coding-chat": "Work here with an AI", chat: "Chat here in the terminal"
-};
+const NEXT_LABEL: Partial<Record<FrontDoorChoice, string>> = { "watch-claude": "Watch Claude Code", "watch-codex": "Watch Codex" };
 
-/** One next step under the score: the best menu choice when AMC knows what is here, else the menu itself. */
+/** One next step under the score: the best menu choice when AMC knows what is here, else the chat. */
 export function scoreNextStep(state: FrontDoorState | null): string {
-  if (state === null) return "Next: type amc to open AMC or choose a job.";
-  const offered = new Set(menuOptions(state).map((option) => option.value));
-  const best = BEST.find((choice) => offered.has(choice)) ?? "chat";
-  return `Next: run amc and choose ${NEXT_LABEL[best]}.`;
+  const offered = new Set(state === null ? [] : menuOptions(state).map((option) => option.value));
+  const watch = NEXT_LABEL[BEST.find((choice) => offered.has(choice)) ?? "chat"];
+  return watch === undefined ? "Next: type amc and ask an AI to work here." : `Next: type amc menu and choose ${watch}.`;
 }
 
 /** `amc agent-loop chat` arguments: a found key's provider and its reference name (never the value), else the AI that is ready, else none: chat shows its list. */
@@ -201,7 +203,7 @@ async function ensureStudio(io: FrontDoorIo, extraEnv: Readonly<Record<string, s
   }
   io.log("Starting AMC on this computer.");
   const origin = io.runAmc(["up", "--no-baseline"], true, { ...extraEnv, ...ownPorts }) === 0 ? io.studioOrigin() : null;
-  if (origin === null) io.log("AMC did not start; the lines above say why. Fix that, then run amc again.");
+  if (origin === null) io.log("AMC did not start; the lines above say why. Fix that, then type amc menu again.");
   return origin;
 }
 
@@ -252,10 +254,10 @@ async function buildAgent(io: FrontDoorIo, wasRunning: boolean): Promise<void> {
 
 export const STARTING = "AMC starts on this computer. This takes a few seconds.";
 
-export async function openChat(io: FrontDoorIo): Promise<void> {
+async function openChat(io: FrontDoorIo): Promise<void> {
   const ports = io.studioOrigin() ? null : await io.portsIfDefaultBusy();
   if (io.runAmc(["up", "--no-baseline"], true, { ...ports, AMC_OPEN_CHAT: "1" }) !== 0)
-    throw new Error("AMC did not start. Check the message above and type amc again.");
+    throw new Error("AMC did not start. Check the message above and type amc up.");
 }
 
 async function act(io: FrontDoorIo, choice: FrontDoorChoice, state: FrontDoorState): Promise<"done" | "menu"> {
@@ -279,8 +281,7 @@ async function act(io: FrontDoorIo, choice: FrontDoorChoice, state: FrontDoorSta
 }
 
 /** The menu loop: a sign-in returns to the menu with fresh detection; every other choice ends it. */
-export async function runFrontDoor(io: FrontDoorIo, announced = false): Promise<void> {
-  if (!announced) io.log(STARTING);
+export async function runFrontDoor(io: FrontDoorIo): Promise<void> {
   io.log(logo(["Welcome to AMC.", "Choose with the arrow keys.", "", "Press Enter to continue."]));
   const answers = await io.answers?.() ?? null;
   for (;;) {

@@ -27,7 +27,7 @@ export function startSheet(doc) {
 
 /** @returns {{ title: string, line: string }} */
 export function startWords(kind, mac) {
-  const again = mac ? "Open the app again." : "Type amc again.";
+  const again = mac ? "Open the app again." : "Type amc up.";
   if (kind === "linkDone") return { title: "This link has done its work.", line: again };
   if (kind === "offline") return { title: "AMC is not running.", line: again };
   if (kind === "limited") return { title: "Too many attempts.", line: "Wait a minute before trying again." };

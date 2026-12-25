@@ -16,7 +16,7 @@ export const DEMO_SETUP_SUMMARY: readonly string[] = [
   "  .amc/evidence/demo-evidence.json — a placeholder note; it is not evidence and nothing scores it",
   "",
   "  The score for demo-agent stays L0 until AMC records a run it can score.",
-  "  Next: amc --agent demo-agent shows that empty score; run amc in your terminal to pick what to watch."
+  "  Next: amc --agent demo-agent shows that empty score; amc menu lists what AMC can watch."
 ];
 
 export function registerQuickSetupCommand(program: Command): void {

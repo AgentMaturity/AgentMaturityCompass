@@ -30,8 +30,8 @@ export const TERMINAL_SETTINGS = {
     control: { kind: "map", most: 10, longest: 20, default: {} }
   },
   "terminal.menu": {
-    group: "computer", title: "Start with the menu", help: "The command amc alone opens a menu. Off shows the score of the folder in its place.",
-    find: "terminal front door start no-menu", pro: true, takesEffect: "now",
+    group: "computer", title: "Start with a chat", help: "The command amc alone opens a chat. Off shows the score of the folder in its place.",
+    find: "terminal front door start menu no-menu", pro: true, takesEffect: "now",
     control: { kind: "switch", default: true }
   }
 } as const satisfies Record<string, Setting>;
