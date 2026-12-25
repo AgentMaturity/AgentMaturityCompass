@@ -1,3 +1,5 @@
+import { isLoopbackHttp } from "../llm/loopbackHttp.js";
+import { usualBase } from "../llm/workspaceAis.js";
 import type { ChatRoute } from "./nativeChatRoute.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
 
@@ -18,12 +20,17 @@ interface ChatScopeInput {
   readonly forkFrom: string | null;
 }
 
+/** Where the questions go when that is not the usual address of this AI, or null. */
+export const otherAddress = ({ provider, goesTo }: Pick<ChatRoute, "provider" | "goesTo">): string | null =>
+  provider === "stub" || goesTo === usualBase(provider) ? null : `AI address: ${goesTo}`;
+
 /** Every line at the start of a chat (Pro) and in `/status all`: which AI, which tools, what asks first. */
 export function chatScope({ route, options, goesTo, presetId, extensions, checks, plan, month, sessionId, forkFrom }: ChatScopeInput): string[] {
   const { provider, model, guide, tools, gateActive, modeGated, approvalMode, approvalClass, approvalRisk, maxSteps, maxTokens } = route, refuses = approvalMode === "refuse";
   const lines: string[] = [], say = (line: string) => { lines.push(line); };
   say(`Chat with ${provider === "stub" ? "made-up answers" : model + " (" + provider + ")"} · agent ${guide.agentId}`);
-  if (guide.baseUrl !== null) say(`AI address: ${guide.baseUrl}`);
+  const address = otherAddress(route);
+  if (address !== null) say(address);
   if (guide.credential !== null) say(`Key name: ${guide.credential.ref}. Source: ${guide.credential.source ?? "unavailable"}. AMC has not checked access yet.`);
   if (presetId !== null) say(`Signed native preset: ${presetId}; changes require a new reviewed chat.`);
   if (options.delegate) say("Native in-process delegation enabled under the signed tool grant, configured scope and depth bound.");

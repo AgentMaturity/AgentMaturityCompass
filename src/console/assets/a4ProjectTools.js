@@ -1,4 +1,5 @@
 // These controls open the existing workflows. No action here grants an approval or publishes an agent.
+import { stamp } from "./look/dates.js";
 import { esc, stageTitle, desktopPreview, windowsPreview } from "./a4Html.js";
 import { activeDraft, activeProject, canCreate, historyOnly, isOwner } from "./a4Who.js";
 import { releaseBlocked, releaseEvidence } from "./a4Journey.js";
@@ -346,7 +347,7 @@ function reportHtml(row, comparison, project, canRun) {
     : weak ? "Review the evidence gap and check which actions AMC could verify. Use an authorized task to test another capability, then assess again. Repeating the same task may add no new evidence."
     : row.nextStep;
   const origin = row.claimKind === "observed" ? "Observed" : "Independently reviewed";
-  const date = stamp => Number.isFinite(stamp) ? esc(new Date(stamp).toLocaleString("en-GB")) : "Unknown date";
+  const date = ts => Number.isFinite(ts) ? esc(stamp(ts)) : "Unknown date";
   const suggestions = Array.isArray(row.suggestions) ? row.suggestions.slice(0, 3) : [];
   return `<div class="a4-assessed">
     <div><span class="muted">Last assessment · ${date(row.ts)}</span>

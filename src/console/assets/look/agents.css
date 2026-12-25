@@ -17,7 +17,7 @@
 .a-page .pro {margin-top:44px}
 .a-page .w-top .actions {margin-top:24px}
 .a-table table {border-collapse:collapse;width:100%;table-layout:fixed}
-.a-table :is(td,th) {padding:14px 8px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line-2)}
+.a-table :is(td,th) {padding:calc(var(--row) + 2px) 8px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line-2)}
 .a-table th a {font-size:18px}
 .a-list pre {white-space:pre-wrap;font-family:var(--mono)}
 .a-presets {margin-top:64px}

@@ -66,6 +66,11 @@
   text-decoration: none;
 }
 
+/* The pages about traces write this bar without style="" (src/studio/traceShell.ts), so the size stands here too. */
+.brand .word {
+  --h: 19px;
+}
+
 .space {
   display: flex;
   align-items: center;
@@ -76,6 +81,39 @@
   font-size: 15px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+/* "Names are covered until 19:40" (cover.js), in the place of the name of the workspace. */
+#cover-sign {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--wait);
+  border-radius: var(--r-pill);
+  background: var(--wait-soft);
+  color: var(--wait);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+#cover-sign[hidden],
+[data-covered] .space {
+  display: none;
+}
+
+/* A field with a covered word shows dots. Its value stays. */
+[data-cover] {
+  -webkit-text-security: disc;
+}
+
+@supports not (-webkit-text-security: disc) {
+  [data-cover],
+  [data-cover]::selection {
+    color: transparent !important;
+  }
 }
 
 .nav {
@@ -259,6 +297,7 @@ kbd {
 @media (max-width: 1180px) {
   .find span,
   .find kbd,
+  #cover-sign span,
   .space {
     display: none;
   }
@@ -547,5 +586,98 @@ main:has(> .page > h1.sr:only-child) > .shell-notice[data-kind="signedOut"] a {
   .top::before {
     background: Canvas;
     opacity: 1;
+  }
+}
+
+/* ---- on paper ---- */
+
+/* The words of the page and every warning stay. The land, the bars and the shadows go. What scrolls stands there in full.
+   !important, because the sheet of a page comes after this one. The colours are the ones of Light (pageTransition.js). */
+@media print {
+  .sky,
+  .field,
+  .top,
+  .tabs,
+  .skip {
+    display: none !important;
+  }
+
+  *,
+  ::before,
+  ::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  main * {
+    max-height: none !important;
+  }
+
+  .world {
+    min-height: 0;
+  }
+
+  .page {
+    padding-block: 0 !important;
+  }
+
+  .seal {
+    filter: none !important;
+  }
+
+  /* White words on a dark ground are gone when the ground is not printed. So what is chosen keeps its ground. */
+  :is([aria-pressed="true"], [aria-current], [aria-selected="true"]) {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  main :is(pre, .table-wrap, .scroll) {
+    overflow: visible !important;
+  }
+
+  main pre {
+    white-space: pre-wrap !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  :is(tr, li, h1, h2, h3, .btn) {
+    break-inside: avoid;
+  }
+
+  /* A box that is open is what the person reads, so it stands on the paper in place of the page. A menu does not. */
+  body:has(dialog[open]:not(.menu, .finder)) main > .page,
+  dialog:is(.menu, .finder) {
+    display: none !important;
+  }
+
+  dialog[open] {
+    position: static;
+    width: auto;
+    margin: 0;
+  }
+
+  dialog[open] .pop-in {
+    max-height: none;
+    border: 0;
+    overflow: visible;
+  }
+
+  /* The drawings on the doors of Home are made of light and glass. The words say it all. */
+  .w-art {
+    display: none;
+  }
+
+  .w-stand {
+    grid-template-rows: auto;
+    padding-block: 16px;
+  }
+
+  :is(h1, h2, h3) {
+    break-after: avoid;
   }
 }

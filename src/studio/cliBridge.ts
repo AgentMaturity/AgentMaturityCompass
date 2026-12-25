@@ -131,6 +131,7 @@ export const DANGEROUS_COMMANDS = [
   "resource rollback", "strategy rollback",
   "eval online cancel", "eval online schedule cancel", "runtime cancel", "trace research-schedule cancel",
   "down",
+  "uninstall", // it only says how, but its name stands for removing
   "credentials unset", "dataset remove-case", "fleet trust-remove-edge", "native-schedule reset-failures",
   "ops circuit-breaker-reset", "native-extension hooks untrust", "native-extension hooks off", "plugin off", "skills plugin",
   "workorder expire", "a4 retire", "session rewind", "session delete", "me forget", "settings reset", "models address", "credentials agent", "sandbox downloads empty",
@@ -236,7 +237,7 @@ function listsActivityOnly(argv: readonly string[]): boolean {
  */
 function ownPersonCommand(argv: readonly string[]): string | null {
   const [command = "", sub = ""] = commandWords(argv);
-  if (command === "me" || command === "settings" || command === "told") return command;
+  if (command === "me" || command === "settings" || command === "leaves" || command === "told") return command;
   if (command === "instructions" && ["add", "off", "on"].includes(sub)) return `instructions ${sub}`;
   if (command === "sandbox" && sub === "try") return "sandbox try";
   if (command === "session" && ["open", "rename", "away", "back", "find", "project", "commit", "plan", "check"].includes(sub)) return `session ${sub}`;

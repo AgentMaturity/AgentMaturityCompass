@@ -1,6 +1,7 @@
 // What a person can do with an answer, and with a whole chat: copy it, ask for it in another form, open it as a page, go
 // on from it in a new chat, give the chat a name, take it out of the list.
 import { chosen } from "../choices.js";
+import { day as date } from "../look/dates.js";
 import { recordMenu } from "./record.js";
 import { onWeb, withWork } from "./setup.js";
 import { fill, html } from "../look/html.js";
@@ -97,7 +98,7 @@ const language = (_, __, api) => api.show(html`<h2 class="menu-head" tabindex="-
 
 function page(index, _, api) {
   const turn = turnAt(api, index), { say, at } = turn;
-  const day = at && new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const day = at && date(at);
   api.show(html`<article class="paper words c-page" tabindex="0" aria-label="The answer">${api.state.ai?.helperId ? html`<bdi class="c-plain">${say}</bdi>` : answerText(turn)}
     <p class="c-from-chat">${ico("file", 16)}<span>${nameNow(api)}${day && `, ${day}`}</span></p></article>
     <div class="actions">${btn("Print", { act: "print", icon: "file", go: true })}${

@@ -110,7 +110,7 @@ export const helpers = [
 ] as const;
 
 export const helperWords = {
-  group: "Helpers that work by themselves",
+  group: "Programs that work by themselves",
   scope: "Codex answers here. It cannot open your files from AMC.",
   payer: "Uses your ChatGPT plan or your key, as you set it in Codex.",
   warning:

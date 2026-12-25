@@ -5,14 +5,14 @@ import { readGate } from "./gate.js";
 import { getCurrentUser } from "../api.js";
 import { decisionActs, message, mountDecision, recorded, reviewedRecord } from "./actions.js";
 import { listView } from "./list.js";
-import { data, get, listActs, mountList, one, readQueue } from "./read.js";
+import { data, get, listActs, mountList, one, readActivity, readQueue } from "./read.js";
 import { severalActs } from "./several.js";
 import { decisionView } from "./decision.js";
 import { changed, safeId } from "./facts.js";
 
 export async function loadScreen(me, route) {
   const { screen, id } = route;
-  if (!screen || me.userId === "local-demo") return readQueue(me, "you", route.agent);
+  if (!screen || me.userId === "local-demo") return { ...await readQueue(me, "you", route.agent), ...(route.filters && await readActivity(route.filters)) };
   if (screen === "memory") return readMemory(route, id ? await readQueue(me) : { me });
   if (!safeId(id)) throw Object.assign(new Error(), { status: 404 });
   if (screen === "gate") return readGate(route, await readQueue(me));

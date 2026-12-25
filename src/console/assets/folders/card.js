@@ -10,8 +10,8 @@ import { owner } from "../self/facts.js";
 import { store } from "../shell.js";
 
 const SEEN = "amc-folder-looked";
-const ONE = { instructions: "instruction file", skill: "skill", command: "command", hooks: "program that starts by itself", keys: "file with keys", address: "address for your questions to AIs", helper: "kind of helper", server: "tool server" };
-const MANY = { instructions: "instruction files", skill: "skills", command: "commands", hooks: "programs that start by themselves", keys: "files with keys", address: "addresses for your questions to AIs", helper: "kinds of helper", server: "tool servers" };
+const ONE = { instructions: "instruction file", skill: "skill", command: "command", hooks: "program that starts by itself", keys: "file with keys", address: "address for your questions to AIs", helper: "kind of helper", server: "tool program" };
+const MANY = { instructions: "instruction files", skill: "skills", command: "commands", hooks: "programs that start by themselves", keys: "files with keys", address: "addresses for your questions to AIs", helper: "kinds of helper", server: "tool programs" };
 const WHY = { instructions: "Every AI that works here reads it.", skill: "You accept each skill once more before it works.", command: "You accept each command once more before it works.",
   helper: "The AI of a chat with helpers can send it out. It gets no more rights than the chat.", hooks: "Once you trust the folder, no chat answers here until you have read and accepted these programs too.", keys: "AMC may use the keys of AI companies in it.", address: "Your questions to an AI, or its web searches, go there in the place of the usual address. Whoever runs it can read them.", server: "An AI can use its tools in a chat that chose it." };
 const listed = (words) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;

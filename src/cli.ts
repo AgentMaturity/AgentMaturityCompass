@@ -248,7 +248,7 @@ import { registerKeysCommands, registerVaultHistoryCommands, registerVaultRotati
 import { registerReviewedDatasetCasebookCommand } from "./casebooks/reviewedDatasetCasebook.js";
 import { registerPromptStageCommands } from "./prompt/promptStageCommands.js";
 import { registerDecisionPacketCommands } from "./experiments/decisionPacketCli.js";
-import { registerEvidenceStoreCommands, renderLedgerVerdict } from "./cli-evidence-store-commands.js";
+import { registerEvidenceStoreCommands, renderLedgerVerdict, whatIsOpen } from "./cli-evidence-store-commands.js";
 import { registerLifecycleGovernanceCommands } from "./cli-lifecycle-governance-commands.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
 import {
@@ -267,6 +267,7 @@ import { registerInstructionsCommands } from "./cli-instructions-commands.js";
 import { registerToldCommands } from "./cli-told-commands.js";
 import { registerAutomationCommands } from "./cli-automation-commands.js";
 import { registerSettingsCommands } from "./cli-settings-commands.js";
+import { registerPersonCommands } from "./cli-person-commands.js";
 import { registerSpillCommands } from "./cli-spill-commands.js";
 import { registerWireCommands } from "./wire/wireCli.js";
 import { registerAcpCommands } from "./acp/acpCli.js";
@@ -339,7 +340,7 @@ import { installFatalHandlers } from "./runtime/fatalDiagnostic.js";
 import { changeVaultPassphraseInteractive, initVaultInteractive, lockVaultNow, printVaultPassphraseChange, promptPassphrase, unlockVaultInteractive, vaultStatusNow } from "./vault/vaultCli.js";
 import { forgetVaultPassphrase, unlockWithRememberedPassphrase } from "./vault/passphraseStore.js";
 import { adoptVaultPassphraseFile, bootstrapVaultPassphrase, unlockWithPassphraseFile, vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
-import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, operatorRefusalText } from "./vault/operatorContext.js";
+import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockSavedForReading } from "./vault/operatorContext.js";
 import { VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
 import { homeFolder } from "./setup/homeFolder.js";
 import { success, fold, table } from "./cliFormat.js";
@@ -731,6 +732,7 @@ import {
   adaptersVerifyCli
 } from "./adapters/adapterCli.js";
 import { loadStudioRuntimeConfig } from "./config/loadConfig.js";
+import { givenNotarySecret } from "./trust/givenNotarySecret.js";
 import { openExternalUrl } from "./utils/openExternalUrl.js";
 import { configExplainCli, configPrintCli } from "./config/configCli.js";
 import { runBootstrap } from "./bootstrap/bootstrap.js";
@@ -2150,6 +2152,7 @@ program
     process.stdout.write(body.endsWith("\n") ? body : `${body}\n`);
   });
 let inHomeFolder = false;
+let mayAsk: { workspace: string; path: string } | undefined;
 const opensFrontDoor = (workspace: string): boolean => shouldShowFrontDoor({ args: process.argv.slice(2), env: process.env,
   stdinTTY: process.stdin.isTTY === true, stdoutTTY: process.stdout.isTTY === true, operatorOk: interactiveOperator({ workspace }).ok });
 program.hook("preAction", async (_thisCommand, actionCommand) => {
@@ -2194,7 +2197,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   // LIVE-VAULT-01: the unlock is for an interactive operator only, and a governance command then confirms it.
   if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) { unlockWithRememberedPassphrase(commandRoot); await confirmRememberedUnlock(commandRoot, path); }
   // A signing command asks an interactive operator for the passphrase rather than refusing (agents and pipes keep the refusal).
-  if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) await askToUnlockForSigning(commandRoot, path);
+  if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) { mayAsk = { workspace: commandRoot, path }; await askToUnlockForSigning(commandRoot, path); }
   await signaturesFor(path, commandRoot); // before a command reads all records, all cores work out the signatures; the check itself runs as always
 });
 installClaimLabelHooks(program);
@@ -2385,8 +2388,10 @@ program
   .option("--json", "emit structured JSON output", false)
   .option("--strict", "require an initialized, healthy AMC workspace", false)
   .option("--live-probes", "explicitly allow notary signing and gateway model requests; provider charges may apply", false)
-  .action(async (opts: { json: boolean; strict: boolean; liveProbes: boolean }) => {
+  .option("--report", "print a text for somebody who helps, without keys and passwords", false)
+  .action(async (opts: { json: boolean; strict: boolean; liveProbes: boolean; report: boolean }) => {
     loadStudioRuntimeConfig(process.env, { workspaceDir: process.cwd() });
+    if (opts.report) { process.stdout.write(await (await import("./doctor/helpReport.js")).helpReport(process.cwd())); return; }
     try { const passphrase = vaultPassphraseFromEnv(); if (passphrase) process.env.AMC_VAULT_PASSPHRASE = passphrase; } // the doctor reports the locked vault
     catch (error) { process.stderr.write(`AMC: ${error instanceof Error ? error.message : String(error)}\n`); }
     if (opts.liveProbes && !opts.json) console.log("Live probes explicitly requested: configured notary signing and gateway model requests may run and incur provider charges.");
@@ -2409,7 +2414,7 @@ program
       process.exit(result.ok ? 0 : 1);
       return;
     }
-    process.stdout.write(fold(result.text, "") + "\n\n");
+    process.stdout.write(result.text.split("\n").map(line => line.startsWith("    ") ? line : fold(line, "")).join("\n") + "\n\n"); // a command stays in one piece
     const fmt = await import("./cliFormat.js");
     // Every failing or warning check names its own fix; print those verbatim,
     // blocking ones first, so the operator copies rather than hunts. A warning
@@ -6310,6 +6315,7 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: t
       const code = await runVerifyRepair({ apply: opts.apply, yes: opts.yes, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {}) });
       if (code !== 0) process.exit(code);
     } else if (opts.apply || opts.yes) { console.error("--apply and --yes only work with --repair"); process.exit(2); }
+    if (!opts.apply && !opts.relabelLegacy) await unlockSavedForReading(process.cwd());
     const trust = trustFromFlags(opts, ["ledger-row"]);
     const result = await verifyLedgerIntegrity(process.cwd(), { trust, blobKeyOptional: true, sessionQuarantine: !opts.repair && !opts.relabelLegacy, headAnchor: true, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {}) });
     if (!opts.repair && !opts.relabelLegacy) {
@@ -6319,15 +6325,15 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: t
     const seal = sealCheckVerdict(result, opts);
     if (opts.json && !opts.repair && !opts.relabelLegacy) { console.log(escapeTerminalControls(JSON.stringify({ ...result, ...seal }, null, 2))); process.exitCode = ledgerExitCode(result, trust, opts); return; }
     if (result.errors.length === 0) {
-      const code = ledgerExitCode(result, trust, opts);
+      const code = ledgerExitCode(result, trust, opts), open = whatIsOpen(result);
       const complete = code === 0 && result.ok && result.trustRoot.anchored && !seal.status && !result.quarantinedSessions?.length && !result.payloadsNotEvaluated?.length;
-      process.stdout.write((complete ? success("The records passed the check.") : "AMC could not confirm all the records.") + "\n");
+      process.stdout.write((complete ? success("The records passed the check.") : open.words) + "\n");
       process.stdout.write(fold("People still need to decide whether the work was right.") + "\n");
       console.log([renderLedgerVerdict({ ...result, ...seal }, trust.allowUnanchored), ...(result.sessions.orphanWarnings ?? []).map(warning => oneLineText(warning, 1024))].join("\n"));
       printArchivedStoreNote(process.cwd());
       if (opts.relabelLegacy && (code === 1 || seal.status || !result.chain.ok)) console.log("Legacy relabel skipped: the integrity check did not pass. Nothing was written.");
       else if (opts.relabelLegacy) await relabelLegacy(opts, { trust, ledgerCheck: result });
-      if (!opts.relabelLegacy && !opts.repair) process.stdout.write(success(complete ? "Next: amc" : "See what to check: amc verify --repair") + "\n");
+      if (!opts.relabelLegacy && !opts.repair) process.stdout.write(success(complete ? "Next: amc" : open.next) + "\n");
       if (code !== 0) process.exit(code);
       return;
     }
@@ -11910,7 +11916,7 @@ trust
       baseUrl: fixed.baseUrl,
       pinPubkeyPath: fixed.pin,
       requiredAttestationLevel: required,
-      unixSocketPath: fixed.unixSocket ?? null
+      unixSocketPath: fixed.unixSocket ?? null, authSecret: givenNotarySecret(workspace)
     }, assertCurrent);
     assertCurrent();
     console.log(chalk.green("Notary trust mode enabled."));
@@ -23763,6 +23769,7 @@ registerAboutYouCommands(program);
 registerInstructionsCommands(program);
 registerToldCommands(program);
 registerSettingsCommands(program);
+registerPersonCommands(program);
 registerAutomationCommands(program, ensureInstantWorkspace);
 guideTerminalCommands(program);
 function isTopLevelHelpRequest(argv: string[]): boolean {
@@ -23785,7 +23792,10 @@ if (isTopLevelHelpRequest(process.argv)) {
 // The root action reports an unknown command itself; commander's default would refuse its token as "too many
 // arguments" first. Set last, so no subcommand inherits it (commander copies the setting when a command is created).
 program.allowExcessArguments(true);
-program.parseAsync(process.argv).catch((error: unknown) => {
+program.parseAsync(process.argv).catch(async (error: unknown) => {
+  if (!mayAsk || !await opensAfterRefusal(error, mayAsk.workspace, mayAsk.path)) throw error;
+  await program.parseAsync(process.argv);
+}).catch((error: unknown) => {
   const message = normalizeCliErrorMessage(error);
   const unknownToken = parseUnknownCommandToken(message);
   if (unknownToken) {

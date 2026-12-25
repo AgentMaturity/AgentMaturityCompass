@@ -1,9 +1,11 @@
 // What an AI costs, how much it reads and when it ends: the small words under its name in "All AIs of …".
 // `cost`, `reads` and `ends` come from the server (src/llm/modelFacts.ts). An AI without them gets no words.
+import { day as dayOf } from "../look/dates.js";
 import { html } from "../look/html.js";
 import { companyOf, madeUp, offerOf, onThisComputer, PLAN } from "./ais.js";
 
-const day = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+/** The company names a day and no moment, so it is the same day in every time zone. */
+const day = (iso) => dayOf(`${iso.slice(0, 10)}T12:00`);
 const dollars = (value) => "$" + value.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 4 });
 const MORE = { long: ", more for very long texts", busy: ", more in busy hours" };
 

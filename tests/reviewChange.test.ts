@@ -58,7 +58,7 @@ describe("amc review", () => {
     here.ai.replies = [sent => [finds("four(\"x\")"), finds("fresh", { severity: "low", description: "Say why." }), finds("-y", { quote: "y" })].map(one => (one as (sent: Sent) => string)(sent).split("\n")[0]).concat(`VERDICT ${code(sent)} FINDINGS`).join("\n")];
     const { out, errors, code: end } = await review([], { fence: openFence(asked) });
     expect(out).toBe("src/a.ts:4 (high)\n  This is wrong.\n  > four(\"x\")\n\nsrc/new.ts:1 (low)\n  Say why.\n  > fresh\n\ngone.ts:2, a line that was removed (high)\n  This is wrong.\n  > y\n\n3 remarks about 3 files. This is advice; it approves nothing.\n");
-    expect(errors).toMatch(/^AMC asks Ollama \(small\) about 3 files, in 1 question\.\nRecord [0-9a-f]{8}, Ollama \(small\)\. Check it: amc agent-loop verify /);
+    expect(errors).toMatch(/^AMC asks Ollama \(small\) about 3 files, in 1 question\.\nRecord [0-9a-f]{8}, Ollama \(small\)\. Check it: amc session check [0-9a-f]{8}\n/);
     expect(end).toBe(0);
     expect(here.ai.sent[0]!.tools ?? []).toEqual([]);
     expect(asked.length).toBeGreaterThan(2);

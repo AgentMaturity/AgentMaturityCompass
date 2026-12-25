@@ -13,7 +13,7 @@ const PAGES = new Map(Object.entries({
   fleet: AGENTS, agent: AGENTS, a4: AGENTS, "agent-rules": AGENTS, "agent-runs": AGENTS, tune: AGENTS, "stop-all": AGENTS, incident: AGENTS,
   approvals: WAITS, memory: WAITS,
   connect: ["connections", "This needs an account.", "AMC writes down who let a program in. You can already connect an AI and chat."],
-  evidence: ["evidence", "Your evidence will stand here.", "What an AI did, when it did it, and who said yes. AMC signs every record."],
+  evidence: ["evidence", "The records of your work stand here.", "What an AI did, when it did it, and who said yes. AMC writes and signs them from your first question on. With an account you can read them on this page."],
   profile: ["person", "You will stand here.", "Your name, where you are signed in, and what AMC may remember about you."],
   users: ["person", "The people you work with will stand here.", "Who may say yes, who runs the agents, and who only looks."],
   "house-rules": ["approvals", "The rules of the house will stand here.", "Limits that hold for every agent in this workspace."],
@@ -23,7 +23,7 @@ const PAGES = new Map(Object.entries({
   skills: ["edit", "Your skills will stand here.", "A skill shows an AI how you do one kind of work. You explain it once."],
   bring: ["folder", "Your things from other assistants will stand here.", "Notes and skills from Claude, Codex and others. You choose what comes along."],
   schedules: ["chat", "Your plans will stand here.", "AMC asks an AI at the times you choose. Each answer becomes a chat."],
-  folders: ["folder", "The folders that AMC trusts will stand here.", "A trusted folder may bring its own instructions, skills and tool servers."],
+  folders: ["folder", "The folders that AMC trusts will stand here.", "A trusted folder may bring its own instructions, skills and tool programs."],
   example: ["agents", "A clinic, from the question to the sealed file.", "An agent wants to write a letter. AMC stops it, and you decide."]
 }));
 

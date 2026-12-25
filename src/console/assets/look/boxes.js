@@ -3,6 +3,7 @@
 import { fill, html } from "./html.js";
 import { btn } from "./kit.js";
 import { ico } from "./icons.js";
+import { hide as covered, isCovered } from "./coverRule.js";
 import { trustFirst } from "./parts/facts.js";
 
 export const BOXES = html`<dialog id="pop"><div class="pop-in"></div></dialog>
@@ -79,7 +80,7 @@ export async function copy(text, { button, rich } = {}) {
     toast("This window did not let AMC copy. Mark the text and copy it yourself.", { stay: true });
     return false;
   }
-  say("Copied");
+  if (isCovered() && covered(text) !== text) toast("Copied. The copy has the true words."); else say("Copied");
   const draw = (name) => { const icon = button?.querySelector(".ico"); if (icon) icon.outerHTML = String(ico(name, 18)); };
   draw("check");
   setTimeout(draw, 1400, "copy");

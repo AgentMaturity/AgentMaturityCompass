@@ -12,12 +12,13 @@ import type { DoctorCheck } from "./doctorRules.js";
 import { runDoctorRules } from "./doctorRules.js";
 import { ensureAmcGitignore } from "../workspaceGitignore.js";
 import { withDeletionGate, DeletionDenied } from "../residency/deletionGate.js";
+import { escapeTerminalControls } from "../utils/terminalEscape.js";
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-export type FixCategory = "MISSING_DIR" | "INVALID_SIGNATURE" | "STALE_CACHE" | "MISSING_CONFIG" | "BROKEN_SYMLINK";
+export type FixCategory = "MISSING_DIR" | "INVALID_SIGNATURE" | "STALE_CACHE" | "MISSING_CONFIG" | "BROKEN_SYMLINK" | "OPEN_SECRET";
 
 export type FixResult = "FIXED" | "SKIPPED" | "FAILED" | "MANUAL_REQUIRED";
 
@@ -55,7 +56,8 @@ interface FixRule {
   category: FixCategory;
   canAutoFix: boolean;
   describe: (check: DoctorCheck, workspace: string) => string;
-  fix: (check: DoctorCheck, workspace: string) => { before: string; after: string };
+  /** With `look` it only says what it would do, and changes nothing. */
+  fix: (check: DoctorCheck, workspace: string, look: boolean) => { before: string; after: string };
 }
 
 const AMC_DIRS = [
@@ -75,19 +77,19 @@ function fixRules(): FixRule[] {
       category: "MISSING_DIR",
       canAutoFix: true,
       describe: (_check, _ws) => "Create missing .amc directories",
-      fix: (_check, workspace) => {
+      fix: (_check, workspace, look) => {
         const created: string[] = [];
         for (const dir of AMC_DIRS) {
           const full = join(workspace, dir);
           if (!existsSync(full)) {
-            mkdirSync(full, { recursive: true });
+            if (!look) mkdirSync(full, { recursive: true });
             created.push(dir);
           }
         }
-        if (!existsSync(join(workspace, ".amc", ".gitignore"))) { ensureAmcGitignore(join(workspace, ".amc")); created.push(".amc/.gitignore"); } // LIVE-VAULT-11
+        if (!existsSync(join(workspace, ".amc", ".gitignore"))) { if (!look) ensureAmcGitignore(join(workspace, ".amc")); created.push(".amc/.gitignore"); } // LIVE-VAULT-11
         return {
           before: `Missing directories: ${created.length > 0 ? created.join(", ") : "none"}`,
-          after: created.length > 0 ? `Created: ${created.join(", ")}` : "All directories exist",
+          after: created.length === 0 ? "All directories exist" : look ? "Would create them" : `Created: ${created.join(", ")}`,
         };
       },
     },
@@ -108,7 +110,7 @@ function fixRules(): FixRule[] {
       category: "BROKEN_SYMLINK",
       canAutoFix: true,
       describe: () => "Remove broken symlinks in .amc/",
-      fix: (_check, workspace) => {
+      fix: (_check, workspace, look) => {
         const amcDir = join(workspace, ".amc");
         const removed: string[] = [];
         if (existsSync(amcDir)) {
@@ -122,11 +124,11 @@ function fixRules(): FixRule[] {
                     readlinkSync(full);
                     // If we can read the link target, check if target exists
                     if (!existsSync(full)) {
-                      unlinkSync(full);
+                      if (!look) unlinkSync(full);
                       removed.push(entry);
                     }
                   } catch {
-                    unlinkSync(full);
+                    if (!look) unlinkSync(full);
                     removed.push(entry);
                   }
                 }
@@ -140,7 +142,7 @@ function fixRules(): FixRule[] {
         }
         return {
           before: `Broken symlinks: ${removed.length > 0 ? removed.join(", ") : "none found"}`,
-          after: removed.length > 0 ? `Removed: ${removed.join(", ")}` : "No broken symlinks",
+          after: removed.length === 0 ? "No broken symlinks" : look ? "Would remove these links" : `Removed: ${removed.join(", ")}`,
         };
       },
     },
@@ -150,7 +152,7 @@ function fixRules(): FixRule[] {
       category: "STALE_CACHE",
       canAutoFix: true,
       describe: () => "Clear stale cache files",
-      fix: (_check, workspace) => {
+      fix: (_check, workspace, look) => {
         const cacheDir = join(workspace, ".amc", "cache");
         let cleared = 0;
         if (existsSync(cacheDir)) {
@@ -158,6 +160,10 @@ function fixRules(): FixRule[] {
             for (const entry of readdirSync(cacheDir)) {
               const full = join(cacheDir, entry);
               try {
+                if (look) {
+                  if (!lstatSync(full).isDirectory()) cleared++; // unlink leaves a folder alone
+                  continue;
+                }
                 withDeletionGate({ workspace, executor: "doctor.stale-cache-unlink", target: { kind: "caches" } },
                   () => unlinkSync(full));
                 cleared++;
@@ -173,7 +179,7 @@ function fixRules(): FixRule[] {
         }
         return {
           before: `Cache files: ${cleared}`,
-          after: cleared > 0 ? `Cleared ${cleared} cache files` : "Cache was empty",
+          after: cleared === 0 ? "Cache was empty" : look ? "Would remove these files" : `Cleared ${cleared} cache files`,
         };
       },
     },
@@ -214,6 +220,19 @@ export async function runDoctorFix(workspace: string, options: { dryRun?: boolea
     }
   }
 
+  // The same repairs that the page This computer offers. Each one closes something or adds a missing file.
+  const { possibleRepairs, repair } = await import("./doctorRepairs.js");
+  const { interactiveOperator } = await import("../vault/operatorContext.js");
+  // The step for the folders above has the missing .gitignore already.
+  const wanted = possibleRepairs(workspace).filter(({ id }) => id !== "gitignore"), person = interactiveOperator({ workspace }).ok;
+  const done = new Map(dryRun || !person ? [] : repair(workspace, wanted.map(({ id }) => id)).map((one) => [one.id, one.done]));
+  for (const { id, check, says } of wanted) {
+    actions.push({ fixId: `fix_${randomUUID().slice(0, 12)}`, checkId: check, category: "OPEN_SECRET", description: says,
+      result: dryRun ? "SKIPPED" : !person ? "MANUAL_REQUIRED" : done.get(id) ? "FIXED" : "FAILED",
+      beforeState: "Needed now", afterState: dryRun ? "Not done in a preview" : !person ? "Run amc doctor-fix yourself, in your own terminal" : done.get(id) ? "Done" : "Not done",
+      error: null, ts: Date.now() });
+  }
+
   const fixed = actions.filter((a) => a.result === "FIXED").length;
   const skipped = actions.filter((a) => a.result === "SKIPPED").length;
   const failed = actions.filter((a) => a.result === "FAILED").length;
@@ -250,28 +269,14 @@ function executeFixRule(rule: FixRule, check: DoctorCheck, workspace: string, dr
     };
   }
 
-  if (dryRun) {
-    return {
-      fixId,
-      checkId: check.id,
-      category: rule.category,
-      description: rule.describe(check, workspace),
-      result: "SKIPPED",
-      beforeState: "dry-run: would fix",
-      afterState: "dry-run: not applied",
-      error: null,
-      ts: Date.now(),
-    };
-  }
-
   try {
-    const { before, after } = rule.fix(check, workspace);
+    const { before, after } = rule.fix(check, workspace, dryRun);
     return {
       fixId,
       checkId: check.id,
       category: rule.category,
       description: rule.describe(check, workspace),
-      result: "FIXED",
+      result: dryRun ? "SKIPPED" : "FIXED",
       beforeState: before,
       afterState: after,
       error: null,
@@ -316,8 +321,8 @@ export function renderDoctorFixReport(report: DoctorFixReport): string {
     for (const a of report.actions) {
       const icon = a.result === "FIXED" ? "✓" : a.result === "SKIPPED" ? "○" : a.result === "MANUAL_REQUIRED" ? "⚠" : "✗";
       lines.push(`${icon} **${a.category}** (${a.checkId}): ${a.description}`);
-      lines.push(`  Before: ${a.beforeState}`);
-      lines.push(`  After: ${a.afterState}`);
+      lines.push(`  Before: ${escapeTerminalControls(a.beforeState)}`);
+      lines.push(`  After: ${escapeTerminalControls(a.afterState)}`);
       if (a.error) lines.push(`  Error: ${a.error}`);
       lines.push("");
     }

@@ -442,6 +442,8 @@ export interface AgentSessionInit {
     readonly expectedToolsDigest?: string;
     readonly toolNames?: readonly string[];
     readonly journalAllCalls?: true;
+    readonly planMode?: true | "read";
+    readonly questionsEndAnswer?: true;
     readonly unconfinedShell?: ExplicitShellOptIn;
     readonly commandLimits?: CommandLimits | undefined;
     readonly trustWorkspace?: boolean | TrustConsentSource;

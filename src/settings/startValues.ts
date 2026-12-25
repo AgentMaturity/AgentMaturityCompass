@@ -14,7 +14,8 @@ export const ORGANISATION_BEGAN = "Your organisation chose this to begin with. Y
 /** Settings where one direction is less careful, with the values that are not. One may stand here before this AMC has it. */
 const AS_CAREFUL: Readonly<Record<string, readonly SettingValue[]>> = {
   "account.sign-in-hours": ["1", "4"], "privacy.lock-after": ["5", "15", "60"], "limit.notice": ["50"], "start.folder": [],
-  "list.put-away-after": ["30", "90", "365"], "chat.max-tokens": ["short", "medium"], "chat.shorten": ["early", "late"]
+  "list.put-away-after": ["30", "90", "365"], "chat.max-tokens": ["short", "medium"], "chat.shorten": ["early", "late"],
+  "messages.needs-me": [], "chat.helpers.at-once": [], "chat.helpers.minutes": []
 };
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 

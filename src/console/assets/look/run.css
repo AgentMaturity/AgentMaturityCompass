@@ -96,6 +96,7 @@ form textarea{resize:vertical}
 .r-list{display:grid;margin-top:24px;grid-template-columns:minmax(0,1fr);overflow:hidden}
 .r-list:empty{display:none}
 .r-list .btn{justify-content:flex-start;text-align:left;border:0;border-radius:0;background:none;min-height:64px;padding:14px 24px}
+[data-look-density=tight] .r-list .btn{min-height:44px;padding-block:6px}
 .r-list .btn+.btn{border-top:1px solid var(--line)}
 .r-list .btn:is(:hover,:focus-visible){background:var(--hover)}
 .r-list .btn:focus-visible{outline-offset:-4px}
@@ -118,8 +119,8 @@ button.r-case{cursor:pointer}
 .w-lane li.soft{padding-block:14px}
 .w-lane summary{display:flex;align-items:center;justify-content:space-between;gap:12px;text-decoration:none;color:var(--ink);font-size:18px}
 .w-lane summary::-webkit-details-marker{display:none}
-.w-lane summary::after{content:"+";color:var(--ink-2)}
-.w-lane details[open] summary::after{content:"−"}
+.w-lane summary::after{content:"";flex:none;width:8px;height:8px;margin-right:4px;border:solid var(--ink-3);border-width:0 2px 2px 0;rotate:45deg}
+.w-lane details[open] summary::after{rotate:225deg}
 .r-reasons{width:100%;overflow-wrap:anywhere;color:var(--ink-2);padding-block:14px}
 .table-wrap tbody+tbody{border-top:1px solid var(--line)}
 .table-wrap th[scope=row]{font-size:inherit;color:var(--ink)}

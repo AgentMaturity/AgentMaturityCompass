@@ -1,5 +1,6 @@
 // The page of the five questions: what it reads, what each press does, and the three writes that make a new agent.
 // A first visit is ./a4?new=1, with an idea &pack=<id>. The answers of an agent that exists are ./a4?new=1&project=<id>.
+import { clock, day } from "../look/dates.js";
 import { refusalRepairs } from "../a4Plain.js";
 import { packAnswers, packIdOf } from "../a4Pack.js";
 import { isA4StorageHold } from "../a4StorageHold.js";
@@ -87,7 +88,7 @@ async function savedAnswers(projectId) {
   const saved = listOf((revision?.revision ?? revision)?.spec, "answers");
   const plan = answersFromPlan(saved);
   const who = project.members?.find((member) => member.principalKey === last?.createdByKey)?.username;
-  const by = last && `${who ? `${who} saved` : "Saved"} them on ${new Date(last.ts).toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" })}.`;
+  const by = last && `${who ? `${who} saved` : "Saved"} them on ${day(last.ts)} at ${clock(last.ts)}.`;
   const mayChange = (ready?.readiness ?? ready)?.allowed?.[project.stage === "aspire" ? "ask" : "reopen"]?.allowed !== false;
   const wants = { field: !plan.field, risk: !plan.risk };
   const filling = mayChange && project.stage === "aspire" && project.step === "asked" && (countAnswered(plan.answers) < LAST || wants.field || wants.risk);

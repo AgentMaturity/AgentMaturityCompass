@@ -99,10 +99,11 @@ export function partView(s) {
   if (now.typed || now.mine) return found(s, now);
   const { part } = s.at, group = s.view.groups.find(({ id }) => id === part);
   const hidden = [...now.hits, ...now.parts.flatMap((one) => linesOf(s, one))].filter((one) => one.pro).length;
+  const drawn = (one) => html`${lines(linesOf(s, one))}${one.more?.(dataOf(s, one), s)}`;
   return html`<h2 id="set-head" tabindex="-1">${group.title}</h2><p class="s-about">${group.about}</p>
-    ${part === "look" && preview(s)}${list(now.hits.filter(({ id }) => id !== "look.theme"))}${shared(s, now.hits)}
+    ${part === "look" && preview(s)}${now.parts.filter(({ first }) => first).map(drawn)}${list(now.hits.filter(({ id }) => id !== "look.theme"))}${shared(s, now.hits)}
     ${hidden > 0 && html`<p class="simple-only s-hidden">${hidden === 1 ? "One more setting is" : `${hidden} more settings are`} shown with Pro. ${btn("Show Pro", { act: "amc-detail", val: "pro", quiet: true })}</p>`}
-    ${now.parts.map((one) => html`${lines(linesOf(s, one))}${one.more?.(dataOf(s, one), s)}`)}`;
+    ${now.parts.filter(({ first }) => !first).map(drawn)}`;
 }
 
 export function view(s) {

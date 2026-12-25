@@ -36,7 +36,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
       await press(look, "You and your settings");
       const menu = look.page.getByRole("dialog", { name: "You" });
       expect((await menu.innerText()).split("\n").map((line) => line.trim()).filter(Boolean)).toEqual(["O", "owner", "Owner, Local workspace", "Look", "Light", "Dark", "Auto",
-        "Detail", "Simple", "Pro", "Your profile", "About you", "Skills", "Bring your things", "People and roles", "House rules", "Folders", "Settings", "All tools", "Guide to this page", "Stop every agent", "Sign out"]);
+        "Detail", "Simple", "Pro", "Your profile", "About you", "Skills", "Bring your things", "People and roles", "House rules", "Folders", "Settings", "All tools", "Help", "I am showing my screen", "Covers your names for an hour", "Stop every agent", "Sign out"]);
       await still(look);
       await picture(look.page, `person-1440-${colorScheme}`);
       const [box, face] = [(await menu.boundingBox())!, (await look.page.locator(".me").boundingBox())!];

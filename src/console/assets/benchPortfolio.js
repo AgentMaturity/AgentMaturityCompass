@@ -19,8 +19,8 @@ function row(item) {
   return `
     <tr>
       <td>${esc(item.workspaceId)}</td>
-      <td>${bench.hasComparison ? "YES" : "NO"}</td>
-      <td>${bench.latestGeneratedTs ? stamp(bench.latestGeneratedTs) : "n/a"}</td>
+      <td>${bench.hasComparison ? "Yes" : "No"}</td>
+      <td>${bench.latestGeneratedTs ? stamp(bench.latestGeneratedTs) : "None yet"}</td>
       <td>${bench.importsCount ?? 0}</td>
       <td>${bench.warningsCount ?? 0}</td>
       <td>${bench.populationCount ?? 0}</td>

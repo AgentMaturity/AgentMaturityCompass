@@ -154,17 +154,29 @@ async function timing(event) {
   return post("/review-timing/events", { ...event, sessionId: session });
 }
 
+/** A field for a date and a time has no zone. It shows and takes the time of the person who sits here. */
+const fieldTime = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+const worldTime = (ms) => new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+
 async function packetPage() {
   const timingStatus = await get("/review-timing/status");
   const day = 86_400_000;
   root.innerHTML = `<form id="packetForm" class="card" novalidate><h2>Choose what to send for review</h2>
       <p class="muted">A review packet bundles one plan and the records from a time window, for a reviewer to check on their own machine.</p>
       <label>Plan digest (copy it from the <a href="./operator-plan">Plans</a> page; it starts with sha256:) <input id="packetPlan" required pattern="sha256:[0-9a-f]{64}" autocomplete="off" /></label>
-      <label>From <input id="packetFrom" type="datetime-local" required value="${new Date(Date.now() - 30 * day).toISOString().slice(0, 16)}" /></label>
-      <label>To <input id="packetTo" type="datetime-local" required value="${new Date(Date.now() - 60_000).toISOString().slice(0, 16)}" /></label>
+      <label>From <input id="packetFrom" type="datetime-local" required value="${fieldTime(Date.now() - 30 * day)}" /></label>
+      <label>To <input id="packetTo" type="datetime-local" required value="${fieldTime(Date.now() - 60_000)}" /></label>
+      <p id="packetWorldTime" class="muted" role="status"></p>
       <fieldset class="check-row"><legend>Formats</legend>${["json", "oscal", "pdf"].map((format) => `<label><input type="checkbox" name="format" value="${format}" checked /> ${format.toUpperCase()}</label>`).join(" ")}</fieldset>
       <button type="submit" id="packetBuild" class="btn go" data-roles="OWNER,AUDITOR">Build packet</button></form><div id="packetArea"></div>`;
   applyRoleGates(root);
+  const showWorldTime = () => {
+    const [from, to] = ["packetFrom", "packetTo"].map((id) => Date.parse(document.getElementById(id).value));
+    document.getElementById("packetWorldTime").textContent = Number.isFinite(from) && Number.isFinite(to)
+      ? `World time (UTC) in the packet: from ${worldTime(from)} to ${worldTime(to)}.` : "Choose both dates.";
+  };
+  for (const id of ["packetFrom", "packetTo"]) document.getElementById(id).addEventListener("change", showWorldTime);
+  showWorldTime();
   document.getElementById("packetForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const build = document.getElementById("packetBuild");
@@ -179,7 +191,7 @@ async function packetPage() {
     try {
       const formats = [...document.querySelectorAll("input[name=format]:checked")].map((box) => box.value);
       const packet = await post("/review-packets", { planDigest: document.getElementById("packetPlan").value.trim(), formats,
-        window: { fromTs: Date.parse(document.getElementById("packetFrom").value + "Z"), toTs: Date.parse(document.getElementById("packetTo").value + "Z") } });
+        window: { fromTs: Date.parse(document.getElementById("packetFrom").value), toTs: Date.parse(document.getElementById("packetTo").value) } });
       document.getElementById("packetArea").innerHTML = renderPacket(packet, timingStatus);
       bindPacket(packet);
       say(`Packet ${packet.packetId} built.`);

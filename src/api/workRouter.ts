@@ -7,7 +7,7 @@ import { apiError, apiSuccess } from "./apiHelpers.js";
 
 const millis = z.string().regex(/^\d{1,16}$/).transform(Number).pipe(z.number().int().nonnegative().max(8.64e15));
 const limitsQuery = z.object({ agentId: z.string().regex(AGENT_ID) }).strict();
-const todayQuery = z.object({ since: millis.optional() }).strict();
+const todayQuery = z.object({ since: millis.optional(), until: millis.optional() }).strict();
 
 export async function handleWorkRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, workspace: string): Promise<boolean> {
   if (method !== "GET") return false;
@@ -27,11 +27,12 @@ export async function handleWorkRoute(pathname: string, method: string, req: Inc
   }
   if (pathname !== "/api/v1/console/today") return false;
   const input = todayQuery.safeParse(Object.fromEntries(params));
-  if (!input.success || params.size > 1 || (input.data.since ?? 0) > Date.now()) {
-    apiError(res, 400, "Give the start of the day in milliseconds.", "INVALID_TODAY_WINDOW");
+  const { since, until } = input.data ?? {};
+  if (!input.success || params.size !== Object.keys(input.data).length || (since ?? 0) > (until ?? Date.now()) || (until ?? 0) > Date.now()) {
+    apiError(res, 400, "Give the start and the end in milliseconds. The start comes first, and neither lies in the future.", "INVALID_TODAY_WINDOW");
     return true;
   }
-  try { apiSuccess(res, today(workspace, input.data.since)); }
+  try { apiSuccess(res, today(workspace, since, until)); }
   catch { apiError(res, 503, "AMC could not check today's records. Try again.", "TODAY_UNAVAILABLE"); }
   return true;
 }

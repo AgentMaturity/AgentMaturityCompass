@@ -42,6 +42,8 @@ interface Run {
   id: string; root: string; workspace: string; actor: Person; clientRequestId: string;
   child: ChildProcess; busy: boolean; revision: number; result?: ClinicResult;
   signature?: string; continued?: string; unanswered?: NodeJS.Timeout;
+  /** The step that runs now, or the last one. */
+  step?: Promise<void>;
   /** What a failed step left in the folder. The signed list may be older than that, or missing. */
   left?: string;
 }
@@ -186,7 +188,12 @@ async function endUnanswered(run: Run): Promise<void> {
   } finally { run.busy = false; }
 }
 
-async function advance(run: Run, command: ClinicCommand): Promise<void> {
+function advance(run: Run, command: ClinicCommand): Promise<void> {
+  run.step = takeStep(run, command);
+  return run.step;
+}
+
+async function takeStep(run: Run, command: ClinicCommand): Promise<void> {
   const { result, revision } = run;
   run.busy = true;
   clearTimeout(run.unanswered);
@@ -250,13 +257,15 @@ export async function handleExampleRoute(pathname: string, method: string, req: 
     if (action === "start") {
       const body = await bodyJsonSchema(req, start);
       if (context.revalidateAuthority?.() !== true) return true;
-      const existing = [...runs.values()].find(r => r.workspace === context.workspace && r.actor.id === actor.id && r.clientRequestId === body.clientRequestId);
+      // One example for each person at a time. Whoever comes back, or opens another window, goes on with the one that waits.
+      const mine = [...runs.values()].filter(r => r.workspace === context.workspace && r.actor.id === actor.id);
+      const existing = mine.find(r => r.clientRequestId === body.clientRequestId) ?? mine.find(r => r.child.connected);
+      await existing?.step?.catch(() => { /* its result says so below */ });
       if (existing?.busy) return changed();
       if (existing) {
         if (!existing.result) return unavailable();
         try { checked(existing); } catch { return changed(); }
       }
-      if (!existing && [...runs.values()].some(r => r.workspace === context.workspace && r.actor.id === actor.id && r.child.connected)) return changed();
       const run = existing ?? launch(randomUUID(), context.workspace, actor, body.clientRequestId);
       if (!existing) await advance(run, { action: "start", actor, id: run.id });
       if (context.revalidateAuthority?.() === true) apiSuccess(res, show(run), existing ? 200 : 201);

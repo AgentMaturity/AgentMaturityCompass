@@ -5,6 +5,7 @@ import { callPaper } from "../approvals/call.js";
 import { choices, factsFor } from "../approvals/decision.js";
 import { changed, digest, outcome, when } from "../approvals/facts.js";
 import { loadScreen } from "../approvals/page.js";
+import { mustUncover } from "../look/coverRule.js";
 import { html } from "../look/html.js";
 import { number } from "../home/facts.js";
 import { workspaceName } from "../look/places.js";
@@ -205,7 +206,7 @@ export async function decide(step, button, api) {
   const p = task?.approvals?.find(a => a.approvalRequestId === id);
   if (!p || deadline(p, task.runtimeStopsAt) <= Date.now() + (slot?.screen?.offset || 0) || !slot?.screen || !current(api, slot) || slot.sending || slot.result || slot.error || task.trial
     || api.state.stale || task.approvalError || !button.isConnected || !["yes", "no"].includes(step)
-    || binding !== slot.screen.record.requestBindingDigestSha256 || permission(slot.screen, p, task.agentId).reason) return;
+    || binding !== slot.screen.record.requestBindingDigestSha256 || permission(slot.screen, p, task.agentId).reason || mustUncover()) return;
   // Keep Approvals' transient form and queue updates separate from the conversation and the person's draft.
   const wanted = step === "yes" && button.dataset.lasts, { chatYes, smallChanges } = slot.screen.record;
   const lasts = (wanted === "chat" && chatYes === true) || (wanted === "small-changes" && smallChanges) ? wanted : "";

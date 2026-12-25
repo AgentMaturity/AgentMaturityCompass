@@ -4,7 +4,7 @@
 import { stamp } from "./home/facts.js";
 import { apiDownload, apiGet, applyRoleGates, getCurrentUser, withBase } from "./api.js";
 import { esc, moreInfo } from "./pageKit.js";
-import { el, readApi, visible, words } from "./hpKit.js";
+import { count as many, el, readApi, visible, words } from "./hpKit.js";
 
 const OUTCOMES = { "no result recorded": "not finished, or no result recorded yet", OK: "ran", DENIED: "refused, did not run", ERROR: "failed", CANCELLED: "cancelled", TOOL_OUTCOME_UNKNOWN: "may have run (outcome unknown)" };
 const ABOUT = "Every chat or run of the agent, from a terminal or this console. Each action is listed with its result and who approved it. \"Export for auditor\" saves the signed record of one session; an auditor can check it with amc-verify, without AMC.";
@@ -22,9 +22,9 @@ function hooksNode(session) {
     + `${HOOK_DECISIONS[run.decision] ?? words(run.decision).toLowerCase()}${run.code ? ` (${HOOK_CODES[run.code] ?? words(run.code).toLowerCase()})` : ""}`
     + `${run.ignored?.length ? `; its "${run.ignored.join("\", \"")}" answer was ignored, because a hook cannot allow anything` : ""}${run.durationMs === null ? "" : `, ${run.durationMs} ms`}.`) }));
   return el("div", { class: "agent-session-hooks" },
-    refusals ? el("p", { class: "status-bad", text: `Hooks refused ${refusals} permission request(s) in this session.` }) : null,
+    refusals ? el("p", { class: "status-bad", text: `Hooks refused ${many(refusals, "permission request")} in this session.` }) : null,
     el("details", { class: "more-info" }, el("summary", { text: `Hooks that ran (${hooks.length}${session.moreHooks ? "+" : ""})` }),
-      el("div", { class: "more-info-body" }, el("ul", {}, items), session.moreHooks ? el("p", { class: "muted", text: `${session.moreHooks} earlier hook run(s) are in the export.` }) : null)));
+      el("div", { class: "more-info-body" }, el("ul", {}, items), session.moreHooks ? el("p", { class: "muted", text: `${many(session.moreHooks, "earlier hook run is", "earlier hook runs are")} in the export.` }) : null)));
 }
 
 function when(ts) {
@@ -54,12 +54,12 @@ function sessionHtml(session) {
   const state = session.sealed ? "Sealed: closed and signed at its end." : "Not sealed: left open so it can be continued. An export says so.";
   const count = session.actions.length;
   const actions = count === 0 ? `<p class="muted">No tool actions in this session.</p>`
-    : `<ul class="agent-session-actions">${session.actions.map(actionLine).join("")}</ul>${session.moreActions ? `<p class="muted">${session.moreActions} earlier action(s) are in the export.</p>` : ""}`;
+    : `<ul class="agent-session-actions">${session.actions.map(actionLine).join("")}</ul>${session.moreActions ? `<p class="muted">${many(session.moreActions, "earlier action is", "earlier actions are")} in the export.</p>` : ""}`;
   // A sealed session is recorded and closed (done); an open one can still go on (a ring, never a finished mark).
   return `<li class="run-card agent-session ${session.sealed ? "is-done" : "is-now"}" data-session="${id}">
     <div class="run-card-head"><span class="state-dot" aria-hidden="true"></span><strong>${esc(when(session.startedAt))}</strong>
       <span class="run-card-state">${session.sealed ? "Sealed" : "Open"}</span></div>
-    <p class="muted">Agent ${esc(session.agentId || "unknown")}, ${Number(session.turns) || 0} turn(s), ${count}${session.moreActions ? "+" : ""} action(s).</p>
+    <p class="muted">Agent ${esc(session.agentId || "unknown")}, ${many(Number(session.turns) || 0, "turn")}, ${session.moreActions ? `more than ${many(count, "action")}` : many(count, "action")}.</p>
     ${moreInfo(count ? "What it did" : "Details", `<p class="muted">Session ${id}. ${esc(state)}</p>${actions}`)}
     <div class="row wrap agent-session-buttons">
       <button type="button" class="secondary" data-export="json" data-roles="AUDITOR,OWNER" data-session="${id}">Export for auditor</button>
@@ -136,8 +136,8 @@ export async function renderAgentSessionsInto(root, agentId, limit = 10, { after
   }
   section.hidden = false;
   section.innerHTML = `<h2>Agent sessions</h2>
-    ${sessions.length === 0 ? `<p>No agent sessions yet. They appear here after a chat (amc agent-loop chat) or a task.</p>` : `<ul class="run-cards">${sessions.map(sessionHtml).join("")}</ul>`}
-    ${data && data.total > sessions.length ? `<p class="muted">${data.total - sessions.length} older session(s) not shown.</p>` : ""}
+    ${sessions.length === 0 ? `<p>No agent sessions yet. They appear here after a chat or a task with an agent.<span class="pro"> In the terminal: amc agent-loop chat</span></p>` : `<ul class="run-cards">${sessions.map(sessionHtml).join("")}</ul>`}
+    ${data && data.total > sessions.length ? `<p class="muted">${many(data.total - sessions.length, "older session is", "older sessions are")} not shown.</p>` : ""}
     ${mayExport() ? "" : `<p class="muted">${EXPORT_ROLES}</p>`}
     ${moreInfo("What is a session?", `<p>${esc(ABOUT)}</p>`)}`;
   for (const session of sessions) {

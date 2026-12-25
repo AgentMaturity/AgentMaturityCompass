@@ -1,9 +1,18 @@
 // The status item stays alive when the window closes. It holds no credentials.
 
+// What the signed-in person chose about notices, from their account (accountChoices in menu.js). It wins over the ticks of this app,
+// which count for a person without an account. The app only reads it: the settings page changes it.
+static NSDictionary<NSString *, NSString *> *AMCAccountChoices;
+static NSString *AMCAccountChoice(NSString *name) {
+  NSString *kept = [AMCAccountChoices isKindOfClass:NSDictionary.class] ? AMCAccountChoices[name] : nil;
+  return [kept isKindOfClass:NSString.class] ? kept : nil;
+}
+
 // The pages that a menu, a notice or a link may open: a fixed list, and one chat by its number.
 static NSString * const AMCCheckPage = @"assets/desktop-check.html"; // the checker that comes with AMC (copy-build-assets.mjs)
+static NSString * const AMCNoticeSettings = @"settings#messages.answer-ready";
 static BOOL AMCKnownPage(NSString *page) {
-  return [@[@"chat?chat=new", @"approvals", @"evidence", @"settings", @"stop-all", AMCCheckPage] containsObject:page] || ([page isKindOfClass:NSString.class] &&
+  return [@[@"chat?chat=new", @"approvals", @"evidence", @"settings", AMCNoticeSettings, @"stop-all", AMCCheckPage] containsObject:page] || ([page isKindOfClass:NSString.class] &&
     [[NSPredicate predicateWithFormat:@"SELF MATCHES %@", @"chat[?](agent=[a-z0-9][a-z0-9_-]{0,127}&)?chat=[a-zA-Z0-9_-]{8,128}"] evaluateWithObject:page]);
 }
 
@@ -138,7 +147,9 @@ static BOOL AMCKnownPage(NSString *page) {
     self.pendingPoll = 0;
     NSDictionary *status = [value isKindOfClass:NSDictionary.class] ? value : nil;
     [self notePerson:status[@"who"]];
-    if (status[@"signedOut"]) { [self noteSignedOut]; status = nil; }
+    BOOL signedOut = status[@"signedOut"] != nil;
+    if (signedOut) { [self noteSignedOut]; status = nil; }
+    if (status || signedOut) AMCAccountChoices = status[@"chosen"]; // without an answer the last one counts
     [self noteWork:[status[@"busy"] isKindOfClass:NSNumber.class] ? status[@"busy"] : nil];
     [self renderStatus:status];
     [self lookForNews:status];

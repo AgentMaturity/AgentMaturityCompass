@@ -1,6 +1,7 @@
 // "Look in what was said too": the words that a person remembers, in the messages and answers of the person's own chats.
 // AMC looks a few seconds at a time (src/studio/nativeTaskSearch.ts) and keeps nothing of it. Nor does this page: the
 // words and the lines are gone with the next reload.
+import { day } from "../look/dates.js";
 import { fill, html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { searchSaid } from "./server.js";
@@ -9,7 +10,7 @@ import { clock, dayOf } from "./turns.js";
 const HOSTS = ".c-list, .c-listpop"; // the column, and the same list in a box
 const LEAST = 2;
 const enough = (typed) => (typed.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= LEAST;
-const when = (time) => (dayOf(time) === "Today" ? clock(time) : new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "long" }));
+const when = (time) => (dayOf(time) === "Today" ? clock(time) : day(time, { year: false }));
 
 const hit = ({ number, name, at, line }) => html`<li class="c-hit"><button type="button" class="c-open" data-act="open" data-val="${number}">
   <strong>${name}</strong><small>${when(at)}</small><span class="c-quote">${line}</span></button></li>`;
@@ -73,6 +74,31 @@ async function look(api, host, after) {
   // The button that was pressed is gone. The keyboard goes on at what was found.
   if (inHand && host.isConnected && document.activeElement === document.body) host.querySelector(".c-hits h2")?.focus();
   api.say(next.problem ?? say(next));
+}
+
+const WANTED = "amc-chat-look-for", ASKED = "amc-look-for";
+/** From Find on any page (look/findMore.js): the list of chats looks for these words. They wait in this window only and stand in no address. */
+export function lookInChats(words) {
+  sessionStorage.setItem(WANTED, words);
+  if (document.body.dataset.page === "chat") dispatchEvent(new Event(ASKED));
+  else location.assign("./chat");
+}
+/** The chat page calls this once. */
+export function hearFind(api, showChats, signal) {
+  const start = () => {
+    const words = sessionStorage.getItem(WANTED);
+    sessionStorage.removeItem(WANTED);
+    if (!words || api.state.example) return;
+    if (!document.querySelector(".c-list")?.getClientRects().length) showChats();
+    const host = document.querySelector("dialog[open] .c-listpop") ?? document.querySelector(".c-list"), box = host?.querySelector("[data-find]");
+    if (!box) return;
+    box.value = words;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    box.focus();
+    void look(api, host);
+  };
+  addEventListener(ASKED, start, { signal });
+  start();
 }
 
 export const finderActs = {

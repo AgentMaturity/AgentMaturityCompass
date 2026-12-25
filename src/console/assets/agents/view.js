@@ -26,7 +26,7 @@ function group(title, list) {
 
 function expert(list) {
   return html`<div class="pro"><p>A person recorded each live release. AMC did not see the launch.</p>
-    <div class="a-table"><table><caption>Agents you can see</caption><thead><tr>
+    <div class="a-table"><table><caption class="sr">Agents you can see</caption><thead><tr>
     ${["Agent", "State", "Step", "Last model", "Last record", "This month", "Owner and limits"].map(t => html`<th scope="col">${t}</th>`)}
     </tr></thead><tbody>${list.map(a => html`<tr>
     <th scope="row"><a href="${agentUrl(a.agentId)}">${a.name}</a><span class="tiny">${a.agentId}</span></th>

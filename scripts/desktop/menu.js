@@ -4,6 +4,18 @@ const knownChats = (list, agent) => Array.isArray(list) && list.every(t => t?.ag
 const READY = "Your answer is ready.";
 // The steps that ask most often, in words. The page has the whole list (chat/workFacts.js), and a menu cannot load it.
 const STEPS = {"fs.write":"Save a file","fs.edit":"Change a file",apply_patch:"Change files",bash:"Run a command",web_fetch:"Open a web page",web_search:"Search the web"};
+// The choices about notices that an account keeps (src/settings/register/messages.ts), under the names of the app. Without an account the ticks of the app count.
+const accountChoices = settings => ({"messages.answer-ready":settings?.["messages.answer-ready"] ?? "away",
+  "messages.needs-me":settings?.["messages.needs-me"] === false ? "off" : "on", "messages.show-names":settings?.["messages.show-names"] === true ? "on" : "off",
+  "messages.sound":settings?.["messages.sound"] === true ? "on" : "off", "messages.quiet":settings?.["messages.quiet"] ?? "",
+  "messages.progress":settings?.["messages.progress"] ?? "never"});
+// As in look/quiet.js.
+function quietNow(value, date = new Date()) {
+  const parts = (/^(\d\d):(\d\d)-(\d\d):(\d\d)$/.exec(value ?? "") ?? []).slice(1).map(Number);
+  if (!parts.length) return false;
+  const from = parts[0] * 60 + parts[1], to = parts[2] * 60 + parts[3], now = date.getHours() * 60 + date.getMinutes();
+  return from <= to ? now >= from && now < to : now >= from || now < to;
+}
 const oneLine = (text, most) => String(text ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,"").slice(0,most);
 
 async function desktopMenu(origin, reason) {
@@ -44,7 +56,8 @@ async function desktopMenu(origin, reason) {
       typeof k.signature === "string" && !!k.signature && k.signature !== "unsigned");
   // who, agents and asked are for desktopNews: my agents that work now, and what waits for my decision.
   // busy keeps the Mac awake: what the menu counts, and my chats that are being answered, also while the menu cannot count.
-  const result = {count:null,rows:[],working:null,busy:null,stopped:!!globalStop,who:person.username,agents:[],asked:null};
+  const result = {count:null,rows:[],working:null,busy:null,stopped:!!globalStop,who:person.username,agents:[],asked:null,
+    chosen:accountChoices(person.settings)};
   if (typeof person.username === "string" && person.username && waiting?.person?.username === person.username &&
       !waiting.truncated && Array.isArray(waiting.items) &&
       ["approvals","projects","memory","evidence"].every(k => ["ok","off","not_allowed"].includes(waiting.sources?.[k])) &&
@@ -135,6 +148,12 @@ async function desktopNews(origin, status, before, want) {
     return response.ok ? (await response.json())?.data : null;
   };
   // How it ended. The list does not say it for a chat at rest, so read this one chat.
+  const every = parseInt(want.progress,10) || 0, long = [];
+  // While the person shows their screen (look/coverRule.js) no name stands in a notice.
+  const named = want.names && !(Number(globalThis.localStorage?.getItem("amc-cover")) > Date.now());
+  const given = chat => chat.named === true && chat.settings?.["chat.private"] !== true; // else the name holds words of the chat
+  const place = chat => ({id:chat.taskId, page:"chat?" + (chat.agentId === "default" ? "" : "agent=" + chat.agentId + "&") + "chat=" + chat.taskId,
+    title:!named ? "" : given(chat) ? oneLine(chat.title,60) : "A chat"}); // never the first words of a question
   const ending = async chat => {
     const end = chat.state === "failed" ? "error" : await get("/" + encodeURIComponent(chat.taskId) + "?agentId=" + encodeURIComponent(chat.agentId))
       .then(data => data?.task?.turnEndReason).catch(() => null);
@@ -142,7 +161,7 @@ async function desktopNews(origin, status, before, want) {
       end ? "Your AI stopped before the answer was ready." : "Your AI stopped writing. Open the chat to see how far it got.";
   };
   for (const one of mine && want.needs && !shown ? status.asked ?? [] : [])
-    if (!mine.asked.includes(one.id)) news.push({id:"needs-" + one.id, page:"approvals", title:want.names ? one.name : "",
+    if (!mine.asked.includes(one.id)) news.push({id:"needs-" + one.id, page:"approvals", title:named ? one.name : "",
       text:(one.call ? "An agent asks you something." : "Something waits for your yes.") + minutes(one.minutes)});
   const answers = await Promise.all(agents.map(async agent => {
     const worked = (mine?.busy ?? []).filter(one => one.agent === agent), found = {busy:worked, news:[]};
@@ -151,22 +170,31 @@ async function desktopNews(origin, status, before, want) {
       if (!knownChats(list,agent)) return found; // AMC could not check, so the next look compares again
       // Without `answers` a chat was only being closed or checked.
       const answered = chat => worked.some(one => one.id === chat.taskId && one.answers);
-      found.busy = list.filter(t => BUSY.includes(t.state)).map(t => ({id:t.taskId, agent, answers:["starting","running"].includes(t.state) || answered(t)}));
+      // The time goes on for the same answer. The next one has another revision.
+      found.busy = list.filter(t => BUSY.includes(t.state)).map(t => {
+        const old = worked.find(one => one.id === t.taskId && one.revision === t.revision), since = old?.since ?? Date.now();
+        const parts = every ? Math.floor((Date.now() - since) / 60000 / every) : 0;
+        if (parts > (old?.told ?? 0) && !want.front && !t.approvals?.length) long.push({...place(t), text:"Still working after " + parts * every + " minutes."});
+        return {id:t.taskId, agent, answers:["starting","running"].includes(t.state) || answered(t), revision:t.revision, since, told:parts};
+      });
       for (const chat of list) {
         // Work that goes on after the person left ends as "closed".
         if (!answered(chat) || BUSY.includes(chat.state)) continue;
         if (want.ready === "never" || (want.front && (want.ready !== "always" || open === chat.taskId))) continue;
         const text = await ending(chat);
-        if (text) found.news.push({id:chat.taskId, page:"chat?" + (agent === "default" ? "" : "agent=" + agent + "&") + "chat=" + chat.taskId,
-          title:!want.names ? "" : chat.named === true ? oneLine(chat.title,60) : "A chat", text}); // never the first words of a question
+        if (text) found.news.push({...place(chat), text});
       }
     } catch { /* The next look compares again. */ }
     return found;
   }));
   for (const one of answers) { busy.push(...one.busy); news.push(...one.news); }
   const asks = news.filter(one => one.page === "approvals").length, all = news.length;
-  return {seen:{who:status.who, busy, asked:status.asked ? status.asked.map(one => one.id) : mine?.asked ?? []},
-    news:all < 3 ? news : [{id:"many", page:news[0].page, title:"",
+  // In quiet hours notices are counted, and afterwards one says how many there were. News of long work would be old by then.
+  const quiet = quietNow(want.quiet), held = (mine?.held ?? 0) + (quiet ? all : 0);
+  const seen = {who:status.who, busy, asked:status.asked ? status.asked.map(one => one.id) : mine?.asked ?? [], held:quiet ? held : 0};
+  if (quiet) return {seen, news:[]};
+  const late = held ? [{id:"quiet", page:"", title:"", text:"While it was quiet: " + held + (held === 1 ? " thing." : " things.")}] : [];
+  return {seen, news:[...late, ...long, ...(all < 3 ? news : [{id:"many", page:news[0].page, title:"",
       text:all + (asks === all ? " things need you." : asks ? " things wait for you." :
-        news.every(one => one.text === READY) ? " answers are ready." : " chats are done.")}]};
+        news.every(one => one.text === READY) ? " answers are ready." : " chats are done.")}])]};
 }

@@ -1,7 +1,7 @@
 {
   "name": "AMC",
   "short_name": "AMC",
-  "start_url": "../home",
+  "start_url": "../",
   "scope": "../",
   "display": "standalone",
   "background_color": "rgb(244, 246, 248)",

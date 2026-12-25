@@ -19,7 +19,7 @@ export function renderWaiverBanner(waiver) {
       <strong>An exception is in effect</strong>
       <div class="muted">Exception ID <code>${escapeHtml(waiver.waiverId || "unknown")}</code></div>
       <div class="muted">Ends ${escapeHtml(expiresIso)}</div>
-      <div class="muted">Reason ${escapeHtml(waiver.reason || "n/a")}</div>
+      <div class="muted">Reason ${escapeHtml(waiver.reason || "not given")}</div>
     </div>
   `;
 }

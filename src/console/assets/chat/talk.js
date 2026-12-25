@@ -14,13 +14,14 @@ import { html } from "../look/html.js";
 import { ico, needle } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { keepWrap, words } from "../look/words.js";
+import { lastWords } from "./aloud.js";
 import { answeredBy } from "./aiFacts.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer, PDF } from "./ais.js";
 import { beginning } from "./earlier.js";
 import { shortened } from "./memory.js";
 import { takesPlace } from "./shorten.js";
 import { longLine, nearLine } from "./near.js";
-import { stopLine } from "./stopAt.js";
+import { stopLine, stopWords } from "./stopAt.js";
 import { failCard } from "./fails.js";
 import { folderNote } from "./folderNote.js";
 import { rememberCard } from "./remember.js";
@@ -136,6 +137,10 @@ const everyTime = (ask) => ask && html`<div class="c-every"><span>${ico("memory"
   <span><strong>Every time?</strong> “${ask.text}”</span></span>${
   btn("Yes, remember it", { act: "yes" })}${btn("No", { act: "no", quiet: true })}</div>`;
 
+/** Once, after a long answer that came while the person was away (look/notices.js). */
+const shallTell = html`<div class="c-every"><span>${ico("chat", 20)}<span>Shall AMC tell you when an answer is ready?</span></span>${
+  btn("Tell me", { act: "amc-notices" })}${btn("No", { act: "amc-notices-no", quiet: true })}</div>`;
+
 const madeUpNote = (ai) => madeUp(ai) && html`<span class="c-made-up">Made-up data. No AI ran.</span>`;
 
 const restOf = ({ task }, index) => `c-unseen-${task?.taskId ?? "new"}-${index}`;
@@ -163,14 +168,16 @@ function answer(turn, index, now, last) {
   const plan = !(last && fail) && studyPlan(now, turn);
   const began = Boolean(turn.say) || turn.steps.length > 0; // steps without words are work too: "Go on" must not ask the question again
   const ended = !task.trial && !task.queue && last && !fail, end = ended && !task.stop && cut(task, began, halted);
-  // What is read aloud when it is new: the answer, and not the buttons below it.
-  return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
+  const why = end ? end[0] : ended && task.stop ? stopWords(task.stop) : "";
+  // What is read aloud when it is new: the answer, and not the buttons below it. aloud.js knows what the person chose.
+  const told = last && fresh ? lastWords(`${task.taskId}/${task.revision}`, turn.say, { name: nameOf(ai), plain: Boolean(task.helperId), end: why, failed: Boolean(fail) }) : null;
+  return html`<div class="c-say"><div${last && fresh && html` data-result`}${told !== null && html` data-say="${told}"`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
     madeUpNote(ai)}</p>${thinking(turn, ai)}${work(turn.steps, restOf(now, index), true, task, last && !now.readOnly && !task.queue && !task.helperId && !over(task))}${last && helpers(now, turn)}${whatChanged(turn, task)}${plan || turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: end[1] === "Go on" ? "go-on" : "again" })}</p>`}${ended && task.stop && stopLine(task, began, now.readOnly)}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}
-    ${longLine(task, turn)}${last && nearLine(now.near)}${last && usedLine(used, WAYS[task.settings?.["chat.style"]])}${turn.say && !plan && foot(turn, index, now, last)}${index === 0 && folderNote(now)}${last && everyTime(ask)}${takesPlace(turn, last, now)}</div>`;
+    ${longLine(task, turn)}${last && nearLine(now.near)}${last && usedLine(used, WAYS[task.settings?.["chat.style"]])}${turn.say && !plan && foot(turn, index, now, last)}${index === 0 && folderNote(now)}${last && everyTime(ask)}${takesPlace(turn, last, now)}${last && now.telling && now.telling === task.taskId && shallTell}</div>`;
 }
 
 const paper = (name, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${name}">

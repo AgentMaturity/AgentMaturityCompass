@@ -35,11 +35,13 @@ import { verifyKeyHistoryChain } from "../crypto/keys.js";
 import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { companyNetworkCheck } from "./companyNetworkCheck.js";
 import { nativeModuleCheck } from "./nativeModuleProbe.js";
+import { diskSpaceCheck } from "./diskSpaceCheck.js";
 import { incidentDetectorCheck } from "./incidentDetectorCheck.js";
 import { localMcpChecks } from "./localMcpChecks.js";
 import { agentRulesChecks } from "./agentRulesCheck.js";
 import { ledgerFullFsync, ledgerSynchronousMode } from "../ledger/ledgerDurability.js";
 import { WINDOWS_REFUSAL } from "../sandbox/nativeShellGate.js";
+import { secretFilesCheck } from "./doctorRepairs.js";
 import { shellFence } from "../sandbox/fencedRun.js";
 import { adminTokenCheck, amcGitignoreCheck } from "./secretFileChecks.js";
 import { neverClosedCheck } from "./neverClosedCheck.js";
@@ -286,7 +288,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
   checks.push(...localMcpChecks(workspace));
   if (process.platform === "win32") checks.push({ id: "windows-shell", status: "INFO", message: WINDOWS_REFUSAL });
   else checks.push(commandFenceCheck());
-  for (const check of [amcGitignoreCheck(workspace), adminTokenCheck(workspace), startValuesCheck(), neverClosedCheck(workspace)]) if (check !== null) checks.push(check);
+  for (const check of [amcGitignoreCheck(workspace), adminTokenCheck(workspace), secretFilesCheck(workspace), startValuesCheck(), neverClosedCheck(workspace)]) if (check !== null) checks.push(check);
 
   // The key history decides which public keys may verify as each role, so a
   // silent insertion there forges every signature of that role. Report a broken
@@ -542,6 +544,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
   }
 
   pushAdapterChecks(checks, workspace, true);
+  checks.push(diskSpaceCheck(workspace));
 
   const ok = checks.every((row) => row.status !== "FAIL");
   return { ok, checks, mode, workspaceInitialized, strict, liveProbes };

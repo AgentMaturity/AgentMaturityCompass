@@ -328,7 +328,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
       [self forgetSessionCookieThen:^{
         [self setSessionCookie:out[@"AMC_SESSION"] forURL:url then:^{
           BOOL pairing = [out[@"AMC_SESSION"] hasPrefix:@"mfa1_"];
-          NSString *page = pairing ? @"login?next=home" : @"";
+          NSString *page = pairing ? @"login" : @"";
           NSURL *startURL = page.length ? [NSURL URLWithString:page relativeToURL:url].absoluteURL : url;
           if (chat) startURL = [NSURL URLWithString:address];
           weakSelf.busy = NO;

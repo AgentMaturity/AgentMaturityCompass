@@ -52,7 +52,7 @@ import { readChatRoute, stopsThisMonth, type ChatRoute } from "./nativeChatRoute
 import { aboutYouEnvOf, askAllAtStart, leaveUnfit, NOT_ABOUT_ME, startNotes, toldInChat, type AnswerFlags, type ChatTold } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
-import { createChatBox } from "./nativeChatBox.js";
+import { otherAddress } from "./nativeChatScope.js"; import { createChatBox } from "./nativeChatBox.js"; import { inWords, keysFor, readChatKeys } from "./nativeChatKeys.js";
 import { createChatDisplay, isSetupLine, RUN_LIMIT } from "./nativeChatDisplay.js";
 import { createNextRun } from "./nativeChatNextRun.js";
 import { chatProgram, type ChatProgramDisplay } from "./nativeChatProgram.js";
@@ -69,6 +69,7 @@ import { costsNothing, factLines, fenceMatters, keyLines, type ChatFacts } from 
 import { plainLines, seesAll } from "./terminalChoices.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
 import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
+import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 
 export interface NativeChatOptions extends NativeChatProfileOptions, AnswerFlags, Partial<Record<"commandMinutes" | "commandOutputKb" | "onlyTools" | "thinking" | "reasoningEffort" | "thinkingBudget" | "effort", string | undefined>> {
   readonly validationConfig?: string;
@@ -188,7 +189,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   const waiting = createChatWaiting();
   /** Words that go back into the box, or are named when this terminal has none. */
   let returned: readonly string[] = [];
-  const box = createChatBox({ terminal, output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
+  const box = createChatBox({ terminal, keys: () => readChatKeys(cwd), output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
     completes: extras.completes, picture: droppedPicture,
     // Ctrl+C belongs to the editor while it is open.
     edit: async words => { const cancelled = cancelActiveCommand; cancelActiveCommand = () => {}; try { return await editWords(words); } finally { cancelActiveCommand = cancelled; } },
@@ -414,7 +415,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     startNotes(cwd, route.tools, told).forEach(say);
     const old = options.session ?? options.forkFrom;
     if (old !== undefined) showEnd(old);
-    keyLines(pro, process.env.TERM === "dumb").forEach(line => { say(chalk.dim(line)); });
+    keyLines(pro, process.env.TERM === "dumb" ? null : inWords(keysFor("line", readChatKeys(cwd)))).forEach(line => { say(chalk.dim(line)); });
     interface Place { readonly route: ChatRoute; readonly typed: NativeChatOptions; readonly sessionId: string | null; readonly selectedHistory: NativeInteractiveSessionSummary | null; readonly previousSummary: NativeChatChildSummary | null; readonly planMode: boolean; readonly forkFrom: string | null; readonly forkCopy: typeof forkCopy; readonly told: ChatTold }
     const here = (): Place => ({ route, typed, sessionId, selectedHistory, previousSummary, planMode, forkFrom, forkCopy, told });
     /** The chat before the copy that waits, or before the old chat that was opened. It goes on when nothing comes of that. */
@@ -474,7 +475,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // With another way of asking the tool programs can stay out, or come back.
       if (JSON.stringify(was.route.mcp.kept) !== JSON.stringify(route.mcp.kept)) route.mcp.says.filter(line => !line.startsWith("This chat began")).forEach(say);
       notes.forEach(say);
-      if (other && route.guide.baseUrl !== null) say(`AI address: ${route.guide.baseUrl}`);
+      const address = other ? otherAddress(route) : null;
+      if (address !== null) say(address);
       if (id !== null) { copyOf(id, was, copy!); say(`Your next question goes on ${typeof copy === "object" ? "from the short form" : `in a copy${copy === "words" ? " of the words" : ""} of this chat`}. The chat until now stays as it is.`); }
       if (route.thinkingNote !== undefined && next.model !== undefined) say(route.thinkingNote);
       return true;
@@ -638,8 +640,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const previous = pendingFork === null && previousSummary?.sessionId === summary.sessionId ? previousSummary : null;
       const freshEndings = summary.endings.slice(previous?.endings.length ?? 0);
       sessionId = summary.sessionId;
-      selectedHistory = null;
-      forkFrom = null; before = null;
+      selectedHistory = null; forkFrom = null; before = null;
       saveChatSettings(cwd, sessionId, { ...route.settings, ...(told.style === null ? {} : { style: told.style }), ...(told.aboutMe ? {} : { aboutMe: "off" }) });
       for (const line of renderNativeInteractiveToolResults(cwd, sessionId, chatDisplay.steps())) io.log(line);
       // The live text already shown is the reply when it matches the recorded one; otherwise the recorded reply is shown.

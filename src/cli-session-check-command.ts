@@ -11,12 +11,14 @@ import { agentRunExitCode, trustFromFlags } from "./cli-trust-flags.js";
 import { resolveAgentId } from "./fleet/paths.js";
 import { assertChatPerson, chatBy, listChats } from "./session/chatRows.js";
 import { VERIFIED_WITH_QUARANTINE } from "./session/sessionOrphanDisposition.js";
+import { anchorNeedsPerson } from "./session/ledgerHeadAnchor.js";
 import { captureSessionSealStatus, type SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
 import { monitorPinStatus } from "./trust/monitorPin.js";
 import { pathExists } from "./utils/fs.js";
 import { oneLineText } from "./utils/terminalEscape.js";
 import { ownSentence } from "./utils/terminalMarkdown.js";
-import { vaultExists, vaultStatus } from "./vault/vault.js";
+import { vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
+import { unlockVault, vaultExists, vaultOpensWith, vaultStatus } from "./vault/vault.js";
 
 const NO_CHAT = "There is no chat in this folder yet. Begin one with amc chat.";
 const NOT_SHOWN = "Such a check does not show whether an answer is right.";
@@ -55,17 +57,19 @@ function checkWords(name: string, id: string, report: Report, seals: Seals, code
   if (locked || report.payloadsNotEvaluated?.length) return open("Not checked to the end: the words of the chats here are locked. Type the command in a terminal, where AMC asks for the passphrase, or type amc vault unlock first.");
   if (report.erasedReferences?.length || report.requests.some(({ status }) => status === "payload-pruned")) return open(`Not checked to the end: words of ${chat} were deleted, so AMC cannot check all of it.`);
   const waits = waitsFor(report).length, sound = report.integrityOk || (waits > 0 && report.ledgerOk && report.erasureInspectionError === undefined);
-  const others = waits === 0 ? [] : [`${waits === 1 ? "Another chat in this folder is" : `${waits} other chats in this folder are`} still open, or broke off, so AMC cannot finish the check of the folder now. End what is open, then check again.`];
+  const aside = report.quarantinedSessions?.length ? ["This folder also has chats whose record broke off, and somebody set them aside."] : [];
+  const others = waits === 0 ? [] : [`${waits === 1 ? "Another chat in this folder is" : `${waits} other chats in this folder are`} still open, or broke off, so AMC cannot finish the check of the folder now.`,
+    "A chat on the page stays open while AMC runs. Stop AMC with amc down, then check again."];
   if (sound && !report.trustRoot.anchored) {
     if (admission !== "not-pinned") return open(`Not checked to the end: the parts of the record of ${chat} fit together, but this computer does not accept the key that signed it. Look before you confirm anything: amc trust pin-monitor --status`);
     return { found: "open", lines: [`Half checked: the parts of the record of ${chat} fit together. AMC cannot say yet who signed it, because nobody confirmed the key of this folder.`,
       "Somebody who can write in this folder could have put another record with another key here. To rule that out from now on, confirm the key once: amc trust pin-monitor",
-      ...(report.quarantinedSessions?.length ? ["This folder also has chats whose record broke off, and somebody set them aside."] : []), ...others, ...end, NOT_SHOWN] };
+      ...aside, ...others, ...end, NOT_SHOWN] };
   }
   if (report.integrityOk && report.status === VERIFIED_WITH_QUARANTINE) return open("Not checked to the end: this folder has chats whose record broke off, and somebody set them aside. AMC found nothing else.");
   // Sound and signed, and yet something about the rest of the folder stays open: that is no fault of this record.
-  if (sound && waits > 0) return open(`Not checked to the end: AMC found no fault in the record of ${chat}, and it is signed with the key that you confirmed for this folder.`, ...others);
-  if (report.integrityOk) return open(`Not checked to the end: AMC found no fault in the record of ${chat}, and it could not finish the check of this folder.`);
+  if (sound && waits > 0 && !anchorNeedsPerson(report.headAnchor?.status)) return open(`Not checked to the end: AMC found no fault in the record of ${chat}, and it is signed with the key that you confirmed for this folder.`, ...aside, ...others);
+  if (sound) return open(`Not checked to the end: AMC found no fault in the record of ${chat}, and it could not finish the check of this folder.`, ...(waits === 0 ? [] : [...aside, ...others]));
   return { found: "fault", lines: [`This record does not check out. Do not rely on ${chat} until you know why.`, more] };
 }
 
@@ -80,6 +84,9 @@ export function registerSessionCheckCommand(session: Command): void {
         assertChatPerson(workspace);
         if (!pathExists(join(workspace, ".amc"))) throw new Error(NO_CHAT);
         await openVaultForChats(workspace);
+        // A chat gives its passphrase to this check in the environment. The checks open the words with it one by one; opened once, the verdict knows it too.
+        const given = vaultExists(workspace) && !vaultStatus(workspace).unlocked ? vaultPassphraseFromEnv() : null;
+        if (given !== null && vaultOpensWith(workspace, given)) unlockVault(workspace, given);
         const { rows } = listChats(workspace, resolveAgentId(workspace, agent)), row = typed === undefined ? rows.find(one => one.sessionId !== null) : chatBy(rows, typed);
         if (row === undefined) throw new Error(NO_CHAT);
         const id = row.sessionId;

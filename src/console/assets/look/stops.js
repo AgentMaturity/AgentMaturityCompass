@@ -1,3 +1,4 @@
+import { clock, day } from "./dates.js";
 import { liveSlot } from "./parts/liveSlot.js";
 import { fill, html } from "./html.js";
 import { ico } from "./icons.js";
@@ -6,9 +7,7 @@ import { ico } from "./icons.js";
 const unknown = "AMC could not check whether everything is stopped.";
 const unknownAgent = "AMC could not check whether this agent is stopped.";
 const when = ts => {
-  const day = new Date(ts), clock = { hour: "2-digit", minute: "2-digit" };
-  return day.toDateString() === new Date().toDateString() ? `at ${day.toLocaleTimeString("en-GB", clock)}`
-    : `on ${day.toLocaleString("en-GB", { day: "numeric", month: "long", ...clock })}`;
+  return new Date(ts).toDateString() === new Date().toDateString() ? `at ${clock(ts)}` : `on ${day(ts, { year: false })} at ${clock(ts)}`;
 };
 const notice = (what, person, ts, reason) => `${what}. ${person ? `${person} did this` : "This happened"} ${when(ts)}. Reason: ${reason}`;
 

@@ -21,6 +21,7 @@ import type { AddressOptions } from "./cli/modelsAddress.js";
 import { ranThroughProxy } from "./cli/throughProxy.js";
 import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { isVaultLockedError } from "./vault/vaultLockedError.js";
 
 const MAX_SHOWN_CHARS = 200;
 const show = (value: string): string => escapeTerminalControls(value.length > MAX_SHOWN_CHARS ? `${value.slice(0, MAX_SHOWN_CHARS)}…` : value);
@@ -161,6 +162,7 @@ export function registerModelsCommands(program: Command): void {
         const { addressAction } = await import("./cli/modelsAddress.js");
         for (const line of await addressAction(process.cwd(), company, address, options, companyId)) console.log(escapeTerminalControls(line));
       } catch (error) {
+        if (isVaultLockedError(error)) throw error; // a person at a terminal is asked for the key store (src/vault/operatorContext.ts)
         console.error(chalk.red(escapeTerminalControls(toErrorMessage(error))));
         process.exitCode = 1;
       }

@@ -63,7 +63,7 @@ export async function addressAction(workspace: string, written: string | undefin
     if (own === null) return [`Questions for ${name} go to the usual address already.`];
     if (!options.yes) throw new Error(`Questions for ${name} then go to the usual address again, with the usual key. To do it, add --yes.`);
     await changeAis(workspace, SETTING, provider, null);
-    return [`Questions for ${name} go to the usual address again.${own.keyName === null ? "" : ` The key ${own.keyName} is still saved. Take it out: amc credentials unset ${own.keyName}`}`];
+    return [`Questions for ${name} go to the usual address again.${own.keyName === null ? "" : ` AMC keeps the key ${own.keyName} if you saved it. Take it out: amc credentials unset ${own.keyName}`}`];
   }
   if (typed === undefined) return [own === null ? `Questions for ${name} go to the usual address.` : `Questions for ${name} go to ${own.baseUrl}${own.keyName === null ? ", without a key" : `, with the key ${own.keyName}`}.`];
   const address = checkedAddress(provider, typed);

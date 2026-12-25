@@ -11,19 +11,22 @@
   display: none !important;
 }
 
-/* A large window shows the same page larger, not a small page in a big dark room. Because of this zoom, write window
-   units as calc(100dvh / var(--z)). */
+/* A large window shows the same page larger, not a small page in a big dark room (--auto). A person can make all of AMC
+   larger or smaller on top of that (--text, from "Text size" in the settings, see useSize in pageTransition.js). Because
+   of this zoom, write window units as calc(100dvh / var(--z)). */
 :root {
-  --z: 1;
+  --auto: 1;
+  --text: 1;
+  --z: calc(var(--auto) * var(--text));
   zoom: var(--z);
 }
 
-@media (min-width: 1720px) and (min-height: 940px) { :root { --z: 1.1; } }
-@media (min-width: 1900px) and (min-height: 1040px) { :root { --z: 1.2; } }
-@media (min-width: 2200px) and (min-height: 1200px) { :root { --z: 1.35; } }
-@media (min-width: 2500px) and (min-height: 1380px) { :root { --z: 1.55; } }
-@media (min-width: 3000px) and (min-height: 1640px) { :root { --z: 1.8; } }
-@media (min-width: 3600px) and (min-height: 2000px) { :root { --z: 2.25; } }
+@media (min-width: 1720px) and (min-height: 940px) { :root { --auto: 1.1; } }
+@media (min-width: 1900px) and (min-height: 1040px) { :root { --auto: 1.2; } }
+@media (min-width: 2200px) and (min-height: 1200px) { :root { --auto: 1.35; } }
+@media (min-width: 2500px) and (min-height: 1380px) { :root { --auto: 1.55; } }
+@media (min-width: 3000px) and (min-height: 1640px) { :root { --auto: 1.8; } }
+@media (min-width: 3600px) and (min-height: 2000px) { :root { --auto: 2.25; } }
 
 /* From page to page the browser fades, unless the person asked for less motion (pageTransition.js). */
 @media (prefers-reduced-motion: no-preference) {
@@ -125,6 +128,38 @@ a {
   color: inherit;
 }
 
+/* What can be opened has one sign on every page: a small quiet chevron that turns, not the triangle of the browser. */
+summary {
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+:where(summary)::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 11px 2px 3px;
+  border: solid var(--ink-3);
+  border-width: 0 2px 2px 0;
+  rotate: -45deg;
+  transition: rotate var(--t-mid);
+}
+
+:where(details[open] > summary)::before {
+  rotate: 45deg;
+}
+
+/* These have a sign of their own at the other end. */
+:is(.group, .f-list details, .w-lane details, .l-file, .q-prog, .notice-chip, .assessment-note) > summary::before,
+summary.n-see::before {
+  content: none;
+}
+
 button,
 input,
 select,
@@ -191,6 +226,7 @@ button {
 
 /* The word AMC: the needle is its A. */
 .word {
+  font-family: var(--sans);
   display: inline-flex;
   align-items: flex-end;
   line-height: 1;
@@ -415,12 +451,12 @@ button {
   color: var(--ground);
 }
 
-/* The detail switch: .pro shows only with "Pro", .simple-only only with "Simple". */
-.pro {
+/* The detail switch: .pro shows only with "Pro", .simple-only only with "Simple". A code beside its plain words is for Pro too. */
+.pro, .code-note {
   display: none !important;
 }
 
-[data-depth=pro] .pro {
+[data-depth=pro] :is(.pro, .code-note) {
   display: revert !important;
 }
 

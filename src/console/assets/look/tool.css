@@ -91,10 +91,13 @@
 .page .tile-value { font-size: 21px; font-weight: 600; }
 .page .table-wrap, .page pre { max-width: 100%; overflow: auto; }
 .page table { line-height: 1.5; }
-.page :is(th, td) { padding: 14px; }
+.page caption { padding: 14px; text-align: start; font-weight: 600; }
+.page :is(th, td) { padding: calc(var(--row) + 2px) 14px; }
 .page tr:last-child > :is(td, th) { border-bottom: 0; }
 .page pre, .page code { font-size: 15px; }
 .page pre { white-space: pre-wrap; margin-bottom: 0; }
+/* The answer of a button: words and rows, not code. */
+.page pre.is-result { padding: 0; font: inherit; white-space: normal; }
 .page .paper { color-scheme: light; }
 .page .table-wrap:focus-visible, .page pre:focus-visible { outline-offset: -5px; }
 .page .paper :is(th, .muted) { color: var(--ink-2); }
@@ -164,7 +167,9 @@
 .page .bar-fill { display: block; height: 100%; background: var(--ink); }
 .page .checks-form form { display: grid; gap: 14px; }
 .page .checks-form button { justify-self: start; }
-.page > form { margin-top: 24px; }
+.page > form, [data-page=trace] .page > .lede ~ * { margin-top: 24px; }
+[data-page=trace] .page :is(form, section) > * + * { margin-top: 18px; }
+[data-page=trace] .top { position: relative; } /* no script runs there that gives a sticky bar its ground */
 
 .page .claim-note.claim-badge {
   display: flex;

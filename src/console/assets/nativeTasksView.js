@@ -1,3 +1,4 @@
+import { stamp } from "./look/dates.js";
 import { icon, picture } from "./iconSet.js";
 import { plainErrorText } from "./plainError.js";
 import { routeTrack, noticeChip } from "./pageKit.js";
@@ -7,7 +8,7 @@ const labels = { starting: "Starting", idle: "Ready for another turn", running: 
 export const providerLabel = id => ({ ondevice: "Built-in Qwen3 4B", codex: "Codex · ChatGPT plan", chatgpt: "ChatGPT plan", stub: "Stand-in model (canned replies)", openai: "OpenAI · Chat", "openai-responses": "OpenAI · Responses", anthropic: "Anthropic", deepseek: "DeepSeek · Chat", gemini: "Gemini", "gemini-audio": "Gemini · Audio", ollama: "Ollama · local model server",
   lmstudio: "LM Studio · local", vllm: "vLLM · local", llamacpp: "llama.cpp · local", groq: "Groq", mistral: "Mistral",
   xai: "xAI", openrouter: "OpenRouter", together: "Together", fireworks: "Fireworks" })[id] || id;
-const time = value => Number.isFinite(value) ? new Date(value).toLocaleString("en-GB") : "unknown";
+const time = value => Number.isFinite(value) ? stamp(value) : "unknown";
 
 /** Words for the stand-in model chip and the "not checked for correctness" chip on a task's result. */
 export const STAND_IN_NOTICE = "This answer came from AMC's stand-in model, which gives canned replies. It is not a real AI model, so it says nothing about how a real agent would do.";
@@ -81,7 +82,9 @@ export function completionWords(task) {
   if (check?.reason === "checks-modified") return "Not verified. The AI changed test files or checks";
   if (check?.reason === "editable-check") return "Not verified. A command can use files the agent could change";
   if (check?.reason === "day-limit") return "Not verified. This workspace reached its limit for today, so the check did not run";
-  if (check?.reason === "effects-unsettled") return "Not verified. An action still needs review";
+  if (check?.reason === "effects-unsettled") {
+    return task.execution?.phases?.["side-effect-completion"] === "refused" ? "Not verified. One step did not run" : "Not verified. An action still needs review";
+  }
   return "Not verified";
 }
 

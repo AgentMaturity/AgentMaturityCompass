@@ -123,7 +123,7 @@ test("an unanswered letter ends unwritten after ten minutes, and a sign-out leav
     authority.valid = true;
 
     const key = randomUUID(), answers = await Promise.all([start(key), start(key)]);
-    expect(answers.map(answer => answer.status).sort()).toEqual([201, 409]);
+    expect(answers.map(answer => answer.status).sort()).toEqual([200, 201]);
     const { id } = answers.find(answer => answer.status === 201)!.json!.data as { id: string };
     expect(examples()).toEqual([id]);
     const run = prefix + "/" + id, resume = { expectedRevision: 1, clientRequestId: randomUUID(), reason: "Reviewed the appointment." };

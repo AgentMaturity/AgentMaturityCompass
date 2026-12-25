@@ -221,7 +221,7 @@
 .q-aside button{padding:0;border:0;background:none;color:var(--ink);text-decoration:underline}
 
 /* a new card: the answer lies at the left, the light of it falls on the card that grows at the right */
-.q-bench{position:relative;display:grid;grid-template-columns:minmax(0,372px) minmax(0,1fr);gap:0 clamp(48px,8.4vw,124px);align-items:start;min-height:calc(100vh - 500px);padding-bottom:18px}
+.q-bench{position:relative;display:grid;grid-template-columns:minmax(0,372px) minmax(0,1fr);gap:0 clamp(48px,8.4vw,124px);align-items:start;min-height:calc(100vh / var(--z) - 500px);padding-bottom:18px}
 .q-source{position:relative;z-index:3;margin-top:64px}
 .q-answer{padding:24px 26px 20px;transform:rotate(-2.4deg);font-size:15.5px;line-height:1.5;color:var(--ink-2)}
 .q-by{display:grid;gap:2px;margin-bottom:14px}
@@ -358,7 +358,7 @@ body[data-page=skills] main{overflow-wrap:anywhere}
 .q-sign{scroll-margin-bottom:calc(var(--dh) + var(--foot) + 100px)}
 .q-lines li>span,.q-prog pre,.q-answer pre{white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;font-variant-ligatures:none}
 .q-lines li>span{min-width:0}
-.q-prog pre{max-height:50vh;overflow:auto}
+.q-prog pre{max-height:calc(50vh / var(--z));overflow:auto}
 .q-stage :is(.q-do,.q-fixed){flex-wrap:wrap}
 .q-stage :is(.q-do,.q-tell){min-width:0;max-width:100%}
 .q-fixed .btn{white-space:normal;min-height:44px}

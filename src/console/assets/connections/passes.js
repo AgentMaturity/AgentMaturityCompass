@@ -1,5 +1,6 @@
 // Passes for programs of the owner's own. Such a pass can only read. AMC shows it once, right after it was made.
 import { apiNativeRequest } from "../api.js";
+import { day } from "../look/dates.js";
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
@@ -13,7 +14,6 @@ export const readPasses = async () => {
   try { return { programs:(await apiNativeRequest(PATH)).passes, programsWhy:"" }; }
   catch (error) { return { programs:null, programsWhy:error.status ? error.message : "" }; }
 };
-const day = ts => new Date(ts).toLocaleDateString("en-GB", { day:"numeric", month:"long", year:"numeric" });
 
 const shown = ({ name, pass, lastTs, page }) => html`<section class="block" data-result><h2>Your new pass “${name}”</h2>
   <p>AMC shows it only now. Keep it in a private place. It ends on ${day(lastTs)}.</p>

@@ -24,8 +24,7 @@ import { searchChats, searchWords } from "./studio/nativeTaskSearch.js";
 import { chatMarks, markChats } from "./studio/nativeTaskLocalData.js";
 import { isPersonOnlyProvider, type NativeTaskProvider } from "./studio/nativeTaskTypes.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
-import { vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
-import { unlockVault, vaultExists, vaultOpensWith, vaultStatus } from "./vault/vault.js";
+import { unlockVault, vaultExists, vaultStatus } from "./vault/vault.js";
 
 /** Starts another AMC command in this terminal and waits for its end. */
 export type StartAmc = (args: readonly string[]) => Promise<number>;
@@ -70,12 +69,9 @@ export function chatLines(list: ChatList, options: { readonly words?: string; re
 export const chatData = (list: ChatList, options: { readonly words?: string; readonly away?: boolean; readonly limit?: number }): readonly ChatRow[] =>
   (options.words ? chatsNamed(list.rows, options.words) : options.away ? list.rows.filter(row => row.away) : list.rows).slice(0, options.limit ?? 20);
 
-/** The words and names of chats are locked with the keys of the folder. A passphrase in the environment counts first, as it does in a chat.
- * AMC asks for the passphrase only when a person sees the question. */
+/** The words and names of chats are locked with the keys of the folder. AMC asks for the passphrase only when a person sees the question. */
 export async function openVaultForChats(workspace: string, ask = process.stdout.isTTY === true): Promise<void> {
   if (!vaultExists(workspace) || vaultStatus(workspace).unlocked) return;
-  const given = vaultPassphraseFromEnv();
-  if (given !== null && vaultOpensWith(workspace, given)) return unlockVault(workspace, given);
   const deps = defaultChatVaultDeps(), passphrase = await chatVaultPassphrase(workspace, ask ? deps : { ...deps, ask: async () => null });
   if (passphrase !== null) unlockVault(workspace, passphrase);
 }

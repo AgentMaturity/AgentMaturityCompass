@@ -1,9 +1,10 @@
+import { exact } from "./look/dates.js";
 import { confirmPress, esc, recordRows } from "./pageKit.js";
 import { renderEvidenceRefList } from "./components/evidenceRefList.js";
 import { renderBinderVerifyPanel } from "./components/binderVerifyPanel.js";
 
 function iso(ts) {
-  return Number.isFinite(ts) ? new Date(ts).toLocaleString("en-GB") : "Time unavailable";
+  return Number.isFinite(ts) ? exact(ts) : "Time unavailable";
 }
 
 function reportBody(binder) {

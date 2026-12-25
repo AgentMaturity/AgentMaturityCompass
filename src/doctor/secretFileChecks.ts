@@ -1,7 +1,7 @@
 /**
  * Doctor checks on the secret files inside a workspace's .amc directory.
  */
-import { readAdminToken } from "../studio/adminToken.js";
+import { adminTokenRanOut, readAdminToken } from "../studio/adminToken.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -50,6 +50,7 @@ export function adminTokenCheck(workspace: string): DoctorCheck | null {
       fixHint: "Run amc studio rotate-admin-token." };
   }
   try { readAdminToken(workspace); } catch {
+    if (adminTokenRanOut(workspace)) return { id, status: "INFO", message: "The Studio bootstrap credential reached its end after an hour, as it should. AMC writes a new one when it starts.", fixHint: "Run amc studio rotate-admin-token." };
     return { id, status: "FAIL", message: "The Studio bootstrap credential expired or cannot be verified.",
       fixHint: "Run amc studio rotate-admin-token." };
   }

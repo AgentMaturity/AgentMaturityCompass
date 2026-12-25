@@ -2,8 +2,7 @@
 import YAML from "yaml";
 import { configWeakenings } from "../../domains/operatingProfiles/operatingProfileActivation.js";
 import { inspectRuntimeFirewallPolicy, validateRuntimeFirewallPolicy, type RuntimeFirewallPolicy } from "../../runtime/firewall.js";
-import { firewallPolicyBytes, FirewallPolicyChanged, writeRuntimeFirewallPolicyForHandler } from "../../runtime/firewallPolicyAsync.js";
-import { sha256Hex } from "../../utils/hash.js";
+import { firewallPolicyBytes, FirewallPolicyChanged, firewallPolicyDigest, writeRuntimeFirewallPolicyForHandler } from "../../runtime/firewallPolicyAsync.js";
 import { keeper, type KeptSetting } from "./keeper.js";
 
 const kind = (at: string, title: string, help: string, find: string): KeptSetting => ({ at: `rules.${at}`, group: "rules", title, help, find, pro: true, takesEffect: "now", control: { kind: "switch", default: true } });
@@ -29,14 +28,14 @@ export const firewallKeeper = keeper<RuntimeFirewallPolicy>({
     const { integrity, policy, reason } = inspectRuntimeFirewallPolicy(workspace);
     if (integrity === "uninitialized") return null;
     if (integrity !== "trusted" || policy === null) throw new Error(reason);
-    const bytes = firewallPolicyBytes(policy);
-    return { bytes, digest: sha256Hex(bytes) };
+    return { bytes: firewallPolicyBytes(policy), digest: firewallPolicyDigest(policy), signedAt: Date.parse(policy.updatedAt) };
   },
   // The two levels can change together, so their order is checked with the whole change and not here.
   parse: bytes => {
     const read = YAML.parse(bytes.toString("utf8")) as RuntimeFirewallPolicy, { warnAt, blockAt } = read.thresholds;
     return { ...validateRuntimeFirewallPolicy({ ...read, thresholds: { warnAt: Math.min(warnAt, blockAt), blockAt } }), thresholds: read.thresholds };
   },
+  digestOf: bytes => firewallPolicyDigest(YAML.parse(bytes.toString("utf8")) as RuntimeFirewallPolicy),
   weakenings: configWeakenings.firewall,
   sign: (workspace, bytes, seen, { checkOwner, note }) => {
     const { mode, enabled, failClosedOnMissingPolicy, thresholds, rules } = YAML.parse(bytes.toString("utf8")) as RuntimeFirewallPolicy;

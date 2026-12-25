@@ -38,26 +38,26 @@ export async function serveStageEditor(req: IncomingMessage, res: ServerResponse
     const locked = readOnly(), previewModel = localPreviewModel();
     const body = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Managed prompt stages · AMC</title>'
       + traceHead + '<script defer src="console/assets/promptStageEditor.js"></script>' + traceBody
-      + '<h1>Managed prompt stages</h1><p>Stage changes apply to agent ' + esc(scope.agent) + ' across this workspace.</p>'
-      + '<form method="get"><input type="hidden" name="agent" value="' + esc(scope.agent) + '"><input type="hidden" name="project" value="' + esc(scope.project)
-      + '"><label>Stage name <input required name="stage" maxlength="120" value="' + esc(scope.stage) + '"></label><button>Open stage</button></form>'
+      + '<header class="lede"><h1>Managed prompt stages</h1><p class="sub">Stage changes apply to agent ' + esc(scope.agent) + ' across this workspace.</p></header>'
+      + '<form class="card glass" method="get"><input type="hidden" name="agent" value="' + esc(scope.agent) + '"><input type="hidden" name="project" value="' + esc(scope.project)
+      + '"><label>Stage name <input required name="stage" maxlength="120" value="' + esc(scope.stage) + '"></label><button class="btn">Open stage</button></form>'
       + '<p>Current stage event <code id="stage-head">' + (head || "empty") + '</code></p>'
       + (locked ? '<p>This workspace is read-only. You can inspect revisions and preview stage changes.</p>' : '')
-      + '<form id="stage-editor" data-readonly="' + String(locked) + '" data-csrf="' + esc(csrf) + '" data-head="' + head + '">'
+      + '<form class="card glass" id="stage-editor" data-readonly="' + String(locked) + '" data-csrf="' + esc(csrf) + '" data-head="' + head + '">'
       + '<label>Managed snapshot or stage event <input name="snapshot" list="stage-sources" maxlength="96" autocomplete="off" value="' + esc(head ? "event:" + head : sources[0] ?? "") + '"></label>'
-      + '<datalist id="stage-sources">' + choices + '</datalist><button value="open">Open revision</button>'
+      + '<datalist id="stage-sources">' + choices + '</datalist><button class="btn" value="open">Open revision</button>'
       + '<p>Choose a built snapshot or a stage event. A saved revision keeps the workspace instructions and replaces its operator instructions.</p>'
-      + '<details><summary>Verified system message</summary><pre id="system-message"></pre></details>'
+      + '<details class="group"><summary>Verified system message</summary><pre class="paper" id="system-message"></pre></details>'
       + '<label>Operator instructions<textarea name="instructions" rows="5" maxlength="16384"></textarea></label>'
-      + '<button value="save" disabled>Save signed revision</button>'
+      + '<button class="btn" value="save" disabled>Save signed revision</button>'
       + '<p>Preview a managed snapshot to promote it, or a prior event to roll back. An independent reviewer must approve this exact transition.</p>'
-      + '<button value="prepare">Preview stage change</button> <button value="apply" disabled>Apply approved change</button>'
+      + '<button class="btn go" value="prepare">Preview stage change</button> <button class="btn" value="apply" disabled>Apply approved change</button>'
       + '</form>'
-      + (head && !locked && previewModel ? '<details><summary>Preview the current stage locally</summary><form id="stage-stream"><p>Local model <strong>'
+      + (head && !locked && previewModel ? '<details class="group"><summary>Preview the current stage locally</summary><form id="stage-stream"><p>Local model <strong>'
         + esc(previewModel) + '</strong>. The native session records the test prompt and model response.</p><label>Test prompt <textarea name="prompt" required maxlength="4096"></textarea></label>'
-        + '<label>Maximum output tokens <input name="tokens" type="number" required min="1" max="512" value="64"></label><button>Start local preview</button> '
-        + '<button type="button" id="stop-preview" disabled>Stop preview</button></form><pre id="live-output" aria-label="Provisional model text"></pre></details>' : '')
-      + '<p id="stage-status" role="status" tabindex="-1"></p><pre id="preview" aria-label="Stage change details"></pre>' + traceEnd;
+        + '<label>Maximum output tokens <input name="tokens" type="number" required min="1" max="512" value="64"></label><button class="btn">Start local preview</button> '
+        + '<button class="btn" type="button" id="stop-preview" disabled>Stop preview</button></form><pre class="paper" id="live-output" aria-label="Provisional model text"></pre></details>' : '')
+      + '<p id="stage-status" role="status" tabindex="-1"></p><pre class="paper" id="preview" aria-label="Stage change details"></pre>' + traceEnd;
     check();
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");

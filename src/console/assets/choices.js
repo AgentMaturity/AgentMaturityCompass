@@ -27,6 +27,8 @@ function readCopy() {
 }
 
 let copy;
+// Another window of AMC changed a choice: read it again when somebody asks.
+globalThis.addEventListener?.("storage", ({ key }) => { if (key === THE_REST || key === null) copy = undefined; });
 export const chosenHere = () => copy ??= Object.freeze(readCopy());
 export const chosen = (id) => chosenHere()[id];
 
@@ -38,6 +40,8 @@ function mark(id, value) {
   else if (id === "look.motion") root.toggleAttribute("data-calm", value === false);
   else if (id.startsWith("look.") && value === null) root.removeAttribute(`data-${id.replaceAll(".", "-")}`);
   else if (id.startsWith("look.")) root.setAttribute(`data-${id.replaceAll(".", "-")}`, String(value));
+  if (id === "look.text-size" || id === "look.contrast") globalThis.amcUseSize?.();
+  if (id === "look.own-letters") globalThis.amcUseLetters?.();
 }
 
 export function useChoices(values) {

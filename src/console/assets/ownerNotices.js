@@ -1,13 +1,11 @@
+import { clock, day } from "./look/dates.js";
 import { commandName, recoveryCode } from "./login/facts.js";
 
 /**
  * What somebody else did to an account (src/auth/ownerNotices.ts), at the top of every page until this person has read
  * it. Names come from people, so every word goes in as text.
  */
-const time = (ts) => {
-  const when = new Date(ts);
-  return `${when.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}, ${when.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
-};
+const time = (ts) => `${day(ts)}, ${clock(ts)}`;
 
 function how({ kind, osUser, by, codesLeft }) {
   if (codesLeft !== undefined) return `with a spare code, in a terminal on the computer that keeps this workspace (computer account: ${osUser}). Spare codes left: ${codesLeft}.`;

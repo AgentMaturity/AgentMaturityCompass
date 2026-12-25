@@ -121,7 +121,7 @@ Choose **File**, then **Open Folder** (Command-O), and pick the folder of your p
 - When AMC starts in a folder, it asks your own shell once where your programs are (its `PATH`), and waits five seconds at most. It uses nothing else that the shell prints. So an agent finds the programs that you find in a terminal. The Node.js that your home folder uses runs AMC in every folder.
 - Did you set up the folder in a terminal yourself? The app may not know its passphrase yet. Then it shows one line for the terminal. Say yes to both questions there, and click **Retry**. An owner account made in a terminal signs in on the page with its own password.
 
-Instructions, programs and tool servers that a folder brings along stay off until you trust the folder. AMC Preview always works in a folder of its own.
+Instructions, programs and tool programs that a folder brings along stay off until you trust the folder. AMC Preview always works in a folder of its own.
 
 ### How the app signs you in
 
@@ -175,6 +175,8 @@ Open the **AMC** menu, then **This Mac**. With an account the same choices stand
 ### Notices
 
 Start a long task, go to another program, and let the Mac tell you when AMC has something for you. Open the **AMC** menu, then **Notices**. Nothing is on until you choose it, and macOS asks you once whether AMC may send notices.
+
+With an account, the app follows your choices under **Settings**, **Sounds and messages**, together with the sound, the quiet hours and the news during long work. A line of the menu then opens that page. Press **Allow** there once, so that macOS lets AMC send notices.
 
 - **When an answer is ready:** never, only while you are away from AMC, or always. AMC leaves out the chat that you have open in front of you. If your AI breaks off, the notice says that. A chat that you stopped yourself gives no notice. Chats with Codex give no notice yet, and AMC watches the chats of five agents at most.
 - **Tell Me When an Agent Needs Me** is for people with an account. It says that an agent asks you something and how many minutes are left. You say yes or no on the page. The notice has no button for it.

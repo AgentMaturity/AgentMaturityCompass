@@ -1,0 +1,59 @@
+// What Find knows besides pages: things to do on this page, your chats, your agents and your settings. find.js draws the rows.
+//
+// No row says yes, signs, deletes or changes a rule. What a person types stays in the box: AMC reads the lists once when the
+// box opens, and the search runs in the page. Only a press on "Look for … in all your chats" hands the words to AMC, which
+// looks on this computer (chat/finder.js). A list that cannot be read is left out, and the pages still work.
+import { apiGet, apiNativeRequest } from "../api.js";
+import { coverLine } from "./cover.js";
+import { KEYS, keyCaps, works } from "./keys.js";
+import { choicesNow } from "./menus.js";
+
+const ICONS = { shortcuts: "list", settings: "sliders", "new-chat": "plus", stop: "stopped", "copy-answer": "copy", "choose-ai": "sliders",
+  "next-chat": "chat", "chat-before": "chat", "waiting-chat": "approvals", "chat-list": "list" };
+/** The look and the detail, as in the menu behind the picture. The one that counts now is left out. */
+const CHOICES = [
+  ["amc-look", "dark", "Make AMC dark", "theme colour color night mode look"], ["amc-look", "light", "Make AMC light", "theme colour color day mode look"],
+  ["amc-look", "auto", "Dark or light, like your computer", "theme colour color auto automatic look"],
+  ["amc-detail", "pro", "Show more, with Pro", "detail expert advanced"], ["amc-detail", "simple", "Show less, with Simple", "detail easy basic"]
+];
+
+/** What works on this page now. Another area adds its own row here: { act, val, name, words, icon }. */
+export function actions(me) {
+  const now = choicesNow(), [cover, { act: coverAct, text }] = coverLine();
+  return [
+    ...KEYS.filter((entry) => entry.act !== "amc-find" && works(entry))
+      .map(({ id, title, words }) => ({ act: "amc-key", val: id, name: title, words, icon: ICONS[id], keys: keyCaps(id) })),
+    ...CHOICES.filter(([act, val]) => now[act] !== val).map(([act, val, name, words]) => ({ act, val, name, words, icon: act === "amc-look" ? "eye" : "sliders" })),
+    { act: coverAct, val: "", id: "cover", name: cover, text, words: "cover hide names share screen call private uncover", icon: "eye" },
+    { act: "amc-help", val: "", id: "help", name: "Help", text: "How AMC works, its words, what is new", words: "guide support question fault bug learn", icon: "book" },
+    ...(me?.roles?.includes("OWNER") ? [{ to: "./stop-all", name: "Stop every agent", words: "emergency halt freeze", icon: "stopped" }] : [])
+  ];
+}
+
+/** The last row: the words that somebody remembers from a chat. Only an account has a list of chats that AMC can look through. */
+export const lookInside = (me, typed) => me && !me.thisComputer && me.userId !== "local-demo" && (typed.match(/[\p{L}\p{N}]/gu)?.length ?? 0) > 1
+  ? [{ act: "amc-look-said", val: typed, id: "said", name: `Look for “${typed}” in all your chats`, text: "In what you asked and what the AI answered", icon: "search" }] : [];
+
+async function chats() {
+  const [{ tasks }, { nameOfChat }, { alive }] = await Promise.all([apiNativeRequest("/api/v1/native-tasks"), import("../chat/list.js"), import("../chat/turns.js")]);
+  return tasks.filter(alive).sort((one, two) => two.updatedAt - one.updatedAt)
+    .map((task) => ({ to: `./chat?chat=${encodeURIComponent(task.taskId)}`, name: nameOfChat(task, {}), text: task.settings?.["chat.private"] === true ? "Private chat" : "Chat", icon: "chat" }));
+}
+async function agents() {
+  const { data } = await apiGet("/api/v1/fleet/inventory?light=1");
+  return data.agents.map(({ agentId, agentName }) => ({ to: `./agent?agent=${encodeURIComponent(agentId)}`, name: agentName || agentId, text: "Agent", icon: "agents" }));
+}
+async function settings() {
+  const view = await apiNativeRequest("/api/v1/settings"), groups = new Map(view.groups.map(({ id, title }) => [id, title]));
+  return view.settings.map(({ id, title, help, find = "", group, control }) => ({ to: `./settings#${id}`, name: title, icon: "sliders",
+    text: `Settings, ${groups.get(group)}`, words: `${find} ${help} ${Object.values(control.values ?? {}).join(" ")}` }));
+}
+
+export const findActs = { "amc-look-said": async (words) => (await import("../chat/finder.js")).lookInChats(words) };
+
+/** Reads the other rows. add(kind, rows) runs for each list that AMC could read. */
+export function readMore(me, add) {
+  if (!me) return;
+  const read = { chats, settings, ...(!me.thisComputer && { agents }) };
+  for (const [kind, rows] of Object.entries(read)) void rows().then((found) => add(kind, found), () => undefined);
+}

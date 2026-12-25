@@ -17,6 +17,5 @@ export function stateWords({ state, work, wait, refused }) {
   const works = work > 0 && many(work, "skill") + (work === 1 ? " works" : " work"), waits = wait > 0 && (work > 0 ? wait : many(wait, "skill")) + (wait === 1 ? " waits" : " wait");
   return `${[works, waits].filter(Boolean).join(", ")}${work + wait ? "." : ""}${refused ? ` AMC refuses ${refused}.` : ""}`;
 }
-export const day = at => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 export const short = version => version.slice(0, 12);
 export const hostOf = address => { try { return new URL(address).host; } catch { return ""; } };

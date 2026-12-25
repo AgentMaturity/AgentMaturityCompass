@@ -3,6 +3,8 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn, seg } from "../look/kit.js";
+import { fontNote } from "../look/letters.js";
+import { OWN_FIELDS } from "./ownFields.js";
 
 /** A value for data-val: the name of the setting and the choice. */
 const NAMED = "=";
@@ -50,6 +52,7 @@ function field(one, name, does) {
   const { control, id, value } = one, fixed = control.kind === "number" && one.offered?.length === 0; // AMC decides it for this AI
   const off = (one.locked || ["organisation", "ai"].includes(one.from) || fixed) && html` disabled`;
   const what = html`id="${name}" name="words" data-setting="${id}" aria-labelledby="${name}-title" aria-describedby="${name}-help"${off}`;
+  if (OWN_FIELDS[id]) return OWN_FIELDS[id](one, name, Boolean(off));
   if (control.kind === "switch") return html`<button type="button" class="s-sw" role="switch" id="${name}" data-act="${does}-switch" data-val="${id}"
     aria-checked="${String(value)}" aria-labelledby="${name}-title" aria-describedby="${name}-help"${off}><i></i>${value ? "On" : "Off"}</button>`;
   if (control.kind === "choice") {
@@ -78,7 +81,7 @@ const from = (one, does) => ({
   organisation: html`<span>Your organisation set this for this computer. <a href="./settings#rules">All its rules</a></span>`,
   default: does === "set" && one.start !== undefined && html`<span>Your organisation chose this to begin with. You can change it.</span>`,
   chat: html`<button type="button" class="s-back" data-act="${does}-back" data-val="${one.id}" aria-label="As usual: ${one.title}">As usual</button>`,
-  you: does === "set" && html`<button type="button" class="s-back" data-act="set-back" data-val="${one.id}" aria-label="Put back: ${one.title}">Put back</button>`,
+  you: does === "set" && html`<button type="button" class="s-back" data-act="set-back" data-val="${one.id}" aria-label="${one.control.kind === "map" ? "Put all back" : "Put back"}: ${one.title}">${one.control.kind === "map" ? "Put all back" : "Put back"}</button>`,
   workspace: !one.locked && html`<button type="button" class="s-back" data-act="set-back" data-val="${one.id}" aria-label="Put back: ${one.title}">Put back</button>`
 })[one.from];
 
@@ -87,7 +90,7 @@ export function row(one, does = "set") {
   return html`<li class="s-row${WIDE.includes(one.control.kind) ? " wide" : ""}${one.pro ? " pro" : ""}" id="${name}-row" tabindex="-1">
     <div><h3 id="${name}-title">${one.title}</h3><p id="${name}-help">${one.help}</p>
       ${one.reads?.[one.value] && html`<details class="s-reads"><summary>Read the words</summary><p>${one.reads[one.value]}</p></details>`}
-      ${[one.careful, one.note].filter(Boolean).map((words) => html`<p class="s-note">${words}</p>`)}
+      ${[one.careful, one.note, one.id === "look.own-letters" && fontNote(one.value)].filter(Boolean).map((words) => html`<p class="s-note">${words}</p>`)}
       ${one.own && one.from !== "ai" && html`<p class="s-note">${one.value === "own" && one.own.note} <a href="./about-you#v-way">${one.own.written ? "Change your own way" : "Write your own way"}</a></p>`}
       <p class="s-from">${from(one, does)}${one.file && html`<span>For everybody here</span>`}
         ${does === "set" && one.takesEffect !== "At once" && html`<span>${one.takesEffect}</span>`}<code class="pro">${one.id}</code></p></div>

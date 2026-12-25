@@ -1,3 +1,4 @@
+import { day, stamp } from "./look/dates.js";
 import { esc, referenceLink } from "./a4Html.js";
 
 const messages = {
@@ -12,7 +13,7 @@ const labels = { "manual-only": "Check by hand", unobserved: "No reading", basel
   error: "Couldn’t read", unchanged: "Unchanged", changed: "Feed changed" };
 
 function time(value) {
-  return new Date(value).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+  return stamp(value);
 }
 
 function link(title, address, feed) {
@@ -33,7 +34,7 @@ function reading(source) {
 
 function notice(item, observations) {
   const publisher = observations.find(source => source.feedId === item.feedId);
-  const published = item.publishedDate == null ? "" : " · Published " + new Date(item.publishedDate).toISOString().slice(0, 10);
+  const published = item.publishedDate == null ? "" : " · Published " + day(`${new Date(item.publishedDate).toISOString().slice(0, 10)}T12:00`); // a day of the calendar, in no time zone
   return `<li>${link(item.title, item.source, publisher)}
     <span>${esc(publisher?.name ?? "Review publication")}${esc(published)}</span></li>`;
 }

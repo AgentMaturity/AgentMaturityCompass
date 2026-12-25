@@ -1,4 +1,5 @@
 // Your chats: the column on the left, and the same list in a box when the window has no room for a column.
+import { day as date } from "../look/dates.js";
 import { asksLine } from "./handed.js";
 import { waitingLine } from "./requests.js";
 import { taskStateLabel } from "../nativeTasksView.js";
@@ -22,7 +23,7 @@ import { alive, clock, dayOf } from "./turns.js";
 import { asksAgain } from "./waits.js";
 
 const LONGEST = 60; // characters, as many as AMC gives to a name
-const day = (time) => new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+const day = (time) => date(time, { year: false });
 
 /** The name of a chat that nobody named: the first words that a person wrote in it. */
 export function firstWords(text) {

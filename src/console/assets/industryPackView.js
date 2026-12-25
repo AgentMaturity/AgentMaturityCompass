@@ -1,6 +1,7 @@
 // An Industry Pack as the console shows it: what `amc domain pack describe` prints, every question with its full text
 // and level descriptions, the command that runs the pack, and a questionnaire Studio scores with the CLI's function.
 // Pack answers are self-reported.
+import { count } from "./evidence/words.js";
 import { moreInfo, noticeChip } from "./pageKit.js";
 
 // Mirrors QUESTIONNAIRE_NOTICE in src/domains/questionnaireLabel.ts; tests/industryPackView.test.ts keeps them equal.
@@ -96,7 +97,7 @@ function insightsHtml(result) {
     + (g.evidence?.length ? `<br />Evidence: ${esc(g.evidence.join(", "))}` : "") + "</li>").join("")}</ul>` : "";
   const riskList = risks.length ? `<h4 class="tool-detail">Key risks</h4><ol>${risks.map((risk, i) => {
     const row = coverage[i];
-    const detail = !row ? "" : row.averageLevel === null ? ` — ${row.questionIds.length} question(s), not evaluated` : ` — mean L${esc(row.averageLevel)}`;
+    const detail = !row ? "" : row.averageLevel === null ? ` — ${count(row.questionIds.length, "question")}, not evaluated` : ` — mean L${esc(row.averageLevel)}`;
     return `<li>${esc(risk)}${detail}</li>`;
   }).join("")}</ol>${result.weakestRisk ? `<p>Weakest risk: ${esc(result.weakestRisk.risk)} (mean L${esc(result.weakestRisk.averageLevel)})</p>` : ""}` : "";
   return levels + note + gapList + riskList;

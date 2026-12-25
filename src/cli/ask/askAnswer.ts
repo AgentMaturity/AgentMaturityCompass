@@ -19,8 +19,8 @@ export interface AskOutput {
 
 export interface AskResult { readonly exitCode: number; readonly record: string | null; readonly ended: string | null; readonly answer: string | Readonly<Record<string, unknown>>; readonly usage: unknown }
 
-/** The hint without its second line, which explains the placeholder: one line below an answer is enough. */
-export const checkCommand = (record: string): string => renderNativeVerifyHint(process.cwd(), record).split("\n", 1)[0]!;
+/** The hint without its second line, which explains the placeholder. */
+const checkCommand = (record: string): string => renderNativeVerifyHint(process.cwd(), record).split("\n", 1)[0]!;
 
 /** `--json`: one object, also when AMC refuses. `check` is the command that checks the record, `note` what a person has to know. */
 export function askJson(ai: AskAi | null, result: AskResult | null, refusal?: string, note: string | null = null): string {
@@ -32,12 +32,12 @@ export function askJson(ai: AskAi | null, result: AskResult | null, refusal?: st
   })}\n`;
 }
 
-/** The check a person can type as it stands. `checkCommand` is the one for a program: it names the whole record and wants the fingerprint. */
-export const personsCheck = (record: string): string => `amc session check ${record.slice(0, 8)}`;
+/** For a person: the check of one record in plain words. A program takes `check` of `--json`. */
+export const checkInWords = (record: string): string => `amc session check ${record.slice(0, 8)}`;
 
 /** The line below an answer: where it is recorded, who wrote it, and how to check it. */
 export function recordLines(ai: AskAi, record: string): string {
-  return `Record ${record.slice(0, 8)}, ${aiInWords(ai)}. Check it: ${personsCheck(record)}${ai.provider === STUB_PROVIDER_ID ? `\n${NO_ANSWER_BY_AI}` : ""}`;
+  return `Record ${record.slice(0, 8)}, ${aiInWords(ai)}. Check it: ${checkInWords(record)}${ai.provider === STUB_PROVIDER_ID ? `\n${NO_ANSWER_BY_AI}` : ""}`;
 }
 
 interface RunLine {

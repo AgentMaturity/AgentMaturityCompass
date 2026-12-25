@@ -271,6 +271,16 @@
       "reason": "The regulator feed reader checks network-tool access for the captured workspace and exact URL immediately before transport. It passes redirect error with a fixed User-Agent, refuses non-200 responses and limits decoded bytes. An SDK client supplied by a caller must honor its fetch options."
     },
     {
+      "siteId": "src/computer/newerVersion.ts:residencyFetch:60665895322f3bfa:1",
+      "path": "src/computer/newerVersion.ts",
+      "line": 31,
+      "call": "residencyFetch",
+      "source": "const answer = await residencyFetch(workspace, \"network-tool\", RELEASES, { method: \"HEAD\", headers: { \"user-agent\": \"agent-maturity-compass\" }, credentials: \"omit\", signal: AbortSignal.timeout(10_000) });",
+      "status": "gated",
+      "gate": "residencyFetch",
+      "reason": "Asks the fixed release page of AMC at github.com for the number of the newest release, only after a person pressed the button or typed amc update. HEAD without a body, credentials or anything about this computer. residencyFetch checks the rules of the workspace first and follows no redirect; only the number in the location header is used."
+    },
+    {
       "siteId": "src/console/assets/api.js:fetch:6881b8ae4454cb3a:1",
       "path": "src/console/assets/api.js",
       "line": 264,

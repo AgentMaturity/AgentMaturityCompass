@@ -51,7 +51,7 @@ dialog::backdrop {
 
 /* A question. */
 .ask {
-  width: min(480px, 100vw - 28px);
+  width: min(480px, 100vw / var(--z) - 28px);
   margin: auto;
 }
 
@@ -85,6 +85,18 @@ dialog::backdrop {
   right: 14px;
 }
 
+/* All shortcuts. */
+.shortcuts { width: min(880px, 100vw / var(--z) - 28px); }
+.k-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 44px; }
+.k-cols h3 { margin-top: 22px; color: var(--ink-3); font-size: 14px; font-weight: 600; }
+.k-cols ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.k-cols li { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--line-2); }
+.k-cols li.off { color: var(--ink-3); }
+.k-cols small { display: block; font-size: 14px; }
+.k-none { color: var(--ink-3); font-size: 14px; }
+.k-caps { display: flex; flex: none; gap: 5px; }
+.k-caps kbd { min-width: 26px; padding: 5px 8px; color: inherit; font-size: 13px; text-align: center; }
+
 /* A menu. A small one does not darken the page. A sheet on a phone does. */
 .menu {
   position: fixed;
@@ -103,7 +115,7 @@ dialog::backdrop {
   align-items: center;
   gap: 13px;
   width: 100%;
-  min-height: 52px;
+  min-height: 48px;
   padding: 8px 12px;
   border: 0;
   border-radius: 14px;
@@ -152,6 +164,14 @@ dialog::backdrop {
   font-weight: 600;
 }
 
+/* The menu of the person stands there whole in a window of 900 pixels. */
+@media (max-height: 940px) {
+  .menu :is(.pop-in, .pop-lines) > :is(a, button, .menu-who) {
+    min-height: 44px;
+    padding-block: 6px;
+  }
+}
+
 @media (min-width: 861px) {
   .menu::backdrop {
     background: none;
@@ -173,7 +193,7 @@ dialog::backdrop {
 
 /* Find, and All tools. */
 .finder {
-  width: min(700px, 100vw - 28px);
+  width: min(700px, 100vw / var(--z) - 28px);
   margin: min(14vh, 110px) auto auto;
 }
 
@@ -205,7 +225,7 @@ dialog::backdrop {
 }
 
 .found {
-  max-height: 56vh;
+  max-height: calc(56vh / var(--z));
   padding: 8px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -222,22 +242,26 @@ dialog::backdrop {
   font-weight: 600;
 }
 
-.found a {
+.found :is(a, button) {
   display: flex;
+  width: 100%;
   align-items: center;
   gap: 14px;
   min-height: 58px;
   padding: 8px 14px;
+  border: 0;
   border-radius: 14px;
+  background: none;
+  text-align: left;
   text-decoration: none;
 }
 
-.found a:hover,
+.found :is(a, button):hover,
 .found [aria-selected=true] {
   background: var(--hover);
 }
 
-.found span {
+.found :is(a, button) > span:not(.k-caps) {
   display: grid;
   flex: 1;
 }
@@ -269,7 +293,7 @@ dialog::backdrop {
   align-items: center;
   gap: 8px;
   width: max-content;
-  max-width: min(520px, 100vw - 28px);
+  max-width: min(520px, 100vw / var(--z) - 28px);
   min-height: 48px;
   padding: 0 8px 0 22px;
   border-radius: 24px;
@@ -285,7 +309,7 @@ dialog::backdrop {
   padding: 12px 14px 12px 0;
 }
 
-#toast .icon-btn {
+#toast :is(.icon-btn, .btn) {
   color: inherit;
 }
 
@@ -326,3 +350,17 @@ dialog::backdrop {
 .y-ticket .mono { font-family: var(--mono); font-size: 18px; }
 .pop-in > .y-ticket ~ p { margin-top: 14px; }
 .pop-in > .y-ticket ~ .actions { margin-top: 24px; }
+
+/* What is new: a text to read, so it is wider than a question. */
+.news { width: min(720px, 100vw - 40px); margin: auto; }
+.news .pop-in { padding: 30px; }
+.news h3 { margin-top: 18px; font-size: 18px; }
+.news h4 { margin-top: 20px; font-size: 16px; }
+.news ul, .news ol { margin-top: 10px; padding-left: 20px; list-style: disc; color: var(--ink-2); }
+.news ol { list-style: decimal; }
+.news li { margin-top: 8px; }
+.news strong { color: var(--ink); }
+.news .actions { margin-top: 24px; }
+.news p { margin-top: 8px; }
+.news .cmd { margin-top: 8px; }
+.news :is(th, td):last-child { white-space: nowrap; }

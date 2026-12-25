@@ -1,3 +1,4 @@
+import { stamp } from "./look/dates.js";
 import { apiNativeRequest } from "./api.js";
 import { API, me, uuid } from "./a4Send.js";
 import { replyRuleLabels } from "./a4TrialChecks.js";
@@ -11,7 +12,7 @@ const element = (tag, text, style) => {
   return node;
 };
 const note = text => element("p", text, "muted");
-const expiry = time => new Date(time).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+const expiry = stamp;
 const choices = { returned: "The reviewer asked for changes.", kept: "The reviewer would keep this draft.",
   withdrawn: "The creator withdrew the request." };
 const boundary = "Feedback only. This cannot approve a release or give the agent permission to act.";

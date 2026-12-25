@@ -75,7 +75,9 @@ function cell(value, key = "") {
     const words = value.toLowerCase().replaceAll("_", " ");
     return `<span title="${esc(value)}">${esc(words[0].toUpperCase() + words.slice(1))}</span>`;
   }
-  return esc(workspacePath(String(value)));
+  // The place of a file says nothing to a beginner. Pro shows it.
+  const place = workspacePath(String(value));
+  return place.startsWith(".amc/") ? `<span class="simple-only">In this workspace</span><code class="pro">${esc(place)}</code>` : esc(place);
 }
 
 /** A record as rows of label and value; nested parts stay closed. The whole record sits under "Show the record". */
@@ -142,14 +144,10 @@ export function confirmPress(button, what, ms = 6000) {
  * to the new one by its id.
  */
 export function showResult(target, value, words = `Done at ${stamp(Date.now())}.`) {
-  let el = target && !target.isConnected && target.id ? target.ownerDocument.getElementById(target.id) : target;
+  const el = target && !target.isConnected && target.id ? target.ownerDocument.getElementById(target.id) : target;
   if (!el) return;
-  if (el.tagName === "PRE") {
-    const div = el.ownerDocument.createElement("div");
-    div.id = el.id;
-    el.replaceWith(div);
-    el = div;
-  }
+  // The element stays the same one: the page writes the next answer or refusal into it.
+  if (el.tagName === "PRE") el.className = "is-result";
   if (!el.closest('[aria-live], [role="status"], [role="alert"]')) el.setAttribute("aria-live", "polite");
   el.innerHTML = `<p class="status-ok">${esc(words)}</p>${recordRows(value)}`;
 }

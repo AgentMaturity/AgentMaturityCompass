@@ -6,7 +6,8 @@ import { facts, group } from "../look/parts/facts.js";
 import { change, get, writes } from "../mine/common.js";
 import { takePassword } from "../skills/actions.js";
 import { secret } from "../skills/view.js";
-import { day, many } from "./facts.js";
+import { day, stamp } from "../look/dates.js";
+import { many } from "./facts.js";
 
 /**
  * The add-ons for AMC itself, under Pro on the page Add-ons. Adding, a new version and removing are requests: people
@@ -24,7 +25,7 @@ const stateOf = ({ state, said, needed }) => state === "ready" ? "Enough people 
 
 const request = (one, s) => html`<li class="pane p-card"><h3><span>${DOES[one.action][0]} ${one.name}${one.version && ["install", "upgrade"].includes(one.action) && ` ${one.version}`}</span></h3>
   <p>${stateOf(one)}</p>${one.changes.length > 0 && html`<p class="soft">${one.changes.join(" ")}</p>`}
-  ${facts([["Asked", new Date(one.askedAt).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })]])}
+  ${facts([["Asked", stamp(one.askedAt)]])}
   ${!s.readOnly && html`<div class="actions">${one.state === "ready" && btn("Finish it", { act: "n-finish", val: one.id })}${one.state === "waiting" && btn("Open Approvals", { to: "./approvals" })}</div>`}</li>`;
 
 const toggle = one => html`<button type="button" class="s-sw" role="switch" data-act="n-switch" data-val="${one.id}" aria-checked="${String(!one.off)}" aria-label="Use ${one.name}"><i></i>${one.off ? "Off" : "On"}</button>`;

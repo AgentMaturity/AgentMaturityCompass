@@ -157,9 +157,9 @@ describe("turn check status (always recorded)", () => {
     expect(summary.requests).toBe(2);
     const text = renderRunSummary(summary);
     // Item 4: the status line sits directly after the model's last words.
-    expect(text).toContain("assistant: Done, all tests pass.\n  check: Turn 1 ran 1 action that can change files; no check ran afterwards.");
+    expect(text).toContain("assistant: Done, all tests pass.\n  check: Turn 1 ran 1 action that can change something; no check ran afterwards.");
     const transcript = renderSessionTranscript(f.harness.dir, f.harness.events(), null).lines.join("\n");
-    expect(transcript).toMatch(/Done, all tests pass\.\n.*Turn 1 ran 1 action that can change files; no check ran afterwards/);
+    expect(transcript).toMatch(/Done, all tests pass\.\n.*Turn 1 ran 1 action that can change something; no check ran afterwards/);
     expect((await verifyAgentRun(f.harness.dir, f.harness.sessionId)).integrityOk).toBe(true);
   });
 
@@ -386,7 +386,7 @@ describe("chat reads the status from the child's summary", () => {
       turnChecks: [good, { ...good, status: "all-good" }, { ...good, eventId: 7 }] });
     const result = parseNativeChatResult({ stdout, truncated: false, requestedSessionId: null, forkFrom: null });
     expect(result.ok && result.summary.turnChecks).toEqual([good]);
-    expect(describeTurnCheck(good as never)).toBe("Turn 1 ran 2 actions that can change files; no check ran afterwards. Nothing in this record shows the result works.");
+    expect(describeTurnCheck(good as never)).toBe("Turn 1 ran 2 actions that can change something; no check ran afterwards. Nothing in this record shows the result works.");
   });
 });
 
@@ -517,7 +517,7 @@ describe("review fixes on the real loop", () => {
     await run(f, plan(), 20, ["Make it."], undefined, { ...f.tools, hasBackgroundWork: () => true });
     expect(checkStarts(f)).toHaveLength(1);
     expect(checks(f).map(row => [row.status, row.reason, row.passedBeside])).toEqual([["changed-unchecked", "background-work-running", true]]);
-    expect(describeTurnCheck(checks(f)[0]!)).toBe("Turn 1 ran 1 action that can change files. Your checks passed while a background command was running, so they do not count as passed.");
+    expect(describeTurnCheck(checks(f)[0]!)).toBe("Turn 1 ran 1 action that can change something. Your checks passed while a background command was running, so they do not count as passed.");
     f.harness.finish();
     expect(turnVerificationErrors(f.harness.events())).toEqual([]);
   });
@@ -917,7 +917,7 @@ describe("HL-09 record changes to what the checks test", () => {
     const status = rows.findIndex(row => meta(row).kind === "native-turn-verification");
     expect(rows.findIndex(row => row.id === changed[0]!.id)).toBe(status - 1);
     expect(checks(f).map(row => [row.status, row.verificationChanged])).toEqual([["changed-and-checked-pass", 1]]);
-    expect(describeTurnCheck(checks(f)[0]!)).toBe("Turn 1 ran 1 action that can change files; the configured check ran afterwards and passed. It also changed files that you asked AMC to watch, for example tests.");
+    expect(describeTurnCheck(checks(f)[0]!)).toBe("Turn 1 ran 1 action that can change something; the configured check ran afterwards and passed. It also changed files that you asked AMC to watch, for example tests.");
     expect(turnVerificationErrors(rows)).toEqual([]);
     expect(turnVerificationErrors(editedStatus(rows, m => { delete m.verificationChanged; }))).toEqual([expect.stringContaining("does not match")]);
     expect(turnVerificationErrors(editedStatus(rows, m => { m.verificationChanged = 2; }))).toEqual([expect.stringContaining("does not match")]);

@@ -126,6 +126,8 @@ Looking for one thing?
 - [Settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS.md): how you change the way AMC looks and works for you, where AMC keeps it, and which value counts
 - [AMC in the network of a company](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/COMPANY_NETWORK.md): the proxy and the certificate of a company, and what AMC refuses
 - [Helpers](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/HELPERS.md): how the AI of a chat sends out other AIs that read for it, what they may do, how AMC asks an AI at set times, and what the record holds
+- [A Summary of Some Days](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/EVIDENCE_SUMMARY.md): one readable page about what happened, to hand to somebody without AMC
+- [What Leaves This Computer](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/WHAT_LEAVES.md): every way out that AMC has, what goes there, and who sees it
 - [List of Settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS_LIST.md): every setting with its values
 
 ## Operate And Deploy

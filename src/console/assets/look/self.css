@@ -1,6 +1,6 @@
 :root {
   --lit: var(--lume);
-  --track: var(--line-2);
+  --track: color-mix(in srgb, var(--ink) 18%, transparent);
   --tick-off: var(--edge);
   --y-white: var(--compass-light-bg);
   --y-black: var(--compass-dark-bg);
@@ -285,7 +285,7 @@
 /* preferences: one AMC window. The seam moves to the side that was not chosen */
 @property --y-seam{syntax:"<percentage>";inherits:true;initial-value:50%}
 
-.y-win{--y-seam:50%;position:relative;height:clamp(390px,56vh,560px);margin-top:34px;border-radius:26px;transform:perspective(2200px) rotateX(7deg);transform-origin:50% 100%;box-shadow:0 1px 0 color-mix(in srgb,var(--y-white) 35%,transparent),0 0 0 1px var(--line-2),0 3px 0 1px var(--edge),0 60px 80px -30px color-mix(in srgb,var(--y-black) 87%,transparent)}
+.y-win{--y-seam:50%;position:relative;height:clamp(390px,calc(56vh / var(--z)),560px);margin-top:34px;border-radius:26px;transform:perspective(2200px) rotateX(7deg);transform-origin:50% 100%;box-shadow:0 1px 0 color-mix(in srgb,var(--y-white) 35%,transparent),0 0 0 1px var(--line-2),0 3px 0 1px var(--edge),0 60px 80px -30px color-mix(in srgb,var(--y-black) 87%,transparent)}
 [data-theme=light] .y-win{box-shadow:0 0 0 1px color-mix(in srgb,var(--y-green) 15%,transparent),0 3px 0 1px var(--compass-light-bg),0 60px 80px -30px color-mix(in srgb,var(--y-green) 50%,transparent)}
 
 .y-win:has([data-val=dark][aria-pressed=true]){--y-seam:74%}
@@ -362,13 +362,16 @@
 .y-find input::placeholder{color:var(--ink-2);opacity:1}
 .y-find input::-webkit-search-cancel-button{filter:grayscale(1)}
 
-.y-book{position:relative;display:grid;grid-template-columns:1fr 1fr;padding:12px 16px 18px;border-radius:14px;background:linear-gradient(170deg,var(--y-green),var(--y-green) 40%,var(--y-green));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--y-white) 40%,transparent),0 50px 90px -30px color-mix(in srgb,var(--y-black) 80%,transparent);perspective:6000px;perspective-origin:50% 30%}
+.y-book{--leaf:var(--y-white);--leaf-2:var(--compass-light-bg);position:relative;display:grid;grid-template-columns:1fr 1fr;padding:12px 16px 18px;border-radius:14px;background:linear-gradient(170deg,var(--y-green),var(--y-green) 40%,var(--y-green));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--y-white) 40%,transparent),0 50px 90px -30px color-mix(in srgb,var(--y-black) 80%,transparent);perspective:6000px;perspective-origin:50% 30%}
 
 .y-left,.y-right{position:relative;min-width:0;min-height:640px;display:flex;flex-direction:column;padding:66px 62px 30px 48px}
 .y-right{padding:66px 48px 30px 62px}
 
-.y-left,.y-leaf.back{border-radius:4px 110px 110px 4px/4px 13px 13px 4px;background:linear-gradient(90deg,var(--y-white) 0 78%,var(--y-white) 88%,var(--compass-light-bg) 97.5%,var(--compass-light-bg));box-shadow:-2px 1px 0 var(--y-white),-3px 1px 0 var(--compass-light-bg),-5px 2px 0 var(--y-white),-6px 2px 0 var(--compass-light-bg)}
-.y-right,.y-leaf{border-radius:110px 4px 4px 110px/13px 4px 4px 13px;background:linear-gradient(270deg,var(--y-white) 0 78%,var(--y-white) 88%,var(--compass-light-bg) 97.5%,var(--compass-light-bg));box-shadow:2px 1px 0 var(--y-white),3px 1px 0 var(--compass-light-bg),5px 2px 0 var(--y-white),6px 2px 0 var(--compass-light-bg)}
+/* a book of links is no work of an agent, so its leaves are dark in the dark look */
+[data-theme=dark] .y-book{--leaf:var(--solid);--leaf-2:var(--sunk)}
+[data-theme=dark] .y-book mark{color:var(--on-lume)}
+.y-left,.y-leaf.back{border-radius:4px 110px 110px 4px/4px 13px 13px 4px;background:linear-gradient(90deg,var(--leaf) 0 88%,var(--leaf-2) 97.5%);box-shadow:-2px 1px 0 var(--leaf),-3px 1px 0 var(--leaf-2),-5px 2px 0 var(--leaf),-6px 2px 0 var(--leaf-2)}
+.y-right,.y-leaf{border-radius:110px 4px 4px 110px/13px 4px 4px 13px;background:linear-gradient(270deg,var(--leaf) 0 88%,var(--leaf-2) 97.5%);box-shadow:2px 1px 0 var(--leaf),3px 1px 0 var(--leaf-2),5px 2px 0 var(--leaf),6px 2px 0 var(--leaf-2)}
 
 .y-parts{display:grid;position:sticky;top:132px}
 .y-parts button{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:46px;margin:0 -62px 0 -18px;padding:0 64px 0 18px;border:0;border-radius:10px 0 0 10px;background:none;color:var(--ink);font:inherit;font-size:27px;font-weight:600;letter-spacing:-.025em;text-align:left;cursor:pointer}
@@ -412,7 +415,7 @@ to{transform:rotateY(var(--to,-180deg));opacity:0}
 .y-all .table-wrap{max-height:560px;overflow:auto}
 
 @media (max-width:900px){.y-book{grid-template-columns:1fr;padding:10px 11px 14px}
-.y-left,.y-right{border-radius:4px;background:var(--y-white);padding:62px 26px 24px;min-height:0}
+.y-left,.y-right{border-radius:4px;background:var(--leaf);padding:62px 26px 24px;min-height:0}
 .y-book:not(.open) .y-right,.y-book.open .y-left,.y-leaf{display:none}
 .y-parts button{margin:0;padding:0;border-radius:0}
 .y-parts button+button{border-top:1px solid var(--line)}
@@ -469,11 +472,12 @@ form.y-find { grid-template-columns: auto minmax(0,1fr) auto; }
 .y-foot .note h2 { margin-bottom: 14px; font-size: 22px; }
 
 @media (max-width: 1100px) { .y-alone .y-set { --k: 1; } }
-@media (max-width: 860px) {
+@media screen and (max-width: 860px) {
   .y-users :is(tbody,tr,td) { display: block; }
   .y-users thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
   .y-users { display: block; }
 }
+@media print { .y-users :is(th, td):nth-child(4) { overflow-wrap: normal; } }
 .y-text .y-about { font-size: 18px; letter-spacing: normal; }
 .y-files .row { display: grid; align-items: center; padding: 10px 16px; gap: 10px; }
 .y-sets dd { margin: 0; }

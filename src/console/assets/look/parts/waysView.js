@@ -1,6 +1,7 @@
 // How the sheet "Which AI should answer?" looks. First a list of ways. Then, for one way, a box of dark glass: at its top the
 // thing that goes in (a key, the page of a company, an AI on this computer), on its front the words and the next step.
 // `sheet` is what ways.js knows about the open sheet. A key is never part of it.
+import { day } from "../dates.js";
 import { ruled, unavailable } from "./aiRules.js";
 import { COMPANIES, PLAN, PROGRAMS, SMALL, companyOf, goesTo, nameOf, offerOf, stays } from "../../chat/ais.js";
 import { html } from "../html.js";
@@ -201,7 +202,7 @@ const local = (sheet) => html`${ALL}${box(html`<div class="u-fan" role="group" a
 
 /* ---- a yes on the page of a company ---- */
 
-const until = (days) => new Date(Date.now() + days * 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+const until = (days) => day(Date.now() + days * 86_400_000, { year: false });
 const card = ({ limit, days }) => html`<div class="u-pay" aria-hidden="true"><b>OpenRouter</b><strong>$${limit}</strong>
   <span>at most<br>until ${until(days)}</span></div>`;
 const page = ([, at, title]) => html`<div class="paper u-page" aria-hidden="true"><p>${ico("lock", 16)}<span>${at}</span></p>

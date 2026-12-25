@@ -29,11 +29,14 @@ static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches, BOOL aw
 - (UNUserNotificationCenter *)noticeCenter { return UNUserNotificationCenter.currentNotificationCenter; }
 - (void)hearNotices { self.noticeCenter.delegate = self; }
 - (BOOL)inFront { return NSApp.active && self.frontWindow.visible && !self.frontWindow.miniaturized; }
-- (BOOL)watches { return ![[self chosen:@"messages.answer-ready"] isEqual:@"never"] || [[self chosen:@"messages.needs-me"] isEqual:@"on"]; }
+- (BOOL)watches {
+  NSString *news = AMCAccountChoice(@"messages.progress");
+  return ![[self chosen:@"messages.answer-ready"] isEqual:@"never"] || [[self chosen:@"messages.needs-me"] isEqual:@"on"] || (news && ![news isEqual:@"never"]);
+}
 
 // macOS asks the person once, and only after a tick.
 - (void)mayNotify:(void (^)(BOOL yes))done {
-  [self.noticeCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL yes, NSError *error) {
+  [self.noticeCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound completionHandler:^(BOOL yes, NSError *error) {
     dispatch_async(dispatch_get_main_queue(), ^{ done(yes); });
   }];
 }
@@ -52,6 +55,7 @@ static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches, BOOL aw
   NSUInteger number = ++AMCLookNumber;
   NSDictionary *want = @{@"ready": [self chosen:@"messages.answer-ready"], @"needs": @([[self chosen:@"messages.needs-me"] isEqual:@"on"]),
     @"names": @([[self chosen:@"messages.show-names"] isEqual:@"on"]), @"front": @(self.inFront),
+    @"quiet": AMCAccountChoice(@"messages.quiet") ?: @"", @"progress": AMCAccountChoice(@"messages.progress") ?: @"never",
     @"at": self.frontPage.URL.absoluteString ?: @"", @"first": @(self.frontPage == self.webView)};
   [self runScript:@"return desktopNews(expected,status,before,want);"
     with:@{@"status": status, @"before": AMCLastLook ?: NSNull.null, @"want": want} done:^(id look) {
@@ -71,6 +75,7 @@ static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches, BOOL aw
   UNMutableNotificationContent *content = [UNMutableNotificationContent new];
   content.title = news[@"title"];
   content.body = news[@"text"];
+  if ([AMCAccountChoice(@"messages.sound") isEqual:@"on"]) content.sound = UNNotificationSound.defaultSound;
   content.userInfo = @{@"page": news[@"page"], @"folder": self.folder ?: @""};
   // The same id takes the place of the older notice.
   [self.noticeCenter addNotificationRequest:[UNNotificationRequest requestWithIdentifier:news[@"id"] content:content trigger:nil] withCompletionHandler:nil];
@@ -78,7 +83,7 @@ static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches, BOOL aw
 
 // The choices were looked at before, so a notice also shows while AMC is in front.
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center willPresentNotification:(UNNotification *)notice withCompletionHandler:(void (^)(UNNotificationPresentationOptions))done {
-  done(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
+  done(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList | UNNotificationPresentationOptionSound);
 }
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center didReceiveNotificationResponse:(UNNotificationResponse *)response withCompletionHandler:(void (^)(void))done {
   NSDictionary *info = response.notification.request.content.userInfo;

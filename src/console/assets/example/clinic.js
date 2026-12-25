@@ -16,8 +16,9 @@ const storage = me => "amc.clinic." + location.pathname + "." + me.userId;
 function remember(me, id) {
   history.replaceState(history.state, "", location.pathname + (id ? "?id=" + encodeURIComponent(id) : ""));
   try {
-    if (id) sessionStorage.setItem(storage(me), id);
-    else sessionStorage.removeItem(storage(me));
+    // For every tab: a person has one example at a time, and closing the tab does not end it.
+    if (id) localStorage.setItem(storage(me), id);
+    else localStorage.removeItem(storage(me));
   } catch { /* The address still works. */ }
 }
 
@@ -48,12 +49,16 @@ async function open(me, id, clientRequestId = crypto.randomUUID()) {
   }
 }
 
-export function load({ me }) {
+export async function load({ me }) {
   if (me?.thisComputer) return { account: true, named: me.account === true };
   if (!clinicOwner(me)) return { denied: true };
-  let id = new URLSearchParams(location.search).get("id");
-  try { id ||= sessionStorage.getItem(storage(me)); } catch { /* An address is enough. */ }
-  return open(me, id);
+  const asked = new URLSearchParams(location.search).get("id");
+  let kept = null;
+  try { kept = localStorage.getItem(storage(me)); } catch { /* An address is enough. */ }
+  const found = await open(me, asked || kept);
+  if (asked || !kept || !found.missing) return found;
+  remember(me, null); // the last one has ended meanwhile
+  return open(me);
 }
 
 const restart = () => btn("Start again", { act: "restart", go: true });
