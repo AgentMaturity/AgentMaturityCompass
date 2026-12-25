@@ -16,8 +16,8 @@ A page that waits for a step offers the step. An owner can confirm the key that 
 
 The page says what an answer costs before you ask: under the message bar of a new chat and in the list of who can answer. AMC names an amount only for an AI in its own dated price list.
 
-When an AI asks before a step in Chat, **Yes, once** is the green button, and one line says what happens after each answer. The page rests where the whole question can be read. In Pro, the state of the record of a calm chat stands under **Record details**. What folds shows a plus or a minus. An empty Chat leads to the four first steps, and Home shows your last chats also before you have an account.
+When an AI asks before a step in Chat, **Yes, once** is the green button, and one line says what happens after each answer. The page rests where the whole question can be read. In Pro, the state of the record of a calm chat stands under **Record details**. What folds shows a small chevron. An empty Chat leads to the four first steps, and Home shows your last chats also before you have an account.
 
-In a chat in the terminal, `/browser` opens the same chat on the page.
+In a chat in the terminal, `/browser` opens the same chat on the page for the one account of the folder.
 
 freeze-exception: SH-UI - `amc session check` Check the signed record of one of your chats, the newest one when you name none.

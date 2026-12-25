@@ -1,7 +1,7 @@
 import { stamp } from "../home/facts.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
-import { line } from "../look/kit.js";
+import { cmd, line } from "../look/kit.js";
 import { completionWords, queueActive, queueWords, taskRouteSteps, taskStateLabel, waitingForPin, usageFacts } from "../nativeTasksView.js";
 import { evidence } from "../run/trials.js";
 import { onWeb, setupProblem, withWork } from "./setup.js";
@@ -18,7 +18,7 @@ const verification = {
   "workspace-key-consistency": "Verified against workspace keys",
   "externally-anchored": "Verified against the configured monitor fingerprint",
   "anchored-prefix": "Only the first part of the record was checked.",
-  failed: "Evidence verification failed", "not-verified": "AMC recorded this chat."
+  failed: "Evidence verification failed", "not-verified": "AMC recorded this chat. Nobody has checked the whole record yet."
 };
 
 function verdict(t) {
@@ -28,7 +28,7 @@ function verdict(t) {
     <details><summary>How to confirm the key</summary><p>${t.error}</p></details></div>`;
   return html`<p id="nativeTaskVerification"><strong>${text}</strong>
     ${t.verification === "anchored-prefix" && html`Open records · ${t.verificationScope?.unfinalizedSessions?.join(", ")}`}
-    ${t.error}</p>`;
+    ${t.error}</p>${t.verification === "not-verified" && t.sessionId && html`<div class="pro">${cmd(`amc agent-loop verify ${t.sessionId}${t.agentId === "default" ? "" : ` --agent ${t.agentId}`}`, "Check it in the terminal")}</div>`}`;
 }
 
 function usage(t) {
@@ -108,7 +108,7 @@ export function record(view) {
   const state = html`<strong id="nativeTaskState">${stale ? "Status unconfirmed" : taskStateLabel(t)}</strong>`;
   const outcome = html`<p id="nativeTaskOutcome">${t.turnEndReason === "complete" && `${completionWords(t)}.`}
         A record does not tell you whether the answer is correct.</p>${verdict(t)}`;
-  const checked = html`${view.observed && html`<small>Last checked ${stamp(view.observed)}</small>`}
+  const checked = html`${view.observed && html`<small>Status of ${stamp(view.observed)}</small>`}
       <button type="button" class="c-act" id="nativeTaskRefresh" data-act="recheck">Refresh status</button>`;
   return html`<div class="c-work" id="nativeTaskRecord" aria-busy="${String(Boolean(view.changing))}">
     ${t.trial && reviews(view.reviews)}
