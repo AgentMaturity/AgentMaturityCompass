@@ -1,4 +1,5 @@
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
+import { usualBase } from "../llm/workspaceAis.js";
 import type { ChatRoute } from "./nativeChatRoute.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
 
@@ -17,16 +18,21 @@ interface ChatScopeInput {
   readonly forkFrom: string | null;
 }
 
+/** Where the questions go when that is not the usual address of this AI, or null. */
+export const otherAddress = ({ provider, goesTo }: Pick<ChatRoute, "provider" | "goesTo">): string | null =>
+  provider === "stub" || goesTo === usualBase(provider) ? null : `AI address: ${goesTo}`;
+
 /** The lines at the start of a chat and in /status: which AI, which tools, what asks first. */
 export function chatScope({ route, options, presetId, extensions, checks, plan, month, sessionId, forkFrom }: ChatScopeInput): string[] {
   const { provider, model, guide, tools, gateActive, modeGated, approvalMode, approvalClass, approvalRisk, maxSteps, maxTokens } = route, refuses = approvalMode === "refuse";
   const lines: string[] = [], say = (line: string) => { lines.push(line); };
   say(`Chat with ${provider === "stub" ? "made-up answers" : model + " (" + provider + ")"} · agent ${guide.agentId}`);
-  if (guide.baseUrl !== null) say(`AI address: ${guide.baseUrl}`);
+  const address = otherAddress(route);
+  if (address !== null) say(address);
   if (guide.credential !== null) say(`Key name: ${guide.credential.ref}. Source: ${guide.credential.source ?? "unavailable"}. AMC has not checked access yet.`);
   if (presetId !== null) say(`Signed native preset: ${presetId}; changes require a new reviewed chat.`);
   if (options.delegate) say("Native in-process delegation enabled under the signed tool grant, configured scope and depth bound.");
-  say(provider === "stub" ? "No AI runs. AMC repeats your words so you can check the record." : guide.baseUrl !== null && isLoopbackHttp(new URL(guide.baseUrl)) ? "Your words go to an AI program on this computer. If it uses a cloud model, it sends them on." : "Your words go to the selected AI. The AI company may charge you.");
+  say(provider === "stub" ? "No AI runs. AMC repeats your words so you can check the record." : isLoopbackHttp(new URL(route.goesTo)) ? "Your words go to an AI program on this computer. If it uses a cloud model, it sends them on." : "Your words go to the selected AI. The AI company may charge you.");
   say(tools === "workspace"
     ? `Tools for this folder are on${options.tools === undefined ? " (use --tools none to turn them off)" : ""}. Signed rules decide what can run. ${refuses ? "Actions that need a yes are refused." : gateActive ? "Some actions need approval." : "Allowed actions run without asking anyone."}`
     : tools === "echo" ? "The agent can repeat text. It cannot edit files here."

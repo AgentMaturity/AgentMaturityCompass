@@ -102,7 +102,8 @@ function servers({ workspace }: Asked): Answer {
 
 /** src/mcp/oauth: the sign-in that a person starts, and the pass that AMC renews before it runs out. */
 function signIns({ workspace }: Asked): Answer {
-  const { entries } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace));
+  const { entries, problems } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace));
+  if (problems.length > 0) return { state: "unknown", text: `AMC cannot read ${several(problems.length, "saved tool program")}, so it does not know which want a sign-in.` };
   const services = entries.flatMap(({ config: { server } }) => "url" in server && server.auth !== undefined ? [hostOf(server.url)] : []).filter(host => !isHere(host));
   if (services.length === 0) return closed("No saved tool program wants a sign-in.");
   const refused = shut(workspace);
