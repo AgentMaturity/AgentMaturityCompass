@@ -16,6 +16,9 @@ import { openLedger } from "../src/ledger/ledger.js";
 import * as questions from "../src/rules/commandQuestions.js";
 import { actionPolicyGuard, simulationNotice } from "../src/tools/guards/actionPolicyGuard.js";
 
+// These render checks run without the page observer.
+vi.mock("../src/console/assets/look/cover.js", () => ({ coverActs: {}, coverPerson: vi.fn(), startCover: vi.fn(), coverLine: vi.fn() }));
+
 async function ruled(...rules: readonly (readonly ["never" | "always" | "skip", string])[]): Promise<string> {
   const dir = folder();
   initUsersConfig({ workspace: dir, username: STARTED_IT.userId, password: "a long password for a test" });
@@ -75,7 +78,7 @@ test("every other command asks, also when it holds the covered one", async () =>
     expect(await chat(dir, command), command).toMatchObject({ asked: ["bash"] });
     expect(fence.commands, command).toEqual([]);
   }
-  expect((await chat(dir, "npm start", { voters: [STARTED_IT] })).content).toBe("it ran");
+  expect((await chat(dir, "npm start", { voters: [STARTED_IT] })).content).toBe('[amc] With the yes, the person wrote: "test answer" Take it into account.\nit ran');
 }, 60_000);
 
 test("a chat that asks before everything, a program without a chat and a folder without the fence ask as before", async () => {
