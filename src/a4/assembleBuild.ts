@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { actionEvidenceCoverage } from "../actions/actionEvidenceCoverage.js";
-import { runErasureRefusal, runErasureStatusName, verifyAgentRun } from "../agent/runReport.js";
+import { runErasureRefusal, runErasureStatusName, soundBesideOpenSessions, verifyAgentRun, waitingSessions } from "../agent/runReport.js";
 import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE, HEAD_ANCHOR_REANCHOR_NOTE } from "../session/ledgerHeadAnchor.js";
 import type { NativeTaskApiContext } from "../api/nativeTasksRouter.js";
 import { readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
@@ -256,12 +256,14 @@ async function sessionIntegrity(workspace: string, sessionId: string, headEventH
     // M2-3: payloads Review could not evaluate (a locked vault) are their own status, never a pass.
     : verification.payloadsNotEvaluated?.length ? { status: "payloads-not-evaluated", reason: `${verification.payloadsNotEvaluated.length} payload(s) could not be read (the vault holding their key is locked).` } : null;
   const anchored = verification.trustRoot.anchored;
-  const report = buildVerifierReport({ artifact: { kind: "agent-run", path: `session:${sessionId}`, sha256: headEventHash }, context: trust,
-    integrityErrors: [...(erasure === null ? [] : [`${erasure.status}: ${erasure.reason}`]), ...verification.ledgerErrors, ...verification.sessionChainErrors,
+  // Another chat of the folder that is open now (somebody talks to the agent, for example) says nothing about this session: it is named, and it blocks nothing.
+  const sound = soundBesideOpenSessions(verification), waits = sound ? waitingSessions(verification) : [];
+  const report = buildVerifierReport({ artifact: { kind: "agent-run", path: `session:${sessionId}`, sha256: headEventHash }, context: trust, warnings: waits.slice(0, 32),
+    integrityErrors: [...(erasure === null ? [] : [`${erasure.status}: ${erasure.reason}`]), ...verification.ledgerErrors, ...verification.sessionChainErrors.filter((line) => !waits.includes(line)),
       ...verification.unsignedRowIds.map((id) => `unsigned row ${id}`)].slice(0, 32),
     signatures: verification.trustRoot.monitorAdmission ? [verification.trustRoot.monitorAdmission] : [],
     anchoring: { status: anchored ? "anchored" : "unanchored", detail: anchored ? null : "no expected monitor fingerprint: workspace-key-consistency" } });
-  return { integrityOk: verification.integrityOk && erasure === null, ok: verification.ok && erasure === null, anchored, report, notEvaluated: null, erasure };
+  return { integrityOk: sound && erasure === null, ok: verification.ok && erasure === null, anchored, report, notEvaluated: null, erasure };
 }
 
 type ReceiptMeta = { auditType?: unknown; receiptId?: unknown; artifactSha256?: unknown; compiledPolicy?: { digest?: unknown } | null; downgrades?: unknown };

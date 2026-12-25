@@ -106,7 +106,9 @@ function rawMove(ctx) {
   if (blocked?.id === "resources.current") return { now: "Some of the agent's files changed after this step was recorded (listed under Missing requirements). "
     + "To go on, change any answer under Ask and press Save answers: AMC records a new revision with the files as they are now, and you run the steps again from there.",
   act: { label: "Change an answer", focus: "form[data-a4-answers] textarea" } };
-  if (blocked) return { now: `Something blocks this stage: ${blocked.nextAction?.label ?? blocked.id}.`, why: `Item ${blocked.id}; see Missing requirements.`,
+  if (blocked?.id === "baseline_manifest" && blocked.nextAction?.command) return { now: "Files of this agent changed after they were signed. Look at the changes and sign them. Then change an answer here and write the plan again.",
+    how: `The changes and the command are in the list of what is missing. In a terminal: \`${blocked.nextAction.command}\``, act: { label: "Show what is missing", focus: "#a4Missing" } };
+  if (blocked) return { now: `Something blocks this stage: ${blocked.nextAction?.label ?? `“${itemTitle(blocked.id)}” does not hold yet`}.`, why: `Item ${blocked.id}; see Missing requirements.`,
     act: { label: "Show what is missing", focus: "#a4Missing" }, ...(blocked.id.startsWith("sod") || blocked.id.startsWith("members") ? { keep: ".a4-members" } : {}) };
   const step = project.step;
   if (step === "asked") return askMove(ctx);

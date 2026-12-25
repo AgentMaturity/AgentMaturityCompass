@@ -13,13 +13,16 @@ const input = (id, label, value, type = "text", prefix = "") => html`<label clas
 const more = (id, text) => html`<div class="m-more"><input id="part-${id}" name="${id}" value="${text}" data-part="text"
   aria-label="Add your own answer" placeholder="Add your own answer" data-enter="more" maxlength="${id === "modelAllowlist" ? 128 : 2000}">${btn("Add", { act: "more" })}</div>`;
 
+/** A program of which AMC knows no list: the person writes the name of the model. */
+const byName = (q, value) => q.choices.some(c => c.value === value) ? undefined : q.choices.find(c => c.value.endsWith(":") && value.startsWith(c.value));
+
 function choices(q, edit) {
   const { id } = q, v = edit[id];
   const pair = budgets.map(key => edit[key]).join(",");
   const preset = q.choices.some(c => c.value === pair);
   const limit = edit.custom || !preset && (v || edit[budgets[1]]) ? "own" : pair;
   const value = id === "leaseScopes" ? v.join(",") : id === budgets[0] ? limit : v;
-  const on = c => Array.isArray(value) ? value.includes(c.value) : id === "providers" && c.value.endsWith(":") ? value.startsWith(c.value) : value === c.value;
+  const on = c => Array.isArray(value) ? value.includes(c.value) : id === "providers" && c.value.endsWith(":") ? c === byName(q, value) : value === c.value;
   const option = c => pill("pick", c.value, html`${c.label}${c.detail && html`<small>${c.detail}</small>`}`, on(c));
   const group = items => html`<div class="pills" role="group" aria-label="${q.ask}">${items.map(option)}</div>`;
   const fold = (label, items) => html`<details class="m-fold" id="more-${id}"${items.some(on) && html` open`}><summary>${label}</summary>${group(items)}</details>`;
@@ -46,9 +49,9 @@ function otherFields(s, q, edit) {
       <div class="actions">${btn("It only answers", { act: "advise", go: true })}${s.owner && btn("Open Rules", { to: "./agent-rules?agent=" + encodeURIComponent(s.project.agentId), quiet: true })}</div>`;
   if (q.optional && !q.choices.length) return html`<p>AMC could not find choices for this question. Leave it open and check the full form.</p>`;
   if (id === "providers") {
-    const prefix = q.choices.find(c => c.value.endsWith(":") && value.startsWith(c.value))?.value;
+    const prefix = byName(q, value)?.value;
     return html`${s.providers && unavailable(s)}${prefix && input(id, "Model name", value.slice(prefix.length), "text", prefix)}
-      ${!s.providers ? html`<p>AMC could not read the list of AIs.</p>` : !s.providers.some(p => p.credential?.configured || p.local && p.models?.length && p.id !== "ondevice") &&
+      ${!s.providers ? html`<p>AMC could not read the list of AIs.</p>` : !q.initial && !s.providers.some(p => p.credential?.configured || p.local && p.models?.length && p.id !== "ondevice") &&
         html`<p>No AI is connected yet. ${btn("Connect one", { to: "./connect", quiet: true })}</p>`}`;
   }
   if (id === "modelAllowlist") return html`${s.setup.providers === "stub" && html`<p>The practice AI has no route. Enter a real model and both routes here.</p>`}

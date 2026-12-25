@@ -13,8 +13,8 @@
 import { readFileSync } from "node:fs";
 import { checkToolsetReadiness } from "../../agent/agentToolset.js";
 import { loadActiveCompiledPolicy, type ActiveCompiledPolicy } from "../../catalog/compiler/activate.js";
-import { applyEnforceResourceLifecycle, projectEnforceResourceLifecycleStatus } from "../../enforce/resourceManifest.js";
-import { typedMultiAgentGraphSchema } from "../../fleet/typedGraph.js";
+import { applyEnforceResourceLifecycle, projectEnforceResourceLifecycleStatus, restoreEnforceResourceSnapshot } from "../../enforce/resourceManifest.js";
+import { agentTypedMultiAgentGraphPath, typedMultiAgentGraphSchema } from "../../fleet/typedGraph.js";
 import { eligibleStudioTools, toolNamesSchema } from "../../agent/nativeToolSelection.js";
 import { isActionClass } from "../../governor/actionCatalog.js";
 import { openLedger } from "../../ledger/ledger.js";
@@ -23,6 +23,7 @@ import { readPresets } from "../../presets/agentPresets.js";
 import { nativeShellReadiness } from "../../sandbox/nativeShellGate.js";
 import { listAvailableFrameworks } from "../../setup/integrationScaffold.js";
 import { compiledPolicyShows } from "../../tools/guards/compiledPolicyGuard.js";
+import { readContainedOrNull } from "../../utils/containedFs.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
 import type { WorkflowNode } from "../../workflow/workflowPlan.js";
@@ -277,6 +278,20 @@ function revisedGraph(ctx: A4ProducerContext, tools: "none" | "workspace", scope
 }
 
 /**
+ * Build writes the graph before anybody signs it off, so after a changed answer the graph of the earlier plan still lies there as an
+ * unsigned change. The signed one comes back then, but only while the file is byte for byte what this project's own Build recorded:
+ * a change that somebody else made stays, and Enforce asks about it as before.
+ */
+function putBackOwnBuild({ workspace, state }: A4ProducerContext): void {
+  const agentId = state.project.agent_id, resource = relPath(workspace, agentTypedMultiAgentGraphPath(workspace, agentId));
+  const built = state.revisions.filter(({ stage }) => stage === "assemble")
+    .map((row) => (JSON.parse(row.spec_json) as { build?: { files?: Array<{ sha256: string }> } }).build?.files?.[0]?.sha256).filter((sha256) => sha256 !== undefined).at(-1);
+  if (built === undefined || projectEnforceResourceLifecycleStatus({ workspace, agentId }).state !== "DRIFTED") return;
+  const now = readContainedOrNull(workspace, resource, 4 * 1024 * 1024);
+  if (now !== null && sha256Hex(now) === built) restoreEnforceResourceSnapshot({ workspace, agentId, resource, apply: true });
+}
+
+/**
  * Propose: the plan from the answers and Understand's facts (no part is edited by hand; change the answers instead), and
  * the baseline: the agent's Enforce state now, which must be ACTIVE and is checked against what the revision binds.
  */
@@ -377,6 +392,7 @@ async function propose(ctx: A4ProducerContext): Promise<A4ProducerResult> {
     { id: "review-resources", title: "Review the agent's pending Enforce changes", executor: "human", supported: true, key: null,
       command: `amc resource evaluate --agent ${agentId}`, acceptance: "Review records Enforce's decision", expectedEvidence: "Review's Enforce record" }
   ];
+  attempt(() => putBackOwnBuild(ctx)); // a restore that fails leaves the change where it is, and the baseline below says so
   const status = attempt(() => projectEnforceResourceLifecycleStatus({ workspace, agentId }));
   const baseline = "error" in status ? { state: "UNREADABLE", manifestId: null, resourcesSha256: null, nextAction: null }
     : { state: status.state, manifestId: status.active?.manifestId ?? null, resourcesSha256: status.active?.resourcesSha256 ?? null, nextAction: status.nextAction };
