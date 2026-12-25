@@ -16,8 +16,8 @@ import type { ChatAi } from "../settings/chatSettings.js";
 import type { SettingValue } from "../settings/settingTypes.js";
 import type { AllowedStep, RefusedStep } from "./refusedSteps.js";
 
-/** `holds`: the chat takes no message before its person says that it goes on. `more`: what one press adds. `unmeasured`: the AI did not say what a request used, so AMC can no longer count. `fixed`: the organisation set the limit, so a person cannot raise it. */
-export interface NativeTaskStop { readonly condition: import("../session/sessionTypes.js").TurnLimitCondition | "month"; readonly at: number; readonly holds: boolean; readonly more?: number; readonly unmeasured?: true; readonly fixed?: true }
+/** `holds`: the chat takes no message before its person says that it goes on. `more`: what one press adds. `unmeasured`: the AI did not say what a request used, so AMC can no longer count. `about`: a stopped or failed request is in the sum by an estimate. `fixed`: the organisation set the limit, so a person cannot raise it. */
+export interface NativeTaskStop { readonly condition: import("../session/sessionTypes.js").TurnLimitCondition | "month"; readonly at: number; readonly holds: boolean; readonly more?: number; readonly unmeasured?: true; readonly about?: true; readonly fixed?: true }
 
 /** Browser-safe contract. Workspace, credentials, process and grant selection stay server-owned. */
 /** Studio never takes an endpoint or a credential name from the browser. */

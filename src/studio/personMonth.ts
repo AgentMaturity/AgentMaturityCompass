@@ -3,11 +3,13 @@
  * the calendar of this computer. It is a wish of one person and no rule, so the signed limits of the workspace stay.
  */
 import { readDisplayEvents } from "../budgets/displayEvents.js";
+import { ABOUT } from "../agent/runLimits.js";
+import { aboutCost, requestsOf } from "../budgets/aboutUsage.js";
 import { projectNativeCost, sentRequests } from "../budgets/nativeCostProjection.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { foldUsageReport } from "../observability/usageReport.js";
 import { knowsPrice } from "../settings/chat/limits.js";
-import { settingsOf } from "../settings/settingsStore.js";
+import { settingsFrom, settingsOf } from "../settings/settingsStore.js";
 import type { EvidenceEvent } from "../types.js";
 import { browserPerson, terminalPerson } from "../you/aboutYouPerson.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
@@ -22,6 +24,8 @@ const SMALLEST = 0.000001;
 export interface PersonMonth {
   readonly since: number;
   readonly usd: number;
+  /** Requests whose AI did not say what they used. An estimate on the high side is in the sum for each (src/budgets/aboutUsage.ts). */
+  readonly estimated: number;
   /** Requests that cost something, and nobody knows how much. */
   readonly uncounted: number;
 }
@@ -42,15 +46,18 @@ function monthOf(workspace: string, person: string, rows: readonly EvidenceEvent
   for (const { event_type, session_id, meta_json } of rows) if (event_type === "agent_delegation_started" && owners.has(session_id))
     owners.set(String((JSON.parse(meta_json) as { childSessionId?: unknown }).childSessionId), owners.get(session_id)!);
   const atTheTerminal = terminalPerson(workspace), since = monthStart(now);
-  let usd = picturesUsd(workspace, rows, person, since), uncounted = 0;
+  let usd = picturesUsd(workspace, rows, person, since), uncounted = 0, estimated = 0;
+  const requests = requestsOf(rows);
   for (const { key, cost } of foldUsageReport(rows, { since, until: now, by: "session", includeEval: true }, "signed-rows (unanchored)").buckets) {
     // There is no sign-in at a terminal, so its chats belong to the person whose computer this is.
     if ((owners.has(key) ? owners.get(key) : atTheTerminal) !== person) continue;
     if (cost.status === "invalid") throw new Error("A request of this month does not check out.");
-    usd += cost.attributedSubtotalUsd ?? 0;
-    uncounted += cost.unknownRequests + cost.partialRequests;
+    const about = aboutCost(workspace, requests, cost);
+    usd += about.attributedSubtotalUsd ?? 0;
+    uncounted += about.unknownRequests;
+    estimated += about.estimatedRequests;
   }
-  return { since, usd, uncounted };
+  return { since, usd, estimated, uncounted };
 }
 
 const paidRows = (workspace: string): readonly EvidenceEvent[] => sentRequests(readDisplayEvents(workspace), FREE);
@@ -81,8 +88,8 @@ function roomFor(workspace: string, person: string | null, provider: string, ses
   try {
     const rows = paidRows(workspace), left = limit - monthOf(workspace, person!, rows, now).usd;
     if (sessionId === null) return { limit, left, sofar: 0 };
-    const { attributedSubtotalUsd, unknownRequests, partialRequests, status } = projectNativeCost(rows, sessionId);
-    return { limit, left, sofar: status === "invalid" || unknownRequests + partialRequests > 0 ? null : attributedSubtotalUsd ?? 0 };
+    const { attributedSubtotalUsd, status } = aboutCost(workspace, requestsOf(rows), projectNativeCost(rows, sessionId));
+    return { limit, left, sofar: status === "complete" ? attributedSubtotalUsd : null };
   } catch { throw new NativeTaskServiceError("MONTH_UNCOUNTED", 409, MONTH_UNCOUNTED); }
 }
 
@@ -118,8 +125,16 @@ export function chatMonthStop(workspace: string, chat: Chat): number | null {
   try { return monthStop(workspace, personOf(chat), chat, chat.sessionId); } catch { return null; }
 }
 
-/** The stops of a program with the one of the month among them. The smaller price counts. */
+/**
+ * The stops of a program with the one of the month among them. The smaller price counts. These are the limits of a person, so
+ * a stopped or failed request counts by an estimate and does not end the chat. One that the organisation set stays strict.
+ */
 export function withMonth(stop: readonly string[] | undefined, month: number | null): string[] | undefined {
+  const all = pricedStops(stop, month), counts = all?.some(one => /^max-(?:tokens|cost-usd):/.test(one)), theirs = settingsFrom({});
+  return !counts || all!.includes(ABOUT) || (["chat.stop-tokens", "chat.stop-usd", "limit.month-usd"] as const).some(id => theirs.source(id) === "organisation") ? all : [...all!, ABOUT];
+}
+
+function pricedStops(stop: readonly string[] | undefined, month: number | null): string[] | undefined {
   if (month === null) return stop && [...stop];
   const own = stop?.find(one => one.startsWith("max-cost-usd:")), price = own === undefined ? month : Math.min(Number(own.slice("max-cost-usd:".length)), month);
   return [...(stop ?? []).filter(one => one !== own), `max-cost-usd:${price.toFixed(6).replace(/\.?0+$/, "")}`];
@@ -131,7 +146,7 @@ export function monthLine(workspace: string, person: string | null, ai?: Ai): st
   if (limit === null) return null;
   const month = personMonth(workspace, person!);
   if (month === null) return "Your limit for a month: AMC could not count this month.";
-  return `Your limit for a month: ${month.usd.toFixed(2)} of ${dollars(limit)} dollars used since ${new Date(month.since).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}.${
+  return `Your limit for a month: ${month.estimated > 0 ? "about " : ""}${month.usd.toFixed(2)} of ${dollars(limit)} dollars used since ${new Date(month.since).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}.${
     month.uncounted > 0 ? ` ${month.uncounted} requests have no known price and are not in it.` : ""}${
     ai && !FREE.has(ai.provider) && !knowsPrice(ai) ? " AMC does not know what this AI costs, so it cannot count it." : ""}`;
 }

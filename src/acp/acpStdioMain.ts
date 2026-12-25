@@ -25,9 +25,9 @@ import { AdapterRegistry, type LlmRouteConfig } from "../llm/adapter/adapterRegi
 import { LlmRuntime } from "../llm/adapter/llmRuntime.js";
 import { DEFAULT_MAX_DELAY_MS } from "../llm/retryPolicy.js";
 import { stubProviderTransport, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
-import { parseRunLimits, priorTokensOf } from "../agent/runLimits.js";
+import { parseRunLimits } from "../agent/runLimits.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
-import { sessionTokenCounts } from "../session/sessionTokenCounts.js";
+import { priorUse } from "../budgets/aboutUsage.js";
 import type { AgentSessionInit } from "../agent/agentSession.js";
 import { recordedSteps, USUAL_STEPS } from "../agent/answerSteps.js";
 import { resolveCompactionConfig } from "../agent/compaction/promptPressure.js";
@@ -479,7 +479,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   const claimant = { pid: process.pid, hostId: hostname(), bootId: randomUUID(), startedAt: Date.now() };
   const nativeSession = (session: AgentSessionInit & { sessionId: string }, signal: AbortSignal, resumed: boolean, approvalRaised?: AcpApprovalRaisedHook) => {
     if (stop.conditions.length > 0) session = { ...session, runLimits: { limits: stop.limits, ...(resumed && stop.limits.maxTotalTokens !== undefined
-      ? priorTokensOf(sessionTokenCounts(loadSessionEventHistory({ workspace: session.workspace, sessionId: session.sessionId, agentId: session.agentId }).events)) : {}) } };
+      ? priorUse(session.workspace, stop.limits, loadSessionEventHistory({ workspace: session.workspace, sessionId: session.sessionId, agentId: session.agentId }).events) : {}) } };
     return prepareAcpNativeSession({
     // The original signed identity pins this recovery rule. A replacement writer can only summarize prior work.
     session: resumed && init.detachedTask ? recoveryOnly(session) : session, signal, ...(resumed ? { claimant } : {}),

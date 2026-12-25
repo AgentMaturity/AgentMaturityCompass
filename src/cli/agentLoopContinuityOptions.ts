@@ -4,7 +4,7 @@ import { agentMarker } from "../vault/operatorContext.js";
 import type { SteeringOwner } from "../agent/steering.js";
 import chalk from "chalk";
 import { Option, type Command } from "commander";
-import { parseRunLimits, type RunLimits } from "../agent/runLimits.js";
+import { ABOUT, parseRunLimits, type RunLimits } from "../agent/runLimits.js";
 import { listenForChatSteerFrames, listenForSteerFrames, type SteerTarget } from "../agent/steerIpc.js";
 import { newerInBrowserText, resolveLatestSession } from "../session/latestSession.js";
 import { SessionResumeRefused } from "../session/sessionResume.js";
@@ -37,7 +37,7 @@ const NOTE_HELP = `with --continue-from: the handoff note file (UTF-8 text), rec
 
 const CONTINUE_HELP = "continue the most recent released native session for this agent in this workspace (the same flags as its original run are required)";
 const STOP_HELP = "repeatable run limit: max-turns:N (highest session turn number that may open), max-tokens:N (provider-reported tokens over the session), "
-  + "timeout-ms:N (wall clock from start) or max-cost-usd:D (indicative cost over the session; stops if a request has no known cost); a breach is a signed cancel with cause limit. "
+  + "timeout-ms:N (wall clock from start) or max-cost-usd:D (indicative cost over the session; stops if a request has no known cost); uncounted:about lets max-tokens and max-cost-usd count a stopped or failed request by an estimate in place of ending there; a breach is a signed cancel with cause limit. "
   + "Stricter turn guards: repeated-calls:N (2-5, default: the 5th identical call in one turn ends it), malformed-responses:N (1-3, default 3), denials:N (1-5, default 5 refusals in one turn)";
 
 function collect(value: string, previous: string[] = []): string[] { return [...previous, value]; }
@@ -130,7 +130,7 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
     session = chosen;
     (opts.json ? io.error : io.log)(chalk.dim(escapeTerminalControls(`continuing session ${chosen}`)));
   }
-  if (limits.conditions.length > 0) (opts.json ? io.error : io.log)(chalk.dim(`run limits: ${limits.conditions.join(", ")}; a breach ends the run with a signed limit cause`));
+  if (limits.conditions.length > 0) (opts.json ? io.error : io.log)(chalk.dim(`run limits: ${limits.conditions.filter(one => one !== ABOUT).join(", ")}; a breach ends the run with a signed limit cause${limits.limits.about ? ", and a stopped or failed request counts by an estimate" : ""}`));
   if (opts.plan) (opts.json ? io.error : io.log)(chalk.dim("plan mode: only READ_ONLY tools run in this turn; execute the plan with a later turn without --plan"));
   const interactiveSteer = opts.interactiveSteer === true;
   const chatOwner = interactiveSteer ? chatSteeringOwner(io) : undefined;

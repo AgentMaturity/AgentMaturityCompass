@@ -406,6 +406,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         // The outcome comes from that one authenticated snapshot, and is recorded only through the descriptor's
         // compare-and-set on the revision it was decided for (persist throws TASK_CHANGED otherwise).
         const snapshot = entry.projection, reason = snapshot?.ending;
+        // A limit that was passed before took the question back, so no answer began. The page offers the ways on.
+        if (snapshot?.endingId === precedingEndingId && snapshot?.stopCause) { entry.state = "idle"; entry.error = null; persist(entry, { pendingTurn: false }); return; }
         if (!snapshot || !reason || snapshot.endingId === precedingEndingId) throw new Error("No new authenticated turn ending");
         if (entry.descriptor.revision !== revision) throw new NativeTaskServiceError("TASK_CHANGED", 409, "The task changed while its turn settled; no outcome was recorded from it.");
         entry.near = nearLimit(workspace, entry.descriptor, snapshot.spentUsd);

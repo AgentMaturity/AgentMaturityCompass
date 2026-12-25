@@ -50,6 +50,8 @@ const LIVE_END = `\n${LIVE_FRAME}[Live preview `;
 const LIVE_CLOSED = new RegExp(`^${LIVE_FRAME}\\[Live preview (ended|truncated)`);
 const SETUP = [/^tool writes are scoped to: /, /^action policy: /, /^approval mode [a-z-]+: /, /^Approval mode none \(unset\)\. This run adds no human approval gate\./, /^File tools are limited by /, /^this process is not OS-confined/];
 /** A line about the set-up of a run, which the chat says itself at its start. */
+/** What `failure()` says when the chat reached a limit that somebody set for it. */
+export const RUN_LIMIT = "RUN_LIMIT";
 export const isSetupLine = (line: string): boolean => { const text = stripVTControlCharacters(line).trimEnd(); return SETUP.some(pattern => pattern.test(text)); };
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
@@ -192,6 +194,15 @@ export function createChatDisplay(options: {
     if (failing && text.startsWith("  Next: ")) { failing = false; return; }
     const refused = /^(CONFIGURATION_MISMATCH|LIVE_WRITER|SEALED|MISSING): /.exec(text);
     if (refused) { clear(); failure = refused[1]!; return; }
+    const limit = /^Run limit reached: max-(tokens|cost-usd):([\d.]+)(?: \((about)[^)]*\))?\. .*larger limit: (--session \S+ --stop \S+)$/.exec(text);
+    if (limit) {
+      clear(); failure = RUN_LIMIT;
+      const [, what, most, about, way] = limit;
+      wrapLine(`This chat went past ${what === "tokens" ? `${Number(most).toLocaleString("en-US")} tokens` : `${most} dollars`}, the limit that it has.${
+        about ? " A request that was stopped or failed counts by an estimate." : ""} To go on with it, type /exit, and then this:`, options.columns()).forEach(part => { out(`${chalk.yellow(part)}\n`); });
+      out(`  amc chat ${way}\n`); // in one piece, so that it can be copied
+      return;
+    }
     const context = /^step \d+\.\d+ context: prompt (\d+|unmeasured) tokens(?: of (\d+))?/.exec(text.trim());
     if (context) { reading = { promptTokens: context[1] === "unmeasured" ? null : Number(context[1]), windowTokens: context[2] === undefined ? null : Number(context[2]) }; return; }
     if (/^turn \d+ ended: (complete|error)$/.test(text)) { clear(); return; }
