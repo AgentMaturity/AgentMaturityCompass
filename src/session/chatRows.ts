@@ -115,6 +115,9 @@ function goneOn(history: SessionEventHistory, browser: readonly NativeTaskDescri
     ? [(JSON.parse(row.meta_json) as { parentSession?: { sessionId?: unknown } }).parentSession?.sessionId] : []));
 }
 
+/** A question beside a chat (/btw), or a short form of one: a closed copy with one answer. */
+export const besideAnother = ({ state, parentSessionId, turns }: NativeSessionSummary): boolean => state === "sealed" && parentSessionId !== null && turns === 1;
+
 const stateOf = (session: NativeSessionSummary): ChatRow["state"] =>
   session.state === "sealed" ? "closed" : session.state === "active" ? "busy" : session.state === "interrupted" ? "stopped" : "open";
 
@@ -147,7 +150,8 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
 
   // Without the records of the browser chats AMC cannot leave them out here, and one of them can be somebody else's.
   const terminal = [...sessions.values()].filter(session => session.source === "native" && session.agentId === agentId
-    && !ofBrowser.has(session.sessionId) && !help.has(session.sessionId) && !deleted.has(session.sessionId) && !moved.has(session.sessionId));
+    && !ofBrowser.has(session.sessionId) && !help.has(session.sessionId) && !deleted.has(session.sessionId) && !moved.has(session.sessionId)
+    && !(besideAnother(session) && marks[session.sessionId]?.name === undefined));
   const shown = here.seesTerminal && (kept !== null || here.alone) ? terminal : [];
   if (terminal.length > 0 && !here.seesTerminal && here.note === undefined) notes.push(options.signedIn === undefined ? OWNER_ONLY : SEVERAL);
   const rows = new Map<string, EvidenceEvent[]>(shown.map(session => [session.sessionId, []]));

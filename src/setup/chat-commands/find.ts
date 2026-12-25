@@ -26,7 +26,7 @@ export function readLine(line: string, commands: readonly ChatCommand[]): TypedL
 /** What other programs do behind a sign, and AMC does outside the chat. */
 const OUTSIDE: Readonly<Record<string, string>> = {
   settings: "settings list", config: "settings list", theme: "settings list colour", voice: "settings list voice", "privacy-settings": "leaves", login: "login", logout: "login",
-  agents: "fleet status", "add-dir": "rules folders", rename: "session rename <chat> <name>", menu: "menu", update: "update", upgrade: "update", ide: "editor", import: "sessions bring <folder>"
+  agents: "fleet status", "add-dir": "rules folders", menu: "menu", update: "update", upgrade: "update", ide: "editor", import: "sessions bring <folder>"
 };
 
 /** Says that nobody has this name, and which name is near. */
