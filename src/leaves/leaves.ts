@@ -147,7 +147,7 @@ const asked = (text: string, places: readonly string[] = []) => ({ workspace }: 
 
 const WAYS: readonly (Pick<WayOut, "id" | "title" | "page"> & { readonly read: (asked: Asked) => Answer })[] = [
   { id: "ais", title: "The AIs you use", page: "integrations?view=ais", read: ais },
-  { id: "pictures", title: "Pictures from OpenAI", page: "chat", read: pictures },
+  { id: "pictures", title: "Pictures from OpenAI", page: "integrations?view=ais", read: pictures },
   { id: "sites", title: "Sites that agents may reach", page: "ai-rules", read: sites },
   { id: "servers", title: "Tool servers", page: "integrations", read: servers },
   { id: "programs", title: "Other AI programs", page: "settings#helpers", read: programs },

@@ -345,10 +345,17 @@
 
 .c-parts summary {
   display: grid;
-  gap: 2px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  row-gap: 2px;
   min-height: 44px;
   padding-block: 12px;
   cursor: pointer;
+}
+
+/* The sign of what can be opened stands before the title and not above it. */
+.c-parts summary > small {
+  grid-column: 2;
 }
 
 .c-parts strong {

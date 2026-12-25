@@ -61,7 +61,8 @@ export function setupProblem(view) {
   const task = chat?.task, offer = offerOf(can, ai);
   if (offer?.refused === "rules") return refused;
   const pin = task?.validationSelection ?? settings?.validation;
-  if (stale || changing) return "Refresh the chat before sending.";
+  if (stale) return "Refresh the chat before sending.";
+  if (changing) return "One moment. AMC is getting this chat ready.";
   if (over(task)) return "This chat is read-only.";
   if (task?.recovery?.state === "interrupted" && !resuming) return task.recovery.message;
   if (task && !resuming && (folder || work || withWork(task)) && !["starting", "running", "cancel-requested"].includes(task.state)
