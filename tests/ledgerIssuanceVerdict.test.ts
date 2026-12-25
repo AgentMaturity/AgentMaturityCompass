@@ -138,6 +138,11 @@ const DECISIONS: Record<string, Decision> = {
   "src/lifecycle/monitoringEvidence.ts": issues("monitoring and post-market reports: no session counts as verified without a clean whole-ledger verdict; run checks use the operator's trust"),
   "src/compliance/validationSessions.ts": issues("validation package: suite and operations rows need a clean verdict under the trust its evidenceKeys record"),
   "src/evolve/evolveBundle.ts": issues("evolve export: refuses on a not-clean verdict; reconcileBundle's verified: true is the importer reading the export-time check"),
+  "src/passport/passportInputs.ts": {
+    decision: "checks the live ledger for the passport and reuses the verdict while the store key stays the same",
+    reason: "the collector needs the issuance verdict and the maker can request a fresh check",
+    mustContain: "const passes = verifyLedgerForIssuance(workspace).ok;"
+  },
   "src/passport/passportCollector.ts": issues("passport: VERIFIED also needs a clean verdict now (LEDGER_NOT_CLEAN otherwise)"),
   "src/passport/passportApi.ts": issues("badge: a cached VERIFIED passport shows INFO while the live ledger does not pass; passport entries record their own events"),
   "src/domains/conformance/conformanceRun.ts": issues("conformance run: stored assurance reports are reused only after a clean verdict"),
@@ -156,6 +161,11 @@ const DECISIONS: Record<string, Decision> = {
   "src/you/aboutYouPerson.ts": { decision: "issues nothing: `verified` says whether the signed rules of this folder could be checked", reason: "in a regulated folder, or one whose rules cannot be checked, no AI gets a person's lines", mustContain: "regulatedLeaseProfile(" },
   "src/cli-trust-flags.ts": { decision: "ledgerExitCode prints around ledgerVerdictCode", reason: "parity by construction", mustContain: "ledgerVerdictCode(" },
   "src/cli.ts": { decision: "amc verify, verify all, evidence verify: the CLI verdict functions (ledgerExitCode, verifyAllExit)", reason: "the CLI verdict itself" },
+  "src/cli-session-check-command.ts": {
+    decision: "session check returns the agent run verdict for the selected chat",
+    reason: "the CLI applies its trust and seal checks to the report",
+    mustContain: "agentRunExitCode({ ...report, ...seals }, trust)"
+  },
   "src/cli-session-commands.ts": { decision: "session verify uses ledgerExitCode; session replay refuses a failed chain and reads only", reason: "the CLI verdict itself" },
   "src/verify/verifyAll.ts": { decision: "verify all: status and headAnchor go to verifyAllExit", reason: "the CLI verdict itself" },
   "src/ledger/ledgerVerification.ts": { decision: "defines the verifiers", reason: "source of every verdict" },
