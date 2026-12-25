@@ -1,6 +1,7 @@
 /**
  * What a person told AMC about themselves (docs/ABOUT_YOU.md). Always the signed-in person's own file: the person comes
- * from the sign-in and never from the request, and no role opens the file of somebody else.
+ * from the sign-in and never from the request, and no role opens the file of somebody else. The person at this computer who
+ * has no account of their own reads and changes the file of the terminal, and only in a browser on this computer.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -9,13 +10,16 @@ import { aiReport, recordTaken } from "../llm/aiReport.js";
 import { changeChoices } from "../you/aboutYouChoices.js";
 import { isKnownAi } from "../you/aboutYouCompanies.js";
 import { addLines, changeLine, forgetLine } from "../you/aboutYouLines.js";
-import { aboutYouAllowed, assertAboutYouAllowed, browserPerson, NOBODY } from "../you/aboutYouPerson.js";
+import { aboutYouAllowed, assertAboutYouAllowed, NOBODY, pagePerson } from "../you/aboutYouPerson.js";
 import { answerAsk, assertPress, countPress, type Ask } from "../you/aboutYouSignals.js";
 import { ABOUT_YOU_KINDS, ABOUT_YOU_LIMITS, AboutYouError, changeAboutYou, choiceSchema, menuSchema, providerId, readAboutYou, removeAboutYou, WORK_KINDS, type AboutYou } from "../you/aboutYouStore.js";
 import { firstNumberOf, ownChat, recentUses, usedAboutYou } from "../you/aboutYouUsed.js";
 import { aboutYouView } from "../you/aboutYouView.js";
 import { changeWay } from "../you/ownWay.js";
+import { THIS_COMPUTER } from "../you/personalFile.js";
 import { rememberedSentence, rememberWords } from "../you/remember.js";
+import { directChatSession } from "../studio/chatDraft.js";
+import { ACCOUNT_NEEDED } from "../studio/nativeAdmission.js";
 import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError, pathParam } from "./apiHelpers.js";
 import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
 
@@ -54,8 +58,7 @@ function chatOf(req: IncomingMessage): string | null {
 }
 
 /** One press of a button under an answer. Quiet where AMC keeps nothing new: paused, not allowed, damaged, or nobody signed in. */
-function pressed(workspace: string, principalId: string, input: z.infer<typeof press>): Ask | null {
-  const person = browserPerson(principalId);
+function pressed(workspace: string, person: string | null, principalId: string, input: z.infer<typeof press>): Ask | null {
   if (person === null) return null;
   const chat = ownChat(workspace, principalId, input.chat);
   const one = { signal: input.signal, chat: firstNumberOf(workspace, chat), provider: chat.provider, model: chat.model };
@@ -75,7 +78,12 @@ export async function handleAboutYouRoute(
   res.setHeader("cache-control", "no-store");
   const { workspace, nativeTasks } = context;
   if (!nativeTasks) { apiError(res, 503, "Open AMC in the browser and sign in."); return true; }
-  const person = browserPerson(nativeTasks.principalId);
+  const noPassword = nativeTasks.admissionActor?.thisComputer === true, person = pagePerson(workspace, nativeTasks.principalId, noPassword);
+  if (noPassword && person === null) { apiError(res, 403, ACCOUNT_NEEDED.error, ACCOUNT_NEEDED.code); return true; }
+  if (person === THIS_COMPUTER && !directChatSession(req, nativeTasks)) {
+    apiError(res, 403, "AMC shows what it knows about you only in a browser on the computer where it runs.", "NOT_HERE");
+    return true;
+  }
 
   /** The words of a write, or null when the sign-in ended while they were on their way: then the check has answered. */
   const words = async <T>(schema: z.ZodType<T>): Promise<T | null> => {
@@ -137,7 +145,7 @@ export async function handleAboutYouRoute(
     if (line && method === "DELETE") { await change(nothing, value => forgetLine(value, line.id!)); return true; }
     if (pathname === "/api/v1/about-you/signals" && method === "POST") {
       const input = await words(press);
-      if (input !== null) apiSuccess(res, { ask: pressed(workspace, nativeTasks.principalId, input) });
+      if (input !== null) apiSuccess(res, { ask: pressed(workspace, person, nativeTasks.principalId, input) });
       return true;
     }
     const asked = pathParam(pathname, "/api/v1/about-you/asked/:id");

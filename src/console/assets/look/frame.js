@@ -24,6 +24,7 @@
 // An error of load or of an act becomes plain words (plainError.js), and the person can go on. Names of acts that start
 // with "amc-" belong to the frame. Without a person who is signed in, the frame says so and load does not run.
 
+import { keepsAboutYou } from "../self/facts.js";
 import { startReady } from "../startCode.js";
 import { startSheet, startView } from "./parts/start.js";
 import { accountNeeded, accountView, macApp, practiceView, showAccount } from "./parts/account.js";
@@ -117,7 +118,7 @@ export async function start({ page, title, place = page, load = async () => ({})
         telling = true;
       }
       const byItself = openedByItself(), notHere = (view) => byItself ? location.replace("./home") : accountPage(view);
-      if (me?.thisComputer && !WITHOUT_ACCOUNT.includes(page)) return notHere();
+      if (me?.thisComputer && !WITHOUT_ACCOUNT.includes(page) && !(page === "about-you" && keepsAboutYou(me))) return notHere();
       if (me?.userId === "local-demo" && NOT_IN_PRACTICE.includes(page)) return notHere(practiceView);
       // A link of the terminal or the Mac app opens a chat. It goes on to the page that the person chose, if they chose one.
       if (me && startReady && chosen("start.page") && page === "chat" && globalThis.amcGoToStart?.("chat")) return;

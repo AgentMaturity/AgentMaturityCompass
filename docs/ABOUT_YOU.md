@@ -9,7 +9,11 @@ One file for each person, in the AMC home folder (`AMC_HOME`, or `~/.config/amc`
 | You are | File |
 | --- | --- |
 | signed in with your account | `state/about-you/<account number>.json` |
-| at a terminal, in a folder without an account of your name | `state/about-you/this-computer.json` |
+| at this computer without an account of your own: at a terminal, or in the browser that `amc` or the Mac app opened | `state/about-you/this-computer.json` |
+
+So the page About you, the terminal and every folder where you made no account show the same lines. A new folder does not begin with an empty page. The page opens this file only in a browser on the computer where AMC runs.
+
+When you give yourself an account in a folder, AMC copies the file once to your account, with the companies that you switched off. It never writes over a file that the account has. From then on the account has its own lines, and the other file stays for the terminal and for other folders. Chats from the time before go on with your account. When AMC could not copy the file, it says so where it runs.
 
 It holds:
 
@@ -78,7 +82,7 @@ The terminal has `amc agent-loop chat --persona "You are my editor."` for this.
 
 ## Which AI gets it
 
-The AI of a chat that you start yourself gets the lines that are on, with every message you send. That is a chat in the browser, signed in with your account, or `amc agent-loop chat` in the terminal. AMC tells the AI that these are wishes and not permissions. A line never allows an action: tools, approvals and limits work as they do without it. Whether an AI follows a line is up to the AI.
+The AI of a chat that you start yourself gets the lines that are on, with every message you send. That is a chat in the browser, or `amc agent-loop chat` in the terminal. AMC tells the AI that these are wishes and not permissions. A line never allows an action: tools, approvals and limits work as they do without it. Whether an AI follows a line is up to the AI.
 
 A line about tools stays with AMC, for example "For code, ask Claude first." No AI gets it.
 
@@ -128,7 +132,7 @@ When your list holds a company that this version of AMC does not know, only an A
 Every message sends the earlier messages of its chat again, with the lines that came with them. So a chat that was given lines sends nothing more
 
 - when one of its AIs may not get them now, because you switched off its company or because the project does not allow it;
-- when it goes on for somebody else: another account, another program through `amc acp`, or a terminal that has lines of its own;
+- when it goes on for somebody else: another account, another program through `amc acp`, or a terminal that uses another file than the browser;
 - when AMC cannot read your file, or the file is gone.
 
 AMC checks this before each message. An answer that is already on its way goes on to its end. When a chat stops, AMC says so. Start a new chat. A copy of the chat leaves the lines out, but earlier answers can still repeat them. A pause, and a line that you delete or switch off, stop no chat.
@@ -174,11 +178,11 @@ A line keeps its number, and no other line gets it until you delete everything. 
 
 `--kind name|answers|language|work|tools` says what a new line is about. Without it, it is about how you like answers. A line about tools stays with AMC.
 
-The terminal uses the account of the folder that has the name of your computer account. Without one, the terminal has lines of its own, and the browser does not show them. Accounts belong to a folder, so in another folder you can be another account with other lines. A company counts by its name or by the name of one of its AIs, so `amc me company claude off` works too.
+The terminal uses the account of the folder that has the name of your computer account. Without one, it uses the lines of this computer, and so does the browser while the folder has no account with a name. Accounts belong to a folder, so in another folder you can be another account with other lines. A company counts by its name or by the name of one of its AIs, so `amc me company claude off` works too.
 
 ## For programs that use the API
 
-Every route works on the file of the signed-in person. No role opens the file of somebody else.
+Every route works on the file of the signed-in person. No role opens the file of somebody else. While a folder has no account with a name, the browser that a start link opened works on the file of this computer, and only from the same computer (403 `NOT_HERE` otherwise). When the folder has an account with a name, a start link opens no About you (403 `ACCOUNT_NEEDED`).
 
 | Route | Does |
 | --- | --- |

@@ -14,7 +14,7 @@ import type { ContextPlugin } from "../prompt/context/contextTypes.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import type { EvidenceEvent } from "../types.js";
 import { mayGetLines } from "./aboutYouCompanies.js";
-import { aboutYouAllowed, browserPerson, terminalPerson } from "./aboutYouPerson.js";
+import { aboutYouAllowed, markedAs, pagePerson, terminalPerson } from "./aboutYouPerson.js";
 import { wordsForAi } from "./alwaysText.js";
 import { wayForAi } from "./ownWay.js";
 import { NOTHING_KEPT, readAboutYou, type AboutYou } from "./aboutYouStore.js";
@@ -37,11 +37,11 @@ export interface AboutYouInChat {
 }
 
 /**
- * A chat in the browser: the lines of the signed-in person. An outside editor signs nobody in, so it gets no lines and does
+ * A chat in the browser: the lines of the signed-in person, or of this computer while they have no account of their own. An outside editor signs nobody in, so it gets no lines and does
  * not go on with a chat that has some.
  */
 export function browserAboutYou(chat: Chat & { readonly principal: string | undefined }): AboutYouInChat {
-  const person = browserPerson(chat.principal), part = person === null ? undefined : partFor(person, chat);
+  const person = pagePerson(chat.workspace, chat.principal), part = person === null ? undefined : partFor(person, chat);
   return { ...(part === undefined ? {} : { part }), stops: rows => mustStop(person, chat, rows) };
 }
 
@@ -83,7 +83,9 @@ const mayRead = ({ hiddenFrom }: AboutYou, { ais, workspace }: Chat): boolean =>
 function mustStop(person: string | null, chat: Chat, rows: readonly EvidenceEvent[]): boolean {
   const given = rows.filter(row => row.event_type === "audit").map(row => JSON.parse(row.meta_json) as PartsRow).filter(row => linesNamedIn(row).length > 0);
   if (given.length === 0) return false;
-  if (person === null || !given.every(row => isMarkedFor(row, person, chat.sessionId))) return true;
+  if (person === null) return true;
+  const marks = markedAs(chat.workspace, person);
+  if (!given.every(row => marks.some(mark => isMarkedFor(row, mark, chat.sessionId)))) return true;
   try {
     const value = kept(person, chat);
     // Deleting everything leaves a file. Without one, nothing says which companies the person switched off.

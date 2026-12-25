@@ -217,6 +217,12 @@ const THIS_COMPUTER_ROUTES = [
   /^GET \/(?:agents|status|benchmarks\/stats|industry-packs\/list|onboarding\/status|api\/v1\/a4\/(?:projects|options))$/,
   // The settings with what AMC came with, and what an AI takes of them. This browser keeps the changes until there is an account.
   /^GET \/api\/v1\/settings(?:\/chat)?$/,
+  // About you, in the file that the terminal uses too. The handler checks that the browser is on this computer.
+  /^(?:GET|PATCH|DELETE) \/api\/v1\/about-you$/,
+  /^PUT \/api\/v1\/about-you\/(?:always|way)$/,
+  /^GET \/api\/v1\/about-you\/used$/,
+  /^POST \/api\/v1\/about-you\/(?:lines|signals|asked\/[a-f0-9]{32})$/,
+  /^(?:PATCH|DELETE) \/api\/v1\/about-you\/lines\/[a-f0-9]{32}$/,
   // The rules of the organisation on this computer.
   /^GET \/api\/v1\/account\/organisation$/,
   // What the open folder brings along: names only. The yes needs an account.

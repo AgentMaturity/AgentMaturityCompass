@@ -3,6 +3,7 @@ import { assertNoUsers, listUsers, publishFirstPerson } from "./authApi.js";
 import { cliActor } from "./userAudit.js";
 import { writeStudioAuditEvent } from "../studio/studioAudit.js";
 import { hashPassword } from "./passwordHash.js";
+import { keepForAccount } from "../you/aboutYouStore.js";
 import { createUserRecord, type UserRecord } from "./userSchema.js";
 
 export function firstPerson(users: readonly UserRecord[]): UserRecord | undefined {
@@ -36,6 +37,12 @@ export function newOwner(input: {username: string; password: string}, users: Use
 export function recordNaming(workspace: string, {username, userId, roles}: UserRecord): void {
   try { writeStudioAuditEvent({workspace, auditType:"USER_CHANGE", payload:{action:"named", username, userId, roles, actor:cliActor()}}); }
   catch { process.stderr.write("AMC could not record the account change in the audit log.\n"); }
+}
+
+/** What the person told AMC about themselves goes along to the account. The account counts without it too. */
+export function keepAboutYou({ userId }: UserRecord): void {
+  try { keepForAccount(userId); }
+  catch { process.stderr.write("AMC could not take your lines from About you along to your account. They stay in the file for this computer. Open About you and look at what is there.\n"); }
 }
 
 export async function ensureFirstPerson(workspace: string): Promise<void> {

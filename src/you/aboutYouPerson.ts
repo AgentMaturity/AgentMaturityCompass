@@ -4,6 +4,7 @@
  */
 import { userInfo } from "node:os";
 import { listVerifiedUsers, usersConfigPath } from "../auth/authApi.js";
+import { firstPerson } from "../auth/firstPerson.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { pathExists } from "../utils/fs.js";
@@ -15,6 +16,25 @@ const BROWSER_PERSON = /^(?:session:)?(?:LOCAL_USER|WORKSPACE_ROUTER):([0-9a-f]{
 /** The account number behind a browser chat, or null: nobody stands behind the administrator token and the demo. */
 export function browserPerson(principal: string | undefined): string | null {
   return BROWSER_PERSON.exec(principal ?? "")?.[1] ?? null;
+}
+
+/**
+ * Whose About you a page or a chat in the browser uses. The person at this computer who has no account of their own has the
+ * file of the terminal, so every folder begins with the lines they wrote once. An account with a name has its own file.
+ * `noPassword`: the browser was let in by a link, which opens no file of an account with a name. Settings, private chats
+ * and the limit for a month ask {@link browserPerson}.
+ */
+export function pagePerson(workspace: string, principal: string | undefined, noPassword = false): string | null {
+  const person = browserPerson(principal), own = noPassword ? null : person;
+  if (person === null || !pathExists(usersConfigPath(workspace))) return own;
+  try { return firstPerson(listVerifiedUsers(workspace).users)?.userId === person ? THIS_COMPUTER : own; } catch { return own; }
+}
+
+/** The people whose mark in a chat stands for this one: an account that began without a name goes on with its chats of that time. */
+export function markedAs(workspace: string, person: string): readonly string[] {
+  if (person === THIS_COMPUTER || !pathExists(usersConfigPath(workspace))) return [person];
+  try { return listVerifiedUsers(workspace).users.some(user => user.userId === person && user.namedTs !== undefined) ? [person, THIS_COMPUTER] : [person]; }
+  catch { return [person]; }
 }
 
 /**

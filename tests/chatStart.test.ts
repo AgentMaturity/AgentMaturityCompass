@@ -29,7 +29,7 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); process.exitCode = undefined; rmSync(root, { recursive: true, force: true }); });
 
 const order = (person: string, ...ais: AiChoice[]) => changeAboutYou(person, value => ({ ...value, order: ais }));
-const asBrowser = (id: string, demo = false) => chatStart({ principalId: `session:LOCAL_USER:${id}`, demo });
+const asBrowser = (id: string, demo = false) => chatStart({ principalId: `session:LOCAL_USER:${id}`, demo }, workspace);
 
 /** Runs `amc models …` and gives what the person reads. */
 async function type(...words: string[]): Promise<string> {
@@ -48,7 +48,7 @@ test("a new chat gets the order of the person who is signed in, and of nobody el
   expect(asBrowser(one)).toEqual({ start: { ais: [claude, gpt] } });
   expect(asBrowser(two)).toEqual({ start: { ais: [] } });
   expect(asBrowser(one, true)).toEqual({});
-  expect(chatStart({ principalId: "local-admin", demo: false })).toEqual({});
+  expect(chatStart({ principalId: "local-admin", demo: false }, workspace)).toEqual({});
   expect(chatStartOf(null)).toBeNull();
 });
 
@@ -73,7 +73,7 @@ test("a file that AMC cannot read chooses nothing", async () => {
 test("amc models first puts one AI in front, and says where that counts", async () => {
   const said = await type("first", "Claude", "claude-x");
   expect(said).toContain("Claude (claude-x) answers first in every new chat of this terminal now.");
-  expect(said).toContain("Your account in the browser has its own order.");
+  expect(said).toContain("An account with a name has its own order.");
   changeAboutYou(THIS_COMPUTER, value => ({ ...value, order: value.order.map(ai => ({ ...ai, called: "Slow one" })) }));
   await type("first", "openai", "gpt-x");
   await type("first", "anthropic", "claude-y"); // another model of the same company stands before the old one

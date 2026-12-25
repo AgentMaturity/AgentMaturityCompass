@@ -1,6 +1,6 @@
 /**
  * What a person told AMC about themselves: one small file per person, `<AMC home>/state/about-you/<account number>.json`,
- * or `this-computer.json` for the terminal without an account. 0600, written atomically under a lock, never in a
+ * or `this-computer.json` for the person at this computer who has no account of their own. 0600, written atomically under a lock, never in a
  * workspace. Deleting everything leaves one thing in it: the AI companies that are switched off.
  *
  * The file is not signed. Each chat signs which lines it gave to the AI (src/prompt/context/aboutYouContext.ts).
@@ -10,7 +10,7 @@
  */
 import { z } from "zod";
 import { removeContained } from "../utils/containedFs.js";
-import { PersonalFile, type PersonalFileOptions, type PersonalFileRefusal } from "./personalFile.js";
+import { PersonalFile, THIS_COMPUTER, type PersonalFileOptions, type PersonalFileRefusal } from "./personalFile.js";
 
 export const ABOUT_YOU_KINDS = ["name", "answers", "language", "work", "tools"] as const;
 export const WORK_KINDS = ["write", "research", "code", "data", "plan"] as const;
@@ -119,6 +119,13 @@ export function whyDamaged(person: string, options: AboutYouOptions = {}): strin
 
 /** Change the person's file and return what it holds now. A change that returns its own argument writes nothing. */
 export const changeAboutYou = (person: string, change: (value: AboutYou) => AboutYou, options: AboutYouOptions = {}): AboutYou => file.change(person, change, options);
+
+/** The person at this computer gave their account a name, so it begins with what they wrote before. It never writes over a file of the account. */
+export function keepForAccount(account: string, options: AboutYouOptions = {}): void {
+  const had = readAboutYou(THIS_COMPUTER, options);
+  if (had === "damaged") throw new AboutYouError("DAMAGED", 409, whyDamaged(THIS_COMPUTER, options));
+  if (had !== NOTHING_KEPT) changeAboutYou(account, own => own === NOTHING_KEPT ? had : own, options);
+}
 
 /**
  * Delete everything AMC keeps about the person here, and return what is left: the companies that are switched off. None of

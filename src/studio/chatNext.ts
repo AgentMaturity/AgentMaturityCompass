@@ -12,7 +12,7 @@ import type { EvidenceEvent } from "../types.js";
 import { browserAboutYou } from "../you/aboutYouChat.js";
 import { settingsOf } from "../settings/settingsStore.js";
 import { aiName, mainAi } from "../you/aboutYouCompanies.js";
-import { browserPerson } from "../you/aboutYouPerson.js";
+import { pagePerson } from "../you/aboutYouPerson.js";
 import { readAboutYou } from "../you/aboutYouStore.js";
 import { assertPersonal, aiView } from "./nativePlanChat.js";
 import { assertChosenAi } from "./nativeTaskConnections.js";
@@ -93,7 +93,7 @@ export function nextAi(workspace: string, chat: NativeTaskDescriptor, actor: Nat
   if (!failure || !["NO_CONTACT", "AI_BUSY", "KEY_REFUSED", "QUOTA", "PLAN_USED_UP", "SIGN_IN_AGAIN", "PLAN_NOT_ALLOWED"].includes(failure.code)
       || !chat.sessionId || chat.continuedBy || chat.archivedAt || chat.setup // a set-up names its AI, so no other one goes on
       || (chat.tools === "workspace" && (!config.scope.ready || config.scope.digest !== chat.toolsDigest))) return null;
-  const person = browserPerson(chat.principalId);
+  const person = pagePerson(workspace, chat.principalId);
   if (!person) return null;
   const prefs = readAboutYou(person);
   if (prefs === "damaged" || !prefs.order.length) return null;

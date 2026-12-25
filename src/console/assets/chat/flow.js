@@ -14,6 +14,7 @@ import { tellOnce } from "./near.js";
 import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
 import { onlyPrograms, programsOf } from "./servers.js";
+import { keepsAboutYou } from "../self/facts.js";
 import { onWeb, searchRules, usualWeb, webFor, withWork, workingRules } from "./setup.js";
 import { startWith } from "./start.js";
 import { chatLocation } from "./taskAddress.js";
@@ -195,7 +196,7 @@ export async function learnMore(api) {
   }
   const [{ events, cost: sum }, lines] = await Promise.all([
     rows(id).catch(() => ({ events: [] })),
-    api.me?.thisComputer ? [] : used(id, chat.task.revision) // notes about a person belong to an account
+    keepsAboutYou(api.me) ? used(id, chat.task.revision) : []
   ]);
   const ends = endsAt(events, turns);
   // A waiting message can have gone out meanwhile. What AMC knew then does not belong under the next question.

@@ -3,6 +3,8 @@ import { plainCode } from "../plainError.js";
 
 export const rolesOf = (roles) => roles?.map(plainCode).join(", ") || "Role unknown";
 export const account = (me) => Boolean(me && !me.thisComputer && !["bootstrap-admin", "local-demo"].includes(me.userId));
+/** Whether AMC keeps a page About you for this browser: also for the person at this computer, while nobody made an account here. */
+export const keepsAboutYou = (me) => !me?.thisComputer || me.account === false;
 export const owner = (me) => account(me) && me.roles?.includes("OWNER");
 export const localStudio = ({ hostname, protocol }) => ["localhost", "127.0.0.1", "[::1]"].includes(hostname) && protocol === "http:";
 export const connectionNote = me => owner(me) ? "Open AMC on the computer where it runs to connect an AI." : "An owner connects AIs and accounts here.";

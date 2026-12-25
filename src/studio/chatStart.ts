@@ -3,7 +3,7 @@
  * the first choice. Whether that AI can answer, and whether this person may ask it, is checked where a chat starts.
  */
 import { workNow } from "../you/aboutYouChoices.js";
-import { browserPerson } from "../you/aboutYouPerson.js";
+import { pagePerson } from "../you/aboutYouPerson.js";
 import { readAboutYou, type AboutYou, type AiChoice, type MenuAi } from "../you/aboutYouStore.js";
 import type { NativeTaskActor } from "./nativeTaskTypes.js";
 
@@ -25,8 +25,8 @@ export function chatStartOf(person: string | null): ChatStart | null {
   return { ais: saved.order, ...(Object.keys(work).length > 0 && { work }) };
 }
 
-export const chatStart = (actor: Pick<NativeTaskActor, "principalId" | "demo">): { readonly start?: ChatStart } => {
-  const start = actor.demo ? null : chatStartOf(browserPerson(actor.principalId));
+export const chatStart = (actor: Pick<NativeTaskActor, "principalId" | "demo">, workspace: string): { readonly start?: ChatStart } => {
+  const start = actor.demo ? null : chatStartOf(pagePerson(workspace, actor.principalId));
   return start === null ? {} : { start };
 };
 
