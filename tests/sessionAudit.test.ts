@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";

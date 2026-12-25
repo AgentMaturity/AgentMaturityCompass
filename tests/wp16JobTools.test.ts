@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { JobRegistry } from "../src/jobs/jobRegistry.js";
+import { backgroundCall } from "../src/jobs/backgroundCommand.js";
 import { jobTools, type JobToolsOptions } from "../src/jobs/jobTools.js";
 import type { JobOutput, JobSnapshot } from "../src/jobs/jobTypes.js";
 import { ToolPipeline, type ToolCallInput } from "../src/tools/toolPipeline.js";
@@ -218,7 +219,7 @@ describe("a background command and the turn to change files", () => {
     expect(rows.every(([, beside]) => beside === undefined)).toBe(true);
     const jobs = fixture();
     await jobs.start(); await jobs.start({ timeoutMs: 7_200_000 });
-    await vi.waitFor(() => expect(jobs.run.mock.calls.map(call => call[3])).toEqual([1_800_000, 7_200_000]));
+    await vi.waitFor(() => expect(jobs.run.mock.calls.map(([execution]) => backgroundCall(execution.arguments).timeoutMs)).toEqual([1_800_000, 7_200_000]));
   });
 });
 

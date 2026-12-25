@@ -28,7 +28,6 @@ ownHome();
 const CLAUDE = { provider: "anthropic", model: "claude-opus-5", tools: "none" }, OLLAMA = { provider: "ollama", model: "a-model", tools: "none" };
 const DEEPSEEK = { provider: "deepseek", model: "deepseek-chat", tools: "none" };
 const usual = (typed: Parameters<typeof usualThinking>[1] = {}, ai = CLAUDE) => usualThinking(at.project, typed, ai);
-const FOLDER = "DeepSeek can think only in a chat that uses a folder.";
 const UNKNOWN = "AMC does not know which levels this model has. Choose one for this chat to try it.";
 
 describe("how hard the AI thinks in a new chat of the terminal", () => {
@@ -62,7 +61,7 @@ describe("how hard the AI thinks in a new chat of the terminal", () => {
     expect(usual()).toEqual({ flags: { effort: "max" } });
   });
 
-  test("works with DeepSeek with or without tools", () => {
+  test("uses the chosen DeepSeek level with or without tools", () => {
     expect(usual({}, DEEPSEEK)).toEqual({ flags: {} });
     changeSettings(THIS_COMPUTER, { "chat.effort": "high" });
     expect(usual({}, DEEPSEEK)).toEqual({ flags: { effort: "high" } });
@@ -114,6 +113,17 @@ describe("amc chat", () => {
     trustFolderForTest(at.project);
   });
 
+  function recordTurn(earlier: SessionService): void {
+    earlier.startTurn({ trigger: "user" });
+    earlier.startStep();
+    earlier.recordUserMessage("Where did I stop?");
+    earlier.recordAssistantBlock({ blockIndex: 0, blockKind: "text", stopReason: "end_turn", content: "Chapter one." });
+    earlier.endStep({ stopReason: "end_turn", usage: null });
+    earlier.endTurn({ reason: "complete" });
+    earlier.sealTurn();
+    earlier.releaseWithoutClosing();
+  }
+
   /** What each message told the AI about thinking, and all that the person read. */
   async function chat(answers: readonly string[], more: Partial<NativeChatOptions>): Promise<{ readonly levels: readonly (string | undefined)[]; readonly said: string }> {
     const talked = await talk(runNativeInteractiveSession, at, answers, more);
@@ -154,6 +164,15 @@ describe("amc chat", () => {
   }, 60_000);
 
   test("gives an answer 128 steps, and a chat that is taken up again its own number", async () => {
+    const earlier = new SessionService(at.project);
+    earlier.open({ agentId: "default", harnessVersion: "test", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex(JSON.stringify({ maxStepsPerTurn: 8 })) });
+    recordTurn(earlier);
+    const talked = await talk(runNativeInteractiveSession, at, ["/status all", "Hello", "/resume", "1", "Again", "/clear", "Something new"], { provider: "anthropic", model: "claude-opus-5" });
+    expect(flagIn(talked, "--max-steps")).toEqual(["128", "8", "128"]);
+    expect(talked.said).toContain("Limits per question: 128 steps.");
+  }, 60_000);
+
+  test("Pro shows the step limit and keeps the resumed chat limit", async () => {
     changeSettings(THIS_COMPUTER, { "look.depth": "pro" });
     seedChat(at.project, "earlier", "Before?", "Yes.");
     const talked = await talk(runNativeInteractiveSession, at, ["Hello", "/resume", "1", "Again", "/clear", "Something new"], { provider: "anthropic", model: "claude-opus-5" });
@@ -161,9 +180,15 @@ describe("amc chat", () => {
     expect(talked.said).toContain("Limits per question: 128 steps.");
   }, 60_000);
 
+  test("leaves the level up to DeepSeek unless the person chose one", async () => {
+    const { levels, said } = await chat(["Hello"], { provider: "deepseek", model: "deepseek-chat" });
+    expect(levels).toEqual([undefined]);
+    expect(said).not.toContain("DeepSeek can think only in a chat that uses a folder.");
+  }, 60_000);
+
   test("sends the chosen level to DeepSeek without a folder", async () => {
     changeSettings(THIS_COMPUTER, { "chat.effort": "high" });
     const { levels, said } = await chat(["Hello"], { provider: "deepseek", model: "deepseek-chat" });
-    expect([levels, said.includes(FOLDER)]).toEqual([["high"], false]);
+    expect([levels, said.includes("DeepSeek can think only in a chat that uses a folder.")]).toEqual([["high"], false]);
   }, 60_000);
 });

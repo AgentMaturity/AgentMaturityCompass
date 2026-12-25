@@ -372,6 +372,8 @@ describe("native Chat signed-image encoder and runtime (not executed)", () => {
   test("image replies keep reasoning separate from the answer", async () => {
     const h = harness(openaiAdapter, [chatImageStream({ unsupportedDelta: { reasoning_content: "opaque thinking" } })]);
     const chunks = await drain(h.runtime.prepare(h.spec).stream());
+    expect(chunks).toContainEqual({ type: "thinking-delta", index: 0, text: "opaque thinking" });
+    expect(chunks).not.toContainEqual(expect.objectContaining({ type: "text-delta", text: "opaque thinking" }));
     expect(chunks.filter(chunk => (chunk as { type: string }).type === "block-end")).toEqual([
       { type: "block-end", index: 0, block: { kind: "thinking", text: "opaque thinking" } },
       { type: "block-end", index: 1, block: { kind: "text", text: "Native image fixture response" } }

@@ -62,8 +62,12 @@ describe("a message of the terminal chat", () => {
 
   test("a sole account without its own lines shares the lines of this computer", async () => {
     tellAmc(home, THIS_COMPUTER, [{ kind: "answers", text: "Short answers first." }]);
-    initUsersConfig({ workspace: project, username: userInfo().username, password: "correct-horse-battery-staple" });
+    const { userId } = initUsersConfig({ workspace: project, username: userInfo().username, password: "correct-horse-battery-staple" }).owner;
     expect(got(await message("hello"))).toEqual(["Short answers first."]);
+    removeAboutYou(userId, { amcHome: home });
+    expect(got(await message("hello"))).toEqual([]);
+    tellAmc(home, userId, [{ kind: "answers", text: "Long answers." }]);
+    expect(got(await message("hello"))).toEqual(["Long answers."]);
   });
 
   test("gets the lines of the account with the name of the computer account, and never both", async () => {

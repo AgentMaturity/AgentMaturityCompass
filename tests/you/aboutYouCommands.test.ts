@@ -65,7 +65,7 @@ describe("amc me", () => {
     const { said, failed } = await amcMe();
     expect(failed).toBe(false);
     expect(said).toContain('AMC keeps no lines about you yet. Add one: amc me add "Short answers first."');
-    expect(said).toMatch(/^About you, for you at this computer: here, on the page About you, and in every folder where you have no account\./);
+    expect(said).toMatch(/^About you, for you at this computer: here, on the page About you, and in every folder where you have no account\. An account has its own lines\./);
     expect(existsSync(file())).toBe(false);
   });
 
@@ -174,7 +174,7 @@ describe("amc me", () => {
     expect(said).toContain("Your AIs, first one first: Claude (claude-x), ChatGPT (gpt-x).");
     expect(said).toContain("Your choice: For texts, ask Claude first.");
     expect(said.match(/Noticed, not used yet: .*/g)).toEqual(["Noticed, not used yet: You pressed As steps in two chats."]);
-    expect(said).not.toContain("gets the lines that are on");
+    expect(said).not.toContain("gets what is on here");
     expect(JSON.parse((await amcMe("--json")).said)).toEqual(JSON.parse(JSON.stringify(aboutYouView(project, THIS_COMPUTER))));
   });
 
@@ -221,7 +221,9 @@ describe("whose lines", () => {
     const person = account(userInfo().username);
     await amcMe("add", "Short answers first.");
     expect(kept(person).lines).toHaveLength(1);
-    expect([existsSync(file()), existsSync(file(person))]).toEqual([true, false]);
+    expect(kept(person)).toEqual(kept());
+    expect(existsSync(file())).toBe(true);
+    expect(existsSync(file(person))).toBe(false);
     expect((await amcMe()).said).toMatch(/^About you\. It counts in every folder on this computer, here and on the page\./);
   });
 

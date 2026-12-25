@@ -17,8 +17,8 @@ import { chatWithoutMcp } from "../src/mcp/mcpForChat.js";
 import { runtimeFirewallPolicyPath } from "../src/runtime/firewall.js";
 import { loadChatSettings } from "../src/setup/nativeChatInput.js";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../src/setup/nativeInteractiveSession.js";
-import { SessionService } from "../src/session/sessionService.js";
 import { initWorkspace } from "../src/workspace.js";
+import { seedChat } from "./helpers/recordedChat.js";
 import { mcpFolders } from "./helpers/mcpFolder.js";
 import { asTerminal, flagIn, talk } from "./helpers/terminalChat.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
@@ -44,16 +44,13 @@ test("a plain chat starts with them, keeps them, and goes on with exactly these"
   const session = flagIn(first, "--session")[1]!;
   expect(loadChatSettings(folder, session, f.home)?.servers?.map(({ name }) => name)).toEqual(["user:db", "user:notes"]);
   // The line to go on does not name them, because the chat knows them.
+  expect(first.said).toContain("Go on in this folder:");
   expect(first.said).not.toMatch(/Go on in this folder:[^\n]*--mcp-config/);
 
-  const writer = new SessionService(folder);
-  writer.open({ sessionId: session, agentId: "default", harnessVersion: "fixture", compositionDigest: "chat", policyDigest: "chat" });
-  writer.startTurn({ trigger: "user" });
-  writer.recordUserMessage("two");
-  writer.endTurn({ reason: "complete" }); writer.sealTurn(); writer.releaseWithoutClosing();
+  seedChat(folder, session, "two", "OK", { provider: "ollama", model: "a-model" });
   await f.amc(folder, "off", "db");
-  const on = await chat(["on", "/plan", "plan"], { session });
-  expect([on.runs.map(servers), flagIn(on, "--session")]).toEqual([[[file("db"), file("notes")], [file("db"), file("notes")]], [session, session]]);
+  const on = await chat(["on", "/plan", "plan", "/clear", "new"], { session });
+  expect([on.runs.map(servers), flagIn(on, "--session")]).toEqual([[[file("db"), file("notes")], [file("db"), file("notes")], [file("notes")]], [session, session, undefined]]);
   // A new chat takes today's list, or none, or first of all the ones that are named for it.
   expect((await chat(["new"])).runs.map(servers)).toEqual([[file("notes")]]);
   expect((await chat(["one"], { mcp: false })).runs.map(servers)).toEqual([[]]);

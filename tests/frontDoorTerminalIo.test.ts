@@ -65,7 +65,9 @@ describe("the front door's terminal I/O", () => {
     expect(call[1]).toEqual(["--disable-warning=UNDICI-EHPA", process.argv[1], "up"]);
     expect(call[2]).toMatchObject({ cwd: workspace, env: { OPERATOR: "1", EXTRA: "x" } });
     expect(call[2].env.PATH).toBeUndefined();
+    vi.stubEnv("NODE_USE_ENV_PROXY", undefined);
     terminal.runAmc(["agent-loop", "chat"], true);
+    expect(io.spawnSync.mock.calls.at(-1)![1]).toEqual([process.argv[1], "agent-loop", "chat"]);
     expect(io.spawnSync.mock.calls.at(-1)![2].env.PATH).toBe(process.env.PATH);
     io.spawnSync.mockReturnValueOnce({ status: null, error: new Error("ENOENT") });
     expect(terminal.runTool("claude")).toBe(127);
@@ -96,7 +98,9 @@ describe("the front door's terminal I/O", () => {
     initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
     lockVault(root);
     const terminal = terminalFrontDoorIo({ workspace: root, agentId: "default", operatorEnv: {}, openUrl: () => true, showScore: async () => undefined });
+    vi.stubEnv("NODE_USE_ENV_PROXY", undefined);
     terminal.runAmc(["agent-loop", "chat"], true);
+    expect(io.spawnSync.mock.calls.at(-1)![1]).toEqual([process.argv[1], "agent-loop", "chat"]);
     expect(process.env.AMC_VAULT_PASSPHRASE, "one that opens the vault is kept").toBe("the passphrase that opens it");
     vi.stubEnv("AMC_VAULT_PASSPHRASE", "a passphrase the setup replaced");
     terminal.runAmc(["init", "--coding"], true);

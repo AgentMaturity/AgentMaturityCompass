@@ -43,7 +43,7 @@ interface Typed { readonly said: string; readonly asked: string[]; readonly runs
 async function type(words: string, answers: (string | null)[] = [], view: Partial<ChatCommandView> = {}, during?: () => void): Promise<Typed> {
   const said: string[] = [], asked: string[] = [], runs: Typed["runs"][number][] = [];
   const hear = (line: string) => { said.push(line); };
-  await goal.run(words, { workspace, agentId: "default", provider: "stub", model: null, tools: "workspace", sessionId: null, copyWaits: false, summary: null, own: planning(false),
+  await goal.run(words, { workspace, agentId: "default", provider: "stub", model: null, tools: "workspace", sessionId: null, copyWaits: false, summary: null, own: planning(false), switches: () => [],
     say: hear, log: hear, error: hear, checks: () => goalCheckPlan({ workspace }), amc: () => Promise.reject(new Error("not used")),
     question: prompt => { asked.push(prompt); return Promise.resolve(answers.shift() ?? null); },
     run: async (flags, prompt) => {

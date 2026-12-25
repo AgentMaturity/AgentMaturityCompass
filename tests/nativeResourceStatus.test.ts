@@ -197,13 +197,13 @@ describe("read-only live native resource projection", () => {
     write(local, "PRIVATE_LOCAL_BODY", true);
     const read = () => projectNativeResourceStatus({ skillRoots: [shared, local] });
     const initial = read();
-    expect(initial.skills).toMatchObject({ loaded: null, completeness: "unknown", entries: [{ name: "review", state: "discovered",
-      sourcePath: join(local, "review", "SKILL.md"), modelInvocation: false }] });
+    expect(initial.skills).toMatchObject({ loaded: null, completeness: "unknown", entries: [{ name: "init", state: "discovered" }, { name: "review", state: "discovered",
+      sourcePath: join(local, "review", "SKILL.md"), modelInvocation: false }, { name: "security-review", state: "discovered" }, { name: "simplify", state: "discovered" }] });
     expect(JSON.stringify(initial)).not.toContain("PRIVATE_");
     write(local, "NEW_LOCAL_BODY");
     expect(read().skills?.catalogDigest).not.toBe(initial.skills?.catalogDigest);
     writeFileSync(join(local, "review", "SKILL.md"), "invalid skill");
-    expect(read().skills?.entries).toEqual([]);
+    expect(read().skills?.entries.map(skill => skill.name)).toEqual(["init", "security-review", "simplify"]);
     expect(read().skills?.problems).toEqual([{ name: "review", sourcePath: join(local, "review", "SKILL.md"), state: "unavailable" }]);
   });
 
@@ -225,8 +225,8 @@ describe("read-only live native resource projection", () => {
     });
     try {
       const status = (session as typeof session & { resourceStatus?(): NativeResourceStatus }).resourceStatus?.();
-      expect(status).toMatchObject({ extensions: null, mcp: [], skills: { loaded: null, entries: [{ name: "local", state: "discovered" }] } });
-      expect(status?.skills?.entries.map(skill => skill.name)).toEqual(["local"]);
+      expect(status).toMatchObject({ extensions: null, mcp: [], skills: { loaded: null, entries: ["init", "local", "review", "security-review", "simplify"].map(name => ({ name, state: "discovered" })) } });
+      expect(status?.skills?.entries.map(skill => skill.name)).toEqual(["init", "local", "review", "security-review", "simplify"]);
       expect(prepare).not.toHaveBeenCalled();
     } finally { await session.close(); }
     expect(session.resourceStatus?.()).toEqual({ extensions: null, mcp: null, skills: null });

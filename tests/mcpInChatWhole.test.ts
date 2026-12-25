@@ -78,7 +78,7 @@ test("the AI finds the tool, loads it, a person says y, and the program gets the
   await f.amc(folder, "off", "db");
   const back = await chat(["/resume", "1", "hello again"]);
   expect(back.problems, back.said).toEqual([]);
-  expect(back.said).toContain("This chat goes on with small (Ollama)");
+  expect(back.said).toContain("This chat goes on with small (Ollama) and the tools for this folder.");
   expect(back.said).toContain("You asked: hello");
 
   // Now the other way round: what started then fails now, and the chat goes on all the same.
@@ -90,7 +90,7 @@ test("the AI finds the tool, loads it, a person says y, and the program gets the
 
   await f.amc(folder, "on", "notes", "--must");
   const stopped = await chat(["hello"]);
-  expect(stopped.problems).toEqual(["failed"]);
+  expect(stopped.problems).toEqual(["AMC could not begin this chat. Nothing was sent to an AI.", "failed"]);
 }, 240_000);
 
 test("a tool of the kind Reading only is loaded, and the answer says why the program was not called", async () => {

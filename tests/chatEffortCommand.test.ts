@@ -27,18 +27,21 @@ const chat = (lines: string[], more: object) => talk(runNativeInteractiveSession
 const gemini = { provider: "gemini", model: "gemini-3.6-flash", env: { GEMINI_API_KEY: "a-key-of-this-test" } };
 
 test("a level by its name or from the list counts from the next question on, in a copy, and replaces a flag about thinking", async () => {
-  const talked = await chat(["One", "/effort HIGH", "Two", "/effort", "2", "Three", "/effort", ""], { ...gemini, thinking: "enabled" });
+  const talked = await chat(["One", "/effort HIGH", "Two", "/effort", "3", "Three", "/effort", ""], { ...gemini, thinking: "enabled" });
   expect(flagIn(talked, "--effort")).toEqual([undefined, "high", "low"]);
   expect(flagIn(talked, "--thinking")).toEqual(["enabled", undefined, undefined]);
   expect(flagIn(talked, "--fork-from")).toEqual([undefined, "session-1", "session-2"]);
   expect(talked.said).toContain("high · Hard: this counts from your next question on.");
-  expect(talked.said).toContain("1. off · No thinking 2. low · A little");
+  expect(talked.said).toContain("1. auto · The AI decides 2. off · No thinking 3. low · A little");
   expect(talked.said).not.toContain("max · As hard as it can");
   expect(talked.said).toContain("Nothing was changed.");
 }, 60_000);
 
 test("a level that this AI lacks, and an AI without levels, are said", async () => {
-  expect((await chat(["/effort max"], gemini)).problems).toEqual(["This AI has these levels: off, low, medium, high."]);
-  expect((await chat(["/effort"], { provider: "mistral", model: "mistral-large-latest", env: { MISTRAL_API_KEY: "a-key-of-this-test" } })).problems).toEqual(["This AI has no levels of thinking that AMC can set. It decides by itself."]);
-  expect((await chat(["/effort high"], { provider: "deepseek", model: "deepseek-v4-flash" })).problems).toEqual(["DeepSeek can think only in a chat that uses a folder."]);
+  expect((await chat(["/effort max"], gemini)).problems).toEqual(["This AI has these levels: auto, off, low, medium, high."]);
+  expect((await chat(["/effort"], { provider: "stub" })).problems).toEqual(["AMC cannot set this for this AI yet. The AI decides by itself."]);
+  const mistral = await chat(["/effort high", "Hello"], { provider: "mistral", model: "mistral-large-latest", env: { MISTRAL_API_KEY: "a-key-of-this-test" } });
+  expect(flagIn(mistral, "--effort")).toEqual(["high"]);
+  const deepseek = await chat(["/effort high", "Hello"], { provider: "deepseek", model: "deepseek-v4-flash" });
+  expect(flagIn(deepseek, "--effort")).toEqual(["high"]);
 }, 60_000);

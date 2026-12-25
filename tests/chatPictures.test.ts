@@ -26,15 +26,18 @@ beforeEach(() => {
 });
 afterEach(() => { rmSync(root, { recursive: true, force: true }); vi.unstubAllEnvs(); });
 
-test("a picture behind @ goes along with its question only", async () => {
-  const talked = await talk(runNativeInteractiveSession, at, ["What is @\"my photo.png\"?", "And now?"], { provider: "anthropic", model: "claude-opus-5" });
+test.each([
+  { provider: "anthropic", model: "claude-opus-5" },
+  { provider: "deepseek", model: "deepseek-chat", effort: "off" }
+])("a picture behind @ goes along with its question only for $provider", async route => {
+  const talked = await talk(runNativeInteractiveSession, at, ["What is @\"my photo.png\"?", "And now?"], route);
   expect(flagIn(talked, "--image")).toEqual([join(at.project, "my photo.png"), undefined]);
   expect(talked.questions[0]).toBe("What is @\"my photo.png\"?");
   expect(talked.said).toContain("Attached the picture @my photo.png.");
 }, 60_000);
 
 test("an AI without pictures or a file that is none gets nothing, the words come back and the chat goes on", async () => {
-  const blind = await talk(runNativeInteractiveSession, at, ["What is @\"my photo.png\"?", "And now?"], { provider: "deepseek", model: "deepseek-chat", effort: "off" });
+  const blind = await talk(runNativeInteractiveSession, at, ["What is @\"my photo.png\"?", "And now?"], { provider: "stub" });
   expect(blind.problems).toEqual(["This AI cannot look at pictures. Nothing was sent. /model takes another AI."]);
   expect(blind.said).toContain("1 message was not sent:   What is @\"my photo.png\"?");
   expect(blind.said).not.toContain("Attached the picture");

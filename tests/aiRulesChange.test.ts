@@ -174,6 +174,11 @@ describe("the page says what really happens", () => {
     expect(tool("git.push")).toMatchObject({ why: "Only for programs that work through ToolHub." });
     expect(tool("todo")).toMatchObject({ on: true, now: "Yes, without a question.", action: { names: ["todo"], on: false } });
     expect(tool("bash")).toMatchObject({ on: false, action: { commands: true, label: "Let agents run commands" }, why: null });
+    await sign(dir, off("todo"));
+    await sign(dir, off("delegate"));
+    const reduced = await view(dir);
+    expect(reduced.rows.find(row => row.title === "Ask helpers")!.sentence).toBe("No. An AI does its work alone here.");
+    expect(reduced.tools.find(one => one.name === "todo")).toMatchObject({ on: false, now: "No. This tool is off.", action: { names: ["todo"], on: true } });
     expect(refused(await press(dir, off("notes_find")))).toEqual([409, "NOT_POSSIBLE", "notes_find belongs to a tool program. Change this in Connections."]);
   }, 240_000);
 

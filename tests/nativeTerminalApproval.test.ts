@@ -147,7 +147,7 @@ describe("terminal approval at the chat terminal", () => {
     const denied = await review(f, WRITE, "n", [`Use ${key}`, "a".repeat(1_001), "  Write it to docs/ instead  "]);
     expect(denied.errors).toEqual([REASON_LOOKS_SECRET, REASON_TOO_LONG]);
     expect(denied.rows).toMatchObject([{ decision: "DENY", authentication: "terminal", reason: "Write it to docs/ instead" }]);
-    expect(denied.logs).toContain("the agent is told no and reads your words, and the turn goes on.");
+    expect(denied.logs).toContain("the AI is told no and reads your words, and goes on.");
     expect(denied.child.kill).not.toHaveBeenCalled();
     expect(denialWords(f.workspace, "default", f.approvalRequestId)).toBe("Write it to docs/ instead");
     const closed = await review(fixture(), WRITE, "n", []);

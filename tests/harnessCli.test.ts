@@ -330,7 +330,7 @@ describe("amc harness show | diff | verify (HP-35)", () => {
     dirs.push(creds);
     mkdirSync(join(creds, "skills", "credskill"), { recursive: true });
     writeFileSync(join(creds, "skills", "credskill", "SKILL.md"), "---\nname: credskill\ndescription: d\n---\nbody\n");
-    expect(JSON.parse(await cli(dir, "show", "--credentials-home", creds, "--json")).record.workspace.skills).toEqual([expect.objectContaining({ name: "credskill" })]);
+    expect(JSON.parse(await cli(dir, "show", "--credentials-home", creds, "--json")).record.workspace.skills).toEqual(["credskill", "init", "review", "security-review", "simplify"].map(name => expect.objectContaining({ name })));
     writeFileSync(join(dir, "a"), await cli(dir, "show", "--json"));
     expect(await cli(dir, "diff", "a", "a", "--file")).toContain("Same harness");
     const id = session(dir);

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { menuOptions } from "../src/setup/frontDoor.js";
 
 const read = (path: string): string => readFileSync(join(process.cwd(), path), "utf8");
 
@@ -113,12 +114,18 @@ describe("website hero truth", () => {
     expect(install).toContain("so you can type <code>amc</code> in any folder");
     expect(install).toContain("installs the published 1.1.1");
     expect(install).toContain("has not been tested on a real Windows machine");
-    for (const label of ["Chat with an AI in my browser", "Try made-up answers (no account or key needed)",
-      "Give an agent a job", "Open AMC in my browser", "Score this folder (no score yet)"]) {
-      expect(read("src/setup/frontDoor.ts")).toContain(label);
-      for (const file of ["index.html", "get.html", "install.html", "install/index.html"]) {
-        expect(read(`website/${file}`), file).toContain(label);
-      }
+    const state = { signIn: [], providerKeys: [], studioRunning: false, hasRun: false, lastChoice: null };
+    const labels = menuOptions(state).map(option => option.name);
+    expect(labels).toEqual(["Chat here in the terminal (choose an AI)", "Chat with an AI in my browser",
+      "Try made-up answers (no account or key needed)", "Give an agent a job", "Score this folder (no score yet)"]);
+    const extra = "Open AMC in my browser";
+    expect(menuOptions({ ...state, all: true })).toContainEqual({ name: extra, value: "console" });
+    for (const file of ["index.html", "get.html", "install.html", "install/index.html"]) {
+      const html = read("website/" + file);
+      expect(html, file).toContain("amc menu");
+      for (const label of labels) expect(html, file).toContain(label);
+      if (file === "index.html") expect(html).not.toContain(extra);
+      else expect(html, file).toContain("The Pro menu also offers <strong>Open AMC in my browser</strong>");
     }
     for (const os of ["mac", "win", "linux"]) expect(install).toContain(`id="${os}"`);
     for (const [file, line] of [["sh", "curl -fsSL https://agentmaturity.co/install-source.sh | sh"],

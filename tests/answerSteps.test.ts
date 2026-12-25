@@ -1,4 +1,4 @@
-/** How many steps an answer may take in an editor and in `amc agent-loop run`: 64, and what a recorded chat began with. */
+/** How many steps an answer may take in an editor and in `amc agent-loop run`: 128, and what a recorded chat began with. */
 import { EventEmitter } from "node:events";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -64,10 +64,11 @@ const goOn = (sessionId: string, maxSteps?: number): Promise<unknown> => inEdito
 });
 const CHANGED = { reason: "CONFIGURATION_MISMATCH" };
 
-test("a new chat in an editor has 64 steps, and one that began with 8 goes on", async () => {
-  const chat = await begin(), old = await begin(8), other = await begin(9);
-  expect(await goOn(chat, 64)).toBeNull();
+test("a new chat in an editor has 128 steps, and one that began with 8 goes on", async () => {
+  const chat = await begin(), previous = await begin(64), old = await begin(8), other = await begin(9);
+  expect(await goOn(chat, 128)).toBeNull();
   expect(await goOn(chat, 8)).toMatchObject(CHANGED);
+  expect(await goOn(previous)).toBeNull();
   expect(await goOn(old)).toBeNull();
   expect(await goOn(old, 8)).toBeNull(); // it still has 8
   expect(await goOn(chat)).toBeNull();
@@ -75,7 +76,7 @@ test("a new chat in an editor has 64 steps, and one that began with 8 goes on", 
   expect(await goOn(other)).toMatchObject(CHANGED);
 }, 120_000);
 
-test("amc agent-loop run has 64 steps, and a chat that began with 8 goes on", async () => {
+test("amc agent-loop run has 128 steps, and a chat that began with 8 goes on", async () => {
   process.chdir(workspace);
   const run = async (...flags: string[]): Promise<{ readonly id: string; readonly endings: number; readonly said: string }> => {
     const out: string[] = [], said: string[] = [], program = new Command();
@@ -86,7 +87,7 @@ test("amc agent-loop run has 64 steps, and a chat that began with 8 goes on", as
     return { id: summary.sessionId ?? "", endings: summary.endings?.length ?? 0, said: said.join(" ") };
   };
   const chat = await run(), old = await run("--max-steps", "8");
-  expect([chat, old].map(({ id }) => recordedLoopSteps(workspace, id))).toEqual([64, 8]);
+  expect([chat, old].map(({ id }) => recordedLoopSteps(workspace, id))).toEqual([128, 8]);
   expect(await run("--session", old.id)).toMatchObject({ id: old.id, endings: 2 });
   expect(await run("--session", chat.id)).toMatchObject({ id: chat.id, endings: 2 });
   await expect(run("--session", chat.id, "--max-steps", "8")).rejects.toMatchObject({ code: "CONFIGURATION_MISMATCH" });

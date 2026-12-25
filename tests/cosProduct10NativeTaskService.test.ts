@@ -459,14 +459,18 @@ describe("P10 native task media lifecycle", () => {
     expect(vi.mocked(AMCNativeClient.start).mock.calls).toHaveLength(calls);
   });
 
-  // One answer stopped at 1,024 tokens and after two minutes, whatever model the person had chosen.
-  test("a chat may ask for 64,000 tokens and works for an hour, and without a number it gets what the terminal gives the same model", async () => {
+  test.each(["gpt-4o-mini", "gpt-5.5"])("%s accepts up to 64,000 tokens per answer", async model => {
     const s = service();
-    const ask = (provider: NativeTaskStartRequest["provider"], extra: { model?: string; maxTokens?: number } = {}): NativeTaskStartRequest =>
+    const ask = (maxTokens: number): NativeTaskStartRequest => ({ clientRequestId: randomUUID(), agentId: "default", provider: "openai", model, tools: "none", prompt: "hello", maxTokens });
+    await expect(s.start(actor, ask(64_001))).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
+    expect((await s.start(actor, ask(64_000))).maxTokens).toBe(64_000);
+  });
+
+  test("a chat works for an hour and defaults to the terminal token limit for the same model", async () => {
+    const s = service();
+    const ask = (provider: NativeTaskStartRequest["provider"], extra: { model?: string } = {}): NativeTaskStartRequest =>
       ({ clientRequestId: randomUUID(), agentId: "default", provider, tools: "none", prompt: "hello", ...extra });
     expect((await s.configuration(actor)).limits).toMatchObject({ maxSteps: 256, steps: 128, maxTokens: 64_000, turnTimeoutMs: 3_600_000, lifetimeMs: 10_800_000 });
-    await expect(s.start(actor, ask("openai", { model: "gpt-5.5", maxTokens: 64_001 }))).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
-    expect((await s.start(actor, ask("openai", { model: "gpt-5.5", maxTokens: 64_000 }))).maxTokens).toBe(64_000);
     for (const [provider, model] of [["openai", "gpt-4o-mini"], ["openai", "a-model-the-catalog-does-not-know"], ["stub", undefined]] as const) {
       const task = await s.start(actor, ask(provider, model === undefined ? {} : { model }));
       expect(task).toMatchObject({ state: "running", maxTokens: Number(chatDefaults(root, provider, model ?? null).maxTokens) });

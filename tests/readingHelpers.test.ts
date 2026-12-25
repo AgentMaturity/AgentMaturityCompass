@@ -60,12 +60,13 @@ describe("a helper", () => {
   });
 
   test("has no tool that its chat lacks", async () => {
-    const { session, sent } = await chat(folder(), [
+    const workspace = folder();
+    const { session, sent } = await chat(workspace, [
       [toolStepMulti([ask("Search.")]), textStep("ok")], [toolStep("g", "grep", '{"pattern":"words"}'), textStep("no luck")]
-    ], { helpers: helpers(), toolNames: ["fs.read"] });
+    ], { helpers: helpers(), toolNames: ["fs.read"], approvalMode: "refuse" });
     await session.prompt("Go"); await session.close();
     const helper = sent.filter(({ who }) => who === 1);
-    expect(helper[0]!.tools).toHaveLength(1);
+    expect(helper[0]!.tools).toEqual(["fs.read"]);
     expect(helper[1]!.body).not.toContain("the words of the file");
   });
 

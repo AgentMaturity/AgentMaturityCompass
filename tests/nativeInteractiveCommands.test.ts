@@ -5,7 +5,7 @@ import { NATIVE_INTERACTIVE_NAMES, nativeInteractiveCompleter } from "../src/set
 describe("native interactive command discovery", () => {
   it("shares canonical built-ins and descriptions for help and reservation", () => {
     const names = CHAT_COMMANDS.map(command => command.name);
-    expect(names).toEqual(["help", "status", "model", "effort", "mode", "plan", "steer", "queue", "edit", "btw", "clear", "show", "copy", "export", "receipt", "inspect", "verify", "context", "compact", "fork", "resume", "mcp", "extensions", "load", "unload", "skills", "hooks", "cost", "diff", "rewind", "checks", "commit", "pr", "rules", "withdraw", "bookmark", "bookmarks", "exit"]);
+    expect(names).toEqual(["help", "keys", "vim", "status", "model", "effort", "style", "mode", "plan", "research", "goal", "steer", "queue", "edit", "btw", "clear", "show", "copy", "browser", "export", "receipt", "inspect", "verify", "context", "told", "compact", "fork", "resume", "rename", "mcp", "remember", "instructions", "extensions", "load", "unload", "skills", "hooks", "cost", "diff", "rewind", "checks", "commit", "pr", "rules", "allowed", "again", "withdraw", "bookmark", "bookmarks", "doctor", "bug", "changelog", "amc", "score", "shield", "enforce", "vault", "watch", "comply", "fleet", "passport", "a4", "exit"]);
     expect(NATIVE_INTERACTIVE_NAMES).toEqual(expect.arrayContaining([...names, "new", "quit", "usage", "branch", "sessions", "undo", "permissions"]));
     expect(new Set(NATIVE_INTERACTIVE_NAMES).size).toBe(NATIVE_INTERACTIVE_NAMES.length);
     expect(CHAT_COMMANDS.every(command => command.description.length > 0)).toBe(true);
@@ -30,7 +30,7 @@ describe("native interactive command discovery", () => {
 
   it("uses the existing REPL subsequence matcher after prefix matches are exhausted", () => {
     expect(nativeInteractiveCompleter("/vfy", [])).toEqual([["/verify"], "/vfy"]);
-    expect(nativeInteractiveCompleter("/v", ["validation"])).toEqual([["/verify", "/validation"], "/v"]);
+    expect(nativeInteractiveCompleter("/v", ["validation"])).toEqual([["/vim", "/verify", "/vault", "/validation"], "/v"]);
     expect(nativeInteractiveCompleter("/zzzz", [])).toEqual([[], "/zzzz"]);
   });
 

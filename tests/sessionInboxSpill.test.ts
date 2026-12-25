@@ -271,7 +271,7 @@ describe("queued inputs above the per-event cap are retained through the signed 
   test("above retention.maxBlobBytes a queued input is refused at the door with that key named, nothing recorded and the lane empty", () => {
     const h = opened();
     const blobCap = sessionSpillCap(h.root);
-    // Two images at the aggregate limit: their base64 in the queued row is above the default blob cap. Measured, not assumed.
+    // Two images at the aggregate input limit: their base64 in the queued row is above the default blob cap. Measured, not assumed.
     const parts: NativeInputPart[] = [
       { type: "image", image: { filename: "a.png", mediaType: "image/png", bytes: png(MAX_NATIVE_IMAGE_BYTES) } },
       { type: "image", image: { filename: "b.png", mediaType: "image/png", bytes: png(MAX_NATIVE_IMAGE_INPUT_BYTES - MAX_NATIVE_IMAGE_BYTES) } }

@@ -62,7 +62,8 @@ describe("three tries", () => {
   const fence = seatbeltNativeShell();
   (process.platform === "darwin" && fence.available().ok ? test : test.skip)("the fence of this Mac stops both", async () => {
     signCommands(at());
-    expect((await tryFence({ workspace: at().project, person: null, via: "terminal", backend: fence })).good).toBe(true);
+    const result = await tryFence({ workspace: at().project, person: null, via: "terminal", backend: fence });
+    expect(result.good, JSON.stringify(result.tries)).toBe(true);
   }, 60_000);
 });
 

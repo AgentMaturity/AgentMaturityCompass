@@ -416,7 +416,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       before = null;
     };
     const aiNow = () => route.provider === "stub" ? "made-up answers" : `${escapeTerminalControls(route.model)} (${companyName(route.provider)})`;
-    /** Reads the route again. Refused choices leave everything as it was. */
+    /** A new chat passes undefined to read the folder's current tool programs. A change of AI keeps the chat's list. */
     const choose = (choices: NativeChatOptions, ai: NativeFirstUseGuide, savedTools: string, servers: ChatRoute["servers"] | null | undefined): void => {
       route = readChatRoute({ workspace: cwd, options: choices, guide: ai, savedTools, explicitApproval, validation, fixedTools, servers }); typed = choices;
     };

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { ensureSigningKeys } from "../src/crypto/keys.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
@@ -44,6 +45,7 @@ test("seals every signed request step and leaves those sessions out of the defau
   const first = readDsarWorkflowSteps(workspace, id);
   appendDsarWorkflowStep(workspace, id, first, searchBody());
   expect(listSessions().map(row => row.session_id)).toEqual([`dsar-${id}-1`, `dsar-${id}-2`]);
+  clearAgentMarkersForTest();
   expect(listChats(workspace, "default").rows).toEqual([]);
   const prior = readDsarWorkflowSteps(workspace, id);
   appendDsarWorkflowStep(workspace, id, prior, closeBody());

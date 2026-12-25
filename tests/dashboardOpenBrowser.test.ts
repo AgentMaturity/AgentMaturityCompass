@@ -60,11 +60,11 @@ describe("dashboard open browser launch", () => {
   test("uses argument-based browser launch instead of shell interpolation", () => {
     const cli = readFileSync(resolve(process.cwd(), "src/cli.ts"), "utf8");
 
-    const opener = readFileSync(resolve(process.cwd(), "src/utils/openExternalUrl.ts"), "utf8");
-    expect(cli).toContain("openExternalUrl(consoleUrl)");
-    expect(opener).toContain("function openExternalUrl(url: string): boolean");
-    expect(opener).toContain("spawn(command, args");
-    expect(cli).toContain("opts.open !== false");
+    const launch = readFileSync(resolve(process.cwd(), "src/utils/openExternalUrl.ts"), "utf8");
+    expect(cli).toContain("opts.open !== false && openExternalUrl(consoleUrl)");
+    expect(launch).toContain("function openExternalUrl(url: string): boolean");
+    expect(launch).toContain("spawn(command, args");
+    expect(launch).not.toContain("execChild(");
     expect(cli).not.toContain("execChild(`${openCmd} ${handle.url}`)");
   });
 

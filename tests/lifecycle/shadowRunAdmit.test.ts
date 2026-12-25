@@ -81,7 +81,7 @@ function argsFor(option: Option): string[] {
 
 const SAFE_FLAGS = ["--agent", "--stream", "--provider", "--model", "--base-url", "--credential", "--credentials-home", "--credentials-file",
   "--max-tokens", "--effort", "--thinking", "--reasoning-effort", "--thinking-budget", "--cache-retention", "--max-retries", "--retry-max-delay",
-  "--retry-max-provider-delay", "--max-steps", "--context-window", "--compact-threshold", "--tools", "--tool-mode", "--preset",
+  "--retry-max-provider-delay", "--patience", "--max-steps", "--context-window", "--compact-threshold", "--keep-recent-steps", "--tools", "--tool-mode", "--preset",
   "--preset-composition-sha256", "--fail-first", "--think-ms", "--cancel-after", "--persona", "--mission-context", "--approve-tools",
   "--approve-risk", "--approval-mode", "--output-format", "--plan", "--stop", "--lease-file", "--json"].sort();
 

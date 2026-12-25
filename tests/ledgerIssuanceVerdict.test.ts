@@ -307,6 +307,7 @@ describe("every issuer, found by what it produces, has a decision and a reason",
   });
 
   it("the run verifier and its consumers withhold a path not anchored here (the head-anchor lane's re-anchor status)", () => {
+    expect(readFileSync(join(root, "src/cli-session-check-command.ts"), "utf8")).toContain("verifyAgentRun(workspace, id, trust,");
     expect(readFileSync(join(root, "src/agent/runReport.ts"), "utf8")).toContain("anchorNeedsPerson(");
     expect(readFileSync(join(root, "src/a4/assembleBuild.ts"), "utf8")).toContain("\"head-anchor-reanchor-needed\"");
     expect(readFileSync(join(root, "src/harness/harnessCli.ts"), "utf8")).toContain("\"reanchor-needed\"");

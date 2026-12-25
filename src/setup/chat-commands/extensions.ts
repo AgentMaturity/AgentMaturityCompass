@@ -7,7 +7,7 @@ export const extensions: ChatCommand = {
   also: ["plugins", "plugin"],
   group: "tools",
   pro: true,
-  description: "List the add-ons of this chat and your plugins",
+  description: "List chat add-ons and your plugins",
   async run(_, { say, error, own, amc }) {
     const plugins = await amc(["skills", "plugins"]);
     if (plugins.code === 0) for (const line of plugins.stdout.trimEnd().split("\n")) say(line);

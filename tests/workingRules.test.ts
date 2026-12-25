@@ -198,9 +198,9 @@ describe("an owner switches the working rules on, and back", () => {
     const { data } = await press(dir, { set: "working" });
     expect([data!.kinds, data!.added, data!.removed]).toEqual([[], ["ls", "glob", "grep", "skill.load", "job_start", "job_list", "job_output", "job_kill", "todo", "plan", "plan_exit", "ask_user", "amc_look"], []]);
     await sign(dir, "working");
-    const note = before.slice(0, before.indexOf("tools:"));
     const current = starterToolsText({ spillRead: true, search: true, record: true, look: true });
-    expect(bytes(dir, TOOLS)).toBe(note + YAML.stringify(toolsConfigSchema.parse(YAML.parse(current))));
+    const header = before.slice(0, before.indexOf("\ntools:"));
+    expect(bytes(dir, TOOLS)).toBe(header + current.slice(current.indexOf("\ntools:")));
     expect(toolsStore.loadVerifiedToolsConfigSnapshot(dir).config?.tools.allowedTools.find(({ name }) => name === "bash")?.nativeSandbox).toMatchObject({ kind: "os-native", writableDirectories: ["."] });
     await sign(dir, "previous");
     expect(bytes(dir, TOOLS)).toBe(before);

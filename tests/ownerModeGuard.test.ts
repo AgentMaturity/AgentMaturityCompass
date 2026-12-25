@@ -125,6 +125,7 @@ const READ_BY_HAND: Readonly<Record<string, readonly string[]>> = {
   "src/prompt/promptPackCli.ts label": [],
   "src/registry/registryKeyCommands.ts `${kind} registry rotate-key`": ["bench registry rotate-key", "plugin registry rotate-key"],
   "src/runtime/firewallPolicyAsync.ts command": ["firewall enable", "firewall disable", "firewall migrate-signature"],
+  "src/settings/kept/ais.ts CHANGE": ["models address"],
   "src/transformation/transformPlanner.ts command": ["transform init", "transform map apply"],
   "src/transformation/transformPublication.ts command": ["transform init", "transform map apply", "transform plan", "transform track", "transform attest"],
   "src/workorders/workorderEngine.ts ownerCommand": ["workorder create", "workorder expire"]
