@@ -31,7 +31,7 @@ function hinders({ can, tune }, { provider, tools, toolNames, toolsDigest }) {
 
 /** What stands in the chat from now on. A chat that begins as a private one stays private. */
 const chosen = ({ can, tune, way }, setup) => ({ setup, ai: known(setup), web: false, without: false, notice: "",
-  way: setup.tools === "workspace" && setup.asking !== "plan" && !(setup.asking === "untrusted" && way === "ask-all") ? way : undefined, folder: setup.tools === "workspace" ? can.scope.digest : null,
+  way: setup.tools === "workspace" && setup.asking !== "plan" && !(setup.asking === "untrusted" && ["ask-all", "small"].includes(way)) ? way : undefined, folder: setup.tools === "workspace" ? can.scope.digest : null,
   work: setup.tools === "workspace", settings: {}, tune: isPrivate({ tune }) ? { "chat.private": true } : {} });
 
 export const setupLines = (all, view) => all.length > 0 && html`<h3 class="c-group">Set-ups</h3>${all.map((one) => {

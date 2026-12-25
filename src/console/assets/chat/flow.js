@@ -121,7 +121,7 @@ function begun({ can, chats }) {
   const chosen = kept.folder && !old && can.scope.ready && offerOf(can, ai)?.tools !== false ? kept.folder : null, folder = chosen ?? (without ? null : first.folder);
   const web = kept.web === undefined ? usualWeb(can, ai) : webFor(can, ai, kept.web);
   return {
-    ai, folder, way: !kept.way ? first.way : can.scope?.ways?.includes(kept.way) ? kept.way : undefined, beforePlan: kept.beforePlan, without: !without && first.without, work: Boolean(folder), web: !folder && web, settings: staying(kept.settings),
+    ai, folder, way: !kept.way ? first.way : can.scope?.ways?.includes(kept.way) || kept.way === "small" && can.scope?.smallChanges ? kept.way : undefined, beforePlan: kept.beforePlan, without: !without && first.without, work: Boolean(folder), web: !folder && web, settings: staying(kept.settings),
     tune: own ? kept.tune ?? {} : {}, notice: old ? RULES_CHANGED : without ? "" : first.notice
   };
 }

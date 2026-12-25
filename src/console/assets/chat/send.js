@@ -56,7 +56,7 @@ export const webMoves = (web, task) => typeof web === "boolean" && task.tools !=
 
 /** The settings of folder work do not apply to company searches. */
 export function startOptions({ web = false, folder, settings = {}, tune = /** @type {object | undefined} */ (undefined), way = undefined, wayBefore = undefined, setup = null }) {
-  if (!web) return { tools: folder ? "workspace" : "none", ...(setup && { setup: { name: setup.name, fingerprint: setup.fingerprint } }), ...(folder && { toolsDigest: folder }), ...(folder && way && { way, ...(wayBefore && { wayBefore }) }), ...settings, ...tuned(tune) };
+  if (!web) return { tools: folder ? "workspace" : "none", ...(setup && { setup: { name: setup.name, fingerprint: setup.fingerprint } }), ...(folder && { toolsDigest: folder }), ...(folder && way && (way === "small" ? { smallChanges: true } : { way, ...(wayBefore && { wayBefore }) })), ...settings, ...tuned(tune) };
   return { tools: "web", ...tuned(tune) };
 }
 

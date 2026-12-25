@@ -47,6 +47,7 @@ import { folderChatMode } from "./folderChatApproval.js";
 import { asksHere, namesForNewChat } from "./chatToolNames.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { NativeTaskDescriptors, recordWentByItself, withByItself, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+import { assertSmallChanges, letSmallChangesRun, smallChangesHere } from "./chatSmallChanges.js";
 import { assertWay, wayNow, waysHere, withWay } from "./chatWay.js";
 import { handedKind, handedView } from "./handedOver.js";
 import { nativeTaskNames } from "./nativeTaskNames.js";
@@ -61,8 +62,7 @@ import { assertNextMessage, checkStart, startProgram, inUse, nativeTaskWake, nat
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
 import { isPersonOnlyProvider, isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
   type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
-const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxMessages: NATIVE_TASK_MAX_MESSAGES, maxSteps: MOST_STEPS, steps: USUAL_STEPS, maxTokens: CHAT_MAX_TOKENS, ...LONGEST_TIMES,
-  idleTimeoutMs: 15 * 60_000, maxEvents: MOST_EVENTS, maxEventBytes: MOST_EVENT_BYTES, maxPromptBytes: CHAT_MAX_TEXT_BYTES });
+const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxMessages: NATIVE_TASK_MAX_MESSAGES, maxSteps: MOST_STEPS, steps: USUAL_STEPS, maxTokens: CHAT_MAX_TOKENS, ...LONGEST_TIMES, idleTimeoutMs: 15 * 60_000, maxEvents: MOST_EVENTS, maxEventBytes: MOST_EVENT_BYTES, maxPromptBytes: CHAT_MAX_TEXT_BYTES });
 /** A runtime's start, load or release that takes longer is given up. A reviewed example's one answer has no more time either. */
 const REQUEST_TIMEOUT_MS = 120_000, SWEEP_MS = 10_000;
 /** Reads of one history page before a store that keeps moving is reported as such (each read is synchronous). */
@@ -254,7 +254,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       const unmet = workspaceToolBlockers(workspace, readiness.blockers);
       toolBlockers = !supportedTools.length && !unmet.blockers.length ? ["None of the signed tools can run in this Studio session."] : unmet.blockers;
       ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;
-      if (ready && !actor.demo) folder = { ways: waysHere(workspace, actor.agentId), chatTools: namesForNewChat(workspace, { ...actor, pageChat: true }, supportedTools.map(t => t.name), selectSupportedNativeTools(tools), false), ...(asksHere(workspace, actor, selectSupportedNativeTools(tools)) ? { questions: true } : {}) };
+      if (ready && !actor.demo) folder = { ...smallChangesHere(workspace, actor), ways: waysHere(workspace, actor.agentId), chatTools: namesForNewChat(workspace, { ...actor, pageChat: true }, supportedTools.map(t => t.name), selectSupportedNativeTools(tools), false), ...(asksHere(workspace, actor, selectSupportedNativeTools(tools)) ? { questions: true } : {}) };
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
     const providers = webOptions(workspace, actor, await describeProviders(actor.demo, actor.plan)), { through, words } = proxyHere(workspace, environment);
     return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: { ...LIMITS, ...chatTimes(workspace) }, ...chatStart(actor), ...(words === null || actor.demo ? {} : { proxy: { through, words } }),
@@ -501,7 +501,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const setup = startWithSetup(workspace, actor, input);
         if (setup) input = setup.input;
         const mode = !trial && !source && !input.detached && input.tools === "workspace" ? { ...folderChatMode(workspace, actor), ...setup?.record } : {};
-        assertWay(workspace, input.way, { ...input, ...mode });
+        assertWay(workspace, input.way, { ...input, ...mode }); assertSmallChanges(workspace, actor, input.smallChanges);
         // An exact lost-ack retry returns its signed admission even if current attachment policy changed. Only genuinely new work is re-admitted.
         requireWeb(workspace, actor, input);
         preparedInput = prepareNativeTaskInput(input, input.provider);
@@ -553,7 +553,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       const entry = remember(d);
       if (!admitted || d.detached) return view(entry);
       try { await startProgram(entry, () => prepare(actor, entry, "new", preparedInput!, trial));
-        if (shuttingDown || entry.finishing || entry.startupCancelled) throw new Error("Studio is stopping"); await dispatch(entry, preparedInput!, trial?.assertCurrent); }
+        if (shuttingDown || entry.finishing || entry.startupCancelled) throw new Error("Studio is stopping"); if (input.smallChanges) await letSmallChangesRun(workspace, actor, entry.descriptor); await dispatch(entry, preparedInput!, trial?.assertCurrent); }
       catch (error) {
         if (entry.startupCancelled) { await entry.finishing; return view(entry); }
         entry.error = error instanceof NativeTaskServiceError ? error.message : "AMC could not start this chat. Check your settings and try again.";

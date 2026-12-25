@@ -171,7 +171,7 @@ async function arrived(api, sent, task) {
   if (!here) return api.draw({ chats: all }); // the person reads another chat. This one stands in the list
   const { chat, names, sent: { stop } } = api.state;
   api.draw({
-    ...(stop && { halted: task.lastClientRequestId }), pending: null, checking: false, settings: {}, tune: {}, setup: null, notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
+    ...(stop && { halted: task.lastClientRequestId }), pending: null, checking: false, settings: {}, tune: {}, setup: null, ...(sent.way === "small" && { way: undefined }), notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
     sent: { ...sent, open: task.taskId, there: true, stop },
     names: { ...names, [task.taskId]: names[task.taskId] ?? names[sent.open] ?? firstWords(sent.text) }
   });

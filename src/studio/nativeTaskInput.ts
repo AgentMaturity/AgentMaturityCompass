@@ -72,13 +72,14 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
   tools: z.enum(["none", "workspace", "web"]), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   toolNames: toolNamesSchema.optional(),
   validation: nativeTaskValidationSelectionSchema.optional(), acceptanceChecks: nativeTaskValidationSelectionSchema.optional(),
-  detached: z.literal(true).optional(), way: chatWaySchema.optional(), wayBefore: z.literal("ask-all").optional(), ...payload,
+  detached: z.literal(true).optional(), way: chatWaySchema.optional(), wayBefore: z.literal("ask-all").optional(), smallChanges: z.literal(true).optional(), ...payload,
   maxSteps: z.number().int().min(1).max(MOST_STEPS).optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional(), setup: setupPin.optional()
 }).strict().superRefine((value, context) => {
   exactlyOne(value, context);
   if (value.tools === "web" && value.detached) context.addIssue({ code: "custom", message: "Only a chat can use the web." });
   if ((value.tools === "workspace") !== (value.toolsDigest !== undefined))
     context.addIssue({ code: "custom", message: "Workspace tools require the displayed scope digest; no-tools tasks must omit it." });
+  if (value.smallChanges && (value.tools !== "workspace" || value.detached || value.way)) context.addIssue({ code: "custom", message: "Small changes run without a question only in a chat with a folder that works as usual." });
   if (value.toolNames && (value.tools !== "workspace" || value.detached))
     context.addIssue({ code: "custom", message: "Choose individual tools only for an interactive workspace task." });
   if ((value.validation || value.acceptanceChecks) && value.tools !== "workspace") context.addIssue({ code: "custom", message: "Public checks require signed workspace tools." });

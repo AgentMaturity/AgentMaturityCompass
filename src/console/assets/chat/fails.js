@@ -112,7 +112,7 @@ const FAILS = {
 
 /** What the codes of AMC mean for a person: first a refused request, then the reasons why an answer failed. */
 const KINDS = {
-  NATIVE_WAY_REFUSED: "way", NATIVE_ORIGIN_REQUIRED: "origin", NATIVE_HOST_DENIED: "origin", NATIVE_ORIGIN_DENIED: "origin",
+  NATIVE_WAY_REFUSED: "way", SMALL_CHANGES_REFUSED: "way", NATIVE_ORIGIN_REQUIRED: "origin", NATIVE_HOST_DENIED: "origin", NATIVE_ORIGIN_DENIED: "origin",
   NATIVE_READ_ONLY: "signatures", NATIVE_CHAT_STOP_REACHED: "stop", NATIVE_MONTH_USED_UP: "month", NATIVE_MONTH_UNCOUNTED: "month", NATIVE_EVIDENCE_UNAVAILABLE: "closed", ACCOUNT_NEEDED: "account",
   NATIVE_PROXY_UNUSABLE: "proxy", PROXY_UNUSABLE: "proxy", NATIVE_PERSON_ONLY: "person", NATIVE_CREDENTIAL_MISSING: "missing",
   NATIVE_CREDENTIAL_LOCKED: "locked", NATIVE_TURN_LIMIT: "full", NATIVE_CHAT_TOO_LONG: "full", NATIVE_TASK_RECORD_FULL: "full",

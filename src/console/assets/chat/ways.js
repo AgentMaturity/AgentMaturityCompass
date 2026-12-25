@@ -2,7 +2,7 @@
 // of the folder (src/studio/chatWay.ts). The names are the ones that /mode has in the terminal.
 import { html } from "../look/html.js";
 import { line } from "../look/kit.js";
-import { endSmall, smallRuns } from "./allowed.js";
+import { endSmall, letSmall, smallRuns } from "./allowed.js";
 import { field, keepDraft, pill, write } from "./bar.js";
 import { now } from "./flow.js";
 import { menu, notReady } from "./menus.js";
@@ -12,7 +12,7 @@ import { startWith } from "./start.js";
 const WAYS = [
   { way: "usual", icon: "person", name: "Ask as usual", text: "The AI asks you before it changes something.",
     under: "It may use the folder of this workspace, and asks before it changes something." },
-  { way: "small", icon: "edit", name: "Small changes without a question", short: "Small changes", text: "The AI makes small changes to files without asking you. Everything else needs a yes as usual.",
+  { way: "small", icon: "edit", name: "Small changes without a question", short: "Small changes", text: "The AI makes small changes to files without asking you. Everything else needs a yes as usual. It ends with the chat, or when you stop an answer.",
     under: "It may use the folder of this workspace. Small changes run without a question." },
   { way: "plan", icon: "list", name: "Plan first, change nothing", short: "Plan first", text: "The AI only reads, shows you a plan and stops.",
     under: "It only reads in the folder of this workspace and shows you a plan." },
@@ -45,6 +45,9 @@ export function noWays({ task, settings }) {
 /** The ways that AMC takes here. The server decides the same again. */
 export const canWork = (view, way) => way === "usual" || (!noWays(view) && Boolean(view.can?.scope?.ways?.includes(way)));
 
+/** Why small changes cannot run without a question in this chat, or "". An owner allows it for the folder first. */
+const noSmall = (view) => noWays(view) || (view.can.scope.smallChanges ? "" : view.can.scope.noSmallChanges ?? "AMC cannot offer this here.");
+
 export function wayPill(view) {
   const { icon, name, short = name } = wayOf(view);
   return pill("way", short, `Way of working: ${name}`, { icon,
@@ -70,19 +73,19 @@ export const wayMenuActs = {
     const pro = document.documentElement.dataset.depth === "pro", each = signed === "untrusted";
     const lines = WAYS.filter(({ way }) => way === counts || (each ? way !== "usual" && way !== "small" && way !== "ask-all" : way === "small" ? ways.includes("ask-all") : way !== "ask-all" || (pro && ways.includes(way))));
     return menu(api, button, "Way of working", html`${lines.map(({ way, icon, name, text }) => {
-      const usual = way === "usual" || (each && way === "ask-all"), small = way === "small" && way !== counts;
-      return line(icon, name, { act: "use-way", val: usual ? "usual" : way, on: way === counts, off: small && !smallRuns(view) || !usual && way !== "small" && !canWork(view, way),
-        text: small && !smallRuns(view) ? "You can allow this when the AI asks you about a small change." : text });
+      const usual = way === "usual" || (each && way === "ask-all"), not = way === "small" && way !== counts && !smallRuns(view) ? noSmall(view) : "";
+      return line(icon, name, { act: "use-way", val: usual ? "usual" : way, on: way === counts, off: Boolean(not) || !usual && way !== "small" && !canWork(view, way), text: not || text });
     })}
       ${why || !view.can.scope.ways ? html`<p>${why || notReady(api.state)}</p>` : !ways.includes("plan") ? html`<p>Somebody approved this agent with exactly its tools. Two of these ways take some away, so they are not there.</p>`
         : each ? html`<p>The set-up of this chat asks before every step.</p>` : !ways.includes("ask-all") && html`<p>The rules of this folder ask before every step.</p>`}
       <p>This counts from your next message. The rules of this folder stay as they are.</p>`, "c-ways");
   },
   async "use-way"(way, button, api) {
-    const runs = way === "usual" && smallRuns(now(api.state));
+    const { task } = api.state.chat ?? {}, runs = smallRuns(now(api.state));
     api.shut();
-    if (runs) await endSmall(button, api);
-    api.draw(way === "plan" ? planning(api.state) : { way: ["usual", "small"].includes(way) ? undefined : way, beforePlan: undefined });
+    if (way === "usual" && runs) await endSmall(button, api);
+    if (way === "small" && task?.sessionId && !runs) await letSmall(api);
+    api.draw(way === "plan" ? planning(api.state) : { way: way === "usual" || (way === "small" && task) ? undefined : way, beforePlan: undefined });
     field()?.focus();
   }
 };

@@ -8,6 +8,8 @@ import { askedBy } from "../approvals/approvalStudioService.js";
 import { earlierLine, teaching } from "../approvals/earlierAnswers.js";
 import { chatRows, endRow, otherRows, type ListReader } from "../approvals/standing/list.js";
 import { allowSmallChanges, endSmallChanges, smallChangesPermission } from "../approvals/standing/smallChanges.js";
+import { StandingRefusal } from "../approvals/standing/grant.js";
+import { letSmallChangesRunIn } from "../studio/chatSmallChanges.js";
 import { z } from "zod";
 import { apiError, apiSuccess, bodyJsonSchema, pathParam } from "./apiHelpers.js";
 import type { ApiRouteContext, ApiRouteHandler } from "./index.js";
@@ -42,6 +44,13 @@ export const handleStandingRoute: ApiRouteHandler = async (pathname, method, req
       if (request.rolesAllowed.some((role) => context.roles?.has(role)) || askedBy(request, reader)) line = earlierLine(context.workspace, request, reader);
     } catch { /* A question that AMC cannot check has no line. The question itself says why. */ }
     apiSuccess(res, { line });
+    return true;
+  }
+  if (pathname === PATH && method === "POST") {
+    const { sessionId } = await bodyJsonSchema(req, z.strictObject({ sessionId: z.string().min(1).max(200) }));
+    if (context.revalidateAuthority?.() === false) return true;
+    try { const { standingId, until } = await letSmallChangesRunIn(context.workspace, context.nativeTasks.principalId, sessionId); apiSuccess(res, { id: standingId, until }); }
+    catch (error) { if (!(error instanceof StandingRefusal)) throw error; apiError(res, 409, error.message, "SMALL_CHANGES_REFUSED"); }
     return true;
   }
   if (pathname === `${PATH}/small-changes` && method === "POST") {

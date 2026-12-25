@@ -41,6 +41,9 @@ export const NOT_SMALL = "AMC asks each time before a change like this one.";
 export const MORE_PEOPLE = "The rules of this folder ask more people about each change.";
 export const STRICT = "The rules of this folder ask before every step.";
 export const ASK_OWNER = "An owner can allow this in House rules.";
+export const NOT_YOURS = "Your account may not say yes to changes in this folder.";
+/** Why nobody can allow it now, in words for the person. */
+export class StandingRefusal extends Error {}
 export type Covers = StandingYes["covers"];
 
 /** The command and the folder of a call, or null when it is not a plain command. */
@@ -83,7 +86,9 @@ export function smallChangesRefusal(workspace: string, request: ApprovalRequestR
   if (!asked.mayStand) return STRICT;
   return allows || smallChangesPermission(workspace) !== null ? null : ASK_OWNER;
 }
-const chatFingerprint = ({ sessionId }: AskedStep, agentId: string): string => sha256Hex(canonicalize({ v: 1, sessionId, agentId, covers: "small-changes" }));
+const chatFingerprint = ({ sessionId }: Pick<AskedStep, "sessionId">, agentId: string): string => sha256Hex(canonicalize({ v: 1, sessionId, agentId, covers: "small-changes" }));
+
+const newId = (): string => `syes_${randomUUID().replace(/-/g, "").slice(0, 24)}`;
 
 /** Writes the record behind a yes that the person has just given to this question. `yes` is that signed answer. */
 export async function giveYesForChat(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, yes: ApprovalDecisionRecord, covers: Covers = "step"): Promise<StandingYes> {
@@ -92,15 +97,41 @@ export async function giveYesForChat(workspace: string, request: ApprovalRequest
   const stepSha256 = refusal !== null ? null : small ? chatFingerprint(asked, request.agentId) : stepFingerprint(workspace, request, asked);
   if (stepSha256 === null || yes.decision !== "APPROVE_EXECUTE" || yes.approvalRequestId !== request.approvalRequestId) throw new Error(refusal ?? UNREAD);
   const now = Date.now();
-  const record = parseStandingYes({ schema: "amc.standing-yes/v1", standingId: `syes_${randomUUID().replace(/-/g, "").slice(0, 24)}`,
+  const record = parseStandingYes({ schema: "amc.standing-yes/v1", standingId: newId(),
     sessionId: asked.sessionId, agentId: request.agentId, covers, permissionId: small ? smallChangesPermission(workspace)!.permissionId : null,
     toolName: request.toolName, actionClass: request.actionClass, stepSha256, rulesSha256: rulesFingerprint(workspace, request.agentId), approvalRequestId: request.approvalRequestId, approvalDecisionId: yes.approvalDecisionId,
     givenBy: { userId: yes.userId, username: yes.username, roles: yes.roles, authentication: yes.authentication },
     from: new Date(now).toISOString(), until: new Date(now + STANDING_YES_MS).toISOString() });
-  if (voteOfStandingYes(workspace, record, request, now) === null) throw new Error(EACH_TIME);
-  await audit(workspace, "STANDING_YES_GIVEN", record, yes.username);
+  return publish(workspace, record, request);
+}
+
+async function publish(workspace: string, record: StandingYes, request: ApprovalRequestRecord | null): Promise<StandingYes> {
+  if (voteOfStandingYes(workspace, record, request, Date.parse(record.from)) === null) throw new Error(EACH_TIME);
+  await audit(workspace, "STANDING_YES_GIVEN", record, record.givenBy.username);
   await publishSignedRecord(workspace, standingDir(workspace), record.standingId, record, "standing-yes");
   return record;
+}
+
+type Giver = StandingYes["givenBy"];
+/** Files are AMC's own tools, so this is the question that a yes before any question stands for. */
+const ANY_SMALL_CHANGE = { toolName: "fs.write", actionClass: "WRITE_LOW" } as const;
+/** Why this person cannot allow the small changes of a chat before the AI asks for one, or null when they can. */
+export function smallChangesAheadRefusal(workspace: string, { roles, authentication }: Pick<Giver, "roles" | "authentication">): string | null {
+  const rule = approvalRuleForCall(loadApprovalPolicy(workspace), ANY_SMALL_CHANGE);
+  if (!oneYesIsEnough(rule, authentication === "terminal")) return MORE_PEOPLE;
+  if (!roles.some((role) => rule.rolesAllowed.includes(role))) return NOT_YOURS;
+  return smallChangesPermission(workspace) === null ? ASK_OWNER : null;
+}
+
+/** The yes for the small changes of one chat before the AI asks for one. The caller has checked that it is this person's chat, and that it does not ask before everything. */
+export async function giveSmallChangesAhead(workspace: string, { sessionId, agentId }: { readonly sessionId: string; readonly agentId: string }, givenBy: Giver): Promise<StandingYes> {
+  const held = standingYesNow(workspace, sessionId).find(({ record }) => record.covers === "small-changes" && record.givenBy.userId === givenBy.userId);
+  if (held !== undefined) return held.record;
+  const refusal = smallChangesAheadRefusal(workspace, givenBy), now = Date.now();
+  if (refusal !== null) throw new StandingRefusal(refusal);
+  return publish(workspace, parseStandingYes({ schema: "amc.standing-yes/v1", standingId: newId(), sessionId, agentId, covers: "small-changes", permissionId: smallChangesPermission(workspace)!.permissionId,
+    ...ANY_SMALL_CHANGE, stepSha256: chatFingerprint({ sessionId }, agentId), rulesSha256: rulesFingerprint(workspace, agentId), approvalRequestId: null, approvalDecisionId: null, givenBy,
+    from: new Date(now).toISOString(), until: new Date(now + STANDING_YES_MS).toISOString() }), null);
 }
 
 /** Ends a yes for the chat at once. False when AMC could not sign or record the end; the yes is over all the same. */
@@ -110,9 +141,9 @@ export async function endYesForChat(workspace: string, record: StandingYes, ende
   return signed;
 }
 
-/** Whoever chooses to be asked before everything takes back what ran without a question in this chat. It does not come back with the usual way. */
-export async function endYesesOfChat(workspace: string, sessionId: string, endedBy: string): Promise<void> {
-  for (const record of listStandingYes(workspace)) if (record.sessionId === sessionId) await endYesForChat(workspace, record, endedBy);
+/** Whoever chooses to be asked before everything takes back what ran without a question in this chat. It does not come back with the usual way. `only`: a stop ends the small changes. */
+export async function endYesesOfChat(workspace: string, sessionId: string, endedBy: string, only?: Covers): Promise<void> {
+  for (const record of listStandingYes(workspace)) if (record.sessionId === sessionId && (only === undefined || record.covers === only)) await endYesForChat(workspace, record, endedBy);
 }
 
 /** The row names the record and the fingerprint of the step, never its words. */
@@ -125,7 +156,8 @@ async function audit(workspace: string, auditType: string, record: StandingYes, 
 
 export interface StandingStep {
   readonly record: StandingYes;
-  readonly request: ApprovalRequestRecord;
+  /** Null for small changes that the person allowed before the AI asked. */
+  readonly request: ApprovalRequestRecord | null;
 }
 
 /** The yeses that hold now, with the question each one stands on. What they cover is in the signed chat, not here. */
@@ -133,7 +165,7 @@ export function standingYesNow(workspace: string, sessionId?: string): StandingS
   return listStandingYes(workspace).flatMap((record) => {
     if (sessionId !== undefined && record.sessionId !== sessionId) return [];
     try {
-      const request = loadApprovalRequestRecord({ workspace, agentId: record.agentId, approvalRequestId: record.approvalRequestId, requireValidSignature: true });
+      const request = record.approvalRequestId === null ? null : loadApprovalRequestRecord({ workspace, agentId: record.agentId, approvalRequestId: record.approvalRequestId, requireValidSignature: true });
       return voteOfStandingYes(workspace, record, request) === null ? [] : [{ record, request }];
     } catch { return []; }
   });

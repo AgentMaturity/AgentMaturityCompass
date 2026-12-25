@@ -66,6 +66,8 @@ An agent often runs the same command again and again, for example `npm test`. In
 
 **See it and end it.** Above the message box, Chat says "2 steps run without a question in this chat." Open that line to see them and choose **End it now**. **Approvals** shows the same list to the person who said yes, to the person whose chat it is and to owners. In the terminal chat, `/allowed` lists them and `/allowed end 1` ends the first one. The yes also ends when the rules or the version of AMC change, and when the person who gave it loses the role.
 
+**For every chat.** An owner sees **Decide it for every chat** below a question about one command in the main folder. **Always, in this folder** lets exactly this command run without a question. **Never** refuses every command that begins with these words. Both change the signed rules on **What an AI may do**. AMC first shows what changes, and signs nothing before you press **Sign this change**. The question that waits then ends, because it was asked under the old rules. Press **Go on under the new rules** to go on with the chat.
+
 **In the records.** Every step still gets its own signed question and its own signed answer. The answer names the yes that it stands on, for example "On the yes of Ada from 14:02". It does not count as the answer of a person who signed in, so it is no vote for anything else. Two signed records, one for the yes and one for its end, stand in `.amc/governor/standing-yes/`. They hold a fingerprint of the step and not its words.
 
 Programs can use `lasts: "chat"` in `POST /approvals/requests/{id}/decide`, `GET /api/v1/approvals/standing` and `POST /api/v1/approvals/standing/{id}/end`.
@@ -87,7 +89,9 @@ An agent that writes code changes one file after another. With **Yes, and all sm
 
 If you also allow a command for the same chat, such as `npm test`, the agent can change a test and run it without a question.
 
-**See it and end it.** Above the message box, Chat says "Small changes run without a question." Press **Ask me again** to end it for this chat. In the terminal chat, use `/allowed` and `/allowed end 1`. An owner ends it for the whole folder, and in every chat at once, with **End it** in **House rules**. It also ends when that owner loses the role.
+**Choose it before the first question.** Once an owner has allowed it, choose **Small changes without a question** under the way of working at the message box, for a new chat or for one that runs. In the terminal chat, type `/mode small`. AMC writes a signed record that names the chat and you.
+
+**See it and end it.** Above the message box, Chat says "Small changes run without a question." Press **Ask me again** to end it for this chat. Stopping an answer in Chat ends it too. In the terminal chat, use `/allowed` and `/allowed end 1`, or `/mode usual`. An owner ends it for the whole folder, and in every chat at once, with **End it** in **House rules**. It also ends when that owner loses the role.
 
 Programs can use `lasts: "small-changes"` in the same decide call, with `weaker: true` when a signed-in owner also allows it for the folder. `POST /api/v1/approvals/standing/small-changes` allows it for the folder alone.
 
@@ -108,7 +112,8 @@ Type `amc approvals` in the folder of the workspace. AMC asks for your name and 
 
 - each step, and all small changes, that a person let run for one chat;
 - for owners, each signed exception from a rule, with its last day, who asked for it and why;
-- for owners, each note that work in a terminal was started with (`--approval-exception`), while that work runs and has used it. It says what kinds of action the note covers and until when.
+- for owners, each note that work in a terminal was started with (`--approval-exception`), while that work runs and has used it. It says what kinds of action the note covers and until when;
+- for owners, each command that a signed rule lets run without a question. Take it out under **What an AI may do**.
 
 **End it.** On the page, choose **End it now** or **End the exception**. In the terminal, type the number of the line, or `amc approvals allowed end 2` when you know it. AMC says what it ended and asks again from then on. A note has no button: it ends with the work that it was given to, or on its day.
 

@@ -53,6 +53,8 @@ export interface NativeTaskStart {
   readonly way?: NativeTaskWay;
   /** Beside "plan": the person had chosen to be asked before every step, so the work after the plan asks again. */
   readonly wayBefore?: "ask-all";
+  /** A person lets small changes run without a question from the first message on (src/studio/chatSmallChanges.ts). */
+  readonly smallChanges?: true;
   readonly prompt: string;
   readonly maxSteps?: number;
   readonly maxTokens?: number;
@@ -112,6 +114,8 @@ export interface NativeTaskToolScope {
   readonly message: string;
   /** The ways that a message here may have (src/studio/chatWay.ts), and whether the AI may ask the person questions in a new chat. */
   readonly ways?: readonly NativeTaskWay[]; readonly questions?: true;
+  /** Whether this person can let small changes run without a question before the AI asks, or why not (src/studio/chatSmallChanges.ts). */
+  readonly smallChanges?: true; readonly noSmallChanges?: string;
   /** Every tool that a new chat of the page has here. A chat with fewer tools names the ones that it keeps (`toolNames`). */
   readonly chatTools?: readonly string[];
 }
