@@ -274,7 +274,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       child: running, workspace: cwd, entry, agentId: selectedAgentId ?? "default", question, answer, ready: box.paused, log: io.log, error: io.error,
       unlockVault: openVault
     }) : null;
-    const askUser = display.askUser === true ? createNativeInteractiveAskUser({ child: running, workspace: cwd, question, ready: box.paused, log: io.log, error: io.error }) : null;
+    const askUser = display.askUser === true ? createNativeInteractiveAskUser({ child: running, workspace: cwd, question, ready: box.paused, log: io.log, error: io.error, unlockVault: openVault, opened: words => { returned = [...returned, words]; } }) : null;
     stopping = false;
     const steering = stream ? createNativeInteractiveSteering({ child: running, workspace: cwd, log: io.log, error: io.error, missed: wait,
       refused: (message, why) => { wrapLine(`${why} Your words stand in the box when the answer is there.`, process.stdout.columns ?? null).forEach(io.error); returned = [...returned, message.back()]; } }) : null;

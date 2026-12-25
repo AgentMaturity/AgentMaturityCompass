@@ -52,6 +52,7 @@ import type { GovernedSkill } from "../skills/skillTiers.js";
 import type { ContextPlugin } from "../prompt/context/contextTypes.js";
 import { organisationContext } from "../prompt/context/organisationContext.js";
 import { handOver } from "./handOver.js";
+import { commandsOff } from "../rules/commandsWanted.js";
 import { planModePreStep } from "./planMode.js";
 import { SKILL_CONTEXT_ORDER } from "../skills/skillPrompt.js";
 import { promptHookRefusal } from "../extensions/nativeCommandHooks.js";
@@ -325,7 +326,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
     // so a run that actually called a tool left rows referencing a session with no
     // row of its own, and `amc verify` reported "references missing session". Tool
     // evidence also simply belongs to the session whose turn caused it.
-    const questions = init.questionsEndAnswer ? handOver() : undefined;
+    const questions = init.questionsEndAnswer ? handOver([...(commandsOff(workspace) ? ["command"] as const : []), "page"], init.toolNames?.includes("web_fetch") !== false) : undefined;
     const makeToolset = () => agentToolset({
       workspace,
       agentId: init.agentId,

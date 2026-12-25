@@ -15,6 +15,7 @@ import { editFenceLimits, editKeysInFiles } from "../rules/fenceLimits.js";
 import { CHECK_KINDS, editMyChecks, findChecks } from "../rules/myChecks.js";
 import { broughtChange, rulesInFile } from "../rules/ruleImport.js";
 import { rulesView } from "../rules/listView.js";
+import { letPagesOpen } from "../rules/pagesOn.js";
 import { editFolders } from "../rules/openFolders.js";
 import { keepOwnYes, keptWords } from "../rules/ownYes.js";
 import { ruleSentences, sentenceChange } from "../rules/proposalChange.js";
@@ -37,7 +38,7 @@ const minutes = z.number().int().min(1).max(10);
 const change = z.union([z.strictObject({ checks }), z.strictObject({ keys: z.boolean() }),
   z.strictObject({ limits: z.union([z.strictObject({ home: z.enum(["closed", "open"]) }), z.strictObject({ afterWeb: z.strictObject({ asks: z.boolean(), closes: z.boolean() }) }), z.strictObject({ numbers: z.strictObject({ usual: minutes, longest: minutes, programs: z.number().int().min(1).max(4096) }) })]) }), z.strictObject({ names: z.array(z.string().min(1).max(128)).min(1).max(16), on: z.boolean() }),
   z.strictObject({ commands: z.literal(true), ownYes: z.boolean(), ownYesWeb: z.boolean().optional(), sets: z.array(z.enum(SET_IDS)).max(16).optional() }), z.strictObject({ ownYes: z.enum(["on", "two", "keep"]), for: z.enum(["commands", "web"]).default("commands") }),
-  z.strictObject({ rule: z.strictObject({ list: z.enum(["never", "always", "skip", "starts", "exact"]), text: z.string().max(4096), on: z.boolean() }) }), z.strictObject({ looking: z.literal(true) }),
+  z.strictObject({ rule: z.strictObject({ list: z.enum(["never", "always", "skip", "starts", "exact"]), text: z.string().max(4096), on: z.boolean() }) }), z.strictObject({ looking: z.literal(true) }), z.strictObject({ pages: z.string().max(4096), ownYesWeb: z.boolean() }),
   z.strictObject({ closed: z.union([z.strictObject({ name: z.string().max(4096), on: z.boolean() }), z.strictObject({ all: z.enum(["usual", "same"]) }), z.strictObject({ commands: z.boolean() })]) }),
   z.strictObject({ site: z.strictObject({ name: z.string().max(4096), on: z.boolean(), for: z.enum(["pages", "search"]) }) }),
   z.strictObject({ reach: z.strictObject({ sets: z.array(z.enum(SET_IDS)).max(16).optional(), name: z.string().max(4096).optional(), on: z.boolean() }) }),
@@ -107,6 +108,7 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
         : "keys" in asked ? await changeList({ ...input, edit: editKeysInFiles(asked.keys) })
         : "sentences" in asked ? await changeList({ ...input, ...sentenceChange(workspace, asked.sentences) })
         : "bring" in asked ? await changeList({ ...input, ...broughtChange(workspace, [rulesInFile(workspace, asked.bring.file, asked.bring.text)], asked.bring.rules) })
+        : "pages" in asked ? await letPagesOpen(input, asked.pages, asked.ownYesWeb)
         : "back" in asked ? await changeList({ ...input, edit: putBack(workspace, asked.back) })
         : "commands" in asked ? await letCommandsRun(input, [...(asked.ownYes ? ["commands"] as const : []), ...(asked.ownYesWeb ? ["web"] as const : [])], asked.sets)
           : asked.ownYes !== "keep" ? await changeOwnYes(input, asked.for, asked.ownYes === "on")

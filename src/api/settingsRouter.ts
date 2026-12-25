@@ -74,16 +74,19 @@ export async function handleSettingsRoute(
       nothingAsked();
       apiSuccess(res, { month: person === null ? null : personMonth(context.workspace, person) });
     }
-    else if (pathname === `${PREFIX}/commit-name` && method === "POST") {
+    else if (pathname === `${PREFIX}/commit-name` && (method === "GET" || method === "POST")) {
       nothingAsked();
       if (person === null) throw new SettingsError("NO_PERSON", 403, NOBODY);
       // Git's settings belong to whoever runs this computer, so nobody from another one gets them.
       if (!directChatPerson(req, context.nativeTasks)) throw new SettingsError("NOT_HERE", 403, "AMC reads your Git settings only for a person at the computer where it runs. Write your name into the field instead.");
-      await bodyJsonSchema(req, z.strictObject({}));
+      const shown = method === "GET" ? undefined : (await bodyJsonSchema(req, z.strictObject({ name: z.string().max(500).optional() }))).name;
       const found = await nameFromGit(context.workspace);
       if (found === null) throw new SettingsError("NO_NAME", 409, "Git has no name and address of yours on this computer. Write them into the field instead.");
       if (context.revalidateAuthority?.() === false) return true;
-      changeSettings(person, { "code.chat-name": `${found.name} <${found.address}>` });
+      const name = `${found.name} <${found.address}>`;
+      if (method === "GET") { apiSuccess(res, { name }); return true; }
+      if (shown !== undefined && shown !== name) throw new SettingsError("NAME_CHANGED", 409, "Your Git settings changed while you were reading. Open this again.");
+      changeSettings(person, { "code.chat-name": name });
       apiSuccess(res, view());
     }
     else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => { if (account) assertHoursAllowed(context.workspace, input.values); changeSettings(own, input.values); });

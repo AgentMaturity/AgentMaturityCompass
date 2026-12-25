@@ -102,7 +102,8 @@ export const acts = {
   addSite: write((_value, form, api) => {
     const fields = new FormData(form), use = document.documentElement.dataset.depth === "pro" && fields.get("for") === "search" ? "search" : "pages";
     api.set({ use });
-    return read({ site: { name: String(fields.get("name")), on: true, for: use } }, api);
+    const name = String(fields.get("name"));
+    return read(use === "pages" ? { pages: name, ownYesWeb: false } : { site: { name, on: true, for: use } }, api);
   }),
   /** The same change once more, and AMC also looks at the steps of the last seven days. */
   week: write(async (_value, button, api) => {
@@ -126,6 +127,6 @@ export const acts = {
     }
     api.shut();
     for (const field of document.querySelectorAll(".i-add input[id]")) field.value = ""; // what was signed does not stay in its field
-    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking || change.sentences ? "commands" : change.closed ? "closed" : change.folder ? "folders" : change.reach ? "reach" : change.servers ? "servers" : change.site ? "sites" : change.checks ? "checks" : change.limits ? change.limits.afterWeb ? "afterWeb" : "limits" : change.keys !== undefined ? "keys" : "" });
+    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking || change.sentences ? "commands" : change.closed ? "closed" : change.folder ? "folders" : change.reach ? "reach" : change.servers ? "servers" : change.site || change.pages !== undefined ? "sites" : change.checks ? "checks" : change.limits ? change.limits.afterWeb ? "afterWeb" : "limits" : change.keys !== undefined ? "keys" : "" });
   })
 };

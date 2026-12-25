@@ -45,6 +45,8 @@ import type { EvidenceEvent } from "../types.js";
 import { backgroundCall, startOfBackground } from "../jobs/backgroundCommand.js";
 import { nativeToolDefinition } from "../tools/builtin/nativeToolSchemas.js";
 import { coerceToolArguments } from "../tools/toolArguments.js";
+import { commitWithoutName } from "../sandbox/commitName.js";
+import { browserPerson } from "../you/aboutYouPerson.js";
 import { sha256Hex } from "../utils/hash.js";
 import { clock } from "../utils/time.js";
 import { canonicalize } from "../utils/json.js";
@@ -579,6 +581,7 @@ const DECIDING_ROLES = ["APPROVER", "OWNER", "AUDITOR"];
 export function approvalCallField(workspace: string, request: ApprovalRequestRecord, status: string,
   viewer: { readonly isAdmin: boolean; readonly userId: string | null; readonly roles: Iterable<string>; readonly username?: string | null; readonly sessionAuthSource?: string },
   source?: CommandSource): { readonly call?: ReturnType<typeof approvalCallFor>; /** One yes may cover this step for the whole chat. */ readonly chatYes?: true; /** The command only looks at the folder, so one rule may cover all of its kind. */ readonly looks?: true;
+    /** The command makes a commit in the viewer's own chat, and Git would not know their name. */ readonly needsName?: true;
     /** A group of web sites that this command needs and that is closed. */ readonly needsSites?: { readonly id: string; readonly title: string };
     /** One yes may cover every small change of this chat: now, or once this owner allows it for the folder. */ readonly smallChanges?: "yes" | "owner";
     /** Somebody said no to this same step earlier in this chat. */ readonly earlierNo?: { readonly by: string; readonly at: number } } {
@@ -617,7 +620,8 @@ export function approvalCallField(workspace: string, request: ApprovalRequestRec
   if (step === null) return { call, ...told };
   if (request.toolName === "bash") {
     const command = shellStep(step.call)?.command ?? "", closed = closedSetFor(workspace, command);
-    return { call, ...told, ...(closed === null ? {} : { needsSites: closed }), ...(chatYesRefusal(workspace, request, step, false) === null ? { chatYes: true as const, ...(LOOKING.includes(command) ? { looks: true as const } : {}) } : {}) };
+    const own = viewer.userId !== null && browserPerson(request.initiator) === viewer.userId && commitWithoutName(workspace, viewer.userId, command);
+    return { call, ...told, ...(own ? { needsName: true as const } : {}), ...(closed === null ? {} : { needsSites: closed }), ...(chatYesRefusal(workspace, request, step, false) === null ? { chatYes: true as const, ...(LOOKING.includes(command) ? { looks: true as const } : {}) } : {}) };
   }
   const giver = { userId: viewer.userId, authentication: "authenticated" as const };
   if (smallChangesRefusal(workspace, request, step, giver, roles.includes("OWNER")) !== null) return { call, ...told };
