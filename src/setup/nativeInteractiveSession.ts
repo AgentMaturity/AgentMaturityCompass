@@ -10,7 +10,7 @@ import { parseNativeChatResult, type NativeChatChildSummary } from "./nativeChat
 import { askAboutPlan, planReady } from "./nativeChatPlanReady.js";
 import { chatPlanRefusal, initialPlanMode, PLAN_MODE_ON, PLAN_MODE_RESTORED } from "./nativeChatPlanMode.js";
 import { inspectNativeFirstUse, renderNativeFirstUseGuide, renderNativeGuideCommand, renderNativeVerifyHint, type NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
-import type { NativeChatOptions } from "./nativeChatOptions.js";
+import type { NativeChatIo, NativeChatOptions } from "./nativeChatOptions.js";
 import { resolveNativeChatProfile, nativeChatProfileArgv, assertNativeChatProfileCurrent } from "./nativeChatProfile.js";
 import { createNativeInteractiveApprovals } from "./nativeInteractiveApprovals.js";
 import { createNativeInteractiveAskUser } from "./nativeInteractiveAskUser.js";
@@ -78,11 +78,6 @@ import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 
 export type { NativeChatOptions };
-export interface NativeChatIo {
-  readonly log: (line: string) => void;
-  readonly error: (line: string) => void;
-  readonly fail: () => void;
-}
 
 /** What a line of the person brings along beside its words. */
 type Sent = Pick<WaitingMessage, "whole" | "pictures" | "back">;

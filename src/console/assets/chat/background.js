@@ -22,7 +22,7 @@ const minutes = ({ startedAt, endedAt }) => {
 };
 const ENDED = { done: "Finished", failed: "Ended with an error", stopped: "Stopped" };
 const stateOf = ({ state, ended }) => state === "asks" ? "Waits for your yes" : state === "runs" ? "Runs now" : ENDED[ended];
-export function headline(list) {
+function headline(list) {
   const running = list.filter(({ state }) => state === "runs").length, asking = list.filter(({ state }) => state === "asks").length;
   if (running) return `${running} ${running === 1 ? "command runs" : "commands run"} in the background`;
   if (asking) return `${asking} ${asking === 1 ? "command waits" : "commands wait"} for your yes`;
