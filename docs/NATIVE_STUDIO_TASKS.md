@@ -152,7 +152,7 @@ AMC gives the AI company two minutes to begin replying and three minutes for the
 
 ### Steps for one answer
 
-One step is one request to the AI, for example to read a file. An answer may take 64 steps. Then AMC stops it and says so, and **Go on** lets the AI go on. To choose another number, from 1 to 256, open the box beside the message box that says how the AI works here. It counts for that chat, and **Use for all new chats** keeps it. `amc settings set chat.steps 128` does the same from the terminal, also for `amc chat`, and `amc chat --max-steps 128` counts for one run. In a chat that has already begun, a change starts a copy of the chat, as with the other settings there. A chat keeps the number that it began with, so one from before this version still has 8.
+One step is one request to the AI, for example to read a file. An answer may take 128 steps. Then AMC stops it and says so, and **Go on** lets the AI go on. To choose another number, from 1 to 256, open the box beside the message box that says how the AI works here. It counts for that chat, and **Use for all new chats** keeps it. `amc settings set chat.steps 128` does the same from the terminal, also for `amc chat`, and `amc chat --max-steps 128` counts for one run. In a chat that has already begun, a change starts a copy of the chat, as with the other settings there. A chat keeps the number that it began with, so one from before this version still has 8.
 
 A program that starts a chat through the API and names no number gets 8 (`limits.steps` in `GET /api/v1/native-tasks/options` is the number for a person, `limits.maxSteps` the most).
 
