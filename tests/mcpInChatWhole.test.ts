@@ -90,7 +90,7 @@ test("the AI finds the tool, loads it, a person says y, and the program gets the
 
   await f.amc(folder, "on", "notes", "--must");
   const stopped = await chat(["hello"]);
-  expect(stopped.problems).toEqual(["failed"]);
+  expect(stopped.problems).toEqual(["AMC could not begin this chat. Nothing was sent to an AI.", "failed"]);
 }, 240_000);
 
 test("a tool of the kind Reading only is loaded, and the answer says why the program was not called", async () => {
