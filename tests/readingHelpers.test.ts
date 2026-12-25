@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { agentToolset } from "../src/agent/agentToolset.js";
 import { NATIVE_DELEGATION_CAPABILITIES } from "../src/agent/nativeToolCapabilities.js";
+import { providerToolWireName } from "../src/llm/request/providerToolNames.js";
 import { activateKillSwitch } from "../src/runtime/killSwitch.js";
 import { helpersOfProgram, helpersRefusal } from "../src/studio/helpersOfChat.js";
 import { nativeTaskId, NativeTaskDescriptors } from "../src/studio/nativeTaskDescriptors.js";
@@ -60,13 +61,16 @@ describe("a helper", () => {
   });
 
   test("has no tool that its chat lacks", async () => {
-    const { session, sent } = await chat(folder(), [
+    const workspace = folder();
+    const { session, sent } = await chat(workspace, [
       [toolStepMulti([ask("Search.")]), textStep("ok")], [toolStep("g", "grep", '{"pattern":"words"}'), textStep("no luck")]
-    ], { helpers: helpers(), toolNames: ["fs.read"] });
+    ], { helpers: helpers(), toolNames: ["fs.read"], providerNames: true });
     await session.prompt("Go"); await session.close();
     const helper = sent.filter(({ who }) => who === 1);
-    expect(helper[0]!.tools).toHaveLength(1);
+    expect(helper[0]!.tools).toEqual([providerToolWireName("fs.read")]);
+    expect(helper[1]!.body).toContain("is not available in this session");
     expect(helper[1]!.body).not.toContain("the words of the file");
+    expect(rows(workspace).filter(row => row.event_type === "approval/request")).toEqual([]);
   });
 
   test("works beside another one, and the one that is too many hears the limit", async () => {

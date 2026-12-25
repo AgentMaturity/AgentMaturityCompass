@@ -10,6 +10,7 @@ import { initApprovalPolicy } from "../../src/approvals/approvalPolicyEngine.js"
 import { openLedger } from "../../src/ledger/ledger.js";
 import { AdapterRegistry } from "../../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../../src/llm/adapter/llmRuntime.js";
+import { anthropicAdapter } from "../../src/llm/providers/anthropicAdapter.js";
 import { ANTHROPIC_CAPABILITIES } from "../../src/llm/adapter/providerCapabilities.js";
 import { bodyFromChunks } from "../../src/llm/adapter/transport.js";
 import type { SessionService } from "../../src/session/sessionService.js";
@@ -24,7 +25,7 @@ const dirs: string[] = [];
 /** Call it from `afterEach`. */
 export function cleanUp(): void { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); vi.unstubAllEnvs(); }
 
-export function folder(extra: ReturnType<typeof startingToolsConfig>["tools"]["allowedTools"] = [{ name: "grep", actionClass: "READ_ONLY" }]): string {
+export function folder(extra: ReturnType<typeof startingToolsConfig>["tools"]["allowedTools"] = []): string {
   clearAgentMarkersForTest();
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "reading-helpers-fixture");
   vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
@@ -43,13 +44,13 @@ export const helpers = (more: Partial<ReadingHelpers> = {}): ReadingHelpers => (
 export const ask = (goal: string, runAs = "looker", id = runAs) => ({ id, name: "delegate", args: JSON.stringify({ runAs, goal }) });
 
 /** A chat whose AI and helpers answer from `scripts`: the first list is the AI, each next one is the next helper. */
-export async function chat(workspace: string, scripts: readonly (readonly Script[])[], options: { readonly helpers?: ReadingHelpers; readonly toolNames?: readonly string[]; readonly wait?: (who: number) => Promise<void>; readonly sessionId?: string } = {}) {
+export async function chat(workspace: string, scripts: readonly (readonly Script[])[], options: { readonly helpers?: ReadingHelpers; readonly providerNames?: true; readonly toolNames?: readonly string[]; readonly wait?: (who: number) => Promise<void>; readonly sessionId?: string } = {}) {
   const sent: { readonly who: number; readonly tools: readonly string[]; readonly body: string }[] = [], mode = composeApprovalMode({ approvalMode: "default" });
   let made = 0;
   const makeLlm = (session: SessionService) => {
     const who = made++, scripted = scriptedAdapter(scripts[who] ?? scripts.at(-1)!), registry = new AdapterRegistry();
     registry.register({ providerId: LOOP_PROVIDER, baseUrl: "https://fixture.invalid", credentialRef: null, models: [LOOP_MODEL],
-      adapter: { ...scripted, capabilities: ANTHROPIC_CAPABILITIES, envelope: input => ({ ...scripted.envelope(input), signal: input.signal }) } });
+      adapter: { ...scripted, encoderVersion: options.providerNames ? anthropicAdapter.encoderVersion : scripted.encoderVersion, capabilities: ANTHROPIC_CAPABILITIES, envelope: input => ({ ...scripted.envelope(input), signal: input.signal }) } });
     return new LlmRuntime({ session, registry, credentials: new FixedCredentials(), transport: async envelope => {
       const body = Buffer.from(envelope.body as Uint8Array).toString("utf8");
       sent.push({ who, tools: ((JSON.parse(body) as { tools?: { name: string }[] }).tools ?? []).map(tool => tool.name), body });
