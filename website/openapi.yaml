@@ -2688,6 +2688,19 @@ components:
           description: "How the AI works for this one message of a chat with a folder. plan: the answer only reads and
             ends with a plan. read: it only reads. ask-all: it asks before every step, also before it reads.
             Without it the AI works as usual."
+        wayBefore:
+          description: "Only beside way: plan. The chat asked before every step before it planned, so the work after the
+            plan asks again."
+          enum:
+            - ask-all
+        smallChanges:
+          type: boolean
+          description: Let small changes to files run without a question in this chat from the first message on. Only
+            for a signed-in person who may say yes to such a change alone, once an owner allowed it for the folder
+            (scope.smallChanges). It ends with the chat, with a stop, when the signed rules change, and after 8
+            hours.
+          enum:
+            - true
         prompt:
           type: string
           minLength: 1
@@ -2802,6 +2815,11 @@ components:
           description: "How the AI works for this one message of a chat with a folder. plan: the answer only reads and
             ends with a plan. read: it only reads. ask-all: it asks before every step, also before it reads.
             Without it the AI works as usual."
+        wayBefore:
+          description: "Only beside way: plan. The chat asked before every step before it planned, so the work after the
+            plan asks again."
+          enum:
+            - ask-all
         byItself:
           description: The message waited until the AI was free, and the open page sent it without another press.
           enum:
@@ -3643,6 +3661,11 @@ components:
           description: "How the AI works for this one message of a chat with a folder. plan: the answer only reads and
             ends with a plan. read: it only reads. ask-all: it asks before every step, also before it reads.
             Without it the AI works as usual."
+        wayBefore:
+          description: "Only beside way: plan. The chat asked before every step before it planned, so the work after the
+            plan asks again."
+          enum:
+            - ask-all
         handed:
           type: object
           additionalProperties: false
@@ -4866,6 +4889,14 @@ components:
           description: In a new chat of the console with this folder the AI may ask the person questions.
           enum:
             - true
+        smallChanges:
+          type: boolean
+          description: This person can let small changes run without a question before the AI asks.
+          enum:
+            - true
+        noSmallChanges:
+          type: string
+          description: Why not, when they cannot.
         chatTools:
           type: array
           items:

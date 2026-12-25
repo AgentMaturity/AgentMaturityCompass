@@ -41,7 +41,7 @@ function row(one, s) {
     <span><strong>${one.name}</strong><small>${one.why ?? [kb(one.bytes), FOR[one.name]].filter(Boolean).join(". ")}</small></span>
     ${!hasSwitch(one, s) && html`<em class="chip ${out && "wait"}">${one.always ? "Always counts" : one.state === "counts" && !s.list.trusted ? "Waits" : STATES[one.state]}</em>`}</button>
     ${hasSwitch(one, s) && html`<button type="button" class="s-sw" role="switch" id="f-on-${one.name}" data-act="f-switch" data-val="${one.name}"
-      aria-checked="${String(one.state !== "left-out")}" aria-label="${one.name} counts"><i></i>${one.state === "left-out" ? "Left out" : "Counts"}</button>`}
+      aria-checked="${String(one.state !== "left-out")}" aria-label="${one.name} counts"><i></i>${one.state === "left-out" ? "Left out" : s.list.trusted ? "Counts" : "Will count"}</button>`}
     ${one.notes.map(note => html`<p class="f-note">${ico("alert", 18)}<span>${note}</span></p>`)}
     ${one.sha256 && html`<p class="f-sum mono tiny pro">SHA-256 ${one.sha256}</p>`}
     ${one.takesIn.length > 0 && html`<ul>${one.takesIn.map(taken => inside(taken, s))}</ul>`}</li>`;

@@ -27,7 +27,7 @@ import { rememberCard } from "./remember.js";
 import { later } from "./later.js";
 import { ownPicture } from "./pictures.js";
 import { tookOver } from "./takeOver.js";
-import { canChange, clock, costOf, over, tookWords } from "./turns.js";
+import { canChange, clock, costOf, over, sentHelpers, tookWords } from "./turns.js";
 
 /** What a press on a button under the last answer asks for. The words stand in the chat, so nothing happens in secret. */
 export const WISHES = {
@@ -105,7 +105,7 @@ function foot(turn, index, view, last) {
     <button type="button" class="c-act" data-act="more" data-val="${index}" aria-label="More for answer ${n}">${
     ico("more", 18)}<span>More</span></button></div>
     <p class="c-meta"><span>${modelOf(known(turn))}</span>${at && html`<span>${clock(at)}</span>`}${typeof turn.took === "number" && html`<span class="c-took" title="From your question to the end, with the time that AMC waited for you.">${tookWords(turn.took)}</span>`}${
-      cost && html`<span class="c-cost">${cost}</span>`}${
+      cost && html`<span class="c-cost">${cost}${sentHelpers(turn) && " without its helpers"}</span>`}${
       (task.helperId ? turn.record : task.history?.status === "authenticated") && html`<a href="${recordOf(turn, task.agentId)}">${ico("evidence", 16)}Recorded</a>`}</p></div>
     ${offer && html`<a class="c-act" href="${offer}">${ico("agents", 18)}Let an agent do this</a>`}
     <p class="c-pro mono pro">${turn.helperId || turn.provider}${turn.model && ` · ${turn.model}`} · chat ${task.taskId.replace(/^program:/, "").slice(0, 12)}</p>

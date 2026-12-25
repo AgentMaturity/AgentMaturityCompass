@@ -35,3 +35,7 @@ freeze-exception: SH-UI - `amc approvals` Answer what an agent asks, one questio
 freeze-exception: SH-UI - `amc approvals allowed` See what runs without a question in this folder, and end it.
 
 freeze-exception: SH-UI - `amc approvals allowed end` Ask again before one line of that list.
+
+**Small changes without a question** stands in the menu **Way of working** from the first message on, once an owner allowed it for the folder. In the terminal chat, `/mode small` does the same after your first question, and `/mode usual` ends it. Commands, sending, deleting and moving still ask, and Stop in the chat ends it too.
+
+An owner who meets a question about a command can decide for every chat from there: **Always, in this folder** or **Never**. You read what changes and sign it with your password. **Runs without a question** lists the commands of signed rules as well.

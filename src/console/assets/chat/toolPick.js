@@ -9,7 +9,7 @@ const GROUPS = [
   ["Change files", ["fs.edit", "apply_patch"]],
   ["Run commands", ["bash", "job_start", "job_list", "job_output", "job_kill"]],
   ["Use the web", ["web_fetch", "web_search"]],
-  ["Give work to another agent", ["acp_delegate", "acp_delegate_permission"]]
+  ["Give work to another agent", ["acp_delegate"]]
 ];
 
 /** What a person can recognize, of the tools of this folder: `{ label, names }` for each group that has one. */

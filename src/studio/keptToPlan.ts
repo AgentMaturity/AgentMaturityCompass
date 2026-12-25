@@ -28,7 +28,7 @@ export interface KeptToPlan {
 }
 export interface KeptView extends KeptToPlan { readonly line: string }
 /** The record does not hold what was signed, or a part of it is gone. */
-export class PlanUnreadable extends Error { constructor() { super("AMC could not check the record of this chat, so it compares nothing."); this.name = "PlanUnreadable"; } }
+class PlanUnreadable extends Error { constructor() { super("AMC could not check the record of this chat, so it compares nothing."); this.name = "PlanUnreadable"; } }
 
 /** What was said in each answer: the words of the person before it, and the words of the AI. */
 export type Said = Map<number, { person: string; ai: string }>;
@@ -70,7 +70,7 @@ function changedIn(workspace: string, row: EvidenceEvent): string[] {
 }
 
 /** `null`: no plan in this chat, or no work after it. The rows are the opened rows of one session, in their order. */
-export function keptToPlan(workspace: string, rows: readonly EvidenceEvent[], said: Said): KeptToPlan | null {
+function keptToPlan(workspace: string, rows: readonly EvidenceEvent[], said: Said): KeptToPlan | null {
   const turns = new Map<number, EvidenceEvent[]>();
   for (const row of rows) {
     const turn = extractEnvelope(row.meta_json)?.turn;

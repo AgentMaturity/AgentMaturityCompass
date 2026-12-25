@@ -41,7 +41,7 @@ export const NOT_SMALL = "AMC asks each time before a change like this one.";
 export const MORE_PEOPLE = "The rules of this folder ask more people about each change.";
 export const STRICT = "The rules of this folder ask before every step.";
 export const ASK_OWNER = "An owner can allow this in House rules.";
-export const NOT_YOURS = "Your account may not say yes to changes in this folder.";
+const NOT_YOURS = "Your account may not say yes to changes in this folder.";
 /** Why nobody can allow it now, in words for the person. */
 export class StandingRefusal extends Error {}
 export type Covers = StandingYes["covers"];

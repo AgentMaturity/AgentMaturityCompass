@@ -43,7 +43,7 @@ export function noWays({ task, settings }) {
   return task?.validationSelection || settings?.validation ? "This chat checks its work after each answer, and the checks can run commands. Use a chat without them for this." : "";
 }
 /** The ways that AMC takes here. The server decides the same again. */
-export const canWork = (view, way) => way === "usual" || (!noWays(view) && Boolean(view.can?.scope?.ways?.includes(way)));
+const canWork = (view, way) => way === "usual" || (!noWays(view) && Boolean(view.can?.scope?.ways?.includes(way)));
 
 /** Why small changes cannot run without a question in this chat, or "". An owner allows it for the folder first. */
 const noSmall = (view) => noWays(view) || (view.can.scope.smallChanges ? "" : view.can.scope.noSmallChanges ?? "AMC cannot offer this here.");

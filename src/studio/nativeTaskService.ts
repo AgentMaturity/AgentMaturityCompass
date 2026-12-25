@@ -44,7 +44,7 @@ import { webOptions, requireWeb } from "./nativeWeb.js";
 import { proxyHere, proxyProblem } from "./firmProxy.js";
 import { chatStart } from "./chatStart.js";
 import { folderChatMode } from "./folderChatApproval.js";
-import { asksHere, namesForNewChat } from "./chatToolNames.js";
+import { asksHere, namesForNewChat, shownInChat } from "./chatToolNames.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { NativeTaskDescriptors, recordWentByItself, withByItself, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { assertSmallChanges, letSmallChangesRun, smallChangesHere } from "./chatSmallChanges.js";
@@ -250,7 +250,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     let ready = false, folder = {};
     try {
       const readiness = checkToolsetReadiness(workspace, { snapshot: tools, ...(shellOptIn ? { unconfinedShell: shellOptIn } : {}) });
-      supportedTools = offeredTools(tools, readiness.shell);
+      supportedTools = offeredTools(tools, readiness.shell).filter(shownInChat);
       const unmet = workspaceToolBlockers(workspace, readiness.blockers);
       toolBlockers = !supportedTools.length && !unmet.blockers.length ? ["None of the signed tools can run in this Studio session."] : unmet.blockers;
       ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;

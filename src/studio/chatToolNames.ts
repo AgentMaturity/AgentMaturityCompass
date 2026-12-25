@@ -11,13 +11,16 @@ import { ordinaryWorkspace } from "./regulatedWorkspace.js";
 
 /** Tools whose answer comes as the next message. Only the page draws what they hand over, so only its chats have them. */
 const QUESTION = "ask_user", HAND_OVER = ["plan_exit", QUESTION];
+/** What another program asks a person for. Its question carries no step that the page could show, so a chat of the page has no such tool, and AMC tells the program no. */
+export const shownInChat = ({ name }: { readonly name: string }): boolean => name !== "acp_delegate_permission";
 type Named = readonly { readonly name: string }[];
 const handOver = (signed: Named): string[] => signed.map(({ name }) => name).filter((name) => HAND_OVER.includes(name));
 
 /** The person's own choice, for new chats: "The AI may ask me questions". */
 const mayAsk = (actor: NativeTaskActor): boolean => settingsOf(browserPerson(actor.principalId)).get("chat.questions");
 
-export function namesForNewChat(workspace: string, actor: NativeTaskActor, offered: readonly string[], signed: Named, inBackground: boolean): string[] {
+export function namesForNewChat(workspace: string, actor: NativeTaskActor, all: readonly string[], signed: Named, inBackground: boolean): string[] {
+  const offered = all.filter((name) => shownInChat({ name }));
   if (!ordinaryWorkspace(workspace)) return offered.filter((name) => !RECORD_TOOL_NAMES.includes(name)).sort();
   return [...offered, ...(actor.pageChat && !actor.demo && !inBackground ? handOver(signed).filter((name) => name !== QUESTION || mayAsk(actor)) : [])].sort();
 }
