@@ -88,7 +88,7 @@ export const OWNER_FOR_PEOPLE_PATHS: readonly string[] = ["/api/v1/account/ends"
 /** The skills and add-ons of this computer, the hooks of this folder, its way out, bringing things from another program, the steps with a tool program, copies of the workspace, putting files back, a commit, a pull request, the checks, the trusted folders, the text of the folder's instruction files, passes for programs, a draft of rules for an organisation, which acts need a signature, and the repair of this AMC: Studio hands these routers the owner who signed in. */
 export function isOwnerPath(pathname: string): boolean {
   return pathname === "/api/v1/changes/put-back" || pathname === "/api/v1/changes/commit" || pathname === "/api/v1/changes/checks" || pathname === "/api/v1/changes/checks/add" || pathname === "/api/v1/changes/pull-request"
-    || pathname === "/api/v1/folders" || pathname === "/api/v1/folders/trust" || pathname === "/api/v1/folders/end" || pathname === "/api/v1/folders/key" || pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
+    || pathname === "/api/v1/folders" || pathname === "/api/v1/folders/trust" || pathname === "/api/v1/folders/start" || pathname === "/api/v1/folders/end" || pathname === "/api/v1/folders/key" || pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
     || pathname === "/api/v1/hooks" || pathname.startsWith("/api/v1/hooks/") || pathname === "/api/v1/addons" || pathname.startsWith("/api/v1/addons/")
     || pathname === "/api/v1/setups" || pathname === "/api/v1/setups/remove"
     || pathname === "/api/v1/other-programs" || pathname === "/api/v1/other-programs/remove"

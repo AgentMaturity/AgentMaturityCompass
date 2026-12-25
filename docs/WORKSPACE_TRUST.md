@@ -176,7 +176,9 @@ agent mode) cannot record consent, through `amc trust workspace` or any other en
 
 **Going to another folder.** The same page, also in the menu of the person under "Folders", says for each folder whether its
 own AMC runs. If it runs, "Open it" leads there; AMC checks first that this program holds the keys of that folder. If it does
-not run, the page shows the line for a terminal, because the page does not handle the password of another folder. In a
-terminal, `amc folders` lists the same folders with a number, and `amc folders open 2` starts AMC in the second one. Each
+not run, "Start AMC there" starts it, for an owner at this computer, with the password. AMC opens the vault of that folder
+only with the password that this computer remembers, and signs a row `FOLDER_AMC_STARTED` here. The page does not handle
+the vault password of another folder, so without a remembered one it says so and shows the line for a terminal. In the Mac
+app there is no such button: choose File, then Open Folder. In a terminal, `amc folders` lists the same folders with a number, and `amc folders open 2` starts AMC in the second one. Each
 folder keeps its own records, people and rules. A browser keeps one sign-in for all folders of one computer: signing in at
 the second folder ends the sign-in at the first.

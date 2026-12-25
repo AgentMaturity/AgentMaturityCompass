@@ -18,7 +18,7 @@ import { quietly } from "../net/companyNetwork.js";
 import { readyAi, rowPicker, type ReadyAi } from "./starterAi.js";
 import { menuWanted, plainLines, seesAll } from "./terminalChoices.js";
 import { runningStudioBridgeBase } from "../studio/studioBridge.js";
-import { defaultPortOrFree } from "../studio/studioLifecycle.js";
+import { portsIfDefaultBusy } from "../studio/studioLifecycle.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { inspectSignIn, type SignInReport } from "./agentSignIn.js";
 import { codingAdoptionBlockers, hasCodingSetup } from "./codingAdoption.js";
@@ -145,9 +145,6 @@ export function parseLastChoice(text: string | null): FrontDoorChoice | null {
   }
 }
 
-/** AMC's default gateway and proxy ports (src/config/envSchema.ts, src/gateway/config.ts): one set per machine. */
-const DEFAULT_GATEWAY_PORT = 3210;
-const DEFAULT_PROXY_PORT = 3211;
 const choicePath = (workspace: string): string => join(workspace, ".amc", "front-door.json");
 
 export function readLastChoice(workspace: string): FrontDoorChoice | null {
@@ -369,8 +366,7 @@ export function terminalFrontDoorIo(params: { workspace: string; agentId: string
     },
     portsIfDefaultBusy: async () => {
       if ((operatorEnv.AMC_GATEWAY_PORT ?? "").length > 0) return null;
-      const gateway = await defaultPortOrFree("127.0.0.1", DEFAULT_GATEWAY_PORT);
-      return gateway === DEFAULT_GATEWAY_PORT ? null : { AMC_GATEWAY_PORT: String(gateway), AMC_PROXY_PORT: String(await defaultPortOrFree("127.0.0.1", DEFAULT_PROXY_PORT)) };
+      return portsIfDefaultBusy();
     },
     // The vendor's agent keeps its own credentials but never AMC's: its hooks reach AMC through the Bridge lease file.
     runTool: (binary) => attached(binary, [], workspace, stripAmcSecrets(operatorEnv)),
