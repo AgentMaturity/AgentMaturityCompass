@@ -17,6 +17,10 @@ const CHOICES = [
   ["amc-detail", "pro", "Show more, with Pro", "detail expert advanced"], ["amc-detail", "simple", "Show less, with Simple", "detail easy basic"]
 ];
 
+/** The open chat, or the way to one. The list of chats and the three dots of a chat have the same. */
+const saveChat = () => ({ ...(document.querySelector('.c-head [data-act="chat-menu"]') ? { act: "save-chat", val: "", name: "Save this chat as a file" }
+  : { to: "./chat#save", name: "Save a chat as a file", text: "Open the chat and press the three dots beside its name" }), id: "save-chat", words: "download copy share keep", also: "export", icon: "save" });
+
 /** What works on this page now. Another area adds its own row here: { act, val, name, words, icon }. */
 export function actions(me) {
   const now = choicesNow(), [cover, { act: coverAct, text }] = coverLine();
@@ -24,6 +28,7 @@ export function actions(me) {
     ...KEYS.filter((entry) => entry.act !== "amc-find" && works(entry))
       .map(({ id, title, words, also }) => ({ act: "amc-key", val: id, name: title, words, also, icon: ICONS[id], keys: keyCaps(id) })),
     ...CHOICES.filter(([act, val]) => now[act] !== val).map(([act, val, name, words]) => ({ act, val, name, words, icon: act === "amc-look" ? "eye" : "sliders" })),
+    saveChat(),
     { act: coverAct, val: "", id: "cover", name: cover, text, words: "cover hide names share screen call private uncover", icon: "eye" },
     { act: "amc-help", val: "", id: "help", name: "Help", text: "How AMC works, its words, what is new", words: "guide support question fault learn", also: "bug feedback changelog release-notes", icon: "book" },
     ...(me?.roles?.includes("OWNER") ? [{ to: "./stop-all", name: "Stop every agent", words: "emergency halt freeze", icon: "stopped" }] : [])
