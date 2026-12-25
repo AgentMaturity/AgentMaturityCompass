@@ -34,7 +34,7 @@ export async function beginSignatureChecks(workspace: string): Promise<void> {
 }
 
 /** The commands of a person that read all records of the folder. For any other one this does nothing. */
-const READS_ALL = /^(?:verify|verify all|status|usage|sessions list|session (?:open|rename|away|back|project|delete|find|latest|changes|commit)|agent-loop verify)$/;
+const READS_ALL = /^(?:verify|verify all|status|usage|told|sessions list|session (?:open|rename|away|back|project|delete|find|latest|changes|commit)|agent-loop verify)$/;
 export async function signaturesFor(command: string, workspace: string): Promise<void> {
   if (READS_ALL.test(command) && pathExists(join(workspace, ".amc", "evidence.sqlite"))) await beginSignatureChecks(workspace);
 }
