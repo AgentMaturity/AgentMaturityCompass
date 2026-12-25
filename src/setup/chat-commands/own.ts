@@ -40,7 +40,7 @@ export interface ChatOwn {
   readonly until: <T>(label: string, work: Promise<T>) => Promise<T | null>;
   /** How often AMC asks the person: the mode, null without one, and why it stays as it is. */
   readonly asking: { readonly mode: string | null; readonly refusal: string | null };
-  /** Another AI, another level of thinking or another way of asking, from the next question on. A recorded chat goes on in a copy. `agree` is asked when nothing else is in the way, and hears whether the steps, files and pictures have to stay behind; without it AMC refuses such a copy. Throws when AMC refuses it. */
+  /** Another AI, another level of thinking or another way of asking, from the next question on. A recorded chat goes on in a copy. `agree` is asked when nothing else is in the way, and hears whether the steps and pictures have to stay behind; without it AMC refuses such a copy. Throws when AMC refuses it. */
   readonly goOnWith: (next: ChatAiChange, agree?: (stepsStay: boolean) => Promise<boolean>) => Promise<boolean>;
   /** How much the AI read with the last question, when the program that answered said it. */
   readonly fill: () => ChatContextReading | null;

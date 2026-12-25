@@ -87,7 +87,7 @@ function more(index, button, api) {
     ${view.turns[index].say && aloudLines(index)}
     ${line("file", "Open as a page", { act: "page", val: index, text: "To print or to save" })}
     ${canTell(api, view.turns[index]) && line("evidence", "What was this AI told?", { act: "told", val: index, text: "Every part, and who wrote it" })}
-    ${could && line("chat", "Start a new chat from here", { act: "branch", val: index, text: all ? "This one stays as it is" : "It gets the words up to here. The steps, files and pictures stay in this one" })}`);
+    ${could && line("chat", "Start a new chat from here", { act: "branch", val: index, text: all ? "This one stays as it is" : "It gets the words up to here, with the text of attached files. Steps and pictures stay in this one" })}`);
 }
 
 const language = (_, __, api) => api.show(html`<h2 class="menu-head" tabindex="-1">In which language?</h2>${

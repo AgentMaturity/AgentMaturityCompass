@@ -229,7 +229,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       tools: { type: "string", enum: ["none", "web"], description: "Switches the web on or off in the new chat. A chat that works in a folder refuses it." },
       takeOver: { type: "boolean", const: true, description: "Nobody pressed a button: the next AI answers because the person allowed it in the setting ai.fallback. AMC checks that again and refuses with NATIVE_FORK_TAKE_OVER." },
       whole: { type: "boolean", const: true, description: "Copy the whole conversation with its steps, for the same AI or another one. Of a very long result the copy has the short form that the AI saw." },
-      stepsStay: { type: "boolean", const: true, description: "With words: copy the words of a chat that holds steps, files or pictures too. Those stay in the old chat." },
+      stepsStay: { type: "boolean", const: true, description: "With words: copy the words of a chat that holds steps or pictures too. Those stay in the old chat. The text of an attached file is a part of the words." },
       newTools: { type: "boolean", const: true, description: "With whole: the copy begins under the signed list of tools of today, with the tools of the old chat that are still in it. Its record names the old list too." }
     }, ["clientRequestId", "expectedRevision"]),
       anyOf: [{ required: ["words"] }, { required: ["whole"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "settings", "tools", "takeOver", "replaces", "newTools", "stepsStay"].map(key => ({ required: [key] })) } }],

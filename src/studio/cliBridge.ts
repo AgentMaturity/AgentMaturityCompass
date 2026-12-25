@@ -289,6 +289,7 @@ export function cliExecRefusal(req: unknown, access: CliBridgeAccess): CliBridge
   const shape = shapeRefusal(req);
   if (shape) return shape;
   const request = req as unknown as CliExecRequest;
+  if (normalizeCliCommand(request.command.trim()) === "") return malformed("the request names no command");
   // The unconfined-shell opt-in (P0-06) belongs to an operator at a terminal or in Studio's own environment, never to
   // an HTTP request. Checked in values too, because a value is spliced into argv where Commander may read it as a flag.
   const argParts = Object.entries(request.args ?? {}).flatMap(([k, v]) => [k.startsWith("--") ? k : `--${k}`, v]);
@@ -321,13 +322,13 @@ export function cliBatchRefusal(req: unknown, access: CliBridgeAccess): CliBridg
 
 /* ── The argv one request spawns: validated and executed from this one function ── */
 function buildArgv(req: CliExecRequest): string[] {
-  const argv = asAmcCalls(parseArgv(normalizeCliCommand(req.command.trim()))); // judged as the command that will run
+  const argv = parseArgv(normalizeCliCommand(req.command.trim()));
   if (req.format === "json" && !argv.includes("--json")) argv.push("--json");
   for (const [k, v] of Object.entries(req.args ?? {})) {
     argv.push(k.startsWith("--") ? k : `--${k}`);
     if (v !== "" && v !== "true") argv.push(String(v));
   }
-  return argv;
+  return asAmcCalls(argv); // the whole line, so that what is judged is the command that will run
 }
 
 /* ── Parse command string into argv ───────────────── */

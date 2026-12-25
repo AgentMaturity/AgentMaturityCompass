@@ -8,7 +8,7 @@ import type { EvidenceEvent } from "../types.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 
-/** `words`: what was written, which every AI can read. `whole`: every part as it is, with the steps of the tools. `written`: the words of a chat whose steps, files and pictures stay behind. */
+/** `words`: what was written, which every AI can read. `whole`: every part as it is, with the steps of the tools. `written`: the words of a chat whose steps and pictures stay behind. The text of an attached file is a part of the words. */
 export type ChatCopy = "words" | "whole" | "written";
 
 /** The flags with which the program of an answer makes this copy. */

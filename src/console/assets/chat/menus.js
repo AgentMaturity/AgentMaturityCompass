@@ -177,7 +177,7 @@ export async function take(api, ai) {
   return moveOn(api, ai);
 }
 
-const STEPS_STAY = "Steps, files and pictures do not go along. They stay in this chat, and it stays in your list.";
+const STEPS_STAY = "The steps stay in this chat, with what the AI read, and so do pictures. The text of a file that you attached is a part of your message, so it goes along. This chat stays in your list.";
 /** What the new AI gets. A question that failed before the AI took a step is asked again, so it is not copied. */
 const goesTo = (view, ai) => along(view, ai, view.fail ? view.turns.at(-1).n - 1 : undefined);
 
