@@ -13,7 +13,7 @@ const completed = { type: "web_search_call", status: "completed" };
 const message = (annotations?: unknown) => ({ type: "message", content: [{ text: "🌍a", annotations }] });
 const error = "The AI company sent an incomplete web answer";
 function sources(output: Json[], snapshots = output, usage?: number) {
-  const reply: WebReply = { failed: false, sources: [] };
+  const reply: WebReply = { limit: 3, failed: false, sources: [] };
   const tool_usage = usage === undefined ? undefined : { web_search: { num_requests: usage } };
   openaiSources(reply, { output, tool_usage }, new Map(snapshots.entries()));
   return reply;
@@ -54,7 +54,7 @@ function end(stop_reason: string, web_search_requests: number) {
   return { type: "message_delta", delta: { stop_reason }, usage: { server_tool_use: { web_search_requests } } };
 }
 async function stream(frames: Json[], prior?: Continuation) {
-  const reply: WebReply = { sources: [], failed: false };
+  const reply: WebReply = { limit: 3, sources: [], failed: false };
   async function* body() {
     for (const frame of frames) yield frameBytes(frame);
   }
