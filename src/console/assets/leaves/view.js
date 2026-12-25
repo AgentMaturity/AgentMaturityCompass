@@ -21,7 +21,7 @@ function went({ reads, went: list }) {
         : html`${table(["Where to", "What it is", "Sent", "Refused", "Last on"], list.places.map((one) =>
           [one.place, KINDS[one.kind], times(one.times), one.refused === 0 ? "" : times(one.refused), day(one.last)]))}
           ${list.more > 0 && html`<p class="soft">And ${list.more} more.</p>`}`;
-  return html`<section class="block" id="went"><h2>What went out</h2><p class="soft">In the last 30 days, as the signed records say. A record names the place, not the words. An add-on that you took from an address and a look for a newer version are not counted here.</p>${inside}</section>`;
+  return html`<section class="block" id="went"><h2>What went out</h2><p class="soft">In the last 30 days, as the signed records say. A record names the place, not the words. An add-on that you took from an address, a try of the way out and a look for a newer version are not counted here.</p>${inside}</section>`;
 }
 
 export const render = (s) => html`${lede("AMC sends nothing to its maker.", "What leaves goes where you send it.", "It does not look for new versions by itself. Your chats, records, keys and settings lie on this computer.")}
