@@ -1,5 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import type { Readable } from "node:stream";
+import { beginSignatureChecks } from "../ledger/signaturesAhead.js";
 
 /** Set on a program that the chat starts before the next question is there. */
 export const CHAT_NEXT_RUN_ENV = "AMC_CHAT_NEXT_RUN";
@@ -7,13 +8,15 @@ const KEEP_MS = 10 * 60_000;
 
 /**
  * In the program that waits: comes back when the question is there, or false when none came. It stands before the program
- * reads anything of the folder, so what changed in the meantime counts for the question. Only the command that answers a
- * question waits; for every other one the variable says nothing.
+ * reads the folder for its answer, so what changed in the meantime counts for the question. Meanwhile it works out the
+ * signatures of the rows that are there now: that gives no verdict, and the check of the question reads every row again.
+ * Only the command that answers a question waits; for every other one the variable says nothing.
  */
 export async function questionHasCome(command: string, input: Readable = process.stdin): Promise<boolean> {
   const early = process.env[CHAT_NEXT_RUN_ENV] === "1";
   delete process.env[CHAT_NEXT_RUN_ENV]; // for this program only, not for those that it starts
   if (!early || command !== "agent-loop run") return true;
+  beginSignatureChecks(process.cwd());
   if (input.readableLength === 0 && !input.readableEnded) {
     await new Promise<void>(come => { for (const event of ["readable", "end", "error", "close"]) input.once(event, () => { come(); }); });
   }
