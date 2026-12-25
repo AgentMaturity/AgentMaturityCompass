@@ -67,9 +67,16 @@ describe("what comes with the sign-in", () => {
 
 test("a new chat shows each chat setting with what this AI takes of it", () => {
   changeSettings(PERSON, { "chat.effort": "high" });
-  const effort = (provider: string, model: string | null, tools = "none", person: string | null = PERSON) => chatView(person, { provider, model, tools }).settings.find(({ id }) => id === "chat.effort");
-  expect(chatView(PERSON, { provider: "stub", model: null, tools: "none" }).settings.every(({ chat }) => chat)).toBe(true);
+  const effort = (provider: string, model: string | null, tools = "none", person: string | null = PERSON) => chatView(person, { provider, model, tools }, at.project).settings.find(({ id }) => id === "chat.effort");
+  expect(chatView(PERSON, { provider: "stub", model: null, tools: "none" }, at.project).settings.every(({ chat }) => chat)).toBe(true);
   expect(effort("anthropic", "claude-opus-5")).toMatchObject({ title: "How hard the AI thinks", value: "high", from: "you", offered: ["off", "low", "medium", "high", "max"], takesEffect: "In new chats" });
   expect(effort("anthropic", "claude-opus-5", "none", null)).toMatchObject({ value: "auto", from: "default" });
   expect(effort("deepseek", "deepseek-chat")).toMatchObject({ value: "off", from: "ai", note: "DeepSeek can think only in a chat that uses a folder." });
+});
+
+test("the switch for helpers is there for a person with an AI that can have a folder, and nowhere else", () => {
+  const helpers = (provider: string, tools: string, person: string | null = PERSON) => chatView(person, { provider, model: null, tools }, at.project).settings.filter(({ group }) => group === "helpers").map(({ id }) => id);
+  const all = ["chat.helpers", "chat.helpers.may", "chat.helpers.at-once", "chat.helpers.minutes"];
+  expect([helpers("anthropic", "none"), helpers("anthropic", "workspace")]).toEqual([all, all]);
+  expect([helpers("anthropic", "web"), helpers("codex", "none"), helpers("chatgpt", "none"), helpers("ondevice", "none"), helpers("anthropic", "workspace", null)]).toEqual([[], [], [], [], []]);
 });

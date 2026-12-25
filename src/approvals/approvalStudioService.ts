@@ -9,6 +9,7 @@ import {
   approvalRequestBindingDigest,
   cancelApprovalRequest,
   countedApprovalDecisions,
+  listApprovalDecisions,
   loadApprovalRequestRecord,
   updateApprovalRequestStatus
 } from "./approvalChainStore.js";
@@ -21,6 +22,8 @@ import { loadApprovalPolicy } from "./approvalPolicyEngine.js";
 import { needsPlanReview, PROJECT_PLAN_REVIEW_REQUIRED, type ApprovalDecisionKind, type ApprovalRequestRecord } from "./approvalSchemas.js";
 import { assertSignatureRequirement, EsignRequiredError } from "../esign/esignEnforce.js";
 import type { EsignAttachment } from "../esign/esignSchemas.js";
+import type { AskedStep } from "./standing/grant.js";
+import { denialWordsRefusal, NO_REASON_GIVEN, REASON_LOOKS_SECRET } from "./seam/denialWords.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
@@ -36,6 +39,10 @@ export const studioApprovalDecisionInputSchema = z.object({
   reason: z.string().trim().min(1).max(1_000).optional(),
   /** The digest the reviewer was shown (the inbox row's requestDigestSha256, or the engine's binding digest). */
   expectedRequestDigestSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  /** A yes that also covers the same step for the rest of the chat. The service finds the chat and the step itself. */
+  lasts: z.enum(["chat", "small-changes"]).optional(),
+  /** With "small-changes": an owner read what it means and allows them for this folder, for everybody. */
+  weaker: z.literal(true).optional(),
   /** HP-40 (design 5.2): sign this decision; needs the reviewed digest. The route takes it off before anything else sees it. */
   esign: z.object({
     meaning: z.string().min(1).max(70),
@@ -61,7 +68,7 @@ export class ApprovalStudioError extends Error {
 
 /** The reason Studio records when the reviewer gave none; the signing statement route digests the same text. */
 export function studioDecisionReason(decision: ApprovalDecisionKind, reason: string | undefined): string {
-  return reason ?? (decision === "DENY" ? "Denied" : "Approved");
+  return reason ?? (decision === "DENY" ? NO_REASON_GIVEN : "Approved");
 }
 
 /** Signs the decision about to be written (HP-40); runs after the read-only refusals, before any audit row. */
@@ -198,6 +205,8 @@ type DecideInput = {
   expectedRequestDigestSha256?: string;
 };
 type DecideResponse = Promise<{
+  /** Present when the person asked for a yes for the whole chat: until when it holds, or that AMC could not keep it. */
+  forChat?: { until: string } | { until: null };
   approval: ReturnType<typeof decideApprovalForIntent>["approval"];
   approvalDelivery: ApprovalDeliverySummary;
   approvalEvent: "APPROVAL_DECISION_RECORDED" | "APPROVAL_QUORUM_MET" | "APPROVAL_DENIED";
@@ -266,6 +275,10 @@ async function decideLocked(params: DecideInput): DecideResponse {
   if (inbox.request.toolName === SUBJECT_ERASURE_APPROVAL_TOOL) {
     throw new ApprovalStudioError(403, "Use the signed-in approvals command from your own terminal for an erasure decision.", undefined, "TERMINAL_REQUIRED");
   }
+  // The AI reads the words of a no, and the record keeps them. AMC takes no password and no key into either.
+  if (decision === "DENY" && denialWordsRefusal(params.input.reason ?? "") === REASON_LOOKS_SECRET) {
+    throw new ApprovalStudioError(400, REASON_LOOKS_SECRET, undefined, "REASON_LOOKS_SECRET");
+  }
   const policy = loadApprovalPolicy(params.workspace);
   const rule = studioRule(policy, inbox.request);
   if ((bound || !params.actor.isAdmin) && !params.actor.roles.some((role) => rule.rolesAllowed.includes(role))) {
@@ -316,6 +329,7 @@ async function decideLocked(params: DecideInput): DecideResponse {
     };
     recheckCommand();
   }
+  const step = params.input.lasts !== undefined ? await askedForChat(params, inbox.request, decision) : null;
   const reason = studioDecisionReason(decision, params.input.reason);
   const signed = params.sign ? await params.sign({
     request: loadApprovalRequestRecord({ workspace: params.workspace, agentId: params.agentId, approvalRequestId: params.approvalRequestId, requireValidSignature: true }),
@@ -388,6 +402,7 @@ async function decideLocked(params: DecideInput): DecideResponse {
     throw error;
   }
 
+  const forChat = step === null ? undefined : await keepForChat(params, inbox.request, step, decided.approval.lastDecisionId);
   const approvalDelivery = await deliverApprovalLifecycle({
     workspace: params.workspace,
     agentId: params.agentId,
@@ -404,8 +419,41 @@ async function decideLocked(params: DecideInput): DecideResponse {
     approval: decided.approval,
     approvalDelivery,
     approvalEvent,
+    ...(forChat === undefined ? {} : { forChat }),
     ...(signed === undefined ? {} : { signature: { signatureId: signed.signatureId, manifestation: signed.manifestation } })
   };
+}
+
+/** This person's work raised the question. Name matching keeps a possible initiator from voting; only an exact identity gives a right. */
+export function askedBy(request: ApprovalRequestRecord, actor: { readonly userId: string | null; readonly authSource?: string }): boolean {
+  const { initiator } = request, { userId, authSource } = actor;
+  return !!userId && !!initiator && (initiator === userId || initiator === `${authSource}:${userId}`
+    || (initiator.startsWith("sha256-16:") && isApprovalInitiator(request, { userId, username: userId })));
+}
+
+/** The step of the signed chat that this yes would cover, or a refusal before anything is written. */
+async function askedForChat(params: DecideInput, request: ApprovalRequestRecord, decision: ApprovalDecisionKind): Promise<AskedStep> {
+  const { chatYesRefusal, smallChangesRefusal, EACH_TIME, UNREAD } = await import("./standing/grant.js"), small = params.input.lasts === "small-changes";
+  const step = (await import("../evidence/sessionAudit.js")).askedStep(params.workspace, request);
+  const refusal = step === null ? UNREAD : decision !== "APPROVE_EXECUTE" || params.sign !== undefined ? EACH_TIME
+    : small ? smallChangesRefusal(params.workspace, request, step, false, allowsFolder(params)) : chatYesRefusal(params.workspace, request, step, false);
+  if (step === null || refusal !== null) throw new ApprovalStudioError(409, refusal ?? UNREAD, undefined, "CHAT_YES_REFUSED");
+  return step;
+}
+
+/** An owner who is signed in, and not the token of the administrator, may allow small changes for this folder. */
+const allowsFolder = ({ input, actor }: DecideInput): boolean => input.weaker === true && !actor.isAdmin && actor.roles.includes("OWNER");
+
+/** The yes to this one step is recorded already. When AMC cannot keep it for the chat, the next question comes as always. */
+async function keepForChat(params: DecideInput, request: ApprovalRequestRecord, step: AskedStep, decisionId: string): Promise<{ until: string } | { until: null }> {
+  try {
+    const yes = listApprovalDecisions({ workspace: params.workspace, agentId: request.agentId, approvalRequestId: request.approvalRequestId })
+      .find((row) => row.approvalDecisionId === decisionId);
+    if (yes === undefined) return { until: null };
+    const { giveYesForChat } = await import("./standing/grant.js"), small = params.input.lasts === "small-changes";
+    if (small && allowsFolder(params)) await (await import("./standing/smallChanges.js")).allowSmallChanges(params.workspace, yes.userId);
+    return { until: (await giveYesForChat(params.workspace, request, step, yes, small ? "small-changes" : "step")).until };
+  } catch { return { until: null }; }
 }
 
 type CancelInput = {
@@ -434,12 +482,7 @@ async function cancelLocked(params: CancelInput): CancelResponse {
   });
   const actor = params.actor;
   if (actor && !actor.isAdmin && !actor.roles.includes("OWNER")) {
-    const initiator = inbox.request.initiator;
-    // Name matching excludes a possible initiator from voting. Only an exact identity can confer withdrawal rights.
-    const identified = actor.userId && actor.username && initiator && (initiator === actor.userId ||
-      initiator === `${actor.authSource}:${actor.userId}` || (initiator.startsWith("sha256-16:") &&
-        isApprovalInitiator(inbox.request, { userId: actor.userId, username: actor.userId })));
-    if (!identified) throw new ApprovalStudioError(403, "Only the person who asked or an owner can take this question back.", undefined, "CANCEL_FORBIDDEN");
+    if (!actor.userId || !actor.username || !askedBy(inbox.request, actor)) throw new ApprovalStudioError(403, "Only the person who asked or an owner can take this question back.", undefined, "CANCEL_FORBIDDEN");
   }
   if (inbox.status !== "PENDING") {
     throw new ApprovalStudioError(409, `approval request is not pending: ${inbox.status}`, undefined, "APPROVAL_NOT_PENDING");

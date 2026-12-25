@@ -4,30 +4,39 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { forgetSet, keepSet } from "../settings/profiles.js";
 import { changeSettings, resetSettings, SettingsError } from "../settings/settingsStore.js";
+import { readAnySettings } from "../settings/otherPrograms.js";
+import { MOST_FILE_CHARACTERS, settingsFile } from "../settings/transfer.js";
 import { settingIdShape, storedValue } from "../settings/settingTypes.js";
+import type { ChatAi } from "../settings/chatSettings.js";
 import { chatView, NOBODY, settingsView } from "../settings/settingsView.js";
 import { directChatPerson } from "../studio/chatDraft.js";
 import { nameFromGit } from "../toolhub/personCommit.js";
+import { personMonth } from "../studio/personMonth.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError } from "./apiHelpers.js";
-import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
+import { agentIdSchema, type NativeTaskApiContext } from "./nativeTasksRouter.js";
 
 const PREFIX = "/api/v1/settings";
 const changes = z.strictObject({ values: z.record(settingIdShape, storedValue.nullable()).refine(values => Object.keys(values).length > 0) });
+const named = z.strictObject({ name: z.string().max(200) });
+const words = z.strictObject({ text: z.string().max(MOST_FILE_CHARACTERS) });
 const yes = z.strictObject({ confirmed: z.literal(true) });
-const oneAi = z.strictObject({ provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), model: z.string().min(1).max(200).optional(), tools: z.enum(["none", "workspace", "web"]) });
+const oneAi = z.strictObject({ provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), model: z.string().min(1).max(200).optional(), tools: z.enum(["none", "workspace", "web"]), agentId: agentIdSchema.optional() });
 const notUnderstood = (): SettingsError => new SettingsError("INPUT_INVALID", 400, "AMC did not understand this request. Nothing changed. Open the page again.");
 
 export async function handleSettingsRoute(
   pathname: string, method: string, req: IncomingMessage, res: ServerResponse,
-  context: { readonly workspace: string; readonly nativeTasks?: NativeTaskApiContext; readonly revalidateAuthority?: () => boolean }
+  context: { readonly nativeTasks?: NativeTaskApiContext; readonly revalidateAuthority?: () => boolean; readonly workspace: string }
 ): Promise<boolean> {
   if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`)) return false;
   res.setHeader("cache-control", "no-store");
   if (!context.nativeTasks) { apiError(res, 503, "Open AMC in the browser and sign in."); return true; }
   // The browser of this computer has no account yet, so its choices stay in that browser.
   const person = context.nativeTasks.admissionActor.thisComputer ? null : browserPerson(context.nativeTasks.principalId);
+
+  const { service } = context.nativeTasks, chatAi = (ai: ChatAi, agentId?: string): ChatAi => service?.chatAi?.(ai, agentId) ?? ai;
 
   // A question that names something twice, or something that nothing here reads, is a mistake of the program that asks.
   const query = [...new URL(req.url ?? "/", "http://amc.invalid").searchParams], asked = Object.fromEntries(query);
@@ -48,7 +57,12 @@ export async function handleSettingsRoute(
     else if (pathname === `${PREFIX}/chat` && method === "GET") {
       const ai = oneAi.safeParse(asked);
       if (!ai.success || query.length !== Object.keys(asked).length) throw notUnderstood();
-      apiSuccess(res, chatView(person, { ...ai.data, model: ai.data.model ?? null }));
+      const { provider, model = null, tools, agentId } = ai.data;
+      apiSuccess(res, chatView(person, chatAi({ provider, model, tools }, agentId), context.workspace));
+    }
+    else if (pathname === `${PREFIX}/month` && method === "GET") {
+      nothingAsked();
+      apiSuccess(res, { month: person === null ? null : personMonth(context.workspace, person) });
     }
     else if (pathname === `${PREFIX}/commit-name` && method === "POST") {
       nothingAsked();
@@ -64,6 +78,20 @@ export async function handleSettingsRoute(
     }
     else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => changeSettings(own, input.values));
     else if (pathname === PREFIX && method === "DELETE") await change(yes, own => resetSettings(own));
+    else if (pathname === `${PREFIX}/sets` && method === "POST") await change(named, (own, input) => { keepSet(own, input.name); });
+    else if (pathname === `${PREFIX}/sets` && method === "DELETE") await change(named, (own, input) => forgetSet(own, input.name));
+    else if (pathname === `${PREFIX}/file` && method === "GET") {
+      if (person === null) throw new SettingsError("NO_PERSON", 403, NOBODY);
+      if (query.length > 1 || query.some(([name, value]) => name !== "aboutMe" || value !== "yes")) throw notUnderstood();
+      apiSuccess(res, { text: settingsFile(person, asked.aboutMe === "yes") });
+    }
+    // Reads the words of a file and changes nothing. The person picks from the answer.
+    else if (pathname === `${PREFIX}/file` && method === "POST") {
+      nothingAsked();
+      if (person === null) throw new SettingsError("NO_PERSON", 403, NOBODY);
+      const input = await bodyJsonSchema(req, words);
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, readAnySettings(input.text));
+    }
     else apiError(res, 404, "AMC does not know this address.", "NOT_FOUND");
   } catch (error) {
     const known = isRequestBodyError(error) ? notUnderstood() : error;

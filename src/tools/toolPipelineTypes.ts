@@ -38,8 +38,8 @@ export interface ToolAuthority {
 export interface BoundApprovalGate {
   /** Whether the gate asks about this call, by name and signed class (SH-SANDBOX-04 modes gate by class). */
   gates(call: { readonly name: string; readonly actionClass: ActionClass }): boolean;
-  /** Asks about one sub-call. Resolves to the signed requests that granted it, or null when it was not granted. */
-  ask(execution: ToolExecution, intent: AuthorizationIntentResult | null): Promise<ToolAuthority | null>;
+  /** Asks about one sub-call: the signed requests that granted it, null when it was not granted, or what the person said with the no. */
+  ask(execution: ToolExecution, intent: AuthorizationIntentResult | null): Promise<ToolAuthority | { readonly refused: string } | null>;
   /** HP-28: a person can answer a question this gate would not have asked (a PermissionRequest hook's "ask"). */
   readonly forcedQuestions?: boolean;
   /** The words of the signed rule that lets this call run without the question, or null. Only a chat of AMC has one. */

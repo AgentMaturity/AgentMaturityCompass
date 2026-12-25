@@ -133,6 +133,7 @@ export interface RunOptions extends CommandLimitOptions {
   maxSteps?: string;
   contextWindow?: string;
   compactThreshold?: string;
+  keepRecentSteps?: string;
   autoSummary?: boolean;
   autoCompact?: boolean;
   tools?: string;
@@ -154,7 +155,7 @@ export interface RunOptions extends CommandLimitOptions {
   listSkills?: boolean | string;
   approveTools?: string;
   approveRisk?: string;
-  /** SH-SANDBOX-04: plan | default | accept-edits | untrusted. */
+  /** SH-SANDBOX-04: plan | default | accept-edits | untrusted | refuse. */
   approvalMode?: string;
   /** SH-SANDBOX-07: operator consent for this workspace's signed configuration. */
   trustWorkspace?: boolean;
@@ -167,6 +168,7 @@ export interface RunOptions extends CommandLimitOptions {
   goalRounds?: string;
   /** HL-10: workspace files a goal run must leave unchanged. */
   goalHandsOff?: string[];
+  goalHandsOffTaken?: string[];
   /** SH-ORCH-03: a reviewed plan file to run headless, and the durable run to resume in a resumed session. */
   workflowPlan?: string;
   workflowPlanSha256?: string;
@@ -213,6 +215,7 @@ export interface ApprovalGateChoice {
   readonly gatesClasses?: ReadonlySet<ActionClass>;
   readonly exemptToolNames?: readonly string[];
   readonly mode?: ApprovalMode;
+  readonly refuses?: true;
 }
 
 /** The parsed --approval-mode, or undefined when none was given; an invalid spelling is reported by `approvalGateFor`. */
@@ -229,7 +232,7 @@ export function parsedApprovalMode(opts: Pick<RunOptions, "approvalMode">): Appr
 function approvalModeGate(io: AgentLoopCliIo, opts: RunOptions): ApprovalGateChoice | null | undefined {
   try {
     const { mode, gate } = composeApprovalMode(opts);
-    io.error(chalk.dim(`approval mode ${mode}: ${!gate ? "nothing executes (every call outside READ_ONLY is SIMULATE)" : `calls in ${[...gate.gatesClasses].join(", ")} are asked`}`));
+    io.error(chalk.dim(`approval mode ${mode}: ${!gate ? "nothing executes (every call outside READ_ONLY is SIMULATE)" : `calls in ${[...gate.gatesClasses].join(", ")} are ${gate.refuses ? "refused, and nobody is asked" : "asked"}`}`));
     return gate && { ...gate, answerers: [] };
   } catch (error) {
     io.error(chalk.red(error instanceof Error ? error.message : String(error)));
@@ -369,7 +372,7 @@ export function activeChildLimitOption(io: AgentLoopCliIo, raw: string | undefin
 }
 
 /** Explicit compaction settings; undefined leaves reviewed route defaults to the driver, null reports an error. */
-export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "contextWindow" | "compactThreshold" | "autoSummary" | "autoCompact">,
+export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoSummary" | "autoCompact">,
   preset?: Partial<CompactionConfig>, route?: { readonly providerId: string; readonly model: string }): Partial<CompactionConfig> | undefined | null {
   try { return compactionFromFlags(options, preset, route); }
   catch (error) {

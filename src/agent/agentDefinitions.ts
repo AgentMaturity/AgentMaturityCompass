@@ -1,6 +1,6 @@
 import { basename, dirname, join, sep } from "node:path";
 import { parseApprovalMode, type ApprovalMode } from "../approvals/approvalModes.js";
-import { buildSkillCatalog, type Skill, type SkillCatalog, type SkillProblem } from "../skills/skillCatalog.js";
+import { buildSkillCatalog, parseLayoutEntry, type Skill, type SkillCatalog, type SkillProblem } from "../skills/skillCatalog.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { intersectDelegationScopes, parseDelegationScope } from "./delegationScope.js";
 import { MAX_SUBAGENT_TIMEOUT_MS, parseSubagentStopConditions } from "./subagentStopConditions.js";
@@ -90,9 +90,9 @@ const KNOWN_FIELDS = new Set(["name", "description", "tools", "scope", "timeoutM
 const TOOL_NAME = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 const SKILL_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/;
-const MAX_BODY_BYTES = 16 * 1024;
-const MAX_DESCRIPTION_CHARS = 512;
-const MAX_AGENT_DEFINITION_STEPS = 256;
+export const MAX_BODY_BYTES = 16 * 1024;
+export const MAX_DESCRIPTION_CHARS = 512;
+export const MAX_AGENT_DEFINITION_STEPS = 256;
 
 /**
  * Beside the skill layers: `<home>/agents`, only for a home the caller names, and every `.amc/agents` on the repository
@@ -179,6 +179,12 @@ function validate(entry: Skill, origin: AgentDefinitionOrigin): AgentDefinition 
     ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(maxSteps === undefined ? {} : { maxSteps }), origin, ...added });
 }
 
+/** One text, by the same rules as a file of the folder. For a text that is not a file yet, or is switched off. */
+export function agentDefinitionFrom(name: string, sourcePath: string, text: string): AgentDefinition | SkillProblem {
+  const entry = parseLayoutEntry(name, sourcePath, text, "file name");
+  return "digest" in entry ? validate(entry, "project") : entry;
+}
+
 /** HP-25: the home file a project definition of the same name replaced, from the home layer read on its own. */
 function homeShadows(homeRoot: string | undefined, winners: readonly Skill[]): ReadonlyMap<string, Shadowed> {
   const shadows = new Map<string, Shadowed>();
@@ -236,6 +242,10 @@ export function renderAgentDefinitionPreface(definition: AgentDefinition): strin
   ].join("\n");
 }
 
+const BEFORE_TASK = "\n\n# Task\n";
+/** The task alone, out of what applyAgentDefinition made of it. Ask only for a helper whose record names a definition. */
+export const taskBehindDefinition = (goal: string): string => goal.includes(BEFORE_TASK) ? goal.slice(goal.indexOf(BEFORE_TASK) + BEFORE_TASK.length) : goal;
+
 /** The admitted names and descriptions, bounded, for a tool description the model reads as data. */
 export function describeAgentDefinitions(definitions: ReadonlyMap<string, AgentDefinition>, limit = 4096): string {
   if (definitions.size === 0) return "";
@@ -278,7 +288,7 @@ export function applyAgentDefinition(request: SubagentRequest, definition: Agent
     ...(definition.permissionMode === undefined ? {} : { permissionMode: definition.permissionMode }),
     ...(definition.skills === undefined ? {} : { skills: definition.skills }), ...(definition.shadows === undefined ? {} : { shadows: definition.shadows }) });
   return { ok: true, request: { ...request,
-    goal: `${renderAgentDefinitionPreface(definition)}\n\n# Task\n${request.goal}`,
+    goal: `${renderAgentDefinitionPreface(definition)}${BEFORE_TASK}${request.goal}`,
     ...(scope === undefined ? {} : { delegationScope: scope }),
     ...(stopConditions.length === 0 && request.stopConditions === undefined ? {} : { stopConditions }),
     agentDefinition: binding } };

@@ -4,8 +4,10 @@ import { plainErrorText } from "./plainError.js";
 import { themeChoice } from "./shell.js";
 import { start } from "./look/frame.js";
 import { onReturn, stale } from "./self/reads.js";
-import { acts, asKept, changed, drawPart, followLook, open, readKept } from "./preferences/change.js";
+import { acts, changed, drawPart, followLook, open, readKept } from "./preferences/change.js";
 import { nameOf } from "./preferences/rows.js";
+import { asKept } from "./preferences/several.js";
+import { over } from "./preferences/over.js";
 import { placeAt, shown, view } from "./preferences/view.js";
 
 const root = document.documentElement;
@@ -31,7 +33,7 @@ function goTo(api) {
 /** Each part reads its data when it comes on the screen for the first time. */
 const asked = new Set();
 function readShown(api) {
-  for (const part of shown(api.state).parts) {
+  for (const part of [over, ...shown(api.state).parts]) {
     if (!part.load || asked.has(part.id)) continue;
     asked.add(part.id);
     void read(part, api.me).then((data) => api.draw({ data: { ...api.state.data, [part.id]: data && { ...api.state.data?.[part.id], ...data } } }));
@@ -60,7 +62,7 @@ function mount(main, api) {
   // The address does not change when a person comes back from a search to the group where they were.
   const again = ({ target }) => { if (target.closest(".s-parts a")?.hash === location.hash) moved(); };
   // On a phone the groups stand in one line that slides, and a new drawing starts at its left end.
-  const parts = main.querySelector(".s-parts"), now = parts.querySelector("[aria-current]");
+  const parts = main.querySelector(".s-parts"), now = parts?.querySelector("[aria-current]");
   if (now) parts.scrollLeft += now.getBoundingClientRect().left - parts.getBoundingClientRect().left - 16;
   main.addEventListener("click", again);
   main.addEventListener("input", typed);

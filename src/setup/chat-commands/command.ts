@@ -1,9 +1,12 @@
+import type { NativeValidationPlan } from "../../agent/nativeValidation.js";
 import type { NativeChatChildSummary } from "../nativeChatResult.js";
 import type { NativeInteractiveSessionSummary } from "../nativeInteractiveNavigation.js";
 import type { ChatOwn } from "./own.js";
 
 /** What counts from the next question on. A part that is left out stays as it is. */
 export interface ChatChange {
+  /** How the AI answers: a value of the setting `chat.style`. */
+  readonly style?: string;
   /** Planning: the AI only reads. */
   readonly plan?: boolean;
   /** The recorded chat to go on with; null for a new chat. */
@@ -22,12 +25,20 @@ export interface ChatCommandView {
   readonly model: string | null;
   /** `none`, `echo` or `workspace`. */
   readonly tools: string;
+  /** How the AI answers. Null: this agent keeps its own instruction. */
+  readonly style: string | null;
+  /** Whether the AI gets what AMC knows about the person. */
+  readonly aboutMe: boolean;
   /** The recorded chat, or the one that the next question copies; null before the first answer. */
   readonly sessionId: string | null;
   /** The next question goes on in a copy, so `sessionId` is the chat before it. */
   readonly copyWaits: boolean;
   /** The answers of this chat, what they used and how they ended. */
   readonly summary: NativeChatChildSummary | null;
+  /** The checks that decide whether work is finished: the chosen ones, else the signed ones of the folder. Null when there is none. */
+  readonly checks: () => NativeValidationPlan | null;
+  /** One run of its own with the AI, tools and rules of this chat. A question for a yes comes to the person. */
+  readonly run: (flags: readonly string[], prompt: string) => Promise<{ readonly stdout: string }>;
   /** Words for the person, broken at the width of the window. */
   readonly say: (line: string) => void;
   /** A line as it is: an address, a command to copy, a table. */

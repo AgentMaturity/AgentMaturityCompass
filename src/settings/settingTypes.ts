@@ -16,7 +16,7 @@ export const SETTING_GROUPS = {
   records: { title: "Records and copies", about: "Keep a copy of the workspace, and decide how long things stay." },
   computer: { title: "This computer", about: "The version of AMC, and a check of its set-up." },
   workspace: { title: "The workspace", about: "What counts for everybody here. Each place says who may change it." },
-  sets: { title: "Your settings elsewhere", about: "Ready-made sets, and taking your settings with you." }
+  sets: { title: "Sets and moving", about: "Change many settings with one press. You see each change before it counts." }
 } as const satisfies Record<string, { readonly title: string; readonly about: string }>;
 export type SettingGroup = keyof typeof SETTING_GROUPS;
 
@@ -32,8 +32,8 @@ export type SettingControl =
   | { readonly kind: "text"; readonly longest: number; readonly lines?: true; /** The form of the words, and one that has it. */ readonly like?: string; readonly example?: string; readonly default: string }
   /** `values`: only these entries, each with the word a person reads. The page shows them as ticks. */
   | { readonly kind: "list"; readonly most: number; readonly longest: number; readonly shortest?: number; readonly values?: Readonly<Record<string, string>>; readonly default: readonly string[] }
-  /** One word for each name, for example the keys of an action. */
-  | { readonly kind: "map"; readonly most: number; readonly longest: number; readonly default: Readonly<Record<string, string>> };
+  /** One word for each name, for example the keys of an action. `between`: the word is a whole number in these limits. */
+  | { readonly kind: "map"; readonly most: number; readonly longest: number; readonly between?: readonly [number, number]; readonly default: Readonly<Record<string, string>> };
 
 export interface Setting {
   readonly group: SettingGroup;
@@ -44,6 +44,8 @@ export interface Setting {
   readonly careful?: string;
   /** More words that find it. */
   readonly find?: string;
+  /** The words that a choice sends to an AI, by the name of the choice. The person can read them beside the setting. */
+  readonly reads?: Readonly<Record<string, string>>;
   /** Shown only in Pro. */
   readonly pro?: true;
   /** The pages of the console read it, so a page gets it with the sign-in. */
@@ -104,7 +106,8 @@ export function valueSchema(control: SettingControl): z.ZodType<SettingValue> {
     case "text": return z.string().max(control.longest).regex(control.lines ? NO_CONTROLS_BUT_LINES : NO_CONTROLS).regex(new RegExp(control.like ?? "", "u"));
     case "list": return z.array(z.string().min(control.shortest ?? 1).max(control.longest).regex(NO_CONTROLS)).max(control.most)
       .refine(items => new Set(items).size === items.length && (control.values === undefined || items.every(one => Object.hasOwn(control.values!, one))));
-    case "map": return z.record(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/), z.string().max(control.longest).regex(NO_CONTROLS))
+    case "map": return z.record(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,63}$/), z.string().max(control.longest).regex(NO_CONTROLS)
+      .refine(word => control.between === undefined || /^[1-9][0-9]*$/.test(word) && Number(word) >= control.between[0] && Number(word) <= control.between[1]))
       .refine(value => Object.keys(value).length <= control.most);
   }
 }

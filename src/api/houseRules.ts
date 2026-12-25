@@ -2,8 +2,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import YAML from "yaml";
 import { budgetsPath, budgetsSchema, verifyBudgetsConfigSignature } from "../budgets/budgets.js";
-import { approvalPolicyPath, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { largerNumbers } from "../budgets/largerNumbers.js";
+import { approvalPolicyPath, defaultApprovalPolicy, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import type { ApprovalClassPolicy } from "../approvals/approvalPolicySchema.js";
+import { peopleStayDifferent } from "./houseApproval.js";
 import { actionPolicyPath, verifiedActionPolicy } from "../governor/actionPolicyStore.js";
+import { signatureRules } from "../esign/esignPolicyPage.js";
+import { ruleKinds } from "../governor/ruleKinds.js";
 import { inspectToolhubContext } from "../toolhub/toolContext.js";
 import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { loadDestinationRegistrySnapshot } from "../residency/destinationRegistry.js";
@@ -28,16 +33,16 @@ function limits(workspace: string) {
   try {
     const bytes = readFileSync(path);
     if (verifyBudgetsConfigSignature(workspace, bytes).valid) {
-      const { perAgent } = budgetsSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown).budgets;
+      const config = budgetsSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown), { perAgent } = config.budgets;
       const common = perAgent.default;
       return { state: "signed" as const, digest: sha256Hex(bytes),
         everyAgent: common ? { questionsPerDay: common.daily.maxLlmRequests, questionsPerMinute: common.perMinute.maxLlmRequests,
           tokensPerDay: common.daily.maxLlmTokens, tokensPerMinute: common.perMinute.maxLlmTokens,
           dollarsPerDay: common.daily.maxCostUsd, actionsPerDay: common.daily.maxToolExecutes } : null,
-        ownNumbers: Object.keys(perAgent).filter(id => id !== "default" && AGENT_ID.test(id)) };
+        ownNumbers: Object.keys(perAgent).filter(id => id !== "default" && AGENT_ID.test(id)), largerNumbers: largerNumbers(workspace, config) };
     }
   } catch { /* A damaged file must not hide the other rules. */ }
-  return { state: unavailable(path), digest: null, everyAgent: null, ownNumbers: [] };
+  return { state: unavailable(path), digest: null, everyAgent: null, ownNumbers: [], largerNumbers: null };
 }
 
 function approvals(workspace: string) {
@@ -45,9 +50,10 @@ function approvals(workspace: string) {
     const { policy, digest } = loadVerifiedApprovalPolicy(workspace);
     if (policy) {
       // If a signed file omits a class the engine refuses it. Only show explicit rules.
+      const start: Partial<Record<string, ApprovalClassPolicy>> = defaultApprovalPolicy().approvalPolicy.actionClasses;
       const kinds = Object.fromEntries(Object.entries(policy.approvalPolicy.actionClasses).map(([kind, rule]) => {
         return [kind, { votes: rule.requiredApprovals, minutes: rule.ttlMinutes, roles: rule.rolesAllowed,
-          twoPeople: rule.requireDistinctUsers, ownYesFor: rule.ownYesFor ?? [], outcomes: "/api/v1/governor/outcomes" }];
+          twoPeople: rule.requireDistinctUsers, twoPeopleStay: peopleStayDifferent(start[kind], rule), ownYesFor: rule.ownYesFor ?? [], outcomes: "/api/v1/governor/outcomes" }];
       }));
       return { state: "signed" as const, digest, kinds, askTwoAgain: Object.values(kinds).some((kind) => kind.ownYesFor.length > 0) ? asksForTwoAgain(rulesNow(workspace)) : [] };
     }
@@ -90,7 +96,7 @@ function snapshot(workspace: string) {
     mode: firewall.integrity !== "trusted" || !firewall.policy ? null : firewall.policy.enabled ? firewall.policy.mode : "disabled" };
   const action = verifiedActionPolicy(workspace) ? "signed" : unavailable(actionPolicyPath(workspace));
   const destinations = places(workspace);
-  return { limits: budget, approvals: approval, tools, places: destinations, filter, ruleSet: lastRuleSet(workspace),
+  return { limits: budget, approvals: approval, tools, places: destinations, filter, ruleSet: lastRuleSet(workspace), kinds: ruleKinds(workspace), signatures: signatureRules(workspace),
     files: [
       { path: ".amc/budgets.yaml", state: budget.state, signWith: "amc budgets sign" },
       { path: ".amc/approval-policy.yaml", state: approval.state, signWith: null },

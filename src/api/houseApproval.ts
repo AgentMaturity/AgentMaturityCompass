@@ -17,6 +17,8 @@ const edit = z.strictObject({
   actionClass: z.enum(ACTION_CLASSES),
   requiredApprovals: z.number().int().min(0),
   ttlMinutes: z.number().int().positive().max(525600),
+  /** Left out, it stays as the signed rule has it. */
+  requireDistinctUsers: z.boolean().optional(),
   rolesAllowed: z.array(z.enum(["APPROVER", "AUDITOR", "OWNER"])).nonempty().max(3)
     .refine(roles => new Set(roles).size === roles.length),
   expectedDigest: digest,
@@ -39,8 +41,13 @@ function warnings(start: ApprovalClassPolicy, before: ApprovalClassPolicy, after
     if (!start.rolesAllowed.includes(role) || !before.rolesAllowed.includes(role))
       result.push("People with the " + role.toLowerCase() + " role may also answer.");
   }
+  if (before.requireDistinctUsers && !after.requireDistinctUsers) result.push("One person may answer more than once.");
   return result;
 }
+
+/** Kinds that AMC starts with different people keep them, unless an owner signed the rule without them. */
+export const peopleStayDifferent = (start: Pick<ApprovalClassPolicy, "requireDistinctUsers"> | undefined, rule: Pick<ApprovalClassPolicy, "requireDistinctUsers">): boolean =>
+  start?.requireDistinctUsers === true && rule.requireDistinctUsers;
 
 export async function editHouseApproval(req: IncomingMessage, res: ServerResponse, workspace: string,
   ownerId?: string, revalidate?: () => boolean): Promise<void> {
@@ -53,7 +60,7 @@ export async function editHouseApproval(req: IncomingMessage, res: ServerRespons
       return apiError(res, 400, "Send the change in the form.", "INPUT_INVALID");
     const body = await bodyJsonSchema(req, edit);
     if (!revalidate()) return;
-    const { actionClass, requiredApprovals, ttlMinutes, rolesAllowed, expectedDigest, confirmDigest, confirmWeaker } = body;
+    const { actionClass, requiredApprovals, ttlMinutes, rolesAllowed, requireDistinctUsers, expectedDigest, confirmDigest, confirmWeaker } = body;
     const path = approvalPolicyPath(workspace), previous = captureOrgPairs([path]);
     const bytes = orgPairBytes(previous, path);
     if (!bytes || sha256Hex(bytes) !== expectedDigest) return changed();
@@ -63,17 +70,22 @@ export async function editHouseApproval(req: IncomingMessage, res: ServerRespons
     if (!before || !policy || checked.digest !== expectedDigest) return changed();
     const start = defaultApprovalPolicy().approvalPolicy.actionClasses[actionClass]!;
     // A stricter two-person rule cannot be stepped down through a series of individual edits.
-    const minimum = Math.max(start.requiredApprovals, Math.min(2, before.requiredApprovals));
+    // A rule that an owner signed below AMC's start keeps its number when only something else changes.
+    const minimum = before.requiredApprovals < start.requiredApprovals ? before.requiredApprovals
+      : Math.max(start.requiredApprovals, Math.min(2, before.requiredApprovals));
     const floor = (message: string) => apiError(res, 409, message, "APPROVAL_FLOOR");
     if (requiredApprovals < minimum)
       return floor("Keep at least " + minimum + (minimum === 1 ? " approval." : " approvals from different people."));
+    if (requireDistinctUsers === false && peopleStayDifferent(start, before))
+      return floor("AMC keeps different people for this kind of action.");
     if (actionClass === "SECURITY" && !rolesAllowed.includes("AUDITOR"))
       return floor("Keep the auditor role. A project needs an auditor to check its rules.");
     if (policy.a4?.maxTtlMinutes !== undefined && ttlMinutes > policy.a4.maxTtlMinutes && ttlMinutes > before.ttlMinutes)
       return floor("The project rules allow at most " + policy.a4.maxTtlMinutes + " minutes.");
     const { ownYesFor: _names, ...plain } = before, changesNumber = requiredApprovals !== before.requiredApprovals; // the own yes for a command goes with the old number
     const after = { ...(changesNumber ? plain : before), requiredApprovals, ttlMinutes, rolesAllowed,
-      requireDistinctUsers: before.requireDistinctUsers || start.requireDistinctUsers || requiredApprovals > 0 };
+      // A program that asks for more yeses and says nothing about the people means more people.
+      requireDistinctUsers: requireDistinctUsers ?? (before.requireDistinctUsers || requiredApprovals > Math.max(1, before.requiredApprovals)) };
     const weaker = warnings(start, before, after);
     const view = { actionClass, name: ACTION_CLASS_TITLES[actionClass], before: shown(before), after: shown(after), weaker };
     // Preserve extensions, comments and project floors. Reject aliases that also change another rule.

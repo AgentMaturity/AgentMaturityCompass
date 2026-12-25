@@ -49,7 +49,7 @@ export function registerAcpCommands(program: Command): void {
     .option("--validation-config-sha256 <digest>", "Pin exact reviewed validation configuration bytes")
     .option("--validation-repair <json>", "Explicit bounded repair policy for selected public checks, including allowed edit paths")
     .option("--validate <id>", "Run this public check after each completed turn; repeat to select more", (id: string, previous: string[] = []) => [...previous, id])
-    .option("--approval-mode <mode>", "Choose plan, default, accept-edits or untrusted for workspace tools")
+    .option("--approval-mode <mode>", "Choose plan, default, accept-edits, untrusted or refuse for workspace tools")
     .option("--approve-tools <actionClass>", "Require the existing signed approval gate for tool calls")
     .option("--approve-risk <tier>", "Signed approval risk tier; requires --approve-tools")
     .option("--reviewer-session-token-file <path>", "Offer allow_once on session/request_permission, recorded under this private tracked-login token file's own roles; requires a signed approval gate")
@@ -67,14 +67,17 @@ export function registerAcpCommands(program: Command): void {
     .option("--max-retries <n>", "Model-request retries after the first attempt (default 5; 0 gives up on the first failure)")
     .option("--retry-max-delay <ms>", "Local backoff ceiling in milliseconds (500 to 2147483647, default 10000)")
     .option("--retry-max-provider-delay <ms>", "Ceiling on a provider-requested wait; defaults to --retry-max-delay (10000) because a client's prompt deadline is invisible here; never below it")
-    .option("--max-steps <n>", "Positive model-step bound per turn (default 8, stub 2)")
+    .option("--max-steps <n>", "Positive model-step bound per turn (default 64, stub 2)")
+    .option("--stop <condition>", "Limit over the whole session, repeatable: max-cost-usd:D, max-tokens:N, max-turns:N, repeated-calls:N, denials:N, malformed-responses:N or timeout-ms:N. AMC stops after the step that passes it, and signs the stop", (condition: string, previous: string[] = []) => [...previous, condition])
+    .option("--input-bytes <n>", "Longest line the client may send (262144 to 12582912, default 262144); a picture grows by a third on its way as text")
     .option("--context-window <tokens>", "Override the reviewed model context window for automatic compaction")
-    .option("--compact-threshold <fraction>", "Use ratio trigger instead of the catalog token reserve (0.5-0.95; requires --context-window)")
+    .option("--compact-threshold <fraction>", "Use ratio trigger instead of the catalog token reserve (0.5-0.95)")
+    .option("--keep-recent-steps <n>", "Newest steps that automatic compaction leaves word for word (1-1024, default 2)")
     .option("--no-auto-summary", "Prune old tool output only; never run a model-written summary step")
     .option("--no-auto-compact", "Turn automatic compaction off (on by default for a reviewed model context window)")
     .option("--agent-id <id>", "Agent identity recorded in the ledger", "default")
     .option("--system-prompt <text>", "System prompt for each session", "You are a careful assistant.")
-    .action((opts: Pick<RunOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "commandMinutes" | "commandOutputKb" | "cacheRetention" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay" | "maxSteps" | "contextWindow" | "compactThreshold" | "autoSummary" | "autoCompact"> & {
+    .action((opts: Pick<RunOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "commandMinutes" | "commandOutputKb" | "cacheRetention" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay" | "maxSteps" | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoSummary" | "autoCompact"> & {
       provider: string;
       model?: string;
       baseUrl?: string;
@@ -103,6 +106,8 @@ export function registerAcpCommands(program: Command): void {
       mcpConfigSha256?: string[];
       mcp?: string[];
       maxTokens: string;
+      inputBytes?: string;
+      stop?: string[];
       agentId: string;
       systemPrompt: string;
     }) => {
@@ -161,6 +166,8 @@ export function registerAcpCommands(program: Command): void {
           ...(opts.retryMaxDelay === undefined ? {} : { retryMaxDelay: opts.retryMaxDelay }),
           ...(opts.retryMaxProviderDelay === undefined ? {} : { retryMaxProviderDelay: opts.retryMaxProviderDelay }),
           ...(opts.maxSteps === undefined ? {} : { maxSteps: Number(opts.maxSteps) }),
+          ...(opts.inputBytes === undefined ? {} : { inputBytes: Number(opts.inputBytes) }),
+          ...(opts.stop === undefined ? {} : { stop: opts.stop }),
           ...(opts.credentialsHome === undefined ? {} : { credentialsHome: opts.credentialsHome }),
           ...(opts.credentialsFile === undefined ? {} : { credentialsFile: opts.credentialsFile }),
           credentialsMode: opts.credentialsMode as "layered" | "operator-only",

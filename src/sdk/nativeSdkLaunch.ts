@@ -1,12 +1,13 @@
 import type { ChildProcess, StdioOptions } from "node:child_process";
 import { ACP_FORK_WORDS, ACP_RUNTIME_META_KEY, NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_LEASE_FD, NATIVE_TASK_LEASE_FD_ENV,
   NATIVE_TASK_STEERING_FD, NATIVE_TASK_STEERING_FD_ENV } from "../acp/acpRuntimeContracts.js";
+import { parseRunLimits } from "../agent/runLimits.js";
 import type { PersonWait } from "../acp/acpRuntimeContracts.js";
 import { admitLiveText, LIVE_TEXT_FORMAT, LIVE_TEXT_METHOD, type LiveTextNotice } from "../acp/acpLiveText.js";
 import type { ForkWords } from "../session/forkWords.js";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { agentMarker } from "../vault/operatorContext.js";
-import type { AMCNativeClientOptions } from "./nativeAgentClient.js";
+import type { AMCNativeClient, AMCNativeClientOptions } from "./nativeAgentClient.js";
 import { AMCNativeInputError, AMCNativeProtocolError, AMCNativeRefusedError } from "./nativeAgentErrors.js";
 
 const studioSteeringTasks = new WeakMap<AMCNativeClientOptions, string>();
@@ -69,6 +70,17 @@ export function takeLiveText(turn: StudioTurn, frame: Readonly<Record<string, un
   return true;
 }
 
+type StudioRequest = (method: string, params: Readonly<Record<string, string>>) => Promise<Readonly<Record<string, unknown>>>;
+const studioRequests = new WeakMap<AMCNativeClient, StudioRequest>();
+/** What only Studio asks a running chat for. The public client has no method for it. */
+export const letStudioAsk = (client: AMCNativeClient, request: StudioRequest): void => { studioRequests.set(client, request); };
+/** Ends one helper of the answer that this chat writes now. The answer goes on. */
+export async function stopChatHelper(client: AMCNativeClient, sessionId: string, helperId: string): Promise<"stopped" | "finished"> {
+  const { status } = await studioRequests.get(client)!("_amc/session/stop-helper", { sessionId, helperId });
+  if (status !== "stopped" && status !== "finished") throw new AMCNativeProtocolError("native agent gave no answer about a helper");
+  return status;
+}
+
 /** Internal Studio launcher binding. Public SDK option properties cannot populate it. */
 export function bindStudioSteeringLaunch(options: AMCNativeClientOptions, taskId: string): AMCNativeClientOptions {
   studioSteeringTasks.set(options, taskId);
@@ -78,7 +90,7 @@ export function bindStudioSteeringLaunch(options: AMCNativeClientOptions, taskId
 export function nativeSdkLaunch(options: AMCNativeClientOptions): {
   readonly env: NodeJS.ProcessEnv;
   readonly stdio: StdioOptions;
-  readonly mcpArgs: readonly string[];
+  readonly moreArgs: readonly string[];
   handoff(child: ChildProcess, fail: (error: Error) => void): void;
 } {
   if (options.approvalMode !== undefined && (options.approveTools !== undefined || options.approveRisk !== undefined))
@@ -95,10 +107,17 @@ export function nativeSdkLaunch(options: AMCNativeClientOptions): {
   const send = (child: ChildProcess, fd: number, value: string, label: string, fail: (error: Error) => void): void => {
     (child.stdio[fd] as NodeJS.WritableStream).once("error", () => fail(new AMCNativeProtocolError(label))).end(value);
   };
-  return { env, stdio, mcpArgs: mcpConfigArgv(options.mcpConfig, options.mcpConfigSha256), handoff: (child, fail) => {
+  return { env, stdio, moreArgs: [...mcpConfigArgv(options.mcpConfig, options.mcpConfigSha256), ...stopArgv(options.stop)], handoff: (child, fail) => {
     if (lease !== undefined) send(child, NATIVE_TASK_LEASE_FD, lease, "native agent lease pipe failed", fail);
     if (taskId !== undefined) send(child, NATIVE_TASK_STEERING_FD, taskId, "native task steering pipe failed", fail);
   } };
+}
+
+function stopArgv(stop: readonly string[] | undefined): string[] {
+  if (stop === undefined) return [];
+  const limits = parseRunLimits(stop);
+  if (!limits.ok) throw new AMCNativeInputError(limits.reason);
+  return limits.conditions.flatMap(condition => ["--stop", condition]);
 }
 
 /** Pair each config with its pin before spawn; the runtime still reviews and refuses every one. */

@@ -103,7 +103,7 @@ export function assertDeletable(workspace: string, chat: ChatToDelete): void {
   if (records[0]!.length === 0) refuse("DELETE_UNREADABLE", "AMC cannot read the record of this chat, so it deleted nothing.");
   for (const record of records) if (record.length > 0) assertAnswered(record);
   if (rows.some(row => row.event_type === "tool/spill-commitment" && JSON.parse(row.meta_json).subject !== undefined))
-    refuse("DELETE_LARGE_FILE", "This chat holds a very large file. AMC cannot take it out yet. You can close the chat for good.");
+    refuse("DELETE_LARGE_FILE", "This chat holds a very long message or a large file. AMC cannot take it out yet. You can close the chat for good.");
   if (rows.some(row => row.event_type.startsWith("tool/")) || chat.earlier.some(part => part.tools !== "none"))
     refuse("DELETE_WORKED", "This chat worked in a folder or on the web. Its words are part of the record of that work, so AMC keeps them.");
   // Two chats with the same message share one such file, and the clean-up finds a file only by its blob_ref.

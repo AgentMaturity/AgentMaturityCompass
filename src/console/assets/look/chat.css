@@ -472,6 +472,14 @@
   display: none;
 }
 
+@media (max-width: 640px) {
+  .c-change:has(.c-later) {
+    flex-wrap: wrap;
+    justify-content: end;
+    margin-bottom: 0;
+  }
+}
+
 .c-talk > .c-all {
   align-self: flex-start;
   width: auto;
@@ -535,6 +543,99 @@
   align-items: center;
   gap: 10px;
   min-height: 44px;
+}
+
+/* The first line of a long chat. */
+.c-earlier {
+  display: flex;
+  justify-content: center;
+}
+
+/* The short form of an older part: the line in the chat, and its words in a box. */
+.c-shortened .c-act {
+  display: inline-flex;
+}
+
+.c-short {
+  max-height: 50vh;
+  margin-top: 12px;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-ctl);
+  background: var(--sunk);
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* What fills the memory of the AI. */
+.c-memory {
+  display: grid;
+  gap: 12px;
+  padding: 4px 12px 12px;
+}
+
+.c-memory h3 {
+  margin: 4px 0 8px;
+  font-size: 16px;
+}
+
+.c-shares {
+  display: grid;
+  gap: 10px;
+}
+
+.c-shares li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 5px 12px;
+}
+
+.c-shares svg {
+  width: 100%;
+  height: 5px;
+  border-radius: 3px;
+  fill: var(--line-2);
+}
+
+.c-shares .in {
+  fill: var(--ink-2);
+}
+
+/* "Remember that ...": the words to keep, and for whom. */
+.c-remember {
+  display: grid;
+  gap: 10px;
+  justify-self: end;
+  width: min(100%, 560px);
+  margin: 24px 0 4px auto;
+  padding: 16px 20px;
+  border: 1px solid var(--frost-edge);
+  border-radius: 24px;
+  background: var(--frost);
+  box-shadow: inset 0 1px 0 var(--lip);
+}
+
+.c-remember label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.c-remember .actions {
+  margin: 0;
+}
+
+.c-remember textarea {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--solid);
+  color: var(--ink);
 }
 
 /* A line between two answers: another AI goes on. */

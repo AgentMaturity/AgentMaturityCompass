@@ -1,4 +1,4 @@
-import { assertNativeImageBytes, MAX_NATIVE_IMAGE_INPUT_BYTES, MAX_NATIVE_IMAGES } from "../../attachments/nativeImageInput.js";
+import { assertNativeFileBytes, PDF_MEDIA_TYPE, MAX_REQUEST_IMAGE_BYTES, MAX_REQUEST_IMAGES } from "../../attachments/nativeImageInput.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
 import { assertRequestCapabilities, OPENAI_RESPONSES_CAPABILITIES } from "../adapter/providerCapabilities.js";
@@ -14,6 +14,8 @@ import type { RequestEncoder } from "./requestEncoder.js";
  * https://github.com/openai/openai-python/blob/main/src/openai/types/responses/response_input_image_param.py
  * input_image.image_url is a data URL made from the ORIGINAL committed bytes;
  * detail:auto is fixed by this encoder identity, not unsigned process state.
+ * A PDF is an input_file with a made-up name (https://developers.openai.com/api/docs/guides/file-inputs, 2026-12-25).
+ * No request with one existed before, so no recorded request changes.
  * No URL fetch, Files API, image conversion, remote state or model-support probe.
  * v1/v2 retain their exact text/function algorithms and image refusal.
  */
@@ -50,14 +52,16 @@ export const openaiResponsesEncoderV3: RequestEncoder = {
         if (part.kind !== "image" || message.role !== "user" || !Buffer.isBuffer(part.bytes)) {
           throw new RequestEncodingError("A Responses user image requires original signed payload bytes, not a digest, URL or file ID.");
         }
-        try { assertNativeImageBytes(part.bytes, part.mediaType); }
+        try { assertNativeFileBytes(part.bytes, part.mediaType); }
         catch (error) { throw new RequestEncodingError(error instanceof Error ? error.message : "Invalid image payload."); }
         if (sha256Hex(part.bytes) !== part.sha256) throw new RequestEncodingError("Image bytes disagree with their committed SHA-256.");
         imageBytes += part.bytes.length;
-        if (++imageCount > MAX_NATIVE_IMAGES || imageBytes > MAX_NATIVE_IMAGE_INPUT_BYTES) {
+        if (++imageCount > MAX_REQUEST_IMAGES || imageBytes > MAX_REQUEST_IMAGE_BYTES) {
           throw new RequestEncodingError("Image history exceeds native request image count/byte limits; no truncation was performed.");
         }
-        content.push({ type: "input_image", image_url: `data:${part.mediaType};base64,${part.bytes.toString("base64")}`, detail: "auto" });
+        const data = `data:${part.mediaType};base64,${part.bytes.toString("base64")}`;
+        content.push(part.mediaType === PDF_MEDIA_TYPE ? { type: "input_file", filename: "document.pdf", file_data: data }
+          : { type: "input_image", image_url: data, detail: "auto" });
       }
       input.push({ role: "user", content });
     }

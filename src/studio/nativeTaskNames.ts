@@ -11,7 +11,7 @@ import { openLedger } from "../ledger/ledger.js";
 import { openSessionEventStore, resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { isContextSnapshot } from "../prompt/assembly/interpolate.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
-import { readEventPayload } from "../session/eventPayload.js";
+import { readPersonWords } from "../session/spill/spillInput.js";
 import { decodeBlobV1, decryptBlobV1, encodeBlobV1, encryptBlobV1 } from "../storage/blobs/blobEncryptor.js";
 import { ensureBlobKey, readBlobKeyMaterial } from "../storage/blobs/blobKeys.js";
 import type { EvidenceEvent } from "../types.js";
@@ -43,6 +43,8 @@ function validTitle(title: string): boolean {
 
 const nativeTaskTitleSchema = z.object({ title: z.string().refine(validTitle).transform(title => title.trim()) }).strict();
 
+/** What a person says for the whole chat stands behind the first question (src/console/assets/chat/forThisChat.js). It is no name. */
+const questionIn = (text: string): string => text.split("\n\nFor this whole chat:\n", 1)[0] || text;
 /** A name as a person may give it, with secrets hidden as in a message. An empty one brings back the first words of the chat. */
 export function nameOf(input: unknown): string {
   const parsed = nativeTaskTitleSchema.safeParse(input);
@@ -77,10 +79,10 @@ export const WORDS_REMOVED = "The words of this chat were removed, so AMC keeps 
 export function firstWordsIn(workspace: string, messages: Iterable<EvidenceEvent>): FirstWords {
   let removed = false;
   for (const row of messages) {
-    const read = readEventPayload(workspace, row);
+    const read = readPersonWords(workspace, row);
     if (read.status === "pruned") { removed = true; continue; }
     if (read.status !== "ok") return { eventId: null, title: UNREADABLE };
-    const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) ? "" : firstWordsOf(redactSdkText(text));
+    const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) ? "" : firstWordsOf(questionIn(redactSdkText(text)));
     if (title) return { eventId: row.id, title };
   }
   return { eventId: null, title: removed ? REMOVED : NEW };

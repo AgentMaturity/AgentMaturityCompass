@@ -31,7 +31,7 @@ A new workspace starts with signed rules under which a person's yes makes a call
 - The tool list offers `fs.read`, `fs.write`, `fs.edit`, `ls`, `glob` and `grep`, for the whole folder, and `skill.load`, which gives an AI only [skills that a person accepted](NATIVE_SKILLS.md#the-ai-picks-a-skill-or-only-when-you-ask). It has no shell and no tool that uses the network. `grep` searches the text of files. It opens no file that `fs.read` may not read, and it says how many files it left out. When the signature of the tool list does not match, it searches nothing. No tool of the kind `WRITE_HIGH` is switched on; the rule waits for one that an owner adds.
 - Files that usually hold secrets stay closed for reading and writing, also after a yes: `.env` files, private keys and certificates, `.ssh`, `.aws`, `.gnupg`, `.netrc`, `.npmrc`, `.pypirc`, `credentials.json`, `token.json` and folders named `secrets`. So does `.amc`. An owner closes more names on the page **What an AI may do**.
 - The Runtime Firewall policy is signed in the mode `warn`. It writes down what it finds and blocks nothing.
-- The daily limits in `.amc/budgets.yaml` count calls that run for real, such as 50 small changes a day for each agent. Reading counts only for an agent whose score lets it read as `EXECUTE`, up to 500 a day.
+- The daily limits in `.amc/budgets.yaml` count calls that run for real, such as 1,000 small changes a day for each agent in a new workspace. Reading counts only for an agent whose score lets it read as `EXECUTE`, up to 500 a day.
 - AMC signs the approval rules (`.amc/approval-policy.yaml`) with the first question.
 - ToolHub and the hooks of other programs do not use a yes this way. ToolHub only simulates such a call. Through hooks the other program gets a refusal.
 - Through hooks another program may not search the content of files (`Grep` in Claude Code, `grep` in Pi, `search_file_content` in Gemini CLI). Such a search opens every file it finds, also those that stay closed, and AMC sees only the folder. That stays so with the lists that AMC writes: their `grep` is AMC's own search, and its row names the closed files. An owner allows the search of another program with a `grep` row that closes no path.
@@ -44,6 +44,8 @@ In a workspace that an earlier version of AMC made, a yes only leads to a simula
 
 1. Send `{"set":"working"}`. AMC writes nothing. It answers with everything that would change, in full sentences (`words`) and for each kind of action (`kinds`), and with a `digest`.
 2. Send `{"set":"working","approve":"<digest>"}`. AMC signs exactly those changes. If anything changed in between, it refuses, and the owner looks again.
+
+`{"set":{"kind":"NETWORK_EXTERNAL","forReal":true,"why":"…","reviewBy":"2027-01-15"}}` lets a yes run calls that reach the network, with a note, and `"forReal":false` closes them again. No other kind is accepted. In **House rules** the same choice stands under **What a yes can do**. A `previous` after it goes back to the rules just before that choice.
 
 `{"set":"previous"}` goes back to the earlier rules in the same two steps. On the agent’s **Rules** page, an owner can choose **Review working rules**, read the changes for the whole workspace, then choose **Sign and switch on**. Use the two requests above to go back. The **House rules** page also lets an owner change daily limits and who must approve.
 
@@ -241,7 +243,8 @@ opens every site below it, and the page shows these names apart.
 In the same place an owner chooses what happens before a command. **Never runs** wins, then **Always asks**, then **Runs
 without a question**. Every other command asks, as before.
 
-- **Always asks** holds for every command that begins with these words.
+- **Always asks** holds for every command that begins with these words. A yes for a whole chat does not cover such a
+  command.
 - **Runs without a question** holds for one whole command. `npm test` covers `npm test`, and not `npm test -- --watch` or
   `npm test && rm x`. AMC says before the signature what this means: an agent can change what `npm test` does.
 - **Let agents look around** adds `ls`, `ls -la`, `pwd`, `git status`, `git status --short`, `git log --oneline -20` and
@@ -408,6 +411,7 @@ Mark a class with `sensitive: true` in the signed Action Policy to require a per
 | `untrusted` | Asks for each tool except the question tool | Requires a signed decision |
 | `default` | Asks outside READ_ONLY | Unasked calls are denied |
 | `accept-edits` | Also skips the question for WRITE_LOW | Unasked calls are denied |
+| `refuse` | Refuses what `default` asks about, and asks nobody | Refused, because nobody can sign |
 
 These modes narrow the native tool pipeline. Use a mode that asks about the class you want a person to review. A workflow that cannot supply an exact approval stays blocked. The separate module `src/runtime/autonomyBoundary.ts` is library-only. The native enforcement path runs through `src/tools/toolPipeline.ts`, its signed Action Policy guard and the governor.
 

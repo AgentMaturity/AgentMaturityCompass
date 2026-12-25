@@ -14,9 +14,10 @@ import type { EvidenceEvent } from "../../types.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalMetadataForHash } from "../eventHash.js";
 import { dataKeySync } from "./dataKeys.js";
+import { knownRight, rememberRight, rowMark } from "./sameRow.js";
 
 const LEDGER_CIPHER_PREFIX = "amcenc:v1:";
-const PROTECTED_META_FIELD = "__amcProtectedMetaV1";
+export const PROTECTED_META_FIELD = "__amcProtectedMetaV1";
 const QUERY_META_FIELDS = new Set([
   "acceptedEventId", "agentId", "agent_id", "auditType", "breakGlassId", "decision", "planId", "questionId",
   "ranArm", "receipt_id", "severity", "source", "subjectId", "trustTier", "versionDigest"
@@ -145,14 +146,20 @@ export class MalformedStoredMetadata extends Error {
   }
 }
 
+/** Rows as they were read whose metadata was parsed already and is not encrypted. */
+const clearRows = new WeakMap<object, string>();
+
 export function openedMetadataJson(workspace: string, row: Pick<EvidenceEvent, "id" | "meta_json">, localReadOnly = false): string {
+  if (clearRows.get(row) === row.meta_json) return row.meta_json;
   let sealed: boolean;
   try {
     sealed = hasSealedMetadata(row.meta_json);
   } catch (cause) {
     throw new MalformedStoredMetadata(cause);
   }
-  return sealed ? openSealedMetadata(workspace, row.id, row.meta_json, localReadOnly) : row.meta_json;
+  if (sealed) return openSealedMetadata(workspace, row.id, row.meta_json, localReadOnly);
+  clearRows.set(row, row.meta_json);
+  return row.meta_json;
 }
 
 export function evidenceWithOpenedMetadata(workspace: string, row: EvidenceEvent, localReadOnly = false): EvidenceEvent {
@@ -195,8 +202,21 @@ export function recomputeEventHash(workspace: string | null, event: EvidenceEven
     id: event.id, ts: event.ts, sessionId: event.session_id, runtime: event.runtime, eventType: event.event_type,
     payloadPath: event.canonical_payload_path ?? event.payload_path, payloadInline, metaJson
   })}${event.payload_sha256}`);
+  const mark = rowMark(event);
+  const known = knownRight(mark);
+  if (known !== undefined) {
+    if (known) clearRows.set(event, event.meta_json);
+    return event.event_hash;
+  }
   const stored = hashWith(inline ?? null);
-  if (stored === event.event_hash) return stored;
+  // Only a row that needs no key is remembered. A row that a key has to open first is calculated each time.
+  if (stored === event.event_hash) {
+    let clear = false;
+    try { clear = !hasSealedMetadata(event.meta_json); } catch { /* The reader of the metadata refuses it. */ }
+    if (clear) clearRows.set(event, event.meta_json);
+    rememberRight(mark, clear);
+    return stored;
+  }
   try {
     const sealedMeta = hasSealedMetadata(event.meta_json);
     if (!sealedMeta && !isEncryptedField(inline)) return stored;

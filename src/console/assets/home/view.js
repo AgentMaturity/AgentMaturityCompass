@@ -20,7 +20,8 @@ const sample = s => clinicOwner(s.me) ? "./example" : `./chat?agent=${encodeURIC
 function first(s, title) {
   return html`<div class="w-top w-day"><h1 id="homeGreeting">${title}</h1>
     <p class="sub">${chatRole(s.me)?.text || "Ask a question, or see how AMC checks an agent’s work."}</p>
-    <div class="w-bar" data-lamp="1.3">${ask(s.me, true)}${keepMyWork(s.me)}</div></div>
+    <div class="w-bar" data-lamp="1.3">${ask(s.me, true)}${keepMyWork(s.me)}</div>
+    <p class="sub"><a class="link" href="./settings#start">Set AMC up in four steps</a></p></div>
     ${shelf(s)}`;
 }
 
@@ -132,6 +133,7 @@ function today(s) {
     return a.watched ? { ...a, say: status + ". " + time + "." } : a;
   });
   return html`<section class="h-today"><header><h2>Today</h2>${btn("All agents", { to: "./fleet" })}</header>
+    ${s.runtime?.working > 0 && html`<a class="h-more" href="./agent-runs?agent=${encodeURIComponent(s.id)}">${s.runtime.working} ${s.runtime.working === 1 ? "thing works" : "things work"} now</a>`}
     ${projects(s).filter(p => p.hold).map(p => html`<a href="${planUrl(p)}">${p.name} is on hold. ${p.holdReason}</a>`)}
     ${[...rows.values()].filter(a => a.alert || a.stopped).map(a => html`<a class="h-more" href="${agentUrl(a.agentId)}">${a.name} · ${a.alert || a.say}</a>`)}
     ${s.reports?.incidents?.map(r => html`<a class="h-more" href="${installed("incident") ? "./incident?id=" + encodeURIComponent(r.incidentId) : "./monitoring?agent=" + encodeURIComponent(r.agentId)}">${r.title} · ${stamp(r.createdTs)}</a>`)}

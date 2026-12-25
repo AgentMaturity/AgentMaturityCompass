@@ -62,6 +62,9 @@ once, because nobody is there to give it.
 `--set chat.effort=high` changes a chat setting for this one question. Repeat it for more settings. [Every setting](SETTINGS_LIST.md) has the names
 in its part "Chat". Your own settings stay as they are, and what your organisation set stays too. `amc chat --set …` does the same for a new chat.
 
+`amc ask` sends nothing that AMC knows about you, and it does not use the way of answering from your settings. Choose one for this question with
+`--set chat.style=short`. Your own way of answering and `--set chat.about-me=on` work in a chat only.
+
 Store a key once with `amc credentials set ANTHROPIC_API_KEY`. Never put a key into the command.
 
 ## Files
@@ -167,6 +170,10 @@ nothing and ends with 1. The check is about the shape: whether the values are ri
 ([Headless runs](NATIVE_HEADLESS.md)).
 
 `--stop` sets a limit, for example `--stop timeout-ms:60000` or `--stop max-cost-usd:0.50`.
+
+Your settings count here too: the steps for one answer, the price at which a chat stops, and your limit for a month
+(`amc settings set limit.month-usd 20`). At the limit for a month AMC sends nothing and names the day on which it starts
+again. An AI on this computer still answers.
 
 | End code | Meaning |
 |---|---|

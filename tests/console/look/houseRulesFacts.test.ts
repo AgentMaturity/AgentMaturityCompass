@@ -9,6 +9,8 @@ const config = { budgets: { version: 1, perAgent: { default: { daily }, "<b>": {
 
 test("show the stored number, including zero, without claiming the signature was checked", () => {
   expect(limits(config)).toEqual({ asks: 301, small: 0, big: 10 });
+  expect(change(config, "tokens", 20_000_000).budgets.perAgent.default.daily.maxLlmTokens).toBe(20_000_000);
+  expect(() => change(config, "tokens", 0)).toThrow();
   expect(limits(null)).toEqual({});
   const updated = change(config, "small", 20);
   expect(updated.budgets.perAgent.default.daily.maxToolExecutes.WRITE_LOW).toBe(20);
@@ -65,9 +67,13 @@ test("preview spells out the time, votes and roles, with a required check per wa
   expect(who({ ...approval, votes: 0 })).toBe("No one has to say yes");
   expect(who(approval)).toContain("two different people");
   expect(String(editor("WRITE_HIGH", approval))).toContain('value="15"');
+  expect(String(editor("WRITE_HIGH", { ...approval, twoPeopleStay: true }))).toMatch(/checked\s+disabled aria-describedby="distinct-why"/);
+  expect(String(editor("WRITE_HIGH", { ...approval, twoPeopleStay: true }))).toContain("AMC keeps this on for this kind.");
+  expect(String(editor("WRITE_HIGH", { ...approval, twoPeople: false }))).not.toMatch(/id="distinct"[^>]*(checked|disabled)/);
   const before = { requiredApprovals: 2, rolesAllowed: ["OWNER"], ttlMinutes: 15, requireDistinctUsers: true };
   const text = String(review({ before, after: { ...before, ttlMinutes: 30 }, actionClass: "WRITE_HIGH", weaker: ["<b>", "More time"] }));
-  expect(text).toContain("15 minutes");
+  expect(text).toContain("Approvals needed: 2. Time: 15 minutes.");
+  expect(text).not.toContain("—");
   expect(text).toContain("30 minutes");
   expect(text).toContain("&lt;b&gt;");
   expect(text.match(/required type="checkbox"/g)).toHaveLength(2);
@@ -89,4 +95,14 @@ test("a dollar limit needs a signed price for the exact request", () => {
   expect(page).toContain("signed price");
   expect(page.indexOf("signed price")).toBeLessThan(page.indexOf('data-act="limit"'));
   expect(page).toContain('href="./budgets"');
+});
+
+test("only an owner is offered the larger numbers, and only when AMC says that nobody chose the small ones", () => {
+  const larger = { daily: { maxLlmRequests: 5000, maxLlmTokens: 100_000_000, maxToolExecutes: { WRITE_LOW: 1000, WRITE_HIGH: 300 } }, perMinute: {} };
+  const first = { ...house, limits: { ...house.limits, everyAgent: { ...house.limits.everyAgent, tokensPerDay: 5_000_000 }, largerNumbers: larger } };
+  const page = checkView(view({ me: person, house: first, digest, config, open: "tokens" }), "house-rules", acts);
+  for (const words of ["5 million", "100 million tokens", "500 million", "called tokens", "Use the larger numbers", "300 commands"]) expect(page).toContain(words);
+  expect(String(view({ me: person, house, digest, config }))).not.toContain("Use the larger numbers");
+  for (const state of [{ me: { roles: ["VIEWER"] } }, { me: person, readOnly: true }, { me: person, digest: null }])
+    expect(String(view({ house: first, digest, config, ...state }))).not.toContain('data-act="larger"');
 });

@@ -27,7 +27,7 @@ const configuration: NativeTaskConfiguration = { schemaVersion: "2026-09-08", ag
   providers: [{ id: "gemini-audio", local: false, model: "required", credential: { ref: "GEMINI_API_KEY", configured: false, source: null }, input: nativeTaskInputCapabilities("gemini-audio") }],
   validation: { ready: false, configSha256: null, checks: [], message: "No operator checks configured." },
   scope: { ready: false, digest: null, approvalRequired: true, tools: [], message: "Review signed tools first." },
-  limits: { maxActive: 4, maxMessages: 100, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 120000, idleTimeoutMs: 900000, lifetimeMs: 3600000,
+  limits: { maxActive: 4, maxMessages: 100, maxSteps: 256, steps: 64, maxTokens: 1024, turnTimeoutMs: 120000, idleTimeoutMs: 900000, lifetimeMs: 3600000,
     maxEvents: 512, maxEventBytes: 2097152, maxPromptBytes: 16384 }, boundary: "No model contacted in routing fixture." };
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -42,7 +42,8 @@ function fakeService() {
     cancel: vi.fn<NativeTaskService["cancel"]>(() => view), release: vi.fn<NativeTaskService["release"]>(async () => view),
     resume: vi.fn<NativeTaskService["resume"]>(async () => view), verify: vi.fn<NativeTaskService["verify"]>(async () => view),
     archive: vi.fn<NativeTaskService["archive"]>(() => view), title: vi.fn<NativeTaskService["title"]>(() => ({ ...view, title: "Garden" })), fork: vi.fn<NativeTaskService["fork"]>(async () => view),
-    fromTerminal: vi.fn<NativeTaskService["fromTerminal"]>(async () => view), close: vi.fn<NativeTaskService["close"]>(async () => {})
+    fromTerminal: vi.fn<NativeTaskService["fromTerminal"]>(async () => view), stopHelper: vi.fn<NativeTaskService["stopHelper"]>(), close: vi.fn<NativeTaskService["close"]>(async () => {}),
+    goPast: vi.fn<NativeTaskService["goPast"]>(async () => view), shorten: vi.fn<NativeTaskService["shorten"]>(async () => view)
   } satisfies NativeTaskService;
 }
 async function fixture(auth: StudioApiAuthContext | null = human) {
@@ -106,6 +107,26 @@ describe("P10 native media HTTP admission", () => {
     expect((await f.post(`/api/v1/native-tasks/${taskId}/turn?agentId=default`, turn)).status).toBe(202);
     expect(f.service.turn).toHaveBeenCalledWith(expect.anything(), taskId, turn);
     expect(f.service.turn.mock.calls[0]![2].input?.parts).toEqual(body.input.parts);
+  });
+
+  test("a message has 12 MB of room, every other request keeps 1 MB, and nobody without a sign-in sends either", async () => {
+    const f = await fixture(), data = "A".repeat(3 * 1024 * 1024), turn = `/api/v1/native-tasks/${taskId}/turn?agentId=default`;
+    const words = { clientRequestId: requestId, expectedRevision: 1, prompt: "a".repeat(200_000) };
+    expect((await f.post(turn, words)).status).toBe(202);
+    expect(f.service.turn).toHaveBeenLastCalledWith(expect.anything(), taskId, words);
+    const long = await f.post(turn, { ...words, prompt: "a".repeat(340 * 1024) });
+    expect([long.status, await long.json()]).toEqual([413, { ok: false, code: "NATIVE_INPUT_TOO_LARGE",
+      error: "This message has 340 KB of words. Up to 256 KB fit. Send the rest in a second message." }]);
+    // Three megabytes are read here and refused for what they are, not for their size.
+    const other = await f.post(turn, { ...words, padding: data });
+    expect([other.status, await other.text()]).toEqual([400, expect.stringContaining("AMC did not understand this request")]);
+    expect((await f.post("/api/v1/native-tasks", { padding: data })).status).toBe(400);
+    expect((await f.post(turn, { padding: data.repeat(5) })).status).toBe(413);
+    for (const action of ["steer", "fork", "title", "release"]) expect((await f.post(`/api/v1/native-tasks/${taskId}/${action}`, { padding: data })).status, action).toBe(413);
+    expect(f.service.turn).toHaveBeenCalledTimes(1);
+    const anonymous = await fixture(null);
+    expect([401, 403]).toContain((await anonymous.post(turn, words)).status);
+    expect(anonymous.service.turn).not.toHaveBeenCalled();
   });
 
   test("only somebody who signed in on this computer can start a private chat", async () => {
@@ -247,7 +268,7 @@ describe("P10 native media HTTP admission", () => {
     const f = await fixture(), response = await fetch(`${f.origin}/api/v1/native-tasks/options?agentId=default`);
     expect(response.status).toBe(200); expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toMatchObject({ data: { nativeCsrfToken: proof, providers: [{
-      input: { formats: ["text", "amc-image-input@2", "amc-audio-input@1"], modelSupport: "not-probed", maxPromptFrameBytes: 262144 }
+      input: { formats: ["text", "amc-image-input@2", "amc-audio-input@1"], modelSupport: "not-probed", maxPromptFrameBytes: 12_582_912 }
     }] } });
     const schemas = nativeTaskSchemas();
     expect(schemas.NativeTaskStart).toMatchObject({ properties: { input: { $ref: "#/components/schemas/NativeTaskStructuredInput" } } });

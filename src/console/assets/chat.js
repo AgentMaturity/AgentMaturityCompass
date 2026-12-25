@@ -7,15 +7,19 @@ import { account, chatRole, localStudio } from "./self/facts.js";
 import { greetingName } from "./home/facts.js";
 import { clinicOwner } from "./example/facts.js";
 import { acts as answerActs, canGoOn, recap } from "./chat/answers.js";
+import { readFolderNote } from "./chat/folderNote.js";
 import { retryBox } from "./chat/admission.js";
 import { admissionActs, ask, halt } from "./chat/ask.js";
+import { bindWhole, wholeChat } from "./chat/forThisChat.js";
 import { atActs, atSign, findFile } from "./chat/atFile.js";
 import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
+import { earlierActs } from "./chat/earlier.js";
 import { stopWaiting } from "./chat/later.js";
 import { enterLooks, finderActs } from "./chat/finder.js";
 import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, whyNot } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
+import { followHelpers, helperActs } from "./chat/helpers.js";
 import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
 import { column, columnLook, find, firstWords, nameOfChat } from "./chat/list.js";
 import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
@@ -29,21 +33,30 @@ import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read } from "./chat/server.js";
 import { leaveSlash, wordsOf } from "./chat/slash.js";
 import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
+import { memoryActs } from "./chat/memory.js";
+import { shortenActs, showQuestion } from "./chat/shorten.js";
+import { stopActs } from "./chat/stopAt.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
 import { forgetResults, resultActs } from "./chat/longResult.js";
 import { reading, readingActs, readingButtons, silence, startReading } from "./chat/reading.js";
 import { saveActs } from "./chat/save.js";
 import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
-import { decide, readRequests } from "./chat/requests.js";
+import { allsmall, decide, readRequests } from "./chat/requests.js";
+import { whynot } from "./chat/no.js";
+import { again } from "./chat/again.js";
+import { allowedHere, endHere, loadAllowed } from "./chat/allowed.js";
 import { followMade, madeActs, shutMade } from "./chat/made.js";
 import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
 import { forgetThoughts, readThoughts } from "./chat/workSeen.js";
 import { plans } from "./chat/workView.js";
-import { keepChoices } from "./chat/kept.js";
+import { notice as noticeWish, rememberActs } from "./chat/remember.js";
+import { keepChoices, keptChoices } from "./chat/kept.js";
 import { talk } from "./chat/talk.js";
+import { fromAddress } from "./chat/setups.js";
 import { onTick, tidyActs } from "./chat/tidy.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
+import { acts as toldActs } from "./chat/told.js";
 import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
 import { earlier, emptyLists, moveList, sendNext, waitingActs, whileBusy } from "./chat/waiting.js";
@@ -90,8 +103,10 @@ async function load() {
     const chosen = folder && can.scope?.ready && !can.demo && can.scope.digest;
     const start = stateFor(state, chat);
     if (!chat && start.notice) history.replaceState(history.state, "", chatLocation("new")); // the person chooses the folder again
+    const named = id === "new" && !can.demo && (params.get("setup") ?? keptChoices().setup), setup = named && await fromAddress({ ...state, ...start }, named);
+    if (id === "new" && params.has("setup")) history.replaceState(history.state, "", chatLocation("new")); // from here on this window keeps it (kept.js)
     return { ...state, ...start, ...(id === "codex" && { ai: helper }),
-      work: folder || start.work || Boolean(chat && params.has("agent") && !chat.task.terminal), ...(folder && { web: false }), ...(chosen && !start.notice && { folder: chosen }),
+      work: folder || start.work || Boolean(chat && params.has("agent") && !chat.task.terminal), ...(folder && { web: false }), ...(chosen && !start.notice && { folder: chosen }), ...setup,
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {
@@ -134,7 +149,7 @@ const usualNote = (text, damaged) => text && html`<p class="small" role="status"
 
 const fresh = (view, me) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
-  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${bar(view, true)}${usualNote(whyNot(view.can, view.ai), view.can.start?.damaged)}${kinds(view)}${keepMyWork(me)}
+  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${usualNote(whyNot(view.can, view.ai), view.can.start?.damaged)}${kinds(view)}${keepMyWork(me)}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
   ${view.stale && html`<button type="button" class="btn" data-act="recheck">Refresh status</button>`}
@@ -149,7 +164,7 @@ const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${a
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}
     ${view.role ? roleNote(view.role) : html`${retryBox(view)}${view.stale && html`<button class="btn" id="nativeTaskReconnect" data-act="recheck">Reconnect and refresh status</button>`}
-    ${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
+    ${!view.stale && allowedHere(view)}${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
       <button class="btn" data-act="new">New chat</button>` : view.task?.terminal ? terminalEnd(view) : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
       <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${recap(view)}${bar(view)}`}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && cmd("amc chat", "The same in the terminal")}`}</div>`;
@@ -195,14 +210,19 @@ function mount(main, api) {
   main.querySelector("#c-file")?.addEventListener("change", ({ target }) => { void takeFiles(api, [...target.files]); });
   void loadReviews(api);
   bindSetup(api);
+  bindWhole(() => reviewAgain(api));
   readRequests(api);
+  loadAllowed(api);
   void suggest(api);
   followOpen(api);
+  followHelpers(api);
+  void readFolderNote(api);
   noteNews(api);
   reading(api);
   followMade(api);
   twoAgain(state);
   if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0]));
+  if (state.fresh) showQuestion();
   if (state.fresh) queueMicrotask(() => sendNext(api)); // one drawing must not start inside another
   if (!first) return;
   first = false;
@@ -268,12 +288,17 @@ function mount(main, api) {
   }, { signal });
 }
 
+/** "Review files and message" shows what goes out now. */
+function reviewAgain({ state }) {
+  const preview = document.getElementById("c-review");
+  if (preview && state.files.length) fill(preview, fileReview(state));
+}
+
 function typed(box, api, event) {
   const { state, set } = api;
   set({ typed: box.value });
   grow(box);
-  const preview = document.getElementById("c-review");
-  if (preview && state.files.length) fill(preview, fileReview(api.state));
+  reviewAgain(api);
   // What waits for a reload: a question that did not arrive, and what stands in the field.
   keepDraft(state.open, [!state.sent?.there && state.sent?.text, box.value].filter(Boolean).join("\n\n"));
   if (box.value === "/" && !state.ai?.helperId && !event.inputType?.startsWith("delete")) document.querySelector('[data-act="add"]').click();
@@ -323,16 +348,24 @@ const acts = {
     await decide(step, button, api);
     await look();
   },
+  whynot,
+  allsmall,
+  "allowed-end": endHere, "ask-again": again,
   practice(answer, _, api) { if (api.state.example) api.draw({ agreed: answer }); },
   ...recordActs,
   ...markActs,
   ...finderActs,
   ...admissionActs,
   ...setupActs,
-  ...answerActs,
+  ...answerActs, ...toldActs,
   ...programActs,
   ...menuActs,
   ...tuneActs,
+  ...helperActs,
+  ...earlierActs,
+  ...memoryActs,
+  ...shortenActs,
+  ...stopActs,
   ...helpActs,
   ...twoActs,
   ...wholeActs,
@@ -342,6 +375,7 @@ const acts = {
   ...privateActs,
   ...projectActs,
   ...wayActs,
+  ...rememberActs,
   ...waitingActs,
   ...atActs,
   ...madeActs,
@@ -359,6 +393,7 @@ const acts = {
     if (api.state.readOnly) return api.draw({ notice: "Only an operator or owner can send messages." });
     if (now(api.state).busy && !api.state.ai?.helperId) return whileBusy(api, other);
     if (!api.state.ai && field().value.trim()) return firstSend(api);
+    if (!now(api.state).busy && form?.dataset?.act !== "idea") noticeWish(api, field().value);
     if (api.state.ai?.helperId) return ask(api, field().value, api.state.files);
     void ask(api, field().value, api.state.files);
     return undefined;

@@ -65,8 +65,8 @@ export async function personalLaunch(actor: NativeTaskActor, entry: Entry): Prom
   return secret;
 }
 
-export function runtimeEnd(entry: Entry, lifetime: number): number {
-  return Math.min(entry.runtimeStartedAt + lifetime, entry.planStopsAt ?? Infinity);
+export function runtimeEnd(entry: Entry): number {
+  return Math.min(entry.runtimeStartedAt + entry.times.lifetimeMs, entry.planStopsAt ?? Infinity);
 }
 
 export async function endPlanChats(entries: Iterable<Entry>, principalId: string, stop: (entry: Entry) => Promise<void>): Promise<void> {
@@ -111,8 +111,8 @@ export function lastAiFailure(workspace: string, entry: Entry, previousEnding: s
   return null;
 }
 
-export function aiView(d: NativeTaskDescriptor): { failure?: AiFailure } & Pick<NativeTaskDescriptor, "settings"> {
+export function aiView(d: NativeTaskDescriptor): { failure?: AiFailure } & Pick<NativeTaskDescriptor, "settings"> & { setup?: string } {
   const f = d.lastFailure;
-  return { ...(d.settings === undefined ? {} : { settings: d.settings }),
+  return { ...(d.settings === undefined ? {} : { settings: d.settings }), ...(d.setup === undefined ? {} : { setup: d.setup.name }),
     ...(f?.kind === "ai" && f.revision === d.revision ? { failure: { code: f.code, ...(f.returnsAt === undefined ? {} : { returnsAt: f.returnsAt }) } } : {}) };
 }

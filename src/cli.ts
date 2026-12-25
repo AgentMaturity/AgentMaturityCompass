@@ -258,6 +258,8 @@ import { registerSessionCommands } from "./cli-session-commands.js";
 import { registerDsarCommands } from "./cli-subject-rights-commands.js";
 import { registerMemoryCommands } from "./cli-memory-commands.js";
 import { registerAboutYouCommands } from "./cli-about-you-commands.js";
+import { registerInstructionsCommands } from "./cli-instructions-commands.js";
+import { registerToldCommands } from "./cli-told-commands.js";
 import { registerAutomationCommands } from "./cli-automation-commands.js";
 import { registerSettingsCommands } from "./cli-settings-commands.js";
 import { registerSpillCommands } from "./cli-spill-commands.js";
@@ -1869,6 +1871,7 @@ async function runInstantFullScoreForAgent(params: { workspace: string; agentId:
       nextStep: params.nextStep,
       ...refs
     });
+    if (!state.vault.noSign) { const fell = await (await import("./drift/driftLimits.js")).compareNewScore(params.workspace, params.agentId); if (fell !== null) console.error(fell); }
   } catch (error: unknown) {
     const message = toErrorMessage(error);
     if (initialized === null && state && !state.vault.noSign && /Vault unlock failed|Vault locked|passphrase/i.test(message)) {
@@ -4030,6 +4033,7 @@ program
     const vault = vaultStatusNow(workspace);
     process.stdout.write((studio.running ? success("AMC is running.") : "AMC is not running.") + "\n");
     process.stdout.write(`Signing keys: ${!vault.exists ? "not set up" : vault.unlocked ? "unlocked" : "locked"}\n`);
+    process.stdout.write((await import("./api/runtimeNowRouter.js")).workingNowLine(workspace) + "\n");
     if (studio.state) {
       if (studio.state.catalogRecovery) return console.log(catalogRecoveryMessage(studio.state));
       process.stdout.write(`Open AMC: http://${studio.state.host}:${studio.state.apiPort}/console\nAgent: ${studio.state.currentAgent}\n\nFor experts\n`);
@@ -23770,6 +23774,8 @@ registerModelsCommands(program);
 registerLoginCommands(program);
 registerA4Commands(program);
 registerAboutYouCommands(program);
+registerInstructionsCommands(program);
+registerToldCommands(program);
 registerSettingsCommands(program);
 registerAutomationCommands(program, ensureInstantWorkspace);
 guideTerminalCommands(program);

@@ -96,7 +96,7 @@ test("an ordinary chat is not private, also not by a usual choice", async () => 
   expect(() => changeSettings(PERSON, PRIVATE)).toThrow("AMC has no setting chat.private.");
   leave({ ...PRIVATE }); // a file that another program wrote
   expect(settingsOf(PERSON).get("chat.private")).toBe(false);
-  for (const { settings } of [settingsView(PERSON), chatView(PERSON, { ...CLAUDE, tools: "none" })]) expect(settings.map(({ id }) => id)).not.toContain("chat.private");
+  for (const { settings } of [settingsView(PERSON), chatView(PERSON, { ...CLAUDE, tools: "none" }, at.project)]) expect(settings.map(({ id }) => id)).not.toContain("chat.private");
 });
 
 test("a copy of a private chat is private, whatever the request says, and a chat cannot become private later", async () => {

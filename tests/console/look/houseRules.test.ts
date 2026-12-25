@@ -27,17 +27,18 @@ screen("house-rules", ".y-pill", () => {
         questionsPerMinute: 60, tokensPerDay: 5000000, tokensPerMinute: 200000, dollarsPerDay: null, actionsPerDay: daily.maxToolExecutes } },
       tools: { state: "signed", count: 0 }, places: { state: "missing", limited: false, hosts: [] }, filter: { state: "missing", mode: null },
       approvals: { state: "signed", digest: ruleDigest, kinds: { WRITE_HIGH: { votes: 2, minutes: edits === 2 ? 30 : 15,
-        roles: edits === 2 ? [...before.rolesAllowed,"AUDITOR"] : before.rolesAllowed, twoPeople: true } } }, files: [], ruleSet: null
+        roles: edits === 2 ? [...before.rolesAllowed,"AUDITOR"] : before.rolesAllowed, twoPeople: true, twoPeopleStay: true } } }, files: [], ruleSet: null
     });
     if (path === "/api/v1/policy/approval/edit" && method === "POST") return data({
       actionClass: "WRITE_HIGH", before, after: { ...before, ttlMinutes: 30, rolesAllowed: [...before.rolesAllowed,"AUDITOR"] },
       weaker: ["Requests will stay open for 30 minutes.", "Auditors may also answer."],
       expectedDigest: ruleDigest, nextDigest: "c".repeat(64), previewDigest: "d".repeat(64), applied: ++edits === 2
     });
+    if (path === "/api/v1/approvals/standing") return data({ smallChanges: null, steps: [] });
     if (path === "/api/v1/a4/options") return data({ workspace: { readOnly: false, start: { approvalSetup: "new" } } });
 
     if (path === "/budgets/apply" && method === "POST") {
-      config = change(config, "asks", config.budgets.perAgent.default.daily.maxLlmRequests === 500 ? 250 : 500);
+      config = change(config, "asks", config.budgets.perAgent.default.daily.maxLlmRequests === 500 ? 1000 : 500);
       digest = (digest.startsWith("a") ? "e" : "a").repeat(64);
       return ok({ path: "budgets.yaml", digest, changed: [], auditEventId: "event" });
     }
@@ -48,8 +49,8 @@ screen("house-rules", ".y-pill", () => {
   } };
 }, async ({ page }) => {
   await page.locator('[data-val="asks"]').first().click();
-  const [request] = await Promise.all([page.waitForRequest(r => r.url().endsWith("/budgets/apply")), press(page, "250")]);
-  expect(request.postDataJSON().config.budgets.perAgent.default.daily.maxLlmRequests).toBe(250);
+  const [request] = await Promise.all([page.waitForRequest(r => r.url().endsWith("/budgets/apply")), press(page, "1,000")]);
+  expect(request.postDataJSON().config.budgets.perAgent.default.daily.maxLlmRequests).toBe(1000);
   expect(request.postDataJSON().expectedDigest).toBe("a".repeat(64));
   await press(page, "Put it back");
   await page.getByText("It is 500 again.").waitFor();
@@ -60,6 +61,7 @@ screen("house-rules", ".y-pill", () => {
   expect(await box.innerText()).not.toContain("/private");
   await press(page, "Keep the rules I have");
   await page.locator('[data-act="editRule"]').click();
+  expect(await page.locator("#distinct").isChecked() && await page.locator("#distinct").isDisabled()).toBe(true);
   await page.fill("#minutes", "30");
   await page.check("#allow-AUDITOR");
   await press(page, "Preview change");
@@ -70,7 +72,7 @@ screen("house-rules", ".y-pill", () => {
   expect(await page.locator("#weaker-1").evaluate(input => input.matches(":invalid"))).toBe(true);
   await page.check("#weaker-1");
   const [save] = await Promise.all([page.waitForRequest(r => r.url().endsWith("/approval/edit")), press(page, "Save this rule")]);
-  expect(save.postDataJSON()).toEqual({ expectedDigest: "b".repeat(64), actionClass: "WRITE_HIGH", requiredApprovals: 2, ttlMinutes: 30,
+  expect(save.postDataJSON()).toEqual({ expectedDigest: "b".repeat(64), actionClass: "WRITE_HIGH", requiredApprovals: 2, ttlMinutes: 30, requireDistinctUsers: true,
     rolesAllowed: ["OWNER","APPROVER","AUDITOR"], confirmWeaker: true, confirmDigest: "d".repeat(64) });
   await page.getByText("waits 30 minutes").waitFor();
   await page.locator("#allowed-ais").getByRole("button", { name: "Change" }).click();

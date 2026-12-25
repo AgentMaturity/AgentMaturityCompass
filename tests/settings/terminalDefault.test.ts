@@ -12,7 +12,7 @@ vi.mock("node:child_process", async original => (await import("../helpers/termin
 
 import { initUsersConfig, usersConfigPath } from "../../src/auth/authApi.js";
 import { changeSettings } from "../../src/settings/settingsStore.js";
-import { chatCommandLimits, usualThinking } from "../../src/setup/nativeChatDefaults.js";
+import { chatCommandLimits, usualSteps, usualThinking } from "../../src/setup/nativeChatDefaults.js";
 import { SessionService } from "../../src/session/sessionService.js";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../../src/setup/nativeInteractiveSession.js";
 import { sha256Hex } from "../../src/utils/hash.js";
@@ -90,6 +90,22 @@ test("a new chat in the terminal takes the usual numbers, a typed one wins, and 
   expect(chatCommandLimits(at.project, { session: "one" }, { commandMinutes: "2" })).toEqual({ commandMinutes: "2" });
 });
 
+test("the steps for one answer are 64, what the person usually wants, what a chat began with, or what is typed", () => {
+  const steps = (typed: Parameters<typeof usualSteps>[1] = {}, provider = "anthropic") => usualSteps(at.project, typed, provider);
+  expect([steps(), steps({}, "stub"), steps({ maxSteps: "5" })]).toEqual(["64", "2", "5"]);
+  changeSettings(THIS_COMPUTER, { "chat.steps": 20 });
+  expect([steps(), steps({}, "stub"), steps({ maxSteps: "5" })]).toEqual(["20", "2", "5"]);
+  initWorkspace({ workspacePath: at.project, trustBoundaryMode: "isolated" });
+  const began = (rules: string): string => {
+    const chat = new SessionService(at.project);
+    chat.open({ agentId: "default", harnessVersion: "test", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex(rules) });
+    chat.releaseWithoutClosing();
+    return chat.sessionId;
+  };
+  expect([8, 64].map(maxStepsPerTurn => steps({ session: began(JSON.stringify({ maxStepsPerTurn })) }))).toEqual(["8", "64"]);
+  expect(steps({ session: began("another fingerprint") })).toBe("8");
+}, 60_000);
+
 describe("amc chat", () => {
   asTerminal();
   beforeEach(() => {
@@ -138,6 +154,15 @@ describe("amc chat", () => {
     earlier.releaseWithoutClosing();
     const talked = await talk(runNativeInteractiveSession, at, ["Hello", "/resume", "1", "resume", "Again", "/clear", "Something new"], CLAUDE);
     expect(["--command-minutes", "--command-output-kb"].map(flag => flagIn(talked, flag))).toEqual([["5", undefined, "5"], ["16", undefined, "16"]]);
+  }, 60_000);
+
+  test("gives an answer 64 steps, and a chat that is taken up again its own number", async () => {
+    const earlier = new SessionService(at.project);
+    earlier.open({ agentId: "default", harnessVersion: "test", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex(JSON.stringify({ maxStepsPerTurn: 8 })) });
+    earlier.releaseWithoutClosing();
+    const talked = await talk(runNativeInteractiveSession, at, ["Hello", "/resume", "1", "resume", "Again", "/clear", "Something new"], { provider: "anthropic", model: "claude-opus-5" });
+    expect(flagIn(talked, "--max-steps")).toEqual(["64", "8", "64"]);
+    expect(talked.said).toContain("Limits per question: 64 steps.");
   }, 60_000);
 
   test("tells the person before the first message why the AI does not think", async () => {

@@ -65,6 +65,8 @@ export interface ApprovalAsk {
   readonly display?: ApprovalAskDisplay;
   /** Require an actual signed human quorum even when this action class allows zero approvals. */
   readonly humanRequired?: true;
+  /** The asker lets one yes cover the same step for the rest of the chat. A rule that wants a person each time wins over it. */
+  readonly mayStand?: true;
   /** A surface may impose an additional signed approval rule without changing the tool's identity. */
   readonly classFloor?: ActionClass;
   /**
@@ -169,6 +171,8 @@ export interface ApprovalDecision {
   readonly answeredBy: string;
   /** Why, in words. The only place an `unavailable` explains itself. */
   readonly reason: string;
+  /** What the person wrote with a no. The signed decision holds it, and the asker hands it to the AI in quotes. */
+  readonly said?: string;
   /** The approvals-engine chain this came from, or null when none was raised. */
   readonly approvalRequestId: string | null;
   /** The two signed rows, so a caller can cite the pair without re-reading the log. */

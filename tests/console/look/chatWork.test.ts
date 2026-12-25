@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Browser } from "@playwright/test";
 import { BUSY_MAC, OWNER, pageIsThere, startBrowser, withLook } from "./standIn.js";
 import { decide, permission, requests } from "../../../src/console/assets/chat/requests.js";
+import { whynot } from "../../../src/console/assets/chat/no.js";
 import { checks, plans, steps } from "../../../src/console/assets/chat/workView.js";
 import { list } from "../../../src/console/assets/chat/list.js";
 import { stepLine } from "../../../src/console/assets/chat/workFacts.js";
@@ -83,19 +84,18 @@ test("the request describes the action, names the folder and uses one local dead
   expect(unknown).not.toContain("Call the tool");
 });
 
-test("only a shortfall offers owners two ways out and neither link decides the request", () => {
+test("only a shortfall offers owners one way out that does not decide the request", () => {
   const show = (available?: number, roles = ["OWNER"], sentence = "") =>
     shownRequest("ls", ["path: ."], { required: 2, available, roles, sentence });
   const owner = show(1);
   expect(owner).toContain('href="./users"');
   expect(owner).toContain("Invite someone");
-  expect(owner).toContain('href="./house-rules#:~:text=');
-  expect(owner).toContain("Let one yes be enough here");
+  expect(owner).toContain("Invite someone, or say no and write what the AI shall do instead.");
+  expect(owner).not.toMatch(/house-rules|one yes be enough/);
   expect(owner).toContain("Your yes counts here.");
-  expect(owner).toContain("The AI may need to ask again.");
   expect(owner).not.toContain('data-act="decide"');
   expect(show(undefined, ["OWNER"], "Too few people here may say yes, so it cannot run yet. Invite someone."))
-    .toContain("Let one yes be enough here");
+    .toContain("say no and write what the AI shall do instead");
   expect(show(0, ["OPERATOR"])).toContain("Ask an owner");
   for (const other of [show(0, ["OPERATOR"]), show(2), show()]) {
     expect(other).not.toMatch(/Let one yes|href="\.\/users"/);
@@ -139,6 +139,45 @@ test.each(["yes", "no"])("a slow %s takes one vote and displays the server recei
   const outcome = String(requests({ task, decisions: state.decisions, stale: false }));
   expect(outcome).toContain("Server receipt");
   expect(outcome).not.toContain('data-act="decide"');
+});
+
+test("a no takes words for the AI, and keeps the field when AMC does not take them", async () => {
+  const { p, screen } = request();
+  const slot = { id: screen.id, taskId: "abcdefgh", revision: 1, screen };
+  const task: Record<string, unknown> = { agentId: "default", taskId: slot.taskId, revision: 1, approvals: [p] };
+  const state = { open: slot.taskId, chat: { task }, decisions: { [screen.id]: slot } as Record<string, object> };
+  const set = (patch: object) => Object.assign(state, patch);
+  const api = { me: screen.me, state, set, draw: set };
+  const shown = () => String(requests({ task, decisions: state.decisions, stale: false }));
+  vi.stubGlobal("window", { location: { pathname: "/console/chat" } });
+  vi.stubGlobal("CSS", { escape: String });
+  vi.stubGlobal("document", { querySelectorAll: () => [], getElementById: () => null, querySelector: () => null });
+  const sent: unknown[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url.endsWith("/auth/me")) return Response.json(screen.me);
+    if (!url.endsWith("/decide")) return url.endsWith(screen.id) ? Response.json(screen.record) : Response.json({ ok: true, data: screen.waiting });
+    sent.push(JSON.parse(String(init.body)).reason);
+    return sent.length === 1 ? Response.json({ code: "REASON_LOOKS_SECRET", error: "words" }, { status: 400 })
+      : Response.json({ approval: { approvalRequestId: screen.id, status: "DENIED" }, sentence: "It did not run." });
+  });
+  await (await import("../../../src/console/assets/api.js")).whoami();
+  expect(shown()).toContain("No, because …");
+  whynot(screen.id, null, api);
+  expect(shown()).toContain("Why not, or what instead? The AI reads this.");
+  expect(shown()).not.toContain("Yes, once");
+  const form = (value: string) => ({ isConnected: true, elements: { reason: { value } },
+    dataset: { request: screen.id, binding: screen.record.requestBindingDigestSha256 } });
+  await decide("no", form(" Use <this> key "), api);
+  expect(shown()).toContain("This looks like a password or a key.");
+  expect(shown()).toContain('value="Use &lt;this&gt; key"');
+  await decide("no", form("Use pnpm here, not npm."), api);
+  expect(sent).toEqual(["Use <this> key", "Use pnpm here, not npm."]);
+  expect(shown()).toContain("“Use pnpm here, not npm.”");
+  expect(shown()).not.toContain("This work stops here.");
+  task.queue = { state: "RUNNING" };
+  expect(shown()).toContain("This work stops here. Your words stand in the record.");
+  state.decisions = { [screen.id]: { ...slot, saying: true } };
+  expect(shown()).not.toContain("The AI reads this.");
 });
 
 test("steps, plans and outputs are escaped, unavailable results and interrupted checks never pass", () => {
@@ -238,6 +277,35 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
     }
   }, { colorScheme: step === "yes" ? "dark" : "light" }));
 
+  test("No, because opens a field that keeps its words over a redraw, and Enter sends them", () => withLook(browser, async ({ page, answers, console: base }) => {
+    const { p, screen } = request();
+    answers.chat.folder = true;
+    const chat = answers.chat.add(["Install it"], { tools: "workspace", provider: "stub", toolsDigest: digest, state: "running", approvals: [p] });
+    answers.instead = path => path.endsWith("/waiting") ? { status: 200, body: { ok: true, data: screen.waiting } }
+      : path.endsWith(screen.id) ? { status: 200, body: screen.record } : false;
+    const sent: unknown[] = [];
+    await page.route("**/decide", async route => {
+      sent.push(route.request().postDataJSON());
+      await route.fulfill({ json: { approval: { approvalRequestId: screen.id, status: "DENIED" }, sentence: "It did not run." } });
+    });
+    await page.goto(base + "/chat?chat=" + chat.view.taskId);
+    await page.getByRole("button", { name: "No, because …" }).click();
+    const field = page.getByLabel("Why not, or what instead? The AI reads this.");
+    expect(await field.evaluate(input => input === document.activeElement)).toBe(true);
+    await field.fill("Use pnpm here, not npm");
+    chat.events.push({ kind: "tool", cursor: 2, toolCallId: "r", text: "fs.read", status: "completed", evidence: "committed" });
+    chat.view = { ...chat.view, nextCursor: 2, updatedAt: chat.view.updatedAt + 1 };
+    await page.getByText("Read a file", { exact: true }).waitFor();
+    expect(await field.inputValue()).toBe("Use pnpm here, not npm");
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await field.press("Enter");
+    await page.getByText("You said no.").waitFor();
+    expect(sent).toEqual([{ decision: "DENY", reason: "Use pnpm here, not npm", expectedRequestDigestSha256: screen.record.requestBindingDigestSha256 }]);
+  }));
+
   test("a folder starts in Simple with real agent names and no second AI picker", () =>
     withLook(browser, async ({ page, answers, console: base }) => {
       answers.instead = path => path.endsWith("/fleet/inventory") ? { status: 200, body: { ok: true, data: {
@@ -257,10 +325,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
       await page.getByRole("button", { name: "What is in this folder?" }).click();
       expect(await page.locator("#c-in").inputValue()).toContain("List the files");
       await page.locator('[data-act="may"]').click();
-      await page.locator("#c-maxSteps").fill("2");
       expect(await page.locator("#c-maxTokens").isVisible()).toBe(false);
-      await page.getByRole("button", { name: "Use these settings" }).click();
-      expect(await page.locator("#nativeTaskSettingsMore").textContent()).toContain("Up to 2 steps");
+      expect(await page.getByRole("button", { name: "Use these settings" }).isVisible()).toBe(false);
     }, { colorScheme: "light" }));
 
   for (const [width, height] of [[1440, 900], [1366, 768], [1024, 768], [1920, 1080], [720, 768]] as const)
@@ -353,7 +419,7 @@ test("an eligible starter can review the bound small change while distinct or un
   const solo = { ...high.screen, q: { ...high.screen.q, askedBy: q.askedBy, you: "only_no", canDecide: [] },
     record: { ...high.screen.record, request: { ...high.screen.record.request, requireDistinctUsers: true } } };
   const soloView = String(requests({ task: highTask, stale: false, decisions: { [solo.id]: { ...highTask, id: solo.id, screen: solo } } }));
-  expect(soloView).toContain("Two other people must say yes, so invite someone or change the number in House rules.");
+  expect(soloView).toContain("Two other people must say yes. Invite someone, or say no and write what the AI shall do instead.");
   expect(soloView).not.toContain("Your yes counts");
   expect(permission(read, { ...p, actionClass: "WRITE_HIGH" }, "default").reason).toContain("changed");
 });

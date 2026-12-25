@@ -31,6 +31,8 @@ export interface ReportedCall {
 const MAX_REPORTED_CALL_BYTES = 256 * 1024;
 const MAX_SHOWN_LINES = 120;
 const MAX_LINE_CHARS = 400;
+/** An ordinary long command is shown whole, so that a person can answer. Padding that hides its end is still cut. */
+const MAX_COMMAND_CHARS = 2_000;
 const WRAP = 100;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -109,13 +111,13 @@ function field(value: string, shown: Shown): string {
   return shownLines(flat(value, shown), shown, 1)[0] ?? "";
 }
 
-function shownLines(block: string, shown: Shown, max = MAX_SHOWN_LINES): string[] {
+function shownLines(block: string, shown: Shown, max = MAX_SHOWN_LINES, width = MAX_LINE_CHARS): string[] {
   const lines = block.replace(/\n$/, "").split("\n");
   const kept = lines.slice(0, max).map((line) => {
     const safe = visible(line.replace(/\t/g, "    "), shown);
-    if (safe.length <= MAX_LINE_CHARS) return safe;
+    if (safe.length <= width) return safe;
     shown.complete = false;
-    return `${safe.slice(0, MAX_LINE_CHARS)} … (${safe.length - MAX_LINE_CHARS} more characters not shown)`;
+    return `${safe.slice(0, width)} … (${safe.length - width} more characters not shown)`;
   });
   if (lines.length <= max) return kept;
   shown.complete = false;
@@ -182,12 +184,12 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
     const used = ["command", ...(workdir === null && args.workdir !== undefined ? [] : ["workdir"]), ...(said === null ? [] : ["description"])];
     const unread = readShellCommand(command).unread;
     return { title: "Run a shell command", used, lines: [
-      ...shownLines(command, shown, 40).map((line, index) => (index === 0 ? `Command: ${line}` : `         ${line}`)),
+      ...shownLines(command, shown, 40, MAX_COMMAND_CHARS).map((line, index) => (index === 0 ? `Command: ${line}` : `         ${line}`)),
       ...(unread === null ? [] : [`AMC could not read this command (${unread}), so it could not check it against the deny rules.`]),
       ...(call.afterWeb === undefined ? [] : [AFTER_WEB]),
       ...(call.backgroundMs === undefined ? [] : [backgroundWords(call.backgroundMs)]),
       ...(workdir === null && args.workdir !== undefined ? [] : [`Folder:  ${workdir === null ? ". (this workspace)" : field(workdir, shown)}`]),
-      ...(said === null ? [] : [`The agent's own description, not checked: ${shownLines(said, shown, 3).join(" ")}`])] };
+      ...(said === null ? [] : [`The AI wrote: ${shownLines(said, shown, 3).join(" ")}`])] };
   }
   const host = call.toolName === "web_fetch" && url !== null ? hostOf(url) : null;
   if (host !== null) return { title: "Connect to the network", used: ["url"], lines: [`Host:    ${field(host, shown)}`,

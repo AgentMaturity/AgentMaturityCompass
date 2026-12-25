@@ -4,6 +4,7 @@ import { verifyBudgetsConfigSignature } from "../budgets/budgets.js";
 import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { requireWorkspaceTrust, suppliedTrustConsent } from "../security/workspaceTrust.js";
 import { NativeTaskServiceError, type NativeTaskSteerResult } from "./nativeTaskTypes.js";
+import { timeWords, type ChatTimes } from "./chatTimes.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { nativeTurnFailure, nativeTurnFailureWords, turnFailureWords, withdrawalWords, type TurnFailure, type Withdrawal } from "./nativeResidency.js";
 import { readNativeTaskProjection } from "./nativeTaskProjection.js";
@@ -60,9 +61,9 @@ export const restingError = (d: NativeTaskDescriptor, workspace?: string): strin
     ? "No session is attached. Check the earlier request before sending another prompt. Studio did not replay it." : null)
   ?? (d.pendingTurn ? "AMC stopped before the last answer was finished. It did not send your message a second time. Read the chat, then go on with your next message." : null);
 /** A running turn Studio stopped at the end of its runtime's lifetime (the lease it was minted with ends then), with what was withdrawn. */
-export const lifetimeStopWords = (result: Withdrawal): string => ["AMC ends the program behind a chat after one hour, so the answer that was being written was stopped.",
+export const lifetimeStopWords = ({ lifetimeMs }: ChatTimes) => (result: Withdrawal): string => [`AMC ends the program behind a chat after ${timeWords(lifetimeMs)}, so the answer that was being written was stopped.`,
   withdrawalWords(result), "Send a message to go on. The action is asked for again."].filter(Boolean).join(" ");
-/** A plan chat has no tools, so nothing is withdrawn; its pass from OpenAI ends before the runtime's own hour. */
+/** A plan chat has no tools, so nothing is withdrawn; its pass from OpenAI ends before the runtime does. */
 export const planPassStopWords = (): string => "The pass from OpenAI for this chat ended, so AMC stopped the answer. If some words arrived, they are not a finished answer. "
   + "Go on with this chat and send it again. AMC says so if you must sign in first.";
 

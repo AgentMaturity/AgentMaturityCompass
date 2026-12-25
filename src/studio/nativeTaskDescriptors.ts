@@ -9,6 +9,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { acquireControlFileLock, ControlFileLockError, withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
+import { MOST_STEPS } from "../agent/answerSteps.js";
 import { chosenForChat } from "../settings/settingTypes.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
 import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
@@ -18,6 +19,8 @@ import { turnFailureSchema } from "./nativeResidency.js";
 const id = z.string().uuid();
 const runtimeLeaseId = z.string().regex(/^lease_[a-f0-9]{32}$/);
 const revision = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
+/** A whole set-up under one name (src/presets/agentPresets.ts), exactly as the person saw it. */
+export const setupPin = z.strictObject({ name: z.string().min(1).max(200), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) });
 const MAX_RECORD_BYTES = 32 * 1024;
 export const taskDescriptorSchema = z.object({
   kind: z.literal("amc/studio-native-task/v1"), taskId: z.string().regex(/^[a-f0-9]{64}$/),
@@ -29,13 +32,17 @@ export const taskDescriptorSchema = z.object({
   toolNames: recordedToolNamesSchema.optional(),
   // The settings the chat started with (src/settings/chatSettings.ts); omitted likewise.
   settings: chosenForChat.optional(),
-  approvalMode: z.literal("default").optional(),
+  // What one "Go on for … more" adds to a limit of the chat (src/studio/nativeTaskStop.ts); omitted likewise.
+  stopSteps: z.strictObject({ "chat.stop-usd": z.number().positive().optional(), "chat.stop-tokens": z.number().positive().optional() }).optional(),
+  approvalMode: z.enum(["default", "untrusted", "plan"]).optional(),
+  // The set-up the chat started with (src/studio/chatSetup.ts): its name and its fingerprint, never its words.
+  setup: setupPin.optional(),
   trial: trialBinding.optional(),
   dispatchSession: z.strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/), ownerGeneration: z.string().regex(/^[a-f0-9]{32}$/).optional(),
     signerIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).optional() }).optional(),
   detached: z.literal(true).optional(),
   validation: nativeTaskValidationSelectionSchema.optional(),
-  maxSteps: z.number().int().min(1).max(8), maxTokens: z.number().int().min(1).max(CHAT_MAX_TOKENS),
+  maxSteps: z.number().int().min(1).max(MOST_STEPS), maxTokens: z.number().int().min(1).max(CHAT_MAX_TOKENS),
   createdAt: z.number().int().nonnegative(), updatedAt: z.number().int().nonnegative(),
   revision, pendingTurn: z.boolean(), closed: z.boolean(),
   // As with validation, omission must preserve the body of existing signed descriptors.

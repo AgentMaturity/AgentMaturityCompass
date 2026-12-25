@@ -41,12 +41,15 @@ export function editor(key, rule) {
     <label>Minutes to wait<input type="number" min="1" max="525600" required id="minutes" name="minutes" value="${rule.minutes}"></label>
     <fieldset><legend>Who can say yes?</legend>${Object.entries(roles).map(([role, label]) => html`<label class="y-pick">
     <input type="checkbox" name="roles" id="allow-${role}" value="${role}" ${rule.roles.includes(role) && html`checked`}>${label}</label>`)}</fieldset>
+    <fieldset><label class="y-pick"><input type="checkbox" id="distinct" name="distinct" ${rule.twoPeople && html`checked`}
+      ${rule.twoPeopleStay && html`disabled aria-describedby="distinct-why"`}>Each yes must come from a different person</label>
+    ${rule.twoPeopleStay && html`<p id="distinct-why">AMC keeps this on for this kind.</p>`}</fieldset>
     ${submit("Preview change")}</form>`;
 }
 
 function details(label, rule) {
-  return html`<section><h3>${label}</h3><p>Approvals needed — ${rule.requiredApprovals}. Time — ${duration(rule.ttlMinutes)}.</p>
-    <p>May answer — ${rule.rolesAllowed.map(role => roles[role]).join(", ")}.</p>
+  return html`<section><h3>${label}</h3><p>Approvals needed: ${rule.requiredApprovals}. Time: ${duration(rule.ttlMinutes)}.</p>
+    <p>May answer: ${rule.rolesAllowed.map(role => roles[role]).join(", ")}.</p>
     <p>${rule.requireDistinctUsers ? "Each yes must come from a different person." : "One person may answer more than once."}</p></section>`;
 }
 

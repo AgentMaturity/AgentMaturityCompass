@@ -10,6 +10,8 @@ export const nameOf = (id) => `set-${id.replaceAll(".", "-")}`;
 /** The control of a setting on the page: a field, a switch, or the pressed one of a few buttons. */
 export const controlOf = (id) => document.querySelector(`#${nameOf(id)}, #${nameOf(id)}-row [aria-pressed=true]`);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** What counts without a choice of the person: what the organisation chose to begin with, or what AMC came with. */
+export const beganWith = (one) => one.start ?? one.control.default;
 
 /** Without an account this browser holds the changes, so they stand over what the server says. */
 export const settingsNow = ({ view, here }) => view.settings.map((one) => one.from === "organisation" || !(one.id in here) || same(here[one.id], one.control.default)
@@ -22,7 +24,7 @@ const keptRows = ({ me, kept }) => {
 };
 export const rowsOf = (s) => [...settingsNow(s), ...keptRows(s)];
 
-/** Words in a field, as the setting keeps them. An empty field goes back to what AMC came with. */
+/** Words in a field, as the setting keeps them. An empty field goes back to what the setting began with. */
 export function typedValue({ control }, words) {
   const text = words.trim();
   if (text === "") return null;
@@ -37,7 +39,7 @@ const typedWords = (value) => Array.isArray(value) ? value.join("\n")
 
 /** The words for what a setting has now, for the voice of the page. */
 export const valueWords = ({ control, value }) => control.kind === "choice" ? control.values[value] : typeof value === "boolean" ? value ? "On" : "Off"
-  : control.kind === "number" && value !== null ? `${value}${control.unit ? ` ${control.unit}` : ""}` : value === null ? "Automatic"
+  : control.kind === "number" && value !== null ? `${value}${control.unit ? ` ${control.unit}` : ""}` : value === null ? "No limit"
   : control.kind === "list" && control.values ? value.map((key) => control.values[key]).join(", ") || "Nothing ticked" : "";
 
 function field(one, name, does) {
@@ -51,7 +53,7 @@ function field(one, name, does) {
     return html`<select ${what}>${choices.map(([key, words]) => html`<option value="${key}"${key === value && html` selected`}>${words}</option>`)}</select>`;
   }
   if (control.kind === "number") return html`<span class="s-number"><input type="number" inputmode="decimal" ${what} min="${control.min}" max="${control.max}" step="${control.step ?? 1}"
-    value="${value ?? ""}" placeholder="${control.default === null ? "Automatic" : control.default}">${control.unit && html`<span>${control.unit}</span>`}</span>`;
+    value="${value ?? ""}" placeholder="${beganWith(one) ?? "No limit"}">${control.unit && html`<span>${control.unit}</span>`}</span>`;
   if (control.kind === "list" && control.values) {
     const ticks = Object.entries(control.values).filter(([key]) => !one.offered || one.offered.includes(key) || value.includes(key));
     return html`<div class="pills" role="group" id="${name}" tabindex="-1" aria-labelledby="${name}-title" aria-describedby="${name}-help">${ticks.map(([key, words]) =>
@@ -68,6 +70,7 @@ const WIDE = ["text", "list", "map"];
 /** Where a value comes from, when the person can change it with one press or cannot change it at all. */
 const from = (one, does) => ({
   organisation: html`<span>Your organisation set this for this computer.</span>`,
+  default: does === "set" && one.start !== undefined && html`<span>Your organisation chose this to begin with. You can change it.</span>`,
   chat: html`<button type="button" class="s-back" data-act="${does}-back" data-val="${one.id}" aria-label="As usual: ${one.title}">As usual</button>`,
   you: does === "set" && html`<button type="button" class="s-back" data-act="set-back" data-val="${one.id}" aria-label="Put back: ${one.title}">Put back</button>`,
   workspace: !one.locked && html`<button type="button" class="s-back" data-act="set-back" data-val="${one.id}" aria-label="Put back: ${one.title}">Put back</button>`
@@ -77,7 +80,9 @@ export function row(one, does = "set") {
   const name = nameOf(one.id);
   return html`<li class="s-row${WIDE.includes(one.control.kind) ? " wide" : ""}${one.pro ? " pro" : ""}" id="${name}-row" tabindex="-1">
     <div><h3 id="${name}-title">${one.title}</h3><p id="${name}-help">${one.help}</p>
+      ${one.reads?.[one.value] && html`<details class="s-reads"><summary>Read the words</summary><p>${one.reads[one.value]}</p></details>`}
       ${[one.careful, one.note].filter(Boolean).map((words) => html`<p class="s-note">${words}</p>`)}
+      ${one.own && one.from !== "ai" && html`<p class="s-note">${one.value === "own" && one.own.note} <a href="./about-you#v-way">${one.own.written ? "Change your own way" : "Write your own way"}</a></p>`}
       <p class="s-from">${from(one, does)}${one.file && html`<span>For everybody here</span>`}
         ${does === "set" && one.takesEffect !== "At once" && html`<span>${one.takesEffect}</span>`}<code class="pro">${one.id}</code></p></div>
     ${field(one, name, does)}</li>`;

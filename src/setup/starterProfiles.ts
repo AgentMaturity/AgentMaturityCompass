@@ -347,7 +347,7 @@ export async function runStarterInit(workspace: string, kind: StarterProfileKind
   }
   let initialized = false;
   try {
-    initWorkspace({ workspacePath: workspace }); initialized = true; await askFolderTrust(workspace, startedEmpty); // HP-19: reached only from `amc init --coding|--regulated`
+    initWorkspace({ workspacePath: workspace, startingNumbers: kind === "coding" }); initialized = true; await askFolderTrust(workspace, startedEmpty); // HP-19: reached only from `amc init --coding|--regulated`
     const report = await applyStarterProfileAsync(workspace, kind, owner, webHosts);
     printReport(workspace, report); return report;
   } catch (cause) { throw new StarterProfilePublicationError(Object.freeze(initialized ? ["workspace-initialized"] : []), "starter-init", cause); }

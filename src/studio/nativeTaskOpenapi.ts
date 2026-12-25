@@ -1,8 +1,13 @@
 import { aiCodes } from "../llm/aiFailures.js";
+import { MOST_STEPS } from "../agent/answerSteps.js";
 import { completionStatuses, completionReasons } from "../agent/taskCompletion.js";
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { STUDIO_TRIAL_CONNECTIONS } from "../llm/studioProviders.js";
 import { NATIVE_TASK_MAX_MESSAGES, STUDIO_QUEUE_STATES, STUDIO_NATIVE_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
+import { MAX_NATIVE_PDF_BYTES } from "../attachments/nativeImageInput.js";
+import { MAX_NATIVE_AUDIO_BYTES } from "../attachments/nativeAudioInput.js";
+import { MOST_EVENTS } from "./nativeTaskProjection.js";
+import { CHAT_MAX_TEXT_BYTES } from "../utils/nativeTaskText.js";
 import { WORK_KINDS } from "../you/aboutYouStore.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
@@ -22,8 +27,9 @@ const toolNames = { type: "array", items: { type: "string", pattern: "^[a-z][a-z
   minItems: 1, maxItems: 64, uniqueItems: true, description: "Limit an interactive workspace task to these exact names within the signed toolsDigest. Omitting this list keeps the full signed scope." };
 const chatSettings = { type: "object", maxProperties: 64, additionalProperties: { description: "A yes or no, a number, words, a list of words, or words by name." } };
 const agent = { type: "string", minLength: 1, maxLength: 128, pattern: "^[a-z0-9][a-z0-9_-]*$" };
-const prompt = { type: "string", minLength: 1, maxLength: 16384,
-  description: "Nonblank task text, at most 16 KiB UTF-8. Control characters other than tabs/newlines are rejected." };
+const words = (most: number, about: string) => ({ type: "string", minLength: 1, maxLength: most,
+  description: `${about}, at most ${most / 1024} KB in UTF-8. Control characters other than tabs and line breaks are refused.` });
+const prompt = words(CHAT_MAX_TEXT_BYTES, "The words of the message. A detached task takes 16 KB");
 const object = (properties: Record<string, unknown>, required = Object.keys(properties), optional: readonly string[] = []) =>
   ({ type: "object", additionalProperties: false, required: required.filter(key => !optional.includes(key)), properties });
 const envelope = (data: Record<string, unknown>) => object({ ok: { type: "boolean", const: true }, data });
@@ -33,6 +39,7 @@ const body = (schema: string) => ({ required: true, content: { "application/json
 
 const agentParameter = { name: "agentId", in: "query", required: false, schema: agent,
   description: "Selected agent; defaults to the workspace selection. A task remains pinned to its original owner and agent." };
+const helperParameter = { name: "helperId", in: "path", required: true, schema: { type: "string", pattern: "^[a-zA-Z0-9_-]{1,128}$" }, description: "The number of the helper's own record, as the list gives it." };
 const taskParameter = { name: "taskId", in: "path", required: true, schema: digest };
 export const mutationHeaders = [
   { name: "x-amc-native-intent", in: "header", required: true,
@@ -85,7 +92,7 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [`${prefix}/{taskId}/next`]: personal("Suggest the next permitted AI after a failure. Sends nothing. Null if unavailable.", "NativeTaskNextResponse"),
     [`${prefix}/{taskId}/output`]: { get: { ...operation("Read all of a step's result of which the chat holds the beginning and the end, at most 1 MiB of text with secrets hidden. OUTPUT_UNKNOWN, OUTPUT_GONE, OUTPUT_LARGE, OUTPUT_BINARY or OUTPUT_UNREADABLE if AMC cannot show it.",
       "NativeTaskOutputResponse", false, undefined, "200", [taskParameter, agentParameter,
-        { name: "locator", in: "query", required: true, schema: string, description: "The locator in the shortened result." }]), security: [{ sessionCookie: [] }] } },
+        { name: "locator", in: "query", required: true, schema: string, description: "The locator in the shortened result." }]) } },
     [`${prefix}/files`]: { get: { ...operation("List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out files that can hold keys or passwords. FILES_UNREADABLE if the search failed.",
       "NativeTaskFilesResponse", false, undefined, "200", [agentParameter]), security: [{ sessionCookie: [] }] } },
     "/api/v1/triggers/{workflowId}": { post: {
@@ -103,7 +110,14 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [`${prefix}/{taskId}/timeline`]: { get: operation("Read the latest 256 authenticated task milestones and check for interrupted effects",
       "NativeTaskTimelineResponse", false, undefined, "200", [taskParameter, agentParameter,
         { name: "answer", in: "query", required: false, schema: digest, description: "The eventHash of a turn/end with thinking. The answer then has thoughts." }]) },
+    [`${prefix}/{taskId}/memory`]: { get: operation("Read what fills the memory of the AI in this chat, or the words of one short form",
+      "NativeTaskMemoryResponse", false, undefined, "200", [taskParameter, agentParameter,
+        { name: "short", in: "query", required: false, schema: { type: "string", pattern: "^[a-zA-Z0-9_-]{8,128}$" },
+          description: "The summaryEventId of a short form, from memory.shortened of the chat. The answer then holds its words, which the AI wrote." }]) },
     [`${prefix}/{taskId}/live`]: { get: liveWords() },
+    [`${prefix}/{taskId}/helpers`]: { get: operation("List the helpers of the last answer of a chat, with what each one does now", "ChatHelpersResponse", false, undefined, "200", [taskParameter, agentParameter]) },
+    [`${prefix}/{taskId}/helpers/{helperId}`]: { get: operation("Read the steps of one helper of this chat", "ChatHelperStepsResponse", false, undefined, "200", [taskParameter, helperParameter, agentParameter]) },
+    [`${prefix}/{taskId}/helpers/{helperId}/stop`]: { post: operation("Stop one helper of the running answer. The answer goes on. HELPER_FINISHED if it is not at work any more", "ChatHelperStopResponse", true, "NativeTaskControl", "200", [taskParameter, helperParameter, agentParameter]) },
     [`${prefix}/options`]: { get: operation("Inspect native task setup without executing a model or tool", "NativeTaskOptionsResponse", false, undefined, "200", [agentParameter]) },
     [prefix]: {
       get: operation("List native tasks owned by the caller and selected agent", "NativeTaskListResponse", false, undefined, "200", [agentParameter,
@@ -117,10 +131,14 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
       { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 256, default: 64 },
         description: "Negotiate verified native history pages on this route. Bounds delivered source rows, not total verification work." },
       { name: "pageCursor", in: "query", required: false, schema: { type: "string", minLength: 1, maxLength: 2048 },
-        description: "Opaque verified-store position bound to session, agent and authenticated owner. nextCursor continues the fixed snapshot; resumeCursor follows after delivered rows. Omit for the first page. Cursor forgery, a chain gap or tampering fails the whole page. No control or tool is replayed." }
+        description: "Opaque verified-store position bound to session, agent and authenticated owner. nextCursor continues the fixed snapshot; resumeCursor follows after delivered rows. Omit for the first page. Cursor forgery, a chain gap or tampering fails the whole page. No control or tool is replayed." },
+      { name: "before", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 999999999999999 },
+        description: "Return the newest parts that stand before this position of the usual reading. truncated says that older parts remain. Do not combine with the other three." }
     ]) },
     [`${prefix}/{taskId}/turn`]: { post: operation("Send the next message of a chat, with the revision you have read and a new request ID. A chat that is not running starts again first.", "NativeTaskResponse", true, "NativeTaskTurn", "202", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/title`]: { post: operation("Give a chat a name, or its first words back", "NativeTaskResponse", true, "NativeTaskTitle", "200", [taskParameter, agentParameter]) },
+    [`${prefix}/{taskId}/shorten`]: { post: operation("Put a short form in the place of the older part of the AI's memory. message is the number of the last message, whose finished answer is the short form. The person's own words stay, and the record keeps everything.", "NativeTaskResponse", true, "NativeTaskShorten", "200", [taskParameter, agentParameter]) },
+    [`${prefix}/{taskId}/go-past`]: { post: operation("Let a chat go on that stopped at a price or a number of tokens (stop.holds). more adds stop.more to the limit, none takes it away. Send the next message after it.", "NativeTaskResponse", true, "NativeTaskGoPast", "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/steer`]: { post: operation("Steer an owned running turn at its next safe point and return the disposition", "NativeTaskSteerResponse", true, "NativeTaskSteer", "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/fork`]: { post: operation("Start a new chat that comes from this one, empty, with the words so far or with all of it. Its signed record names this one (P2-13). Copying words to another AI company, taking the tools of today or replacing the chat requires a direct local session.", "NativeTaskResponse", true, "NativeTaskFork", "202", [taskParameter, agentParameter]) }
   };
@@ -154,9 +172,10 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       tools, toolsDigest: digest, toolNames, validation: ref("NativeTaskValidationSelection"),
       detached: { type: "boolean", const: true, description: "Preview. A local owner can queue one text prompt on an enabled, confined SQLite Studio. After a committed prompt, automatic recovery can only summarize with tools disabled." },
       acceptanceChecks: { ...ref("NativeTaskValidationSelection"), description: "For detached work with workspace tools. Choose these signed checks or validation, never both." },
-      prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: 8 },
+      prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: MOST_STEPS, description: "The most steps for one answer. Without it a chat of the page has the ones its person keeps, or 64, and every other task has 8." },
       maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS, description: "The most tokens the model may write in one answer. Without it AMC chooses a limit that fits the model." },
-      settings: { ...chatSettings, description: "Choices for this chat by the name of the setting, from GET /settings/chat. They win over the ones the person keeps." }
+      settings: { ...chatSettings, description: "Choices for this chat by the name of the setting, from GET /settings/chat. They win over the ones the person keeps." },
+      setup: { ...object({ name: { ...string, minLength: 1, maxLength: 200 }, fingerprint: digest }), description: "Start with this signed set-up from GET /setups. Its values count, and the others of this request can only be stricter." }
     }, ["clientRequestId", "agentId", "provider", "tools"]), oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }],
       anyOf: [{ properties: { tools: { enum: ["none", "workspace"] } } }, {
         properties: { tools: { const: "web" }, provider: { enum: ["anthropic", "openai-responses"] } }, required: ["model"],
@@ -168,15 +187,17 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }] },
     NativeTaskStructuredInput: { ...object({ format: { type: "string", enum: ["amc-image-input@2", "amc-audio-input@1"] },
       parts: { type: "array", minItems: 1, maxItems: 256, items: { oneOf: [
-        object({ type: { type: "string", const: "text" }, text: { type: "string", maxLength: 16384 } }),
-        object({ type: { type: "string", const: "image" }, mimeType: { type: "string", enum: ["image/png", "image/jpeg", "image/gif", "image/webp"] }, data: { type: "string", minLength: 1, maxLength: 260096, contentEncoding: "base64" } }),
-        object({ type: { type: "string", const: "audio" }, mimeType: { type: "string", const: "audio/wav" }, data: { type: "string", minLength: 1, maxLength: 260096, contentEncoding: "base64" } })
+        object({ type: { type: "string", const: "text" }, text: { type: "string", maxLength: CHAT_MAX_TEXT_BYTES } }),
+        object({ type: { type: "string", const: "image" }, mimeType: { type: "string", enum: ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"] }, data: { type: "string", minLength: 1, maxLength: Math.ceil(MAX_NATIVE_PDF_BYTES / 3) * 4, contentEncoding: "base64" } }),
+        object({ type: { type: "string", const: "audio" }, mimeType: { type: "string", const: "audio/wav" }, data: { type: "string", minLength: 1, maxLength: Math.ceil(MAX_NATIVE_AUDIO_BYTES / 3) * 4, contentEncoding: "base64" } })
       ] } } }),
-      description: "Exact ordered text/original canonical-base64 parts; empty and adjacent text are preserved. At most eight images and eight audio parts, aggregate text 16 KiB UTF-8, serialized parts 260096 bytes and complete ACP frame 262144 bytes. Image format requires an image and forbids audio; audio format requires audio and literal gemini-audio. Gemini refuses GIF. No URLs, filenames, paths, annotations, transcoding or client commitments. Native header checks and runtime negotiation still apply; no remote model support is claimed." },
+      description: "Exact ordered text/original canonical-base64 parts; empty and adjacent text are preserved. At most twenty images and PDFs, 7 MB together, each image 5 MB, and eight audio parts. A PDF goes as a part of type image with the MIME application/pdf, to Claude, Gemini and OpenAI Responses only. Text of all parts together 256 KB, serialized parts 12580864 bytes and complete ACP frame 12582912 bytes. Image format requires an image and forbids audio; audio format requires audio and literal gemini-audio. Gemini refuses GIF. No URLs, filenames, paths, annotations, transcoding or client commitments. Native header checks and runtime negotiation still apply; no remote model support is claimed." },
     NativeTaskControl: object({ expectedRevision: revision }),
+    NativeTaskGoPast: object({ expectedRevision: revision, how: { type: "string", enum: ["more", "none"] } }),
+    NativeTaskShorten: object({ expectedRevision: revision, message: { type: "integer", minimum: 1, maximum: 1_000_000, description: "The number of the last message of the chat, the one that asked for the short form." } }),
     NativeTaskRelease: object({ expectedRevision: revision,
       intent: { type: "string", const: "end-permission", description: "Refuse if the task gained a session or no permission awaits retirement." } }, ["expectedRevision"]),
-    NativeTaskSteer: { ...object({ expectedRevision: revision, text: prompt }),
+    NativeTaskSteer: { ...object({ expectedRevision: revision, text: words(16_384, "A short word into the running answer") }),
       description: "Text only, up to four submissions per turn. The current task revision identifies the turn and steering does not advance it." },
     NativeTaskTitle: { ...object({ title: { type: "string", description: "One line of at most 80 visible characters (grapheme clusters), without direction controls. An empty text brings back the first words of the chat." } }),
       description: "The name is no message: revision and updatedAt stay. A closed or archived chat can get one too." },
@@ -232,7 +253,16 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       validationOutputs: { type: "array", maxItems: 8, items: ref("NativeTaskValidationOutput") },
       plans: { type: "array", maxItems: 2, items: ref("NativeTaskPlan") },
       usage: { type: "object", description: "Bounded NativeRunUsage recorded-session aggregates with issueCount and optional apiCost for one complete request, without per-request reports or issue arrays. Missing usage stays unavailable; it is never filled from configured limits." },
+      memory: { ...object({ used: { type: ["integer", "null"] }, size: { type: ["integer", "null"] },
+        shortened: { type: "array", maxItems: 200, items: object({ at: integer, summaryEventId: string, message: { type: ["integer", "null"] } }) },
+        placed: { type: ["integer", "null"], description: "The message whose short form a person put in the place of the older part, the last one." },
+        long: { type: "array", maxItems: 200, items: object({ message: integer, steps: integer }), description: "The steps of the answers that took more than eight." } }),
+        description: "Tokens of the last request as the company counted them, tokens that the AI can hold, and where a short form took the place of an older part. Null where nobody said a number." },
+      stop: { ...object({ condition: { type: "string", enum: ["max-turns", "max-tokens", "deadline", "max-cost-usd", "repeated-call", "malformed-responses", "denials", "month"] }, at: { type: "number" }, holds: { type: "boolean" }, more: { type: "number" }, unmeasured: { type: "boolean", const: true }, fixed: { type: "boolean", const: true } }, undefined, ["more", "unmeasured", "fixed"]),
+        description: "The limit that the last answer reached. While holds is true, the chat takes no message before go-past." },
+      near: { ...object({ what: { type: "string", enum: ["requests", "tokens", "dollars", "actions", "chat", "month"] }, percent: integer }), description: "After an answer: the limit of the day, the price of this chat, or the person's own limit for a month, that is nearly used up. From the percent that the person chose (limit.notice)." },
       maxSteps: integer, maxTokens: integer, settings: { ...chatSettings, description: "The settings the chat started with. One that has its default is not here." },
+      setup: { ...string, description: "The name of the set-up the chat started with." },
       state: { type: "string", enum: ["starting", "idle", "running", "cancel-requested", "releasing", "released", "failed", "verifying", "closed"] },
       pendingLeaseRetirement: { type: "boolean", const: true, description: "Release can end a provisional permission after an interrupted start without sending the prompt." },
       pendingExampleStart: { type: "boolean", const: true, description: "This approved example is pending with no model session attached." },
@@ -250,7 +280,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver"]),
+    }, undefined, ["settings", "setup", "failure", "leftOut", "plans", "usage", "memory", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },
@@ -262,11 +292,12 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     NativeTaskHistory: { ...object({ status: { type: "string", enum: ["not-started", "authenticated", "unavailable", "not-read"], description: "not-read: a row of the list, whose record was not checked. Read the task to check it." },
       backend: { type: ["string", "null"], enum: ["sqlite", "jsonl", "postgres", null] },
       headEventHash: { ...digest, type: ["string", "null"] }, eventCount: integer, message: string,
-      retryable: { ...bool, description: "The record changed during this read. Retry the read only." } }, undefined, ["retryable"]),
+      retryable: { ...bool, description: "The record changed during this read. Retry the read only." },
+      tooLong: { ...bool, description: "The record is whole, and it is longer than AMC can open." } }, undefined, ["retryable", "tooLong"]),
       description: "Actual selected-backend session metadata status; never a private payload access grant or JSONL writer-resume capability. When unavailable, withhold previous transcript/validation/verifier displays. eventCount zero then means unknown, not verified empty history." },
     NativeTaskApproval: object({ approvalRequestId: string, requestDigestSha256: digest, toolName: string,
       actionClass: string, riskTier: string, status: string, required: integer, received: integer, expiresTs: integer,
-      rolesAllowed: { type: "array", items: string } }),
+      rolesAllowed: { type: "array", items: string }, helper: { ...string, description: "The name of the helper that asks, when it is not the AI of the chat itself." } }, undefined, ["helper"]),
     NativeTaskValidationSelection: { ...object({ configSha256: digest, checkIds: { type: "array", minItems: 1, maxItems: 8, uniqueItems: true,
       items: { type: "string", pattern: "^[a-zA-Z0-9_-]{1,64}$" } } }),
       description: "Creation-only selection from the operator's public check catalogue. The digest and ordered IDs stay pinned across follow-up and resume; no commands, paths or grants are accepted." },
@@ -305,13 +336,15 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       provider: { ...string, description: "Who wrote this answer. In a copied chat it is the AI that wrote it, not the AI of the copy." }, model: string,
       answered: { type: ["string", "null"], description: "The model that the provider says it answered with. Null: it gave no name." },
       at: { ...integer, description: "When this answer was written." }, toolCallId: string, status: string, evidence: { type: "string", const: "committed" },
+      refused: { ...object({ by: { type: "string", enum: ["person", "nobody", "rule"] }, words: string, again: string }, ["by"]), description: "On the result of a step that AMC did not let run: a person said no, with the words when there are some, nobody answered, or a rule stopped it. again: the message that asks the AI to send the step once more; it is no yes." },
+      allowed: { ...object({ by: string, since: integer }, ["by", "since"]), description: "On the result of a step that ran without a question: who said yes for the whole chat, and when." },
       message: { ...integer, minimum: 1, description: "The number of the person's message that begins here. The fork route takes it as upTo." },
       skill: { ...object({ name: string, alone: { type: "boolean", const: true } }, ["name"]), description: "The skill that the person started with this message. alone: only its name was typed, and text is its description." },
       attachment: object({ type: { type: "string", enum: ["image", "audio"] }, mimeType: string, byteLength: integer, sha256: digest })
     }, ["cursor", "kind", "text", "evidence"]),
     NativeTaskInputCapabilities: { ...object({ formats: { type: "array", items: { type: "string", enum: ["text", "amc-image-input@2", "amc-audio-input@1"] } },
       imageMimeTypes: strings, audioMimeTypes: strings, maxParts: integer, maxImages: integer, maxAudios: integer,
-      maxTextBytes: integer, maxSerializedPartsBytes: integer, maxPromptFrameBytes: integer, modelSupport: { type: "string", const: "not-probed" } }),
+      maxTextBytes: integer, maxFileBytes: integer, maxAudioFileBytes: integer, maxImagesBytes: integer, maxSerializedPartsBytes: integer, maxPromptFrameBytes: integer, modelSupport: { type: "string", const: "not-probed" } }),
       description: "Native input bindings and local admission bounds, not live model qualification. Dispatch separately requires the running client's exact input contract." },
     NativeTaskToolScope: object({ ready: bool, digest: { ...digest, type: ["string", "null"] }, approvalRequired: { type: "boolean", const: true },
       tools: { type: "array", items: object({ name: string, actionClass: string, paths: strings, deniedPaths: strings, hosts: strings, binaries: strings,
@@ -325,7 +358,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         models: { type: "array", items: object({ id: string, name: string }) }, model: { type: "string", enum: ["fixed", "required"] }, credential: { oneOf: [
         { type: "null" }, object({ ref: string, configured: bool, source: { type: ["string", "null"], enum: ["env", "file", null] } })
       ] }, input: ref("NativeTaskInputCapabilities") }, ["id", "local", "model", "credential"]) }, scope: ref("NativeTaskToolScope"), validation: ref("NativeTaskValidationConfiguration"),
-      limits: object(Object.fromEntries(["maxActive", "maxMessages", "maxSteps", "maxTokens", "turnTimeoutMs", "idleTimeoutMs", "lifetimeMs", "maxEvents", "maxEventBytes", "maxPromptBytes"].map(key => [key, integer]))),
+      limits: object(Object.fromEntries(["maxActive", "maxMessages", "maxSteps", "steps", "maxTokens", "turnTimeoutMs", "idleTimeoutMs", "lifetimeMs", "maxEvents", "maxEventBytes", "maxPromptBytes"].map(key => [key, integer]))),
       boundary: string, nativeCsrfToken: nullableString, executionBlocked: bool, shell: ref("NativeTaskShell"), detachedAvailable: bool,
       start: { ...object({ ais: { type: "array", items: object({ provider: string, model: string, called: string }, ["provider", "model"]) }, work: object(Object.fromEntries(WORK_KINDS.map(kind => [kind, object({ provider: string, model: string })])), []),
         damaged: { type: "boolean", const: true } }, ["ais"]), description: "The AIs of this person, the first one to answer first, with the names the person gave them, and the AI for each kind of work." },
@@ -336,6 +369,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       reason: nullableString, optInSource: { type: ["string", "null"], enum: ["cli-flag", "sdk-option", null] } }),
       description: "Whether native tasks are offered bash. Show reason as a banner: the refusal, or the warning for an UNCONFINED macOS shell enabled by the operator's environment when Studio started." },
     NativeTaskResponse: envelope(ref("NativeTask")),
+    NativeTaskMemoryResponse: envelope(object({ parts: { ...object({ told: integer, mine: integer, answers: integer, tools: integer, pictures: integer }),
+      description: "Sizes in bytes of text, for shares and not for tokens. A picture counts as a fixed size." }, words: string }, [])),
     NativeTaskTimelineResponse: envelope(object({ taskId: string, eventCount: integer, headEventHash: nullableString, truncated: bool,
       review: { type: "string", enum: ["not-started", "check-effects", "none-flagged"] },
       cost: { ...object({ usd: { type: ["number", "null"], minimum: 0 }, estimate: bool, unpriced: integer }),
@@ -345,8 +380,14 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         thinking: { ...bool, const: true, description: "At a turn/end when the record holds what the AI was thinking before that answer." } }, undefined, ["cost", "thinking"]) },
       thoughts: { ...object({ text: string, cut: bool, gone: bool }), description: "Only with answer. Secrets are hidden. cut: longer than 256 KB. gone: a part is not kept any more." } }, undefined, ["cost", "thoughts"])),
     NativeTaskOptionsResponse: envelope(ref("NativeTaskOptions")),
+    ChatHelper: { ...object({ id: string, name: string, task: string, state: { type: "string", enum: ["working", "done", "stopped", "failed"] }, note: string, startedAt: integer,
+      endedAt: { type: ["integer", "null"], minimum: 0 }, lastStep: { oneOf: [object({ text: string, status: string }), { type: "null" }] }, tokens: { type: ["integer", "null"], minimum: 0 }, unchecked: string },
+      ["id", "name", "task", "state", "startedAt", "endedAt", "lastStep", "tokens"]), description: "Name and task are words of an AI. unchecked: AMC could not check the record of this helper, so nothing from it is shown." },
+    ChatHelpersResponse: envelope(object({ helpers: { type: "array", items: ref("ChatHelper") } })),
+    ChatHelperStepsResponse: envelope(object({ helper: ref("ChatHelper"), events: { type: "array", maxItems: 512, items: ref("NativeTaskEvent") } })),
+    ChatHelperStopResponse: envelope(object({ status: { type: "string", const: "stopped" } })),
     NativeTaskListResponse: envelope(object({ tasks: { type: "array", items: ref("NativeTask") } })),
-    NativeTaskPollResponse: envelope(object({ task: ref("NativeTask"), events: { type: "array", maxItems: 512, items: ref("NativeTaskEvent") }, truncated: bool,
+    NativeTaskPollResponse: envelope(object({ task: ref("NativeTask"), events: { type: "array", maxItems: MOST_EVENTS, items: ref("NativeTaskEvent") }, truncated: bool,
       page: ref("NativeTaskPage") }, ["task", "events", "truncated"]))
   };
 }

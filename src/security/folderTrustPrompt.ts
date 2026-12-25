@@ -16,6 +16,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadInstructionFiles } from "../prompt/context/instructionFiles.js";
+import { ruleFiles } from "../prompt/context/ruleFiles.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { loadNativeCommandHooks } from "../extensions/nativeCommandHookConfig.js";
@@ -27,18 +28,19 @@ import { canonicalize } from "../utils/json.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
 import { noteFolderInitialisedWithoutConsent, recordFolderConsent } from "./workspaceTrust.js";
 
-const SHOWN = 20, MAX_SERVER_BYTES = 1024 * 1024;
+const SHOWN = 20, MAX_FILE_BYTES = 1024 * 1024;
 
 /** One thing that a folder brings along. `count` counts the programs inside one hooks file. */
-export interface FolderItem { readonly kind: "instructions" | "skill" | "command" | "hooks" | "keys" | "server"; readonly name: string; readonly count?: number }
-const LABEL: Readonly<Record<FolderItem["kind"], string>> = { instructions: "instruction file", skill: "skill", command: "command", hooks: "hooks file", keys: "credentials file", server: "MCP server" };
+export interface FolderItem { readonly kind: "instructions" | "skill" | "command" | "hooks" | "keys" | "helper" | "server"; readonly name: string; readonly count?: number }
+const LABEL: Readonly<Record<FolderItem["kind"], string>> = { instructions: "instruction file", skill: "skill", command: "command", hooks: "hooks file", keys: "credentials file", helper: "kind of helper", server: "MCP server" };
 
-/** Display only: what would load from this folder once trusted, and whether every source could be listed. `digest` changes with the names and with the text of the instruction, hooks and server files. */
+/** Display only: what would load from this folder once trusted, and whether every source could be listed. `digest` changes with the names and with the text of the instruction, hooks, helper and server files. */
 export function folderGatedContent(workspace: string): { readonly lines: readonly string[]; readonly complete: boolean; readonly items: readonly FolderItem[]; readonly digest: string } {
   const found: FolderItem[] = [], texts: string[] = [];
   let complete = true;
   const list = (read: () => void): void => { try { read(); } catch { complete = false; } };
   list(() => { for (const file of loadInstructionFiles({ workspace, workspaceOnly: true }).included) { found.push({ kind: "instructions", name: file.candidate.displayPath }); texts.push(file.sha256); } });
+  list(() => { for (const { name, paths } of ruleFiles(workspace).files) if (paths !== null) { found.push({ kind: "instructions", name: `${name}, once the agent opens a file like ${paths.join(", ")}` }); texts.push(sha256Hex(readContainedOrNull(workspace, name, MAX_FILE_BYTES) ?? "")); } });
   list(() => { for (const skill of governedSkillCatalog(workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true })).skills.filter(one => (one.governance.scope === "amc" && one.governance.tier !== "builtin") || one.governance.scope === "claude-project")) { found.push({ kind: skill.kind, name: skill.name }); texts.push(skill.digest); } });
   list(() => {
     const load = loadNativeCommandHooks(workspace), hooks = load.status === "absent" ? load.paused : load; // hooks that are switched off are still in the folder
@@ -48,10 +50,12 @@ export function folderGatedContent(workspace: string): { readonly lines: readonl
   });
   // HL-24: trust also lets the folder's .env supply provider keys. Listed before the MCP servers, which can be many.
   list(() => { if (existsSync(join(workspace, ".env"))) found.push({ kind: "keys", name: ".env" }); });
-  list(() => {
-    try { for (const name of readdirSync(scopedMcpDirs(workspace).project).sort()) if (name.endsWith(".json")) { found.push({ kind: "server", name: `.amc/mcp/${name}` }); texts.push(sha256Hex(readContainedOrNull(workspace, `.amc/mcp/${name}`, MAX_SERVER_BYTES) ?? "")); } }
+  const files = (kind: "helper" | "server", at: string, folder: string, end: string): void => list(() => {
+    try { for (const name of readdirSync(at).sort()) if (name.endsWith(end)) { found.push({ kind, name: `${folder}/${name}` }); texts.push(sha256Hex(readContainedOrNull(workspace, `${folder}/${name}`, MAX_FILE_BYTES) ?? "")); } }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   });
+  files("helper", join(workspace, ".amc", "agents"), ".amc/agents", ".md");
+  files("server", scopedMcpDirs(workspace).project, ".amc/mcp", ".json");
   const items = found.map(item => ({ ...item, name: cleanLabel(item.name) }));
   return { lines: items.map(({ kind, name }) => `${LABEL[kind]} ${name}`), complete, items, digest: sha256Hex(canonicalize({ complete, items, texts })) };
 }

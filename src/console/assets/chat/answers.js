@@ -5,6 +5,7 @@ import { withWork } from "./setup.js";
 import { fill, html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import { ico } from "../look/icons.js";
+import { LANGUAGES } from "../mine/facts.js";
 import { known } from "./ais.js";
 import { ask, newNumber, refuse } from "./ask.js";
 import { field, keepDraft, write } from "./bar.js";
@@ -21,16 +22,13 @@ import { projectLine } from "./project.js";
 import { saveText } from "./save.js";
 import { canScript, scriptBox } from "./script.js";
 import { archive, MOVED_ON } from "./send.js";
+import { canShorten } from "./shorten.js";
 import { act, answerAsk, askDeletion, canForget, canMove, deleteWords, forgetLine, rename, signal } from "./server.js";
-import { GO_ON, WISHES, answerText, asWords, buildLink } from "./talk.js";
+import { GO_ON, WAYS, WISHES, answerText, asWords, buildLink } from "./talk.js";
 import { usageFacts } from "../nativeTasksView.js";
 import { canChange, over, sumOf, wordsOnly } from "./turns.js";
 import { dropList } from "./waiting.js";
 
-const LANGUAGES = {
-  de: "German", en: "English", fr: "French", es: "Spanish", it: "Italian", pt: "Portuguese", tr: "Turkish", ar: "Arabic",
-  hi: "Hindi", zh: "Chinese"
-};
 const turnAt = (api, index) => now(api.state).turns[index];
 const nameNow = ({ state }) => nameOfChat(state.chat.task, state.names);
 
@@ -70,6 +68,9 @@ const copyAnswer = async (index, button, api) => {
   return copied;
 };
 
+/** AMC kept a record of what went to the AI: not for a program that a person signed in to, and only for a person with an account. */
+const canTell = (api, { n }) => Boolean(n) && !api.me?.thisComputer && !api.state.ai?.helperId;
+
 /** An AI can change only its last answer. An older one can be read, saved, and gone on from. */
 function more(index, button, api) {
   const view = now(api.state), last = Number(index) === view.turns.length - 1;
@@ -82,6 +83,7 @@ function more(index, button, api) {
     ${brief && line("agents", "Let an agent do this", { to: brief })}
     ${view.turns[index].say && aloudLines(index)}
     ${line("file", "Open as a page", { act: "page", val: index, text: "To print or to save" })}
+    ${canTell(api, view.turns[index]) && line("evidence", "What was this AI told?", { act: "told", val: index, text: "Every part, and who wrote it" })}
     ${from && line("chat", "Start a new chat from here", { act: "branch", val: index, text: "This one stays as it is" })}
     ${could && !from && html`<p class="tiny">This chat used a folder or a picture. AMC can copy only words.</p>`}`);
 }
@@ -152,9 +154,14 @@ async function changeQuestion(index, _, api) {
 
 /* ---- what AMC knew about the person, and the one question ---- */
 
-const usedBox = (_, button, api) => menu(api, button, "What the AI knew about you", html`${api.state.used.map(({ id, text }) =>
+const styleLine = (style) => WAYS[style] && html`<div class="c-line"><span>You chose ${WAYS[style]}.</span>${btn("All settings", { to: "./settings#told", quiet: true })}</div>`;
+function toldLine(api) {
+  const { turns } = now(api.state), last = turns.length - 1;
+  return last >= 0 && canTell(api, turns[last]) && line("evidence", "What was this AI told?", { act: "told", val: last, text: "Every part, and who wrote it" });
+}
+const usedBox = (_, button, api) => menu(api, button, "What the AI knew about you", html`${api.state.used.map(({ id, kind, text }) =>
   html`<div class="c-line"><span>${text ?? "The words of this line were deleted."}</span>${
-    btn("Forget", { act: "forget", val: id, quiet: true })}</div>`)}`);
+    ["text", "way"].includes(kind) ? btn("Change it", { to: kind === "way" ? "./about-you#v-way" : "./about-you", quiet: true }) : btn("Forget", { act: "forget", val: id, quiet: true })}</div>`)}${styleLine(api.state.chat?.task.settings?.["chat.style"])}${toldLine(api)}`);
 
 async function forget(id, _, api) {
   await forgetLine(id);
@@ -213,6 +220,7 @@ function chatMenu(_, button, api) {
   const { task } = api.state.chat, away = !task.trial && !task.archived && awayLine(api.state, task);
   const out = way => line("close", GONE[way].line, { act: "gone", val: way, text: GONE[way].small });
   menu(api, button, nameNow(api), html`${soFar(task, api.state.sum)}${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
+    ${!task.trial && task.memory && line("memory", "What the AI remembers", { act: "memory" })}${canShorten(api.state, task) && line("list", "Shorten now", { act: "shorten", text: "The AI writes a short form, and you choose" })}
     ${!task.trial && !task.archived && pinLine(api.state, task)}${!task.trial && !task.archived && projectLine(api.state, task)}${canUnread(api.state) && line("chat", "Mark as unread", { act: "mark-unread", val: task.taskId, text: "It gets a dot in the list" })}${line("save", "Save it as a file", { act: "save-chat" })}${
       !isPrivate({ task }) && canScript(now(api.state)) && line("computer", "Do this from a script", { act: "script" })}${
       away}${task.trial || task.terminal || task.helperId ? "" : isPrivate({ task }) && canDelete(api.state) ? out(task.sessionId ? "end" : "archive")

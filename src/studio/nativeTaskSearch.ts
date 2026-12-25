@@ -8,9 +8,10 @@ import { setImmediate as turnOver } from "node:timers/promises";
 import { compactionSummaryRows } from "../agent/compaction/summaryPrompt.js";
 import { openLedger } from "../ledger/ledger.js";
 import { openSessionEventStore, resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
+import { isToolContext } from "../agent/agentDriverSupport.js";
 import { isContextSnapshot } from "../prompt/assembly/interpolate.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
-import { readEventPayload } from "../session/eventPayload.js";
+import { readPersonWords } from "../session/spill/spillInput.js";
 import { failedRequestBlocks } from "../session/historyRule.js";
 import type { EvidenceEvent } from "../types.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
@@ -79,11 +80,11 @@ function lineOf(workspace: string, rows: readonly EvidenceEvent[], words: readon
     const asked = row.event_type === "user/message", said = row.event_type === "assistant/block";
     if (!asked && !said || inSummary(row) || failed.has(row.id)) continue;
     if (said && (JSON.parse(row.meta_json) as { blockKind?: unknown }).blockKind !== "text") continue;
-    const read = readEventPayload(workspace, row);
+    const read = readPersonWords(workspace, row);
     if (read.status === "missing") unread = true;
     if (read.status !== "ok") continue;
     const text = read.bytes.toString("utf8");
-    if (asked && isContextSnapshot(text)) continue;
+    if (asked && (isContextSnapshot(text) || isToolContext(text))) continue;
     const line = lineWith(text, words);
     if (line !== null) return line;
   }

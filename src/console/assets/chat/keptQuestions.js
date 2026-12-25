@@ -10,6 +10,7 @@ import { madeUp } from "./ais.js";
 import { clean } from "./ask.js";
 import { field, keepDraft, write } from "./bar.js";
 import { now } from "./flow.js";
+import { questionIn } from "./forThisChat.js";
 import { keepQuestions, keptQuestions } from "./server.js";
 
 const MOST = 50, LONGEST = 500; // as src/settings/register/page.ts says it
@@ -94,7 +95,7 @@ function tooLong(words, { can, task, readOnly }, { n, say, ...turn }) {
 }
 
 function box(index, _, api) {
-  const view = now(api.state), turn = view.turns[index], words = oneLine(turn.you);
+  const view = now(api.state), turn = view.turns[index], words = oneLine(questionIn(turn.you));
   api.show(html`<h2 tabindex="-1">Keep this question</h2><p>To use it again, type / in an empty message.</p>
     <div class="c-name"><label for="c-keep">Your question</label><textarea id="c-keep" rows="4" autofocus>${words}</textarea>
     <p class="tiny">Does a word change each time? Write it in square brackets, for example [customer]. AMC marks it for you to fill in.</p>

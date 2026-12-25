@@ -9,6 +9,7 @@ import { ACP_NATIVE_AUDIO_CONTRACT, acpSupportsAudioInput } from "./acpAudioInpu
 import { validClientRequestId } from "../session/loopEventMeta.js";
 import { EXECUTION_API_VERSION } from "../execution/executionContract.js";
 import { NATIVE_MCP_STATUS_FORMAT } from "../mcp/nativeMcpStatus.js";
+import type { SteeringOwner } from "../agent/steering.js";
 import type { ForkWords } from "../session/forkWords.js";
 
 /** Shared wire contract for SDKs. None of these declarations is a cold-verifier verdict. */
@@ -87,6 +88,8 @@ export interface PersonWait { readonly kind: "approval"; readonly approvalReques
  * running turn waits on now (src/acp/acpPersonWait.ts). Internal to the ACP host, so it is not part of the SDK surface.
  */
 export type AcpAgentSession = AgentSession & { personWait?(): PersonWait | null;
+  /** Ends one helper of a running answer (src/agent/readingHelpers.ts). */
+  stopHelper?(helperId: string, by: SteeringOwner): "stopped" | "finished";
   /** Signs the names of the servers that the editor sent and AMC did not start (src/acp/acpClientServers.ts). */
   noteServersLeftOut?(names: readonly string[]): void };
 
@@ -94,6 +97,8 @@ export function nativeAcpCapabilities(options: {
   readonly route?: AcpPromptRoute;
   readonly orderedImageInput?: boolean;
   readonly audioInput?: boolean;
+  /** The longest frame this runtime was started to read. */
+  readonly inputBytes?: number;
   readonly loadSession: boolean;
   readonly forkSession: boolean;
   /** `--keep-chats`: `session/list` and `session/close` (./acpSessionList.ts). */
@@ -130,7 +135,7 @@ export function nativeAcpCapabilities(options: {
       ...(options.personWaits ? { personWaits: PERSON_WAIT_FORMAT } : {}),
       verification: "not-verified" as const,
       cancellation: "prompt-scoped" as const,
-      limits: ACP_RUNTIME_LIMITS,
+      limits: options.inputBytes === undefined ? ACP_RUNTIME_LIMITS : Object.freeze({ ...ACP_RUNTIME_LIMITS, inputFrameBytes: options.inputBytes }),
       ...(options.loadSession ? { releaseSession: true } : {}),
       ...(options.forkSession ? { forkContext: "authenticated-parent-history" as const } : {}),
       ...(options.lineageFork ? { lineageFork: ACP_LINEAGE_FORK, forkWords: ACP_FORK_WORDS } : {}),

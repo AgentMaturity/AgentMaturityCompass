@@ -37,9 +37,14 @@ function wordsOf(workspace: string, sessionId: string, rows: readonly string[]):
 }
 
 /** Where the answer to the last question of a chat stands; undefined when there is none. A copy also holds the older answers. */
-export function lastAnswer(workspace: string, sessionId: string): { readonly rows: readonly string[] } | undefined {
+function lastAnswer(workspace: string, sessionId: string): { readonly rows: readonly string[] } | undefined {
   const asked = loadSessionEventHistory({ workspace, sessionId }).events.filter(event => event.event_type === "turn/start").map(event => extractEnvelope(event.meta_json)?.turn).at(-1);
   return answersOf(workspace, sessionId).find(one => one.turn === asked);
+}
+
+/** Whether the last question of a chat has an answer in the record; null when AMC cannot read the record. */
+export function hasAnswer(workspace: string, sessionId: string): boolean | null {
+  try { return lastAnswer(workspace, sessionId) !== undefined; } catch { return null; }
 }
 
 /** The words of that answer; null when there is none or AMC cannot read it. */

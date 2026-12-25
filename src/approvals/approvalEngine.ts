@@ -33,10 +33,11 @@ import {
   markApprovalConsumed,
   recordApprovalDecision,
   updateApprovalRequestStatus,
-  type ApprovalDecisionKind, type ApprovalRequestRecord
+  type ApprovalDecisionKind, type ApprovalDecisionRecord, type ApprovalRequestRecord
 } from "./approvalChainStore.js";
 import { reviewedExport } from "../audit/externalShare.js";
 import { evaluateApprovalQuorum, terminalApproverAllowed } from "./approvalQuorum.js";
+import { countedVotes, standsOnYes } from "./standing/match.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
 import { AUTHZ_INTENT_SCHEMA } from "../actions/authorizationRecord.js";
 import { captureApprovalConsumptionEntry, type ApprovalConsumptionOptions } from "./approvalConsumptionPublication.js";
@@ -147,11 +148,11 @@ function requestStatusForRecord(workspace: string, request: ApprovalRequestRecor
   const decisions = listApprovalDecisions({
     workspace,
     agentId: request.agentId,
-    approvalRequestId: request.approvalRequestId
+    approvalRequestId: request.approvalRequestId, includeUncounted: true
   });
   const quorum = evaluateApprovalQuorum({
     request,
-    decisions: currentToolVotes(workspace, request, decisions),
+    decisions: currentToolVotes(workspace, request, countedVotes(workspace, request, decisions)),
     policy
   });
   return { status: quorum.status, required: quorum.required, received: quorum.received };
@@ -426,6 +427,7 @@ export function decideApprovalForIntent(params: {
    */
   reviewerAuthentication: "authenticated" | "self-asserted" | "terminal";
   esign?: Parameters<typeof recordApprovalDecision>[0]["esign"]; // HP-40: made by `amc approvals approve|deny --sign`
+  standing?: ApprovalDecisionRecord["standing"]; // The yes for the whole chat that this answer stands on (standing/grant.ts).
 }): {
   approval: {
     approvalId: string;
@@ -445,7 +447,7 @@ export function decideApprovalForIntent(params: {
   if (params.expectedRequestDigestSha256 !== undefined && (!params.userId || !params.username || !params.userRoles?.length)) {
     throw new Error("a bound native decision requires explicit authenticated reviewer fields");
   }
-  if (params.reviewerAuthentication !== "authenticated" && params.reviewerAuthentication !== "terminal" && params.decision === "APPROVED" && params.mode === "EXECUTE") {
+  if (params.reviewerAuthentication !== "authenticated" && params.reviewerAuthentication !== "terminal" && params.decision === "APPROVED" && params.mode === "EXECUTE" && params.standing === undefined) {
     throw new Error(SELF_ASSERTED_EXECUTE_REFUSAL);
   }
   if (params.reviewerAuthentication === "terminal") {
@@ -457,6 +459,9 @@ export function decideApprovalForIntent(params: {
   });
   if (needsPlanReview(request) && (!params.reviewedProjectPlan || !params.expectedRequestDigestSha256 ||
     params.reviewerAuthentication !== "authenticated")) throw new Error(PROJECT_PLAN_REVIEW_REQUIRED);
+  if (params.standing !== undefined && !standsOnYes(params.workspace, request, { standing: params.standing, userId: params.userId ?? "",
+    authentication: params.reviewerAuthentication, decision: params.decision === "APPROVED" && params.mode === "EXECUTE" ? "APPROVE_EXECUTE" : "DENY",
+    requestDigestSha256: params.expectedRequestDigestSha256 })) throw new Error(SELF_ASSERTED_EXECUTE_REFUSAL);
   const subjectErasure = request.toolName === SUBJECT_ERASURE_APPROVAL_TOOL;
   if (subjectErasure && (!interactiveOperator({ workspace: params.workspace }).ok ||
     params.reviewerAuthentication !== "authenticated" || params.expectedRequestDigestSha256 === undefined)) {
@@ -529,7 +534,7 @@ export function decideApprovalForIntent(params: {
     reason: subjectErasure ? (params.decision === "DENIED" ? "Erasure review denied." : "Erasure review approved.") : params.reason,
     authentication: params.reviewerAuthentication === "authenticated" || params.reviewerAuthentication === "terminal" ? params.reviewerAuthentication : "self-asserted",
     ...(params.expectedRequestDigestSha256 === undefined ? {} : { expectedRequestDigestSha256: params.expectedRequestDigestSha256 }),
-    ...(params.esign === undefined ? {} : { esign: params.esign })
+    ...(params.esign === undefined ? {} : { esign: params.esign }), ...(params.standing === undefined ? {} : { standing: params.standing })
   }).decision;
   const quorum = requestStatusForRecord(params.workspace, request);
   const nextStatus = quorum.status;

@@ -1,16 +1,18 @@
 // The settings of one chat (docs/SETTINGS.md). The server knows what each AI takes, so the box shows only what works with
 // the AI that answers. A choice here counts for this chat. A chat that runs already goes on in a new one with the same words.
 import { apiNativeRequest, getCurrentUser, keepChoices } from "../api.js";
-import { chosenHere } from "../choices.js";
+import { chosen, chosenHere } from "../choices.js";
 import { fill, html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { controlOf, row, typedValue, valueWords } from "../preferences/rows.js";
-import { nameOf, same } from "./ais.js";
+import { nameOf, onThisComputer, PLAN, same } from "./ais.js";
 import { now } from "./flow.js";
 import { menu } from "./menus.js";
-import { withoutPrivate } from "./private.js";
+import { isPrivate, withoutPrivate } from "./private.js";
 import { canMove } from "./server.js";
+import { looser } from "./setups.js";
 import { withWork } from "./setup.js";
+import { agent } from "./taskAddress.js";
 import { wordsOnly } from "./turns.js";
 
 const toolsOf = ({ web, folder }) => (web ? "web" : folder ? "workspace" : "none");
@@ -20,7 +22,7 @@ const keptHere = () => Object.keys(chosenHere()).some((id) => id.startsWith("cha
 /** What the AI takes, and what a new chat with it starts with. Without an account this browser keeps the usual choices. */
 let last = { of: "", rows: [] };
 async function rowsFor(ai, tools) {
-  const query = String(new URLSearchParams({ provider: ai.provider, ...(ai.model && { model: ai.model }), tools })), of = query + JSON.stringify(chosenHere());
+  const query = String(new URLSearchParams({ provider: ai.provider, ...(ai.model && { model: ai.model }), tools, agentId: agent() })), of = query + JSON.stringify(chosenHere());
   if (last.of !== of) last = { of, rows: (await apiNativeRequest(`/api/v1/settings/chat?${query}`)).settings };
   return !withoutAccount() ? last.rows : last.rows.map((one) => {
     const value = chosenHere()[one.id];
@@ -29,10 +31,16 @@ async function rowsFor(ai, tools) {
 }
 
 /** What goes out with a new chat: the choices for this chat, over the usual ones that only this browser keeps. */
-export async function chosenFor({ tune = {}, web, folder }, ai) {
+export async function chosenFor({ tune = {}, web, folder, setup }, ai) {
   if (!withoutAccount() || !keptHere()) return tune;
-  const usual = (await rowsFor(ai, toolsOf({ web, folder }))).filter(({ from }) => from === "you").map(({ id, value }) => [id, value]);
+  const usual = (await rowsFor(ai, toolsOf({ web, folder }))).filter(({ from, id }) => from === "you" && !(id in (setup?.settings ?? {}))).map(({ id, value }) => [id, value]);
   return { ...Object.fromEntries(usual), ...tune };
+}
+
+/** Whether the person has a limit for a month and AMC cannot add up this AI. Nobody pays by use for one on this computer or in a plan. */
+export async function uncounted({ web, folder }, ai) {
+  if (typeof chosen("limit.month-usd") !== "number" || ai.provider === PLAN || onThisComputer(ai)) return false;
+  return (await rowsFor(ai, toolsOf({ web, folder }))).find(({ id }) => id === "chat.stop-usd")?.offered?.length === 0;
 }
 
 /** Another AI takes over. A choice that it does not have goes, and the person hears it. */
@@ -43,7 +51,7 @@ export async function fitTo(api, ai) {
   const lost = rows.filter(({ id, offered, control }) => id in tune && offered && tune[id] !== control.default && !offered.includes(tune[id]));
   if (!lost.length || api.state.tune !== tune) return;
   api.draw({ tune: Object.fromEntries(Object.entries(tune).filter(([id]) => !lost.some((one) => one.id === id))) });
-  api.toast(`${nameOf(ai)} does not have “${valueWords({ ...lost[0], value: tune[lost[0].id] })}” for “${lost[0].title}”.`);
+  api.toast(lost[0].control.kind === "switch" ? lost[0].note : `${nameOf(ai)} does not have “${valueWords({ ...lost[0], value: tune[lost[0].id] })}” for “${lost[0].title}”.`);
 }
 
 const isFixed = ({ from }) => from === "organisation" || from === "ai";
@@ -76,19 +84,27 @@ export function fixed(view) {
 }
 
 function content(view, rows) {
-  const why = fixed(view), all = shown(view, rows), tuned = Object.keys(withoutPrivate(view.tune)).length > 0;
-  if (why) return html`<p class="c-why">${why}</p><ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>
+  const why = fixed(view), all = shown(view, rows), about = isPrivate(view) && NO_ABOUT, tuned = Object.keys(withoutPrivate(view.tune)).length > 0;
+  if (why) return html`<p class="c-why">${why}</p>${about}<ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>
     ${!view.busy && html`<div class="c-tuned">${btn("Start a new chat", { act: "new-access" })}</div>`}`;
-  return html`<ul class="s-rows">${all.map((one) => row(one, "tune"))}</ul>
-    <div class="c-tuned"><p>${view.task ? "A change counts from your next message." : "A change counts for this chat."}</p>
+  return html`${about}<ul class="s-rows">${all.map((one) => row(one, "tune"))}</ul>
+    <div class="c-tuned"><p>${view.setup && `This chat starts with the set-up “${view.setup.name}”. `}${view.task ? "A change counts from your next message." : "A change counts for this chat."}</p>
     ${tuned && btn("Use for all new chats", { act: "tune-keep" })}<a href="./settings#chat">All settings</a></div>`;
 }
 
+/** Nothing from "About you" goes to a private chat, whatever is chosen, so the box has no switch for it there. */
+const ABOUT = "chat.about-me", NO_ABOUT = html`<p class="c-why">A private chat gets nothing from About you, and not your own way of answering.</p>`;
 let open = []; // the rows of the open box
 async function tune(_, button, api) {
   if (!api.state.ai) return api.toast("Choose an AI first.");
-  const { ai, task, ...view } = now(api.state), rows = await rowsFor(ai, toolsOf(view)), has = task && await carried(task, ai);
-  open = has ? rows.map((one) => recorded(one, has)) : rows;
+  const { ai, task, settings, ...view } = now(api.state);
+  // Work in the background goes on without the person: helpers are not part of it, and its words are fixed.
+  const rows = (await rowsFor(ai, toolsOf(view))).filter(({ group, id }) => !settings?.detached || group !== "helpers" && id !== "chat.style"), has = task && await carried(task, ai);
+  // The record of every chat names its steps, also when nobody chose them.
+  const signed = api.state.setup?.settings ?? {};
+  const ofSetup = (one) => one.id === "chat.style" ? { ...one, value: signed[one.id], from: "ai", note: "This set-up answers as its own words say." } : { ...one, value: signed[one.id], from: "default", note: "" };
+  open = (has ? rows.map((one) => recorded(one, { ...has, "chat.steps": task.maxSteps })) : rows.map((one) => one.id in signed && !isFixed(one) ? ofSetup(one) : one))
+    .filter(({ id }) => id !== ABOUT || !isPrivate({ task, tune: view.tune }));
   menu(api, button, `How ${nameOf(api.state.ai)} works here`, html`<div id="c-tune">${content(now(api.state), open)}</div>`, "c-tune");
   document.getElementById("c-tune")?.addEventListener("change", ({ target }) => {
     const one = open.find(({ id }) => id === target.dataset?.setting);
@@ -102,6 +118,11 @@ async function tune(_, button, api) {
 /** `value` undefined: as usual again. The box stays open, so a person can change several things. */
 function use(api, id, value) {
   const { [id]: _, ...others } = api.state.tune ?? {}, one = open.find((row) => row.id === id);
+  const signed = api.state.setup?.settings?.[id];
+  if (value !== undefined && signed !== undefined && looser(id, signed, value ?? one.control.default)) {
+    fill(document.getElementById("c-tune"), content(now(api.state), open));
+    return api.toast(`This set-up has “${valueWords({ ...one, value: signed })}” for “${one.title}”. A chat can be stricter than its set-up, not looser.`);
+  }
   // null is an empty field: what AMC came with, also when the person usually has something else.
   api.draw({ tune: value === undefined ? others : { ...others, [id]: value ?? one.control.default } });
   const box = document.getElementById("c-tune");

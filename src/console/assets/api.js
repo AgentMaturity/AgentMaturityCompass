@@ -482,7 +482,8 @@ export async function apiNativeRequest(path, options = {}) {
   const ownerSetup = options.method === "POST" && (path === "/api/v1/memory/review" || path === "/api/v1/agents/proposals" || path === "/api/v1/policy/approval/init" || path === "/api/v1/policy/approval/edit" || path === "/api/v1/policy/drift/init" || path === "/api/v1/policy/agent-rules" || path === "/api/v1/policy/allowed-ais" || path === "/api/v1/policy/working-rules" || path === "/api/v1/policy/ai-rules" || path === "/api/v1/policy/settings");
   const sources = (options.method === "POST" && path === "/api/v1/compliance/regulatory/check")
     || ((options.method ?? "GET") === "GET" && path === "/api/v1/compliance/regulatory/changes");
-  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !/^\/api\/v1\/(?:native-tasks|chats|program-chats|a4|about-you|settings|skills|hooks|addons|bring|fence|program-passes|changes|folders)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
+  const details = /^\/api\/v1\/agents\/[a-z0-9_-]+\/(?:details|tests-plan|score-limits)$/.test(path);
+  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !details && !/^\/api\/v1\/(?:native-tasks|chats|program-chats|a4|about-you|settings|instructions|told|skills|hooks|addons|bring|fence|program-passes|policy\/signatures|approvals\/standing|changes|folders|helper-kinds|other-programs|setups|schedules)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
   const method = options.method || "GET";
   if (method === "GET" && navigationPending() && !await waitForPage()) throw new DOMException("Page closed", "AbortError");
   const headers = {};
@@ -507,6 +508,12 @@ export async function apiNativeRequest(path, options = {}) {
   return result.data.data;
 }
 
+/** What the account keeps now counts on this page and in this browser. No copy of what only the account keeps, such as the person's own questions. */
+export function adoptView(view) {
+  state.me = { ...state.me, settings: Object.fromEntries(view.settings.filter(one => one.page && (one.from !== "default" || one.start !== undefined)).map(one => [one.id, one.value])) };
+  adoptChoices(state.me.settings);
+}
+
 /**
  * Keeps what the person chose in AMC's settings: on this page and in this browser at once, and in the account when there
  * is one. An account that never kept a setting also gets what this browser holds. Returns what the account keeps now, or
@@ -516,10 +523,11 @@ export async function keepChoices(values) {
   const before = chosenHere(), { settings, nativeCsrfToken } = state.me ?? {};
   useChoices(values);
   if (settings === undefined) return null;
+  const save = (some) => apiNativeRequest("/api/v1/settings", { method: "PATCH", nativeCsrfToken, body: { values: some } });
   try {
-    const view = await apiNativeRequest("/api/v1/settings", { method: "PATCH", nativeCsrfToken, body: { values: { ...(settings === null && before), ...values } } });
-    state.me = { ...state.me, settings: Object.fromEntries(view.settings.filter(one => one.page && one.from !== "default").map(one => [one.id, one.value])) };
-    adoptChoices(state.me.settings); // no copy of what only the account keeps, such as the person's own questions
+    if (settings === null && Object.keys(before).length > 0) await save(before); // on its own, so that taking the change back leaves these
+    const view = await save(values);
+    adoptView(view);
     return view;
   } catch (error) {
     adoptChoices(before);

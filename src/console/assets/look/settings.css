@@ -27,6 +27,7 @@
 @media (max-width: 1120px) { .s-part .y-bartop > span:not(.word) { visibility: hidden; } }
 
 .s-none, .s-hidden { margin-top: 26px; color: var(--ink-2); }
+.s-last { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-top: 26px; }
 .s-part .y-lines { margin-top: 22px; }
 .s-part .y-lines h3 { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
 .s-part [data-result] { margin-top: 18px; }
@@ -43,3 +44,42 @@
 @media (forced-colors: active) {
   .s-parts a[aria-current] { outline: 2px solid Highlight; }
 }
+
+/* The form for a kind of helper. */
+.s-helper label { display: block; margin-top: 24px; font-weight: 600; }
+.s-helper .y-pick { display: flex; margin-top: 8px; font-weight: 400; }
+.s-helper small { display: block; margin: 4px 0 8px; font-size: 15px; line-height: 1.4; color: var(--ink-2); }
+.s-helper h3 { margin-top: 24px; }
+.s-helper > ul, .s-helper > details { margin-top: 18px; }
+.s-helper :is(textarea, select) { width: 100%; min-height: 46px; padding: 8px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sunk); color: var(--ink); font: inherit; font-weight: 400; line-height: 1.45; }
+.s-helper textarea { resize: vertical; }
+.s-helper :is(#helper-problem, #program-problem):not(:empty) { color: var(--stop); font-weight: 600; }
+.s-part .y-lines code { overflow-wrap: anywhere; }
+.s-part .y-lines .btn.quiet { color: var(--ink); }
+/* What a set or a file would change, each line with a tick. */
+.s-plan { width: min(820px, 100vw - 28px); }
+.s-plan .table-wrap { margin-top: 20px; }
+.s-plan td { vertical-align: top; }
+.s-plan form > .table-wrap table { table-layout: fixed; }
+.s-plan form > .table-wrap th:first-child { width: 52%; }
+.s-tick { display: flex; gap: 12px; align-items: flex-start; font-weight: 600; cursor: pointer; }
+.s-tick input { flex: none; width: 20px; height: 20px; margin-top: 2px; accent-color: var(--ink); }
+.s-tick small { display: block; margin-top: 4px; color: var(--ink-2); font-size: 15px; font-weight: 400; }
+.s-left { margin-top: 18px; }
+.s-left summary { min-height: 44px; padding: 10px 0; color: var(--ink-2); font-weight: 600; cursor: pointer; }
+.s-two { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.s-name { display: grid; gap: 8px; margin-top: 18px; }
+.s-name label { font-weight: 600; }
+.s-name input { width: 100%; }
+.s-name .actions { margin-top: 12px; }
+.s-also { margin: 22px 0 8px; font-size: 18px; }
+.s-also ~ .s-tick { padding: 8px 0; }
+.s-left > p { margin-top: 14px; color: var(--ink-2); }
+.s-over { margin-top: 20px; color: var(--ink-2); }
+.s-over summary { min-height: 44px; padding: 10px 0; color: var(--ink); font-weight: 600; cursor: pointer; }
+.s-over .y-lines { max-width: 62rem; margin-top: 6px; }
+.s-over .y-lines h3 { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+.s-steps { display: grid; gap: 54px; max-width: 62rem; margin: 40px 0 48px; padding: 0; list-style: none; counter-reset: step; }
+.s-steps > li { counter-increment: step; }
+.s-steps > li > h2::before { content: counter(step) ". "; color: var(--ink-3); }
+.s-ready { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }

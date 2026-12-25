@@ -5,6 +5,16 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
 
+/** A chat as long as the test says, without writing it: the record that AMC reads gets one more row. */
+const long = vi.hoisted(() => ({ bytes: 0 }));
+vi.mock("../../src/session/sessionEventHistory.js", async original => {
+  const real = await original<typeof import("../../src/session/sessionEventHistory.js")>();
+  return { ...real, loadSessionEventHistory: (params: Parameters<typeof real.loadSessionEventHistory>[0]) => {
+    const history = real.loadSessionEventHistory(params);
+    return long.bytes === 0 ? history : { ...history, events: [...history.events, { ...history.events.at(-1)!, meta_json: "x".repeat(long.bytes) }] };
+  } };
+});
+
 import { NATIVE_TRIAL_REVIEW_ENV } from "../../src/acp/acpRuntimeContracts.js";
 import { initApprovalPolicy } from "../../src/approvals/approvalPolicyEngine.js";
 import { initUsersConfig } from "../../src/auth/authApi.js";
@@ -144,16 +154,52 @@ describe("a new chat of the page", () => {
   }, 60_000);
 });
 
-test("a chat with a folder lets DeepSeek think as hard as the person usually wants", async () => {
-  open({}, { startingRules: true });
+/** A workspace with a folder that chats may use. */
+async function withFolder(environment: NodeJS.ProcessEnv = {}): Promise<Pick<NativeTaskStart, "tools" | "toolsDigest">> {
+  open(environment, { startingRules: true });
   initUsersConfig({ workspace: at.project, username: "owner", password: randomUUID() });
   initApprovalPolicy(at.project);
   initToolsConfig(at.project, startingToolsConfig());
-  changeSettings(PERSON, { "chat.effort": "high" });
   const { scope } = await service.configuration(me);
   expect(scope.ready, scope.message).toBe(true);
-  expect(await start({ ...DEEPSEEK, tools: "workspace", toolsDigest: scope.digest! })).toMatchObject({ settings: { "chat.effort": "high" }, program: { reasoningEffort: "high" } });
+  expect(scope.tools.map(tool => tool.name)).not.toContain("delegate"); // nobody gets helpers from the list alone
+  return { tools: "workspace", toolsDigest: scope.digest! };
+}
+
+test("a chat with a folder lets DeepSeek think as hard as the person usually wants", async () => {
+  const folder = await withFolder();
+  changeSettings(PERSON, { "chat.effort": "high" });
+  expect(await start({ ...DEEPSEEK, ...folder })).toMatchObject({ settings: { "chat.effort": "high" }, program: { reasoningEffort: "high" } });
 }, 60_000);
+
+describe("helpers", () => {
+  const ON = { "chat.helpers": true };
+  const refused = (input: Partial<NativeTaskStart>, actor = me) => service.start(actor, request({ ...CLAUDE, settings: ON, ...input })).then(() => { throw new Error("expected a refusal"); }, (error: unknown) => error);
+
+  test("a chat with a folder keeps the choice in its record, and so does the one that goes on from it", async () => {
+    const folder = await withFolder(), old = await start({ ...CLAUDE, ...folder, settings: { ...ON, "chat.helpers.at-once": 2 } });
+    expect(old.settings).toEqual({ ...ON, "chat.helpers.at-once": 2 });
+    const { taskId } = await service.fork(me, old.id, { clientRequestId: randomUUID(), expectedRevision: record(old.id).revision });
+    expect((await ready(taskId)).settings).toEqual(old.settings);
+    changeSettings(PERSON, ON);
+    expect((await start({ ...CLAUDE, ...folder })).settings).toEqual(ON);
+    // The usual choice steps aside where it cannot count, and nothing of it is in the record.
+    expect((await start(CLAUDE)).settings).toBeUndefined();
+  }, 90_000);
+
+  test("asking for them where they cannot work is refused with the reason, and no chat starts", async () => {
+    const folder = await withFolder({ AMC_DETACHED_TASKS: "1" });
+    expect(await refused({})).toMatchObject({ code: "NATIVE_AI_LACKS_VALUE", statusCode: 409, message: "Helpers read the files of a folder. Start a chat with a folder first." });
+    expect(await refused({ ...folder, toolNames: ["fs.read"] })).toMatchObject({ statusCode: 409, message: "This agent has a fixed list of tools. Helpers are not on it." });
+    expect(await refused({ ...folder, settings: { ...ON, "chat.helpers.minutes": 59 } })).toMatchObject({ statusCode: 409, message: expect.stringMatching(/^One answer may take \d+ minutes here, so a helper gets at most \d+\.$/) });
+    expect(service.chatAi!({ ...CLAUDE, tools: "workspace" })).toMatchObject({ noHelpers: null });
+    expect(service.chatAi!({ ...CLAUDE, tools: "none" })).toEqual({ ...CLAUDE, tools: "none" });
+    vi.stubEnv("AMC_SESSION_STORE", "jsonl");
+    expect(service.chatAi!({ ...CLAUDE, tools: "workspace" }).noHelpers).toBe("This workspace keeps one record at a time. Helpers need the usual store.");
+    vi.stubEnv("AMC_SESSION_STORE", undefined);
+    expect(chats()).toBe(0);
+  }, 60_000);
+});
 
 describe("a chat that goes on from another one", () => {
   beforeEach(() => { open(); });
@@ -190,6 +236,59 @@ describe("a chat that goes on from another one", () => {
     expect(await goOn(plain, CLAUDE)).toMatchObject({ settings: { "chat.effort": "high" }, program: { reasoningEffort: "high" } });
   }, 60_000);
 });
+
+describe("the steps for one answer", () => {
+  beforeEach(() => { open(); });
+  /** What the signed record names, and what the program of the chat was told. */
+  const steps = ({ id }: Pick<Chat, "id">) => [record(id).maxSteps, vi.mocked(AMCNativeClient.start).mock.lastCall![0].maxSteps];
+  const { pageChat: _page, ...agent } = me;
+
+  test("are 64 for a person, or the number that they chose, and 8 for a caller that nobody watches", async () => {
+    expect((await service.configuration(me)).limits).toMatchObject({ maxSteps: 256, steps: 64 });
+    expect(steps(await start(CLAUDE))).toEqual([64, 64]);
+    changeSettings(PERSON, { "chat.steps": 20 });
+    const usual = await start(CLAUDE);
+    expect([usual.settings, steps(usual)]).toEqual([{ "chat.steps": 20 }, [20, 20]]);
+    const chosen = await start({ ...CLAUDE, settings: { "chat.steps": 256 } });
+    expect([chosen.settings, steps(chosen)]).toEqual([{ "chat.steps": 256 }, [256, 256]]);
+    expect(steps(await start({ ...CLAUDE, maxSteps: 1 }))).toEqual([1, 1]);
+    const { taskId } = await service.start(agent, request(CLAUDE));
+    expect(record(taskId).maxSteps).toBe(8);
+  }, 60_000);
+
+  test("are a whole number from 1 to 256", async () => {
+    for (const steps of [0, 257, 1.5, "many"]) await expect(service.start(me, request({ ...CLAUDE, settings: { "chat.steps": steps } })), String(steps))
+      .rejects.toMatchObject({ code: "NATIVE_VALUE_REFUSED", statusCode: 400, message: 'AMC cannot use this value for "Steps for one answer". It can be a number from 1 to 256.' });
+    for (const maxSteps of [0, 257, 1.5]) await expect(service.start(me, request({ ...CLAUDE, maxSteps })), String(maxSteps)).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
+    expect(chats()).toBe(0);
+  }, 60_000);
+
+  test("go along into a copy of the chat, unless the person chooses others there", async () => {
+    const old = await start({ ...CLAUDE, maxSteps: 8 });
+    expect(steps(await goOn(old))).toEqual([8, 8]);
+    const more = await goOn(old, { settings: { "chat.steps": 128 } });
+    expect([more.settings, steps(more)]).toEqual([{ "chat.steps": 128 }, [128, 128]]);
+    expect(steps(await goOn(more))).toEqual([128, 128]);
+  }, 60_000);
+});
+
+test("a chat that AMC cannot open any more says so, and its record stays", async () => {
+  open();
+  const { id } = await start(CLAUDE), words = "This chat has grown too long for AMC to open. Its record is whole. Go on in a new chat.";
+  const look = () => { vi.setSystemTime(Date.now() + 60_000); return service.poll(me, id).task.history; }; // AMC reads the record again
+  const MB = 1024 * 1024;
+  await service.release(me, id, 1);
+  try {
+    long.bytes = 17 * MB; // this much opens; only the row that the test added is wrong
+    expect(look().tooLong).toBeUndefined();
+    long.bytes = 33 * MB;
+    expect(look()).toMatchObject({ status: "unavailable", tooLong: true, message: words });
+    const refusal = { code: "NATIVE_CHAT_TOO_LONG", statusCode: 409, message: words };
+    await expect(service.resume(me, id, 1)).rejects.toMatchObject(refusal);
+    await expect(service.fork(me, id, { clientRequestId: randomUUID(), expectedRevision: 1 })).rejects.toMatchObject(refusal);
+  } finally { long.bytes = 0; }
+  expect(look()).toMatchObject({ status: "authenticated" });
+}, 60_000);
 
 describe("only a chat of the page gets them", () => {
   const usual = { "chat.effort": "high" };

@@ -12,6 +12,7 @@ import { nativeTaskFork, type ForkHooks } from "../../src/studio/nativeTaskFork.
 import { LiveWords } from "../../src/studio/nativeTaskLive.js";
 import { NativeTaskServiceError, type NativeTaskView } from "../../src/studio/nativeTaskTypes.js";
 import { cleanupGovernanceFixtures, governanceFixture } from "../governor/governanceFixture.js";
+import { LONGEST_TIMES } from "../../src/studio/chatTimes.js";
 import { chatNumber, PERSON } from "../helpers/aboutYouChat.js";
 
 const LOADED_MS = 120_000;
@@ -21,11 +22,11 @@ let workspace: string, store: NativeTaskDescriptors, session: SessionService, ol
 let start: ReturnType<typeof vi.fn<ForkHooks["prepare"]>>, end: ReturnType<typeof vi.fn<ForkHooks["endFor"]>>, stopped: Entry[];
 
 const entryOf = (descriptor: NativeTaskDescriptor): Entry => ({ descriptor, state: "idle", error: null, projectionAt: 0, touchedAt: 0, runtimeStartedAt: 0,
-  startupCancelled: false, startupAbort: new AbortController(), verification: "not-verified", live: new LiveWords() });
+  startupCancelled: false, startupAbort: new AbortController(), verification: "not-verified", live: new LiveWords(), times: LONGEST_TIMES });
 
 /** The signed records and the recorded session are real. Only the program behind a chat is replaced, by `start` and `end`. */
 function fork(input: Partial<ForkInput> = {}, from = old): Promise<NativeTaskView> {
-  const hooks: ForkHooks = { workspace, maxSteps: 8, descriptors: store, toolsNow: () => { throw new Error("no folder"); }, control: () => from, assertOwner: () => {}, assertUniqueSubmission: () => {},
+  const hooks: ForkHooks = { workspace, maxSteps: 8, descriptors: store, toolsNow: () => { throw new Error("no folder"); }, chatAi: ai => ai, control: () => from, assertOwner: () => {}, assertUniqueSubmission: () => {},
     assertOffered: async () => ({ choices: [] }) as unknown as Awaited<ReturnType<ForkHooks["assertOffered"]>>, assertToolPin: () => {}, capacity: () => {}, prepare: start, endFor: end, carryName: () => { throw new Error("no name"); },
     remember: d => { const entry = entries.get(d.taskId) ?? entryOf(d); entries.set(d.taskId, entry); return entry; },
     stop: async entry => { stopped.push(entry); },

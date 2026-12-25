@@ -36,6 +36,7 @@ import {
 import { registerObservabilityCommands, registerCorrectionCommands, registerCostCommands } from "./cli-observability-commands.js";
 import { registerTraceCommands, registerAlertCommands } from "./cli-trace-commands.js";
 import { registerNeutralImportCommands } from "./cli-import-commands.js";
+import { registerOldChatsCommands } from "./cli-old-chats-commands.js";
 import { registerStrategyCommands } from "./cli-strategy-commands.js";
 import { registerEvalDatasetCommands, registerLiteScoreCommands } from "./cli-eval-dataset-commands.js";
 import {
@@ -111,8 +112,7 @@ export function registerLateStageCliCommands({
   dashboard,
   watch,
   monitor,
-  integrations,
-  openExternalUrl
+  integrations, openExternalUrl
 }: LateStageCliCommandDeps): void {
   type ProspectDemoCliOptions = {
     share?: boolean;
@@ -1306,6 +1306,7 @@ export function registerLateStageCliCommands({
     });
 
   const sessionsViewCmd = program.command("sessions").description("Find chats and see how to continue one.");
+  registerOldChatsCommands(sessionsViewCmd);
 
   sessionsViewCmd
     .command("list [words...]")

@@ -21,8 +21,8 @@ export const toolWords = {
   terminal_resize: ["resize a terminal", "Resized a terminal"], terminal_close: ["close a terminal", "Closed a terminal"],
   acp_delegate: ["ask another program", "Asked another program"],
   acp_delegate_permission: ["ask for permission", "Asked for permission"],
-  delegate: ["ask another agent", "Asked another agent"], workflow: ["start a workflow", "Started a workflow"],
-  delegate_continue: ["continue with another agent", "Continued with another agent"]
+  delegate: ["ask a helper", "Asked a helper"], workflow: ["start a workflow", "Started a workflow"],
+  delegate_continue: ["go on with a helper", "Went on with a helper"]
 };
 
 export function callTitle(agent, tool) {
@@ -38,22 +38,23 @@ export function callTitle(agent, tool) {
   return agent + " wants to " + action;
 }
 
+const UNANSWERED = "This step needed a yes and did not get one.";
 const FILE_TOOLS = ["fs.edit", "fs.write", "apply_patch"];
 const simulated = step => /^SIMULATE\b/.test(step.output || "");
 
-/* A step that ran has no refusal in it: such words are then part of a file or of what a command wrote. */
+/* Only a step that a rule stopped has such words of AMC. In every other step they are part of a file or of what a command wrote. */
 
 /** The earlier step that keeps this one from running, because AMC does not know how it ended; "" when there is none. */
-export const waitsFor = (step) => step.status !== "completed" && /^\[amc\] authorization denied: (?:blocked_by_unreconciled|possible_duplicate_of):([\w-]+)/.exec(step.output || "")?.[1] || "";
+export const waitsFor = (step) => step.refused?.by === "rule" && /^\[amc\] authorization denied: (?:blocked_by_unreconciled|possible_duplicate_of):([\w-]+)/.exec(step.output || "")?.[1] || "";
 
 /** The pattern of the rule that kept a command from running, or "". The words of the agent behind it are left out. */
-export const neverRule = (step) => step.status !== "completed" && /^\[amc\] guard denied: [^\n]*?blocked by deny pattern: ([^\n]+?)(?:; the agent's command, cleaned: |\n|$)/.exec(step.output || "")?.[1] || "";
+export const neverRule = (step) => step.refused?.by === "rule" && /^\[amc\] guard denied: [^\n]*?blocked by deny pattern: ([^\n]+?)(?:; the agent's command, cleaned: |\n|$)/.exec(step.output || "")?.[1] || "";
 
 /** Whether a command stopped because it is none of the only commands that may run here. */
-export const outsideList = (step) => step.status !== "completed" && /^\[amc\] guard denied: [^\n]*?a command in this line is not one of the allowed commands/.test(step.output || "");
+export const outsideList = (step) => step.refused?.by === "rule" && /^\[amc\] guard denied: [^\n]*?a command in this line is not one of the allowed commands/.test(step.output || "");
 
 /** Whether a step wanted a file that the rules keep closed. */
-export const closedFile = (step) => step.status !== "completed" && /^\[amc\] guard denied: [^\n]*?path '[^\n]*' blocked by denylist/.test(step.output || "");
+export const closedFile = (step) => step.refused?.by === "rule" && /^\[amc\] guard denied: [^\n]*?path '[^\n]*' blocked by denylist/.test(step.output || "");
 
 /** Whether AMC's filter kept a command from a web site. The command could print these words itself, so they lead to a page and name nothing. */
 export const siteClosed = (step) => /^bash(?:\s|$)/.test(step.text) && /^amc: blocked a network connection to /m.test(step.output || "");
@@ -72,21 +73,26 @@ function byHook(reason) {
     : "AMC cannot use the hooks of this folder as they are now, so it stops every step. Look at them under Hooks.";
 }
 
-/** Why a step did not run, for a person; "" when AMC let it through. The engine writes "[amc] <stage> denied: <reason>". */
+/**
+ * Why a step did not run, for a person; "" when AMC let it through. The signed record says that, never the words of the step,
+ * because a command can print them. For a rule the engine also writes "[amc] <stage> denied: <reason>".
+ */
 export function stopped(step) {
-  if (step.status === "completed") return "";
+  if (!step.refused) return "";
+  const { by, words } = step.refused;
+  if (by === "person") return words ? "Somebody said no: " + words : "Somebody said no to this step.";
+  if (by === "nobody") return UNANSWERED;
   const [, stage, reason] = /^\[amc\] (visibility|approval|guard|authorization) denied: ([\s\S]+)$/.exec(step.output || "") ?? [];
   if (waitsFor(step)) return "AMC does not know how an earlier step ended, so this agent waits. Look at your files. Then an owner opens a terminal in this folder, signs in and says how it ended:";
   const unread = /requires reading "([^"\n]+)" first/.exec(reason ?? "")?.[1];
   if (unread) return `The AI had not read ${unread.split(/[\\/]/).at(-1)} in this chat. AMC lets it change a file only after it has read it.`;
-  const rule = neverRule(step), words = patternWords(rule);
+  const rule = neverRule(step), never = patternWords(rule);
   // A pattern that somebody wrote by hand has no words. The page of the rules shows it.
-  if (rule) return `A rule of this workspace does not allow it.${words === rule ? "" : ` Never: ${words}.`}`;
+  if (rule) return `A rule of this workspace does not allow it.${never === rule ? "" : ` Never: ${never}.`}`;
   if (outsideList(step)) return "Only some commands may run in this folder, and this one is not on the list.";
   if (closedFile(step)) return "This file is closed. An AI cannot open it with any tool for files.";
-  const said = reason === "approval denied" ? "Somebody said no to this step." : "This step needed a yes and did not get one.";
-  return { approval: said, visibility: "This chat does not offer that tool.", guard: byHook(reason ?? "") || "A safety rule of AMC does not allow it.",
-    authorization: "The rules of this workspace do not allow it." }[stage] ?? "";
+  return { approval: UNANSWERED, visibility: "This chat does not offer that tool.", guard: byHook(reason ?? "") || "A safety rule of AMC does not allow it.",
+    authorization: "The rules of this workspace do not allow it." }[stage] ?? "AMC did not let this step run.";
 }
 
 /** Whether a step of this list changed a file. A set of changes that stopped in the middle did some of them. */

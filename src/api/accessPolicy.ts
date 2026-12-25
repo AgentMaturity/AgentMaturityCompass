@@ -230,6 +230,9 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
     return { access: "read", roles: [...HUMAN_READ_ROLES] };
   }
 
+  // Ending a yes only makes AMC ask again. The router finds nothing that this person has no part in.
+  if (method === "POST" && matchesPrefix(pathname, "/api/v1/approvals/standing")) return { access: "read", roles: [...HUMAN_READ_ROLES] };
+
   // P2-22: every human reviewer records their own (opt-in) review timing.
   if (method === "POST" && (isA4MemberPath(pathname) || pathname === "/api/v1/operator/review-timing/events")) {
     return { access: "read", roles: [...HUMAN_READ_ROLES] };

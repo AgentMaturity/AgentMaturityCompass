@@ -100,7 +100,7 @@ export const runSentences: Readonly<Record<string, string>> = {
   "work/accepted": "AMC accepted a piece of work.",
   "request/tools": "AMC recorded which tools the AI could ask for.",
   "system/prompt": "AMC recorded the instructions for the AI.",
-  "tool/spill-commitment": "AMC stored a long tool result separately.",
+  "tool/spill-commitment": "AMC stored a long text separately.",
   "tool/reconciled": "AMC settled a tool call whose result was missing.",
   "sandbox/mode": "AMC recorded the limits for commands.",
   "session/recovery-claim": "AMC started to recover a chat.",

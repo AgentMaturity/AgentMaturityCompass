@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { applyToolRouting, switchCompositionProblem, type HarnessSwitchName } from "./harnessSwitches.js";
 import type { CompactionRule } from "./compaction/promptPressure.js";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
+import { describeRunLimit } from "./runLimits.js";
 import type { AgentDriver, AgentShutdownResult } from "./agentDriver.js";
 import { shutdownTimeoutMs } from "./agentShutdown.js";
 import { composeNativeAgent, settleFailedComposition, type NativeAgent } from "./nativeAgentComposition.js";
@@ -20,7 +21,7 @@ import type { ExplicitShellOptIn } from "../sandbox/nativeShellGate.js";
 import type { NativeValidationPlan, NativeValidationResult } from "./nativeValidation.js";
 import { nativeFailureGuidance, type NativeRunDiagnostic } from "./nativeFailureGuidance.js";
 import { EMPTY_TOOL_SEAM, keepToolsClosed, type AgentToolSeam } from "./toolSeam.js";
-import type { AgentStatus, CompactionConfig, InboxReceipt } from "./loopTypes.js";
+import type { AgentStatus, CompactionConfig, InboxReceipt, LoopHookControl } from "./loopTypes.js";
 import { resolveCompactionConfig } from "./compaction/promptPressure.js";
 import { readAgentRunSummary } from "./runReport.js";
 import type { LoopLlm, LoopRoute } from "./stepRunner.js";
@@ -137,11 +138,17 @@ export interface AgentSessionInit {
   readonly leaseToken?: string;
   /** Server-composed, reviewed mounts; not a browser or wire-provided capability grant. */
   readonly additionalCapabilities?: readonly NativeToolCapability[];
+  /** See `AgentToolsetOptions.chosenBesideList`. */
+  readonly chosenBesideList?: readonly string[];
+  /** Told once, before the first turn: the prompt and the control of this session, for helpers that work under both. */
+  readonly onComposed?: (composed: { readonly systemPrompt: string; readonly hooks: LoopHookControl }) => void;
   /** WP40 seam: a surface's signed ask_user answerer and operator-configured web_search provider, passed to the toolset. */
   readonly askUser?: AgentToolsetOptions["askUser"];
   readonly webSearchProvider?: AgentToolsetOptions["webSearchProvider"];
   readonly nativeTerminal?: AgentToolsetOptions["nativeTerminal"];
   readonly maxSteps?: number;
+  /** Limits of this run, and what the session used before it. In no digest. */
+  readonly runLimits?: import("./agentDriver.js").AgentDriverInit["runLimits"];
   /** Automatic compaction defaults to reviewed route metadata; an explicit null window disables it. */
   readonly compaction?: Partial<CompactionConfig>;
   readonly validation?: NativeValidationPlan;
@@ -317,6 +324,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       ...(init.journalAllCalls ? { journalAllCalls: true } : {}),
       ...(init.fileBoundary === undefined ? {} : { fileBoundary: init.fileBoundary }),
       ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }),
+      ...(init.chosenBesideList === undefined ? {} : { chosenBesideList: init.chosenBesideList }),
       ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
       ...(toolNames === undefined ? {} : { toolNames }),
       ...(init.unconfinedShell === undefined ? {} : { unconfinedShell: init.unconfinedShell }), commandLimits: init.commandLimits,
@@ -435,11 +443,12 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         hasOwnedWork: () => toolset?.hasOwnedWork() ?? false,
         // P2-23 reassessment triggers and P2-26 change envelopes run on the composed tool surface, before the first turn;
         // an out-of-envelope change throws here and the session is settled as a failed composition.
-        admit: ({ systemPrompt, tools, harnessDigest }) => admitNativeSessionAtOpen({ workspace, agentId: init.agentId, harnessDigest, sessionId: session.sessionId, priorRows: () => session.readEvents(), recordUpdate: row => session.recordProjectedEvidence(row), manifest: () => nativeSessionManifest({ workspace, agentId: init.agentId,
+        admit: ({ systemPrompt, tools, hooks, harnessDigest }) => { init.onComposed?.({ systemPrompt, hooks }); admitNativeSessionAtOpen({ workspace, agentId: init.agentId, harnessDigest, sessionId: session.sessionId, priorRows: () => session.readEvents(), recordUpdate: row => session.recordProjectedEvidence(row), manifest: () => nativeSessionManifest({ workspace, agentId: init.agentId,
           providerId: init.route.providerId, model: init.route.model, systemPrompt, harnessVersion: init.harnessVersion,
           compositionDigest: init.compositionDigest, tools: init.tools ?? "workspace", surface: tools,
-          ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }) }) }),
+          ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }) }) }); },
         driver: {
+          ...(init.runLimits === undefined ? {} : { runLimits: init.runLimits }),
           ...(init.validation === undefined ? {} : { validation: init.validation }),
           ...(init.verifyOnStop === false ? { verifyOnStop: false as const } : {}),
           ...(trial.compactionRule === undefined ? {} : { compactionRule: trial.compactionRule }),
@@ -513,6 +522,8 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         running = true;
         try {
           if (resumed !== null) await reconcileOnResume();
+          const limit = driver.runLimitEnding;
+          if (limit !== null) return { ok: false, reason: `the session reached its limit ${describeRunLimit(limit)}; resume it with a larger --stop to go on` };
           const previous = clientRequestId === undefined ? undefined : driver.inbox.requestReceipt(clientRequestId);
           const receipt = await enqueue();
           if (typeof receipt === "string") return { ok: false, reason: receipt };

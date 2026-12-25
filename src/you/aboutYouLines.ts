@@ -54,11 +54,11 @@ const withoutChoiceOf = (value: AboutYou, id: string): AboutYou =>
 
 const missing = (): AboutYouError => new AboutYouError("LINE_NOT_FOUND", 404, "This line is not there any more. Open the page again.");
 
-export function changeLine(value: AboutYou, id: string, change: { readonly text?: string; readonly on?: boolean }): AboutYou {
+export function changeLine(value: AboutYou, id: string, change: { readonly text?: string; readonly on?: boolean; readonly stillTrue?: true }): AboutYou {
   const before = value.lines.find(line => line.id === id);
   if (before === undefined) throw missing();
-  const { assistant: _, ...kept } = before, { on = before.on } = change, text = change.text === undefined ? before.text : keptText(change.text);
-  if (text === before.text) return withLines(value, value.lines.map(line => line === before ? { ...line, on } : line));
+  const { assistant: _, checked: __, ...kept } = before, { on = before.on } = change, text = change.text === undefined ? before.text : keptText(change.text);
+  if (text === before.text) return withLines(value, value.lines.map(line => line === before ? { ...line, on, ...(change.stillTrue ? { checked: new Date().toISOString() } : {}) } : line));
   if (value.lines.some(line => line.text === text)) {
     throw new AboutYouError("LINE_DOUBLE", 409, "You already have a line with these words. Delete this one, or write something else.");
   }

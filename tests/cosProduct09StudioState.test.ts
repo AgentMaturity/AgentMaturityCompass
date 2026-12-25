@@ -183,7 +183,7 @@ describe("P09 original media on P10's advertised input contract", () => {
     expect(composeNativeTaskInput("Inspect", [selected], mediaCapabilities({ maxSerializedPartsBytes: bytes }))).toEqual(payload);
     expect(() => composeNativeTaskInput("Inspect", [selected], mediaCapabilities({ maxSerializedPartsBytes: bytes - 1 }))).toThrow(/frame bound/);
     expect(() => composeNativeTaskInput("Inspect", [selected], mediaCapabilities({ maxPromptFrameBytes: bytes + 100 }))).toThrow(/frame bound/);
-    expect(() => assertNativeTaskRequestSize({ prompt: "x".repeat(1024 * 1024) })).toThrow(/HTTP body limit/);
+    expect(() => assertNativeTaskRequestSize({ prompt: "x".repeat(12 * 1024 * 1024) })).toThrow(/HTTP body limit/);
   });
 
   test("selected media is never displayed as committed or rendered as base64 markup", async () => {

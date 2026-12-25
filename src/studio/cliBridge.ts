@@ -223,14 +223,17 @@ function listsActivityOnly(argv: readonly string[]): boolean {
 
 /**
  * The command, when it finds its person by the computer account (terminalPerson). Here that is the account that runs Studio
- * and not the person who signed in, who has their own chats and lines on the page.
+ * and not the person who signed in, who has their own chats and lines on the page. `told` reads a chat for whoever is at the terminal, and `instructions` writes down that somebody
+ * changed a file there.
  */
 function ownPersonCommand(argv: readonly string[]): string | null {
   const [command = "", sub = ""] = commandWords(argv);
-  if (command === "me" || command === "settings") return command;
+  if (command === "me" || command === "settings" || command === "told") return command;
+  if (command === "instructions" && ["add", "off", "on"].includes(sub)) return `instructions ${sub}`;
   if (command === "sandbox" && sub === "try") return "sandbox try";
   if (command === "session" && ["open", "rename", "away", "back", "find", "project", "commit"].includes(sub)) return `session ${sub}`;
   if ((command === "models" && sub === "first") || (command === "folders" && sub === "open")) return `${command} ${sub}`;
+  if (command === "sessions" && ["bring", "brought"].includes(sub)) return `sessions ${sub}`;
   if (command === "sessions" && sub === "list" && !listsActivityOnly(argv)) return "sessions list";
   return command === "usage" && argv.some(word => /^(--by=)?project$/.test(word)) ? "usage --by project" : null;
 }
@@ -355,6 +358,8 @@ export function runAmcCommand(workspace: string, input: {
   env: NodeJS.ProcessEnv;
   timeoutMs: number;
   label: string;
+  /** Ends the command early, for example when Studio closes. */
+  signal?: AbortSignal;
 }): Promise<CliExecResult> {
   const start = Date.now();
   return new Promise((resolvePromise) => {
@@ -366,6 +371,7 @@ export function runAmcCommand(workspace: string, input: {
       env: { ...input.env, AMC_NON_INTERACTIVE: "1", NO_COLOR: "1", FORCE_COLOR: "0" },
       stdio: ["ignore", "pipe", "pipe"],
       timeout: input.timeoutMs,
+      ...(input.signal && { signal: input.signal }),
     });
 
     child.stdout?.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
