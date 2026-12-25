@@ -39,6 +39,7 @@ test("incomplete activity, requests and setup data leave the rest of Home usable
 });
 
 test("command copies stay within the selected agent and the two supported setup actions", () => {
+  vi.stubGlobal("isSecureContext", true);
   const good = "amc connect --agent agent0 --mode supervise";
   expect(String(view({ ...s, setup: setup(good) }))).toContain(good);
   for (const bad of [good + "; echo OTHER", good.replace("agent0", "other"), "amc user list"]) {

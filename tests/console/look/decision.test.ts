@@ -1,8 +1,9 @@
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { ico } from "../../../src/console/assets/look/icons.js";
 import { callFacts } from "../../../src/console/assets/approvals/call.js";
 import { decisionView } from "../../../src/console/assets/approvals/decision.js";
 
+afterEach(() => vi.unstubAllGlobals());
 const now = Date.now();
 const me = { userId: "u", username: "Me", roles: ["OWNER"], nativeCsrfToken: "session" };
 const id = "apprreq_one", agentId = "agent", valid = { valid: true };
@@ -84,6 +85,7 @@ test("a receipt appears while AMC refreshes the list, without offering another d
 });
 
 test("the starter of a single-vote call needs both signed permission and a place among current reviewers", async () => {
+  vi.stubGlobal("document", { documentElement: { dataset: {} } });
   const { permission } = await import("../../../src/console/assets/chat/requests.js");
   const { submission } = await import("../../../src/console/assets/approvals/actions.js");
   const starter = { ...q, askedBy: { you: true }, required: 1, canDecide: [me.username] };

@@ -68,7 +68,8 @@ describe("code words shown as values read as words, with the code kept on the ti
     expect(plainCode("OWNER")).toBe("Owner");
     // statusPill shows PENDING for surfaces and setup steps too, so it must not speak of approvals.
     expect(plainCode("PENDING")).toBe("Waiting");
-    for (const text of ["AMC", "UNTRUSTED", "toString", "sha256:abc", "Hello world", ""]) expect(plainCode(text)).toBe(text);
+    expect(plainCode("UNTRUSTED")).toBe("Cannot be relied on");
+    for (const text of ["AMC", "toString", "sha256:abc", "Hello world", ""]) expect(plainCode(text)).toBe(text);
     expect(plainCodeHtml("HOOK_NOT_INSTALLED")).toBe('<span class="code-word" title="Code: HOOK_NOT_INSTALLED">Hook not installed</span>');
     expect(plainCodeHtml("<b>x</b>")).toBe("&lt;b&gt;x&lt;/b&gt;");
   });
@@ -117,7 +118,7 @@ describe("code words shown as values read as words, with the code kept on the ti
     expect(box.innerHTML).toContain('Scope: <span class="code-word">Workspace</span></div>');
     const { renderIndicatorList } = await import("../../src/console/assets/components/indicatorList.js");
     renderIndicatorList(box, [{ label: "Freeze events", direction: "STABLE", explanationTemplateId: "IND_FREEZE_EVENTS_V1" }]);
-    expect(box.innerHTML).toContain('<span class="code-word" title="Code: STABLE">Steady</span> (z=');
+    expect(box.innerHTML.replace(/\s+/g, " ")).toContain('<span class="code-word" title="Code: STABLE">Steady</span> <small class="code-note">z=0.00, mag=0.000</small>');
     expect(box.innerHTML).toContain("<strong>Freeze events</strong>");
     expect(box.innerHTML).toContain('<small class="code-note">IND_FREEZE_EVENTS_V1</small>');
     expect(box.innerHTML).not.toContain('<div class="muted">IND_');
