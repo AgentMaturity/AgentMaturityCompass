@@ -65,12 +65,16 @@ function incomplete(call, copy, r, binding, status, checked) {
   return "";
 }
 
+/** Of a step of a chat the person knows where to go on. */
+const late = (r) => r.intentId?.startsWith("apr_") ? "Time is up, so this step did not run. In the chat, ask the AI to try it once more." : "Time is up. It must be asked again.";
+
 function blocked(s, r) {
   const { record, q, me, kill, now } = s;
   if (record.requestIntegrity?.valid !== true || record.chainIntegrity?.valid !== true) return "AMC could not check this request and its answers.";
   if (record.contextIntegrity?.valid !== true) return "The rules changed since this was asked. It must be asked again.";
+  if (record.status === "EXPIRED") return late(r);
   if (record.status !== "PENDING") return closed[record.status] || "This request is closed.";
-  if (!(r.expiresTs > now)) return "Time is up. It must be asked again.";
+  if (!(r.expiresTs > now)) return late(r);
   if (!digest(record.requestBindingDigestSha256) || !q || q.id !== s.id || q.agentId !== r.agentId ||
       q.status !== "PENDING" || q.createdTs !== r.createdTs || q.expiresTs !== r.expiresTs || r.approvalRequestId !== s.id) return changed;
   if (!kill || !Array.isArray(kill.kills) || typeof kill.active !== "boolean") return "AMC could not check whether work is stopped.";

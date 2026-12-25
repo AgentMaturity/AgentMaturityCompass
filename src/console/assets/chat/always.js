@@ -21,38 +21,56 @@ export const alwaysButton = (screen) => mayRule(screen) && html`<button type="bu
 export const neverLine = (screen) => mayRule(screen) && html`<details class="c-every"><summary>Never run this command here</summary><p>This makes a rule for this command. AMC shows it to you before you sign.</p>
     <div class="actions"><button type="button" class="btn quiet" data-act="rule-never" data-val="${screen.record.request.approvalRequestId}">Never, in this folder</button></div></details>`;
 
-const paper = (seen, change, api) => {
+const RUNS = "Once you sign, this step runs and the AI goes on. You need not answer its question.", STOPS = "Once you sign, AMC refuses this step and tells the AI. The AI goes on without it.";
+const paper = (seen, change, words, api) => {
   const form = review(seen, change);
-  api.show(html`<div class="c-rule"><p class="c-why">${CHANGE.never === change.rule?.list ? "Once you sign, AMC refuses this step and tells the AI. The AI goes on without it." : "Once you sign, this step runs and the AI goes on. You need not answer its question."}</p>${form}</div>`,
+  api.show(html`<div class="c-rule"><p class="c-why">${words}</p>${form}</div>`,
     { label: "Read what changes", look: "ask" });
 };
 
-async function look(change, api, lastWeek = false) {
+async function look(change, words, api, lastWeek = false) {
   try {
     const seen = await ask(api, { change, ...(lastWeek && { lastWeek: true }) });
-    api.set({ ruled: { change, seen } });
-    paper(seen, change, api);
+    api.set({ ruled: { change, seen, words } });
+    paper(seen, change, words, api);
   } catch (error) { api.shut(); api.toast(why(error), { stay: true }); }
 }
 
 const open = (list) => (id, _button, api) => {
   const record = api.state.decisions?.[id]?.screen?.record ?? {}, command = commandOf(record);
-  if (command && list === "always" && record.looks) return look({ looking: true }, api);
-  return command && look({ rule: { list: CHANGE[list], text: command, on: true } }, api);
+  if (command && list === "always" && record.looks) return look({ looking: true }, RUNS, api);
+  return command && look({ rule: { list: CHANGE[list], text: command, on: true } }, list === "never" ? STOPS : RUNS, api);
 };
 
-export const everyChatActs = {
-  "rule-always": open("always"),
-  "rule-never": open("never"),
-  week: (_, __, api) => look(api.state.ruled.change, api, true),
+/** `after`: what the page says and shows once the rule is signed. */
+const signing = (after) => ({
+  week: (_, __, api) => look(api.state.ruled.change, api.state.ruled.words, api, true),
   async sign(_, form, api) {
     const { change, seen } = api.state.ruled, ticked = new FormData(form).getAll("weaker");
     if (!seen.weaker.every((__, i) => ticked.includes(String(i)))) return api.toast("Confirm each point first.");
     try {
       await ask(api, { change, approve: seen.digest, confirmed: seen.weaker });
       api.shut();
-      api.draw({ can: await options() });
-      api.toast("AMC signed the rule. The AI goes on.");
+      await after(api);
     } catch (error) { api.shut(); api.toast(why(error), { stay: true }); }
   }
+});
+
+export const everyChatActs = {
+  "rule-always": open("always"),
+  "rule-never": open("never"),
+  ...signing(async (api) => {
+    api.draw({ can: await options() });
+    api.toast("AMC signed the rule. The AI goes on.");
+  })
+};
+
+/** On Approvals, at a command that always got a yes. */
+export const ideaActs = {
+  "rule-idea": (command, _button, api) => look({ rule: { list: "skip", text: command, on: true } }, "Once you sign, this command runs in this folder without asking you, in every chat.", api),
+  ...signing((api) => {
+    const { teaching, ruled } = api.state, ideas = teaching?.ideas;
+    api.draw({ teaching: ideas && { ...teaching, ideas: { ...ideas, shown: ideas.shown.filter(({ command }) => command !== ruled.change.rule.text) } } });
+    api.toast("AMC signed the rule. You find it under What an AI may do.");
+  })
 };

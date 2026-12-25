@@ -2,6 +2,7 @@
 // after the page, because counting reads the whole month. A list that AMC cannot give leaves its part out.
 import { apiNativeRequest } from "../api.js";
 import { html } from "../look/html.js";
+import { btn } from "../look/kit.js";
 
 const PATH = "/api/v1/approvals/standing/earlier";
 
@@ -16,8 +17,9 @@ export function ideasPart(teaching) {
   const { shown = [], others = 0, unread = 0 } = teaching?.ideas ?? {};
   if (!shown.length && !others) return "";
   return html`<section class="block d-ideas"><h2>Ideas for fewer questions</h2>
-    ${shown.length > 0 && html`<p>These commands always got a yes in the last 30 days. “Yes, for this chat” saves the questions until a chat ends.</p>
-      <ul>${shown.map(({ command, folder, words }) => html`<li><code>${command}</code><p>${folder !== "." && `In ${folder}. `}${words}</p></li>`)}</ul>`}
+    ${shown.length > 0 && html`<p>These commands always got a yes in the last 30 days. “Yes, for this chat” saves the questions until a chat ends. “Always” makes a rule for every chat, and AMC shows it to you before you sign.</p>
+      <ul>${shown.map(({ command, folder, words, mayRule }) => html`<li><code>${command}</code><p>${folder !== "." && `In ${folder}. `}${words}</p>
+        ${mayRule && btn("Always, in this folder", { act: "rule-idea", val: command })}</li>`)}</ul>`}
     ${others > 0 && html`<p>${others} ${others === 1 ? "command" : "commands"} from the chats of other people always got a yes as well. AMC does not show their words here.</p>`}
     ${unread > 0 && html`<p>AMC left out ${unread} ${unread === 1 ? "question" : "questions"}, because the words are deleted or locked.</p>`}</section>`;
 }
