@@ -348,7 +348,10 @@ function typed(box, api, event) {
   reviewAgain(api);
   // What waits for a reload: a question that did not arrive, and what stands in the field.
   keepDraft(state.open, [!state.sent?.there && state.sent?.text, box.value].filter(Boolean).join("\n\n"));
-  if (box.value === "/" && !state.ai?.helperId && !event.inputType?.startsWith("delete")) document.querySelector('[data-act="add"]').click();
+  if (box.value === "/" && !state.ai?.helperId && !event.inputType?.startsWith("delete")) {
+    document.querySelector('[data-act="add"]').click();
+    box.focus(); // a pressed button takes the focus. The list loads first, and the next letters belong to the message until it stands there
+  }
   atSign(event, box, api);
   pageTyped(event, api);
 }

@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolResultSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -219,6 +219,38 @@ function incidentFixture(workspace: string): string {
 }
 
 describe("AMC MCP claim labels through the SDK", () => {
+  test("amc_look stays with the agent and folder of this server", async () => {
+    vi.stubEnv("AMC_AGENT_ID", AGENT_ID);
+    const workspace = workspaceFixture(), client = await connectClient(workspace);
+    const ask = (extra: Record<string, string>) => callTool(client, { name: "amc_look", arguments: { about: "watch", ...extra } });
+    expect((await ask({})).content[0]).toMatchObject({ type: "text", text: expect.stringContaining("agent " + AGENT_ID) });
+    expect((await ask({ agentId: "default" })).isError).toBe(true);
+    expect((await ask({ workspace: workspaceFixture() })).isError).toBe(true);
+  });
+
+  test("the fleet card counts only the server agent", async () => {
+    vi.stubEnv("AMC_AGENT_ID", AGENT_ID);
+    const client = await connectClient(workspaceFixture());
+    const answer = await callTool(client, { name: "amc_look", arguments: { about: "fleet" } });
+    expect(answer.content[0]).toMatchObject({ type: "text", text: expect.stringContaining("- Agents: 1") });
+  });
+
+  test("amc_look tells the AI when it cannot count activity", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "amc-card-record-"));
+    roots.push(workspace);
+    mkdirSync(join(workspace, ".amc"));
+    writeFileSync(join(workspace, ".amc", "evidence.sqlite"), "unreadable record");
+    expect(() => {
+      const ledger = openLedger(workspace, { readonly: true, existingOnly: true });
+      try { ledger.getAllEvents(); } finally { ledger.close(); }
+    }).toThrow();
+    const client = await connectClient(workspace);
+    for (const about of ["fleet", "enforce", "watch", "a4"]) {
+      const answer = await callTool(client, { name: "amc_look", arguments: { about } });
+      expect(answer.content[0], about).toMatchObject({ type: "text", text: expect.stringContaining("AMC cannot read this now.") });
+    }
+  });
+
   test("discovers the exact 17 default tools with A4 preview disabled", async () => {
     const client = await connectClient(workspaceFixture());
     const { tools } = await client.listTools();

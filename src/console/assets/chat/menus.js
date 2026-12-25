@@ -301,7 +301,9 @@ async function add(_, button, api) {
     const slash = typed();
     if (!slash) return undefined; // the person wrote on, so this is a message that begins with the sign
     menu(api, button, "What do you want to do?", html`${seekField(slash[1])}${everything(api.state, questions, cards, offerLines(api))}`);
-    document.querySelector("dialog [data-seek]")?.dispatchEvent(new Event("input", { bubbles: true }));
+    const box = document.querySelector("dialog [data-seek]");
+    box?.setSelectionRange(box.value.length, box.value.length); // the person goes on writing behind these letters
+    box?.dispatchEvent(new Event("input", { bubbles: true }));
     return undefined;
   }
   const theirs = offerLines(api);

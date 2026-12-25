@@ -31,9 +31,9 @@
  * they are the entire point of human-in-the-loop. The operator's policy decides
  * how long a question may stay open; this module obeys it.
  */
-import { readFileSync } from "node:fs";
-import { actionPolicyPath, verifiedActionPolicy } from "../../governor/actionPolicyStore.js";
-import { loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../../toolhub/toolhubValidators.js";
+import { verifiedActionPolicy } from "../../governor/actionPolicyStore.js";
+import { readContainedOrNull } from "../../utils/containedFs.js";
+import { loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { ownYesCounts } from "../../rules/callRule.js";
 import {
@@ -129,8 +129,9 @@ function withdraw(workspace: string, agentId: string, approvalRequestId: string)
 /** The question is bound to the list of tools and the House rules that it was asked under. Only files that verify count as other ones. */
 function rulesChangedSince(workspace: string, { boundHashes }: ApprovalRequestRecord): boolean {
   try {
-    if (sha256Hex(readFileSync(toolsConfigPath(workspace))) === boundHashes.toolsHash) {
-      if (sha256Hex(readFileSync(actionPolicyPath(workspace))) === boundHashes.policyHash) return false;
+    const fingerprint = (file: string): string => sha256Hex(readContainedOrNull(workspace, `.amc/${file}`, 4 * 1024 * 1024) ?? "");
+    if (fingerprint("tools.yaml") === boundHashes.toolsHash) {
+      if (fingerprint("action-policy.yaml") === boundHashes.policyHash) return false;
       const house = verifiedActionPolicy(workspace);
       return house !== null && house.digest !== boundHashes.policyHash;
     }

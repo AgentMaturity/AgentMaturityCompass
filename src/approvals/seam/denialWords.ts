@@ -6,6 +6,7 @@
 import { secretRegions } from "../../shield/redaction/redactSecrets.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { listApprovalDecisions, loadApprovalRequestRecord } from "../approvalChainStore.js";
+import { currentToolVotes } from "../approvalEligibility.js";
 import { decisionDigestMatchesIfPresent, type ApprovalDecisionRecord } from "../approvalSchemas.js";
 
 const MAX_REASON_CHARS = 1_000;
@@ -32,7 +33,7 @@ export function denialWordsRefusal(words: string): string | null {
 }
 
 function wordsOf(row: ApprovalDecisionRecord): string | null {
-  if (row.authentication !== "authenticated" && row.authentication !== "terminal") return null;
+  if (row.esign !== undefined || (row.authentication !== "authenticated" && row.authentication !== "terminal")) return null;
   const words = row.reason.trim();
   if (words === "" || words === NO_REASON_GIVEN || words === NO_REMARK_GIVEN || row.reason === terminalReason(row.decision !== "DENY", row.username)) return null;
   return denialWordsRefusal(words) === null ? words : null;
@@ -56,7 +57,8 @@ export function yesWords(workspace: string, agentId: string, approvalRequestId: 
   try {
     const request = loadApprovalRequestRecord({ workspace, agentId, approvalRequestId, requireValidSignature: true });
     if (request.esignRequirement !== undefined) return null;
-    const words = listApprovalDecisions({ workspace, agentId, approvalRequestId }).filter(row => row.decision === "APPROVE_EXECUTE"
+    const rows = listApprovalDecisions({ workspace, agentId, approvalRequestId });
+    const words = currentToolVotes(workspace, request, rows).filter(row => row.decision === "APPROVE_EXECUTE"
       && row.roles.some(role => request.rolesAllowed.includes(role)) && decisionDigestMatchesIfPresent(row, request)).flatMap(row => wordsOf(row) ?? []);
     return words.length === 0 ? null : words.join("\n");
   } catch {

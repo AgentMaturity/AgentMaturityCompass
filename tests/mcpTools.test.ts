@@ -10,6 +10,7 @@ describe("MCP Tool Metadata", () => {
 
   test("includes original 6 tools", () => {
     const names = MCP_TOOL_METADATA.map((t) => t.name);
+    expect(names).toContain("amc_look");
     expect(names).toContain("amc_list_agents");
     expect(names).toContain("amc_look");
     expect(names).toContain("amc_quickscore");
