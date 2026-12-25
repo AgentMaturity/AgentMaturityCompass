@@ -81,8 +81,6 @@ export function isOwnAccountPath(pathname: string): boolean {
 }
 export const SECOND_STEP_PATH = "/api/v1/account/second-step";
 export const SIGN_IN_RULES_PATH = "/api/v1/account/sign-in-rules";
-/** An owner writes a draft of rules for an organisation. */
-export const ORGANISATION_DRAFT_PATH = "/api/v1/account/organisation/draft";
 export const SIGNATURE_NAME_PATH = "/api/v1/account/name-for-signatures";
 /** What an owner does for one person: when the account ends, who answers while somebody is away, and a mistake in the name for signatures. */
 export const OWNER_FOR_PEOPLE_PATHS: readonly string[] = ["/api/v1/account/ends", "/api/v1/account/lent", SIGNATURE_NAME_PATH];
@@ -103,7 +101,7 @@ export function isOwnerPath(pathname: string): boolean {
     || pathname.startsWith("/api/v1/instructions/")
     || pathname === "/api/v1/program-passes" || pathname.startsWith("/api/v1/program-passes/")
     || pathname === "/api/v1/account/network" || pathname === "/api/v1/account/network/try" || pathname === "/api/v1/account/network/devices"
-    || pathname === ORGANISATION_DRAFT_PATH || pathname === `${ORGANISATION_DRAFT_PATH}/open`
+    || pathname === "/api/v1/account/organisation/draft" || pathname === "/api/v1/account/organisation/draft/open"
     || pathname.startsWith("/api/v1/computer/") || pathname === "/api/v1/policy/signatures";
 }
 

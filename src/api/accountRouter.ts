@@ -12,7 +12,7 @@ import { changeSignInRules, readSignInRules, signInRulesSchema } from "../auth/s
 import { correctSignatureName, signatureNameSchema } from "../auth/signatureName.js";
 import { secondStepOffSchema, secondStepSchema, startSecondStep, takeSecondStepOff } from "../auth/secondStep.js";
 import { PasswordRefusedError } from "../auth/passwordFromOwner.js";
-import { ORGANISATION_DRAFT_PATH, OWNER_FOR_PEOPLE_PATHS, SECOND_STEP_PATH, SIGNATURE_NAME_PATH } from "../studio/nativeAdmission.js";
+import { OWNER_FOR_PEOPLE_PATHS, SECOND_STEP_PATH, SIGNATURE_NAME_PATH } from "../studio/nativeAdmission.js";
 import { AI_COMPANY_IDS, aiCompany, type AiCompanyId } from "../llm/aiCompanies.js";
 import { loadIntegrationsConfig } from "../integrations/integrationStore.js";
 import { trustThisComputer } from "../net/certificates.js";
@@ -146,7 +146,7 @@ export async function handleAccountRoute(pathname: string, method: string, req: 
     if (pathname === "/api/v1/account/network/devices" && method === "GET") { ownerOf(context); apiSuccess(res, otherDevices(context.workspace)); return true; }
     if (pathname === "/api/v1/account/network/devices" && method === "POST") { await openTo(req, context); apiSuccess(res, otherDevices(context.workspace)); return true; }
     if (pathname === "/api/v1/account/organisation" && method === "GET") { apiSuccess(res, organisationView()); return true; }
-    if (pathname === ORGANISATION_DRAFT_PATH && (method === "GET" || method === "POST") || pathname === `${ORGANISATION_DRAFT_PATH}/open` && method === "POST") { apiSuccess(res, await organisationDraft(pathname, method, req, context)); return true; }
+    if (pathname === "/api/v1/account/organisation/draft" && (method === "GET" || method === "POST") || pathname === "/api/v1/account/organisation/draft/open" && method === "POST") { apiSuccess(res, await organisationDraft(pathname, method, req, context)); return true; }
     if (pathname === "/api/v1/account/password" && method === "POST") { await password(req, res, context); return true; }
     if ((pathname === "/api/v1/account/second-step" || pathname === "/api/v1/account/second-step/off") && method === "POST") { apiSuccess(res, await secondStep(pathname, req, res, context)); return true; }
     if (pathname === "/api/v1/account/sign-in-rules" && (method === "GET" || method === "POST")) { apiSuccess(res, await signInRules(method, req, context)); return true; }
