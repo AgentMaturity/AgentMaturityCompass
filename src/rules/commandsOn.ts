@@ -97,7 +97,7 @@ function rulesAfterwards(workspace: string): RulesInForce {
   const rules = rulesNow(workspace), { approvals } = rules;
   return approvals !== null && ownYesOn(approvals, "commands") && !oneIsEnough(approvals, "commands") ? { ...rules, approvals: withoutOwnYes(approvals, ["commands"]) } : rules;
 }
-/** `confirmOwner` asks for the password of the owner once more, and throws without the right one. Only a change that makes an own yes enough asks. */
+/** `confirmOwner` asks for the password of the owner once more, and throws without the right one. The local terminal has its own confirmation and cannot change the number of approvals. */
 type Change = Omit<ListChangeInput, "edit"> & { readonly confirmOwner: () => Promise<void> };
 
 /** Where the own yes is not enough, or a yes opens no page: the owner reads it before signing. */
@@ -105,7 +105,7 @@ const ownYesNotes = (workspace: string, kinds: readonly OwnYesKind[]): string[] 
   ? ["AMC only simulates opening a web page here for now, also after your yes."] : [])];
 
 /** Without `approve` it says what would change. The digest covers both files, so the owner signs what stood on the page. `sets`: the groups of web sites that commands may reach from the start. */
-export async function letCommandsRun(input: Change, kinds: readonly OwnYesKind[], sets: readonly SetId[] = []): Promise<ListPreview | ListSigned> {
+export async function letCommandsRun(input: Change & { readonly terminal?: true }, kinds: readonly OwnYesKind[], sets: readonly SetId[] = []): Promise<ListPreview | ListSigned> {
   const { workspace, approve } = input, refusal = commandsRefusal(workspace);
   if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal);
   const list = (more: Partial<ListChangeInput> = {}) => changeList({ ...input, approve: undefined, edit: (document, now) => {
@@ -121,12 +121,12 @@ export async function letCommandsRun(input: Change, kinds: readonly OwnYesKind[]
     if (approve !== undefined && error instanceof ListRefusal && error.code === "NOTHING_TO_CHANGE") throw new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.", error);
     throw error;
   }
-  const both: ListPreview = own === null ? seen : { ...seen, password: true, also: [...seen.also, ...ownYesNotes(workspace, kinds)], words: [...seen.words, ...own.words], weaker: [...seen.weaker, ...own.weaker], digest: sha256Hex(`${seen.digest}:${own.digest}`) };
+  const both: ListPreview = own === null ? { ...seen, ...(!input.terminal && { password: true }) } : { ...seen, password: true, also: [...seen.also, ...ownYesNotes(workspace, kinds)], words: [...seen.words, ...own.words], weaker: [...seen.weaker, ...own.weaker], digest: sha256Hex(`${seen.digest}:${own.digest}`) };
   if (approve === undefined) return both;
   if (approve !== both.digest) throw new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.");
   const open = both.weaker.filter((point) => input.confirmed?.includes(point) !== true);
   if (open.length > 0) throw new ListRefusal("CONFIRM_WEAKER", `This makes AMC less strict. Confirm each point first: ${open.join(" ")}`);
-  if (own !== null) await input.confirmOwner();
+  if (both.password) await input.confirmOwner();
   const signed = await list({ approve: seen.digest }) as ListSigned;
   if (own !== null) {
     try { await signOwnYes(input, own, again); }

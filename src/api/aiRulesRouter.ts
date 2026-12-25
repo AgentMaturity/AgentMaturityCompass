@@ -94,7 +94,7 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
     if (getMode(workspace) === "agent") { apiError(res, AGENT_MODE_ANSWER.status, AGENT_MODE_ANSWER.error, AGENT_MODE_ANSWER.code); return true; }
     try {
       const { change: asked, password, lastWeek: week, ...answer } = await bodyWithoutQuery(req, body), input = { workspace, ...owner, ...answer, weekOf: (digest: string) => weekOf(owner.ownerId, digest),
-        ...(week ? { lastWeek: (lists: readonly [ToolsConfig, ToolsConfig], digest: string) => lastWeek(workspace, lists, owner.ownerId, digest) } : {}), confirmOwner: () => confirmOwner(signing, owner.ownerId, password) }, about = (kind: "command" | "file", text: string) => ({ tried: (before: ToolsConfig, after: ToolsConfig) => changeTried(workspace, kind, text, before, after) });
+        ...(week ? { lastWeek: (lists: readonly [ToolsConfig, ToolsConfig], digest: string) => lastWeek(workspace, lists, owner.ownerId, digest) } : {}), confirmOwner: () => confirmOwner(signing, owner.ownerId, password, "commands" in asked ? "switch commands on" : "one yes is enough") }, about = (kind: "command" | "file", text: string) => ({ tried: (before: ToolsConfig, after: ToolsConfig) => changeTried(workspace, kind, text, before, after) });
       const result = "names" in asked ? await changeList({ ...input, ...(asked.on ? { tried: (before: ToolsConfig, after: ToolsConfig) => limitsUnknown(workspace, before, after) } : {}), edit: switchTools(workspace, asked.names, asked.on) })
         : "rule" in asked ? await changeList({ ...input, ...(asked.rule.on ? about("command", asked.rule.text.trim()) : {}), edit: asked.rule.list === "skip" && asked.rule.on ? closingFirst(workspace, editCommandRule(workspace, asked.rule)) : editCommandRule(workspace, asked.rule) })
         : "looking" in asked ? await changeList({ ...input, edit: closingFirst(workspace, letLookAround(workspace)) })
@@ -121,12 +121,12 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
 }
 
 /** The password of the owner who signed in, once more. An open page alone does not make one yes enough. */
-async function confirmOwner(signing: SigningRequest | undefined, ownerId: string, password: string | undefined): Promise<void> {
+async function confirmOwner(signing: SigningRequest | undefined, ownerId: string, password: string | undefined, about: string): Promise<void> {
   const nothing = "Nothing was signed.";
   const { localOwner } = await import("../studio/studioEsignRoutes.js"), owner = signing === undefined ? null : localOwner(signing);
   if (owner === null || owner.userId !== ownerId) throw new StepRefusal(403, "ACCOUNT_NEEDED", `Sign in as an owner of this workspace with a password first. ${nothing}`);
   if (password === undefined) throw new StepRefusal(403, "PASSWORD_WRONG", `Type your password to sign this. ${nothing}`);
-  await owner.confirm(password, { about: "one yes is enough", nothing });
+  await owner.confirm(password, { about, nothing });
 }
 
 function refuse(res: ServerResponse, error: unknown): void {

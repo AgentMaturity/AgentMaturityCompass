@@ -19,7 +19,9 @@ import { initWorkspace } from "../../src/workspace.js";
 import { callRoute } from "./routeCall.js";
 
 const ROUTE = "/api/v1/policy/ai-rules", dirs: string[] = [];
-export const removeFolders = (): void => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); };
+// A page uses the same signed-in session for a preview and its confirmation.
+const sessions = new Map<string, { userId: string; token: string }>();
+export const removeFolders = (): void => { sessions.clear(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); };
 
 /** A new folder under the working rules, with this list of tools. */
 export function folder(list: ToolsConfig = startingToolsConfig()): string {
@@ -40,7 +42,10 @@ const throttle = createSigningThrottle();
 function signedIn(dir: string, req: IncomingMessage): SigningRequest | undefined {
   const user = existsSync(usersConfigPath(dir)) ? listVerifiedUsers(dir).users.find(({ status, roles }) => status === "ACTIVE" && roles.includes("OWNER")) : undefined;
   if (user === undefined) return undefined;
-  Object.assign(req, { headers: { cookie: `amc_session=${createSession({ workspace: dir, user }).token}` }, socket: { localAddress: "127.0.0.1" } });
+  const prior = sessions.get(dir);
+  const token = prior?.userId === user.userId ? prior.token : createSession({ workspace: dir, user }).token;
+  sessions.set(dir, { userId: user.userId, token });
+  Object.assign(req, { headers: { cookie: `amc_session=${token}` }, socket: { localAddress: "127.0.0.1" } });
   return { req, workspace: dir, clientIp: "127.0.0.1", trustForwarded: false, signingThrottle: throttle, auth: { isAdmin: false, agentId: null, userId: user.userId, sessionAuthSource: "LOCAL_USER" } };
 }
 export const route = async <T>(dir: string, method: string, body?: unknown, ownerId?: string, stillOwner = () => true): Promise<Answer<T>> => {

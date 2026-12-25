@@ -4,7 +4,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import YAML from "yaml";
 import { fence } from "./helpers/mockFence.js";
 import { agentCall, OWNER_ONE } from "./helpers/agentCall.js";
-import { everything, folder, listText, press, refused, removeFolders, sign, view } from "./helpers/aiRules.js";
+import { initUsersConfig } from "../src/auth/authApi.js";
+import { PASSWORD, everything, folder, listText, press, refused, removeFolders, sign, view } from "./helpers/aiRules.js";
 import { HOOK_PROGRAMS } from "./helpers/hookPrograms.js";
 import { clearPiDigestCache } from "../src/adapters/pi/piInstall.js";
 import { commandsKeepNames } from "../src/rules/keptNames.js";
@@ -130,6 +131,7 @@ test("commands keep to the same names after every change, and letting them open 
 
 test("commands that are switched on from now on keep the names, and the form says what that means", async () => {
   const dir = folder();
+  initUsersConfig({ workspace: dir, username: "robin", password: PASSWORD });
   await sign(dir, close("customers.csv"));
   const about = (await view(dir)).commands!.about.join(" ");
   for (const words of ["A command cannot open secret files such as .env.", "What Git has kept can still be read"]) expect(about).toContain(words);

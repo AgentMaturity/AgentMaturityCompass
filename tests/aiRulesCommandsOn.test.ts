@@ -28,8 +28,8 @@ test("one step switches commands on inside the fence, and the own yes is enough 
 
   const before = everything(dir), seen = await press(dir, { commands: true, ownYes: true });
   expect(everything(dir)).toEqual(before);
-  expect(seen.data!.words.join(" ")).toBe("Switched on: Run a command. It runs inside the fence. Your own yes is enough to run a command in a chat. A question waits 15 minutes.");
-  expect(seen.data!.weaker).toEqual(["Agents may use one more tool: Run a command. Commands can change files in this folder.", "One yes is enough for a command, and it may be yours. Until now two people had to say yes."]);
+  expect(seen.data!.words.join(" ")).toBe("Switched on: Run a command. It runs inside the fence. Switched on: Run a command in the background, such as a server. It runs inside the fence. Your own yes is enough to run a command in a chat. A question waits 15 minutes.");
+  expect(seen.data!.weaker).toEqual(["Agents may use one more tool: Run a command. Commands can change files in this folder.", "Agents may also run a command in the background, such as a server.", "One yes is enough for a command, and it may be yours. Until now two people had to say yes."]);
   // Each point needs its own tick, before anything is signed.
   expect((await press(dir, { commands: true, ownYes: true }, { approve: seen.data!.digest, confirmed: seen.data!.weaker.slice(0, 1) })).code).toBe("CONFIRM_WEAKER");
   expect(bashOf(dir)).toBeUndefined();
@@ -48,7 +48,8 @@ test("without the tick, two people have to say yes", async () => {
   const dir = folder();
   owner(dir);
   const signed = await sign(dir, { commands: true, ownYes: false });
-  expect(signed.words).toEqual([expect.stringMatching(/^Switched on: Run a command\. Yes, after a yes from two people\./)]);
+  expect(signed.words).toEqual([expect.stringMatching(/^Switched on: Run a command\. Yes, after a yes from two people\./),
+    expect.stringMatching(/^Switched on: Run a command in the background, such as a server\. Yes, after a yes from two people\./)]);
   expect(ownYesFor(dir)).toBeUndefined();
 }, 60_000);
 
@@ -57,6 +58,7 @@ test("AMC says why it does not switch them on, and writes nothing", async () => 
   expect(refused(await press(dir, { commands: true, ownYes: true }))).toEqual([409, "NOT_POSSIBLE", "Make your account first. Then AMC knows whose yes it is."]);
   owner(dir);
   second(dir);
+  await view(dir);
   const before = everything(dir), two = "Two people work here, so two have to say yes.";
   expect((await view(dir)).commands!.ownYes.refusal).toBe(two);
   expect(refused(await press(dir, { commands: true, ownYes: true }))).toEqual([409, "NOT_POSSIBLE", two]);
