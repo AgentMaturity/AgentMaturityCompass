@@ -113,7 +113,7 @@ describe("amc ask", () => {
 
   it("refuses at once when it knows no AI, and records nothing", async () => {
     const { errors, code } = await here.ask("Hello", { ai: "" });
-    expect(errors).toBe("AMC does not know which AI to ask. Name one, for example: amc ask --ai ollama/llama3.2 \"Your question\". Or open AMC, go to Connections and put the AI that you use most in first place.");
+    expect(errors).toBe("AMC does not know which AI to ask. See the ones you can use with: amc models list. Then name one, for example: amc ask --ai ollama/llama3.2 \"Your question\". Or open AMC, go to Connections and put the AI that you use most in first place.");
     expect(code).toBe(1);
     expect((await here.ask("Hello", { ai: "nobody/x" })).errors).toContain("AMC does not know the AI company \"nobody\".");
     expect((await here.ask("Hello", { provider: "ollama" })).errors).toContain("amc ask --ai ollama/<model>");
@@ -205,7 +205,7 @@ describe("amc ask in a new folder", () => {
 
   it("sets nothing up while nobody is at a terminal", async () => {
     const { errors, code } = await here.ask("Hello");
-    expect(errors).toBe("AMC does not work in this folder yet. Type amc --yes here once. It makes the folder .amc with the settings, the keys and the records.");
+    expect(errors).toBe("AMC does not work in this folder yet. Type amc --yes here once. It makes the folder .amc with the settings, the keys and the records. Or add --set-up to this command.");
     expect(code).toBe(1);
     expect(readdirSync(here.folder)).toEqual([]);
   });

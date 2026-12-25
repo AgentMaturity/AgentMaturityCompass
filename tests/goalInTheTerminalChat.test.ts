@@ -42,8 +42,8 @@ test("the run asks the person as the chat does, and cannot be steered", async ()
   expect(said).toContain("After each round it runs the checks: All tests.");
 }, 60_000);
 
-test("a chat that runs no checks has no goal, and /help names the command", async () => {
-  const { runs, problems, said } = await chat(["/goal the page is green", "/help"], { verifyOnStop: false });
+test("a chat that runs no checks has no goal, and /help all names the command", async () => {
+  const { runs, problems, said } = await chat(["/goal the page is green", "/help all"], { verifyOnStop: false });
   expect(runs).toEqual([]);
   expect(problems[0]).toContain("A goal needs a check that says when it is reached.");
   expect(said).toContain("/goal ");

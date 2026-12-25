@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
 import YAML from "yaml";
+import { asAmcCalls } from "../src/cli/otherNames.js";
 import { plannedVersion } from "../scripts/release-notes.mjs";
 
 /**
@@ -51,7 +52,9 @@ function commandTree(rows: CommandRow[]): CommandNode {
     const names = row.path.split(" ");
     const parent = names.slice(0, -1).reduce(at, tree);
     const command = at(parent, names.at(-1)!);
-    for (const option of row.options) command.options.add(option.split(" ")[0]!);
+    for (const option of row.options) {
+      for (const flag of option.split(/,\s*/)) command.options.add(flag.split(" ")[0]!);
+    }
     // An alias is one word beside the name, or a whole second path such as "comply report".
     for (const alias of row.aliases ?? []) {
       const words = alias.split(" ");
@@ -69,7 +72,7 @@ function unknownPart(tree: CommandNode, text: string): string | null {
   // The command ends at its line, at a shell operator and at a word with a comma, a colon or a full stop behind it.
   // "--agent <id>" can stand in front of every command.
   const line = text.trim().split(/\n|\s(?:&&|\|\|?|;)(?:\s|$)/)[0]!.replace(/^--agent[ =]\S+\s+/, "");
-  for (const word of line.replace(/(?<=\S)[.,:;)]+(?:\s.*)?$/, "").split(/\s+/)) {
+  for (const word of asAmcCalls(line.replace(/(?<=\S)[.,:;)]+(?:\s.*)?$/, "").split(/\s+/))) {
     if (word === "--" || word === "--help") return null;
     if (word.startsWith("--")) {
       const option = /^--[\w-]*/.exec(word)![0];
@@ -233,13 +236,19 @@ describe("documented commands resolve", () => {
       if (!/\.ts$/.test(file)) continue;
       const source = readFileSync(path, "utf8");
       if (!/["'`(]\s*amc /.test(source)) continue;
-      const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.ES2022);
+      const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.ES2022, true);
       const visit = (node: ts.Node): void => {
         const text = ts.isStringLiteralLike(node) ? node.text
           : ts.isTemplateExpression(node) ? node.head.text + node.templateSpans.map((span) => `<value>${span.literal.text}`).join("") : null;
         if (text !== null) {
           const quoted = [...text.matchAll(/[`']amc ([^`'\n]+)[`']/g)].map((match) => match[1]!);
-          for (const words of /^\s*amc /.test(text) ? [...quoted, text.trim().slice(4)] : quoted) {
+          // For help about the bare command, check the option it describes.
+          const call = node.parent;
+          const flag = ts.isCallExpression(call) && call.expression.getText() === "program.option" && call.arguments[1] === node
+            ? call.arguments[0] : undefined;
+          const usage = flag && ts.isStringLiteralLike(flag) && /^amc alone(?: without a terminal)?: /.test(text)
+            ? `amc ${flag.text}` : text.trim();
+          for (const words of /^amc /.test(usage) ? [...quoted, usage.slice(4)] : quoted) {
             seen += 1;
             const unknown = notACommand.test(words) ? null : unknownPart(tree, words);
             if (unknown) wrong.push(`${file}:${parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1}: no ${unknown}`);
