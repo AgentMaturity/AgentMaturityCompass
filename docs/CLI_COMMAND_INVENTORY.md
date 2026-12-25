@@ -1205,6 +1205,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc rules allow` | Run exactly this command without a question in a chat | `--json` | - |
 | `amc rules ask` | Always ask before a command that begins with these words | `--json` | - |
 | `amc rules bring` | Bring stricter rules from Claude Code, Codex or another AMC folder | `--json` | - |
+| `amc rules folders` | Show which folders outside this one an agent may read | `--json` | - |
+| `amc rules folders add` | Let an agent read one more folder. It changes nothing there | `--agent <name>` | - |
+| `amc rules folders remove` | Close this folder for the agent again | `--agent <name>` | - |
 | `amc rules never` | Never run a command that begins with these words | `--json` | - |
 | `amc rules only` | Run only commands that begin with these words, and no other | `--json`<br>`--exact` | - |
 | `amc rules propose` | Print deny patterns for the native bash entry for commands read from instruction files that it runs today (nothing is written) | `--json` | - |
@@ -1232,6 +1235,14 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc sandbox downloads empty` | Delete the downloads of commands of this folder. The next build downloads what it needs again | - | - |
 | `amc sandbox reached` | Show which web sites commands and web tools reached or wanted to reach in the last 7 days | `--session <chat>`<br>`--json` | - |
 | `amc sandbox run` | Run agent command in hardened Docker sandbox | `--agent <agentId>`<br>`--route <route>`<br>`--proxy <proxy>`<br>`--image <image>` | - |
+| `amc sandbox servers` | Show whether commands may start servers on this computer | - | - |
+| `amc sandbox servers add` | Let commands also use a program that listens on this computer already, for example 5432 for a database | - | - |
+| `amc sandbox servers off` | Let commands start no servers | - | - |
+| `amc sandbox servers on` | Let commands start servers on this computer, for example for a test | - | - |
+| `amc sandbox servers remove` | Close this port for commands again | - | - |
+| `amc sandbox sites` | Show which web sites commands may reach | `--json` | - |
+| `amc sandbox sites add` | Let commands reach a web site, or a ready group: npm, python, rust, github | - | - |
+| `amc sandbox sites remove` | Close a web site or a ready group for commands again | - | - |
 | `amc sandbox try` | Try the fence around commands: three fixed tries, or a command of your own after -- | - | - |
 | `amc scan` | Zero-integration agent assessment scanner | `--url <url>`<br>`--repo <url>`<br>`--local <path>`<br>`--json` | - |
 | `amc scan model-scan` | Scan ML model files for security threats (malicious code, backdoors, supply chain attacks) | `--format <formats>`<br>`--max-size <mb>`<br>`--no-deep-scan`<br>`--no-hashes`<br>`--timeout <ms>`<br>`--output <format>`<br>`--output-file <path>`<br>`--recursive`<br>`--include-safe` | - |

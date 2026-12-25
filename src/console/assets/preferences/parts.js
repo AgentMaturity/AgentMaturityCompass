@@ -13,6 +13,7 @@
 //   acts    what its buttons do (look/frame.js). note(api, id, patch) puts what an act found out beside the data
 import { changes } from "./parts/changes.js";
 import { code } from "./parts/code.js";
+import { commitName } from "./parts/commitName.js";
 import { copies } from "./parts/copies.js";
 import { fence } from "./parts/fence.js";
 import { helpers } from "./parts/helpers.js";
@@ -32,7 +33,7 @@ import { signing } from "./parts/signing.js";
 import { stranger } from "./parts/stranger.js";
 import { told } from "./parts/told.js";
 
-export const PARTS = [told, leaves, mine, rules, fence, stranger, changes, signing, copies, helpers, programs, mac, here, models, month, code, notices, places, sets, moving];
+export const PARTS = [told, leaves, mine, rules, fence, stranger, changes, signing, copies, helpers, programs, mac, here, models, month, commitName, code, notices, places, sets, moving];
 export const partsFor = (me) => me.thisComputer ? PARTS.filter(({ everybody }) => everybody) : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);

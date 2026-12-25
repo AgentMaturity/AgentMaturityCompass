@@ -79,7 +79,7 @@ export function completionWords(task) {
   }
   if (check?.status === "not-checkable") return "No check available";
   if (check?.reason === "checks-failed") return "Not verified. A check failed";
-  if (check?.reason === "checks-modified") return "Not verified. The checks changed";
+  if (check?.reason === "checks-modified") return "Not verified. The AI changed test files or checks";
   if (check?.reason === "editable-check") return "Not verified. A command can use files the agent could change";
   if (check?.reason === "effects-unsettled") return "Not verified. An action still needs review";
   return "Not verified";

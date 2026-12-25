@@ -47,6 +47,8 @@ export interface BoundApprovalGate {
 }
 
 export interface ToolPipelineInit {
+  /** Whether a signed rule takes no question away in this chat any more (src/enforce/ownChatInput.ts). */
+  readonly asksAgain?: () => boolean;
   /** Bounded asynchronous guard preparation; synchronous guards still decide after every wait. */
   readonly prepareGuards?: (execution: ToolExecution) => Promise<void>;
   /** HP-28 PermissionRequest hooks, after every guard passed and before a person is asked; never an allow. */

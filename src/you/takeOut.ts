@@ -50,7 +50,7 @@ const readMe = (saved: number, left: readonly string[]): string => [
   `chats/          ${saved} ${saved === 1 ? "chat" : "chats"} with every word. Open a file in a browser.`,
   "chats.json      The list of all your chats: name, AI, project, day.",
   "about-you.json  The sentences that AMC keeps about you, your text for every AI, your own way of answering, and which AI companies do not get them.",
-  "settings.json   The settings that you chose. Another AMC takes them with Bring settings from a file.", "",
+  "settings.json   The settings that you chose, with your name for commits, the words that you hide from an AI, and the sentences about you. Another AMC takes them with Bring settings from a file.", "",
   "These files are not locked. Whoever gets them can read them.",
   "AMC puts no key and no password in here. When you typed one into a chat, AMC hid it where it recognized it.",
   "Files and records of agents belong to the workspace, so they are not in here.",
@@ -84,7 +84,7 @@ export async function takeOut({ workspace, person, signedIn, still = () => undef
   }
 
   const about = aboutYouView(workspace, person), settings = settingsView(person), chosen = settings.settings.filter(({ from }) => from === "you");
-  if (about.damaged) left.push("The sentences about you. AMC cannot read their file.");
+  if (about.damaged) left.push("The sentences about you. AMC cannot read their file. Your name for commits and the words that you hide from an AI are not in settings.json then.");
   if (settings.problem !== null) left.push(`Your settings. ${settings.problem}`);
   const old = oldChats(person);
   if (old.problem !== null || old.chats.length > 0) left.push("Your old chats from other programs. AMC did not record them, and the page Old chats has them.");
@@ -92,7 +92,7 @@ export async function takeOut({ workspace, person, signedIn, still = () => undef
   const zip = createZipArchive([...files,
     { path: "chats.json", bytes: json(kept.map(({ row: { name, begun, ai, at, messages, project, away }, file }) => ({ name, begun, ai, at: new Date(at).toISOString(), messages, ...(project === undefined ? {} : { project }), away, file }))) },
     { path: "about-you.json", bytes: json({ on: about.on, lines: about.lines, always: about.always, way: about.way, order: about.order, work: about.work, hiddenFrom: about.hiddenFrom }) },
-    { path: "settings.json", bytes: Buffer.from(settingsFile(person, false)) },
+    { path: "settings.json", bytes: Buffer.from(settingsFile(person, !about.damaged)) },
     { path: "read-me.txt", bytes: Buffer.from(readMe(files.length, left)) }]);
   return { zip, chats: files.length, lines: about.lines.length, settings: chosen.length, left };
 }

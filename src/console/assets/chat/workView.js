@@ -5,7 +5,7 @@ import { askAgain } from "./again.js";
 import { ico } from "../look/icons.js";
 import { cmd } from "../look/kit.js";
 import { longResult } from "./longResult.js";
-import { byRule, changedFiles, checkWords, closedFile, fileOf, neverRule, outsideList, planLine, stepLine, stopped, summary, waitsFor } from "./workFacts.js";
+import { byRule, changedFiles, checkWords, closedFile, fileOf, neverRule, outsideList, planLine, siteClosed, stepLine, stopped, summary, waitsFor } from "./workFacts.js";
 
 /** The way out after a step whose end AMC does not know. The second line files the question, and AMC then prints the last two. */
 const resolving = id => html`${cmd(`amc approvals login --username YOUR_NAME --token-file ~/amc-${id}.session`, null)}
@@ -39,6 +39,7 @@ export function steps(list, finished = false, id = "", task = null, again = fals
         again && step.id && step.refused?.again && askAgain(step)}</li>`)}</ol>`;
   const stale = list.some(step => step.status === "failed" && (step.output || step.text)?.includes("The file changed. Ask again."));
   return html`${stale && html`<p role="status">The file changed. Ask again.</p>`}
+    ${finished && list.some(siteClosed) && html`<p class="c-reach">A command could not reach a web site, because it is closed. <a class="link" href="./ai-rules#reach">See which one</a></p>`}
     ${finished ? html`<details class="c-work"${id && html` id="${id}-all"`} ${again && list.some(step => step.refused?.again) && html`open`}><summary>${summary(list)}</summary>${lines}</details>` : lines}`;
 }
 

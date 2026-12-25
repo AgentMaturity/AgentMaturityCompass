@@ -6,6 +6,7 @@ import { view } from "./aiRules/view.js";
 
 function mount(_main, api) {
   if (api.state.signedOut) return;
+  if (["#reach", "#checks", "#afterWeb"].includes(location.hash)) document.getElementById(`which-${location.hash.slice(1)}`)?.scrollIntoView();
   return onReturn(api, async (me, safe) => {
     const next = await load({ me });
     if (safe()) api.draw(next.rules ? next : { message: stale(api.state.at), readOnly: true });

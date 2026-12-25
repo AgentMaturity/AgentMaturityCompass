@@ -3,6 +3,7 @@ import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES, type Nativ
 import { managedFloorDenial } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { BACKGROUND_TOOLS, fileToolRows } from "../setup/startingRules.js";
+import { FOLDER_TOOL } from "../toolhub/folderFields.js";
 import { defaultToolsConfig, type ToolDefinition, type ToolsConfig } from "../toolhub/toolsSchema.js";
 import { ListRefusal, type ListEdit } from "./listChange.js";
 import { listBytes, listRows, NEWEST, parseList } from "./listRows.js";
@@ -57,6 +58,7 @@ export function lineFor(name: string, now: ToolsConfig, earlier: Earlier): Line 
   const last: Line | null = before === undefined ? null : { tool: byName(before).get(name)!, version: before.tools.version };
   if (name === "bash") return "Use the button Let agents run commands. It shows what a command can reach first.";
   if (last === null && (name === "web_fetch" || name === "web_search")) return `${toolName(name)} needs the name of a site first. Add it under Which sites.`;
+  if (last === null && name === FOLDER_TOOL) return `${toolName(name)} needs a folder first. Add it under More folders.`;
   const background = BACKGROUND_TOOLS.some((one) => one.name === name);
   if (background && byName(now).get("bash")?.nativeSandbox === undefined) return `${toolName(name)} comes with Run a command.`;
   // A request to the internet or an outside agent needs more than a switch: a fence, a list of sites, a program.

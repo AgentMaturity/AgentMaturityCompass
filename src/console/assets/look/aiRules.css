@@ -29,10 +29,21 @@
 .y-invite > .btn.quiet { margin: 10px 0 0 -22px; }
 .i-list { list-style: none; margin: 0; padding: 0; }
 .i-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+[data-depth=pro] .i-list li.pro { display: flex !important; }
 .i-list code { overflow-wrap: anywhere; }
+.i-sets li { padding: 8px 0; color: var(--ink-2); }
+.i-sets strong { color: var(--ink); }
+.i-sets small { overflow-wrap: anywhere; }
 .i-tried { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; }
 .i-tried dd { margin: 0; }
 @media (max-width: 600px) { .i-tried { grid-template-columns: 1fr; } .i-tried dd { margin-bottom: 8px; } }
 .i-said details li + li { margin-top: 12px; }
 .i-said code { overflow-wrap: anywhere; }
 .i-bring { margin-top: 16px; }
+.i-list li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.i-list small { display: block; color: var(--ink-2); }
+.i-do { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.i-check label { display: block; margin: 14px 0 6px; font-weight: 600; }
+.i-check :is(input, select) { width: 100%; min-height: 44px; padding: 10px; color: var(--ink); background: var(--solid); border: 1px solid var(--edge); border-radius: var(--r-ctl); }
+.i-list li:has(.i-do) { padding: 6px 0; }
+.i-which > .actions { margin: 14px 0; }

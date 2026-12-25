@@ -119,7 +119,7 @@ export const PERSON_ROUTES: readonly ApiRouteDefinition[] = [
   },
   {
     id: 'settings', description: "The signed-in person's own settings of AMC (docs/SETTINGS.md)",
-    prefixes: ['/api/v1/settings'], methods: ['GET', 'PATCH', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated', handler: handleSettingsRoute
+    prefixes: ['/api/v1/settings'], methods: ['GET', 'POST', 'PATCH', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated', handler: handleSettingsRoute
   },
   {
     id: 'fence',
