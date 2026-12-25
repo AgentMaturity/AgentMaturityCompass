@@ -118,7 +118,7 @@ describe("Studio's native task start hands the composed prompt to the child (P2-
   function doubleChild() {
     vi.spyOn(projection, "readNativeTaskProjection").mockImplementation(() => ({ history: { status: "authenticated", backend: "sqlite", headEventHash: "a".repeat(64),
       eventCount: 1, message: "synthetic" }, storeHeadEventHash: "a".repeat(64), validation: { status: "not-requested", turn: null, configSha256: null, checks: [] },
-      validationOutputs: [], events: [], nextCursor: 0, firstCursor: 1, droppedEvents: 0, ending: null, endingId: null, closed: false, approvals: [], approvalError: null }) as never);
+      hosts: [], memory: { size: null, used: null, shortened: [], placed: null, long: [] }, validationOutputs: [], events: [], nextCursor: 0, firstCursor: 1, droppedEvents: 0, ending: null, endingId: null, closed: false, approvals: [], approvalError: null }) as never);
     const session = { sessionId: "p237-synthetic-session", prompt: vi.fn(() => ({ result: Promise.resolve(), cancel: vi.fn() })), release: vi.fn(async () => {}) };
     return vi.spyOn(AMCNativeClient, "start").mockImplementation(async () => ({ capabilities: {}, processClosed: false, session,
       newSession: vi.fn(async () => session), close: vi.fn(async () => {}) }) as unknown as AMCNativeClient);
