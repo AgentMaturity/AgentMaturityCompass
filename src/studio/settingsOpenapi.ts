@@ -88,7 +88,7 @@ export function settingsOperations(): Paths {
     { method: "DELETE", path: "/settings", ...write, summary: "Put all settings of the signed-in person back",
       body: { ...full({ confirmed: { const: true } }), additionalProperties: false } },
     { method: "GET", path: "/settings/file", summary: "Read the signed-in person's settings as a file to take along", data: full({ text }),
-      query: { aboutMe: { const: "yes", description: "Also the lines of About you." } }, description: "Only what the person changed. It holds no key and no rule of the workspace." },
+      query: { aboutMe: { const: "yes", description: "Also the lines of About you, the name for commits and the words that an AI does not see." } }, description: "Only what the person changed. It holds no key and no rule of the workspace. Without aboutMe the name for commits and the words that an AI does not see stay out." },
     { method: "POST", path: "/settings/file", summary: "Read a file with settings without changing anything", sessionOnly: true, nativeIntent: true,
       description: "The answer says what fits this AMC and what stays behind. Send the wanted values with PATCH /settings, and the wanted lines with POST /about-you/lines.",
       data: full({ title: text, values: { type: "object", additionalProperties: value }, lines: list(full({ kind: text, text })), left: list(full({ what: text, why: text })) }),

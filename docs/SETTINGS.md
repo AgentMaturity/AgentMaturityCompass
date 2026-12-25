@@ -48,7 +48,7 @@ A value that nobody may change is something else: the organisation sets it in it
 
 ## Your settings in a file
 
-**Save my settings as a file** in the same part writes what you changed into `amc-settings.json`, for another computer or to keep. The file holds no key, no password and no rule of the workspace. It can hold words that you wrote in a setting. With **Save it with About you** it also holds your lines from the page About you.
+**Save my settings as a file** in the same part writes what you changed into `amc-settings.json`, for another computer or to keep. The file holds no key, no password and no rule of the workspace. It can hold words that you wrote in a setting. With **Save it with About you** it also holds your lines from the page About you, your name for commits, and the words that an AI does not see. Without that, these two stay behind, because you may want to hand the file on.
 
 **Bring settings from a file** shows what the file would change, each line with a tick. A setting that costs something or sends words to a company starts without its tick, and lines about you do too. Below the table AMC says what stays behind and why: a setting that this AMC does not have, a value that does not fit, or one that your organisation set. You need an account for this, because AMC keeps your settings there.
 
