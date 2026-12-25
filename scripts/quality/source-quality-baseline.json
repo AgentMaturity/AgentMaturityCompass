@@ -1,8 +1,8 @@
 {
   "v": 1,
-  "sourceCommit": "580ed9ad6f91551273e89fb0711e966ca7909f61",
+  "sourceCommit": "cdc0629490ea554a2c0e26976ce7322c35bbe390",
   "tools": {"jscpd":"5.4.0","knip":"6.39.0"},
-  "config": {"jscpdSha256":"b0b0290eb79f02e99c8e4c3e0fea8182d56903f2e2512643a783307dac64e209","knipSha256":"dfbcc5a752e2b31c9567d09347e05cd31a2f257bb0b995fc1424b652ae725ac1"},
+  "config": {"jscpdSha256":"b0b0290eb79f02e99c8e4c3e0fea8182d56903f2e2512643a783307dac64e209","knipSha256":"c908b3dd3f3f6a31f7295a56a13eee113d7084a34a8f4e28e3b5bd7589be8add"},
   "duplicates": [
     {"id":"00357babee06669873eec81af692bded20c9a3ada9345c245a0b360fa0d3d2c3","paths":["score/capabilityGovernance.ts","score/processDeceptionDetection.ts"],"format":"typescript"},
     {"id":"00c9ddd63dee6eacde12ebf1d7fd4156c83956ebffabd810f905a2a8d247b9f1","paths":["integrations/integrationDeliveryStore.ts","integrations/integrationDeliveryStore.ts"],"format":"typescript"},
@@ -864,6 +864,7 @@
     {"id":"479a6c7e8552e00d0b27b5fe81bfd0b1b61a449112bfbcb6d31f05e5b2d3df62","file":"scripts/deploy/rollback-check.mjs","kind":"exports"},
     {"id":"00c47257b8cbdc209ecfcb0a1e1475d18d8ba55ed3014e179f0e963bc85fdf9d","file":"scripts/deploy/validate-assets.mjs","kind":"binaries"},
     {"id":"1fc0951aa5f4344247b7ebf8ee0977b34d85d6c1961e00507beedfa1f19bd956","file":"scripts/program-metrics.mjs","kind":"files"},
+    {"id":"e530e5bd5410fade6d0b84e0da81aa3bd16fc0fd7b56d46498cc9f0cd6d41329","file":"scripts/site/frame.mjs","kind":"exports"},
     {"id":"951c8b841b2397283997973675ae83326a5ad1b9df7b6a4c374b879f0b5c5495","file":"scripts/vendor/build-workspace.mjs","kind":"files"},
     {"id":"5fa0af4093ab55ae2a4aef75d2c7fdb26c983c3309e7205f2ed0e2831e7b65bd","file":"src/a4/a4Schema.ts","kind":"exports"},
     {"id":"9603edec18619f150f79660b9ef667c60e23203e291d1b650725643019a17d86","file":"src/a4/a4Schema.ts","kind":"exports"},
@@ -3616,6 +3617,6 @@
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"b56df0fd277fefd3c562bd563f7861512f09a2a3a479c538a031963079052d58","configTo":"7519b43b7fd4987eaf9f9259d63f037d1459c6606a1aebdaf499508721a33305","added":0,"reason":"knip.json lists the seven HP console page scripts (evolve, harness, memory, monitoring, rewind, signatures, validation) as entries: each page loads its script as a module script, which knip cannot see, and through them the hpKit.js exports; with the 32 HP-lane exports made file-local this adds no finding","rebaselinedBy":"AgentMaturity","date":"2026-11-25"},
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"7519b43b7fd4987eaf9f9259d63f037d1459c6606a1aebdaf499508721a33305","configTo":"75f957a645b35001f494a99f5493bebea5fa1e97b845adfdc2a4320e93d8d02c","added":0,"reason":"Knip now scans the documented browser, SDK and optional qualification entry points and excludes only unused exports from the vendored Anatomy drawing kit.","rebaselinedBy":"AgentMaturity","date":"2026-12-05"},
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"75f957a645b35001f494a99f5493bebea5fa1e97b845adfdc2a4320e93d8d02c","configTo":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","added":0,"reason":"Remove the vendored Anatomy export ignore after pruning unused helpers and making internal helpers private; generated figures are byte-identical.","rebaselinedBy":"Devin AI","date":"2026-12-07"},
-    {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","configTo":"dfbcc5a752e2b31c9567d09347e05cd31a2f257bb0b995fc1424b652ae725ac1","added":3,"reason":"The page scripts of the notices and of the trace pages are entries, because the browser loads them by their address.","rebaselinedBy":"AgentMaturity","date":"2026-12-25"}
+    {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","configTo":"c908b3dd3f3f6a31f7295a56a13eee113d7084a34a8f4e28e3b5bd7589be8add","added":4,"reason":"The page for a draft of an organisation's rules is an entry, because the browser loads its script by its address.","rebaselinedBy":"AgentMaturity","date":"2026-12-25"}
   ]
 }
