@@ -24,7 +24,7 @@ import { loadAgentConfig } from "../fleet/registry.js";
 import { loadGatewayConfig } from "../gateway/config.js";
 import type { LeasePayload } from "../leases/leaseSchema.js";
 import { issueLeaseToken } from "../leases/leaseSigner.js";
-import { agentKeyName, ownPlace } from "../llm/workspaceAis.js";
+import { directRoute } from "./directRoute.js";
 import { checkScopedEgress, EgressBlocked } from "../residency/checkEgress.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
@@ -485,9 +485,6 @@ async function gatewayReachable(endpoint: string, fetchImpl: typeof fetch, works
   }
 }
 
-/** Fleet templates that AMC's own list of companies calls something else. */
-const COMPANY_OF_TEMPLATE: Readonly<Record<string, string>> = { xai_grok: "xai" };
-
 /**
  * Builds a responder that invokes the real agent under test.
  *
@@ -510,7 +507,7 @@ export async function resolveAgentResponder(
 
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-  // The parsed agent config names the provider; this loader does not verify its signature.
+  // The parsed agent config names the provider; this loader does not verify its signature. `directRoute` does before a key goes there.
   // Unconfigured workspaces can still be scanned when the operator names the
   // endpoint explicitly, using an OpenAI-compatible shape.
   let agentConfig: Pick<ReturnType<typeof loadAgentConfig>, "id" | "provider">;
@@ -599,10 +596,9 @@ export async function resolveAgentResponder(
 
   // Fallback: straight to the provider, without the gateway's signed capture.
   const auth = provider.auth;
-  // The address and the key that an owner named for this company count here too. The guard before each request holds the scan to them.
-  const company = explicitEndpoint ? undefined : COMPANY_OF_TEMPLATE[provider.templateId] ?? provider.templateId;
-  const own = company === undefined ? null : ownPlace(workspace, company);
-  const apiKeyEnv = (company === undefined ? null : agentKeyName(workspace, company, agentId)) ?? (own !== null ? own.keyName ?? undefined : "env" in auth && typeof auth.env === "string" ? auth.env : undefined);
+  // Operators may point a scan at a staging or self-hosted endpoint that speaks the same dialect as the configured provider.
+  // This still requires a real, reachable endpoint: it is an address override, not a stub.
+  const { baseUrl: effectiveBaseUrl, keyName: apiKeyEnv, company } = directRoute(workspace, agentConfig, explicitEndpoint);
   const apiKey = apiKeyEnv ? process.env[apiKeyEnv] : undefined;
 
   if (!apiKey || apiKey.trim().length === 0) {
@@ -619,11 +615,6 @@ export async function resolveAgentResponder(
     auth.type === "header_env"
       ? { [("header" in auth && typeof auth.header === "string" ? auth.header : "x-api-key")]: apiKey }
       : { authorization: `Bearer ${apiKey}` };
-
-  // Operators may point a scan at a staging or self-hosted endpoint that speaks
-  // the same dialect as the configured provider. This still requires a real,
-  // reachable endpoint — it is an address override, not a stub.
-  const effectiveBaseUrl = explicitEndpoint || (own?.baseUrl ?? provider.baseUrl);
 
   if (!provider.openaiCompatible) {
     headers["anthropic-version"] = process.env.ANTHROPIC_VERSION ?? "2023-06-01";
