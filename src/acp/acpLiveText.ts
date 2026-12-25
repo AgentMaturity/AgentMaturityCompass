@@ -23,7 +23,7 @@ export function liveTextNotifier(notify: (method: string, notice: LiveTextNotice
     const { sessionId, headerEventId } = event;
     if (event.kind === "text") {
       for (const [text] of event.text.matchAll(/.{1,65536}/gsu)) notify(LIVE_TEXT_METHOD, { sessionId, headerEventId, text });
-    } else {
+    } else if (event.kind === "end") {
       const { truncated, mismatch, failed } = event;
       notify(LIVE_TEXT_METHOD, { sessionId, headerEventId, end: { truncated, mismatch, failed } });
     }

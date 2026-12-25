@@ -4,7 +4,7 @@ import { escapeExceptColour, escapeTerminalControls } from "../utils/terminalEsc
 import { LIVE_FRAME } from "../llm/adapter/liveTextPreview.js";
 import { endMarkdown, inline, lastBreak, renderMarkdownLine, wrapLine, type MarkdownState } from "../utils/terminalMarkdown.js";
 import { waitingReason, waitingWords } from "../studio/nativeTaskWaiting.js";
-import { readStepLine, stepLines, stepNow, type StepFrame } from "./nativeChatSteps.js";
+import { readStepLine, stepLines, stepNow, thoughtLines, type StepFrame } from "./nativeChatSteps.js";
 
 /**
  * What chat shows of a turn child's stderr. The child (`agent-loop run --json --stream`) prints its progress lines and
@@ -42,6 +42,10 @@ export interface ChatDisplay {
   context(): ChatContextReading | null;
   /** The steps whose end the person saw in this turn, by the number of their call. */
   steps(): ReadonlySet<string>;
+  /** Shows the thinking of the AI from now on, with what it thought for this answer so far, or hides it. Gives back whether it shows. */
+  toggleThoughts(): boolean;
+  /** How many seconds the AI thought for this answer, when the person has not seen its thoughts; else null. */
+  unseenThoughts(): number | null;
   /** The record of the chat that is being answered, once the program named it. Null when the steps of it could not be shown. */
   record(): string | null;
 }
@@ -144,6 +148,8 @@ export function createChatDisplay(options: {
   let failing = false; // the line behind it says what to do, and belongs to it
   let failure: string | null = null;
   let ended = new Set<string>(), record: string | null = null;
+  // The thoughts of this answer. Hidden ones wait here, for the person can ask for them while the AI works.
+  let showThoughts = false, unseen: readonly string[] = [], thinksSince: number | null = null, thoughtMs = 0, answered = false;
   // It has to stay one line, or the next drawing would leave the first half behind.
   const short = () => { const room = Math.max(12, (options.columns() ?? 200) - 24); return label.length <= room ? label : `${label.slice(0, room - 1)}…`; };
   const draw = () => { options.write(`\r\x1b[K${chalk.cyan(SPINNER[turn++ % SPINNER.length])} ${short()} ${chalk.dim(`· ${Math.floor((Date.now() - started) / 1000)}s · Esc stops`)}`); };
@@ -162,8 +168,23 @@ export function createChatDisplay(options: {
     draw();
   };
 
+  const thoughtDone = () => { if (thinksSince !== null) { thoughtMs += Date.now() - thinksSince; thinksSince = null; } };
+  const drawThoughts = (texts: readonly string[]) => {
+    endLine();
+    for (const text of texts) out(`${chalk.dim(answered ? "  What it thought before these words" : "  Thinking")}\n${thoughtLines(text, options.columns()).join("\n")}\n`);
+  };
+
   const onStep = (step: StepFrame) => {
     if (step.kind === "chat") { record = step.sessionId; return; }
+    if (step.kind === "thinking") { answered = false; thinksSince ??= Date.now(); started = Date.now(); busy("Thinking"); return; }
+    thoughtDone();
+    if (step.kind === "thought") {
+      if (!showThoughts) { unseen = [...unseen, step.text]; return; }
+      const before = timer === null ? null : label;
+      drawThoughts([step.text]);
+      if (before !== null) busy(before);
+      return;
+    }
     if (step.kind === "lost") record = null;
     if (step.kind === "begun") { open.set(step.id, stepNow(step)); started = Date.now(); busy(stepNow(step)); return; }
     const lines = stepLines(step, options.columns());
@@ -179,7 +200,7 @@ export function createChatDisplay(options: {
     if (frame !== null) { onStep(frame); return; }
     const text = stripVTControlCharacters(raw).trimEnd();
     // The record keeps the words before a step and after it apart, and so does the live text that is held against it.
-    if (LIVE_HEADER.test(text)) { clear(); if (live !== "") live += "\n"; region = { markdown: new LiveMarkdown(out, options.columns), tail: "" }; return; }
+    if (LIVE_HEADER.test(text)) { clear(); thoughtDone(); answered = true; if (live !== "") live += "\n"; region = { markdown: new LiveMarkdown(out, options.columns), tail: "" }; return; }
     if (text.trim() === "" || LIVE_CLOSED.test(text)) {
       if (text.includes("truncated")) out(`${chalk.dim("(The live text was cut short; the recorded reply follows.)")}\n`);
       return;
@@ -280,7 +301,13 @@ export function createChatDisplay(options: {
       if (typing) kept = "";
     },
     busy, clear: endLine,
-    beginTurn: () => { live = ""; reading = null; record = null; failure = null; failing = false; ended = new Set(); open.clear(); },
+    toggleThoughts: () => {
+      showThoughts = !showThoughts;
+      if (showThoughts && unseen.length > 0) { const texts = unseen; unseen = []; drawThoughts(texts); }
+      return showThoughts;
+    },
+    unseenThoughts: () => unseen.length === 0 ? null : Math.max(1, Math.round(thoughtMs / 1000)),
+    beginTurn: () => { unseen = []; thinksSince = null; thoughtMs = 0; answered = false; live = ""; reading = null; record = null; failure = null; failing = false; ended = new Set(); open.clear(); },
     liveText: () => live,
     failure: () => failure,
     context: () => reading,

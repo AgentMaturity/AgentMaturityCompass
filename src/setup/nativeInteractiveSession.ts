@@ -56,6 +56,7 @@ import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { otherAddress } from "./nativeChatScope.js"; import { createChatBox } from "./nativeChatBox.js"; import { inWords, keysFor, readChatKeys } from "./nativeChatKeys.js";
 import { createChatDisplay, isSetupLine, RUN_LIMIT } from "./nativeChatDisplay.js";
+import { lastThoughts, thoughtLines } from "./nativeChatSteps.js";
 import { createNextRun } from "./nativeChatNextRun.js";
 import { chatProgram, type ChatProgramDisplay } from "./nativeChatProgram.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
@@ -157,7 +158,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   /** Words that go back into the box, or are named when this terminal has none. */
   let returned: readonly string[] = [];
   const box = createChatBox({ terminal, keys: () => readChatKeys(cwd), output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: plain ? searchQuestionsInLines : searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
-    completes: extras.completes, picture: droppedPicture, nextWay: () => { nextWay(); },
+    completes: extras.completes, picture: droppedPicture, nextWay: () => { nextWay(); }, thoughts: () => { toggleThoughts(); },
     // Ctrl+C belongs to the editor while it is open.
     edit: async words => { const cancelled = cancelActiveCommand; cancelActiveCommand = () => {}; try { return await editWords(words); } finally { cancelActiveCommand = cancelled; } },
     writing: () => pendingAnswer === null ? "between" : asksMessage ? "message" : null,
@@ -168,6 +169,17 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       catch { io.log("AMC could not check the record of this folder, so only the questions of this chat come back."); return []; }
     } });
   above = box.above;
+  const thinkingKey = (): string => inWords(keysFor("thinking", readChatKeys(cwd)));
+  const toggleThoughts = (): void => {
+    chatDisplay.aside(() => {
+      const fresh = chatDisplay.unseenThoughts() !== null, on = chatDisplay.toggleThoughts(), id = child === null ? chatId() : null;
+      let kept = "";
+      // The answer that stands above, or the last one of an old chat.
+      if (on && !fresh && id !== null) try { kept = lastThoughts(cwd, id); } catch { /* the line below is enough */ }
+      if (kept !== "") plainIo.log(thoughtLines(kept, process.stdout.columns ?? null).join("\n"));
+      wrapLine(on ? `What the AI thinks shows from now on${fresh || kept !== "" ? "" : ", when it writes it down"}. ${thinkingKey()} hides it.` : `What the AI thinks is hidden. ${thinkingKey()} shows it.`, process.stdout.columns ?? null).forEach(line => { plainIo.log(chalk.dim(line)); });
+    });
+  };
   /** Shift+Tab. A question waits until the change counts. */
   let nextWay = (): void => {}, turning: Promise<void> = Promise.resolve();
   let chatId = (): string | null => null;
@@ -646,6 +658,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         if (row.reason === "background-work-running" && outcome.code !== 6) say("What still ran in the background was stopped when this answer was done.");
       }
       say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context(), free: costsNothing(cwd, route), unchecked: (summary.turnChecks ?? []).some(row => row.turn === ending?.turn && onlyUnchecked(row)) }));
+      const thought = chatDisplay.unseenThoughts();
+      if (thought !== null) say(chalk.dim(`The AI thought for ${thought} second${thought === 1 ? "" : "s"}. ${process.env.TERM === "dumb" ? "/show thinking" : thinkingKey()} shows it.`));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
       const stopped = (limited || ending?.reason === "cancelled") && !outcome.truncated && summary.driverStatus !== "failed";
       // Exit code 6 with every step on the screen: the person saw what did not run, so one line is enough.

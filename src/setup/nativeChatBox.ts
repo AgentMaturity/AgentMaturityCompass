@@ -93,6 +93,8 @@ export interface ChatBoxOptions {
   /** Whether Tab has something to add behind these words. */
   readonly completes: (words: string) => boolean;
   readonly say: (line: string) => void;
+  /** Shows or hides what the AI thinks. */
+  readonly thoughts: () => void;
   /** Shift+Tab: the next way of working. */
   readonly nextWay: () => void;
   /** The keys that the person chose, asked again for each message. */
@@ -111,7 +113,7 @@ interface Part {
 }
 
 /** A message of several lines, pasting, and the way back to earlier questions, in the line editor that the chat has. */
-export function createChatBox({ terminal, output, setRaw, writing, shown, kept: keptBack, takeBack, stop, earlier, search, edit, picture, completes, say, nextWay, keys: readKeys }: ChatBoxOptions): ChatBox {
+export function createChatBox({ terminal, output, setRaw, writing, shown, kept: keptBack, takeBack, stop, earlier, search, edit, picture, completes, say, thoughts, nextWay, keys: readKeys }: ChatBoxOptions): ChatBox {
   const editor = terminal as unknown as Editor;
   // A terminal that cannot move its cursor (TERM=dumb) cannot draw several lines either.
   const base = process.env.TERM === "dumb" ? undefined : editor._ttyWrite?.bind(terminal);
@@ -291,6 +293,7 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
         if (next !== key) { key = next; text = undefined; }
         if (key.name === "return" || key.name === "tab" || (key.ctrl === true && key.name === "c")) { vim.fresh(); showCursor(); }
       }
+      if (key.ctrl === true && key.name === "t") { above(thoughts); return; }
       if (key.name === "tab" && completes(editor.line.slice(0, editor.cursor))) editor.isCompletionEnabled = true;
       if (key.name === "enter" || (key.name === "return" && key.meta === true) || key.sequence === SHIFT_ENTER) { put("\n"); return; }
       if (key.name === "return" && editor.line.slice(0, editor.cursor).endsWith("\\")) { base("", { name: "backspace" }); editor._insertString("\n"); return; }

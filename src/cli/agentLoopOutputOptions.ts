@@ -376,6 +376,7 @@ export function createRunEventSink(io: AgentLoopCliIo, workspace: string): RunEv
       if (kind === "turn-end") { settled = true; stopPolling(); }
     },
     liveText(event) {
+      if (event.kind === "thinking") return;
       emit(event.kind === "text" ? { type: "text_delta", trust: event.trust, headerEventId: event.headerEventId, text: event.text }
         : { type: "text_end", trust: event.trust, headerEventId: event.headerEventId, truncated: event.truncated,
           ...(event.mismatch ? { mismatch: true, notice: LIVE_TEXT_MISMATCH_WORDS } : {}) });
