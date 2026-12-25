@@ -159,7 +159,7 @@ function collectPassportLocalData(params: {
   scopeType: "WORKSPACE" | "NODE" | "AGENT";
   scopeId?: string | null;
   policy: PassportPolicy;
-}, fixedGeneratedTs?: number, readOnly = false): {
+}, fixedGeneratedTs?: number, readOnly = false, recordPasses: () => boolean = () => verifyLedgerForIssuance(params.workspace).ok): {
   passport: PassportJson;
   includedEventKinds: string[];
   calculationManifest: Record<string, unknown>;
@@ -318,7 +318,7 @@ function collectPassportLocalData(params: {
   if (gates.requireNotaryWhenEnabled && notaryEnabled && !trustConfig.trust.notary.pinnedPubkeyFingerprint) reasons.add("NOTARY_FINGERPRINT_MISSING");
   if (cgxPackSha256 === "0".repeat(64)) reasons.add("MISSING_CGX_PACK");
   // M2-5: the stored run was trusted when it was made; VERIFIED also needs the live ledger to pass a fresh verdict now.
-  if (!verifyLedgerForIssuance(params.workspace).ok) reasons.add("LEDGER_NOT_CLEAN");
+  if (!recordPasses()) reasons.add("LEDGER_NOT_CLEAN");
   if (!promptPolicy || promptPolicy.promptPolicy.enforcement.mode !== "ENFORCE") reasons.add("PROMPT_ENFORCEMENT_OFF");
 
   const includedEventKinds = [
@@ -557,6 +557,6 @@ export function collectPassportData(params: Parameters<typeof collectPassportLoc
   return collectPassportLocalData(params);
 }
 /** Internal actual producer projection: fixed clock; no workspace policy/plugin initialization during rechecks. */
-export function collectPassportDataForPublication(params: Parameters<typeof collectPassportLocalData>[0], generatedTs: number) {
-  return collectPassportLocalData(params, generatedTs, true);
+export function collectPassportDataForPublication(params: Parameters<typeof collectPassportLocalData>[0], generatedTs: number, recordPasses: () => boolean) {
+  return collectPassportLocalData(params, generatedTs, true, recordPasses);
 }

@@ -118,7 +118,8 @@ export const TRUTH_CLAIM_EXCEPTIONS = [
 ];
 
 /** Commands a promoted doc may name although the inventory lacks them, each with its reason. */
-export const COMMAND_EXCEPTIONS = [];
+export const COMMAND_EXCEPTIONS = ["amc resume", "amc exec", "amc config set"].map(command => ({ file: "docs/CHAT_WITH_AN_AI.md", command,
+  reason: "a word from another program, which src/cli/otherNames.ts turns into AMC's own command before the command line is read" }));
 
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
 const blank = (match) => match.replace(/[^\n]/g, " ");
