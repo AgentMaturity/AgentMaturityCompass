@@ -17,6 +17,8 @@ describes an unset option. To ask before calls outside `READ_ONLY`, use `--appro
 ## The prompt
 
 - Positional text opens the turn, as before: `amc agent-loop run "Summarise the README"`.
+- When the answer goes to a terminal, name the AI too, with `--provider` and `--model` or with `--preset`. The short
+  examples here leave that out. Without a terminal, and with `--json`, `stub` answers when nothing is named.
 - `-` reads the prompt from stdin to EOF: `cat task.md | amc agent-loop run - --provider stub`.
 - With no positional prompt, no `--audio-input` and a stdin that is not a terminal, stdin is read as well, so
   `echo "..." | amc agent-loop run` works without the `-`.

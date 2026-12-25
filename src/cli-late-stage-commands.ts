@@ -23,8 +23,7 @@ import { registerMcpCommands } from "./mcp/mcpCli.js";
 import { registerLintCommands } from "./lint/lintCli.js";
 import { passportBadgeCli } from "./passport/passportCli.js";
 import {
-  packInstallCli,
-  packPublishCli,
+  packInstallCli, packPublishCli,
   packSearchCli,
   packInfoCli,
   packUninstallCli,
