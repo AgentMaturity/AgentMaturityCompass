@@ -64,12 +64,12 @@ export const skillFolders = ({ folder }: Pick<GitAddress, "folder">, chosen: rea
 } });
 
 /** Its file names a skill, as in Claude Code. Without a name there, its folder does, and for a skill at the top the repository. */
-function nameOf(bytes: Buffer, fallback: string): string {
+export function nameOf(bytes: Buffer, fallback: string): string {
   const parsed = parseSkillFrontmatter(FRONTMATTER.exec(bytes.toString("utf8"))?.[1] ?? "");
   return ("fields" in parsed ? parsed.fields.name : undefined) || fallback;
 }
-const repositoryName = (url: string): string => basename(new URL(url).pathname).replace(/\.git$/, "");
-const mainFile = (tree: string, folder: string): Buffer | null => { try { return readContainedOrNull(join(tree, folder), MAIN, SKILL_CATALOG_LIMITS.fileBytes); } catch { return null; } };
+export const repositoryName = (url: string): string => basename(new URL(url).pathname).replace(/\.git$/, "");
+export const mainFile = (tree: string, folder: string): Buffer | null => { try { return readContainedOrNull(join(tree, folder), MAIN, SKILL_CATALOG_LIMITS.fileBytes); } catch { return null; } };
 /** What to do about a skill of the same name. The rest of the reasons say it themselves. */
 const andThen = (why: string): string => why.startsWith("AMC already has a skill with this name") ? `${why} To take this one, remove the other one first.` : why;
 
@@ -82,11 +82,13 @@ function shelfOf(workspace: string): { readonly shelf: HomeShelf; readonly elsew
 interface FoundSkill { readonly folder: string; readonly name: string; readonly about: string;
   /** Why it cannot come, or null. */
   readonly why: string | null }
-export interface FoundSkills { readonly address: string; readonly host: string; readonly version: string; readonly folder: string; readonly skills: readonly FoundSkill[];
+export interface FoundSkills { readonly address: string; readonly host: string; readonly version: string; readonly ref: string;
+  /** When this version was made, or "". */
+  readonly date: string; readonly folder: string; readonly skills: readonly FoundSkill[];
   /** How many more there are than AMC lists. */
   readonly more: number }
 
-export function lookAtSkills({ tree }: FetchedPlugin, source: GitAddress, pick: ReturnType<typeof skillCards>, workspace: string): FoundSkills {
+export function lookAtSkills({ tree, commit, date }: FetchedPlugin, source: GitAddress, pick: ReturnType<typeof skillCards>, workspace: string): FoundSkills {
   const { cards, more } = pick.found(), { shelf, elsewhere } = shelfOf(workspace);
   const skills = cards.map(({ path }): FoundSkill => {
     const folder = folderOf(path)!, bytes = mainFile(tree, folder), fallback = folder === "" ? repositoryName(source.url) : basename(folder);
@@ -97,19 +99,20 @@ export function lookAtSkills({ tree }: FetchedPlugin, source: GitAddress, pick: 
     if (why === null) shelf.add(name, bytes.length);
     return { folder, name, about: cleanLabel(skill.description).slice(0, 300), why: why === null ? null : andThen(why) };
   });
-  return { address: source.url, host: source.host, version: source.commit, folder: pick.folder, skills, more };
+  return { address: source.url, host: source.host, version: commit, ref: source.ref ?? "", date, folder: pick.folder, skills, more };
 }
 
 /** `notes`: what a person should know before they read it. */
-interface Taken { readonly name: string; readonly digest: string; readonly notes: readonly string[]; readonly step: AddonStep }
+export interface Taken { readonly name: string; readonly digest: string; readonly notes: readonly string[]; readonly step: AddonStep }
 export interface Taking { readonly taken: readonly Taken[]; readonly left: readonly { readonly name: string; readonly why: string }[] }
-type From = { readonly address: string; readonly commit: string; readonly folder: string } | { readonly address: null };
+type From = { readonly address: string; readonly commit: string; readonly folder: string; readonly ref?: string } | { readonly address: null };
 
 function stepFor(name: string, { shown }: Planned, copy: Extract<Copy, { kind: "skill" }>, from: From): Taken {
   const home = realSkillPath(resolveAmcHome());
   return { name, digest: copy.digest, notes: [...shown.warnings, ...shown.changed, ...shown.leftOut.map(({ what, why }) => `${what} stayed behind. ${why}`)], step: {
     row: { auditType: "SKILL_ADDED", payload: { decision: "taken", skill: name, ...from, treeSha256: copy.digest } }, run: () => {
-      markSkills([join(home, "skills", name)], { origin: "imported", from: from.address ?? "a folder of this computer" }); // first, so it never stands there unmarked
+      markSkills([join(home, "skills", name)], { origin: "imported", from: from.address ?? "a folder of this computer",
+        ...(from.address !== null && { source: { url: from.address, commit: from.commit, folder: from.folder, ...(from.ref !== undefined && { ref: from.ref }) } }) }); // first, so it never stands there unmarked
       placeSkill(home, name, rel => { for (const { path, bytes } of copy.files) writeContained(home, `${rel}/${path}`, bytes, 0o600); });
     } } };
 }
@@ -122,12 +125,12 @@ function sorted(plans: readonly { readonly name: string; readonly planned: Plann
   return { taken, left };
 }
 
-export function planTaking({ tree }: FetchedPlugin, { url, commit }: GitAddress, chosen: readonly string[], workspace: string): Taking {
+export function planTaking({ tree, commit }: FetchedPlugin, { url, ref }: GitAddress, chosen: readonly string[], workspace: string): Taking {
   const { shelf, elsewhere } = shelfOf(workspace);
   return sorted(chosen.map(folder => {
     const name = nameOf(mainFile(tree, folder) ?? Buffer.alloc(0), folder === "" ? repositoryName(url) : basename(folder));
     const taken = elsewhere(name);
-    return { name, planned: taken === null ? planSkill({ item: { id: "", kind: "skill", name, size: null }, root: tree, rel: folder }, shelf) : staysBehind(taken), from: { address: url, commit, folder } };
+    return { name, planned: taken === null ? planSkill({ item: { id: "", kind: "skill", name, size: null }, root: tree, rel: folder }, shelf) : staysBehind(taken), from: { address: url, commit, folder, ...(ref !== undefined && { ref }) } };
   }));
 }
 

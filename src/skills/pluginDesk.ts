@@ -5,7 +5,7 @@ import { StepRefusal } from "../studio/localOwner.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import { pluginNow, pluginSkillLayers, readClaudePluginManifest, type ClaudePluginManifest } from "./claudePlugins.js";
-import type { FetchedPlugin, GitPluginSource } from "./pluginGitFetch.js";
+import { changedSince, type ChangedFile, type FetchedPlugin, type GitPluginSource } from "./pluginGitFetch.js";
 import { buildSkillCatalog } from "./skillCatalog.js";
 import { listSkillsForPage } from "./skillDesk.js";
 import { isPluginOff, readSkillSwitches, SKILL_SWITCHES_REL, switchPlugin } from "./skillSwitches.js";
@@ -25,6 +25,8 @@ export interface PluginCard {
   /** Null for one from a folder of this computer. */
   readonly address: string | null;
   readonly version: string | null;
+  /** The branch or tag that a person named, or "". */
+  readonly ref: string;
   readonly folder: string;
   readonly addedAt: string;
   /** Of the manifest that a person added. */
@@ -66,7 +68,7 @@ export async function readPlugins(workspace: string): Promise<PluginCard[]> {
     const now = pluginNow(plugin), own = skills.filter(one => one.name.startsWith(`${plugin.name}:`));
     const state = now.state === "unreadable" ? "gone" : now.state === "changed" ? "changed" : isPluginOff(switches, plugin.name) ? "off" : "on";
     const count = (...states: string[]): number => state === "on" ? own.filter(one => states.includes(one.state)).length : 0;
-    return { name: plugin.name, state, address: plugin.source?.url ?? null, version: plugin.source?.commit ?? null, folder: plugin.root, addedAt: plugin.addedAt,
+    return { name: plugin.name, state, address: plugin.source?.url ?? null, version: plugin.source?.commit ?? null, ref: plugin.source?.ref ?? "", folder: plugin.root, addedAt: plugin.addedAt,
       mark: plugin.manifestSha256, work: count("ready"), wait: count("waiting", "changed"), refused: count("refused"), leaves: now.state === "same" ? leavesAlone(now.manifest) : "" };
   });
 }
@@ -83,7 +85,7 @@ const about = ({ name, manifestSha256, source }: Pick<AddedPlugin, "name" | "man
 
 /** The row that stands before every fetch. */
 export const fetchRow = (source: GitPluginSource, what: "claude-plugin" | "skill"): AddonStep["row"] =>
-  ({ auditType: "ADDON_FETCH", payload: { kind: what, address: source.url, commit: source.commit } });
+  ({ auditType: "ADDON_FETCH", payload: { kind: what, address: source.url, commit: source.commit || null, ...(source.ref !== undefined && { ref: source.ref }) } });
 
 export function planPluginSwitch(workspace: string, name: string, off: boolean, by: string, mark?: string): AddonStep {
   refuseAddonDecisions(workspace);
@@ -109,6 +111,9 @@ export interface FoundPlugin {
   readonly address: string;
   readonly host: string;
   readonly version: string;
+  readonly ref: string;
+  /** When this version was made, or "". */
+  readonly date: string;
   readonly files: number;
   readonly bytes: number;
   /** Of all its files. The second fetch has to bring the same. */
@@ -118,24 +123,27 @@ export interface FoundPlugin {
   readonly leaves: string;
   /** The plugin of this name that is here already and goes away for this one. */
   readonly instead: { readonly address: string | null; readonly version: string | null; readonly folder: string } | null;
+  /** What is not the same as in that one. Null without one, or when AMC cannot compare them. */
+  readonly changed: readonly ChangedFile[] | null;
 }
 
 /** What a fetched copy holds. It reads names and descriptions and starts nothing. */
 export function whatIsIn(fetched: FetchedPlugin, source: GitPluginSource & { readonly host: string }): FoundPlugin {
   const manifest = readClaudePluginManifest(fetched.tree), before = pluginsHere().find(one => one.name === manifest.name);
-  if (before?.source?.commit === source.commit && before.source.url === source.url && pluginNow(before).state === "same") throw refuse("ADDON_NOT_NOW", `You have exactly this version of ${manifest.name} already.`);
+  if (before?.source?.commit === fetched.commit && before.source.url === source.url && pluginNow(before).state === "same") throw refuse("ADDON_NOT_NOW", source.commit === "" ? `You have the newest version of ${manifest.name} already.` : `You have exactly this version of ${manifest.name} already.`);
   const layers = pluginSkillLayers([{ name: manifest.name, root: fetched.tree, manifestSha256: manifest.manifestSha256, addedAt: "" }]);
   const skills = layers.flatMap(({ root, commands }) => buildSkillCatalog([root], undefined, { commands: commands ?? false }).skills);
-  return { name: manifest.name, address: source.url, host: source.host, version: source.commit, files: fetched.files, bytes: fetched.bytes, mark: fetched.mark, leaves: leavesAlone(manifest),
+  return { name: manifest.name, address: source.url, host: source.host, version: fetched.commit, ref: source.ref ?? "", date: fetched.date, files: fetched.files, bytes: fetched.bytes, mark: fetched.mark, leaves: leavesAlone(manifest),
     skillCount: skills.length, skills: skills.slice(0, SKILLS_SHOWN).map(one => ({ name: one.name, about: cleanLabel(one.description).slice(0, 300) })),
-    instead: before === undefined ? null : { address: before.source?.url ?? null, version: before.source?.commit ?? null, folder: before.root } };
+    instead: before === undefined ? null : { address: before.source?.url ?? null, version: before.source?.commit ?? null, folder: before.root },
+    changed: before?.source === undefined ? null : changedSince(before.root, fetched.tree) };
 }
 
 /** Keeps a fetched copy, when it is the one that the person looked at. The copy that it takes the place of is set aside. */
-export function planPluginKeeping(fetched: FetchedPlugin, { url, commit }: GitPluginSource, mark: string, workspace: string): AddonStep {
+export function planPluginKeeping(fetched: FetchedPlugin, { url, ref }: GitPluginSource, mark: string, workspace: string): AddonStep {
   if (fetched.mark !== mark) throw refuse("ADDON_CHANGED", "The address gave other files than before. Look at it again.");
   const { name, manifestSha256 } = readClaudePluginManifest(fetched.tree), before = pluginsHere().find(one => one.name === name);
-  const plugin = { name, manifestSha256, source: { url, commit } };
+  const plugin = { name, manifestSha256, source: { url, commit: fetched.commit, ...(ref !== undefined && { ref }) } };
   return { row: { auditType: "ADDON_DECIDED", payload: { decision: before === undefined ? "added" : "another version", ...about(plugin), filesSha256: mark, ...(before && { before: before.source?.commit ?? null }) } }, run: () => {
     const root = fetched.place(name, true);
     try { recordAddedPlugin({ ...plugin, root }, workspace); } catch (error) { setPluginAside(root); throw error; }

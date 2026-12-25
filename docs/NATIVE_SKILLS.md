@@ -201,23 +201,31 @@ how many of its skills work and how many wait. An owner at this computer does th
 | The list | `amc skills plugins` |
 | The switch on a card | `amc skills plugin off <name>`, `amc skills plugin on <name>` |
 | **Remove it** | `amc skills plugin remove <name>` |
-| **Add a plugin**, **Take another version** | `amc skills add-plugin --git <url> --commit <sha>` |
+| **Add a plugin** | `amc skills add-plugin --git <url> [--commit <sha>]` |
+| **Look for a newer version** | `amc plugin update [name]` |
 
 A plugin that is off brings nothing into any chat, also not when you type a name. Its place in the list and your decisions
 about its skills stay. Removing sets the copy that AMC fetched aside, under `<AMC home>/removed-skills`. A plugin that you
 added from your own folder keeps that folder.
 
-On the page you type an address and a version, or paste a link to one commit. AMC fetches twice: once to show what is in
+On the page you type an address. Without a version AMC takes the newest one. You can also name a branch, a tag or a whole
+commit, or paste a link that holds one. AMC fetches twice: once to show what is in
 the plugin, and once more, after you typed your password again, to keep it. The second copy must have the same files as the
 first. Before each fetch AMC writes a signed row with the address, the version and who asked.
 
-`amc skills add-plugin --git <url> --commit <sha>` fetches a plugin from git at one commit. AMC was tried with local
-repositories only, and it has never fetched from a real remote. The rules for the terminal and the page:
+**Look for a newer version** asks the address that the plugin came from, once, and only when you press it. When you named
+a branch or a tag at the start, AMC looks there. It shows the version, its date and which files are different. After your
+yes the newer one takes the place of the one you have, which AMC sets aside, and its skills wait for your reading again.
+Without a name, `amc plugin update` does this for all plugins that came from an address, one after the other.
+
+`amc skills add-plugin --git <url>` fetches a plugin from git, at the newest commit or at the one that `--commit` names.
+AMC was tried with repositories on the same computer, and it has never fetched from a public one. The rules for the terminal and the page:
 
 - You run it at an interactive terminal; an AI agent's process, or a workspace in agent mode, is refused before anything
   is fetched. AMC has no signed host allow-list for skills or extensions, so you confirm the host by typing it (for
   example `github.com`), and then type `add` once the plugin's manifest has been read.
-- The commit must be the full 40-character lowercase id. Branches, tags and short ids are refused. A SHA-256 repository
+- A commit must be the full 40-character lowercase id, and a short id is refused. Whatever you name, AMC shows the full id
+  that came and keeps exactly that one. A SHA-256 repository
   (64-character ids) is not supported. The server must allow fetching a commit by its id, as GitHub does.
 - Only `https://` URLs are accepted. `ssh://`, `git@host:path`, `file://`, `ext::`, a URL with a user name or password, a
   URL that starts with `-`, and one with spaces, control or non-ASCII characters are refused.
@@ -225,8 +233,8 @@ repositories only, and it has never fetched from a real remote. The rules for th
   `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_TERMINAL_PROMPT=0`, empty `GIT_ASKPASS`, `GIT_LFS_SKIP_SMUDGE=1`,
   `GIT_ALLOW_PROTOCOL=https`, `HOME` set to the empty temporary folder so no `~/.gitconfig` or `~/.netrc` is read), and
   with hooks, filters, LFS, symbolic links, fsmonitor, submodules, credential helpers, redirects and every protocol but
-  https turned off. It runs `git init`, `git fetch --depth=1 --no-tags --no-recurse-submodules -- <url> <sha>`, checks
-  that `FETCH_HEAD` is exactly that commit, and lists the tree before checkout: a symbolic link, a submodule or any entry
+  https turned off. It runs `git init`, `git fetch --depth=1 --no-tags --no-recurse-submodules -- <url> <sha, branch, tag or HEAD>`,
+  checks that `FETCH_HEAD` is exactly the commit that you named, if you named one, and lists the tree before checkout: a symbolic link, a submodule or any entry
   that is not a regular file is refused, as is a tree of more than 256 files or 2 MiB. Each git step has a timeout (120
   seconds for the fetch, 30 for the rest) and a 1 MiB output bound. The fetch's download size is bounded only by its
   timeout.
@@ -245,12 +253,16 @@ repositories only, and it has never fetched from a real remote. The rules for th
 Under **Skills**, "More skills" has two more ways in. An owner at this computer can use both. Every copy waits until
 somebody reads and accepts it, and nothing is replaced: when a skill of the same name is there already, AMC says so.
 
-- **Get one from an address.** Paste the link to a skill's folder, or the address of a repository, and give the whole
-  commit id. On GitHub, open the folder and press the key `y`: the link then holds the version. AMC writes a signed row,
+- **Get one from an address.** Paste the link to a skill's folder, or the address of a repository. Without a
+  version AMC takes the newest one; you can also name a branch, a tag or a whole commit. AMC writes a signed row,
   fetches that version, and lists the folders that hold a `SKILL.md`, up to 200 of them. Tick the ones that you want. After
   your password AMC fetches the same version again and copies those folders. The rules of the fetch are the ones above.
   A version whose tree is large is no problem, because AMC writes out only what you ticked, up to 256 files and 2 MB at
   once. Git itself still loads the whole version, and it has two minutes for that.
+- **Look for a newer version**, on the page of a skill that came from an address. AMC asks that address once, and only when
+  you press it. It shows the version, its date, which files are different, and the instructions side by side. When you
+  take it, the one you have goes among the stopped skills, where you can go back to it, and the new one waits for your
+  reading. For a skill that came before AMC kept the exact place, take it from its address once more.
 - **Take one from a folder.** Choose the folder that holds the `SKILL.md`, or one file. The page leaves files whose name
   begins with a dot where they are. A folder can have 256 files and about 700 KB.
 
@@ -263,7 +275,8 @@ email address, a phone number or the like, AMC names the place first and you dec
 
 | On the page | In a terminal |
 |---|---|
-| **Get one from an address** | `amc skills get <address> [names] --commit <version> [--path <folder>]` |
+| **Get one from an address** | `amc skills get <address> [names] [--commit <version>] [--path <folder>]` |
+| **Look for a newer version** | `amc skills update [name]` (without a name, all that came from an address) |
 | **Save it as a file** | `amc skills save <name>` (writes the file into the folder where you are) |
 
 ### Importing from Claude Code or Codex

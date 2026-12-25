@@ -3,6 +3,7 @@ import { z } from "zod";
 import { SKILLS_COUNT } from "../extensions/whenItCounts.js";
 import { readAddress, type GitAddress } from "../skills/gitAddress.js";
 import { lookAtSkills, planFolder, planTaking, refuseTaking, skillCards, skillFolders, type Taking } from "../skills/skillFetch.js";
+import { lookAtNewer, planNewer, skillToRenew } from "../skills/skillNewer.js";
 import { packSkill } from "../skills/skillGive.js";
 import { refuseBeforeDeciding } from "../skills/skillSteps.js";
 import { StepRefusal } from "../studio/localOwner.js";
@@ -15,15 +16,16 @@ import { addonDecisions } from "./pluginAddons.js";
  * a folder that the person opens in the browser, and one skill as a file. src/api/skillsRouter.ts hands these over.
  */
 const password = z.string().min(1).max(1_024), NOTHING = "Nothing was changed.", MOST_CHOSEN = 50;
-const from = { address: z.string().min(1).max(2_200), version: z.string().max(100), folder: z.string().max(400) };
+const from = { address: z.string().min(1).max(2_200), version: z.string().max(200), ref: z.string().max(200).optional(), folder: z.string().max(400) };
 const lookBody = z.strictObject({ ...from, password });
 const takeBody = z.strictObject({ ...from, chosen: z.array(z.string().max(400)).min(1).max(MOST_CHOSEN), password });
+const newerBody = z.strictObject({ password }), renewBody = z.strictObject({ version: z.string().regex(/^[0-9a-f]{40}$/), digest: z.string().regex(/^[a-f0-9]{64}$/), password });
 const folderBody = z.strictObject({ folder: z.string().min(1).max(200), files: z.array(z.strictObject({ path: z.string().min(1).max(1_000), content: z.base64() })).min(1).max(1_000), password });
 const giveBody = z.strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/), sure: z.boolean() });
 
 /** A folder that the person typed counts more than the one in the link. */
-const addressOf = (input: { address: string; version: string; folder: string }): GitAddress => {
-  const source = readAddress(input.address, input.version);
+const addressOf = (input: { address: string; version: string; ref?: string; folder: string }): GitAddress => {
+  const source = readAddress(input.address, input.version, input.ref);
   return input.folder.trim() === "" ? source : { ...source, folder: input.folder };
 };
 
@@ -72,10 +74,30 @@ export async function handleSkillsCarry(pathname: string, req: IncomingMessage, 
     } finally { input.password = ""; }
     return true;
   }
+  const nameIn = (found: Record<string, string>): string => { try { return decodeURIComponent(found.name!); } catch { throw notUnderstood(); } };
+  const newer = pathParam(pathname, "/api/v1/skills/:name/newer");
+  if (newer !== null) {
+    const input = await ownerInput(req, context, newerBody, NOTHING);
+    try {
+      const one = skillToRenew(workspace, nameIn(newer));
+      await confirm(input.password);
+      answer(await withCopy(one.source, "skill", async fetched => lookAtNewer(one, fetched), one.pick));
+    } finally { input.password = ""; }
+    return true;
+  }
+  const renewing = pathParam(pathname, "/api/v1/skills/:name/renew");
+  if (renewing !== null) {
+    const input = await ownerInput(req, context, renewBody, NOTHING);
+    try {
+      const one = skillToRenew(workspace, nameIn(renewing), input.version);
+      await confirm(input.password);
+      answer(await withCopy(one.source, "skill", fetched => takeAll({ taken: [planNewer(one, fetched, input.digest)], left: [] }), one.pick));
+    } finally { input.password = ""; }
+    return true;
+  }
   const giving = pathParam(pathname, "/api/v1/skills/:name/file");
   if (giving === null) return false;
-  let name: string;
-  try { name = decodeURIComponent(giving.name!); } catch { throw notUnderstood(); }
+  const name = nameIn(giving);
   const { digest, sure } = await ownerInput(req, context, giveBody, "Nothing was saved.");
   refuseBeforeDeciding(workspace, "Nothing was saved.");
   const { file, bytes, warnings, row } = packSkill(workspace, name, digest);

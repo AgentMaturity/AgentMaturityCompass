@@ -37,3 +37,5 @@ body[data-page=plugins] [data-result] { margin-bottom: 14px; }
   .p-card, .p-decide { padding: 20px; }
   .p-decide { flex-direction: column; align-items: stretch; }
 }
+.n-part { margin-top: 36px; }
+.n-part h2 { margin-bottom: 12px; }

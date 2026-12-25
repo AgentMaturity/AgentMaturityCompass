@@ -1,5 +1,5 @@
 /** /api/v1/addons in Studio's API description. src/api/pluginAddons.ts answers it and docs/PLUGINS.md explains it. */
-import { flag, full, integer, list, only, protectedEndpoints, text, type Paths } from "../studio/protectedOpenapi.js";
+import { flag, full, integer, list, object, only, protectedEndpoints, text, type Paths } from "../studio/protectedOpenapi.js";
 
 const orNull = (description: string) => ({ type: ["string", "null"], description });
 const password = { ...text, format: "password", minLength: 1, maxLength: 1_024, description: "The owner's own password, checked again. It is never written down." };
@@ -24,8 +24,9 @@ const native = full({
 });
 const addons = full({ plugins: list(plugin), native: { ...native, description: "The add-ons for AMC itself." }, counts: { ...text, description: "When a change of them counts." } });
 const found = full({
-  name: text, address: text, host: text, version: text, files: integer, bytes: integer, mark: mark("The fingerprint of all its files."), skills: list(full({ name: text, about: text })), skillCount: integer, leaves: text,
-  instead: { ...full({ address: orNull("Null for a folder."), version: orNull("Null for a folder."), folder: text }), nullable: true, description: "The plugin of this name that goes away for this one." }
+  name: text, address: text, host: text, version: text, ref: { ...text, description: "The branch or tag that was named, or empty." }, date: { ...text, description: "When this version was made, or empty." }, files: integer, bytes: integer, mark: mark("The fingerprint of all its files."), skills: list(full({ name: text, about: text })), skillCount: integer, leaves: text,
+  instead: { ...full({ address: orNull("Null for a folder."), version: orNull("Null for a folder."), folder: text }), nullable: true, description: "The plugin of this name that goes away for this one." },
+  changed: { ...list(full({ path: text, how: { ...text, enum: ["new", "changed", "gone"] } })), nullable: true, description: "What is not the same as in that one. Null without one." }
 });
 const responses = {
   "400": { description: "AMC did not understand the request." },
@@ -40,7 +41,7 @@ export function addonsOperations(): Paths {
     { method: "GET", path: "/addons", sessionOnly: true, summary: "Read the plugins of Claude Code that a person added, the add-ons for AMC itself, and what waits", data: addons, description: "Only a workspace owner on this computer can read them." },
     { ...write, path: "/addons/look", data: found, summary: "Fetch a plugin and show what is in it", description: "Writes a signed row first. Keeps nothing and starts nothing.", body: only({ address, version, password }) },
     { ...write, path: "/addons/add", data: addons, summary: "Fetch the same version again and keep it", description: "Its skills wait until a person accepts each one. A plugin of this name that is here already is set aside.",
-      body: only({ address, version, mark: mark("What `POST /addons/look` returned."), password }) },
+      body: object({ address, version, ref: { ...text, description: "The `ref` of the look." }, mark: mark("What `POST /addons/look` returned."), password }, ["address", "version", "mark", "password"]) },
     { ...write, path: "/addons/native/switch", data: addons, summary: "Switch an add-on for AMC off or on", description: "Off counts at once when the add-on brings no rules and no tests. Everything else becomes a request that people decide about in Approvals.",
       body: only({ decision: { ...text, enum: ["on", "off"] }, id: text, version: { ...text, description: "The version that the person looks at." }, password }) },
     { ...write, path: "/addons/decision", data: addons, summary: "Switch a plugin off or on, or remove it", description: "Removing sets the copy that AMC fetched aside. A folder of this computer stays where it is.",
