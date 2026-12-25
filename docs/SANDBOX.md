@@ -228,7 +228,7 @@ on Linux. Socket egress is
 denied even if other network tools have a signed host allowlist; use the governed
 network tools for those operations. With a signed `nativeSandbox.egress`, the
 shell keeps its empty network namespace and runs under a small relay
-([ADR-008](adr/008-native-shell-containment.md)): AMC's proxy listens on a Unix
+([ADR-008](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adr/008-native-shell-containment.md)): AMC's proxy listens on a Unix
 socket in the launcher's private directory, bound read-only at `/amc-egress`
 with AMC's own Node binary mounted read-only by descriptor (not copied); the relay listens on 127.0.0.1 inside the
 namespace and forwards there. For that call the socket filter allows Unix, IPv4
@@ -487,7 +487,7 @@ can read stands under [Your home folder](#your-home-folder). It does not count f
 another program that works under the hooks of AMC. An agent whose own rules keep it in
 one folder cannot get another one.
 
-In the signed list this is `folders: [{ path: /Users/you/projects/api, agent: default }]`
+In the signed list this is `folders: [{ path: /home/you/projects/api, agent: default }]`
 on the line of `folder_read`, and it needs `version: 4`.
 
 ## Test servers

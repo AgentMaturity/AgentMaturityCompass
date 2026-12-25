@@ -98,14 +98,15 @@ To see one first, open **More** on Home and choose **Try a guided example**. As 
 
 | You want to | Read |
 |---|---|
-| Choose an AI, use a key or a plan | [Sign in with ChatGPT or use Claude](docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md), [AIs](docs/NATIVE_PROVIDERS.md) |
-| Let an AI work in a folder | [Chat and folders](docs/NATIVE_STUDIO_TASKS.md), [what it asks you](docs/APPROVALS.md), [the fence](docs/SANDBOX.md) |
-| Add tools and helpers | [Tool servers (MCP)](docs/NATIVE_MCP.md), [helpers and schedules](docs/HELPERS.md) |
-| Give an agent a job, with people who check it | [A4 Forge](docs/A4_FORGE.md) |
+| Chat with an AI | [Chat with an AI](docs/CHAT_WITH_AN_AI.md) |
+| Let an AI work in a folder | [Work in a folder](docs/WORK_IN_A_FOLDER.md) |
+| Use a key, a plan, tools or skills | [Connect AIs and tools](docs/CONNECT_AIS_AND_TOOLS.md), [sign in with ChatGPT or use Claude](docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) |
+| Say what an AI may do | [Give an AI rules](docs/GIVE_RULES.md) |
+| Give an agent a job, with people who check it | [Build an agent](docs/BUILD_AN_AGENT.md) |
+| Show somebody what an agent did | [Show an auditor](docs/SHOW_AN_AUDITOR.md), [check your records](docs/CHECK_RECORDS.md) |
+| Run AMC for a firm | [Run AMC for a firm](docs/RUN_AMC_FOR_A_FIRM.md) |
 | Watch Claude Code or Codex | [Connect an agent](docs/CONNECT.md) |
-| Check a record, or show it to an auditor | [Check your records](docs/CHECK_RECORDS.md) |
 | Find out how mature an agent is | [After the first score](docs/AFTER_FIRST_SCORE.md) |
-| Run AMC for a firm | [Deployment](docs/DEPLOYMENT_OPTIONS.md), [company rules](docs/MANAGED_POLICY.md) |
 | Use it from your own program | [SDK](docs/NATIVE_SDK.md) |
 | Find a command | [Commands by job](docs/COMMANDS_BY_JOB.md), [all commands](docs/CLI_COMMAND_INVENTORY.md) |
 | Repair something | [Troubleshooting](docs/TROUBLESHOOTING.md#first-run-problems), or type `amc doctor` |

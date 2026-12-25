@@ -22,7 +22,8 @@ test.describe("AMC Docs brand shell", () => {
     await expect(page.locator(".o-foot .small")).toContainText("Evidence over claims.");
     await expect(page.locator("#sidebar-nav [data-doc='START_HERE']")).toHaveText("Start with AMC");
     await expect(page.locator(".sidebar-section summary")).toHaveText([
-      /^Start \d+$/, /^Chat \d+$/, /^Agents \d+$/, /^Approvals \d+$/, /^Evidence \d+$/, /^Connections \d+$/, /^Everything else \d+$/
+      /^Start \d+$/, /^Chat \d+$/, /^Work in a folder \d+$/, /^Connect AIs and tools \d+$/, /^Give rules \d+$/,
+      /^Build an agent \d+$/, /^Show an auditor \d+$/, /^Run AMC for a firm \d+$/, /^Everything else \d+$/
     ]);
     await expect(page.locator(".sidebar-section summary").first()).toHaveCSS("border-top-width", "0px");
     await expect(page.locator("#o-start h1")).toHaveText("What do you want to do?");

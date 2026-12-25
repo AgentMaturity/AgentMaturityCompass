@@ -1,0 +1,56 @@
+# Let an AI work in a folder
+
+The AI can read the files of one folder, change them and run commands there. You decide what it may do without asking you. Begin with a folder that has a copy somewhere else.
+
+## Start
+
+**In the browser.** Open a terminal in the folder and type `amc up`. Make your account with `amc account` when AMC asks for one. Then open **Chat**, press **What it may use** and choose **A folder**.
+
+**In a terminal.** Type `amc init --coding` once in the folder. This lets an AI ask you for changes and commands. Then type `amc chat` and choose an AI.
+
+Write the job as you would to a colleague, for example: “The date in notes/menu.md is wrong. Find the right one in notes/plan.md and correct it.”
+
+## Choose how much it asks
+
+In the browser, press **Way of working** below the box.
+
+| Way | What the AI does |
+| --- | --- |
+| **Ask as usual** | It reads without a question and asks before each change |
+| **Small changes without a question** | It changes files by itself. All else still asks. The owner allows this for the folder first |
+| **Plan first, change nothing** | It reads, shows you a plan and stops |
+| **Only read** | It looks around and answers |
+
+In the terminal chat, `/mode` changes the way.
+
+When the AI asks, read the exact step. Press **Yes, once**, **No**, or **No, because …** and say what it should do instead. **Yes, for this chat** covers the same command until the chat ends.
+
+## Commands
+
+A new folder that plain `amc` made has commands switched off. An owner opens the menu under the initials, chooses **Settings**, then **What an AI may do**, and presses **Let agents run commands**. AMC runs commands inside a fence: they can change this folder and cannot reach the internet unless an owner allows a site. On Windows there is no fence yet, so AMC does not switch commands on there.
+
+## See what changed, and take it back
+
+| | In the browser | In the terminal chat |
+| --- | --- | --- |
+| See the changed lines | **What changed** under the answer | `/diff` |
+| Put the files back | **Put back** or **Put all back** on that page | `/rewind` |
+| Run your tests | **Run my checks**, with **Pro** on | `/checks` |
+| Commit | **Commit these files…**, with **Pro** on | `/commit` |
+| Prepare a pull request | **Prepare a pull request…**, with **Pro** on | `/pr` |
+
+Putting back covers the files that the AI changed with its own file tools. It does not undo what a command did. AMC never pushes for you.
+
+## Tell the AI how you work here
+
+Write a file `AGENTS.md` in the folder: how to test, what to leave alone. The page **What this folder tells the AI** helps you write it. Find it with **Find** at the top. AMC also reads `CLAUDE.md`. In the terminal chat, `/instructions` shows what the AI gets. AMC reads these files only in a folder that you trust. `amc trust workspace` asks you.
+
+## Read on
+
+- [Folder instructions](FOLDER_INSTRUCTIONS.md)
+- [What an AI may do](GIVE_RULES.md), and how to make it stricter
+- [Approvals](APPROVALS.md): what a question tells you
+- [The fence around commands](SANDBOX.md)
+- [Changes, rewind, checks and commits](AGENT_LOOP_CONTINUITY.md#see-what-a-chat-changed)
+- [Have a change reviewed](REVIEW.md) with `amc review`
+- [Helpers](HELPERS.md): let several AIs look at once

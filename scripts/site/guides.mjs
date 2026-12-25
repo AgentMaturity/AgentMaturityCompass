@@ -1,19 +1,18 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { Marked } from "marked";
-import { page, repo } from "./frame.mjs";
+import { page } from "./frame.mjs";
 import { ico } from "./icons.mjs";
 
 const jobs = [
-  ["Ask your first question","START_HERE","NATIVE_AGENT_WORKFLOW"],
-  ["Chat with your ChatGPT plan","SIGN_IN_WITH_CLAUDE_OR_CHATGPT","SIGN_IN_WITH_CLAUDE_OR_CHATGPT"],
-  ["Connect an AI","CONNECT","CONNECTORS"],
-  ["Bring skills from Claude Code or Codex","NATIVE_SKILLS#importing-from-claude-code-or-codex","NATIVE_SKILLS#importing-from-claude-code-or-codex"],
-  ["Write a skill","NATIVE_SKILLS","NATIVE_SKILLS"],
-  ["Give an agent its first job","A4_FORGE","GETTING_STARTED"],
-  ["Decide what needs approval","APPROVALS","DUAL_CONTROL_APPROVALS"],
-  ["Read a record","EVIDENCE_TRUST","EVIDENCE_TRUST"],
-  ["Check it in your pipeline","CI_TEMPLATES","CLI_COMMAND_INVENTORY"]
+  ["Start","START_HERE","FIRST_FIVE_MINUTES","Get AMC and ask your first question."],
+  ["Chat with an AI","CHAT_WITH_AN_AI","NATIVE_AGENT_WORKFLOW","Ask, get a better answer, find your chats again."],
+  ["Let an AI work in a folder","WORK_IN_A_FOLDER","AGENT_LOOP_CONTINUITY","It reads and changes files. You see each change and can take it back."],
+  ["Connect AIs and tools","CONNECT_AIS_AND_TOOLS","NATIVE_MCP","An AI on your computer, a plan or a key. Then tools and skills."],
+  ["Give an AI rules","GIVE_RULES","GOVERNOR","What it may do by itself, what it asks first, what it never does."],
+  ["Build an agent","BUILD_AN_AGENT","A4_FORGE","One job, its own rules, and people who agree to it."],
+  ["Show an auditor","SHOW_AN_AUDITOR","AUDIT_BINDER","Check the records and hand over one file."],
+  ["Run AMC for a firm","RUN_AMC_FOR_A_FIRM","DEPLOYMENT","Accounts, common rules, copies and a server of your own."]
 ];
 const pathOf = id => "read/" + id + ".html";
 const escape = value => value.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;").replaceAll(">","&gt;");
@@ -37,11 +36,10 @@ function guideTitle(id) {
 export function guideIndex({ publicDocs, categories }) {
   const link = id => {
     if (publicDocs.includes(id)) return pathOf(id);
-    if (id.split("#")[0] === "NATIVE_SKILLS") return repo + "/blob/main/docs/" + id.replace("NATIVE_SKILLS","NATIVE_SKILLS.md");
     throw new Error("Not a public guide: " + id);
   };
-  const tasks = jobs.map(([title,app,files],i) =>
-    `<li><b aria-hidden="true">${i+1}</b><div><h2><a href="${link(app)}" data-app="${link(app)}" data-files="${link(files)}">${title}</a></h2></div></li>`).join("\n");
+  const tasks = jobs.map(([title,app,files,what],i) =>
+    `<li><b aria-hidden="true">${i+1}</b><div><h2><a href="${link(app)}" data-app="${link(app)}" data-files="${link(files)}">${title}</a></h2><div>${what}</div></div></li>`).join("\n");
   const anchors = new Map([["START_HERE","first-recorded-action"], ["INSTALL","by-hand-development"]]);
   const list = categories.map(({name, docs}, index) => {
     const links = docs.map(id => {
