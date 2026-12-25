@@ -176,7 +176,7 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
     expect(resume).toContain("--session simulated-child-session");
     expect([...logs, ...errors].join("\n")).not.toContain(secret);
     expect(seam.killed).toEqual([]);
-    expect(logs.join("\n")).toContain("Usage: no model requests yet");
+    expect(logs.join("\n")).toContain("Used in this chat: no model requests yet.");
   });
 
   it("preserves the same home on an explicitly resumed session while workspace skills still win", async () => {
@@ -208,7 +208,7 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
   });
 
   it("shows only the configured credential reference and source before a real-provider route is used", async () => {
-    seam.answers = ["/exit"];
+    seam.answers = ["/status all", "/exit"];
     await runNativeInteractiveSession(options({ provider: "openai", model: "fixture-model", credential: "OPENAI_API_KEY" }), {
       log: line => logs.push(line), error: line => errors.push(line), fail
     });
@@ -277,7 +277,7 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
     expect(fail).toHaveBeenCalledOnce();
     // 83635b333: the per-turn session line became the footer under the reply and the exit summary.
     expect(logs.join("\n")).toMatch(/no reply recorded · turn \S+ error/);
-    expect(logs.join("\n")).toContain("last turn error");
+    expect(logs.join("\n")).toContain("The last answer did not come to its end.");
     expect(errors.join("\n")).toContain("AMC could not finish. Type /inspect or /verify to check what AMC recorded.");
     expect(logs.find(line => line.startsWith("Go on in this folder:"))).toContain("--session known-session");
   });
