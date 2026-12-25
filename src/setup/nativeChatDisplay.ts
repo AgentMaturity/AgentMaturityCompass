@@ -53,7 +53,7 @@ export interface ChatDisplay {
 const LIVE_HEADER = new RegExp(`^${LIVE_FRAME}Live reply · session \\S+ · provisional`);
 const LIVE_END = `\n${LIVE_FRAME}[Live preview `;
 const LIVE_CLOSED = new RegExp(`^${LIVE_FRAME}\\[Live preview (ended|truncated)`);
-const SETUP = [/^tool writes are scoped to: /, /^action policy: /, /^approval mode [a-z-]+: /, /^Approval mode none \(unset\)\. This run adds no human approval gate\./, /^File tools are limited by /, /^this process is not OS-confined/, /^delegates have no extra stop conditions;/];
+const SETUP = [/^tool writes are scoped to: /, /^action policy: /, /^approval mode [a-z-]+: /, /^Approval mode none \(unset\)\. This run adds no human approval gate\./, /^File tools are limited by /, /^this process is not OS-confined/, /^delegat(es|ion) (have|run|is offered|limited|may|receive)\b/];
 /** A line about the set-up of a run, which the chat says itself at its start. */
 /** What `failure()` says when the chat reached a limit that somebody set for it. */
 export const RUN_LIMIT = "RUN_LIMIT";
