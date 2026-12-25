@@ -22,6 +22,7 @@ function registerAsk(program: Command, setUp: AskHost["setUp"]): void {
     .option("--json", "print one JSON object for a program")
     .option("--shape <file>", "get an object that a program can read; the file holds its JSON schema")
     .option("--continue", "go on with the newest question of this folder, in a copy")
+    .addOption(more("--also <company/model>", "ask this AI the same question, and show both answers"))
     .addOption(more("--from <record>", "go on with this record, in a copy"))
     .addOption(more("--provider <id>", "the AI company alone; with --model it is the same as --ai"))
     .addOption(more("--model <name>", "the model alone"))
@@ -35,9 +36,10 @@ function registerAsk(program: Command, setUp: AskHost["setUp"]): void {
     .addOption(more("--events", "print every event as one line of JSON"))
     .addOption(more("--quiet", "leave out the line with the record"))
     .addHelpText("after", "\nExamples:\n  amc ask --ai ollama/llama3.2 \"What is in this folder?\"\n  cat error.log | amc ask \"Why did this fail?\"\n  amc ask --continue \"And how do I repair it?\"\n\nThe answer goes to the output, everything else to the error output. amc -p is short for amc ask.\nGuide: docs/ASK.md")
-    .action(async (words: string[], opts: AskOptions) => {
+    .action(async (words: string[], opts: AskOptions & { readonly also?: string }) => {
       if ((await import("./cli/throughProxy.js")).ranThroughProxy(process.cwd())) return;
       const { askHost, runAsk } = await import("./cli/ask/askRun.js");
+      if (opts.also !== undefined) return (await import("./cli/ask/askBoth.js")).askBoth(words, { ...opts, also: opts.also }, askHost(setUp));
       await runAsk(words, opts, askHost(setUp));
     });
 }

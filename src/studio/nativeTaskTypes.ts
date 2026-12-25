@@ -145,6 +145,8 @@ export interface NativeTaskEvent {
   /** The model that the provider says it answered with; null when it gave no name, absent when the record does not say. */
   readonly answered?: string | null;
   readonly text: string; readonly toolCallId?: string; readonly status?: string;
+  /** The file that this step names, as a path from the workspace. */
+  readonly file?: string;
   /** On the result of a step that AMC did not let run: who stopped it, from the signed record. */
   readonly refused?: RefusedStep;
   /** On the result of a step that ran without a question, on a yes for the whole chat. */
@@ -277,7 +279,7 @@ export interface NativeTaskService {
   readonly shellOptIn?: "cli-flag" | null;
   configuration(actor: NativeTaskActor): Promise<NativeTaskConfiguration>;
   /** The AI of a new chat in the browser, with what this workspace adds to its settings. */
-  chatAi?(ai: ChatAi): ChatAi;
+  chatAi?(ai: ChatAi, agentId?: string): ChatAi;
   /** The key store Studio's own chats read. Throws while it is locked; the caller closes it. */
   openKeyStore(): LocalCredentialsService;
   removeChatKey?(name: string, check: (current: string | null) => void): Promise<void>;

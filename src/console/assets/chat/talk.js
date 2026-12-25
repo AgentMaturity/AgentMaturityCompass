@@ -4,6 +4,8 @@ import { keepFromChat } from "../skillForm.js";
 import { canKeep } from "./keptQuestions.js";
 import { isPrivate } from "./private.js";
 import { requests, waitingLine } from "./requests.js";
+import { isReport, reportText, studyPlan, studyQuestion } from "./study.js";
+import { GO_ON } from "./studyWords.js";
 import { helpers } from "./helpers.js";
 import { thinking, work } from "./workSeen.js";
 import { checks, whatChanged } from "./workView.js";
@@ -20,6 +22,8 @@ import { takesPlace } from "./shorten.js";
 import { longLine, nearLine } from "./near.js";
 import { stopLine } from "./stopAt.js";
 import { failCard } from "./fails.js";
+import { folderNote } from "./folderNote.js";
+import { rememberCard } from "./remember.js";
 import { later } from "./later.js";
 import { ownPicture } from "./pictures.js";
 import { tookOver } from "./takeOver.js";
@@ -30,10 +34,16 @@ export const WISHES = {
   shorter: "Make it shorter.", simpler: "Say it in simpler words.", steps: "Give me the steps.", again: "Try again."
 };
 const WISH_LABELS = { shorter: "Shorter", simpler: "Simpler", steps: "As steps" };
-export const GO_ON = "Go on where you stopped.";
+export { GO_ON };
 /** What AMC knew about the person, in the order of its kinds. */
 const KINDS = {
-  name: "your name", work: "your work", answers: "how you like answers", language: "your language", tools: "which AI for what"
+  name: "your name", work: "your work", answers: "how you like answers", language: "your language", tools: "which AI for what", text: "your text for every AI",
+  way: "your own way of answering"
+};
+
+/** What a chosen way of answering asked for (src/prompt/answerStyles.ts). */
+export const WAYS = {
+  short: "short answers", thorough: "thorough answers", explains: "answers that explain", teaches: "answers that teach you", formal: "formal answers", asks: "answers that ask back"
 };
 
 /** The page Evidence, at the record of this answer. */
@@ -47,7 +57,7 @@ export function asWords(text) {
   return drawn.get(text);
 }
 
-export const answerText = turn => turn.web ? webAnswer(turn, asWords) : asWords(turn.say);
+export const answerText = turn => isReport(turn.you) ? reportText(turn) : turn.web ? webAnswer(turn, asWords) : asWords(turn.say);
 
 const size = (bytes) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
@@ -57,13 +67,13 @@ const isLong = (you) => you.length > LETTERS || you.split("\n", LINES + 1).lengt
 const folded = (you, id) => html`<span class="sr">You wrote: </span><details class="c-long" id="${id}"><summary><span class="c-begin">${
   you.split("\n").slice(0, FIRST_LINES).join("\n").slice(0, FIRST_LETTERS)}…</span><b class="c-open-it">Show all of it</b><b class="c-fold-it">Show less</b></summary><p>${you}</p></details>`;
 
-const question = ({ you, files, pictures, helperId }, index, now) => html`<div class="c-you native-task-event-user">${
-  !helperId && isLong(you) ? folded(you, `c-you-${now.task?.taskId ?? "new"}-${index}`) : html`<p><span class="sr">You wrote: </span>${helperId ? html`<bdi>${you}</bdi>` : you}</p>`}${
+const question = ({ you, files, pictures, helperId }, index, now, asked = !helperId && studyQuestion(you, `c-asked-${now.task?.taskId ?? "new"}-${index}`)) => html`<div class="c-you native-task-event-user">${
+  asked || (!helperId && isLong(you) ? folded(you, `c-you-${now.task?.taskId ?? "new"}-${index}`) : html`<p><span class="sr">You wrote: </span>${helperId ? html`<bdi>${you}</bdi>` : you}</p>`)}${
   files.length + pictures.length > 0 && html`<ul class="c-files">${files.map((name) => html`<li>${ico("file", 18)}${name}</li>`)}${
     pictures.map(({ byteLength, type, mimeType, sha256, own = sha256 }) => html`<li>${mimeType === PDF ? ico("file", 18) : ownPicture(own)}${type === "audio" ? "Audio" : mimeType === PDF ? "A PDF" : "A picture"}, ${size(byteLength)}
       ${sha256 && html`<details class="pro"><summary>Recorded original</summary>${mimeType} · ${byteLength} bytes
         <code>${sha256}</code> AMC supplied this fingerprint. This page did not check the bytes.</details>`}</li>`)}</ul>`}</div>${
-  under(you, index, now)}`;
+  !asked && under(you, index, now)}`;
 
 /** The quiet buttons under an own question. */
 function under(you, index, now) {
@@ -114,9 +124,9 @@ function cut({ turnEndReason, lastClientRequestId }, began, halted) {
   return turnEndReason === "max_steps" ? ["It reached the number of steps that it may take.", "Go on"] : null;
 }
 
-const usedLine = (lines) => lines.length > 0 && html`<button type="button" class="c-used" data-act="used">${
+const usedLine = (lines, way) => (lines.length > 0 || way) && html`<button type="button" class="c-used" data-act="used">${
   ico("memory", 16)}<span>Used: ${
-  Object.keys(KINDS).filter((kind) => lines.some((one) => one.kind === kind)).map((kind) => KINDS[kind]).join(", ")}</span></button>`;
+  Object.keys(KINDS).filter((kind) => lines.some((one) => one.kind === kind)).map((kind) => KINDS[kind]).concat(way || []).join(", ")}</span></button>`;
 
 /** One question after a wish, when AMC noticed that it is always the same one. It shows the very words that AMC would keep. */
 const everyTime = (ask) => ask && html`<div class="c-every"><span>${ico("memory", 20)}
@@ -145,16 +155,17 @@ function writingNow(turn, index, view) {
 
 function answer(turn, index, now, last) {
   const { task, used, ask, fresh, fail, halted } = now, ai = turn.provider ? known(turn) : now.writer;
+  const plan = !(last && fail) && studyPlan(now, turn);
   const began = Boolean(turn.say) || turn.steps.length > 0; // steps without words are work too: "Go on" must not ask the question again
   const ended = !task.trial && !task.queue && last && !fail, end = ended && !task.stop && cut(task, began, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it.
   return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
-    madeUpNote(ai)}</p>${thinking(turn)}${work(turn.steps, restOf(now, index), true, task, last && !now.readOnly && !task.queue && !task.helperId && !over(task))}${last && helpers(now, turn)}${whatChanged(turn, task)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
+    madeUpNote(ai)}</p>${thinking(turn)}${work(turn.steps, restOf(now, index), true, task, last && !now.readOnly && !task.queue && !task.helperId && !over(task))}${last && helpers(now, turn)}${whatChanged(turn, task)}${plan || turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: end[1] === "Go on" ? "go-on" : "again" })}</p>`}${ended && task.stop && stopLine(task, began, now.readOnly)}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}
-    ${longLine(task, turn)}${last && nearLine(now.near)}${last && usedLine(used)}${turn.say && foot(turn, index, now, last)}${last && everyTime(ask)}${takesPlace(turn, last, now)}</div>`;
+    ${longLine(task, turn)}${last && nearLine(now.near)}${last && usedLine(used, WAYS[task.settings?.["chat.style"]])}${turn.say && !plan && foot(turn, index, now, last)}${index === 0 && folderNote(now)}${last && everyTime(ask)}${takesPlace(turn, last, now)}</div>`;
 }
 
 const paper = (ai, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${nameOf(ai)}">
@@ -194,7 +205,7 @@ function turnOf(turn, index, now) {
   const last = index === now.turns.length - 1, waits = last && now.busy;
   const by = tookOver(now.task, turn, index);
   const said = turn.say || turn.steps.length > 0 || (last && now.task && (now.task.stop || cut(now.task, turn.say)));
-  return html`${!by && change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${by && html`<p class="c-note">${ico("retry", 18)}<span>${by}</span></p>`}${shortened(now.task, turn)}${
+  return html`${!by && change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${last && rememberCard(now, turn)}${by && html`<p class="c-note">${ico("retry", 18)}<span>${by}</span></p>`}${shortened(now.task, turn)}${
     waits ? writingNow(turn, index, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
       : !turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${
     turn.notices?.map(text => html`<p class="c-note" role="status">${ico("alert", 18)}<span>${text}</span></p>`)}${

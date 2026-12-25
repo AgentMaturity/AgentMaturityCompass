@@ -13,6 +13,7 @@ import { commitOne, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, st
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
 import { readPinnedPresentation } from "../../toolhub/toolhubExecutors/pinnedRead.js";
 import { readPresentation } from "./fsReadPresentation.js";
+import { readOfficePresentation } from "./fsOfficeRead.js";
 import { recordCheckedDigest } from "./fileAcceptance.js";
 import { confinedRoot, insideWorkspace } from "./workspacePath.js";
 
@@ -89,6 +90,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
       description:
         "Read a regular file from the workspace, with file content capped at maxBytes on UTF-8 character boundaries. " +
         "Binary content (a NUL byte in the first 8 KB) is described by media type, size and sha256, not shown. " +
+        "Of a Word, Excel, PowerPoint or OpenDocument file the words are shown, as Markdown or comma-separated rows. " +
         "With offset or limit, returns numbered UTF-8 lines: each line is its number " +
         "right-aligned in 6 columns, a tab, then the text. The number and tab are not part of the file; leave them out " +
         "of fs.edit find text.",
@@ -110,14 +112,15 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
           : { offset: args.offset ?? 1, limit: args.limit ?? DEFAULT_LINE_LIMIT };
         // HP-36 fifth review: a confined read is presented inside the held attempt folder by the pinned reader's child,
         // streaming as the native read does (bounded memory, the same output and digest).
-        const shown = execution.fileBoundary === undefined ? readPresentation((consume) => scanRegularFile(full, consume), args.path, args.maxBytes, range)
-          : readPinnedPresentation(confinedRoot(execution.fileBoundary), full, { path: args.path, maxBytes: args.maxBytes, range });
+        const office = execution.fileBoundary === undefined ? readOfficePresentation(full, args.path, args.maxBytes, range) : null;
+        const shown = office ?? (execution.fileBoundary === undefined ? readPresentation((consume) => scanRegularFile(full, consume), args.path, args.maxBytes, range)
+          : readPinnedPresentation(confinedRoot(execution.fileBoundary), full, { path: args.path, maxBytes: args.maxBytes, range }));
         // The streamed digest covers bytes outside the retained prefix/range too.
         if (recordCheckedDigest(execution, args.path, shown.digest)) {
           // A validation read reveals no content and grants no read-before-edit authority.
           return { ok: true, output: "Read the file for an operator comparison.", bytes: 0 };
         }
-        ledger.recordReadDigest(execution.agentId, full, shown.digest, shown.seen);
+        if (office === null) ledger.recordReadDigest(execution.agentId, full, shown.digest, shown.seen);
         return { ok: true, output: shown.output, bytes: shown.retainedBytes };
       }
     }),

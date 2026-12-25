@@ -55,12 +55,17 @@ once, because nobody is there to give it.
 
 - `--ai <company>/<model>` names it, for example `--ai anthropic/claude-opus-4-5`. The part before the slash is one of
   the names that `amc agent-loop providers` lists.
+- `--also openai/gpt-5` asks a second AI the same question. Both answers come one below the other, each under the name of its
+  AI and with a record of its own. With `--json` you get one object on a line for each. Each AI costs what one question costs.
 - `--continue` and `--from` keep the AI of the earlier question, unless you name another one.
 - Otherwise AMC takes your own first choice when there is one. At a terminal it asks you. In a script it says that it
   knows no AI, and stops.
 
 `--set chat.effort=high` changes a chat setting for this one question. Repeat it for more settings. [Every setting](SETTINGS_LIST.md) has the names
 in its part "Chat". Your own settings stay as they are, and what your organisation set stays too. `amc chat --set …` does the same for a new chat.
+
+`amc ask` sends nothing that AMC knows about you, and it does not use the way of answering from your settings. Choose one for this question with
+`--set chat.style=short`. Your own way of answering and `--set chat.about-me=on` work in a chat only.
 
 Store a key once with `amc credentials set ANTHROPIC_API_KEY`. Never put a key into the command.
 
@@ -71,6 +76,8 @@ Store a key once with `amc credentials set ANTHROPIC_API_KEY`. Never put a key i
   lines counts then, up to a file of 32 MB.
 - `@notes.md` inside the question you type does the same, also with lines. In text from a pipe an `@` means nothing.
 - `src/` with its slash gives the AI the names in that folder, not the words of the files.
+- A Word, Excel, PowerPoint or OpenDocument file goes along as its words, so `--file offer.docx` and `@prices.xlsx` work too.
+  Its pictures, remarks and hidden parts stay out. The size of the words counts, up to a file of 20 MB.
 - `--image picture.png` takes a picture along, and so do `@picture.png` and `--file picture.png`.
 
 Up to 100 KB for one file and 256 KB together. AMC never sends its own folder, `.env` files or keys in this way.

@@ -15,7 +15,7 @@ import { beginOpenRouterSignIn, KEY_DAYS, KEY_LIMITS_USD, openRouterSignIn } fro
 import { AI_COMPANIES, AI_COMPANY_IDS, aiCompany, companyKeyName, type AiCompanyId } from "../llm/aiCompanies.js";
 import { companyLeft } from "../llm/companyBalance.js";
 import { placedKey } from "../llm/companyRequest.js";
-import { agentKeys, AisRefused, hostOf, ownAddresses, ownPlace, proposedAgentKey } from "../llm/workspaceAis.js";
+import { agentKeyName, agentKeys, AisRefused, hostOf, ownAddresses, ownPlace, proposedAgentKey } from "../llm/workspaceAis.js";
 import { assertKeyCanBeKept, assertMayReplace, CompanyKeyRefused, keepAgentKey, keepCompanyKey, keyPlaceFor, notAllowed, testCompanyKey } from "../llm/companyKeys.js";
 import { companyListFor } from "../llm/companyModels.js";
 import { throughService, webRefusal } from "../studio/nativeWeb.js";
@@ -25,7 +25,7 @@ import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { a4Fail, assertQuery, readJson, type A4Route } from "./a4Router.js";
 import { A4StoreError } from "./a4Store.js";
 import { modelsOf } from "./modelChoices.js";
-import { localChatPerson, localPerson, ownerScope, type KeptConnection } from "./trialRouter.js";
+import { keepConnection, localChatPerson, localPerson, ownerScope } from "./trialRouter.js";
 
 const provider = z.enum(AI_COMPANY_IDS);
 const isCompany = (id: string): id is AiCompanyId => provider.safeParse(id).success;
@@ -137,8 +137,10 @@ function searchTest(route: A4Route) {
   return stopped === null ? testSearch(route.workspace, { agentId, person: native.principalId }) : { ok: false, words: stopped };
 }
 
-const savedKey = (route: A4Route, id: AiCompanyId, person = localPerson) => withStore(route, (store) => {
-  const key = placedKey(route.workspace, id, (name) => store.resolve(credentialRef(name)));
+/** `agentId`: the agent whose work asks. Its own key counts then, and never the usual one in its place. */
+export const savedKey = (route: A4Route, id: AiCompanyId, person = localPerson, agentId?: string) => withStore(route, (store) => {
+  const own = agentKeyName(route.workspace, id, agentId), key = placedKey(route.workspace, id, (name) => store.resolve(credentialRef(own ?? name)));
+  if (key === null && own !== null) throw a4Fail(409, "A4_KEY_MISSING", `The key ${own} of the agent ${agentId} is not saved. Save it in the terminal: amc credentials set ${own}`);
   if (key === null) throw a4Fail(409, "A4_KEY_MISSING", `No key from ${aiCompany(id).name} is saved yet. Paste one first.`);
   return key;
 }, person);
@@ -182,9 +184,7 @@ async function answer(route: A4Route, body: z.output<typeof keyBody>): Promise<u
 
 export async function handleKeys(asked: A4Route): Promise<void> {
   localChatPerson(asked);
-  // A closed connection has no address, and the person may leave the page while a company answers. The session, the role and the emergency stop are looked up again each time.
-  const { remoteAddress, localAddress, localPort } = asked.req.socket;
-  const route: A4Route & KeptConnection = { ...asked, connection: { remoteAddress, localAddress, localPort } };
+  const route = keepConnection(asked); // The session, the role and the emergency stop are looked up again each time.
   assertQuery(route.params, []);
   const { body } = await readJson(route, keyBody, wipeKey);
   const person = body.action === "models" ? localChatPerson : localPerson;

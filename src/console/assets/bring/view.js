@@ -13,6 +13,12 @@ const doors = s => html`<div class="n-doors" role="group" aria-label="Where do y
     <strong>Paste what any assistant knows about you</strong><small>ChatGPT, Claude, Gemini and others</small></button>
   <a class="n-door" href="./old-chats#bring"><strong>Old chats</strong><small>Read them here, and go on with one</small></a></div>`;
 
+/** An instruction file as it is, for people who keep one text for all their AIs. */
+const whole = (s, groups) => !s.paste && !s.readOnly && s.about?.allowed && !s.about.damaged && groups.flatMap((g, i) => g.items.map((item, n) =>
+  item.kind === "instructions" && item.text != null && html`<div class="n-looked"><p><strong>${item.name}</strong> from ${g.name}, for every AI you chat with</p>
+    <details id="n-whole-${i}-${n}"><summary class="n-see">Read it</summary><div class="n-read"><pre>${item.text}</pre></div></details>
+    ${s.about.always?.text === item.text ? html`<p>This is your text now.</p>` : btn("Take it over as one text", { act: "n-whole", val: i + "-" + n })}</div>`));
+
 const steps = s => html`<ol class="n-steps">
   <li class="n-step"><h2>Copy this text</h2><p class="paper n-ask">${askOther}</p>
     ${btn("Copy the text", { act: "amc-copy", val: askOther, icon: "copy" })}</li>
@@ -79,6 +85,7 @@ function found(s, { groups, rows }) {
   return html`${!s.paste && html`${s.errors?.map(e => html`<p role="alert">${e}</p>`)}
       ${!empty && html`<div class="n-looked"><p>${s.found.map(p => p.name + " · " + count(p.items.length, "thing")).join(", ")}</p>
         ${s.pending ? html`<p role="status">Reading the next group…</p>` : btn("Look again", { act: "n-refresh" })}</div>`}`}
+    ${whole(s, groups)}
     ${s.paste && btn("Change the answer", { act: "n-reset" })}
     ${rows.length > 40 && html`<div class="actions">${btn("Previous", { act: "n-page", val: at - 40, off: at === 0 })}
       <span role="status">Showing ${at + 1} to ${at + chunk.length} of ${rows.length}</span>

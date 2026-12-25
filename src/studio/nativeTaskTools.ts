@@ -2,6 +2,7 @@
 import { eligibleStudioTools } from "../agent/nativeToolSelection.js";
 import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
+import { keepsOwnInstruction } from "../prompt/ownInstruction.js";
 import type { ChatAi } from "../settings/chatSettings.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { searchState } from "../tools/webSearchService.js";
@@ -11,15 +12,20 @@ import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 import { assertNativeTaskValidationPin } from "./nativeTaskValidation.js";
 
+/** What is known of the chat when its settings are read. Without an agent AMC cannot say whether it keeps an instruction of its own. */
+export type ChatOfAi = Parameters<typeof helpersRefusal>[1] & { readonly agentId?: string; readonly trial?: unknown };
+
 export function nativeTaskTools(workspace: string, { shellOptIn, validationConfig, turnTimeoutMs }:
   { readonly shellOptIn: "cli-flag" | undefined; readonly validationConfig: string | undefined; readonly turnTimeoutMs: number }) {
   function offeredTools(snapshot: ReturnType<typeof loadVerifiedToolsConfigSnapshot>, shell = nativeShellReadiness(workspace, shellOptIn)) {
     return eligibleStudioTools(selectSupportedNativeTools(snapshot), shell.decision, searchState(workspace).problem === "");
   }
-  /** A search service that came later does not turn an older chat into one with a fixed list of tools. The AI, with what this workspace adds to the settings of such a chat. */
-  const chatAi = (ai: ChatAi, chat: Parameters<typeof helpersRefusal>[1]): ChatAi => ai.tools !== "workspace" ? ai : { ...ai, answerMinutes: Math.floor(turnTimeoutMs / 60_000),
-    noHelpers: helpersRefusal(workspace, chat, offeredTools(loadVerifiedToolsConfigSnapshot(workspace)).map(tool => tool.name)
-    .filter(name => name !== "web_search" || !chat.toolNames || chat.toolNames.includes(name))) };
+  /** The AI, with what this workspace adds to the settings of such a chat. A search service that came later does not turn an older chat into one with a fixed list of tools. */
+  const chatAi = (ai: ChatAi, chat: ChatOfAi): ChatAi => ({ ...ai,
+    ...(chat.agentId === undefined ? {} : { ownInstruction: keepsOwnInstruction(workspace, { ...chat, agentId: chat.agentId }) }),
+    ...(ai.tools !== "workspace" ? {} : { answerMinutes: Math.floor(turnTimeoutMs / 60_000),
+      noHelpers: helpersRefusal(workspace, chat, offeredTools(loadVerifiedToolsConfigSnapshot(workspace)).map(tool => tool.name)
+        .filter(name => name !== "web_search" || !chat.toolNames || chat.toolNames.includes(name))) }) });
   function toolsNow(): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> {
     const snapshot = loadVerifiedToolsConfigSnapshot(workspace), names = snapshot.signatureValid ? offeredTools(snapshot).map(tool => tool.name).sort() : [];
     if (!names.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");

@@ -91,7 +91,7 @@ function notes(s, c) {
   return html`<section class="block"><h2>May ${company.name} read the note about you?</h2>
     <p>${a.reason || (!a.on ? "Your notes are paused. No AI gets them now." : forced ?
         "OpenRouter passes words on. It gets no lines while another company is switched off." :
-        company.gets && a.allowed ? `${count(a.goesAlong?.lines ?? 0, "line")} to share.` : "No lines go there.")}
+        company.gets && a.allowed ? `${a.always?.on ? "Your text and " : ""}${count(a.goesAlong?.lines ?? 0, "line")} to share.` : "No lines go there.")}
       ${company.name === "OpenAI" && "This choice covers OpenAI, ChatGPT and Codex."}</p>
     ${!forced && editable(s) && html`<button type="button" class="l-sw" role="switch" data-act="note" data-val="${c.id}"
       aria-label="Share the note with ${company.name}" aria-checked="${String(company.gets)}"><i></i>${company.gets ? "Yes" : "No"}</button>`}</section>`;

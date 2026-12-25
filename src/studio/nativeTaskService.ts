@@ -465,7 +465,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     },
     shellOptIn: shellOptIn ?? null,
     configuration,
-    chatAi: ai => chatAi(ai, {}),
+    chatAi: (ai, agentId) => chatAi(ai, agentId === undefined ? {} : { agentId }),
     openKeyStore, removeChatKey, describeKeys, endPlanChats: id => endPlanChats(entries.values(), id, stop),
     list(actor, includeArchived = false) {
       assertActor(actor);
@@ -524,7 +524,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           throw new NativeTaskServiceError("APPROVED_EXAMPLE_BUSY", 409, "This project is already running an example. Wait for it to finish.");
         if (tasks.length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
         const ai = { provider: input.provider, model: input.model ?? null, tools: input.tools };
-        const chosen = actor.pageChat ? checkedPrivate(workspace, actor.principalId, ai, settingsForChat(actor.principalId, chatAi(ai, { toolNames: input.toolNames, detached: input.detached }), input.settings)) : {};
+        const chosen = actor.pageChat ? checkedPrivate(workspace, actor.principalId, ai, settingsForChat(actor.principalId, chatAi(ai, { agentId: actor.agentId, trial, toolNames: input.toolNames, detached: input.detached }), input.settings)) : {};
         assertPrivateInput(workspace, chosen, inputBytes(preparedInput));
         const now = Date.now();
         const mode = !trial && !source && !input.detached && input.tools === "workspace" ? folderChatMode(workspace, actor) : {};
@@ -593,7 +593,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
             : "Committed task state could not be authenticated. No partial event page was returned.");
           // A message can come in between the two reads. Its number is then read once more.
           if (updates.some(item => item.update.sessionUpdate === "user_message_chunk" && !entry.projection?.messages.has(item.eventId))) { entry.projectionAt = 0; refresh(entry); }
-          const events = updates.flatMap(item => { const event = projectNativeTaskUpdate(item.update, item.seq, entry.projection?.messages.get(item.eventId), task.history.backend === "sqlite" ? item.eventId : undefined, entry.projection?.web?.get(item.eventId), entry.projection?.writers.get(item.eventId), entry.projection?.answers?.get(item.eventId), entry.projection?.skills?.get(item.eventId)); return event ? [event] : []; });
+          const events = updates.flatMap(item => { const event = projectNativeTaskUpdate(item.update, item.seq, entry.projection?.messages.get(item.eventId), task.history.backend === "sqlite" ? item.eventId : undefined, entry.projection?.web?.get(item.eventId), entry.projection?.writers.get(item.eventId), entry.projection?.answers?.get(item.eventId), entry.projection?.skills?.get(item.eventId), workspace); return event ? [event] : []; });
           const response = { task, events, truncated: false, page };
           if (Buffer.byteLength(JSON.stringify({ ok: true, data: response }), "utf8") > LIMITS.maxEventBytes) {
             throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, "Native task state exceeds the page response bound. No partial event page or shortened task state was returned.");

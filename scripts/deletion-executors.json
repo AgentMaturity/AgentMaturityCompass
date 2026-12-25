@@ -882,7 +882,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:1",
       "path": "src/cli.ts",
-      "line": 1513,
+      "line": 1515,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -892,7 +892,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:2",
       "path": "src/cli.ts",
-      "line": 1519,
+      "line": 1521,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -902,7 +902,7 @@
     {
       "siteId": "src/cli.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/cli.ts",
-      "line": 2308,
+      "line": 2310,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2217,6 +2217,15 @@
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
     },
     {
+      "siteId": "src/prompt/context/instructionSwitches.ts:rmSync:673a5eb99624bead:1",
+      "path": "src/prompt/context/instructionSwitches.ts",
+      "line": 43,
+      "call": "rmSync",
+      "source": "if (before === null) rmSync(path); else writeContained(root, FILE, before, 0o644);",
+      "status": "non-data-exempt",
+      "reason": "The list of left-out instruction files that this same call wrote a moment ago goes again when it could not be signed, so that an unsigned list never stays behind. Nothing of a person is in it."
+    },
+    {
       "siteId": "src/prompt/promptArchive.ts:rmSync:e92cc33b55de4abb:1",
       "path": "src/prompt/promptArchive.ts",
       "line": 35,
@@ -3107,7 +3116,7 @@
     {
       "siteId": "src/you/aboutYouStore.ts:removeContained:21eeb117c96cf34a:1",
       "path": "src/you/aboutYouStore.ts",
-      "line": 114,
+      "line": 132,
       "call": "removeContained",
       "source": "if (closed === null) { removeContained(home, path); return NOTHING_KEPT; }",
       "status": "blocked-pending",

@@ -51,7 +51,7 @@ export function isSmallChange({ toolName, actionClass, files }: Pick<ApprovalReq
 export function instructsAnAi(workspace: string, files: ApprovalRequestRecord["files"]): boolean {
   const texts = (files ?? []).filter(({ path }) => /\.(mdx?|txt)$/.test(foldName(path)));
   if (texts.length === 0) return false;
-  const { included, omitted } = loadInstructionFiles({ workspace, workspaceOnly: true, touchedPaths: texts.map(({ path }) => ({ path, eventId: "small-change" })) });
+  const { included, omitted } = loadInstructionFiles({ workspace, workspaceOnly: true, waitingRules: true, maxTotalBytes: Number.MAX_SAFE_INTEGER, touchedPaths: texts.map(({ path }) => ({ path, eventId: "small-change" })) });
   const brought = new Set([...included.flatMap(({ imports }) => imports), ...omitted].map(({ displayPath }) => foldName(displayPath)));
   return omitted.some(({ reason }) => reason === "discovery-limit") || texts.some(({ path }) => brought.has(foldName(path)));
 }

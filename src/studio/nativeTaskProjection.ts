@@ -29,8 +29,8 @@ import { getApprovalInboxItem } from "../approvals/approvalInbox.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
 import type { NativeTaskApproval, NativeTaskEvent, NativeTaskValidationOutput, NativeTaskHistory, NativeTaskPlan, NativeTaskUsage } from "./nativeTaskTypes.js";
 import { stepAnswers, type StepAnswer } from "./refusedSteps.js";
-import { opendirSync, lstatSync } from "node:fs";
-import { join } from "node:path";
+import { opendirSync, lstatSync, realpathSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import { getAgentPaths } from "../fleet/paths.js";
 import { sha256Hex } from "../utils/hash.js";
 import { costsOf, thinkingRows, thoughtsOf } from "./chatReads.js";
@@ -58,9 +58,15 @@ function contentText(value: unknown): string {
   if (Array.isArray(value)) return value.map(item => object(item) ? contentText(item.content) : "").join("\n");
   return "";
 }
+/** The file that a step names (acpToolCallView.ts keeps out what leads outside), as a path from the workspace. "" for none. */
+function fileOf(update: AcpSessionUpdate, workspace: string | undefined): string {
+  const place: unknown = Array.isArray(update.locations) ? update.locations[0] : null;
+  const path = workspace && object(place) && typeof place.path === "string" ? relative(realpathSync.native(workspace), place.path) : "";
+  return redactSdkText(path.split(sep).join("/"));
+}
 /** `message` numbers the message that begins with this update; a later part of the same message has none. */
 export function projectNativeTaskUpdate(update: AcpSessionUpdate, cursor: number, message?: number | null, recordId?: string, web?: WebRecord, writer?: AnswerWriter,
-  answer?: StepAnswer, skill?: StartedSkill): NativeTaskEvent | null {
+  answer?: StepAnswer, skill?: StartedSkill, workspace?: string): NativeTaskEvent | null {
   const kind = update.sessionUpdate === "agent_message_chunk" ? "assistant" : update.sessionUpdate === "user_message_chunk" ? "user"
     : update.sessionUpdate === "tool_call" ? "tool" : update.sessionUpdate === "tool_call_update" ? "tool-update" : null;
   if (kind === null) return null;
@@ -77,8 +83,10 @@ export function projectNativeTaskUpdate(update: AcpSessionUpdate, cursor: number
   const text = redactSdkText(typeof update.title === "string" ? update.title : contentText(update.content));
   const meta = object(update._meta) ? update._meta["dev.agentmaturity.amc"] : null;
   const unknownOutcome = kind === "tool-update" && object(meta) && (meta.outcome === "TOOL_OUTCOME_UNKNOWN" || meta.outcome === "unknown");
+  const file = kind === "tool" ? fileOf(update, workspace) : "";
   const status = unknownOutcome ? "unknown" : update.status;
   return { cursor, kind, text, evidence: "committed", ...(message ? { message } : {}),
+    ...(file ? { file } : {}),
     ...(kind === "user" && message && skill ? { skill } : {}),
     ...(kind === "assistant" && web ? { web } : {}),
     ...(kind === "assistant" && recordId ? { recordId } : {}),
@@ -238,7 +246,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   const collectUpdate = (update: AcpSessionUpdate, source: EvidenceEvent): void => {
     if (update.sessionUpdate === "plan") { const plan = standingPlan(update); if (plan) plans.push(plan); else plans.length = 0; return; }
     if (update.sessionUpdate === "user_message_chunk") messages.set(source.id, numberOf(source));
-    const event = projectNativeTaskUpdate(update, ++cursor, messages.get(source.id), history.backend === "sqlite" ? source.id : undefined, web.get(source.id), writers.get(source.id), answers.get(source.id), skills.get(source.id));
+    const event = projectNativeTaskUpdate(update, ++cursor, messages.get(source.id), history.backend === "sqlite" ? source.id : undefined, web.get(source.id), writers.get(source.id), answers.get(source.id), skills.get(source.id), workspace);
     if (!event) { cursor--; return; }
     if (cursor >= before) return;
     const size = Buffer.byteLength(JSON.stringify(event));

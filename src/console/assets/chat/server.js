@@ -220,6 +220,8 @@ export async function signedRecord(session) {
 /* ---- keys of AI companies, a ChatGPT plan, and the AIs on this computer ---- */
 
 export const keys = (action, more) => change("/api/v1/a4/connections/keys", { action, ...more });
+/** One picture from OpenAI: { data, sha256, width, height, usd, record }. */
+export const makePicture = (wish) => change("/api/v1/a4/connections/picture", { ...wish, agentId: agent() });
 export const plan = (action, more) => change("/api/v1/a4/connections/chatgpt", { action, ...more });
 
 /** The AIs of a company, of a program on this computer, or of the plan: { models: [{ id, name, … }], suggested }. */
@@ -251,6 +253,8 @@ export const used = (id, turn) => maybe("about", async () => {
   const { turns } = await apiNativeRequest(`${ABOUT}/used?chat=${id}`);
   return turns.find((one) => one.turn === turn)?.lines ?? [];
 }, []);
+/** What the AI was told for one question of a chat, counted from 1. The error of a refusal is for the person. */
+export const toldFor = (id, question) => apiNativeRequest(`/api/v1/told?chat=${id}&question=${question}`);
 /** Tells AMC which button was pressed. It can answer with one question. A press is never worth an error message. */
 /** The questions that this person keeps. They can hold private words, so they never go into the storage of this browser. */
 const QUESTIONS = "start.questions";
@@ -274,5 +278,9 @@ export const answerAsk = (id, body) => change(`${ABOUT}/asked/${id}`, body);
 export const forgetLine = (id) => change(`${ABOUT}/lines/${id}`, {}, "DELETE");
 /** The set-ups that a chat can start with. An owner makes them on the page Agents. */
 export const setups = () => maybe("setups", async () => (await apiNativeRequest("/api/v1/setups")).setups, []);
+
+/** One sentence that the person told an AI in a chat: for every chat, or for the folder. The error of a refusal is for the person. */
+export const rememberThis = (text) => change(`${ABOUT}/lines`, { text });
+export const rememberHere = (text) => change("/api/v1/instructions/lines", { text });
 export const skills = async () => !owner(getCurrentUser()) ? [] : maybe("skills", async () =>
   (await apiNativeRequest("/api/v1/skills")).skills.filter(({ state }) => state === "ready"), []);
