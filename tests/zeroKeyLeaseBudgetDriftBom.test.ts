@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync, mkdirSyn
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { trustWorkspace } from "../src/security/workspaceTrust.js";
 import { initWorkspace } from "../src/workspace.js";
 import { gatewayConfigSchema, initGatewayConfig, type GatewayConfig } from "../src/gateway/config.js";
 import { startGateway } from "../src/gateway/server.js";
@@ -42,7 +43,6 @@ function newWorkspace(): string {
 }
 
 afterEach(() => {
-  vi.unstubAllEnvs();
   while (roots.length > 0) {
     const root = roots.pop();
     if (root) {
@@ -281,7 +281,7 @@ describe("zero-key, leases, budgets, drift, and BOM", () => {
       proxy: { enabled: false, port: 3211, allowlistHosts: [], denyByDefault: true }
     });
     initGatewayConfig(workspace, config);
-    vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
+    trustWorkspace(workspace, "command");
     const gateway = await startGateway({ workspace });
 
     try {
