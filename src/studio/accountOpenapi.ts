@@ -59,7 +59,7 @@ export function accountOperations(): Paths {
         rules: list(full({ setting: text, words: text, note: orNull(text, "What the rule rests on.") })),
         policy: { ...orNull({ type: "object" }, "Which rules, from when to when, and the keys that signed them."), properties: { label: text, issuedAt: text, expiresAt: orNull(text, "Null: no end."), signers: stringList } } }) },
     { method: "GET", path: "/account/organisation/draft", sessionOnly: true, summary: "Read what a draft of rules for an organisation can begin with",
-      data: full({ draft, state: floorState, tools: list(full({ name: text, words: text })), kinds: named, levels: named, ais: list(full({ name: text, entries: list(full({ provider: text, origins: stringList })) })),
+      data: full({ draft, state: floorState, tools: list(full({ name: text, words: text })), kinds: named, signs: named, levels: named, ais: list(full({ name: text, entries: list(full({ provider: text, origins: stringList })) })),
         servers: list(full({ name: text, entry: { type: "object", additionalProperties: true } })), left: { ...stringList, description: "Saved tool servers that are not offered, because there may be a key in their address or command." }, settings: list(full({ id: text, title: text, group: text, control: { type: "object", additionalProperties: true } })) }) },
     { method: "POST", path: "/account/organisation/draft", sessionOnly: true, nativeIntent: true, summary: "Read what a draft of rules for an organisation says and would change here",
       description: "AMC checks the draft and answers. It saves and signs nothing, and it never writes into the folder of the organisation.",

@@ -34,7 +34,7 @@ function ais(allow: NonNullable<Section<"models">["allow"]>): string {
   return allow.length === 0 ? "No AI may be used." : `Only these AIs may be used: ${[...words].join("; ")}.`;
 }
 
-const SIGNED: Readonly<Record<string, string>> = { "approval:version": "a new version of a project", "approval:subject-erasure": "deleting what AMC holds about a person",
+export const SIGNED: Readonly<Record<string, string>> = { "approval:version": "a new version of a project", "approval:subject-erasure": "deleting what AMC holds about a person",
   "validation-package": "a package for an audit", "record-digest": "a record" };
 
 const KEPT: Readonly<Record<string, string>> = { evidence_events: "records", payloads: "the contents of requests and answers", receipts: "receipts", logs: "logs" };

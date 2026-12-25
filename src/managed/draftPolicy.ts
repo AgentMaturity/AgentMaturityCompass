@@ -10,11 +10,14 @@ import { CHATGPT_API, OPENAI_ISSUER } from "../identity/chatgpt/authorization.js
 import { mayHoldKey } from "../importers/bringMcp.js";
 import { connectedAis } from "../leaves/leaves.js";
 import { EFFORT_WORDS } from "../llm/highestEffort.js";
+import { ACTION_CLASSES } from "../governor/actionCatalog.js";
+import { peopleWho, rulesInForce } from "../governor/yesOutcomes.js";
 import { ON_DEVICE_ORIGIN } from "../llm/providers/onDevice.js";
 import { STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { placeOf } from "../llm/workspaceAis.js";
 import { nativeMcpToolName } from "../mcp/nativeMcpClient.js";
 import { listScopedMcpConfigs, scopedMcpDirs, type ScopedMcpConfig } from "../mcp/mcpScopes.js";
+import { approvalRuleForCall, OWN_YES_TOOLS } from "../rules/callRule.js";
 import { SETTING_IDS, settingAt } from "../settings/register.js";
 import { fits } from "../settings/settingsStore.js";
 import { settingsView } from "../settings/settingsView.js";
@@ -27,9 +30,10 @@ import { canonicalize } from "../utils/json.js";
 import { companyName, mainAi } from "../you/aboutYouCompanies.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { managedApprovalRequirement, managedDirectModelRefusal, managedExtensionRefusal, managedFloorDenial, managedMcpServerRefusal, managedShellEgressHosts, managedToolKey } from "./managedFloor.js";
+import { managedApprovalRule } from "./managedFloorMerge.js";
 import { loadManagedState, ManagedRefusal, rootOwnedProgramRefusal, signablePolicy, type ManagedFloor, type ManagedPolicy, type ManagedState } from "./managedPolicy.js";
 import { settingRows } from "./managedReport.js";
-import { and, DOING, HONEST_NOTE, managedSentence, TOOL, toolWords } from "./managedWords.js";
+import { and, DOING, HONEST_NOTE, managedSentence, SIGNED, TOOL, toolWords } from "./managedWords.js";
 
 /** Whoever sits at the page, and the folder that AMC works in. */
 export interface DraftPlace { readonly workspace: string; readonly principal: string }
@@ -78,6 +82,7 @@ export function draftStart({ workspace }: DraftPlace) {
   return { draft, state: now.state,
     tools: [...new Set(tools)].map(name => ({ name, words: name in TOOL ? TOOL[name]! : "" })),
     kinds: Object.entries(DOING).map(([id, words]) => ({ id, words })),
+    signs: [...Object.entries(SIGNED), ...Object.entries(DOING).map(([id, words]) => [`approval:class:${id}`, words] as const)].map(([id, words]) => ({ id, words })),
     levels: (["low", "medium", "high", "xhigh"] as const).map(id => ({ id, words: EFFORT_WORDS[id] })),
     ais: AIS.map(ids => ({ name: nameOf(ids[0]!), entries: ids.map(provider => ({ provider, origins: originsOf(workspace, provider) })).filter(({ origins }) => origins.length > 0) })).filter(({ entries }) => entries.length > 0),
     servers: servers.map(one => ({ name: one.id, entry: serverEntry(one) })).filter(({ entry }) => !keyIn(entry)), left: servers.filter(one => keyIn(serverEntry(one))).map(({ id }) => id),
@@ -146,6 +151,7 @@ async function changesHere({ workspace, principal }: DraftPlace, now: ManagedSta
     now.state === "none" && "AMC no longer starts Codex or Claude Code as helpers, because their own tools stand outside the rules of an organisation.",
     off.length > 0 && `An AI here cannot do this any more: ${toolWords(off.map(managedToolKey))}.`,
     asks.length > 0 && `AMC asks a person before this, each time: ${toolWords(asks.map(managedToolKey))}.`,
+    ...yesHere(workspace, now, next),
     closed.length > 0 && `Commands lose the way to ${and(closed)}.`,
     stopped.length > 0 && `${stopped.length === 1 ? "This tool server stops" : "These tool servers stop"}: ${and(stopped.map(({ id }) => id))}.`,
     stopped.length < servers.length && both(state => managedExtensionRefusal(state, "mcpSampling")) && "Tools from other programs (MCP) may no longer ask an AI themselves.",
@@ -154,6 +160,21 @@ async function changesHere({ workspace, principal }: DraftPlace, now: ManagedSta
     own.length > 0 && `${own.length === 1 ? "This AI on this computer stops too, if somebody uses it" : "These AIs on this computer stop too, if somebody uses them"}: ${and(names(own))}.`,
     ...settingsHere(principal, next), ...programsHere(next)
   ].filter((one): one is string => typeof one === "string");
+}
+
+/** What the people here have to do more for a yes. That too few of them are here would be found out only when work stands still. */
+function yesHere(workspace: string, now: ManagedState, next: Active): readonly string[] {
+  const { minApprovals = {}, requireDistinctUsersFor = [] } = next.policy.floor.approvalQuorum ?? {}, rules = rulesInForce(workspace), { approvals } = rules;
+  if (approvals === null) return [];
+  const rows = ACTION_CLASSES.filter(kind => kind in minApprovals || requireDistinctUsersFor.includes(kind)).flatMap(kind => {
+    const tool = [...OWN_YES_TOOLS].find(([, one]) => one === kind)?.[0] ?? "", signed = approvalRuleForCall(approvals, { toolName: tool, actionClass: kind });
+    const was = managedApprovalRule(now, signed, tool, kind), will = managedApprovalRule(next, signed, tool, kind), here = peopleWho(rules, will);
+    return will.requiredApprovals === was.requiredApprovals && will.requireDistinctUsers === was.requireDistinctUsers ? []
+      : [{ words: `${DOING[kind]} (${will.requiredApprovals === 1 ? "one yes" : `${will.requiredApprovals} yeses`}${will.requireDistinctUsers ? " from other people" : ""})`, kind, short: here !== null && here < (will.requireDistinctUsers ? will.requiredApprovals + 1 : 1) }];
+  });
+  const short = rows.filter(row => row.short).map(({ kind }) => DOING[kind]);
+  return [...rows.length > 0 ? [`This needs more for a yes than now: ${and(rows.map(({ words }) => words))}.`] : [],
+    ...short.length > 0 ? [`Too few people here may say yes to this when one of them started the agent: ${and(short)}. Invite more people first.`] : []];
 }
 
 /** For the person at the page. A value that this AMC would leave out is named, because nobody would notice it later. */
@@ -172,4 +193,4 @@ function settingsHere(principal: string, next: Active): readonly string[] {
 
 /** A required program that AMC may not start refuses all the work it should check, so nobody should find that out later. */
 const programsHere = ({ policy }: Active): readonly string[] => [...new Set(Object.values(policy.floor.requiredHooks ?? {}).flatMap(hooks => (hooks ?? []).map(({ command }) => command)))]
-  .flatMap(command => { const why = rootOwnedProgramRefusal(command); return why === undefined ? [] : [`A program that has to run cannot run here yet: ${why}. Until it can, AMC refuses all the work that it has to check.`]; });
+  .flatMap(command => { const why = rootOwnedProgramRefusal(command)?.replace("cannot be checked (ENOENT)", "is not there"); return why === undefined ? [] : [`A program that has to run cannot run here yet: ${why}. Until it can, AMC refuses all the work that it has to check.`]; });

@@ -20,9 +20,13 @@ const PAPERS = [["issuance.requireHeadAnchor", true, "Compare the end of the rec
   ["sessions.startAuthentication", "full", "Check all earlier records when a chat starts", "A start can take longer."]];
 const TICKS = [...NOBODY, ...SERVERS, ...PAPERS];
 /** What only a file can say. The page names it, so that nobody misses it. */
-const NO_FIELD = { "models.nonModelPaths": "other questions to AI companies", "models.proxyTraffic": "the web through AMC", "esign.requireSelectors": "signatures by a person", "residency.rules": "where protected data may go",
-  actionPolicy: "what an agent needs to act on its own", approvalQuorum: "how many people say yes", "retention.minimumDays": "how long records stay" };
+const NO_FIELD = { "residency.rules": "where protected data may go", "actionPolicy.minEffectiveQuestionLevels": "levels that an agent has to reach", "actionPolicy.requireAssurancePacks": "checks that an agent has to pass" };
 const EVENTS = [["PreToolUse", "Before an AI uses a tool"], ["UserPromptSubmit", "Before a question goes out"], ["PermissionRequest", "When AMC asks for a yes"]];
+const KEPT = [["evidence_events", "Records"], ["payloads", "Contents of requests and answers"], ["receipts", "Receipts"], ["logs", "Logs"]];
+const TRUST = [["SELF_REPORTED", "Any record, also its own"], ["ATTESTED", "Records that somebody signed for"], ["OBSERVED", "Records that AMC made itself"], ["OBSERVED_HARDENED", "Records that AMC made in a closed set-up"]];
+/** What programs may do on the web through AMC. The first one counts when a file says nothing. */
+const WEB = [["refuse-provider-hosts", "Use it, but reach no AI past these rules"], ["refuse-all", "Not use it at all"]];
+const HONEST = "This holds as long as nobody changes the signed files of a folder.";
 const FIREWALL = [["observe", "Write it down"], ["warn", "Warn"], ["block", "Stop it"]];
 
 const at = (floor, name) => name.split(".").reduce((part, key) => part?.[key], floor);
@@ -32,6 +36,7 @@ function put(floor, name, value) {
   const next = inner.length === 0 || old === undefined && value === undefined ? value : put(old ?? {}, inner.join("."), value);
   return next === undefined || inner.length > 0 && Object.keys(next).length === 0 ? rest : { ...rest, [key]: next };
 }
+const percent = (share) => share === undefined ? "" : String(Math.round(share * 10_000) / 100);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const rows = (text) => String(text ?? "").split("\n").map((one) => one.trim()).filter(Boolean);
 const words = (text) => String(text ?? "").split(/[\s,]+/).filter(Boolean);
@@ -72,10 +77,22 @@ export function collect(form, state) {
   const deny = words(said.get("tools.deny"));
   set("tools.deny", deny.length ? deny : undefined);
   for (const name of ["tools.allowOnly", "tools.shellEgressHosts"]) set(name, has(name) ? words(said.get(`${name}:list`)) : undefined);
-  set("models.allow", has("models.allow") ? aisOf(state, said) : undefined);
+  if (has("models.allow")) {
+    const paths = words(said.get("models.nonModelPaths")), web = text("models.proxyTraffic"), old = at(floor, "models.proxyTraffic");
+    set("models.allow", aisOf(state, said));
+    set("models.nonModelPaths", paths.length ? paths : undefined);
+    set("models.proxyTraffic", web === (old ?? WEB[0][0]) ? old : web);
+  } else set("models", undefined); // its other rules count only beside the list
+  const numbers = (field, names) => { const own = names.filter((one) => text(`${field}:${one}`)); return own.length ? Object.fromEntries(own.map((one) => [one, Number(text(`${field}:${one}`))])) : undefined; };
+  set("approvalQuorum.minApprovals", numbers("yeses", state.kinds.map(({ id }) => id)));
+  set("approvalQuorum.maxTtlMinutes", text("waits") ? Number(text("waits")) : undefined);
+  set("retention.minimumDays", numbers("days", KEPT.map(([id]) => id)));
+  for (const [name, field] of [["approvalQuorum.requireDistinctUsersFor", "distinct"], ["esign.requireSelectors", "sign"]]) { const chosen = said.getAll(field); set(name, chosen.length ? chosen : undefined); }
+  const whole = at(floor, "actionPolicy.requireRunIntegrityAtLeast"), share = text("whole");
+  if (share !== percent(whole)) set("actionPolicy.requireRunIntegrityAtLeast", share ? Number(share) / 100 : undefined);
   set("extensions.onlyMcpServers", has("extensions.onlyMcpServers") ? [...serverRows(state).flatMap(({ entry }, index) => has(`server:${index}`) ? [entry] : []),
     ...rows(said.get("servers")).map((line) => { const [command, ...args] = line.split(/\s+/); return /^https?:\/\//i.test(line) ? { url: line } : { command, ...(args.length ? { args } : {}) }; })] : undefined);
-  for (const name of ["thinking.highest", "firewall.mode", "message.text", "message.contact"]) set(name, text(name) || undefined);
+  for (const name of ["thinking.highest", "firewall.mode", "message.text", "message.contact", "actionPolicy.requireTrustTierAtLeast"]) set(name, text(name) || undefined);
   const forAis = String(said.get("person.textForEveryAi") ?? "").replaceAll("\r\n", "\n");
   set("person.textForEveryAi", forAis.trim() ? forAis : undefined);
   const hooks = hookRows(state).flatMap((_, index) => text(`program:${index}`) ? [{ event: text(`event:${index}`), command: text(`program:${index}`), ...(text(`matcher:${index}`) && { matcher: text(`matcher:${index}`) }), ...(text(`seconds:${index}`) && { timeout: Number(text(`seconds:${index}`)) }) }] : []);
@@ -124,18 +141,33 @@ function settingsPart(state) {
     <div class="o-add"><label class="field-in"><span>One more setting</span><select name="add">${groups.map((title) => html`<optgroup label="${title}">${state.settings.filter((one) => one.group === title && !chosen.some(({ id }) => id === one.id)).map((one) => html`<option value="${one.id}">${one.title}</option>`)}</optgroup>`)}</select></label>${btn("Add this setting", { act: "o-add" })}</div>`;
 }
 
+const number = (name, value, min, max, step = 1) => html`<input type="number" name="${name}" min="${min}" max="${max}" step="${step}" value="${value ?? ""}">`;
+const upper = (text) => text[0].toUpperCase() + text.slice(1);
 const kindsPart = ({ draft: { floor }, kinds }) => {
   const box = (name, field, id, title) => html`<label class="o-box"><input type="checkbox" name="${field}" value="${id}"${(at(floor, name) ?? []).includes(id) && html` checked`}><span class="sr">${title}</span></label>`;
-  return table(["What an AI wants to do", "A person says yes first", "AMC refuses it"], kinds.map(({ id, words: what }) => [what[0].toUpperCase() + what.slice(1),
-    box("approvals.requiredClasses", "ask", id, `Ask a person before ${what}`), box("execute.denyClasses", "deny", id, `Refuse ${what}`)]), "What an AI wants to do");
+  return html`${table(["What an AI wants to do", "A person says yes first", "AMC refuses it", "How many yeses", "Each from another person"], kinds.map(({ id, words: what }) => [upper(what),
+    box("approvals.requiredClasses", "ask", id, `Ask a person before ${what}`), box("execute.denyClasses", "deny", id, `Refuse ${what}`),
+    html`<label class="o-count"><span class="sr">How many yeses for ${what}</span>${number(`yeses:${id}`, at(floor, "approvalQuorum.minApprovals")?.[id], 1, 10)}</label>`,
+    box("approvalQuorum.requireDistinctUsersFor", "distinct", id, `Each yes for ${what} from another person`)]), "What an AI wants to do")}
+  <p class="soft">The number and the last tick count where a yes is needed. Empty: as each workspace says. Without the last tick, one person can say yes more than once. With it, whoever started the agent does not count.</p>
+  ${field("A question waits at most so many minutes", number("waits", at(floor, "approvalQuorum.maxTtlMinutes"), 1, 525_600), `Empty: as each workspace says. ${HONEST}`)}`;
 };
+const signsPart = ({ draft: { floor }, signs }) => html`<p class="soft">Whoever says yes types the password again, and AMC keeps the signature with the record.</p>
+  <div class="o-ticks">${signs.map(({ id, words: what }) => tick("sign", (at(floor, "esign.requireSelectors") ?? []).includes(id), upper(what), "", id))}</div>`;
+const agentPart = ({ draft: { floor } }) => html`${field("How much of its record has to be whole, in percent", number("whole", percent(at(floor, "actionPolicy.requireRunIntegrityAtLeast")), 0, 100, "any"))}
+  ${field("What its score has to rest on", picks("actionPolicy.requireTrustTierAtLeast", [asNow("As each workspace says"), ...TRUST], at(floor, "actionPolicy.requireTrustTierAtLeast")))}
+  <p class="soft">Until an agent has this, it does not act on its own. ${HONEST}</p>`;
+const keptPart = ({ draft: { floor } }) => html`<p class="soft">At least so many days. AMC deletes nothing earlier. Empty: as each workspace says. ${HONEST}</p>
+  <div class="o-days">${KEPT.map(([id, title]) => field(title, number(`days:${id}`, at(floor, "retention.minimumDays")?.[id], 1, 36_500)))}</div>`;
 const toolsPart = ({ draft: { floor }, tools }) => html`${field("Tools that no AI may use", area("tools.deny", at(floor, "tools.deny")?.join("\n"), "web_fetch"), "One name on each line.")}
   ${only("tools.allowOnly", at(floor, "tools.allowOnly") !== undefined, "Only these tools", "AMC refuses every other tool, also a new one.", field("Names, one on each line", area("tools.allowOnly:list", at(floor, "tools.allowOnly")?.join("\n"), "fs.read\nfs.edit"), "With no name here, an AI may use no tool."))}
   ${only("tools.shellEgressHosts", at(floor, "tools.shellEgressHosts") !== undefined, "Commands reach only these sites", "A folder can allow fewer of them, never another one.", field("Sites, one on each line", area("tools.shellEgressHosts:list", at(floor, "tools.shellEgressHosts")?.join("\n"), "registry.npmjs.org")))}
   <details class="o-names"><summary>Names of the tools</summary><dl>${tools.map(({ name, words: what }) => html`<div><dt><code>${name}</code></dt>${what && html`<dd>${what}</dd>`}</div>`)}</dl></details>`;
 const aisPart = (state) => html`${only("models.allow", at(state.draft.floor, "models.allow") !== undefined, "Only these AIs", "AMC sends no question to another one.", html`<ul class="o-ais">${aiRows(state).map(({ entries, on, name }, index) =>
     html`<li>${tick(`ai:${index}`, on, name, [...new Set(entries.flatMap(({ origins }) => origins))].join(" "))}<label><span class="sr">Models of ${name}</span>${input(`models:${index}`, entries[0].models.join(" "))}</label></li>`)}</ul>
-    <p class="soft">Beside each AI stand its models. A * stands for any letters, so * alone means all of them.</p>`)}
+    <p class="soft">Beside each AI stand its models. A * stands for any letters, so * alone means all of them.</p>
+    ${field("What programs may do on the web through AMC", picks("models.proxyTraffic", WEB, at(state.draft.floor, "models.proxyTraffic")))}
+    ${field("What programs may ask these AIs beside questions", area("models.nonModelPaths", at(state.draft.floor, "models.nonModelPaths")?.join("\n"), "/v1/models", 2), "The beginning of an address, one on each line. Claude Code and others ask /v1/models for the list of models.")}`)}
   ${field("The hardest that an AI may think", picks("thinking.highest", [asNow("As each workspace says"), ...state.levels.map(({ id, words: title }) => [id, title])], at(state.draft.floor, "thinking.highest")))}`;
 const serversPart = (state) => html`${ticks(SERVERS, state.draft.floor)}
   ${only("extensions.onlyMcpServers", at(state.draft.floor, "extensions.onlyMcpServers") !== undefined, "Only these tool servers", "By address, or by the whole command. The name in a folder does not matter.", html`
@@ -151,18 +183,21 @@ const wordsPart = ({ draft: { floor } }) => html`${field("One line for everybody
 
 export function draftForm(state) {
   const { draft } = state, { floor } = draft, kept = Object.entries(NO_FIELD).filter(([name]) => at(floor, name) !== undefined).map(([, title]) => title);
-  return html`<form id="o-form" class="o-form" data-act="o-look">
+  return html`<form id="o-form" class="o-form" data-act="o-look" novalidate>
     <div class="o-top">${field("Name of the rules", input("policyId", draft.policyId, html` maxlength="64" placeholder="north-clinic"`), "Small letters, digits, dots, _ and -.")}
       ${field("Number", html`<input type="number" name="sequence" min="1" value="${draft.sequence}">`, "One more than last time.")}
       ${field("Last day", html`<input type="date" name="ends" value="${draft.expiresAt?.slice(0, 10) ?? ""}">`, "Empty: no end. After it no AI works until new rules are there.")}</div>
     ${kept.length > 0 && html`<p class="o-kept">The file also has rules about ${new Intl.ListFormat("en").format(kept)}. They have no field here and stay as they are.</p>`}
     ${group("o-nobody", "What nobody can loosen", html`${ticks(NOBODY, floor)}${field("When the checks find something dangerous", picks("firewall.mode", [asNow("As each workspace says"), ...FIREWALL], at(floor, "firewall.mode")), "The least that AMC does. A workspace can be stricter.")}`)}
     ${group("o-kinds", "What needs a yes, and what AMC refuses", kindsPart(state))}
+    ${group("o-signs", "What a person signs with the password", signsPart(state))}
+    ${group("o-agent", "Before an agent acts on its own", agentPart(state))}
     ${group("o-tools", "Tools and sites", toolsPart(state))}
     ${group("o-ais", "Which AIs", aisPart(state))}
     ${group("o-servers", "Tool servers (MCP)", serversPart(state))}
     ${group("o-hooks", "Programs that have to run", hooksPart(state))}
     ${group("o-papers", "Checks before a paper goes out", ticks(PAPERS, floor))}
+    ${group("o-kept", "How long records stay", keptPart(state))}
     ${group("o-settings", "Fixed settings and start values", settingsPart(state))}
     ${group("o-words", "Words of the organisation", wordsPart(state))}
     <div class="actions" data-lamp><button type="submit" class="btn go">Look at the draft</button></div></form>`;

@@ -27,7 +27,7 @@ const looked = ({ checked: { policy, warnings, rules, gone, changes, state } }) 
   ${lede("This is only a draft.", "Nothing changed on this computer.", `${policy.policyId}, number ${policy.sequence}${policy.expiresAt ? `, until ${new Date(policy.expiresAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}` : ", without a last day"}.`)}
   ${warnings.map((words) => html`<p class="o-warn" role="alert">${words}</p>`)}
   <section><h2>What it would change here</h2>${state === "refused" && html`<p class="soft">${REFUSED}</p>`}
-    ${changes.length > 0 ? points(changes) : html`<p>Nothing that AMC can see on this computer.</p>`}<p class="soft">Another computer can have other tools, AIs and folders.</p></section>
+    ${changes.length > 0 ? points(changes) : html`<p>Nothing that AMC can see on this computer.</p>`}<p class="soft">AMC looks at tools, tool servers, sites, AIs, settings, programs and who may say yes. It does not work out the other rules. Another computer can have other ones.</p></section>
   <section><h2>What it says</h2>${rules.length > 0 ? html`<ul class="o-rules">${rules.map(rule)}</ul>` : html`<p>No rule yet.</p>`}
     ${gone.length > 0 && html`<h3>What falls away</h3><ul class="o-rules o-gone">${gone.map(({ setting, words }) => html`<li>${words} <code>${setting}</code></li>`)}</ul>`}</section>
   <section class="pane o-hand"><h2>Hand it to your administrator</h2>
@@ -44,6 +44,13 @@ export function draftView(s) {
 }
 
 const top = () => { scrollTo(0, 0); document.querySelector("#main h1")?.focus(); };
+/** A closed part can hide a field that does not fit. This opens it and lets the browser say what is wrong. */
+function misfit() {
+  const wrong = document.querySelector("#o-form input:invalid"), part = wrong?.closest("details");
+  if (part) part.open = true;
+  wrong?.reportValidity();
+  return Boolean(wrong);
+}
 const now = (api) => collect(document.getElementById("o-form"), api.state);
 
 export const draftActs = {
@@ -62,6 +69,7 @@ export const draftActs = {
   },
   ...writes({
     "o-look": async (_, __, api) => {
+      if (misfit()) return;
       const draft = now(api), checked = await change(api, "account/organisation/draft", draft);
       api.draw({ draft, blank: 1, checked }); // not before: the fields on the page belong to the draft that they were drawn from
       top();

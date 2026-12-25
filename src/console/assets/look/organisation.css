@@ -23,6 +23,10 @@ body[data-page=organisation] main input[type=file] { min-height: 44px; padding-t
 .o-tick small { display: block; font-size: 15px; color: var(--ink-2); }
 :is(.o-tick, .o-box) input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--ink); }
 .o-box { display: grid; place-items: center start; min-height: 44px; cursor: pointer; }
+body[data-page=organisation] main .o-form :is(th, td) { vertical-align: middle; }
+.o-form .field-in:has(> input[type=number]) { max-width: 420px; }
+.o-count { display: block; max-width: 110px; }
+.o-days { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); align-items: end; gap: 20px; }
 .o-under { display: grid; gap: 18px; margin: 10px 0 0 36px; }
 .o-only:not(:has(> .o-tick input:checked)) > .o-under { display: none; }
 

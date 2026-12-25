@@ -289,17 +289,19 @@ opens it with **Settings**, **What an AI may do**, **Write a draft**, or finds i
 1. The draft begins with the rules that are on this computer, with the next number, or empty. **Go on with a file** takes
    `policy.json` or a signed `managed-policy.json` instead. It does not check the signature.
 2. Tick the rules, name AIs, tools, tool servers and programs, choose fixed settings and start values, and write the text
-   for every AI. Without its tick a rule is not in the file.
+   for every AI. For each kind of action you can also say how many people have to say yes and whether each has to be another
+   person. More parts say how long a question waits, what a person signs with the password, what an agent needs before it
+   acts on its own, and how long records stay. Without its tick or number a rule is not in the file.
 3. **Look at the draft** shows each rule in one sentence, what is new, changed or gone beside the rules on this computer,
-   and what would change here: tools, tool servers, sites and AIs that stop, settings that get another value, and a program
-   that has to run but cannot.
+   and what would change here: tools, tool servers, sites and AIs that stop, settings that get another value, a program
+   that has to run but cannot, and kinds of action that need more yeses than now or more people than this workspace has.
 4. **Save the draft as a file** gives you `policy.json` with your downloads.
 
 A draft changes nothing. The page never signs, and AMC never writes into the folder of the administrator: the administrator
 signs `policy.json` with `amc managed sign` and installs the result in the folder of the section before this one.
 
-The page has no field for `models.nonModelPaths`, `models.proxyTraffic`, `esign`, `residency`, `actionPolicy`,
-`approvalQuorum` and `retention`. When a file has them, the page names them and keeps them as they are. A tool server whose
+The page has no field for `residency.rules`, `actionPolicy.minEffectiveQuestionLevels` and
+`actionPolicy.requireAssurancePacks`. When a file has them, the page names them and keeps them as they are. A tool server whose
 command has a blank inside one word also needs the file. What the page says about this computer covers what AMC can see
 there: another computer can have other tools, AIs and folders. It does not read which AIs run on this computer.
 
