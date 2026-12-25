@@ -5,7 +5,8 @@
  */
 import { existsSync, realpathSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
-import { aiInWords, findAi, splitAi, type AskAi } from "../cli/ask/askAi.js";
+import { aiInWords, findAi, type AskAi } from "../cli/ask/askAi.js";
+import { splitAi } from "../llm/aiCompanies.js";
 import { setupDeps } from "../cli/ask/askSetup.js";
 import { AskRefusal, NEW_FOLDER } from "../cli/ask/askWords.js";
 import { chatDefaults } from "../setup/nativeChatDefaults.js";

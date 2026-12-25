@@ -15,8 +15,9 @@ import { ofSetup, pickedTools, toolGroups, toolPicker } from "./toolPick.js";
 import { over } from "./turns.js";
 import { noWays, talkFirst } from "./ways.js";
 
-export const withWork = task => Boolean(task && !task.helperId && !task.terminal && (task.tools === "workspace" || task.queue || task.trial
-  || task.pendingLeaseRetirement || task.pendingExampleStart || task.agentId && task.agentId !== "default"));
+/** Work that AMC leads, or the chat of an agent that somebody made. */
+export const led = task => Boolean(task.queue || task.trial || task.pendingLeaseRetirement || task.pendingExampleStart || task.agentId && task.agentId !== "default");
+export const withWork = task => Boolean(task && !task.helperId && !task.terminal && (task.tools === "workspace" || led(task)));
 
 /** A chat that only searches with the service of the workspace. For AMC it is work with one tool, and it opens no file. */
 const searches = task => task?.tools === "workspace" && task.toolNames?.length === 1 && task.toolNames[0] === "web_search";
@@ -80,8 +81,11 @@ export function setupProblem(view) {
   if (changing) return "One moment. AMC is getting this chat ready.";
   if (over(task)) return "This chat is read-only.";
   if (task?.recovery?.state === "interrupted" && !resuming) return task.recovery.message;
+  // An answer that failed leaves the program of the chat open. The next message starts it anew, with every check of a chat that rests
+  // (`wake` in src/studio/nativeTaskWake.ts).
+  const open = task?.state === "idle" || task?.state === "failed" && Boolean(task.runtimeStopsAt);
   if (task && !resuming && (folder || work || withWork(task)) && !["starting", "running", "cancel-requested"].includes(task.state)
-      && (task.state !== "idle" || task.history?.status !== "authenticated"))
+      && (!open || task.history?.status !== "authenticated"))
     return task.resumeBlockedReason || (task.canResume ? setupProblem({ ...view, resuming: true }) || RESTS : "Use More to check the record.");
   if (can.executionBlocked) return can.boundary || "AMC cannot start work here.";
   if (web) {

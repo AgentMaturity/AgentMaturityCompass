@@ -1,6 +1,7 @@
 import { nativeRouteDefaults } from "../../llm/nativeRouteDefaults.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../../llm/studioProviders.js";
 import { companyName, mainAi } from "../../you/aboutYouCompanies.js";
+import { splitAi } from "../../llm/aiCompanies.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { listChats } from "../nativeInteractiveNavigation.js";
 import { aiList, sameAi, type AiChoice } from "./aiList.js";
@@ -21,6 +22,13 @@ async function fromList(chat: ChatCommandView, only?: string): Promise<AiChoice 
   return pick("Which AI?", rows.map(({ provider: from, model: id, called }) => ({ name: `${called === undefined ? "" : `${called} · `}${id} · ${companyName(from)}`, value: { provider: from, model: id } })));
 }
 
+const isCompany = (word: string): boolean => word !== "" && (nativeRouteDefaults(word) !== null || STUDIO_LOCAL_PROVIDERS.some(id => id === word));
+/** "ollama/llama3.2" names company and AI, as after --ai. OpenRouter's own names begin with a company too, so there a slash is a part of the name. */
+function named(words: string, now: string): readonly string[] {
+  const typed = words.split(/\s+/), { provider, model: name } = splitAi(words);
+  return typed.length === 1 && name && now !== "openrouter" && isCompany(provider) ? [provider, name] : typed;
+}
+
 export const model: ChatCommand = {
   name: "model",
   also: ["models"],
@@ -28,22 +36,23 @@ export const model: ChatCommand = {
   words: "[name]",
   description: "Show the AI, or take another one",
   async run(words, chat) {
-    const [first = "", second] = words.split(/\s+/), known = first !== "" && (nativeRouteDefaults(first) !== null || STUDIO_LOCAL_PROVIDERS.some(id => id === first)), company = second !== undefined && known;
+    const [first = "", second] = named(words, chat.provider), known = isCompany(first), company = second !== undefined && known;
     const alone = second === undefined && known ? first : undefined; // the name of a company is no AI
     if (words !== "" && second !== undefined && !company) { chat.error("A name of an AI has no spaces. For another company, type its name first: /model mistral mistral-large-latest."); return; }
     if (words !== "" && !known && chat.provider === "stub") { chat.error("This chat uses made-up answers. Type /model to choose an AI, or the company and its AI: /model mistral mistral-large-latest."); return; }
     const next = words === "" || alone !== undefined ? await fromList(chat, alone) : company ? { provider: first, model: second } : { provider: chat.provider, model: first };
     if (next === null) { chat.say("Nothing was changed."); return; }
-    const agree = async (): Promise<boolean> => {
+    const agree = async (stepsStay: boolean): Promise<boolean> => {
+      if (next.provider === chat.provider && !stepsStay) return true;
       const recorded = listChats(chat.workspace, chat.agentId).find(row => row.chat.sessionId === chat.sessionId)?.chat;
       // A copy also holds what was said before it.
-      const what = recorded === undefined || recorded.parentSessionId !== null ? "everything in it until now" : recorded.turns === 1 ? "its question and answer" : `its ${recorded.turns} questions and answers`;
-      const yes = await chat.question(`From now on this chat goes to ${companyName(next.provider)}, with ${what}. Go on? Type y (Enter cancels): `);
+      const what = stepsStay ? "everything you both wrote" : recorded === undefined || recorded.parentSessionId !== null ? "everything in it until now" : recorded.turns === 1 ? "its question and answer" : `its ${recorded.turns} questions and answers`;
+      const yes = await chat.question(`From now on this chat goes to ${companyName(next.provider)}, with ${what}. ${stepsStay ? "The steps with tools, files and pictures do not go along. They stay in the chat until now. " : ""}Go on? Type y (Enter cancels): `);
       if (yes?.trim().toLowerCase() === "y") return true;
       chat.say("Nothing was changed.");
       return false;
     };
-    if (!await turned(chat.own, next, chat.error, next.provider !== chat.provider && chat.sessionId !== null ? agree : undefined)) return;
+    if (!await turned(chat.own, next, chat.error, chat.sessionId !== null ? agree : undefined)) return;
     chat.say(`${escapeTerminalControls(next.model)} (${companyName(next.provider)}) answers from your next question on.`);
   }
 };

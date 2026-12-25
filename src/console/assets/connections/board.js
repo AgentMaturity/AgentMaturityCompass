@@ -38,7 +38,7 @@ function strip(list) {
 
 const byKind = [["company", "AI company"], ["model", "Model"], ["agent", "Agent"], ["day", "Day"]];
 function money({ usage, by = "company", now }) {
-  if (!usage?.known) return html`<p class="soft">${usage?.reason ?? "The cost is not known."}</p>`;
+  if (!usage?.known) return html`<p class="soft">${usage === undefined ? "Checking cost…" : usage?.reason ?? "The cost is not known."}</p>`;
   const days = [...usage.day].sort((a,b) => a.key.localeCompare(b.key));
   const empty = usage.total.requests === 0;
   const high = Math.max(0, ...days.map(d => d.usd ?? 0));
@@ -122,7 +122,7 @@ function programs(list, now, pro, connect) {
 function boxes(s) {
   return html`<section class="l-shelf" aria-label="What all your AIs can use">
     ${installed("skills") && html`<a class="l-thing" href="./skills">${skillBox(s.skills?.skills?.filter(k => k.state !== "refused") ?? [])}
-      <span class="l-wayt"><strong>${skills(s.skills?.skills)}</strong>Open the box</span></a>`}
+      <span class="l-wayt"><strong>${s.skills === undefined ? "Looking at your skills…" : skills(s.skills?.skills)}</strong>Open the box</span></a>`}
     <a class="l-thing" href="${installed("bring") ? "./bring" : "./connect?what=bring"}">${twoBoxes(false)}
       <span class="l-wayt"><strong>Bring your things from another assistant.</strong>Skills and settings. See what can come first.</span></a></section>`;
 }

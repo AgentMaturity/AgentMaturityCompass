@@ -79,7 +79,7 @@ function more(index, button, api) {
   const view = now(api.state), last = Number(index) === view.turns.length - 1;
   const brief = buildLink(view, view.turns[index], last);
   const could = !view.readOnly && !view.task.trial && !view.task.queue && canMove(view.task) && view.turns[index].n !== null;
-  const from = could && wordsOnly(view.turns.slice(0, Number(index) + 1));
+  const all = wordsOnly(view.turns.slice(0, Number(index) + 1));
   menu(api, button, "With this answer", html`${last && !view.readOnly && !over(view.task) && html`${line("globe", "In another language", { act: "language" })}
     ${line("retry", "Try again", { act: "wish", val: "again", text: "Another answer to the same question" })}
     ${canAskBoth(view) && line("agents", "Ask another AI", { act: "other", text: "Two answers side by side" })}`}
@@ -87,8 +87,7 @@ function more(index, button, api) {
     ${view.turns[index].say && aloudLines(index)}
     ${line("file", "Open as a page", { act: "page", val: index, text: "To print or to save" })}
     ${canTell(api, view.turns[index]) && line("evidence", "What was this AI told?", { act: "told", val: index, text: "Every part, and who wrote it" })}
-    ${from && line("chat", "Start a new chat from here", { act: "branch", val: index, text: "This one stays as it is" })}
-    ${could && !from && html`<p class="tiny">This chat used a folder or a picture. AMC can copy only words.</p>`}`);
+    ${could && line("chat", "Start a new chat from here", { act: "branch", val: index, text: all ? "This one stays as it is" : "It gets the words up to here. The steps, files and pictures stay in this one" })}`);
 }
 
 const language = (_, __, api) => api.show(html`<h2 class="menu-head" tabindex="-1">In which language?</h2>${
@@ -112,7 +111,8 @@ const saveQuestion = (_, __, api) => saveText("question", now(api.state).turns.a
 const save = (index, _, api) => saveText(nameNow(api), reportFile(turnAt(api, index)));
 
 /** A copy of the chat up to one answer. The old chat stays as it is. */
-const branch = (index, _, api) => copyOn(api, "AMC copies the chat up to here. This takes some seconds.", { upTo: turnAt(api, index).n });
+const branch = (index, _, api) => copyOn(api, "AMC copies the chat up to here. This takes some seconds.",
+  { upTo: turnAt(api, index).n, ...(!wordsOnly(now(api.state).turns.slice(0, Number(index) + 1)) && { stepsStay: true }) });
 async function copyOn(api, words, upTo) {
   api.shut();
   api.toast(words);

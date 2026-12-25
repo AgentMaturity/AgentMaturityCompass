@@ -5,7 +5,8 @@
  * back its own part of a Gemini answer only behind the request that made it, in the same session, and Ollama binds its
  * tool calls in the same way (src/llm/request/requestSources.ts). A copy in a new session has no such request. Words need
  * none: they go along as plain text, between any two AIs, without the thinking, the old instructions and the marks of the
- * old AI. A tool call, a file, a picture or a sound is no text, so a conversation that holds one is refused.
+ * old AI. A tool call, a file, a picture or a sound is no text, so a conversation that holds one is refused, unless the
+ * person was told that these stay in the old chat (`stepsStay`).
  */
 import { z } from "zod";
 import { compactionSummaryRows } from "../agent/compaction/summaryPrompt.js";
@@ -21,8 +22,9 @@ import { readPersonWords } from "./spill/spillInput.js";
 import { extractSpillRef } from "./spill/spillTypes.js";
 import { readTurnEndMeta } from "./turnLifecycleMeta.js";
 
-/** `upTo`: only the messages up to this number, each with its answer. 0 takes none, and without it all are taken. */
-export const forkWordsSchema = z.object({ upTo: z.number().int().min(0).max(1_000_000).optional() }).strict();
+/** `upTo`: only the messages up to this number, each with its answer. 0 takes none, and without it all are taken.
+ * `stepsStay`: what is no text stays in the old chat, and the words go without it. */
+export const forkWordsSchema = z.object({ upTo: z.number().int().min(0).max(1_000_000).optional(), stepsStay: z.literal(true).optional() }).strict();
 export type ForkWords = z.infer<typeof forkWordsSchema>;
 
 const turnOf = (row: EvidenceEvent): number | null => extractEnvelope(row.meta_json)?.turn ?? null;
@@ -74,8 +76,8 @@ export interface PreparedForkWords {
  * Reads every word before a new chat or a writer exists. The rows a reader of the chat does not see stay out by the same
  * rules as in src/acp/acpProjection.ts: the runtime's own context, summary steps and replies that were asked again.
  */
-export function prepareForkWords(workspace: string, all: readonly EvidenceEvent[], { upTo }: ForkWords): PreparedForkWords {
-  if (!forkWordsSchema.safeParse({ upTo }).success) return historyRefuse("INVALID_INPUT", "The number of the last message to copy is a whole number from 0.");
+export function prepareForkWords(workspace: string, all: readonly EvidenceEvent[], { upTo, stepsStay }: ForkWords): PreparedForkWords {
+  if (!forkWordsSchema.safeParse({ upTo, stepsStay }).success) return historyRefuse("INVALID_INPUT", "The number of the last message to copy is a whole number from 0.");
   const inSummary = compactionSummaryRows(all), failed = failedRequestBlocks(all), finished = finishedTurns(all), numberOf = messageCounter();
   const parts: ForkPart[] = [];
   let messages = 0, turnStart = 0, end = all.length;
@@ -89,15 +91,16 @@ export function prepareForkWords(workspace: string, all: readonly EvidenceEvent[
       const number = numberOf(row);
       if (number !== null && upTo !== undefined && number > upTo) { end = turnOf(row) === null ? index : turnStart; break; }
       messages = number ?? messages;
-      if (text === null || meta.sourceInputEventId !== undefined || meta.sourceInputFormat !== undefined) return onlyWords();
-      parts.push({ source: row, copy: session => session.recordUserMessage(text) });
+      if (!stepsStay && (text === null || meta.sourceInputEventId !== undefined || meta.sourceInputFormat !== undefined)) return onlyWords();
+      if (text !== null) parts.push({ source: row, copy: session => session.recordUserMessage(text) });
     } else if (type === "assistant/block" && meta.blockKind !== "thinking") {
-      if (meta.blockKind !== "text") return onlyWords();
+      if (meta.blockKind !== "text") { if (stepsStay) continue; return onlyWords(); }
+      if (parts.length === 0) continue; // the question was a picture alone, and no AI takes a chat that begins with an answer
       const turn = turnOf(row), text = textOf(workspace, row);
       if (failed.has(row.id) || (turn !== null && !finished.has(turn)) || !text.trim()) continue;
       const blockIndex = Number.isSafeInteger(meta.blockIndex) ? meta.blockIndex as number : parts.length;
       parts.push({ source: row, copy: session => session.recordAssistantBlock({ blockKind: "text", blockIndex, stopReason: null, content: text }) });
-    } else if (type === "tool/call" || type === "tool/result") return onlyWords();
+    } else if (!stepsStay && (type === "tool/call" || type === "tool/result")) return onlyWords();
   }
   const rows = all.slice(0, end);
   assertForkTurns(rows);

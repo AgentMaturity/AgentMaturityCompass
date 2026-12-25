@@ -122,12 +122,21 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     }
   }
 
+  /** Another AI goes on: the rules must let it read what the old one read. */
+  async function assertMayRead(old: NativeTaskDescriptor, rows: readonly EvidenceEvent[], { provider, model }: Pick<NativeTaskDescriptor, "provider" | "model">): Promise<void> {
+    if (!model || (provider === old.provider && model === old.model)) return;
+    const { wordsDestination } = await import("./chatNext.js");
+    if (!wordsDestination(workspace, old, rows, provider, model))
+      throw new NativeTaskServiceError("DESTINATION_DENIED", 403, "The rules for this chat do not allow that AI to read it.");
+  }
+
   /** Reads all that would be copied, so that a refusal leaves no new chat behind and the old one as it was. */
-  async function assertCopyable(old: Entry, sessionId: string, { upTo }: ForkWords, target: Pick<NativeTaskDescriptor, "provider" | "model">): Promise<void> {
+  async function assertCopyable(old: Entry, sessionId: string, words: ForkWords, target: Pick<NativeTaskDescriptor, "provider" | "model">): Promise<void> {
+    const { upTo } = words;
     if (answering(old) && upTo === undefined) unfinished();
     const events = await recordOf(sessionId, old.descriptor.agentId);
     let copy: PreparedForkWords;
-    try { copy = prepareForkWords(workspace, events, upTo === undefined ? {} : { upTo }); }
+    try { copy = prepareForkWords(workspace, events, words); }
     catch (error) {
       if (!(error instanceof SessionHistoryRefused)) throw error;
       throw new NativeTaskServiceError(`FORK_${error.code}`, 409, error.message.slice(error.code.length + 2));
@@ -136,11 +145,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     if (copy.openTurn) try { assertSessionOwnerAvailable(events.at(-1)!); } catch { unfinished(); }
     // When retrying the very first question the copied prefix is empty. Its destination must still be allowed.
     const failed = old.descriptor.lastFailure?.revision === old.descriptor.revision;
-    if ((copy.messages || failed) && target.model && (target.provider !== old.descriptor.provider || target.model !== old.descriptor.model)) {
-      const { wordsDestination } = await import("./chatNext.js");
-      if (!wordsDestination(workspace, old.descriptor, failed ? events : copy.rows, target.provider, target.model))
-        throw new NativeTaskServiceError("DESTINATION_DENIED", 403, "The rules for this chat do not allow that AI to read it.");
-    }
+    if (copy.messages || failed) await assertMayRead(old.descriptor, failed ? events : copy.rows, target);
     if (upTo === undefined || upTo <= copy.messages) return;
     if (answering(old)) unfinished();
     throw new NativeTaskServiceError("FORK_UP_TO", 400, `This chat has ${copy.messages} ${copy.messages === 1 ? "message" : "messages"}. Choose a number from 0 to ${copy.messages}.`);
@@ -190,7 +195,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     assertNativeTaskData(input);
     const parsed = nativeTaskForkSchema.safeParse(input);
     if (!parsed.success) throw new NativeTaskServiceError("INPUT_INVALID", 400, "AMC could not tell what to copy. Open the chat again.");
-    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces, tools: web, takeOver, whole, newTools } = parsed.data;
+    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces, tools: web, takeOver, whole, newTools, stepsStay } = parsed.data;
     const old = hooks.control(actor, taskId, expectedRevision), parent = old.descriptor, sessionId = parent.sessionId;
     assertContinuable(parent); assertPersonal(actor, parent);
     if (!sessionId) throw new NativeTaskServiceError("NO_SESSION", 409, "This chat never started, so there is nothing to go on with. Start a new chat.");
@@ -200,7 +205,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     const ai = { provider: provider ?? parent.provider, model: model ?? (sameCompany ? parent.model : null), tools: web ?? parent.tools };
     assertChosenAi(actor, { ...ai, model: ai.model ?? undefined }); assertPersonal(actor, ai);
     assertSetupKept(workspace, parent, ai, parsed.data);
-    const words: ForkWords | undefined = parsed.data.words && (upTo === undefined ? {} : { upTo });
+    const words: ForkWords | undefined = parsed.data.words && { ...(upTo === undefined ? {} : { upTo }), ...(stepsStay && { stepsStay }) };
     let copy: Pick<CopyMode, "whole" | "words"> = words ? { words } : {}, tools: ReturnType<typeof toolsToday> = null;
     const childId = nativeTaskId(actor.principalId, clientRequestId), bodyHash = taskBodyHash({ fork: taskId, ...parsed.data });
     if (!descriptors.read(childId)) { // An exact retry of an admitted request starts nothing.
@@ -213,6 +218,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       if (words) await assertCopyable(old, sessionId, words, ai);
       else if (whole) {
         const rows = await recordOf(sessionId, parent.agentId);
+        await assertMayRead(parent, rows, ai);
         copy = wholeCopy(workspace, rows);
         // The person pressed "Go on under the new rules": the signed record of the copy names the old list and the one of today.
         if (newTools && parent.tools === "workspace") {

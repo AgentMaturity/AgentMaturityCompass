@@ -26,7 +26,7 @@ import { setupLines, takeSetup } from "./setups.js";
 import { startWith } from "./start.js";
 import { fitTo, fixed } from "./tune.js";
 import { acts as webActs, changeWeb } from "./web.js";
-import { wordsOnly } from "./turns.js";
+import { along, startsOver } from "./turns.js";
 
 /* ---- a box beside the button that opened it ---- */
 
@@ -153,10 +153,9 @@ export async function take(api, ai) {
     return api.ask("Start a new chat", `${access.text} ${access.service ? `${nameOf(ai)} does not see what was said here.` : "The new chat will use Only this chat."}`,
       btn("Start a new chat", { act: "take-new", val: 0 }));
   }
-  const plain = wordsOnly(fail ? view.turns.slice(0, -1) : view.turns); // a question that failed is not copied but asked again
   if ((!task && !fail) || same(ai, was ?? fail.ai)) return goOnWith(api, ai, "");
   offered = [ai];
-  if (fail && view.turns.length === 1) {
+  if (fail && startsOver(view, ai)) {
     const source = was ?? fail.ai;
     if (!leavesNow({ turns: [source] }, ai)) return goOnWith(api, ai, "");
     return api.ask(`Your question goes to ${companyOf(ai)}`,
@@ -164,21 +163,26 @@ export async function take(api, ai) {
       html`${btn(`Ask ${nameOf(ai)}`, { act: "take-all", val: 0 })}${btn("Not now", { act: "amc-shut", quiet: true })}`);
   }
   const alone = btn(`Start a new chat with ${nameOf(ai)}`, { act: "take-new", val: 0 });
-  if (view.canCopyChat === false || !canMove(task) || bound || !plain) {
-    const why = bound ? `${nameOf(ai)} cannot use a folder. ` : plain ? "" : "AMC copies only words, and this chat holds more than words. ";
+  if (view.canCopyChat === false || !canMove(task) || bound) {
     return api.ask(`${nameOf(ai)} starts with a new chat`,
-      `${why}This chat stays with ${nameOf(was)}. ${nameOf(ai)} does not see what was said here.`, alone);
+      `${bound ? `${nameOf(ai)} cannot use a folder. ` : ""}This chat stays with ${nameOf(was)}. ${nameOf(ai)} does not see what was said here.`, alone);
   }
-  const so = leavesNow(view, ai);
-  if (so) {
-    return api.ask(`The whole chat goes to ${companyOf(ai)}`, `${so} If ${nameOf(ai)} goes on, ${companyOf(ai)} gets every word of it.`,
+  const so = leavesNow(view, ai), goes = goesTo(view, ai);
+  if (so || goes === "written") {
+    const what = goes === "whole" ? "every word of it and all its steps, with the text of every file that was read" : "every word of it";
+    return api.ask(so ? `The whole chat goes to ${companyOf(ai)}` : `${nameOf(ai)} gets the words of this chat`,
+      `${so && `${so} If ${nameOf(ai)} goes on, ${companyOf(ai)} gets ${what}. `}${goes === "written" ? STEPS_STAY : ""}`,
       html`${btn(`Go on with ${nameOf(ai)}`, { act: "take-all", val: 0 })}${alone}`);
   }
   return moveOn(api, ai);
 }
 
+const STEPS_STAY = "Steps, files and pictures do not go along. They stay in this chat, and it stays in your list.";
+/** What the new AI gets. A question that failed before the AI took a step is asked again, so it is not copied. */
+const goesTo = (view, ai) => along(view, ai, view.fail ? view.turns.at(-1).n - 1 : undefined);
+
 const moveOn = (api, ai) => goOnWith(api, ai, `From here ${nameOf(ai)} answers. ${
-  stays(ai) ? "The chat stays on this computer." : `${companyOf(ai)} gets the chat up to this point.`}`);
+  stays(ai) ? "The chat stays on this computer." : `${companyOf(ai)} gets the chat up to this point${goesTo(now(api.state), ai) === "whole" ? ", with all its steps" : ""}.`}`);
 
 /** The choice counts from the next question on. When the last one failed, the new AI answers that one at once. */
 async function goOnWith(api, ai, next) {
@@ -231,13 +235,13 @@ export const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
 function may(_, button, api) {
   const view = now(api.state), { can, chat, ai, web, folder } = view, access = webAccess(can, ai, view);
   const ready = !can.demo && can.scope.ready && !(ai && noFolder(api.state, ai));
-  const why = view.folder && chat ? "This chat works in a folder. Start a new chat for the web." : chat && access.service && !web ? "The web needs a chat of its own with this AI." : chat ? fixed(view) : "", locked = Boolean(why || view.pending || view.waits);
+  const why = view.folder && chat ? "This chat works in a folder. Start a new chat for the web." : chat && access.service && !web ? "The web needs a chat of its own with this AI." : chat ? fixed(view, true) : "", locked = Boolean(why || view.pending || view.waits);
   menu(api, button, "What may it use in this chat?", html`
     ${line("chat", view.mcp.names.length > 0 ? "No folder" : "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
       text: "The AI gets this chat. AMC opens no folder for it." })}
     ${line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
     ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder), off: Boolean(chat) || locked || !ready,
-      text: ready ? "The AI reads the files of this workspace. It asks you before it changes one." : notReady(api.state) })}
+      text: ready ? `${api.me?.thisComputer ? "This needs an account. " : ""}The AI reads the files of this workspace. It asks you before it changes one.` : notReady(api.state) })}
     ${programsLine(view)}
     ${why && html`<p class="c-why">${why}</p>`}${(chat || locked) && btn("Start a new chat", { act: "new-access" })}
     ${workingRules(api.state)}${(folder || view.work) && folderOptions(view)}`);

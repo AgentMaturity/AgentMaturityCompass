@@ -15,11 +15,11 @@ import { pinAlong } from "./marks.js";
 import { askProgram, stopProgram } from "./program.js";
 import { confirmControl } from "./record.js";
 import { dropChoices } from "./kept.js";
-import { archive, deliver, webMoves } from "./send.js";
+import { archive, deliver, tuned, webMoves } from "./send.js";
 import { act, modelsOf } from "./server.js";
 import { goesWithout, takeAlong } from "./servers.js";
 import { carried, chosenFor, fitTo, uncounted } from "./tune.js";
-import { turnsOf } from "./turns.js";
+import { along, startsOver, turnsOf } from "./turns.js";
 import { afterPlan, hasWay, wayFor } from "./ways.js";
 import { moveList, wentOut } from "./waiting.js";
 
@@ -144,9 +144,10 @@ async function go(api, sent) {
     const before = api.state.chat?.task;
     if (!before && !sent.mcp) sent = { ...sent, mcp: await takeAlong(api, { ...sent, ai }) };
     if (!stillHere(api, sent)) return;
-    const exact = (sent.folder || api.state.work || withWork(before)) && (!before || same(ai, before) && !webMoves(sent.web, before));
+    const exact = (sent.folder || api.state.work || withWork(before)) && (!before || sent.upTo === undefined && same(ai, before) && !webMoves(sent.web, before) && !tuned(sent.tune));
     const search = before ? null : searchRules(api.state.can, ai, sent.web);
-    const chosen = { ...sent, ai, search, tune: before ? sent.tune : await chosenFor({ ...sent, search }, ai) };
+    const goes = before && along({ task: before, turns: turnsOf(api.state.chat.events, before) }, ai, sent.upTo);
+    const chosen = { ...sent, ai, search, goes, tune: before ? sent.tune : await chosenFor({ ...sent, search }, ai) };
     if (!stillHere(api, sent)) return;
     if (!sent.uncounted && !(before && same(ai, before)) && await uncounted(chosen, ai)) return failed(api, sent, "uncounted", {}, { ...sent, uncounted: true });
     if (exact) api.set({ sent: { ...api.state.sent, ai } });
@@ -165,9 +166,10 @@ async function go(api, sent) {
 const stillHere = ({ state }, sent) => state.sent?.id === sent.id && state.open === sent.open;
 
 async function arrived(api, sent, task) {
-  const all = put(api.state.chats, task, sent.open), written = !writing(task);
+  const stays = sent.goes === "written" && task.taskId !== sent.open; // the old chat keeps its steps, so it keeps its place too
+  const all = put(api.state.chats, task, stays ? undefined : sent.open), written = !writing(task);
   last = { ...sent, taskId: task.taskId };
-  if (sent.open !== "new") void pinAlong(api, sent.open, task.taskId);
+  if (sent.open !== "new" && !stays) void pinAlong(api, sent.open, task.taskId);
   moveList(sent.open, task.taskId);
   if (sent.open === "new") dropChoices();
   // The chat never began. AMC knows this number now, and would only say again that it failed: the next try gets another one.
@@ -259,7 +261,7 @@ export async function again(api, ai = api.state.ai, { changed = false, byItself 
     write(turn.you);
     return refuse(api, "Add the file again, then send your words. AMC does not keep files for a second try.");
   }
-  if (other && view.turns.length === 1) return afresh(api, ai, turn, files);
+  if (other && startsOver(view, ai)) return afresh(api, ai, turn, files);
   api.set({ ai, fail: null });
   return ask(api, turn.you, files, other && turn.n ? turn.n - 1 : undefined, false, byItself);
 }
@@ -279,7 +281,7 @@ async function onceMore(api, sent, ai) {
   return true;
 }
 
-/** Nothing was said in this chat yet. So another AI begins a new one with the question, and the empty chat goes. */
+/** Nothing in this chat can go along. So another AI begins a new one with the question, and the old chat goes. */
 async function afresh(api, ai, { you }, files) {
   const { task } = api.state.chat, has = await carried(task, ai).catch(() => ({})), { state } = api;
   if (state.open !== task.taskId) return false;

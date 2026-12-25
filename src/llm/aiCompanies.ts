@@ -61,3 +61,9 @@ export function keyOfAnotherCompany(providerId: string, baseUrl: string | undefi
   const other = own === null || own === name ? undefined : AI_COMPANIES.find(({ id }) => companyKeyName(id) === name);
   return other === undefined ? null : `${name} is the usual name of the key for ${other.name}. AMC does not send it to another company. Leave out --credential to use ${own}, or save your key under a name of its own: amc credentials set <NAME>`;
 }
+
+/** The company and the AI of "ollama/llama3.2". Only the first slash divides. */
+export function splitAi(typed: string): { readonly provider: string; readonly model?: string } {
+  const slash = typed.indexOf("/");
+  return slash < 0 ? { provider: typed.trim() } : { provider: typed.slice(0, slash).trim(), model: typed.slice(slash + 1).trim() };
+}

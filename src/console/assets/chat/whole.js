@@ -8,14 +8,12 @@ import { now, openChat, put } from "./flow.js";
 import { pinAlong } from "./marks.js";
 import { act, canForget, canMove, goOnHere, terminalChats } from "./server.js";
 import { agent } from "./taskAddress.js";
-import { over, wordsOnly } from "./turns.js";
+import { over, stepsStay } from "./turns.js";
 
 const tries = new Map(); // the number of a request whose answer got lost, by the number of the chat: a second press makes no second copy
 
 /** Says why no copy was made, with the way that is left. */
 const noCopy = (api, why) => api.ask("AMC did not copy this chat", why, html`${btn("Close", { act: "amc-shut" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}`);
-/** The steps of these AIs belong to the record of their own chat (src/session/forkConversation.ts), so AMC does not offer a copy. */
-const stepsStay = ({ task, turns }) => ["gemini", "gemini-audio", "ollama"].includes(task.provider) && !wordsOnly(turns);
 
 /** Copies the open chat and opens the copy. `replaces`: the copy takes the place of the chat in the list. */
 async function copyWhole(api, send, { replaces = false, next: words }) {

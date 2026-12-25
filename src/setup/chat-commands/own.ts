@@ -10,7 +10,7 @@ import type { ChatCommand } from "./command.js";
 export interface ChatAiChange { readonly provider?: string; readonly model?: string; readonly effort?: string; readonly approvalMode?: string }
 
 /** False when AMC refuses the change or the person says no; the person has the reason then, and the chat stays as it was. */
-export async function turned(own: ChatOwn, next: ChatAiChange, error: (line: string) => void, agree?: () => Promise<boolean>): Promise<boolean> {
+export async function turned(own: ChatOwn, next: ChatAiChange, error: (line: string) => void, agree?: (stepsStay: boolean) => Promise<boolean>): Promise<boolean> {
   try { return await own.goOnWith(next, agree); }
   catch (refused) { error(escapeTerminalControls(toErrorMessage(refused))); return false; }
 }
@@ -40,8 +40,8 @@ export interface ChatOwn {
   readonly until: <T>(label: string, work: Promise<T>) => Promise<T | null>;
   /** How often AMC asks the person: the mode, null without one, and why it stays as it is. */
   readonly asking: { readonly mode: string | null; readonly refusal: string | null };
-  /** Another AI, another level of thinking or another way of asking, from the next question on. A recorded chat goes on in a copy. `agree` is asked when nothing else is in the way. Throws when AMC refuses it. */
-  readonly goOnWith: (next: ChatAiChange, agree?: () => Promise<boolean>) => Promise<boolean>;
+  /** Another AI, another level of thinking or another way of asking, from the next question on. A recorded chat goes on in a copy. `agree` is asked when nothing else is in the way, and hears whether the steps, files and pictures have to stay behind; without it AMC refuses such a copy. Throws when AMC refuses it. */
+  readonly goOnWith: (next: ChatAiChange, agree?: (stepsStay: boolean) => Promise<boolean>) => Promise<boolean>;
   /** How much the AI read with the last question, when the program that answered said it. */
   readonly fill: () => ChatContextReading | null;
   /** From the next question on a new chat, which begins with the short form in this file. */

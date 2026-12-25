@@ -48,7 +48,7 @@ import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, 
 import { allsmall, decide, readRequests } from "./chat/requests.js";
 import { keptNote, planActs, planBefore, planCard, steps } from "./chat/plan.js";
 import { planEditActs } from "./chat/planEdit.js";
-import { handedQuestionActs, questionCard } from "./chat/question.js";
+import { bringQuestion, handedQuestionActs, questionCard } from "./chat/question.js";
 import { whynot } from "./chat/no.js";
 import { again } from "./chat/again.js";
 import { allowedHere, endHere, loadAllowed } from "./chat/allowed.js";
@@ -232,6 +232,7 @@ function mount(main, api) {
   void readFolderNote(api);
   noteNews(api);
   reading(api);
+  bringQuestion(state);
   followMade(api);
   twoAgain(state);
   if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0]));

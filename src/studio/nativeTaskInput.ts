@@ -92,13 +92,17 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
 /** Messages are counted from 1, so this is also the number of the last one a caller has seen (`expectedRevision`). */
 export const messageNumber = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
 /** `whole` copies all of the chat with its steps, `newTools` lets the copy begin under today's signed list of tools, with those of its own that are still in it.
+ * `stepsStay` copies the words of a chat that holds steps or files too, without those.
  * Without `words` or `whole` the new chat only names the old one. The other fields say what to copy, and who goes on. */
 export const nativeTaskForkSchema = z.object({ clientRequestId: z.string().uuid(), expectedRevision: messageNumber, words: z.literal(true).optional(),
   upTo: forkWordsSchema.shape.upTo, provider: providerName.optional(), model: modelName.optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional(),
   tools: z.enum(["none", "web"]).optional(), takeOver: z.literal(true).optional(),
-  replaces: z.literal(true).optional(), whole: z.literal(true).optional(), newTools: z.literal(true).optional() })
-  .strict().refine(({ clientRequestId: _id, expectedRevision: _revision, words, whole, newTools, replaces: _replaces, ...rest }) => words ? !whole && !newTools
-    : Object.keys(rest).length === 0 && (whole || (!newTools && !_replaces)), "The other fields need words: true or whole: true.");
+  replaces: z.literal(true).optional(), whole: z.literal(true).optional(), newTools: z.literal(true).optional(), stepsStay: z.literal(true).optional() })
+  .strict().refine(({ clientRequestId: _id, expectedRevision: _revision, words, whole, newTools, replaces, provider, model, maxTokens, settings, ...part }) => {
+    if (words) return !whole && !newTools;
+    const next = provider !== undefined || model !== undefined || maxTokens !== undefined || settings !== undefined; // another AI, or other choices
+    return Object.keys(part).length === 0 && (whole ? !(newTools && next) : !newTools && !replaces && !next);
+  }, "The other fields need words: true or whole: true.");
 export const nativeTaskTurnSchema = z.object({ clientRequestId: z.string().uuid(),
   expectedRevision: messageNumber, way: chatWaySchema.optional(), wayBefore: z.literal("ask-all").optional(), byItself: z.literal(true).optional(), ...payload
 }).strict().superRefine(exactlyOne).transform(value => value as NativeTaskTurn);

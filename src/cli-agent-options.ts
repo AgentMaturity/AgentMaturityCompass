@@ -155,7 +155,7 @@ export interface RunOptions extends CommandLimitOptions, FineFlags {
   steer?: string;
   session?: string;
   forkFrom?: string;
-  forkWords?: boolean;
+  forkWords?: boolean; leaveSteps?: boolean;
   keepOpen?: boolean;
   /** P2-12: claim a lapsed remote or unresponsive writer of `--session`; the reason is recorded in the claim row. */
   takeoverExpiredWriter?: string;

@@ -9,8 +9,9 @@ import { now, openChat, put } from "./flow.js";
 import { stopWaiting, waitFor, wentOut } from "./later.js";
 import { pinAlong } from "./marks.js";
 import { leavesNow, plainChat, take } from "./menus.js";
-import { searchRules, setupProblem, webAccess, withWork } from "./setup.js";
+import { searchRules, setupProblem, webAccess } from "./setup.js";
 import { takesOver } from "./takeOver.js";
+import { keepsSettings } from "./tune.js";
 import { moveList } from "./waiting.js";
 
 /** The question begins a new chat, with the same AI. */
@@ -24,7 +25,7 @@ async function inNewChat(api, folder, { tune = {}, servers = null } = {}) {
 /** The same question without the wish for a summary, which OpenAI refused. A chat that keeps its settings cannot go on so. */
 function withoutSummary(_, __, api) {
   const { task, folder } = now(api.state), tune = { ...api.state.tune, "chat.summary": "never" };
-  if (task && withWork(task)) return inNewChat(api, folder ? api.state.can.scope.digest : null, { tune });
+  if (task && keepsSettings(now(api.state))) return inNewChat(api, folder ? api.state.can.scope.digest : null, { tune });
   api.set({ tune });
   return again(api, api.state.ai, { changed: true });
 }
@@ -32,7 +33,7 @@ function withoutSummary(_, __, api) {
 /** The same question at the usual speed. A chat keeps the speed it started with, so it goes on in a copy or in a new chat. */
 function slower(_, __, api) {
   const { task, folder } = now(api.state), { fast: _fast, ...tune } = api.state.tune ?? {};
-  if (task && withWork(task)) return inNewChat(api, folder ? api.state.can.scope.digest : null, { tune: { ...task.settings, ...tune } });
+  if (task && keepsSettings(now(api.state))) return inNewChat(api, folder ? api.state.can.scope.digest : null, { tune: { ...task.settings, ...tune } });
   api.set({ tune });
   return again(api, api.state.ai, { changed: true });
 }

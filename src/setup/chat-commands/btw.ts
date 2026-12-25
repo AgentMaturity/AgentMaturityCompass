@@ -1,6 +1,6 @@
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { renderMarkdown } from "../../utils/terminalMarkdown.js";
-import { chatCopyFor, type ChatCopy } from "../nativeChatCopies.js";
+import { chatCopyFor, copyFlags, type ChatCopy } from "../nativeChatCopies.js";
 import { whyNoAnswer } from "../nativeChatFailure.js";
 import { assertMonth } from "../../studio/personMonth.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
@@ -18,9 +18,8 @@ const AS_IT_WAS = "This chat goes on as it was.";
 /** The copy in which the AI knows what was said. Throws words for the person when there is none. */
 function copyOf({ workspace, provider }: ChatCommandView, sessionId: string): ChatCopy {
   try {
-    const copy = chatCopyFor(workspace, sessionId, { provider, tools: "none" });
-    // DeepSeek reads earlier steps only in a chat with tools.
-    if (copy === "words" || provider !== "deepseek") return copy;
+    const copy = chatCopyFor(workspace, sessionId, { provider, tools: "none", written: true });
+    return copy === "whole" && provider === "deepseek" ? "written" : copy; // DeepSeek reads earlier steps only in a chat with tools
   } catch { /* the sentence below says it */ }
   throw new Error("AMC cannot copy this chat yet, so a side question would not know what was said. Ask it in the chat itself, or in a new one (/new).");
 }
@@ -31,11 +30,11 @@ async function ask(chat: ChatCommandView, sessionId: string, words: string): Pro
   assertMonth(workspace, terminalPerson(workspace), provider);
   const taken = (flags: readonly string[]) => flags.flatMap(flag => all.includes(flag) ? [flag, all[all.indexOf(flag) + 1]!] : []);
   say(provider === "stub" ? "This asks beside the chat. The answers are made up, so nothing is charged."
-    : `This asks ${escapeTerminalControls(model ?? provider)} beside the chat, without tools. It reads the chat again, and that costs its tokens again.`);
+    : `This asks ${escapeTerminalControls(model ?? provider)} beside the chat, without tools. It reads ${copy === "written" ? "what you both wrote, not the steps" : "the chat"} again, and that costs its tokens again.`);
   const { prompt, notes, pictures } = attachMentionedFiles(workspace, words);
   if (pictures.length > 0) throw new Error("A picture cannot go along with a side question. Nothing was sent.");
   notes.forEach(say);
-  const ran = await amc(["agent-loop", "run", "--fork-from", sessionId, ...(copy === "words" ? ["--fork-words"] : []), "--tools", "none", "--json",
+  const ran = await amc(["agent-loop", "run", "--fork-from", sessionId, ...copyFlags(copy), "--tools", "none", "--json",
     ...taken(ROUTE), ...(tools === "none" ? taken(THINKING) : []), "--", "-"], /^\s*\//.test(prompt) ? `Question:\n${prompt}` : prompt);
   if (ran.cancelRequested) { say(`Stopped. ${AS_IT_WAS}`); return; }
   const result = parseNativeChatResult({ stdout: ran.stdout, truncated: ran.truncated, requestedSessionId: null, forkFrom: sessionId });

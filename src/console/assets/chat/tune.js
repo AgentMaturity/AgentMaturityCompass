@@ -12,9 +12,9 @@ import { isPrivate, withoutPrivate } from "./private.js";
 import { canMove } from "./server.js";
 import { onlyPrograms, programs, readServers, switched } from "./servers.js";
 import { looser } from "./setups.js";
-import { withWork } from "./setup.js";
+import { led, withWork } from "./setup.js";
 import { agent } from "./taskAddress.js";
-import { wordsOnly } from "./turns.js";
+import { along, wordsOnly } from "./turns.js";
 
 const toolsOf = ({ web, search = null, folder, mcp }) => (search ? "workspace" : web ? "web" : folder || mcp?.names.length > 0 ? "workspace" : "none");
 const withoutAccount = () => getCurrentUser()?.settings === undefined;
@@ -110,12 +110,14 @@ const recorded = (one, has) => isFixed(one) ? one : over(one, has[one.id]) ? { .
 /** The choice that waits for the next message stands over what the chat has. */
 const shown = ({ tune = {} }, rows) => rows.map((one) => one.id in tune && !isFixed(one) ? { ...one, value: tune[one.id], from: "chat", note: "" } : one);
 
-/** Why this chat keeps the settings that it started with, or "". */
-export function fixed(view) {
+/** Whether AMC cannot go on with this chat in a copy that has other settings. */
+export const keepsSettings = (view) => view.canCopyChat === false || !view.task || !canMove(view.task) || led(view.task) || along(view, view.task) === "written";
+/** Why this chat keeps the settings that it started with, or "". `web`: the web goes on or off only in a chat of words.
+ *  @param {boolean} [web] */
+export function fixed(view, web) {
   if (view.busy) return "The AI is writing. You can change this after the answer.";
   if (!view.task && !view.pending) return ""; // a new chat, or a first question that did not arrive
-  return view.canCopyChat === false || !view.task || withWork(view.task) || !canMove(view.task) || !wordsOnly(view.turns)
-    ? "This chat keeps the settings it started with." : "";
+  return keepsSettings(view) || web && (withWork(view.task) || !wordsOnly(view.turns)) ? "This chat keeps the settings it started with." : "";
 }
 
 function content(view, rows) {

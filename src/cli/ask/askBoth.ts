@@ -1,4 +1,5 @@
-import { aiInWords, splitAi } from "./askAi.js";
+import { aiInWords } from "./askAi.js";
+import { splitAi } from "../../llm/aiCompanies.js";
 import { runAsk, type AskHost, type AskOptions } from "./askRun.js";
 
 /** `amc ask --also <company/model>`: the same question to a second AI. Two whole runs, one after the other, each with its own record. */

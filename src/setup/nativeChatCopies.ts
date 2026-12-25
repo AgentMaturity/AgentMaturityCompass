@@ -8,8 +8,11 @@ import type { EvidenceEvent } from "../types.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 
-/** `words`: what was written, which every AI can read. `whole`: every part as it is, with the steps of the tools. */
-export type ChatCopy = "words" | "whole";
+/** `words`: what was written, which every AI can read. `whole`: every part as it is, with the steps of the tools. `written`: the words of a chat whose steps, files and pictures stay behind. */
+export type ChatCopy = "words" | "whole" | "written";
+
+/** The flags with which the program of an answer makes this copy. */
+export const copyFlags = (copy: ChatCopy): readonly string[] => copy === "whole" ? [] : copy === "words" ? ["--fork-words"] : ["--fork-words", "--leave-steps"];
 
 /** The reason in the way of a copy, null when it works. What is wrong with the record itself is for the program that copies to say. */
 function inTheWay(prepare: () => unknown): string | null {
@@ -17,18 +20,18 @@ function inTheWay(prepare: () => unknown): string | null {
   catch (error) { return error instanceof SessionHistoryRefused && error.code === "UNSUPPORTED_FORMAT" ? error.message : null; }
 }
 
-/** The copy in which this chat can go on with this AI. Throws words for the person when there is none; `instead` is what can be done then. Writes nothing. */
-export function chatCopyFor(workspace: string, sessionId: string, next: { readonly provider: string; readonly tools: string }, instead = "/new starts a new chat, there every AI can be chosen."): ChatCopy {
+/** The copy in which this chat can go on with this AI. Throws words for the person when there is none; `instead` is what can be done then. `written`: the caller tells the person when the steps stay behind. Writes nothing. */
+export function chatCopyFor(workspace: string, sessionId: string, next: { readonly provider: string; readonly tools: string; readonly written?: true }, instead = "/new starts a new chat, there every AI can be chosen."): ChatCopy {
   let rows: readonly EvidenceEvent[];
   try { rows = loadSessionEventHistory({ workspace, sessionId }).events.map(row => evidenceWithOpenedMetadata(workspace, row)).filter(row => extractEnvelope(row.meta_json) !== null); }
   catch { return "whole"; } // The program that copies says what is wrong with the record.
   if (next.tools === "none" && inTheWay(() => prepareForkWords(workspace, rows, {})) === null) return "words";
-  if (inTheWay(() => prepareForkConversation(workspace, selectForkPrefix(rows).rows)) !== null) {
-    throw new Error(`AMC cannot copy this chat yet: it holds a long result, a sound, or steps that only its own AI can read. Nothing was changed. ${instead}`);
-  }
-  const others = [...answerWriters(rows).values()].some(writer => writer.provider !== next.provider);
-  if (next.provider === "ollama" && others && rows.some(row => row.event_type === "tool/call")) throw new Error(`Ollama cannot take over the steps of another AI. Nothing was changed. ${instead}`);
-  return "whole";
+  const others = (): boolean => [...answerWriters(rows).values()].some(writer => writer.provider !== next.provider);
+  const why = inTheWay(() => prepareForkConversation(workspace, selectForkPrefix(rows).rows)) !== null ? "AMC cannot copy this chat yet: it holds a long result, a sound, or steps that only its own AI can read."
+    : next.provider === "ollama" && others() && rows.some(row => row.event_type === "tool/call") ? "Ollama cannot take over the steps of another AI." : null;
+  if (why === null) return "whole";
+  if (next.written && inTheWay(() => prepareForkWords(workspace, rows, { stepsStay: true })) === null) return "written";
+  throw new Error(`${why} Nothing was changed. ${instead}`);
 }
 
 /** The words for a chat whose rows are not in the record any more (the file was moved, emptied or put back from an older copy), or null. */

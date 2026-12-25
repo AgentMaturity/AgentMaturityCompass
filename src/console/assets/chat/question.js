@@ -32,6 +32,14 @@ export function questionCard(view) {
     <p class="pro mono">${asked.sha256}</p></form>`;
 }
 
+let shown = ""; // the question that the page brought into sight
+/** A question that comes, or waits in a chat that opens, stands whole in the window. Once: then the person scrolls. */
+export function bringQuestion({ open, chat }) {
+  const card = document.querySelector(".c-scroll .c-asks"), of = card ? `${open} ${chat.task.handed.turn}` : "";
+  if (card && of !== shown) card.scrollIntoView({ block: card.offsetHeight > card.closest(".c-scroll").clientHeight ? "start" : "nearest" });
+  shown = of;
+}
+
 /** A choice is the AI's own text. At the start of a message a slash would call a skill, so such a choice goes out in quotes. */
 const said = (choice) => (/^\s*\//.test(choice) ? `"${choice}"` : choice);
 

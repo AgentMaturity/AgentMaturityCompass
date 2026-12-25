@@ -22,11 +22,6 @@ export const aiAsTyped = ({ provider, model }: AskAi): string => model === null 
 /** What a person reads: "Claude (claude-opus-4-5)". */
 export const aiInWords = ({ provider, model }: AskAi): string => model === null || provider === "stub" ? aiName(provider) : `${aiName(provider)} (${model})`;
 
-export function splitAi(typed: string): { readonly provider: string; readonly model?: string } {
-  const slash = typed.indexOf("/");
-  return slash < 0 ? { provider: typed.trim() } : { provider: typed.slice(0, slash).trim(), model: typed.slice(slash + 1).trim() };
-}
-
 /** A helper's own record belongs to the chat that started it. */
 function mayGoOn(history: SessionEventHistory, id: string): boolean {
   try { assertSessionContinuationControls(history, id); return true; } catch { return false; }

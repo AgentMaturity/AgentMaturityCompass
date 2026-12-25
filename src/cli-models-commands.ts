@@ -168,10 +168,14 @@ export function registerModelsCommands(program: Command): void {
       }
     });
   models
-    .command("first <company> <model>")
+    .command("first <company> [model]")
     .description("Choose the AI that new chats begin with, for example: amc models first anthropic claude-opus-5-6")
-    .action(async (company: string, model: string) => {
-      try { for (const line of await firstAction(company, model)) console.log(escapeTerminalControls(line)); } catch (error) {
+    .action(async (company: string, name?: string) => {
+      try {
+        const { provider, model } = name === undefined ? (await import("./llm/aiCompanies.js")).splitAi(company) : { provider: company, model: name };
+        if (!model) throw new Error("Name the AI too, for example: amc models first ollama/llama3.2. amc models list shows the names.");
+        for (const line of await firstAction(provider, model)) console.log(escapeTerminalControls(line));
+      } catch (error) {
         console.error(chalk.red(escapeTerminalControls(toErrorMessage(error))));
         process.exitCode = 1;
       }

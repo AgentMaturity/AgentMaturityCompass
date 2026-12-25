@@ -167,8 +167,26 @@ export function sumOf(cost) {
 /** A chat that failed before its first question was kept holds nothing. It is no chat for a person. */
 export const alive = ({ state, sessionId, trial, queue, pendingLeaseRetirement }) => Boolean(trial || queue || pendingLeaseRetirement) || sessionId !== null || state === "starting" || state === "running";
 
-/** AMC copies words from one AI to another, and nothing else: no picture, and no work with tools. */
+/** Nothing but words: no picture, and no work with tools. */
 export const wordsOnly = (turns) => turns.every(({ pictures, steps }) => pictures.length === 0 && steps.length === 0);
+/** The steps of these AIs belong to the record of their own chat, so a copy cannot take them along (src/session/forkConversation.ts). */
+export const stepsStay = ({ task, turns }) => ["gemini", "gemini-audio", "ollama"].includes(task.provider) && !wordsOnly(turns);
+/**
+ * What an AI gets when it goes on with this chat in a copy: "words" when there is nothing else, "whole" with all steps, or
+ * "written" when the steps and pictures have to stay in the old chat. `upTo`: a question after that number is asked again, so
+ * it counts only when the AI took steps for it.
+ * @param {{ task: { provider: string }, turns: any[] }} view
+ * @param {{ provider: string }} ai
+ * @param {number} [upTo]
+ */
+export function along({ task, turns }, ai, upTo) {
+  const later = turns.findIndex(({ n }) => n > upTo), goes = later < 0 || turns.slice(later).some(({ steps }) => steps.length > 0) ? turns : turns.slice(0, later);
+  if (wordsOnly(goes)) return "words";
+  return stepsStay({ task, turns: goes }) || ai.provider === "ollama" || goes.some(({ pictures }) => pictures.length > 0) ? "written" : "whole";
+}
+
+/** The only question of this chat failed, and nothing of its work can go along to this AI. */
+export const startsOver = (view, ai) => view.turns.length === 1 && along(view, ai, 0) !== "whole";
 
 /** Whether a person can change this question and go on from there: AMC can copy what stands before it, and nobody writes. */
 export function canChange({ task, turns, busy, two, readOnly, stale, pending }, index) {
