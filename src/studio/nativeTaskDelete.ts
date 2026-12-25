@@ -15,6 +15,7 @@ import { DeletionDenied } from "../residency/deletionGate.js";
 import { holdVerdict } from "../residency/legalHoldRegistry.js";
 import { reasoningItem } from "../session/openaiItemMeta.js";
 import { assertSessionOwnerAvailable } from "../session/sessionOwnership.js";
+import { SPILL_COMMITMENT_EVENT_TYPE, SPILL_INBOX_SUBJECT } from "../session/spill/spillInput.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { vaultExists, vaultStatus } from "../vault/vault.js";
@@ -23,6 +24,7 @@ import { WORDS_DELETED } from "./nativeTaskNames.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 
 const DAY = 86_400_000;
+const KINDS = ["evidence-payloads", "blobs", "spills"] as const;
 
 /** The chat as its person sees it. A chat that went on with another AI has the records of its earlier parts too. */
 export interface ChatToDelete { readonly number: string; readonly agentId: string; readonly sessionId: string; readonly earlier: readonly NativeTaskDescriptor[] }
@@ -61,6 +63,10 @@ function assertNoWordsInRows(rows: readonly EvidenceEvent[]): void {
   }
 }
 
+/** The signed note about a long message or a large file of the person. The words themselves stand in the locked store, and the clean-up takes them out there. */
+const isLargeInput = (row: EvidenceEvent): boolean => row.event_type === SPILL_COMMITMENT_EVENT_TYPE
+  && ["user/message", "user/attachment", SPILL_INBOX_SUBJECT].includes((JSON.parse(row.meta_json) as { subject?: string }).subject ?? "");
+
 function assertAnswered(rows: readonly EvidenceEvent[]): void {
   const last = (type: EvidenceEvent["event_type"]): number => rows.map(row => row.event_type).lastIndexOf(type);
   if (last("turn/start") <= last("turn/end")) return;
@@ -74,7 +80,7 @@ export const keptDays = (workspace: string): number => Math.max(regimeFloor(work
 export const cannotSign = (workspace: string): boolean =>
   process.env.AMC_NO_SIGN === "1" || getMode(workspace) === "agent" || (vaultExists(workspace) && !vaultStatus(workspace).unlocked);
 /** Whether a legal hold counts for every chat of this folder, or AMC cannot tell. */
-export const isHeld = (workspace: string): boolean => (["evidence-payloads", "blobs"] as const).some(kind => holdVerdict({ workspace, target: { kind, sessionHashes: ["0".repeat(64)] } }).verdict !== "clear");
+export const isHeld = (workspace: string): boolean => KINDS.some(kind => holdVerdict({ workspace, target: { kind, sessionHashes: ["0".repeat(64)] } }).verdict !== "clear");
 
 function assertKeptLongEnough(workspace: string, rows: readonly EvidenceEvent[]): void {
   const newest = Math.max(...rows.filter(row => row.payload_path !== null).map(row => row.ts)); // none: -Infinity
@@ -87,7 +93,7 @@ function assertKeptLongEnough(workspace: string, rows: readonly EvidenceEvent[])
 }
 
 function assertNotHeld(workspace: string, sessionIds: readonly string[]): void {
-  for (const kind of ["evidence-payloads", "blobs"] as const) {
+  for (const kind of KINDS) {
     const { verdict } = holdVerdict({ workspace, target: { kind, sessionHashes: sessionIds.map(id => sha256Hex(Buffer.from(id))) } });
     if (verdict !== "clear") refuse(verdict === "held" ? "DELETE_HELD" : "DELETE_HOLD_UNKNOWN", verdict === "held" ? HELD : HOLD_UNKNOWN);
   }
@@ -102,9 +108,7 @@ export function assertDeletable(workspace: string, chat: ChatToDelete): void {
   const sessionIds = sessionsOf(chat), records = sessionIds.map(id => recordOf(workspace, id)), rows = records.flat();
   if (records[0]!.length === 0) refuse("DELETE_UNREADABLE", "AMC cannot read the record of this chat, so it deleted nothing.");
   for (const record of records) if (record.length > 0) assertAnswered(record);
-  if (rows.some(row => row.event_type === "tool/spill-commitment" && JSON.parse(row.meta_json).subject !== undefined))
-    refuse("DELETE_LARGE_FILE", "This chat holds a very long message or a large file. AMC cannot take it out yet. You can close the chat for good.");
-  if (rows.some(row => row.event_type.startsWith("tool/")) || chat.earlier.some(part => part.tools !== "none"))
+  if (rows.some(row => row.event_type.startsWith("tool/") && !isLargeInput(row)) || chat.earlier.some(part => part.tools !== "none"))
     refuse("DELETE_WORKED", "This chat worked in a folder or on the web. Its words are part of the record of that work, so AMC keeps them.");
   // Two chats with the same message share one such file, and the clean-up finds a file only by its blob_ref.
   if (rows.some(row => !row.blob_ref && (row.payload_path ?? row.canonical_payload_path)))
@@ -147,7 +151,7 @@ export function copiesOf(workspace: string, chat: ChatToDelete): ReadonlySet<str
 
 function failure(error: unknown): NativeTaskServiceError {
   const partial = error instanceof RetentionPartialError ? error : null, cause: unknown = partial?.cause ?? error;
-  if (partial?.progress.attemptedStages.includes("payload-prune")) return new NativeTaskServiceError("DELETE_NOT_FINISHED", 500,
+  if (["payload-prune", "spill-erasure"].some(stage => partial?.progress.attemptedStages.includes(stage))) return new NativeTaskServiceError("DELETE_NOT_FINISHED", 500,
     "AMC did not get to the end, so some words can still be there. Delete the chat once more.");
   if (cause instanceof DeletionDenied) return new NativeTaskServiceError("DELETE_HELD", 409, cause.verdict.verdict === "held" ? HELD : HOLD_UNKNOWN);
   return new NativeTaskServiceError("DELETE_FAILED", 500, "AMC could not delete this chat now, so its words are all still there. Try again in a moment.");

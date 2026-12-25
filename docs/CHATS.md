@@ -97,12 +97,11 @@ AMC keeps the words, and says so, when:
 - a legal hold counts for it, or the rules of the folder keep chats for some days and these are not over
 - an answer is being written, or the last answer did not end
 - it holds answers of Gemini, or readable notes that the AI of OpenAI wrote while it was thinking: they stand in the signed record itself
-- it holds a file that is too large for one record
 - it was written while the folder kept its words in files without a lock (`blobEncryptionEnabled: false` in the ops policy), also when that is over
 - AMC cannot sign in this folder, for example because the vault is locked
 - the folder keeps its chats in files (JSONL) or in a shared database (Postgres)
 
-To delete the words of one chat, AMC moves the records up to its last one into the signed archive, as the usual clean-up does. The other chats keep their words and go on.
+To delete the words of one chat, AMC moves the records up to its last one into the signed archive, as the usual clean-up does. The other chats keep their words and go on. A very long message or a large file stands in a locked file of its own, and AMC removes that file too.
 
 ## Have a private chat
 
@@ -118,7 +117,6 @@ AMC refuses before the chat begins where it could not delete the words:
 - the AI is Gemini, because AMC keeps its answers in the signed record
 - the rules of the folder keep every chat, a legal hold counts, or the folder is a regulated one
 - the folder keeps its chats in files (JSONL) or in a shared database (Postgres), or AMC cannot sign in it
-- a picture or file is too large for one record
 
 You need an account on this computer. A private chat is never the usual choice, so you choose it each time.
 
