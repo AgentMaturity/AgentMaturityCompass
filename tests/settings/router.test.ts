@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
 
+import * as git from "../../src/toolhub/personCommit.js";
 import { initUsersConfig } from "../../src/auth/authApi.js";
 import type { NativeTaskApiContext } from "../../src/api/nativeTasksRouter.js";
 import { setApiLogSink } from "../../src/api/requestContext.js";
@@ -26,7 +27,7 @@ afterEach(() => { setApiLogSink(null); });
 
 interface Row { readonly id: string; readonly value: unknown; readonly from: string }
 interface Answer { readonly settings: readonly Row[]; readonly keeps: boolean; readonly problem: string | null }
-const valueIn = (data: Answer | undefined, id: string): unknown => { const row = data?.settings.find(setting => setting.id === id); return [row?.value, row?.from]; };
+const valueIn = (data: Answer | undefined, id: string): readonly unknown[] => { const row = data?.settings.find(setting => setting.id === id); return [row?.value, row?.from]; };
 
 describe("the route by itself", () => {
   const ME = `session:LOCAL_USER:${PERSON}`, NOBODY = ["bootstrap-admin", "session:LOCAL_USER:local-demo"];
@@ -158,6 +159,22 @@ describe("the route through Studio's entrance", () => {
     const answer = await response.json() as { data?: Answer; code?: string };
     return { status: response.status, code: answer.code, data: answer.data };
   };
+  test.each(["changed", "missing", "remote", "confirmed"])("the name for a commit is %s", async state => {
+    who = someone(PERSON, "OWNER");
+    const shown = "Ana <ana@example.org>";
+    const lookup = vi.spyOn(git, "nameFromGit").mockResolvedValue(state === "missing" ? null : { name: "Ana", address: "ana@example.org" });
+    try {
+      const result = await send("POST", "/commit-name", { name: state === "changed" ? "Ben <ben@example.org>" : shown },
+        { ...page, origin, ...(state === "remote" ? { "x-forwarded-for": "192.0.2.5" } : {}) });
+      if (state === "remote") {
+        expect(result).toMatchObject({ status: 403, code: "NOT_HERE" });
+        expect(lookup).not.toHaveBeenCalled();
+      } else if (state === "confirmed") expect(result.status).toBe(200);
+      else expect(result).toMatchObject({ status: 409, code: state === "changed" ? "NAME_CHANGED" : "NO_NAME" });
+      expect(valueIn((await send("GET")).data, "code.chat-name")[0]).toBe(state === "confirmed" ? shown : "");
+    } finally { lookup.mockRestore(); }
+  });
+
   const dark = { values: { "look.theme": "dark" } };
 
   test("every role reads and changes its own settings, and an owner does not see them", async () => {
