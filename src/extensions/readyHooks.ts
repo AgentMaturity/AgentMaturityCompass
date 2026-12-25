@@ -2,6 +2,7 @@ import { constants, accessSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { hookChildPath, outsideHookWorkspace } from "./nativeCommandHookArgv.js";
+import { prettierSettings } from "./prettierSettings.js";
 
 /**
  * The two hooks that AMC writes itself (hookForm.ts). They are for `sh`, because somebody with the Mac app may have no
@@ -44,17 +45,24 @@ function find(name: string, workspace: string): string | null {
   }
   return null;
 }
+/** What the form says about the settings of the folder. */
+function settingsNote(workspace: string, usual: string): string {
+  const found = prettierSettings(workspace);
+  if (found === null || found.used.length === 0) return usual;
+  return `Prettier gets the settings that stand in ${found.file} now: ${found.used.join(", ")}.${
+    found.left.length > 0 ? ` It does not get: ${found.left.join(", ")}.` : ""} After you change them, make this hook again.`;
+}
 /** The ones that stand on this computer, outside the folder. */
 export function formattersHere(workspace: string): readonly FoundFormatter[] {
   return Object.entries(FORMATTERS).flatMap(([name, { endings, needs, note }]) => {
     const path = needs !== undefined && find(needs, workspace) === null ? null : find(name, workspace);
-    return path === null ? [] : [{ name, path, endings, note: note ?? null }];
+    return path === null ? [] : [{ name, path, endings, note: note === undefined ? null : settingsNote(workspace, note) }];
   });
 }
 
 /** Runs the program on each file of the call that it knows. One file that it cannot read does not stop the others. */
 export function formatHook({ name, path }: Pick<FoundFormatter, "name" | "path">, workspace: string): ReadyHook {
-  const { endings, words, needs } = FORMATTERS[name]!, beside = needs === undefined ? null : find(needs, workspace);
+  const { endings, words: usual, needs } = FORMATTERS[name]!, words = name === "prettier" ? [...usual.slice(0, -1), ...prettierSettings(workspace)?.words ?? [], ...usual.slice(-1)] : usual, beside = needs === undefined ? null : find(needs, workspace);
   return { name: `format-${name}`, event: "PostToolUse", matcher: "fs.write|fs.edit|apply_patch", why: `Puts each changed file in order with ${name}.`, script: `# AMC wrote this. After the AI changed files, ${name} puts them in order.
 # AMC_HOOK_FILES holds their full paths, one on each line.
 ${beside === null ? "" : `PATH=${quoted(beside.slice(0, -needs!.length - 1))}:"$PATH"; export PATH\n`}printf '%s\\n' "$AMC_HOOK_FILES" | {
