@@ -121,7 +121,7 @@ test("Studio rejects an oversized assembled page without truncating admitted tas
   // this mock does not claim to verify an approval or grant its authority.
   const admitted = { ...original,
     approvals: Array.from({ length: 32 }, (_, index) => ({ approvalRequestId: `approval_${index}`, requestDigestSha256: "b".repeat(64),
-      toolName: "a".repeat(48 * 1024), actionClass: "READ_ONLY", riskTier: "low", status: "PENDING", required: 1, received: 0, expiresTs: now + 60_000, rolesAllowed: ["APPROVER"] })),
+      toolName: "a".repeat(256 * 1024), actionClass: "READ_ONLY", riskTier: "low", status: "PENDING", required: 1, received: 0, expiresTs: now + 60_000, rolesAllowed: ["APPROVER"] })),
     plans: (["todo", "plan"] as const).map(kind => ({ kind, revision: 1, recordSha256: "c".repeat(64), text: "\0".repeat(50_000), evidence: "committed" as const, scope: "current-record" as const })) };
   const spy = vi.spyOn(projection, "readNativeTaskProjection").mockReturnValue(admitted);
   const service = createNativeTaskService({ workspace, environment: { PATH: process.env.PATH } });
@@ -146,12 +146,12 @@ test("Studio pages recover a closed committed text history larger than the full 
   const { orderedCleanup, orderedWorkspace } = await import("./fixtures/nativeOrderedImageHarness.js");
   const workspace = orderedWorkspace();
   const policy = loadOpsPolicy(workspace);
-  policy.opsPolicy.retention.maxPayloadBytesPerEvent = 256 * 1024;
+  policy.opsPolicy.retention.maxPayloadBytesPerEvent = 768 * 1024;
   writeFileSync(opsPolicyPath(workspace), JSON.stringify(policy));
   signOpsPolicy(workspace);
   const writer = new SessionService(workspace);
   const actor = { principalId: "long-page-owner", agentId: "default", demo: true };
-  const blocks = Array.from({ length: 48 }, (_, index) => `Committed large block ${index}: ${"x".repeat(192 * 1024)}`);
+  const blocks = Array.from({ length: 48 }, (_, index) => `Committed large block ${index}: ${"x".repeat(704 * 1024)}`);
   writer.open({ agentId: "default", harnessVersion: "wp20-long-pages", compositionDigest: "fixture", policyDigest: "fixture" });
   writer.startTurn({ trigger: "user" }); writer.startStep();
   blocks.forEach((content, blockIndex) => writer.recordAssistantBlock({ blockIndex, blockKind: "text", stopReason: "end_turn", content }));
@@ -170,7 +170,7 @@ test("Studio pages recover a closed committed text history larger than the full 
     expect(raw).toHaveLength(blocks.length);
     expect(raw.every(payload => payload.status === "ok")).toBe(true);
     expect(raw.map(payload => payload.status === "ok" ? payload.bytes.toString("utf8") : null)).toEqual(blocks);
-    expect(blocks.reduce((bytes, block) => bytes + Buffer.byteLength(block), 0)).toBeGreaterThan(8 * 1024 * 1024);
+    expect(blocks.reduce((bytes, block) => bytes + Buffer.byteLength(block), 0)).toBeGreaterThan(32 * 1024 * 1024);
     expect(() => projectSessionUpdates(workspace, history.events, 0, { includeUser: true }))
       .toThrow(expect.objectContaining({ acpData: { reason: "history-output-limit" } }));
     const recovered: string[] = [];
@@ -180,9 +180,9 @@ test("Studio pages recover a closed committed text history larger than the full 
       const response = service.poll(actor, taskId, { cursor, limit: 64 });
       expect(response.truncated).toBe(false);
       expect(response.task.history.status).toBe("authenticated");
-      expect(response.task).toMatchObject({ nextCursor: 48, firstCursor: 39, droppedEvents: 38 });
+      expect(response.task).toMatchObject({ nextCursor: 48, firstCursor: 38, droppedEvents: 37 });
       expect(response.page).toMatchObject({ committed: true, sessionId, sealed: true });
-      expect(Buffer.byteLength(JSON.stringify({ ok: true, data: response }), "utf8")).toBeLessThanOrEqual(2 * 1024 * 1024);
+      expect(Buffer.byteLength(JSON.stringify({ ok: true, data: response }), "utf8")).toBeLessThanOrEqual(8 * 1024 * 1024);
       recovered.push(...response.events.filter(event => event.kind === "assistant").map(event => event.text));
       if (!response.page?.nextCursor) break;
       cursor = response.page.nextCursor;
@@ -196,7 +196,8 @@ afterEach(orderedCleanup);
 function recordedCollector(blocks = ["First committed block.", "Second committed block."]) {
   const workspace = orderedWorkspace();
   const policy = loadOpsPolicy(workspace);
-  policy.opsPolicy.retention.maxPayloadBytesPerEvent = 1024 * 1024;
+  policy.opsPolicy.retention.maxPayloadBytesPerEvent = 13 * 1024 * 1024;
+  policy.opsPolicy.retention.maxBlobBytes = 13 * 1024 * 1024;
   writeFileSync(opsPolicyPath(workspace), JSON.stringify(policy)); signOpsPolicy(workspace);
   const writer = new SessionService(workspace);
   writer.open({ agentId: "default", harnessVersion: "wp20-collector", compositionDigest: "fixture", policyDigest: "fixture" });
@@ -239,8 +240,14 @@ test("Studio collector requires faithful user replay and cannot retain event-ide
   expect(collectUpdate).not.toHaveBeenCalled();
 });
 
-test("Studio collector preserves the individual ACP frame bound", () => {
-  const { workspace, rows } = recordedCollector(["x".repeat(901_000)]), collectUpdate = vi.fn();
+test("Studio collectors take local frames up to the chat limit while ACP replay keeps its own frame bound", () => {
+  const local = recordedCollector(["x".repeat(901_000)]);
+  expect(() => projectSessionUpdates(local.workspace, local.rows, 0, { includeUser: true }))
+    .toThrow(expect.objectContaining({ acpData: { reason: "history-output-limit" } }));
+  const accept = vi.fn();
+  projectSessionUpdates(local.workspace, local.rows, 0, { includeUser: true, collectUpdate: accept });
+  expect(accept).toHaveBeenCalledOnce();
+  const { workspace, rows } = recordedCollector(["x".repeat(12 * 1024 * 1024)]), collectUpdate = vi.fn();
   expect(() => projectSessionUpdates(workspace, rows, 0, { includeUser: true, collectUpdate }))
     .toThrow(expect.objectContaining({ acpData: { reason: "history-output-limit" } }));
   expect(collectUpdate).not.toHaveBeenCalled();
