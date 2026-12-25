@@ -12,6 +12,8 @@ import { identifiersIn, plainLine } from "./aboutYouText.js";
 import { keptWords } from "./alwaysText.js";
 
 export const OWN_WAY = "own";
+/** The value that points at the words this person wrote. Nobody can give it to somebody else, and no file brings it. */
+export const isOwnWay = (setting: string, value: unknown): boolean => setting === "chat.style" && value === OWN_WAY;
 export const NO_OWN_WAY = "You have not written your own way yet. Write it on the page About you, or with: amc me way";
 const NORMAL = "the answer comes in the normal way.";
 

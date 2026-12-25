@@ -54,7 +54,7 @@ function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "sour
   if (asked !== undefined) return { id, value: asked, from: "chat", ...limits };
   const mine: SettingValue | null = kept.get(id), from = kept.source(id);
   if (!has(mine, tried ? takes?.values : takes?.known)) {
-    return { id, value: control.default, from: "default", ...limits, note: `${from === "organisation" ? "Your organisation's" : "Your usual"} choice "${inWords(control, mine)}" does not count here. ${takes!.why}` };
+    return { id, value: control.default, from: "default", ...limits, note: `${from === "you" ? "Your usual" : "Your organisation's"} choice "${inWords(control, mine)}" does not count here. ${takes!.why}` };
   }
   return { id, value: mine, from, ...limits, ...(takes !== undefined && (control.kind !== "choice" || takes.known.length < Object.keys(control.values).length - 1) ? { note: takes.why } : {}) };
 }
@@ -68,9 +68,9 @@ export function chatChoices(ai: ChatAi, kept: Pick<Settings, "get" | "source">, 
   return CHAT_IDS.map(id => choiceFor(id, ai, kept, asked[id], tried));
 }
 
-/** What goes into the signed record: each choice that somebody made or the AI needs, and nothing for a plain default. */
+/** What goes into the signed record: each choice that somebody, the organisation or the AI made, and nothing for what AMC came with. */
 export function recordedChoices(choices: readonly ChatChoice[]): Choices {
-  return Object.fromEntries(choices.flatMap(({ id, value, from }) => value === null || from === "default" || (from === "ai" && value === settingAt(id).control.default) ? [] : [[id, value]]));
+  return Object.fromEntries(choices.flatMap(({ id, value, from }) => value === null || ((from === "default" || from === "ai") && JSON.stringify(value) === JSON.stringify(settingAt(id).control.default)) ? [] : [[id, value]]));
 }
 
 /** The recorded choices as options of the program that runs the chat. The organisation's values are in the record already. */

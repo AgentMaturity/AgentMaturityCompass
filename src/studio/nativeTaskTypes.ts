@@ -148,6 +148,8 @@ export interface NativeTaskEvent {
   /** The model that the provider says it answered with; null when it gave no name, absent when the record does not say. */
   readonly answered?: string | null;
   readonly text: string; readonly toolCallId?: string; readonly status?: string;
+  /** The file that this step names, as a path from the workspace. */
+  readonly file?: string;
   /** On the result of a step that AMC did not let run: who stopped it, from the signed record. */
   readonly refused?: RefusedStep;
   /** On the result of a step that ran without a question, on a yes for the whole chat. */

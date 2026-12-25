@@ -111,6 +111,12 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
   keys.responses = { ...keys.responses,
     "422": json("A4_KEY_REFUSED or A4_KEY_OTHER_COMPANY: the company does not take this key. Nothing was saved, and an older key stays.", ref("A4Error")),
     "423": json("A4_KEY_STORE_LOCKED: this AMC cannot open the key store. The sentence says how to start AMC so that it opens.", ref("A4Error")) };
+  const picture = operation("Have OpenAI make one picture with the saved key", "A4Response", { write: true, body: "A4Picture",
+    localOwnerResponse: "Whoever may chat on this computer. The JPEG as base64, its SHA-256, its size, what it cost and the row of the record. AMC keeps no copy.",
+    conflict: "A4_KEY_MISSING, PICTURE_LIMITS, PICTURE_BUSY, PICTURE_NO_RECORD or PROXY_UNUSABLE. Nothing was sent." });
+  picture.responses = { ...picture.responses,
+    "422": json("PICTURE_WORDS, PICTURE_KEY or PICTURE_MONEY: OpenAI refused the words, the key or the account.", ref("A4Error")),
+    "502": json("PICTURE_LATER, PICTURE_GONE or PICTURE_FAILED: no picture came from OpenAI.", ref("A4Error")) };
   const connection = (body: string, summary: string) => {
     const post = operation(summary, "A4Response", {write:true, body,
       localOwnerResponse:"Local owner only. Review the changed files, warnings and digest. Apply once within five minutes.",
@@ -124,6 +130,7 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     "/api/v1/a4/connections/watch": connection("A4Watch","Print a command, review or apply a hook change"),
     [`${p}/mechanic/attach`]: { post: attach },
     "/api/v1/a4/connections/keys": { post: keys },
+    "/api/v1/a4/connections/picture": { post: picture },
     "/api/v1/a4/connections/practice": { post: operation("Review a model connection, approve it, run a practice check or withdraw approval",
       "A4Response", { write: true, body: "A4PracticeConnection",
         localOwnerResponse: "Local owner only. Returns the requested selection, review, registration, run receipt or revocation. A run sends the practice prompt to the approved model." }) },
@@ -400,6 +407,8 @@ export function a4Schemas(): Record<string, unknown> {
       practiceAction("command",{provider:{enum:["claude-code","codex"]},agentId:string,mode:{enum:["observe","control"]}}),
       practiceAction("preview",{change:object({op:{enum:["install","renew","mode","remove"]},provider:{enum:["claude-code","codex"]},
         agentId:string,mode:{enum:["observe","control"]},programDir:string})})] },
+    A4Picture: object({ agentId: { type: "string", maxLength: 128, pattern: "^[a-z0-9][a-z0-9_-]*$", description: "The agent of the open chat. Its limits count." }, words: { type: "string", minLength: 1, maxLength: 4000 }, shape: { type: "string", enum: ["square", "wide", "tall"] },
+      quality: { type: "string", enum: ["quick", "fine"] } }),
     A4CompanyKeys: { oneOf: [
       object({ action: { const: "status" } }),
       object({ action: { const: "save" }, provider: company, key: { type: "string", maxLength: 16384, description: "Goes in and never comes out." }, confirmed: { const: true } }, ["action", "provider", "key"]),

@@ -27,7 +27,7 @@ import { TIME_CONTEXT, WORKSPACE_INSTRUCTIONS_CONTEXT } from "../context/context
 import { isUnchangedLine, unchangedLine } from "../context/unchangedParts.js";
 import { filesIn, piecesOf, type Piece } from "./snapshotPieces.js";
 
-export type ToldKind = "rules" | "instruction" | "style" | "file" | "about-you" | "skill" | "tools" | "time" | "added" | "question" | "summary" | "other";
+type ToldKind = "rules" | "instruction" | "style" | "file" | "about-you" | "skill" | "tools" | "time" | "added" | "question" | "summary" | "other";
 export interface ToldPart {
   readonly kind: ToldKind;
   readonly title: string;

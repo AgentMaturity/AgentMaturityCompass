@@ -320,9 +320,9 @@ With a number that is too large, a long chat ends with an error. Ollama holds wh
 
 ### My limit for a month
 
-AMC adds up what your chats in this workspace cost in a month, by the prices that it knows, and stops at this number. Answers that are running end first.
+AMC adds up what your chats and pictures in this workspace cost in a month, by the prices that it knows, and stops at this number. Answers that are running end first.
 
-It is an estimate and not a bill. It counts for your own chats. The limits of the workspace stay.
+It is an estimate and not a bill. It counts for your own chats and pictures. The limits of the workspace stay.
 
 - Name: `limit.month-usd`
 - Can be: a number from 1 to 100000 dollars
@@ -676,3 +676,17 @@ The page with the changes of a chat has a button for each file. Choose what it d
 - Can be: `folder` (Show in folder), `code` (VS Code), `cursor` (Cursor), `zed` (Zed), `sublime` (Sublime Text), `xcode` (Xcode), `jetbrains` (JetBrains)
 - Without your choice: folder (Show in folder)
 - Counts: at once
+
+## Sets and moving
+
+Change many settings with one press. You see each change before it counts.
+
+### Suggested settings
+
+Everybody who works here finds them as the set Usual here, sees each change, and decides.
+
+- Name: `start.for-everybody`
+- Can be: up to 100 entries with a name
+- Without your choice: nothing set
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.startSettings`. Only an owner changes it.

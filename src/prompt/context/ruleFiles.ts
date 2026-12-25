@@ -19,14 +19,14 @@ const MOST_FILES = 32, MOST_ENTRIES = 2_000, MOST_PATTERNS = 64;
 /** Stands for a comma inside braces while the head of a file is read: a list there may be one line with commas. */
 const COMMA = "\uE000";
 
-export interface RuleFile {
+interface RuleFile {
   readonly name: string;
   /** The patterns as they stand in the file. Null: it counts for the whole folder. */
   readonly paths: readonly string[] | null;
   /** `waits`: no file that fits was touched yet. */
   readonly state: "counts" | "waits";
 }
-export interface RuleProblem { readonly name: string; readonly why: string }
+interface RuleProblem { readonly name: string; readonly why: string }
 export interface RuleFiles { readonly files: readonly RuleFile[]; readonly problems: readonly RuleProblem[] }
 
 /** `src/{a,b}.ts` as `src/a.ts` and `src/b.ts`, or null when it says too many files. */

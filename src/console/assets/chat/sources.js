@@ -1,7 +1,7 @@
 import { html } from "../look/html.js";
 
 // Keep the same address restrictions as webEvidence. Titles never enter the Markdown reader.
-function pageOf(page) {
+export function pageOf(page) {
   if (typeof page?.url !== "string" || page.url.length > 2000 || !/^https?:\/\//i.test(page.url)
     || /[\s\\\p{Cc}\p{Cf}\p{Cs}]/u.test(page.url)) return null;
   try {

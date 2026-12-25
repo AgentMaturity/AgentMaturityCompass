@@ -7,7 +7,7 @@ A folder can hold files that every AI reads before your question, such as `AGENT
 
 ## The list
 
-The files stand in the order in which an AI gets them. When two of them disagree, the lower one wins. [Memory files](AGENT_LOOP_CONTINUITY.md#memory-files-amcmd-local-overlays-path-imports) explains the names, the limits and the `@path` lines.
+The files stand in the order in which an AI gets them. When two of them disagree, the lower one wins. [Memory files](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/AGENT_LOOP_CONTINUITY.md#memory-files-amcmd-local-overlays-path-imports) explains the names, the limits and the `@path` lines.
 
 | It says | What it means |
 |---|---|

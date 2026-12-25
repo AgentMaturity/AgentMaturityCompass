@@ -160,6 +160,7 @@ function audit(workspace: string, auditType: string, meta: Record<string, unknow
     ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-change-envelope", binarySha256: "amc-change-envelope" });
     ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "audit", payload: JSON.stringify({ auditType, ...meta }), inline: true,
       meta: { auditType, trustTier: "OBSERVED", ...meta } });
+    ledger.sealSession(sessionId);
   } finally {
     ledger.close();
   }

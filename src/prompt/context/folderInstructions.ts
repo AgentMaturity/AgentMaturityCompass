@@ -19,7 +19,7 @@ import { holdsAmcPart, leftOutFiles } from "./instructionSwitches.js";
 import { RULE_FOLDERS, ruleFiles, type RuleFiles } from "./ruleFiles.js";
 
 /** `waits`: a rule for some files, before an AI opened one of them. `left-out`: an owner switched it off. */
-export type FolderInstructionState = "counts" | "waits" | "left-out" | "too-long" | "no-room" | "same" | "unreadable";
+type FolderInstructionState = "counts" | "waits" | "left-out" | "too-long" | "no-room" | "same" | "unreadable";
 
 export interface FolderInstruction {
   readonly name: string;
@@ -54,7 +54,8 @@ export interface FolderInstructions {
 }
 
 export const kilobytes = (bytes: number): string => `${Math.ceil(bytes / 1024)} KB`;
-export const FILE_LIMIT = kilobytes(DEFAULT_MAX_INSTRUCTION_FILE_BYTES), ALL_LIMIT = kilobytes(DEFAULT_MAX_INSTRUCTION_TOTAL_BYTES);
+export const FILE_LIMIT = kilobytes(DEFAULT_MAX_INSTRUCTION_FILE_BYTES);
+const ALL_LIMIT = kilobytes(DEFAULT_MAX_INSTRUCTION_TOTAL_BYTES);
 
 const NOT_TRUSTED = "Nobody trusted this folder on this computer yet.";
 const NO_TRUST_LIST = "AMC cannot read its list of trusted folders on this computer.";
