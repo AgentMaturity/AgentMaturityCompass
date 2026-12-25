@@ -16,12 +16,12 @@ import { callRoute } from "./helpers/routeCall.js";
 
 /** A request that a server cannot fulfil gets an answer, its reason stands in the log, and the server goes on. */
 const LOADED_MS = 120_000, stops: Array<() => Promise<unknown>> = [], roots: string[] = [];
-const broken = vi.hoisted(() => ({ route: null as null | ((res: ServerResponse) => void) }));
+const broken = vi.hoisted(() => ({ route: null as null | ((res: ServerResponse) => void | Promise<void>) }));
 vi.mock("../src/studio/decisionReadRoutes.js", async (load) => {
   const actual = await load<typeof import("../src/studio/decisionReadRoutes.js")>();
   return { ...actual, handleDecisionReadRoute: async (...args: Parameters<typeof actual.handleDecisionReadRoute>) => {
     if (broken.route === null) return actual.handleDecisionReadRoute(...args);
-    broken.route(args[1]);
+    await broken.route(args[1]);
     throw new Error("the disk is full");
   } };
 });
@@ -76,13 +76,17 @@ test("Studio ends the connection of an answer that stops halfway, and keeps a fi
   const logged = vi.spyOn(console, "error").mockReturnValue(undefined), workspace = checkpointWorkspace(roots);
   const studio = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "server-answers-fixture" });
   stops.push(studio.close);
-  const get = async () => (await fetch(`${studio.url}/half`, { headers: { connection: "close" }, signal: AbortSignal.timeout(10_000) })).text();
-  broken.route = (res) => { res.writeHead(200, { "content-type": "text/plain" }); res.write("the first half"); };
-  await expect(get()).rejects.toThrow("terminated");
+  const get = () => fetch(`${studio.url}/half`, { headers: { connection: "close" }, signal: AbortSignal.timeout(10_000) });
+  let finish!: () => void;
+  const received = new Promise<void>(resolve => { finish = resolve; });
+  broken.route = (res) => { res.writeHead(200, { "content-type": "text/plain" }); res.write("the first half"); return received; };
+  const partial = await get().finally(finish);
+  expect(partial.status).toBe(200);
+  await expect(partial.text()).rejects.toThrow("terminated");
   expect(logged).toHaveBeenCalledWith("[studio] %s %s ended early:", "GET", "/half", expect.objectContaining({ message: "the disk is full" }));
   logged.mockClear();
   broken.route = (res) => { res.writeHead(200, { "content-type": "text/plain" }); res.end("the whole answer"); };
-  expect(await get()).toBe("the whole answer");
+  expect(await (await get()).text()).toBe("the whole answer");
   expect(logged).not.toHaveBeenCalled();
 }, LOADED_MS);
 

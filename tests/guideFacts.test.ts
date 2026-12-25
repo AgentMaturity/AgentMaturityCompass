@@ -68,10 +68,19 @@ const views: [string, string, ...string[]][] = [
   ["policypacks", "Policy packs", "Describe", "Diff", "Apply"],
   ["login", "Sign in", "Welcome back.", "Pair another device"]
 ];
+const help = ["Help", "Guide to this page", "How AMC works", "Keyboard shortcuts", "Words in AMC"];
+const otherPages = [["leaves", "What leaves this computer", "What went out"], ["trust", "Keys for signing", "public half"]] as const;
 const rows = guide.split("## Main Views")[1]!.split("## Role restrictions")[0]!.split("\n").filter(line => line.startsWith("- "));
 
 test("the console guide lists each main view once", () => {
-  expect(rows).toHaveLength(views.length);
+  expect(rows).toHaveLength(views.length + otherPages.length + 1);
+  for (const [route, title, label] of otherPages) {
+    expect(read(`src/console/pages/${route}.html`)).toContain(`<title>${title} · AMC</title>`);
+    expect(rows.filter(row => row.startsWith(`- **${title}**`))).toEqual([expect.stringContaining(label)]);
+  }
+  const entry = rows.filter(row => row.startsWith("- **Help**"));
+  expect(entry).toHaveLength(1);
+  for (const label of help) expect(entry[0]).toContain(label);
   expect(new Set(views.map(([route]) => route)).size).toBe(views.length);
 });
 
