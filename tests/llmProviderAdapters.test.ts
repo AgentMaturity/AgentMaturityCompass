@@ -76,18 +76,18 @@ describe("the OpenAI adapter synthesizes the block boundaries its wire format la
     );
 
     const starts = chunks.filter((chunk) => chunk.type === "block-start");
-    // Text takes index 0 and tool call n takes 1+n. Without the offset the
+    // Thinking takes 0, text takes 1 and tool call n takes 2+n. Without the offset the
     // assistant's prose and its first tool call would fold into one signed row.
     expect(starts).toEqual([
-      { type: "block-start", index: 0, blockKind: "text" },
-      { type: "block-start", index: 1, blockKind: "tool_use" }
+      { type: "block-start", index: 1, blockKind: "text" },
+      { type: "block-start", index: 2, blockKind: "tool_use" }
     ]);
 
     const ends = chunks.filter((chunk) => chunk.type === "block-end");
     expect(ends).toHaveLength(2);
-    expect(ends[0]).toEqual({ type: "block-end", index: 0, block: { kind: "text", text: "Checking." } });
+    expect(ends[0]).toEqual({ type: "block-end", index: 1, block: { kind: "text", text: "Checking." } });
     expect(ends[1]).toMatchObject({
-      index: 1,
+      index: 2,
       block: { kind: "tool_use", id: "call_a", name: "shell", arguments: '{"cmd":"ls"}' }
     });
 
@@ -161,13 +161,22 @@ describe("the OpenAI adapter synthesizes the block boundaries its wire format la
     // retrying and an adapter bug is not, and the two must not share a code.
     expect((error as { code: string }).code).toBe(LLM_FAILURE_CODE.TRANSPORT);
   });
+
+  test("reasoning_content closes as thinking before the answer", async () => {
+    const chunks = await decode(openaiAdapter, openaiFrames([
+      { choices: [{ index: 0, delta: { reasoning_content: "thinking" } }] },
+      { choices: [{ index: 0, delta: { content: "answer" } }] },
+      { choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 } }
+    ]));
+    expect(chunks.filter(chunk => chunk.type === "block-end")).toEqual([
+      { type: "block-end", index: 0, block: { kind: "thinking", text: "thinking" } },
+      { type: "block-end", index: 1, block: { kind: "text", text: "answer" } }
+    ]);
+  });
 });
 
 describe("the OpenAI Chat decoder's refusals are deterministic, so they are not retried", () => {
-  // Opus fix: a reasoning model behind a compat route (xai grok-3-mini, a local reasoning model) streams reasoning_content
-  // on every attempt; coded TRANSPORT it was retried five times, each a billed request. The Responses adapter already codes
-  // its unsupported output INVALID_REQUEST. Mutation: code it TRANSPORT again → the code and give-up assertions fail.
-  test.each([{ reasoning_content: "thinking" }, { audio: { id: "a" } }])("%j is refused as INVALID_REQUEST and gives up at once", async (delta) => {
+  test.each([{ function_call: { name: "legacy" } }, { audio: { id: "a" } }])("%j is refused as INVALID_REQUEST and gives up at once", async (delta) => {
     const failure = await decode(openaiAdapter, openaiFrames([{ choices: [{ index: 0, delta }] }])).then(() => null, (error: unknown) => error);
     expect(isLlmError(failure) && failure.code).toBe(LLM_FAILURE_CODE.INVALID_REQUEST);
     if (!isLlmError(failure)) throw new Error("expected an LlmError");
