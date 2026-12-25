@@ -44,7 +44,8 @@ function validTitle(title: string): boolean {
 const nativeTaskTitleSchema = z.object({ title: z.string().refine(validTitle).transform(title => title.trim()) }).strict();
 
 /** What a person says for the whole chat stands behind the first question (src/console/assets/chat/forThisChat.js). It is no name. */
-const questionIn = (text: string): string => text.split("\n\nFor this whole chat:\n", 1)[0] || text;
+export const WHOLE_CHAT = "\n\nFor this whole chat:\n";
+const questionIn = (text: string): string => text.split(WHOLE_CHAT, 1)[0] || text;
 /** A name as a person may give it, with secrets hidden as in a message. An empty one brings back the first words of the chat. */
 export function nameOf(input: unknown): string {
   const parsed = nativeTaskTitleSchema.safeParse(input);

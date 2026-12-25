@@ -38,6 +38,13 @@ amc --yes
 amc ask --ai ollama/llama3.2 "Your question" < report.txt
 ```
 
+In a CI job every run starts with a new folder. There `--set-up` does it on the way, and prints one line on the error
+output instead of a report. The key of the AI comes from the environment, for example `OPENAI_API_KEY`:
+
+```
+amc ask --set-up --ai openai/gpt-5.4-mini "What changed here?" < changes.diff
+```
+
 ## The key of the folder
 
 AMC signs every question and every answer, so it needs the key of the folder.
@@ -60,6 +67,9 @@ once, because nobody is there to give it.
 - `--continue` and `--from` keep the AI of the earlier question, unless you name another one.
 - Otherwise AMC takes your own first choice when there is one. At a terminal it asks you. In a script it says that it
   knows no AI, and stops.
+
+`--instructions "Answer in German, in one sentence."` says what holds for the answer. The words go out behind your question,
+and they stand in the record like the question. `--append-system-prompt`, the name in Claude Code and pi, does the same.
 
 `--set chat.effort=high` changes a chat setting for this one question. Repeat it for more settings. [Every setting](SETTINGS_LIST.md) has the names
 in its part "Chat". Your own settings stay as they are, and what your organisation set stays too. `amc chat --set …` does the same for a new chat.

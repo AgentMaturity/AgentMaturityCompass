@@ -19,6 +19,8 @@ export const NO_COPY = "AMC cannot copy this record with everything in it, so it
 /** In the home folder AMC works in a folder of its own, so a file beside it is not there. */
 export const MOVED = (folder: string): string => `AMC works in ${folder} here, not in your home folder itself. Put the file there, or go to the folder that holds it.`;
 export const NEW_FOLDER = "AMC does not work in this folder yet. Type amc --yes here once. It makes the folder .amc with the settings, the keys and the records.";
+/** `amc ask` alone can also do it on the way. */
+export const NEW_FOLDER_ASK = `${NEW_FOLDER} Or add --set-up to this command.`;
 export const SET_UP = "AMC set up this folder. The settings, the keys and the records are in the folder .amc.";
 export const NOBODY_FOR_A_YES = "Nobody is here to say yes. Leave out --tools ask, or type the command at a terminal.";
 export const NO_TOOL_RULES = "This folder has no signed rules for tools yet, so the AI cannot read files here. Take a file along instead: --file notes.md";
