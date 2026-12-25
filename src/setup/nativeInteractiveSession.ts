@@ -57,6 +57,7 @@ import chalk from "chalk";
 import { otherAddress } from "./nativeChatScope.js"; import { createChatBox } from "./nativeChatBox.js"; import { inWords, keysFor, readChatKeys } from "./nativeChatKeys.js";
 import { createChatDisplay, isSetupLine, RUN_LIMIT } from "./nativeChatDisplay.js";
 import { lastThoughts, thoughtLines } from "./nativeChatSteps.js";
+import { createChatClipboard } from "./nativeChatClipboard.js";
 import { createNextRun } from "./nativeChatNextRun.js";
 import { chatProgram, type ChatProgramDisplay } from "./nativeChatProgram.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
@@ -157,8 +158,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   const waiting = createChatWaiting();
   /** Words that go back into the box, or are named when this terminal has none. */
   let returned: readonly string[] = [];
-  const box = createChatBox({ terminal, keys: () => readChatKeys(cwd), output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: plain ? searchQuestionsInLines : searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
-    completes: extras.completes, picture: droppedPicture, nextWay: () => { nextWay(); }, thoughts: () => { toggleThoughts(); },
+  const clipboard = createChatClipboard(), box = createChatBox({ terminal, keys: () => readChatKeys(cwd), output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: plain ? searchQuestionsInLines : searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
+    completes: extras.completes, picture: droppedPicture, clipboard: clipboard.picture, nextWay: () => { nextWay(); }, thoughts: () => { toggleThoughts(); },
     // Ctrl+C belongs to the editor while it is open.
     edit: async words => { const cancelled = cancelActiveCommand; cancelActiveCommand = () => {}; try { return await editWords(words); } finally { cancelActiveCommand = cancelled; } },
     writing: () => pendingAnswer === null ? "between" : asksMessage ? "message" : null,
@@ -785,7 +786,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   } finally {
     nextRun.stop();
     extensions.unloadAll();
-    box.close(); notice?.close();
+    box.close(); clipboard.close(); notice?.close();
     process.removeListener("SIGINT", cancel);
     terminal.close();
   }

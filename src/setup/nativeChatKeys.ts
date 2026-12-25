@@ -9,7 +9,8 @@ export const CHAT_KEYS = {
   line: { title: "Start a new line", first: "ctrl+j", as: { name: "enter" } },
   search: { title: "Search your earlier questions", first: "ctrl+r", as: { name: "r", ctrl: true } },
   editor: { title: "Open your editor", first: "ctrl+g", as: { name: "g", ctrl: true } },
-  thinking: { title: "Show or hide what the AI thinks", first: "ctrl+t", as: { name: "t", ctrl: true } }
+  thinking: { title: "Show or hide what the AI thinks", first: "ctrl+t", as: { name: "t", ctrl: true } },
+  picture: { title: "Add the picture from the clipboard (Mac)", first: "ctrl+v", as: { name: "v", ctrl: true } }
 } as const satisfies Record<string, { readonly title: string; readonly first: string; readonly as: Key }>;
 export type ChatKeyId = keyof typeof CHAT_KEYS;
 const IDS = Object.keys(CHAT_KEYS) as ChatKeyId[];
