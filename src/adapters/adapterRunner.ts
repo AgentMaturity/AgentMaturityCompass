@@ -23,7 +23,7 @@ import { processOutputRedactor, recordedArgv } from "../bridge/bridgeRedaction.j
 import { requireAdapterMode, type AdapterRunMode } from "./adapterTypes.js";
 import { nodeFetchSnippet } from "./snippets/nodeFetch.js";
 import { pythonRequestsSnippet } from "./snippets/pythonRequests.js";
-import { PROVIDER_KEY_ENV_NAMES } from "../utils/providerKeys.js";
+import { isAiKeyName } from "../utils/providerKeys.js";
 import { deepseekHarnessCoverage, detectDeepseekHarnessLaunch, prepareDeepseekHarnessLaunch, verifyDeepseekHarnessLaunch } from "./deepseekHarnessLaunch.js";
 
 import { captureOrgFiles, captureOrgPairs, assertOrgPairsCurrent } from "../org/preparedOrgPairs.js";
@@ -271,7 +271,7 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
   const dshSecrets = [lease.token];
   if (isDsh) {
     for (const key of upstreamKeys) if (process.env[key]) dshSecrets.push(process.env[key]!);
-    for (const key of PROVIDER_KEY_ENV_NAMES) if (process.env[key]) dshSecrets.push(process.env[key]!);
+    for (const [key, value] of Object.entries(process.env)) if (value && isAiKeyName(key)) dshSecrets.push(value);
     env.DEEPSEEK_API_KEY = lease.token;
     env.DEEPSEEK_BASE_URL = routeUrl;
   }
