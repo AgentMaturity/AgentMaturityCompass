@@ -14,6 +14,8 @@ Usually helpers only read. They list, find and read files, and they have no tool
 
 Pro shows two limits: how many helpers of one chat work at the same time (3, at most 8), and how many minutes one helper has (5). A helper always has less time than the answer, so the AI can still use what the others found.
 
+**How hard helpers think** in Pro gives helpers another level than the chat: less for a simple search, more for a check. **Like the chat** is the usual one. Only the levels that this AI has stand there, and the highest level that an owner allows holds for helpers too.
+
 The limits of the chat in tokens and in dollars count its helpers too. When the chat and its helpers together reach one, all of them stop, and you can press **Go on**. A helper that you stop, or whose time is over, does not end the others. The company may still count its last question, and AMC cannot.
 
 ### Let helpers change files

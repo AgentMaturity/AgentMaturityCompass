@@ -14,6 +14,11 @@ export const HELPER_SETTINGS = {
     find: "helper subagent write edit files commands permission", pro: true, chat: true, takesEffect: "chat",
     control: { kind: "choice", values: { read: "Only read", chat: "Do what this chat may do, with the same questions" }, default: "read" }
   },
+  "chat.helpers.effort": {
+    group: "helpers", title: "How hard helpers think", help: "Less is quicker and costs less. More can help when a helper checks something.",
+    find: "helper subagent effort thinking reasoning level", pro: true, chat: true, takesEffect: "chat",
+    control: { kind: "choice", values: { chat: "Like the chat", off: "No thinking", low: "A little", medium: "Medium", high: "Hard", xhigh: "Very hard", max: "As hard as it can" }, default: "chat" }
+  },
   "chat.helpers.at-once": {
     group: "helpers", title: "Helpers at the same time", help: "How many helpers of one chat may work at once.",
     find: "helper subagent parallel concurrency limit", pro: true, chat: true, takesEffect: "chat",
