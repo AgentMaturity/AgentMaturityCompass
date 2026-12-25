@@ -36,10 +36,22 @@
   .o-band,.o-hero{padding:12pt}
   .o-record,.o-paste,pre{break-inside:avoid}
 }
-.o-stop{min-height:600px}
-.o-stop .sub{margin-top:28px!important;max-width:40vw}
-.o-stop .paper{left:62%;top:20%;transform:rotate(-9deg)!important;height:auto;width:min(360px,35vw)}
-.o-stop .o-tag{left:60%;top:62%}
+.o-stop .sub{margin-top:28px!important;max-width:34em}
+/* Pictures of the running app, taken by scripts/brand/capture-site-shots.mjs. */
+.o-shot{margin:clamp(32px,4vw,64px) 0 0}
+.o-shot img{display:block;width:100%;height:auto;border-radius:var(--r-card);border:1px solid var(--line-2);box-shadow:var(--shadow)}
+.o-shot figcaption{margin-top:14px;color:var(--ink-2)}
+.o-poster{min-height:clamp(600px,56vw,980px)}
+.o-shots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px}.o-shots+p{margin-top:28px}
+.o-beside{margin:clamp(28px,3vw,48px) 0 20px;overflow-x:auto}
+.o-beside table{width:100%;border-collapse:collapse;text-align:left;line-height:1.4}
+.o-beside :is(th,td){padding:16px 18px 16px 0;border-top:1px solid var(--line-2);vertical-align:top}
+.o-beside thead th{border:0;color:var(--ink-2)}.o-beside :is(th,td):nth-child(2){color:var(--ink);font-weight:600}
+.o-beside td{color:var(--ink-2)}.o-beside th[scope=row]{width:26%;font-weight:600}
+.o-guides,.o-start{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:32px}
+.o-guides{padding:clamp(40px,4vw,64px) var(--g)}.o-guides a{font-size:20px;font-weight:600}.o-guides p{margin-top:8px;color:var(--ink-2)}
+.o-start{counter-reset:step;margin-top:clamp(28px,3vw,48px)}.o-start li{counter-increment:step;border-top:2px solid var(--ink);padding-top:18px}
+.o-start h3{font-size:clamp(24px,2.2vw,36px);letter-spacing:-.03em;font-weight:500}.o-start h3::before{content:counter(step) ". "}.o-start p{margin-top:12px;max-width:30em}
 .o-example{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;margin-bottom:48px;--sans:var(--font)}
 .o-example .sub,.trust-stack-note{padding-top:24px}
 .o-intro .sub+.small,.o-proof-say p+.btn,#o-start .sub+#o-mode{margin-top:18px}
@@ -47,6 +59,10 @@
 .o-world summary{cursor:pointer}
 .o-band details:not(.try-sheet details){border-top:1px solid var(--btn-edge);padding:16px 0}
 .o-band details>summary{font-weight:600;line-height:2}
+.o-band details:not(.try-sheet details)>summary{display:flex;justify-content:space-between;list-style:none}
+.o-band details:not(.try-sheet details)>summary::-webkit-details-marker{display:none}
+.o-band details:not(.try-sheet details)>summary::after{content:"+" / "";font-weight:400}
+.o-band details[open]:not(.try-sheet details)>summary::after{content:"\2212" / ""}
 .o-band details[open]>summary{margin-bottom:14px}
 .station-cards,.stats-row,.product-info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:18px;margin-block:22px}
 .station-card,.product-tab,.stat,.product-info-card,#product-term{border:1px solid var(--edge);border-radius:16px;padding:18px;text-decoration:none}
@@ -62,8 +78,7 @@
 @media(max-width:860px){
   .o-example{grid-template-columns:minmax(0,1fr)}
   .o-stop .sub{max-width:100%}
-  .o-stop .paper{position:relative;width:85%;left:8%;margin-top:42px}
-  .o-stop .o-tag{left:20%;top:auto;bottom:32px}
+  .o-shots{grid-template-columns:minmax(0,1fr)}
   .o-world .o-record{margin:0;transform:none}
 }
 .o-get-in .seg a{padding:12px 18px;font-weight:600;border-radius:99px;text-decoration:none}
