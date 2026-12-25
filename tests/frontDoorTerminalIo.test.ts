@@ -7,12 +7,12 @@ const io = vi.hoisted(() => ({
   prompt: vi.fn(),
   spawnSync: vi.fn((_command: string, _args: string[], _options: { cwd: string; env: NodeJS.ProcessEnv }): { status: number | null; error?: Error } => ({ status: 0 })),
   studio: vi.fn((_workspace: string): string | null => null),
-  port: vi.fn(async (_host: string, port: number) => port)
+  ports: vi.fn(async (): Promise<{ AMC_GATEWAY_PORT: string; AMC_PROXY_PORT: string } | null> => null)
 }));
 vi.mock("inquirer", () => ({ default: { prompt: io.prompt } }));
 vi.mock("node:child_process", async (original) => ({ ...(await original<typeof import("node:child_process")>()), spawnSync: io.spawnSync }));
 vi.mock("../src/studio/studioBridge.js", () => ({ runningStudioBridgeBase: io.studio }));
-vi.mock("../src/studio/studioLifecycle.js", () => ({ defaultPortOrFree: io.port }));
+vi.mock("../src/studio/studioLifecycle.js", () => ({ portsIfDefaultBusy: io.ports }));
 vi.mock("../src/setup/agentSignIn.js", () => ({ inspectSignIn: () => [] }));
 
 const { terminalFrontDoorIo } = await import("../src/setup/frontDoor.js");
@@ -21,6 +21,7 @@ let workspace: string;
 beforeEach(() => { workspace = mkdtempSync(join(tmpdir(), "amc-front-door-io-")); });
 afterEach(() => {
   rmSync(workspace, { recursive: true, force: true });
+  vi.unstubAllEnvs();
   vi.clearAllMocks();
   vi.restoreAllMocks();
 });
@@ -43,6 +44,8 @@ describe("the front door's terminal I/O", () => {
 
   it("asks with inquirer and logs to the console", async () => {
     const terminal = make();
+    vi.stubEnv("TERM", "xterm-256color");
+    vi.stubEnv("SCREEN_READER", undefined);
     io.prompt.mockResolvedValueOnce({ choice: "score" }).mockResolvedValueOnce({ yes: false });
     await expect(terminal.select("What do you want to do?", [{ value: "score", name: "Score" }], "score")).resolves.toBe("score");
     expect(io.prompt.mock.calls[0]![0][0]).toMatchObject({ type: "select", default: "score", choices: [{ name: "Score", value: "score" }] });
@@ -58,7 +61,8 @@ describe("the front door's terminal I/O", () => {
     expect(terminal.runAmc(["up"], false, { EXTRA: "x" })).toBe(0);
     let call = io.spawnSync.mock.calls.at(-1)!;
     expect(call[0]).toBe(process.execPath);
-    expect(call[1].slice(1)).toEqual(["up"]);
+    const quiet = process.env.NODE_USE_ENV_PROXY === "1" ? ["--disable-warning=UNDICI-EHPA"] : [];
+    expect(call[1]).toEqual([...quiet, process.argv[1], "up"]);
     expect(call[2]).toMatchObject({ cwd: workspace, env: { OPERATOR: "1", EXTRA: "x" } });
     expect(call[2].env.PATH).toBeUndefined();
     terminal.runAmc(["agent-loop", "chat"], true);
@@ -102,8 +106,9 @@ describe("the front door's terminal I/O", () => {
 
   it("offers other ports only when the default gateway port is busy and none is configured", async () => {
     await expect(make().portsIfDefaultBusy()).resolves.toBeNull();
-    io.port.mockImplementation(async (_host, port) => port + 1000);
+    io.ports.mockResolvedValueOnce({ AMC_GATEWAY_PORT: "4210", AMC_PROXY_PORT: "4211" });
     await expect(make().portsIfDefaultBusy()).resolves.toEqual({ AMC_GATEWAY_PORT: "4210", AMC_PROXY_PORT: "4211" });
     await expect(make({ AMC_GATEWAY_PORT: "5000" }).portsIfDefaultBusy()).resolves.toBeNull();
+    expect(io.ports).toHaveBeenCalledTimes(2);
   });
 });
