@@ -8,6 +8,23 @@ amc verify
 
 Run it in the folder whose records you want to check. For one chat that somebody sent you as a file, use `amc session verify-export` ([Save a chat](CHATS.md#save-a-chat)). To check without AMC, use the [standalone verifier](STANDALONE_VERIFIER.md).
 
+## When it could not confirm all the records
+
+`amc verify` can say **AMC could not confirm all the records** in a folder where nothing is wrong. The lines below that sentence name the reason.
+
+| It says | It means | Do this |
+| --- | --- | --- |
+| `NOT EVALUATED`, payloads not evaluated | The words inside the records are locked with the passphrase of the folder. AMC checked the signatures and not these words. | Give the passphrase, as below. |
+| `NOT ANCHORED` | AMC found the key inside the folder. Somebody who can change the records could change that key too. | Name the fingerprint that you wrote down. |
+
+`amc account` shows the fingerprint and asks whether to trust the key on this computer. When AMC made the passphrase itself, it is in a file of the folder, and this command gives both:
+
+```sh
+AMC_VAULT_PASSPHRASE_FILE=.amc/local-vault-passphrase amc verify --expect-monitor <fingerprint>
+```
+
+It ends with **The records passed the check** and exit code 0 when both are right.
+
 ## What a check means
 
 A signature identifies the signing key and protects the signed content against unnoticed changes.
