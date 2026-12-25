@@ -3,7 +3,7 @@
 ## First recorded action
 
 1. Open `AMC.app` on a Mac or `Open AMC.cmd` in the [Windows package](DESKTOP_PACKAGES.md#portable-installers). With a [source install](#install-options), run `amc up` and open the private link on this computer.
-2. You can start without an account on a Mac or with a new local browser link. If you land on **Home**, choose **Open Chat**.
+2. You can start without an account on a Mac or with a new local browser link. AMC opens a new chat. If you land on **Home**, choose **Open Chat**.
 3. Type “What’s missing from a train ticket that says only noon?” Read the line below the box to see where your words go before you press **Send**.
 4. If **Which AI should answer?** opens, choose **Look first, with made-up answers** to try recording for free. AMC repeats your words without asking an AI.
 5. Read any steps above the answer, then choose **Recorded** when it appears. That page needs an account: type `amc account` in the folder that AMC named, or choose **Make an account** in the Mac app. On **Evidence**, read **What AMC recorded** and check the answer separately against the ticket.
