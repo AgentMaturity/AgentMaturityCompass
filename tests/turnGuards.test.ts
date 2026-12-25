@@ -428,14 +428,14 @@ describe("run limits: cost and stricter-only guard forms", () => {
     expect(canonicalTurnCancelCause({ kind: "limit", condition: "denials", bound: 5, tools: ["b", "a", "b"] })).toEqual({ kind: "limit", condition: "denials", bound: 5, tools: ["a", "b"] });
   });
 
-  it("guard-only --stop with --goal-rounds or --workflow-plan is refused with words that say why", async () => {
+  it("guard-only --stop with --workflow-plan is refused with words that say why; the rounds of a goal take it", async () => {
     const { resolveContinuityRun } = await import("../src/cli/agentLoopContinuityOptions.js");
-    for (const extra of [{ goalRounds: "3" }, { workflowPlan: "plan.json" }]) {
+    for (const [extra, refused] of [[{ goalRounds: "3" }, false], [{ workflowPlan: "plan.json" }, true]] as const) {
       const errors: string[] = [];
       const io = { log: () => undefined, error: (line: string) => { errors.push(line); }, fail: () => undefined };
       const run = resolveContinuityRun(io, { stop: ["denials:2"], ...extra } as never, { workspace: "/w", agentId: "a", wantsDelegation: false, toolMode: "workspace", namedByPreset: false, checks: undefined });
-      expect(run).toBeNull();
-      expect(errors.join(" ")).toMatch(/make the root turn's guards stricter.*runs no root turn.*keeps the default guards/);
+      expect(run === null).toBe(refused);
+      if (refused) expect(errors.join(" ")).toMatch(/make the root turn's guards stricter.*runs no root turn.*keeps the default guards/);
     }
   });
 

@@ -8,6 +8,7 @@ import { describe, expect, test } from "vitest";
 
 const read = (path: string) => readFileSync(path, "utf8");
 const readme = read("README.md");
+const commands = read("docs/COMMANDS_BY_JOB.md");
 const gettingStarted = read("docs/GETTING_STARTED.md");
 const website = read("website/docs/getting-started.html");
 
@@ -68,7 +69,7 @@ function nearby(text: string, needle: string, radius = 200): string[] {
 
 describe("the first console login is in the first-run path", () => {
   test("the first-score block explains the login fallback after amc up without running it by default", () => {
-    const section = readme.slice(readme.indexOf("## Your first score"));
+    const section = commands.slice(commands.indexOf("## Your first score"));
     const block = section.slice(section.indexOf("```bash"), section.indexOf("```", section.indexOf("```bash") + 7));
     expect(block).toContain("amc account");
     expect(block).not.toMatch(/^amc user init/m);
@@ -90,7 +91,7 @@ describe("the first console login is in the first-run path", () => {
 });
 
 describe("the sign-in paragraphs stay true", () => {
-  test.each([["README.md", readme], ["docs/GETTING_STARTED.md", gettingStarted]])("%s: remembered passphrase first, AMC_VAULT_PASSPHRASE as the fallback, never amc vault unlock", (_file, text) => {
+  test.each([["docs/COMMANDS_BY_JOB.md", commands], ["docs/GETTING_STARTED.md", gettingStarted]])("%s: remembered passphrase first, AMC_VAULT_PASSPHRASE as the fallback, never amc vault unlock", (_file, text) => {
     // The signing question src/vault/operatorContext.ts asks (default No), then a typed passphrase, then the shell fallback.
     expect(read("src/vault/operatorContext.ts")).toContain("message: `Use the vault passphrase saved in ${location} to sign amc ${path}?`");
     expect(text).toContain("`Use the vault passphrase saved in <location> to sign amc user init?`");
@@ -102,15 +103,15 @@ describe("the sign-in paragraphs stay true", () => {
   // LIVE-VAULT-06 made `amc user init` refuse an existing users.yaml without --force; the docs said it replaced the file.
   test("the existing-logins sentence says amc user init refuses, as the command does, and names amc user add and --force", () => {
     expect(read("src/cli-user-commands.ts")).toContain("users.yaml already exists; pass --force to replace every account, or use amc user add");
-    expect(readme).toContain("`amc user init` refuses when a named account already exists: if the workspace already has logins (for example after `amc init --coding`), add yours with `amc user add --username <you> --role OWNER` instead (`amc user init --force` replaces every login).");
+    expect(commands).toContain("`amc user init` refuses when a named account already exists: if the workspace already has logins (for example after `amc init --coding`), add yours with `amc user add --username <you> --role OWNER` instead (`amc user init --force` replaces every login).");
     expect(gettingStarted).toContain("`amc user init` refuses when a named account already exists, so on a workspace that already has\nlogins (for example after `amc init --coding`) use `amc user add` instead (`--force` replaces every login).");
-    for (const text of [readme, gettingStarted]) expect(text).not.toMatch(/`amc user init` replaces/);
+    for (const text of [readme, commands, gettingStarted]) expect(text).not.toMatch(/`amc user init` replaces/);
   });
 
-  test("the README says users.yaml is not covered by the workspace .gitignore", () => {
+  test("the list of commands says users.yaml is not covered by the workspace .gitignore", () => {
     const ignore = read("src/workspaceGitignore.ts");
     expect(ignore).not.toMatch(/"users\.yaml"/);
-    expect(readme).toContain("A new workspace also gets `.amc/.gitignore`, which keeps those secrets and per-machine runtime state out of git. `.amc/users.yaml` (console password hashes) is not ignored by that file; keep it out of git unless the repository is private.");
+    expect(commands).toContain("A new workspace also gets `.amc/.gitignore`, which keeps those secrets and per-machine runtime state out of git. `.amc/users.yaml` (console password hashes) is not ignored by that file; keep it out of git unless the repository is private.");
   });
 });
 
@@ -201,7 +202,7 @@ describe("the first pages tell the current first-run story", () => {
   });
 
   test("Vault and Passport rows make no proof claim", () => {
-    for (const text of [readme, gettingStarted]) {
+    for (const text of [commands, gettingStarted]) {
       expect(text).not.toContain("Cryptographically prove what happened");
       expect(text).not.toContain("portable, signed trust identity");
       expect(text).toContain("self-issued, signed summary");

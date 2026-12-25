@@ -22,7 +22,7 @@ describe("AMC-1464 provider control public boundary", () => {
   });
 
   test("publishes explicit observe and loopback control setup without claiming provider parity", () => {
-    for (const path of ["README.md", "docs/GETTING_STARTED.md", "docs/QUICKSTART.md", "docs/SDK.md", "website/docs/adapters.html"]) {
+    for (const path of ["docs/COMMANDS_BY_JOB.md", "docs/GETTING_STARTED.md", "docs/QUICKSTART.md", "docs/SDK.md", "website/docs/adapters.html"]) {
       const body = readFileSync(path, "utf8");
       expect(body).toContain("--mode control");
       expect(body).toMatch(/loopback/i);

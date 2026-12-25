@@ -35,7 +35,7 @@ export async function loadMine(me, page, read) {
 export function unavailable(s, title) {
   if (s.loading || s.signedOut) return html`<h1>${title}</h1><p role="status">${s.loading ? "One moment." : "You are signed out."}</p>`;
   if (s.denied || s.account) return html`${lede(title, s.account ? "Sign in with your own account."
-    : title === "Skills" ? "An owner looks after the skills." : title === "Hooks" ? "An owner looks after the hooks." : title === "Add-ons" ? "An owner looks after the add-ons." : "Only an owner can bring things over.")}
+    : title === "Skills" ? "An owner looks after the skills." : title === "Hooks" ? "An owner looks after the hooks." : title === "Add-ons" ? "An owner looks after the add-ons." : title === "Rules for an organisation" ? "An owner writes the draft." : "Only an owner can bring things over.")}
     <div class="actions" data-lamp>${s.account ? btn("Sign in", { to: "./login", go: true }) :
       s.instead ? btn(s.instead.label, { to: s.instead.to, go: true }) : btn("Type / in Chat to use a ready skill", { to: "./chat", go: true })}</div>`;
   if (s.failure) return html`${lede(title, "AMC could not open this.", s.failure)}

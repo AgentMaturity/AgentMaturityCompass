@@ -158,10 +158,13 @@ export async function askToUnlockForSigning(workspace: string, path: string, env
  * command may start again, which is what the refusal tells them to do by hand.
  */
 export async function opensAfterRefusal(error: unknown, workspace: string, path: string): Promise<boolean> {
-  if (asked || !causes(error).some(isVaultLockedError)) return false;
+  if (asked || !causes(error).some(stoppedAtTheLock)) return false;
   await askForSigning(workspace, path, process.env);
   return vaultStatus(workspace).unlocked;
 }
+
+/** Nothing was signed, or the words of the records are locked, so a command that checks them first went no further. */
+const stoppedAtTheLock = (error: unknown): boolean => isVaultLockedError(error) || (error instanceof Error && error.message.includes("payload authentication failed"));
 
 function causes(error: unknown, depth = 0): unknown[] {
   return error instanceof Error && depth < 8 ? [error, ...causes(error.cause, depth + 1)] : [];

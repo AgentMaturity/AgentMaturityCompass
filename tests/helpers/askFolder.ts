@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, vi } from "vitest";
 import { runAsk, type AskHost, type AskOptions } from "../../src/cli/ask/askRun.js";
 import { ensureInstantVaultMode } from "../../src/cli/instantVaultMode.js";
+import { openLedger } from "../../src/ledger/ledger.js";
 import { AGENT_ENV_MARKERS } from "../../src/vault/operatorContext.js";
 import { lockVault } from "../../src/vault/vault.js";
 import { initWorkspace } from "../../src/workspace.js";
@@ -57,6 +58,13 @@ export function setUpFolder(folder: string): void {
 /** From here on nothing of the set-up is left in this process: the key is locked and the environment names no passphrase. */
 export function asNewProcess(folder: string): void { lockVault(folder); vi.stubEnv("AMC_VAULT_PASSPHRASE", ""); }
 
+/** AMC says the first eight signs of a record. The tests ask for all of it. */
+function wholeNumber(folder: string, short: string | undefined): string {
+  if (short === undefined) return "";
+  const ledger = openLedger(folder);
+  try { return ledger.getAllEvents().find(row => row.session_id.startsWith(short))?.session_id ?? ""; } finally { ledger.close(); }
+}
+
 export interface Asked { readonly out: string; readonly errors: string; readonly code: number | undefined; readonly record: string }
 
 export interface AskFolder {
@@ -98,7 +106,7 @@ export function askFolder(options: { readonly setUp?: boolean } = {}): AskFolder
       await runAsk(question === "" ? [] : [question], { ...(more.ai === undefined && more.provider === undefined && !more.continue && more.from === undefined ? { ai: "ollama/small" } : {}),
         ...(more.ai === "" || more.provider !== undefined ? {} : { baseUrl: ai.url }), ...more, ...(more.ai === "" ? { ai: undefined } : {}) }, host);
       const said = errors.join("\n");
-      return { out: out.join(""), errors: said, code, record: /verify ([\w-]{36})/.exec(said)?.[1] ?? "" };
+      return { out: out.join(""), errors: said, code, record: wholeNumber(folder, /session check ([0-9a-f]{8})/.exec(said)?.[1]) };
     }
   };
 }

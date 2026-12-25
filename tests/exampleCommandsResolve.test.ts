@@ -129,6 +129,7 @@ describe("documented commands resolve", () => {
 
   const USER_FACING_DOCS = [
     "README.md",
+    "docs/COMMANDS_BY_JOB.md",
     "docs/GETTING_STARTED.md",
     "docs/QUICKSTART.md",
     "docs/INSTALL.md",

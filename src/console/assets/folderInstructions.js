@@ -21,6 +21,11 @@ const hasSwitch = (one, s) => s.owner && !s.readOnly && !one.always && ["counts"
 
 /* ---- drawing ---- */
 
+/** The text of the organisation, word for word. It stands above the files, because every AI gets it first. */
+const ofOrganisation = ({ list: { organisation } }) => organisation && html`<section class="pane f-org" aria-labelledby="f-org"><h2 id="f-org">Your organisation tells every AI this</h2>
+  <p>Every AI on this computer reads it first, in every folder. Where a file of the folder says something else, this text counts. Whoever looks after this computer wrote it, and nobody can change it here.</p>
+  <pre class="f-text" tabindex="0" dir="auto" aria-label="The text of your organisation">${organisation}</pre></section>`;
+
 /** What the numbers say together, as the two sentences of the headline. */
 function headline({ list: { files, trusted } }) {
   const counts = files.filter(({ state }) => state === "counts").length, out = files.filter(isOut).length;
@@ -88,6 +93,7 @@ function render(s) {
     ${!list.trusted && list.files.length > 0 && html`<section class="pane f-trust"><h2>Decide about this folder</h2>
       <p>${list.why} Read the files first. An owner who agrees with them trusts the folder on the page Folders.</p>${s.owner && !s.readOnly && btn("Open Folders", { to: toFolders(), go: true })}</section>`}
     ${list.switchesBroken && html`<p class="f-broken" role="alert">${ico("alert", 20)}<span>Files were left out here, but the signature of that list is not good. So every file counts.</span></p>`}
+    ${ofOrganisation(s)}
     <div class="f-desk"><div>${list.files.length > 0 && html`<h2 class="sr">The files</h2><ol class="f-list">${list.files.map(one => row(one, s))}</ol>`}${first(s)}</div>
       ${paper(s)}</div>${forPro(s)}`;
 }

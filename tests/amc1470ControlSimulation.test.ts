@@ -504,7 +504,7 @@ describe("AMC-1470 evaluator-backed control simulation", () => {
     expect(source).not.toContain("Agent Control");
 
     for (const path of [
-      "README.md",
+      "docs/COMMANDS_BY_JOB.md",
       "docs/CONTROL_SIMULATION.md",
       "docs/CONTROL_PROJECTION.md",
       "docs/CLI_COMMAND_INVENTORY.md",

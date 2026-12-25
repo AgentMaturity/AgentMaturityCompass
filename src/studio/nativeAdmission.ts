@@ -85,7 +85,7 @@ export const SIGNATURE_NAME_PATH = "/api/v1/account/name-for-signatures";
 /** What an owner does for one person: when the account ends, who answers while somebody is away, and a mistake in the name for signatures. */
 export const OWNER_FOR_PEOPLE_PATHS: readonly string[] = ["/api/v1/account/ends", "/api/v1/account/lent", SIGNATURE_NAME_PATH];
 
-/** The skills and add-ons of this computer, the hooks of this folder, its way out, bringing things from another program, the steps with a tool program, copies of the workspace, putting files back, a commit, a pull request, the checks, the trusted folders, the text of the folder's instruction files, passes for programs, which acts need a signature, and the repair of this AMC: Studio hands these routers the owner who signed in. */
+/** The skills and add-ons of this computer, the hooks of this folder, its way out, bringing things from another program, the steps with a tool program, copies of the workspace, putting files back, a commit, a pull request, the checks, the trusted folders, the text of the folder's instruction files, passes for programs, a draft of rules for an organisation, which acts need a signature, and the repair of this AMC: Studio hands these routers the owner who signed in. */
 export function isOwnerPath(pathname: string): boolean {
   return pathname === "/api/v1/changes/put-back" || pathname === "/api/v1/changes/commit" || pathname === "/api/v1/changes/checks" || pathname === "/api/v1/changes/checks/add" || pathname === "/api/v1/changes/pull-request"
     || pathname === "/api/v1/folders" || pathname === "/api/v1/folders/trust" || pathname === "/api/v1/folders/end" || pathname === "/api/v1/folders/key" || pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
@@ -101,6 +101,7 @@ export function isOwnerPath(pathname: string): boolean {
     || pathname.startsWith("/api/v1/instructions/")
     || pathname === "/api/v1/program-passes" || pathname.startsWith("/api/v1/program-passes/")
     || pathname === "/api/v1/account/network" || pathname === "/api/v1/account/network/try" || pathname === "/api/v1/account/network/devices"
+    || pathname === "/api/v1/account/organisation/draft" || pathname === "/api/v1/account/organisation/draft/open"
     || pathname.startsWith("/api/v1/computer/") || pathname === "/api/v1/policy/signatures";
 }
 

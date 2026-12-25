@@ -41,7 +41,7 @@ describe("executive and board-facing path", () => {
     const memo = readProjectFile("docs/BOARD_RISK_L3_MEMO.md");
     const overview = readProjectFile("docs/EXECUTIVE_OVERVIEW.md");
     const page = readProjectFile("website/executive.html");
-    const readme = readProjectFile("README.md");
+    const index = readProjectFile("docs/INDEX.md");
     const audit = readProjectFile("docs/archive/AUDIT_50_AGENTS_BATCH5.md");
 
     expect(memo).toContain("# What L3 Means For Business Risk");
@@ -53,7 +53,7 @@ describe("executive and board-facing path", () => {
     expect(memo).toContain("EU AI Act");
     expect(overview).toContain("Board L3 business-risk memo");
     expect(page).toContain('href="docs/#BOARD_RISK_L3_MEMO"');
-    expect(readme).toContain("Board L3 Risk Memo");
+    expect(index).toContain("Board L3 Risk Memo");
     expect(audit).toContain("L3 business-risk memo — ✅ Resolved 2026-06-16");
     expect(audit).not.toContain("deeper \"what does L3 mean for business risk?\" long-form memo remains future work");
   });

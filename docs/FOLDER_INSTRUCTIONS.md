@@ -5,6 +5,10 @@ A folder can hold files that every AI reads before your question, such as `AGENT
 - **On the page:** Settings, "What every AI is told", "This folder", "Open". The page "What shapes an agent" and "Find" lead there too.
 - **In the terminal:** `amc instructions`, and `/instructions` in a chat. Both name the full path of each file. A chat with the tools for this folder also says at its start which files its AI gets, and which one does not count. To change a file there, use your own editor. `amc instructions --json` gives the same list to a program.
 
+## The text of your organisation
+
+An organisation that looks after this computer can give every AI here one text ([Organisation floor](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/MANAGED_POLICY.md#a-text-for-every-ai)). It stands above the files, word for word, and in `organisation` of `amc instructions --json`. An AI gets it in every folder, also in one that nobody trusted yet. Where a file says something else, this text counts. Nobody can change it here.
+
 ## The list
 
 The files stand in the order in which an AI gets them. When two of them disagree, the lower one wins. [Memory files](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/AGENT_LOOP_CONTINUITY.md#memory-files-amcmd-local-overlays-path-imports) explains the names, the limits and the `@path` lines.

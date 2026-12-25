@@ -19,6 +19,7 @@ import { isoTimeSchema } from "../contracts/v1/common.js";
 import { verifyWithKey } from "../keys/algorithmPolicy.js";
 import { rootOwnedDirectories } from "../sandbox/rootOwnedPath.js";
 import { boundedRead } from "../standard/externalEvidenceFiles.js";
+import { KEY_SHAPED_SECRET_TYPES, lineFinder, secretRegions } from "../shield/redaction/redactSecrets.js";
 import { ed25519KeyId, parseTrustJson, trustSignatureRowSchema } from "../trust/trustList.js";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
 import { settingIdShape, storedValue } from "../settings/settingTypes.js";
@@ -57,6 +58,21 @@ const originSchema = z.string().max(512).refine(value => {
 const plainLine = (longest: number) => z.string().max(longest).regex(/^(?=.*\S)[^\p{Cc}\p{Zl}\p{Zp}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]+$/u,
   "must be one line of plain words, without control characters and without marks that hide something or turn the direction of writing");
 
+/** The longest text of the organisation for every AI. It goes out with every chat, so each word of it costs something each time. */
+const ORGANISATION_TEXT_LONGEST = 8_000;
+/** Several lines, with the same care for marks that nobody sees: a person has to be able to read what the AI reads. */
+const plainText = (longest: number) => z.string().max(longest).regex(/^(?=[^]*\S)(?:[^\p{Cc}\p{Zl}\p{Zp}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]|[\n\t])+$/u,
+  "must be plain words in one or more lines, without control characters and without marks that hide something or turn the direction of writing");
+
+/** One tool server (MCP) of the organisation: by its address, or by the whole command that starts it. Never by the name that a workspace gives it. */
+const mcpServerSchema = z.union([
+  z.strictObject({ url: z.string().max(2_048).refine(value => {
+    try { const { protocol, username, password, hash } = new URL(value); return ["https:", "http:"].includes(protocol) && username === "" && password === "" && hash === ""; } catch { return false; }
+  }, "must be the whole address of a tool server, without a user name, a password or a part after #") }),
+  // `env`: the names of the values that may go along to the program. A value can change what the program does.
+  z.strictObject({ command: plainLine(4_096), args: z.array(z.string().max(4_096).regex(/^[^\0]*$/)).max(256).optional(), env: z.array(z.string().max(128).regex(/^[A-Za-z_][A-Za-z0-9_]*$/)).max(64).optional() })
+]);
+
 const managedFloorSchema = z.strictObject({
   // Shown on the sign-in page too, so everybody who reaches it can read it. Always as text, never as a link.
   message: z.strictObject({ text: plainLine(500), contact: plainLine(200).optional() }).optional(),
@@ -85,11 +101,14 @@ const managedFloorSchema = z.strictObject({
   // The highest level of thinking for every AI on this machine. The lower one of this and the workspace's own counts (src/llm/highestEffort.ts).
   thinking: z.strictObject({ highest: z.enum(["low", "medium", "high", "xhigh"]) }).optional(),
   shell: z.strictObject({ allowUnconfined: z.boolean() }).optional(),
-  extensions: z.strictObject({ workspaceCommandHooks: z.boolean().optional(), workspaceMcpServers: z.boolean().optional(), unreviewedSkills: z.boolean().optional(), mcpSampling: z.boolean().optional() }).optional(),
+  extensions: z.strictObject({ workspaceCommandHooks: z.boolean().optional(), workspaceMcpServers: z.boolean().optional(), unreviewedSkills: z.boolean().optional(), mcpSampling: z.boolean().optional(),
+    onlyMcpServers: z.array(mcpServerSchema).max(128).optional() }).optional(),
   // What a person tells AMC about themselves (src/you/): false keeps it from every AI on this machine, true also lets a
   // regulated project use it, where it is off otherwise. `settings` fixes personal settings (src/settings/) for everybody here;
   // `startSettings` is only what they begin with, and a person may change it (src/settings/startValues.ts).
-  person: z.strictObject({ aboutYou: z.boolean().optional(), settings: z.record(settingIdShape, storedValue).optional(), startSettings: z.record(settingIdShape, storedValue).optional() }).optional(),
+  // `textForEveryAi` goes to every AI on this machine, before the files of a folder (src/prompt/context/organisationContext.ts).
+  person: z.strictObject({ aboutYou: z.boolean().optional(), settings: z.record(settingIdShape, storedValue).optional(), startSettings: z.record(settingIdShape, storedValue).optional(),
+    textForEveryAi: plainText(ORGANISATION_TEXT_LONGEST).optional() }).optional(),
   signing: z.strictObject({ required: z.boolean() }).optional(),
   folderTrust: z.strictObject({ requirePersonConsent: z.boolean() }).optional(),
   // HP-40: selectors that need an electronic signature whether or not the workspace esign policy names them; only adds.
@@ -162,7 +181,7 @@ export type ManagedState =
   | { readonly state: "active"; readonly policy: ManagedPolicy; readonly envelopeSha256: string; readonly signerKeyIds: readonly string[]; readonly path: string }
   | { readonly state: "refused"; readonly reason: string };
 
-class ManagedRefusal extends Error {}
+export class ManagedRefusal extends Error {}
 
 function strict<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   const parsed = schema.safeParse(value);
@@ -176,9 +195,24 @@ export function managedSigningBytes(policy: ManagedPolicy): Buffer {
   return Buffer.concat([Buffer.from(DOMAIN_TAG, "ascii"), Buffer.from([0]), Buffer.from(sha256Hex(canonicalize(policy)), "hex")]);
 }
 
+/** Why nobody should sign this text for every AI, or null. Asked before signing only, so that a new pattern never makes an installed policy unusable. */
+function organisationTextProblem(text: string | undefined): string | null {
+  const [key] = text === undefined ? [] : secretRegions(text, KEY_SHAPED_SECRET_TYPES);
+  return key === undefined ? null : `Line ${lineFinder(text!)(key.start)} of the text for every AI holds what looks like a key. Every AI company would read it. Take it out first.`;
+}
+
+/** The policy when somebody may sign it. Throws the reason otherwise. `amc managed sign` and the page for a draft (draftPolicy.ts) both ask it. */
+export function signablePolicy(policy: unknown): ManagedPolicy {
+  const parsed = parseManagedPolicy(policy), problem = organisationTextProblem(parsed.floor.person?.textForEveryAi);
+  if (problem !== null) throw new ManagedRefusal(problem);
+  const server = parsed.floor.extensions?.onlyMcpServers?.findIndex(one => secretRegions("url" in one ? one.url : [one.command, ...one.args ?? []].join("\n"), KEY_SHAPED_SECRET_TYPES).length > 0) ?? -1;
+  if (server >= 0) throw new ManagedRefusal(`Tool server ${server + 1} of extensions.onlyMcpServers holds what looks like a key. Everybody on the computer could read it. Take it out first.`);
+  return parsed;
+}
+
 /** Sign a policy with one organisation Ed25519 key; add a second key's row with `addTo` for a rotation. */
 export function signManagedPolicy(policy: unknown, privateKeyPem: string, addTo?: ManagedEnvelope): ManagedEnvelope {
-  const parsed = parseManagedPolicy(policy);
+  const parsed = signablePolicy(policy);
   const publicKeyPem = createPublicPem(privateKeyPem);
   const keyId = ed25519KeyId(publicKeyPem);
   if (keyId === null) throw new Error("the organisation key must be an Ed25519 private key (PEM)");

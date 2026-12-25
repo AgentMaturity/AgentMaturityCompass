@@ -240,7 +240,7 @@ describe("AMC aggregate maturity taxonomy", () => {
     // reference), so it is not a public surface and cannot be checked on a
     // clean clone — listing it made this test pass only on one machine.
     const publicFiles = [
-      "README.md",
+      "docs/COMMANDS_BY_JOB.md",
       "docs/AFTER_FIRST_SCORE.md",
       "docs/AMC_STANDARD_RFC.md",
       "docs/GETTING_STARTED.md",

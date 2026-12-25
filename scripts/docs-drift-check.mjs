@@ -14,7 +14,6 @@ const checkedRoots = [
   "docs/START_HERE.md",
   "docs/INSTALL_PACKAGES.md",
   "docs/RECIPES.md",
-  "docs/USE_CASES.md",
   "docs/SOLO_DEV_QUICKSTART.md",
   "docs/TROUBLESHOOTING.md",
   "website",
@@ -58,7 +57,7 @@ const prohibitedPublicCapabilityClaims = [
 
 const allowedQuickscoreOptional = new Set([
   "src/console/assets/home/view.js", // Optional Pro example for POST /api/v1/score/quickscore.
-  "README.md",
+  "docs/COMMANDS_BY_JOB.md",
   "docs/GETTING_STARTED.md",
   "docs/QUICKSTART.md",
   "docs/CLI_COMMAND_INVENTORY.md",

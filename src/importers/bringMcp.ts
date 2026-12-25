@@ -88,7 +88,7 @@ function filledIn(text: string): string {
  * May there be a key in the words of a start command, or in an address? By its shape, or by the name before it: `--token x`,
  * `KEY=x`, `Authorization: x`, `"apiKey": "x"`, `-u name:x`. In doubt yes: then the tool program stays where it is.
  */
-function mayHoldKey(words: readonly string[]): boolean {
+export function mayHoldKey(words: readonly string[]): boolean {
   // `-ume:x` is `-u me:x`.
   const filled = words.map(filledIn), parts = filled.join(" ").replace(/(?<![\w-])-u(?=\w+:)/g, "-u ").match(PARTS) ?? [];
   const isValue = (part: string | undefined): part is string => part !== undefined && part.replaceAll(GAP, "") !== "" && !NO_KEY.test(part);

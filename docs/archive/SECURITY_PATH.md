@@ -1,3 +1,5 @@
+> **Archived — historical, not current behaviour.** It may describe removed commands, simulated personas or unmeasured numbers. Do not cite it as evidence.
+
 # SECURITY_PATH.md — AMC path for security, compliance, and governance teams
 
 ## Who this is for

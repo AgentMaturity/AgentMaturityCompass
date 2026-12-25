@@ -19,6 +19,7 @@ const PAGES = new Map(Object.entries({
   "house-rules": ["approvals", "The rules of the house will stand here.", "Limits that hold for every agent in this workspace."],
   "ai-rules": ["approvals", "What an AI may do will stand here.", "Read files, change files, run commands. You switch each of them on or off."],
   "about-you": ["memory", "What AMC remembers about you will stand here.", "You see every line. You can change it or take it out."],
+  organisation: ["approvals", "A draft of rules for an organisation will stand here.", "The owner of this computer writes it, and an administrator signs it."],
   "folder-instructions": ["file", "What this folder tells an AI will stand here.", "An AI reads these files before your question. You can read and change them."],
   skills: ["edit", "Your skills will stand here.", "A skill shows an AI how you do one kind of work. You explain it once."],
   bring: ["folder", "Your things from other assistants will stand here.", "Notes and skills from Claude, Codex and others. You choose what comes along."],

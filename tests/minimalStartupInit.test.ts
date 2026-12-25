@@ -90,7 +90,7 @@ describe("minimal startup setup", () => {
   test("docs and generated command references expose the minimal startup path", () => {
     const read = (path: string): string => readFileSync(join(process.cwd(), path), "utf8");
 
-    expect(read("README.md")).toContain("amc init --minimal");
+    expect(read("docs/COMMANDS_BY_JOB.md")).toContain("amc init --minimal");
     expect(read("docs/GETTING_STARTED.md")).toContain("amc quickstart --minimal");
     expect(read("docs/QUICKSTART.md")).toContain("amc init --minimal");
     expect(read("docs/CLI_COMMAND_INVENTORY.md")).toContain("`--minimal`");

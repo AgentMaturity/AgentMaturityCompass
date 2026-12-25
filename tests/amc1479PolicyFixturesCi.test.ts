@@ -499,7 +499,7 @@ describe("AMC-1479 deterministic policy fixtures in CI", () => {
 
   test("documents the CI workflow without adding another public guide", () => {
     for (const path of [
-      "README.md",
+      "docs/COMMANDS_BY_JOB.md",
       "docs/CONTROL_SIMULATION.md",
       "docs/CLI_COMMAND_INVENTORY.md",
       "website/docs/cli.html",

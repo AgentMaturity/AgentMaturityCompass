@@ -20,9 +20,11 @@ function oneFile(workspace: string, { name, state, why, bytes, takesIn, notes }:
 }
 
 export function instructionLines(workspace: string): string[] {
-  const { files, trusted, why, findings, switchesBroken } = folderInstructions(workspace);
-  if (files.length === 0) return ["This folder tells the AI nothing yet.", `Write a file with one of these names: ${FIRST_FILES.join(", ")}. An AI that works here reads it before your question.`];
+  const { organisation, files, trusted, why, findings, switchesBroken } = folderInstructions(workspace);
+  const above = organisation === null ? [] : ["Your organisation tells every AI on this computer this, before anything else. Nobody can change it here.", ...organisation.split("\n").map(line => `   | ${line}`), ""];
+  if (files.length === 0) return [...above, "This folder tells the AI nothing yet.", `Write a file with one of these names: ${FIRST_FILES.join(", ")}. An AI that works here reads it before your question.`].map(escapeTerminalControls);
   return [
+    ...above,
     "An AI that works in this folder reads these files before your question. When two of them disagree, the lower one wins.",
     ...(trusted ? [] : [`These files do not count yet. ${why} Read them first. When you agree with them: amc trust workspace`]),
     ...(switchesBroken ? ["Files were left out here, but the signature of that list is not good. So every file counts."] : []),
@@ -35,11 +37,12 @@ const NAMED = 3;
 const some = (names: readonly string[]): string => names.length <= NAMED + 1 ? names.join(", ") : `${names.slice(0, NAMED).join(", ")} and ${names.length - NAMED} more`;
 /** What a chat in the terminal says at its start, when its AI works with the folder: which files it gets, and which one does not count. */
 export function instructionNote(workspace: string): string[] {
-  const { files, trusted } = folderInstructions(workspace), named = (states: readonly FolderInstruction["state"][]): string[] => files.filter(({ state }) => states.includes(state)).map(({ name }) => name);
-  if (files.length === 0) return [];
-  if (!trusted) return ["The instruction files of this folder do not count until you trust it. /instructions shows them."];
+  const { organisation, files, trusted } = folderInstructions(workspace), named = (states: readonly FolderInstruction["state"][]): string[] => files.filter(({ state }) => states.includes(state)).map(({ name }) => name);
+  const above = organisation === null ? [] : ["The AI also gets a text of your organisation. /instructions shows it."];
+  if (files.length === 0) return above;
+  if (!trusted) return [...above, "The instruction files of this folder do not count until you trust it. /instructions shows them."];
   const goes = named(["counts"]), out = named(["too-long", "no-room", "unreadable"]);
-  return [`${goes.length === 0 ? "No instruction file of this folder counts." : `The AI gets the instruction files of this folder: ${some(goes)}.`}${
+  return [...above, `${goes.length === 0 ? "No instruction file of this folder counts." : `The AI gets the instruction files of this folder: ${some(goes)}.`}${
     out.length === 0 ? "" : ` ${out.length === 1 ? "This one does" : "These do"} not count: ${some(out)}.`} /instructions shows them.`].map(escapeTerminalControls);
 }
 

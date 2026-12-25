@@ -13,7 +13,7 @@ import { defaultApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { activeControlPlan } from "../catalog/compiler/activate.js";
 import { buildEnforceResourceManifest, candidateResources } from "../enforce/resourceManifest.js";
 import { loadNativeCommandHooks } from "../extensions/nativeCommandHookConfig.js";
-import { managedExtensionRefusal } from "../managed/managedFloor.js";
+import { managedExtensionRefusal, managedMcpServerRefusal } from "../managed/managedFloor.js";
 import { loadManagedState, type ManagedState } from "../managed/managedPolicy.js";
 import { listScopedMcpConfigs, scopedMcpDirs } from "../mcp/mcpScopes.js";
 import { nativeMcpPinState } from "../mcp/nativeMcpReviewPin.js";
@@ -80,7 +80,7 @@ function mcpComponent(workspace: string, trusted: boolean, floor: ManagedState, 
   // L7: a floor with workspaceMcpServers false starts no server at all. HP-19: no project server from an untrusted folder.
   if (managedExtensionRefusal(floor, "workspaceMcpServers") !== null) return { servers: [], reviewedBeforePinning: [] };
   const dirs = scopedMcpDirs(workspace, amcHome);
-  const entries = listScopedMcpConfigs(workspace, dirs).entries.filter(entry => trusted || entry.scope === "user").map(entry => {
+  const entries = listScopedMcpConfigs(workspace, dirs).entries.filter(entry => (trusted || entry.scope === "user") && managedMcpServerRefusal(floor, entry.config.server) === null).map(entry => {
     const digest = structuredFileDigest(dirs[entry.scope], `${entry.id}.json`);
     const admitted = entry.signatureValid !== false && entry.reviewBindingValid !== false && entry.rollbackStatus !== "refused";
     const pinState = admitted ? nativeMcpPinState(entry.config) : "unreviewed";

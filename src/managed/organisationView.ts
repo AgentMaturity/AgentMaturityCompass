@@ -15,6 +15,8 @@ export interface OrganisationView {
   /** What to do when AMC cannot use the rules. */
   readonly problem: string | null;
   readonly message: OrganisationMessage | null;
+  /** Whether the organisation has a text for every AI. The words stand on the page "What this folder tells the AI". */
+  readonly text: boolean;
   readonly rules: readonly { readonly setting: string; readonly words: string; readonly note: string | null }[];
   readonly policy: { readonly label: string; readonly issuedAt: string; readonly expiresAt: string | null; readonly signers: readonly string[] } | null;
 }
@@ -22,7 +24,7 @@ export interface OrganisationView {
 /** The rules of the organisation on this computer, for everybody who has an account here. */
 export function organisationView(): OrganisationView {
   const { state, policy, settings } = managedFloorReport();
-  return { state, message: organisationMessage(),
+  return { state, message: organisationMessage(), text: settings.some(({ setting, floor }) => setting === "person.textForEveryAi" && floor !== null),
     problem: state === "refused" ? "AMC cannot use the rules of your organisation on this computer, so no AI works here. Ask whoever looks after this computer. amc managed show says why." : null,
     rules: settings.filter(({ setting, floor }) => floor !== null && !setting.startsWith("message."))
       .map(({ setting, floor, limit }) => ({ setting, words: managedSentence(setting, floor), note: limit === undefined ? null : HONEST_NOTE })),

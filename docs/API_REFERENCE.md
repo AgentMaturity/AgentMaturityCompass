@@ -582,7 +582,7 @@ AMC provides 1,632 public CLI command paths in the live command inventory.
 | 563 | `amc experiment set-candidate` | Set experiment candidate signed config overlay |
 | 564 | `amc experiment-architecture` | Run a controlled architecture comparison experiment (exit 0 measured pass, 1 failure or error, 3 inconclusive or simulated) |
 | 565 | `amc experiment-architecture-probes` | List the standard probe set for architecture experiments |
-| 566 | `amc explain` | Plain-English explanation for a diagnostic question (example: AMC-2.1) |
+| 566 | `amc explain` | Say what a word of AMC means (example: fence), or explain a question of the score (example: AMC-2.1) |
 | 567 | `amc export` | Export policy packs and badges |
 | 568 | `amc export badge` | Export deterministic maturity badge SVG for a run |
 | 569 | `amc export grc` | Export the latest run as labelled GRC evidence (+ SARIF developer findings) |
@@ -6683,7 +6683,7 @@ Run a controlled architecture comparison experiment (exit 0 measured pass, 1 fai
 
 #### `amc explain`
 
-Plain-English explanation for a diagnostic question (example: AMC-2.1)
+Say what a word of AMC means (example: fence), or explain a question of the score (example: AMC-2.1)
 
 
 | Option | Description |

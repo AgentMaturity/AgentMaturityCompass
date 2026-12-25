@@ -82,11 +82,13 @@ What each setting does:
 | `shell.allowUnconfined: false` | `--unsafe-unconfined-shell` (and Studio's matching setting) is refused; the shell is not offered. |
 | `extensions.workspaceCommandHooks: false` | The folder's command hooks (`.amc/hooks.json`) do not run at all; the session says so once, on the terminal and in its evidence. |
 | `extensions.workspaceMcpServers: false` | No MCP server is started or connected, whether the folder, the person's home settings or a `--mcp-config` names it, local (stdio) or remote; a session that asks for one is refused with the reason, so none of its tools exist. |
+| `extensions.onlyMcpServers` | Only these MCP servers start or are called. See "Only these tool servers" below. An older AMC that does not know this setting refuses the whole floor, so update AMC everywhere before you use it. |
 | `extensions.mcpSampling` | With a floor installed, only `true` permits MCP servers to request model calls. An absent key, `false`, or a refused floor disables sampling while other allowed MCP operations stay available. The per-server signature and human approval requirements still apply. |
 | `extensions.unreviewedSkills: false` | Only signed skills load (a skill signed by a key this machine's trust list admits). Reviewed skills and the skills in AMC's own folders that otherwise load unreviewed stay listed but do not load. An older AMC that does not know this setting refuses the whole floor. See NATIVE_SKILLS.md. |
 | `person.aboutYou` | What a person told AMC about themselves ([About you](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/ABOUT_YOU.md)). `false` keeps it from every AI on this machine. `true` also lets a regulated project use it, where it is off otherwise. Absent, an ordinary project uses it and a regulated project does not. A person can still read and delete their lines. An older AMC that does not know this setting refuses the whole floor. |
 | `person.settings` | Fixes personal settings for everybody on this machine, by name: `{"chat.effort": "low"}` ([list of settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS_LIST.md)). Nobody can change a fixed setting on the page, in the terminal or for one chat. A name or a value that this AMC does not know has no effect. An older AMC that does not know this section refuses the whole floor. |
 | `person.startSettings` | What the same settings begin with for everybody on this machine who has an account or works in a terminal: `{"chat.effort": "high", "limit.month-usd": 50}`. A person can change each one, and **Put back** goes to your value again. A new chat records the value it began with, so a later change of this file changes no chat that is open. `person.settings` wins over it. A start value never makes AMC less careful than AMC is by itself: a switch that sends words to a company, a larger number of steps or a longer sign-in does not count. AMC leaves such a value out, and also one that it does not know. `amc doctor` names them. An older AMC that does not know this section refuses the whole floor, so update AMC everywhere before you use it. |
+| `person.textForEveryAi` | One text for every AI on this machine, up to 8,000 characters in as many lines as you like. See "A text for every AI" below. An older AMC that does not know this setting refuses the whole floor, so update AMC everywhere before you use it. |
 | `signing.required: true` | A native session cannot start with `AMC_NO_SIGN=1`. |
 | `folderTrust.requirePersonConsent: true` | Keys made on this machine no longer trust a folder by themselves. A person must trust it with `amc trust workspace` or `--trust-workspace`. `AMC_TRUST_WORKSPACE=1` does not count, and neither does a process that carries an AI-agent marker or a workspace in agent mode. |
 | `tools.shellEgressHosts` | The native shell may reach only these network hosts. A host the workspace's signed `bash` entry grants is kept only when this list names it in exactly the same spelling; the rest are dropped, and with none left the shell has no network. The unconfined-shell opt-in is refused while this list is set. |
@@ -185,12 +187,34 @@ only its declared class is known, except that a declared class the floor denies 
 approval class, every call to a tool that is not built in needs a person's approval, whatever class it declares.
 
 The MCP server id is a label the workspace chooses on every plane, so `allowOnly` for an MCP tool is a grant by label,
-not by the server's command or address. Pinning a server by its command or URL is planned for a later version; a strict
-floor sets `extensions.workspaceMcpServers: false`.
+not by the server's command or address. `extensions.onlyMcpServers` pins the servers by their address or command (see "Only
+these tool servers"); a strict floor sets `extensions.workspaceMcpServers: false`.
 
 Model patterns are matched exactly, with capital letters counted: `*` stands for a run of letters, digits and
 `. _ : @ -` only (never `/`, `%`, `?`, `#` or a line break). A pattern with any other character refuses the floor.
 The address is the request's own origin (scheme, host and port), worked out from the route AMC is about to use.
+
+### Only these tool servers
+
+`extensions.onlyMcpServers` names each MCP server by what it is, not by the name that a person gave it:
+
+```json
+"extensions": { "onlyMcpServers": [
+  { "url": "https://tools.example.org/mcp" },
+  { "command": "/usr/local/libexec/example-crm-mcp", "args": ["--read-only"], "env": ["CRM_TOKEN"] }
+] }
+```
+
+- `url` has to be the same address, with its path and its query. The scheme and the host may have capital letters.
+- `command` and `args` have to be the same words in the same order. `env` lists the names of the values that the server may get.
+  AMC refuses a server that would get another one, because a value can change what a program does.
+- Give the full path of a program in a folder that only root can change. AMC compares the words, not the content of the file. A
+  short name such as `npx` is looked up in the `PATH` of the person, and a package that it fetches can be another one tomorrow.
+- An empty list allows no server. `workspaceMcpServers: false` wins over the list.
+- AMC checks each server before it starts or calls it, and again before it starts a stopped one anew. A refusal names the setting. A server that already runs in an open
+  chat goes on until the chat ends.
+- The list counts for the MCP servers that AMC itself uses. It does not reach what Claude Code, Codex or another program starts by itself.
+- It says which servers may run. Which of their tools an AI may use stays with `tools` and the signed list of the workspace.
 
 ### What people see
 
@@ -210,6 +234,26 @@ appear. When AMC cannot use the floor, the part says so and names `amc managed s
   direction of writing refuse the floor, and `amc managed sign` refuses to sign them.
 - It comes from the signed floor only. When AMC cannot use the floor, no line is shown.
 - An older AMC does not know `message` and refuses the whole floor, so no AI works there. Update AMC on every computer first.
+
+### A text for every AI
+
+`person.textForEveryAi` is what every AI on this machine should know about your organisation and its work:
+
+```json
+"person": { "textForEveryAi": "You work for Example Company.\nWrite in British English.\nNever name a customer in a commit message." }
+```
+
+- An AI of AMC gets it before the files of a folder and before what a person wrote about themselves: in a chat on the page or
+  in the terminal, in a task that goes on after a person left, in a schedule, with `amc agent-loop run`, and as a helper.
+  Nobody can pause it, leave it out or change it, and it goes along in a regulated project too.
+- It is a text, not a rule. An AI can miss what it says. What must not happen belongs in `tools`, `execute` or `approvals`.
+  The text never allows an action.
+- Everybody with an account reads it word for word on "What this folder tells the AI", in `amc instructions`, and in "What was
+  this AI told?" under each answer. It goes to the AI company that answers, and its words count toward the cost of every chat.
+  Put nothing secret in it: `amc managed sign` refuses a text in which something looks like a key.
+- A changed text counts from the next step of an AI on, in open chats too. The text of a floor that AMC cannot use goes to no AI.
+- It does not reach: tests of AMC with a fixed text (evals, trials, the AI that grades), a request that AMC makes by itself such
+  as the short form of a long chat, and other programs such as Claude Code or Codex.
 
 ## Installing it (a person or MDM)
 
@@ -236,6 +280,43 @@ In a container image, copy both files in as root and run AMC as a user that is n
 runner image, or install them in a privileged step before the job runs as an ordinary user.
 
 To remove the floor, an administrator deletes both files (or the folder).
+
+## Writing a draft on a page
+
+The page "Rules for an organisation" makes the unsigned policy file without writing JSON. With Pro switched on, an owner
+opens it with **Settings**, **What an AI may do**, **Write a draft**, or finds it with Find.
+
+1. The draft begins with the rules that are on this computer, with the next number, or empty. **Go on with a file** takes
+   `policy.json` or a signed `managed-policy.json` instead. It does not check the signature.
+2. Tick the rules, name AIs, tools, tool servers and programs, choose fixed settings and start values, and write the text
+   for every AI. For each kind of action you can also say how many people have to say yes and whether each has to be another
+   person. More parts say how long a question waits, what a person signs with the password, what an agent needs before it
+   acts on its own, and how long records stay. Without its tick or number a rule is not in the file.
+3. **Look at the draft** shows each rule in one sentence, what is new, changed or gone beside the rules on this computer,
+   and what would change here: tools, tool servers, sites and AIs that stop, settings that get another value, a program
+   that has to run but cannot, and kinds of action that need more yeses than now or more people than this workspace has.
+4. **Save the draft as a file** gives you `policy.json` with your downloads.
+
+A draft changes nothing. The page never signs, and AMC never writes into the folder of the administrator: the administrator
+signs `policy.json` with `amc managed sign` and installs the result in the folder of the section before this one.
+
+The two rules for the gateway, `models.proxyTraffic` and `models.nonModelPaths`, stand under "Only these AIs". Taking away
+that tick takes them away too.
+
+The page has no field for `residency.rules`, `actionPolicy.minEffectiveQuestionLevels` and
+`actionPolicy.requireAssurancePacks`. When a file has them, the page names them and keeps them as they are. A tool server whose
+command has a blank inside one word also needs the file. What the page says about this computer covers what AMC can see
+there: another computer can have other tools, AIs and folders. It does not read which AIs run on this computer.
+
+An older AMC refuses the whole file when it finds a field that it does not know, and then no AI works on that computer.
+Update AMC on every computer before you install a policy with a new field.
+
+The address of each AI is the one that this workspace uses. Where another workspace has an address of its own, name that
+one in the file too. AMC asks OpenAI in two ways, as `openai` and `openai-responses`, and Google as `gemini` and
+`gemini-audio`. A tick on the page writes both names. In a file that you write by hand, name both.
+
+Everybody on a computer can read its rules. So the page offers no saved tool server that may have a key in its address or
+command, warns about one that you type, and `amc managed sign` refuses a server with a key of a known shape.
 
 ## Writing and checking a policy
 

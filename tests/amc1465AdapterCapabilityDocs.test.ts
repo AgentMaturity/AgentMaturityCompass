@@ -28,7 +28,7 @@ describe("AMC-1465 adapter capability publication", () => {
   });
 
   test("publishes canonical commands and honest capability language on GitHub and the website", () => {
-    const readme = read("README.md");
+    const commands = read("docs/COMMANDS_BY_JOB.md");
     const website = read("website/docs/adapters.html");
     const homepage = read("website/index.html");
     const llms = read("website/llms.txt");
@@ -49,7 +49,7 @@ describe("AMC-1465 adapter capability publication", () => {
       "python-amc-sdk",
       "semantic-kernel"
     ]) {
-      expect(readme).toContain(`\`${id}\``);
+      expect(commands).toContain(`\`${id}\``);
     }
     expect(website).toContain("amc adapters capabilities");
     expect(website).toContain("POST /api/v1/adapters/capability-receipts");

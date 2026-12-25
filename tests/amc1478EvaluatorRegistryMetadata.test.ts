@@ -290,7 +290,7 @@ describe("AMC-1478 signed evaluator registry metadata", () => {
 
   test("documents relevance, explicit refresh, fail-closed behavior, and no-bloat closure", () => {
     for (const path of [
-      "README.md",
+      "docs/COMMANDS_BY_JOB.md",
       "docs/EVALUATOR_REGISTRY.md",
       "website/docs/cli.html",
       "docs/source-reviews/AMC-1478-signed-evaluator-registry-metadata.md",

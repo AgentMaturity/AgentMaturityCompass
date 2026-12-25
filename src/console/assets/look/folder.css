@@ -39,6 +39,9 @@ pre.f-text{margin-top:18px}
 .f-trust{max-width:760px;margin-top:28px;padding:22px 26px}
 .f-trust p{margin:6px 0 14px;color:var(--ink-2)}
 .f-trust .cmd{margin-top:14px}
+.f-org{margin-top:28px;padding:22px 26px}
+.f-org p{max-width:760px;margin-top:6px;color:var(--ink-2)}
+.f-org .f-text{max-height:38vh;font-family:inherit;font-size:16px}
 .f-more{margin-top:52px}
 .f-more .cmd{margin-top:20px}
 .f-more h3{margin:22px 0 8px}

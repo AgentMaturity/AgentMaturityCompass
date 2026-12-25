@@ -576,7 +576,7 @@ describe("AMC-1474 reusable action-class scope templates", () => {
   });
 
   test("publishes the adoption guide, source boundary, changeset, and competitive closure", () => {
-    expect(readFileSync("README.md", "utf8")).toContain("amc policy scope compile");
+    expect(readFileSync("docs/COMMANDS_BY_JOB.md", "utf8")).toContain("amc policy scope compile");
 
     const guide = readFileSync("docs/SCOPE_TEMPLATES.md", "utf8");
     expect(guide).toContain("amc policy scope apply");

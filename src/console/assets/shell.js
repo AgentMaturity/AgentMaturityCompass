@@ -79,6 +79,7 @@ export const CANONICAL_NAV = [
     ["./bring", "Bring your things", "Choose what to copy from other assistants."],
     ["./old-chats", "Old chats", "Read chats that you had with other assistants."],
     ["./folders", "Folders", "Which folders AMC trusts on this computer."],
+    ["./organisation", "Rules for an organisation", "Write a draft of the rules that nobody on a computer can loosen."],
     ["./house-rules", "House rules", "Daily limits and tools for agents."],
     ["./toolbox", "All tools", "Find any page by its name or what it does."],
     ["./users", "Users", "Who can sign in, and their roles."],

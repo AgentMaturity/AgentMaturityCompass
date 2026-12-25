@@ -117,7 +117,7 @@ describe("public Docs Pages artifact", () => {
     expect(html).toContain('href="read/START_HERE.html">Start with AMC</a>');
     expect(html).toContain('href="read/FIRST_FIVE_MINUTES.html">Your first five minutes with AMC</a>');
     expect([...html.matchAll(/<summary><h3>([^<]+) <span class="sidebar-count">/g)].map(m => m[1]))
-      .toEqual(["Start", "Chat", "Agents", "Approvals", "Evidence", "Connections", "Everything else"]);
+      .toEqual(["Start", "Chat", "Work in a folder", "Connect AIs and tools", "Give rules", "Build an agent", "Show an auditor", "Run AMC for a firm", "Everything else"]);
     expect([...html.matchAll(/<a id="[^"]+" data-doc="([^"]+)"/g)].map(m => m[1]).sort()).toEqual(publicDocs);
     expect(html).not.toMatch(/>\w+\.md — |<summary><h3>\d\d /);
     expect(html).toContain('src="vendor/marked.min.js"');

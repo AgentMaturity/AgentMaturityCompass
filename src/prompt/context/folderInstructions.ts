@@ -14,6 +14,7 @@ import {
   type InstructionLoad, type InstructionOmission, type LoadedInstruction
 } from "./instructionFiles.js";
 import { instructionCandidates, RULES_BELOW } from "./instructionPrecedence.js";
+import { organisationText } from "./organisationContext.js";
 import { scanInstructionLoad, sentOnce } from "./instructionsContext.js";
 import { holdsAmcPart, leftOutFiles } from "./instructionSwitches.js";
 import { RULE_FOLDERS, ruleFiles, type RuleFiles } from "./ruleFiles.js";
@@ -40,6 +41,8 @@ export interface FolderInstruction {
 }
 
 export interface FolderInstructions {
+  /** The words that an organisation gives every AI on this computer, before these files and in every folder. Null: there are none. */
+  readonly organisation: string | null;
   /** Whether a person trusted this folder on this computer. Until then no AI gets one of these files. */
   readonly trusted: boolean;
   readonly why: string | null;
@@ -123,6 +126,7 @@ export function folderInstructions(workspace: string): FolderInstructions {
   const rules = ruleFiles(root), names = [...searched.slice(0, at), ...rules.files.map(one => one.name), ...rules.problems.map(one => one.name), ...searched.slice(at)];
   const verdict = folderContentVerdict(workspace);
   return {
+    organisation: organisationText(),
     trusted: verdict.loaded, why: verdict.loaded ? null : verdict.reason === "store-unreadable" ? NO_TRUST_LIST : NOT_TRUSTED,
     switchesBroken: leftOutFiles(root).broken,
     files: names.flatMap(name => entry(root, name, shown, planted, rules)),

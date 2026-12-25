@@ -24,6 +24,7 @@ import { PERSONA_SECTION } from "../assembly/promptTypes.js";
 import { ABOUT_YOU_CONTEXT, aboutYouPiece, textsIn } from "../context/aboutYouContext.js";
 import { compositionSource, type CompositionSource } from "../context/compositionProvenance.js";
 import { TIME_CONTEXT, WORKSPACE_INSTRUCTIONS_CONTEXT } from "../context/contextTypes.js";
+import { ORGANISATION_CONTEXT } from "../context/organisationContext.js";
 import { isUnchangedLine, unchangedLine } from "../context/unchangedParts.js";
 import { filesIn, piecesOf, type Piece } from "./snapshotPieces.js";
 
@@ -141,6 +142,7 @@ const KNOWN: Readonly<Record<string, readonly [ToldKind, string, string]>> = {
   "context:mission": ["instruction", "What this agent is for", "AMC, from the set-up of this agent"],
   "context:operator-skill": ["skill", "A skill", "Whoever wrote the skill"],
   [WORKSPACE_INSTRUCTIONS_CONTEXT]: ["file", "The instruction files of this folder", "The files of this folder"],
+  [ORGANISATION_CONTEXT]: ["rules", "The text of your organisation", "Your organisation, for every AI on this computer"],
   [ABOUT_YOU_CONTEXT]: ["about-you", "What AMC keeps about you", "You"]
 };
 const nameless = (names: readonly string[]): readonly [ToldKind, string, string] =>

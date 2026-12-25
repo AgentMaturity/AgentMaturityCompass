@@ -32,11 +32,11 @@ Six reads, three commands. Every command below is registered at 505a28ce (`init`
 | CLI_COMMAND_INVENTORY | The command reference to search before guessing a flag. |
 | RECEIPTS | The unit of evidence every later guide assumes. |
 | ARCHITECTURE_BRIEF | The one durable "what AMC is" explanation; DOCS_DRIFT_CLEANUP_PLAN names it the canonical anchor. |
-| WHY_AMC, USE_CASES, PERSONAS | Positioning and role routing; read once, then pick a path below. |
+| HOW_AMC_COMPARES, PERSONAS | How AMC stands beside other tools, and guides by role; read once, then pick a path below. |
 
 ### 2. Solo developer path
 
-Start: `SOLO_DEV_QUICKSTART` (fast path `curl … \| sh && amc`), then `SOLO_DEV_PATH`.
+Start: `SOLO_DEV_QUICKSTART` (fast path `curl … \| sh && amc`), then `BUILD_AN_AGENT`.
 
 | Guide | Why |
 |---|---|
@@ -68,7 +68,7 @@ Start: `SOLO_DEV_QUICKSTART` (fast path `curl … \| sh && amc`), then `SOLO_DEV
 
 ### 3. Platform engineer path
 
-Start: `PLATFORM_ENGINEER_QUICKSTART`, then `PLATFORM_PATH`.
+Start: `PLATFORM_ENGINEER_QUICKSTART`, then `RUN_AMC_FOR_A_FIRM`.
 
 | Guide | Why |
 |---|---|
@@ -94,7 +94,7 @@ Start: `PLATFORM_ENGINEER_QUICKSTART`, then `PLATFORM_PATH`.
 
 ### 4. Security / compliance path
 
-Start: `SECURITY_COMPLIANCE_QUICKSTART`, then `SECURITY_PATH`.
+Start: `SECURITY_COMPLIANCE_QUICKSTART`, then `SHOW_AN_AUDITOR`.
 
 | Guide | Why |
 |---|---|
@@ -120,7 +120,7 @@ Start: `SECURITY_COMPLIANCE_QUICKSTART`, then `SECURITY_PATH`.
 | IMPLEMENTATION_REALITY_MAP, DOCS_DRIFT_CLEANUP_PLAN | The four-bucket implementation map and the drift policy every doc edit must follow. |
 | ARCHITECTURE_NAVIGATION, CONTEXT_GRAPH | Graph-guided source navigation (`graphify-out/` is git-ignored: CODE_GRAPH.md:5). |
 | DOCS_PROCESS, RELEASE_RUNBOOK, RELEASING, RELEASE_CADENCE, PUBLISHING, CI, INSTALL_PACKAGES, DESKTOP_PACKAGES, KUBERNETES_HELM_DEPLOYMENT, GITHUB_ACTION, OPS_HARDENING, sbom, db-schemas, PACKAGE_API_INTRO, SOLO_USER, RECIPES | Contributor and packaging references; not user paths. |
-| BRIDGE, BRIDGE_PROMPT_ENFORCEMENT, CONNECT, PAIRING, INTEGRATIONS, ECOSYSTEM, ECOSYSTEM_COMPARATIVE_VIEW, COMPARE_AMC | Bridge/pairing internals and ecosystem views; bridge endpoints verified present (src/bridge/bridgeModelRouter.ts:51, bridgeServer.ts:617). |
+| BRIDGE, BRIDGE_PROMPT_ENFORCEMENT, CONNECT, PAIRING, INTEGRATIONS, ECOSYSTEM, ECOSYSTEM_COMPARATIVE_VIEW | Bridge/pairing internals and ecosystem views; bridge endpoints verified present (src/bridge/bridgeModelRouter.ts:51, bridgeServer.ts:617). |
 | GOVERNOR, LOOP, MODES, WHATIF, EQUALIZER_TARGETS, MECHANIC_MODE, MECHANIC_WORKBENCH, UPGRADE_AUTOPILOT, PREDICTIVE_MAINTENANCE, FORECASTING, TRUTHGUARD, TICKETS, WORK_ORDERS, FEDERATION, SCIM, SSO_OIDC, SSO_SAML, SANDBOX, ONE_COMMAND_FIX, ONE_CLICK_FIX, NO_CODE_GOVERNANCE, POLICY_EXPORT, CASEBOOKS, BUNDLES, BOM, CERTIFICATION, ASSURANCE_CERTS, ANTI_HALLUCINATION, AGENT_CONFIG_SECURITY, CONTINUOUS_RECURRENCE, EXPERIMENTS, IDENTITY_STABILITY, DIAGNOSTIC_BANK, BENCH_REGISTRY, BENCHMARKING, BENCHMARK_GALLERY, HARNESS_COMPARISON, METHODOLOGY_CROSSWALK, ECONOMIC_SIGNIFICANCE, PREDICTION_LOG, VALUE_CONTRACTS, VALUE_GATES, VALUE_INGESTION, VALUE_REALIZATION, ORG_COMPASS, ORG_EOC, RECEIPT_INTERCHANGE, CHAIN_ARCHITECTURE, SAFETY_RESEARCH_LANE, INDUSTRY_PACK_AUDIT, AMC_STANDARD_RFC | Feature-level references whose lead commands are registered (checked by the audit script: `governor`, `loop`, `mode`, `whatif`, `target`, `transform`, `mechanic`, `forecast`, `advisory`, `truthguard`, `ticket`, `workorder`, `federate`, `scim`, `identity provider`, `sandbox`, `run --fix` at src/cli.ts:5327, `fix` at src/guide/fixCli.ts:78, `cgx`, `blobs`, `transparency merkle`). Promote individually only after a per-doc check; several are one-screen stubs. |
 | NATIVE_ACP_IMAGE_INPUT, NATIVE_CHAT_IMAGE_INPUT, NATIVE_RESPONSES_IMAGE_INPUT, NATIVE_ORDERED_IMAGE_INPUT, NATIVE_SIGNED_IMAGE_INPUT, NATIVE_SIGNED_AUDIO_INPUT, NATIVE_GEMINI_PROTOCOL, NATIVE_DEEPSEEK_WIRE, NATIVE_PROVIDER_CACHE_REPORT, NATIVE_SCHEDULES, PI_CALLBACK_TELEMETRY | Native protocol notes; NATIVE_DEEPSEEK_WIRE's title says "source authored, unqualified" — keep that label. |
 | PYTHON_MODULE_MAPPING | `platform/python/` lineage map; reality map classes that tree as legacy. |

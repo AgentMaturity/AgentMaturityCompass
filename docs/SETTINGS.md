@@ -4,7 +4,7 @@ AMC works without a change to any setting. When you want something else, open yo
 
 ## The page
 
-Look for a word, or choose a part at the left. A change counts at once, unless the setting says **In new chats**. **What I changed** shows only the settings that you changed. After each change a note has the button **Undo**, which brings back what you had before. **What I changed** keeps that button for your last change. **Put back** gives one setting its first value again, and **Put everything back** does this for all of them. Pro shows more settings than Simple. The search also finds the pages that change something else, and it says so when AMC has no such switch, with the reason.
+Look for a word, or choose a part at the left. A change counts at once, unless the setting says **In new chats**. **What I changed** shows only the settings that you changed. After each change a note has the button **Undo**, which brings back what you had before. **What I changed** keeps that button for your last change. **Put back** gives one setting its first value again, and **Put everything back** does this for all of them. **Simple** shows the sixteen settings that most people change. **Pro** shows all of them, and the page says how many stand behind it. The search also finds the pages that change something else, and it says so when AMC has no such switch, with the reason.
 
 Every setting has an address. `/console/settings#chat` opens a part, and `/console/settings#chat.effort` opens one setting.
 

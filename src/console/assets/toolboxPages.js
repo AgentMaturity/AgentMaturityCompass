@@ -94,6 +94,7 @@ export const toolboxPages = [
   ["ai-rules", "What an AI may do", "Set limits", "Switch each tool on or off.", "tools permissions allow deny commands", "What an AI may do"],
   ["folders", "Folders", "Look after AMC", "Which folders AMC trusts on this computer.", "trust workspace project instructions open another", "Folders"],
   ["house-rules", "House rules", "Set limits", "Daily limits, tools and who must say yes.", "policy changes", "House rules"],
+  ["organisation", "Rules for an organisation", "Set limits", "Write a draft of the rules that nobody on a computer can loosen.", "managed policy company administrator floor MDM lock settings start values", "Rules for an organisation"],
   ["example", "North Clinic, an example", "Everything else", "See an agent stop, review a letter and check a sealed file.", "sample demo approval", "North Clinic, an example"],
   ["toolbox", "All tools", "Look after AMC", "Search every page of this console.", "terminal command list", "All tools"]
 ];

@@ -882,7 +882,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:1",
       "path": "src/cli.ts",
-      "line": 1507,
+      "line": 1508,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -892,7 +892,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:2",
       "path": "src/cli.ts",
-      "line": 1513,
+      "line": 1514,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -902,7 +902,7 @@
     {
       "siteId": "src/cli.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/cli.ts",
-      "line": 2303,
+      "line": 2306,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2669,7 +2669,7 @@
     {
       "siteId": "src/studio/exampleRuns.ts:unlinkSync:182de2a9f9edf7b7:1",
       "path": "src/studio/exampleRuns.ts",
-      "line": 105,
+      "line": 107,
       "call": "unlinkSync",
       "source": "for (const { links, names } of linked.values()) if (names.length === links) for (const name of names.slice(1)) unlinkSync(name);",
       "status": "non-data-exempt",
@@ -2678,7 +2678,7 @@
     {
       "siteId": "src/studio/exampleRuns.ts:rmdirSync:c39c1a5a2b4da052:1",
       "path": "src/studio/exampleRuns.ts",
-      "line": 165,
+      "line": 167,
       "call": "rmdirSync",
       "source": "if (entry.sha256 === null) rmdirSync(join(run.root, entry.path));",
       "status": "non-data-exempt",
@@ -2687,7 +2687,7 @@
     {
       "siteId": "src/studio/exampleRuns.ts:removeContained:45d634ee75cfc870:1",
       "path": "src/studio/exampleRuns.ts",
-      "line": 166,
+      "line": 168,
       "call": "removeContained",
       "source": "else removeContained(run.root, entry.path);",
       "status": "non-data-exempt",
@@ -2696,7 +2696,7 @@
     {
       "siteId": "src/studio/exampleRuns.ts:removeContained:9566046811366fd0:1",
       "path": "src/studio/exampleRuns.ts",
-      "line": 168,
+      "line": 170,
       "call": "removeContained",
       "source": "removeContained(run.root, \"manifest.json\");",
       "status": "non-data-exempt",
@@ -2705,7 +2705,7 @@
     {
       "siteId": "src/studio/exampleRuns.ts:rmdirSync:623ab293e2380305:1",
       "path": "src/studio/exampleRuns.ts",
-      "line": 169,
+      "line": 171,
       "call": "rmdirSync",
       "source": "rmdirSync(run.root);",
       "status": "non-data-exempt",
@@ -3133,7 +3133,7 @@
     {
       "siteId": "src/you/aboutYouStore.ts:removeContained:21eeb117c96cf34a:1",
       "path": "src/you/aboutYouStore.ts",
-      "line": 132,
+      "line": 139,
       "call": "removeContained",
       "source": "if (closed === null) { removeContained(home, path); return NOTHING_KEPT; }",
       "status": "blocked-pending",

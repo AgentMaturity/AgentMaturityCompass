@@ -14,6 +14,7 @@ const file = full({
   notes: { ...stringList, description: "What a person should look at although the file counts." }
 });
 const view = {
+  organisation: orNull("The words that the organisation gives every AI on this computer, before these files. Nobody can change them here."),
   trusted: { ...flag, description: "Whether a person trusted this folder on this computer. Until then no AI gets one of these files." }, why: orNull("Why the files do not count yet."),
   switchesBroken: { ...flag, description: "Files were left out, and the signature of that list is not good. So every file counts." },
   files: { ...list(file), description: "Weakest first, as an AI gets them." }, findings: { ...stringList, description: "What amc harness audit says about these files together." },

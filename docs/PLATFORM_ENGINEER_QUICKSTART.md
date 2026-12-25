@@ -8,7 +8,7 @@ Check [platform support](COMPATIBILITY_MATRIX.md) and [deployment requirements](
 1. Run `amc doctor`. Check any failed item before continuing.
 2. Type `amc up`. Keep the private link on this computer. Type `amc status` to see the addresses.
 3. Run `amc chat --provider stub --tools none`. Ask a question. The answer repeats your words. Type `/exit`.
-4. Run `amc verify`. [Check the recorder fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace) against a trusted copy.
+4. Run `amc session check`. Before you confirm the key with `amc trust pin-monitor`, [check the recorder fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace) against a trusted copy.
 5. Run `amc doctor --strict --json` in the project folder. Check the exit code and each failed item.
 6. Run `amc down` where you started it.
 

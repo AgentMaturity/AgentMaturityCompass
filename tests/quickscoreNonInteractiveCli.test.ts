@@ -213,7 +213,7 @@ describe("quickscore non-interactive CLI output", () => {
     const audit = readFileSync("docs/archive/AUDIT_50_AGENTS_BATCH5.md", "utf8");
     const gettingStarted = readFileSync("docs/GETTING_STARTED.md", "utf8");
     const quickstart = readFileSync("docs/QUICKSTART.md", "utf8");
-    const readme = readFileSync("README.md", "utf8");
+    const commands = readFileSync("docs/COMMANDS_BY_JOB.md", "utf8");
     const uxAudit = readFileSync("docs/archive/UX_AUDIT_REPORT.md", "utf8");
 
     expect(audit).toContain("First-run interactive hint — ✅ Resolved 2026-06-16");
@@ -224,7 +224,7 @@ describe("quickscore non-interactive CLI output", () => {
     expect(gettingStarted).toContain("Did you mean to run the interactive score?");
     expect(gettingStarted).toContain("AUTO_NO_EVIDENCE");
     expect(quickstart).toContain("AUTO_NO_EVIDENCE");
-    expect(readme).toContain("AUTO_NO_EVIDENCE");
+    expect(commands).toContain("AUTO_NO_EVIDENCE");
     expect(uxAudit).toContain("R25 — non-interactive quickscore fails closed before placeholder scoring");
     expect(uxAudit).not.toContain("Force-interactive `quickscore` with a TTY; continue reducing first-run evidence setup friction");
   });

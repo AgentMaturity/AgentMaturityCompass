@@ -833,6 +833,17 @@ A request that nobody answers in time ends without a yes.
 - Without your choice: nothing set
 - Counts: at once
 
+### Send my news to Slack or a web address
+
+Only about your own work, and only to the places that an owner opened for such news. AMC looks once a minute while it runs. A private chat brings no news.
+
+Everybody who reads that place sees the name of the agent, the time and how it ended. It never holds your name, the name of the chat or a word of it.
+
+- Name: `messages.outside`
+- Can be: up to 4 entries
+- Without your choice: nothing set
+- Counts: at once
+
 ### Tell me before a limit
 
 AMC says once a day in the chat when a limit for the day is nearly used up, and once when a chat comes near its price.

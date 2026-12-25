@@ -330,7 +330,7 @@ describe("AMC-1469 verified control projection", () => {
     expect(validateResponse({ ok: true, data: buildControlProjection(schemaRoot) }), JSON.stringify(validateResponse.errors ?? []))
       .toBe(true);
 
-    for (const path of ["README.md", "docs/CONTROL_PROJECTION.md", "docs/CLI_COMMAND_INVENTORY.md", "docs/API_REFERENCE.md"]) {
+    for (const path of ["docs/COMMANDS_BY_JOB.md", "docs/CONTROL_PROJECTION.md", "docs/CLI_COMMAND_INVENTORY.md", "docs/API_REFERENCE.md"]) {
       const body = readFileSync(path, "utf8");
       expect(body, path).toContain("amc policy controls");
     }

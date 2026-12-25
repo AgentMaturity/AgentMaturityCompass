@@ -117,7 +117,7 @@ describe("business risk heatmap", () => {
   test("public docs and audit expose portfolio risk heatmaps", () => {
     const read = (path: string): string => readFileSync(join(process.cwd(), path), "utf8");
 
-    expect(read("README.md")).toContain("amc business heatmap --portfolio risk-portfolio.json --out risk-heatmap.md");
+    expect(read("docs/COMMANDS_BY_JOB.md")).toContain("amc business heatmap --portfolio risk-portfolio.json --out risk-heatmap.md");
     expect(read("docs/GETTING_STARTED.md")).toContain("Build a portfolio monetary risk heatmap");
     expect(read("docs/QUICKSTART.md")).toContain("Create a portfolio risk heatmap");
     expect(read("docs/archive/AUDIT_50_AGENTS_BATCH5.md")).toContain("Portfolio risk heatmap — ✅ Resolved 2026-06-16");

@@ -121,7 +121,7 @@ describe("cross-surface AMC brand identity", () => {
   });
 
   test("public surfaces advertise the compiled pack registry consistently", () => {
-    const sources = ["README.md", "website/index.html", "website/playground.html", "website/executive.html", "src/console/assets/app.js"];
+    const sources = ["docs/COMMANDS_BY_JOB.md", "website/index.html", "website/playground.html", "website/executive.html", "src/console/assets/app.js"];
     const publicSources = sources.map(read).join("\n");
 
     // P0-28: the registered count is a gen-counts marker (check:counts verifies its value), never a typed literal.

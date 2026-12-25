@@ -1,3 +1,5 @@
+> **Archived — historical, not current behaviour.** It may describe removed commands, simulated personas or unmeasured numbers. Do not cite it as evidence.
+
 # PLATFORM_PATH.md — AMC path for platform and engineering teams
 
 ## Who this is for

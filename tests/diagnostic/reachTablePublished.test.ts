@@ -13,20 +13,20 @@ const review = [
 ];
 const advice = "Reach changes need a new methodology version. Review " + review.join(", ");
 const source = (file: string) => readFileSync(file, "utf8");
-const files = ["README.md", "docs/SCORING_METHODOLOGY.md"];
+const files = ["docs/COMMANDS_BY_JOB.md", "docs/SCORING_METHODOLOGY.md"];
 const { total, canReach } = levelReach(questionBank);
 
 function row(file: string, level: string) {
-  const cell = file === "README.md" ? `**${level}**` : level;
+  const cell = file === "docs/COMMANDS_BY_JOB.md" ? `**${level}**` : level;
   const lines = source(file).split(/\r?\n/).filter(line => line.startsWith("|") && line.split("|")[1]?.trim() === cell
-    && (file === "README.md" || /\|\s*\d+ of \d+\s*\|$/.test(line.trim())));
+    && (file === "docs/COMMANDS_BY_JOB.md" || /\|\s*\d+ of \d+\s*\|$/.test(line.trim())));
   expect(lines, `${file} ${level}. ${advice}`).toHaveLength(1);
   return lines[0]!.trim().split("|").at(-2)?.trim() ?? "";
 }
 
 test.each(files)("%s maturity table states the reach the code computes", file => {
   for (const [level, count] of Object.entries(canReach)) {
-    const pattern = file === "README.md" ? /^(\d+) of (\d+)(?:\s+\([^)]+\))?$/ : /^(\d+) of (\d+)$/;
+    const pattern = file === "docs/COMMANDS_BY_JOB.md" ? /^(\d+) of (\d+)(?:\s+\([^)]+\))?$/ : /^(\d+) of (\d+)$/;
     expect(pattern.exec(row(file, level))?.slice(1).map(Number), `${file} ${level}. ${advice}`).toEqual([count, total]);
   }
 });
@@ -39,10 +39,10 @@ test("both documents state how many questions cannot rise above L1", () => {
     expect(after, `${file} L1. ${advice}`).toMatch(new RegExp(`\\b${total - canReach.L2} of (?:the )?${total} (?:default )?questions cannot rise above L1\\b`));
   }
 });
-test("the README names the only question that can reach L3 and above", () => {
+test("the list of commands names the only question that can reach L3 and above", () => {
   for (const level of [3, 4, 5]) {
     const ids = questionBank.filter(question => reachableLevel(question) >= level).map(question => question.id);
-    const cell = row("README.md", "L" + level);
+    const cell = row("docs/COMMANDS_BY_JOB.md", "L" + level);
     expect(cell.match(/AMC-[\w.-]+/g), advice).toEqual(ids);
   }
 });

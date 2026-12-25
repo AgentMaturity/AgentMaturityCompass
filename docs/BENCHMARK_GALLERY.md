@@ -12,7 +12,7 @@ Generate a comparison from two real runs in your workspace:
 amc compare <run-a> <run-b> --output compare.json --badge
 ```
 
-The generated SVG describes local run results, not an independent assessment or certification mark. See the [README's run comparison badge section](../README.md#run-comparison-badge).
+The generated SVG describes local run results, not an independent assessment or certification mark. See [Run comparison badge](COMMANDS_BY_JOB.md#run-comparison-badge).
 
 ---
 
@@ -150,7 +150,7 @@ These will be added as real artifacts are generated, not as marketing fiction.
 ---
 
 ## Read next
-- `docs/COMPARE_AMC.md`
+- `docs/HOW_AMC_COMPARES.md`
 - `docs/COMMUNITY_SHOWCASE.md`
 - `docs/RELEASE_HIGHLIGHTS.md`
 - `docs/START_HERE.md`
