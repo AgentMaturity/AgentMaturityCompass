@@ -32,6 +32,10 @@ In **Chat**, **No, because …** stands beside **Yes, once** and **No**. Write o
 
 The AI reads the sentence in quotes and goes on without the step. The words stand in your signed answer and in the answer that the AI got, both in the record of the chat. The AI does not get your name. Programs that ask through AMC's hooks get the words with the refusal.
 
+### Say yes, and tell the AI something
+
+**Yes, and tell it …** in **Chat** allows this one step and hands your sentence to the AI, for example "Use the short form next time". The AI reads it above the result of the step. In the terminal chat, type `t` and Enter, then your words. A note that you write with a yes in **Approvals** reaches the AI too. The words stand in your signed answer. AMC takes no password and no key into them.
+
 AMC does not take words that look like a password or a key, and no more than 1,000 characters. The AI gets no words from an answer that nobody signed in for outside the chat's own terminal. Work that goes on after you left stops at a no, and your words stand in the record.
 
 ### Answer several questions at once
@@ -66,7 +70,11 @@ An agent often runs the same command again and again, for example `npm test`. In
 
 **See it and end it.** Above the message box, Chat says "2 steps run without a question in this chat." Open that line to see them and choose **End it now**. **Approvals** shows the same list to the person who said yes, to the person whose chat it is and to owners. In the terminal chat, `/allowed` lists them and `/allowed end 1` ends the first one. The yes also ends when the chat reads something from the web (see [below](#when-a-yes-for-the-chat-ends-early)), when the rules or the version of AMC change, and when the person who gave it loses the role.
 
-**For every chat.** An owner sees **Decide it for every chat** below a question about one command in the main folder. **Always, in this folder** lets exactly this command run without a question. **Never** refuses every command that begins with these words. Both change the signed rules on **What an AI may do**. AMC first shows what changes, and signs nothing before you press **Sign this change**. The question that waits then ends, because it was asked under the old rules. Press **Go on under the new rules** to go on with the chat.
+**For every chat.** At a question about one command in the main folder, an owner also sees **Always, in this folder**. It lets exactly this command run without a question from then on. AMC first shows the rule and signs nothing before you press **Sign this change**. Then the step that waited runs, in the same answer. **Never run this command here**, below the buttons, refuses every command that begins with these words, and the AI goes on without the step. In the terminal chat, type `f` for a command that always runs. Both change the signed rules on **What an AI may do**, where an owner takes them back. The other chats of the folder follow the new rule as well. A yes for a whole chat ends with such a change, so AMC may ask there once more.
+
+**Let the AI look around.** At the first question about `ls`, `pwd`, `git status` or another command that only looks, the button says **Let it look around without asking**. One signature covers all seven of them. Where commands could still open secret files such as `.env`, the same signature closes these files for commands first.
+
+**Web sites for a command.** When `npm install`, `pip install`, `cargo build` or `git fetch` asks and its web sites are closed, the question says so. An owner presses **Open these sites**, or types `w` in the terminal chat, and signs. AMC then asks about the same step again and names the sites that it can reach.
 
 **In the records.** Every step still gets its own signed question and its own signed answer. The answer names the yes that it stands on, for example "On the yes of Ada from 14:02". It does not count as the answer of a person who signed in, so it is no vote for anything else. Two signed records, one for the yes and one for its end, stand in `.amc/governor/standing-yes/`. They hold a fingerprint of the step and not its words.
 
@@ -76,7 +84,11 @@ Programs can use `lasts: "chat"` in `POST /approvals/requests/{id}/decide`, `GET
 
 An agent that writes code changes one file after another. With **Yes, and all small changes in this chat**, it changes files in this folder without asking until the chat ends, 8 hours at most. Every change still gets its own signed question and its own signed answer. **Put my files back** in the menu of the chat brings back what the files held before.
 
-**An owner allows it first, once for each folder.** When an owner presses the button in a folder for the first time, Chat shows what it means and one tick: "People may do this in this folder. Yes, make it weaker." An owner can do the same ahead of time in **House rules**, under **Small changes without a question**. After that, everybody whose one yes is enough sees the button. In the terminal chat, type `s` and Enter; the letter is there once an owner has allowed it.
+**You are the only owner here.** Press the button once, and it counts for this chat. The record names you and the chat, and nothing changes for anybody else. It ends as soon as the folder has a second owner.
+
+**With more owners, one of them allows it first, once for the folder.** Chat shows what it means and one tick: "People may do this in this folder. Yes, make it weaker." An owner can do the same ahead of time in **House rules**, under **Small changes without a question**. After that, everybody whose one yes is enough sees the button.
+
+In the terminal chat, type `s` and Enter.
 
 **What it covers.** New and changed files that the agent writes with AMC's own file tools, inside this folder and this chat.
 
@@ -89,7 +101,7 @@ An agent that writes code changes one file after another. With **Yes, and all sm
 
 If you also allow a command for the same chat, such as `npm test`, the agent can change a test and run it without a question.
 
-**Choose it before the first question.** Once an owner has allowed it, choose **Small changes without a question** under the way of working at the message box, for a new chat or for one that runs. In the terminal chat, type `/mode small`. AMC writes a signed record that names the chat and you.
+**Choose it before the first question.** Choose **Small changes without a question** under the way of working at the message box, for a new chat or for one that runs. In the terminal chat, type `/mode small`, also before your first question. AMC writes a signed record that names the chat and you.
 
 **See it and end it.** Above the message box, Chat says "Small changes run without a question." Press **Ask me again** to end it for this chat. Stopping an answer in Chat ends it too. In the terminal chat, use `/allowed` and `/allowed end 1`, or `/mode usual`. An owner ends it for the whole folder, and in every chat at once, with **End it** in **House rules**. It also ends when that owner loses the role, and in a chat that read something from the web.
 
@@ -131,7 +143,7 @@ You see the yeses that you gave and those in your own chats. Owners see all of t
 
 When somebody answered the same step in the last 30 days, the question says so, for example "You allowed this same command 5 times in this folder in the last 30 days. The last time it ended without an error, 12 minutes ago." The same step means the same command in the same folder, whatever the AI wrote about it. Every no is counted beside the yeses.
 
-- **Ideas for fewer questions** under **For you** shows owners the commands that got a yes five times or more and never a no. Commands that delete, move or send, that AMC cannot read whole or that hold a key are left out.
+- **Ideas for fewer questions** under **For you** shows owners the commands that got a yes five times or more and never a no. Commands that delete, move or send, that AMC cannot read whole or that hold a key are left out. **Always, in this folder** beside a command makes the signed rule for it. AMC shows it to you before you sign.
 - **How answers were given** under **Decided**, in **Pro**, counts your answers, how many were a no and how many came within 5 seconds. Owners and auditors also read the counts of other people, sorted by name.
 
 AMC counts from the signed records each time, over at most 500 questions, and writes nothing down. A command from the chats and answers of other people counts, but its words are not shown. None of this says that a yes was right.
