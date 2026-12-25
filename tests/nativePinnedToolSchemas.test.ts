@@ -163,7 +163,8 @@ test("an already cancelled native step remains cancelled before schema admission
 // WP33 (PXA-22): fs.read `maxBytes` states the body's bounds (minimum 1, maximum 10,000,000), now enforced before approval.
 // WP34a: fs.read now documents regular-file admission and UTF-8-safe bounded output; arguments remain unchanged.
 // SH-TOOLS-02: fs.read's description states that binary content (a NUL in the first 8 KB) is described, not shown; arguments unchanged.
-const FS_TOOL_SCHEMAS_SHA256 = "50528424bffe1ed609da88abc79aa5c744e670da368fca5123981409ccdc26ed";
+// fs.read describes how it presents Office and OpenDocument files. The path arguments stay the same.
+const FS_TOOL_SCHEMAS_SHA256 = "c0ee97c7e1e8848bf98994cd2623b19db39effb2415512bccd1469857afcffcd";
 const edit: ToolDefinition = { name: "fs.edit", actionClass: "WRITE_LOW", allow: { paths: ["./workspace/**"] } };
 
 test("the offered fs tool schemas are pinned by digest and keep one top-level path argument (P1-36)", () => {
@@ -175,6 +176,7 @@ test("the offered fs tool schemas are pinned by digest and keep one top-level pa
     expect(parameters.required).toContain("path");
     expect(Object.keys(parameters.properties as object).filter(key => (PATH_ARGUMENTS as readonly string[]).includes(key))).toEqual(["path"]);
   }
+  expect(offered.find(schema => schema.name === "fs.read")?.description).toContain("Word, Excel, PowerPoint or OpenDocument");
   expect(sha256Hex(canonicalize(offered))).toBe(FS_TOOL_SCHEMAS_SHA256);
 });
 
