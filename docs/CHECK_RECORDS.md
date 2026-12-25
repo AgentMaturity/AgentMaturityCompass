@@ -28,7 +28,7 @@ AMC_VAULT_PASSPHRASE_FILE=.amc/local-vault-passphrase amc verify
 ```
 
 On another computer, add `--expect-monitor <fingerprint>` with the number that you wrote down.
-When the check says that a session is open, type `amc down` first.
+The check may name an open session. That is no fault: AMC is still running in this folder.
 
 This works only in a folder that AMC made on this computer. For records that somebody sent you, use `amc session verify-export` or the [standalone verifier](STANDALONE_VERIFIER.md), and get the fingerprint from that person in another way than the file.
 

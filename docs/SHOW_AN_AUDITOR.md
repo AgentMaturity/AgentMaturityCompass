@@ -4,15 +4,15 @@ Somebody asks what your agent did and who allowed it. This page takes you from t
 
 ## 1. Check the records yourself
 
-Type `amc down` in the folder, so that no chat is open. Then:
+Type these lines in the folder whose records you want to show:
 
 ```sh
 amc trust pin-monitor     # once: say yes to the key that signs the records here
 amc session check         # check your newest chat
-AMC_VAULT_PASSPHRASE_FILE=.amc/local-vault-passphrase amc verify   # check the whole folder
+amc verify                # check the whole folder
 ```
 
-The last line is for a folder that AMC set up by itself. In a folder with a passphrase of your own, name the file that holds it. [Check your records](CHECK_RECORDS.md) explains each answer. Start AMC again with `amc up`.
+The last line should say **The records passed the check**. It may name an open session. That is no fault: AMC is still running in this folder. [Check your records](CHECK_RECORDS.md) explains each answer, and how a script gives the passphrase.
 
 ## 2. Make the file
 
@@ -27,10 +27,10 @@ Sign in as an owner on the computer that runs AMC.
 In a terminal:
 
 ```sh
-AMC_VAULT_PASSPHRASE_FILE=.amc/local-vault-passphrase amc audit binder create --scope workspace --out case.amcaudit
+amc audit binder create --scope workspace --out case.amcaudit
 ```
 
-It prints the name of the file and its **AMC2** code. AMC sends nothing. You hand the file over yourself.
+AMC asks before it signs with the keys of the folder. Then it prints the name of the file and its **AMC2** code. AMC sends nothing. You hand the file over yourself.
 
 ## 3. Hand it over
 

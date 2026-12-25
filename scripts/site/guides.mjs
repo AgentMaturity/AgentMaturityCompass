@@ -22,8 +22,8 @@ function sentenceCase(text) {
   if (/^[A-Z ]+$/.test(text)) {
     text = text.replace(/\b[A-Z]{5,}\b/g, word => word[0] + word.slice(1).toLowerCase());
   }
-  return text.replace(/`[^`]+`|Claude Code|\b[A-Z][a-z]+\b/g, (word, index) =>
-    index === 0 || word.startsWith("`") || word === "Claude Code" || names.has(word) ? word : word.toLowerCase()).replaceAll("`", "");
+  return text.replace(/`[^`]+`|Claude Code|DeepSeek Harness|\b[A-Z][a-z]+\b/g, (word, index) =>
+    index === 0 || word.startsWith("`") || word === "Claude Code" || word === "DeepSeek Harness" || names.has(word) ? word : word.toLowerCase()).replaceAll("`", "");
 }
 const markdown = new Marked();
 function guideTitle(id) {

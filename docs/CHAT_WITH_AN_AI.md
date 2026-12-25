@@ -41,6 +41,25 @@ amc sessions list             # your chats by name
 
 In the chat, type `/help` for the commands and `/exit` to leave. `/model` changes the AI.
 
+## You come from Claude Code, Codex or pi
+
+Type the names you know. On the page, `/` in an empty message opens a list, and what you type after it finds the place. The terminal chat knows most of these names too.
+
+| You type | On the page | In the terminal chat |
+| --- | --- | --- |
+| `/model` | Choose an AI for this chat | The same |
+| `/permissions` | What an AI may do in every chat | The rules of this folder |
+| `/mcp` | Your tool programs | The same |
+| `/diff`, `/rewind` | What a chat changed, and the way back | The changed lines, or the files put back |
+| `/compact` | Make this chat shorter | The same |
+| `/clear` | A new chat. The old one is kept | The same |
+| `/resume` | Find an earlier chat | Go on with an earlier chat |
+| `/memory` | What this folder tells the AI | Keep a sentence for every chat |
+| `/output-style` | How the AI works in this chat | How the AI answers |
+| `/config`, `/theme` | Settings | It names the command for your shell |
+
+[Bring what you have](CONNECT_AIS_AND_TOOLS.md#bring-what-you-have) copies skills, tools and settings from Claude Code or Codex. [Old chats](CHATS.md#old-chats-from-other-programs) can come along too.
+
 ## Look at the record
 
 Press **Recorded** under an answer. You need an account for that page. In a terminal, `amc session check` checks your newest chat. [Check your records](CHECK_RECORDS.md) explains the result.
