@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-The new page **What leaves this computer** and `amc leaves` show every way out that AMC has, as it is set up now: your AIs, the sites that agents may reach, tool servers, messages, traces, a database for the records, a second signer, add-ons from an address and the look for a newer version. Owners and auditors also see what went out in the last 30 days, counted from the signed records. AMC sends nothing to its maker. `docs/WHAT_LEAVES.md` explains it.
+The new page **What leaves this computer** and `amc leaves` show every way out that AMC has, as it is set up now: your AIs, the sites that agents may reach, tool programs, messages, traces, a database for the records, a second signer, add-ons from an address and the look for a newer version. Owners and auditors also see what went out in the last 30 days, counted from the signed records. AMC sends nothing to its maker. `docs/WHAT_LEAVES.md` explains it.
 
 **What changed here** in the settings and `amc settings history` list who changed which setting of the workspace, from what to what, from signed notes that AMC checks. The record of such a change now says the same.
 
@@ -12,7 +12,7 @@ The page **Keys for signing** says in one sentence who signs the records. Owners
 
 **Save a summary** on the page Evidence and `amc evidence summary` make one readable page about some days: decisions, refusals, changes and what went out, without words of chats. `docs/EVIDENCE_SUMMARY.md` explains it.
 
-**Reach only the AIs** (`privacy.only-ais`) is one switch for the workspace. AMC then refuses sites, tool servers on other computers, messages, traces, add-ons from an address and the look for a newer version. `docs/WHAT_LEAVES.md` says what stays open.
+**Reach only the AIs** (`privacy.only-ais`) is one switch for the workspace. AMC then refuses sites, tool programs on other computers, messages, traces, add-ons from an address and the look for a newer version. `docs/WHAT_LEAVES.md` says what stays open.
 
 `amc settings list --weaker` shows which settings of the workspace make AMC less strict than it came. `amc settings list --at 2026-12-01` shows how they stood at the end of a day, from the signed notes. `--json` now works for `amc settings list`, `get` and `history`.
 

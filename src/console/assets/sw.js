@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v78";
+const CACHE_NAME = "amc-console-v80";
 importScripts("./look/noticeWorker.js");
 
 function scopeBasePath() {
@@ -103,6 +103,11 @@ function staticAssets() {
     assetPath("assets/connections/parts.js"),
     assetPath("assets/connections/passes.js"),
     assetPath("assets/connections/plug.js"),
+    assetPath("assets/connections/servers.js"),
+    assetPath("assets/connections/serverAdd.js"),
+    assetPath("assets/connections/places.js"),
+    assetPath("assets/connections/serverTools.js"),
+    assetPath("assets/connections/serverSignIn.js"),
     assetPath("assets/connections/view.js"),
     assetPath("native-tasks"),
     assetPath("a4"),
@@ -416,6 +421,7 @@ function staticAssets() {
     assetPath("assets/chat/private.js"),
     assetPath("assets/chat/project.js"),
     assetPath("assets/chat/menus.js"),
+    assetPath("assets/chat/offers.js"),
     assetPath("assets/chat/program.js"),
     assetPath("assets/chat/folderNote.js"),
     assetPath("assets/chat/programView.js"),
@@ -425,6 +431,8 @@ function staticAssets() {
     assetPath("assets/chat/script.js"),
     assetPath("assets/chat/send.js"),
     assetPath("assets/chat/server.js"),
+    assetPath("assets/chat/serverNames.js"),
+    assetPath("assets/chat/servers.js"),
     assetPath("assets/chat/talk.js"),
     assetPath("assets/chat/tune.js"),
     assetPath("assets/chat/setups.js"),
@@ -557,6 +565,8 @@ function staticAssets() {
     assetPath("assets/preferences/parts/stranger.js"),
     assetPath("assets/preferences/parts/helpers.js"),
     assetPath("assets/preferences/parts/here.js"),
+    assetPath("assets/preferences/parts/holds.js"),
+    assetPath("assets/preferences/parts/locks.js"),
     assetPath("assets/preferences/parts/mac.js"),
     assetPath("assets/preferences/parts/models.js"),
     assetPath("assets/preferences/first.js"),
@@ -570,6 +580,8 @@ function staticAssets() {
     assetPath("assets/preferences/shortcuts.js"),
     assetPath("assets/preferences/parts/places.js"),
     assetPath("assets/preferences/parts/programs.js"),
+    assetPath("assets/preferences/parts/requests.js"),
+    assetPath("assets/preferences/parts/times.js"),
     assetPath("assets/preferences/parts/told.js"),
     assetPath("assets/preferences/rows.js"),
     assetPath("assets/preferences/view.js"),

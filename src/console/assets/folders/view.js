@@ -21,7 +21,7 @@ export function foldersView({ owner, list }) {
   if (!owner) return html`${back("./settings", "Settings")}${lede("Folders.", "An owner decides which folders AMC trusts.", "Ask an owner of this folder.")}`;
   const { here, folders } = list, open = here.state !== "trusted";
   return html`${back("./settings", "Settings")}${lede("Folders.", folders.length === 0 ? "You trust no folder yet." : folders.length === 1 ? "You trust one folder." : `You trust ${folders.length} folders.`,
-    "A trusted folder may bring its own instructions, skills and tool servers. In every other folder AMC leaves them out.")}
+    "A trusted folder may bring its own instructions, skills and tool programs. In every other folder AMC leaves them out.")}
     ${open && html`<section class="pane fo-here" data-lamp><h2><bdi>${nameOf(here.path)}</bdi></h2>
       <p>${here.words ?? (headWords(here) || "This folder brings nothing of its own now.")}</p>
       ${here.state !== "unreadable" && html`<div class="actions">${btn("Trust it…", { act: "fo-trust", go: true })}</div>`}</section>`}
@@ -32,7 +32,7 @@ export function foldersView({ owner, list }) {
 /** The box before a yes ends. */
 export function endView(one) {
   return html`<h2 tabindex="-1">${one.state === "gone" ? "Take off the list" : "Stop trusting"}: <bdi>${nameOf(one.path)}</bdi></h2>
-    <p>${one.state !== "gone" ? "New chats there leave out its instructions, skills, programs, keys and tool servers. What an open chat has read already stays in that chat." : "AMC forgets that you trusted it."} No file changes.</p>
+    <p>${one.state !== "gone" ? "New chats there leave out its instructions, skills, programs, keys and tool programs. What an open chat has read already stays in that chat." : "AMC forgets that you trusted it."} No file changes.</p>
     <form data-act="fo-end-yes"><label for="fo-end-word">Your password</label>
       <input id="fo-end-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">
       <div class="actions"><button type="submit" class="btn go">${one.state === "gone" ? "Take it off the list" : "Stop trusting it"}</button>${btn("Not now", { act: "amc-shut" })}</div></form>`;

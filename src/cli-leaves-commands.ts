@@ -8,7 +8,7 @@ import { terminalPerson } from "./you/aboutYouPerson.js";
 
 const DAY = 86_400_000, STATE = { closed: "Nothing", open: "Open", asked: "Only when you ask", unknown: "Not known" } as const;
 const MAKER = "AMC sends nothing to its maker, and it does not look for new versions by itself.";
-const BESIDE = "Programs beside AMC send on their own, for example Claude Code or a tool server on this computer. AMC does not see that.";
+const BESIDE = "Programs beside AMC send on their own, for example Claude Code or a tool program on this computer. AMC does not see that.";
 
 /** `amc leaves`: what can leave this computer now, and what went out (docs/WHAT_LEAVES.md). */
 export function registerLeavesCommands(program: Command): void {

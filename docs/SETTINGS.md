@@ -56,7 +56,7 @@ A value that nobody may change is something else: the organisation sets it in it
 
 **Bring settings from a file** also reads the settings file of another program: `.claude/settings.json` of Claude Code, `.codex/config.toml` of Codex, or `.pi/agent/settings.json` of pi, all in your home folder. In a terminal, `amc settings import --from claude` finds the file itself. The same works with `codex` and `pi`.
 
-AMC takes over how things look, how hard the AI thinks, notices, your editor, and the line in your commits. Other areas have their own way: skills, helpers and tool servers on **Bring your things**, and stricter rules with `amc rules bring`. The other program stays as it is.
+AMC takes over how things look, how hard the AI thinks, notices, your editor, and the line in your commits. Other areas have their own way: skills, helpers and tool programs on **Bring your things**, and stricter rules with `amc rules bring`. The other program stays as it is.
 
 Some things never come along: keys and sign-ins, a rule that allows something, and a mode that asks less. AMC names each line that stays behind and says why. It does not show the value.
 

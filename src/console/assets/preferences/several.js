@@ -52,7 +52,7 @@ export function planOf(api, values) {
 }
 
 export const tick = ({ one, next }, off) => html`<label class="s-tick"><input type="checkbox" name="take" value="${one.id}"${!off(one) && html` checked`}>
-  <span>${one.title}${one.careful && !same(next, one.control.default) && html`<small>${one.careful}</small>`}</span></label>`;
+  <span>${one.title}${one.careful && !same(next, one.control.default) && html`<small>${one.asks ?? one.careful}</small>`}</span></label>`;
 
 let open = null;
 /**

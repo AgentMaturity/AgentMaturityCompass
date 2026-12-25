@@ -770,3 +770,29 @@
 @media (forced-colors:active) {
   .l-teams .l-sw input { opacity:1; }
 }
+.l-page :is(.l-add,.l-add fieldset,.l-tool>div) { display:grid; gap:14px; justify-items:start; }
+.l-add { max-width:640px; margin-top:28px; }
+.l-add>.btn { margin-top:14px; }
+.l-page .btn:disabled { opacity:.55; cursor:default; }
+.l-add fieldset { min-inline-size:0; width:100%; margin:14px 0 0; padding:0; border:0; }
+.l-add legend { padding:0; font-weight:600; }
+.l-page .l-add :is(.field-in,.l-key) { display:grid; gap:6px; width:100%; max-width:none; }
+.l-add .field-in label,.l-tool label:not(.l-tick) { font-weight:600; }
+.l-page .l-add :is(input:not([type=checkbox]),select,textarea) { width:100%; min-height:50px; padding:10px 14px; border:1px solid var(--edge); border-radius:var(--r-ctl); background:var(--sunk); }
+.l-page .l-add .l-key { grid-template-columns:minmax(0,1fr) max-content; gap:14px; align-items:end; }
+.l-add small { color:var(--ink-2); }
+.l-page .l-tick { display:grid; grid-template-columns:24px minmax(0,1fr); gap:12px; align-items:center; min-height:44px; cursor:pointer; }
+.l-page .l-tick input { width:22px; min-height:22px; height:22px; margin:0; padding:0; accent-color:var(--ink); }
+.l-page .l-tick i { margin-left:8px; color:var(--ink-2); font-style:normal; font-size:14px; }
+.l-page .l-tool { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); align-items:start; }
+.l-page .l-tool>div { gap:6px; }
+.l-page .l-tool p { padding-left:36px; overflow-wrap:anywhere; }
+.l-page .l-tool select { width:100%; }
+.l-page .facts dd { overflow-wrap:anywhere; }
+.l-page>.seg { width:fit-content; max-width:100%; flex-wrap:wrap; border-radius:26px; }
+.l-tools+p { margin-top:22px; }
+@media (max-width:980px) {
+  .l-page .l-tool { grid-template-columns:minmax(0,1fr); }
+}
+.l-page .l-rights { margin:10px 0 0; padding-left:22px; }
+.l-rights code { overflow-wrap:anywhere; }

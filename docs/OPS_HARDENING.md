@@ -7,10 +7,13 @@ AMC ships a signed operations policy that controls retention, encryption-at-rest
 - Signature: `.amc/ops-policy.yaml.sig`
 - Commands:
   - `amc ops init`
+  - `amc ops sign`
   - `amc ops verify`
   - `amc ops print`
 
 If the ops policy signature is invalid, retention/backup/maintenance flows fail closed and Studio `/readyz` returns `503`.
+
+A lock is off only when an owner signed that. When the file turns off a lock on words, on AMC's own notes or on copies, and its signature does not fit, AMC keeps the lock on and says so. Read the file, then run `amc ops sign`.
 
 ## Retention Model
 - Commands:

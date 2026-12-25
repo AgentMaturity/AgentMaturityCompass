@@ -119,7 +119,8 @@ function scriptArgument(name: string, args: readonly string[]): number | undefin
   return index;
 }
 
-function executablePath({ command, cwd, env }: McpExecutableLaunch): string {
+/** The program that a name or a place starts: `place` as it was found, `file` behind every link. */
+function findExecutable({ command, cwd, env }: McpExecutableLaunch): { readonly place: string; readonly file: string } {
   const windows = process.platform === "win32";
   const path = windows ? Object.entries(env).sort().find(([key]) => key.toLowerCase() === "path")?.[1] : env.PATH;
   const hasPath = isAbsolute(command) || command.includes("/") || (windows && command.includes("\\"));
@@ -130,12 +131,31 @@ function executablePath({ command, cwd, env }: McpExecutableLaunch): string {
     try {
       const canonical = realpathSync.native(candidate);
       accessSync(canonical, constants.X_OK);
-      if (lstatSync(canonical).isFile()) return canonical;
+      if (lstatSync(canonical).isFile()) return { place: candidate, file: canonical };
     } catch (error) {
       if (!["EACCES", "ENOENT", "ENOTDIR", "ELOOP", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
     }
   }
   throw new McpExecutableRefused("mcp-executable-unavailable", "unavailable");
+}
+const executablePath = (launch: McpExecutableLaunch): string => findExecutable(launch).file;
+
+/**
+ * The same start with the program and its start file at their full place, so it starts the same files in every folder. A
+ * link stays a link (`/opt/homebrew/bin/node`), because its target gets another name with each new version. A package
+ * runner such as npx keeps its name, and every other argument stays as it was typed. `earlier` is an earlier yes: its
+ * files are taken when a relative place leads nowhere from this folder. `found` is false when there is no such program.
+ */
+export function mcpFullPlaces(launch: McpExecutableLaunch, earlier?: McpExecutablePin): { readonly command: string; readonly args: readonly string[]; readonly found: boolean } {
+  const { cwd } = launch, args = [...launch.args], pinned = earlier?.kind === "files" ? earlier : undefined;
+  const index = scriptArgument(commandName(launch.command), args);
+  if (typeof index === "number") {
+    const typed = resolve(cwd, args[index]!);
+    args[index] = pinned?.script && !existsSync(typed) ? pinned.script.path : typed;
+  }
+  if (!/[\\/]/.test(launch.command) && indirectLauncher(launch.command, args)) return { command: launch.command, args, found: true };
+  try { return { command: findExecutable(launch).place, args, found: true }; }
+  catch { return { command: pinned?.executable.path ?? launch.command, args, found: pinned !== undefined }; }
 }
 
 // Large native executables are streamed in fixed-size chunks. Refuse devices, FIFOs and unbounded growth.

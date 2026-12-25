@@ -52,7 +52,7 @@ export const moving = {
   more: (_, s) => s.view.keeps && html`<details class="s-left"><summary>Where the other programs keep their settings</summary>
     ${table(["Program", "File in your home folder"], [["Claude Code", ".claude/settings.json"], ["Codex", ".codex/config.toml"], ["pi", ".pi/agent/settings.json"]])}
     <p>A name that begins with a dot is hidden. On a Mac, press ⌘⇧. in the window for choosing a file to see it.</p>
-    <p>Skills, helpers, tool servers and texts have a page of their own: <a href="./bring">Bring your things</a>. Keys, sign-ins and rules that allow something never come along.</p></details>`,
+    <p>Skills, helpers, tool programs and texts have a page of their own: <a href="./bring">Bring your things</a>. Keys, sign-ins and rules that allow something never come along.</p></details>`,
   acts: {
     "moving-save": (_, __, api) => api.ask("Save my settings as a file", "The file holds what you changed on this page, also words that you wrote here. It holds no key, no password and no rule of the workspace. Your name for commits and the words that an AI does not see come along only with About you.",
       html`${btn("Save the file", { act: "moving-save-yes", val: "", go: true })}${btn("Save it with About you", { act: "moving-save-yes", val: "yes" })}`),

@@ -23,6 +23,7 @@ const AMC_GITIGNORE = [
   "hooks/",
   "wire/",
   "diagnostics/",
+  "mcp/*.words",
   ".*-locks/",
   "*.sqlite-shm",
   ""

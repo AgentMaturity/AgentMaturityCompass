@@ -14,9 +14,12 @@ import { untrustedReasons, type TrustContext, type VerifierReportV1 } from "../.
 /** An informational restore note (an open session in the copy): kept in the warnings, never a reason to distrust the restore. */
 export const isInfo = (warning: string): boolean => warning.startsWith("INFO: ");
 
-/** Verifies the staged workspace and writes its restore warning, audit row and transparency entry, all inside `stage`. */
+/**
+ * Verifies the staged workspace and writes its restore warning, audit row and transparency entry, all inside `stage`.
+ * Files to read only (`readingOnly`) get no new row: that takes the key of the copy, which its reader may not have.
+ */
 export function sealRestore(stage: string, target: string, report: VerifierReportV1, manifest: BackupManifest, source: string,
-  trust: TrustContext, inspection: boolean) {
+  trust: TrustContext, inspection: boolean, readingOnly = false) {
   const warnings = report.trusted ? [] : untrustedReasons(report).map((reason) => `UNTRUSTED (--allow-unpinned): ${reason}`);
   const opsSig = verifyOpsPolicySignature(stage);
   if (!opsSig.valid) {
@@ -47,6 +50,8 @@ export function sealRestore(stage: string, target: string, report: VerifierRepor
       0o644
     );
   }
+  const result = { copy: checked.headAnchor?.status === "copy", warnings, ledger: { ok: ledger.ok, status: ledger.status, errors: ledger.errors } };
+  if (readingOnly) return { ...result, publishHead: () => false, stagedEventHash: "" };
   let stagedEventHash = "";
   const publishHead = stageRestoreAuditHead(stage, target, () => {
     const event = appendOpsAuditEvent({
@@ -64,6 +69,5 @@ export function sealRestore(stage: string, target: string, report: VerifierRepor
     agentId: "system",
     artifact: { kind: "policy", id: manifest.backupId, sha256: manifest.payload.payloadSha256 }
   });
-  return { publishHead, copy: checked.headAnchor?.status === "copy", stagedEventHash, warnings,
-    ledger: { ok: ledger.ok, status: ledger.status, errors: ledger.errors } };
+  return { ...result, publishHead, stagedEventHash };
 }

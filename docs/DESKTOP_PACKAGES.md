@@ -121,7 +121,7 @@ Choose **File**, then **Open Folder** (Command-O), and pick the folder of your p
 - When AMC starts in a folder, it asks your own shell once where your programs are (its `PATH`), and waits five seconds at most. It uses nothing else that the shell prints. So an agent finds the programs that you find in a terminal. The Node.js that your home folder uses runs AMC in every folder.
 - Did you set up the folder in a terminal yourself? The app may not know its passphrase yet. Then it shows one line for the terminal. Say yes to both questions there, and click **Retry**. An owner account made in a terminal signs in on the page with its own password.
 
-Instructions, programs and tool servers that a folder brings along stay off until you trust the folder. AMC Preview always works in a folder of its own.
+Instructions, programs and tool programs that a folder brings along stay off until you trust the folder. AMC Preview always works in a folder of its own.
 
 ### How the app signs you in
 

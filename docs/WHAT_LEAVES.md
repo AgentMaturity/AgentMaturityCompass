@@ -15,7 +15,8 @@ The page reads each way as it is set up at this moment:
 | Sites that agents may reach | What an agent asks for, with a tool or with a command inside the fence. A command that you type yourself with `!` in a terminal chat reaches the same sites and no other. The signed rules name them. |
 | A search service for agents | The words that an agent searches for, when an owner named a search service and the signed rules let agents use it. |
 | Pages that you paste | AMC asks the site for a page when you paste its address into a chat and say yes. Sites on your own list need no yes. An owner switches this on. |
-| Tool servers | What an agent asks a server. A server on this computer can send things on, and AMC does not see that. |
+| Tool programs | What an agent asks a tool program on another computer. A program on this computer can send things on, and AMC does not see that. |
+| Sign-in at a tool program | You sign in on the page of the service. AMC asks the service, and the sign-in that it names, for a pass and renews it before it runs out. |
 | Other AI programs | A task that the AI of a chat hands to a program on this computer, each time with a yes. An owner signs which programs may take one ([Helpers](HELPERS.md)). AMC does not see what such a program sends on. |
 | Messages | Short messages to the places under **Connections**, for example when a decision waits. |
 | Traces for your own monitoring | Which agent did what, and when. They are off until `AMC_OTEL_ENABLED` switches them on ([Observability](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/OBSERVABILITY.md)). |
@@ -30,7 +31,7 @@ The page reads each way as it is set up at this moment:
 
 ## Reach only the AIs
 
-An owner can switch on **Reach only the AIs** in Settings, under **Privacy and history**. In a terminal, type `amc settings set privacy.only-ais on` in the folder of the workspace. AMC then refuses sites, tool servers on other computers, messages, traces, add-ons from an address and the look for a newer version, and it writes down each refusal. The switch counts for everybody in the workspace. AMC asks a second time before it goes off again.
+An owner can switch on **Reach only the AIs** in Settings, under **Privacy and history**. In a terminal, type `amc settings set privacy.only-ais on` in the folder of the workspace. AMC then refuses sites, tool programs on other computers, messages, traces, add-ons from an address and the look for a newer version, and it writes down each refusal. The switch counts for everybody in the workspace. AMC asks a second time before it goes off again.
 
 These ways stay open:
 
@@ -56,7 +57,7 @@ AMC shows only the name of a computer or a company. It never shows a key, a head
 
 ## What AMC does not see
 
-Programs beside AMC send on their own, for example Claude Code or a tool server on this computer. When AMC watches such a program, it records what the program reports and does not carry its words. What an AI company keeps is up to that company.
+Programs beside AMC send on their own, for example Claude Code or a tool program on this computer. When AMC watches such a program, it records what the program reports and does not carry its words. What an AI company keeps is up to that company.
 
 ## For programs that use the API
 

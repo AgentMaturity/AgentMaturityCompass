@@ -6,7 +6,7 @@ const full = (properties: Record<string, object>) => object(properties, Object.k
 const list = (items: object) => ({ type: "array", items });
 const value = { description: "A yes or no, a number, words, a list of words, or words by name. The control says which." };
 const words = {
-  id: { ...text, enum: [...SETTING_IDS] }, group: text, title: text, help: text, careful: text, find: text, value, takesEffect: text,
+  id: { ...text, enum: [...SETTING_IDS] }, group: text, title: text, help: text, careful: text, asks: { ...text, description: "What to ask the person before anything but the default is kept." }, find: text, value, takesEffect: text,
   reads: { type: "object", additionalProperties: text, description: "The words that a choice sends to an AI, by the name of the choice." },
   own: { ...full({ written: flag, note: { type: ["string", "null"], description: "Why the words stay out of the chats." } }), description: "Only for a setting with a choice that the person writes: whether it is written." },
   pro: { const: true }, page: { const: true }, chat: { const: true, description: "One chat can have its own value." },

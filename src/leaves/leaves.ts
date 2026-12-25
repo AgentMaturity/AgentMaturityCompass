@@ -14,6 +14,8 @@ import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore
 import { readPostgresUrl } from "../persistence/postgres/syncPgClient.js";
 import { reachesOnlyAis } from "../residency/onlyAis.js";
 import { agentKeys, AIS_BROKEN, AIS_UNTRUSTED, AisUntrusted, ownAddresses, placeOf, readAis } from "../llm/workspaceAis.js";
+import { managedShellEgressHosts } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import { proxyHere } from "../studio/firmProxy.js";
 import { STUDIO_KEY_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { searchState } from "../tools/webSearchService.js";
@@ -78,21 +80,33 @@ function sites({ workspace, env }: Asked): Answer {
   if (env.AMC_UNSAFE_UNCONFINED_SHELL === "1") return { state: "unknown", text: "Commands of agents run outside the fence here, so they can reach any site. AMC does not see which." };
   const refused = shut(workspace);
   if (refused !== null) return closed(refused);
-  const hosts = config.tools.allowedTools.flatMap(tool => [...(tool.allow?.hostAllowlist ?? []), ...(tool.nativeSandbox?.egress?.allowHosts ?? [])]);
-  return hosts.length === 0 ? closed("The signed rules name no site for the tools and commands of agents.")
-    : open(`The signed rules name ${several(new Set(hosts).size, "site")} that the tools and commands of agents may reach.`, hosts);
+  const { allowedTools } = config.tools, hosts = allowedTools.flatMap(tool => tool.allow?.hostAllowlist ?? []);
+  // An organisation can close sites that the signed rules open.
+  const commands = managedShellEgressHosts(loadManagedState(), allowedTools.flatMap(tool => tool.nativeSandbox?.egress?.allowHosts ?? []));
+  if (hosts.length + commands.length === 0) return closed("The signed rules open no site for the tools and commands of agents.");
+  const say = (who: string, places: readonly string[]): string => `${who} may reach ${places.length === 0 ? "no site" : several(new Set(places).size, "site")}.`;
+  return open(`${say("The tools of agents", hosts)} ${say("Their commands", commands)}`, [...hosts, ...commands]);
 }
 
 function servers({ workspace }: Asked): Answer {
   const { entries, problems } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace));
   const far = entries.flatMap(({ config: { server } }) => "url" in server ? [hostOf(server.url)] : []).filter(host => !isHere(host));
   const near = entries.length - far.length;
-  const here = near === 0 ? "" : ` ${several(near, "server")} ${near === 1 ? "runs" : "run"} on this computer. AMC does not see what ${near === 1 ? "it sends" : "they send"} on.`;
-  if (problems.length > 0) return { state: "unknown", text: `AMC cannot read ${several(problems.length, "saved tool server")}.${here}` };
+  const here = near === 0 ? "" : ` ${several(near, "program")} ${near === 1 ? "runs" : "run"} on this computer. AMC does not see what ${near === 1 ? "it sends" : "they send"} on.`;
+  if (problems.length > 0) return { state: "unknown", text: `AMC cannot read ${several(problems.length, "saved tool program")}.${here}` };
   const refused = far.length > 0 ? shut(workspace) : null;
   if (refused !== null) return closed(`${refused}${here}`);
-  if (far.length === 0) return closed(`No tool server on another computer is saved.${here}`);
-  return open(`${several(far.length, "tool server")} on another computer ${far.length === 1 ? "is" : "are"} saved. A server gets what an agent asks it.${here}`, far);
+  if (far.length === 0) return closed(`No tool program on another computer is saved.${here}`);
+  return open(`${several(far.length, "tool program")} on another computer ${far.length === 1 ? "is" : "are"} saved. Each gets what an agent asks it.${here}`, far);
+}
+
+/** src/mcp/oauth: the sign-in that a person starts, and the pass that AMC renews before it runs out. */
+function signIns({ workspace }: Asked): Answer {
+  const { entries } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace));
+  const services = entries.flatMap(({ config: { server } }) => "url" in server && server.auth !== undefined ? [hostOf(server.url)] : []).filter(host => !isHere(host));
+  if (services.length === 0) return closed("No saved tool program wants a sign-in.");
+  const refused = shut(workspace);
+  return refused === null ? open("You sign in on the page of the service. AMC asks the service, and the sign-in that it names, for a pass and renews it before it runs out. AMC never sees your password.", services) : closed(refused);
 }
 
 /** Programs that an owner signed for the AI of a chat (docs/HELPERS.md). The switch for only the AIs does not stop them, and the docs say so. */
@@ -178,7 +192,8 @@ const WAYS: readonly (Pick<WayOut, "id" | "title" | "page"> & { readonly read: (
   { id: "sites", title: "Sites that agents may reach", page: "ai-rules", read: sites },
   { id: "search", title: "A search service for agents", page: "integrations?view=ais", read: search },
   { id: "pages", title: "Pages that you paste", page: "settings#workspace", read: pages },
-  { id: "servers", title: "Tool servers", page: "integrations", read: servers },
+  { id: "servers", title: "Tool programs", page: "integrations", read: servers },
+  { id: "sign-ins", title: "Sign-in at a tool program", page: "integrations", read: signIns },
   { id: "programs", title: "Other AI programs", page: "settings#helpers", read: programs },
   { id: "messages", title: "Messages", page: "integrations?view=messages", read: messages },
   { id: "traces", title: "Traces for your own monitoring", read: traces },

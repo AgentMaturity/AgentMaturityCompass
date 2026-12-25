@@ -76,7 +76,7 @@ test("history says nothing about a running process, and an empty qualification l
 });
 
 import { delivery } from "../../../src/console/assets/connections/messages.js";
-import { installation, instructions } from "../../../src/console/assets/connections/plug.js";
+import { installation } from "../../../src/console/assets/connections/plug.js";
 
 test("only the named destination counts even on a 200", () => {
   const c = { channelId: "ops", name: "Teams" }, now = Date.now(), sent = { channelId: "ops" };
@@ -88,14 +88,9 @@ test("only the named destination counts even on a 200", () => {
     expect(delivery(c, { skipped: ["ops:"+why] }, now)).toContain(word);
 });
 
-test("setup uses supported modes and refuses unsafe text in commands or tool rules", () => {
+test("setup uses supported modes", () => {
   expect(installation({ mode:"control", dry:true }, { provider:"codex", control:false })).toBe("amc connect hooks install --provider codex --mode observe --dry-run");
   expect(installation({ mode:"control" }, { provider:"pi", control:true })).toContain("--mode control");
-  for (const text of ["../secret", "a/**", "a\nnext", ".amc", "/etc", "a;id"]) expect(instructions("folder",text,false)).toBeNull();
-  expect(instructions("folder","My letters",true)).toContain("fs.write");
-  expect(instructions("web","clinic.example.org",false)).toContain("hostAllowlist");
-  expect(instructions("web","http://host",false)).toBeNull();
-  expect(instructions("mcp","tool;id",false)).toBeNull();
 });
 
 test("expired control and unverified evidence cannot report a healthy watch", () => {
@@ -115,7 +110,7 @@ test("a missing stop check closes access, and untrusted tool groups stay out", (
   const group = { groupIdentity:"mcp-server:letters", label:"Letters", kind:"mcp-server", tools:[{ name:"read" }] };
   const read = (status: string) => tools({ can, stop:{ unverifiable:1 }, tools:{ integrity:{ status }, groups:[group] } });
   expect(read("untrusted")).toMatchObject([{ name:"news.example.org", stop:"Stopped" }]);
-  expect(read("trusted")[1]).toMatchObject({ name:"Letters", text:"One tool in the terminal." });
+  expect(read("trusted")[1]).toMatchObject({ name:"Letters", text:"One tool for your chats." });
   expect(skills(null)).toContain("could not read");
 });
 

@@ -50,6 +50,16 @@
 .c-tuned { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 0 12px; padding: 14px 0 10px; border-top: 1px solid var(--line-2); color: var(--ink-2); font-size: 15px; }
 .c-tuned p { flex: 1 1 100%; }
 .c-tuned a { display: inline-flex; align-items: center; min-height: 44px; }
+/* The tool programs of a chat: the switch stands beside the name. */
+.c-programs { margin: 0 12px; padding: 16px 0 12px; border-top: 1px solid var(--line-2); color: var(--ink-2); font-size: 15px; }
+.c-programs > h3 { margin: 0; color: var(--ink); font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+.c-programs > p { margin-top: 3px; line-height: 1.45; }
+.c-programs > ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.c-programs .s-rows { margin: 4px 0 0; }
+.c-programs li { overflow-wrap: anywhere; }
+.c-programs .s-row { grid-template-columns: minmax(0, 1fr) max-content; padding: 12px 0; }
+.c-programs .s-row h3 { font-size: 16px; }
+.c-programs > p a { display: inline-flex; align-items: center; min-height: 44px; }
 /* A chat with its own settings: the button of the box carries a dot. */
 .c-round.on { position: relative; color: var(--ink); }
 .c-round.on::after { content: ""; position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--mark-2); }

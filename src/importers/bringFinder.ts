@@ -1,26 +1,28 @@
 import { lstatSync, readdirSync, type Stats } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { admitFolderContent } from "../security/workspaceTrust.js";
 import { defaultClaudeHome } from "../skills/skillTiers.js";
 import { realSkillPath } from "../skills/skillTrustStore.js";
 import { stateRootHome } from "../utils/machineStateRoots.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
+import { CODEX_ASKS, codexTools } from "./bringCodexTools.js";
 import { claudeToolServers } from "./bringMcp.js";
 import { LINK, PROGRAM_IDS, type BringItem, type BringKind, type BringSource, type ProgramId, type Stays } from "./bringTypes.js";
 import { IMPORT_LIMITS } from "./configImport.js";
 
 /**
  * What Claude Code and Codex left on this computer that AMC can copy (docs/NATIVE_SKILLS.md). AMC reads the names in their
- * folders. It opens one file, in which Claude Code lists its tool programs, and uses only that list. Nothing here writes,
- * follows a link or starts anything.
+ * folders. It opens the file in which Claude Code lists its tool programs, and the file .mcp.json of the open folder once a
+ * person trusted that folder, and uses only the lists in them. Nothing here writes, follows a link or starts anything.
  */
 interface Part { readonly things: readonly BringSource[]; readonly stays: readonly Stays[] }
 /** The folders AMC looks into. They are handed in, so that nothing else decides where it looks. */
-export interface BringPlaces { readonly claude: string; readonly codex: string; readonly agents: string }
+export interface BringPlaces { readonly claude: string; readonly codex: string; readonly agents: string; /** The open folder. */ readonly folder?: string }
 
 /** The folder around each by its real path, the rest as it is: a link there is still told as one. */
-export function bringPlaces(): BringPlaces {
+export function bringPlaces(workspace?: string): BringPlaces {
   const home = realSkillPath(stateRootHome()), claude = defaultClaudeHome();
-  return { claude: join(realSkillPath(dirname(claude)), basename(claude)), codex: join(home, ".codex"), agents: join(home, ".agents") };
+  return { claude: join(realSkillPath(dirname(claude)), basename(claude)), codex: join(home, ".codex"), agents: join(home, ".agents"), ...(workspace === undefined ? {} : { folder: realSkillPath(workspace) }) };
 }
 
 const DEEPEST = 6;
@@ -85,25 +87,31 @@ const skills = (root: string, rel: string): Part => inFolder(root, rel, (path, s
   return isSkill ? thing("skill", root, path, folderSize(join(root, path)), basename(path)) : NOTHING;
 });
 
-function tools(root: string, rel: string): Part {
+type Tool = Pick<BringSource, "entry" | "here" | "notes" | "literal">;
+const listed = (root: string, rel: string, tools: ReadonlyMap<string, Tool>, before = "tool"): BringSource[] =>
+  [...tools].map(([name, tool]) => ({ item: { id: `${before}:${name}`, kind: "tool", name: cleanLabel(name), size: null }, root, rel, ...tool }));
+
+/** `open` is the open folder. Its own ones come first, because they win over others with the same name in Claude Code too. */
+function tools(root: string, rel: string, open: string | undefined, all: "for all" | "for this folder"): Part {
   if (look(root, rel) === null) return NOTHING;
   try {
-    const { servers, ofProjects } = claudeToolServers(root, rel);
-    return { things: [...servers].map(([name, entry]) => ({ item: { id: `tool:${name}`, kind: "tool", name: cleanLabel(name), size: null }, root, rel, entry })),
-      stays: ofProjects === 0 ? [] : [{ what: ofProjects === 1 ? "1 tool program of a single project" : `${ofProjects} tool programs of single projects`, why: "AMC copies only the ones that Claude Code uses in every project." }] };
+    const { servers, here, ofProjects } = claudeToolServers(root, rel, open);
+    const entries = (found: ReadonlyMap<string, unknown>, own: boolean) => new Map([...found].map(([name, entry]) => [name, { entry, ...(own ? { here: true as const } : {}) }]));
+    return { things: [...listed(root, rel, entries(here, true), "tool-here"), ...listed(root, rel, entries(servers, all === "for this folder"))],
+      stays: ofProjects === 0 ? [] : [{ what: ofProjects === 1 ? "1 tool program of another folder" : `${ofProjects} tool programs of other folders`, why: "Open AMC in that folder to copy it there." }] };
   } catch { return left("Tool programs", `AMC could not read the file ${basename(rel)}, which names them.`); }
 }
 
 /** `git/undo.md` is started with `/git:undo`. */
 const commandName = (rel: string): string => rel.split("/").slice(2).join(":").replace(/\.md$/, "");
 
-function inClaudeCode({ claude }: BringPlaces): Part {
+function inClaudeCode({ claude, folder }: BringPlaces): Part {
   const root = dirname(claude), top = basename(claude);
   return together([
     oneText("instructions", root, `${top}/CLAUDE.md`), texts("instructions", root, `${top}/rules`),
     skills(root, `${top}/skills`), texts("command", root, `${top}/commands`, commandName),
     // Beside its folder, or inside it when the folder has another name.
-    tools(root, top === ".claude" ? ".claude.json" : `${top}/.claude.json`),
+    tools(root, top === ".claude" ? ".claude.json" : `${top}/.claude.json`, folder, "for all"),
     inFolder(root, `${top}/projects`, (path, stat) => stat?.isDirectory() === true ? texts("note", root, `${path}/memory`) : NOTHING),
     ...([["agents", "Sub-agents", "Copy them in the settings: Helpers and schedules, Kinds of helper, From Claude Code."], ["plugins", "Plugins", "AMC does not copy them yet."]] as const)
       .map(([folder, what, why]) => look(root, `${top}/${folder}`) === null ? NOTHING : left(what, why))
@@ -111,7 +119,7 @@ function inClaudeCode({ claude }: BringPlaces): Part {
 }
 
 function inCodex({ codex, agents }: BringPlaces): Part {
-  const root = dirname(codex), top = basename(codex), instead = `${top}/AGENTS.override.md`;
+  const root = dirname(codex), top = basename(codex), instead = `${top}/AGENTS.override.md`, settings = `${top}/config.toml`, asked = codexTools(codex);
   return together([
     // Codex reads only the first of the two.
     oneText("instructions", root, look(root, instead) === null ? `${top}/AGENTS.md` : instead),
@@ -119,39 +127,55 @@ function inCodex({ codex, agents }: BringPlaces): Part {
     skills(root, `${top}/skills`),
     texts("command", root, `${top}/prompts`, commandName),
     texts("note", root, `${top}/memories`), texts("note", root, `${top}/memories_v2`),
-    look(root, `${top}/config.toml`) === null ? NOTHING
-      : left("Tool programs", "Codex names them in config.toml. AMC cannot read that kind of file yet and did not open it. Add each one again with amc mcp add.")
+    look(root, settings) === null ? NOTHING : asked === null ? left("Tool programs", "Codex keeps them in a kind of file that AMC does not read. Ask Codex for its list first.")
+      : { things: listed(root, settings, asked), stays: [] }
   ]);
 }
 
-const PROGRAMS: Readonly<Record<ProgramId, { readonly name: string; readonly folder: keyof BringPlaces; readonly things: (places: BringPlaces) => Part }>> = {
+/** The tool programs that a project brings for everybody who works on it. The file is somebody else's until a person trusted the folder. */
+function inOpenFolder({ folder }: BringPlaces): Part | null {
+  if (folder === undefined || look(folder, ".mcp.json") === null) return null;
+  if (!admitFolderContent(folder).loaded) return left("Tool programs in .mcp.json", "AMC opens this file after you trust the folder. In a terminal, type amc trust workspace.");
+  return tools(folder, ".mcp.json", undefined, "for this folder");
+}
+
+const PROGRAMS: Readonly<Record<ProgramId, { readonly name: string; readonly folder: keyof BringPlaces; readonly things: (places: BringPlaces) => Part | null }>> = {
   "claude-code": { name: "Claude Code", folder: "claude", things: inClaudeCode },
-  codex: { name: "Codex", folder: "codex", things: inCodex }
+  codex: { name: "Codex", folder: "codex", things: inCodex },
+  folder: { name: "This folder", folder: "folder", things: inOpenFolder }
 };
 
 /** What AMC never copies, whatever it found. It is said each time: with what is there, with a preview and with a copy. */
-const neverComes = (name: string): readonly Stays[] => [
+const neverComes = (id: ProgramId, name: string): readonly Stays[] => [
+  // A folder has no sign-ins and no hooks of its own in this file.
   { what: "Keys and sign-ins", why: "AMC copies no sign-in, and leaves out what it recognizes as a key. Read each text and start command before you copy it. In AMC, sign in again and add each key again." },
+  ...(id === "folder" ? [] : [
   { what: "Hooks", why: "They start programs on their own. The page Hooks shows each one, and you decide there." },
   { what: "What it starts by itself", why: `Programs that ${name} starts by itself, like a status line, stay there. AMC starts nothing while it copies.` },
   { what: "Allow rules", why: `They let ${name} act without asking you. In AMC you decide again.` },
-  { what: "Old chats", why: "They have a page of their own, Old chats. You choose the files there." }
+  { what: "Old chats", why: "They have a page of their own, Old chats. You choose the files there." }])
 ];
 
 /** One program with everything in it that AMC could copy, or null when it is not on this computer. */
 export function lookInto(id: ProgramId, places: BringPlaces): { readonly name: string } & Part | null {
-  const { name, folder, things: thingsIn } = PROGRAMS[id], place = places[folder], stat = look(dirname(place), basename(place));
+  const { name, folder, things: thingsIn } = PROGRAMS[id], place = places[folder];
+  if (place === undefined) return null;
+  const stat = look(dirname(place), basename(place));
   if (stat?.isSymbolicLink() === true) return { name, ...left(`Everything in ${basename(place)}`, LINK) };
   if (stat?.isDirectory() !== true) return null;
-  const { things, stays } = thingsIn(places);
-  return { name, things, stays: [...neverComes(name), ...stays] };
+  const found = thingsIn(places);
+  return found === null ? null : { name, things: found.things, stays: [...neverComes(id, name), ...found.stays] };
 }
 
-interface FoundProgram { readonly id: ProgramId; readonly name: string; readonly items: readonly BringItem[]; readonly stays: readonly Stays[] }
+interface FoundProgram { readonly id: ProgramId; readonly name: string; readonly items: readonly BringItem[]; readonly stays: readonly Stays[];
+  /** Its tool programs come only after it was asked for them. This is what a person reads before that. */
+  readonly asks: string | null; readonly asked: boolean }
 
 export function findPrograms(places: BringPlaces): FoundProgram[] {
   return PROGRAM_IDS.flatMap(id => {
     const found = lookInto(id, places);
-    return found === null ? [] : [{ id, name: found.name, items: found.things.map(one => one.item), stays: found.stays }];
+    if (found === null) return [];
+    const asks = id === "codex" && look(places.codex, "config.toml") !== null ? CODEX_ASKS : null;
+    return [{ id, name: found.name, items: found.things.map(one => one.item), stays: found.stays, asks, asked: asks !== null && codexTools(places.codex) !== null }];
   });
 }

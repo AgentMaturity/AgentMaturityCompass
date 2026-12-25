@@ -28,8 +28,8 @@ export type SettingControl =
   | { readonly kind: "switch"; readonly default: boolean }
   /** Each value with the word a person reads. */
   | { readonly kind: "choice"; readonly values: Readonly<Record<string, string>>; readonly default: string }
-  /** `null` as the default means that AMC or the AI chooses. */
-  | { readonly kind: "number"; readonly min: number; readonly max: number; readonly step?: number; readonly unit?: string; readonly default: number | null }
+  /** `null` as the default means that AMC or the AI chooses, or what `empty` says. */
+  | { readonly kind: "number"; readonly min: number; readonly max: number; readonly step?: number; readonly unit?: string; readonly empty?: string; readonly default: number | null }
   /** `form`: a pattern for the whole text, and what a person whose words do not fit it can do. */
   | { readonly kind: "text"; readonly longest: number; readonly lines?: true; readonly form?: { readonly pattern: string; readonly words: string }; readonly default: string }
   /** `values`: only these entries, each with the word a person reads. The page shows them as ticks. `entries`: each one is the name of a site. */
@@ -44,6 +44,8 @@ export interface Setting {
   readonly help: string;
   /** What to know before a change: what it costs, what leaves this computer, or what gets harder. */
   readonly careful?: string;
+  /** The question that a person answers before anything but the default is kept, when a change does something that cannot be taken back. */
+  readonly asks?: string;
   /** More words that find it. */
   readonly find?: string;
   /** The words that a choice sends to an AI, by the name of the choice. The person can read them beside the setting. */
@@ -64,6 +66,7 @@ export type SettingValue = boolean | number | string | readonly string[] | Reado
 
 /** A value in the words of its control. */
 export function inWords(control: SettingControl, value: SettingValue | null): string {
+  if (value === null && control.kind === "number" && control.empty !== undefined) return control.empty;
   if (value === null || value === "") return "nothing set";
   if (typeof value === "boolean") return value ? "on" : "off";
   if (control.kind === "choice") return control.values[String(value)] ?? String(value);

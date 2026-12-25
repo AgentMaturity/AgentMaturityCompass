@@ -1,5 +1,7 @@
 import { handleProgramTasksRoute } from "./programTasksRouter.js";
 import { handleMcpServersRoute } from "./mcpServersRouter.js";
+import { handleMcpServerAddRoute } from "./mcpServerAddRouter.js";
+import { handleMcpServerStepsRoute } from "./mcpServerStepsRouter.js";
 /**
  * api/index.ts — Central API route dispatcher.
  *
@@ -134,9 +136,9 @@ export const PUBLIC_API_V1_PATHS = new Set<string>([
 
 export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
   {
-    id: 'mcp-servers', description: 'Saved tool programs in user and project scope',
-    prefixes: ['/api/v1/mcp/servers'], methods: ['GET'], auth: 'protected', validationPolicy: 'router-local',
-    handler: handleMcpServersRoute
+    id: 'mcp-servers', description: 'Saved tool programs in user and project scope, and what the owner does with one of them (docs/NATIVE_MCP.md)',
+    prefixes: ['/api/v1/mcp/servers'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'router-local',
+    handler: async (...request) => await handleMcpServersRoute(...request) || await handleMcpServerAddRoute(...request) || handleMcpServerStepsRoute(...request)
   },
   {
     id: 'usage', description: 'Recorded AI costs by company, model, agent and local day',
@@ -174,12 +176,8 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleChatsRoute
   },
   {
-    id: 'native-tasks',
-    description: 'Authenticated standalone native task sessions in Studio',
-    prefixes: ['/api/v1/native-tasks'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'native-tasks', description: 'Authenticated standalone native task sessions in Studio',
+    prefixes: ['/api/v1/native-tasks'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleNativeTasksRoute
   },
   ...PERSON_ROUTES,

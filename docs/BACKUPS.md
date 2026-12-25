@@ -3,7 +3,8 @@
 AMC supports signed, encrypted, offline-verifiable workspace backups.
 
 ## Commands
-- `amc backup create --workspace <source> --out <file.amcbackup>`
+- `amc backup create [--workspace <source>] [--out <file.amcbackup>]`
+- `amc backup list`, `amc backup try <name>` and `amc backup open <name> [--to <folder>]` for the copies on this computer
 - `amc backup verify <file.amcbackup> [--pubkey <path>] [--checkpoint-workspace <original-path>]`
 - `amc backup print <file.amcbackup>`
 - `amc backup restore <file.amcbackup> --workspace <operator-workspace> --to <dir> --pubkey <recorded-auditor.pub> [--force]`
@@ -15,11 +16,59 @@ AMC supports signed, encrypted, offline-verifiable workspace backups.
   - verifies manifest signature
   - verifies encrypted payload hash
   - verifies decrypted file hashes
-- For encrypted copies, AMC first reads the file named by `AMC_BACKUP_PASSPHRASE_FILE`. If no path is set, it reads `AMC_BACKUP_PASSPHRASE`. It trims surrounding whitespace. There is no password prompt. Use the same password to make, check and restore the copy.
+- For encrypted copies, AMC first reads the file named by `AMC_BACKUP_PASSPHRASE_FILE`. If no path is set, it reads `AMC_BACKUP_PASSPHRASE`. It trims surrounding whitespace. When neither is set, AMC asks a person at a terminal. A script is never asked and gets an error. Use the same password to make, check and restore the copy.
 
-## Find the backup instructions
+## Make a copy on the settings page
 
-Sign in with a named account. Open **Settings** (`/console/settings`) and choose **Records and copies**. Owners and operators can see when AMC last found a copy among the last 500 seals. **How to make a copy** shows commands to run in a terminal on the computer running AMC. The page cannot create, check or restore the file. A local chat without a named sign-in has no **Copies** section.
+Sign in as an owner on the computer where AMC runs. Open **Settings** (`/console/settings`), choose **Records and copies** and press **Make a copy**. Type a password twice, at least 10 letters or numbers. AMC locks the copy with it, keeps it nowhere and writes it into no record.
+
+A copy holds what AMC keeps in the folder `.amc` of this workspace: records, chats, rules, tool programs that are saved for this folder, and the locked keys. The files of your project are not in it. What you saved for all your folders lies in the AMC home folder and is not in it either: keys of AI companies, skills, and tool programs that are only for you.
+
+The copy goes into the folder `AMC copies` in your home folder, always under a new name with the day and the time. A page cannot choose another place. To keep copies on another disk, make that folder a link to it yourself. AMC then opens the copy again and compares every file in it with its signed list. It says that the copy is ready only when all of them match. Until then the pages and the agents of this AMC wait: some seconds in a small workspace, longer in a large one.
+
+An operator sees when AMC last made a copy, and that it is older than the days in **When a copy is too old**. AMC makes no copy while it is locked, while it only reads, or while an AI agent runs the command. `GET` and `POST /api/v1/keeping/copies` answer the page.
+
+The page lists the newest five copies in that folder. **Try it** opens one with its password and compares every file in it with the signed list. It changes nothing and says so when the password is wrong or the copy is damaged. When rules or holds are newer than the copy, the page adds that AMC gives its files back for reading only.
+
+**Get it back** shows the command `amc backup open <name>`. It asks for the password of the copy and puts the files into a new folder beside it, or into the one that `--to` names. It never writes over anything. It works in any folder where AMC is set up, so also on another computer. There AMC shows which key signed the copy and asks whether it is yours, or takes the key that you recorded with `--pubkey`. The files are for reading: do not start AMC in that folder. `amc backup list` names the copies on this computer.
+
+The words of chats in a copy are locked twice, with the password of the copy and with the passphrase of the workspace. Keep both. `amc vault passphrase` sets a passphrase that you know when AMC made one for you. To put a whole workspace back into its place, use `amc backup restore` as described under [Scheduled recovery copies](#scheduled-recovery-copies).
+
+A copy keeps the words that were there when it was made. When you delete the words of a chat later, or end a private chat, older copies still hold them. Delete those copies yourself.
+
+## Copies that AMC makes by itself
+
+Press **Set it up** beside **Copies by themselves**. Choose every day or every week, how many of these copies to keep, and a password. AMC keeps the plan and its password in the key store of this workspace, and the page never shows the password again. Keep it yourself as well: when the computer is gone, only you have it.
+
+AMC looks every ten minutes while it runs. When a copy is due, it makes one with a name that ends in `-plan.amcbackup` and reads it back. Only then it deletes the oldest copies of the plan above the number that you chose. It deletes no copy that you made. To keep a copy of the plan for good, give it another name. While something is held under **Do not delete**, the older copies stay too. When a try fails, the page says why, and AMC tries again an hour later. It makes no copy while it is locked, while it only reads, or while an AI agent has the workspace. A copy that cannot be read back gets the ending `.broken`, and nothing counts it.
+
+## How long records stay
+
+With **Pro**, the same group has three numbers: **Keep the words** (words of chats and calls), **Move records into the archive**, and **Keep the notes of checks**. A shorter time makes AMC less strict, so AMC asks a second time. **Who asks for more days** names the law or the organisation behind the smallest number that counts here, and AMC refuses a smaller one. The rules of laws in AMC are drafts that an expert has not reviewed yet.
+
+AMC removes nothing by itself. **Show what would go** counts first. **Tidy up now** then removes the words of older records for good, and moves older records into the archive. The signed line that says what happened, when and by whom stays. Words that must not be deleted stay as well, and AMC never deletes an archive file. In a terminal: `amc settings list records`, `amc retention run --dry-run` and `amc retention run`.
+
+## Do not delete
+
+While a case is open, records must stay. With **Pro**, press **Keep something**, choose everything here or one of your own chats, and write why. AMC signs the reason, your name and the day into its list of legal holds. From then on every way to delete those records is refused, for everybody and also in a terminal: deleting a chat, tidying up, and removing data for a person who asks for it. When AMC cannot read the list, it deletes nothing.
+
+Ending it takes the password of an owner. Whoever placed it cannot end it as long as the workspace has another owner. The records say who placed and who ended it, without the reason. A person who can open the key store of this workspace can still end a hold with `amc legal-hold --release` in a terminal.
+
+New copies work while something is held, because a copy deletes nothing. Replacing an older copy and restoring one are refused until the hold ends. In a folder that belongs to no tenant, `amc legal-hold --issue` takes `--tenant this-workspace`. A hold with any other tenant blocks every deletion there, whatever it names.
+
+## Locks, a power cut, and where the records are
+
+With **Pro**, three more lines say how the records lie on the disk.
+
+- **Locks on the words**: whether the words of chats and calls are locked, and from which day the key is. **Make a new key** locks new words with a new key. Older words stay as they are, and AMC keeps the older keys to read them. AMC's own short notes are locked only after you turn that on, as [EVIDENCE_STORAGE.md](EVIDENCE_STORAGE.md) describes. In a terminal: `amc blobs key rotate`.
+- **After a power cut**: whether AMC waits until the disk has written a record. On a Mac it does. Elsewhere set `security.durability: power-loss` in `.amc/amc.config.yaml`.
+- **Where the records are**: in this workspace, or in a shared database. A copy of the workspace does not hold the list of records of a shared database. When you sent archive files to storage outside with `amc evidence-stores worm-export`, the line names the day.
+
+## In a terminal
+
+`amc backup create` asks for a password twice, puts the copy into the folder `AMC copies` under a new name and reads it back. `amc backup list` shows the copies there. `amc backup try <name>` opens one and compares every file. All three work in the folder of your workspace.
+
+With `--out` the copy goes to any place that you name. Then AMC does not read it back. `amc backup verify` checks a copy more strictly than `try`: it also wants a signing key that you name, and it refuses a copy that is older than the rules now.
 
 Keep the password file private and outside the workspace. Store the copy separately. To check who signed it, pass `--pubkey` with the auditor key you recorded independently.
 

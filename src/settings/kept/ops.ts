@@ -22,8 +22,8 @@ export const opsKeeper = keeper<OpsPolicy>({
     },
     "privacy.only-ais": {
       at: "opsPolicy.onlyAis", group: "privacy", title: "Reach only the AIs",
-      help: "AMC refuses sites, tool servers on other computers, messages, traces, add-ons from an address and the look for a newer version.",
-      careful: "Agents cannot search or open the web then. Programs that run on this computer, such as a tool server or Claude Code, can still go out on their own. A second signer and your own database for records also stay open.",
+      help: "AMC refuses sites, tool programs on other computers, messages, traces, add-ons from an address and the look for a newer version.",
+      careful: "Agents cannot search or open the web then. Programs that run on this computer, such as a tool program or Claude Code, can still go out on their own. A second signer and your own database for records also stay open.",
       find: "quiet offline internet web network block close leaves egress private", takesEffect: "now", control: { kind: "switch", default: false }
     },
     [START_SETTINGS]: {
@@ -40,6 +40,22 @@ export const opsKeeper = keeper<OpsPolicy>({
       at: "opsPolicy.backups.requireEncryptedBackups", group: "records", title: "Copies need a password",
       help: "AMC makes no copy that anybody could open.", careful: "Without the password nobody can open a copy, also not you.",
       find: "backup encrypted password lock passphrase", takesEffect: "now", control: { kind: "switch", default: true }
+    },
+    "records.words-days": {
+      at: "opsPolicy.retention.prunePayloadsAfterDays", group: "records", title: "Keep the words",
+      help: "When you tidy up, AMC removes the words of older chats and calls. What happened, when and by whom stays signed.",
+      careful: "Nobody can read those words afterwards, and AMC cannot bring them back.", find: "retention delete old chats payload text history how long", pro: true, takesEffect: "now",
+      control: { kind: "number", min: 1, max: 36500, unit: "days", default: 14 }
+    },
+    "records.archive-days": {
+      at: "opsPolicy.retention.archivePayloadsAfterDays", group: "records", title: "Move records into the archive",
+      help: "When you tidy up, older records go into signed archive files in this workspace. AMC never deletes an archive file.", find: "retention archive segment old records", pro: true, takesEffect: "now",
+      control: { kind: "number", min: 1, max: 36500, unit: "days", default: 7 }
+    },
+    "records.checks-days": {
+      at: "opsPolicy.retention.pruneGuardEventsAfterDays", group: "records", title: "Keep the notes of checks",
+      help: "AMC notes each check before an agent acts. When you tidy up, it removes older notes. Leave this empty to keep them all.", find: "retention guard events delete", pro: true, takesEffect: "now",
+      control: { kind: "number", min: 1, max: 36500, unit: "days", empty: "All of them", default: null }
     },
     "records.log-days": {
       at: "opsPolicy.maintenance.rotateLogsDays", group: "records", title: "Keep AMC's own logs",

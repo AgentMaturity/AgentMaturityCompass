@@ -24,8 +24,15 @@ function saved(api, id, patch, before) {
   api.toast(id !== SUGGEST ? `${one.title}${words && `: ${words}`}. Saved${one.file ? " for everybody here" : ""}.`
     : api.state.kept.start ? "Everybody here finds this as Usual here. Nobody’s settings changed." : "You suggest nothing now. Nobody’s settings changed.", { button: UNDO });
 }
+/** Whether AMC asks before a setting of the person takes this value. */
+const asksFirst = (one, value) => one?.asks && value !== null && value !== one.control.default;
 async function takeBack(api, values) {
-  const ids = Object.keys(values), one = settingAt(api, ids[0]);
+  const ids = Object.keys(values), one = settingAt(api, ids[0]), asked = ids.find((id) => asksFirst(settingAt(api, id), values[id]));
+  if (asked) { // this one asks again, after the others are back
+    const { [asked]: value, ...others } = values;
+    if (ids.length > 1) await takeBack(api, others);
+    return change(api, asked, value);
+  }
   if (one?.file) return changeKept(api, one, values[one.id]);
   await changeSome(api, values, `Taken back: ${namesOf(api, ids)}.`);
 }
@@ -47,9 +54,13 @@ async function changeKept(api, one, value, confirmed) {
   }
 }
 
-async function change(api, id, value) {
+async function change(api, id, value, sure = false) {
   const one = settingAt(api, id);
   if (one.file) return changeKept(api, one, value);
+  if (asksFirst(one, value) && !sure) {
+    api.draw({ sure: { id, value } }); // as above: the page shows what counts until the person has said yes
+    return api.ask(`${one.title}: ${valueWords({ ...one, value })}?`, one.asks, html`${btn("Leave it as it is", { act: "amc-shut" })}${btn("Turn this on", { act: "set-sure", cls: "stop" })}`);
+  }
   const view = await saving(api, () => keepChoices({ [id]: value }));
   saved(api, id, { ...(view && { view }), here: here() }, beforeOf(one));
 }
@@ -115,6 +126,11 @@ export const acts = {
     const { id, value } = api.state.weaker;
     api.shut();
     await changeKept(api, settingAt(api, id), value, true);
+  },
+  async "set-sure"(_, __, api) {
+    const { id, value } = api.state.sure;
+    api.shut();
+    await change(api, id, value, true);
   },
   async "set-undo"(_, __, api) {
     const { before } = api.state;

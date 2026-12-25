@@ -27,5 +27,5 @@ function went({ reads, went: list }) {
 export const render = (s) => html`${lede("AMC sends nothing to its maker.", "What leaves goes where you send it.", "It does not look for new versions by itself. Your chats, records, keys and settings lie on this computer.")}
   <section class="block"><h2>Ways out</h2><ul class="s-rows">${s.ways.map(way(s))}</ul></section>
   ${went(s)}
-  <section class="block"><h2>What AMC does not see</h2><p>Programs beside AMC send on their own, for example Claude Code or a tool server on this computer. An AI company keeps what it got by its own rules.</p>
+  <section class="block"><h2>What AMC does not see</h2><p>Programs beside AMC send on their own, for example Claude Code or a tool program on this computer. An AI company keeps what it got by its own rules.</p>
     ${cmd("amc leaves", "The same in the terminal.")}</section>`;

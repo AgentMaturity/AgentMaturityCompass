@@ -19,7 +19,7 @@
 //   So empty a field yourself before you draw. An element with data-result is read aloud and comes into view.
 //   data-say on it holds other words for the voice.
 // fill(element, html`…`) from html.js draws one part. Use it for what arrives while a person reads or types.
-// api.show, ask, shut, toast, say, copy: a box, a question, close it, a note, the voice, the clipboard (boxes.js).
+// api.show, ask, shut, toast, quiet, say, copy: a box, a question, close it, a note, take the note away, the voice, the clipboard (boxes.js).
 //
 // An error of load or of an act becomes plain words (plainError.js), and the person can go on. Names of acts that start
 // with "amc-" belong to the frame. Without a person who is signed in, the frame says so and load does not run.
@@ -77,7 +77,7 @@ export async function start({ page, title, place = page, load = async () => ({})
     },
     show: (...args) => { if (!state.signedOut) show(...args); },
     ask: (...args) => { if (!state.signedOut) ask(...args); }, shut,
-    toast: (...args) => { if (!state.signedOut) toast(...args); },
+    toast: (...args) => { if (!state.signedOut) toast(...args); }, quiet,
     say: text => { if (!state.signedOut) say(text); }, copy
   };
   function endVisit() {

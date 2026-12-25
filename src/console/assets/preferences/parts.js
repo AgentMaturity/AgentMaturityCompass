@@ -6,7 +6,7 @@
 //   group   where it stands (SETTING_GROUPS in src/settings/settingTypes.ts)
 //   first   true when it stands above the settings of its group
 //   lines   (data, s) => [{ title, text, control, find, result }]. `find` holds more words for the search. `result` is what
-//           the button found out: it stands in place of the text and is read aloud
+//           the button found out: it stands in place of the text and is read aloud. `pro`: Simple leaves the line out
 //   more    (data, s) => what stands below the lines, for example a table or a command
 //   load    async (me) => data. AMC runs it when the part comes on the screen, and again when the person comes back.
 //           Until it has answered `data` is undefined. An error becomes null: AMC cannot read it now
@@ -18,6 +18,8 @@ import { copies } from "./parts/copies.js";
 import { fence } from "./parts/fence.js";
 import { helpers } from "./parts/helpers.js";
 import { here } from "./parts/here.js";
+import { holds } from "./parts/holds.js";
+import { locks } from "./parts/locks.js";
 import { leaves } from "./parts/leaves.js";
 import { mac } from "./parts/mac.js";
 import { mine } from "./parts/mine.js";
@@ -25,15 +27,17 @@ import { models } from "./parts/models.js";
 import { month } from "./parts/month.js";
 import { moving } from "./parts/moving.js";
 import { notices } from "./parts/notices.js";
-import { places } from "./parts/places.js";
+import { places, tools } from "./parts/places.js";
 import { programs } from "./parts/programs.js";
+import { requests } from "./parts/requests.js";
 import { rules } from "./parts/rules.js";
 import { sets } from "./parts/sets.js";
 import { signing } from "./parts/signing.js";
 import { stranger } from "./parts/stranger.js";
+import { times } from "./parts/times.js";
 import { told } from "./parts/told.js";
 
-export const PARTS = [told, leaves, mine, rules, fence, stranger, changes, signing, copies, helpers, programs, mac, here, models, month, commitName, code, notices, places, sets, moving];
+export const PARTS = [told, leaves, mine, rules, fence, stranger, changes, signing, copies, times, holds, locks, requests, helpers, programs, mac, here, models, month, tools, commitName, code, notices, places, sets, moving];
 export const partsFor = (me) => me.thisComputer ? PARTS.filter(({ everybody }) => everybody) : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);

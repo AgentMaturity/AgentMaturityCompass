@@ -48,7 +48,7 @@ export function refuseAddonDecisions(workspace: string): void {
 }
 
 const KINDS: Readonly<Record<ClaudePluginManifest["notActivated"][number]["kind"], readonly [string, string]>> = {
-  hooks: ["hook", "hooks"], mcpServers: ["tool server", "tool servers"], agents: ["helper", "helpers"], commands: ["command in another folder", "commands in other folders"]
+  hooks: ["hook", "hooks"], mcpServers: ["tool program", "tool programs"], agents: ["helper", "helpers"], commands: ["command in another folder", "commands in other folders"]
 };
 /** What a plugin brings that AMC leaves alone, in one sentence. */
 export function leavesAlone({ notActivated }: Pick<ClaudePluginManifest, "notActivated">): string {

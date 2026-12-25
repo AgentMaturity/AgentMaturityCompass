@@ -13,6 +13,7 @@ import { boundProviderKey } from "../keys/keyset.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { loadTrustConfig } from "../trust/trustConfig.js";
 import { readContainedOrNull, writeContained } from "../utils/containedFs.js";
+import { ledgerDekPath } from "../ledger/encryption/dataKeys.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { capturePublicConfigAuthority } from "../config/configSignaturePair.js";
@@ -130,10 +131,29 @@ export function loadOpsPolicy(workspace: string): OpsPolicy {
     return defaultOpsPolicy();
   }
   const bytes = readFileSync(path);
-  if (lastParsedOpsPolicy?.bytes.equals(bytes)) return structuredClone(lastParsedOpsPolicy.policy);
+  if (lastParsedOpsPolicy?.bytes.equals(bytes)) return lockedUnlessSigned(workspace, structuredClone(lastParsedOpsPolicy.policy));
   const policy = opsPolicySchema.parse(YAML.parse(bytes.toString("utf8")) as unknown);
   if (bytes.length <= MAX_MEMOIZED_OPS_POLICY_BYTES) lastParsedOpsPolicy = { bytes, policy: structuredClone(policy) };
-  return policy;
+  return lockedUnlessSigned(workspace, policy);
+}
+
+const saidUnsigned = new Set<string>();
+/**
+ * Words lie open on the disk only when an owner signed that. A file that turns a lock off and is not signed as it stands counts
+ * with the lock on: the lock on words as in a new folder, and the lock on AMC's own notes where the folder has a key for them.
+ */
+function lockedUnlessSigned(workspace: string, policy: OpsPolicy): OpsPolicy {
+  const { encryption, backups } = policy.opsPolicy;
+  const notesOpen = encryption.ledgerEncryptionEnabled !== true && pathExists(ledgerDekPath(workspace));
+  if (encryption.blobEncryptionEnabled && backups.requireEncryptedBackups && !notesOpen) return policy;
+  if (verifyOpsPolicySignature(workspace).valid) return policy;
+  const file = opsPolicyPath(workspace);
+  if (!saidUnsigned.has(file)) {
+    saidUnsigned.add(file);
+    console.error("The file .amc/ops-policy.yaml turns a lock off, but nobody signed it like this, so AMC keeps the lock on. Read the file, then run amc ops sign.");
+  }
+  return { opsPolicy: { ...policy.opsPolicy, backups: { ...backups, requireEncryptedBackups: true },
+    encryption: { ...encryption, blobEncryptionEnabled: true, ...(notesOpen && { ledgerEncryptionEnabled: true }) } } };
 }
 
 const BODY = ".amc/ops-policy.yaml", SIG = `${BODY}.sig`;

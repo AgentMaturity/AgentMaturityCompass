@@ -277,7 +277,7 @@ A card shows a name and a description when the place writes them into its list: 
 
 ### Connect a tool or message channel
 
-For a folder, web address or tool program, use **Connections**, **Connect something**, then **A tool for agents**. Choose **A folder**, **A web address** or **Another program** and enter the details. **Show the line for Terminal** gives instructions only. For a folder or host, review the changes to `.amc/tools.yaml` and have an owner run `amc tools sign` after editing. For a program, review the command before running it. Check installed programs with `amc mcp list`.
+For a folder, web address or tool program, use **Connections**, **Connect something**, then **A tool for agents**. Choose **A folder** or **A web address** and enter the details, then **Look at the change** and sign it with your password ([NATIVE_MCP.md](NATIVE_MCP.md#give-agents-a-folder-or-an-address)). **Another program** leads to a form that adds it on the page ([NATIVE_MCP.md](NATIVE_MCP.md#add-one-on-the-page)). When you edit `.amc/tools.yaml` by hand, an owner runs `amc tools sign` afterwards. Check installed programs with `amc mcp list`.
 
 For Teams, choose **Messages to people** and follow the [channel steps](APPROVALS.md#lifecycle-delivery). Check delivery with `amc integrations status`.
 

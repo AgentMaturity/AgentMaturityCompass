@@ -151,7 +151,7 @@ function writingNow(turn, index, view) {
     (searching ? "Searching the web" : task ? "is writing" : "is getting ready");
   const note = (icon, text, id) => html`<p class="c-note"${id && html` id="${id}" hidden`}>${ico(icon, 18)}<span>${text}</span></p>`;
   return html`<div class="c-say"><p class="c-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span>${
-    state}</span>${madeUpNote(ai)}</p>${work(turn.steps, restOf(view, index))}${helpers(view, turn)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
+    state}</span>${madeUpNote(ai)}</p>${work(turn.steps, restOf(view, index), false, task)}${helpers(view, turn)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
     ${note("chat", "AMC shows the answer when it is complete.", "c-complete")}
     ${note("lock", "AMC shows the rest when the answer is complete. This part may hold a password.", "c-held")}
     ${note("retry", "AMC does not answer right now. This page asks again by itself.", "c-lost")}

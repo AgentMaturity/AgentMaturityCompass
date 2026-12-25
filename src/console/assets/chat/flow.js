@@ -13,6 +13,7 @@ import { follow, pour, tail, writing } from "./live.js";
 import { tellOnce } from "./near.js";
 import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
+import { onlyPrograms, programsOf } from "./servers.js";
 import { onWeb, searchRules, usualWeb, webFor, withWork, workingRules } from "./setup.js";
 import { chatLocation } from "./taskAddress.js";
 import { along } from "./reading.js";
@@ -49,8 +50,9 @@ export function now(state) {
     notice: state.notice && state.notice === state.can?.scope?.message ? workingRules(state) || state.notice : state.notice,
     stopping: Boolean(state.stopping || (waits && sent.stop)) || task?.state === "cancel-requested",
     web: Boolean(state.web), // in a chat that runs: what counts from the next message on (web.js)
-    folder: task ? task.tools === "workspace" && !onWeb(task) : state.folder,
-    search: task ? onWeb(task) && task.tools === "workspace" : searchRules(state.can, state.ai, state.web)
+    folder: task ? task.tools === "workspace" && !onWeb(task) && !onlyPrograms(task) : state.folder,
+    search: task ? onWeb(task) && task.tools === "workspace" : searchRules(state.can, state.ai, state.web),
+    mcp: programsOf(state, task)
   };
 }
 
@@ -108,7 +110,7 @@ function badEnd(state, { task, events }, ai) {
   if (task.helperId) return null;
   const turn = turnsOf(events, task).at(-1), kind = endedBadly(task, turn) ?? (cutOff(state, task) ? "restarted" : null);
   return kind && failOf(state, kind, ai, {
-    why: ["locked", "proxy"].includes(kind) ? task.error : undefined, text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, pdf: turn?.pictures.some(({ mimeType }) => mimeType === PDF), closed: task.state === "closed"
+    why: ["locked", "proxy", "programs"].includes(kind) ? task.error : undefined, programs: Boolean(task.mcp), text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, pdf: turn?.pictures.some(({ mimeType }) => mimeType === PDF), closed: task.state === "closed"
   });
 }
 
@@ -121,7 +123,7 @@ function begun({ can, chats }) {
   const folder = kept.folder && kept.folder === can.scope?.digest && can.scope.ready && offerOf(can, ai)?.tools !== false ? kept.folder : null;
   const web = kept.web === undefined ? usualWeb(can, ai) : webFor(can, ai, kept.web);
   return {
-    ai, folder, work: Boolean(folder), web: !folder && web, settings: staying(kept.settings),
+    ai, folder, work: Boolean(folder), web: !folder && web, settings: staying(kept.settings), servers: Array.isArray(kept.servers) ? kept.servers : null,
     tune: own ? kept.tune ?? {} : {}, notice: kept.folder && kept.folder !== can.scope?.digest ? RULES_CHANGED : ""
   };
 }
@@ -131,7 +133,7 @@ export function stateFor(state, chat) {
   const start = chat ? null : begun(state), ai = chat ? known(chat.task) : start.ai, open = chat?.task.taskId ?? "new";
   return {
     open, chat, ai, offered: null, wishId: null, steering: false, steered: [], changing: false, stale: false, pending: null, reviews: null,
-    observed: Date.now(), settings: {}, tune: {}, work: withWork(chat?.task), decisions: {}, notice: "",
+    observed: Date.now(), settings: {}, tune: {}, servers: null, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null, unread: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
     times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", kind: "", web: onWeb(chat?.task), folder: null, setup: null, two: null, halted: null, shortLeft: null, near: null, ...start

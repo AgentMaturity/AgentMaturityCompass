@@ -13,6 +13,7 @@ import { handleFenceRoute } from './fenceRouter.js';
 import { handleFoldersRoute } from './foldersRouter.js';
 import { handleHelperKindsRoute } from './helperKindsRouter.js';
 import { handleInstructionsRoute } from './instructionsRouter.js';
+import { handleKeepingRoute } from './keepingRouter.js';
 import { handleLeavesRoute } from './leavesRouter.js';
 import { handleOtherProgramsRoute } from './otherProgramsRouter.js';
 import { handleAddonsRoute } from './pluginAddons.js';
@@ -100,6 +101,10 @@ export const PERSON_ROUTES: readonly ApiRouteDefinition[] = [
   {
     id: 'told', description: 'What the AI was told for one answer in a chat of the signed-in person, read from its signed record (docs/WHAT_AN_AI_WAS_TOLD.md)',
     prefixes: ['/api/v1/told'], methods: ['GET'], auth: 'protected', validationPolicy: 'schema-validated', handler: handleToldRoute
+  },
+  {
+    id: 'keeping', description: 'Records and copies: copies of the workspace, and what an owner decides about how records are kept (docs/BACKUPS.md)',
+    prefixes: ['/api/v1/keeping'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated', handler: handleKeepingRoute
   },
   {
     id: 'leaves', description: 'Which ways out of this computer are open, and what went out (docs/WHAT_LEAVES.md)',

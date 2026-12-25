@@ -24,5 +24,12 @@ export const CHATS_SETTINGS = {
     group: "privacy", title: "Put old chats away", help: "A chat without a new message for so long leaves the list on the page and stands under Put away. AMC deletes nothing and closes nothing.",
     find: "archive clean up history old chats days", page: true, takesEffect: "now",
     control: { kind: "choice", values: { never: "Never", "30": "After 30 days", "90": "After 90 days", "365": "After a year" }, default: "never" }
+  },
+  "list.words-go-after": {
+    group: "privacy", title: "Words of closed chats go", help: "AMC deletes the words of a chat this long after you closed it for good. A signed line says that the chat took place. Only for an account of this AMC.",
+    careful: "Nobody can bring those words back.",
+    asks: "AMC then deletes the words of every chat this long after you closed it for good, and does not ask again. Chats that you closed before count too, so words can go within the next hour. Nobody can bring them back.",
+    find: "delete history automatically retention days old chats", page: true, takesEffect: "now",
+    control: { kind: "choice", values: { never: "Never", "7": "After 7 days", "30": "After 30 days", "90": "After 90 days" }, default: "never" }
   }
 } as const satisfies Record<string, Setting>;

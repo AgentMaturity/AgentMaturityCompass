@@ -87,6 +87,7 @@
 .n-tool .n-see{min-height:52px;color:rgb(223 231 226)}
 .n-tool .n-see:hover{color:rgb(255 255 255)}
 .n-tool.n-here{background:linear-gradient(175deg,rgb(127 140 133),rgb(86 99 92));color:rgb(255 255 255)}
+.n-tool.no{color:rgb(243 247 244)}
 .n-tool [aria-checked=true]>.n-box{border-color:rgb(255 255 255);background:rgb(255 255 255);color:rgb(10 16 12)}
 
 /* what stays: behind frosted glass, with the reason on it */

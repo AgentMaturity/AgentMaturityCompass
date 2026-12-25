@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { expect, test, vi } from "vitest";
+import { changeBox } from "../../../src/console/assets/connections/places.js";
 import { view } from "../../../src/console/assets/connections/view.js";
 import { AI_COMPANIES } from "../../../src/llm/aiCompanies.js";
 import { useChoices } from "../../../src/console/assets/choices.js";
@@ -91,12 +92,26 @@ test("a person without an account sees empty places, never folders or programs t
 
 test("connect offers setup instructions without starting a program or granting access", () => {
   for (const view of ["wall","bring","ai"]) verify({ ...full, view });
-  for (const kind of ["folder","web","mcp"]) expect(verify({ ...full, view: "tool", kind })).toContain("Show the line for Terminal");
+  for (const kind of ["folder","web"]) expect(verify({ ...full, view: "tool", kind })).toContain("Look at the change");
+  expect(verify({ ...full, view: "tool", kind: "mcp" })).toContain('href="./integrations?view=add-server"');
   for (const app of ["codex","own"]) {
     const page = verify({ ...full, view: "agent", app, mode: "control" });
     expect(page).not.toMatch(/Start watching|--mode control/);
     expect(page).toContain(app === "own" ? "Copy both lines" : "Show me what changes");
   }
+});
+
+test("the change of a place says in words what agents gain, lose or only try out", () => {
+  const seen = { state: "change", digest: "a".repeat(64), diff: "+ ./Letters/**", tools: ["fs.read"], gone: [], still: false, tried: false };
+  const box = (step: object, more: object = {}) => String(changeBox({ step, seen: { ...seen, ...more } }));
+  expect(box({ give: "folder", place: "Letters", save: false })).toContain("Agents may read files in Letters?");
+  expect(box({ give: "folder", place: "Letters", save: true }, { tried: true })).toMatch(/read, make and change files in Letters[^]*saves nothing/);
+  expect(box({ give: "web", place: "clinic.example.org" }, { tried: true })).toMatch(/open pages at clinic\.example\.org[^]*sends nothing/);
+  const away = box({ take: "folder", place: "./Letters/**" }, { gone: ["fs.read", "fs.write", "fs.edit"], still: true });
+  expect(away).toMatch(/Take Letters away from agents\?[^]*no longer read files, make files or change files here[^]*Another line in the list covers this place too/);
+  expect(away).toMatch(/type="password"[^]*Sign this change/);
+  expect(box({ take: "folder", place: "./**" })).toContain("Take the whole folder of this workspace away");
+  expect(verify({ ...full, view: "one", open: "tools:folder:./Letters/**" })).toContain('data-val="folder ./Letters/**"');
 });
 
 test("sign-in, loading, offline, unknown state and full stop", () => {
