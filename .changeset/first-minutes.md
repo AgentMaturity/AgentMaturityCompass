@@ -8,4 +8,6 @@ A chat in the terminal begins with four short lines: which AI answers in which f
 
 `/status` and `/verify` answer in short lines, and `/status all` and `/verify all` show every detail. When you leave a chat, AMC names two short commands: `amc chat --continue` and `amc session check`. For an AI on this computer the chat says "no cost" in place of "cost unknown".
 
+The menu of `amc` begins with **Chat here in the terminal** and names the AI that can answer, also one that runs on this computer.
+
 freeze-exception: SH-UI - `amc session check` Check the signed record of one of your chats, the newest one when you name none.

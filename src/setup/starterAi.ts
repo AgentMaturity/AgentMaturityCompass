@@ -10,6 +10,8 @@ import { placedKey } from "../llm/companyRequest.js";
 import { myAis, type MyAis } from "../llm/myAis.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { placeOf } from "../llm/workspaceAis.js";
+import { chatStartOf } from "../studio/chatStart.js";
+import { terminalPerson } from "../you/aboutYouPerson.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { listChats } from "./nativeInteractiveNavigation.js";
 
@@ -52,6 +54,18 @@ export async function aisHere(workspace: string, only: readonly Local[] = STUDIO
 /** What a person needs to know before the press: Ollama can also run an AI in its own cloud. */
 export const whereItRuns = (leaves: boolean | null | undefined, program: string): string =>
   leaves === true ? `in the cloud of ${program}, can cost money` : leaves === false ? "on this computer, free" : "on this computer";
+
+/** An AI that answers without a question about it. Without `ai` it is for `amc chat` to say which one. */
+export interface ReadyAi { readonly name: string; readonly ai?: { readonly provider: string; readonly model: string } }
+
+/** For the menu of `amc`: the person's usual AI, else what runs on this computer. Null when AMC knows none. No company is asked. */
+export async function readyAi(workspace: string): Promise<ReadyAi | null> {
+  try {
+    if ((chatStartOf(terminalPerson(workspace))?.ais ?? []).length > 0) return { name: "your usual AI" };
+    const here = (await aisHere(workspace)).flatMap(({ provider, models }) => models.filter(({ leaves }) => leaves !== true).map(({ id: model }) => ({ provider, model }))), [one] = here;
+    return one === undefined ? null : here.length === 1 ? { name: `${one.model} on this computer`, ai: one } : { name: "an AI on this computer" };
+  } catch { return null; }
+}
 
 const modelRows = ({ provider, name, models }: Found): Row<ChosenAi>[] =>
   models.map(({ id, leaves }) => ({ name: `${id} · ${name} · ${whereItRuns(leaves, name)}`, value: { provider, model: id } }));

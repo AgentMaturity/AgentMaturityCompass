@@ -41,13 +41,16 @@ Read the folder line and open the private link on this computer. Use `amc down` 
 
 In a folder with files, `amc` shows a menu. Some choices depend on your setup.
 
+- **Chat here in the terminal** stands first. The line names an AI that can answer: one that runs on this computer, your usual one, or one whose key AMC found. Without one, AMC shows a list that helps you to get one. In a folder that is set up for work the line is called **Work here with an AI**.
 - **Give an agent a job** opens the five questions for a new plan after you agree, like the button with the same name on Home. You need a local owner.
 - **Chat with an AI in my browser** starts Chat. Ask “Which detail is missing from a meeting notice with no date?”
 - **Try made-up answers** checks the recorder without contacting an AI.
 - **Watch Claude Code** and **Watch Codex** appear for signed-in helpers. AMC asks before it changes project settings. The helper reports its own calls. AMC cannot block them in watch mode.
 - **Score this folder** reads the available evidence. A score may be empty.
 
-For a real answer in this terminal type `amc chat --tools none`. Select the AI company and model.
+With **How much you see** on Pro, or while AMC runs, the menu also has **Open AMC in my browser**.
+
+For a real answer in this terminal without your files, type `amc chat --tools none`. Choose an AI from the list.
 Enter any required key at the hidden prompt. Online requests may cost money.
 Use `/exit` to leave. See [the connection guide](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md).
 
