@@ -26,6 +26,7 @@ export const NATIVE_BUILTIN_CAPABILITIES: readonly NativeToolCapability[] = Obje
   // Reads in a folder outside the workspace that an owner opened for one agent. Defined only for that agent.
   { name: "folder_read", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "tool_search", actionClass: "READ_ONLY" },
+  { name: "amc_look", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "memory_search", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "session.spill_read", actionClass: "READ_ONLY" },
   // HL-21: describe and query retained output, under session.spill_read's gates.

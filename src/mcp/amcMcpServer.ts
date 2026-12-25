@@ -46,6 +46,7 @@ import { agentRunClaim, unboundClaim, withClaim } from "./mcpClaimOutput.js";
 import { a4ToolMetadata, registerA4Tools } from "./a4Tools.js";
 import { INDUSTRY_PACK_TOOL_METADATA, registerIndustryPackTools } from "./industryPackTools.js";
 import { generateComplianceReport } from "../compliance/complianceEngine.js";
+import { LOOK_ABOUT, LOOK_TOOL, LOOK_WORDS, lookAbout, lookText } from "../surfaces/lookTool.js";
 import { normalizeFrameworkName } from "../compliance/frameworks.js";
 
 // ---------------------------------------------------------------------------
@@ -137,11 +138,12 @@ export const MCP_TOOL_METADATA = [
   { name: "amc_query_diagnostic", description: "Query the latest diagnostic run report (read-only)", input: "{ agentId: string, workspace?: string }" },
   { name: "amc_get_recommendations", description: "Get actionable recommendations for improving agent maturity (read-only)", input: "{ agentId: string, workspace?: string }" },
   { name: "amc_incident_clocks", description: "List a stored incident's regulatory reporting clocks for a station (read-only)", input: "{ incidentId: string, station: string, now?: string, workspace?: string }" },
+  { name: LOOK_TOOL, description: "What the eight products and A4 say about an agent right now, in numbers (read-only)", input: "{ about?: 'all'|'score'|'shield'|'enforce'|'vault'|'watch'|'comply'|'fleet'|'passport'|'a4', agentId?: string, workspace?: string }" },
   ...INDUSTRY_PACK_TOOL_METADATA,
   ...a4ToolMetadata(),
 ];
 
-/** Registers the 20 tools (15 under AMC_A4_PREVIEW=0) and the agent resource without a transport, so tests can connect in memory. */
+/** Registers the 21 tools (16 under AMC_A4_PREVIEW=0) and the agent resource without a transport, so tests can connect in memory. */
 export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer {
   const server = new McpServer({
     name: "amc",
@@ -665,6 +667,30 @@ export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer 
           isError: true,
         };
       }
+    }
+  );
+
+  // -------------------------------------------------------------------------
+  // Tool: amc_look, the same words that an AI in a chat of AMC gets
+  // -------------------------------------------------------------------------
+  server.tool(
+    LOOK_TOOL,
+    `${LOOK_WORDS} (read-only)`,
+    {
+      about: lookAbout.describe(LOOK_ABOUT.description),
+      agentId: z.string().optional().describe("Agent ID to look at (defaults to the agent of this workspace)"),
+      workspace: z
+        .string()
+        .optional()
+        .describe("Path to the AMC workspace (defaults to current directory)"),
+    },
+    async ({ about, agentId, workspace }) => {
+      enforceRateLimit();
+      const ws = validateWorkspace(workspace ?? defaultWorkspace), agent = resolveAgentId(ws, agentId);
+      if (agent !== "default" && !listAgents(ws).some(({ id }) => id === agent)) {
+        return { content: [{ type: "text", text: "This workspace has no agent with this name. amc_list_agents names them." }], isError: true };
+      }
+      return withClaim(await lookText(ws, agent, about), unboundClaim(`mcp:${LOOK_TOOL}`, "runtime_observation"));
     }
   );
 

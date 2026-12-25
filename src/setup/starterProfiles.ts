@@ -96,7 +96,7 @@ export function starterProfileFlag(opts: { coding?: boolean; regulated?: boolean
  * signed policy; web_search still refuses every call until a caller composes a search provider. `coding` also
  * brings the to-do list, the plan and the questions of the AI; `--regulated` keeps them off.
  */
-const starterTools = (webHosts: readonly string[], coding: boolean): string => starterToolsText({ webHosts, spillRead: coding, search: coding, record: coding });
+const starterTools = (webHosts: readonly string[], coding: boolean): string => starterToolsText({ webHosts, spillRead: coding, search: coding, record: coding, look: coding });
 
 /**
  * The coding profile's Action Policy: the default, except that a file edit (WRITE_LOW) or a shell command (WRITE_HIGH)
