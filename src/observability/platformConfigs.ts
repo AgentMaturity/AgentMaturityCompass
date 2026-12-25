@@ -31,7 +31,7 @@ export function getGrafanaConfig(opts: GrafanaCloudOptions): Partial<Observabili
   const basicAuth = Buffer.from(`${opts.instanceId}:${opts.apiKey}`).toString("base64");
   const target: ObservabilityExporterTarget = {
     kind: "otlp",
-    endpoint: opts.endpoint.replace(/\/+$/, ""),
+    endpoint: opts.endpoint.replace(/(?<!\/)\/+$/, ""),
     headers: {
       Authorization: `Basic ${basicAuth}`,
     },

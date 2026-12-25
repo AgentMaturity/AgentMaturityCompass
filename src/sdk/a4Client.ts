@@ -45,7 +45,7 @@ interface Decision { readonly reason: string; readonly expectedGateSeq: number; 
 /** `timeoutMs` bounds each request, its answer included; a timeout throws `NETWORK_ERROR` whose cause is the `TimeoutError`. @experimental A4 preview (on by default; AMC_A4_PREVIEW=0 turns it off). */
 export function createA4Client(options: { baseUrl: string; session: A4Session; timeoutMs?: number }) {
   const origin = new URL(options.baseUrl).origin;
-  const root = `${options.baseUrl.replace(/\/+$/, "")}/api/v1/a4`;
+  const root = `${options.baseUrl.replace(/(?<!\/)\/+$/, "")}/api/v1/a4`;
   const session = options.session;
 
   async function call<T>(method: "GET" | "POST", path: string, body?: object): Promise<A4ApiResponse<T>> {

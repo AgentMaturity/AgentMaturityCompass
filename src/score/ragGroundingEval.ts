@@ -175,7 +175,7 @@ export interface RagGroundingEvalWriteResult {
 }
 
 function safeIdPart(value: string): string {
-  return value.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "rag-grounding";
+  return value.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|(?<!-)-+$/g, "").slice(0, 80) || "rag-grounding";
 }
 
 function clamp01(value: number): number {

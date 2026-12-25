@@ -26,7 +26,7 @@ function isHttp(base: string): boolean {
 }
 
 function joinUrl(base: string, rel: string): string {
-  return `${base.replace(/\/+$/, "")}/${rel.replace(/^\/+/, "")}`;
+  return `${base.replace(/(?<!\/)\/+$/, "")}/${rel.replace(/^\/+/, "")}`;
 }
 
 async function readText(base: string, rel: string, workspace?: string): Promise<string> {
@@ -113,7 +113,7 @@ async function fetchBenchRegistryIndex(baseRaw: string, workspace?: string): Pro
   index: BenchRegistryIndex;
   registryFingerprint: string;
 }> {
-  const base = isHttp(baseRaw) ? baseRaw.replace(/\/+$/, "") : resolve(baseRaw);
+  const base = isHttp(baseRaw) ? baseRaw.replace(/(?<!\/)\/+$/, "") : resolve(baseRaw);
   const [indexRaw, sigRaw, pubRaw] = await Promise.all([
     readText(base, "index.json", workspace),
     readText(base, "index.sig", workspace),

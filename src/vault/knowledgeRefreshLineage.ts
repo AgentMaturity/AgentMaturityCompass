@@ -102,7 +102,7 @@ function nowIso(): string {
 }
 
 function cleanId(value: string): string {
-  return value.replace(/[^a-zA-Z0-9_.-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 120) || "receipt";
+  return value.replace(/[^a-zA-Z0-9_.-]+/g, "-").replace(/^-+|(?<!-)-+$/g, "").slice(0, 120) || "receipt";
 }
 
 function unique(values: string[]): string[] {

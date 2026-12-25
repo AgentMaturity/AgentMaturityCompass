@@ -44,7 +44,7 @@ export function normalizeAgentId(input: string): string {
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-+|(?<!-)-+$/g, "");
   if (!cleaned) {
     throw new Error("agentId cannot be empty");
   }
