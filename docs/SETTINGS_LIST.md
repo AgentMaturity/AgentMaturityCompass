@@ -132,9 +132,9 @@ On follows your computer. Off stops all movement in AMC.
 - Without your choice: on
 - Counts: at once
 
-### Tips on Home
+### Tips
 
-One small tip a day at the end of Home, when nothing needs you.
+One small tip a day at the end of Home, when nothing needs you. In the terminal, a line at the start of a chat when tool programs wait for you.
 
 - Name: `start.tips`
 - Can be: on or off
@@ -315,7 +315,7 @@ The AI may use the folder of this workspace from the first message. It asks you 
 
 ### Way of working in new chats
 
-How the AI works in a new chat with a folder. You can choose another way for each message. A chat in the terminal takes Plan first and Ask before everything from here.
+How the AI works in a new chat with a folder. You can choose another way for each message. A chat in the terminal takes Plan first and Ask before everything from here. “Small changes without a question” is a yes for one chat, so you give it in the chat and it is not in this list.
 
 - Name: `start.way`
 - Can be: `usual` (Ask as usual), `plan` (Plan first, change nothing), `read` (Only read), `ask-all` (Ask before everything)
@@ -764,7 +764,7 @@ In the message box of amc chat. Esc leaves the writing and i writes again. In th
 
 ### Keys in the terminal
 
-Other keys for amc chat, when your terminal needs the first ones itself. The names are line, search and editor, one on each line, for example search=ctrl+f. In the chat itself: /keys
+Other keys for amc chat, when your terminal needs the first ones itself. The names are line, search, editor, thinking and picture, one on each line, for example search=ctrl+f. In the chat itself: /keys
 
 - Name: `terminal.keys`
 - Can be: up to 10 entries with a name
