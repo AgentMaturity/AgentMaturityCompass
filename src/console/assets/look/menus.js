@@ -5,7 +5,9 @@ import { plainCode } from "../plainError.js";
 import { themeChoice } from "../shell.js";
 import { show } from "./boxes.js";
 import { html } from "./html.js";
+import { ico } from "./icons.js";
 import { face, line, seg, shownAs } from "./kit.js";
+import { guideFor } from "./pageGuide.js";
 import { PLACES, workspaceName } from "./places.js";
 
 const LOOKS = [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]];
@@ -36,6 +38,7 @@ export function openPersonMenu(me) {
     ${line("folder", "Folders", { to: "./folders" })}
     ${line("sliders", "Settings", { to: "./settings" })}
     ${line("toolbox", "All tools", { to: "./toolbox" })}
+    <a href="${guideFor(document.body.dataset.page)}" target="_blank" rel="noreferrer">${ico("book")}<span><strong>Guide to this page</strong></span></a>
     ${me?.userId === "local-demo" && html`${line("agents", "Check my agent", { to: "./agent?agent=default" })}
       ${line("list", "How AMC works", { to: "./home?guide=1" })}`}
     ${freeze(me)}

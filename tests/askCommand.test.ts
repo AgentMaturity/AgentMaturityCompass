@@ -37,7 +37,7 @@ describe("amc ask", () => {
     const { out, errors, code, record } = await here.ask("What went wrong?");
     expect(out).toBe("The disk is full.\n");
     expect(code).toBe(0);
-    expect(errors).toContain(`Record ${record.slice(0, 8)}, Ollama (small). Check it: amc agent-loop verify ${record}`);
+    expect(errors).toContain(`Record ${record.slice(0, 8)}, Ollama (small). Check it: amc session check ${record.slice(0, 8)}`);
 
     const key = getPublicKeyHistory(here.folder, "monitor").at(-1)!;
     vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", sha256Hex(Buffer.from(key, "utf8")));

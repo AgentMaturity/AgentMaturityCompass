@@ -32,9 +32,12 @@ export function askJson(ai: AskAi | null, result: AskResult | null, refusal?: st
   })}\n`;
 }
 
-/** The line below an answer: where it is recorded, who wrote it, and how to check it. docs/ASK.md says what stands for `<monitor sha256>`. */
+/** The check a person can type as it stands. `checkCommand` is the one for a program: it names the whole record and wants the fingerprint. */
+export const personsCheck = (record: string): string => `amc session check ${record.slice(0, 8)}`;
+
+/** The line below an answer: where it is recorded, who wrote it, and how to check it. */
 export function recordLines(ai: AskAi, record: string): string {
-  return `Record ${record.slice(0, 8)}, ${aiInWords(ai)}. Check it: ${checkCommand(record)}${ai.provider === STUB_PROVIDER_ID ? `\n${NO_ANSWER_BY_AI}` : ""}`;
+  return `Record ${record.slice(0, 8)}, ${aiInWords(ai)}. Check it: ${personsCheck(record)}${ai.provider === STUB_PROVIDER_ID ? `\n${NO_ANSWER_BY_AI}` : ""}`;
 }
 
 interface RunLine {

@@ -111,6 +111,7 @@ import {
 } from "./enforce/resourceManifest.js";
 import { exportEpisodeRecord, listEpisodeRecords, loadEpisodeRecord, writeEpisodeRecord } from "./lifecycle/episodeRecord.js";
 import { warnSupersededCommand } from "./cli/deprecatedCommand.js";
+import { sayWord, saidInstead } from "./cli/explainWords.js";
 import { commandPath, installClaimLabelHooks } from "./cli/claimLabelHooks.js";
 import {
   aggregateClaim, artifactClaim, assuranceClaim, controlSurfaceClaim, emitClaimResult, executedTestClaim, fleetHealthClaim, latestRunsClaim,
@@ -2040,6 +2041,7 @@ program
     const query = commandPath.join(" ").trim();
     const target = flattenCommandPaths(program, { includeInternal: true }).find((path) => path === query);
     if (!target) {
+      if (sayWord(query)) return;
       const suggestions = suggestCommandPaths(query, flattenCommandPaths(program), 5);
       console.error(chalk.red(`Unknown command path: ${query}`));
       if (suggestions.length > 0) {
@@ -3567,12 +3569,14 @@ program
   });
 
 program
-  .command("explain <questionId>")
-  .description("Plain-English explanation for a diagnostic question (example: AMC-2.1)")
+  .command("explain [what...]")
+  .description("Say what a word of AMC means (example: fence), or explain a question of the score (example: AMC-2.1)")
   .option("--json", "emit JSON output", false)
   .option("--not-applicable <reason>", "mark this question as not applying to the agent, with your reason; it is left out of the score and listed in every report (signs with the vault)")
   .option("--applicable", "count this question in the score again (signs with the vault)", false)
-  .action(async (questionId: string, opts: { json: boolean; notApplicable?: string; applicable: boolean }) => {
+  .action(async (what: string[], opts: { json: boolean; notApplicable?: string; applicable: boolean }) => {
+    const questionId = what.join(" ");
+    if (saidInstead(questionId, opts.json)) return;
     const { explainDiagnosticQuestion } = await import("./diagnostic/questionExplain.js");
     const explanation = explainDiagnosticQuestion(questionId);
     if (opts.notApplicable !== undefined || opts.applicable) {
