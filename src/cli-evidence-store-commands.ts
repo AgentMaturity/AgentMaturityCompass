@@ -16,6 +16,7 @@ import { describePayloadsNotEvaluated } from "./verify/payloadsNotEvaluated.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
 import type { SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
 import { HEAD_ANCHOR_IDENTITY_CHANGED, HEAD_ANCHOR_REANCHOR_NEEDED, HEAD_ANCHOR_UNAVAILABLE, SEAL_CHECK_UNAVAILABLE, sealVerificationNotes } from "./cli-trust-flags.js";
+import { ownSentence } from "./utils/terminalMarkdown.js";
 
 export function registerEvidenceStoreCommands(program: Command): void {
   program
@@ -260,6 +261,15 @@ export function renderLedgerVerdict(result: Pick<VerifyResult, "ok" | "trustRoot
     + (open.length > 0 ? `\n${chalk.gray(`  ${describeOpenSessions(open, Date.now())}`)}` : "")
     + (quarantined ? `\n  ${quarantined} ${quarantined === 1 ? "session remains" : "sessions remain"} quarantined. Run amc session verify --orphans to see them.` : "")
     + rollback;
+}
+
+/** For a person, around the verdict: what keeps `amc verify` from its end when nothing failed, and the command that helps. */
+export function whatIsOpen({ ok, trustRoot, payloadsNotEvaluated }: Pick<VerifyResult, "ok" | "trustRoot" | "payloadsNotEvaluated">): { readonly words: string; readonly next: string } {
+  const next = "See what to check: amc verify --repair";
+  if (payloadsNotEvaluated?.length) return { words: "AMC could not read all of the records, because the words in them are locked here.", next };
+  return ok && !trustRoot.anchored && trustRoot.monitorAdmission?.status === "not-pinned"
+    ? { words: ownSentence("Half checked: the records fit together. AMC cannot say yet who signed them, because nobody confirmed the key of this folder."), next: "Confirm the key once: amc trust pin-monitor" }
+    : { words: "AMC could not confirm all the records.", next };
 }
 
 function renderHeldVerdict(trustRoot: VerifyResult["trustRoot"], allowUnanchored: boolean, hasQuarantined: boolean): string {
