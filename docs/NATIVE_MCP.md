@@ -87,6 +87,7 @@ Copied tickets. It is off until you allow its tools.
 
 - It finds the ones that Claude Code uses in every project and in this folder, the ones in Codex, and the file `.mcp.json` of this folder after you trust the folder (`amc trust workspace`). `--from claude-code`, `--from codex` or `--from folder` looks into one place. The page has the same under **Bring your things**.
 - What belongs to this folder is saved for this folder (`.amc/mcp`). Everything else is saved only for you.
+- A chat in the terminal says at its start when the folder has a `.mcp.json` that nobody brought over yet, and when a saved tool program still waits for your look. The setting **Tips** (`amc settings set start.tips off`) takes this line away.
 - In a script, `amc mcp bring <name> --yes` copies without the question. `--from codex --yes` also starts Codex. Without `--yes` a script only sees what is there.
 - A copy starts nothing, replaces nothing and changes nothing in the other program. Values of keys stay there. The signed record holds how many were copied and from where, and that Codex was asked.
 - No Codex, or an answer that AMC cannot read within 30 seconds: "Codex did not give a list that AMC can read. Nothing was copied." AMC never starts a program named `codex` that stands in the open folder.

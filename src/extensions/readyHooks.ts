@@ -2,6 +2,7 @@ import { constants, accessSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { hookChildPath, outsideHookWorkspace } from "./nativeCommandHookArgv.js";
+import { PRETTIER_PROGRAM } from "./prettierHook.js";
 
 /**
  * The two hooks that AMC writes itself (hookForm.ts). They are for `sh`, because somebody with the Mac app may have no
@@ -18,7 +19,7 @@ const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
  * nor as an addition that the settings name. That is why these are missing: ESLint and others whose settings are programs,
  * and Black, whose settings may move the store that it loads as Python objects.
  */
-interface Formatter { readonly endings: readonly string[]; readonly words: readonly string[]; readonly needs?: string; readonly note?: string }
+interface Formatter { readonly endings: readonly string[]; readonly words: readonly string[]; readonly needs?: string; readonly note?: string; readonly program?: string }
 const FORMATTERS: Readonly<Record<string, Formatter>> = {
   gofmt: { endings: ["go"], words: ["-w"] },
   // Without its store: the settings in the folder could move that to any place.
@@ -26,8 +27,8 @@ const FORMATTERS: Readonly<Record<string, Formatter>> = {
   shfmt: { endings: ["sh", "bash"], words: ["-w"] },
   "clang-format": { endings: ["c", "h", "cc", "cpp", "cxx", "hh", "hpp", "hxx", "m", "mm"], words: ["-i"] },
   prettier: { endings: ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "json", "css", "scss", "less", "html", "vue", "md", "yaml", "yml"],
-    words: ["--no-config", "--no-editorconfig", "--write"], needs: "node",
-    note: "Prettier uses its own usual settings here, not the ones of this folder. Its settings can be a program, and an AI could write it." }
+    words: [], needs: "node", program: PRETTIER_PROGRAM,
+    note: "Prettier uses the settings of your project when they are plain values. When they are a program or name an addition, which an AI could write, AMC leaves the files as they are and says so." }
 };
 export interface FoundFormatter { readonly name: string; readonly path: string; readonly endings: readonly string[]; readonly note: string | null }
 
@@ -54,10 +55,10 @@ export function formattersHere(workspace: string): readonly FoundFormatter[] {
 
 /** Runs the program on each file of the call that it knows. One file that it cannot read does not stop the others. */
 export function formatHook({ name, path }: Pick<FoundFormatter, "name" | "path">, workspace: string): ReadyHook {
-  const { endings, words, needs } = FORMATTERS[name]!, beside = needs === undefined ? null : find(needs, workspace);
+  const { endings, words, needs, program } = FORMATTERS[name]!, beside = needs === undefined ? null : find(needs, workspace);
   return { name: `format-${name}`, event: "PostToolUse", matcher: "fs.write|fs.edit|apply_patch", why: `Puts each changed file in order with ${name}.`, script: `# AMC wrote this. After the AI changed files, ${name} puts them in order.
 # AMC_HOOK_FILES holds their full paths, one on each line.
-${beside === null ? "" : `PATH=${quoted(beside.slice(0, -needs!.length - 1))}:"$PATH"; export PATH\n`}printf '%s\\n' "$AMC_HOOK_FILES" | {
+${beside === null ? "" : `PATH=${quoted(beside.slice(0, -needs!.length - 1))}:"$PATH"; export PATH\n`}${program !== undefined ? `exec node -e ${quoted(program)} ${quoted(path)} ${quoted(endings.join("|"))}\n` : `printf '%s\\n' "$AMC_HOOK_FILES" | {
   failed=0
   while IFS= read -r file; do
     case "$file" in
@@ -66,7 +67,7 @@ ${beside === null ? "" : `PATH=${quoted(beside.slice(0, -needs!.length - 1))}:"$
   done
   exit "$failed"
 }
-` };
+`}` };
 }
 
 /** The tools that name a file, and the ones that take a command. */
