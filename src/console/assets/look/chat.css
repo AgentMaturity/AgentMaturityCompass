@@ -1049,3 +1049,66 @@
   max-width: 100%;
   white-space: normal;
 }
+
+/* ---- find words in this chat ---- */
+
+.c-herebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.c-herebar input {
+  flex: 0 1 320px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+#c-here-count {
+  min-width: 7em;
+}
+
+::highlight(c-find) {
+  background-color: color-mix(in srgb, var(--wait-mark) 30%, transparent);
+}
+
+::highlight(c-find-now) {
+  background-color: var(--wait-mark);
+  color: var(--on-lume);
+}
+
+/* ---- a question beside the chat ---- */
+
+.c-aside {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.c-aside textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.c-aside .actions {
+  margin: 0;
+}
+
+.c-asked {
+  margin: 16px 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+  white-space: pre-wrap;
+}
+
+#c-aside-words {
+  max-height: 46vh;
+  overflow: auto;
+}

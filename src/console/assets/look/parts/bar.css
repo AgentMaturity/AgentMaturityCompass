@@ -86,6 +86,15 @@
   flex: none;
 }
 
+/* With the level in the row every name still has room. */
+.c-tools:has(.c-pill[data-act="tune"]) .c-pill {
+  padding: 0 10px;
+}
+
+.c-tools:has(.c-pill[data-act="tune"]) .c-pill:is([data-act="may"], [data-act="way"]) .ico:last-child {
+  display: none;
+}
+
 :is(.c-round, .c-pill):hover {
   background: var(--hover);
   color: var(--ink);

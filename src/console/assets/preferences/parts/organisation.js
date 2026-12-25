@@ -2,11 +2,11 @@
 // when there are any, with the way to a draft for an owner. Everything of the company is text: an address in it is never a link.
 import { apiGet } from "../../api.js";
 import { html } from "../../look/html.js";
+import { day } from "../../look/dates.js";
 import { btn, cmd } from "../../look/kit.js";
 import { companyLine } from "../../look/parts/company.js";
 import { table } from "../../look/parts/table.js";
 
-const day = (time) => new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
 const count = ({ rules, policy }) => rules.length === 0 ? "Your organisation set no rules." : `${rules.length === 1 ? "One rule counts" : `${rules.length} rules count`} for everybody on this computer${policy.expiresAt ? `, until ${day(policy.expiresAt)}` : ""}. Nobody can switch them off here.`;
 

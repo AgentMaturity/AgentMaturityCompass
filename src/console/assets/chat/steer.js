@@ -26,8 +26,9 @@ export async function steer(api) {
   if (steering || stale || readOnly || !task || task.queue || task.trial || sent && !sent.there) return;
   const text = field().value;
   if (!text.trim()) return;
-  if (task.state !== "running" || files.length || new TextEncoder().encode(text).length > 16384)
-    return api.draw({ notice: "Your words wait in the field for the next message. Send them when this answer ends." });
+  const long = new TextEncoder().encode(text).length > 16384;
+  if (task.state !== "running" || files.length || long)
+    return api.draw({ notice: `${long ? "These words are too long to send while the AI works. Up to 16 KB fit." : files.length ? "A file cannot go to the AI while it works." : "The AI does not take words at this moment."} They wait in the field. Send them when this answer ends.` });
   api.draw({ steering: true, notice: "Sending your words to the working AI…" });
   const here = () => api.state.open === open && api.state.chat?.task.revision === task.revision;
   try {

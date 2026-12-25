@@ -9,7 +9,7 @@ import { btn, line } from "../look/kit.js";
 import { ico } from "../look/icons.js";
 import { LANGUAGES } from "../mine/facts.js";
 import { known } from "./ais.js";
-import { ask, newNumber, refuse } from "./ask.js";
+import { ask, filesOf, newNumber } from "./ask.js";
 import { field, keepDraft, write } from "./bar.js";
 import { now, openChat, refresh } from "./flow.js";
 import { nameOfChat } from "./list.js";
@@ -19,6 +19,8 @@ import { canUnread } from "./news.js";
 import { aloudLines } from "./reading.js";
 import { carried } from "./tune.js";
 import { canAskBoth } from "./two.js";
+import { keyWords } from "../look/keys.js";
+import { chatLocation } from "./taskAddress.js";
 import { isPrivate } from "./private.js";
 import { projectLine } from "./project.js";
 import { saveText } from "./save.js";
@@ -26,7 +28,7 @@ import { canScript, scriptBox } from "./script.js";
 import { reportFile } from "./study.js";
 import { archive, MOVED_ON } from "./send.js";
 import { canShorten } from "./shorten.js";
-import { act, answerAsk, askDeletion, canForget, canMove, deleteWords, forgetLine, rename, signal } from "./server.js";
+import { act, answerAsk, rawId, askDeletion, canForget, canMove, deleteWords, forgetLine, rename, signal } from "./server.js";
 import { GO_ON, WAYS, WISHES, answerText, asWords, buildLink } from "./talk.js";
 import { usageFacts } from "../nativeTasksView.js";
 import { canChange, over, sentHelpers, sumOf, turnsOf, wordsOnly } from "./turns.js";
@@ -38,7 +40,7 @@ const nameNow = ({ state }) => nameOfChat(state.chat.task, state.names);
 /* ---- an answer ---- */
 
 const RECAP = "What happened here? In at most five short lines: what I wanted, what is done, and what is still open.";
-const OLD = 8 * 3_600_000, ENOUGH = 3; // milliseconds, questions
+const OLD = 3_600_000, ENOUGH = 3; // milliseconds, questions
 /** After a break: one press asks for a recap. It never goes out by itself. */
 export function recap({ turns, task, busy, fail, two, readOnly, stale, pending }) {
   const at = turns.at(-1)?.at;
@@ -126,33 +128,42 @@ async function copyOn(api, words, upTo) {
 export const canGoOn = ({ task, turns, readOnly }) => !readOnly && canMove(task) && !task.trial && !task.queue && !task.continuedBy
   && turns.length > 0 && wordsOnly(turns);
 
-/** An own question once more, to change it. What stood before it is copied into a new chat, and nothing is sent by itself. */
+/** An own question once more, to change it. It stands in the message box until the person sends it, and only then AMC copies
+ *  what stood before it into a new chat. `typed`: what stood in the box before. */
 async function changeQuestion(index, _, api) {
-  const view = now(api.state), { task } = view;
+  const view = now(api.state);
   if (!canChange(view, Number(index))) return;
-  const { you, files, n } = view.turns[index], ai = known(task), first = n === 1;
-  if (first) {
-    const tune = await carried(task, ai).catch(() => ({}));
-    await openChat(api, "new");
-    if (api.state.open !== "new" || api.state.chat) return;
-    api.draw({ ai, tune, web: onWeb(task), folder: null, settings: {}, work: false });
-  } else {
-    api.toast("AMC copies the chat up to here. This takes some seconds.");
-    const { taskId } = await act(task, "fork", { clientRequestId: newNumber(), words: true, upTo: n - 1 });
-    await openChat(api, taskId);
-    if (api.state.open !== taskId) return;
-    api.draw({ next: "You changed a question here. The old chat stays as it is." });
-    await refresh(api);
-    if (api.state.open !== taskId) return;
-  }
-  const typed = [you, field().value].filter(Boolean).join("\n\n");
+  if (over(view.task)) return changeInNew(api, view, Number(index));
+  const { you, files: names, pictures, n } = view.turns[index], files = filesOf(view.turns[index], view.task);
+  const before = api.state.change?.typed ?? field().value, typed = [you, before].filter(Boolean).join("\n\n");
   write(typed);
   keepDraft(api.state.open, typed);
-  api.set({ typed });
+  api.draw({ typed, change: { n, typed: before, lost: files === null && names.length + pictures.length > 0 }, files: files ?? api.state.files });
   field().focus();
   field().setSelectionRange(you.length, you.length);
-  if (files.length) refuse(api, "Add the file again, then send your words. AMC does not keep files for a second try.");
-  else if (first) api.toast("Change your question and send it. The old chat stays as it is.");
+  api.say("Change your question and send it. The old chat stays as it is.");
+}
+/** A finished chat takes no words any more, so the question stands in the message box of a new one. */
+async function changeInNew(api, { task, turns }, index) {
+  const { you, n } = turns[index], { open } = api.state;
+  if (n > 1) await copyOn(api, "AMC copies the chat up to here. This takes some seconds.", { upTo: n - 1, ...(!wordsOnly(turns.slice(0, index)) && { stepsStay: true }) });
+  else {
+    const ai = known(task), tune = await carried(task, ai).catch(() => ({}));
+    await openChat(api, "new");
+    if (api.state.open === "new" && !api.state.chat) api.draw({ ai, tune, web: onWeb(task) });
+  }
+  if (api.state.open === open || !field()) return;
+  write(you);
+  keepDraft(api.state.open, you);
+  api.set({ typed: you });
+  field().focus();
+}
+function leaveQuestion(_, __, api) {
+  const { typed } = api.state.change;
+  write(typed);
+  keepDraft(api.state.open, typed);
+  api.draw({ typed, change: null, files: [] });
+  field().focus();
 }
 
 /* ---- what AMC knew about the person, and the one question ---- */
@@ -224,7 +235,7 @@ function chatMenu(_, button, api) {
   const out = way => line("close", GONE[way].line, { act: "gone", val: way, text: GONE[way].small });
   menu(api, button, nameNow(api), html`${soFar(task, api.state.sum, api.state.chat.events)}${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
     ${!task.trial && task.memory && line("memory", "What the AI remembers", { act: "memory" })}${canShorten(api.state, task) && line("list", "Shorten now", { act: "shorten", text: "The AI writes a short form, and you choose" })}
-    ${!task.trial && !task.archived && pinLine(api.state, task)}${!task.trial && !task.archived && projectLine(api.state, task)}${!task.trial && !api.state.can.demo && line("agents", "Make an agent from this chat", { act: "agent-make" })}${canUnread(api.state) && line("chat", "Mark as unread", { act: "mark-unread", val: task.taskId, text: "It gets a dot in the list" })}${line("save", "Save it as a file", { act: "save-chat" })}${
+    ${!task.trial && !task.archived && pinLine(api.state, task)}${!task.trial && !task.archived && projectLine(api.state, task)}${!task.trial && !api.state.can.demo && line("agents", "Make an agent from this chat", { act: "agent-make" })}${canUnread(api.state) && line("chat", "Mark as unread", { act: "mark-unread", val: task.taskId, text: "It gets a dot in the list" })}${line("search", "Find words in this chat", { act: "find-words", text: keyWords("find-words") || undefined })}${!isPrivate({ task }) && line("copy", "Copy a link to this chat", { act: "copy-link", text: "Only you can open it" })}${line("save", "Save it as a file", { act: "save-chat" })}${
       !isPrivate({ task }) && canScript(now(api.state)) && line("computer", "Do this from a script", { act: "script" })}${
       away}${task.trial || task.terminal || task.helperId ? "" : isPrivate({ task }) && canDelete(api.state) ? out(task.sessionId ? "end" : "archive")
         : withWork(task) || api.state.work ? html`${recordMenu(now(api.state))}${canDelete(api.state) && !task.queue && task.sessionId && out("forget")}`
@@ -318,8 +329,9 @@ export const acts = {
   "go-on": (_, __, api) => ask(api, GO_ON),
   "go-on-new": (_, __, api) => copyOn(api, "AMC copies the chat. This takes some seconds."),
   recap: (_, __, api) => ask(api, RECAP),
-  "change-question": changeQuestion, copy: copyAnswer, more, language, page, save, branch, print: () => print(),
+  "change-question": changeQuestion, "change-leave": leaveQuestion, copy: copyAnswer, more, language, page, save, branch, print: () => print(),
   used: usedBox, forget, yes, no,
+  "copy-link": (_, __, api) => { api.shut(); return api.copy(new URL(`./chat${chatLocation(rawId(api.state.open))}`, location.href).href); },
   "chat-menu": chatMenu, name: nameBox, rename: keepName, script: scriptBox, "save-question": saveQuestion, gone, "gone-yes": goneYes,
   async "end-private"(id, _, api) {
     await openChat(api, id);

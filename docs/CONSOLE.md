@@ -58,6 +58,9 @@ While an answer is being written, **Enter** keeps your message until the answer 
 | Stop the answer | Escape | Escape |
 | Copy the last answer | Command+Shift+C | Ctrl+Shift+C |
 | Choose the AI | Command+Shift+I | Ctrl+Alt+I |
+| Choose how hard the AI thinks | Command+Shift+E | Ctrl+Alt+E |
+| Next way of working, in the message box | Shift+Tab | Shift+Tab |
+| Find words in this chat | Command+F in the Mac app | No key |
 | Next chat | Command+Shift+. | Ctrl+Shift+. |
 | Chat before | Command+Shift+, | Ctrl+Shift+, |
 | Next chat that waits for you | Command+Option+A | Ctrl+Alt+A |
@@ -229,7 +232,12 @@ These names and controls are for a local workspace. What you can change depends 
   - **A folder** lets the AI work in `workspace` under your action policy. Ordinarily it can read and list files without asking. It asks before making changes. Your own yes can cover a small change. Deleting or moving files and running commands usually need two other people unless House rules allow one. To choose checks, open **A folder** again, select them under **Check the work with** and press **Use these settings**. Read each result below the answer. Open **Check output** for the details.
   - Watch the steps above the answer. Expand the plan above the message box to see what comes next. For a request you can decide here, read the change and expand **The exact call** for details. Choose **Yes, once** or **No**. The line under the answers says what happens after each. Check the recorded result to see what ran. If the file changed while you were deciding, ask again. If too few people can decide, an owner can invite someone. You can also say no and write what the AI shall do instead. If the request needs more information or another person, open **Approvals** in the new tab. Close it to come back.
   - Write on while the AI works. Your message waits above the field and goes out when the answer is complete. **Change**, **Move up** and **Take out** stand beside each waiting message. In a chat with a folder, **Send it now** puts the words into the running work. If the AI cannot take them, they stay in the box. Check the answer before sending again if delivery is uncertain. **Stop** asks the AI to stop.
-  - **Change** under your own question brings its words back. The chat goes on in a copy, and the old chat stays as it is. A long question shows its beginning, with **Show all of it**.
+  - **Change** under any of your questions brings its words back. The chat goes on from there in a copy, and the old chat stays as it is. In a chat with a folder the files also stay as they are: the box says so and links to **Changes**. A long question shows its beginning, with **Show all of it**.
+  - While an AI thinks, the chat shows **Thinking** with the seconds. Afterwards **Thought for 12 seconds** stands above the answer. Press it to read what the AI reported about its thinking. Some AIs report nothing.
+  - Press **+** and choose **Ask something aside**, or type `/btw`, for a question beside the chat. It also works while the AI writes. The AI knows what was said in the chat, and the chat never sees the question. In a folder it only reads. The question goes into a signed copy that is put away when you close the box. **Keep it as a chat** keeps the copy in your list. The answer costs as much as one in the chat.
+  - **Shift+Tab** in the message box goes to the next way of working: ask as usual, plan first, only read. Choose **Small changes without a question** in the menu only.
+  - The menu of a chat has **Find words in this chat** and **Copy a link to this chat**. Only you can open the link. In the Mac app, **Command+F** also finds words in the chat.
+  - When the company of an AI has named a day within 60 days on which it ends, the chat says so with **Choose another**. AMC knows the day from the list of models that it last read.
   - **Keep** under your own question puts it into the list that **/** opens. Write a word in square brackets, such as `[customer]`, for a part that changes. **Tab** goes to the next blank, and AMC asks once when a blank is still open.
   - In a chat with a folder, type **@** and pick a file. Its name goes into your message, and the AI reads the file with its own tool. AMC leaves out files that can hold keys or passwords.
   - A Word, Excel, PowerPoint or OpenDocument file goes along as its words. AMC takes them out on this computer. Pictures, remarks and hidden sheets, slides and words stay out, and nothing inside the file runs. AMC refuses a file that is much larger inside than it looks. A file in your folder can be larger, because the AI reads it there.

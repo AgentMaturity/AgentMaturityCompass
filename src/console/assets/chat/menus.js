@@ -9,6 +9,7 @@ import {
 } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { again, lastQuestion, question } from "./ask.js";
+import { canAside } from "./aside.js";
 import { inMenu, now, openChat } from "./flow.js";
 import { canMove, modelsOf, setups, skills } from "./server.js";
 import { acts as offerActs, offerLines } from "./offers.js";
@@ -295,7 +296,7 @@ async function add(_, button, api) {
   if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
   const { ai } = api.state, [list, questions] = await Promise.all([skills(), ownQuestions()]), takes = pictures(api.state).length > 0, reads = readsPdf(api.state.can, ai);
   const why = takes ? "Up to twenty in one message. AMC makes a large one smaller" : ai ? `${nameOf(ai)} cannot see pictures` : "Choose an AI first";
-  const cards = list.map(({ name, about }) => line("memory", name, { act: "skill", val: name, text: about }));
+  const cards = list.map(({ name, about, hint }) => line("memory", name, { act: "skill", val: name, text: hint ? html`${about} <span class="mono">${hint}</span>` : about }));
   if (sign) {
     const slash = typed();
     if (!slash) return undefined; // the person wrote on, so this is a message that begins with the sign
@@ -310,6 +311,7 @@ async function add(_, button, api) {
     ${line("file", "A PDF", { act: "pick", val: "pdf", off: !reads, text: reads ? `Up to ${inKB(offerOf(api.state.can, ai).input.maxImagesBytes)}` : ai ? noPdf(api.state.can, ai) : "Choose an AI first" })}
     ${line("folder", "A file of the folder", { act: "at-list", text: "Its name goes into your message" })}
     ${line("search", "Research a question", { act: "study", text: "A plan, many sources, and a report" })}
+    ${canAside(now(api.state)) && line("chat", "Ask something aside", { act: "aside", text: "It stays out of this chat" })}
     ${hasPictureKey(api.state) && line("picture", "Make a picture", { act: "picture", text: "OpenAI makes it with your key" })}
     ${audio(api.state) && line("file", "WAV audio", { act: "pick", val: "audio" })}
     ${questions.length > 0 && html`<h2 class="menu-head">Your questions</h2>${questionLines(questions)}`}

@@ -182,6 +182,9 @@ export function keepEnds(providerId: string, models: readonly Pick<CompanyModel,
 }
 export const endOfModel = (providerId: string, model: string): string | true | null => ENDS.get(listOf(providerId))?.get(model) ?? null;
 
+/** Every end of this company that AMC knows now, by model. */
+export const endsOf = (providerId: string): Record<string, string | true> => Object.fromEntries(ENDS.get(listOf(providerId)) ?? []);
+
 /** The list this company or local server publishes; null when AMC knows none (Together, Fireworks, Azure: the name is typed). */
 export const companyListFor = (providerId: string): CompanyList | null => LISTS.get(providerId) ?? null;
 

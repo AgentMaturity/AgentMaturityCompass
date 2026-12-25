@@ -1,5 +1,6 @@
 // Requests of people for their data. The work itself is done in a terminal, where AMC asks for the name that nobody else sees.
 import { apiNativeRequest } from "../../api.js";
+import { day } from "../../look/dates.js";
 import { html } from "../../look/html.js";
 import { btn } from "../../look/kit.js";
 import { table } from "../../look/parts/table.js";
@@ -12,9 +13,9 @@ const kindOf = ({ kind }) => KINDS[kind] ?? "AMC cannot check this one";
 
 function due({ openedTs, done }) {
   if (done) return "Answered";
-  const day = new Date(openedTs);
-  day.setMonth(day.getMonth() + 1);
-  return `${day.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}${Date.now() > day ? ", too late" : ""}`;
+  const last = new Date(openedTs);
+  last.setMonth(last.getMonth() + 1);
+  return `${day(last.getTime())}${Date.now() > last ? ", too late" : ""}`;
 }
 function state({ requests, simple }) {
   const open = requests.filter((one) => !one.done).length;
