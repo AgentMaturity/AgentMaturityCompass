@@ -38,7 +38,7 @@
 import { AFTER_WEB } from "../enforce/ownChatInput.js";
 import { NOBODY_TO_ASK, type BoundApprovalGate } from "../tools/toolPipelineTypes.js";
 import type { AuthorizationIntentResult } from "../actions/authorize.js";
-import { saidSentence } from "../approvals/seam/denialWords.js";
+import { remarkSentence, saidSentence } from "../approvals/seam/denialWords.js";
 import { managedApprovalRequirement } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { RECORD_TOOL_NAMES } from "../setup/startingRules.js";
@@ -266,8 +266,11 @@ export function gateToolCallsOnApproval(
         };
       }
       // The only place a top-level call gains authority: after a grant, naming the engine request that granted it.
-      return inner.execute({ ...request,
+      const outcome = await inner.execute({ ...request,
         authority: { approvalRequestIds: decision.approvalRequestId === null ? [] : [decision.approvalRequestId] } });
+      if (decision.said === undefined) return outcome;
+      const remark = remarkSentence(decision.said);
+      return { ...outcome, content: typeof outcome.content === "string" ? remark + outcome.content : Buffer.concat([Buffer.from(remark), outcome.content]) };
     }
   };
   return gate;

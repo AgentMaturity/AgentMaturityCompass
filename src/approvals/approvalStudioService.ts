@@ -23,7 +23,7 @@ import { needsPlanReview, PROJECT_PLAN_REVIEW_REQUIRED, type ApprovalDecisionKin
 import { assertSignatureRequirement, EsignRequiredError } from "../esign/esignEnforce.js";
 import type { EsignAttachment } from "../esign/esignSchemas.js";
 import type { AskedStep } from "./standing/grant.js";
-import { denialWordsRefusal, NO_REASON_GIVEN, REASON_LOOKS_SECRET } from "./seam/denialWords.js";
+import { denialWordsRefusal, NO_REASON_GIVEN, NO_REMARK_GIVEN, REASON_LOOKS_SECRET } from "./seam/denialWords.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
@@ -68,7 +68,7 @@ export class ApprovalStudioError extends Error {
 
 /** The reason Studio records when the reviewer gave none; the signing statement route digests the same text. */
 export function studioDecisionReason(decision: ApprovalDecisionKind, reason: string | undefined): string {
-  return reason ?? (decision === "DENY" ? NO_REASON_GIVEN : "Approved");
+  return reason ?? (decision === "DENY" ? NO_REASON_GIVEN : NO_REMARK_GIVEN);
 }
 
 /** Signs the decision about to be written (HP-40); runs after the read-only refusals, before any audit row. */
@@ -275,8 +275,8 @@ async function decideLocked(params: DecideInput): DecideResponse {
   if (inbox.request.toolName === SUBJECT_ERASURE_APPROVAL_TOOL) {
     throw new ApprovalStudioError(403, "Use the signed-in approvals command from your own terminal for an erasure decision.", undefined, "TERMINAL_REQUIRED");
   }
-  // The AI reads the words of a no, and the record keeps them. AMC takes no password and no key into either.
-  if (decision === "DENY" && denialWordsRefusal(params.input.reason ?? "") === REASON_LOOKS_SECRET) {
+  // The AI reads the words of a no, and in a chat of AMC those of a yes, and the record keeps them. AMC takes no password and no key into either.
+  if ((decision === "DENY" || inbox.request.intentId.startsWith("apr_")) && denialWordsRefusal(params.input.reason ?? "") === REASON_LOOKS_SECRET) {
     throw new ApprovalStudioError(400, REASON_LOOKS_SECRET, undefined, "REASON_LOOKS_SECRET");
   }
   const policy = loadApprovalPolicy(params.workspace);

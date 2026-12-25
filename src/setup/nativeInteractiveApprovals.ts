@@ -175,10 +175,10 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       });
     });
   };
-  /** What a person adds to a no: "" for nothing, null when the line was closed. AMC asks again when it cannot take the words. */
-  const askWhyNot = async (signal: AbortSignal): Promise<string | null> => {
+  /** What a person adds to an answer: "" for nothing, null when the line was closed. AMC asks again when it cannot take the words. */
+  const askWords = async (question: string, signal: AbortSignal): Promise<string | null> => {
     for (;;) {
-      const words = (await ask("Why not, or what instead? The agent reads it. Press Enter for nothing. ", signal))?.trim();
+      const words = (await ask(`${question} Press Enter for nothing. `, signal))?.trim();
       if (words === undefined) return null;
       const refusal = denialWordsRefusal(words);
       if (refusal === null) return words;
@@ -204,7 +204,9 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     const small = step !== null && smallChangesRefusal(workspace, item.request, step, true) === null ? step : null;
     const account = cliInitiator(), once = small === null && forChat === null;
     const command = forChat === null || check || event.helper !== undefined ? null : shellStep(forChat.call), always = command !== null && canAlways(workspace, command) ? command.command : null;
-    const letters = ["y", ...(small !== null ? ["s"] : forChat !== null ? ["a"] : []), ...(always !== null ? ["f"] : []), "n", "?"];
+    // A question from outside the chats of AMC has nobody who hands the words on.
+    const tells = item.request.intentId.startsWith("apr_");
+    const letters = ["y", ...(small !== null ? ["s"] : forChat !== null ? ["a"] : []), ...(always !== null ? ["f"] : []), ...(tells ? ["t"] : []), "n", "?"];
     const readLetter = async (words: string, allowed: readonly string[]): Promise<string> => (options.answer === undefined ? await ask(words, signal)
       : closed || cancelled || signal.aborted ? null : await options.answer(words, signal, allowed).catch(() => null) ?? "")?.trim().toLowerCase() ?? "";
     const yes = small !== null ? "y (yes, once), s (yes, and all small changes in this chat)" : forChat === null ? "y (yes)"
@@ -216,6 +218,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
         if (more !== null) say(more);
         if (forChat !== null) say(check ? `With a, ${CHECK_YES_MEANS}` : `With a, ${CHAT_YES_MEANS}`);
         if (always !== null) say("With f, AMC shows you a rule for exactly this command and you sign it. Then it runs without a question in every chat of this folder. /rules shows it.");
+        if (tells) say("With t, it is a yes to this one step, and you write a sentence that the agent reads after it.");
         if (small !== null) say(`With s, ${SMALL_MEANS}`);
         say(`Your answer is recorded for ${account}, the account of this computer that runs this terminal. Nobody signs in.`);
       }
@@ -235,9 +238,9 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       }
     } while (word === "?" && !signal.aborted);
     const lasts = word === "a" ? forChat : word === "s" ? small : null;
-    const decision = word === "y" || word === "yes" || lasts !== null ? "APPROVED" : word === "n" || word === "no" ? "DENIED" : null;
+    const decision = word === "y" || word === "yes" || (word === "t" && tells) || lasts !== null ? "APPROVED" : word === "n" || word === "no" ? "DENIED" : null;
     if (decision === null || signal.aborted) { say("Stopping this turn; nothing was allowed."); cancelTurn(); return; }
-    const words = decision === "DENIED" ? await askWhyNot(signal) : "";
+    const words = decision === "DENIED" ? await askWords("Why not, or what instead? The agent reads it.", signal) : word === "t" ? await askWords("What should the agent know? It reads it after the step.", signal) : "";
     if (closed || cancelled || channelLost) return;
     if (words === null || signal.aborted) { say("Stopping this turn; nothing was allowed."); cancelTurn(); return; }
     const current = loadPending(workspace, event);
@@ -249,7 +252,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       reason: words || terminalReason(decision === "APPROVED", account) });
     if (lasts !== null) { say(await keepForChat(item, lasts, lasts === small, check, approval.lastDecisionId, account)); return; }
     const after = approvalOutcomeFields(workspace, item.request.agentId, item.request.approvalRequestId).sentence ?? "";
-    say(decision === "APPROVED" ? `Allowed once, recorded for ${account}.${USUAL_AFTER.test(after) ? "" : ` ${after}`}`
+    say(decision === "APPROVED" ? `Allowed once, recorded for ${account}.${words ? " The agent reads your words after the step." : ""}${USUAL_AFTER.test(after) ? "" : ` ${after}`}`
       : `Refused. Recorded; the AI is told no${words ? " and reads your words" : ""}, and goes on.`);
   };
   const handle = async (event: Raised): Promise<void> => {

@@ -15,7 +15,7 @@ import { loadAllowed } from "./allowed.js";
 import { alwaysButton, neverLine } from "./always.js";
 import { readEarlier } from "../approvals/earlier.js";
 import { ownerWords, STILL_ASKS } from "../approvals/smallChanges.js";
-import { noButton, noForm } from "./no.js";
+import { noButton, noForm, remarkButton, remarkForm } from "./no.js";
 import { writing } from "./live.js";
 import { requestTitle } from "./workFacts.js";
 
@@ -128,13 +128,15 @@ function card(task, p, slot) {
     ${why ? html`<p role="status">${why}</p>` : !facts ? html`<p>Reading the request…</p>` : slot.sending
       ? html`<p role="status">Recording your answer…</p>`
       : small === "owner" && slot.saying === "small" ? smallForm(id, r.requestBindingDigestSha256)
+      : slot.saying === "yes" ? html`<div class="c-vote glass">${remarkForm(id, r.requestBindingDigestSha256, slot)}</div>`
       : slot.saying ? html`<div class="c-vote glass">${noForm(id, r.requestBindingDigestSha256, slot, Boolean(task.queue))}</div>`
       : html`${forChat && html`<p id="c-lasts-${id}">With “Yes, for this chat”, this same command in this folder runs without a question until this chat ends, 8 hours at most. A text from the web can end this sooner.</p>`}
         ${small === "yes" && html`<p id="c-lasts-${id}">With “${SMALL}”, the AI changes files in this folder without asking you until this chat ends, 8 hours at most. A text from the web can end this sooner. ${STILL_ASKS}</p>`}
         <div class="c-vote glass">${slot.note && html`<p role="alert">${slot.note}</p>`}<div class="actions">${
         [["yes", "Yes, once"], forChat && ["yes", "Yes, for this chat", "chat"], small && ["yes", SMALL, "small-changes"], ["no", "No"]].filter(Boolean).map(([step, words, lasts]) =>
           lasts && small === "owner" ? html`<button type="button" class="btn" data-act="allsmall" data-val="${id}">${words}</button>` : html`<button type="button" class="btn" data-act="decide" data-val="${step}" data-lasts="${lasts || ""}" data-request="${id}"
-          data-binding="${r.requestBindingDigestSha256}" aria-describedby="${lasts ? "c-lasts-" : "c-means-"}${id}">${words}</button>`).toSpliced(forChat ? 2 : 1, 0, r.chatYes === true && !task.queue && !p.helper && alwaysButton(s) || "")}${noButton(id)}</div>
+          data-binding="${r.requestBindingDigestSha256}" aria-describedby="${lasts ? "c-lasts-" : "c-means-"}${id}">${words}</button>`).toSpliced(forChat ? 2 : 1, 0, r.chatYes === true && !task.queue && !p.helper && alwaysButton(s) || "")}</div>
+          <div class="actions">${remarkButton(id)}${noButton(id)}</div>
           <p class="small" id="c-means-${id}">“Yes, once” counts for this step only. After “No” ${task.queue ? "this work stops." : "the AI goes on without it, and “No, because …” tells it why."}</p></div>
         ${!task.queue && !p.helper && neverLine(s)}`}
     <p>${link(task.agentId, id)}</p></article>`;

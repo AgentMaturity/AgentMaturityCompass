@@ -15,7 +15,7 @@ import { cliInitiator, decideApprovalForIntent } from "./approvalEngine.js";
 import { getApprovalInboxItem, type ApprovalInboxItem } from "./approvalInbox.js";
 import { approvalOutcomeFields } from "./approvalOutcome.js";
 import type { AnswerSignIn } from "./nativeApprovalLogin.js";
-import { denialWordsRefusal, NO_REASON_GIVEN, terminalReason } from "./seam/denialWords.js";
+import { denialWordsRefusal, NO_REASON_GIVEN, NO_REMARK_GIVEN, terminalReason } from "./seam/denialWords.js";
 import { chatYesRefusal, giveYesForChat, type AskedStep } from "./standing/grant.js";
 import { waitingList, type WaitingItem } from "./waitingList.js";
 
@@ -123,7 +123,7 @@ async function record({ workspace, signIn, io }: AnswerOptions, { request }: App
   const person = signIn === null ? { userId: account, username: account, userRoles: ["OWNER" as const], reviewerAuthentication: "terminal" as const,
     reason: words || terminalReason(approved, account) }
     : (({ userId, username, roles }) => ({ userId, username, userRoles: roles, reviewerAuthentication: "authenticated" as const,
-      reason: words || (approved ? "Approved" : NO_REASON_GIVEN) }))(signIn.actor());
+      reason: words || (approved ? NO_REMARK_GIVEN : NO_REASON_GIVEN) }))(signIn.actor());
   if (!person.userRoles.some(role => request.rolesAllowed.includes(role))) throw new Error("Your role may not answer this question.");
   const { approval } = decideApprovalForIntent({ workspace, agentId, approvalId: approvalRequestId, decision: approved ? "APPROVED" : "DENIED",
     mode: request.effectiveMode, expectedRequestDigestSha256: approvalRequestBindingDigest(request), ...person });

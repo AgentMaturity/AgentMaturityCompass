@@ -50,7 +50,7 @@ import {
 } from "./approvalSeamTypes.js";
 import { ON_CHAT_YES } from "../../session/approvalEventMeta.js";
 import type { ApprovalRequestRecord } from "../approvalSchemas.js";
-import { denialWords } from "./denialWords.js";
+import { denialWords, yesWords } from "./denialWords.js";
 import { refusedForNobody } from "../../vault/nobodyHere.js";
 
 export interface EngineApprovalInput {
@@ -81,7 +81,7 @@ export interface EngineVerdict {
   readonly reason: string;
   /** An owner signed another list of tools while the question waited, so nobody can answer it any more. The asker looks at the call again. */
   readonly listChanged?: true;
-  /** What the person wrote with a no, for the asker. The signed decision holds it; the answer row does not repeat it. */
+  /** What the person wrote with the answer, for the asker. The signed decision holds it; the answer row does not repeat it. */
   readonly said?: string;
 }
 
@@ -317,8 +317,10 @@ function settle(
       reason: `quorum was met but the grant did not verify: ${verified.error ?? "unknown"}`
     };
   }
+  const remark = onChatYes ? null : yesWords(input.workspace, input.agentId, approvalRequestId);
   return {
     answer: "allow",
+    ...(remark === null ? {} : { said: remark }),
     approvalRequestId,
     reason: onChatYes ? ON_CHAT_YES : `quorum met and verified (${quorum.received}/${quorum.required} approvals)`
   };

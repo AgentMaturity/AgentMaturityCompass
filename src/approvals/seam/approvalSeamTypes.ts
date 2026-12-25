@@ -171,7 +171,7 @@ export interface ApprovalDecision {
   readonly answeredBy: string;
   /** Why, in words. The only place an `unavailable` explains itself. */
   readonly reason: string;
-  /** What the person wrote with a no. The signed decision holds it, and the asker hands it to the AI in quotes. */
+  /** What the person wrote with a no or a yes. The signed decision holds it, and the asker hands it to the AI in quotes. */
   readonly said?: string;
   /** An owner signed another list of tools while the question waited. The call goes to the gate once more, under the new list. */
   readonly listChanged?: true;
