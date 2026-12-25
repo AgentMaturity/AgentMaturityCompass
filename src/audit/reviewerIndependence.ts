@@ -1,3 +1,4 @@
+import { markdownTableText } from "../utils/markdownTableText.js";
 import type { ReviewIndependenceEvidence } from "../claims/claimEligibilityService.js";
 import {
   isAuditEvidenceSha256 as isSha256,
@@ -352,7 +353,7 @@ export function renderReviewerIndependenceAuditExport(receipt: ReviewerIndepende
       row.secondReviewRequired ? row.secondReviewerId || "MISSING" : "not required",
       `Evidence chain ${row.evidenceChainHash}`,
     ];
-    lines.push(`| ${values.map((value) => value.replace(/\|/g, "\\|")).join(" | ")} |`);
+    lines.push(`| ${values.map(markdownTableText).join(" | ")} |`);
   }
   return finalizeAuditEvidenceExport(lines, receipt);
 }

@@ -57,3 +57,7 @@ describe("diagnostic report markdown helpers", () => {
     expect(absent).toContain("- CI Gate: unavailable\n");
   });
 });
+
+it("preserves a literal backslash before an escaped cell separator", () => {
+  expect(markdownCell("a\\|b\r\nc")).toBe("a\\\\\\|b c");
+});

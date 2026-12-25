@@ -1,3 +1,4 @@
+import { markdownTableText } from "../utils/markdownTableText.js";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
@@ -768,7 +769,7 @@ export function renderReleaseGateAuditExport(receipt: ReleaseGateReceipt): strin
       `override ${row.overrideStatus}`,
       `${row.runReceiptRef || "MISSING"} (${row.runReceiptHash || "MISSING"})`,
       row.failureReasons.join("; ") || "none"
-    ].map((value) => value.replace(/\|/g, "\\|")).join(" | ").replace(/^/, "| ").concat(" |"));
+    ].map(markdownTableText).join(" | ").replace(/^/, "| ").concat(" |"));
   }
   if (receipt.rows.some((row) => row.controlEvidence.length > 0)) {
     lines.push("");
@@ -784,7 +785,7 @@ export function renderReleaseGateAuditExport(receipt: ReleaseGateReceipt): strin
           control.passed ? "passed" : "failed",
           control.evidenceRef || "MISSING",
           control.reason || "missing"
-        ].map((value) => value.replace(/\|/g, "\\|")).join(" | ").replace(/^/, "| ").concat(" |"));
+        ].map(markdownTableText).join(" | ").replace(/^/, "| ").concat(" |"));
       }
     }
   }

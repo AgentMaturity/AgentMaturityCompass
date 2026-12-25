@@ -1,3 +1,4 @@
+import { markdownTableText } from "../utils/markdownTableText.js";
 import {
   auditTimestampPresent as timestampPresent,
   uniqueAuditReasons as unique,
@@ -309,7 +310,7 @@ export function renderGovernanceExceptionLifecycleAuditExport(
       row.renewalOutcome,
       `Evidence chain ${row.evidenceChainHash}`,
     ];
-    lines.push(`| ${values.map((value) => value.replace(/\|/g, "\\|")).join(" | ")} |`);
+    lines.push(`| ${values.map(markdownTableText).join(" | ")} |`);
   }
   return finalizeAuditEvidenceExport(lines, receipt);
 }
