@@ -1,9 +1,12 @@
+import { clearAgentMarkersForTest } from "../helpers/agentMarkers.js";
+import { Command } from "commander";
+import { registerSessionCheckCommand } from "../../src/cli-session-check-command.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { renderVerifyReport, verifyAgentRun } from "../../src/agent/runReport.js";
+import { renderVerifyReport, verifyAgentRun, otherSessionOpen, soundBesideOpenSessions, waitingSessions } from "../../src/agent/runReport.js";
 import { getPublicKeyPem } from "../../src/crypto/keys.js";
 import { openSessionEventStore } from "../../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../../src/session/sessionService.js";
@@ -11,7 +14,7 @@ import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
 import { initWorkspace } from "../../src/workspace.js";
 import { quarantineAtTerminal } from "../helpers/acceptHeadAsPerson.js";
-import { pinnedTrust } from "../helpers/trustContext.js";
+import { pinnedTrust, pinWorkspaceMonitor } from "../helpers/trustContext.js";
 
 const LOADED_MS = 120_000;
 const roots: string[] = [];
@@ -70,4 +73,43 @@ test("a run beside a quarantined session never reads as plainly verified", async
   const lines = renderVerifyReport(report).split("\n");
   expect(lines[0]).toBe(`session ${sessionId}: VERIFIED WITH QUARANTINED SESSIONS`);
   expect(lines).toContain("  quarantined         orphan-fixture. Run amc session verify --orphans for details.");
+}, LOADED_MS);
+
+test.each([true, false])("session check names the waiting chats and only passes with a confirmed key (confirmed %s)", async confirmed => {
+  const { workspace, open, sessionId } = finishedSession();
+  clearAgentMarkersForTest();
+  if (confirmed) pinWorkspaceMonitor(workspace);
+  const others = [open(), open()];
+  const cwd = process.cwd(), previous = process.exitCode;
+  const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  try {
+    process.chdir(workspace);
+    const cli = new Command().exitOverride();
+    registerSessionCheckCommand(cli.command("session"));
+    await cli.parseAsync(["session", "check", sessionId], { from: "user" });
+    const words = output.mock.calls.flat().join("\n");
+    expect(words).toContain(confirmed ? "Checked:" : "Half checked:");
+    for (const other of others) expect(words).toContain(`still waits for chat ${other.sessionId}`);
+    if (confirmed) expect(process.exitCode).toBe(0);
+    else expect(process.exitCode).not.toBe(0);
+  } finally {
+    output.mockRestore();
+    process.chdir(cwd);
+    process.exitCode = previous;
+    for (const other of others) other.close({ reason: "completed" });
+  }
+}, LOADED_MS);
+
+test("another open chat never excuses a fault in the checked record", async () => {
+  const { workspace, open, sessionId, trust } = finishedSession();
+  const other = open();
+  try {
+    const run = await verifyAgentRun(workspace, sessionId, trust);
+    expect(waitingSessions(run)).toEqual([otherSessionOpen(other.sessionId)]);
+    expect(soundBesideOpenSessions(run)).toBe(true);
+    for (const fault of [{ ledgerOk: false }, { unsignedRowIds: ["row"] }, { erasureInspectionError: "unreadable" },
+      { sessionChainErrors: [...run.sessionChainErrors, "broken chain"] }, { requests: [{ headerEventId: "r", detail: "unreadable", status: "unreconstructable" as const }] }]) {
+      expect(soundBesideOpenSessions({ ...run, ...fault })).toBe(false);
+    }
+  } finally { other.close({ reason: "completed" }); }
 }, LOADED_MS);
