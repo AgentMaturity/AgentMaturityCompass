@@ -1,3 +1,4 @@
+import * as choices from "../src/setup/terminalChoices.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -142,6 +143,7 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
   });
 
   it("keeps a home-only skill resolvable on the first child, follow-up and printed resume", async () => {
+    vi.spyOn(choices, "seesAll").mockReturnValue(true);
     const amcHome = process.env.AMC_HOME!, checkpoints = join(root, "checkpoint-store");
     vi.stubEnv("AMC_HOME", relative(process.cwd(), amcHome));
     vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", relative(process.cwd(), checkpoints));
@@ -169,7 +171,7 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
       expect(command.stdin).toMatch(/^\/home-only /);
     }
     expect(option(seam.commands[1]!.argv, "--session")).toBe("simulated-child-session");
-    const resume = logs.find(line => line.startsWith("Go on in this folder:"));
+    const resume = logs.find(line => line.startsWith("Continue in this folder:"));
     expect(resume).toContain("--trust-workspace");
     expect(resume).toContain(renderNativeGuideCommand({ cwd: workspace, argv: ["--credentials-home", home] }));
     expect(resume).toContain(renderNativeGuideCommand({ cwd: workspace, argv: ["--credentials-file", file] }));
@@ -208,6 +210,7 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
   });
 
   it("shows only the configured credential reference and source before a real-provider route is used", async () => {
+    vi.spyOn(choices, "seesAll").mockReturnValue(true);
     seam.answers = ["/exit"];
     await runNativeInteractiveSession(options({ provider: "openai", model: "fixture-model", credential: "OPENAI_API_KEY" }), {
       log: line => logs.push(line), error: line => errors.push(line), fail
@@ -277,7 +280,7 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
     expect(fail).toHaveBeenCalledOnce();
     // 83635b333: the per-turn session line became the footer under the reply and the exit summary.
     expect(logs.join("\n")).toMatch(/no reply recorded · turn \S+ error/);
-    expect(logs.join("\n")).toContain("last turn error");
+    expect(logs.join("\n")).toContain("The last answer did not come to its end.");
     expect(errors.join("\n")).toContain("AMC could not finish. Type /inspect or /verify to check what AMC recorded.");
     expect(logs.find(line => line.startsWith("Go on in this folder:"))).toContain("--session known-session");
   });
