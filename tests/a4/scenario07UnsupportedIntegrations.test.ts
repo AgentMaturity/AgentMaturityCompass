@@ -6,6 +6,8 @@
  */
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import * as reports from "../../src/agent/runReport.js";
+import { SessionService } from "../../src/session/sessionService.js";
 import { AMCNativeClient } from "../../src/sdk/nativeAgentClient.js";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
@@ -60,7 +62,7 @@ test("an existing Understand answer with check IDs keeps a file check and exclud
   } finally { await serviceFor(workspace).close(); }
 });
 
-test.each([false, true])("the approved native build and preset keep only selected tools (policy changed: %s)", async changed => {
+test.each(["policy changed", "open chat", "open chat and faulty record"])("the approved native build keeps selected tools and checks its own record with %s", async situation => {
   const { initToolsConfig, loadVerifiedToolsConfigSnapshot } = await import("../../src/toolhub/toolhubValidators.js");
   const { writeRuntimeFirewallPolicy } = await import("../../src/runtime/firewall.js");
   const { readPresets } = await import("../../src/presets/agentPresets.js");
@@ -92,7 +94,7 @@ test.each([false, true])("the approved native build and preset keep only selecte
       graph: { nodes: expect.arrayContaining([expect.objectContaining({ nodeId: "agent", permissions: ["READ_ONLY"] })]) }
     });
     expect((await j.complete("assemble", await j.approve("assemble", "direction"))).status).toBe(200);
-    if (changed) {
+    if (situation === "policy changed") {
       initToolsConfig(workspace, { tools: { version: 1, denyByDefault: true, allowedTools: [
         { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } }
       ] } });
@@ -118,6 +120,22 @@ test.each([false, true])("the approved native build and preset keep only selecte
     const written = readPresets(workspace);
     if (!written.ok) throw new Error("The reviewed preset must verify");
     expect(written.presets).toContainEqual(expect.objectContaining({ ...selection, approveTools: "WRITE_HIGH" }));
+    expect((await service.verify(actor, task.taskId, task.revision)).state).toBe("closed");
+    const other = new SessionService(workspace);
+    other.open({ agentId: "default", harnessVersion: "fixture", compositionDigest: "a".repeat(64), policyDigest: "b".repeat(64) });
+    const verify = reports.verifyAgentRun;
+    const check = vi.spyOn(reports, "verifyAgentRun");
+    const faulty = situation === "open chat and faulty record";
+    if (faulty) check.mockImplementation(async (...args) => {
+      const run = await verify(...args);
+      return { ...run, integrityOk: false, sessionChainErrors: [...run.sessionChainErrors, "record does not match"] };
+    });
+    try {
+      await j.p.ok(alice, "/stages/assemble/review");
+      expect((await j.item("build_sessions_integrity"))?.status).toBe(faulty ? "BLOCKED" : "READY");
+      if (faulty) expect(refusal(await j.p.post(alice, "/stages/assemble/gates/completion/request"))).toEqual([409, "A4_NOT_READY"]);
+      else expect((await j.approve("assemble", "completion")).gateId).toBeTruthy();
+    } finally { check.mockRestore(); other.close({ reason: "completed" }); }
   } finally { client.mockRestore(); await service.close(); }
 });
 
