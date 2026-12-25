@@ -113,7 +113,7 @@ describe("SH-PROVIDERS-01 native OpenAI-compatible routes", () => {
     h.finishStep(call); h.close();
     const body = JSON.parse(h.received[0]!.body.toString("utf8")) as Record<string, unknown>;
     expect(body).toMatchObject({ max_tokens: 64, stream: true, stream_options: { include_usage: true } });
-    expect(() => paramsFor("vllm", 64, { thinking: "enabled" })).toThrow(/not admitted for provider "vllm"/);
+    expect(() => paramsFor("vllm", 64, { thinking: "enabled" })).toThrow("vllm has no switch that turns thinking on");
   });
 
   test("(8) discovery lists the new ids with their adapter contracts and no catalog claims", () => {
