@@ -111,7 +111,7 @@ function foot(turn, index, view, last) {
     <p class="c-meta"><span>${modelOf(known(turn))}</span>${at && html`<span>${clock(at)}</span>`}${typeof turn.took === "number" && html`<span class="c-took" title="From your question to the end, with the time that AMC waited for you.">${tookWords(turn.took)}</span>`}${
       cost && html`<span class="c-cost">${cost}${sentHelpers(turn) && " without its helpers"}</span>`}${
       (task.helperId ? turn.record : task.history?.status === "authenticated") && html`<a href="${recordOf(turn, task.agentId)}">${ico("evidence", 16)}Recorded</a>`}</p></div>
-    ${offer && html`<a class="c-act" href="${offer}">${ico("agents", 18)}Let an agent do this</a>`}
+    ${offer && html`<button type="button" class="c-act" data-act="agent-make" data-val="${index}">${ico("agents", 18)}Let an agent do this</button>`}
     <p class="c-pro mono pro">${turn.helperId || turn.provider}${turn.model && ` · ${turn.model}`} · chat ${task.taskId.replace(/^program:/, "").slice(0, 12)}</p>
     ${turn.answered !== undefined && html`<p class="c-pro pro">${answeredBy(turn)}</p>`}
     ${task.helperId && html`<p class="c-note">${programs?.words?.answer || "AMC recorded the question and the answer."}</p>`}`;

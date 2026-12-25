@@ -1,9 +1,9 @@
-import { apiNativeRequest } from "../api.js";
 import { chatDraft } from "../chat/server.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { briefAddress, lead, planAddress } from "./briefView.js";
-import { refusal, surelyRefused } from "./words.js";
+import { sendJob } from "./newProject.js";
+import { refusal } from "./words.js";
 
 export function takeChat() {
   const params = new URLSearchParams(location.hash.slice(1));
@@ -43,34 +43,22 @@ export function chatForm(s) {
     ${btn("Open the chat", { to: s.back, go: !s.source || s.changed })}</section>`;
 }
 
-const projects = "/api/v1/a4/projects";
-const post = (api, path, body) => apiNativeRequest(projects + path, { method: "POST", body, nativeCsrfToken: api.me.nativeCsrfToken });
-
 export async function saveChat(_, form, api) {
   const s = api.state;
   if (!s.source || s.busy || s.changed) return;
   const { name, job, notes } = form.elements;
   const edited = { name: name.value.trim(), job: job.value.trim(), notes: notes.value.trim() };
   if (!edited.name || !edited.job) return api.draw({ ...edited, problem: "Give the agent a name and a job." });
-  let { projectId, seq, answer } = s;
-  const create = s.create ?? { clientRequestId: crypto.randomUUID(), name: edited.name, expertise: "novice", fromChat: s.source };
   api.draw({ ...edited, busy: true, problem: "" });
-  try {
-    if (!projectId) ({ projectId, seq } = await post(api, "", create));
-    const path = "/" + encodeURIComponent(projectId);
-    if (!answer && s.projectId) seq = (await apiNativeRequest(projects + path)).headSeq;
-    const value = edited.name + ": " + [edited.job, edited.notes].filter(Boolean).join("\n\n");
-    answer ??= { clientRequestId: crypto.randomUUID(), expectedHeadSeq: seq, answers: [{ questionId: "agent", value }] };
-    await post(api, path + "/stages/aspire/answers", answer);
-    // The project carries only the chat id and fingerprint. Keep a custom agent's address in this tab.
-    try { sessionStorage.setItem("amc.source." + s.source.taskId, s.agent); } catch { /* default agent still works */ }
-    location.assign(briefAddress(projectId));
-  } catch (error) {
-    const changed = error.code === "CHAT_CHANGED";
-    const uncertain = !changed && !surelyRefused(error, s.uncertain) && Boolean(answer || !projectId);
-    api.draw({ busy: false, changed, projectId, seq, uncertain, create: uncertain ? create : null, answer: uncertain ? answer : null,
+  const words = [edited.job, edited.notes].filter(Boolean).join("\n\n");
+  const { projectId, error, changed, kept } = await sendJob(api.me, { name: edited.name, job: words, source: s.source }, s);
+  if (error) {
+    return api.draw({ busy: false, changed, ...kept,
       problem: changed ? "This chat changed. Open it again." : refusal(error).filter(Boolean).join(" ") });
   }
+  // The project carries only the chat id and fingerprint. Keep a custom agent's address in this tab.
+  try { sessionStorage.setItem("amc.source." + s.source.taskId, s.agent); } catch { /* default agent still works */ }
+  location.assign(briefAddress(projectId));
 }
 
 export function originOf({ project, me }) {
