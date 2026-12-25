@@ -27,6 +27,9 @@ export const pagesLine = ({ record, me }) => {
   return record.request.toolName === "web_fetch" && record.afterYes === "simulated" && paper?.kind === "web" && html`<p class="c-sites"><span>AMC only tries this out here, so the page would not open.</span> ${owner(me)
     ? html`<button type="button" class="btn quiet" data-act="pages-open" data-val="${paper.address}">Open web pages here…</button>` : "An owner changes this under What an AI may do."}</p>`;
 };
+/** Before the answers: Git does not know the person, so this commit would fail. */
+export const nameLine = ({ record }) => record.needsName && html`<p class="c-sites"><span>This step makes a commit, and Git does not know your name here yet.</span>
+  <button type="button" class="btn quiet" data-act="commit-name">Commit under your name…</button></p>`;
 export const neverLine = (screen) => mayRule(screen) && html`<details class="c-every"><summary>Never run this command here</summary><p>This makes a rule for this command. AMC shows it to you before you sign.</p>
     <div class="actions"><button type="button" class="btn quiet" data-act="rule-never" data-val="${screen.record.request.approvalRequestId}">Never, in this folder</button></div></details>`;
 

@@ -4,9 +4,11 @@
 import { why } from "../aiRules/ownYes.js";
 import { commandsForm, pagesForm } from "../aiRules/view.js";
 import { readApi } from "../hpKit.js";
+import { apiNativeRequest } from "../api.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { owner } from "../self/facts.js";
+import { close } from "../self/parts.js";
 import { look } from "./always.js";
 import { ask } from "./ask.js";
 import { now } from "./flow.js";
@@ -73,6 +75,21 @@ export const neededActs = {
     return wanted(api.state.chat?.task) ? look(change, "Once you sign, the chat goes on and the AI can ask you for this page.", api, { then: goOn })
       : look(change, "Once you sign, a yes really opens the page. AMC may ask you about this step again, because it can do more than before.", api);
   },
+  /** The name that the person's own Git settings hold, shown before it counts as their setting. */
+  "commit-name": press(async (_, api) => {
+    const { name } = await readApi("/api/v1/settings/commit-name");
+    api.set({ needs: name });
+    api.show(html`<form class="y-invite" data-act="commitAs"><h2 tabindex="-1">Commit as <bdi>${name}</bdi>?</h2>
+      <p>This is the name from your own Git settings. Commits that an AI makes in your chats then carry it. You change it in Settings, under “Your name in commits of an AI”.</p>
+      <div class="actions"><button class="btn go" type="submit">Use this name</button>${close("Cancel")}</div></form>`, { label: "Your name in commits", look: "ask" });
+  }),
+  commitAs: press(async (_, api) => {
+    await apiNativeRequest("/api/v1/settings/commit-name", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { name: api.state.needs } });
+    api.shut();
+    api.draw({ decisions: Object.fromEntries(Object.entries(api.state.decisions ?? {}).map(([id, slot]) =>
+      [id, slot.screen ? { ...slot, screen: { ...slot.screen, record: { ...slot.screen.record, needsName: undefined } } } : slot])) });
+    api.toast("Commits in your chats carry your name now. Answer the question to go on.");
+  }),
   "needed-go": (_, __, api) => goOn(api),
   "needed-no": (_, __, api) => { const need = wanted(now(api.state).task ?? undefined); return need && ask(api, WORDS[need.kind].no); }
 };
