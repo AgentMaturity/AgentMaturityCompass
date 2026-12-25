@@ -522,7 +522,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
             throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks need signed permission for each requested tool and an authenticated operator. Selecting a check creates no grant.");
           if (!pinned) throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Check them again before you start this chat.");
           if (!available.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
-          admittedNames = input.toolNames ? [...input.toolNames] : forChat;
+          admittedNames = input.toolNames ? input.toolNames.filter(name => trial || shownInChat({ name })) : forChat;
         }
         assertNativeStorageAdmission(workspace); capacity(1, true);
         const tasks = descriptors.list();
