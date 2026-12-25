@@ -56,6 +56,8 @@ export function delegatedMethods(): Map<string, string[]> {
   result.set("/api/v1/incidents/{}", incidentMethods(api("incident")));
   // One line at the top of the handler refuses every other method.
   for (const [path, file, line, method] of [
+    ["/api/v1/surfaces", "src/api/surfacesRouter.ts", 'if (method !== "GET" || [...searchParams.keys()]', "GET"],
+    ["/api/v1/surfaces/{}", "src/api/surfacesRouter.ts", 'if (method !== "GET" || [...searchParams.keys()]', "GET"],
     ["/auth/unlock", "src/auth/lock.ts", 'if (req.method !== "POST" || !LOCK_ROUTES.includes(pathname)) return false;', "POST"],
     ["/api/v1/leaves", "src/api/leavesRouter.ts", 'if (method !== "GET" || new URL(', "GET"], ["/api/v1/leaves/went", "src/api/leavesRouter.ts", 'if (method !== "GET" || new URL(', "GET"],
     ["/api/v1/setting-changes", "src/api/settingChangesRouter.ts", ' || method !== "GET") return false;', "GET"], ["/api/v1/signing-keys", "src/api/signingKeysRouter.ts", ' || method !== "GET") return false;', "GET"],
@@ -87,6 +89,10 @@ export function delegatedMethods(): Map<string, string[]> {
   add("lifecycle/agents/{}", life[0]);
   add("lifecycle/agents/{}/transition", life[1]);
   const tasks = api("nativeTasks");
+  const background = /if \(method !== \(background\[2\] \? "(\w+)" : "(\w+)"\)\)/.exec(tasks);
+  if (!background) throw new Error("Check background command methods");
+  result.set("/api/v1/native-tasks/{}/background", [background[2]!]);
+  result.set("/api/v1/native-tasks/{}/background/stop", [background[1]!]);
   const gates = checks(after(tasks, "const action = match[2];"));
   // The actions that only read, each with its own gate; then the task itself, and one gate for the actions that change it.
   const reads = [...tasks.matchAll(/if \(action === "([^"]+)"\) \{\s*if \(method !==/g)].map(match => match[1]!);
