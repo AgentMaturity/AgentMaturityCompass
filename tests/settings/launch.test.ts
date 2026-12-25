@@ -11,11 +11,12 @@ vi.mock("../../src/session/sessionEventHistory.js", async original => {
   const real = await original<typeof import("../../src/session/sessionEventHistory.js")>();
   return { ...real, loadSessionEventHistory: (params: Parameters<typeof real.loadSessionEventHistory>[0]) => {
     const history = real.loadSessionEventHistory(params);
-    return long.bytes === 0 ? history : { ...history, events: [...history.events, { ...history.events.at(-1)!, meta_json: "x".repeat(long.bytes) }] };
+    return long.bytes === 0 ? history : { ...history, historySha256: String(long.bytes).padStart(64, "0"), events: [...history.events, { ...history.events.at(-1)!, meta_json: "x".repeat(long.bytes) }] };
   } };
 });
 
 import { NATIVE_TRIAL_REVIEW_ENV } from "../../src/acp/acpRuntimeContracts.js";
+import * as profile from "../../src/leases/regulatedProfile.js";
 import { initApprovalPolicy } from "../../src/approvals/approvalPolicyEngine.js";
 import { initUsersConfig } from "../../src/auth/authApi.js";
 import { AMCNativeClient, type AMCNativeClientOptions } from "../../src/sdk/nativeAgentClient.js";
@@ -119,8 +120,8 @@ describe("a new chat of the page", () => {
 
   test("does not start with a choice that its AI cannot do, or that AMC does not know", async () => {
     const refused = (settings: NonNullable<NativeTaskStart["settings"]>) => service.start(me, request({ ...DEEPSEEK, settings })).then(() => { throw new Error("expected a refusal"); }, (error: unknown) => error);
-    expect(await refused({ "chat.effort": "high" })).toMatchObject({ code: "NATIVE_AI_LACKS_VALUE", statusCode: 409,
-      message: 'This AI cannot use "Hard" for "How hard the AI thinks". DeepSeek can think only in a chat that uses a folder.' });
+    expect(await refused({ "chat.effort": "medium" })).toMatchObject({ code: "NATIVE_AI_LACKS_VALUE", statusCode: 409,
+      message: 'This AI cannot use "Medium" for "How hard the AI thinks". This AI does not have every level.' });
     expect(await refused({ "chat.effort": "hardest" })).toMatchObject({ code: "NATIVE_VALUE_REFUSED", statusCode: 400 });
     expect(await refused({ "look.theme": "dark" })).toMatchObject({ code: "NATIVE_SETTING_UNKNOWN", statusCode: 404 });
     expect(await refused({ "Not a name": true })).toMatchObject({ code: "NATIVE_INPUT_INVALID", statusCode: 400 });
@@ -147,10 +148,11 @@ describe("a new chat of the page", () => {
     expect(vi.mocked(AMCNativeClient.start)).toHaveBeenCalledTimes(2);
   }, 60_000);
 
-  test("with DeepSeek and no folder does not think, because its second message would be refused", async () => {
-    expect(await start(DEEPSEEK)).toMatchObject({ settings: { "chat.effort": "off" }, program: { thinking: "disabled" } });
+  test("with DeepSeek and no folder takes the usual level or an explicit choice", async () => {
+    expect(await start(DEEPSEEK)).toMatchObject({ settings: undefined, program: {} });
     changeSettings(PERSON, { "chat.effort": "max" });
-    expect(await start(DEEPSEEK)).toMatchObject({ settings: { "chat.effort": "off" }, program: { thinking: "disabled" } });
+    expect(await start(DEEPSEEK)).toMatchObject({ settings: { "chat.effort": "max" }, program: { reasoningEffort: "max" } });
+    expect(await start({ ...DEEPSEEK, settings: { "chat.effort": "off" } })).toMatchObject({ settings: { "chat.effort": "off" }, program: { thinking: "disabled" } });
   }, 60_000);
 });
 
@@ -191,9 +193,13 @@ describe("helpers", () => {
     const folder = await withFolder({ AMC_DETACHED_TASKS: "1" });
     expect(await refused({})).toMatchObject({ code: "NATIVE_AI_LACKS_VALUE", statusCode: 409, message: "Helpers read the files of a folder. Start a chat with a folder first." });
     expect(await refused({ ...folder, toolNames: ["fs.read"] })).toMatchObject({ statusCode: 409, message: "This agent has a fixed list of tools. Helpers are not on it." });
-    expect(await refused({ ...folder, settings: { ...ON, "chat.helpers.minutes": 59 } })).toMatchObject({ statusCode: 409, message: expect.stringMatching(/^One answer may take \d+ minutes here, so a helper gets at most \d+\.$/) });
+    const cap = vi.spyOn(profile, "regulatedLeaseProfile").mockReturnValue({ regulated: true, verified: true, maxLeaseTtlMs: 30 * 60_000 });
+    try {
+      expect((await service.configuration(me)).limits.turnTimeoutMs).toBe(10 * 60_000);
+      expect(await refused({ ...folder, settings: { ...ON, "chat.helpers.minutes": 10 } })).toMatchObject({ statusCode: 409, message: "One answer may take 10 minutes here, so a helper gets at most 9." });
+    } finally { cap.mockRestore(); }
     expect(service.chatAi!({ ...CLAUDE, tools: "workspace" })).toMatchObject({ noHelpers: null });
-    expect(service.chatAi!({ ...CLAUDE, tools: "none" })).toEqual({ ...CLAUDE, tools: "none" });
+    expect(service.chatAi!({ ...CLAUDE, tools: "none" })).toEqual({ ...CLAUDE, tools: "none", workspace: at.project });
     vi.stubEnv("AMC_SESSION_STORE", "jsonl");
     expect(service.chatAi!({ ...CLAUDE, tools: "workspace" }).noHelpers).toBe("This workspace keeps one record at a time. Helpers need the usual store.");
     vi.stubEnv("AMC_SESSION_STORE", undefined);
@@ -217,7 +223,7 @@ describe("a chat that goes on from another one", () => {
     const changed = await goOn(old, { settings: { "chat.effort": "low" } });
     expect(changed).toMatchObject({ settings: { "chat.effort": "low" }, program: { reasoningEffort: "low" } });
     expect(record(old.id).settings).toEqual({ "chat.effort": "high" });
-    await expect(goOn(old, { ...DEEPSEEK, settings: { "chat.effort": "high" } })).rejects.toMatchObject({ code: "NATIVE_AI_LACKS_VALUE", statusCode: 409 });
+    await expect(goOn(old, { ...DEEPSEEK, settings: { "chat.effort": "medium" } })).rejects.toMatchObject({ code: "NATIVE_AI_LACKS_VALUE", statusCode: 409 });
     expect(chats()).toBe(before + 1);
   }, 60_000);
 
@@ -228,11 +234,13 @@ describe("a chat that goes on from another one", () => {
     expect(await goOn(old, CLAUDE)).toMatchObject({ settings: { "chat.effort": "high" }, program: { reasoningEffort: "high" } });
   }, 60_000);
 
-  test("leaves behind what only DeepSeek needed: with another AI the person's own choice counts again", async () => {
+  test("keeps the chat default and uses the level saved for a new model", async () => {
     const plain = await start(DEEPSEEK);
-    expect(await goOn(plain)).toMatchObject({ settings: { "chat.effort": "off" }, program: { thinking: "disabled" } });
+    expect(await goOn(plain)).toMatchObject({ settings: undefined, program: {} });
     expect(await goOn(plain, CLAUDE)).toMatchObject({ settings: undefined, program: {} });
-    changeSettings(PERSON, { "chat.effort": "high" });
+    changeSettings(PERSON, { "chat.effort": "low" });
+    expect(await goOn(plain, CLAUDE)).toMatchObject({ settings: undefined, program: {} });
+    changeSettings(PERSON, { "ai.effort": ["anthropic/claude-opus-5 high"] });
     expect(await goOn(plain, CLAUDE)).toMatchObject({ settings: { "chat.effort": "high" }, program: { reasoningEffort: "high" } });
   }, 60_000);
 });
@@ -243,9 +251,9 @@ describe("the steps for one answer", () => {
   const steps = ({ id }: Pick<Chat, "id">) => [record(id).maxSteps, vi.mocked(AMCNativeClient.start).mock.lastCall![0].maxSteps];
   const { pageChat: _page, ...agent } = me;
 
-  test("are 64 for a person, or the number that they chose, and 8 for a caller that nobody watches", async () => {
-    expect((await service.configuration(me)).limits).toMatchObject({ maxSteps: 256, steps: 64 });
-    expect(steps(await start(CLAUDE))).toEqual([64, 64]);
+  test("are 128 for a person, or the number that they chose, and 8 for a caller that nobody watches", async () => {
+    expect((await service.configuration(me)).limits).toMatchObject({ maxSteps: 256, steps: 128 });
+    expect(steps(await start(CLAUDE))).toEqual([128, 128]);
     changeSettings(PERSON, { "chat.steps": 20 });
     const usual = await start(CLAUDE);
     expect([usual.settings, steps(usual)]).toEqual([{ "chat.steps": 20 }, [20, 20]]);
