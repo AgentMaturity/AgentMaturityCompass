@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v91";
+const CACHE_NAME = "amc-console-v92";
 importScripts("./look/noticeWorker.js");
 
 function scopeBasePath() {
