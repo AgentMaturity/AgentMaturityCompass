@@ -102,7 +102,8 @@ export type PreparedSkillTurn =
       /** `disallowed-tools` of the loaded skill: names the turn's toolset must not offer. Empty when none. */
       readonly disallowedTools: readonly string[];
     }
-  | { readonly ok: false; readonly reason: string };
+  /** `unknown`: no skill has this name here. `untrusted`: the folder may have it, and nobody trusted the folder yet. */
+  | { readonly ok: false; readonly reason: string; readonly unknown?: { readonly name: string; readonly known: readonly string[]; readonly untrusted?: true } };
 
 /**
  * Narrow a turn's registry by the loaded skill's `disallowed-tools` (SH-EXT-05), whoever starts it: a person with `/name`,
@@ -166,11 +167,12 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
         reason: `skill "${resolved.name}" could not be loaded: ${broken.reason} (${broken.sourcePath})`
       };
     }
-    if (!admitFolderContent(resolve(init.workspace)).loaded) return { ok: false, reason: `no skill named "${resolved.name}" was loaded. ${FOLDER_NOT_TRUSTED_WORDS}` };
+    if (!admitFolderContent(resolve(init.workspace)).loaded) return { ok: false, unknown: { name: resolved.name, known: resolved.known, untrusted: true }, reason: `no skill named "${resolved.name}" was loaded. ${FOLDER_NOT_TRUSTED_WORDS}` };
     const discovery = catalog.problems.find((one) => one.name.startsWith("*"));
     if (discovery) return { ok: false, reason: `skill discovery is incomplete: ${discovery.reason} (${discovery.sourcePath})` };
     return {
       ok: false,
+      unknown: { name: resolved.name, known: resolved.known },
       reason: resolved.known.length === 0
         ? `no skills are installed, so "/${resolved.name}" names nothing`
         : `no skill named "${resolved.name}"; this workspace has: ${resolved.known.join(", ")}`
