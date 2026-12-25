@@ -24,6 +24,28 @@ An answer can be wrong. Check what matters.
 
 To stop an answer, press **Stop**.
 
+## Ask AMC about your agent
+
+Under the box of a new chat stands a row with AMC's own tools. In every other chat, press **AMC** in the message box, or type `/` and the name.
+
+| Tool | It answers |
+| --- | --- |
+| **Score** | How far is this agent? |
+| **Shield** | Does it hold when somebody tries to trick it? |
+| **Enforce** | What may it do, and what does it ask first? |
+| **Vault** | Where are the keys, and what stays closed? |
+| **Watch** | What did it do? |
+| **Comply** | Which rules of the law are answered? |
+| **Fleet** | What are all my agents doing? |
+| **Passport** | What can I show to somebody else? |
+| **A4** | Can AMC build an agent for this job? |
+
+The answer stands in a card beside the chat, with a few facts and the next step, and the chat goes on. Reading a card measures nothing. A green dot on a tool means that nothing waits, an amber square that something needs you, and an empty ring that nothing was measured or made yet.
+
+**Ask the AI about this** adds the facts of the card to your next message as a text and writes a question that you can change. Nothing goes out before you send it.
+
+Without an account you can read the cards. The next steps need one.
+
 ## Find and keep your chats
 
 The list on the left holds your chats. The menu of a chat gives it another name, pins it to the top, saves it as a file, puts it away or deletes it. **New private chat** is for words that should not stay. [Your chats](CHATS.md) says what each choice keeps.

@@ -2,14 +2,14 @@
 // exist before the first frame; module scripts start too late for that. It also sets the colour theme and the folded
 // rail before the first paint (shell.js has the switches), so a page never flashes the other theme.
 (() => {
-  // The page AMC opens with (start.page). Only the address without a page name asks for it, so a press on Home is Home.
-  const START = { "last-chat": "chat", "new-chat": "chat?chat=new", approvals: "approvals" };
+  // The page AMC opens with (start.page): a new chat, until the person chooses another one. Only the address without a page name asks for it, so a press on Home is Home.
+  const NEW_CHAT = "chat?chat=new", START = { home: "home", "last-chat": "chat", "new-chat": NEW_CHAT, approvals: "approvals" };
   const startPage = () => {
     try {
       const wish = JSON.parse(localStorage.getItem("amc-settings") ?? "{}")["start.page"], left = localStorage.getItem("amc-left") ?? "";
       if (wish === "left") return /^[a-z][\w-]*$/i.test(left) && left !== "login" ? left : "home";
-      return Object.hasOwn(START, wish) ? START[wish] : "home";
-    } catch { return "home"; }
+      return Object.hasOwn(START, wish) ? START[wish] : NEW_CHAT;
+    } catch { return NEW_CHAT; }
   };
   /** Goes there and answers true, unless this is the page already. */
   globalThis.amcGoToStart = (here) => {

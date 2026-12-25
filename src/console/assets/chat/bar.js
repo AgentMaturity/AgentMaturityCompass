@@ -19,6 +19,7 @@ import { withoutPrivate } from "./private.js";
 import { readingLine } from "./menus.js";
 import { pageCard, pageWords } from "./pages.js";
 import { ownPicture } from "./pictures.js";
+import { surfacesPill } from "./surfaces/dock.js";
 import { busyButtons, busyLine, waitingList } from "./waiting.js";
 
 const TALLEST = 200; // pixels, as in chat.css
@@ -129,6 +130,7 @@ export const bar = (view, big) => {
   ${queues && busyButtons(view)}
   <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${
     ico("plus", 22)}</button>
+    ${surfacesPill}
     ${ai?.helperId ? html`<i></i>` : html`${allowedPill(view)}
     ${hasWay(view) && wayPill(view)}
     ${tuneButton(view)}<i></i>`}
