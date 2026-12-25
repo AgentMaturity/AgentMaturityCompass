@@ -1,0 +1,157 @@
+// The fields of a draft, and the way back from the fields to the rules (docs/MANAGED_POLICY.md). What a file holds and no
+// field shows stays in the draft as it is. AMC checks every value again (src/managed/draftPolicy.ts).
+import { html } from "../look/html.js";
+import { btn } from "../look/kit.js";
+import { group, table } from "../look/parts/facts.js";
+import { typedValue, typedWords } from "../preferences/rows.js";
+
+/** [setting, the value that a tick writes, words, what it means]. Without the tick the rule is not there. */
+const NOBODY = [["signing.required", true, "AMC signs every chat", "Without signing no chat starts."],
+  ["folderTrust.requirePersonConsent", true, "A person trusts each folder first", "Before that, no AI works in it."],
+  ["shell.allowUnconfined", false, "Commands stay inside the fence", "Nobody can let them run outside it."],
+  ["tools.shellEgress", false, "Commands get no network", "Also where a folder allows some sites."],
+  ["extensions.unreviewedSkills", false, "Only signed skills", "A skill without a signature stays off."],
+  ["extensions.workspaceCommandHooks", false, "No hooks of a folder", "Programs that a folder brings do not run."],
+  ["person.aboutYou", false, "Nothing about people", "No AI reads what people told AMC about themselves."]];
+const SERVERS = [["extensions.workspaceMcpServers", false, "No tool servers at all", "An AI gets no tools from other programs."],
+  ["extensions.mcpSampling", true, "Tool servers may ask an AI", "After a person said yes. Without this tick they may not."]];
+const PAPERS = [["issuance.requireHeadAnchor", true, "Compare the end of the records first", "With a copy that is kept elsewhere."],
+  ["issuance.requireSealCheck", true, "Check the seals of the records first", "A broken seal stops the paper."],
+  ["sessions.startAuthentication", "full", "Check all earlier records when a chat starts", "A start can take longer."]];
+const TICKS = [...NOBODY, ...SERVERS, ...PAPERS];
+/** What only a file can say. The page names it, so that nobody misses it. */
+const NO_FIELD = { "models.nonModelPaths": "other questions to AI companies", "models.proxyTraffic": "the web through AMC", "esign.requireSelectors": "signatures by a person", "residency.rules": "where protected data may go",
+  actionPolicy: "what an agent needs to act on its own", approvalQuorum: "how many people say yes", "retention.minimumDays": "how long records stay" };
+const EVENTS = [["PreToolUse", "Before an AI uses a tool"], ["UserPromptSubmit", "Before a question goes out"], ["PermissionRequest", "When AMC asks for a yes"]];
+const FIREWALL = [["observe", "Write it down"], ["warn", "Warn"], ["block", "Stop it"]];
+
+const at = (floor, name) => name.split(".").reduce((part, key) => part?.[key], floor);
+/** The rules with this one changed, or without it. A part that has nothing in it any more goes too. */
+function put(floor, name, value) {
+  const [key, ...inner] = name.split("."), { [key]: old, ...rest } = floor;
+  const next = inner.length === 0 || old === undefined && value === undefined ? value : put(old ?? {}, inner.join("."), value);
+  return next === undefined || inner.length > 0 && Object.keys(next).length === 0 ? rest : { ...rest, [key]: next };
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const rows = (text) => String(text ?? "").split("\n").map((one) => one.trim()).filter(Boolean);
+const words = (text) => String(text ?? "").split(/[\s,]+/).filter(Boolean);
+
+/** Every AI of the draft first, as it stands there, then the others that this AMC knows. */
+const aiRows = ({ draft, ais }) => {
+  const listed = at(draft.floor, "models.allow") ?? [];
+  return [...listed.map((entry) => ({ entry, on: true, name: ais.find(({ id }) => id === entry.provider)?.name ?? entry.provider })),
+    ...ais.filter(({ id }) => !listed.some(({ provider }) => provider === id)).map(({ id, name, origins }) => ({ entry: { provider: id, origins, models: ["*"] }, on: false, name }))];
+};
+const serverRows = ({ draft, servers }) => {
+  const listed = at(draft.floor, "extensions.onlyMcpServers") ?? [], name = (entry) => entry.url ?? [entry.command, ...entry.args ?? []].join(" ");
+  return [...listed.map((entry) => ({ entry, on: true, name: name(entry) })), ...servers.filter(({ entry }) => !listed.some((one) => same(one, entry))).map((one) => ({ entry: one.entry, on: false, name: `${one.name}: ${name(one.entry)}` }))];
+};
+const hookRows = ({ draft, blank = 1 }) => [...Object.entries(draft.floor.requiredHooks ?? {}).flatMap(([event, hooks]) => hooks.map((hook) => ({ event, ...hook }))), ...Array.from({ length: blank }, () => ({ event: "PreToolUse" }))];
+const settingRows = ({ draft, settings }) => [["fixed", "person.settings"], ["start", "person.startSettings"]].flatMap(([how, name]) =>
+  Object.entries(at(draft.floor, name) ?? {}).map(([id, value]) => ({ how, id, value, one: settings.find((row) => row.id === id) })));
+
+/** The draft that the fields say, on top of the draft that they were drawn from. */
+export function collect(form, state) {
+  const said = new FormData(form), has = (name) => said.has(name), text = (name) => String(said.get(name) ?? "").trim();
+  let { floor } = state.draft;
+  const set = (name, value) => { floor = put(floor, name, value); };
+  for (const [name, value] of TICKS) if (has(name) || same(at(floor, name), value)) set(name, has(name) ? value : undefined);
+  for (const [name, field] of [["execute.denyClasses", "deny"], ["approvals.requiredClasses", "ask"]]) { const kinds = said.getAll(field); set(name, kinds.length ? kinds : undefined); }
+  const deny = words(said.get("tools.deny"));
+  set("tools.deny", deny.length ? deny : undefined);
+  for (const name of ["tools.allowOnly", "tools.shellEgressHosts"]) set(name, has(name) ? words(said.get(`${name}:list`)) : undefined);
+  set("models.allow", has("models.allow") ? aiRows(state).flatMap(({ entry }, index) => has(`ai:${index}`) ? [{ ...entry, models: words(said.get(`models:${index}`)) }] : []) : undefined);
+  set("extensions.onlyMcpServers", has("extensions.onlyMcpServers") ? [...serverRows(state).flatMap(({ entry }, index) => has(`server:${index}`) ? [entry] : []),
+    ...rows(said.get("servers")).map((line) => { const [command, ...args] = line.split(/\s+/); return /^https?:\/\//i.test(line) ? { url: line } : { command, ...(args.length ? { args } : {}) }; })] : undefined);
+  for (const name of ["thinking.highest", "firewall.mode", "message.text", "message.contact"]) set(name, text(name) || undefined);
+  const forAis = String(said.get("person.textForEveryAi") ?? "").replaceAll("\r\n", "\n");
+  set("person.textForEveryAi", forAis.trim() ? forAis : undefined);
+  const hooks = hookRows(state).flatMap((_, index) => text(`program:${index}`) ? [{ event: text(`event:${index}`), command: text(`program:${index}`), ...(text(`matcher:${index}`) && { matcher: text(`matcher:${index}`) }), ...(text(`seconds:${index}`) && { timeout: Number(text(`seconds:${index}`)) }) }] : []);
+  set("requiredHooks", hooks.length ? Object.fromEntries(EVENTS.flatMap(([event]) => { const own = hooks.filter((hook) => hook.event === event).map(({ event: _, ...hook }) => hook); return own.length ? [[event, own]] : []; })) : undefined);
+  const chosen = settingRows(state).map((row, index) => ({ ...row, how: text(`how:${index}`), value: row.one ? valueOf(row.one.control, said, index) : row.value }));
+  for (const [how, name] of [["fixed", "person.settings"], ["start", "person.startSettings"]]) { const own = chosen.filter((row) => row.how === how); set(name, own.length ? Object.fromEntries(own.map(({ id, value }) => [id, value])) : undefined); }
+  const day = text("ends"), { expiresAt: old, ...draft } = state.draft;
+  return { ...draft, policyId: text("policyId"), sequence: Number(text("sequence")) || 1, ...(day && { expiresAt: old?.startsWith(day) ? old : `${day}T23:59:59Z` }), floor };
+}
+
+const NOTHING = { text: "", list: [], map: {} };
+function valueOf(control, said, index) {
+  const typed = said.get(`value:${index}`);
+  if (control.kind === "switch") return typed === "true";
+  if (control.kind === "choice") return typed;
+  if (control.kind === "list" && control.values) return said.getAll(`value:${index}`);
+  return typedValue({ control }, String(typed ?? "").replaceAll("\r\n", "\n")) ?? NOTHING[control.kind] ?? null;
+}
+/** What a setting begins with when somebody adds it. A number that AMC leaves open needs one here. */
+export const firstValue = ({ control }) => control.default ?? control.min;
+
+const tick = (name, on, title, more, value = "yes") => html`<label class="o-tick"><input type="checkbox" name="${name}" value="${value}"${on && html` checked`}><span><strong>${title}</strong>${more && html`<small>${more}</small>`}</span></label>`;
+const ticks = (list, floor) => html`<div class="o-ticks">${list.map(([name, value, title, more]) => tick(name, same(at(floor, name), value), title, more))}</div>`;
+const field = (label, control, hint) => html`<label class="field-in"><span>${label}</span>${control}${hint && html`<small>${hint}</small>`}</label>`;
+const input = (name, value, more = "") => html`<input type="text" name="${name}" value="${value ?? ""}" spellcheck="false" autocapitalize="off" autocomplete="off"${more}>`;
+const area = (name, value, example = "", count = 3) => html`<textarea name="${name}" rows="${count}" spellcheck="false" autocapitalize="off" placeholder="${example}">${value ?? ""}</textarea>`;
+const picks = (name, options, chosen) => html`<select name="${name}">${options.map(([value, title]) => html`<option value="${value}"${value === chosen && html` selected`}>${title}</option>`)}</select>`;
+const asNow = (title) => ["", title];
+/** A list that counts only while its tick stands. An empty list under the tick allows nothing. */
+const only = (name, on, title, more, inside) => html`<div class="o-only">${tick(name, on, title, more)}<div class="o-under">${inside}</div></div>`;
+
+function settingField({ one, value }, index) {
+  const { control } = one, name = `value:${index}`;
+  if (control.kind === "switch") return picks(name, [["true", "On"], ["false", "Off"]], String(value));
+  if (control.kind === "choice") return picks(name, Object.entries(control.values), value);
+  if (control.kind === "number") return html`<input type="number" name="${name}" min="${control.min}" max="${control.max}" step="${control.step ?? 1}" value="${value ?? ""}">`;
+  if (control.kind === "list" && control.values) return html`<div class="o-ticks">${Object.entries(control.values).map(([key, title]) => tick(name, value.includes(key), title, "", key))}</div>`;
+  return control.kind === "text" && !control.lines ? input(name, value) : area(name, typedWords(value), control.line?.example ?? control.example);
+}
+function settingsPart(state) {
+  const chosen = settingRows(state), groups = [...new Set(state.settings.map((one) => one.group))];
+  return html`<p class="soft">A fixed setting is the same for everybody, and nobody can change it. A start value only stands there first.</p>
+    ${chosen.length > 0 && html`<ul class="o-set">${chosen.map((row, index) => html`<li><div><strong>${row.one?.title ?? row.id}</strong>${!row.one && html`<small>This AMC does not know this setting. It stays in the draft as it is.</small>`}</div>
+      ${row.one && (row.one.control.kind === "list" && row.one.control.values ? html`<fieldset><legend class="sr">${row.one.title}</legend>${settingField(row, index)}</fieldset>` : html`<label><span class="sr">${row.one.title}</span>${settingField(row, index)}</label>`)}
+      <label><span class="sr">What counts for ${row.one?.title ?? row.id}</span>${picks(`how:${index}`, [["fixed", "Nobody can change it"], ["start", "Only to begin with"], ["", "Take it out of the draft"]], row.how)}</label></li>`)}</ul>`}
+    <div class="o-add"><label class="field-in"><span>One more setting</span><select name="add">${groups.map((title) => html`<optgroup label="${title}">${state.settings.filter((one) => one.group === title && !chosen.some(({ id }) => id === one.id)).map((one) => html`<option value="${one.id}">${one.title}</option>`)}</optgroup>`)}</select></label>${btn("Add this setting", { act: "o-add" })}</div>`;
+}
+
+const kindsPart = ({ draft: { floor }, kinds }) => {
+  const box = (name, field, id, title) => html`<label class="o-box"><input type="checkbox" name="${field}" value="${id}"${(at(floor, name) ?? []).includes(id) && html` checked`}><span class="sr">${title}</span></label>`;
+  return table(["What an AI wants to do", "A person says yes first", "AMC refuses it"], kinds.map(({ id, words: what }) => [what[0].toUpperCase() + what.slice(1),
+    box("approvals.requiredClasses", "ask", id, `Ask a person before ${what}`), box("execute.denyClasses", "deny", id, `Refuse ${what}`)]), "What an AI wants to do");
+};
+const toolsPart = ({ draft: { floor }, tools }) => html`${field("Tools that no AI may use", area("tools.deny", at(floor, "tools.deny")?.join("\n"), "web_fetch"), "One name on each line.")}
+  ${only("tools.allowOnly", at(floor, "tools.allowOnly") !== undefined, "Only these tools", "AMC refuses every other tool, also a new one.", field("Names, one on each line", area("tools.allowOnly:list", at(floor, "tools.allowOnly")?.join("\n"), "fs.read\nfs.edit"), "With no name here, an AI may use no tool."))}
+  ${only("tools.shellEgressHosts", at(floor, "tools.shellEgressHosts") !== undefined, "Commands reach only these sites", "A folder can allow fewer of them, never another one.", field("Sites, one on each line", area("tools.shellEgressHosts:list", at(floor, "tools.shellEgressHosts")?.join("\n"), "registry.npmjs.org")))}
+  <details class="o-names"><summary>Names of the tools</summary><dl>${tools.map(({ name, words: what }) => html`<div><dt><code>${name}</code></dt>${what && html`<dd>${what}</dd>`}</div>`)}</dl></details>`;
+const aisPart = (state) => html`${only("models.allow", at(state.draft.floor, "models.allow") !== undefined, "Only these AIs", "AMC sends no question to another one.", html`<ul class="o-ais">${aiRows(state).map(({ entry, on, name }, index) =>
+    html`<li>${tick(`ai:${index}`, on, name, entry.origins.join(" "))}<label><span class="sr">Models of ${name}</span>${input(`models:${index}`, entry.models.join(" "))}</label></li>`)}</ul>
+    <p class="soft">Beside each AI stand its models. A * stands for any letters, so * alone means all of them.</p>`)}
+  ${field("The hardest that an AI may think", picks("thinking.highest", [asNow("As each workspace says"), ...state.levels.map(({ id, words: title }) => [id, title])], at(state.draft.floor, "thinking.highest")))}`;
+const serversPart = (state) => html`${ticks(SERVERS, state.draft.floor)}
+  ${only("extensions.onlyMcpServers", at(state.draft.floor, "extensions.onlyMcpServers") !== undefined, "Only these tool servers", "By address, or by the whole command. The name in a folder does not matter.", html`
+    <div class="o-ticks">${serverRows(state).map(({ entry, on, name }, index) => tick(`server:${index}`, on, name, entry.env ? `Gets ${entry.env.join(", ")}` : ""))}</div>
+    ${field("More of them, one on each line", area("servers", "", "https://tools.example.org/mcp\n/usr/local/bin/tool-server --read-only"), "An address, or a program and its words. A word with a blank in it needs the file.")}`)}`;
+const hooksPart = (state) => html`<p class="soft">Each program can refuse what an AI wants to do, and it can never allow more. It has to belong to root, in folders that only root can change, so that nobody swaps it.</p>
+  <ul class="o-hooks">${hookRows(state).map((hook, index) => html`<li>${field("When", picks(`event:${index}`, EVENTS, hook.event))}${field("The program", input(`program:${index}`, hook.command, html` placeholder="/usr/local/bin/check-tool"`))}
+    ${field("Only for these tools", input(`matcher:${index}`, hook.matcher, html` placeholder="Every tool"`))}${field("Seconds", html`<input type="number" name="seconds:${index}" min="1" max="60" value="${hook.timeout ?? ""}" placeholder="10">`)}</li>`)}</ul>
+  <p class="soft">An empty line falls away.</p><div class="actions">${btn("Add another program", { act: "o-more" })}</div>`;
+const wordsPart = ({ draft: { floor } }) => html`${field("One line for everybody at the page", input("message.text", at(floor, "message.text"), html` maxlength="500"`), "It stands on the page for signing in too, so everybody who reaches it can read it.")}
+  ${field("Whom to ask", input("message.contact", at(floor, "message.contact"), html` maxlength="200"`))}
+  ${field("One text for every AI", area("person.textForEveryAi", at(floor, "person.textForEveryAi"), "Write dates like 5 March 2027.", 8), "Every AI on the computer gets it with each chat. People can read it word for word and cannot change it. Write no key and no secret in it.")}`;
+
+export function draftForm(state) {
+  const { draft } = state, { floor } = draft, kept = Object.entries(NO_FIELD).filter(([name]) => at(floor, name) !== undefined).map(([, title]) => title);
+  return html`<form id="o-form" class="o-form" data-act="o-look">
+    <div class="o-top">${field("Name of the rules", input("policyId", draft.policyId, html` maxlength="64" placeholder="north-clinic"`), "Small letters, digits, dots, _ and -.")}
+      ${field("Number", html`<input type="number" name="sequence" min="1" value="${draft.sequence}">`, "One more than last time.")}
+      ${field("Last day", html`<input type="date" name="ends" value="${draft.expiresAt?.slice(0, 10) ?? ""}">`, "Empty: no end. After it no AI works until new rules are there.")}</div>
+    ${kept.length > 0 && html`<p class="o-kept">The file also has rules about ${new Intl.ListFormat("en").format(kept)}. They have no field here and stay as they are.</p>`}
+    ${group("o-nobody", "What nobody can loosen", html`${ticks(NOBODY, floor)}${field("When the checks find something dangerous", picks("firewall.mode", [asNow("As each workspace says"), ...FIREWALL], at(floor, "firewall.mode")), "The least that AMC does. A workspace can be stricter.")}`)}
+    ${group("o-kinds", "What needs a yes, and what AMC refuses", kindsPart(state))}
+    ${group("o-tools", "Tools and sites", toolsPart(state))}
+    ${group("o-ais", "Which AIs", aisPart(state))}
+    ${group("o-servers", "Tool servers (MCP)", serversPart(state))}
+    ${group("o-hooks", "Programs that have to run", hooksPart(state))}
+    ${group("o-papers", "Checks before a paper goes out", ticks(PAPERS, floor))}
+    ${group("o-settings", "Fixed settings and start values", settingsPart(state))}
+    ${group("o-words", "Words of the organisation", wordsPart(state))}
+    <div class="actions" data-lamp><button type="submit" class="btn go">Look at the draft</button></div></form>`;
+}

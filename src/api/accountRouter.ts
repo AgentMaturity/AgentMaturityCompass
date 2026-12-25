@@ -12,7 +12,7 @@ import { changeSignInRules, readSignInRules, signInRulesSchema } from "../auth/s
 import { correctSignatureName, signatureNameSchema } from "../auth/signatureName.js";
 import { secondStepOffSchema, secondStepSchema, startSecondStep, takeSecondStepOff } from "../auth/secondStep.js";
 import { PasswordRefusedError } from "../auth/passwordFromOwner.js";
-import { OWNER_FOR_PEOPLE_PATHS, SECOND_STEP_PATH, SIGNATURE_NAME_PATH } from "../studio/nativeAdmission.js";
+import { ORGANISATION_DRAFT_PATH, OWNER_FOR_PEOPLE_PATHS, SECOND_STEP_PATH, SIGNATURE_NAME_PATH } from "../studio/nativeAdmission.js";
 import { AI_COMPANY_IDS, aiCompany, type AiCompanyId } from "../llm/aiCompanies.js";
 import { loadIntegrationsConfig } from "../integrations/integrationStore.js";
 import { trustThisComputer } from "../net/certificates.js";
@@ -20,12 +20,14 @@ import { readCompanyNetwork, shownProxy } from "../net/companyNetwork.js";
 import { macNetwork } from "../net/macNetwork.js";
 import { certificateNames, nameSavedCertificate, readSavedNetwork, saveNetwork, shellNetwork, typedCertificates, typedDirect, typedProxy, withSavedNetwork } from "../net/networkFile.js";
 import { tryWayOut } from "../net/tryWayOut.js";
+import { checkedDraft, draftInput, DraftRefusal, draftStart, openedDraft, openInput } from "../managed/draftPolicy.js";
 import { organisationView } from "../managed/organisationView.js";
 import { checkDevices, otherDevices, saveDevices } from "../pairing/otherDevices.js";
 import { aiRoute } from "../residency/allowedAis.js";
 import { SettingsError } from "../settings/settingsStore.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
 import { answerRefusal, notUnderstood, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
+import { StepRefusal } from "../studio/localOwner.js";
 
 const fields = { proxy: z.string().max(512), direct: z.string().max(20_000), certificate: z.string().max(1_048_576).nullable().optional() };
 const saved = z.strictObject({ ...fields, seen: z.string().regex(/^[a-f0-9]{64}$/).nullable() });
@@ -125,6 +127,16 @@ async function ownerForPeople(pathname: string, req: IncomingMessage, context: O
     : changeLent(passwords, await ownerInput(req, context, lendSchema, NOTHING), executionAllowed);
 }
 
+/** A draft of rules for an organisation. AMC reads and answers, and keeps nothing: the browser saves the file. */
+async function organisationDraft(pathname: string, method: string, req: IncomingMessage, context: OwnerRouteContext) {
+  ownerOf(context);
+  const place = { workspace: context.workspace, principal: context.nativeTasks!.principalId };
+  if (method === "GET") return draftStart(place);
+  try {
+    return pathname.endsWith("/open") ? { draft: openedDraft((await ownerInput(req, context, openInput, NOTHING)).text) } : await checkedDraft(place, await ownerInput(req, context, draftInput, NOTHING));
+  } catch (error) { throw error instanceof DraftRefusal ? new StepRefusal(400, "INPUT_INVALID", error.message) : error; }
+}
+
 export async function handleAccountRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
   res.setHeader("cache-control", "no-store");
   try {
@@ -134,6 +146,7 @@ export async function handleAccountRoute(pathname: string, method: string, req: 
     if (pathname === "/api/v1/account/network/devices" && method === "GET") { ownerOf(context); apiSuccess(res, otherDevices(context.workspace)); return true; }
     if (pathname === "/api/v1/account/network/devices" && method === "POST") { await openTo(req, context); apiSuccess(res, otherDevices(context.workspace)); return true; }
     if (pathname === "/api/v1/account/organisation" && method === "GET") { apiSuccess(res, organisationView()); return true; }
+    if (pathname === ORGANISATION_DRAFT_PATH && (method === "GET" || method === "POST") || pathname === `${ORGANISATION_DRAFT_PATH}/open` && method === "POST") { apiSuccess(res, await organisationDraft(pathname, method, req, context)); return true; }
     if (pathname === "/api/v1/account/password" && method === "POST") { await password(req, res, context); return true; }
     if ((pathname === "/api/v1/account/second-step" || pathname === "/api/v1/account/second-step/off") && method === "POST") { apiSuccess(res, await secondStep(pathname, req, res, context)); return true; }
     if (pathname === "/api/v1/account/sign-in-rules" && (method === "GET" || method === "POST")) { apiSuccess(res, await signInRules(method, req, context)); return true; }

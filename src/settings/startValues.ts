@@ -27,10 +27,11 @@ function lessCareful(id: string, value: SettingValue): boolean {
   return !(AS_CAREFUL[id] ?? []).some(one => same(one, value));
 }
 
+export const NOT_A_SETTING = "this AMC has no such setting", UNUSABLE_VALUE = "this AMC cannot use the value";
 /** Why a value does not count, or null. */
 function whyNot(id: string, value: SettingValue): string | null {
-  if (!isSettingId(id) || settingAt(id).once) return "this AMC has no such setting";
-  if (!valueSchema(settingAt(id).control).safeParse(value).success || isOwnWay(id, value)) return "this AMC cannot use the value";
+  if (!isSettingId(id) || settingAt(id).once) return NOT_A_SETTING;
+  if (!valueSchema(settingAt(id).control).safeParse(value).success || isOwnWay(id, value)) return UNUSABLE_VALUE;
   return lessCareful(id, value) ? "a start value cannot make AMC less careful" : null;
 }
 

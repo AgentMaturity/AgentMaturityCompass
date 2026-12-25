@@ -1,0 +1,54 @@
+/* The page "Rules for an organisation" (assets/organisation/): the form for a draft, and what the draft says. */
+body[data-page=organisation] main { overflow-wrap: anywhere; }
+.o-open { margin-top: 28px; }
+.o-open summary { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; cursor: pointer; }
+.o-open > div, .o-add { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; margin-top: 12px; }
+.o-form { margin-top: 20px; }
+.o-form > .actions { margin-top: 32px; }
+.o-top { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 20px; margin-bottom: 32px; }
+.o-kept { margin-bottom: 24px; }
+.o-form .group > div { display: grid; gap: 20px; padding-bottom: 28px; }
+.o-form .group > div > * { min-width: 0; margin: 0; }
+
+body[data-page=organisation] main .field-in { display: grid; align-content: start; gap: 6px; font-weight: 600; }
+body[data-page=organisation] main .field-in small { font-size: 15px; font-weight: 400; color: var(--ink-2); }
+body[data-page=organisation] main :is(input[type=text], input[type=number], input[type=date], select, textarea) { width: 100%; min-width: 0; min-height: 50px; padding: 0 14px; border: 1.5px solid var(--edge); border-radius: var(--r-ctl); background-color: var(--sunk); color: var(--ink); font-weight: 400; }
+body[data-page=organisation] main textarea { padding-block: 12px; line-height: 1.5; resize: vertical; }
+body[data-page=organisation] main input[type=file] { min-height: 44px; padding-top: 8px; font-weight: 400; }
+
+.o-ticks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 4px 32px; }
+.o-tick { display: flex; gap: 14px; align-items: flex-start; min-width: 0; min-height: 44px; padding: 8px 0; cursor: pointer; }
+.o-tick > span { min-width: 0; }
+.o-tick strong { font-weight: 600; }
+.o-tick small { display: block; font-size: 15px; color: var(--ink-2); }
+:is(.o-tick, .o-box) input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--ink); }
+.o-box { display: grid; place-items: center start; min-height: 44px; cursor: pointer; }
+.o-under { display: grid; gap: 18px; margin: 10px 0 0 36px; }
+.o-only:not(:has(> .o-tick input:checked)) > .o-under { display: none; }
+
+:is(.o-ais, .o-set) li { display: grid; gap: 8px 24px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line-2); }
+.o-ais li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.o-set li { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 240px; }
+.o-set strong { font-weight: 600; }
+.o-set small { display: block; font-size: 15px; color: var(--ink-2); }
+.o-set fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.o-add label { flex: 1 1 320px; }
+.o-hooks { display: grid; gap: 24px; }
+.o-hooks li { display: grid; grid-template-columns: 1.2fr 2fr 1.4fr 110px; gap: 16px; }
+
+.o-names summary { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; cursor: pointer; }
+.o-names dl { columns: 3 260px; column-gap: 32px; margin: 8px 0 0; }
+.o-names dl > div { break-inside: avoid; padding: 4px 0; }
+.o-names dd { margin: 0; color: var(--ink-2); }
+
+.o-back { margin-bottom: 20px; }
+body[data-page=organisation] main section { margin-top: 44px; }
+body[data-page=organisation] main section > :is(p, .points) { margin-top: 14px; }
+.o-rules { margin-top: 10px; }
+.o-rules li { padding: 12px 0; border-top: 1px solid var(--line-2); }
+.o-rules :is(code, small) { color: var(--ink-3); font-size: 14px; }
+.o-gone li { color: var(--ink-2); }
+.o-new { font-weight: 700; }
+body[data-page=organisation] main section h3 { margin: 28px 0 0; font-size: 18px; }
+.o-hand { padding: 32px 36px; }
+.o-hand > * + * { margin-top: 16px; }

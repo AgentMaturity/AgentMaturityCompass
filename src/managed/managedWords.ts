@@ -11,20 +11,22 @@ import type { ManagedFloor } from "./managedPolicy.js";
 
 type Section<K extends keyof ManagedFloor> = NonNullable<ManagedFloor[K]>;
 
-const and = (words: readonly string[]): string => new Intl.ListFormat("en", { type: "conjunction" }).format(words);
+export const and = (words: readonly string[]): string => new Intl.ListFormat("en", { type: "conjunction" }).format(words);
 const upper = (words: string): string => words[0]!.toUpperCase() + words.slice(1);
 
-const DOING: Readonly<Record<ActionClass, string>> = { READ_ONLY: "reading", WRITE_LOW: "saving or changing a file", WRITE_HIGH: "sending, deleting or running a command",
+export const DOING: Readonly<Record<ActionClass, string>> = { READ_ONLY: "reading", WRITE_LOW: "saving or changing a file", WRITE_HIGH: "sending, deleting or running a command",
   DEPLOY: "going live", SECURITY: "changing security settings or keys", FINANCIAL: "moving money", NETWORK_EXTERNAL: "reaching outside this computer",
   DATA_EXPORT: "taking data out", IDENTITY: "changing who has access" };
 const doing = (kind: string): string => DOING[kind as ActionClass] ?? kind;
 const doings = (kinds: readonly string[]): string => and(kinds.map(doing));
 
-const TOOL: Readonly<Record<string, string>> = { "fs.read": "reading files", "fs.write": "writing files", "fs.edit": "changing files", apply_patch: "changing files by a patch",
+export const TOOL: Readonly<Record<string, string>> = { "fs.read": "reading files", "fs.write": "writing files", "fs.edit": "changing files", apply_patch: "changing files by a patch",
   ls: "listing files", glob: "finding files", grep: "searching in files", bash: "running commands", web_fetch: "opening web pages", web_search: "searching the web",
+  ask_user: "asking you a question", todo: "keeping a list of its steps", plan: "writing a plan", plan_exit: "handing over a plan", "skill.load": "reading a skill",
+  tool_search: "looking for a tool", memory_search: "searching what AMC remembers", folder_read: "reading another folder", job_start: "running commands in the background", terminal_open: "opening a terminal",
   delegate: "handing work to helpers", workflow: "running several helpers" };
 /** A tool in words, and its name where AMC has no words for it. */
-const tools = (names: readonly string[]): string => and(names.map((name) => TOOL[name] ?? name.replace(/^mcp:([^/]+)\/(.+)$/, "$2 from $1").replace(/^toolhub:/, "")));
+export const toolWords = (names: readonly string[]): string => and(names.map((name) => TOOL[name] ?? name.replace(/^mcp:([^/]+)\/(.+)$/, "$2 from $1").replace(/^toolhub:/, "")));
 
 function ais(allow: NonNullable<Section<"models">["allow"]>): string {
   const name = (id: string): string => { const known = AI_COMPANY_IDS.find((one) => one === id); return known ? aiCompany(known).name : id; };
@@ -60,8 +62,8 @@ const whether = (yes: string, no: string): Sentence => say<boolean>((value) => v
 const MANAGED_WORDS: Readonly<Record<string, Sentence>> = {
   "message.text": say<string>((text) => text),
   "message.contact": say<string>((contact) => `Ask ${contact}`),
-  "tools.deny": say<string[]>((names) => names.length === 0 ? "No tool is forbidden by name." : `Not allowed to an AI: ${tools(names)}.`),
-  "tools.allowOnly": say<string[]>((names) => names.length === 0 ? "An AI may use no tool." : `Allowed to an AI, and nothing else: ${tools(names)}.`),
+  "tools.deny": say<string[]>((names) => names.length === 0 ? "No tool is forbidden by name." : `Not allowed to an AI: ${toolWords(names)}.`),
+  "tools.allowOnly": say<string[]>((names) => names.length === 0 ? "An AI may use no tool." : `Allowed to an AI, and nothing else: ${toolWords(names)}.`),
   "tools.shellEgress": whether("Commands may use the sites that this workspace allows.", "Commands may not use the network."),
   "tools.shellEgressHosts": say<string[]>((hosts) => hosts.length === 0 ? "Commands may reach no site." : `Commands may reach at most these sites: ${and(hosts)}.`),
   "execute.denyClasses": say<string[]>((kinds) => kinds.length === 0 ? "No kind of work is forbidden." : `AMC refuses this to every AI: ${doings(kinds)}.`),

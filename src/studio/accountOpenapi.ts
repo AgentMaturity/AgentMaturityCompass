@@ -26,6 +26,10 @@ const devices = full({
   app: { ...flag, description: "The AMC app. It opens for its own computer only." }
 });
 const organisationLine = { ...orNull({ type: "object" }, "The line of the organisation and whom to ask. Plain text, never a link."), properties: { text, contact: orNull(text, "Whom to ask.") } };
+const draftFields = { policyId: text, sequence: { type: "integer", minimum: 1 }, expiresAt: { ...text, description: "Left out: no end." }, floor: { type: "object", additionalProperties: true, description: "The rules as docs/MANAGED_POLICY.md names them." } };
+const draft = { ...only(draftFields), required: ["policyId", "sequence", "floor"] };
+const named = list(full({ id: text, words: text })), floorState = { ...text, enum: ["none", "active", "refused"] };
+const draftRefused = { "400": { description: "The error says which entry does not fit. Nothing was saved." }, "403": { description: "Not an owner who signed in at this computer, or AMC only reads here." } };
 const signInRuleFields = { hours: { type: "integer", enum: [1, 8, 24], description: "Nobody stays signed in longer than so many hours. Without a rule: 8." }, secondStep: { type: "boolean", description: "Everybody needs a second step, not only owners." } };
 const signInRules = full(signInRuleFields);
 const moment = { type: "integer", description: "Milliseconds since 1970." };
@@ -53,7 +57,18 @@ export function accountOperations(): Paths {
       data: full({ state: { ...text, enum: ["none", "active", "refused"] }, problem: orNull(text, "What to do when AMC cannot use the rules."), message: organisationLine,
         text: { ...flag, description: "The organisation has a text for every AI. GET /instructions gives its words." },
         rules: list(full({ setting: text, words: text, note: orNull(text, "What the rule rests on.") })),
-        policy: { ...orNull({ type: "object" }, "Which rules, from when to when, and the keys that signed them."), properties: { label: text, issuedAt: text, expiresAt: orNull(text, "Null: no end."), signers: stringList } } }) }
+        policy: { ...orNull({ type: "object" }, "Which rules, from when to when, and the keys that signed them."), properties: { label: text, issuedAt: text, expiresAt: orNull(text, "Null: no end."), signers: stringList } } }) },
+    { method: "GET", path: "/account/organisation/draft", sessionOnly: true, summary: "Read what a draft of rules for an organisation can begin with",
+      data: full({ draft, state: floorState, tools: list(full({ name: text, words: text })), kinds: named, levels: named, ais: list(full({ id: text, name: text, origins: stringList })),
+        servers: list(full({ name: text, entry: { type: "object", additionalProperties: true } })), settings: list(full({ id: text, title: text, group: text, control: { type: "object", additionalProperties: true } })) }) },
+    { method: "POST", path: "/account/organisation/draft", sessionOnly: true, nativeIntent: true, summary: "Read what a draft of rules for an organisation says and would change here",
+      description: "AMC checks the draft and answers. It saves and signs nothing, and it never writes into the folder of the organisation.",
+      body: draft, data: full({ policy: { type: "object", additionalProperties: true, description: "The file for `amc managed sign`." }, state: floorState,
+        rules: list(full({ setting: text, words: text, note: orNull(text, "What the rule rests on."), is: { ...text, enum: ["new", "changed", "same"] } })), gone: list(full({ setting: text, words: text })),
+        changes: { ...stringList, description: "What would be different on this computer." } }), responses: draftRefused },
+    { method: "POST", path: "/account/organisation/draft/open", sessionOnly: true, nativeIntent: true, summary: "Go on with a file of rules for an organisation",
+      description: "Takes a draft or a signed file and gives its rules back. It does not check the signature, because a draft counts for nothing.",
+      body: full({ text: { ...text, maxLength: 1_000_000 } }), data: full({ draft }), responses: draftRefused }
   ]), ...protectedEndpoints("Your account", [
     { method: "POST", path: "/account/second-step", sessionOnly: true, nativeIntent: true, summary: "Link a phone as a second step",
       description: "Checks the password again and puts the check of the sign-in page in front of this browser. GET and POST /auth/owner-check do the rest: the picture, the six numbers and the recovery codes.",

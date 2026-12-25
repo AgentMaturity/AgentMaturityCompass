@@ -47,6 +47,9 @@ function managedToolIdentity(name: string, definition: Pick<ToolDefinition, "con
   return native === undefined ? { key: `toolhub:${name}`, builtInClass: null } : { key: name, builtInClass: native.actionClass };
 }
 
+/** The same for a tool of the signed list, as a person writes it into a rule. */
+export const managedToolKey = (tool: Pick<ToolDefinition, "name" | "context">): string => managedToolIdentity(tool.name, tool).key;
+
 interface ManagedCall {
   readonly name: string;
   /** The signed tools.yaml entry for this name, when there is one (for MCP context and shell grants only, never its class). */

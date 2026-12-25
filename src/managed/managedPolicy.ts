@@ -181,7 +181,7 @@ export type ManagedState =
   | { readonly state: "active"; readonly policy: ManagedPolicy; readonly envelopeSha256: string; readonly signerKeyIds: readonly string[]; readonly path: string }
   | { readonly state: "refused"; readonly reason: string };
 
-class ManagedRefusal extends Error {}
+export class ManagedRefusal extends Error {}
 
 function strict<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   const parsed = schema.safeParse(value);
@@ -196,15 +196,21 @@ export function managedSigningBytes(policy: ManagedPolicy): Buffer {
 }
 
 /** Why nobody should sign this text for every AI, or null. Asked before signing only, so that a new pattern never makes an installed policy unusable. */
-export function organisationTextProblem(text: string | undefined): string | null {
+function organisationTextProblem(text: string | undefined): string | null {
   const [key] = text === undefined ? [] : secretRegions(text, KEY_SHAPED_SECRET_TYPES);
   return key === undefined ? null : `Line ${lineFinder(text!)(key.start)} of the text for every AI holds what looks like a key. Every AI company would read it. Take it out first.`;
 }
 
+/** The policy when somebody may sign it. Throws the reason otherwise. `amc managed sign` and the page for a draft (draftPolicy.ts) both ask it. */
+export function signablePolicy(policy: unknown): ManagedPolicy {
+  const parsed = parseManagedPolicy(policy), problem = organisationTextProblem(parsed.floor.person?.textForEveryAi);
+  if (problem !== null) throw new ManagedRefusal(problem);
+  return parsed;
+}
+
 /** Sign a policy with one organisation Ed25519 key; add a second key's row with `addTo` for a rotation. */
 export function signManagedPolicy(policy: unknown, privateKeyPem: string, addTo?: ManagedEnvelope): ManagedEnvelope {
-  const parsed = parseManagedPolicy(policy), problem = organisationTextProblem(parsed.floor.person?.textForEveryAi);
-  if (problem !== null) throw new Error(problem);
+  const parsed = signablePolicy(policy);
   const publicKeyPem = createPublicPem(privateKeyPem);
   const keyId = ed25519KeyId(publicKeyPem);
   if (keyId === null) throw new Error("the organisation key must be an Ed25519 private key (PEM)");

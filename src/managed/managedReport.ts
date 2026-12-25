@@ -46,7 +46,7 @@ const row = (setting: string, floor: unknown, workspace: unknown, clamped: boole
 
 const honest = (entry: ManagedSettingRow): ManagedSettingRow => ({ ...entry, limit: HONEST_WORKSPACE_ONLY });
 
-function settingRows(floor: ManagedFloor, view: WorkspaceView | null): ManagedSettingRow[] {
+export function settingRows(floor: ManagedFloor, view: WorkspaceView | null = null): ManagedSettingRow[] {
   const listed = view?.tools ?? [];
   const allowOnly = floor.tools?.allowOnly;
   return [

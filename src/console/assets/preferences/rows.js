@@ -36,7 +36,7 @@ export function typedValue({ control }, words) {
   if (control.kind === "map") return Object.fromEntries(lines.map((line) => line.split(NAMED)).map(([name, ...rest]) => [name.trim(), rest.join(NAMED).trim()]));
   return control.lines ? words : text;
 }
-const typedWords = (value) => Array.isArray(value) ? value.join("\n")
+export const typedWords = (value) => Array.isArray(value) ? value.join("\n")
   : value && typeof value === "object" ? Object.entries(value).map(([name, words]) => `${name} = ${words}`).join("\n") : value ?? "";
 
 /** What an empty number means: `empty` of the setting, or no limit. */
