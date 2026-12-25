@@ -172,7 +172,7 @@ describe("reactive compaction after a context-window overflow (HP-05 item 1)", (
     expect(sent[2]!.length).toBeLessThan(sent[1]!.length);
     validateSurfaceCompactions(h.dir, rows);
     expect(describeCompactionFollowUps(h.dir, rows)).toEqual([
-      "Turn 1: 1 automatic compaction change(s), 1 because a request was too large for the window. The original messages stay in the log.",
+      "Turn 1: 1 automatic compaction change(s), 0 of them a summary, 1 because a request was too large for the window. The original messages stay in the log.",
       "Turn 1: a request was too large for the model's context window. AMC compacted the context and asked once more."
     ]);
     await verified(h);

@@ -776,8 +776,8 @@ describe("automatic compaction admission and measurement bounds", () => {
     expect(compactionFromFlags({ contextWindow: "10000", compactThreshold: "0.9", autoSummary: false }))
       // Flags remain partial so absent fields can inherit exact reviewed route defaults.
       .toEqual({ contextWindowTokens: 10000, threshold: 0.9, reserveTokens: null, summarize: false });
-    expect(() => compactionFromFlags({ compactThreshold: "0.8" })).toThrow(/require --context-window/);
-    expect(() => compactionFromFlags({ autoSummary: false })).toThrow(/require --context-window/);
+    expect(compactionFromFlags({ compactThreshold: "0.8" })).toEqual({ threshold: 0.8, reserveTokens: null });
+    expect(() => compactionFromFlags({ autoSummary: false })).toThrow(/requires --context-window/);
     expect(() => compactionFromFlags({ contextWindow: "not-a-number" })).toThrow(/Automatic compaction needs/);
   });
 
