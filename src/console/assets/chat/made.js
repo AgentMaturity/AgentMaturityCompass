@@ -124,9 +124,8 @@ function leavePanel() {
   (back?.() ?? field())?.focus({ preventScroll: true });
 }
 
-/** Draws what changed. The frame is made anew only for another text, because it would load again. */
-function drawPanel(api, thing) {
-  const { at } = shown, version = thing.versions[at], { kind, text, turn } = version, { length } = thing.versions, view = now(api.state);
+/** The place beside the chat, empty at first. */
+function stand(label) {
   let aside = panel();
   if (!aside) {
     aside = Object.assign(document.createElement("aside"), { className: "c-made pane" });
@@ -138,15 +137,44 @@ function drawPanel(api, thing) {
     });
     document.querySelector("main > .page").after(aside);
   }
-  const held = aside.contains(document.activeElement) ? document.activeElement : null, again = bookmark(held);
-  aside.setAttribute("aria-label", `Beside the chat: ${thing.name}`);
+  aside.setAttribute("aria-label", `Beside the chat: ${label}`);
+  return aside;
+}
+const heldIn = (aside) => (aside.contains(document.activeElement) ? document.activeElement : null);
+const wayBack = html`<button type="button" class="btn quiet c-made-back" data-act="made-shut">${ico("back", 20)}<span>Back to the chat</span></button>`;
+const cross = html`<button type="button" class="icon-btn c-made-x" data-act="made-shut" aria-label="Close">${ico("close", 20)}</button>`;
+
+/**
+ * Something else than a thing of the AI, such as the plan of an agent. It stays until the person closes it or opens another
+ * chat. `key` names it: the same key draws it anew where it stands, and a press in it keeps the focus.
+ */
+export function showBeside(api, { key, name, inside, foot, from }) {
+  const same = shown?.own === key;
+  if (!same) {
+    shutMade();
+    shown = { own: key, chat: api.state.open, back: from && bookmark(from) };
+  }
+  const aside = stand(name), held = heldIn(aside), again = bookmark(held), [top, middle, end] = aside.children;
+  fill(top, html`${wayBack}<h2 id="c-made-name" tabindex="-1">${name}</h2>${cross}`);
+  fill(middle, inside);
+  fill(end, foot);
+  if (!same) document.getElementById("c-made-name").focus({ preventScroll: true });
+  else if (held && !held.isConnected) (again() ?? document.getElementById("c-made-name")).focus({ preventScroll: true });
+}
+/** The key of what stands there by `showBeside`. */
+export const besideNow = () => shown?.own;
+
+/** Draws what changed. The frame is made anew only for another text, because it would load again. */
+function drawPanel(api, thing) {
+  const { at } = shown, version = thing.versions[at], { kind, text, turn } = version, { length } = thing.versions, view = now(api.state);
+  const aside = stand(thing.name), held = heldIn(aside), again = bookmark(held);
   const [top, inside, foot] = aside.children;
-  fill(top, html`<button type="button" class="btn quiet c-made-back" data-act="made-shut">${ico("back", 20)}<span>Back to the chat</span></button>
+  fill(top, html`${wayBack}
     <h2 id="c-made-name" tabindex="-1">${thing.name}</h2>${length > 1 && html`<div class="c-made-steps" role="group" aria-label="Versions">
       <button type="button" class="icon-btn" data-act="made-step" data-val="-1" aria-label="Earlier version"${at === 0 && html` disabled`}>${ico("back", 20)}</button>
       <span>Version ${at + 1} of ${length}</span>
       <button type="button" class="icon-btn is-next" data-act="made-step" data-val="1" aria-label="Later version"${at === length - 1 && html` disabled`}>${ico("back", 20)}</button></div>`}
-    <button type="button" class="icon-btn c-made-x" data-act="made-shut" aria-label="Close">${ico("close", 20)}</button>`);
+    ${cross}`);
   if (shown.text !== text || !inside.firstChild) {
     shown.text = text;
     if (text.length > MOST) fill(inside, html`<p class="c-made-note">Too large to show here. Save it as a file.</p>`);
@@ -169,6 +197,10 @@ function drawPanel(api, thing) {
 /** After every drawing of the page: a new version comes in, and another chat closes the panel. */
 export function followMade(api) {
   if (!shown) return;
+  if (shown.own) {
+    if (shown.chat === "new") shown = { ...shown, chat: api.state.open }; // a new chat gets its number with the first question
+    return shown.chat === api.state.open ? undefined : shutMade();
+  }
   const things = thingsNow(api), { chat, key, at, text, last } = shown;
   const thing = things.find((one) => one.key === key);
   // The chat gets another number when another AI goes on in a copy. The thing is there as well, so it stays.

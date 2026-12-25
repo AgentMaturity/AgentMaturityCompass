@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v89";
+const CACHE_NAME = "amc-console-v90";
 importScripts("./look/noticeWorker.js");
 
 function scopeBasePath() {
@@ -365,6 +365,8 @@ function staticAssets() {
     assetPath("assets/make/box.js"),
     assetPath("assets/make/brief.js"),
     assetPath("assets/make/chatBrief.js"),
+    assetPath("assets/make/newProject.js"),
+    assetPath("assets/make/askWhy.js"),
     assetPath("assets/make/briefView.js"),
     assetPath("assets/make/partQuestions.js"),
     assetPath("assets/make/part.js"),
@@ -401,6 +403,7 @@ function staticAssets() {
     assetPath("assets/look/list.css"),
     assetPath("assets/look/made.css"),
     assetPath("assets/look/surfaces.css"),
+    assetPath("assets/look/chat-agent.css"),
     assetPath("assets/taskRedirect.js"),
     assetPath("assets/chat/ais.js"),
     assetPath("assets/chat/aloud.js"),
@@ -479,6 +482,10 @@ function staticAssets() {
     assetPath("assets/chat/surfaces/cards.js"),
     assetPath("assets/chat/surfaces/dock.js"),
     assetPath("assets/chat/surfaces/words.js"),
+    assetPath("assets/chat/a4/make.js"),
+    assetPath("assets/chat/a4/plan.js"),
+    assetPath("assets/chat/a4/yours.js"),
+    assetPath("assets/chat/a4/questions.js"),
     assetPath("assets/chat/workSeen.js"),
     assetPath("assets/chat/keptQuestions.js"),
     assetPath("assets/chat/slash.js"),

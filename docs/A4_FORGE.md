@@ -17,7 +17,11 @@ AMC keeps a signed project history. Each approval names the exact version someon
 
 On **Home**, choose **Give an agent a job**. You can also open **Agents** and choose **New agent**. An owner or operator can write the job or open the list of ideas beside the suggestions.
 
-To start from a finished AI answer in Chat, open **More** under the answer and choose **Let an agent do this**. Give the agent a name. Check the first question that AMC copied into the job. Edit it and choose **Save**. Notes about folders and skills give no access.
+To start from Chat, open the menu of the chat and choose **Make an agent from this chat**, or open **More** under an answer and choose **Let an agent do this**. AMC puts what you wrote into the job. Change it, give the agent a name and choose **Make the plan**. No AI gets these words. Notes about folders and skills give no access.
+
+The plan opens beside the chat with the job, what the agent may use, its rules and its tests. Answer the short questions there, or choose **I do not know yet**. When all is said, choose **Write the plan**. **Open the plan** shows the whole page. To see a plan again while it is being made, choose it in Chat under **Which AI should answer?**, in the group **Your agents**.
+
+To talk to an agent, choose **Talk to it** on its page, or open **Which AI should answer?** in Chat and choose it under **Your agents**. Its rules count in that chat. After a test run, **Ask why in Chat** puts the result beside a new message as a text file. You read it, choose the AI and send it.
 
 Answer the five questions about the job, what the agent may read, who gets its answers, what it must avoid and how to judge the result. From Chat, fill in only what is missing. Choose the field and risk when asked. Choose **Write the plan**. You can read it before anything runs.
 
@@ -1586,8 +1590,9 @@ residency or retention.
 
 `amc a4` (P1-65) runs the same routes as the API, in process: the same body schemas, refusals, gate functions,
 separation of duties, quorum, request deduplication, audits and effects. Under `AMC_A4_PREVIEW=0` every command is
-refused with `A4_PREVIEW_DISABLED` and exit code 1. Projects are created and stages are built in Studio; the command line
-reads them, decides gates, completes them and runs the release, deployment and rollback steps.
+refused with `A4_PREVIEW_DISABLED` and exit code 1. `amc a4 new "<job>" --name <name>` makes a project. Its other
+questions are answered and its stages are built in Studio; the command line reads projects, decides gates, completes them and
+runs the release, deployment and rollback steps.
 
 - **Who acts.** Writes need `--session-token-file`, the file `amc approvals login` wrote: a regular, private (0600)
   file, never a symbolic link. Its user is re-read from the signed `users.yaml` and recorded with admission

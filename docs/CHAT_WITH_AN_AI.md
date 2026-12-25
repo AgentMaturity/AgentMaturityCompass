@@ -20,6 +20,8 @@ An answer can be wrong. Check what matters.
 | To use a file or a picture | **+** beside the box |
 | Today's facts | **What it may use**, then **The web** |
 | The AI to read and change files | **What it may use**, then **A folder**. See [Let an AI work in a folder](WORK_IN_A_FOLDER.md) |
+| An agent that does this job again | **Make an agent from this chat** in the menu of the chat. The plan opens beside it. See [Build an agent](BUILD_AN_AGENT.md) |
+| To talk to an agent you made | the menu of AIs beside the box, then **Your agents** |
 | More thinking, shorter answers, or a stop at a price | **How the AI works in this chat** |
 
 To stop an answer, press **Stop**.

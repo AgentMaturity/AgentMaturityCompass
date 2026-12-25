@@ -83,7 +83,7 @@ function more(index, button, api) {
   menu(api, button, "With this answer", html`${last && !view.readOnly && !over(view.task) && html`${line("globe", "In another language", { act: "language" })}
     ${line("retry", "Try again", { act: "wish", val: "again", text: "Another answer to the same question" })}
     ${canAskBoth(view) && line("agents", "Ask another AI", { act: "other", text: "Two answers side by side" })}`}
-    ${brief && line("agents", "Let an agent do this", { to: brief })}
+    ${brief && line("agents", "Let an agent do this", { act: "agent-make", val: index, text: "What you wrote becomes its job" })}
     ${view.turns[index].say && aloudLines(index)}
     ${line("file", "Open as a page", { act: "page", val: index, text: "To print or to save" })}
     ${canTell(api, view.turns[index]) && line("evidence", "What was this AI told?", { act: "told", val: index, text: "Every part, and who wrote it" })}
@@ -224,7 +224,7 @@ function chatMenu(_, button, api) {
   const out = way => line("close", GONE[way].line, { act: "gone", val: way, text: GONE[way].small });
   menu(api, button, nameNow(api), html`${soFar(task, api.state.sum, api.state.chat.events)}${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
     ${!task.trial && task.memory && line("memory", "What the AI remembers", { act: "memory" })}${canShorten(api.state, task) && line("list", "Shorten now", { act: "shorten", text: "The AI writes a short form, and you choose" })}
-    ${!task.trial && !task.archived && pinLine(api.state, task)}${!task.trial && !task.archived && projectLine(api.state, task)}${canUnread(api.state) && line("chat", "Mark as unread", { act: "mark-unread", val: task.taskId, text: "It gets a dot in the list" })}${line("save", "Save it as a file", { act: "save-chat" })}${
+    ${!task.trial && !task.archived && pinLine(api.state, task)}${!task.trial && !task.archived && projectLine(api.state, task)}${!task.trial && !api.state.can.demo && line("agents", "Make an agent from this chat", { act: "agent-make" })}${canUnread(api.state) && line("chat", "Mark as unread", { act: "mark-unread", val: task.taskId, text: "It gets a dot in the list" })}${line("save", "Save it as a file", { act: "save-chat" })}${
       !isPrivate({ task }) && canScript(now(api.state)) && line("computer", "Do this from a script", { act: "script" })}${
       away}${task.trial || task.terminal || task.helperId ? "" : isPrivate({ task }) && canDelete(api.state) ? out(task.sessionId ? "end" : "archive")
         : withWork(task) || api.state.work ? html`${recordMenu(now(api.state))}${canDelete(api.state) && !task.queue && task.sessionId && out("forget")}`

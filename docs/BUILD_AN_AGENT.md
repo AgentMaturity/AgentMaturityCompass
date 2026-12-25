@@ -16,7 +16,7 @@ To try one job with made-up facts, open **More** on Home and choose **Try a guid
 4. Fill in **Setup**, **Rules** and **Go live** with **Answer them**, one question at a time.
 5. Press **Ask for approval**. The people you invited read the same plan under **Approvals**.
 
-Did a chat already do what you need? Open **More** under the answer and choose **Let an agent do this**. AMC takes the first question over into the job.
+Did a chat already do what you need? Open **More** under the answer and choose **Let an agent do this**. AMC takes what you wrote over into the job, and the plan opens beside the chat.
 
 ## Who has to agree
 

@@ -57,6 +57,8 @@ import { followMade, madeActs, shutMade } from "./chat/made.js";
 import { cardActs, cardOfAddress, followCard, forgetCard } from "./chat/surfaces/card.js";
 import { forgetCards } from "./chat/surfaces/cards.js";
 import { dock, dockActs, followDock } from "./chat/surfaces/dock.js";
+import { arrive, makeActs } from "./chat/a4/make.js";
+import { planActs as agentPlanActs } from "./chat/a4/plan.js";
 import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
 import { forgetThoughts, readThoughts } from "./chat/workSeen.js";
 import { notice as noticeWish, rememberActs } from "./chat/remember.js";
@@ -258,6 +260,7 @@ function mount(main, api) {
   const visit = new AbortController();
   const { signal } = visit;
   observe(api, signal);
+  arrive(api);
   watchOthers(api, signal);
   hearFind(api, () => api.show(listBox(api.state), { label: "Your chats", look: "menu c-pop" }), signal);
   startReading(signal);
@@ -418,7 +421,7 @@ const acts = {
   ...goOnActs,
   ...waitingActs,
   ...atActs,
-  ...madeActs, ...dockActs, ...cardActs,
+  ...madeActs, ...dockActs, ...cardActs, ...makeActs, ...agentPlanActs,
   ...questionActs,
   ...readingActs,
   ...resultActs,

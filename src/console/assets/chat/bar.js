@@ -3,7 +3,7 @@ import { allow, refused } from "../look/parts/aiRules.js";
 import { getCurrentUser } from "../api.js";
 import { chosen } from "../choices.js";
 import { fileReview, RESTS, setupProblem } from "./setup.js";
-import { agent } from "./taskAddress.js";
+import { agent, agentName } from "./taskAddress.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { sendWords, sends } from "../look/keys.js";
@@ -85,7 +85,8 @@ const round = (busy, stopping, blocked) => (busy
 function line(view) {
   if (!view.ai) return "Write first. Then you choose which AI answers.";
   const may = [view.folder && "the folder of this workspace", view.mcp && theirNames(view.mcp)].filter(Boolean).join(" and ");
-  return [view.setup && `Set-up: ${view.setup.name}.`, view.web ? "It may search the web." : may && underField(view, may), view.mcp && missing(view.mcp), goesTo(view.ai)].filter(Boolean).join(" ");
+  const whose = view.agent && agentName(view.agent, view.agents);
+  return [whose && `The rules of ${whose} count here.`, view.setup && `Set-up: ${view.setup.name}.`, view.web ? "It may search the web." : may && underField(view, may), view.mcp && missing(view.mcp), goesTo(view.ai)].filter(Boolean).join(" ");
 }
 /** What it may use, on the button: a folder, the web, tool programs, or only this chat. */
 function allowedPill({ folder, web, mcp }) {

@@ -36,6 +36,13 @@ const open = () => shown?.aside.isConnected ? shown : null;
 
 /* ---- drawing ---- */
 
+/** What the chat can do itself: make an agent in a box, and show the plan of an agent in this place (chat/a4). */
+function pressOf({ page = "" }) {
+  if (page === "./a4?new=1") return { act: "agent-make" };
+  const { pathname, searchParams } = new URL(page, location.href), id = searchParams.get("project");
+  return pathname.endsWith("/a4Project") && id ? { act: "agent-plan", val: id } : null;
+}
+
 /** A link that leads nowhere is left out: the card still stands there without it. */
 function link(label, to, how) {
   try { address(to); } catch { return false; }
@@ -49,7 +56,7 @@ function steps(api, { surface, steps: all }) {
   const can = all.filter(({ run }) => !run || Object.hasOwn(RUNS, run) && may(me, run)), not = all.filter((step) => !can.includes(step) && Object.hasOwn(RUNS, step.run));
   const [first] = can, busy = running !== null;
   return html`<div class="actions">${can.map((step) => step.run ? btn(step.label, { act: "surface-run", val: step.run, go: step === first, off: busy })
-    : step.page && link(step.label, step.page, { go: step === first }))}</div>
+    : pressOf(step) ? btn(step.label, { ...pressOf(step), go: step === first }) : step.page && link(step.label, step.page, { go: step === first }))}</div>
     ${not.map(({ label, run }) => html`<p class="small">${label}: ${whoMay(run)}.</p>`)}
     ${can.map(({ label, command, page, run }) => command && cmd(`amc ${command}`, page || run ? `${label}, in the terminal` : null))}
     ${running && html`<p class="s-doing" role="status"><i class="s-turns"></i>${running.surface === surface && running.of === agent() ? `${RUNS[running.run].doing} You can go on with the chat.` : `AMC still works on ${surfaceOf(running.surface).name}. Then you can start the next step.`}</p>`}`;

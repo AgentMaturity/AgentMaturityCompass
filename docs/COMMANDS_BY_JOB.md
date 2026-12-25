@@ -112,6 +112,7 @@ These commands use the technical name `a4`. Replace the names in angle brackets 
 amc up                                      # follow the link in your terminal
 amc account                                 # for the first local account
                                             # then sign in to AMC and start a project
+amc a4 new "<job>" --name <name> --session-token-file <file>   # or start it here: no AI gets the words
 amc a4 list                                 # the projects this identity may read
 amc a4 guide <projectId>                    # the next action, the head seq, and the pins each open gate's decision needs
 amc a4 readiness <projectId>

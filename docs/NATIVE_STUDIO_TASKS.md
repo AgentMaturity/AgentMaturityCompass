@@ -315,7 +315,7 @@ leave this computer for the first time, there is no `takesOver`, and the person 
 
 ### Start a brief from a chat
 
-Open **More** below the answer and choose **Let an agent do this**. Name the agent, review the job and choose **Save**. [Finish the plan](A4_FORGE.md#start-on-home).
+Open **More** below the answer and choose **Let an agent do this**. Name the agent, review the job and choose **Make the plan**. [Finish the plan](A4_FORGE.md#start-on-home).
 
 For the API, read the private chat draft first. Use the person's first question for the editable job.
 Folder and skill suggestions are notes. They grant no permission. A skill marked
