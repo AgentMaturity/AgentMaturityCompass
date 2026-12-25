@@ -25,6 +25,8 @@ AMC_VAULT_PASSPHRASE_FILE=.amc/local-vault-passphrase amc verify --expect-monito
 
 It ends with **The records passed the check** and exit code 0 when both are right.
 
+This works only in a folder that AMC made on this computer. For records that somebody sent you, use `amc session verify-export` or the [standalone verifier](STANDALONE_VERIFIER.md), and get the fingerprint from that person in another way than the file.
+
 ## What a check means
 
 A signature identifies the signing key and protects the signed content against unnoticed changes.

@@ -1,6 +1,6 @@
 # Commands by job
 
-For people who work in the terminal. Find your job, copy the command, and change the names in angle brackets. New to AMC? Begin with [your first five minutes](FIRST_FIVE_MINUTES.md). Every command stands in the [command inventory](CLI_COMMAND_INVENTORY.md).
+For people who work in the terminal. Find your job, copy the command, and change the names in angle brackets. New to AMC? Begin with [your first five minutes](FIRST_FIVE_MINUTES.md). The full list is the [CLI Reference (1,624 command paths)](CLI_COMMAND_INVENTORY.md).
 
 | Your job | Go to |
 | --- | --- |
@@ -92,7 +92,7 @@ Read [the evidence rules](EVIDENCE_TRUST.md) before comparing scores.
 ### Limits
 
 - **Enforce.** The untrusted-input guard (`amc guardrails profile untrusted-input-guard --mode enforce`) asks for approval before, or blocks, consequential calls made after untrusted input in Claude Code and Gemini CLI sessions that AMC's hooks govern. It does not stop prompt injection.
-- **Native shell sandbox.** What the sandbox confines, on which system, is exactly what [docs/SANDBOX.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SANDBOX.md) says, and no more. On Linux the fence passed on Ubuntu 24.04 for ARM64. Its newer parts were not run on Linux yet.
+- **Native shell sandbox.** What the sandbox confines, on which system, is exactly what [docs/SANDBOX.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SANDBOX.md) says, and no more. On Linux an earlier build passed on Ubuntu 24.04 for ARM64. The parts added since were not run on Linux yet.
 - **Fleet.** A stop affects only calls routed through AMC; an agent that does not go through AMC is not stopped.
 - **Score.** Many questions accept only self-reported evidence. Check the evidence behind each result.
 
