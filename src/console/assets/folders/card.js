@@ -43,7 +43,7 @@ export function cardView(card) {
 
 /** A sentence of AMC that ends with the command that trusts this folder: the sentence without it, and whether to offer the button. */
 export function trustStep(words = "") {
-  const step = /(?: To trust it, run in the terminal:| In a terminal, type|:) amc trust workspace\.?$/, asks = step.test(words);
+  const step = /(?: This command in a terminal trusts it:| To trust it, run in the terminal:| In a terminal, type) amc trust workspace\.?$/, asks = step.test(words);
   return { asks, words: asks ? words.replace(step, "").replace(/\.?$/, ".") : words };
 }
 export const trustButton = (go = false) => btn("Look at it and decide…", { act: "fo-trust", go });
