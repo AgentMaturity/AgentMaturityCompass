@@ -84,8 +84,9 @@ export function lookupModelPrice(model: string, now = Date.now()): ModelPrice | 
   if (!(days >= 0 && days <= 90) || row.pricingFreshness !== "verified") return null;
   const today = new Date(now).toISOString().slice(0, 10);
   if (!row.through || today <= row.through) return row;
-  const { through: _end, successor, ...base } = row;
+  const { through: _end, successor, inputAccounting, ...base } = row;
   if (!successor || today < successor.effective) return null;
   const { effective: _start, ...rates } = successor;
-  return { ...base, ...rates };
+  // Where writing to the cache costs extra, a cost without the count of those writes would be too low.
+  return { ...base, ...rates, ...(inputAccounting && rates.cacheWritePer1kTokens === null ? { inputAccounting } : {}) };
 }
