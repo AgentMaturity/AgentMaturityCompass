@@ -4,11 +4,11 @@ import { FIRST_KEYS, inWords, keysFor, readChatKeys, type ChatKeys } from "../na
 import type { ChatCommand } from "./command.js";
 
 const GROUPS = { chat: "Your chats", ai: "The AI", files: "Your files", see: "Look and check", amc: "AMC", tools: "Tools and add-ons" } as const;
-const keyLines = (now: ChatKeys): readonly string[] => [`Enter sends. ${inWords(keysFor("line", now))} starts a new line.`, `Up brings back earlier questions, ${inWords(keysFor("search", now))} searches them.`, "Tab completes a command, and a file name after @.", `${inWords(keysFor("editor", now))} opens your editor. Drop a picture to add it.`,
+const keyLines = (now: ChatKeys): readonly string[] => [`Enter sends. ${inWords(keysFor("line", now))} starts a new line.`, `Up brings back earlier questions, ${inWords(keysFor("search", now))} searches them.`, "Tab completes a command, and a file name after @.", `${inWords(keysFor("editor", now))} opens your editor.`, `Drop a picture to add it, or ${inWords(keysFor("picture", now))} takes it from the clipboard.`,
   "While the AI works: Enter tells the AI now, Tab waits,",
   "Up takes a waiting message back, Esc stops the work.",
   "@name adds a file or a picture of this folder.",
-  "!npm test runs a command of yours inside the fence.", "Ctrl+C empties the box, stops the work or leaves the chat."];
+  "!npm test runs a command of yours inside the fence.", "Shift+Tab: ask as usual, plan first, ask less or more.", `${inWords(keysFor("thinking", now))} shows or hides what the AI thinks.`, "Ctrl+C empties the box or stops the work. Twice leaves."];
 
 /** The lines of /help. Each fits a window of 60 letters. */
 export function helpLines(commands: readonly ChatCommand[], all: boolean, now: ChatKeys = FIRST_KEYS): string[] {

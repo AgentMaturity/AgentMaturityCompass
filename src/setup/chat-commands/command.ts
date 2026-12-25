@@ -24,8 +24,8 @@ export interface ChatChange {
   readonly plan?: boolean;
   /** The recorded chat to go on with; null for a new chat. */
   readonly chat?: NativeInteractiveSessionSummary | null;
-  /** Go on in a copy of this chat, or not after all. */
-  readonly copy?: boolean;
+  /** Go on in a copy of this chat, or not after all. "written": the person agreed that the steps and pictures stay behind. */
+  readonly copy?: boolean | "written";
   /** The tool programs of the chat. A recorded chat goes on in a copy. */
   readonly servers?: ChatServers;
 }

@@ -90,9 +90,15 @@ export interface ChatBoxOptions {
   readonly edit: (words: string) => Promise<EditedWords>;
   /** The picture whose path this pasted text is, or null. */
   readonly picture: (text: string) => { readonly path: string; readonly name: string } | null;
+  /** The picture in the clipboard, or a sentence that says why there is none. */
+  readonly clipboard: () => { readonly path: string; readonly name: string } | string;
   /** Whether Tab has something to add behind these words. */
   readonly completes: (words: string) => boolean;
   readonly say: (line: string) => void;
+  /** Shows or hides what the AI thinks. */
+  readonly thoughts: () => void;
+  /** Shift+Tab: the next way of working. */
+  readonly nextWay: () => void;
   /** The keys that the person chose, asked again for each message. */
   readonly keys: () => ChatKeys;
 }
@@ -109,7 +115,7 @@ interface Part {
 }
 
 /** A message of several lines, pasting, and the way back to earlier questions, in the line editor that the chat has. */
-export function createChatBox({ terminal, output, setRaw, writing, shown, kept: keptBack, takeBack, stop, earlier, search, edit, picture, completes, say, keys: readKeys }: ChatBoxOptions): ChatBox {
+export function createChatBox({ terminal, output, setRaw, writing, shown, kept: keptBack, takeBack, stop, earlier, search, edit, picture, clipboard, completes, say, thoughts, nextWay, keys: readKeys }: ChatBoxOptions): ChatBox {
   const editor = terminal as unknown as Editor;
   // A terminal that cannot move its cursor (TERM=dumb) cannot draw several lines either.
   const base = process.env.TERM === "dumb" ? undefined : editor._ttyWrite?.bind(terminal);
@@ -168,16 +174,23 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
 
   /** A pasted text and the names in it count by themselves as well, for the person may change the text before sending it. */
   const asPasted = (text: string): Part[] => [text, ...text.match(/@("[^"\n]+"|\S+)/g) ?? []].map(part => ({ shown: part, text: part, folded: false }));
+  const addPicture = (image: { readonly path: string; readonly name: string }) => {
+    const known = pasted.find(one => one.as === "picture" && one.text === image.path), label = known?.shown ?? `[picture ${seen += 1}: ${image.name.replace(CONTROLS, "")}]`;
+    if (known === undefined) pasted.push({ shown: label, text: image.path, folded: true, as: "picture" });
+    put(`${label} `);
+  };
+  const fromClipboard = () => {
+    const found = clipboard();
+    if (typeof found === "string") above(() => { say(found); }); else addPicture(found);
+  };
   const insertPasted = (raw: string) => {
+    // A terminal has no words for a copied picture, so some of them paste nothing.
+    if (raw === "") { fromClipboard(); return; }
     let left = 0;
     const text = raw.replace(/\r\n?/g, "\n").replace(CONTROLS, () => { left += 1; return ""; });
     if (left > 0) above(() => { say(`${left} control sign${left === 1 ? " was" : "s were"} left out of the pasted text.`); });
     const image = picture(text);
-    if (image !== null) {
-      const known = pasted.find(one => one.as === "picture" && one.text === image.path), label = known?.shown ?? `[picture ${seen += 1}: ${image.name.replace(CONTROLS, "")}]`;
-      if (known === undefined) pasted.push({ shown: label, text: image.path, folded: true, as: "picture" });
-      put(`${label} `); return;
-    }
+    if (image !== null) { addPicture(image); return; }
     const shown = fold(text);
     // Short text without a sign that could start a command or attach a file is like typed text.
     if (shown === text && (text.includes("@") || /^\s*[/?]/.test(text))) pasted.push(...asPasted(text));
@@ -270,6 +283,10 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
         return;
       }
       if (key.name === "paste-start") { paste = ""; return; }
+      if (key.name === "tab" && key.shift === true) {
+        if (writing() === "message") nextWay(); else above(() => { say("Shift+Tab changes the way of working when the answer is there."); });
+        return;
+      }
       const known = asKnown(key, keys);
       if (known === null) return;
       if (known !== key) { key = known; text = undefined; }
@@ -285,6 +302,8 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
         if (next !== key) { key = next; text = undefined; }
         if (key.name === "return" || key.name === "tab" || (key.ctrl === true && key.name === "c")) { vim.fresh(); showCursor(); }
       }
+      if (key.ctrl === true && key.name === "t") { above(thoughts); return; }
+      if (key.ctrl === true && key.name === "v") { fromClipboard(); return; }
       if (key.name === "tab" && completes(editor.line.slice(0, editor.cursor))) editor.isCompletionEnabled = true;
       if (key.name === "enter" || (key.name === "return" && key.meta === true) || key.sequence === SHIFT_ENTER) { put("\n"); return; }
       if (key.name === "return" && editor.line.slice(0, editor.cursor).endsWith("\\")) { base("", { name: "backspace" }); editor._insertString("\n"); return; }

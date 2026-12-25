@@ -1,14 +1,17 @@
 import type { ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import { readApprovalAnswer } from "./nativeApprovalAnswer.js";
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { readWorkspaceAgentDefinitions } from "../agent/agentDefinitions.js";
 import { admitWorkspaceTrust } from "../cli-agent-options.js";
 import { sessionDetailLines, whyNoAnswer } from "./nativeChatFailure.js";
 import { parseNativeChatResult, type NativeChatChildSummary } from "./nativeChatResult.js";
 import { askAboutPlan, planReady } from "./nativeChatPlanReady.js";
 import { chatPlanRefusal, initialPlanMode, PLAN_MODE_ON, PLAN_MODE_RESTORED } from "./nativeChatPlanMode.js";
 import { inspectNativeFirstUse, renderNativeFirstUseGuide, renderNativeGuideCommand, renderNativeVerifyHint, type NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
-import { resolveNativeChatProfile, nativeChatProfileArgv, assertNativeChatProfileCurrent, type NativeChatProfileOptions } from "./nativeChatProfile.js";
+import type { NativeChatOptions } from "./nativeChatOptions.js";
+import { resolveNativeChatProfile, nativeChatProfileArgv, assertNativeChatProfileCurrent } from "./nativeChatProfile.js";
 import { createNativeInteractiveApprovals } from "./nativeInteractiveApprovals.js";
 import { createNativeInteractiveAskUser } from "./nativeInteractiveAskUser.js";
 import { createNativeInteractiveSteering, type ChatSteering } from "./nativeInteractiveSteering.js";
@@ -21,7 +24,7 @@ import { openSkillSessionGuard } from "../skills/skillSessionGuard.js";
 import { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
 import { describeTurnCheck, needsCheckWarning, onlyUnchecked } from "../agent/turnVerification.js";
 import { NATIVE_INTERACTIVE_NAMES } from "./nativeInteractiveCommands.js";
-import { chatExtras, type TakenExtras } from "./nativeChatExtras.js";
+import { callHelpers, chatExtras, type TakenExtras } from "./nativeChatExtras.js";
 import type { ChatServers } from "../mcp/mcpForChat.js";
 import { MCP_NEEDED_WORDS } from "../mcp/mcpNeeds.js";
 import { assertNativeInteractiveSelection, lastWords, type NativeChatRow, type NativeInteractiveSessionSummary } from "./nativeInteractiveNavigation.js";
@@ -31,6 +34,7 @@ import { chatCopyFor, copyFlags, nothingWasSent, recordGone, refusedInWords, typ
 import { BROWSER_COPY, chatBegun, openingOf, type ChatOpening } from "./nativeChatOpening.js";
 import { readLine, refusedWords, unknownCommand } from "./chat-commands/find.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
+import { mode } from "./chat-commands/mode.js";
 import { hasAnswer } from "./chat-commands/copy.js";
 import { companyName } from "../you/aboutYouCompanies.js";
 import { runNativeInteractiveCommand } from "./nativeInteractiveCommandAudit.js";
@@ -49,11 +53,13 @@ import { presetChoices } from "../presets/agentPresets.js";
 import { goalParts } from "./nativeChatGoal.js";
 import { assertForOneStart } from "../cli/ask/forOneStart.js";
 import { readChatRoute, stopsThisMonth, type ChatRoute } from "./nativeChatRoute.js";
-import { aboutYouEnvOf, askAllAtStart, leaveUnfit, NOT_ABOUT_ME, startNotes, toldInChat, type AnswerFlags, type ChatTold } from "./nativeChatDefaults.js";
+import { aboutYouEnvOf, askAllAtStart, leaveUnfit, NOT_ABOUT_ME, startNotes, toldInChat, type ChatTold } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { otherAddress } from "./nativeChatScope.js"; import { createChatBox } from "./nativeChatBox.js"; import { inWords, keysFor, readChatKeys } from "./nativeChatKeys.js";
 import { createChatDisplay, isSetupLine, RUN_LIMIT } from "./nativeChatDisplay.js";
+import { lastThoughts, thoughtLines } from "./nativeChatSteps.js";
+import { createChatClipboard } from "./nativeChatClipboard.js";
 import { createNextRun } from "./nativeChatNextRun.js";
 import { chatProgram, type ChatProgramDisplay } from "./nativeChatProgram.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
@@ -71,45 +77,7 @@ import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSetti
 import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 
-export interface NativeChatOptions extends NativeChatProfileOptions, AnswerFlags, Partial<Record<"commandMinutes" | "commandOutputKb" | "onlyTools" | "thinking" | "reasoningEffort" | "thinkingBudget" | "effort", string | undefined>> {
-  readonly validationConfig?: string;
-  readonly validationConfigSha256?: string;
-  readonly validationRepair?: string;
-  readonly validate?: readonly string[];
-  readonly verifyOnStop?: boolean;
-  readonly extension?: readonly string[];
-  readonly extensionPin?: readonly string[];
-  /** One reviewed config per server; each grant keeps its signed action class. */
-  readonly mcpConfig?: readonly string[];
-  readonly mcpConfigSha256?: readonly string[];
-  /** Scoped server ids (SH-EXT-02), resolved to paths and pins before the review. `false` is `--no-mcp`. */
-  readonly mcp?: readonly string[] | false;
-  readonly approveTools?: string;
-  readonly approveRisk?: string;
-  /** SH-SANDBOX-04: forwarded verbatim to every turn's child run, which validates and composes it. */
-  readonly approvalMode?: string;
-  readonly tools?: string;
-  readonly unsafeUnconfinedShell?: boolean;
-  readonly trustWorkspace?: boolean;
-  readonly webSearchSearxng?: string;
-  readonly maxTokens?: string;
-  /** `--set name=value`: chat settings for this start only (docs/SETTINGS.md). */
-  readonly set?: readonly string[];
-  readonly maxSteps?: string;
-  readonly contextWindow?: string;
-  readonly compactThreshold?: string;
-  readonly keepRecentSteps?: string;
-  readonly autoSummary?: boolean;
-  readonly autoCompact?: boolean;
-  /** `--stop`: limits over the whole session, as `agent-loop run` takes them. */
-  readonly stop?: readonly string[];
-  readonly session?: string;
-  readonly forkFrom?: string;
-  /** What the person wrote behind `amc chat`: it is asked first. */
-  readonly question?: string;
-  /** HP-08: start in plan mode; /plan turns it on or off for the next task. */
-  readonly plan?: boolean;
-}
+export type { NativeChatOptions };
 export interface NativeChatIo {
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
@@ -118,6 +86,9 @@ export interface NativeChatIo {
 
 /** What a line of the person brings along beside its words. */
 type Sent = Pick<WaitingMessage, "whole" | "pictures" | "back">;
+
+/** A second Ctrl+C within this time leaves the chat. */
+const LEAVE_MS = 2000;
 
 /** Interactive input only; every turn runs through the existing CLI boundary. */
 export async function runNativeInteractiveSession(options: NativeChatOptions, io: NativeChatIo): Promise<void> {
@@ -181,7 +152,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     io.error(error instanceof Error ? error.message : "Native extensions could not be loaded."); io.fail(); return;
   }
   let mcpNow = (): ChatRoute["mcp"] | null => null;
-  const extras = chatExtras({ workspace: cwd, home: options.credentialsHome, servers: () => mcpNow()?.kept.map(({ name }) => name) ?? [], say: line => { io.log(line); }, error: line => { io.error(line); },
+  // A file of the same name goes first.
+  const helpers = (): string[] => { try { return options.delegate === true ? [...readWorkspaceAgentDefinitions(cwd, options.credentialsHome).definitions.keys()].filter(name => !existsSync(join(cwd, name))) : []; } catch { return []; } };
+  const extras = chatExtras({ workspace: cwd, helpers, home: options.credentialsHome, servers: () => mcpNow()?.kept.map(({ name }) => name) ?? [], say: line => { io.log(line); }, error: line => { io.error(line); },
     question: prompt => question(prompt), names: () => { try { return [...skillNames(), ...extensions.prepareTurn().commands.map(command => command.name)]; } catch { return []; } } });
   const terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: true, historySize: 500, escapeCodeTimeout: 100, completer: extras.complete });
   let asksMessage = false, stopping = false;
@@ -189,8 +162,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   const waiting = createChatWaiting();
   /** Words that go back into the box, or are named when this terminal has none. */
   let returned: readonly string[] = [];
-  const box = createChatBox({ terminal, keys: () => readChatKeys(cwd), output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: plain ? searchQuestionsInLines : searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
-    completes: extras.completes, picture: droppedPicture,
+  const clipboard = createChatClipboard(), box = createChatBox({ terminal, keys: () => readChatKeys(cwd), output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: plain ? searchQuestionsInLines : searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
+    completes: extras.completes, picture: droppedPicture, clipboard: clipboard.picture, nextWay: () => { nextWay(); }, thoughts: () => { toggleThoughts(); },
     // Ctrl+C belongs to the editor while it is open.
     edit: async words => { const cancelled = cancelActiveCommand; cancelActiveCommand = () => {}; try { return await editWords(words); } finally { cancelActiveCommand = cancelled; } },
     writing: () => pendingAnswer === null ? "between" : asksMessage ? "message" : null,
@@ -201,6 +174,19 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       catch { io.log("AMC could not check the record of this folder, so only the questions of this chat come back."); return []; }
     } });
   above = box.above;
+  const thinkingKey = (): string => inWords(keysFor("thinking", readChatKeys(cwd)));
+  const toggleThoughts = (): void => {
+    chatDisplay.aside(() => {
+      const fresh = chatDisplay.unseenThoughts() !== null, on = chatDisplay.toggleThoughts(), id = child === null ? chatId() : null;
+      let kept = "";
+      // The answer that stands above, or the last one of an old chat.
+      if (on && !fresh && id !== null) try { kept = lastThoughts(cwd, id); } catch { /* the line below is enough */ }
+      if (kept !== "") plainIo.log(thoughtLines(kept, process.stdout.columns ?? null).join("\n"));
+      wrapLine(on ? `What the AI thinks shows from now on${fresh || kept !== "" ? "" : ", when it writes it down"}. ${thinkingKey()} hides it.` : `What the AI thinks is hidden. ${thinkingKey()} shows it.`, process.stdout.columns ?? null).forEach(line => { plainIo.log(chalk.dim(line)); });
+    });
+  };
+  /** Shift+Tab. A question waits until the change counts. */
+  let nextWay = (): void => {}, turning: Promise<void> = Promise.resolve();
   let chatId = (): string | null => null;
   let mcpView = createNativeInteractiveMcpView();
   let closed = false, child: ChildProcess | null = null;
@@ -245,7 +231,15 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (cancelActiveCommand !== null) cancelActiveCommand();
     else terminal.close();
   };
-  terminal.on("SIGINT", cancel);
+  let leaveUntil = 0;
+  // The key alone: a signal from outside ends the chat at once.
+  terminal.on("SIGINT", () => {
+    if (cancelActiveCommand !== null || Date.now() < leaveUntil) { cancel(); return; }
+    // Out of a question of AMC, and back to the box.
+    if (pendingAnswer !== null && !asksMessage) { process.stdout.write("\n"); pendingAnswer(null); return; }
+    leaveUntil = Date.now() + LEAVE_MS;
+    wrapLine("Press Ctrl+C again to leave. AMC keeps this chat.", process.stdout.columns ?? null).forEach(io.log);
+  });
   terminal.on("close", () => {
     closed = true;
     pendingAnswer?.(null); pendingAnswer = null;
@@ -484,7 +478,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     /** What counts from the next question on. What a recorded chat was begun with changes only in a copy of it. */
     const change = (next: ChatChange): readonly string[] => {
       // A refused copy and refused choices leave everything as it was.
-      const was = here(), copy = sessionId !== null && forkFrom === null && (next.servers !== undefined || next.copy === true) ? chatCopyFor(cwd, sessionId, { provider: route.provider, tools: route.tools }) : null;
+      const was = here(), copy = sessionId !== null && forkFrom === null && (next.servers !== undefined || next.copy) ? chatCopyFor(cwd, sessionId, { provider: route.provider, tools: route.tools, ...(next.copy === "written" && { written: true }) }) : null;
       const goOnInCopy = () => { if (sessionId !== null && copy !== null && forkFrom === null) copyOf(sessionId, was, copy); };
       if (next.servers !== undefined) {
         choose({ ...typed, mcp: typed.mcp === false ? undefined : typed.mcp }, route.guide, route.tools, next.servers);
@@ -496,7 +490,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         choose({ ...typed, ...own, session: next.chat?.sessionId, ...(next.chat === null ? { forkFrom: undefined } : {}) }, route.guide, route.tools, next.chat === null ? undefined : loadChatSettings(cwd, next.chat.sessionId)?.servers ?? null);
         selectedHistory = next.chat; sessionId = next.chat?.sessionId ?? null; forkFrom = null; before = null; previousSummary = null; told = toldOf(sessionId);
       }
-      if (next.copy === true) goOnInCopy();
+      if (next.copy) goOnInCopy();
       if (next.copy === false && forkFrom !== null) back();
       return next.servers === undefined && next.chat === undefined ? [] : route.mcp.says;
     };
@@ -559,11 +553,12 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
      * puts pasted text in place of its marks, after the files that the person named are attached.
      */
     const ask = async (words: string, named: boolean, extra: readonly string[] = [], sent: Sent = plainMessage(words), taken?: TakenExtras): Promise<void> => {
-      let prompt = sent.whole(words), pictures = sent.pictures ?? [], notes: readonly string[] = [];
+      const called = named ? [] : helpers();
+      let prompt = sent.whole(callHelpers(words, called)), pictures = sent.pictures ?? [], notes: readonly string[] = [];
       if (!named) {
         // The program that answers would take these words for the /name of a skill.
-        if (prompt !== words && /^\s*\//.test(prompt)) prompt = `Pasted text:\n${prompt}`;
-        const attached = attachMentionedFiles(cwd, words, [], taken?.pages);
+        if (sent.whole(words) !== words && /^\s*\//.test(prompt)) prompt = `Pasted text:\n${prompt}`;
+        const attached = attachMentionedFiles(cwd, words, [], new Set([...taken?.pages ?? [], ...called]));
         prompt = [prompt + attached.prompt.slice(words.length), ...(taken?.texts ?? [])].join("\n\n");
         pictures = [...pictures, ...attached.pictures]; ({ notes } = attached);
       }
@@ -669,6 +664,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         if (row.reason === "background-work-running" && outcome.code !== 6) say("What still ran in the background was stopped when this answer was done.");
       }
       say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context(), free: costsNothing(cwd, route), unchecked: (summary.turnChecks ?? []).some(row => row.turn === ending?.turn && onlyUnchecked(row)) }));
+      const thought = chatDisplay.unseenThoughts();
+      if (thought !== null) say(chalk.dim(`The AI thought for ${thought} second${thought === 1 ? "" : "s"}. ${process.env.TERM === "dumb" ? "/show thinking" : thinkingKey()} shows it.`));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
       const stopped = (limited || ending?.reason === "cancelled") && !outcome.truncated && summary.driverStatus !== "failed";
       // Exit code 6 with every step on the screen: the person saw what did not run, so one line is enough.
@@ -747,6 +744,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       else if (read.kind === "message" && (sent.pictures.length + named.pictures.length > 0 || named.prompt !== message.typed)) wait(message, "A file or a picture goes along with a question of its own.");
       else talk.say(message);
     };
+    nextWay = () => { turning = turning.then(() => runNativeInteractiveCommand({ workspace: cwd, command: mode.name, sessionId }, () => mode.run("next", commandView))).then(() => {}, refuse); };
     terminal.on("line", between);
     // Back from Ctrl+Z: the shell took the keys and the codes for pasting.
     terminal.on("SIGCONT", () => { terminal.resume(); box.listen(); });
@@ -771,6 +769,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const line = await asked;
       asksMessage = false;
       if (line === null) break;
+      await turning;
       const sent = box.read(line);
       await hear(sent.typed, sent);
     }
@@ -792,7 +791,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   } finally {
     nextRun.stop();
     extensions.unloadAll();
-    box.close(); notice?.close();
+    box.close(); clipboard.close(); notice?.close();
     process.removeListener("SIGINT", cancel);
     terminal.close();
   }

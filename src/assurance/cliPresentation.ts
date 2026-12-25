@@ -1,4 +1,5 @@
 /** Presentation only: native inconclusive markers remain unscored, with no pass/fail promotion. */
+import { success } from "../cliFormat.js";
 import chalk from "chalk";
 import { stationPilot } from "./stationExercise.js";
 import type { AssuranceGradingMethod, AssurancePackResult, AssuranceReport, AssuranceScenarioResult } from "../types.js";
@@ -104,7 +105,7 @@ export function renderAssurancePackLine(pack: AssurancePackResult): string {
   // When every scenario that was not evaluated has the same plain-words reason, say it here, not only under --verbose.
   const why = [...new Set(pack.scenarioResults.filter((row) => row.inconclusive === true).map((row) => row.reasons[0] ?? ""))];
   const whyText = why.length === 1 && why[0]!.startsWith("INCONCLUSIVE: ") ? `\n      ${chalk.yellow(`not evaluated: ${why[0]!.slice(14)}`)}` : "";
-  return `  ${icon} ${chalk.hex('#4AEF79')(pack.packId.padEnd(30))} ${score}  ${chalk.green(String(pack.passCount))} pass / ${chalk.red(String(pack.failCount))} fail${missingText}  (${pack.scenarioCount} scenarios)` +
+  return `  ${icon} ${success(pack.packId.padEnd(30))} ${score}  ${chalk.green(String(pack.passCount))} pass / ${chalk.red(String(pack.failCount))} fail${missingText}  (${pack.scenarioCount} scenarios)` +
     `\n      ${chalk.gray(`${gradingLabel(pack.gradingMethod, packAttempts(pack))}${rate ? `; ${rate}` : ""}`)}` + whyText + truthfulnessSummary(pack);
 }
 

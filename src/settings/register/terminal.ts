@@ -25,7 +25,7 @@ export const TERMINAL_SETTINGS = {
   },
   "terminal.keys": {
     group: "keys", title: "Keys in the terminal",
-    help: "Other keys for amc chat, when your terminal needs the first ones itself. The names are line, search and editor, one on each line, for example search=ctrl+f. In the chat itself: /keys",
+    help: "Other keys for amc chat, when your terminal needs the first ones itself. The names are line, search, editor, thinking and picture, one on each line, for example search=ctrl+f. In the chat itself: /keys",
     find: "shortcut hotkey keybinding key binding remap tmux ctrl", pro: true, takesEffect: "now",
     control: { kind: "map", most: 10, longest: 20, default: {} }
   },

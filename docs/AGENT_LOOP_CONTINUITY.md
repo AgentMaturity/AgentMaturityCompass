@@ -4,6 +4,8 @@ This page documents six features of the native agent loop that landed together (
 
 The agent loop is `amc agent-loop run` and `amc agent-loop chat` (src/agent, src/kernel, src/session). `amc loop run` is the maturity loop (diagnostic, assurance, dashboard) and is documented in [LOOP.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/LOOP.md); it is not the agent loop.
 
+At a terminal, `amc agent-loop run` needs to know which AI answers: name it with `--provider` and `--model`, or with `--preset`. The examples on this page leave those out. A script without a terminal, and `--json`, keep `stub`, the local recording demonstration, when nothing is named.
+
 ## Continue the latest session
 
 ```

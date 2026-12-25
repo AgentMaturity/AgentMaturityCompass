@@ -139,16 +139,16 @@ export function registerMcpCommands(program: Command): void {
       for (const [name, { file, config, command, note }] of filtered) {
         console.log(chalk.bold.green(`── ${name}`));
         console.log(chalk.gray(`   File: ${file}${file.includes("/") ? "" : " (in the project's top folder)"}`));
-        console.log(chalk.white(typeof config === "string" ? config : JSON.stringify(config, null, 2)));
+        console.log(chalk.reset(typeof config === "string" ? config : JSON.stringify(config, null, 2)));
         if (note) console.log(chalk.gray(`   ${note}`));
         if (command) console.log(chalk.gray(`   Or let ${name} write that file for you: `) + chalk.cyan(command));
         console.log();
       }
 
       console.log(chalk.bold("\nQuick start:"));
-      console.log(chalk.white("  1. Install AMC:  ") + chalk.cyan(VERIFIED_INSTALL_COMMAND));
-      console.log(chalk.white("  2. Paste config above into your IDE's MCP config file"));
-      console.log(chalk.white("  3. Restart your IDE — AMC tools will appear in the assistant"));
+      console.log(chalk.reset("  1. Install AMC:  ") + chalk.cyan(VERIFIED_INSTALL_COMMAND));
+      console.log(chalk.reset("  2. Paste config above into your IDE's MCP config file"));
+      console.log(chalk.reset("  3. Restart your IDE — AMC tools will appear in the assistant"));
       console.log();
       console.log(
         chalk.gray(
@@ -173,7 +173,7 @@ export function registerMcpCommands(program: Command): void {
       for (const tool of MCP_TOOLS) {
         console.log(chalk.bold.green(`  ${tool.name}`));
         console.log(`    ${chalk.gray(tool.description)}`);
-        console.log(`    ${chalk.dim("Input:")} ${chalk.white(tool.input)}`);
+        console.log(`    ${chalk.dim("Input:")} ${chalk.reset(tool.input)}`);
         console.log();
       }
 

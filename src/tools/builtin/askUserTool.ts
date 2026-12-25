@@ -42,7 +42,8 @@ import { writeFileAtomic } from "../../utils/fs.js";
  * claim, recorded, not verified.
  */
 
-const DEFAULT_TIMEOUT_MS = 15 * 60_000;
+/** A person may be away for a day. Esc, Ctrl+C and the end of the chat stop the wait at once. */
+const DEFAULT_TIMEOUT_MS = 24 * 60 * 60_000;
 const MAX_ANSWER_CHARS = 10_000;
 
 const MAX_QUESTIONS = 4;

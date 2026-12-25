@@ -17,6 +17,8 @@ interface ChatExtrasInput {
   readonly servers: () => readonly string[];
   /** `/notes:weekly` can also be a skill or the command of an extension. Those go first. */
   readonly names: () => readonly string[];
+  /** The kinds of helper that the AI of this chat can call. */
+  readonly helpers: () => readonly string[];
   readonly say: (line: string) => void;
   readonly error: (line: string) => void;
   readonly question: (prompt: string) => Promise<string | null>;
@@ -39,7 +41,11 @@ function requestArguments(typed: string, places: ListedPrompt["arguments"]): { r
   return { given, rest: words.join(" ") };
 }
 
-export function chatExtras({ workspace, home, servers, names, say, error, question }: ChatExtrasInput) {
+/** `@reviewer look at this`: the AI reads which helper the person means. */
+export const callHelpers = (words: string, helpers: readonly string[]): string =>
+  words.replace(/(^\s*|\s)@([A-Za-z0-9_-]+)(?=[\s.,;:!?)]|$)/g, (all, before: string, name: string, at: number) => !helpers.includes(name) ? all : at === 0 ? `${before}Use the helper ${name} for this:` : `${before}the helper ${name}`);
+
+export function chatExtras({ workspace, home, servers, names, helpers, say, error, question }: ChatExtrasInput) {
   const seen = new Map<string, Promise<ServerExtras>>();
   const nameOf = (id: string): string | undefined => servers().find(name => name.slice(name.indexOf(":") + 1) === id);
   const entryOf = (id: string) => findScopedMcp(workspace, nameOf(id)!, scopedMcpDirs(workspace, home));
@@ -70,7 +76,7 @@ export function chatExtras({ workspace, home, servers, names, say, error, questi
     if (page && !line.startsWith("/")) {
       const files = nativeInteractiveCompleter(line, names(), workspace)[0];
       const all = page[3] === undefined ? ids().map(id => `@${id}:`) : nameOf(page[2]!) === undefined ? [] : (await offered(page[2]!)).pages.map(({ uri }) => `@${page[2]}:${uri}`);
-      return [[...files, ...all.filter(name => name.startsWith(page[1]!))], page[1]!];
+      return [[...files, ...[...helpers().map(name => `@${name}`), ...all].filter(name => name.startsWith(page[1]!) && !files.includes(name))], page[1]!];
     }
     const [commands, typed] = nativeInteractiveCompleter(line, names(), workspace);
     const own = /^\/[A-Za-z0-9_-]*$/.test(line) ? ids().map(id => `/${id}:`).filter(name => name.startsWith(line)) : [];
@@ -126,7 +132,7 @@ export function chatExtras({ workspace, home, servers, names, say, error, questi
     /** Whether the Tab key has something to offer here. Asks no program. */
     completes(line: string): boolean {
       const page = line.startsWith("/") ? null : begun(line), request = REQUEST.exec(line);
-      if (page?.[3] === undefined ? page !== null && ids().some(id => `@${id}:`.startsWith(page[1]!)) : nameOf(page[2]!) !== undefined) return true;
+      if (page?.[3] === undefined ? page !== null && [...ids().map(id => `@${id}:`), ...helpers().map(name => `@${name}`)].some(name => name !== page[1] && name.startsWith(page[1]!)) : nameOf(page[2]!) !== undefined) return true;
       if (/^\/[A-Za-z0-9_-]*$/.test(line) && ids().some(id => `/${id}:`.startsWith(line)) || request !== null && request[3] === undefined && nameOf(request[1]!) !== undefined) return true;
       const [found, word] = nativeInteractiveCompleter(line, names(), workspace);
       return found.some(one => one !== word);

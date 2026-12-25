@@ -89,7 +89,7 @@ export function registerSessionCheckCommand(session: Command): void {
     .action(async (typed: string | undefined, { agent }: { agent?: string }) => {
       const workspace = process.cwd();
       try {
-        assertChatPerson(workspace);
+        assertChatPerson(workspace, "This check names chats by the words of a person, so only a person can start it. An agent can check the whole record of the folder with: amc session verify");
         if (!pathExists(join(workspace, ".amc"))) throw new Error(NO_CHAT);
         await openVaultForChats(workspace);
         // A chat gives its passphrase to this check in the environment. The checks open the words with it one by one; opened once, the verdict knows it too.

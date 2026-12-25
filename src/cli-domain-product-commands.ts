@@ -1,3 +1,4 @@
+import { success, title } from "./cliFormat.js";
 import chalk from "chalk";
 import { Option, type Command } from "commander";
 import { readFileSync } from "node:fs";
@@ -64,7 +65,7 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
         console.log(JSON.stringify(entitlement, null, 2));
         return;
       }
-      console.log(chalk.bold.hex('#4AEF79')("\n🏭  Industry Packs Access"));
+      console.log(title("\n🏭  Industry Packs Access"));
       console.log(chalk.gray("Plan:"), entitlement.planId);
       console.log(chalk.gray("Price:"), "free");
       console.log(chalk.gray("Status:"), chalk.green("active"));
@@ -167,7 +168,7 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
         return;
       }
 
-      console.log(chalk.bold.hex('#4AEF79')(`\n🏭  Industry Sector Packs (${packs.length} packs)\n`));
+      console.log(title(`\n🏭  Industry Sector Packs (${packs.length} packs)\n`));
       const { QUESTIONNAIRE_NOTICE } = await import("./domains/questionnaireLabel.js");
       console.log(chalk.gray(`  Experimental, self-reported questionnaires. ${QUESTIONNAIRE_NOTICE}\n`));
       const maxName = Math.max(...packs.map(p => p.name.length), 10);
@@ -192,7 +193,7 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
       const citationChecks = citationCheckSummary(pack);
       if (opts.json) { console.log(JSON.stringify({ ...pack, citationChecks }, null, 2)); return; }
 
-      console.log(chalk.bold.hex('#4AEF79')(`\n🏭  ${pack.name}`));
+      console.log(title(`\n🏭  ${pack.name}`));
       console.log(chalk.gray(`  Pack ID:    ${pack.id}`));
       console.log(chalk.gray(`  Station:    ${pack.stationId}`));
       console.log(chalk.gray(`  Risk level: ${pack.riskTier}`));
@@ -262,7 +263,7 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
       const packRun = await import("./domains/packRunCli.js");
       const pack = await packOrExit(packId);
       if (!opts.json) {
-        console.log(chalk.bold.hex('#4AEF79')(`\n🏭  Self-assessment: ${pack.name}`));
+        console.log(title(`\n🏭  Self-assessment: ${pack.name}`));
         console.log(chalk.gray(`  Questions: ${pack.questions.length}\n`));
       }
 
@@ -368,7 +369,7 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
         if (opts.json) { console.log(JSON.stringify(features, null, 2)); return; }
         console.log(chalk.bold.yellow(`\n📦  Product Features (${features.length})`));
         for (const f of features) {
-          console.log(`  ${chalk.hex('#4AEF79')(f.id)} ${f.name} [${f.relevance}] ${f.amcFit ? chalk.green("✓ AMC") : ""}`);
+          console.log(`  ${success(f.id)} ${f.name} [${f.relevance}] ${f.amcFit ? chalk.green("✓ AMC") : ""}`);
         }
       } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
     });
@@ -384,7 +385,7 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
         const features = getRecommended(parseInt(opts.limit ?? "10", 10));
         if (opts.json) { console.log(JSON.stringify(features, null, 2)); return; }
         console.log(chalk.bold.yellow(`\n📦  Recommended Features (${features.length})`));
-        for (const f of features) console.log(`  ${chalk.hex('#4AEF79')(f.id)} ${f.name} — ${f.pricingRange}`);
+        for (const f of features) console.log(`  ${success(f.id)} ${f.name} — ${f.pricingRange}`);
       } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
     });
 
@@ -445,7 +446,7 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
         console.log(chalk.bold.cyan(`\n🧭  Domain Catalog (${domains.length})`));
         for (const domain of domains) {
           const desc = domainDescriptions[domain.id] ?? "";
-          console.log(`  ${chalk.hex('#4AEF79')(domain.id)}  ${domain.name}`);
+          console.log(`  ${success(domain.id)}  ${domain.name}`);
           if (desc) console.log(`    ${chalk.gray(desc)}`);
           console.log(`    Risk: ${domain.riskLevel} | EU AI Act: ${domain.euAIActCategory} | Questions: ${domain.questionCount}`);
           console.log(`    Regulatory: ${domain.regulatoryBasis.join(", ")}`);
@@ -494,7 +495,7 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
         console.log(chalk.bold.cyan(`\n🧭  Module Activation Map (${domain})`));
         console.log(chalk.gray(`Total modules: ${modules.length}`));
         for (const module of modules) {
-          console.log(`  ${chalk.hex('#4AEF79')(module.moduleId)} ${module.moduleName} [${module.relevance}]`);
+          console.log(`  ${success(module.moduleId)} ${module.moduleName} [${module.relevance}]`);
         }
       } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
     });
@@ -563,7 +564,7 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
         if (opts.json) { console.log(JSON.stringify(withClaimFields(run, outcomeClaim(run)), null, 2)); return; }
         printDomainHeader(`Domain Assurance (${run.domain})`, { ...run, domainName: run.domainMetadata.name });
         for (const pack of run.packRuns) {
-          console.log(`  ${chalk.hex('#4AEF79')(pack.packId)} ${pack.title}`);
+          console.log(`  ${success(pack.packId)} ${pack.title}`);
           const graded = pack.status === "graded" ? ` passed=${pack.passed} failed=${pack.failed} passRate=${pack.passRate}%` : "";
           console.log(`    scenarios=${pack.scenarioCount} notEvaluated=${pack.notEvaluated}${graded}${pack.reason ? ` (${pack.reason})` : ""}`);
         }

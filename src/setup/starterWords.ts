@@ -103,8 +103,8 @@ export const factLines = (facts: ChatFacts, pro: boolean): string[] => pro ? pro
 /** How to type. `newLine`: the key of this person that starts a new line, or null in a terminal that cannot redraw a line. That one has fewer keys. */
 export function keyLines(pro: boolean, newLine: string | null): string[] {
   if (!pro) return ["Ask here. / shows everything, /score and /a4 look at AMC, /exit leaves."];
-  return [newLine === null ? "Type /help for commands. Ctrl-C asks AMC to cancel or leaves an idle chat."
-    : `Type /help for commands. Tab completes them. ${newLine} starts a new line. The up arrow brings earlier questions. Ctrl+C stops the AI, empties the box or leaves.`,
+  return [newLine === null ? "Type /help for commands. Ctrl-C asks AMC to cancel, and twice it leaves an idle chat."
+    : `Type /help for commands. Tab completes them. ${newLine} starts a new line. The up arrow brings earlier questions. Shift+Tab changes the way of working. Ctrl+C stops the AI or empties the box, and twice it leaves.`,
   "Use @path to attach a file. Check the line under each answer to see whether AMC recorded it."];
 }
 
