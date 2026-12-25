@@ -2274,7 +2274,7 @@ program
   .option("--trust-boundary <mode>", "isolated|shared (default isolated, as amc up writes; shared marks every run INVALID)")
   .option("--profile <name>", "workspace config profile: dev|ci|prod", "dev")
   .option("--force", "Force re-initialization, delete the existing .amc directory (refused where this computer created its keys)", false)
-  .option("--skip-vault", "Skip the vault prompt: a random passphrase is generated and remembered for your user (CI/headless init)", false)
+  .option("--skip-vault", "Skip the vault prompt: a random passphrase is generated and remembered for your user (CI/headless init). Not with --coding or --regulated: those need a passphrase of yours", false)
   .option("--minimal", "Startup-friendly setup without vault prompt or immediate full score", false)
   .option("--coding", "Starter profile: signed coding tools, a contained shell without network, firewall warn")
   .option("--regulated", "Starter profile: deny-by-default egress, firewall block, approvals on, a signed Layer 0 plan")

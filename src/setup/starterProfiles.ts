@@ -36,7 +36,7 @@ import { captureOrgFiles, assertOrgPairsCurrent, captureOrgPairsAuthority, type 
 import { loadRuntimeFirewallPolicy, writeRuntimeFirewallPolicy, type RuntimeFirewallMode } from "../runtime/firewall.js";
 import { setFits, SITE_SETS } from "../sandbox/egress/siteSets.js";
 import { SECRET_PATHS } from "../toolhub/closedPaths.js";
-import { signToolsConfig, toolsConfigPath } from "../toolhub/toolhubValidators.js";
+import { loadVerifiedToolsConfigSnapshot, signToolsConfig, toolsConfigPath } from "../toolhub/toolhubValidators.js";
 import { originForEntry } from "../tools/builtin/nativeToolBreadth/originPolicy.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { terminalAdoptionIo, type CodingAdoptionIo } from "./codingAdoption.js";
@@ -288,7 +288,9 @@ function printReport(workspace: string, report: StarterProfileReport): void {
   console.log(readiness.ready ? "Readiness: ready" : `Readiness: not ready\n${readiness.blockers.map((b) => `  - ${b}`).join("\n")}`);
   console.log(`Action policy: ${readiness.actionPolicy}`);
   console.log(`Shell: ${readiness.shell.offered ? `offered, ${readiness.shell.boundary ?? "UNCONFINED"}` : "not offered"}${readiness.shell.reason ? ` (${readiness.shell.reason})` : ""}`);
-  const reads = readiness.shell.boundary === "macos-seatbelt" ? "it can still read any file your user can, except credential folders and AMC's own files"
+  const bash = loadVerifiedToolsConfigSnapshot(workspace).config?.tools.allowedTools.find(({ name }) => name === "bash");
+  const reads = readiness.shell.boundary === "macos-seatbelt" ? bash?.nativeSandbox?.homeReading === "closed" ? "it reads this folder and your tools, and nothing else of your home folder"
+    : "it can still read any file your user can, except credential folders and AMC's own files"
     : readiness.shell.boundary === "linux-bwrap" ? "it reads only the workspace and system files" : null;
   if (reads) {
     console.log(`  The shell writes only inside this folder (not .amc) and has no network; ${reads}. To let it reach a web site: amc sandbox sites add <site>`);

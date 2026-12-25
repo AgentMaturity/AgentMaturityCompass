@@ -345,6 +345,7 @@ export function placesNote({ places, names }: ClosedPlaces, workspace: string, f
     if (at.some(isGit) || /\.git\/(hooks|config|commondir)/.test(stderr)) notes.push("commands cannot change Git's hooks and settings here. Do it in your own terminal.");
     const other = at.find(path => !isGit(path));
     if (other !== undefined) notes.push(`commands cannot change ${shown(workspace, other)} here. A file tool can change it after a yes, or you do it in your own terminal.`);
+    if (hidesName([".amc"], stderr)) notes.push("the folder .amc belongs to AMC and is closed for commands. This is AMC's fence, not a fault of the command.");
     if (names.length > 0 && hidesName(names, stderr)) notes.push("files with this name are closed for commands here.");
   }
   if (failed && /(Author|Committer) identity unknown|Please tell me who you are/i.test(stderr)) {
