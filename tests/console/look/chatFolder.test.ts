@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { fileReview, folderOptions, suggestions, taskSetup } from "../../../src/console/assets/chat/setup.js";
 import { record } from "../../../src/console/assets/chat/record.js";
 import { now } from "../../../src/console/assets/chat/flow.js";
@@ -37,10 +37,12 @@ test("simple settings name agents only when there is a choice and explain the ac
   expect(sheet).not.toContain("helpers");
   expect(String(folderOptions({ ...view, task: null, tune: { "chat.helpers": true } }))).toContain("Send out helpers that read");
   expect(String(folderOptions({ ...view, task: { settings: { "chat.helpers": true } } }))).toContain("Send out helpers that read");
+  vi.stubGlobal("document", { getElementById: () => null });
   const preview = String(fileReview({ ...view, typed: "Hi", files: [{ name: "a.txt", text: "Notes", bytes: 5 }] }));
   expect(preview).toContain('id="nativeTaskSubmittedText"');
   expect(preview).toMatch(/class="pro" id="nativeTaskDraftBytes"/);
   const invalid = String(fileReview({ ...view, typed: "Hi", files: [{ name: "a.txt", text: "Notes", bytes: 8 }] }));
+  vi.unstubAllGlobals();
   expect(invalid).toContain("Check your files");
   expect(invalid).not.toContain("Check the input contract");
 });
@@ -67,11 +69,11 @@ test("refresh belongs to Pro until a chat or approval status cannot be read", ()
   const show = (stale: boolean, approvalError = "") => String(record({
     task: { ...task, approvalError }, stale, observed: Date.now(), busy: false, turns: [{}]
   }));
-  const hidden = /<div class="pro">\s*<small>Last checked [^<]+<\/small>\s*<button[^>]*id="nativeTaskRefresh"/;
+  const hidden = /<details class="c-work pro" id="c-record">(?:(?!<\/details>)[\s\S])*<small>Status of [^<]+<\/small>\s*<button[^>]*id="nativeTaskRefresh"/;
   expect(show(false)).toMatch(hidden);
   for (const failed of [show(true), show(false, "Unreadable")]) {
     expect(failed).not.toMatch(hidden);
-    expect(failed).toContain("Last checked");
+    expect(failed).toMatch(/<div class="">\s*<small>Status of [^<]+<\/small>\s*<button[^>]*id="nativeTaskRefresh"/);
     expect(failed).toContain("Refresh status");
   }
 });
