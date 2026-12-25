@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { QUESTION_READY_AUDIT } from "../../src/agent/handOver.js";
+import { sha256Hex } from "../../src/utils/hash.js";
 import { activateKillSwitch } from "../../src/runtime/killSwitch.js";
 import { AMCNativeRefusedError } from "../../src/sdk/nativeAgentErrors.js";
 import { SessionService } from "../../src/session/sessionService.js";
@@ -26,7 +28,7 @@ const entryOf = (descriptor: NativeTaskDescriptor): Entry => ({ descriptor, stat
 
 /** The signed records and the recorded session are real. Only the program behind a chat is replaced, by `start` and `end`. */
 function fork(input: Partial<ForkInput> = {}, from = old): Promise<NativeTaskView> {
-  const hooks: ForkHooks = { workspace, maxSteps: 8, descriptors: store, toolsNow: () => { throw new Error("no folder"); }, chatAi: ai => ai, control: () => from, assertOwner: () => {}, assertUniqueSubmission: () => {},
+  const hooks: ForkHooks = { workspace, maxSteps: 8, descriptors: store, toolsNow: () => { if (from.descriptor.tools !== "workspace") throw new Error("no folder"); return { toolsDigest: "d".repeat(64), toolNames: ["fs_read", "bash"] }; }, chatAi: ai => ai, control: () => from, assertOwner: () => {}, assertUniqueSubmission: () => {},
     assertOffered: async () => ({ choices: [] }) as unknown as Awaited<ReturnType<ForkHooks["assertOffered"]>>, assertToolPin: () => {}, capacity: () => {}, prepare: start, endFor: end, carryName: () => { throw new Error("no name"); },
     remember: d => { const entry = entries.get(d.taskId) ?? entryOf(d); entries.set(d.taskId, entry); return entry; },
     stop: async entry => { stopped.push(entry); },
@@ -41,11 +43,16 @@ async function refused(input: Partial<ForkInput>, code: string, message: string 
   await expect(fork(input, from)).rejects.toMatchObject({ code: `NATIVE_${code}`, message: typeof message === "string" ? message : expect.stringMatching(message) });
   expect(chats()).toBe(before);
 }
-function answer(words: string): void {
+function answer(words: string, asks = false): void {
   session.startTurn({ trigger: "user" });
   session.recordUserMessage("How do I water tomatoes?");
   session.startStep();
   session.recordAssistantBlock({ blockIndex: 0, blockKind: "text", stopReason: "end_turn", content: words });
+  if (asks) {
+    const questions = [{ command: "pwd", question: "Check the folder" }];
+    session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify({ questions }),
+      meta: { auditType: QUESTION_READY_AUDIT, v: 1, callId: "here", questionsSha256: sha256Hex(JSON.stringify(questions)), count: 1, need: "command" } });
+  }
   session.endStep({ stopReason: "end_turn", usage: null });
   session.endTurn({ reason: "complete" });
   session.sealTurn();
@@ -147,4 +154,16 @@ test("the old chat gives way to exactly one new chat, and stays when it changed 
   expect(old.descriptor.continuedBy).toBe(next.taskId);
   expect(await fork(request)).toEqual(next);
   await refused({ replaces: true }, "TASK_CONTINUED", /goes on in a new chat/);
+}, LOADED_MS);
+
+test("a copy takes a requested tool only while that question is the last turn", async () => {
+  old.descriptor = { ...old.descriptor, tools: "workspace", toolsDigest: "c".repeat(64), toolNames: ["fs_read"] };
+  answer("Check the folder?", true);
+  answer("Done without commands.");
+  const copy = { words: undefined, whole: true, newTools: true, asked: true } as const;
+  await refused(copy, "NOTHING_ASKED", /did not ask/);
+  expect(start).not.toHaveBeenCalled();
+  answer("Check the folder now?", true);
+  const next = await fork(copy);
+  expect(store.read(next.taskId)?.toolNames).toContain("bash");
 }, LOADED_MS);

@@ -5,7 +5,8 @@
  * (src/session/forkConversation.ts): a chat with a folder goes on that way, and so does a chat of the terminal.
  */
 import { assertSetupKept } from "./chatSetup.js";
-import { QUESTION_READY_AUDIT } from "../agent/handOver.js";
+import { handedIn } from "./handedOver.js";
+import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
 import { eligibleStudioTools } from "../agent/nativeToolSelection.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { parseToolSchemas } from "../llm/request/requestSources.js";
@@ -18,7 +19,7 @@ import { BACKGROUND_TOOLS } from "../setup/startingRules.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { assertSessionOwnerAvailable } from "../session/sessionOwnership.js";
-import type { Need } from "../tools/builtin/askUserTool.js";
+import { needOf, type Need } from "../tools/builtin/askUserTool.js";
 import type { EvidenceEvent } from "../types.js";
 import { waysHere } from "./chatWay.js";
 import { pinnable } from "./chatToolNames.js";
@@ -99,11 +100,12 @@ const answering = (entry: Entry): boolean => !!entry.turn || !!entry.work || ["s
 
 const NEEDED_TOOLS: Readonly<Record<Need, readonly string[]>> = { command: ["bash", ...BACKGROUND_TOOLS.map(({ name }) => name)], page: ["web_fetch"] };
 /** What the AI needed, when the last thing that it put in front of the person was such a wish (src/agent/handOver.ts). */
-const lastNeed = (rows: readonly EvidenceEvent[]): Need | undefined => {
-  const asked = rows.filter(({ event_type: type, meta_json: meta }) => type === "audit" && meta.includes(QUESTION_READY_AUDIT)).at(-1);
-  const need = asked === undefined ? undefined : (JSON.parse(asked.meta_json) as { need?: unknown }).need;
-  return need === "command" || need === "page" ? need : undefined;
-};
+function lastNeed(workspace: string, rows: readonly EvidenceEvent[]): Need | undefined {
+  const last = rows.filter(row => row.event_type === "turn/start" || row.event_type === "turn/end").at(-1);
+  const end = last?.event_type === "turn/end" ? readTurnEndMeta(last.meta_json) : null;
+  const question = end && handedIn(workspace, rows, end)?.questions?.[0];
+  return question ? needOf(question) : undefined;
+}
 
 export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork" | "fromTerminal"> {
   const { workspace, descriptors } = hooks;
@@ -235,7 +237,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
         // The person pressed "Go on under the new rules": the signed record of the copy names the old list and the one of today.
         if (newTools && parent.tools === "workspace") {
           // `ask_user` asks only for a tool that the folder did not have (or that this chat has), so nobody kept it from this chat alone.
-          const need = asked ? lastNeed(rows) : undefined;
+          const need = asked ? lastNeed(workspace, rows) : undefined;
           if (asked && need === undefined) throw new NativeTaskServiceError("NOTHING_ASKED", 409, "This chat did not ask for more. Start a new chat to use other tools.");
           tools = toolsToday(actor, parent.toolNames ?? offeredTools(workspace, rows), need === undefined ? [] : NEEDED_TOOLS[need]);
           if (need !== undefined && !tools?.toolNames?.includes(NEEDED_TOOLS[need][0]!)) throw new NativeTaskServiceError("STILL_CLOSED", 409, need === "command" ? "Commands are still off in this folder. An owner switches them on first." : "Web pages are still closed in this folder. An owner opens them first.");
