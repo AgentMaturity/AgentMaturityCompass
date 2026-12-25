@@ -13,6 +13,7 @@ import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { ACP_MAX_SESSION_ROWS, validateAcpCommittedTail } from "./acpCommittedUpdates.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
+import { broughtByTool } from "../agent/toolPictures.js";
 import { acpSupportsImageInput, assertAcpRouteContent, type AcpPromptBlock, type AcpPromptRoute } from "./acpPromptInput.js";
 import { projectSessionUpdates, type AcpSessionUpdate } from "./acpProjection.js";
 import { acpSupportsAudioInput } from "./acpAudioInput.js";
@@ -57,7 +58,7 @@ export function prepareAcpHistory(options: {
   const history = projectSessionUpdates(workspace, rows, 0, { includeUser: true, ...(options.withoutHistory ? { collectUpdate } : {}) });
   history.updates.forEach(collectUpdate);
   // A picture that a tool brought is not in the updates, and the AI still gets it again with each request.
-  for (const row of rows) if (row.event_type === "user/attachment" && String(meta(row).mimeType).startsWith("image/")) content.push({ type: "image", mimeType: String(meta(row).mimeType) });
+  for (const row of rows) if (row.event_type === "user/attachment" && String(meta(row).mimeType).startsWith("image/") && broughtByTool(row, rows)) content.push({ type: "image", mimeType: String(meta(row).mimeType) });
   if (history.unsigned > 0) refuse("unsigned-history");
   if (!acpSupportsImageInput(options.route) && content.some(block => block.type === "image")) {
     throw new AcpFailure(ACP_ERROR.invalidParams,

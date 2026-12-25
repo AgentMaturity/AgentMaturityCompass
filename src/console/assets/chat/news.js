@@ -46,23 +46,25 @@ const missed = (ready, asking) => `While you were away:${some(ready.length, "1 a
 /** The page follows the open chat. An answer in another one shows here: the list is read again as long as one is written,
  *  and once when the person comes back. A computer that sleeps stops this clock, so a long gap says that it slept. */
 export function watchOthers(api, signal) {
-  let reading = false, last = Date.now();
+  let reading = false, last = Date.now(), known = api.state.chats; // the list as the person left it: coming back reads it again (refresh, flow.js)
   const timer = setInterval(async () => {
     const others = (state) => state.chats.filter((task) => task.taskId !== state.open && !task.terminal && !task.helperId);
     if (reading || document.hidden) return;
     const away = Date.now() - last > AWAY;
+    const left = known;
     last = Date.now();
+    known = api.state.chats;
     if (api.state.archived || !away && !others(api.state).some(writing)) return;
     reading = true;
     try {
       if (away) await marksAgain(api);
       const now = new Map((await chats()).map((task) => [task.taskId, task]));
       if (signal.aborted || api.state.signedOut || api.state.archived) return;
-      const before = others(api.state), moved = before.filter((task) => { const next = now.get(task.taskId); return next && (next.state !== task.state || next.revision > task.revision); });
-      const fresh = away ? [...now.values()].filter(({ taskId }) => !api.state.chats.some((task) => task.taskId === taskId)) : [];
+      const before = others(away ? { ...api.state, chats: left } : api.state), moved = before.filter((task) => { const next = now.get(task.taskId); return next && (next.state !== task.state || next.revision > task.revision); });
+      const fresh = away ? [...now.values()].filter(({ taskId }) => !left.some((task) => task.taskId === taskId)) : [];
       if (moved.length === 0 && fresh.length === 0) return;
       const ids = new Set(moved.map(({ taskId }) => taskId));
-      api.draw({ chats: [...api.state.chats.map((task) => (ids.has(task.taskId) ? now.get(task.taskId) : task)), ...fresh].sort((one, two) => two.updatedAt - one.updatedAt), fresh: false });
+      api.draw({ chats: [...api.state.chats.map((task) => (ids.has(task.taskId) ? now.get(task.taskId) : task)), ...fresh.filter(({ taskId }) => !api.state.chats.some((task) => task.taskId === taskId))].sort((one, two) => two.updatedAt - one.updatedAt), fresh: false });
       const ready = moved.filter(({ taskId }) => isNew(now.get(taskId), api.state));
       const asking = [...moved.filter((task) => !waits(task)).map(({ taskId }) => now.get(taskId)), ...fresh].filter(waits);
       if (away && ready.length + asking.length > 0) api.toast(missed(ready, asking), { stay: true });
