@@ -2276,10 +2276,10 @@ program
   .option("--force", "Force re-initialization, delete the existing .amc directory (refused where this computer created its keys)", false)
   .option("--skip-vault", "Skip the vault prompt: a random passphrase is generated and remembered for your user (CI/headless init)", false)
   .option("--minimal", "Startup-friendly setup without vault prompt or immediate full score", false)
-  .option("--coding", "Starter profile: signed coding tools, a contained shell without network, firewall warn (P1-40)")
-  .option("--regulated", "Starter profile: deny-by-default egress, firewall block, approvals on, a signed Layer 0 plan (P1-40)")
-  .option("--web-allow-host <host>", "--coding only: also grant web_fetch and web_search this exact host or origin in the signed tools policy; repeatable (P2-13)", (v: string, p: string[] = []) => [...p, v])
-  .option("--kit", "with --coding: also write starter files (AGENTS.md, PROGRESS.md, docs/decisions, docs/CLEAN_STATE.md) where none exist (HL-35)")
+  .option("--coding", "Starter profile: signed coding tools, a contained shell without network, firewall warn")
+  .option("--regulated", "Starter profile: deny-by-default egress, firewall block, approvals on, a signed Layer 0 plan")
+  .option("--web-allow-host <host>", "--coding only: also grant web_fetch and web_search this exact host or origin in the signed tools policy; repeatable", (v: string, p: string[] = []) => [...p, v])
+  .option("--kit", "with --coding: also write starter files (AGENTS.md, PROGRESS.md, docs/decisions, docs/CLEAN_STATE.md) where none exist")
   .action(async (opts: { trustBoundary?: "isolated" | "shared"; profile: "dev" | "ci" | "prod"; force: boolean; skipVault: boolean; minimal: boolean; coding?: boolean; regulated?: boolean; webAllowHost?: string[]; kit?: boolean }) => {
     const { starterProfileFlag, runStarterInit, refuseForceOverCommittedKeys } = await import("./setup/starterProfiles.js");
     try {
@@ -8058,7 +8058,7 @@ incident
   .description("Show incident details, or write its regulator evidence packet with --packet")
   .option("--packet <dir>", "write <id>.packet.json and <id>.packet.md (needs --station)")
   .option("--station <station>", "station whose regulatory clocks the packet lists")
-  .option("--clocks", "print the clocks recorded when the incident opened, with notice drafts (P2-26); with --packet, write the drafts there")
+  .option("--clocks", "print the clocks recorded when the incident opened, with notice drafts; with --packet, write the drafts there")
   .action((id: string, opts: { packet?: string; station?: string; clocks?: boolean }) => {
     const workspace = process.cwd();
     const ledger = openLedger(workspace);

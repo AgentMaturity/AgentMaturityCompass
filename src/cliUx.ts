@@ -334,9 +334,9 @@ export function renderGroupedHelp(program: Command): string {
 
 /** Group help only. The parser and the order of options in commands --json stay intact. */
 export function guideTerminalCommands(program: Command): void {
-  const chat = ["--provider", "--model", "--agent"];
+  const chat = ["--ai", "--continue", "--effort", "--fast", "--tools", "--only-tools", "--agent", "--provider", "--model"];
   const guides: Record<string, [string[], string]> = {
-    chat: [chat, "amc chat --provider stub --tools none"],
+    chat: [chat, "amc chat"],
     "agent-loop chat": [chat, "amc agent-loop chat --provider stub --tools none"],
     up: [["--demo", "--no-open"], "amc up"],
     status: [[], "amc status"],
@@ -377,7 +377,7 @@ export function guideTerminalCommands(program: Command): void {
         if (termWidth + 28 > (helper.helpWidth ?? 80)) {
           return "  " + term + (description ? "\n" + fold(description, "    ") : "");
         }
-        return fold(help.formatItem.call(helper, term, termWidth, description, helper), "");
+        return help.formatItem.call(helper, term, termWidth, description, helper);
       }
     });
     cmd.addHelpText("after", () => success("\nNext: " + next));

@@ -97,7 +97,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
 
   stores
     .command("encrypt")
-    .description("Encrypt existing inline evidence payloads under the ledger data key (P2-09)")
+    .description("Encrypt existing inline evidence payloads under the ledger data key")
     .option("--key-provider <id>", "provider of the wrapping key for a new data key (default: file)")
     .option("--key-ref <id>", "wrapping key id: KMS ARN or name, Key Vault URL, PKCS#11 URI, or a vault wrap-key name")
     .option("--rotate-key", "add a new data key version first; old rows keep theirs")
@@ -128,7 +128,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
 
   stores
     .command("worm-export")
-    .description("Export signed retention segments to an object-lock (WORM) bucket under a retention lock that cannot be shortened (P2-09)")
+    .description("Export signed retention segments to an object-lock (WORM) bucket under a retention lock that cannot be shortened")
     .requiredOption("--bucket <name>", "S3 bucket with Object Lock enabled")
     .requiredOption("--retain-days <n>", "retain each segment this many days after its last event")
     .option("--prefix <prefix>", "key prefix inside the bucket", "")
@@ -152,7 +152,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
 
   stores
     .command("worm-verify")
-    .description("Verify a downloaded WORM export offline against a trust list (P2-09)")
+    .description("Verify a downloaded WORM export offline against a trust list")
     .requiredOption("--index <file>", "the downloaded worm-export-index.json object")
     .requiredOption("--objects <dir>", "directory holding the downloaded objects by key")
     .requiredOption("--trust-list <file>", "signed trust list pinning the artifact-seal key")
@@ -169,7 +169,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
 
   stores
     .command("migrate")
-    .description("Copy this SQLite workspace's session history to Postgres, check parity, then pin the Postgres session store (P2-09)")
+    .description("Copy this SQLite workspace's session history to Postgres, check parity, then pin the Postgres session store")
     .requiredOption("--to <backend>", "target session store (postgres)")
     .option("--json", "Output as JSON")
     .action(async (opts: { to: string; json?: boolean }) => {
@@ -189,7 +189,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
 
   stores
     .command("cutover")
-    .description("Move this workspace's guard events to evidence.sqlite, only when parity is identical (P2-09)")
+    .description("Move this workspace's guard events to evidence.sqlite, only when parity is identical")
     .action(async () => {
       const { cutOverGuardEvents, guardEventStagePath } = await import("./storage/consolidation/guardEventConsolidation.js");
       const workspace = process.cwd();

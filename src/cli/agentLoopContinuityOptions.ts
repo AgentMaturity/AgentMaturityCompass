@@ -35,7 +35,7 @@ export interface ContinuityOptions extends RunOptions {
   readonly onlyTools?: string;
 }
 
-const CONTINUE_FROM_HELP = "with --note: open a new child of this verified session that copies no conversation and starts from the note (HL-22)";
+const CONTINUE_FROM_HELP = "with --note: open a new child of this verified session that copies no conversation and starts from the note";
 const NOTE_HELP = `with --continue-from: the handoff note file (UTF-8 text), recorded once as the child's first conversation row. A note may be at most ${DEFAULT_HANDOFF_NOTE_LIMIT} bytes under the default ops policy`;
 
 const CONTINUE_HELP = "continue the most recent released native session for this agent in this workspace (the same flags as its original run are required)";
@@ -57,14 +57,14 @@ export function withContinuityRunOptions(command: Command): Command {
 }
 
 export function withContinuityChatOptions(command: Command): Command {
-  return command.option("--continue", CONTINUE_HELP).option("--stop <condition>", STOP_HELP, collect).option("--only-tools <names>", ONLY_TOOLS_HELP)
+  return command.option("--continue", "go on with your newest chat in this folder").option("--stop <condition>", STOP_HELP, collect).option("--only-tools <names>", ONLY_TOOLS_HELP)
     .addOption(new Option("--ai <company/model>", "the AI to chat with, for example ollama/llama3.2").conflicts(["provider", "model"]))
     .hook("preAction", async chat => { // one word for --provider and --model
       const { ai } = chat.opts<{ ai?: string }>();
       if (ai !== undefined) Object.entries((await import("../llm/aiCompanies.js")).splitAi(ai)).forEach(([name, value]) => { chat.setOptionValue(name, value); });
     })
     .option("--set <name=value>", "a chat setting for this chat only, for example chat.effort=high; repeat it for more (docs/SETTINGS_LIST.md)", collect)
-    .option("--plan", "start in plan mode (HP-08): each task runs with --plan, so the agent can only read; /plan turns it off or on")
+    .option("--plan", "start in plan mode: each task runs with --plan, so the agent can only read; /plan turns it off or on")
     .option("--no-plan", "start in write mode even when the resumed session's last turn ran in plan mode");
 }
 
