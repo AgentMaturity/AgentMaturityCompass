@@ -82,7 +82,7 @@ import { nativeApprovalInstructions } from "./setup/nativeApprovalInstructions.j
 import { nativeMcpSamplingRun } from "./cli/nativeMcpSamplingRun.js";
 import { nativeApprovalRaised } from "./cli/nativeApprovalRaised.js";
 import { applyNativeDelegationPreset } from "./setup/nativePresetDelegation.js";
-import type { ActionClass } from "./types.js"; import { USUAL_STEPS } from "./agent/answerSteps.js"; import { recordedLoopSteps } from "./agent/recordedSteps.js";
+import type { ActionClass } from "./types.js"; import { USUAL_STEPS } from "./agent/answerSteps.js"; import { signedRuleFor } from "./rules/commandQuestions.js"; import { recordedLoopSteps } from "./agent/recordedSteps.js";
 import { loadNativeImageFiles } from "./attachments/nativeImageFiles.js";
 import { loadNativeAudioManifest } from "./attachments/nativeAudioFiles.js";
 import type { NativeAudioPart } from "./attachments/nativeAudioInput.js";
@@ -701,7 +701,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
                   ...(gate.gatesClasses === undefined ? {} : { gatesClasses: gate.gatesClasses }),
                   ...(gate.exemptToolNames === undefined ? {} : { exemptToolNames: gate.exemptToolNames }), ...(gate.mode === undefined ? {} : { mode: gate.mode }), ...(gate.refuses === undefined ? {} : { refuses: gate.refuses }),
                   forcedQuestions: opts.interactiveApprovals === true || process.stdin.isTTY === true, // HP-28 review M4: someone can answer
-                  answerers: gate.answerers,
+                  answerers: gate.answerers, ...(opts.interactiveApprovals === true ? { signedRule: (call: Parameters<typeof signedRuleFor>[1]) => signedRuleFor(process.cwd(), call) } : {}),
                   onRaised: nativeApprovalRaised(opts, io, agentId)
                 }
               }),

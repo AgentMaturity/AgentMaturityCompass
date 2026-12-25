@@ -68,15 +68,8 @@ function canonicalProvider(providerId: string, protocol: string): string | null 
 
 /** No fuzzy model matching. The native Google resource-name prefix is an explicit alias. */
 function canonicalModelFor(providerId: string, protocol: string, model: string): string {
-  if (providerId === "google" && protocol === "gemini-generate-content") {
-    switch (model) {
-      case "models/gemini-3.8-flash": return "gemini-3.8-flash";
-      case "models/gemini-flash": return "gemini-flash";
-      case "models/gemini-1.5-pro": return "gemini-1.5-pro";
-      case "models/gemini-1.5-flash": return "gemini-1.5-flash";
-    }
-  }
-  return model;
+  const bare = providerId === "google" && protocol === "gemini-generate-content" && model.startsWith("models/") ? model.slice("models/".length) : model;
+  return Object.hasOwn(MODEL_PRICING, bare) || Object.hasOwn(LEGACY_CONTEXTS, bare) ? bare : model;
 }
 
 /**

@@ -667,8 +667,9 @@ main:has(> .page > h1.sr:only-child) > .shell-notice[data-kind="signedOut"] a {
     overflow: visible;
   }
 
-  /* The drawings on the doors of Home are made of light and glass. The words say it all. */
-  .w-art {
+  /* The drawings on the doors of Home are made of light and glass. The words say it all. home.css comes later, so this names the door too. */
+  .w-stand .w-art,
+  .y-win {
     display: none;
   }
 
