@@ -10,6 +10,7 @@ vi.mock("node:child_process", async original => (await import("./helpers/termina
 import { chatCopyFor, nothingWasSent } from "../src/setup/nativeChatCopies.js";
 import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
 import { initWorkspace } from "../src/workspace.js";
+import { withUnsupportedHistory } from "./helpers/refuseChatCopy.js";
 import { seedChat } from "./helpers/recordedChat.js";
 import { amcEnds, amcPrints, asTerminal, flagIn, talk } from "./helpers/terminalChat.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
@@ -71,13 +72,13 @@ test("another company gets the chat only after a yes, in a copy of the words, wi
   expect(flagIn(yes, "--credential")).toEqual(["DEEPSEEK_API_KEY"]);
   expect(flagIn(yes, "--fork-from")).toEqual(["old"]);
   expect(yes.runs[0]).toContain("--fork-words");
-  expect(flagIn(yes, "--effort")).toEqual(["off"]);
+  expect(flagIn(yes, "--effort")).toEqual([undefined]);
   expect(flagIn(yes, "--max-tokens")).not.toEqual(["77"]);
 }, 60_000);
 
 test("without a saved key, with a name in two words, or with a chat that cannot be copied, nothing changes", async () => {
   seed("long", { result: "x".repeat(40_000) });
-  const talked = await chat(["/model mistral mistral-large-latest", "/model two words", "/model claude-sonnet-5", "/effort low", "Go on"], { session: "long" });
+  const talked = await withUnsupportedHistory(() => chat(["/model mistral mistral-large-latest", "/model two words", "/model claude-sonnet-5", "/effort low", "Go on"], { session: "long" }));
   expect(talked.problems).toEqual(["No key for Mistral is saved. This command saves it: amc credentials set MISTRAL_API_KEY",
     "A name of an AI has no spaces. For another company, type its name first: /model mistral mistral-large-latest.",
     ...Array<string>(2).fill("AMC cannot copy this chat yet: it holds a long result, a sound, or steps that only its own AI can read. Nothing was changed. /new starts a new chat, there every AI can be chosen.")]);
@@ -88,7 +89,7 @@ test("a first question that is refused leaves the old chat open with its AI", as
   seed("old");
   amcPrints(argv => argv.includes("--fork-from") ? "" : undefined); amcEnds(argv => argv.includes("--fork-from") ? 1 : 0);
   const talked = await chat(["/model claude-sonnet-5", "Go on", "Again"], { session: "old" });
-  expect(talked.problems).toEqual(["AMC could not go on in a copy. Nothing was sent to an AI. The chat before it goes on with claude-opus-5 (Anthropic)."]);
+  expect(talked.problems).toEqual(["AMC could not go on with this chat. Nothing was sent to an AI. The chat before it goes on with claude-opus-5 (Anthropic)."]);
   expect(talked.said).toContain("1 message was not sent:   Go on");
   expect(talked.runs[1]).toEqual(expect.arrayContaining(["--model", "claude-opus-5", "--session", "old"]));
 }, 60_000);
@@ -97,7 +98,7 @@ test("when the record does not show that nothing was sent, the chat stops as bef
   seed("old");
   amcPrints(argv => { if (!argv.includes("--fork-from")) return undefined; seed("copy"); return ""; }); amcEnds(argv => argv.includes("--fork-from") ? 1 : 0);
   const talked = await chat(["/model claude-sonnet-5", "Go on", "Again"], { session: "old" });
-  expect(talked.problems[0]).toContain("RESULT_INVALID");
+  expect(talked.problems).toEqual(["failed", expect.stringContaining("RESULT_INVALID"), expect.stringContaining("Look there before you make another one.")]);
   expect(talked.runs).toHaveLength(1);
 }, 60_000);
 

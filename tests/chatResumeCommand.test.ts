@@ -53,7 +53,7 @@ test("without words the list asks for one, a number takes one at once, and nothi
   const nothing = await chat("/resume", "", "/resume poet", "New question");
   expect(flagIn(nothing, "--session")).toEqual([undefined]);
   expect(nothing.said).toContain("Nothing was changed.");
-  expect(nothing.said).toContain("No chat has these words.");
+  expect(nothing.said).toContain("No chat has these words, in its name or in what was said.");
 }, 90_000);
 
 test("an old chat of another company goes on with its AI, its company, its limits, and the address of now stays behind", async () => {
@@ -102,7 +102,7 @@ test("in a folder with several accounts the words of other chats stay hidden fro
   initUsersConfig({ workspace: at.project, username: "the-owner", password: "a-long-passphrase-1" });
   addUser({ workspace: at.project, username: "second-person", roles: ["VIEWER"], password: "a-long-passphrase-2" });
   const { said, runs } = await chat("/resume private", "/resume 1", "Go on");
-  expect(said).toContain("No chat has these words.");
+  expect(said).toContain("AMC shows no words of these chats here, so it cannot look for one. /resume shows the list, and a number of the list works.");
   expect(said).not.toMatch(/private (matter|answer)/);
   expect(runs).toHaveLength(1);
 }, 60_000);
