@@ -90,7 +90,7 @@ export function assertNextMessage(entry: Entry, d: NativeTaskDescriptor, expecte
   if (expectedRevision !== d.revision || d.revision !== entry.descriptor.revision)
     throw new NativeTaskServiceError("STALE_REVISION", 409, "This chat has a newer message than the one you read. Read it again, then send yours.");
   if (d.revision >= NATIVE_TASK_MAX_MESSAGES)
-    throw new NativeTaskServiceError("TURN_LIMIT", 409, `This chat has ${NATIVE_TASK_MAX_MESSAGES} messages, and it cannot take more. Start a new chat to go on.`);
+    throw new NativeTaskServiceError("TURN_LIMIT", 409, `This chat has ${NATIVE_TASK_MAX_MESSAGES.toLocaleString("en-US")} messages, and it cannot take more. Start a new chat to go on.`);
 }
 
 const BAD_RECORD = "Its record does not check out. Run amc verify to see what is wrong, or start a new chat.";

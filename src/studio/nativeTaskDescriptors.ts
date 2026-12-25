@@ -15,7 +15,7 @@ import { MOST_STEPS } from "../agent/answerSteps.js";
 import { chosenForChat } from "../settings/settingTypes.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
 import { chatWaySchema } from "./chatWay.js";
-import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
+import { isPersonOnlyProvider, NATIVE_TASK_MAX_CHATS, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
 import { trialBinding } from "./nativeTrialBinding.js";
 import { turnFailureSchema } from "./nativeResidency.js";
 
@@ -25,6 +25,17 @@ const revision = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
 /** A whole set-up under one name (src/presets/agentPresets.ts), exactly as the person saw it. */
 export const setupPin = z.strictObject({ name: z.string().min(1).max(200), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) });
 const MAX_RECORD_BYTES = 32 * 1024;
+const submission = z.object({ clientRequestId: id, bodyHash: z.string().regex(/^[a-f0-9]{64}$/), revision }).strict();
+type Submission = z.infer<typeof submission>;
+/** Up to this number of messages the record names each one. A longer chat keeps the first, which is its identity, and the newest. */
+const NAMED_MESSAGES = 100, NEWEST_MESSAGES = 49;
+/** A message that was sent twice is found among the newest. An older one fails the check of its number. */
+export function withSubmission(before: readonly Submission[], next: Submission): Submission[] {
+  const all = [...before, next];
+  return next.revision <= NAMED_MESSAGES ? all : [all[0]!, ...all.slice(-NEWEST_MESSAGES)];
+}
+const inOrder = (named: readonly Submission[], last: number): boolean => named.length === (last <= NAMED_MESSAGES ? last : NEWEST_MESSAGES + 1)
+  && named[0]!.revision === 1 && named.slice(1).every((one, index) => one.revision === last - (named.length - 2 - index));
 export const taskDescriptorSchema = z.object({
   kind: z.literal("amc/studio-native-task/v1"), taskId: z.string().regex(/^[a-f0-9]{64}$/),
   principalId: z.string().min(1).max(256), agentId: z.string().min(1).max(128), demo: z.boolean(),
@@ -81,12 +92,12 @@ export const taskDescriptorSchema = z.object({
   name: z.string().regex(/^[A-Za-z0-9+/]{100,8192}={0,2}$/).optional(),
   // When its person had the words deleted (src/studio/nativeTaskDelete.ts); omitted likewise. The record stays, in no list.
   wordsDeletedAt: z.number().int().nonnegative().optional(),
-  submissions: z.array(z.object({ clientRequestId: id, bodyHash: z.string().regex(/^[a-f0-9]{64}$/), revision }).strict()).min(1).max(NATIVE_TASK_MAX_MESSAGES)
+  submissions: z.array(submission).min(1).max(NAMED_MESSAGES)
 }).strict().superRefine((value, ctx) => {
   if (value.retiringLeaseIds && (value.tools !== "workspace" || (value.leaseId && value.retiringLeaseIds.includes(value.leaseId))
     || new Set(value.retiringLeaseIds).size !== value.retiringLeaseIds.length))
     ctx.addIssue({ code: "custom", message: "Previous runtime leases must be distinct from the current lease" });
-  if (value.submissions.length !== value.revision || value.submissions.some((s, i) => s.revision !== i + 1)
+  if (!inOrder(value.submissions, value.revision)
     || new Set(value.submissions.map(s => s.clientRequestId)).size !== value.submissions.length
     || value.taskId !== nativeTaskId(value.principalId, value.submissions[0]!.clientRequestId)
     || (value.tools === "workspace") !== (value.toolsDigest !== null)
@@ -137,6 +148,9 @@ export function nativeTaskId(principalId: string, requestId: string): string {
 }
 export function taskBodyHash(value: unknown): string { return sha256Hex(canonicalize(value)); }
 
+/** Records that were read and checked before. The same bytes under the same keys need no second check. */
+const checked = new Map<string, { readonly bytes: string; readonly keys: string; readonly descriptor: NativeTaskDescriptor }>();
+
 /** Signed control metadata only. The native ledger remains the sole transcript/ownership authority. */
 export class NativeTaskDescriptors {
   readonly directory: string;
@@ -149,16 +163,20 @@ export class NativeTaskDescriptors {
     if (!/^[a-f0-9]{64}$/.test(taskId)) throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "Native task was not found.");
     return join(this.directory, `${taskId}.json`);
   }
-  read(taskId: string, keys?: string[]): NativeTaskDescriptor | null {
+  read(taskId: string, known?: string[]): NativeTaskDescriptor | null {
     const path = this.path(taskId);
     if (!this.assertDirectory()) return null;
     try {
       const info = lstatSync(path);
       if (!info.isFile() || info.isSymbolicLink() || info.size > MAX_RECORD_BYTES) throw new Error();
-      const envelope = z.object({ descriptor: taskDescriptorSchema, signature: z.string().max(1024) }).strict().parse(JSON.parse(readFileSync(path, "utf8")));
-      if (envelope.descriptor.taskId !== taskId || !verifyHexDigestAny(taskBodyHash(envelope.descriptor), envelope.signature,
-        keys ?? getPublicKeyHistory(this.workspace, "auditor"))) throw new Error();
-      return envelope.descriptor;
+      const bytes = readFileSync(path, "utf8"), keys = known ?? getPublicKeyHistory(this.workspace, "auditor"), signers = keys.join("\n"), before = checked.get(path);
+      if (before?.bytes === bytes && before.keys === signers) return before.descriptor;
+      const envelope = z.object({ descriptor: taskDescriptorSchema, signature: z.string().max(1024) }).strict().parse(JSON.parse(bytes));
+      if (envelope.descriptor.taskId !== taskId || !verifyHexDigestAny(taskBodyHash(envelope.descriptor), envelope.signature, keys)) throw new Error();
+      if (checked.size >= 2 * NATIVE_TASK_MAX_CHATS) checked.clear();
+      const descriptor = Object.freeze(envelope.descriptor);
+      checked.set(path, { bytes, keys: signers, descriptor });
+      return descriptor;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw new NativeTaskServiceError("TASK_DESCRIPTOR_UNTRUSTED", 409, "The native task descriptor did not verify; it cannot authorize continuation.");
@@ -186,6 +204,11 @@ export class NativeTaskDescriptors {
     }
     return selected;
   }
+  /** Refuses when no place is left for so many new chats. */
+  assertRoom(places = 1, chats = this.list().length): void {
+    if (chats + places > NATIVE_TASK_MAX_CHATS) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409,
+      `This folder has ${chats.toLocaleString("en-US")} chats that are not closed, and AMC takes ${NATIVE_TASK_MAX_CHATS.toLocaleString("en-US")}. Close old chats for good, then start another.`);
+  }
   /** This claim belongs to Studio, separate from the child process's session writer lock. */
   claimLeasedRuntime(descriptor: NativeTaskDescriptor): () => void {
     const { taskId } = descriptor;
@@ -212,11 +235,11 @@ export class NativeTaskDescriptors {
   }
   /** Call under lock. No text of the person and no credential value enters this file, except a sealed name. */
   write(descriptor: NativeTaskDescriptor): void {
-    const checked = taskDescriptorSchema.parse(descriptor);
-    const signature = signHexDigest(taskBodyHash(checked), getSigningKey(this.workspace, "artifact-seal"));
-    const record = JSON.stringify({ descriptor: checked, signature });
+    const body = taskDescriptorSchema.parse(descriptor);
+    const signature = signHexDigest(taskBodyHash(body), getSigningKey(this.workspace, "artifact-seal"));
+    const record = JSON.stringify({ descriptor: body, signature });
     // `read` refuses a longer file, which would lock the chat for good. The record before this one stays in place.
     if (Buffer.byteLength(record) > MAX_RECORD_BYTES) throw new NativeTaskServiceError("TASK_RECORD_FULL", 409, "This chat's record is full. Start a new chat to go on.");
-    withUpdateNotice(this.workspace, true, () => writeFileAtomic(this.path(checked.taskId), record, 0o600));
+    withUpdateNotice(this.workspace, true, () => writeFileAtomic(this.path(body.taskId), record, 0o600));
   }
 }

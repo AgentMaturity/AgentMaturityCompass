@@ -25,7 +25,9 @@ export interface NativeTaskStop { readonly condition: import("../session/session
 export const STUDIO_QUEUE_STATES = ["QUEUED", "CLAIMED", "RUNNING", "WAITING_APPROVAL", "INTERRUPTED", "NEEDS_RECONCILE",
   "CANCELLING", "CANCELLED", "FAILED", "DEAD_LETTER", "VERIFIED", "NOT_VERIFIED", "NOT_CHECKABLE"] as const;
 /** The most messages one chat takes. Its signed record then stays well under the 32 KiB that AMC reads back. */
-export const NATIVE_TASK_MAX_MESSAGES = 100;
+export const NATIVE_TASK_MAX_MESSAGES = 1_000;
+/** Chats that are not closed for good. */
+export const NATIVE_TASK_MAX_CHATS = 2_000;
 export type NativeTaskProvider = typeof STUDIO_TRIAL_PROVIDERS[number];
 export class NativeTaskServiceError extends Error {
   readonly code: string;

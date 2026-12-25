@@ -134,11 +134,12 @@ test("refused starts, copies and wakes leave every owner's idle chats in place",
   await deny(service.start(me, { ...trial, prompt: "Changed" }, { binding, assertCurrent() {} }), "REVIEW_CHANGED");
   vi.spyOn(residency, "storageAdmissionRefusal").mockReturnValueOnce({ reason: "denied", detail: "denied", message: "Storage refused." });
   await deny(service.start(me, request()), "RESIDENCY_REFUSED");
-  vi.spyOn(NativeTaskDescriptors.prototype, "list").mockReturnValueOnce(Array(256).fill(new NativeTaskDescriptors(workspace).read(sleeping)!));
+  vi.spyOn(NativeTaskDescriptors.prototype, "list").mockReturnValueOnce(Array(2_000).fill(new NativeTaskDescriptors(workspace).read(sleeping)!));
   await deny(service.start(me, request()), "TASK_HISTORY_LIMIT");
   const read = vi.spyOn(projection, "readNativeTaskProjection");
-  read.mockImplementationOnce(() => { throw new Error("invalid record"); });
+  read.mockImplementation(() => { throw new Error("invalid record"); });
   await deny(service.turn(me, sleeping, next()), "EVIDENCE_UNAVAILABLE");
+  read.mockReset();
   const record = new NativeTaskDescriptors(workspace).read(sleeping)!;
   const snapshot = projection.readNativeTaskProjection(workspace, record.sessionId!, me.agentId);
   read.mockReturnValueOnce({ ...snapshot, interruptedAt: Date.now() });
