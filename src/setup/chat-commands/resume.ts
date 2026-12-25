@@ -1,5 +1,6 @@
 import { hasWords } from "../nativeChatHistory.js";
 import { listChats, renderChatRow, renderNativeInteractiveSession, type NativeChatRow } from "../nativeInteractiveNavigation.js";
+import { isPrivateChat, PRIVATE_COPY } from "../nativeChatOpening.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 /** A number of the list, words of a name, or a list to choose from. Null when the person takes nothing. */
@@ -32,6 +33,7 @@ export const resume: ChatCommand = {
     if (row === null) return;
     const { sessionId, state } = row.chat;
     if (sessionId === chat.sessionId && !chat.copyWaits) { say("You are in this chat already."); return; }
+    if (isPrivateChat(workspace, sessionId)) { say(PRIVATE_COPY); return; }
     const copy = state === "active" || state === "sealed";
     if (copy) {
       say(state === "active" ? "This chat is open in another window. Close it there, or go on in a copy of it here." : "This chat is closed for good. A copy of it can go on.");

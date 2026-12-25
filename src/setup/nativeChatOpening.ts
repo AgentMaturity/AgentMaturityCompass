@@ -10,10 +10,15 @@ import type { NativeChatOptions } from "./nativeInteractiveSession.js";
 
 export const BROWSER_COPY = "This chat was begun in the browser. It goes on here in a copy. The chat in the browser stays as it is.";
 
+/** The words of a private chat go when the person ends it on the page, so no command of a person makes a copy that stays. */
+export const PRIVATE_COPY = "This chat is private. Its words go when you end it, so AMC copies it only on the page.";
+
 function browserChat(workspace: string, sessionId: string): NativeTaskDescriptor | undefined {
   try { return [...new NativeTaskDescriptors(workspace).scan()].find(chat => chat.sessionId === sessionId); }
   catch { return undefined; } // Without the list of the browser's chats the check of the settings still refuses a chat of another program.
 }
+
+export const isPrivateChat = (workspace: string, sessionId: string): boolean => isPrivate(browserChat(workspace, sessionId));
 
 function choicesInBrowser({ provider, model, tools, maxSteps, maxTokens, settings }: NativeTaskDescriptor): ChatSettings {
   const { stop, autoCompact, ...rest } = programOptions(provider, settings ?? {});
@@ -36,7 +41,7 @@ function choicesInRecord(workspace: string, sessionId: string): ChatSettings | n
 /** `browser`: another program wrote it, so it goes on in a copy only. Throws when it may not go on here at all. */
 export function chatBegun(workspace: string, sessionId: string): { readonly settings: ChatSettings | null; readonly browser: boolean } {
   const chat = browserChat(workspace, sessionId);
-  if (isPrivate(chat)) throw new Error("This is a private chat. It goes on only in the browser, where its words go when you end it.");
+  if (isPrivate(chat)) throw new Error(PRIVATE_COPY);
   return { settings: chat === undefined ? loadChatSettings(workspace, sessionId) ?? choicesInRecord(workspace, sessionId) : choicesInBrowser(chat), browser: chat !== undefined };
 }
 

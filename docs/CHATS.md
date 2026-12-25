@@ -109,7 +109,7 @@ Choose **New private chat** under **New chat**. The words of a private chat go w
 
 Closing the window ends nothing, because AMC deletes only after your press. In the list, **Private** stands below the name of such a chat. The next time the page says **A private chat is still open**, with **End it now**. Until you end it, the words stand sealed on this computer, as in every chat. When the AI runs at a company, that company still gets them and has its own rules.
 
-The AI gets no lines from **About you** in a private chat, and AMC does not offer to remember a wish from it. When another AI goes on with a private chat, or you copy it on the page, the copy is private too. An ordinary chat cannot become private later. A private chat that you go on with in the terminal gets an ordinary copy there.
+The AI gets no lines from **About you** in a private chat, and AMC does not offer to remember a wish from it. When another AI goes on with a private chat, or you copy it on the page, the copy is private too. An ordinary chat cannot become private later. The terminal copies no private chat: `amc chat`, `/resume`, `amc session open` and `amc ask --from` say so and copy nothing.
 
 AMC refuses before the chat begins where it could not delete the words:
 

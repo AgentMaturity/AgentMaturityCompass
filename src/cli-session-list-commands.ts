@@ -13,6 +13,7 @@ import { assertChatPerson, chatBy, chatsNamed, listChats, renameChat, shortNumbe
 import { prepareForkConversation } from "./session/forkConversation.js";
 import { resumeSession } from "./session/sessionResume.js";
 import { loadChatSettings } from "./setup/nativeChatInput.js";
+import { isPrivateChat, PRIVATE_COPY } from "./setup/nativeChatOpening.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "./setup/nativeChatVault.js";
 import type { ChatToDelete } from "./studio/nativeTaskDelete.js";
 import { NativeTaskDescriptors } from "./studio/nativeTaskDescriptors.js";
@@ -85,6 +86,7 @@ function noCopy(workspace: string, list: ChatList, row: ChatRow): string | null 
 /** What `amc chat` needs to go on, or a reason in words. */
 function goOn(workspace: string, list: ChatList, row: ChatRow): { readonly args: readonly string[]; readonly note?: string } | string {
   const ai = row.ai === null || isPersonOnlyProvider(row.ai.provider as NativeTaskProvider) ? [] : ["--provider", row.ai.provider, ...(row.ai.model === null ? [] : ["--model", row.ai.model])];
+  if (row.sessionId !== null && isPrivateChat(workspace, row.sessionId)) return PRIVATE_COPY;
   if (row.begun === "browser" && row.state === "busy") return "An answer is being written in this chat. Wait for its end, then try again.";
   if (row.begun === "browser" || row.state === "closed") {
     const why = noCopy(workspace, list, row);
