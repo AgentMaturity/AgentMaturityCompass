@@ -339,7 +339,7 @@ More steps can cost more when you pay an AI by use.
 
 - Name: `chat.steps`
 - Can be: a number from 1 to 256
-- Without your choice: 64
+- Without your choice: 128
 - Counts: in new chats
 
 ### Stop a chat at a price
@@ -1165,11 +1165,11 @@ The version of AMC, a check of its set-up, and the chat in a terminal.
 
 ### The page AMC opens with
 
-When you start AMC or sign in. A page that needs an account opens Home until you have one. The link in the terminal opens Chat until you choose another page here.
+When you start AMC or sign in. A page that needs an account opens Home until you have one. Until you choose, it is a new chat, and Home stays one press away.
 
 - Name: `start.page`
-- Can be: `home` (Home), `last-chat` (The last chat), `new-chat` (A new chat), `approvals` (Approvals), `left` (The page I left)
-- Without your choice: home (Home)
+- Can be: `new-chat` (A new chat), `last-chat` (The last chat), `home` (Home), `approvals` (Approvals), `left` (The page I left)
+- Without your choice: new-chat (A new chat)
 - Counts: at once
 
 ### Tell me when an answer is done
@@ -1199,9 +1199,9 @@ With Never, AMC writes without colours. NO_COLOR and --no-color do the same for 
 - Without your choice: terminal (As the terminal does)
 - Counts: at once
 
-### Start with the menu
+### Start with a chat
 
-The command amc alone opens a menu. Off shows the score of the folder in its place.
+The command amc alone opens a chat. Off shows the score of the folder in its place.
 
 - Name: `terminal.menu`
 - Can be: on or off

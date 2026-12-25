@@ -882,7 +882,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:1",
       "path": "src/cli.ts",
-      "line": 1508,
+      "line": 1509,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -892,7 +892,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:2",
       "path": "src/cli.ts",
-      "line": 1514,
+      "line": 1515,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -902,7 +902,7 @@
     {
       "siteId": "src/cli.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/cli.ts",
-      "line": 2306,
+      "line": 2304,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2579,7 +2579,7 @@
     {
       "siteId": "src/setup/starterProfiles.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/setup/starterProfiles.ts",
-      "line": 342,
+      "line": 343,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2760,6 +2760,24 @@
       "status": "blocked-pending",
       "targetPR": "R3c",
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
+    },
+    {
+      "siteId": "src/surfaces/read/passport.ts:rmSync:f72158d857e2b25a:1",
+      "path": "src/surfaces/read/passport.ts",
+      "line": 32,
+      "call": "rmSync",
+      "source": "try { return newest(look, copies); } finally { rmSync(copies, { recursive: true, force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "Removes the temporary folder with the copy of a passport that lay in the workspace, after AMC has checked this copy. The passport itself stays where it is."
+    },
+    {
+      "siteId": "src/surfaces/surfaceCards.ts:rmSync:7375bc7746ffabd5:1",
+      "path": "src/surfaces/surfaceCards.ts",
+      "line": 51,
+      "call": "rmSync",
+      "source": "try { return await withEphemeralHighWater(copy, work); } finally { rmSync(copy, { recursive: true, force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "Removes the temporary folder with the copied counters that reading a card uses, so that looking changes nothing. It holds no words, no keys and no record of a person."
     },
     {
       "siteId": "src/terminal/nativePtySandbox.ts:rmSync:f311a1459737794d:1",

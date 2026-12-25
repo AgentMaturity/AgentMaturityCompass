@@ -12,7 +12,7 @@ const short = (name: string): string => name.split(/ [(—–]/)[0]!;
 
 export function readComply({ workspace, agentId }: Look): Answer {
   const begin = { label: "Begin the list", run: "comply", command: "compliance init", page: "./compliance" } as const;
-  const missing = { label: "See what is missing", page: `./compliance?agent=${encodeURIComponent(agentId)}&framework=EU_AI_ACT`, command: `compliance report --agent ${agentId}` };
+  const missing = { label: "See what is missing", page: `./compliance?agent=${encodeURIComponent(agentId)}&framework=EU_AI_ACT`, command: `compliance report --agent ${agentId} --framework EU_AI_ACT` };
   const list = verifyComplianceMapsSignature(workspace);
   if (!list.signatureExists) return { state: "empty", brief: "Not begun yet", says: "AMC can compare what your agent did with lists of rules, for example the EU AI Act. This is no legal advice.", facts: [], steps: [begin], at: null };
   if (!list.valid) return { state: "look", brief: "List was changed", says: "The list of rules does not pass its check, so AMC counts nothing with it. An owner has to look at it.", facts: [], steps: [{ label: "Open the page", page: "./compliance", command: "compliance verify" }], at: null };

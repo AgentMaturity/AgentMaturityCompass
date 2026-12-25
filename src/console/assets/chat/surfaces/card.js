@@ -95,7 +95,7 @@ export function followCard(api) {
   void look(api, shown.surface);
 }
 
-export function shutCard() {
+function shutCard() {
   open()?.aside.remove();
   shown = null;
 }
@@ -127,7 +127,7 @@ async function look(api, surface) {
   if (!api.state.signedOut && here(surface, of)) draw(api);
 }
 
-export function openCard(surface, button, api) {
+function openCard(surface, button, api) {
   if (!surfaceOf(surface) || api.state.signedOut) return;
   if (button?.closest(".c-part")) leaveSlash("", api); // the list behind the sign /
   else if (document.getElementById("pop").open) api.shut();

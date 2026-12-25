@@ -2447,7 +2447,7 @@ components:
             revision:
               type: integer
               minimum: 1
-              maximum: 100
+              maximum: 1000
             firstQuestion:
               type: string
             lastAnswer:
@@ -2818,7 +2818,7 @@ components:
         expectedRevision:
           type: integer
           minimum: 1
-          maximum: 100
+          maximum: 1000
         prompt:
           type: string
           minLength: 1
@@ -2947,7 +2947,7 @@ components:
         expectedRevision:
           type: integer
           minimum: 1
-          maximum: 100
+          maximum: 1000
     NativeTaskGoPast:
       type: object
       additionalProperties: false
@@ -2958,7 +2958,7 @@ components:
         expectedRevision:
           type: integer
           minimum: 1
-          maximum: 100
+          maximum: 1000
         how:
           type: string
           enum:
@@ -2974,7 +2974,7 @@ components:
         expectedRevision:
           type: integer
           minimum: 1
-          maximum: 100
+          maximum: 1000
         message:
           type: integer
           minimum: 1
@@ -2989,7 +2989,7 @@ components:
         expectedRevision:
           type: integer
           minimum: 1
-          maximum: 100
+          maximum: 1000
         intent:
           type: string
           description: Refuse if the task gained a session or no permission awaits retirement.
@@ -3005,7 +3005,7 @@ components:
         expectedRevision:
           type: integer
           minimum: 1
-          maximum: 100
+          maximum: 1000
         text:
           type: string
           minLength: 1
@@ -3105,7 +3105,7 @@ components:
         expectedRevision:
           type: integer
           minimum: 1
-          maximum: 100
+          maximum: 1000
         words:
           type: boolean
           description: Copy the messages of the person and the finished answers into the new chat, as text that any AI
@@ -3176,8 +3176,14 @@ components:
             - true
         whole:
           type: boolean
-          description: Copy the whole conversation with its steps, for the same AI. Of a very long result the copy has
-            the short form that the AI saw.
+          description: Copy the whole conversation with its steps, for the same AI or another one. Of a very long result
+            the copy has the short form that the AI saw.
+          enum:
+            - true
+        stepsStay:
+          type: boolean
+          description: "With words: copy the words of a chat that holds steps or pictures too. Those stay in the old
+            chat. The text of an attached file is a part of the words."
           enum:
             - true
         newTools:
@@ -3211,11 +3217,14 @@ components:
                   - replaces
               - required:
                   - newTools
+              - required:
+                  - stepsStay
       description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other
-        fields need words: true, or whole: true for replaces and newTools. Without tools the child keeps the
-        parent's tools, and always its pinned tools digest, checks and step limit, with its own lease. Without
-        words it also keeps the provider and model. Without words and whole it starts with no inherited model
-        context. A parent that does not verify is refused with code NATIVE_FORK_<reason>."
+        fields need words: true, or whole: true for replaces, newTools, provider, model, maxTokens and settings.
+        Without tools the child keeps the parent's tools, and always its pinned tools digest, checks and step
+        limit, with its own lease. Without words it also keeps the provider and model. Without words and whole it
+        starts with no inherited model context. A parent that does not verify is refused with code
+        NATIVE_FORK_<reason>."
     ExecutionStatus:
       type: object
       additionalProperties: false
@@ -8610,7 +8619,7 @@ components:
             revision:
               type: integer
               minimum: 1
-              maximum: 100
+              maximum: 1000
             answerSha256:
               type: string
               pattern: ^[a-f0-9]{64}$
@@ -21216,7 +21225,7 @@ paths:
                             revision:
                               type: integer
                               minimum: 1
-                              maximum: 100
+                              maximum: 1000
                             state:
                               type: string
                               enum:
@@ -21370,7 +21379,7 @@ paths:
                       revision:
                         type: integer
                         minimum: 1
-                        maximum: 100
+                        maximum: 1000
                       state:
                         type: string
                         enum:
@@ -21491,7 +21500,7 @@ paths:
                           revision:
                             type: integer
                             minimum: 1
-                            maximum: 100
+                            maximum: 1000
                           state:
                             type: string
                             enum:
@@ -21525,7 +21534,7 @@ paths:
                             turn:
                               type: integer
                               minimum: 1
-                              maximum: 100
+                              maximum: 1000
                             kind:
                               type: string
                               enum:
@@ -21725,7 +21734,7 @@ paths:
                 expectedRevision:
                   type: integer
                   minimum: 1
-                  maximum: 100
+                  maximum: 1000
       responses:
         "202":
           description: Personal helper chat. No caching.
@@ -21756,7 +21765,7 @@ paths:
                       revision:
                         type: integer
                         minimum: 1
-                        maximum: 100
+                        maximum: 1000
                       state:
                         type: string
                         enum:
@@ -21863,7 +21872,7 @@ paths:
                 expectedRevision:
                   type: integer
                   minimum: 1
-                  maximum: 100
+                  maximum: 1000
       responses:
         "200":
           description: Personal helper chat. No caching.
@@ -21894,7 +21903,7 @@ paths:
                       revision:
                         type: integer
                         minimum: 1
-                        maximum: 100
+                        maximum: 1000
                       state:
                         type: string
                         enum:
@@ -22003,7 +22012,7 @@ paths:
                 expectedRevision:
                   type: integer
                   minimum: 1
-                  maximum: 100
+                  maximum: 1000
                 reviewId:
                   type: string
                   format: uuid
@@ -22040,7 +22049,7 @@ paths:
                       revision:
                         type: integer
                         minimum: 1
-                        maximum: 100
+                        maximum: 1000
                       state:
                         type: string
                         enum:
@@ -22147,7 +22156,7 @@ paths:
                 expectedRevision:
                   type: integer
                   minimum: 1
-                  maximum: 100
+                  maximum: 1000
       responses:
         "200":
           description: Personal helper chat. No caching.
@@ -22178,7 +22187,7 @@ paths:
                       revision:
                         type: integer
                         minimum: 1
-                        maximum: 100
+                        maximum: 1000
                       state:
                         type: string
                         enum:

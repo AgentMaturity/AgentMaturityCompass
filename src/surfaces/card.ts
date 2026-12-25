@@ -19,7 +19,7 @@ export const SURFACE_WORDS: Readonly<Record<Surface, { readonly name: string; re
   a4: { name: "A4", asks: "Can AMC build an agent for this job?", short: "Make an agent" }
 };
 
-export interface SurfaceFact { readonly label: string; readonly value: string }
+interface SurfaceFact { readonly label: string; readonly value: string }
 
 /** One thing to do next. */
 export interface SurfaceStep {

@@ -315,6 +315,7 @@ export const NON_RESULT_COMMANDS: readonly NonResultCommand[] = [
   non("keys revoke", "writes a key or passport revocation to a signed revocation list; no result is evaluated"),
   non("leaderboard", GROUP),
   non("lint", "lints configuration files for schema errors; no maturity or compliance result"),
+  non("look", "shows on small cards what the folder holds already; it measures nothing and makes no result of its own"),
   non("mcp sign", "writes the workspace signature for a reviewed project MCP config digest"),
   non("monitor live", "a long-running monitor; per-event output, no final result"),
   non("monitor start", "a long-running monitor; per-event output, no final result"),

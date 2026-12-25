@@ -42,7 +42,7 @@ export interface Look extends SurfaceQuestion {
   readonly projects: () => readonly A4ProjectRow[] | null;
 }
 
-export const DAY = 86_400_000;
+const DAY = 86_400_000;
 const WEEK = 7 * DAY, STILL_HERE = 90_000, NOBODY: AgentWeek = { chats: 0, steps: 0, changes: 0, commands: 0, pages: 0, refused: 0, last: null, working: false };
 export const quietWeek = (): AgentWeek => ({ ...NOBODY });
 

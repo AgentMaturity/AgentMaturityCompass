@@ -167,10 +167,14 @@ describe("S1: the restricted validator over the whole live command tree", () => 
 describe("S1: a restricted caller cannot reach a refused command by another spelling", () => {
   it.each([
     "user  list", " user list", "user list ", "user\tlist", '"user" list', "'vault' status", "--json user list", "--agent x help",
-    "help user", "help --all", "help --all user", "commands --out x", "amc user list", "amc  help", "amc amc help", "amc",
+    "help user", "help --all", "help --all user", "commands --out x", "amc user list", "amc  help", "amc amc help",
     "HELP", "Help", "USER LIST", "help;user", "help\nuser",
   ])("refuses the command %j", (command) => {
     expect(validateCliExec({ command }, "restricted")).toContain("restricted to read-only commands");
+  });
+
+  it("refuses the name of the program alone", () => {
+    expect(validateCliExec({ command: "amc" }, "restricted")).toBe("the request names no command");
   });
 
   it("refuses options, values and formats the entry does not list", () => {
