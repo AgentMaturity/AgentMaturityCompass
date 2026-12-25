@@ -128,7 +128,7 @@ amc a4 verify <projectId> --trust-list <file> --allow-unanchored   # the chain's
 ### Score the available records
 
 ```bash
-amc --no-menu                     # full score in a terminal (the project menu opens without this flag)
+amc --no-menu                     # full score in a terminal (a chat opens without this flag)
 amc run                           # explicit 8-surface maturity run
 amc run --question-set lifecycle  # include the additional questions
 ```

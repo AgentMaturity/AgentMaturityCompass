@@ -4,7 +4,7 @@ Ask a question in your browser or in a terminal. AMC writes down what you asked,
 
 ## Ask your first question
 
-1. Open a terminal in an empty folder and type `amc`. Your browser opens a chat. You need no account for this.
+1. Open a terminal in an empty folder and type `amc up`. Your browser opens a chat. You need no account for this.
 2. Write what you need and press **Enter**. **Shift+Enter** begins a new line.
 3. AMC asks **Which AI should answer?** Choose an AI on this computer, your ChatGPT plan or a key. To look around first, choose **Look first, with made-up answers**. That costs nothing.
 4. Read the line below the box. It says where your words go and whether an answer costs money.
@@ -33,13 +33,33 @@ An answer that helped you can become a skill: press **Keep this as a skill** und
 ## In a terminal
 
 ```sh
-amc chat                      # a chat with questions and answers
+amc                           # a chat in this folder
 amc chat --continue           # go on with your last chat
 amc ask "What is a lease?"    # one answer, then it ends
 amc sessions list             # your chats by name
 ```
 
-In the chat, type `/help` for the commands and `/exit` to leave. `/model` changes the AI.
+The first time you choose an AI from a list. After that `amc` opens the chat with the AI that you used last. In a script, or without a terminal, `amc` gives the score of the folder. `amc menu` shows what else you can do in a folder.
+
+In the chat, type `/` for everything you can do and `/exit` to leave. `/model` changes the AI.
+
+### AMC beside your chat
+
+| You type | It answers |
+| --- | --- |
+| `/score` | How good is it? |
+| `/shield` | Can it be tricked? |
+| `/enforce` | What may it do? |
+| `/vault` | Where are my keys? |
+| `/watch` | What did it do? |
+| `/comply` | Which laws fit? |
+| `/fleet` | All my agents |
+| `/passport` | Show it to others |
+| `/a4` | Make an agent |
+
+Each one shows a card: one sentence, a few facts and what you can do next. Choose a step, and AMC runs it here or opens its page. **Ask the AI about this** gives your AI a shorter form of the card, with counts and without the companies whose keys you saved. The names of your agents can stand in it. `/score why so low?` asks at once. `/amc` shows all nine in one list.
+
+Without a chat, `amc shield` prints the same card, and so do the other words. `amc look` prints all nine, and `amc look score` prints the card of the score, because `amc score` has its own commands.
 
 ## You come from Claude Code, Codex or pi
 
@@ -53,7 +73,8 @@ Type the names you know. On the page, `/` in an empty message opens a list, and 
 | `/diff`, `/rewind` | What a chat changed, and the way back | The changed lines, or the files put back |
 | `/compact` | Make this chat shorter | The same |
 | `/clear` | A new chat. The old one is kept | The same |
-| `/resume` | Find an earlier chat | Go on with an earlier chat |
+| `/resume` | Find an earlier chat | Go on with an earlier chat. `/resume zoo` finds it by its name, or by a word that was said |
+| `/rename` | The menu of the chat | `/rename Zoo trip` gives this chat a name |
 | `/memory` | What this folder tells the AI | Keep a sentence for every chat |
 | `/output-style` | How the AI works in this chat | How the AI answers |
 | `/config`, `/theme` | Settings | It names the command for your shell |

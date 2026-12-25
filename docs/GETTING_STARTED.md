@@ -36,10 +36,12 @@ The hosted installer pins the published 1.1.1 GitHub release and verifies the do
 
 ## Start: type `amc`
 
-Open a new terminal. In an empty folder, type `amc` to open Chat in your browser. From home AMC normally uses `~/AMC` or `~/AMC-workspace`.
+Open a new terminal. Type `amc` in any folder. A chat opens in the terminal. The first time you choose an AI from a list, and after that AMC takes the one that you used last. `/` shows everything you can do, and `/score` to `/a4` show the eight products of AMC and A4 ([in the terminal](CHAT_WITH_AN_AI.md#in-a-terminal)).
+
+For the same in your browser, type `amc up`. From home AMC normally uses `~/AMC` or `~/AMC-workspace`.
 Read the folder line and open the private link on this computer. Use `amc down` where you started AMC to close it.
 
-In a folder with files, `amc` shows a menu. Some choices depend on your setup.
+`amc menu` shows what else you can do in a folder. Some choices depend on your setup.
 
 - **Chat here in the terminal** stands first. The line names an AI that can answer: one that runs on this computer, your usual one, or one whose key AMC found. Without one, AMC shows a list that helps you to get one. In a folder that is set up for work the line is called **Work here with an AI**.
 - **Give an agent a job** opens the five questions for a new plan after you agree, like the button with the same name on Home. You need a local owner.
@@ -128,7 +130,7 @@ If `amc quickscore --auto --json` has no captured ledger evidence, AMC fails clo
 
 ### Observe Claude Code or Gemini CLI actions
 
-The shortest path for Claude Code is the start menu: run `amc` and choose "Watch Claude Code as it works". It installs the same observe-mode hook as the commands below. For Codex, see [Sign in with Claude or ChatGPT](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) and [codex.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adapters/codex.md); Codex is observe only.
+The shortest path for Claude Code is the start menu: run `amc menu` and choose "Watch Claude Code as it works". It installs the same observe-mode hook as the commands below. For Codex, see [Sign in with Claude or ChatGPT](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) and [codex.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adapters/codex.md); Codex is observe only.
 
 To do it by hand, use a dry run to inspect the exact project files, then install the reversible observer:
 
@@ -448,8 +450,10 @@ amc ingest ./external-agent-logs/ --type generic_json --agent imported-agent
 ### Lifecycle
 | Command | What it does |
 |---------|-------------|
-| `amc` | Create a workspace if needed; open chat at home or in an empty folder, show the project menu in a project, print the score in a pipe |
-| `amc --no-menu` | Run the full score in a terminal without the menu (also `AMC_NO_MENU=1`) |
+| `amc` | Open a chat in the terminal, and make the workspace if there is none; print the score in a pipe |
+| `amc menu` | Show what you can do in this folder, and choose one |
+| `amc look` | Print the cards of the eight products and A4 |
+| `amc --no-menu` | Run the full score in a terminal instead of a chat (also `AMC_NO_MENU=1`) |
 | `amc login status` | Show whether Claude Code and Codex are installed and signed in |
 | `amc init --minimal` | Startup-friendly workspace setup without vault prompt or immediate full-score prompt |
 | `amc quickstart --minimal` | Minimal quickstart path with lightweight next steps |
@@ -660,7 +664,7 @@ cd platform/python && python3 -m pytest tests/ -q
 
 ## Next Steps
 
-1. In a project folder with files, type `amc` and pick "Give an agent a job", "Watch Claude Code as it works" (or Codex), or "Score this folder" for your full baseline
+1. In a project folder with files, type `amc menu` and pick "Give an agent a job", "Watch Claude Code as it works" (or Codex), or "Score this folder" for your full baseline
 2. **Run `amc guide --go`** — generate and apply guardrails automatically
 3. **Run `amc doctor`** — check your environment
 4. **Run `amc setup --demo`** — explore with sample data

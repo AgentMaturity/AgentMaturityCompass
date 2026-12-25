@@ -3,7 +3,7 @@
 ## Starting from a terminal
 
 [Install the source build](INSTALL.md#option-b-from-github-development) for the current terminal commands.
-Type `amc` in an empty folder. It opens Chat in the browser on this computer. Type `amc up` to get the link directly.
+Type `amc up` in an empty folder. It opens Chat in the browser on this computer and prints the link.
 The private link works once. Type `amc account` to make the first account and `amc down` to close AMC.
 The packaged launchers below manage their own folders. Check the folder before looking for a record.
 
@@ -297,7 +297,7 @@ macOS Studio app launch:
 open "AMC.app"
 ```
 
-The installer ends with the one next step: type `amc`, which walks you through setup (`amc --version && amc doctor` checks the machine first if you want).
+The installer ends with the one next step: type `amc`, which opens your first chat (`amc --version && amc doctor` checks the machine first if you want).
 
 The app is ad-hoc signed, not notarized. If macOS says it cannot verify the app, open System Settings > Privacy & Security and choose Open Anyway. If you checked the archive against the release's `SHA256SUMS`, you can instead clear the download quarantine in the extracted folder with `xattr -dr com.apple.quarantine "AMC.app"`.
 
