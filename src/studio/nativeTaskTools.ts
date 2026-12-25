@@ -5,6 +5,7 @@ import { assertChatServers } from "../mcp/chatServers.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { keepsOwnInstruction } from "../prompt/ownInstruction.js";
 import type { ChatAi } from "../settings/chatSettings.js";
+import { listFits } from "../toolhub/listFits.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { searchState } from "../tools/webSearchService.js";
 import { withSetupWords } from "./chatSetup.js";
@@ -51,7 +52,7 @@ export function nativeTaskTools({ workspace, amcHome, unconfinedShell, validatio
       const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
       const names = d.toolNames;
       const available = names || needed ? pinnable(offeredTools(snapshot), selectSupportedNativeTools(snapshot)) : new Set<string>();
-      if (!snapshot.signatureValid || snapshot.digestSha256 !== d.toolsDigest || names?.some(name => !available.has(name)) ||
+      if (d.toolsDigest === null || !listFits(workspace, d.toolsDigest, snapshot) || names?.some(name => !available.has(name)) ||
           needed?.some(name => !available.has(name) || (names && !names.includes(name)))) throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Check them and start a new chat.");
     }
   }

@@ -11,7 +11,8 @@ import { approvalRuleForCall } from "../rules/callRule.js";
 import { terminalApproverAllowed } from "../approvals/approvalQuorum.js";
 import { cliInitiator, decideApprovalForIntent } from "../approvals/approvalEngine.js";
 import { denialWordsRefusal, terminalReason } from "../approvals/seam/denialWords.js";
-import { chatYesRefusal, giveYesForChat, readingEndedYes, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
+import { canAlways, signAlways } from "../rules/alwaysHere.js";
+import { chatYesRefusal, giveYesForChat, readingEndedYes, shellStep, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
 import { AFTER_YES } from "../enforce/ownChatInput.js";
 import { askedStep, earlierNo } from "../evidence/sessionAudit.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
@@ -202,21 +203,36 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     // Only where an owner has allowed it on the page: nobody is signed in here.
     const small = step !== null && smallChangesRefusal(workspace, item.request, step, true) === null ? step : null;
     const account = cliInitiator(), once = small === null && forChat === null;
+    const command = forChat === null || check || event.helper !== undefined ? null : shellStep(forChat.call), always = command !== null && canAlways(workspace, command) ? command.command : null;
+    const letters = ["y", ...(small !== null ? ["s"] : forChat !== null ? ["a"] : []), ...(always !== null ? ["f"] : []), "n", "?"];
+    const readLetter = async (words: string, allowed: readonly string[]): Promise<string> => (options.answer === undefined ? await ask(words, signal)
+      : closed || cancelled || signal.aborted ? null : await options.answer(words, signal, allowed).catch(() => null) ?? "")?.trim().toLowerCase() ?? "";
     const yes = small !== null ? "y (yes, once), s (yes, and all small changes in this chat)" : forChat === null ? "y (yes)"
-      : check ? "y (yes, once), a (yes, each time it checks)" : "y (yes, once), a (yes, this same command until the chat ends)";
+      : check ? "y (yes, once), a (yes, each time it checks)" : always === null ? "y (yes, once), a (yes, this same command until the chat ends)" : "y (yes, once), a (yes, in this chat), f (always, in this folder)";
     const prompt = `Allow this${once ? " once" : ""}? ${yes}, n (no) or ? (more), then Enter. ${options.answer === undefined ? "Anything else" : "Esc"} stops the AI: `;
     let word = "";
     do {
       if (word === "?") {
         if (more !== null) say(more);
         if (forChat !== null) say(check ? `With a, ${CHECK_YES_MEANS}` : `With a, ${CHAT_YES_MEANS}`);
+        if (always !== null) say("With f, AMC shows you a rule for exactly this command and you sign it. Then it runs without a question in every chat of this folder. /rules shows it.");
         if (small !== null) say(`With s, ${SMALL_MEANS}`);
         say(`Your answer is recorded for ${account}, the account of this computer that runs this terminal. Nobody signs in.`);
       }
-      const answer = options.answer === undefined ? await ask(prompt, signal) : closed || cancelled || signal.aborted ? null
-        : await options.answer(prompt, signal, small !== null ? ["y", "s", "n", "?"] : forChat === null ? ["y", "n", "?"] : ["y", "a", "n", "?"]).catch(() => null);
+      word = await readLetter(prompt, letters);
       if (closed || cancelled || channelLost) return;
-      word = (answer ?? "").trim().toLowerCase();
+      if (word === "f" && always !== null) {
+        options.unlockVault?.();
+        // The chat sees the new list, takes its question back and looks at the step again. Nobody has to answer it.
+        if (await signAlways(workspace, always, say, async (question) => ["y", "yes"].includes(await readLetter(`${question} y (sign) or n (go back), then Enter: `, ["y", "n"])))) {
+          queuedRequests.delete(event.approvalRequestId);
+          say(`Signed for ${account}. The agent goes on, and from now on this command runs here without a question.`);
+          return;
+        }
+        if (closed || cancelled || channelLost || signal.aborted) return;
+        word = "?"; more = null;
+        say("Nothing changed.");
+      }
     } while (word === "?" && !signal.aborted);
     const lasts = word === "a" ? forChat : word === "s" ? small : null;
     const decision = word === "y" || word === "yes" || lasts !== null ? "APPROVED" : word === "n" || word === "no" ? "DENIED" : null;

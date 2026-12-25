@@ -198,7 +198,7 @@ export function gateToolCallsOnApproval(
         : options.refuses ? { refused: ` ${decision.reason}` } : decision.said === undefined ? null : { refused: saidSentence(decision.said) };
     }
   });
-  return {
+  const gate: AgentToolSeam = {
     ...(inner.extensionHooks === undefined ? {} : { extensionHooks: inner.extensionHooks }),
     ...(inner.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: inner.expectedToolsDigest }),
     ...(inner.supportsEffectGuard === true ? { supportsEffectGuard: true as const } : {}),
@@ -248,6 +248,8 @@ export function gateToolCallsOnApproval(
           && managedApprovalRequirement(loadManagedState(), request.toolName, null, classOf(request.toolName, request.rawArguments)) === null,
         ...(request.argumentCoercions === undefined ? {} : { argumentCoercions: request.argumentCoercions }) });
 
+      // Nothing was granted. The call starts from the top: a new rule lets it run or stops it, or the person is asked again.
+      if (decision.listChanged === true) return gate.execute(request);
       if (!decision.proceed) {
         if (options.detached && inner.supportsEffectGuard) {
           const reason = decision.answer === "deny" ? "approval denied" : "approval unavailable";
@@ -268,4 +270,5 @@ export function gateToolCallsOnApproval(
         authority: { approvalRequestIds: decision.approvalRequestId === null ? [] : [decision.approvalRequestId] } });
     }
   };
+  return gate;
 }

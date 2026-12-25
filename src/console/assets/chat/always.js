@@ -1,11 +1,10 @@
 // "Always, in this folder" and "Never" at a question about a command. Both write one rule into the signed list of the
-// folder, on the same paper as the page "What an AI may do", so only an owner sees them. Neither button answers the question
-// that waits: a new rule counts for a chat only once that chat goes on under it, and the paper says so before the signature.
+// folder, on the same paper as the page "What an AI may do", so only an owner sees them. Once it is signed, the chat takes its
+// question back and looks at the step again: it runs under the new rule, or the rule stops it.
 import { ask, why } from "../aiRules/ownYes.js";
 import { review } from "../aiRules/view.js";
 import { html } from "../look/html.js";
 import { owner } from "../self/facts.js";
-import { halt } from "./ask.js";
 import { options } from "./server.js";
 
 const CHANGE = { always: "skip", never: "never" };
@@ -15,17 +14,16 @@ const commandOf = ({ call }) => {
   return papers.length === 1 && papers[0].kind === "command" && papers[0].folder === "." ? papers[0].line ?? papers[0].text ?? "" : "";
 };
 
-/** `forChat`: one yes may cover this command for the whole chat, so a rule could take the question away too. */
-export function forEveryChat({ record, me }, { forChat, off }) {
-  if (off || !owner(me) || !commandOf(record)) return "";
-  const line = (act, words) => html`<button type="button" class="btn quiet" data-act="${act}" data-val="${record.request.approvalRequestId}">${words}</button>`;
-  return html`<details class="c-every"><summary>Decide it for every chat</summary><p>This changes the signed rules of this folder. AMC shows you the change first.</p>
-    <div class="actions">${forChat && line("rule-always", "Always, in this folder")}${line("rule-never", "Never")}</div></details>`;
-}
+/** Whether this person may turn the answer into a rule of the folder. */
+const mayRule = ({ record, me }) => owner(me) && Boolean(commandOf(record));
+/** Beside the other ways to say yes. The caller offers it only where one yes may cover this command for the whole chat, because then a rule can take the question away too. */
+export const alwaysButton = (screen) => mayRule(screen) && html`<button type="button" class="btn" data-act="rule-always" data-val="${screen.record.request.approvalRequestId}">Always, in this folder</button>`;
+export const neverLine = (screen) => mayRule(screen) && html`<details class="c-every"><summary>Never run this command here</summary><p>This makes a rule for this command. AMC shows it to you before you sign.</p>
+    <div class="actions"><button type="button" class="btn quiet" data-act="rule-never" data-val="${screen.record.request.approvalRequestId}">Never, in this folder</button></div></details>`;
 
 const paper = (seen, change, api) => {
   const form = review(seen, change);
-  api.show(html`<div class="c-rule"><p class="c-why">To let the AI finish this step, press Cancel and answer its question first. Once you sign, that question ends and the AI stops. This chat can then go on: press “Go on under the new rules” at the message box.</p>${form}</div>`,
+  api.show(html`<div class="c-rule"><p class="c-why">${CHANGE.never === change.rule?.list ? "Once you sign, AMC refuses this step and tells the AI. The AI goes on without it." : "Once you sign, this step runs and the AI goes on. You need not answer its question."}</p>${form}</div>`,
     { label: "Read what changes", look: "ask" });
 };
 
@@ -53,8 +51,7 @@ export const everyChatActs = {
       await ask(api, { change, approve: seen.digest, confirmed: seen.weaker });
       api.shut();
       api.draw({ can: await options() });
-      api.toast("AMC signed the change.");
-      await halt(api); // the question that waited cannot be answered any more, so the AI would wait for nothing
+      api.toast("AMC signed the rule. The AI goes on.");
     } catch (error) { api.shut(); api.toast(why(error), { stay: true }); }
   }
 };

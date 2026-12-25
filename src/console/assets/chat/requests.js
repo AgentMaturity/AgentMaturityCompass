@@ -12,7 +12,7 @@ import { workspaceName } from "../look/places.js";
 import { owner } from "../self/facts.js";
 import { actions } from "../self/policy.js";
 import { loadAllowed } from "./allowed.js";
-import { forEveryChat } from "./always.js";
+import { alwaysButton, neverLine } from "./always.js";
 import { readEarlier } from "../approvals/earlier.js";
 import { ownerWords, STILL_ASKS } from "../approvals/smallChanges.js";
 import { noButton, noForm } from "./no.js";
@@ -134,9 +134,9 @@ function card(task, p, slot) {
         <div class="c-vote glass">${slot.note && html`<p role="alert">${slot.note}</p>`}<div class="actions">${
         [["yes", "Yes, once"], forChat && ["yes", "Yes, for this chat", "chat"], small && ["yes", SMALL, "small-changes"], ["no", "No"]].filter(Boolean).map(([step, words, lasts]) =>
           lasts && small === "owner" ? html`<button type="button" class="btn" data-act="allsmall" data-val="${id}">${words}</button>` : html`<button type="button" class="btn" data-act="decide" data-val="${step}" data-lasts="${lasts || ""}" data-request="${id}"
-          data-binding="${r.requestBindingDigestSha256}" aria-describedby="${lasts ? "c-lasts-" : "c-means-"}${id}">${words}</button>`)}${noButton(id)}</div>
+          data-binding="${r.requestBindingDigestSha256}" aria-describedby="${lasts ? "c-lasts-" : "c-means-"}${id}">${words}</button>`).toSpliced(forChat ? 2 : 1, 0, r.chatYes === true && !task.queue && !p.helper && alwaysButton(s) || "")}${noButton(id)}</div>
           <p class="small" id="c-means-${id}">“Yes, once” counts for this step only. After “No” ${task.queue ? "this work stops." : "the AI goes on without it, and “No, because …” tells it why."}</p></div>
-        ${forEveryChat(s, { forChat: r.chatYes === true, off: Boolean(task.queue || p.helper) })}`}
+        ${!task.queue && !p.helper && neverLine(s)}`}
     <p>${link(task.agentId, id)}</p></article>`;
 }
 

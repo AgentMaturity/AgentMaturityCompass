@@ -10,6 +10,7 @@ import {
   validateToolRequest,
   type VerifiedToolsConfigSnapshot
 } from "../../toolhub/toolhubValidators.js";
+import { listFits } from "../../toolhub/listFits.js";
 import { BLOCK_CONFIDENCE, matchInjection } from "../../shield/injection/injectionMatcher.js";
 import { parsePatch, patchPaths } from "../builtin/applyPatchParse.js";
 import { KEY_SHAPED_SECRET_TYPES, lineFinder, secretRegions, type Region } from "../../shield/redaction/redactSecrets.js";
@@ -136,8 +137,8 @@ export function toolhubAllowlistGuard(workspace: string,
     }
     // This synchronous guard runs after approval and immediately before the
     // selected body. Compare the exact snapshot also used for allowlist and
-    // sandbox admission; a later signed policy cannot widen this task's pin.
-    if (expectedToolsDigest !== undefined && snapshot.digestSha256 !== expectedToolsDigest) return "signed tool policy differs from the native task's reviewed digest";
+    // sandbox admission; a later signed policy cannot widen this task's pin. Only its rules about questions may move (listFits.ts).
+    if (expectedToolsDigest !== undefined && !listFits(workspace, expectedToolsDigest, snapshot)) return "signed tool policy differs from the native task's reviewed digest";
     if (execution.name === RUN_CODE_TOOL) return undefined;
     const definition = findToolDefinition(snapshot.config, execution.name);
     const unread = unreadShellCommand(execution, definition);
