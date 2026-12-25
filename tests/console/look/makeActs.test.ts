@@ -94,8 +94,28 @@ describe("the three checks", () => {
   const context = (risk: string, markets: string[]) => ({ me: { userId: "u", username: "nina" }, stage: "aspire", gates: [], options: { catalogTerms: { jurisdictions: ["US", "EU"] } }, understandingCurrent: true, allowed: { understand: { allowed: true } },
     readiness: { items: [], gates: {} }, revisions: [], stageRevision: { revisionNo: 2 }, project: { projectId: "p", name: "Visit Helper", stage: "aspire", step: "asked", members: [], revisionNo: 2 },
     answers: [["riskTier", risk], ["governance", "regulated"], ["stations", ["health"]], ["markets", markets]].map(([questionId, value]) => ({ questionId, value })) });
+  test("Talk to it opens a new chat as soon as the job is written", () => {
+    const ctx = context("low", []);
+    const page = (step: string, hold = false) => String(plan.dress({ ...ctx, project: { ...ctx.project, step, hold, agentId: "reader" } },
+      { move: { now: "Review", act: { press: "review" } }, state: "todo", plain: "", html: {} }));
+    expect(page("proposed")).not.toContain("Talk to it");
+    expect(page("built")).toContain("Talk to it");
+    expect(page("built")).toContain("./chat?agent=reader&amp;chat=new");
+    expect(page("built", true)).not.toContain("Talk to it");
+  });
+
   const draw = (risk = "high", markets: string[] = []) => String(plan.dress(context(risk, markets), { move: { act: { press: "confirm" } }, state: "todo", plain: "", html: {} }));
   const title = (page: string) => page.match(/id="a4StartTitle"[^>]*>([^<]+)</)![1];
+
+  test("the approval check tells the only person what they may decide", () => {
+    const ctx = context("low", []);
+    const check = (practiceAvailable: boolean) => String(plan.dress({ ...ctx, options: { ...ctx.options, workspace: { start: { practiceAvailable } } } },
+      { move: { act: { press: "confirm" } }, state: "todo", plain: "", html: {} }));
+    check(true);
+    plan.planActs["m-right"]("0");
+    expect(check(true)).toContain("You are the only person here, so you may approve this plan yourself.");
+    expect(check(false)).toContain("Somebody else in this workspace reads each part and decides.");
+  });
 
   test("a change that was refused, or that somebody else makes, is not shown as checked", () => {
     expect(title(draw())).toBe("Is the risk high?");

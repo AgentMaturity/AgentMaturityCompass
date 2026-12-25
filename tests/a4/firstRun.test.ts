@@ -133,6 +133,12 @@ describe("What to do now: one next step per screen", () => {
     const met = { gates: { completion: { gateId: "g3", status: "QUORUM_MET" } }, items: [item("effect_gate", { mandatory: false, reasonCodes: ["EFFECT_GATE_NOT_OPEN"] })] };
     expect(move(ctx({ stage: "assemble", project: project({ stage: "assemble", step: "reviewed" }) }, met)).act?.press).toBe("open-effect");
   });
+  test("a blocked stage names the action that will unblock it", () => {
+    const blocked = item("build_sessions_integrity", { status: "BLOCKED", nextAction: { label: "Check this run" } });
+    expect(move(ctx({ stage: "assemble", project: project({ stage: "assemble", step: "reviewed" }) }, { items: [blocked] })).now)
+      .toBe("Something blocks this stage: Check this run.");
+  });
+
   test("Activate on a Studio that is not the deployment host says the preview stops here", () => {
     const blocked = item("deployment.same_host", { status: "BLOCKED", nextAction: { label: "This is where the A4 preview stops today on this Studio." } });
     const m = move(ctx({ stage: "activate", project: project({ stage: "activate", step: "proposed" }) }, { items: [blocked] }));
