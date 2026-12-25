@@ -5,5 +5,12 @@
  */
 import { packedProgram } from "../packedProgram.js";
 
-const { runHookForwarder } = packedProgram()?.hookForward() ?? await import("./hookForward.js");
-await runHookForwarder();
+try {
+  const { runHookForwarder } = packedProgram()?.hookForward() ?? await import("./hookForward.js");
+  await runHookForwarder();
+} catch {
+  // AMC's own files are missing or damaged, for example in the middle of an update. Only end code 2 stops the step.
+  const decides = process.argv[process.argv.indexOf("--mode") + 1] === "control";
+  process.stderr.write(`AMC's hook could not start${decides ? ", so AMC refuses this step" : " and did not record this step"}. Install AMC again.\n`);
+  process.exitCode = decides ? 2 : 1;
+}
