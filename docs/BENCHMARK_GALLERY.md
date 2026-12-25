@@ -150,7 +150,7 @@ These will be added as real artifacts are generated, not as marketing fiction.
 ---
 
 ## Read next
-- `docs/COMPARE_AMC.md`
+- `docs/HOW_AMC_COMPARES.md`
 - `docs/COMMUNITY_SHOWCASE.md`
 - `docs/RELEASE_HIGHLIGHTS.md`
 - `docs/START_HERE.md`

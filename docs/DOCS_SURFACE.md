@@ -17,11 +17,11 @@ Generated; run `node scripts/check-docs-surface.mjs --write` after adding, movin
 <!-- amc:docs-surface -->
 | Tier | Markdown files |
 | --- | --- |
-| guide | 284 |
+| guide | 279 |
 | internal | 36 |
-| reference | 206 |
+| reference | 205 |
 | record | 690 |
-| archive | 41 |
+| archive | 47 |
 | **total** | **1257** |
 <!-- /amc:docs-surface -->
 

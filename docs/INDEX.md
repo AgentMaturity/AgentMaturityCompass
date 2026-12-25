@@ -57,9 +57,9 @@ Looking for one thing?
 
 | You are | Start with | Continue with |
 | --- | --- | --- |
-| Solo builder or OSS maintainer | [Solo Developer Quickstart](SOLO_DEV_QUICKSTART.md) | [Solo Developer Path](SOLO_DEV_PATH.md) |
-| Platform or engineering team | [Platform Engineer Quickstart](PLATFORM_ENGINEER_QUICKSTART.md) | [Platform Path](PLATFORM_PATH.md) |
-| Security, compliance, or governance | [Security and Compliance Quickstart](SECURITY_COMPLIANCE_QUICKSTART.md) | [Security Path](SECURITY_PATH.md) |
+| Solo builder or OSS maintainer | [Solo Developer Quickstart](SOLO_DEV_QUICKSTART.md) | [Build an agent](BUILD_AN_AGENT.md) |
+| Platform or engineering team | [Platform Engineer Quickstart](PLATFORM_ENGINEER_QUICKSTART.md) | [Run AMC for a firm](RUN_AMC_FOR_A_FIRM.md) |
+| Security, compliance, or governance | [Security and Compliance Quickstart](SECURITY_COMPLIANCE_QUICKSTART.md) | [Show an auditor](SHOW_AN_AUDITOR.md) |
 | Executive or buyer | [Executive Overview](EXECUTIVE_OVERVIEW.md) | [Buyer Packages](BUYER_PACKAGES.md) |
 
 ## Eight AMC Surfaces
@@ -158,8 +158,6 @@ Looking for one thing?
 - [Multi-Agent Trust](MULTI_AGENT_TRUST.md)
 - [Desktop Packages](DESKTOP_PACKAGES.md)
 - [Board L3 Risk Memo](BOARD_RISK_L3_MEMO.md)
-- [The case for AMC](WHY_AMC.md)
-- [Use case gallery](USE_CASES.md)
 - [Role-based guides](PERSONAS.md)
 - [Extended recipes](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/RECIPES.md)
 - [Product editions](PRODUCT_EDITIONS.md)

@@ -1,3 +1,5 @@
+> **Archived — historical, not current behaviour.** It may describe removed commands, simulated personas or unmeasured numbers. Do not cite it as evidence.
+
 # SOLO_DEV_PATH.md — AMC path for solo builders and OSS maintainers
 
 ## Who this is for
