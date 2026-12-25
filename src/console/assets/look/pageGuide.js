@@ -5,7 +5,7 @@ const GUIDES = {
   bring: "CHATS", budgets: "BUDGETS", changes: "WORK_IN_A_FOLDER", chat: "CHAT_WITH_AN_AI", connect: "CONNECT_AIS_AND_TOOLS", evidence: "CHECK_RECORDS", fleet: "BUILD_AN_AGENT",
   "folder-instructions": "FOLDER_INSTRUCTIONS", folders: "WORKSPACE_TRUST", governor: "GOVERNOR", home: "START_HERE", hooks: "NATIVE_HOOKS",
   "house-rules": "GIVE_RULES", industrypacks: "DOMAIN_PACKS", integrations: "CONNECT_AIS_AND_TOOLS", leases: "LEASES", memory: "REVIEWED_MEMORY",
-  "native-tasks": "WORK_IN_A_FOLDER", "old-chats": "CHATS", passport: "AGENT_PASSPORT", plugins: "PLUGINS", schedules: "HELPERS", score: "AFTER_FIRST_SCORE",
+  "native-tasks": "WORK_IN_A_FOLDER", "old-chats": "CHATS", passport: "AGENT_PASSPORT", schedules: "HELPERS", score: "AFTER_FIRST_SCORE",
   settings: "SETTINGS", skills: "NATIVE_SKILLS", "stop-all": "GIVE_RULES", trust: "VAULT", users: "RUN_AMC_FOR_A_FIRM"
 };
 

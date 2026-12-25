@@ -10,7 +10,7 @@ import { AskRefusal, FAULT, NEW_FOLDER, SET_UP } from "../cli/ask/askWords.js";
 import { MAX_JUDGED_CHARS } from "../eval/judgeGrader.js";
 import { refusedPathDetail } from "../prompt/context/instructionImports.js";
 import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
-import { personsCheck } from "../cli/ask/askAnswer.js";
+import { checkCommand } from "../cli/ask/askAnswer.js";
 import { isClosedPath } from "../toolhub/closedPaths.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
@@ -136,7 +136,7 @@ export async function runReview(paths: readonly string[], opts: ReviewOptions, h
       for (const line of [...(unsure.length > 0 ? [words.UNSURE(unsure)] : []), ...(review.dropped > 0 ? [words.DROPPED(review.dropped)] : []), ...(unreadable.length > 0 ? [words.UNREADABLE(unreadable)] : []),
         ...(review.problem === null ? [] : [review.problem]), ...(review.notReached.length > 0 ? [words.NOT_REACHED(review.notReached)] : [])]) say(line);
       const records = review.parts.flatMap(part => part.record ?? []);
-      if (records.length > 0) say(`${records.length === 1 ? "Record" : "Records"} ${records.map(record => record.slice(0, 8)).join(", ")}, ${aiInWords(ai)}. Check ${records.length === 1 ? "it" : "one"}: ${personsCheck(records[0]!)}`);
+      if (records.length > 0) say(`${records.length === 1 ? "Record" : "Records"} ${records.map(record => record.slice(0, 8)).join(", ")}, ${aiInWords(ai)}. Check ${records.length === 1 ? "it" : "one"}: ${checkCommand(records[0]!)}`);
     }
     host.exit(exitCode);
   } catch (error) {
