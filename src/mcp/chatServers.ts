@@ -51,6 +51,7 @@ export function serversForChat(workspace: string, names: readonly string[], amcH
 function whyNot(workspace: string, name: string, dirs: ReturnType<typeof scopedMcpDirs>, error: unknown): string {
   const id = nameOf(name);
   if (error instanceof McpScopeError && error.code === "mcp-scope-missing") return `${id} is not saved any more. Take it out of this chat.`;
+  if (error instanceof McpScopeError && error.code === "mcp-off-everywhere") return `${id} is off in all your folders. Take it out of this chat, or switch it on again under Connections, Tool programs.`;
   if (error instanceof McpScopeError && error.code === "mcp-scope-untrusted-folder") return `${id} belongs to this folder, and nobody here has said yet that AMC may trust the folder. Take it out of this chat.`;
   try { if (findScopedMcp(workspace, name, dirs).here === "not-yet") return `${id} is not allowed in this folder yet. ${LOOK}`; }
   catch { /* the sentence below fits */ }
@@ -66,6 +67,7 @@ export function assertChatServers(workspace: string, mcp: ChatMcp, amcHome?: str
     try { now = resolveScopedMcpSelection(workspace, [name], dirs).pins[0]; }
     catch (error) {
       if (error instanceof McpScopeError && error.code === "mcp-scope-missing") refuse("MCP_CHANGED", `${id} is not saved any more, and this chat began with it. Start a new chat.`);
+      if (error instanceof McpScopeError && error.code === "mcp-off-everywhere") refuse("MCP_CHANGED", `${id} is off in all your folders, and this chat began with it. Start a new chat, or switch it on again under Connections, Tool programs.`);
       refuse("MCP_CHANGED", `${id} changed after this chat began. ${LOOK} Then start a new chat.`);
     }
     if (now !== sha256) refuse("MCP_CHANGED", `${id} was looked at again after this chat began. Start a new chat to use it.`);
