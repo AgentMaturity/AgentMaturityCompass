@@ -178,8 +178,8 @@ export function managedMcpServerRefusal(state: ManagedState, server: ManagedMcpS
   const given = Object.keys(server.env ?? server.envRefs ?? {}), args = JSON.stringify(server.args ?? []);
   const listed = only.filter(one => "url" in one ? server.url !== undefined && sameAddress(one.url, server.url) : one.command === server.command && JSON.stringify(one.args ?? []) === args);
   if (listed.some(one => "url" in one || given.every(name => one.env?.includes(name)))) return null;
-  return listed.length > 0 ? `managed-floor: extensions.onlyMcpServers lists the program of ${server.id}, but not every value that it would get (${managedLabel(state.policy)}): ${given.filter(name => !listed.some(one => "env" in one && one.env?.includes(name))).join(", ") || given.join(", ")}. So it is not started.`
-    : `managed-floor: extensions.onlyMcpServers does not list ${server.url === undefined ? "the program" : "the address"} of ${server.id} (${managedLabel(state.policy)}), so AMC does not use this tool server. Ask your organisation to add it.`;
+  return listed.length > 0 ? `The rules of your organisation (${managedLabel(state.policy)}, extensions.onlyMcpServers) name the program of ${server.id}, but not every value that it would get: ${given.filter(name => !listed.some(one => "env" in one && one.env?.includes(name))).join(", ") || given.join(", ")}. So it is not started.`
+    : `The rules of your organisation (${managedLabel(state.policy)}, extensions.onlyMcpServers) do not name ${server.url === undefined ? "the program" : "the address"} of ${server.id}, so AMC does not use this tool server. Ask your organisation to add it.`;
 }
 
 /** A foreign child runs another program AMC cannot bind to the floor: refused while any floor is installed. */
