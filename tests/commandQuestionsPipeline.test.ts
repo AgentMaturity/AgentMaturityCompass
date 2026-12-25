@@ -10,6 +10,10 @@ import { startAcpStdio } from "../src/acp/acpStdioMain.js";
 import { handleRecordRead } from "../src/api/evidenceRecordsRouter.js";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { byRule } from "../src/console/assets/chat/workFacts.js";
+// Render the signed step in Node without loading the browser shell or sending a request.
+vi.mock("../src/console/assets/api.js", () => ({ getCurrentUser: () => null }));
+vi.mock("../src/console/assets/chat/ask.js", () => ({ ask: () => { throw new Error("Unexpected retry"); } }));
+vi.mock("../src/console/assets/chat/save.js", () => ({ saveText: () => { throw new Error("Unexpected download"); } }));
 import { steps } from "../src/console/assets/chat/workView.js";
 import { saveAgentRules } from "../src/governor/agentRulesSave.js";
 import { openLedger } from "../src/ledger/ledger.js";
@@ -75,7 +79,7 @@ test("every other command asks, also when it holds the covered one", async () =>
     expect(await chat(dir, command), command).toMatchObject({ asked: ["bash"] });
     expect(fence.commands, command).toEqual([]);
   }
-  expect((await chat(dir, "npm start", { voters: [STARTED_IT] })).content).toBe("it ran");
+  expect((await chat(dir, "npm start", { voters: [STARTED_IT] })).content).toBe('[amc] With the yes, the person wrote: "test answer" Take it into account.\nit ran');
 }, 60_000);
 
 test("a chat that asks before everything, a program without a chat and a folder without the fence ask as before", async () => {
