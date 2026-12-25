@@ -422,6 +422,7 @@ export interface AgentSessionInit {
     readonly workspace: string;
     readonly fileBoundary?: FileBoundary;
     readonly fixedContext?: boolean;
+    readonly organisationText?: true;
     readonly sessionId?: string;
     readonly acceptedWork?: SessionOpenParams["acceptedWork"];
     readonly agentId: string;
