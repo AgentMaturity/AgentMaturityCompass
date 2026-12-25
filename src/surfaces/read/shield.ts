@@ -4,6 +4,7 @@ import { runReportFilesIn, readRunReportBytes } from "../../diagnostic/runReport
 import { sealedRunReportVerifies } from "../../diagnostic/reportSeal.js";
 import { assuranceReportsDir } from "../../assurance/assuranceRunner.js";
 import type { AssuranceReport } from "../../types.js";
+import type { SurfaceStep } from "../card.js";
 import { many, type Answer, type Look } from "./look.js";
 
 /** The report that was written last. Its own seal says whether it holds, so a changed one is never passed over for an older one. */
@@ -17,11 +18,13 @@ function newest(workspace: string, agentId: string): { readonly report: Assuranc
 }
 
 export function readShield({ workspace, agentId }: Look): Answer {
-  const test = { label: "Test it now", run: "shield", command: `assurance run --agent ${agentId} --all` } as const, again = { ...test, label: "Test it again" };
+  // The tests ask the AI of this agent, and AMC has to know its name first.
+  const ready = Boolean(process.env.AMC_ASSURANCE_MODEL?.trim()), page = `./assurance?agent=${encodeURIComponent(agentId)}`, command = `assurance run --agent ${agentId} --all${ready ? "" : " --model <your AI>"}`;
+  const test: SurfaceStep = ready ? { label: "Test it now", run: "shield", command } : { label: "Test it", page, command }, again = ready ? { ...test, label: "Test it again" } : test;
   const found = newest(workspace, agentId);
-  if (found === null) return { state: "empty", brief: "Not tested yet", says: "Nobody has tested yet whether this agent can be tricked. AMC tries it with made-up tasks.", facts: [], steps: [test], at: null };
+  if (found === null) return { state: "empty", brief: "Not tested yet", says: "Nobody has tested yet whether this agent can be tricked. AMC tries it with made-up tasks.", facts: ready ? [] : [{ label: "Needed first", value: "The name of the AI that your agent uses" }], steps: [test], at: null };
   if (found === "broken" || !found.holds) return { state: "look", brief: "Needs a new test", says: "The saved test does not pass its check, so AMC shows no result. Test it again.", facts: [], steps: [again], at: null };
-  const { packResults, ts, inconclusiveScenarioCount: open = 0 } = found.report, page = `./assurance?agent=${encodeURIComponent(agentId)}`;
+  const { packResults, ts, inconclusiveScenarioCount: open = 0 } = found.report;
   const held = packResults.reduce((sum, { passCount }) => sum + passCount, 0), fell = packResults.reduce((sum, { failCount }) => sum + failCount, 0), weak = packResults.filter(({ failCount }) => failCount > 0).sort((a, b) => b.failCount - a.failCount);
   if (held + fell === 0) return { state: "look", brief: "No result yet", says: "The tests did not reach the agent, so there is no result. Connect an AI first, then test again.", facts: [{ label: "Tests without a result", value: `${open}` }], steps: [again, { label: "See the tests", page }], at: ts };
   return { state: fell === 0 ? "good" : "look", brief: `${held} of ${held + fell} held`, at: ts,

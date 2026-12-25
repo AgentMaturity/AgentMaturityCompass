@@ -36,8 +36,6 @@ export interface Look extends SurfaceQuestion {
   readonly agents: () => readonly string[];
   /** The last seven days of each agent. Null: there is no record that can be read. */
   readonly week: () => ReadonlyMap<string, AgentWeek> | null;
-  /** Which kinds of records there are of the last 30 days. */
-  readonly kinds: () => ReadonlySet<string> | null;
   readonly waiting: (agentId: string) => number;
   readonly stopped: (agentId: string) => boolean;
   /** Null: AMC cannot check them. */
@@ -120,7 +118,6 @@ export function lookAt(question: SurfaceQuestion, now = Date.now()): Look {
   return { ...question, now, set: existsSync(join(workspace, ".amc")),
     agents: once(() => { try { return [...new Set(["default", ...listAgents(workspace).map(({ id }) => id)])]; } catch { return ["default"]; } }),
     week: once(() => readWeek(workspace, now)),
-    kinds: once(() => reading(workspace, ({ db }) => new Set(db.prepare("SELECT DISTINCT event_type FROM evidence_events WHERE ts>=?").pluck().all(now - 30 * DAY) as string[]))),
     waiting: (agentId) => kept(waiting, agentId, () => waitingFor(workspace, agentId, now)),
     stopped: (agentId) => kept(stopped, agentId, () => { try { return allStopped() || activeFreezeStatus(workspace, agentId).active; } catch { return true; } }),
     projects: once(() => reading(workspace, (ledger) => readA4Store(ledger).listProjects())) };
