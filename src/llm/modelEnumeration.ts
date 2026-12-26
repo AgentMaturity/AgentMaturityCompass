@@ -65,7 +65,7 @@ export async function enumerateRemoteModels(input: ModelEnumerationInput): Promi
   // Address and key of the workspace belong together, so another name of a key does not go there.
   if (place?.own && input.credentialRef !== undefined && input.credentialRef !== place.keyName) throw new Error(keyAtOwnAddress(place));
   const usual = place?.own ? place.keyName : origin === own ? defaults.defaultCredentialRef : null;
-  const ref = input.credentialRef ?? (usual === null ? undefined : credentialRef(usual));
+  const ref = input.credentialRef === undefined && usual !== null ? credentialRef(usual) : input.credentialRef;
   const secret = ref == null ? null : normalizeCredentialValue(input.credentials.resolve(ref));
   if (secret === null) throw new Error("Model enumeration credential is unavailable");
   const names: string[] = [];

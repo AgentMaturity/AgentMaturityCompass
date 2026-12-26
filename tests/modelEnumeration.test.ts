@@ -160,9 +160,10 @@ describe("operator-invoked advisory model enumeration", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("refuses an omitted credential reference on an authenticated provider", async () => {
+  it("refuses an explicit null credential reference on an authenticated provider", async () => {
     const fetch = reply();
     await expect(enumerateRemoteModels({ ...input(), credentialRef: null })).rejects.toThrow(/credential is unavailable/);
+    expect(credentials.resolve).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -267,6 +268,7 @@ describe("explicit review of advisory discovery", () => {
 // `amc models list` with a technical flag: the company's own list as it is. The list for people: tests/myAis.test.ts.
 describe("amc models list", () => {
   async function models(...args: string[]): Promise<string> {
+    for (const key of ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"]) vi.stubEnv(key, undefined);
     const { Command } = await import("commander");
     const { registerModelsCommands } = await import("../src/cli-models-commands.js");
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
