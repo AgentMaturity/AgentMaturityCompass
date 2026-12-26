@@ -74,7 +74,12 @@ function tryReapDeadLock({ lockPath, contendersDir, prefix }: HeldLockAttempt): 
     try {
       const claimPrefix = `${id}.reap-`;
       const existingClaim = readdirSync(contendersDir)
-        .find((entry) => entry.startsWith(claimPrefix) && entry.endsWith(".json") && sameFile(lockPath, join(contendersDir, entry)));
+        .find((entry) => {
+          if (!entry.startsWith(claimPrefix) || !entry.endsWith(".json")) return false;
+          // A live reaper owns the claim through its final check and unlink.
+          const pid = Number(entry.slice(claimPrefix.length).split("-", 1)[0]);
+          return !processIsAlive(pid) && sameFile(lockPath, join(contendersDir, entry));
+        });
       if (!existingClaim) return false;
       candidatePath = join(contendersDir, existingClaim);
     } catch {
