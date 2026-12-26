@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { backup, checks, locations } from "../../../src/console/assets/preferences/facts.js";
 import { acts } from "../../../src/console/assets/preferences/change.js";
 import { NEVER } from "../../../src/console/assets/preferences/never.js";
@@ -9,8 +9,11 @@ import { SETTING_GROUPS } from "../../../src/settings/settingTypes.js";
 import { checkView, person, states } from "./selfChecks.js";
 import { SettingsStandIn } from "./settingsStandIn.js";
 
-test("a missing backup only describes the last 500 seals", () => {
-  expect(backup({ lastBackupTs: null })).toBe("AMC finds no copy among its last 500 seals.");
+beforeEach(() => { vi.stubGlobal("isSecureContext", true); });
+afterEach(() => { vi.unstubAllGlobals(); });
+
+test("a missing copy differs from an unreadable backup report", () => {
+  expect(backup({ lastBackupTs: null })).toBe("There is no copy yet.");
   expect(backup(null)).toContain("cannot read");
   for (const year of [2020, 2026, 2030])
     expect(backup({ lastBackupTs: new Date(year, 11, 21, 18).getTime() })).toBe(`Last copy on 21 December ${year}, 18:00.`);
@@ -42,7 +45,8 @@ test("every part stands in a group of the page, and its acts carry its name", ()
   expect(new Set(PARTS.map(({ id }) => id)).size).toBe(PARTS.length);
   for (const { id, group, acts: own = {} } of PARTS as { id: string; group: string; acts?: object }[]) {
     expect(Object.keys(SETTING_GROUPS)).toContain(group);
-    for (const name of Object.keys(own)) expect(name).toMatch(new RegExp(`^${id}-`));
+    if (id === "notices") expect(Object.keys(own)).toEqual(["mac-notices"]);
+    else for (const name of Object.keys(own)) expect(name).toMatch(new RegExp(`^${id}-`));
   }
 });
 test("an answer about a switch that AMC does not have finds the words people use for it, and promises nothing", () => {

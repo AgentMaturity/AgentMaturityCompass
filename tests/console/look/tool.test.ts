@@ -11,6 +11,7 @@ class ToolElement extends FakeElement {
   get firstChild() { return this.children[0] ?? null; }
   get value() { return this.getAttribute("value") ?? this.textContent; }
   set value(value: string) { this.setAttribute("value", value); }
+  contains(node: FakeElement | null): boolean { return this === node || Boolean(node?.parent && this.contains(node.parent)); }
   getContext() { return null; }
   focus() { this.setAttribute("data-focused", "true"); }
   after(node: FakeElement) {
@@ -47,6 +48,8 @@ class ToolElement extends FakeElement {
   }
   override matches(selector: string): boolean {
     if (selector.includes(",")) return selector.split(",").some(s => this.matches(s));
+    const descendant = /^(\.[\w-]+)\s+(\.[\w-]+)$/.exec(selector.trim());
+    if (descendant) return this.matches(descendant[2]!) && Boolean((this.parent as ToolElement | null)?.closest(descendant[1]!));
     const attr = /\[([\w-]+)="([^"]+)"\]/.exec(selector);
     if (attr) return this.getAttribute(attr[1]!) === attr[2] && super.matches(selector.replace(attr[0], ""));
     const negative = /:not\(\[([\w-]+)\]\)/.exec(selector);
@@ -55,6 +58,8 @@ class ToolElement extends FakeElement {
   }
 }
 class ToolDocument extends FakeDocument {
+  title = "";
+  hasFocus() { return true; }
   override createText(text: string) { return this.el("#text", {}, text); }
   override createElement(tag: string) { return new ToolElement(this, tag); }
   createElementNS(_ns: string, tag: string) { return this.createElement(tag); }
@@ -76,13 +81,18 @@ function open(page: string, me: object | null = { userId: "reader", username: "R
   Object.assign(doc.body.dataset, { page, look: "new" });
   Object.assign(doc, { head: doc.el("head"), documentElement: doc.el("html"), location, addEventListener: events.addEventListener.bind(events) });
   vi.stubGlobal("document", doc);
+  vi.stubGlobal("isSecureContext", true);
   vi.stubGlobal("window", Object.assign(events, { location }));
   vi.stubGlobal("location", location);
   vi.stubGlobal("navigator", { platform: "Mac", onLine: true });
   vi.stubGlobal("addEventListener", events.addEventListener.bind(events));
+  vi.stubGlobal("removeEventListener", events.removeEventListener.bind(events));
+  vi.stubGlobal("BroadcastChannel", class extends EventTarget { close() {} postMessage() {} });
   vi.stubGlobal("matchMedia", () => ({ addEventListener() {} }));
   vi.stubGlobal("ResizeObserver", class { observe() {} });
   vi.stubGlobal("MutationObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("scrollY", 0);
+  vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("devicePixelRatio", 1);
   vi.stubGlobal("reportError", (error: Error) => { throw error; });
   vi.stubGlobal("fetch", async (path: string) => {
@@ -114,34 +124,44 @@ test.each(names)("%s opens in place with one sign-in and only its own reads and 
   expect(file).toContain(`data-look="new" data-page="${page}"`);
   expect(file).not.toMatch(/<nav|stylesheet" href="(?!\.\/assets\/look\/)/);
   doc.body.innerHTML = file.split(/<body[^>]*>/)[1]!.split("</body>")[0]!;
-  const app = doc.getElementById("app")!;
+  const mounted = page === "plugins" || page === "trust";
+  const app = doc.getElementById(mounted ? "main" : "app")!;
   const ids = vi.spyOn(doc, "getElementById");
   const scripts = [...file.matchAll(/type="module" src="\.\/assets\/(\w+)\.js"/g)].map(match => match[1]!);
   for (const script of scripts) await import(`../../../src/console/assets/${script}.js`);
   events.dispatchEvent(new Event("DOMContentLoaded"));
   await vi.waitFor(() => {
-    expect(app.querySelector(".card")).toBeTruthy();
+    expect(app.querySelector(mounted ? ".lede" : ".card")).toBeTruthy();
     expect(asked.length).toBe(3 + (scripts.includes("app") ? banner.length : 0) + tools[page].length);
-    expect(doc.getElementById("status")?.textContent).not.toContain("Signed in as");
+    if (mounted) expect(app.textContent).not.toContain("Signed in as");
+    else expect(doc.getElementById("status")?.textContent).not.toContain("Signed in as");
     expect(app.textContent).not.toMatch(/Cannot read properties|is not a function|unsupported selector/);
     expect(app.querySelector("[aria-busy]")).toBeNull();
     expect(app.textContent).not.toMatch(/undefined|NaN|\[object Object\]/);
-    expect(doc.querySelector(".back")?.textContent).toBe("All tools");
+    if (!mounted) expect(doc.querySelector(".back")?.textContent).toBe("All tools");
   }, { timeout: 3000 });
-  expect(doc.getElementById("app")).toBe(app);
+  expect(doc.getElementById(mounted ? "main" : "app")).toBe(app);
   checkPageMarkup(doc.querySelector("main")!);
   expect(doc.querySelectorAll("h1")).toHaveLength(1);
-  expect(doc.querySelector("h1")!.textContent).toContain(file.match(/<title>(.*?) · AMC/)![1]);
-  expect(doc.querySelector(".back")!.getAttribute("href")).toBe("./toolbox");
+  const title = file.match(/<title>(.*?) · AMC/)![1];
+  if (page === "trust") {
+    expect(title).toBe("Keys for signing");
+    expect(doc.title).toBe(title + " · AMC");
+    expect(app.textContent).toContain("An owner or an auditor sees them here.");
+  }
+  expect(doc.querySelector("h1")!.textContent).toContain(page === "trust" ? "AMC signs the records." : title);
+  if (!mounted) expect(doc.querySelector(".back")!.getAttribute("href")).toBe("./toolbox");
   expect(doc.querySelector(".nav")!.querySelectorAll("[data-place]").map(el => el.dataset.place))
     .toEqual(["home", "chat", "agents", "approvals", "evidence", "connections"]);
   // These are presence checks for optional notices, or a credential that exists only after granting access.
-  const optional = ["claimStrip", "offlineBanner", "ownerNotices", "roleGateNote", "leaseToken"];
+  expect(doc.getElementById("cover-sign")).toBeTruthy();
+  const optional = ["cover-sign", "claimStrip", "offlineBanner", "ownerNotices", "roleGateNote", "leaseToken"];
   const missing = ids.mock.calls.flatMap(([id], i) => !ids.mock.results[i]?.value && !optional.includes(id) ? [id] : []);
   expect(missing).toEqual([]);
   expect(asked).toEqual(["/auth/me", "/api/v1/runtime/kill-switch", freeze, ...(scripts.includes("app") ? banner : []), ...tools[page]]);
   events.dispatchEvent(new Event("amc-session-ended"));
-  expect(doc.getElementById("app")).toBeNull();
+  if (mounted) expect(app.querySelector(".lede")).toBeNull();
+  else expect(doc.getElementById("app")).toBeNull();
 });
 
 test.each([null, { thisComputer: true, roles: [] }])("a private tool waits for an account (%j)", async me => {
@@ -269,8 +289,14 @@ test("Compass separates a measured zero from unknown questions and unavailable f
 });
 
 test("add-on fields have visible labels and firewall status names what is off", async () => {
-  const plugins = await expert("plugins", { "/plugins/installed": { items: [] } });
-  expect(plugins.querySelectorAll("label > input")).toHaveLength(9);
+  const { doc: plugins, asked } = open("plugins?add=1", { userId: "owner", roles: ["OWNER"], nativeCsrfToken: "fixture" }, {
+    ...facts, "/api/v1/addons": { ok: true, data: { plugins: [] } }, "/api/v1/a4/options": { ok: true, data: { workspace: { readOnly: false } } }
+  });
+  plugins.body.innerHTML = '<main id="main"></main>';
+  await import("../../../src/console/assets/pluginsPage.js");
+  await vi.waitFor(() => expect(plugins.querySelectorAll("label > input").map(input => input.id)).toEqual(["p-address", "p-version"]));
+  expect(asked).toEqual(["/auth/me", "/api/v1/console/waiting", "/api/v1/runtime/kill-switch", freeze, "/api/v1/addons", "/api/v1/a4/options"]);
+  expect(plugins.querySelectorAll("label > span").map(label => label.textContent)).toEqual(["Address", "Version"]);
   const firewall = await expert("firewall", { "/api/v1/firewall/status": { ok: true, data: { enabled: false } } });
   expect(firewall.querySelector(".pill")?.textContent).toBe("Firewall off");
   expect(firewall.querySelectorAll("h2").map(h => h.textContent)).not.toContain("Firewall");

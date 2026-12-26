@@ -55,9 +55,9 @@ export const tools = {
     "/api/v1/policy/scope-templates",
     "/api/v1/policy/action/evidence-logic?actionClass=DEPLOY"
   ],
-  firewall: ["/api/v1/firewall/status", "/api/v1/firewall/events?limit=20"],
+  firewall: ["/api/v1/firewall/status", "/api/v1/firewall/events?limit=20", "/api/v1/policy/settings"],
   toolhub: ["/toolhub/tools", "/toolhub/pending-intents"],
-  plugins: ["/plugins/installed", "/plugins/registries"],
+  plugins: [],
   workorders: ["/agents/default/status"],
   runtime: [
     "/api/v1/runtime/status?agentId=default",
@@ -120,6 +120,7 @@ export const facts: Record<string, unknown> = {
   "/ops/maintenance/stats": { dbSizeBytes: 200 },
   "/ops/backup/status": { warning: true, lastBackupTs: null },
   "/api/v1/console/esign": { ok: true, data: { records: [], orphans: [], policy: "absent", status: "verified" } },
+  "/api/v1/policy/settings": { data: { files: [], settings: [] } },
   "/trust/status": { signature: { valid: true }, trust: { ok: true, mode: "LOCAL" }, notaryLogTail: { entries: [], ok: true } },
   "/budgets": { agentId: "default", config: { budgets: { perAgent: { default: { daily: { maxLlmRequests: 500 }, perMinute: {} } } } } },
   "/leases/status": { revocationSignatureValid: true, revokedLeaseCount: 0, textDestinations: [] },
