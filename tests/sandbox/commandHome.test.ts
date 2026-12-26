@@ -88,6 +88,7 @@ describe.skipIf(!shellFence().available().ok)("inside the real fence", () => {
   test("the second command finds what the first left, another workspace does not, and the home keeps its place", async () => {
     signCommands(at());
     const { project, home: person } = at(), home = commandHomePath(project);
+    for (const key of ["RUSTUP_HOME", "PYENV_ROOT", "RBENV_ROOT", "VOLTA_HOME", "ASDF_DATA_DIR", "MISE_DATA_DIR", "JAVA_HOME"]) vi.stubEnv(key, undefined);
     vi.stubEnv("NVM_DIR", join(person, ".nvm"));
     mkdirSync(join(person, ".nvm"), { recursive: true });
     await own('mkdir -p "$HOME" && echo kept > "$HOME/found" && printf "[core]\\n\\thooksPath = out\\n" > "$HOME/.gitconfig"');
