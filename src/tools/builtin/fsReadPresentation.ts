@@ -33,7 +33,7 @@ export function presentationError(code: PresentationCode, path: string, range: R
       : `"${path}" is larger than ${CONFINED_READ_LIMIT} bytes; a read confined to an eval attempt refuses it (ERR_AMC_FILE_TOO_LARGE)`;
   return Object.assign(new Error(message), { code, totalLines });
 }
-export type ReadPresentation = { readonly digest: string; readonly bytes: number; readonly retainedBytes: number; readonly seen: readonly [number, number] | null; readonly output: string };
+export type ReadPresentation = { readonly image?: boolean; readonly digest: string; readonly bytes: number; readonly retainedBytes: number; readonly seen: readonly [number, number] | null; readonly output: string };
 
 /**
  * Stream the full observation while retaining only a capped raw prefix or numbered line range. `observe` streams the
@@ -104,8 +104,9 @@ export function readPresentation(observe: (consume: (chunk: Buffer) => void) => 
   // A NUL in the first 8 KB marks binary content (grep's heuristic): describe it rather than decode bytes into the
   // model's context and the ledger. NUL-free invalid UTF-8 (Latin-1, CP1252) is still shown, lossily and labelled.
   if (range === null && slice.subarray(0, 8_000).includes(0)) {
-    const description = `[amc: "${path}" is binary (${binaryMediaType(slice)}, ${observation.bytes} bytes, sha256 ${observation.digest}); fs.read shows UTF-8 text only]`;
-    return { ...observation, retainedBytes: 0, seen: null, output: description };
+    const media = binaryMediaType(slice);
+    const description = `[amc: "${path}" is binary (${media}, ${observation.bytes} bytes, sha256 ${observation.digest}); fs.read shows UTF-8 text only]`;
+    return { ...observation, retainedBytes: 0, seen: null, image: media.startsWith("image/"), output: description };
   }
   const notice = range === null && utf8(slice) === null ? "\n[amc: not valid UTF-8; shown with replacement characters]" : "";
   // HP-13: the lines this read showed, so a later edit's hint stays inside them (null: the whole file).
