@@ -6,7 +6,6 @@
 import { compactionSummaryRows } from "../../agent/compaction/summaryPrompt.js";
 import { parseToolSchemas } from "../../llm/request/requestSources.js";
 import { deriveRecordedRequest, type RequestDerivation } from "../../llm/request/deriveRequest.js";
-import { piAiEncodersFromEvents } from "../../llm/providers/piAi/piAiAdapter.js";
 import { redactSdkText } from "../../sdk/amcEvidence.js";
 import { readEventPayload } from "../../session/eventPayload.js";
 import { messageCounter } from "../../session/forkWords.js";
@@ -282,6 +281,7 @@ export async function toldInTurn(workspace: string, chat: { readonly sessionId: 
     seen.add(key);
     return true;
   });
+  const { piAiEncodersFromEvents } = await import("../../llm/providers/piAi/piAiAdapter.js");
   const encoders = await piAiEncodersFromEvents(history.events);
   const { status } = deriveRecordedRequest({ workspace, events: history.events, headerEventId: header.event.id, ...(encoders === null ? {} : { encoders }) });
   return { message: asked.message, sessionId: chat.sessionId, agentId: chat.agentId, ai: { provider: request.providerId, model: request.model }, at: header.event.ts, requests: headers.length,
