@@ -46,7 +46,7 @@ describe("ask() in a program", () => {
 
   it("throws the sentence of AMC when there is no answer", async () => {
     const nothing = await at.ask("What?", { json: true, ai: "" });
-    await expect(ask("What?", program(nothing))).rejects.toThrow(/^AMC does not know which AI to ask\. Name one/);
+    await expect(ask("What?", program(nothing))).rejects.toThrow(/^AMC does not know which AI to ask\. See the ones you can use with: amc models list\. Then name one, for example: amc ask --ai /);
     at.ai.replies = [{ status: 401 }];
     const failed = await ask("What?", program(await at.ask("What?", { json: true }))).catch((error: unknown) => error);
     expect(failed).toBeInstanceOf(AMCNativeRefusedError);
