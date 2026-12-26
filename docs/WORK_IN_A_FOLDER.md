@@ -27,7 +27,7 @@ When the AI asks, read the exact step. Press **Yes, once**, **No**, or **No, bec
 
 ## Commands
 
-In a new folder, commands are off. When the AI needs one, it shows you the command in the chat. An owner presses **Let agents run commands here…**, reads what changes and signs. The chat goes on, and AMC asks you before the command runs. In the terminal chat, `f` does the same where one yes is enough.
+In a new folder, commands are off. When the AI needs one, it shows you the command in the chat. An owner presses **Let agents run commands here…**, reads what changes and signs. On the page, AMC asks for the owner's password each time. The chat goes on, and AMC asks you before the command runs. In the terminal chat, `f` does the same where one yes is enough.
 
 You can also switch commands on before you begin:
 
