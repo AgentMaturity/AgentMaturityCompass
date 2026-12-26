@@ -37,7 +37,7 @@ test("names, recovery codes and commands are text, and setup data appears only a
   expect(render("recovery")).toContain("signs out");
   expect(render("backup")).toContain("disabled");
   expect(render("backup").match(/<code>/g)).toHaveLength(8);
-  expect(render("linkDone")).toContain("Type amc again.");
+  expect(render("linkDone")).toContain("Type amc up.");
   expect(render("offline", { mac: true })).toContain("Open the app again.");
 });
 test("a company signs in without the ways of one computer, and gets its workspaces as text with a link each", () => {
