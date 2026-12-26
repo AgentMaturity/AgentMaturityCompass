@@ -8,11 +8,17 @@ import { describe, expect, it, vi } from "vitest";
 const guardReads = vi.hoisted(() => ({ path: null as string | null, count: 0 }));
 vi.mock("node:fs", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs")>();
-  const readFileSync = ((...args: Parameters<typeof real.readFileSync>) => {
-    if (guardReads.path !== null && args[0] === guardReads.path && (new Error().stack ?? "").includes("guardReason")) guardReads.count += 1;
-    return real.readFileSync(...args);
-  }) as typeof real.readFileSync;
-  return { ...real, readFileSync, default: { ...real, readFileSync } };
+  const openSync = ((...args: Parameters<typeof real.openSync>) => {
+    if (guardReads.path !== null && args[0] === guardReads.path) {
+      const limit = Error.stackTraceLimit;
+      try {
+        Error.stackTraceLimit = 50;
+        if (new Error().stack?.includes("guardReason")) guardReads.count += 1;
+      } finally { Error.stackTraceLimit = limit; }
+    }
+    return real.openSync(...args);
+  }) as typeof real.openSync;
+  return { ...real, openSync, default: { ...real, openSync } };
 });
 
 import { driftedSlots, RESOURCE_SLOTS } from "../src/a4/a4Gates.js";
