@@ -26,8 +26,11 @@ export function commandsRefusal(workspace: string): string | null {
   if (closedByCompany(fencedCommandTool())) return "Your organisation does not allow commands on this computer.";
   const { decision, reason } = nativeShellReadiness(workspace);
   if (decision === "confined") return null;
-  // On a Mac the reason names the way without a fence, so AMC leaves it out here.
-  return `Commands need a fence here, and AMC found none.${process.platform === "darwin" || reason === null ? "" : ` ${reason}`}`;
+  // Keep the installation steps. The terminal explains its own shell options.
+  const detail = reason
+    ?.replace("; AMC does not fall back to an unconfined Linux shell.", ".")
+    .replace(" AMC never falls back to an unconfined Linux shell.", "");
+  return `Commands need a fence here, and AMC found none.${process.platform === "darwin" || !detail ? "" : ` ${detail}`}`;
 }
 
 interface CommandLine { readonly tool: ToolDefinition; readonly version: ToolsConfig["tools"]["version"] }
