@@ -34,7 +34,7 @@ describe("amc ask --shape", () => {
 
   it("prints only the object, and the record holds the fingerprint of the shape and the result", async () => {
     const { out, errors, code, record } = await ask([filled(RIGHT)]);
-    expect(errors).toMatch(/^1 KB came through the pipe\.\nRecord [0-9a-f]{8}, Ollama/);
+    expect(errors).toMatch(/^Less than 1 KB came through the pipe\.\nRecord [0-9a-f]{8}, Ollama/);
     expect(JSON.parse(out)).toEqual(RIGHT);
     expect(out.trim().split("\n")).toHaveLength(1);
     expect(code).toBe(0);

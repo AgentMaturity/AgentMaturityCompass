@@ -7,6 +7,7 @@ const validateCliExec = (req: Parameters<typeof validate>[0]) => validate(req, "
 describe("CLI Bridge", () => {
   describe("validateCliExec", () => {
     it("rejects empty command", () => {
+      expect(validateCliExec({ command: "amc" })).toBe("the request names no command");
       expect(validateCliExec({ command: "" })).toContain("required");
       expect(validateCliExec({ command: "   " })).toContain("cannot be empty");
     });
@@ -78,7 +79,6 @@ describe("CLI Bridge", () => {
     });
 
     it("allows normal commands", () => {
-      expect(validateCliExec({ command: "amc" })).toBeNull();
       expect(validateCliExec({ command: "amc doctor --json" })).toBeNull();
       expect(validateCliExec({ command: "status" })).toBeNull();
       expect(validateCliExec({ command: "doctor --json" })).toBeNull();
