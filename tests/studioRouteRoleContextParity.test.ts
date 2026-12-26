@@ -71,9 +71,28 @@ function currentGuardCalls(source: string): string[] {
     'pathname === "/value/snapshot/latest" && req.method === "GET"',
     'pathname === "/value/report" && req.method === "GET"'
   ]);
+  const ownerWrites = ["add", "revoke", "roles", "password"];
+  let ownerGuard: ts.CallExpression | undefined;
   let valueReadGuard: ts.CallExpression | undefined;
   let documentGuard: ts.CallExpression | undefined;
   function walk(node: ts.Node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(ast) === "ownerMayWrite") {
+      const fn = node.initializer;
+      const first = fn && ts.isArrowFunction(fn) && ts.isBlock(fn.body) ? fn.body.statements[0] : undefined;
+      if (ownerGuard || !first || !ts.isIfStatement(first) || first.getText(ast) !== 'if (!requireRouteRoles(["OWNER"])) return false;'
+        || !ts.isPrefixUnaryExpression(first.expression) || !ts.isCallExpression(first.expression.operand)) {
+        throw new Error("Studio owner write guard changed");
+      }
+      ownerGuard = first.expression.operand;
+    }
+    if (ts.isCallExpression(node) && node.expression.getText(ast) === "ownerMayWrite") {
+      const guard = node.parent.parent, body = guard.parent, branch = body.parent;
+      const route = 'pathname === "/users/' + ownerWrites.shift() + '" && req.method === "POST"';
+      if (!ownerGuard || !ts.isIfStatement(branch) || branch.expression.getText(ast) !== route
+        || !ts.isBlock(body) || branch.thenStatement !== body || body.statements[0] !== guard
+        || guard.getText(ast) !== "if (!ownerMayWrite()) return;") throw new Error("Studio owner write changed for " + route);
+      rows.push(ownerGuard.getText(ast));
+    }
     // The reference download was added after the 232-call refactor. Verify its direct refusal
     // separately so none of the original route positions move or disappear from the comparison.
     if (ts.isIfStatement(node) && node.expression.getText(ast) === 'pathname === "/openapi.yaml" && req.method === "GET"') {
@@ -114,7 +133,7 @@ function currentGuardCalls(source: string): string[] {
       }
       rows.push(valueReadGuard.getText(ast));
     }
-    if (ts.isCallExpression(node) && node !== valueReadGuard && node !== documentGuard && ts.isIdentifier(node.expression) && node.expression.text === "requireRouteRoles") {
+    if (ts.isCallExpression(node) && node !== ownerGuard && node !== valueReadGuard && node !== documentGuard && ts.isIdentifier(node.expression) && node.expression.text === "requireRouteRoles") {
       let call = node.getText(ast);
       const argument = node.arguments[0];
       if (argument && ts.isIdentifier(argument)) {
@@ -172,7 +191,7 @@ function currentGuardCalls(source: string): string[] {
     ts.forEachChild(node, walk);
   }
   walk(ast);
-  if (!documentGuard || valueReadRoutes.size > 0 || rows.length !== expectedCalls.length) throw new Error("Actual Studio guard call inventory changed");
+  if (ownerWrites.length || !documentGuard || valueReadRoutes.size > 0 || rows.length !== expectedCalls.length) throw new Error("Actual Studio guard call inventory changed");
   return rows;
 }
 
