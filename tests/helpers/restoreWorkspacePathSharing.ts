@@ -11,9 +11,29 @@ const manifest = JSON.parse(readFileSync(resolve(
 };
 const hash = (source: string) => createHash("sha256").update(source).digest("hex");
 
+/** Reconstruct the exact text at the visibility change. Require the full later edit before reversing it. */
+function beforeReportAndBearerEdits(file: string, source: string): string {
+  const undo = (current: string, original: string): string => {
+    if (source.split(current).length !== 2) throw new Error("Expected one reviewed edit in " + file);
+    return source.replace(current, () => original);
+  };
+  if (file === "src/business/grcExport.ts" || file === "src/business/riskHeatmap.ts") {
+    const line = 'import { markdownTableText } from "../utils/markdownTableText.js";\n';
+    if (!source.startsWith(line)) throw new Error("Expected table text import in " + file);
+    return undo("return markdownTableText(value);", String.raw`return value.replace(/\|/g, "\\|");`).slice(line.length);
+  }
+  if (file === "src/leases/leaseCarriers.ts") {
+    return undo(String.raw`/^Bearer\s+(\S.*)$/i.exec(value.trim())`, String.raw`/^\s*Bearer\s+(.+)\s*$/i.exec(value)`);
+  }
+  if (file === "src/identity/scim/scimAuth.ts") {
+    return undo(String.raw`/^Bearer\s+(\S.*)$/i.exec(raw.trim())`, String.raw`/^Bearer\s+(.+)$/i.exec(raw.trim())`);
+  }
+  return source;
+}
+
 /** Reverse only the exact, independently tested path-sharing change for older source freezes. */
 export function restoreWorkspacePathSharing(file: string, source: string): string {
-  source = restoreNativeSecondSharing(file, source);
+  source = restoreNativeSecondSharing(file, beforeReportAndBearerEdits(file, source));
   const row = manifest.files.find(value => value.originalPath === file);
   if (!row) return source;
   if (hash(source) !== row.currentSha256 || !source.startsWith(row.importLine)) {
