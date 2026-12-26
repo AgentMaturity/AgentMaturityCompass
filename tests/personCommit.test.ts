@@ -136,7 +136,7 @@ describe("the words", () => {
 
   it("the command to copy says the same, with every word quoted", () => {
     expect(commitCommand({ files: [{ path: "it's new.txt", kind: "new" }, { path: "-a.txt", kind: "changed" }], words: ["Don't $(run)", "x"] }))
-      .toBe("git add --intent-to-add -- 'it'\\''s new.txt' && git commit -m 'Don'\\''t $(run)' -m x -- 'it'\\''s new.txt' '-a.txt'");
+      .toBe("git --literal-pathspecs add --intent-to-add -- 'it'\\''s new.txt' && git --literal-pathspecs commit -m 'Don'\\''t $(run)' -m x -- 'it'\\''s new.txt' '-a.txt'");
   });
 });
 
