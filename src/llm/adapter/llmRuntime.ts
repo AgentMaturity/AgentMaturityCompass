@@ -248,18 +248,19 @@ export class LlmRuntime {
     if (spec.pinned !== undefined && (spec.pinned.providerId !== spec.providerId || spec.pinned.model !== spec.model)) {
       throw new LlmRouteError("AMC_LLM_ROUTE_UNKNOWN", `the step pinned ${spec.pinned.providerId}/${spec.pinned.model}, not ${spec.providerId}/${spec.model}`);
     }
-    const route = this.withKeyOfAgent(spec.pinned ?? this.init.registry.pin({ providerId: spec.providerId, model: spec.model }));
+    const pinned = spec.pinned ?? this.init.registry.pin({ providerId: spec.providerId, model: spec.model });
     // HP-22: the organisation floor's model list, on the request's resolved origin, before any signed header row.
-    const floor = managedRouteRefusal(route);
+    const floor = managedRouteRefusal(pinned);
     if (floor !== null) {
       // Signed before the throw, so the session shows why its turn ended (no request header exists for it).
-      this.init.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: MANAGED_MODEL_REFUSED_AUDIT, providerId: route.providerId, model: route.model, reason: floor } });
+      this.init.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: MANAGED_MODEL_REFUSED_AUDIT, providerId: pinned.providerId, model: pinned.model, reason: floor } });
       throw new ManagedModelRefused(floor);
     }
-    assertRequiredCapabilities(route.capabilities, spec.requiredCapabilities);
-    if (spec.requiredProtocol !== undefined && route.capabilities?.protocol !== spec.requiredProtocol) {
-      throw new LlmCapabilityError("required-protocol", route.capabilities === null ? "unknown" : "unsupported");
+    assertRequiredCapabilities(pinned.capabilities, spec.requiredCapabilities);
+    if (spec.requiredProtocol !== undefined && pinned.capabilities?.protocol !== spec.requiredProtocol) {
+      throw new LlmCapabilityError("required-protocol", pinned.capabilities === null ? "unknown" : "unsupported");
     }
+    const route = this.withKeyOfAgent(pinned);
     // PXA-15: retention is the route's policy, committed in the signed header; a caller cannot choose or override it.
     if (Object.hasOwn(spec.params, "cacheRetention")) {
       throw new LlmRouteError("AMC_LLM_ROUTE_INVALID", "cacheRetention is a route setting; it cannot be passed as a request param");
