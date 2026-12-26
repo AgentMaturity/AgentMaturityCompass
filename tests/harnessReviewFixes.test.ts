@@ -39,6 +39,8 @@ function folder(trust = true): { dir: string; home: string } {
   if (trust) trustFolderForTest(dir);
   return { dir, home };
 }
+const builtins = ["init", "review", "security-review", "simplify"];
+const builtinSkills = builtins.map(name => expect.objectContaining({ name, scope: "amc", tier: "builtin" }));
 const read = (dir: string, sources = {}) => readWorkspaceHarness(dir, "default", sources).workspace;
 const activeFloor = (extensions: object): ManagedState => ({ state: "active", envelopeSha256: "e".repeat(64), signerKeyIds: ["k"], path: "/x",
   policy: { policyId: "org", sequence: 1, issuedAt: "2026-11-01T00:00:00Z", floor: { extensions } } } as unknown as ManagedState);
@@ -82,7 +84,7 @@ describe("harness record review fixes (HP-35)", () => {
     writeFileSync(join(creds, "agents", "helper.md"), "---\nname: helper\ndescription: helps\n---\nHelp.\n");
     const withDefinition = read(dir, { amcHome: creds });
     expect((withDefinition.skills as { name: string }[]).map(skill => skill.name)).toContain("credskill");
-    expect(read(dir).skills).toEqual([]);
+    expect(read(dir).skills).toEqual(builtinSkills);
     expect(withDefinition.subagents).not.toEqual(without.subagents);
   });
 
@@ -95,7 +97,7 @@ describe("harness record review fixes (HP-35)", () => {
     const untrusted = temp("amc-harness-untrusted-"); // the same person, a folder nobody trusted
     initWorkspace({ workspacePath: untrusted, agentId: "default", trustBoundaryMode: "isolated" });
     for (const one of [read(dir), read(dir, { skillRoots: workspaceSkillRoots(dir) }), read(untrusted)]) {
-      expect(one.skills).toEqual([expect.objectContaining({ name: "weekly", tier: "reviewed" })]);
+      expect(one.skills).toEqual([...builtinSkills, expect.objectContaining({ name: "weekly", tier: "reviewed" })]);
       expect(one.subagents).toEqual(before.subagents);
     }
     expect(read(dir, { amcHome: home }).subagents).not.toEqual(before.subagents);
@@ -184,7 +186,7 @@ describe("harness record review fixes (HP-35)", () => {
     }
     const compose = (allow?: string[]) => composeToolsetSkills({ workspace: dir, sessionId: () => "s", skillRoots: [join(dir, ".amc", "skills")], delegated: false,
       record: () => null, touched: { workspace: dir, paths: () => [] }, ...(allow === undefined ? {} : { allow }) });
-    expect(compose().offered().map(skill => skill.name)).toEqual(["alpha", "beta"]);
+    expect(compose().offered().map(skill => skill.name)).toEqual(["alpha", "beta", ...builtins]);
     const narrowed = compose(["beta"]).offered();
     expect(narrowed.map(skill => skill.name)).toEqual(["beta"]);
     expect(read(dir, { skills: narrowed }).skills).toEqual([expect.objectContaining({ name: "beta" })]);

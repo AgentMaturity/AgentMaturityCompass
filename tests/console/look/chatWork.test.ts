@@ -105,7 +105,7 @@ test("only a shortfall offers owners one way out that does not decide the reques
 test.each(["yes", "no"])("a slow %s takes one vote and displays the server receipt", async step => {
   const { p, screen } = request();
   const slot = { id: screen.id, taskId: "abcdefgh", revision: 1, screen };
-  const task = { agentId: "default", taskId: slot.taskId, revision: 1, approvals: [p] };
+  const task = { agentId: "default", taskId: slot.taskId, revision: 1, state: "running", approvals: [p] };
   const state = { open: slot.taskId, chat: { task }, decisions: { [screen.id]: slot } };
   const set = (patch: object) => Object.assign(state, patch);
   const api = { me: screen.me, state, set, draw: set };
@@ -144,7 +144,7 @@ test.each(["yes", "no"])("a slow %s takes one vote and displays the server recei
 test("a no takes words for the AI, and keeps the field when AMC does not take them", async () => {
   const { p, screen } = request();
   const slot = { id: screen.id, taskId: "abcdefgh", revision: 1, screen };
-  const task: Record<string, unknown> = { agentId: "default", taskId: slot.taskId, revision: 1, approvals: [p] };
+  const task: Record<string, unknown> = { agentId: "default", taskId: slot.taskId, revision: 1, state: "running", approvals: [p] };
   const state = { open: slot.taskId, chat: { task }, decisions: { [screen.id]: slot } as Record<string, object> };
   const set = (patch: object) => Object.assign(state, patch);
   const api = { me: screen.me, state, set, draw: set };
@@ -174,6 +174,8 @@ test("a no takes words for the AI, and keeps the field when AMC does not take th
   expect(sent).toEqual(["Use <this> key", "Use pnpm here, not npm."]);
   expect(shown()).toContain("“Use pnpm here, not npm.”");
   expect(shown()).not.toContain("This work stops here.");
+  task.state = "completed";
+  expect(shown().trim()).toBe("");
   task.queue = { state: "RUNNING" };
   expect(shown()).toContain("This work stops here. Your words stand in the record.");
   state.decisions = { [screen.id]: { ...slot, saying: true } };

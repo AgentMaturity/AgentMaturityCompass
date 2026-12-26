@@ -40,7 +40,7 @@ test("proxyEnvironment sets every proxy variable in both cases and tells Node to
     HTTP_PROXY: "http://amc:t@127.0.0.1:9", http_proxy: "http://amc:t@127.0.0.1:9",
     HTTPS_PROXY: "http://amc:t@127.0.0.1:9", https_proxy: "http://amc:t@127.0.0.1:9",
     ALL_PROXY: "http://amc:t@127.0.0.1:9", all_proxy: "http://amc:t@127.0.0.1:9",
-    NODE_USE_ENV_PROXY: "1"
+    NODE_USE_ENV_PROXY: "1", GIT_HTTP_PROXY_AUTHMETHOD: "basic", PIP_USE_DEPRECATED: "legacy-certs"
   });
 });
 

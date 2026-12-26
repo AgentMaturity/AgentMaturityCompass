@@ -1921,10 +1921,10 @@
       "path": "src/ops/backup/backupEngine.ts",
       "line": 110,
       "call": "rmSync",
-      "source": "withBackupDeletion([workspace], executor, () => rmSync(path, { recursive: true, force: true }));",
+      "source": "admit([workspace], executor, () => rmSync(path, { recursive: true, force: true }));",
       "status": "gated",
-      "gate": "withDeletionGate via withBackupDeletion",
-      "reason": "Operator workspace gates cover sync create, async SQLite snapshots, async create, and refused restore scratch."
+      "gate": "withDeletionGate via withBackupDeletion or withOwnScratch for working files",
+      "reason": "Restore and sync creation use the deletion gate. Async copies and read-only extraction use withOwnScratch, which checks storage admission under a readable hold."
     },
     {
       "siteId": "src/ops/backup/backupEngine.ts:replace backup output:bfb05e3751425039:1",

@@ -74,7 +74,7 @@ describe("chat vault passphrase with the default operator, store and question", 
     await expect(chatVaultPassphrase("/ws")).resolves.toBe("typed-pass");
     expect(defaults.operator).toHaveBeenCalledWith({ workspace: "/ws" });
     expect(validate?.("typed-pass")).toBe(true);
-    expect(validate?.("wrong")).toBe("That passphrase does not open this workspace's vault.");
+    expect(validate?.("wrong")).toBe("That passphrase does not open this folder.");
     vi.unstubAllEnvs();
   });
   it("reads the folder's generated passphrase without asking and without putting it in this process's environment", async () => {

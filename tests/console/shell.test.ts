@@ -198,7 +198,7 @@ describe("canonical navigation", () => {
     // Sentence case: no label is all lowercase or all uppercase.
     for (const link of api.CANONICAL_NAV ?? []) expect(link.label[0], link.label).toBe(link.label[0]!.toUpperCase());
     expect(html).not.toContain("More pages");
-    expect(hrefs(html)).toHaveLength(61);
+    expect(hrefs(html)).toHaveLength(62);
     // The person is drawn at the foot of the rail, after the theme switch, and comes last for the keyboard too.
     expect(html.indexOf('href="./login"')).toBeGreaterThan(html.indexOf('class="rail-foot"'));
     expect(html).not.toMatch(/\son[a-z]+\s*=|javascript:/i);
@@ -231,7 +231,7 @@ describe("canonical navigation", () => {
     api.renderCanonicalNav?.(nav);
     expect(nav.querySelector("#a4NavLink")!.hasAttribute("hidden")).toBe(true);
     expect(nav.querySelectorAll("a")).toHaveLength(first);
-    expect(first).toBe(63);
+    expect(first).toBe(64);
     initShell(doc);
     expect(nav.querySelectorAll("a")).toHaveLength(first);
     expect(nav.querySelectorAll(".mobile-nav-toggle")).toHaveLength(1);
@@ -243,14 +243,14 @@ describe("canonical navigation", () => {
     const nav = pageWithNav(doc, ["./home", "./assuranceCert", "./assuranceRun"], "assuranceRun");
     initShell(doc);
     expect(nav.dataset.canonical).toBe("1");
-    expect(nav.querySelectorAll("a")).toHaveLength(63);
+    expect(nav.querySelectorAll("a")).toHaveLength(64);
     const section = nav.querySelectorAll("details").find((details) => details.textContent.startsWith("More pages"))!;
     expect(section.querySelectorAll("a").map((anchor) => anchor.getAttribute("href"))).toEqual(["./assuranceCert", "./assuranceRun"]);
     expect(section.open).toBe(true);
   });
 
   test("every canonical link names an existing console page", () => {
-    expect(api.CANONICAL_NAV?.length).toBe(61);
+    expect(api.CANONICAL_NAV?.length).toBe(62);
     for (const link of api.CANONICAL_NAV ?? []) {
       expect(existsSync(`src/console/pages/${link.href.replace(/^\.\//, "").replace(/\.html$/, "")}.html`), link.href).toBe(true);
     }

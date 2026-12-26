@@ -269,9 +269,12 @@ it("keeps base drift and kill recording behavior and discloses missing report ev
   await releaseKillSwitch({ workspace: params.workspace, killId: kill.killId, incidentId: "inc-fixture", releasedBy: "owner" });
   expect(verifyLedgerIntegrity(params.workspace).chain.ok).toBe(true);
   const artifact = await createMonitoringReport(params);
-  expect(artifact.report.killSwitches).toEqual([]);
+  expect(artifact.report.killSwitches).toEqual([{
+    killId: kill.killId, incidentId: "inc-fixture", mode: "stop_new_effects", scope: "agent",
+    activatedAt: expect.any(Number), releasedAt: expect.any(Number), eventId: expect.any(String), releaseEventId: expect.any(String)
+  }]);
   expect(artifact.report.driftChecks).toEqual([]);
-  expect(artifact.report.gaps.unverified.filter(row => row.reason.includes("not recorded in a sealed session"))).toHaveLength(2);
+  expect(artifact.report.gaps.unverified.filter(row => row.reason.includes("not recorded in a sealed session"))).toHaveLength(0);
   expect(artifact.report.gaps.limitations).toContainEqual(expect.stringMatching(/drift.*not recorded/i));
 });
 

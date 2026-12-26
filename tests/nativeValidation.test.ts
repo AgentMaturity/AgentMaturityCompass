@@ -162,7 +162,7 @@ describe("confined shell outcome mapping (synthetic backend receipts, no OS qual
     { label: "nonzero", changes: { exitCode: 7 }, ok: false, exitCode: 7, timedOut: false },
     { label: "deadline", changes: { exitCode: 137, timedOut: true }, ok: false, exitCode: 137, timedOut: true },
     { label: "unproven cleanup", changes: { treeExitProven: false }, ok: false, exitCode: null, timedOut: false },
-    { label: "cancelled", changes: { cancelled: true }, ok: false, exitCode: null, timedOut: false },
+    { label: "cancelled", changes: { cancelled: true }, ok: false, exitCode: 0, timedOut: false },
     { label: "unavailable", changes: { confined: false, failure: { kind: "unavailable", reason: "Fixture backend unavailable" } }, ok: false, exitCode: null, timedOut: false }
   ] satisfies Array<{ label: string; changes: Partial<SandboxOutcome>; ok: boolean; exitCode: number | null; timedOut: boolean }>) ("$label preserves known facts and never labels unavailable as command success", async expected => {
     const f = fixture(); const registry = new ToolRegistry();

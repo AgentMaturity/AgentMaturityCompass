@@ -16,9 +16,14 @@ test("the number of audit names without words can only fall", () => {
       if (!type.includes("${") && !Object.hasOwn(sentences, type)) missing.add(type);
     }
     for (const match of source.matchAll(/\bconst ([A-Z][A-Z0-9_]+)(?::[^=\n]+)? = "([^"\n]+)"/g)) named.set(match[1]!, match[2]!);
-    for (const match of source.matchAll(/\bauditType\s*:\s*([A-Z][A-Z0-9_]+)\b/g)) used.add(match[1]!);
+    for (const match of source.matchAll(/\bauditType\s*:\s*([A-Z][A-Z0-9_]+)\b(?!\[)/g)) used.add(match[1]!);
     for (const match of source.matchAll(/\bauditType = "([A-Z0-9_]+)"/g)) if (!Object.hasOwn(sentences, match[1]!)) missing.add(match[1]!);
   }
+  // KINDS[kind] selects these audit names from the rules for commands and web pages.
+  const rules = readFileSync("src/rules/ownYes.ts", "utf8");
+  const indexed = [...rules.matchAll(/\b(?:started|changed|kept): "([A-Z_]+)"/g)];
+  expect(indexed).toHaveLength(6);
+  for (const [, type] of indexed) if (!Object.hasOwn(sentences, type!)) missing.add(type!);
   // The witnesses of a new workspace are the first records that a person sees.
   for (const type of WITNESS_GROUPS.flat()) if (!Object.hasOwn(sentences, type)) missing.add(type);
   for (const constant of used) {

@@ -8,6 +8,7 @@ import { answer } from "./connectionsStandIn.js";
 
 const sha256 = "b".repeat(64);
 const notes = { id: "notes", scope: "user", transport: "stdio", state: "reviewed", use: "on", tools: ["add_note", "delete_note"], kinds: ["WRITE_LOW", "WRITE_HIGH"],
+  timing: { callMs: 30000, allMs: 60000, loading: "by-itself" }, tokens: 120,
   sha256, path: "/home/mcp/notes.json", runs: "/usr/bin/node /home/notes.js", keys: ["NOTES_KEY"], reviewed: true, signatureValid: null };
 const calendar = { ...notes, id: "calendar", scope: "project", transport: "streamable-http", use: "off", runs: "https://calendar.example/mcp", keys: [], tools: ["list"], kinds: ["READ_ONLY"] };
 const base = { view: "servers", direct: true, me: { userId: "a", roles: ["OWNER"] }, can: { providers: [], demo: false }, stop: { kills: [] }, mcp: { servers: [notes, calendar], problems: [] as unknown[] } };

@@ -1,7 +1,11 @@
 import { existsSync } from "node:fs";
-import { expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { view } from "../../../src/console/assets/home/view.js";
+import { tipActs } from "../../../src/console/assets/home/tips.js";
 import { acts } from "../../../src/console/assets/home/actions.js";
+
+beforeEach(() => { vi.stubGlobal("isSecureContext", true); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 const me = { username: "<b>", userId: "one", roles: ["OWNER"] };
 const waiting = { person: me, sources: { approvals: "ok", evidence: "ok", projects: "ok", memory: "ok" }, items: [] };
@@ -37,7 +41,7 @@ test("all day views have complete controls and valid destinations", () => {
     expect(page.match(/<h1\b/g)).toHaveLength(1);
     expect(page.match(/class="btn go/g)?.length ?? 0).toBeLessThanOrEqual(1);
     expect(page).not.toMatch(/undefined|null|NaN|\[object|<h\d[^>]*>\s*<\/h/);
-    for (const [, act] of page.matchAll(/data-act="(?!amc-)([^"]+)"/g)) expect(acts).toHaveProperty(act!);
+    for (const [, act] of page.matchAll(/data-act="(?!amc-)([^"]+)"/g)) expect({ ...acts, ...tipActs }).toHaveProperty(act!);
     for (const [, link] of page.matchAll(/href="\.\/([\w-]+)/g)) expect(existsSync(`src/console/pages/${link}.html`), link).toBe(true);
   }
 });

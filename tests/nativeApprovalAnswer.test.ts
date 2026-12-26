@@ -42,14 +42,15 @@ describe("approval answer at the chat terminal", () => {
   it("takes only the letters of the question", async () => {
     const t = terminalFixture(), answer = t.read();
     await t.type(["a", "\r"]);
-    expect(await answer).toBeNull();
+    expect(t.written()).toContain("Type y or n on its own");
+    expect(await t.settle(answer)).toBeNull();
     const chat = terminalFixture(), forChat = chat.read(["y", "a", "n"]);
     await chat.type(["a", "\r"]);
     expect(await forChat).toBe("a");
     const twice = terminalFixture(), spoiled = twice.read(["y", "a", "n"]);
     await twice.type(["n", "\u007f", "a", "\r"]);
-    expect(await spoiled).toBeNull();
-    expect(twice.written()).toContain("type y, a or n on its own");
+    expect(await twice.settle(spoiled)).toBeNull();
+    expect(twice.written()).toContain("Type y, a or n on its own");
   });
 
   it("does not approve with input typed before the prompt appeared", async () => {

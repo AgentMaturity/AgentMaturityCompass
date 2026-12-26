@@ -164,7 +164,7 @@ test("an already cancelled native step remains cancelled before schema admission
 // WP34a: fs.read now documents regular-file admission and UTF-8-safe bounded output; arguments remain unchanged.
 // SH-TOOLS-02: fs.read's description states that binary content (a NUL in the first 8 KB) is described, not shown; arguments unchanged.
 // fs.read describes how it presents Office and OpenDocument files. The path arguments stay the same.
-const FS_TOOL_SCHEMAS_SHA256 = "c0ee97c7e1e8848bf98994cd2623b19db39effb2415512bccd1469857afcffcd";
+const FS_TOOL_SCHEMAS_SHA256 = "02a8e31643631f79921de058911409605f74010e2c6482783f8b880943ee4cf2";
 const edit: ToolDefinition = { name: "fs.edit", actionClass: "WRITE_LOW", allow: { paths: ["./workspace/**"] } };
 
 test("the offered fs tool schemas are pinned by digest and keep one top-level path argument (P1-36)", () => {
@@ -177,6 +177,7 @@ test("the offered fs tool schemas are pinned by digest and keep one top-level pa
     expect(Object.keys(parameters.properties as object).filter(key => (PATH_ARGUMENTS as readonly string[]).includes(key))).toEqual(["path"]);
   }
   expect(offered.find(schema => schema.name === "fs.read")?.description).toContain("Word, Excel, PowerPoint or OpenDocument");
+  expect(offered.find(schema => schema.name === "fs.read")?.description).toContain("PNG, JPEG, GIF or WebP");
   expect(sha256Hex(canonicalize(offered))).toBe(FS_TOOL_SCHEMAS_SHA256);
 });
 

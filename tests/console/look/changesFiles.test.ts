@@ -18,7 +18,7 @@ test("the list marks what the chat changed, a link cannot be pressed, and names 
   const page = String(filesView({ files, opens: "folder" }));
   expect(page).toMatch(/&lt;b&gt;\.md[^]*Changed in this chat/);
   expect(page).not.toContain("<b>.md");
-  expect(page).toContain("A link. AMC does not follow it.");
+  expect(page).toContain("A link, or no ordinary file. AMC does not open it.");
   expect(page).not.toContain('data-val="away"');
   expect(page).toContain("Show hidden files (3)");
   expect(String(filesView({ files: { ...files, find: "x", list: { ...files.list, entries: [] } }, opens: "folder" }))).toContain("No file here has these words in its name.");

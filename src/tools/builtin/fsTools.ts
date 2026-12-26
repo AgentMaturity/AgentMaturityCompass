@@ -12,7 +12,7 @@ import { reviewedRead } from "./fileApproval.js";
 import { commitOne, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, staleReadNote, strictJsonNote, utf8 } from "./fsWritePrimitives.js";
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
 import { readPinnedPresentation } from "../../toolhub/toolhubExecutors/pinnedRead.js";
-import { readPresentation } from "./fsReadPresentation.js";
+import { readPresentation, type ReadPresentation } from "./fsReadPresentation.js";
 import { readOfficePresentation } from "./fsOfficeRead.js";
 import { recordCheckedDigest } from "./fileAcceptance.js";
 import { pictureOf } from "./toolPicture.js";
@@ -115,7 +115,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         // HP-36 fifth review: a confined read is presented inside the held attempt folder by the pinned reader's child,
         // streaming as the native read does (bounded memory, the same output and digest).
         const office = execution.fileBoundary === undefined ? readOfficePresentation(full, args.path, args.maxBytes, range) : null;
-        const shown = office ?? (execution.fileBoundary === undefined ? readPresentation((consume) => scanRegularFile(full, consume), args.path, args.maxBytes, range)
+        const shown: ReadPresentation = office ?? (execution.fileBoundary === undefined ? readPresentation((consume) => scanRegularFile(full, consume), args.path, args.maxBytes, range)
           : readPinnedPresentation(confinedRoot(execution.fileBoundary), full, { path: args.path, maxBytes: args.maxBytes, range }));
         // The streamed digest covers bytes outside the retained prefix/range too.
         if (recordCheckedDigest(execution, args.path, shown.digest)) {
@@ -123,8 +123,8 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
           return { ok: true, output: "Read the file for an operator comparison.", bytes: 0 };
         }
         if (office === null) ledger.recordReadDigest(execution.agentId, full, shown.digest, shown.seen);
-        // Nothing kept of a file that has bytes: it is no text.
-        const picture = office === null && range === null && execution.fileBoundary === undefined && shown.retainedBytes === 0 && shown.bytes > 0 ? pictureOf(args.path, shown.bytes, () => {
+        // Only an image header warrants a second read or a picture size notice.
+        const picture = office === null && range === null && execution.fileBoundary === undefined && shown.image ? pictureOf(args.path, shown.bytes, () => {
           const parts: Buffer[] = [], { digest } = scanRegularFile(full, chunk => { parts.push(Buffer.from(chunk)); }, undefined, shown.bytes);
           if (digest !== shown.digest) throw new Error(`"${args.path}" changed while being read. Read it again.`);
           return Buffer.concat(parts);

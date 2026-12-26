@@ -89,6 +89,16 @@ export function whoOf(type: string, meta: Fields, owner: boolean): string | null
 
 export const sentences: Readonly<Record<string, string>> = {
   ...runSentences,
+  COPY_PLAN_SET: "An owner set a schedule for backup copies.",
+  COPY_PLAN_ENDED: "An owner stopped scheduled backup copies.",
+  COPY_PLAN_TIDIED: "AMC removed older scheduled copies.",
+  LEGAL_HOLD_PLACED: "An owner placed a legal hold on records.",
+  LEGAL_HOLD_ENDED: "An owner ended a legal hold on records.",
+  MCP_SERVER_STEP: "An owner requested a step for a tool program.",
+  MONITOR_KEY_CONFIRMED_BY_OWNER: "An owner confirmed the signing key of this folder.",
+  MONITOR_KEY_NOT_CONFIRMED: "AMC could not save the confirmation of the signing key.",
+  TOOL_PLACE_CHANGED: "An owner requested a change to where agents can use tools.",
+  WORKSPACE_REPAIRED: "An owner requested repairs to this workspace.",
   context: "A message went to the AI.",
   APPROVAL_REQUEST_CREATED: "An agent asked for approval.",
   APPROVAL_REQUESTED: "An agent asked for approval.",

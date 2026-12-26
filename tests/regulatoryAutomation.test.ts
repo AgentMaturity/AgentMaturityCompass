@@ -3,6 +3,9 @@
  * Unit tests for src/compliance/regulatoryAutomation.ts
  */
 
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import {
   DEFAULT_REGULATORY_FEEDS,
@@ -13,11 +16,14 @@ import {
 
 // No test in this file may reach the network: the global fetch throws, so a
 // feed read that bypasses the injected fetchImpl fails loudly.
+let workspace: string;
 beforeEach(() => {
+  workspace = mkdtempSync(join(tmpdir(), "amc-regulatory-"));
   vi.stubGlobal("fetch", () => Promise.reject(new Error("network disabled in tests; inject fetchImpl")));
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+  rmSync(workspace, { recursive: true, force: true });
 });
 
 describe("DEFAULT_REGULATORY_FEEDS", () => {
@@ -88,6 +94,7 @@ describe("RegulatoryMonitor", () => {
       return { ok: true, status: 200, text: async () => "<rss></rss>" };
     };
     const monitor = new RegulatoryMonitor({
+      workspace,
       feeds: [{
         id: "test-feed", name: "Test Feed", framework: "TEST", type: "rss",
         url: "https://feeds.test.invalid/feed.xml", pollIntervalMs: 3600000, lastChecked: 0,
@@ -103,6 +110,7 @@ describe("RegulatoryMonitor", () => {
 
   it("reports an HTTP error from fetchImpl as a feed failure", async () => {
     const monitor = new RegulatoryMonitor({
+      workspace,
       feeds: [{
         id: "down-feed", name: "Down", framework: "TEST", type: "rss",
         url: "https://feeds.test.invalid/down.xml", pollIntervalMs: 3600000, lastChecked: 0,
@@ -240,7 +248,7 @@ describe("parsed changes do not invent legal dates", () => {
   async function changesFor(type: "rss" | "api", body: string) {
     const bodies = ["baseline", body];
     const fetchImpl: FeedFetch = async () => ({ ok: true, status: 200, text: async () => bodies.shift() ?? body });
-    const monitor = new RegulatoryMonitor({ feeds: [], jurisdictions: ["EU"], fetchImpl });
+    const monitor = new RegulatoryMonitor({ workspace, feeds: [], jurisdictions: ["EU"], fetchImpl });
     const f = feed(type);
     await monitor.checkFeed(f);
     return (await monitor.checkFeed(f)).changes;

@@ -66,7 +66,8 @@ let failed = 0;
 for (const file of (process.env.AMC_HOOK_FILES ?? "").split("\n").filter(name => endings.split("|").includes(name.split(".").at(-1)))) {
   const { settings, refused } = settingsFor(file);
   if (refused !== undefined) { console.error(refused); failed = 1; continue; }
-  const run = spawnSync(prettier, ["--config", "/dev/stdin", "--write", file], { input: JSON.stringify(settings), stdio: ["pipe", "inherit", "inherit"] });
+  // Prettier opens /dev/stdin by name. Give it a pipe that Linux can reopen.
+  const run = spawnSync("/bin/sh", ["-c", '/bin/cat | "$@"', "sh", prettier, "--config", "/dev/stdin", "--write", file], { input: JSON.stringify(settings), stdio: ["pipe", "inherit", "inherit"] });
   if (run.status !== 0) failed = 1;
 }
 process.exitCode = failed;
