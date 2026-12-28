@@ -52,11 +52,12 @@ function lastCheck(events: readonly EvidenceEvent[]): string | null {
 function chatReceipt(workspace: string, sessionId: string, leaving: boolean): string | null {
   const { events } = loadSessionEventHistory({ workspace, sessionId }), files = new Map<string, FileChange[]>();
   let steps = 0, commands = 0, helpers = 0, failed = 0, refused = 0, others = 0, simulated = 0, yes = 0, no = 0, onChatYes = 0, unanswered = 0, notAsked = 0, brokeOff = 0, unread = 0, handedPlan = false;
-  const ends = commandEnds(workspace);
+  const ends = commandEnds(workspace), failing = new Set<unknown>();
   for (const event of events) {
     const meta = metaOf(event);
-    // Its result stands behind the row that calls it failed. A search that found nothing is no failed step.
-    if (ends(event)?.fine === true) failed -= 1;
+    // Its result stands behind the row that calls it failed, and a step from another chat has no such row. A search that found nothing is no failed step.
+    if (meta.auditType === "TOOL_CALL_FAILED") failing.add(meta.callId);
+    if (ends(event)?.fine === true && failing.delete(meta.toolCallId)) failed -= 1;
     // An answer that ends with a plan for the person did not break off.
     if (event.event_type === "turn/start") handedPlan = false;
     if (meta.auditType === PLAN_READY_AUDIT) handedPlan = true;
