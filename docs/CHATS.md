@@ -45,6 +45,8 @@ When you open a chat after more than three hours, a line above the message box s
 
 Type `/recap` to see it at any time, on the page and in the terminal. **Ask the AI for more**, or `/recap more` in the terminal, sends a question to the AI.
 
+The count holds the files that the AI changed itself. A file that is as it was before the chat does not count as changed. Commands and helpers can change files too. When one ran, AMC adds "not counting commands and helpers". In the terminal `/receipt` names the files, and the same line stands there when you leave the chat.
+
 ## Hide the list, or give it another width
 
 The small arrow beside **New chat** hides the list, so the chat has the window for itself. **Chats** above the chat brings it back. AMC keeps that. In **Settings**, under **Chat**, you can also make the list narrow or wide. In the terminal: `amc settings set list.hidden on` and `amc settings set list.width wide`. In a small window the list always opens with **Chats**.

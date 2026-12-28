@@ -13,7 +13,7 @@ import { waitingLine } from "./requests.js";
 import { dayOf, over } from "./turns.js";
 import { changesLink } from "./workView.js";
 
-/** The same words as in the terminal (src/setup/chat-commands/recap.ts). */
+/** The same words as in the terminal (src/setup/whereItStands.ts). */
 const MORE = "What happened here? In at most five short lines: what I wanted, what is done, and what is still open.";
 const AWAY = 3 * 3_600_000, ENOUGH = 3; // milliseconds, questions
 const key = ({ taskId, revision }) => `${taskId} ${revision}`;
@@ -31,11 +31,12 @@ const upper = (words) => `${words[0].toUpperCase()}${words.slice(1)}`;
 
 export function stands(view) {
   if (!wanted(view)) return "";
-  const { task, turns, touched, readOnly } = view, { at, you } = turns.at(-1), files = touched?.of === key(task) && !touched.failed ? touched : null;
+  // A question of AMC is none of the person's.
+  const { task, turns, touched, readOnly } = view, { at, you } = turns.findLast((turn) => turn.you !== MORE) ?? turns.at(-1), files = touched?.of === key(task) && !touched.failed ? touched : null;
   const steps = listWords(task), waits = waitingLine(task, view.decisions) || (task.handed && !task.handed.answered ? task.handed.kind === "plan" ? "has a plan for you" : "asks you something" : "");
   // A short chat stands on the screen as a whole. It gets the line when there is more to say than its words.
   if (view.recapped !== key(task) && turns.length < ENOUGH && !files?.count && !steps && !waits) return "";
-  const changed = files && `${files.count === 0 ? "no file" : files.count === 1 ? "1 file" : `${files.count} files`} changed${files.other ? " by the file tools" : ""}`;
+  const changed = files && `${files.count === 0 ? "no file" : files.count === 1 ? "1 file" : `${files.count} files`} changed${files.other ? " (not counting commands and helpers)" : ""}`;
   return html`<div class="c-recap" role="status"><p>${dayWord(new Date(at).getTime())}, ${clock(at)}: you asked “<bdi>${firstWords(you ?? "")}</bdi>”. ${
     changed && html`${files.count > 0 ? html`<a class="link" href="${changesLink(task)}">${changed}</a>` : upper(changed)}${steps ? ", " : ". "}`}${steps && `${changed ? steps : upper(steps)}. `}${
     waits && `This chat ${waits}.`}</p>${!readOnly && !over(task) && btn("Ask the AI for more", { act: "recap", quiet: true })}</div>`;
