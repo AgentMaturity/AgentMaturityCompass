@@ -18,8 +18,8 @@ An answer can be wrong. Check what matters.
 | Fewer words, easier words, or steps to follow | **Shorter**, **Simpler** or **As steps** under the answer |
 | Another try, another AI, another language | **More** under the answer |
 | To use a file or a picture | **+** beside the box |
-| Today's facts | **What it may use**, then **The web** |
-| The AI to read and change files | **What it may use**, then **A folder**. See [Let an AI work in a folder](WORK_IN_A_FOLDER.md) |
+| Today's facts | **Only this chat** below the box, then **The web** |
+| The AI to read and change files | **Only this chat** below the box, then **A folder**. See [Let an AI work in a folder](WORK_IN_A_FOLDER.md) |
 | An agent that does this job again | **Make an agent from this chat** in the menu of the chat. The plan opens beside it. See [Build an agent](BUILD_AN_AGENT.md) |
 | To talk to an agent you made | the menu of AIs beside the box, then **Your agents** |
 | More thinking, shorter answers, or a stop at a price | **How the AI works in this chat** |

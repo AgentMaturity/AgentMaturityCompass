@@ -65,7 +65,7 @@ When you open one part of a large Git repository, the files with these names at 
 - **On the page:** under "From above this folder". Press the file to read it, then use the switch.
 - **In the terminal:** `amc instructions` lists them with their full path, and `amc instructions on ../AGENTS.md` switches one on.
 
-The files of the folder itself win over them, and a nearer folder wins over the top. AMC keeps the checksum of the text that you agreed to. When the text changes, the file is off until somebody reads it again. When the signature of the list is not good, none of them count.
+The files of the folder itself win over them, and a nearer folder wins over the top. AMC keeps the checksum of the text that you agreed to. When the text changes, the file is off until somebody reads it again. Every new chat in the browser that works with the folder says so then. That a file above the folder exists and is off, a chat says once. When the signature of the list is not good, none of them count.
 
 AMC never looks above the folder that holds `.git`, never in your home folder, and follows no link there. An `@name` line in such a file brings nothing along. Rule files count in the folder itself only.
 
