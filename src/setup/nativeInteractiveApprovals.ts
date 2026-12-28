@@ -11,7 +11,7 @@ import { approvalRuleForCall } from "../rules/callRule.js";
 import { terminalApproverAllowed } from "../approvals/approvalQuorum.js";
 import { cliInitiator, decideApprovalForIntent } from "../approvals/approvalEngine.js";
 import { denialWordsRefusal, terminalReason } from "../approvals/seam/denialWords.js";
-import { closedSetFor } from "../rules/commandSites.js";
+import { closedSetFor, GIT_ABOVE, gitBeginsAbove } from "../rules/commandSites.js";
 import { commitWithoutName } from "../sandbox/commitName.js";
 import { changeSettings, SettingsError } from "../settings/settingsStore.js";
 import { nameFromGit } from "../toolhub/personCommit.js";
@@ -213,7 +213,9 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     const command = forChat === null || check || event.helper !== undefined ? null : shellStep(forChat.call), always = command !== null && canAlways(workspace, command) ? command.command : null;
     const asked = step === null || event.helper !== undefined ? null : shellStep(step.call), shut = asked === null || !canOpenSites(workspace) ? null : closedSetFor(workspace, asked.command);
     if (shut !== null) say(`This command needs the web sites for ${shut.title}. They are closed, so it would fail. Type w to open them.`);
-    const person = terminalPerson(workspace), own = asked !== null && person !== null && commitWithoutName(workspace, person, asked.command) ? await nameFromGit(workspace) : null;
+    const above = asked !== null && gitBeginsAbove(workspace, asked.command);
+    if (above) say(GIT_ABOVE);
+    const person = terminalPerson(workspace), own = asked !== null && !above && person !== null && commitWithoutName(workspace, person, asked.command) ? await nameFromGit(workspace) : null;
     if (own !== null) say(`Git does not know your name in this folder yet, so this commit would fail. Type c to commit as ${own.name} <${own.address}>, the name from your own Git settings.`);
     // A question from outside the chats of AMC has nobody who hands the words on.
     const tells = item.request.intentId.startsWith("apr_");

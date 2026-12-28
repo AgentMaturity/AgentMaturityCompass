@@ -2,12 +2,14 @@
  * Which web sites the commands of an AI may reach. The fence closes all of them. An owner signs a ready group, such as npm, or
  * one site. AMC's filter then lets a command through to exactly this name, and writes a signed row before each connection.
  */
+import { existsSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { managedShellEgressHosts } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { networkToolRefused } from "../residency/checkEgress.js";
 import { decideTarget, egressEntry } from "../sandbox/egress/shellEgressProxy.js";
 import { reachedList, type ReachedSite } from "../sandbox/egress/reachedList.js";
-import { readShellCommand } from "../enforce/shellCommandJudge.js";
+import { findDeniedCommand, readShellCommand } from "../enforce/shellCommandJudge.js";
 import { setFits, setOf, SITE_SETS, type SiteSet } from "../sandbox/egress/siteSets.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
@@ -81,6 +83,21 @@ export function closedSetFor(workspace: string, command: string): { readonly id:
     return { id: set.id, title: set.title };
   } catch { return null; }
 }
+
+const IN_GIT_FOLDER = /^git (?:add|am|apply|bisect|blame|branch|checkout|cherry-pick|commit|describe|diff|fetch|log|ls-files|merge|mv|pull|push|rebase|reflog|remote|reset|restore|rev-parse|revert|rm|show|stash|status|switch|tag|worktree)(?: |$)/u;
+/** Git begins in a folder above this one. The fence shows a command only this folder, so a step of Git fails here. */
+export function gitBeginsAbove(workspace: string, command: string): boolean {
+  try {
+    const here = realpathSync(workspace), reading = readShellCommand(command);
+    if (existsSync(join(here, ".git")) || !findDeniedCommand(IN_GIT_FOLDER, reading) || findDeniedCommand(/^git (?:init|clone)(?: |$)/u, reading)) return false;
+    const { config, signatureValid } = loadVerifiedToolsConfigSnapshot(workspace);
+    if (!signatureValid || config === null) return false;
+    fenceOf(config); // throws where commands are off or run elsewhere
+    for (let at = here; at !== dirname(at); at = dirname(at)) if (existsSync(join(dirname(at), ".git"))) return true;
+  } catch { /* Not sure, so AMC says nothing about it. */ }
+  return false;
+}
+export const GIT_ABOVE = "Git begins in a folder above this one. The commands of an AI reach only this folder, so this step would fail. To let an AI use Git here, start AMC in that folder.";
 
 /** The words of a person in a terminal: `npm` is the group, `example.org` a site. */
 export function pickedSites(words: readonly string[]): Pick<CommandSiteEdit, "sets" | "names"> {

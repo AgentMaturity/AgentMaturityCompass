@@ -28,8 +28,8 @@ export const pagesLine = ({ record, me }) => {
   return record.request.toolName === "web_fetch" && record.afterYes === "simulated" && paper?.kind === "web" && html`<p class="c-sites"><span>AMC only tries this out here, so the page would not open.</span> ${owner(me)
     ? html`<button type="button" class="btn quiet" data-act="pages-open" data-val="${paper.address}">Open web pages here…</button>` : "An owner changes this under What an AI may do."}</p>`;
 };
-/** Before the answers: Git does not know the person, so this commit would fail. */
-export const nameLine = ({ record }) => record.needsName && html`<p class="c-sites"><span>This step makes a commit, and Git does not know your name here yet.</span>
+/** Before the answers: Git begins above this folder, or it does not know the person. Then this step would fail. */
+export const nameLine = ({ record }) => record.gitAbove ? html`<p class="c-sites"><span>Git begins in a folder above this one. Commands here reach only this folder, so this step would fail. To let an AI use Git, start AMC in that folder.</span></p>` : record.needsName && html`<p class="c-sites"><span>This step makes a commit, and Git does not know your name here yet.</span>
   <button type="button" class="btn quiet" data-act="commit-name">Commit under your name…</button></p>`;
 export const neverLine = (screen) => mayRule(screen) && html`<details class="c-every"><summary>Never run this command here</summary><p>This makes a rule for this command. AMC shows it to you before you sign.</p>
     <div class="actions"><button type="button" class="btn quiet" data-act="rule-never" data-val="${screen.record.request.approvalRequestId}">Never, in this folder</button></div></details>`;
