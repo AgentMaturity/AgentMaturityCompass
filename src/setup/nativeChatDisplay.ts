@@ -213,10 +213,8 @@ export function createChatDisplay(options: {
     const text = stripVTControlCharacters(raw).trimEnd();
     // The record keeps the words before a step and after it apart, and so does the live text that is held against it.
     if (LIVE_HEADER.test(text)) { clear(); thoughtDone(); answered = true; if (live !== "") live += "\n"; region = { markdown: new LiveMarkdown(out, options.columns), tail: "" }; return; }
-    if (text.trim() === "" || LIVE_CLOSED.test(text)) {
-      if (text.includes("truncated")) out(`${chalk.dim("(The live text was cut short; the recorded reply follows.)")}\n`);
-      return;
-    }
+    // When the live text broke off, the chat shows the recorded answer after it and says so.
+    if (text.trim() === "" || LIVE_CLOSED.test(text)) return;
     if (/^turn \d+ started$/.test(text)) { busy("Working"); return; }
     const step = /^step (\d+\.\d+) → model$/.exec(text.trim());
     if (step) { busy("Waiting for the AI"); return; }

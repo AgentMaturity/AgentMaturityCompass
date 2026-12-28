@@ -158,7 +158,7 @@ If a repair puts another store in place, the old entry stays with the old store.
 
 ### Vault is locked
 
-Commands that sign records need the vault passphrase. In a terminal, a signing command such as `amc firewall enable` asks `Use the vault passphrase saved in <location> to sign amc firewall enable?` when one is remembered (the default is No; answer `y`), or asks you to type the passphrase when none is. In a script, set `AMC_VAULT_PASSPHRASE` first. `amc vault unlock` unlocks only its own process. In `amc agent-loop chat`, a locked vault ends the turn with `VAULT_LOCKED` and the words `The vault is locked, so the turn could not be signed.`; run chat from your own terminal, or export `AMC_VAULT_PASSPHRASE`.
+Commands that sign records need the vault passphrase. In a terminal, a signing command such as `amc firewall enable` asks `amc firewall enable signs with the keys of this folder. Open them with the passphrase saved in <location>?` when one is remembered (the default is No; answer `y`), or asks you to type the passphrase when none is. In a script, set `AMC_VAULT_PASSPHRASE` first. `amc vault unlock` unlocks only its own process. In `amc agent-loop chat`, a locked vault ends the turn with `VAULT_LOCKED` and the words `The vault is locked, so the turn could not be signed.`; run chat from your own terminal, or export `AMC_VAULT_PASSPHRASE`.
 
 ### Full score works, but deeper workflows feel confusing
 

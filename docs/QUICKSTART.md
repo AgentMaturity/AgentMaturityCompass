@@ -108,8 +108,8 @@ there, `amc init --minimal` generates a passphrase and remembers it on this comp
 (the macOS Keychain, service `amc-vault`, or `~/.config/amc/vault-credentials.json`)
 without printing it; it says where it is kept. `amc vault passphrase` sets one you know,
 and `amc vault forget` removes the remembered copy. Signing commands such as
-`amc firewall enable` then ask `Use the vault passphrase saved in <location> to sign
-amc firewall enable?` (the default is No; answer `y`). Where nothing can keep it
+`amc firewall enable` then ask `amc firewall enable signs with the keys of this folder.
+Open them with the passphrase saved in <location>?` (the default is No; answer `y`). Where nothing can keep it
 (`AMC_VAULT_REMEMBER=0`, no terminal, CI, or an agent's shell), `amc init --minimal`
 prints the `export` line once instead; save it, because without it every signing
 command refuses with `Vault locked`.

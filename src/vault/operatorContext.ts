@@ -95,6 +95,9 @@ const READS = new Set(["sandbox sites", "sandbox servers", "rules folders", "rul
 /** Someone who typed `amc account` asked for exactly this signature and never saw a passphrase: plain words, and Enter goes on. */
 const ACCOUNT_DECLINED = "AMC left your account unchanged. Type amc account again. Then answer y to continue.";
 const ACCOUNT_QUESTION = { message: "AMC signs your account with the keys of this folder. Go on?", default: true } as const;
+/** Nobody ever saw a passphrase that AMC made, so the question says what a yes does, and a no says how to go on. */
+const openWith = (path: string, place: string): string => `amc ${path} signs with the keys of this folder. Open them with the passphrase saved in ${place}?`;
+const answerYes = (path: string): string => `AMC signed nothing, because you answered no. To go on, type amc ${path} again and answer y.`;
 
 /**
  * D4: a governance command whose vault was opened from the remembered store (not from AMC_VAULT_PASSPHRASE or a prompt)
@@ -109,13 +112,14 @@ export async function confirmRememberedUnlock(workspace: string, path: string): 
   const ask = inquirer.createPromptModule({ input: process.stdin, output: process.stderr });
   const confirmed = process.stdin.isTTY === true && (await ask<{ sign: boolean }>([{
     type: "confirm", name: "sign", default: false,
-    message: `Use the vault passphrase saved in ${location} to sign amc ${path}?`, ...(path === "account" && ACCOUNT_QUESTION)
+    message: openWith(path, location), ...(path === "account" && ACCOUNT_QUESTION)
   }])).sign === true;
   if (confirmed) return;
   lockVault(workspace);
   forgetRememberedUnlock(workspace);
   declineRememberedStore();
   if (path === "account") throw new Error(ACCOUNT_DECLINED);
+  saidNo = true;
   process.stderr.write(`${chalk.gray("Vault left locked.")}\n`);
 }
 
@@ -158,9 +162,11 @@ export async function askToUnlockForSigning(workspace: string, path: string, env
  * command may start again, which is what the refusal tells them to do by hand.
  */
 export async function opensAfterRefusal(error: unknown, workspace: string, path: string): Promise<boolean> {
-  if (asked || !causes(error).some(stoppedAtTheLock)) return false;
-  await askForSigning(workspace, path, process.env);
-  return vaultStatus(workspace).unlocked;
+  if (!causes(error).some(stoppedAtTheLock)) return false;
+  const first = !asked;
+  if (first) await askForSigning(workspace, path, process.env);
+  if (saidNo) throw new Error(answerYes(path));
+  return first && vaultStatus(workspace).unlocked;
 }
 
 /**
@@ -169,10 +175,10 @@ export async function opensAfterRefusal(error: unknown, workspace: string, path:
  */
 export async function unlockBeforeQuestions(workspace: string, path: string, unchanged: string): Promise<void> {
   const { env, stdin } = process;
-  await askForSigning(workspace, path, env, true);
+  if (!saidNo) await askForSigning(workspace, path, env, true);
   if (stdin.isTTY !== true || !vaultExists(workspace) || vaultStatus(workspace).unlocked) return;
   if ((env.AMC_VAULT_PASSPHRASE ?? "") !== "" || (env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim() !== "" || env.AMC_NO_SIGN === "1") return;
-  throw new Error(`${unchanged} AMC signs it with the keys of this folder, and they are locked. Type amc ${path} again when you have the vault passphrase.`);
+  throw new Error(`${unchanged} ${saidNo ? answerYes(path) : `AMC signs it with the keys of this folder, and they are locked. Type amc ${path} again when you have the vault passphrase.`}`);
 }
 
 /** Nothing was signed, or the words of the records are locked, so a command that checks them first went no further. */
@@ -182,7 +188,7 @@ function causes(error: unknown, depth = 0): unknown[] {
   return error instanceof Error && depth < 8 ? [error, ...causes(error.cause, depth + 1)] : [];
 }
 
-let asked = false;
+let asked = false, saidNo = false;
 
 async function askForSigning(workspace: string, path: string, env: NodeJS.ProcessEnv, needed = false): Promise<void> {
   if ((env.AMC_VAULT_PASSPHRASE ?? "").length > 0 || (env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim().length > 0) return;
@@ -197,9 +203,11 @@ async function askForSigning(workspace: string, path: string, env: NodeJS.Proces
   const saved = loadLocalVaultPassphrase(workspace, scratch).loaded ? scratch.AMC_VAULT_PASSPHRASE ?? "" : "";
   if (saved.length > 0 && vaultOpensWith(workspace, saved)) {
     const { useSaved } = await ask<{ useSaved: boolean }>([{ type: "confirm", name: "useSaved", default: false,
-      message: `Use the vault passphrase AMC saved in .amc/local-vault-passphrase to sign amc ${path}?`, ...(path === "account" && ACCOUNT_QUESTION) }]);
+      message: openWith(path, ".amc/local-vault-passphrase"), ...(path === "account" && ACCOUNT_QUESTION) }]);
     if (useSaved === true) { unlockVault(workspace, saved); return; }
     if (path === "account") throw new Error(ACCOUNT_DECLINED);
+    saidNo = true;
+    return; // it is the one passphrase that opens this vault, so there is nothing else to type
   }
   const { passphrase } = await ask<{ passphrase: string }>([{
     type: "password", name: "passphrase", mask: "*",

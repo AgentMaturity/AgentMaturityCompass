@@ -195,7 +195,7 @@ describe("amc ask", () => {
 
   it("refuses at once when it knows no AI, and records nothing", async () => {
     const { errors, code } = await here.ask("Hello", { ai: "" });
-    expect(errors).toBe("AMC does not know which AI to ask. See the ones you can use with: amc models list. Then name one, for example: amc ask --ai ollama/llama3.2 \"Your question\". Or open AMC, go to Connections and put the AI that you use most in first place.");
+    expect(errors).toBe("AMC does not know which AI to ask. See the ones you can use with: amc models list. Then name one, for example: amc ask --ai ollama/llama3.2 \"Your question\". To use the same one each time, say it once: amc models first ollama/llama3.2.");
     expect(code).toBe(1);
     expect((await here.ask("Hello", { ai: "nobody/x" })).errors).toContain("AMC does not know the AI company \"nobody\".");
     expect((await here.ask("Hello", { provider: "ollama" })).errors).toContain("amc ask --ai ollama/<model>");

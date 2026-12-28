@@ -152,6 +152,7 @@ export function refusedPathDetail(segments: readonly string[]): string | null {
   return null;
 }
 
+export const OUTSIDE = "the import resolves outside the workspace";
 /**
  * The name the filesystem actually opened, judged again. `readWorkspaceFile` already refused symlinks and escapes, so this
  * catches only what spelling hides: a case-insensitive or short-name volume resolving the written path onto a refused one.
@@ -161,7 +162,7 @@ export function canonicalImportRefusal(workspace: string, path: string): string 
   try {
     const root = realpathSync.native(workspace);
     const rel = relative(root, realpathSync.native(resolve(root, path)));
-    if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return "the import resolves outside the workspace";
+    if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return OUTSIDE;
     return refusedPathDetail(rel.split(sep));
   } catch {
     return "the import could not be resolved on disk";

@@ -64,12 +64,14 @@ export function personRefusal(workspace: string): string | null {
   return person.ok ? null : `Signing a rule needs you at your own terminal, and ${operatorRefusalText(person)}. ${NOT_SIGNED}`;
 }
 
+/** Above the points of a change that a person has not signed yet, because "Switched on" alone sounds as if it had happened. */
+export const WHEN_SIGNED = "This happens when you sign:";
+
 /** Shows what changes and asks for each point that is less strict. The last question is the signature. Null: the person said no. */
 export async function signChange(workspace: string, change: Pick<ListChangeInput, "edit" | "tried" | "from">, say: (line: string) => void, ask: AskPerson): Promise<ListSigned | null> {
   const input: ListChangeInput = { ...change, workspace, ownerId: THIS_COMPUTER, checkOwner: () => { const refusal = personRefusal(workspace); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); } };
   const seen = await changeList(input);
-  for (const text of seen.words) say(text);
-  for (const text of seen.also) say(text);
+  for (const text of [WHEN_SIGNED, ...seen.words, ...seen.also]) say(text);
   const checkOwner = (): void => {
     input.checkOwner();
     if (seen.weaker.length === 0) return;

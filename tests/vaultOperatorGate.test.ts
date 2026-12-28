@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -42,7 +42,7 @@ function tempDir(prefix: string): string {
 }
 
 function rememberedWorkspace(): { workspace: string; env: NodeJS.ProcessEnv; file: string } {
-  const root = tempDir("amc-operator-gate-");
+  const root = realpathSync(tempDir("amc-operator-gate-")); // a command started in it reads the real path, and on a Mac the temporary folder is a link
   const workspace = join(root, "ws");
   vi.stubEnv("AMC_VAULT_PASSPHRASE", PASS);
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
@@ -193,8 +193,7 @@ describe("governance signing from the remembered store asks first", () => {
     await fresh.confirmRememberedUnlock(workspace, "policy sign");
     expect(prompt).toHaveBeenCalledTimes(1);
     const question = JSON.stringify(prompt.mock.calls[0]);
-    expect(question).toContain("Use the vault passphrase saved in");
-    expect(question).toContain("to sign amc policy sign?");
+    expect(question).toContain("amc policy sign signs with the keys of this folder. Open them with the passphrase saved in");
     expect(question, "plain words: no environment variable inside the question").not.toMatch(/AMC_[A-Z_]+/);
     expect(prompt.mock.calls[0]![0][0]).toMatchObject({ type: "confirm", default: false });
     expect(promptModules.at(-1), "asked on stderr, never in the command's stdout (skeptic SK-6)").toMatchObject({ output: process.stderr });
@@ -290,6 +289,21 @@ describe("a signing command asks an interactive operator for the passphrase inst
       expect(first.type, "an unanchored vault's file is never offered").toBe("password");
     }
     expect(process.env.AMC_VAULT_PASSPHRASE ?? "").toBe("");
+  });
+
+  it("asks for nothing more after a no to the passphrase that AMC saved, and says how to go on", async () => {
+    const workspace = lockedWorkspace();
+    setTTY(process.stdin, true);
+    writeFileSync(join(workspace, ".amc", "local-vault-passphrase"), `${PASS}\n`, { mode: 0o600 });
+    if (keysetAnchoring(workspace).state !== "committed") return; // then AMC never offers the file
+    const fresh = await freshModules();
+    prompt.mockResolvedValue({ useSaved: false });
+    await fresh.askToUnlockForSigning(workspace, "policy sign");
+    expect(prompt).toHaveBeenCalledTimes(1);
+    const { VAULT_LOCKED_MESSAGE } = await import("../src/vault/vaultLockedError.js");
+    await expect(fresh.opensAfterRefusal(new Error(VAULT_LOCKED_MESSAGE), workspace, "policy sign")).rejects.toThrow("type amc policy sign again and answer y");
+    await expect(fresh.unlockBeforeQuestions(workspace, "policy sign", "Nothing changed.")).rejects.toThrow("Nothing changed. AMC signed nothing, because you answered no.");
+    expect(prompt).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the refusal for agents, shells without a terminal, reads and other commands", async () => {

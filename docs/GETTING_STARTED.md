@@ -369,7 +369,7 @@ If the page offers a command instead and the workspace has no owner, use this fa
 amc user init --username <you>    # asks for a password; signs .amc/users.yaml
 ```
 
-It signs with the workspace vault. When a passphrase is remembered, it first asks `Use the vault passphrase saved in <location> to sign amc user init?` (the default is No; answer `y`). When none is, it asks you to type the vault passphrase. Without a terminal, set `AMC_VAULT_PASSPHRASE` in that shell and run it again.
+It signs with the workspace vault. When a passphrase is remembered, it first asks `amc user init signs with the keys of this folder. Open them with the passphrase saved in <location>?` (the default is No; answer `y`). When none is, it asks you to type the vault passphrase. Without a terminal, set `AMC_VAULT_PASSPHRASE` in that shell and run it again.
 `amc user init` refuses when a named account already exists, so on a workspace that already has
 logins (for example after `amc init --coding`) use `amc user add` instead (`--force` replaces every login). Add more logins with `amc user add --username <name> --role <roles>`
 (see [RBAC](RBAC.md)).

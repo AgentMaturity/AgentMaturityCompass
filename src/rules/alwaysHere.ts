@@ -13,7 +13,7 @@ import { onlyLooks } from "./onlyLooks.js";
 import { editFolders } from "./openFolders.js";
 import { namedOwnerRefusal, oneIsEnough, ownYesOn, ownYesRefusal } from "./ownYes.js";
 import { letPagesOpen } from "./pagesOn.js";
-import { personRefusal } from "./rulesCli.js";
+import { personRefusal, WHEN_SIGNED } from "./rulesCli.js";
 
 type Say = (line: string) => void;
 type Confirm = (question: string) => Promise<boolean>;
@@ -101,7 +101,7 @@ type Confirmed = Pick<ListChangeInput, "approve" | "confirmed">;
 const trustsAgain = (words: string): boolean => words.includes("amc trust workspace");
 async function shownAndSigned(change: (more: Confirmed) => Promise<ListPreview | ListSigned>, say: Say, confirm: Confirm, tells: (words: string) => boolean, goal = false): Promise<boolean> {
   const seen = await change({});
-  for (const line of [...seen.words, ...seen.weaker.map((point) => `Less strict: ${point}`), ...seen.also.filter(tells)]) say(line);
+  for (const line of [WHEN_SIGNED, ...seen.words, ...seen.weaker.map((point) => `Less strict: ${point}`), ...seen.also.filter(tells)]) say(line);
   if (!await confirm(goal && !seen.also.some(trustsAgain) ? "Sign this for this folder and start the goal?" : "Sign this for this folder?")) return false;
   await change({ approve: seen.digest, confirmed: seen.weaker });
   return true;

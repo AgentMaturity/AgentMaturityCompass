@@ -1,4 +1,5 @@
 /** What an earlier chat was begun with, so that `amc chat --session` and /resume go on with it as it is. */
+import { resolveAgentId } from "../fleet/paths.js";
 import { askedBeforeAll } from "../harness/harnessRows.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { ChangesRefused, chatHistory } from "../session/sessionRewindChanges.js";
@@ -6,8 +7,10 @@ import { helperLimits } from "../settings/chat/helpers.js";
 import { programOptions } from "../settings/chatSettings.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { isPrivate } from "../studio/nativeTaskPrivate.js";
+import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { loadChatSettings, type ChatSettings } from "./nativeChatInput.js";
 import type { NativeChatOptions } from "./nativeChatOptions.js";
+import { namedChats } from "./nativeInteractiveNavigation.js";
 
 export const BROWSER_COPY = "This chat was begun in the browser. It goes on here in a copy. The chat in the browser stays as it is.";
 
@@ -72,13 +75,21 @@ export interface ChatOpening {
 /** What the person typed about asking counts, and so does a set-up. */
 const typedAsking = ({ approvalMode, approveTools, preset, tools }: NativeChatOptions): boolean => [approvalMode, approveTools, preset].some(given => given !== undefined) || tools === "none";
 
+/** The name in quotes, else the number, which nobody has to know. */
+function nameOf(workspace: string, sessionId: string): string {
+  try {
+    const name = namedChats(workspace, resolveAgentId(workspace)).find(({ chat }) => chat.sessionId === sessionId)?.name;
+    return name ? `“${escapeTerminalControls(name)}”` : `chat ${sessionId}`;
+  } catch { return `chat ${sessionId}`; }
+}
+
 /** The choices for a chat that the person named at the start. Read only after the folder is trusted. */
 export function openingOf(typed: NativeChatOptions, workspace: string): ChatOpening {
   const id = typed.session ?? typed.forkFrom;
   if (id === undefined) return { options: typed, saved: null, copy: false, words: null };
   const { settings, browser, sessionId, asks } = chatBegun(workspace, id), options = typedAsking(typed) ? typed : { ...typed, ...asks };
   if (!browser) return options.session === undefined ? { options, saved: null, copy: false, words: null }
-    : { options, saved: settings, copy: false, words: settings === null ? null : `Continuing chat ${id} with its original settings.` };
+    : { options, saved: settings, copy: false, words: settings === null ? null : `Continuing ${nameOf(workspace, sessionId)} with its original settings.` };
   // What was chosen for the AI of one company says nothing about another's.
   const same = options.provider === undefined || options.provider === settings!.provider;
   return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: same ? settings : { tools: settings!.tools, stop: settings!.stop, helpers: settings!.helpers, servers: settings!.servers }, copy: options.session !== undefined, words: BROWSER_COPY };

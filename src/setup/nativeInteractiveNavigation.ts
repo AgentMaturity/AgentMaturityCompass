@@ -4,6 +4,7 @@ import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { assertSessionOwnerAvailable } from "../session/sessionOwnership.js";
+import { FORK_TOKEN_COUNTS_AUDIT } from "../session/sessionTokenCounts.js";
 import { foldSurfaceEntries } from "../session/surfaceProjection.js";
 import { sessionWaits } from "../studio/handedOver.js";
 import { firstWordsOf, UNREADABLE } from "../studio/nativeTaskNames.js";
@@ -37,6 +38,8 @@ export interface NativeChatRow {
   readonly ai: { readonly provider: string; readonly model: string } | null;
   /** Where that AI was asked, by the same record. */
   readonly address?: string | undefined;
+  /** A newer chat of this list holds all of it, because the person took another AI there or another level of thinking. */
+  readonly goneOn?: true;
 }
 
 /**
@@ -58,9 +61,16 @@ export function listChats(workspace: string, agentId: string): NativeChatRow[] {
     const words = sentWords(workspace, row);
     if (words !== null) names.set(row.session_id, words === "" ? "" : firstWordsOf(words));
   }
-  return listNativeInteractiveSessions(workspace, agentId, history).filter(chat => mine.has(chat.sessionId) && chat.turns > 0 && names.get(chat.sessionId) !== ""
-    && !besideAnother(chat))
-    .map(chat => ({ chat: { ...chat, waits: chat.state === "sealed" ? undefined : sessionWaits(workspace, own.get(chat.sessionId) ?? []) }, name: named ? names.get(chat.sessionId) ?? null : null, ai: null, ...ais.get(chat.sessionId) }));
+  const shown = listNativeInteractiveSessions(workspace, agentId, history).filter(chat => mine.has(chat.sessionId) && chat.turns > 0 && names.get(chat.sessionId) !== ""
+    && !besideAnother(chat));
+  const held = new Set(shown.flatMap(({ sessionId }) => {
+    const rows = own.get(sessionId) ?? [], open = rows.find(row => row.event_type === "session/open");
+    // Only a copy with every step carries the counts of its chat along. One with the words alone leaves the steps behind, so that chat stays in the list.
+    if (open === undefined || !rows.some(row => row.event_type === "audit" && row.meta_json.includes(FORK_TOKEN_COUNTS_AUDIT))) return [];
+    const { parentSession: from } = JSON.parse(open.meta_json) as { readonly parentSession?: { readonly sessionId: string; readonly forkTurn?: number } };
+    return shown.some(chat => chat.sessionId === from?.sessionId && chat.turns === from.forkTurn) ? [from!.sessionId] : [];
+  }));
+  return shown.map(chat => ({ chat: { ...chat, waits: chat.state === "sealed" ? undefined : sessionWaits(workspace, own.get(chat.sessionId) ?? []) }, name: named ? names.get(chat.sessionId) ?? null : null, ai: null, ...ais.get(chat.sessionId), ...(held.has(chat.sessionId) ? { goneOn: true as const } : {}) }));
 }
 
 /** The same chats with the names that `amc sessions list` and the page show: what the person called them, else their first words. */

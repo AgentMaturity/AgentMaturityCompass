@@ -8,7 +8,7 @@ export class AskRefusal extends Error {}
 
 /** The command that a sentence shows, with the AI in its place. */
 export const ASK_WITH = (ai: string): string => `amc ask --ai ${ai} "Your question"`;
-export const NO_AI = (shown = ASK_WITH): string => `AMC does not know which AI to ask. See the ones you can use with: amc models list. Then name one, for example: ${shown("ollama/llama3.2")}. Or open AMC, go to Connections and put the AI that you use most in first place.`;
+export const NO_AI = (shown = ASK_WITH): string => `AMC does not know which AI to ask. See the ones you can use with: amc models list. Then name one, for example: ${shown("ollama/llama3.2")}. To use the same one each time, say it once: amc models first ollama/llama3.2.`;
 export const NO_MODEL = (ai: string, shown = ASK_WITH): string => `Name the model as well, for example: ${shown(`${ai}/<model>`)}.`;
 export const UNKNOWN_AI = (ai: string, known: readonly string[]): string => `AMC does not know the AI company "${ai}". Before the slash it knows: ${known.join(", ")}.`;
 export const NO_KEY = (name: string, ref: string): string => `AMC has no key for ${name} yet. Add it once at a terminal: amc credentials set ${ref}. For a script, put it into the environment as ${ref}.`;
@@ -54,6 +54,7 @@ export const PROBLEMS: Readonly<Record<string, string>> = {
   TRANSPORT: "AMC could not reach the AI, or the connection broke. Check your connection and the address. An AI on this computer has to run first, for example with: ollama serve",
   INVALID_REQUEST: "This AI does not take this question. Not every AI looks at pictures, reads a PDF or uses tools. Ask without them, or choose another one with --ai.",
   MODEL_UNAVAILABLE: "The AI company does not know this model, or your account may not use it. Choose another one with --ai.",
+  HTTP_404: "The AI company or program answered that it does not have what AMC asked for. Check the name of the AI with: amc models list",
   CONTEXT_WINDOW_EXCEEDED: "The question is too long for this AI. Ask with less text, or choose another one with --ai.",
   REFUSAL: "The AI company refused this question.",
   EMPTY_RESPONSE: "The AI sent an empty answer. Try again.",

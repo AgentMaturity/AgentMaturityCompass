@@ -95,7 +95,7 @@ In your own terminal, `amc init --minimal` remembers the vault passphrase it cre
 `amc-vault`, or `~/.config/amc/vault-credentials.json`) and says where; it does not print it. `amc vault passphrase`
 sets one you know, and `amc vault forget` removes the remembered copy. Where nothing keeps it (for example with
 `AMC_VAULT_REMEMBER=0`), it prints the passphrase once; save it then. `amc connect hooks install` signs the hook, so it
-asks `Use the vault passphrase saved in <location> to sign amc connect hooks install?` (the default is No; answer `y`).
+asks `amc connect hooks install signs with the keys of this folder. Open them with the passphrase saved in <location>?` (the default is No; answer `y`).
 The hook sends events to this folder's own running AMC, so run `amc up` before you install it.
 
 `amc login status` prints, for each signed-in agent, the observe-mode install command as the next step.

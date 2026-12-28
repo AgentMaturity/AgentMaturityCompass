@@ -99,7 +99,9 @@ export const rewind: ChatCommand = {
     else {
       const { results } = await executeSessionRewindBesideOthers(way === "both" ? there!.both! : plan!), done = results.filter(({ status }) => status !== "failed");
       for (const one of results) if (one.status === "failed") chat.error(`${names([one])} stays as it is, because it changed at that moment.`);
-      if (done.length > 0) chat.say(`Put back: ${names(done)}.`);
+      const gone = done.filter(({ status }) => status === "removed"), back = done.filter(({ status }) => status !== "removed");
+      if (back.length > 0) chat.say(`Put back: ${names(back)}.`);
+      if (gone.length > 0) chat.say(`Taken away, because the AI had made ${gone.length === 1 ? "it" : "them"}: ${names(gone)}.`);
       if (way === "files") {
         if (done.length > 0) chat.say(`The AI does not know this yet. Tell it with your next question: I put ${name === "" ? "these files" : names(done)} back to the state before ${answer === null ? "this chat" : `your answer ${answer}`}.`);
         return;

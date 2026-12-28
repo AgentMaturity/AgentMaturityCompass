@@ -4,7 +4,7 @@ import { companyName, mainAi } from "../../you/aboutYouCompanies.js";
 import { splitAi } from "../../llm/aiCompanies.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { listChats } from "../nativeInteractiveNavigation.js";
-import { aiList, sameAi, type AiChoice } from "./aiList.js";
+import { aiList, inList, sameAi, type AiChoice } from "./aiList.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 import { turned } from "./own.js";
 
@@ -57,5 +57,9 @@ export const model: ChatCommand = {
     };
     if (!await turned(chat.own, next, chat.error, chat.sessionId !== null ? agree : undefined)) return;
     chat.say(`${escapeTerminalControls(next.model)} (${companyName(next.provider)}) answers from your next question on.`);
+    // Only a name that somebody typed can be wrong. A list can be shorter than what a company answers to, so this is a hint and no refusal.
+    if (words !== "" && alone === undefined && await chat.own.until("Looking for this name", inList(chat, next).catch(() => null)) === false) {
+      chat.say(`${companyName(next.provider)} does not have this name in its list. Some short names work all the same. /model shows the list.`);
+    }
   }
 };

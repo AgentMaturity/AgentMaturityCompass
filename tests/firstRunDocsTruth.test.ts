@@ -93,8 +93,8 @@ describe("the first console login is in the first-run path", () => {
 describe("the sign-in paragraphs stay true", () => {
   test.each([["docs/COMMANDS_BY_JOB.md", commands], ["docs/GETTING_STARTED.md", gettingStarted]])("%s: remembered passphrase first, AMC_VAULT_PASSPHRASE as the fallback, never amc vault unlock", (_file, text) => {
     // The signing question src/vault/operatorContext.ts asks (default No), then a typed passphrase, then the shell fallback.
-    expect(read("src/vault/operatorContext.ts")).toContain("message: `Use the vault passphrase saved in ${location} to sign amc ${path}?`");
-    expect(text).toContain("`Use the vault passphrase saved in <location> to sign amc user init?`");
+    expect(read("src/vault/operatorContext.ts")).toContain("signs with the keys of this folder. Open them with the passphrase saved in ${place}?`");
+    expect(text).toContain("`amc user init signs with the keys of this folder. Open them with the passphrase saved in <location>?`");
     expect(text).toContain("Without a terminal, set `AMC_VAULT_PASSPHRASE` in that shell and run it again.");
     for (const window of nearby(text, "user init")) expect(window).not.toContain("amc vault unlock");
     expect(text).toContain("amc user add");

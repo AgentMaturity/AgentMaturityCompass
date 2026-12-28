@@ -548,7 +548,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (!named) {
         // The program that answers would take these words for the /name of a skill.
         if (sent.whole(words) !== words && /^\s*\//.test(prompt)) prompt = `Pasted text:\n${prompt}`;
-        const attached = attachMentionedFiles(filesAt(), words, [], new Set([...taken?.pages ?? [], ...called]));
+        const attached = attachMentionedFiles(filesAt(), words, [], new Set([...taken?.pages ?? [], ...called]), guide.agentId);
         prompt = [prompt + attached.prompt.slice(words.length), ...(taken?.texts ?? [])].join("\n\n");
         pictures = [...pictures, ...attached.pictures]; ({ notes } = attached);
       }
@@ -633,9 +633,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // The live text already shown is the reply when it matches the recorded one; otherwise the recorded reply is shown.
       const fresh = summary.assistantText.slice(previous?.assistantText.length ?? 0);
       const flat = (value: string) => value.replace(/\s+/g, " ").trim();
-      const live = flat(chatDisplay.liveText());
-      // A resumed session's first summary also carries its earlier replies, ahead of what streamed now.
-      const split = live === "" ? -1 : fresh.findIndex((_, at) => flat(fresh.slice(at).join(" ")) === live);
+      const live = flat(chatDisplay.liveText()), halted = outcome.cancelRequested || freshEndings.at(-1)?.reason === "cancelled";
+      // A resumed session's first summary also carries its earlier replies, ahead of what streamed now. A stopped answer can end at another word on the screen than in the record.
+      const split = live === "" ? -1 : fresh.findIndex((_, at) => { const text = flat(fresh.slice(at).join(" ")); return text === live || (halted && text !== "" && (text.startsWith(live) || live.startsWith(text))); });
       const shownLive = split >= 0;
       // A copy and an old chat hold older answers. They are no answer to this question.
       const found = shownLive || previous !== null || (pendingFork ?? priorSession) === null || hasAnswer(cwd, sessionId), limited = chatDisplay.failure() === RUN_LIMIT, noAnswer = found !== true || (limited && live === "");
@@ -731,7 +731,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const said = (text: string) => read.kind === "command" ? text.replace(/^\/steer\s*/, "") : text;
       if (said(sent.typed) === "") return;
       const message: WaitingMessage = { line: said(line), typed: said(sent.typed), whole: sent.whole, pictures: sent.pictures, back: () => said(sent.back()) };
-      const named = attachMentionedFiles(filesAt(), message.typed);
+      const named = attachMentionedFiles(filesAt(), message.typed, [], undefined, guide.agentId);
       if (sent.wait || stopping || talk === null) wait(message);
       else if (read.kind === "message" && (sent.pictures.length + named.pictures.length > 0 || named.prompt !== message.typed)) wait(message, "A file or a picture goes along with a question of its own.");
       else talk.say(message);

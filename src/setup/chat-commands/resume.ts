@@ -23,7 +23,7 @@ async function find(words: string, rows: readonly NativeChatRow[], chat: ChatCom
   const numbered = /^[1-9][0-9]*$/.test(words) ? rows[Number(words) - 1] : undefined;
   if (numbered !== undefined) return numbered;
   const id = words.toLowerCase(), byId = /^[0-9a-z-]{4,}$/.test(id) ? rows.filter(row => row.chat.sessionId.toLowerCase().startsWith(id)) : [];
-  const found = words === "" ? rows : byId.length > 0 ? byId : rows.filter(row => row.name !== null && hasWords(row.name, words));
+  const found = words === "" ? rows.filter(({ goneOn }) => !goneOn) : byId.length > 0 ? byId : rows.filter(row => row.name !== null && hasWords(row.name, words));
   if (found.length === 1 && words !== "") return found[0]!;
   // Without the words of the chats (several people here, and this one is no owner) AMC does not look into them either.
   if (found.length === 0 && !seesEveryChat(chat.workspace)) { chat.say("AMC shows no words of these chats here, so it cannot look for one. /resume shows the list, and a number of the list works."); return null; }

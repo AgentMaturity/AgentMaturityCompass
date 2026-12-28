@@ -3,7 +3,7 @@
  * A tool of its own, so the bound of every other file tool stays the workspace. The signed list is read again at every
  * call, and the place that a name really leads to must lie in the open folder.
  */
-import { statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { z } from "zod";
 import { closedIn } from "../../rules/keptNames.js";
@@ -19,6 +19,7 @@ import { scanRegularFile } from "./fsRegularFile.js";
 import { listedEntry } from "./lsTool.js";
 import { searchInWorker } from "./searchTools.js";
 import { insideWorkspace } from "./workspacePath.js";
+import { isWithin } from "../../utils/pathSafety.js";
 import { listDirectory } from "./workspaceWalk.js";
 
 const args = z.strictObject({
@@ -38,6 +39,22 @@ function openFor(workspace: string, agentId: string): { readonly folders: readon
   return { folders: foldersFor(config, agentId), closed: closedIn(config) };
 }
 
+/** Which names inside an open folder an agent sees. */
+function seenIn(closed: readonly string[]): (path: string, directory: boolean) => boolean {
+  const denied = pathPatterns([], closed);
+  return (path, directory) => !UNREADABLE.test(path) && (directory ? [path, `${path}/a`] : [path]).every((one) => !isClosedPath(one) && denied(one) === null);
+}
+
+/** The open folder in which this agent may read what stands at `path`, or null. A person who names a file there gives it along on the same terms. */
+export function openFolderAround(workspace: string, agentId: string, path: string): string | null {
+  if (isWithin(workspace, path)) return null;
+  try {
+    const real = realpathSync.native(path), { folders, closed } = openFor(workspace, agentId), seen = seenIn(closed);
+    return folders.find((folder) => isWithin(folder, real) && closedFolder(workspace, folder) === null
+      && (real === folder || seen(relative(folder, real).replaceAll("\\", "/"), statSync(real).isDirectory()))) ?? null;
+  } catch { return null; }
+}
+
 async function body(execution: ToolExecution): Promise<ToolBodyResult> {
   const { folder, file, search, offset, limit } = args.parse(execution.arguments), { folders, closed } = openFor(execution.workspace, execution.agentId);
   if (execution.fileBoundary !== undefined) return refused("This call is kept inside its own folder, so it reads no other one.");
@@ -51,9 +68,7 @@ async function body(execution: ToolExecution): Promise<ToolBodyResult> {
     ({ full, rel: name } = insideWorkspace(root, file));
     isFolder = statSync(full).isDirectory();
   } catch { return unavailable(); }
-  const denied = pathPatterns([], closed);
-  const visible = (path: string, directory: boolean): boolean => !UNREADABLE.test(path) &&
-    (directory ? [path, `${path}/a`] : [path]).every((one) => !isClosedPath(one) && denied(one) === null);
+  const visible = seenIn(closed);
   if (name !== "" && !visible(name, isFolder)) return unavailable();
   if (search !== undefined) {
     if (!isFolder) return refused("Leave out file to search in the whole folder, or name a folder in it.");
