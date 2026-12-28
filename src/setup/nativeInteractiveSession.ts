@@ -22,7 +22,8 @@ import { prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { openSkillSessionGuard } from "../skills/skillSessionGuard.js";
 import { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
-import { describeTurnCheck, needsCheckWarning, onlyUnchecked } from "../agent/turnVerification.js";
+import { onlyUnchecked } from "../agent/turnVerification.js";
+import { checkEnd, NOT_EVERY_STEP } from "./nativeChatCheckEnd.js";
 import { NATIVE_INTERACTIVE_NAMES } from "./nativeInteractiveCommands.js";
 import { callHelpers, chatExtras, type TakenExtras } from "./nativeChatExtras.js";
 import { MCP_NEEDED_WORDS } from "../mcp/mcpNeeds.js";
@@ -626,21 +627,18 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // Also when a question for a yes ended the answer: after a stop nothing goes out by itself.
       if (cancelled) stopping = true;
       repeats.answered(ending?.reason === "complete" && !outcome.truncated && !noAnswer);
-      // HP-04: a failed check, or one that could not run, sits right under the reply, in plain words. Without any check set up, the line under the answer says so.
-      for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row) && !onlyUnchecked(row)) {
-        say(chalk.yellow(describeTurnCheck(row))); // Each message is a program of its own, and its end stops what ran on in the background.
-        if (row.reason === "background-work-running" && outcome.code !== 6) say("What still ran in the background was stopped when this answer was done.");
-      }
+      const check = checkEnd(summary, ending, outcome);
+      check.lines.forEach(say);
       say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context(), free: costsNothing(cwd, route), unchecked: (summary.turnChecks ?? []).some(row => row.turn === ending?.turn && onlyUnchecked(row)) }));
       const thought = chatDisplay.unseenThoughts();
       if (thought !== null) say(chalk.dim(`The AI thought for ${thought} second${thought === 1 ? "" : "s"}. ${process.env.TERM === "dumb" ? "/show thinking" : thinkingKey()} shows it.`));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
       const stopped = (limited || ending?.reason === "cancelled") && !outcome.truncated && summary.driverStatus !== "failed";
-      // Exit code 6 with every step on the screen: the person saw what did not run, so one line is enough.
+      // Exit code 6 with every step on the screen: each line said what was refused, so one more line comes only when an end is not known.
       const seen = outcome.code === 6 && ending?.reason === "complete" && !outcome.cancelRequested && !outcome.truncated && summary.driverStatus !== "failed" && chatDisplay.record() !== null;
       // An AI that did not answer has a reason in the record, and that is one sentence.
       const noReply = ending?.reason === "error" && !outcome.cancelRequested && !outcome.truncated ? whyNoAnswer(summary, ending.turn, chatDisplay.failure()) : null;
-      if (!stopped && !seen && noReply === null && !((plan !== null || (outcome.code === 0 && ending?.reason === "complete")) && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
+      if (!stopped && !seen && !check.alone && noReply === null && !((plan !== null || (outcome.code === 0 && ending?.reason === "complete")) && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
       if (route.tools === "workspace" && chatDisplay.record() === null) for (const line of renderSessionLists(cwd, sessionId)) io.log(line);
       // Exit codes 3-6 (cancelled, bounded, blocked, side effects unsettled; src/cli/agentLoopOutputOptions.ts) are
       // recorded outcomes, not failed turns. 3-5 show in the recorded ending below; 6 is a `complete` ending whose
@@ -648,13 +646,17 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const sideEffectsUnsettled = outcome.code === 6;
       if (noReply !== null) {
         say(chalk.yellow(noReply)); say(chalk.dim("The up arrow brings your question back. /status shows the details.")); io.fail();
+      } else if (check.alone) {
+        // The answer is whole, and the lines above say what the check did. Only the code for scripts repeats it.
+        if (check.unsettled) say(chalk.yellow(NOT_EVERY_STEP));
+        io.fail();
       } else if ((outcome.code !== 0 && !(outcome.code !== null && outcome.code >= 3 && outcome.code <= 6)) || outcome.truncated || summary.driverStatus === "failed") {
         io.error("AMC could not finish. Type /inspect or /verify to check what AMC recorded.");
         io.fail();
       } else if (stopped && !sideEffectsUnsettled) {
         say("Stopped. What was done until here is recorded. /inspect shows it.");
       } else if (seen) {
-        say(chalk.yellow("Not every step ran, or AMC does not know how it ended. /show all lists the steps, /inspect shows the record."));
+        if (summary.everyEndKnown !== true) say(chalk.yellow(NOT_EVERY_STEP));
       } else if (outcome.cancelRequested || (plan === null && ending?.reason !== "complete") || sideEffectsUnsettled) {
         const why = sideEffectsUnsettled && ending?.reason === "complete" ? "the session's side effects did not all settle (a refused, unknown or still-open receipt; exit code 6)" : ending?.reason ?? "no recorded turn ending";
         io.log(`Task completion is not established: ${why}${outcome.cancelRequested ? "; cancellation was requested" : ""}. Driver idle only means it can accept another explicit task; no retry was sent.`);
