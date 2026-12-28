@@ -173,7 +173,7 @@ function atStep(ctx, move) {
       if (move.also) return ["The plan is ready.", "AMC needs one more word from you."];
       return project.step === "proposed" ? ["The plan is ready.", mayAlone(ctx) ? "You may approve it yourself." : "Now somebody else reads it."] : ["The work is checked.", mayAlone(ctx) && ctx.readiness?.nextGate?.required === 1 ? "You may sign it off yourself." : "Now other people sign it off."];
     case "direction_approved": return ["The plan is agreed.", "Now carry it out."];
-    case "built": return runWords(move)?.lead ?? (move.act?.press === "review" || move.act?.press === "probe" ? ["AMC has written it.", "Look at it once more."] : ["The AI run stopped.", "Look at it before you go on."]);
+    case "built": return runWords(move)?.lead ?? (move.act?.press === "review" || move.act?.press === "probe" ? ["AMC has written it.", "Look at it once more."] : [stage === "assemble" ? "The AI run stopped." : "AMC has written it.", "Look at it before you go on."]);
     default: return [`${QUARTERS[stage]} is done.`, stage === "activate" ? "The live key is made." : `${QUARTERS[AFTER[stage]]} comes next.`];
   }
 }
