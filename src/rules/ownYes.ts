@@ -52,14 +52,12 @@ export const withoutOwnYes = (policy: ApprovalPolicy, kinds: readonly OwnYesKind
 /**
  * The roles of the one person whose yes it would be, or why there is none. A person at the terminal of this computer answers as an
  * owner (approvals/approvalQuorum.ts): while nobody has made an account that is the only person here, and afterwards the one account has to be an owner's.
- * A workspace for regulated work needs the name of the owner, and only the page asks for that.
  */
 function rolesHere({ people, workspace }: RulesInForce, terminal: boolean): readonly UserRole[] | string {
   if (people === null) return WHO_IS_HERE;
   if (people.length > 1) return TWO_PEOPLE;
   const [person] = people;
   if (!terminal) return person?.roles ?? "Make your account first. Then AMC knows whose yes it is.";
-  if (regulatedWorkspace(workspace)) return "This workspace needs a named owner for that.";
   try { return peopleState(workspace) !== "owner" || person?.roles.includes("OWNER") ? ["OWNER"] : "Only an owner can say here that one yes is enough."; } catch { return WHO_IS_HERE; }
 }
 
@@ -77,7 +75,8 @@ export function ownYesRefusal(rules: RulesInForce, kind: OwnYesKind, fenced: boo
     const planned = loadActiveCompiledPolicy(workspace)?.runtimePolicy.approvals[actionClass];
     if (planned !== undefined && !alone(planned)) return `A signed plan asks two people for ${what}. That stays until the plan itself asks for one.`;
   } catch { return "AMC could not check the signed plan, so two people have to say yes."; }
-  return null;
+  // Regulated work needs the name of the owner, and only the page asks for that.
+  return terminal && regulatedWorkspace(workspace) ? "This workspace needs a named owner for that." : null;
 }
 
 /** Whether this list has a tool of the kind that asks for the own yes. */
