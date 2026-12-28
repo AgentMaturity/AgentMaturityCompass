@@ -359,7 +359,7 @@ It also sends nothing when a commit holds a file that usually holds keys, even i
 
 An AI cannot start this. An agent that works through ToolHub can have a tool of its own, `git.push`, under the signed rules and approvals of [ToolHub](TOOLHUB.md).
 
-AMC signs a row before it sends (`BRANCH_SEND_INTENDED`) and one with the result (`BRANCH_SENT_BY_PERSON` or `BRANCH_NOT_SENT`). They name the person, the server and the commit. After two minutes AMC stops Git and says that it does not know whether the branch arrived. Then only the first row stands.
+AMC signs a row before it sends (`BRANCH_SEND_INTENDED`) and one with the result (`BRANCH_SENT_BY_PERSON` or `BRANCH_NOT_SENT`). They name the person, the server and the commit. When the server gives no answer for a minute, nothing goes out. When Git sends for more than two minutes, AMC stops it and says that it does not know whether the branch arrived. Then only the first row stands.
 
 `git push -u` also notes where `git pull` looks for the branch, and AMC does not. This command does it: `git branch --set-upstream-to=origin/<branch>`.
 

@@ -28,7 +28,7 @@ export const NOTHING_SENT = "Nothing was sent.";
 const COPY = "Copy the command and run it in your terminal.";
 /** Settings of this folder that name a program, another way or another file of settings, or say that some commits are not here. */
 const OWN_WAY = "^(core\\.(sshcommand|gitproxy|askpass)|(credential|url|https?|ssh|protocol|include|includeif)\\.|remote\\..*\\.(receivepack|vcs|proxy|proxyauthmethod|promisor)$|extensions\\.(worktreeconfig|partialclone)$)";
-const TIMEOUT_MS = 120_000, MOST_COMMITS = 1_000, MOST_HELD = 5_000;
+const TIMEOUT_MS = 120_000, MOST_COMMITS = 1_000, MOST_HELD = 5_000; // the push has all of this time and every other call half, because the page waits 200 seconds for both
 
 export interface SendPlan {
   /** The newest commit of the branch. The yes counts for this one. */
@@ -144,7 +144,7 @@ async function push(workspace: string, { host, owner, repository, branch, commit
   const env = { ...Object.fromEntries(Object.entries(rest).flatMap(([name, value]) => value === undefined || (name.startsWith("GIT_") && !OWN_GIT.test(name)) ? [] : [[name, value]])),
     PATH: outsidePath(workspace, PATH), GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" };
   const git = (...args: readonly string[]) => runProcess({ argv: ["git", ...ALWAYS, ...args], cwd: own, env, stdin: "ignore", stdout: "capture", stderr: "capture",
-    maxCaptureBytes: 1024 * 1024, scrubValues: [], graceMs: 2_000, timeoutMs: TIMEOUT_MS }).done;
+    maxCaptureBytes: 1024 * 1024, scrubValues: [], graceMs: 2_000, timeoutMs: args[0] === "push" ? TIMEOUT_MS : TIMEOUT_MS / 2 }).done;
   try {
     const made = await git("init", "--quiet", "--bare", "--template=", ".");
     mkdirSync(join(own, "objects", "info"), { recursive: true });
