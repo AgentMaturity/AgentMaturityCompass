@@ -16,6 +16,7 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { houseChanged } from "../org/houseEvents.js";
 import { captureOrgPairs, orgPairBytes } from "../org/preparedOrgPairs.js";
+import { regulatedWorkspace } from "../studio/regulatedWorkspace.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
@@ -51,12 +52,14 @@ export const withoutOwnYes = (policy: ApprovalPolicy, kinds: readonly OwnYesKind
 /**
  * The roles of the one person whose yes it would be, or why there is none. A person at the terminal of this computer answers as an
  * owner (approvals/approvalQuorum.ts): while nobody has made an account that is the only person here, and afterwards the one account has to be an owner's.
+ * A workspace for regulated work needs the name of the owner, and only the page asks for that.
  */
 function rolesHere({ people, workspace }: RulesInForce, terminal: boolean): readonly UserRole[] | string {
   if (people === null) return WHO_IS_HERE;
   if (people.length > 1) return TWO_PEOPLE;
   const [person] = people;
   if (!terminal) return person?.roles ?? "Make your account first. Then AMC knows whose yes it is.";
+  if (regulatedWorkspace(workspace)) return "This workspace needs a named owner for that.";
   try { return peopleState(workspace) !== "owner" || person?.roles.includes("OWNER") ? ["OWNER"] : "Only an owner can say here that one yes is enough."; } catch { return WHO_IS_HERE; }
 }
 
