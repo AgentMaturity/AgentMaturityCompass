@@ -240,3 +240,24 @@ test("an unlock source that changes during read-back leaves the original plainte
   writeFileSync(f.file, sealed[0] + "\n" + JSON.stringify(envelope) + "\n");
   expect(() => f.open({ AMC_CREDENTIALS_PASSPHRASE_FILE: first })).toThrow(/key store|cannot open the keys/);
 });
+
+test("a passphrase change renews the shared store key beside the folder passphrase", async () => {
+  const { relockKeyStore } = await import("../src/credentials/credentialsVault.js");
+  const { rememberStoreKey, rememberedStoreKey, rememberVaultPassphrase, getRememberedVaultPassphrase } = await import("../src/vault/passphraseStore.js");
+  const { operatorStoreKey } = await import("../src/vault/vaultCrypto.js");
+  const f = fixture(), store = f.open(), folder = join(f.root, "other");
+  const env = { ...f.env, AMC_VAULT_REMEMBER_FILE: join(f.root, "remembered.json") };
+  const next = "new synthetic phrase for this test";
+  await store.set(key, fixtureValue);
+  await store.close();
+  rememberVaultPassphrase(folder, otherWorkspace, env);
+  rememberStoreKey(f.file, operatorStoreKey(pass)!, "file", env);
+  expect(relockKeyStore(pass, next, env)).toBe(true);
+  expect(getRememberedVaultPassphrase(folder, env)?.passphrase).toBe(otherWorkspace);
+  const shared = rememberedStoreKey(f.file, env);
+  expect(shared).toBe(operatorStoreKey(next));
+  expect(() => f.open()).toThrow(/cannot open the keys/);
+  const second = f.open({ AMC_VAULT_PASSPHRASE: otherWorkspace, AMC_CREDENTIALS_STORE_KEY: shared! });
+  expect(second.resolve(key)).toBe(fixtureValue);
+  await second.close();
+});

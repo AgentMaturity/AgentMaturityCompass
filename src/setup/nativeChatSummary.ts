@@ -11,6 +11,7 @@ export interface ChatUsageTotals {
   readonly standIn: boolean;
   readonly inputTokens: number | null;
   readonly outputTokens: number | null;
+  readonly partialTokens?: true;
   readonly costUsd: number | null;
   readonly costComplete: boolean;
   /** The whole cost comes from web searches, because the AI said none. */
@@ -37,6 +38,7 @@ export function chatUsageTotals(usage: unknown): ChatUsageTotals {
     standIn: requests > 0 && amount(row?.syntheticRequests) === requests,
     inputTokens: input.every(value => value === null) ? null : input.reduce<number>((sum, value) => sum + (value ?? 0), 0),
     outputTokens: metric("outputTokens"),
+    ...(row?.status === "partial" ? { partialTokens: true as const } : {}),
     costUsd: searches === null ? asked : (asked ?? 0) + searches,
     costComplete: cost?.status === "complete",
     ...(searches !== null && asked === null ? { searchesOnly: true as const } : {})
@@ -48,7 +50,7 @@ function renderChatUsage(totals: ChatUsageTotals, free = false): string {
   if (totals.standIn) return "no AI used, no cost";
   if (totals.requests === 0) return "no model requests yet";
   const counted = totals.inputTokens === null && totals.outputTokens === null ? "AI did not report token use"
-    : `${tokens(totals.inputTokens ?? 0)} tokens in, ${tokens(totals.outputTokens ?? 0)} out`;
+    : `${totals.partialTokens ? "at least " : ""}${tokens(totals.inputTokens ?? 0)} tokens in, ${tokens(totals.outputTokens ?? 0)} out`;
   const cost = totals.costUsd === null ? free ? "no cost" : "cost unknown" : `cost about $${totals.costUsd.toFixed(totals.costUsd < 0.01 ? 4 : 2)}${totals.costComplete || (free && totals.searchesOnly) ? "" : " or more"} (estimated)`;
   return `${counted} · ${cost}`;
 }
