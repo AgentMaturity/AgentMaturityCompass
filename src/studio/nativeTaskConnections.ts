@@ -1,5 +1,7 @@
 import type { Entry } from "./nativeTaskEntry.js";
 import { agentKeyName, agentKeys, AisUnreadable, placeOf, readAis, shownHost } from "../llm/workspaceAis.js";
+import { companyKeyName } from "../llm/aiCompanies.js";
+import { chosenCompany } from "../tools/companySearch.js";
 import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
 import { CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
@@ -48,6 +50,11 @@ export function operatorRef(workspace: string, provider: NativeTaskDescriptor["p
   try { return agentKeyName(workspace, provider, agentId) ?? place.keyName; }
   catch (error) { throw new NativeTaskServiceError("AGENT_KEY", 409, (error as Error).message); }
 }
+/** The key of the company that searches for the agents here (src/tools/companySearch.ts), beside the key of the chat's own AI. Null: a server searches, or nothing does. */
+function searchRef(workspace: string, agentId?: string): string | null {
+  const company = chosenCompany(workspace);
+  try { return company && (agentKeyName(workspace, company, agentId) ?? companyKeyName(company)); } catch { return null; } // the search itself says what is wrong with this key
+}
 /** Address and key together, to see whether a program that runs still has the ones that count. */
 export function placeStamp(workspace: string, { provider, agentId }: Pick<NativeTaskDescriptor, "provider" | "agentId">): string {
   try { const place = placeOf(workspace, provider); return `${place?.baseUrl ?? ""} ${agentKeyName(workspace, provider, agentId) ?? place?.keyName ?? ""} ${JSON.stringify(readAis(workspace).file.ais.search)}`; } catch { return "unreadable"; }
@@ -83,8 +90,9 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
       "BITWARDENCLI_APPDATA_DIR", "OP_ACCOUNT", "PASSWORD_STORE_DIR", "GNUPGHOME",
       // SH-SANDBOX-07: the operator's workspace-trust consent at Studio start; the child records it in the AMC home below.
       TRUST_WORKSPACE_ENV];
-    const ref = operatorRef(workspace, provider, agentId);
+    const ref = operatorRef(workspace, provider, agentId), search = searchRef(workspace, agentId);
     if (ref && provider !== "chatgpt") permitted.push(ref);
+    if (search !== null) permitted.push(search);
     for (const name of permitted) if (environment[name] !== undefined) env[name] = environment[name];
     env.AMC_HOME = paths.amcHome; env.AMC_CREDENTIALS_FILE = paths.file; env.AMC_VAULT_REMEMBER = "0";
     // As they are now: an owner may have saved a certificate after Studio started.
@@ -92,7 +100,7 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
     const checkpoints = controlCheckpointRoot(environment.AMC_HOME?.trim() || environment.AMC_CONTROL_CHECKPOINT_DIR?.trim() ? environment : process.env, workspace);
     if (!env.AMC_CONTROL_CHECKPOINT_DIR?.trim() && controlCheckpointRoot(env) !== checkpoints) env.AMC_CONTROL_CHECKPOINT_DIR = checkpoints;
     // The certificate stands in `env` already, as it is now. `environment` holds the one of Studio's start.
-    const { NODE_EXTRA_CA_CERTS: _atStart, ...proxy } = chatProxyEnv(workspace, environment, provider);
+    const { NODE_EXTRA_CA_CERTS: _atStart, ...proxy } = chatProxyEnv(workspace, environment, chosenCompany(workspace) ?? provider);
     return runtimeChildEnv({ ...env, ...proxy }, true);
   }
   /**
@@ -106,14 +114,15 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
     const kinds = programsOf(env, provider, agentId, mcp);
     return { ...env, ...Object.fromEntries(openers.filter(name => kinds.some(kind => NEEDS[kind](name))).map(name => [name, environment[name]])) };
   }
-  /** The kinds of password program that the keys of this chat come from: the key of its AI, and those of its tool programs. Where AMC cannot look, it counts none. */
+  /** The kinds of password program that the keys of this chat come from: the key of its AI, the one that pays its searches, and those of its tool programs. Where AMC cannot look, it counts none. */
   function programsOf(env: NodeJS.ProcessEnv, provider: NativeTaskDescriptor["provider"], agentId: string | undefined, mcp: ChatMcp): readonly PasswordProgram[] {
     try {
       const store = openKeyStore(env); // With the environment of the chat, where a key goes first, as it will there.
       try {
         const ofAi = provider === "chatgpt" ? null : operatorRef(workspace, provider, agentId), dirs = scopedMcpDirs(workspace, paths.amcHome);
         const ofTools = mcp.flatMap(({ id, sha256 }) => { const saved = findScopedMcp(workspace, id, dirs); return saved.sha256 === sha256 && saved.here === "allowed" ? mcpKeysOf(saved) : []; });
-        return [...(ofAi === null ? [] : [ofAi]), ...ofTools].flatMap(name => store.program(credentialRef(name))?.from ?? []);
+        const ofSearch = searchRef(workspace, agentId);
+        return [...(ofAi === null ? [] : [ofAi]), ...(ofSearch === null ? [] : [ofSearch]), ...ofTools].flatMap(name => store.program(credentialRef(name))?.from ?? []);
       } finally { void store.close(); }
     } catch { return []; }
   }

@@ -7,4 +7,5 @@
 .c-rule .y-warning { display: block; margin-top: 20px; color: var(--wait); padding: 14px; border: 1px solid currentColor; border-radius: var(--r-ctl); cursor: pointer; }
 .c-rule .y-warning span { display: flex; gap: 10px; align-items: center; min-height: 44px; }
 .c-rule .y-warning input { width: 20px; height: 20px; }
+.c-rule .y-warning + .field-in { margin-top: 24px; }
 .c-rule .actions { margin-top: 24px; }

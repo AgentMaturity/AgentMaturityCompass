@@ -1,5 +1,5 @@
 /**
- * The limit that a person sets for himself for one month: what his chats and pictures in this workspace cost since the first day, by
+ * The limit that a person sets for himself for one month: what his chats, pictures and searches in this workspace cost since the first day, by
  * the calendar of this computer. It is a wish of one person and no rule, so the signed limits of the workspace stay.
  */
 import { readDisplayEvents } from "../budgets/displayEvents.js";
@@ -14,6 +14,7 @@ import type { EvidenceEvent } from "../types.js";
 import { browserPerson, terminalPerson } from "../you/aboutYouPerson.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
+import { searchesUsd, withSearches } from "../budgets/searchCost.js";
 import { picturesUsd } from "./monthPictures.js";
 
 /** Nobody pays these by use: they run on this computer, or a plan covers them. */
@@ -46,11 +47,12 @@ function monthOf(workspace: string, person: string, rows: readonly EvidenceEvent
   for (const { event_type, session_id, meta_json } of rows) if (event_type === "agent_delegation_started" && owners.has(session_id))
     owners.set(String((JSON.parse(meta_json) as { childSessionId?: unknown }).childSessionId), owners.get(session_id)!);
   const atTheTerminal = terminalPerson(workspace), since = monthStart(now);
-  let usd = picturesUsd(workspace, rows, person, since), uncounted = 0, estimated = 0;
+  // There is no sign-in at a terminal, so its chats belong to the person whose computer this is.
+  const mine = (sessionId: string): boolean => (owners.has(sessionId) ? owners.get(sessionId) : atTheTerminal) === person;
+  let usd = picturesUsd(workspace, rows, person, since) + searchesUsd(rows, mine, since), uncounted = 0, estimated = 0;
   const requests = requestsOf(rows);
   for (const { key, cost } of foldUsageReport(rows, { since, until: now, by: "session", includeEval: true }, "signed-rows (unanchored)").buckets) {
-    // There is no sign-in at a terminal, so its chats belong to the person whose computer this is.
-    if ((owners.has(key) ? owners.get(key) : atTheTerminal) !== person) continue;
+    if (!mine(key)) continue;
     if (cost.status === "invalid") throw new Error("A request of this month does not check out.");
     const about = aboutCost(workspace, requests, cost);
     usd += about.attributedSubtotalUsd ?? 0;
@@ -88,7 +90,7 @@ function roomFor(workspace: string, person: string | null, provider: string, ses
   try {
     const rows = paidRows(workspace), left = limit - monthOf(workspace, person!, rows, now).usd;
     if (sessionId === null) return { limit, left, sofar: 0 };
-    const { attributedSubtotalUsd, status } = aboutCost(workspace, requestsOf(rows), projectNativeCost(rows, sessionId));
+    const { attributedSubtotalUsd, status } = withSearches(rows, sessionId, aboutCost(workspace, requestsOf(rows), projectNativeCost(rows, sessionId)));
     return { limit, left, sofar: status === "complete" ? attributedSubtotalUsd : null };
   } catch { throw new NativeTaskServiceError("MONTH_UNCOUNTED", 409, MONTH_UNCOUNTED); }
 }

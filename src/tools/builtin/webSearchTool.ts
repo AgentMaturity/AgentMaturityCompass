@@ -2,11 +2,13 @@ import { z } from "zod";
 import { resolve as resolvePath } from "node:path";
 import { digestField } from "../../dataflow/tokenizer.js";
 import { outputDigestFor } from "../../dataflow/tokenVault.js";
+import { checkScopedEgress } from "../../residency/checkEgress.js";
 import { sha256Hex } from "../../utils/hash.js";
+import { SEARCH_COST } from "../../budgets/searchCost.js";
 import { defineTool } from "../toolRegistry.js";
 import type { ToolDefinition } from "../toolTypes.js";
-import { governedGet, labelUntrusted, redactFetched, type ResolveHost } from "./nativeToolBreadth/governedFetch.js";
-import { receiptedBody, type NativeReceiptRecorder } from "./nativeToolBreadth/nativeReceipt.js";
+import { admitUrl, governedGet, labelUntrusted, redactFetched, type ResolveHost } from "./nativeToolBreadth/governedFetch.js";
+import { onlyAsks, receiptedBody, type NativeReceiptRecorder } from "./nativeToolBreadth/nativeReceipt.js";
 import { loadOriginPolicy, NativeToolRefusal } from "./nativeToolBreadth/originPolicy.js";
 
 /**
@@ -19,7 +21,10 @@ import { loadOriginPolicy, NativeToolRefusal } from "./nativeToolBreadth/originP
  * same governed GET as `web_fetch` — so a provider cannot reach an origin the
  * policy did not grant or an address the egress decision did not check.
  * Provider credentials, if a vendor needs them, are the composition's concern
- * and are never accepted from the model.
+ * and are never accepted from the model. A company that searches with a key
+ * (src/tools/companySearch.ts) sends its question itself, through `ask`: the
+ * same allowlist, count, size cap, residency check and record come first, and
+ * the key never enters this file.
  *
  * A provider DECLARES its `origin` and may only request that origin. The
  * declaration is what `networkEgressGuard` checks before the body runs — a
@@ -50,7 +55,11 @@ export interface WebSearchProviderRequest {
   readonly signal?: AbortSignal;
   /** Governed GET: origin-allowlisted, egress-checked, size-capped, no redirects, no caller headers. */
   readonly get: (url: string) => Promise<{ readonly status: number; readonly contentType: string; readonly body: string }>;
+  /** Only in a step of an agent: one question that costs money and that the provider sends itself, with the same checks before it. `mostUsd` counts until the answer says what it cost. */
+  readonly ask?: <T extends PaidAnswer>(url: string, mostUsd: number, send: (maxBytes: number) => Promise<T>) => Promise<T>;
 }
+/** `usd`: what the answer cost, or null when nobody knows. Then the most counts. */
+interface PaidAnswer { readonly status: number; readonly body: string; readonly usd: number | null }
 
 export interface WebSearchProvider {
   readonly id: string;
@@ -88,7 +97,7 @@ export function webSearchTool(options: WebSearchToolOptions): ToolDefinition {
       },
       additionalProperties: false
     },
-    body: receiptedBody("NATIVE_WEB_SEARCH", options.record, async (execution, allow) => {
+    body: onlyAsks(receiptedBody("NATIVE_WEB_SEARCH", options.record, async (execution, allow) => {
       const args = argsSchema.parse(execution.arguments);
       const queries = "queries" in args ? args.queries : [args.query];
       const provider = options.provider;
@@ -102,14 +111,31 @@ export function webSearchTool(options: WebSearchToolOptions): ToolDefinition {
       const egress = { workspace: resolvePath(execution.workspace), agentId: execution.agentId,
         dataClasses: resource ? [...resource.dataClasses] : null, purpose: resource?.purpose ?? null };
       const requests: Readonly<Record<string, unknown>>[] = [];
-      let spent = 0;
-      const get: WebSearchProviderRequest["get"] = async (url) => {
-        if (requests.length >= MAX_PROVIDER_REQUESTS * queries.length) {
+      let spent = 0, asked = 0;
+      const admit = (url: string): void => {
+        if (asked++ >= MAX_PROVIDER_REQUESTS * queries.length) {
           throw new NativeToolRefusal("web_search", `provider exceeded ${MAX_PROVIDER_REQUESTS} requests per query`);
         }
         if (URL.canParse(url) && new URL(url).origin !== provider.origin) {
           throw new NativeToolRefusal("web_search", `provider ${provider.id} may only request its declared origin ${provider.origin}`);
         }
+      };
+      const ask: NonNullable<WebSearchProviderRequest["ask"]> = async (url, mostUsd, send) => {
+        admit(url);
+        const { href, host, origin } = admitUrl("web_search", url, policy), number = asked;
+        // The signed rules can name a key for a search service of their own. That one goes nowhere else.
+        if (policy.searchCredential) throw new NativeToolRefusal("web_search", "the signed rules name a key for another search service");
+        checkScopedEgress(egress.workspace, "network-tool", href, { agentId: egress.agentId, dataClasses: egress.dataClasses, purpose: egress.purpose });
+        options.record(execution, { auditType: "NATIVE_WEB_EGRESS", host, port: 443, decision: "allow",
+          reason: `the signed rules let agents search with ${host}`, address: null, request: number, usd: mostUsd });
+        const answer = await send(policy.maxBytes - spent), bytes = Buffer.byteLength(answer.body);
+        if (answer.usd !== null) options.record(execution, { auditType: SEARCH_COST, decision: "allow", host, request: number, usd: answer.usd });
+        spent += bytes;
+        requests.push({ origin, address: null, status: answer.status, bytes, ...digestField("content", outputDigestFor(execution.workspace, sha256Hex(answer.body))) });
+        return answer;
+      };
+      const get: WebSearchProviderRequest["get"] = async (url) => {
+        admit(url);
         // One byte budget across all of a search's requests, not one each.
         const response = await governedGet({
           ...(policy.searchCredential ? { privateSearch: { execution, record: options.record } } : {}),
@@ -128,7 +154,7 @@ export function webSearchTool(options: WebSearchToolOptions): ToolDefinition {
       const sections: string[] = [];
       let resultCount = 0;
       for (const text of queries) {
-        const results = (await provider.search({ query: text, limit: wanted, get, ...(execution.signal ? { signal: execution.signal } : {}) }))
+        const results = (await provider.search({ query: text, limit: wanted, get, ask, ...(execution.signal ? { signal: execution.signal } : {}) }))
           .slice(0, wanted);
         resultCount += results.length;
         const listed = results.length === 0
@@ -151,6 +177,6 @@ export function webSearchTool(options: WebSearchToolOptions): ToolDefinition {
         searchedAt: Date.now()
       });
       return { ok: true, output };
-    })
+    }))
   });
 }

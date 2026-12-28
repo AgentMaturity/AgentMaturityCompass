@@ -13,7 +13,8 @@ import { resolveOtelEnvConfig } from "../observability/otelEnvConfig.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { readPostgresUrl } from "../persistence/postgres/syncPgClient.js";
 import { reachesOnlyAis } from "../residency/onlyAis.js";
-import { agentKeys, AIS_BROKEN, AIS_UNTRUSTED, AisUntrusted, ownAddresses, placeOf, readAis } from "../llm/workspaceAis.js";
+import { searchWay } from "../llm/web/searchQuestion.js";
+import { agentKeys, AIS_BROKEN, AIS_UNTRUSTED, AisUntrusted, ownAddresses, placeOf, readAis, searchCompany } from "../llm/workspaceAis.js";
 import { managedShellEgressHosts } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { proxyHere } from "../studio/firmProxy.js";
@@ -170,14 +171,16 @@ function pages({ workspace }: Asked): Answer {
   return refused === null ? { state: "asked", text: "When you paste an address into a chat and say yes, AMC asks that site for the page. Sites on your own list need no yes." } : closed(refused);
 }
 
-/** src/tools/webSearchService.ts */
+/** src/tools/webSearchService.ts, and src/tools/companySearch.ts for an AI company */
 function search({ workspace }: Asked): Answer {
   let service: string;
   try { ({ service } = readAis(workspace).file.ais.search); } catch (error) { return noAis(error); }
   if (service === "") return closed("No search service is set for agents.");
-  if (isHere(hostOf(service))) return closed("The search service of your agents runs on this computer. AMC does not see what it sends on.");
+  const company = searchCompany(service), name = company === null ? "" : searchWay(company).name;
+  if (company === null && isHere(hostOf(service))) return closed("The search service of your agents runs on this computer. AMC does not see what it sends on.");
   const refused = shut(workspace);
   if (refused !== null) return closed(refused);
+  if (company !== null) return searchState(workspace).problem === "" ? open(`${name} gets the words that an agent searches for, and your key pays.`, [companyOf(company)]) : closed(`${name} searches for no agent here yet. The page Connections says why, under Web search.`);
   return searchState(workspace).problem === "" ? open("The search service gets the words that an agent searches for.", [hostOf(service)]) : closed("An owner named a search service, and the signed rules do not let agents use it yet.");
 }
 

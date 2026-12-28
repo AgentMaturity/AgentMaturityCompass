@@ -75,6 +75,7 @@ import type { AcpSink } from "./acpConnection.js";
 import { acpAskUserAnswerer } from "./acpAskUser.js";
 import { keptChats } from "./acpSessionList.js";
 import { searxngSearchProvider } from "../tools/builtin/webSearchProviders.js";
+import { companySearch } from "../tools/companySearch.js";
 import { bindAcpSteering } from "./acpSteering.js";
 import { browserAboutYou, type AboutYouInChat } from "../you/aboutYouChat.js";
 
@@ -422,10 +423,13 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   // whichever session built it.
   const registry = new AdapterRegistry();
   registry.register(route);
-  const credentials = new LocalCredentialsService({ projectDir: init.workspace, watch: false, allowLocked: true,
+  const openKeys = (): LocalCredentialsService => new LocalCredentialsService({ projectDir: init.workspace, watch: false, allowLocked: true,
     includeDotenv: init.credentialsMode !== "operator-only", projectEnvAdmitted,
     ...(init.credentialsHome === undefined ? {} : { homeDir: init.credentialsHome }),
     ...(init.credentialsFile === undefined ? {} : { path: init.credentialsFile }) });
+  const credentials = openKeys();
+  // Claude or OpenAI searches with the key that is saved here (src/tools/companySearch.ts). It is no part of a chat's identity, so a chat goes on when an owner changes it.
+  const searches = webSearchProvider ?? (tools === "workspace" && init.trialReview === undefined ? companySearch(init.workspace, init.agentId, openKeys) : undefined);
   // A locked key file stops only a chat whose key may be in it: not the stand-in, a model on this computer or a key from the environment.
   const key = keyForAgent(init.workspace, init.agentId, route);
   if (credentials.locked !== null && key !== null && !credentials.describe(credentialRef(key)).configured) throw credentials.locked;
@@ -509,7 +513,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       ...(validation === undefined ? {} : { validation }), ...lease,
       // `agent` exists by the time any session is composed; its connection carries the client request.
       ...(init.askUser === true ? { askUser: acpAskUserAnswerer({ workspace: params.workspace, request: (method, body, signal) => agent.connection.request(method, body, signal) }) } : {}),
-      ...(webSearchProvider === undefined ? {} : { webSearchProvider })
+      ...(searches === undefined ? {} : { webSearchProvider: searches })
     });
 
   if (init.reviewerSessionTokenFile !== undefined && !approval) throw new Error("--reviewer-session-token-file requires a signed approval gate.");

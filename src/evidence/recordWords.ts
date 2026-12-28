@@ -367,6 +367,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "NATIVE_TOOL_ACTIVATED": "A tool was switched on.",
   "NATIVE_WEB_EGRESS": "AMC recorded a request to the web.",
   "NATIVE_WEB_SEARCH": "AMC recorded the web search for an answer.",
+  "NATIVE_WEB_SEARCH_COST": "AMC recorded what a web search cost.",
   "NETWORK_EGRESS_BLOCKED": "AMC blocked an outgoing connection.",
   "NO_CODE_ACTION_CAPTURED": "AMC recorded an action from a visual workflow.",
   "NO_CODE_EXECUTION_INGESTED": "AMC received a report from a visual workflow.",
