@@ -421,6 +421,7 @@ export interface AgentSessionInit {
     readonly steeringOwner?: SteeringOwner;
     readonly workspace: string;
     readonly fileBoundary?: FileBoundary;
+    readonly folderCopy?: string | undefined;
     readonly fixedContext?: boolean;
     readonly organisationText?: true;
     readonly sessionId?: string;
