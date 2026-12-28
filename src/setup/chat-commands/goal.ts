@@ -23,6 +23,7 @@ import { ListRefusal } from "../../rules/listRefusal.js";
 import { workspaceTrustVerdict } from "../../security/workspaceTrust.js";
 import { knowsPrice } from "../../settings/chat/limits.js";
 import { regulatedWorkspace } from "../../studio/regulatedWorkspace.js";
+import { tellsWhenDone } from "../../toolhub/checkSuggestions.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 const USUAL_ROUNDS = 5, MOST_ROUNDS = 50;
@@ -184,7 +185,7 @@ async function namedCheck({ workspace, question, say }: ChatCommandView): Promis
 async function missingHere(chat: ChatCommandView): Promise<Missing | null> {
   const { workspace, own, say } = chat, checks = chat.checks();
   if (checks === null && chat.switches().includes("--no-verify-on-stop")) throw new Error(CHECKS_OFF);
-  const needs = goalNeeds(workspace).filter(need => need !== "check" || checks === null);
+  const needs = goalNeeds(workspace).filter(need => need !== "check" || checks === null || !tellsWhenDone(checks.checks));
   if (checks === null && !needs.includes("check")) throw new Error(CHECKS_UNREAD);
   if (needs.length === 0) return { needs };
   own.openVault();
@@ -207,7 +208,7 @@ async function signed({ workspace, say, question }: ChatCommandView, check: stri
 }
 
 async function work(chat: ChatCommandView, text: string, before: Readonly<Record<string, string>> | null, { needs, check }: Missing): Promise<void> {
-  const { workspace, say, error } = chat, kept = before === null ? null : Object.keys(before), checks = check === undefined ? chat.checks()!.checks : [{ title: check, command: check }];
+  const { workspace, say, error } = chat, kept = before === null ? null : Object.keys(before), checks = [...(chat.checks()?.checks ?? []), ...(check === undefined ? [] : [{ title: check, command: check }])];
   say(escapeTerminalControls(`AMC works on this in up to ${rounds(USUAL_ROUNDS)} and runs the checks of this folder after each: ${checks.map(({ title }) => title).join(", ")}.${limitWords(chat.switches())} ${whoSaysYes(chat, needs.includes("commands"), checks)}`));
   const start = needs.length === 0 ? "Enter starts it" : "Enter goes on";
   const ask = async () => changed(workspace, await chat.question(kept === null ? `${start}. Or type another number of rounds, files to keep as they are (with commas), or no: ` : `${start}. Or type another number of rounds, or no: `), kept);
