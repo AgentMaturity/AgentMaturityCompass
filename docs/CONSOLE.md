@@ -78,7 +78,7 @@ The title of the tab says what waits: **(2) Chat · AMC** means that two things 
 
 AMC can also show a notice of your browser. Open **Settings**, **Sounds and messages** and press **Allow**. AMC asks once in Chat too, after a long answer that came while you were away. Choose there whether AMC tells you that an answer is ready (never, when you are away, or always) and that an agent needs you. The choice for answers counts for [a command in the background](AGENT_LOOP_CONTINUITY.md#commands-that-run-on-in-the-background) that ended too. A press on a notice opens the chat or the requests. No notice can say yes.
 
-The Mac app shows notices too, also while its window is closed. With an account it follows the same choices: what AMC tells you, the names, the sound, the quiet hours and the news during long work. Open **Settings**, **Sounds and messages** in the app and press **Allow** once. Without an account you choose in the menu **AMC**, **Notices**.
+The Mac app shows notices too, also while its window is closed. With an account it follows the same choices: what AMC tells you, the names, the sound, the quiet hours and the news during long work. Open **Settings**, **Sounds and messages** in the app and press **Allow** once. Without an account you choose in the menu **AMC**, **Notices**. The app has no notice for a command in the background that ended. The chat shows it.
 
 You can leave the chat while the AI answers. Every page of AMC looks after your last 20 running chats in that browser. When you work on another page of AMC, a short note there says that the answer is ready. When you are away, the notice comes. This counts for chats that you began in this browser, also with Codex. AMC looks every 30 seconds.
 
