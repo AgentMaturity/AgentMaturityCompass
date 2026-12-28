@@ -2,7 +2,8 @@
  * A new chat that comes from an old one. By itself it only names the old chat (P2-13). With `words` it begins with the
  * conversation so far, as text that every AI can read (src/session/forkWords.ts): that is how a person changes the AI in
  * the middle, asks again, or changes an earlier message. With `whole` it begins with all of it, the steps too
- * (src/session/forkConversation.ts): a chat with a folder goes on that way, and so does a chat of the terminal.
+ * (src/session/forkConversation.ts): a chat with a folder goes on that way, and so does a chat of the terminal. Where AMC
+ * cannot copy the steps, such a chat goes on with its words, and the page says that the steps stayed in the old chat.
  */
 import { assertSetupKept } from "./chatSetup.js";
 import { handedIn } from "./handedOver.js";
@@ -49,14 +50,17 @@ export const noCopyWords = (code: unknown): string =>
   code === "UNSUPPORTED_FORMAT" ? "AMC cannot copy this chat yet: it holds a picture, sound or an answer of an AI whose chats AMC cannot copy."
     : code === "UNSEALED" ? "AMC cannot copy this chat now: its last answer did not end." : "AMC cannot read all words of this chat, so it does not copy it.";
 
-/** All of a chat, read before a new one exists: with its steps, or as words when it has no steps and the AI's own answers cannot be copied. */
+/** All of a chat, read before a new one exists: with its steps, or as words when it has no steps or AMC cannot copy them. Those then stay in the old chat. */
 function wholeCopy(workspace: string, rows: readonly EvidenceEvent[]): Pick<CopyMode, "whole" | "words"> {
   try { prepareForkConversation(workspace, selectForkPrefix(rows).rows); return { whole: true }; }
   catch (error) {
     if (!(error instanceof SessionHistoryRefused)) throw error;
-    if (error.code === "UNSUPPORTED_FORMAT") try { if (!prepareForkWords(workspace, rows, {}).openTurn) return { words: {} }; }
-    catch (again) { if (!(again instanceof SessionHistoryRefused)) throw again; }
-    throw new NativeTaskServiceError(`FORK_${error.code}`, 409, noCopyWords(error.code));
+    if (error.code !== "UNSUPPORTED_FORMAT") throw new NativeTaskServiceError(`FORK_${error.code}`, 409, noCopyWords(error.code));
+    for (const words of [{}, { stepsStay: true }] as const) {
+      try { if (!prepareForkWords(workspace, rows, words).openTurn) return { words }; }
+      catch (again) { if (!(again instanceof SessionHistoryRefused)) throw again; }
+    }
+    throw new NativeTaskServiceError(`FORK_${error.code}`, 409, "AMC cannot copy this chat: some of its words are not in its record any more.");
   }
 }
 
