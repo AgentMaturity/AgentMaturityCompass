@@ -134,7 +134,7 @@ One passphrase opens the store: the one AMC had when it made the store, with you
 - **Where it stands:** in the macOS Keychain (service `amc-key-store`), or in `vault-credentials.json` with the remembered passphrases. It opens the key store and no vault.
 - **Who can use it:** you in your own terminal, and the AMC that you start with `amc up`. In a workspace that AMC set up by itself, also `amc ask` and an editor without a terminal. The rules and their limits are those of a [remembered passphrase](#who-the-remembered-passphrase-unlocks-for).
 - **What it means for you:** a program that runs as your user can read it, as it can read a remembered passphrase. Whoever has it and the key store can read your keys.
-- **How to remove it:** `amc vault forget`. It comes back when you use your keys in the first workspace again. With `AMC_VAULT_REMEMBER=0` AMC neither keeps it nor uses it.
+- **How to remove it:** `amc vault forget`. It comes back when you use your keys in the first workspace again. It does not come back when you gave that workspace a new vault passphrase since. Your saved keys then stay closed, and you save them again. With `AMC_VAULT_REMEMBER=0` AMC neither keeps it nor uses it.
 
 A workspace can still say: "This workspace cannot open the keys saved on this computer." Then AMC does not have that key yet, or you removed it. Do this:
 
