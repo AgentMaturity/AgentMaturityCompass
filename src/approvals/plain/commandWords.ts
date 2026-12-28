@@ -102,6 +102,12 @@ function reach(workspace: string): string {
   } catch { return NO_RULES; }
 }
 
+/** The line is a shell with the name of a file, and nothing else. A script from a pipe and a step among others keep the stronger words. */
+function oneScript({ unread, denyOnly = [] }: ReturnType<typeof readShellCommand>): boolean {
+  const [program = "", ...rest] = denyOnly.length === 1 ? denyOnly[0]!.words : [];
+  return unread?.includes(" without -c,") === true && !program.includes("=") && rest.some((word) => !word.startsWith("-"));
+}
+
 function commandWords(workspace: string, command: string, folder: string): string[] {
   const reading = readShellCommand(command);
   const seen = new Set<string>();
@@ -112,7 +118,7 @@ function commandWords(workspace: string, command: string, folder: string): strin
     moved ||= ["cd", "pushd", "popd", "ssh"].includes(basename(bare(part)[0] ?? ""));
   }
   const parts = [...seen], kept = parts.length <= MOST ? parts : [...parts.slice(0, MOST), "This command does more than AMC lists here. Read it whole."];
-  return [...kept, ...(reading.unread === null ? [] : [reading.unread.includes(" without -c,") ? SCRIPT : reading.commands.length === 0 ? UNREAD : PARTLY])];
+  return [...kept, ...(reading.unread === null ? [] : [oneScript(reading) ? SCRIPT : reading.commands.length === 0 ? UNREAD : PARTLY])];
 }
 
 /** The sentences for this call; none for a tool whose name says it already. Never throws, and never holds up a question. */

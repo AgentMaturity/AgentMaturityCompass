@@ -100,8 +100,8 @@ export function describeAsk(workspace: string, item: ApprovalInboxItem, call: Re
   const server = request.toolName === "mcp_sampling" && what !== null && call?.rawArguments === undefined ? call?.arguments?.server : undefined;
   const no = what === null ? null : earlierNo(workspace, request), step = what === null || check !== null ? null : askedStep(workspace, request);
   const words = call === null || what === null ? [] : plainWords(workspace, call);
-  // "AMC cannot see what this script does" stands in the words already. Why the reader stopped is for experts.
-  const steps = what === null ? [] : words.length === 0 || seesAll(workspace) ? what.lines : what.lines.filter(line => !line.startsWith(NOT_READ));
+  // The words of AMC say already that it cannot read the command whole. Why the reader stopped is for experts.
+  const steps = what === null ? [] : request.toolName !== "bash" || words.length === 0 || seesAll(workspace) ? what.lines : what.lines.filter(line => !line.startsWith(NOT_READ));
   const requester = typeof server === "string" ? `MCP server "${oneLineText(server, 32)}"` : "An MCP server";
   return [
     ownSentence(chalk.bold(request.toolName === "mcp_sampling" ? `${requester} asks AMC to send ${what === null ? "its text" : "the text below"} to the model and return the answer to that server.`
