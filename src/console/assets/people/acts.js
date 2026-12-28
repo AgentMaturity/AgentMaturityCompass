@@ -171,7 +171,7 @@ export const acts = {
   },
   hours: write(async (hours, _, api) => {
     const signIn = await saveRule(api, { hours: Number(hours) });
-    api.draw({ signIn, message: `From the next sign-in, nobody stays signed in longer than ${lasting(signIn.hours)}.` });
+    api.draw({ signIn, message: `Nobody stays signed in longer than ${lasting(signIn.hours)}.${signIn.hours > 24 ? " Tell the others about Lock after in their settings: AMC then locks when nobody is there." : ""}` });
   }),
   stepRule(who, _, api) {
     if (who === (api.state.signIn.secondStep ? "all" : "owners")) return;

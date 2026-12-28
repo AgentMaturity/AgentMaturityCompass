@@ -44,7 +44,7 @@ const ownerNoticeSchema = z.object({
 /** What an owner decided about signing in with a password. An older AMC does not know it and drops it when it saves the list. */
 const signInRuleSchema = z.object({
   /** At most so many hours. Absent: eight. */
-  hours: z.number().int().min(1).max(24).optional(),
+  hours: z.number().int().min(1).max(720).optional(),
   /** Everybody needs a second step. Absent: only owners, and people who linked a phone. */
   secondStep: z.boolean().optional()
 });

@@ -8,15 +8,19 @@ import { revokeUserSessions } from "./sessionRecords.js";
 import { recordUserChange, sessionActor } from "./userAudit.js";
 import type { SignInRule } from "./userSchema.js";
 
-/** The hours that People offers. */
-const RULE_HOURS = [1, 8, 24] as const;
+/** The hours that People offers. The last two are 7 days and 30 days. */
+const RULE_HOURS = [1, 8, 24, 168, 720] as const;
 export const signInRulesSchema = z.strictObject({ hours: z.union(RULE_HOURS.map(hours => z.literal(hours))).optional(), secondStep: z.boolean().optional() });
 export interface SignInRules { readonly hours: number; readonly secondStep: boolean }
 
+function rulesNow(workspace: string): SignInRules {
+  const rule = signInRule(workspace);
+  return { hours: rule?.hours ?? 8, secondStep: rule?.secondStep ?? false };
+}
+
 export function readSignInRules(ctx: SigningRequest): SignInRules {
   ownerHere(ctx);
-  const rule = signInRule(ctx.workspace);
-  return { hours: rule?.hours ?? 8, secondStep: rule?.secondStep ?? false };
+  return rulesNow(ctx.workspace);
 }
 
 /** The owner who signed in with a password of this folder. For everybody else it throws. */
@@ -53,5 +57,5 @@ export async function changeSignInRules(ctx: SigningRequest, input: z.infer<type
     }
     await recordUserChange(workspace, { action: "sign-in-rules", username: owner.username, userId: owner.userId, signIn, actor });
   }
-  return readSignInRules(ctx);
+  return rulesNow(workspace); // a shorter time can have ended the sign-in of this owner too
 }
