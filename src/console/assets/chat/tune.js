@@ -144,6 +144,9 @@ async function rowsHere(state) {
   return has ? rows.map((one) => one.id === FAST ? fastNow(one, task) : recorded(one, { ...has, "chat.steps": task.maxSteps })) : rows.map((one) => one.id in signed && !isFixed(one) ? ofSetup(one) : one);
 }
 
+/** Whether the AI of this chat may send out helpers, from the next message on. */
+export const mayUseHelpers = async (state) => shown(state, await rowsHere(state)).some(({ id, value }) => id === "chat.helpers" && value === true);
+
 /**
  * The next higher level that this AI has and may use here, for the last question once more (two.js). null: it thinks as
  * hard as it can already, or nobody knows how hard it thinks now.

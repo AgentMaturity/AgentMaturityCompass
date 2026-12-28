@@ -141,7 +141,7 @@ export function searchTools(): readonly ToolDefinition[] {
         if (args.path !== undefined) args.path = insideWorkspace(execution.workspace, args.path, execution.fileBoundary).rel;
         // HP-36 fifth review: a confined search walks inside the held attempt folder, in its own child.
         if (execution.fileBoundary !== undefined) return Promise.resolve(confinedSearch(execution.workspace, execution.fileBoundary, "glob", args));
-        return searchInWorker({ kind: "glob", workspace: execution.workspace, args }, execution.signal);
+        return searchInWorker({ kind: "glob", workspace: execution.workspace, args: { ...args, times: true } }, execution.signal);
       }
     }),
 

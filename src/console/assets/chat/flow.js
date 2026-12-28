@@ -366,11 +366,11 @@ async function settled(api, { chat, chats: all, sent, times: reported }) {
 
 /** For look/notices.js. */
 /** Nobody waits for an answer that they stopped, that the next message has followed already, or that another AI gives now
- *  (takeOver.js). As long as AMC asks for that AI, it is too early to say how it ended. */
+ *  (takeOver.js). As long as AMC asks for that AI, or sends the next round of a goal, it is too early to say how it ended. */
 function tellSoon(api, task, ok) {
   setTimeout(() => {
     const { open, fail, chats } = api.state, here = open === task.taskId;
-    if (here && fail?.checking) return tellSoon(api, task, ok);
+    if (here && (fail?.checking || api.state.goOn?.sending)) return tellSoon(api, task, ok);
     if (here ? now(api.state).busy || fail?.goes : !ok && !chats?.some(({ taskId }) => taskId === task.taskId)) return undefined;
     return tell(task, ok);
   }, 500);

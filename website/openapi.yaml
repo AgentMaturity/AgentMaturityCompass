@@ -3751,6 +3751,29 @@ components:
               type: integer
               minimum: 0
               nullable: true
+            check:
+              type: object
+              additionalProperties: false
+              required:
+                - status
+                - reason
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - no-changes
+                    - changed-and-checked-pass
+                    - changed-and-checked-fail
+                    - changed-unchecked
+                reason:
+                  type: string
+                  nullable: true
+                testsChanged:
+                  type: boolean
+                  description: The answer changed files that the checks use.
+                  enum:
+                    - true
+              description: What the checks of the folder said after the last answer.
         validationSelection:
           oneOf:
             - $ref: "#/components/schemas/NativeTaskValidationSelection"
