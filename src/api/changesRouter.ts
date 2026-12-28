@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { resolveAgentId } from "../fleet/paths.js";
@@ -15,7 +15,9 @@ import { NativeTaskServiceError } from "../studio/nativeTaskTypes.js";
 import { busy, putBackList, putFilesBack } from "../studio/putFilesBack.js";
 import type { NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { commitChange, commitPlan, type CommitPlace } from "../toolhub/commitChange.js";
+import { copyPlace, copyTop, nameInFolder } from "../toolhub/copyPlaces.js";
 import { GitRefused, SHOWN_ANYWAY } from "../toolhub/fencedGit.js";
+import { baseOf, copyStands } from "../toolhub/folderCopy.js";
 import { openGitChanges } from "../toolhub/gitChanges.js";
 import { CheckRefused } from "../toolhub/personChecks.js";
 import { openInEditor, OpenRefused } from "../toolhub/openInEditor.js";
@@ -29,7 +31,7 @@ import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ow
  * What a chat changed in the files of this folder (docs/AGENT_LOOP_CONTINUITY.md). Only the person of the chat reads it, and
  * only at this computer, because the answer holds the text of files. An owner can also put the files back, or make a commit of them.
  */
-const asked = z.strictObject({
+export const asked = z.strictObject({
   chat: z.string().regex(/^[a-f0-9]{64}$/),
   answer: z.string().regex(/^[1-9][0-9]{0,5}$/).transform(Number).optional(),
   agentId: z.string().max(128).regex(/^[a-z0-9][a-z0-9_-]*$/).optional()
@@ -50,14 +52,14 @@ const checkRun = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.a
 const checksAdded = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.agentId, ids: z.array(checkRun.shape.check).min(1).max(8), mark: putBack.shape.head, password: putBack.shape.password });
 const STATUS = { UNKNOWN: 404, ANSWER_UNKNOWN: 404, UNREADABLE: 409, CHANGED: 409 } as const;
 
-function question<S extends z.ZodType>(req: IncomingMessage, schema: S): z.output<S> {
+export function question<S extends z.ZodType>(req: IncomingMessage, schema: S): z.output<S> {
   const query = new URL(req.url ?? "/", "http://studio.invalid").searchParams, parsed = schema.safeParse(Object.fromEntries(query));
   if (!parsed.success || new Set(query.keys()).size !== [...query.keys()].length) throw new StepRefusal(400, "INPUT_INVALID", "AMC did not understand this address. Open the changes from the chat.");
   return parsed.data;
 }
 
 /** `alone`: only for looking, also a chat that went on working after its person left. */
-function chatOf(req: IncomingMessage, { workspace, nativeTasks }: OwnerRouteContext, { chat, agentId }: Pick<z.infer<typeof asked>, "chat" | "agentId">, alone = false): NativeTaskDescriptor {
+export function chatOf(req: IncomingMessage, { workspace, nativeTasks }: OwnerRouteContext, { chat, agentId }: Pick<z.infer<typeof asked>, "chat" | "agentId">, alone = false): NativeTaskDescriptor {
   if (!nativeTasks || !directChatPerson(req, nativeTasks)) throw new StepRefusal(403, "CHAT_PRIVATE", "Open AMC on the computer where it runs.");
   const { principalId, demo, admissionActor } = nativeTasks;
   const found = personalChat(workspace, chat, { principalId, demo, agentId: resolveAgentId(workspace, agentId), ...(admissionActor.thisComputer ? { thisComputer: true } : {}) }, alone);
@@ -72,12 +74,23 @@ function folderChatOf(...[req, context, which]: Parameters<typeof chatOf>): Nati
   return chat;
 }
 
+/** Where the files of this chat stand: in the folder itself, or in the copy of it that the chat works in. */
+const topOf = (workspace: string, { folderCopy }: NativeTaskDescriptor): string => folderCopy === undefined ? workspace : copyTop(realpathSync.native(workspace), folderCopy);
+/** The record names files from the top of the folder. A person in a copy reads the names that they have there, and gives them back. */
+const here = <T extends { readonly path: string }>(file: T): T => ({ ...file, path: nameInFolder(file.path) ?? file.path });
+const fromTop = ({ folderCopy }: NativeTaskDescriptor, path: string): string => folderCopy === undefined || nameInFolder(path) !== null ? path : join(copyPlace(folderCopy), path);
+/** Checks and a pull request belong to the folder itself. */
+function notInCopy(chat: NativeTaskDescriptor): NativeTaskDescriptor {
+  if (chat.folderCopy !== undefined) throw new StepRefusal(409, "CHANGES_IN_COPY", "This chat works in a copy of the folder. Take its changes over first, then do this in a chat of the folder itself.");
+  return chat;
+}
+
 /** The folder of the chat, for a commit in the name of the person who runs this computer. */
 function commitPlace(workspace: string, chat: NativeTaskDescriptor, owner: LocalOwner): CommitPlace {
   if (chat.tools !== "workspace") throw new StepRefusal(409, "CHAT_NO_FOLDER", "This chat does not work in the folder.");
   if (chat.sessionId === null) throw new StepRefusal(409, "CHANGES_NONE", "This chat has no answer yet.");
   if (stillWorking(chat)) throw new StepRefusal(409, "CHANGES_WORKING", `The AI is still working. Stop it first. ${NO_COMMIT}`);
-  return { workspace, sessionId: chat.sessionId, person: owner.userId };
+  return { workspace, sessionId: chat.sessionId, person: owner.userId, folderCopy: chat.folderCopy };
 }
 
 export async function handleChangesRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
@@ -85,51 +98,54 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
   try {
     if (pathname === "/api/v1/changes" && method === "GET") {
       const { answer, ...which } = question(req, asked), chat = chatOf(req, context, which, true);
-      apiSuccess(res, { ...chatChanges(context.workspace, chat, answer), git: existsSync(join(context.workspace, ".git")), copyOf: chat.forkedFrom?.taskId ?? null });
+      const changes = chatChanges(context.workspace, chat, answer);
+      apiSuccess(res, { ...changes, files: changes.files.map(here), git: existsSync(join(context.workspace, ".git")), copyOf: chat.forkedFrom?.taskId ?? null, folderCopy: chat.folderCopy ?? null, copyGone: chat.folderCopy !== undefined && !copyStands(context.workspace, chat.folderCopy) });
       return true;
     }
     if (pathname === "/api/v1/changes/git" && method === "GET") {
       const which = question(req, asked), chat = chatOf(req, context, which, true);
       if (chat.tools !== "workspace" || which.answer !== undefined) throw new StepRefusal(409, "CHAT_NO_FOLDER", "This chat does not work in the folder.");
       // The Git folder holds more than this chat: a file that the signed rules close to the AI keeps its text here too.
-      const denied = pathsDeniedByPolicy(context.workspace), closed = (path: string): boolean => denied("fs.read", join(context.workspace, path));
-      const open = await openGitChanges(context.workspace, { lines: 5_000, closed }).catch((error: unknown) => { throw new StepRefusal(409, "CHANGES_NO_GIT", error instanceof GitRefused ? error.message.replace(SHOWN_ANYWAY, "Press Whole chat to see what this chat changed.") : "AMC could not read the Git folder."); });
-      if (context.revalidateAuthority?.() !== false) apiSuccess(res, { files: forPage(open.files), more: open.more });
+      const { folderCopy: copy } = chat, denied = pathsDeniedByPolicy(context.workspace, copy), closed = (path: string): boolean => denied("fs.read", join(topOf(context.workspace, chat), path));
+      const open = await (async () => openGitChanges(context.workspace, { lines: 5_000, closed, copy, ...(copy !== undefined && { base: baseOf(context.workspace, copy) }) }))().catch((error: unknown) => { throw new StepRefusal(409, "CHANGES_NO_GIT", error instanceof GitRefused ? error.message.replace(SHOWN_ANYWAY, "Press Whole chat to see what this chat changed.") : "AMC could not read the Git folder."); });
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, { files: forPage(open.files), more: open.more, folderCopy: copy ?? null });
       return true;
     }
     if (pathname === "/api/v1/changes/files" && method === "GET") {
       const { in: folder = "", find = "", hidden, ...which } = question(req, files), chat = folderChatOf(req, context, which);
       let changed = new Set<string>();
-      try { changed = new Set(filesToPutBack(context.workspace, chat).files.map(({ path }) => path)); } catch (error) { if (!(error instanceof ChangesRefused)) throw error; } // without the marks the list still helps
-      const list = find.trim() === "" ? folderList(context.workspace, folder, hidden === "1", changed) : await findFiles(context.workspace, find, hidden === "1", changed);
+      try { changed = new Set(filesToPutBack(context.workspace, chat).files.map((file) => here(file).path)); } catch (error) { if (!(error instanceof ChangesRefused)) throw error; } // without the marks the list still helps
+      const top = topOf(context.workspace, chat), list = find.trim() === "" ? folderList(top, folder, hidden === "1", changed) : await findFiles(top, find, hidden === "1", changed);
       if (context.revalidateAuthority?.() !== false) apiSuccess(res, list);
       return true;
     }
     if (pathname === "/api/v1/changes/files/text" && method === "GET") {
       const { path, ...which } = question(req, fileText);
-      folderChatOf(req, context, which);
-      apiSuccess(res, folderFile(context.workspace, path));
+      const chat = folderChatOf(req, context, which);
+      apiSuccess(res, folderFile(topOf(context.workspace, chat), path, pathsDeniedByPolicy(context.workspace, chat.folderCopy)));
       return true;
     }
     if (pathname === "/api/v1/changes/open" && method === "POST") {
       const input = await bodyJsonSchema(req, opening);
-      folderChatOf(req, context, input);
+      const chat = folderChatOf(req, context, input);
       const opensIn = settingsOf(browserPerson(context.nativeTasks?.principalId), { workspace: context.workspace }).get("code.editor");
-      await openInEditor(context.workspace, { path: input.path, line: input.line, opensIn });
+      await openInEditor(context.workspace, { path: fromTop(chat, input.path), line: input.line, opensIn });
       apiSuccess(res, { opensIn });
       return true;
     }
     if (pathname === "/api/v1/changes/put-back" && method === "GET") {
       ownerOf(context);
       const { answer, onward, ...which } = question(req, backTo);
-      apiSuccess(res, putBackList(context.workspace, chatOf(req, context, which), answer, onward === "1"));
+      const list = putBackList(context.workspace, chatOf(req, context, which), answer, onward === "1");
+      apiSuccess(res, { ...list, files: list.files.map(here), stays: list.stays.map(here) });
       return true;
     }
     if (pathname === "/api/v1/changes/put-back" && method === "POST") {
       const owner = ownerOf(context), input = await ownerInput(req, context, putBack, "No file was changed.");
       try {
-        const done = await putFilesBack(context.workspace, () => chatOf(req, context, input), input, owner, () => context.revalidateAuthority?.() !== false);
-        if (done !== null) apiSuccess(res, done);
+        const chat = chatOf(req, context, input), choice = { ...input, files: input.files.map((path) => fromTop(chat, path)) };
+        const done = await putFilesBack(context.workspace, () => chatOf(req, context, input), choice, owner, () => context.revalidateAuthority?.() !== false);
+        if (done !== null) apiSuccess(res, { ...done, files: done.files.map(here) });
       } finally { input.password = ""; }
       return true;
     }
@@ -156,7 +172,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
     }
     if (pathname === "/api/v1/changes/pull-request" && method === "GET") {
       ownerOf(context);
-      const chat = folderChatOf(req, context, question(req, asked));
+      const chat = notInCopy(folderChatOf(req, context, question(req, asked)));
       if (chat.sessionId === null) throw new StepRefusal(409, "CHANGES_NONE", "This chat has no answer yet.");
       const draft = await pullRequestDraft(context.workspace, chat.sessionId);
       if (context.revalidateAuthority?.() !== false) apiSuccess(res, draft);
@@ -164,12 +180,12 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
     }
     if (pathname === "/api/v1/changes/checks" && method === "GET") {
       ownerOf(context);
-      folderChatOf(req, context, question(req, asked));
+      notInCopy(folderChatOf(req, context, question(req, asked)));
       apiSuccess(res, folderChecks(context.workspace));
       return true;
     }
     if (pathname === "/api/v1/changes/checks" && method === "POST") {
-      const owner = ownerOf(context), input = await ownerInput(req, context, checkRun, "No check was started."), chat = folderChatOf(req, context, input), stop = new AbortController();
+      const owner = ownerOf(context), input = await ownerInput(req, context, checkRun, "No check was started."), chat = notInCopy(folderChatOf(req, context, input)), stop = new AbortController();
       const left = (): void => stop.abort();
       res.once("close", left);
       try {
@@ -181,7 +197,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
     if (pathname === "/api/v1/changes/checks/add" && method === "POST") {
       const owner = ownerOf(context), input = await ownerInput(req, context, checksAdded, "Nothing was saved.");
       try {
-        const now = await addChecks(context.workspace, () => folderChatOf(req, context, input), input, owner, () => context.revalidateAuthority?.() !== false);
+        const now = await addChecks(context.workspace, () => notInCopy(folderChatOf(req, context, input)), input, owner, () => context.revalidateAuthority?.() !== false);
         if (now !== null) apiSuccess(res, now);
       } finally { input.password = ""; }
       return true;

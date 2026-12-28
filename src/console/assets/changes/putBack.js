@@ -77,7 +77,7 @@ function follow(form) {
 
 /** A quiet chat holds the record of this folder open. The next question opens it again by itself. Some chats AMC cannot let
  *  go, such as an example or one that another window uses. They stop nothing here: AMC looks for an open chat again before a change. */
-async function letGo() {
+export async function letGo() {
   for (const task of await chats()) if (task.sessionId && ["idle", "failed"].includes(task.state)) {
     try { await act(task, "release", REST); } catch (error) { if (error.status === 401) throw error; }
   }

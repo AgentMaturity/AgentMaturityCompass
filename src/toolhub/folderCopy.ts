@@ -4,7 +4,7 @@
  * beside the copies keeps them out of every commit and every search of the folder. Git runs only inside AMC's fence
  * (./fencedGit.ts), and AMC signs a row for each copy: the row holds the commit that the copy started from.
  */
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
@@ -13,13 +13,15 @@ import { loadCompleteSessionEventHistory } from "../session/sessionEventHistory.
 import { metaOf, payloadOf } from "../session/sessionRewind.js";
 import type { rewindActor } from "../session/sessionRewindApply.js";
 import { insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
-import { COPIES, copyPlace, copyTop, isCopyName } from "./copyPlaces.js";
+import { branchOf, COPIES, copyEntry, copyPlace, copyTop, isCopyName } from "./copyPlaces.js";
 import { gitIn, GitRefused, type Git } from "./fencedGit.js";
-import { loadVerifiedToolsConfigSnapshot, pathAllowedInCopy } from "./toolhubValidators.js";
+import { pathPatterns } from "./pathPatterns.js";
+import { loadVerifiedToolsConfigSnapshot } from "./toolhubValidators.js";
 
 export const COPY_MADE = "FOLDER_COPY_MADE";
+export const COPY_TAKEN_OVER = "FOLDER_COPY_TAKEN_OVER";
 export const NO_COPY = "No copy was made.";
-const branchOf = (name: string): string => `amc/${name}`;
+/** The number of a commit or of a state of the files. */
 const COMMIT = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 /** Git's own cleaning up must not go on behind AMC. */
 const WRITES = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
@@ -45,9 +47,9 @@ const writeGit = async (workspace: string, { backend }: CopyOptions): Promise<Gi
 
 /** Whether the signed list lets an AI change a file at the top of a copy. A strict list opens one place below it. */
 function filesOpen(workspace: string): boolean {
-  const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace), top = copyTop(workspace, "copy");
+  const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace), file = "a-new-file.txt";
   return signatureValid && config !== null && config.tools.allowedTools.some(({ name, allow, deny }) => (name === "fs.write" || name === "fs.edit")
-    && pathAllowedInCopy(workspace, top, join(top, "a-new-file.txt"), allow?.paths ?? [], deny?.paths ?? []).ok);
+    && pathPatterns(allow?.paths ?? [], [])(file) === null && pathPatterns([], deny?.paths ?? [])(`${copyPlace("copy")}/${file}`) === null);
 }
 
 /** Why AMC cannot copy this folder, as far as it shows without Git, or null. */
@@ -79,12 +81,12 @@ export const copyStands = (workspace: string, name: string): boolean => {
   try { return insideWorkspaceNoLinks(workspace, copyPlace(name)).full === copyTop(realpathSync.native(workspace), name) && existsSync(join(copyTop(workspace, name), ".git")); } catch { return false; }
 };
 
-/** The commit that a copy started from, out of AMC's own signed row. No chat can write there. */
-export function startOf(workspace: string, name: string): string {
-  const row = loadCompleteSessionEventHistory({ workspace }).events.filter((one) => { const meta = metaOf(one); return one.event_type === "audit" && meta.auditType === COPY_MADE && meta.subjectId === name; }).at(-1);
-  const start = row === undefined ? undefined : payloadOf(workspace, row).start;
-  if (typeof start !== "string" || !COMMIT.test(start)) throw new GitRefused("AMC has no record of the commit that this copy started from. Use your own Git for it.");
-  return start;
+/** What the work in a copy is compared with: what a person took over last, or else the commit that it started from. Out of AMC's own signed rows, where no chat can write. */
+export function baseOf(workspace: string, name: string): string {
+  const row = loadCompleteSessionEventHistory({ workspace }).events.filter((one) => { const meta = metaOf(one); return one.event_type === "audit" && (meta.auditType === COPY_MADE || meta.auditType === COPY_TAKEN_OVER) && meta.subjectId === name; }).at(-1);
+  const { tree, start } = row === undefined ? {} as Record<string, unknown> : payloadOf(workspace, row), base = tree ?? start;
+  if (typeof base !== "string" || !COMMIT.test(base)) throw new GitRefused("AMC has no record of the state that this copy started from. Use your own Git for it.");
+  return base;
 }
 
 const EVERYTHING = "*\n";
@@ -101,7 +103,7 @@ function readyPlace(workspace: string): void {
 }
 
 /** Makes a copy from the last commit. Open changes of the folder stay in the folder. Without a name it is `copy-1`, `copy-2` and so on. */
-export async function makeCopy(folder: string, by: ReturnType<typeof rewindActor>, wanted?: string, options: CopyOptions = {}): Promise<FolderCopy> {
+export async function makeCopy(folder: string, by: Omit<ReturnType<typeof rewindActor>, "how"> & { readonly how: string }, wanted?: string, options: CopyOptions = {}): Promise<FolderCopy> {
   const workspace = realpathSync.native(folder), why = whyNoCopy(workspace);
   if (why !== null) throw new GitRefused(`${why} ${NO_COPY}`);
   if (wanted !== undefined && !isCopyName(wanted)) throw new GitRefused(`${WHY.NAME} ${NO_COPY}`);
@@ -133,11 +135,8 @@ export async function makeCopy(folder: string, by: ReturnType<typeof rewindActor
  * closed (src/sandbox/closedPlaces.ts), so Git cannot do that from inside. The entry has to name exactly this copy, and
  * no link is followed. The branch and its commits stay.
  */
-function takeAway(workspace: string, name: string): void {
-  const top = copyTop(workspace, name), entries = join(workspace, ".git", "worktrees");
+export function takeAway(workspace: string, name: string): void {
+  const top = copyTop(workspace, name), entry = copyEntry(workspace, name);
   if (isRealFolder(top) && realpathSync.native(top) === top) rmSync(top, { recursive: true });
-  for (const one of isRealFolder(entries) ? readdirSync(entries) : []) {
-    const entry = join(entries, one);
-    if (isRealFolder(entry) && realpathSync.native(entry) === entry && existsSync(join(entry, "gitdir")) && readFileSync(join(entry, "gitdir"), "utf8").trim() === join(top, ".git")) rmSync(entry, { recursive: true });
-  }
+  if (entry !== null) rmSync(entry, { recursive: true });
 }

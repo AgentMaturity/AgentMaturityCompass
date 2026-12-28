@@ -3,6 +3,7 @@ import { flag, full, integer, list, only, protectedEndpoints, text, type Paths }
 
 const orNull = (type: string, description: string) => ({ type: [type, "null"], description });
 const chat = { ...text, pattern: "^[a-f0-9]{64}$", description: "The number of the chat." };
+const folderCopy = orNull("string", "The copy of the folder that the chat works in. The paths then count from the top of the copy.");
 const kind = { ...text, enum: ["new", "changed", "removed"] };
 const lines = {
   path: text, kind,
@@ -30,12 +31,12 @@ export function changesOperations(): Paths {
     { method: "GET", path: "/changes", sessionOnly: true, summary: "Read what a chat changed in the files",
       description: "The list comes from the signed record of the chat and holds the changes of AMC's own file tools. otherSteps counts steps that may have changed something else.",
       query: { chat, answer: { ...integer, minimum: 1, description: "One answer, by its number in the chat." }, agentId: text }, requiredQuery: ["chat"],
-      data: full({ answer: orNull("integer", "Null for the whole chat."), files: list(chatFile), otherSteps: integer, facts: list(facts), working: { ...flag, description: "The AI still works." }, git: { ...flag, description: "This folder is a Git folder." }, head: orNull("string", "The newest row of the record behind this list."), copyOf: orNull("string", "The chat that this one was copied from. Its changes stand in its own list."),
+      data: full({ answer: orNull("integer", "Null for the whole chat."), files: list(chatFile), otherSteps: integer, facts: list(facts), working: { ...flag, description: "The AI still works." }, git: { ...flag, description: "This folder is a Git folder." }, head: orNull("string", "The newest row of the record behind this list."), copyOf: orNull("string", "The chat that this one was copied from. Its changes stand in its own list."), folderCopy, copyGone: { ...flag, description: "Somebody took that copy of the folder away." },
         back: { ...full({ session: text, toTurn: integer }), type: ["object", "null"], description: "For amc session rewind: the chat in the record, and the last turn that stays." } }),
       responses: { ...refused, "409": { description: "AMC could not check the record of the chat, or it grew meanwhile." } } },
     { method: "GET", path: "/changes/git", sessionOnly: true, summary: "Read all open changes of the Git folder",
       description: "Also those that a command or a person made. Git runs inside the fence of AMC, without hooks.",
-      query: { chat, agentId: text }, requiredQuery: ["chat"], data: full({ files: list(file), more: { ...flag, description: "There are more files than the list holds." } }),
+      query: { chat, agentId: text }, requiredQuery: ["chat"], data: full({ files: list(file), more: { ...flag, description: "There are more files than the list holds." }, folderCopy }),
       responses: { ...refused, "409": { description: "The chat has no folder, the folder is no Git folder, or this computer has no fence." } } },
     { method: "GET", path: "/changes/put-back", sessionOnly: true, summary: "Read what putting the files of an answer back would do",
       description: "Only for an owner who signed in at this computer. It changes nothing.",

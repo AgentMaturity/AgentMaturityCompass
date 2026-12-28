@@ -12,6 +12,7 @@ import { rewindActor, type SignedInOwner } from "../session/sessionRewindApply.j
 import { chatHistory, filesOfAnswer, filesTouched } from "../session/sessionRewindChanges.js";
 import { settingsOf } from "../settings/settingsStore.js";
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
+import { nameInFolder } from "./copyPlaces.js";
 import { GitRefused } from "./fencedGit.js";
 import { assertCanCommit, claimsACheck, COMMIT_PROBLEMS, commitList, commitWords, inPlainWords, makeCommit, NAME_COMMANDS, NO_CLAIM, NO_COMMIT, UNSURE, type CommitFile, type PersonName } from "./personCommit.js";
 
@@ -55,6 +56,8 @@ export interface CommitPlace {
   readonly sessionId: string;
   /** Whose settings count (src/you/aboutYouPerson.ts). */
   readonly person: string | null;
+  /** The copy of the folder that the chat works in. The commit goes on its branch. */
+  readonly folderCopy?: string | undefined;
   /** For tests. */
   readonly backend?: SandboxBackend;
 }
@@ -63,9 +66,9 @@ const linesOf = ({ workspace, sessionId, person }: CommitPlace) => {
   const mine = settingsOf(person, { workspace });
   return { line: mine.get("code.commit-line").trim(), record: mine.get("code.commit-record") ? sessionId : undefined };
 };
-const listOf = ({ workspace, backend }: CommitPlace, first: ReadonlySet<string>) => commitList(workspace, { first, ...(backend && { backend }) });
-/** The files that this chat changed. */
-const mineOf = (workspace: string, rows: ReturnType<typeof chatHistory>): ReadonlySet<string> => new Set(filesOfAnswer(workspace, rows, null).map(({ path }) => path));
+const listOf = ({ workspace, folderCopy: copy, backend }: CommitPlace, first: ReadonlySet<string>) => commitList(workspace, { first, copy, ...(backend && { backend }) });
+/** The files that this chat changed, as Git calls them where the chat works. */
+const mineOf = (workspace: string, rows: ReturnType<typeof chatHistory>): ReadonlySet<string> => new Set(filesOfAnswer(workspace, rows, null).map(({ path }) => nameInFolder(path) ?? path));
 const AGENT_MODE = `This folder is in agent mode, so nobody makes a commit here. ${NO_COMMIT}`;
 const inWords = (error: unknown): unknown => error instanceof GitRefused ? new GitRefused(inPlainWords(error)) : error;
 
@@ -94,7 +97,7 @@ export interface CommitDone { /** Null when the commit is there and Git did not 
 
 /** `yes` asks the person, after everything was checked once. When it says no, nothing happens and the answer is null. */
 export async function commitChange(place: CommitPlace, { files, message }: CommitWish, owner: SignedInOwner | undefined, yes: () => Promise<boolean>): Promise<CommitDone | null> {
-  const { workspace, sessionId, backend } = place;
+  const { workspace, sessionId, folderCopy, backend } = place;
   if (getMode(workspace) === "agent") throw new GitRefused(AGENT_MODE);
   const mine = mineOf(workspace, chatHistory(workspace, sessionId));
   const by = rewindActor(owner), { line, record } = linesOf(place), choice = { files, words: commitWords(message, { line, record }) };
@@ -105,9 +108,9 @@ export async function commitChange(place: CommitPlace, { files, message }: Commi
     const list = await listOf(place, mine);
     assertCanCommit(list, choice);
     const row = (auditType: string, more: Record<string, unknown> = {}): string => appendOpsAuditEvent({ workspace, auditType, subjectId: sessionId,
-      payload: { by, username: by.user, files: files.length, line: line !== "", record: record !== undefined, ...more } }).eventId;
+      payload: { by, username: by.user, files: files.length, line: line !== "", record: record !== undefined, ...(folderCopy && { folderCopy }), ...more } }).eventId;
     const intendedEventId = row("COMMIT_INTENDED");
-    const commit = await makeCommit(workspace, list, choice, backend === undefined ? {} : { backend }).catch((error: unknown) => {
+    const commit = await makeCommit(workspace, list, choice, { copy: folderCopy, ...(backend && { backend }) }).catch((error: unknown) => {
       // When Git did not say, only the first row stands: a commit was meant.
       if (!(error instanceof GitRefused && error.message === UNSURE)) row("COMMIT_NOT_MADE", { intendedEventId });
       throw error;

@@ -4,6 +4,7 @@
  * folder (`/review git`). Words behind that are the person's own wish. The text stands in AMC's fence, because a file can
  * hold anything, also in its name. Keys are hidden, and a file that the AI may not read is named without its text.
  */
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { cleanLabel, fenceUntrusted } from "../../utils/untrustedFence.js";
 import type { ChangedFile } from "../../session/sessionRewindChanges.js";
@@ -23,17 +24,19 @@ export type ReadyTurn = Exclude<PreparedSkillTurn, { readonly ok: false }> | (Ex
 
 /** `folder`: this chat works with the files of the folder, so all open changes may go along.
  *  `page`: a number counts the messages of the page. Without it, it counts the answers of this record, as `/diff 3` does. */
-interface Chat { readonly workspace: string; readonly chat?: string | undefined; readonly folder: boolean; readonly page?: true }
+interface Chat { readonly workspace: string; readonly chat?: string | undefined; readonly folder: boolean; readonly page?: true;
+  /** The copy of the folder that this chat works in. All open changes are then those in the copy. */ readonly folderCopy?: string | undefined }
 
 class Unread extends Error {}
 
-async function changeOf({ workspace, chat, folder, page }: Chat, which: string | undefined): Promise<Change | string> {
+async function changeOf({ workspace, chat, folder, page, folderCopy: copy }: Chat, which: string | undefined): Promise<Change | string> {
   const { pathsDeniedByPolicy } = await import("../../session/sessionRewind.js");
-  const denied = pathsDeniedByPolicy(workspace), closed = (path: string): boolean => denied("fs.read", join(workspace, path));
+  const { copyTop, nameInFolder } = await import("../../toolhub/copyPlaces.js"), top = copy === undefined ? workspace : copyTop(realpathSync.native(workspace), copy);
+  const denied = pathsDeniedByPolicy(workspace, copy), closed = (path: string): boolean => denied("fs.read", join(top, nameInFolder(path) ?? path));
   if (which === "git") {
     if (!folder) throw new Unread("This chat does not work in the folder.");
     const { openGitChanges } = await import("../../toolhub/gitChanges.js");
-    const { files, more } = await openGitChanges(workspace, { lines: 5_000, closed });
+    const { files, more } = await openGitChanges(workspace, { lines: 5_000, closed, copy });
     return files.length === 0 ? "Nothing is open in this Git folder. Every change is in a commit." : { name: "all open changes of this Git folder", files, more };
   }
   const { sessionChanges, ChangesRefused } = await import("../../session/sessionRewindChanges.js");

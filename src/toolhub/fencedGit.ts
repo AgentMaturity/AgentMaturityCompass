@@ -4,11 +4,13 @@
  * folder. It can do no more here than that command could. Hooks, the file monitor and filters stay off, paths are taken
  * letter by letter, and arguments never pass through a shell.
  */
+import { lstatSync, realpathSync } from "node:fs";
 import { DEFAULT_MAX_PROCESSES } from "../sandbox/processCap.js";
 import { bwrapBackend } from "../sandbox/bwrapBackend.js";
 import { SandboxRunner } from "../sandbox/sandboxRunner.js";
 import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
 import { seatbeltNativeShell } from "../sandbox/seatbeltNativeShell.js";
+import { copyEntry, copyTop } from "./copyPlaces.js";
 
 /** The end of both sentences, for the terminal. The page Changes shows one list at a time and has its own end. */
 export const SHOWN_ANYWAY = "The changes of this chat are shown all the same.";
@@ -40,18 +42,25 @@ async function start(workspace: string, args: readonly string[], { write = false
   return { code: outcome.exitCode, text: outcome.stdout, problem: outcome.stderr, cut: (outcome.droppedBytes ?? 0) > 0 };
 }
 
+/** Git in a copy of this folder. AMC names the place and the entry itself, so nothing that stands in the copy can lead Git elsewhere. */
+function inCopy(workspace: string, name: string): readonly string[] {
+  const root = realpathSync.native(workspace), entry = copyEntry(root, name), top = copyTop(root, name);
+  if (entry === null || lstatSync(top, { throwIfNoEntry: false })?.isDirectory() !== true || realpathSync.native(top) !== top) throw new GitRefused("This copy of the folder is gone. Start a new chat for work in a copy.");
+  return ["-C", top, `--git-dir=${entry}`, `--work-tree=${top}`];
+}
+
 /**
- * Git for one step in this folder. A filter is a program that changes the text of a file on its way into Git, so AMC asks
+ * Git for one step in this folder, or in a copy of it (`copy`, by its name). A filter is a program that changes the text of a file on its way into Git, so AMC asks
  * for the names of all filters first and switches each of them off in every call of this step.
  */
-export async function gitIn(workspace: string, options: GitOptions = {}): Promise<Git> {
-  const found = await start(workspace, ["config", "-z", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$"], options);
+export async function gitIn(workspace: string, { copy, ...options }: GitOptions & { readonly copy?: string | undefined } = {}): Promise<Git> {
+  const place = copy === undefined ? [] : inCopy(workspace, copy), found = await start(workspace, [...place, "config", "-z", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$"], options);
   if (found.code === 127) throw new GitRefused(NO_GIT);
   const names = [...new Set(found.text.split("\0").filter(Boolean).map((key) => key.slice(0, key.lastIndexOf("."))))];
   // 1: there is none. A sign of equality would end the name in the call.
   if (![0, 1].includes(found.code) || found.cut || names.some((name) => name.includes("="))) throw new GitRefused("AMC could not read the Git settings of this folder, so it starts no Git here. Nothing was changed.");
   const off = names.flatMap((name) => ["clean=", "smudge=", "process=", "required=false"].flatMap((end) => ["-c", `${name}.${end}`]));
-  return (...args) => start(workspace, [...off, ...args], options);
+  return (...args) => start(workspace, [...place, ...off, ...args], options);
 }
 
 /** The files that a filter would change on their way into Git, such as those of Git LFS. What Git does not answer for counts as one of them. */

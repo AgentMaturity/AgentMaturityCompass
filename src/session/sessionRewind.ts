@@ -143,6 +143,9 @@ function assertNoLiveWriter(events: readonly EvidenceEvent[], folderCopy: string
   }
 }
 
+/** The same before a person takes over the work of a copy, or removes the copy. */
+export const assertNobodyIn = (workspace: string, folderCopy: string): void => { assertNoLiveWriter(loadCompleteSessionEventHistory({ workspace }).events, folderCopy); };
+
 /** Whether the signed tools policy (verified once, now) refuses this tool this path. `folderCopy`: for a chat that works in this copy of the folder. */
 export function pathsDeniedByPolicy(workspace: string, folderCopy?: string): (tool: string, full: string) => boolean {
   let tools: NonNullable<ReturnType<typeof loadVerifiedToolsConfigSnapshot>["config"]>["tools"]["allowedTools"] = [];

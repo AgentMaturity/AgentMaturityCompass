@@ -54,13 +54,14 @@ export async function findFiles(workspace: string, words: string, hidden: boolea
     more: found.length > MOST_FOUND || said.some((line) => line.includes("incomplete")), left: 0 };
 }
 
-export function folderFile(workspace: string, path: string): FolderFile {
+/** `denied`: what the signed rules close to the AI. The rules stand in the folder itself, also for a copy of it. */
+export function folderFile(workspace: string, path: string, denied = pathsDeniedByPolicy(workspace)): FolderFile {
   const { full, rel } = placeIn(workspace, path), state = statSync(full, { throwIfNoEntry: false });
   if (!state?.isFile()) throw new StepRefusal(409, "CHANGES_FILES_GONE", "This file is not there any more.");
   const without = (why: string, closed = false): FolderFile => ({ path: rel, size: state.size, text: null, why, closed });
   // Decided by the name, before the file is opened.
   if (isClosedPath(rel)) return without(HOLDS_KEYS, true);
-  if (pathsDeniedByPolicy(workspace)("fs.read", join(workspace, rel))) return without(RULES, true);
+  if (denied("fs.read", join(workspace, rel))) return without(RULES, true);
   const file = readWorkspaceFile(workspace, rel, LONGEST_FILE);
   if (file === null) return without("AMC cannot open this file.");
   if (!file.complete) return without("This file is too large to show here.");

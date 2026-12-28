@@ -566,6 +566,7 @@ function staticAssets() {
     assetPath("assets/changes/checks.js"),
     assetPath("assets/changes/commit.js"),
     assetPath("assets/changes/remarks.js"),
+    assetPath("assets/changes/takeOver.js"),
     assetPath("assets/changes/view.js"),
     assetPath("assets/skills/actions.js"),
     assetPath("assets/skills/draft.js"),

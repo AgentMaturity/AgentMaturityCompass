@@ -332,7 +332,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         workspace: process.cwd(),
         prompt: rawPrompt, acceptedBy: "cli",
         ...(opts.credentialsHome === undefined ? {} : { amcHome: opts.credentialsHome })
-      }), { workspace: process.cwd(), chat: opts.session ?? opts.forkFrom, folder: (opts.tools ?? preset?.tools) === "workspace" });
+      }), { workspace: process.cwd(), chat: opts.session ?? opts.forkFrom, folder: (opts.tools ?? preset?.tools) === "workspace", folderCopy: opts.copy ?? (await import("./cli/copyOption.js")).copyOfChat(process.cwd(), opts.session ?? opts.forkFrom ?? "") });
       if (!skillTurn.ok) {
         io.error(chalk.red(skillTurn.reason));
         io.fail();

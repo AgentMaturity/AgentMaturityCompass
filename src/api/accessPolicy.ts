@@ -182,7 +182,7 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
     return { access: "owner", roles: [...OWNER_ROLES] };
   }
   if (/^\/api\/v1\/native-tasks\/(files|[^/]+\/(draft|next|output|background))$/.test(pathname)) return { access: "operate", roles: [...OPERATOR_ROLES] };
-  if (matchesPrefix(pathname, "/api/v1/chats") || matchesPrefix(pathname, "/api/v1/program-chats") || matchesPrefix(pathname, "/api/v1/changes") || matchesPrefix(pathname, "/api/v1/folders")) return { access: "operate", roles: [...OPERATOR_ROLES] };
+  if (matchesPrefix(pathname, "/api/v1/chats") || matchesPrefix(pathname, "/api/v1/program-chats") || matchesPrefix(pathname, "/api/v1/changes") || matchesPrefix(pathname, "/api/v1/copies") || matchesPrefix(pathname, "/api/v1/folders")) return { access: "operate", roles: [...OPERATOR_ROLES] };
 
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
     if (pathname === "/api/v1/mcp/servers" || matchesPrefix(pathname, "/api/v1/account/network") || pathname.startsWith("/api/v1/vault/secret/")) {

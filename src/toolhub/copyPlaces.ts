@@ -1,5 +1,5 @@
 /** Where the copies of a folder stand, and which file of the folder a file in a copy is (src/toolhub/folderCopy.ts makes them). */
-import { readdirSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 /** From the top of the folder. */
@@ -10,6 +10,18 @@ export const isCopyName = (name: string): boolean => NAME.test(name);
 export const copyPlace = (name: string): string => `${COPIES}/${name}`;
 /** The folder of the copy itself. */
 export const copyTop = (workspace: string, name: string): string => join(workspace, COPIES, name);
+
+/** The branch that AMC makes for a copy. */
+export const branchOf = (name: string): string => `amc/${name}`;
+
+const is = (path: string, what: "isDirectory" | "isFile"): boolean => lstatSync(path, { throwIfNoEntry: false })?.[what]() === true;
+/** The entry that Git keeps for this copy in the Git folder, or null. It has to name exactly this copy, and no link is followed. */
+export function copyEntry(workspace: string, name: string): string | null {
+  // Git writes the path in the letters of the disk.
+  const root = realpathSync.native(workspace), entries = join(root, ".git", "worktrees"), top = join(copyTop(root, name), ".git");
+  if (!isCopyName(name) || !is(join(root, ".git"), "isDirectory") || !is(entries, "isDirectory")) return null;
+  return readdirSync(entries).map((one) => join(entries, one)).find((entry) => is(entry, "isDirectory") && is(join(entry, "gitdir"), "isFile") && readFileSync(join(entry, "gitdir"), "utf8").trim() === top) ?? null;
+}
 
 const IN_A_COPY = /^(?:\.\/)?\.agents\/copies\/[^/]+\/(.+)$/i;
 /** The name that a file in a copy has in the folder, or null for every other file. Both names count from the top. */
