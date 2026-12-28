@@ -1,4 +1,5 @@
 /** The checks of a folder in words, for the page, the signed row of a change and the points that get less strict. */
+import { watchOf } from "../agent/verifyWatch.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { canonicalize } from "../utils/json.js";
 
@@ -13,7 +14,7 @@ const named = ({ title, command }: Check): string => title === command ? command
 /** Everything that the owner signs with one check. */
 const whole = (check: Check): string => `${named(check)}. It ${KIND[check.layer ?? "runtime"]} and takes at most ${minutes(check.timeoutMs ?? CHECK_MS)}.${check.fix === undefined ? "" : ` When it fails, the AI reads: ${check.fix}`}`;
 const same = (a: unknown, b: unknown): boolean => canonicalize(a ?? null) === canonicalize(b ?? null);
-const watched = (after: AfterEdits | undefined): string[] => [...after?.watch?.paths ?? [], ...after?.watch?.tests ?? []];
+const watched = (after: AfterEdits | undefined): string[] => { const { paths = [], tests = [] } = (after && watchOf(after)) ?? {}; return [...new Set([...paths, ...tests])]; };
 
 /** What one list checks that the other does not. */
 export function checkChange({ tools: { afterEdits: before } }: ToolsConfig, { tools: { afterEdits: after } }: ToolsConfig): string[] {

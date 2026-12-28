@@ -7,9 +7,10 @@
  */
 import { createHash } from "node:crypto";
 import { readdirSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
+import { readShellCommand } from "../enforce/shellCommandJudge.js";
 import type { SessionService } from "../session/sessionService.js";
-import { compilePathGlob, matchPathGlob, type PathMatcher } from "../skills/skillPathGlob.js";
+import { compilePathGlob, matchPathGlob, pathGlobProblem, type PathMatcher } from "../skills/skillPathGlob.js";
 import { readRegularFile, regularFileStat } from "../tools/builtin/fsRegularFile.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 
@@ -38,6 +39,33 @@ export interface WatchSnapshot {
 export interface WatchCounts {
   readonly watchedEdited: number; readonly testsDeleted: number; readonly testsEdited: number; readonly testsAdded: number;
   readonly skipAdded: number; readonly onlyAdded: number; readonly complete: boolean;
+}
+
+/** Programs that run a file which the command names, and programs that start one of them. */
+const RUNS = /^(?:(?:ba|z|da|k|fi)?sh|node(?:js)?|deno|bun|tsx|ts-node|python[\d.]*|ruby|perl|php|lua|Rscript|pytest|vitest|jest|mocha|bats)$/;
+const STARTS = /^(?:npx|bunx|uvx|uv|poetry|pipenv|pnpm|yarn|npm)$/;
+const OUTSIDE = /^[/~]|^\.\.?(?:\/|$)|[$`\x00-\x1f]/;
+
+/** The files of the folder that a check runs, such as `check.sh` in `sh check.sh` and in `./check.sh`. A file that a check only looks at is not one of them. */
+export function filesRun(command: string): readonly string[] {
+  const { commands, denyOnly = [] } = readShellCommand(command.replace(/\s\d?>{1,2}\s*(?:&\d|[^\s;|&]+)/g, "")), base = (word = ""): string => posix.basename(word);
+  let folder = "";
+  const names = [...commands, ...denyOnly].flatMap(({ words: all }) => {
+    const words = all.slice(Math.max(all.findIndex(word => !/^\w+=/.test(word)), 0));
+    if (words[0] === "cd") { folder = posix.join(folder, words[1] ?? ""); return []; }
+    const [program = "", ...rest] = words.slice(Math.max(STARTS.test(base(words[0])) ? words.findIndex(word => RUNS.test(base(word))) : 0, 0));
+    const shell = base(program).endsWith("sh"), first = rest.findIndex(word => !word.startsWith("-")), options = first < 0 ? rest : rest.slice(0, first);
+    // ponytail: the first file only. Whoever names more adds them by hand.
+    const file = !RUNS.test(base(program)) || shell && options.some(word => /^-[a-z]*c/.test(word)) ? undefined
+      : rest.find((word, at) => !word.startsWith("-") && (shell ? !/^[-+]o$/.test(rest[at - 1] ?? "") : /^[\w@+./-]*[./][\w@+./-]*$/.test(word)));
+    return [...(program.includes("/") ? [program] : []), ...(file === undefined ? [] : [file])].map(name => name.startsWith("/") ? name : posix.join(folder, name));
+  });
+  return [...new Set(names.map(name => name.replace(/\/$/, "/**")))].filter(name => !OUTSIDE.test(name) && pathGlobProblem(name) === null);
+}
+
+/** What AMC compares when an owner switched it on: the names of the signed list, and the files that its checks run. */
+export function watchOf({ checks, watch }: { readonly checks: readonly { readonly command: string }[]; readonly watch?: WatchConfig | undefined }): WatchConfig | undefined {
+  return watch && { ...watch, tests: [...new Set([...watch.tests ?? [], ...checks.flatMap(({ command }) => filesRun(command))])] };
 }
 
 const count = (text: string, pattern: RegExp): number => (text.match(pattern) ?? []).length;
