@@ -67,8 +67,13 @@ function valuesOf(text: string): Map<string, string> {
   }));
 }
 
-/** Where a Git of the person can lie. This folder is no such place, because an agent can write a program there. */
-export const outsidePath = (workspace: string, PATH = ""): string => PATH.split(":").filter((place) => isAbsolute(place) && !isWithin(workspace, resolve(place))).join(":");
+/** Where a Git of the person can lie. This folder is no such place, because an agent can write a program there. A place that leads here over a link is none either, nor one that is not there. */
+export function outsidePath(workspace: string, PATH = ""): string {
+  const here = realpathSync(workspace);
+  return PATH.split(":").filter((place) => {
+    try { return isAbsolute(place) && !isWithin(here, realpathSync(place)); } catch { return false; }
+  }).join(":");
+}
 
 /** The person's own Git settings, four of them. Fixed arguments, started in the home folder, and nothing of Git's words goes on. */
 export function ownGitSettings(workspace: string, env: NodeJS.ProcessEnv = process.env): Promise<ReadonlyMap<string, string>> {
