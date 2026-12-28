@@ -108,6 +108,7 @@ const ITEM_TITLES = {
   alternatives_present: "Other ways to do it are listed", hypotheses_present: "What should improve is written down", learning_plan_present: "How it will be measured",
   quality_spec_complete: "Quality targets are set", risk_section_present: "Risks are listed", brief_valid: "The brief is complete",
   context_graph_written: "The agent's context file is written", agent_config_signed: "The agent's settings are signed", manifest_active: "The list of the agent's files is active",
+  chats_told_rules: "Its chats are told its rules",
   plan_proposed: "The build plan is drafted", baseline_manifest: "The starting list of the agent's files", path_supported: "The way it is built is supported",
   unsupported_acknowledged: "Unsupported parts are acknowledged", toolset_ready: "The tools it may use are ready", signed_configs_trusted: "Signed settings are trusted",
   no_open_outcome_unknown: "No action with an unknown result", preset_signed: "The agent's preset is signed", validation_pinned: "Checks for the build are chosen",

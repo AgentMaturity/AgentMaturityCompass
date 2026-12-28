@@ -698,6 +698,8 @@ async function build(ctx: A4ProducerContext): Promise<A4ProducerResult> {
   } catch (error) {
     promptPack = { built: false, error: errorCodeOf(error, "PROMPT_PACK_NOT_BUILT") };
   }
+  // A file that does not verify stays for a person to look at. Every chat works without it, so the plan says so (spec/aspire.ts buildItems).
+  const contextPlugin = told ? { built: true } : { built: false, error: "CONTEXT_PLUGIN_UNVERIFIED" };
   if (told) writeContextPlugin(workspace, told);
   const files = ([["context-graph", paths.contextGraph, "written"], ["agent-config", paths.agentConfig, "written"], ["target-profile", targetPath, "written"],
     ["outcome-contract", outcomePath, outcomeKept ? "kept" : "written"], ["typed-graph", graphWritten.graphPath, "written"], ...(told ? [["context-plugin", told.path, "written"] as const] : []), ...("path" in manifest ? [["enforce-manifest", manifest.path, "written"] as const] : [])] as const)
@@ -706,7 +708,7 @@ async function build(ctx: A4ProducerContext): Promise<A4ProducerResult> {
     outputs: files.map((file) => ({ output: "build", lane: "implementation" as const, method: null, body: file,
       label: `aspire build: ${file.writer} ${file.action === "kept" ? "kept (not written by Build)" : "written"} (${file.path})` })),
     spec: { ...spec, build: { files, agentCreated: !prior.exists, verifiedBefore: prior.checked, contextGraphHash, outcomeContract: outcomeKept ? "kept" : "initialised",
-      typedGraphDigest: graphWritten.ref.digestSha256, promptPack, ...("manifestId" in manifest ? { manifestId: manifest.manifestId } : { manifestError: manifest.error }),
+      typedGraphDigest: graphWritten.ref.digestSha256, promptPack, contextPlugin, ...("manifestId" in manifest ? { manifestId: manifest.manifestId } : { manifestError: manifest.error }),
       provider: prior.config === null ? "local_openai placeholder, no key (Assemble chooses the provider)" : "kept" } }
   };
 }

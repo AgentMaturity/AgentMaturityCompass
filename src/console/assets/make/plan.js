@@ -259,9 +259,10 @@ function planTop(ctx, pieces) {
 }
 /** The agent is written with the first part of its plan, so a person can try it long before it goes live. */
 const WRITTEN = ["built", "reviewed", "completion_approved"];
-function talkNow({ project, stage }) {
+function talkNow({ project, stage, readiness }) {
   if (project.hold || stage !== project.stage || !(["assemble", "adapt"].includes(stage) || stage === "aspire" && WRITTEN.includes(project.step))) return "";
-  return html`<p class="tiny">You can talk to it already, in a chat of its own. It is not live yet.</p>
+  const untold = list(readiness?.items).find(({ id }) => id === "chats_told_rules");
+  return html`<p class="tiny">You can talk to it already, in a chat of its own. It is not live yet.${untold && ` ${untold.nextAction.label}`}</p>
     <div class="actions">${btn("Talk to it", { to: chatWith(project.agentId), icon: "chat" })}</div>`;
 }
 const planNumber = row => Number.isSafeInteger(row?.planNo) && row.planNo > 0 ? `Plan ${row.planNo}` : "";

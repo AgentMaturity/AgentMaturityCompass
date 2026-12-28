@@ -14,6 +14,10 @@ export const AGENT_CONTEXT_PLUGIN_SCHEMA = "amc.a4-context-plugin/v1";
 export const AGENT_CONTEXT_PLUGIN_ORDER = 160;
 export const AGENT_CONTEXT_PLUGIN_ARTIFACT = "a4-context-plugin";
 const MAX_PLUGIN_BYTES = 1 << 20;
+/** What a chat hands to its program as instructions (environment size): the prompt pack and this text together. With more it hands over neither. */
+export const AGENT_INSTRUCTIONS_MAX_BYTES = 64 * 1024;
+/** In an instruction `{{name}}` stands for a value of AMC's, and an unknown one stops the chat. A form letter in the words of a person must not. */
+export const withoutPlaceholders = (text: string): string => text.replace(/\{(?=\{)/g, "{ ");
 
 export const agentContextPluginFileSchema = z.strictObject({
   schema: z.literal(AGENT_CONTEXT_PLUGIN_SCHEMA), name: z.string().min(1), order: z.literal(AGENT_CONTEXT_PLUGIN_ORDER),

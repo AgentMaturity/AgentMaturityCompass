@@ -33,7 +33,7 @@ import { verifyEvidenceEventIntegrity } from "../ledger/ledgerVerification.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import type { ContextPlugin } from "../prompt/context/contextTypes.js";
-import { agentContextPluginFileSchema, agentContextPluginPath, AGENT_CONTEXT_PLUGIN_ARTIFACT, AGENT_CONTEXT_PLUGIN_ORDER, AGENT_CONTEXT_PLUGIN_SCHEMA, readSignedAgentContextPlugin, type AgentContextPluginFile } from "../prompt/agentContextPluginFile.js";
+import { agentContextPluginFileSchema, agentContextPluginPath, AGENT_CONTEXT_PLUGIN_ARTIFACT, AGENT_CONTEXT_PLUGIN_ORDER, AGENT_CONTEXT_PLUGIN_SCHEMA, AGENT_INSTRUCTIONS_MAX_BYTES, readSignedAgentContextPlugin, withoutPlaceholders, type AgentContextPluginFile } from "../prompt/agentContextPluginFile.js";
 import { readPromptPackSnapshot } from "../prompt/promptPackSnapshot.js";
 import { promptPackContentSha256 } from "../prompt/promptPackArtifact.js";
 import { promptLatestPackPath } from "../prompt/promptPolicyStore.js";
@@ -59,8 +59,8 @@ const PROBE_PROMPT = "AMC A4 Adapt context probe: reply in one line.";
 const NATIVE_LOADER_KEY = "P2-37";
 const MAX_TEXT = 2000;
 const MAX_ITEMS = 64;
-/** A chat takes 64 KiB of instructions (nativeTaskContext.ts), the prompt pack included. A longer job would leave it without any. */
-const MAX_JOB_BYTES = 32 * 1024;
+/** Room for the prompt pack of an agent that has none yet: Build makes it after this text, with 400 characters of the job at most. */
+const NEW_PACK_BYTES = 4 * 1024;
 
 const pluginFileSchema = agentContextPluginFileSchema;
 const CONTEXT_PLUGIN_SCHEMA = AGENT_CONTEXT_PLUGIN_SCHEMA;
@@ -68,8 +68,8 @@ const A4_CONTEXT_ORDER = AGENT_CONTEXT_PLUGIN_ORDER;
 export type AdaptContextPlugin = AgentContextPluginFile;
 
 const fail = (status: number, code: string, message: string, detail?: unknown): A4StoreError => new A4StoreError(status, code, message, detail);
-/** One answer on one line (a member's text is data; a line break never opens a section of its own). */
-const flat = (text: string): string => text.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
+/** One answer on one line (a member's text is data; a line break never opens a section of its own, and its brackets name no value of AMC's). */
+const flat = (text: string): string => withoutPlaceholders(text.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT));
 const line = (label: string, value: readonly string[] | string | null): string =>
   `- ${label}: ${value === null || value.length === 0 ? "not stated" : typeof value === "string" ? flat(value) : value.slice(0, MAX_ITEMS).map(flat).join("; ")}`;
 
@@ -138,23 +138,27 @@ const sourceOf = ({ projectId, revisionNo }: Pick<PluginOf, "projectId" | "revis
 
 /** Build's literal as file bytes, and what the build records about it; nothing is written here (writeContextPlugin writes it). */
 export const contextPluginDraft = (input: PluginOf & { answers: readonly A4Answer[]; job?: readonly A4Answer[]; clocks: ReadonlyArray<{ clockId: string }> }) =>
-  draftOf(input, contextPluginText(input));
+  draftOf(input, contextPluginText(input), "The rules are");
 
 /**
  * What the agent is told as soon as its job is carried out (Aspire's Build), long before Rules adds to it: from its first chat on it knows
- * what it may read, what it must never do and when an answer is good. Sections that Rules built before stay as they are. null: a file that
- * does not verify is left for a person to look at, never replaced.
+ * what it may read, what it must never do and when an answer is good. Sections that Rules built before stay as they are, behind the
+ * attribution that they were written with (the last one in the file). null: a file that does not verify is left for a person to look at,
+ * never replaced.
  */
 export function jobPluginDraft(input: PluginOf & { job: readonly A4Answer[] }): ReturnType<typeof contextPluginDraft> | null {
   const before = readSignedAgentContextPlugin(input.workspace, input.agentId);
   if (before.status === "unverified") return null;
-  const kept = before.status === "absent" ? [] : before.plugin.text.split(BETWEEN).filter((part) => !/^# A4 context: (attribution|job)\n/.test(part));
-  const job = jobSections(sourceOf(input), input.job).join("\n\n");
-  if (Buffer.byteLength(job, "utf8") > MAX_JOB_BYTES) throw fail(413, "INPUT_TOO_LARGE", "The job is too long to be told to an AI. Shorten its answers, then ask for approval again.");
-  return draftOf(input, [job, ...kept].join("\n\n"));
+  const parts = before.status === "absent" ? [] : before.plugin.text.split(BETWEEN), is = (name: string) => (part: string): boolean => part.startsWith(`# A4 context: ${name}\n`);
+  const kept = parts.filter((part) => !is("attribution")(part) && !is("job")(part));
+  return draftOf(input, [...jobSections(sourceOf(input), input.job), ...(kept.length === 0 ? [] : parts.filter(is("attribution")).slice(-1)), ...kept].join("\n\n"), "The job is");
 }
 
-function draftOf(input: PluginOf, text: string): { path: string; bytes: string; record: NonNullable<AdaptBuild["context"]> } {
+/** `what`: the start of the refusal of a text that no chat could take, before Build writes a file. */
+function draftOf(input: PluginOf, text: string, what: string): { path: string; bytes: string; record: NonNullable<AdaptBuild["context"]> } {
+  const pack = readPromptPackSnapshot(input.workspace, input.agentId).system, sizeOf = (one: string): number => Buffer.byteLength(withoutPlaceholders(one), "utf8");
+  const packBytes = Math.max(NEW_PACK_BYTES, ...(pack === null ? [] : [pack.openai, pack.anthropic, pack.gemini].map(sizeOf)));
+  if (packBytes + sizeOf(`\n\n${text}`) > AGENT_INSTRUCTIONS_MAX_BYTES) throw fail(413, "INPUT_TOO_LARGE", `${what} too long to be told to an AI. Shorten the answers, then ask for approval again.`);
   const plugin: AdaptContextPlugin = pluginFileSchema.parse({ schema: CONTEXT_PLUGIN_SCHEMA, name: "a4:context", order: A4_CONTEXT_ORDER,
     source: sourceOf(input), sha256: sha256Hex(text), text });
   const path = contextPluginPath(input.workspace, input.agentId);
