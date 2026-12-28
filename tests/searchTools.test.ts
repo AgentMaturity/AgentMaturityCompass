@@ -700,6 +700,8 @@ describe("glob sortBy", () => {
     utimesSync(join(h.workspace, "b.ts"), at(30), at(30));
     utimesSync(join(h.workspace, "c.ts"), at(10), at(10));
     expect((await h.run("glob", { pattern: "*.ts" })).output.split("\n")).toEqual(["a.ts", "b.ts", "c.ts"]);
-    expect((await h.run("glob", { pattern: "*.ts", sortBy: "mtime" })).output.split("\n")).toEqual(["b.ts", "a.ts", "c.ts"]);
+    const [first, second, third, remark] = (await h.run("glob", { pattern: "*.ts", sortBy: "mtime" })).output.split("\n");
+    expect([first, second, third]).toEqual(["b.ts  2026-01-01 00:00", "a.ts  2026-01-01 00:00", "c.ts  2026-01-01 00:00"]);
+    expect(remark).toMatch(/^\[amc: .* it is \d{4}-\d\d-\d\d \d\d:\d\d there now\]$/);
   });
 });

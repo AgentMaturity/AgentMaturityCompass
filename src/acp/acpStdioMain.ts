@@ -370,7 +370,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
   const compaction = init.compaction;
   const mode = init.approvalMode === undefined ? undefined : composeApprovalMode(init);
-  if (mode && (tools !== "workspace" || init.detachedTask || init.trialReview))
+  if (mode && (tools !== "workspace" || (init.detachedTask && mode.mode !== "refuse") || init.trialReview)) // nobody sits beside work in the background
     throw new Error("--approval-mode needs an interactive chat with workspace tools.");
   const actionClass = init.approveTools?.trim().toUpperCase();
   const riskTier = (init.approveRisk ?? "high").trim().toLowerCase();
