@@ -138,8 +138,8 @@ export const keepMarks = (changes) => changeChat("/api/v1/chats/marks", { chats:
 /** All of a result of which the chat holds the beginning and the end: { text, bytes }. */
 export const wholeResult = (id, locator) => apiNativeRequest(`${CHATS}/${id}/output?${AGENT}&locator=${encodeURIComponent(locator)}`, { signal: AbortSignal.timeout(30000) });
 
-/** The names of the files that a message can name. The whole list at once: a search at each letter would walk through the folder again. */
-export const fileNames = () => apiNativeRequest(`${CHATS}/files?${AGENT}`, { signal: AbortSignal.timeout(20000) });
+/** The names of the files that a message can name, in the folder or in this copy of it. The whole list at once: a search at each letter would walk through the folder again. */
+export const fileNames = (copy) => apiNativeRequest(`${CHATS}/files?${AGENT}${copy ? `&copy=${encodeURIComponent(copy)}` : ""}`, { signal: AbortSignal.timeout(20000) });
 
 export const nextAi = id => apiNativeRequest(`${CHATS}/${id}/next?${AGENT}`, { signal: AbortSignal.timeout(15000) });
 

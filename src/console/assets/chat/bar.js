@@ -86,6 +86,7 @@ const round = (busy, stopping, blocked) => (busy
 /** What stands under the field: where the next words go, and what the AI may use. */
 function line(view) {
   if (!view.ai) return "Write first. Then you choose which AI answers.";
+  if (view.task?.copyGone) return "You can still read this chat."; // setupProblem says why it does not go on
   const may = [view.folder && (view.folderCopy ? `${view.folderCopy}, a copy of the folder` : "the folder of this workspace"), view.mcp && theirNames(view.mcp)].filter(Boolean).join(" and ");
   const whose = view.agent && agentName(view.agent, view.agents);
   return [whose && !view.task?.rulesOut && `The rules of ${whose} count here.`, view.setup && `Set-up: ${view.setup.name}.`, view.web ? "It may search the web." : may && underField(view, may), view.folderCopy && "It runs no commands, tool programs or helpers there.", view.mcp && missing(view.mcp), goesTo(view.ai)].filter(Boolean).join(" ");

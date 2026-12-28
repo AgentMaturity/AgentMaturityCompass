@@ -15,6 +15,7 @@ import type { ApprovalAskDisplay } from "../approvals/seam/approvalSeamTypes.js"
 import { whoSearches } from "../llm/web/searchQuestion.js";
 import { mcpToolWords } from "../mcp/mcpToolWords.js";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
+import { nameInFolder, nameInWords } from "../toolhub/copyPlaces.js";
 import { planLiteralEdits, type LiteralEdit } from "../tools/builtin/fsEditPlan.js";
 import { readBeforeWrite, shownDiff, utf8, writeTarget } from "../tools/builtin/fsWritePrimitives.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -133,10 +134,10 @@ function fileChange(workspace: string, path: string, after: (before: string | nu
   const { full, rel } = writeTarget(workspace, path);
   const before = readBeforeWrite(full, path);
   const beforeText = before === null ? null : utf8(before);
-  if (before !== null && beforeText === null) { shown.complete = false; return [`${rel} is not text, so its change cannot be shown as lines.`]; }
-  const diff = shownDiff(rel, before ?? Buffer.alloc(0), Buffer.from(after(beforeText), "utf8"));
+  if (before !== null && beforeText === null) { shown.complete = false; return [`${nameInWords(rel)} is not text, so its change cannot be shown as lines.`]; }
+  const diff = shownDiff(nameInFolder(rel) ?? rel, before ?? Buffer.alloc(0), Buffer.from(after(beforeText), "utf8")), name = field(nameInWords(rel), shown);
   if (diff.truncated || diff.text.includes("[AMC_REDACTED:") || diff.text.startsWith("Binary files ")) shown.complete = false;
-  return [before === null ? `New file: ${field(rel, shown)}` : `Change to: ${field(rel, shown)}`,
+  return [before === null ? `New file: ${name}` : `Change to: ${name}`,
     ...(diff.text.length === 0 ? [before === null ? "This file will be empty." : "This file already has these words."] : shownLines(diff.text, shown))];
 }
 

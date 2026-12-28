@@ -258,7 +258,7 @@ function may(_, button, api) {
     ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder) && !view.folderCopy, off: Boolean(chat) || locked || !ready,
       text: ready ? `${api.me?.thisComputer ? "This needs an account. " : ""}The AI reads the files of this workspace. It asks you before it changes one.` : notReady(api.state) })}
     ${line("copy", "A copy of the folder", { act: "copy-folder", on: Boolean(view.folderCopy), off: Boolean(chat) || locked || !ready,
-      text: view.folderCopy ? `The AI works in ${view.folderCopy}. Your files stay as they are.` : "The AI works in a copy of its own. Your files stay as they are until you take its changes over." })}
+      text: view.task?.copyGone ? `The copy ${view.folderCopy} is gone, so this chat cannot go on.` : view.folderCopy ? `The AI works in ${view.folderCopy}. Your files stay as they are.` : "The AI works in a copy of its own. Your files stay as they are until you take its changes over." })}
     ${programsLine(view)}
     ${why && html`<p class="c-why">${why}</p>`}${(chat || locked) && btn("Start a new chat", { act: "new-access" })}
     ${workingRules(api.state)}${(folder || view.work) && folderOptions(view)}`);

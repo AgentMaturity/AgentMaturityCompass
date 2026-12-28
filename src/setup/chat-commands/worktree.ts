@@ -1,4 +1,3 @@
-import { copyOfChat } from "../../cli/copyOption.js";
 import { rewindActor } from "../../session/sessionRewindApply.js";
 import { whyNotInCopy } from "../../studio/chatCopyFolder.js";
 import { NOT_REMOVED, NOT_TAKEN, onlyInCopy, removeCopy, takeOver, workInCopy, type CopyPlace } from "../../toolhub/copyResult.js";
@@ -42,11 +41,11 @@ async function begin(name: string, chat: ChatCommandView): Promise<void> {
   log("  /worktree remove    the copy goes away, its branch stays");
 }
 
-/** The copy that this chat works in. */
-function placeOf({ workspace, sessionId }: ChatCommandView, nothing: string): CopyPlace {
+/** The copy that the next question works in: the one of this chat, or the one that a new chat begins in. */
+function placeOf({ workspace, switches }: ChatCommandView, nothing: string): CopyPlace {
   assertPerson(workspace, nothing);
-  const name = sessionId === null ? undefined : copyOfChat(workspace, sessionId);
-  if (name === undefined) throw new Error("This chat has not worked in a copy yet. /worktree starts one that does.");
+  const all = switches(), name = all.includes("--copy") ? all[all.indexOf("--copy") + 1] : undefined;
+  if (name === undefined) throw new Error("This chat does not work in a copy. /worktree starts one that does.");
   return { workspace, name };
 }
 const KIND = { new: " (new)", removed: " (goes away)", changed: "" };
@@ -57,7 +56,7 @@ async function take(chat: ChatCommandView): Promise<void> {
   const { say, log } = chat, place = placeOf(chat, NOT_TAKEN), { files, stays, more, mark } = await workInCopy(place);
   if (more) throw new Error(`This copy changed more files than AMC takes over at once. Commit them with /commit, then merge the branch with your own Git. ${NOT_TAKEN}`);
   if (files.length === 0) { say("Your folder has everything from this copy already."); return; }
-  say(`Your folder gets ${files.length === 1 ? "this change" : `these ${files.length} changes`} from ${place.name}, as open changes:`);
+  say(`Your folder gets ${files.length === 1 ? `this change from ${place.name}, as an open change` : `these ${files.length} changes from ${place.name}, as open changes`}:`);
   for (const { path, kind } of files) log(`  ${escapeTerminalControls(path)}${KIND[kind]}`);
   if (stays.length > 0) { say("These stay in the copy, because they usually hold keys:"); for (const path of stays) log(`  ${escapeTerminalControls(path)}`); }
   const done = await takeOver(place, mark, undefined, () => typed(chat, "take", "bring them over"));
@@ -78,7 +77,7 @@ async function remove(chat: ChatCommandView): Promise<void> {
   const done = await removeCopy(place, undefined, () => typed(chat, "remove", `take the copy ${place.name} away`));
   if (done === null) { say(NOT_REMOVED); return; }
   chat.change({ chat: null });
-  say(`The copy is gone. Its branch ${done.branch} stays, and so does the record of this chat. Your next question starts a new chat in your folder.`);
+  say(`The copy is gone. Its branch ${done.branch} stays${chat.sessionId === null ? "" : ", and so does the record of this chat"}. Your next question starts a new chat in your folder.`);
 }
 
 /** The page Chat offers the same under "What may it use in this chat?", and the page What changed ends the work in a copy. */

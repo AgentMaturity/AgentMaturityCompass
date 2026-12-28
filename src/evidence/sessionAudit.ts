@@ -45,6 +45,8 @@ import type { EvidenceEvent } from "../types.js";
 import { backgroundCall, startOfBackground } from "../jobs/backgroundCommand.js";
 import { nativeToolDefinition } from "../tools/builtin/nativeToolSchemas.js";
 import { copyNamed } from "../tools/chatCopy.js";
+import { copyOfRows } from "../session/chatCopyRow.js";
+import { copyPlace } from "../toolhub/copyPlaces.js";
 import { settledArguments } from "../tools/toolArguments.js";
 import { commitWithoutName } from "../sandbox/commitName.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
@@ -477,11 +479,12 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
     if (kinds.length > 0) return { withheld: kinds, digest, approveHere: false };
     const preview = describeReportedCall(workspace, call);
     const paper = callPaper(call.toolName, call.rawArguments, preview);
-    const shown = shareable(workspace, preview, paper, plainWords(workspace, call));
+    const sessionId = askedRow(events, request)!.session_id, copy = copyOfRows(events.filter((row) => row.session_id === sessionId));
+    const shown = { ...shareable(workspace, preview, paper, plainWords(workspace, call)), ...(copy === undefined ? {} : { folder: copyPlace(copy) }) };
     // Everything the card would carry is scanned too (M1): a secret the arguments hid in a key or a derived line withholds.
     const derived = secretKinds(JSON.stringify(shown), "");
     if (derived.length > 0) return { withheld: derived, digest, approveHere: false };
-    const step = { sessionId: askedRow(events, request)!.session_id, call: { toolName: call.toolName, rawArguments: call.rawArguments }, mayStand: true };
+    const step = { sessionId, call: { toolName: call.toolName, rawArguments: call.rawArguments }, mayStand: true };
     const notes = [...(call.check === undefined ? [] : [`This is the check "${call.check}". A person set it, not the AI.`]), ...(call.adjusted === undefined ? [] : adjustedWords(call.adjusted)),
       ...(readingEndedYes(workspace, request, step) ? [AFTER_YES] : [])];
     // Approve is offered only for a call shown whole (M3), as the terminal allows a local decision only then.

@@ -81,6 +81,7 @@ export function setupProblem(view) {
   if (stale) return "Refresh the chat before sending.";
   if (changing) return "One moment. AMC is getting this chat ready.";
   if (over(task)) return "This chat is read-only.";
+  if (task?.copyGone) return `The copy ${task.folderCopy} is gone, so this chat cannot go on. Start a new chat.`;
   if (task?.recovery?.state === "interrupted" && !resuming) return task.recovery.message;
   // An answer that failed leaves the program of the chat open. The next message starts it anew, with every check of a chat that rests
   // (`wake` in src/studio/nativeTaskWake.ts).
@@ -118,6 +119,7 @@ function permissions({ scope, limits, shell }, folder, task, tune, setup, settin
   if (!scope.ready || task && task.toolsDigest !== scope.digest)
     return html`<p>Folder permissions changed. Start a new chat to review them.</p>`;
   const copy = task ? task.folderCopy : settings?.folderCopy;
+  if (task?.copyGone) return ""; // its line in the box says so
   if (copy) return html`<p>The AI works in <strong>${copy}</strong>, a copy of the folder. It reads and changes files there and asks you as usual. It runs no commands, tool programs or helpers.</p>
     ${task && html`<p><a class="link" href="${changesLink(task)}">Take its changes over, or remove the copy</a></p>`}`;
   const actions = toolGroups(scope.tools, task ? task.toolNames : settings?.toolNames ?? setup?.toolNames).map(({ label }) => label);

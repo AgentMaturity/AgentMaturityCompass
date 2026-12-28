@@ -101,8 +101,9 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
         { name: "locator", in: "query", required: true, schema: string, description: "The locator in the shortened result." }]) } },
     [`${prefix}/open-page`]: { post: { ...operation("Read one page that this person pasted, and return its words marked as untrusted. AMC opens only http(s) addresses by name on the open net, without scripts, up to 5 MB and 20 seconds. PAGE_OFF until an owner sets web.open-pages. PAGE_MOVED with detail.to if the page is on another site now.",
       "NativeTaskPageResponse", true, "NativeTaskPageRequest", "200", []), security: [{ sessionCookie: [] }] } },
-    [`${prefix}/files`]: { get: { ...operation("List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out files that can hold keys or passwords. FILES_UNREADABLE if the search failed.",
-      "NativeTaskFilesResponse", false, undefined, "200", [agentParameter]), security: [{ sessionCookie: [] }] } },
+    [`${prefix}/files`]: { get: { ...operation("List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out files that can hold keys or passwords. FILES_UNREADABLE if the search failed, COPY_GONE if the copy is not there any more.",
+      "NativeTaskFilesResponse", false, undefined, "200", [agentParameter,
+        { name: "copy", in: "query", required: false, schema: string, description: "The copy of the folder that the chat works in. Without it the names are those of the folder itself." }]), security: [{ sessionCookie: [] }] } },
     "/api/v1/triggers/{workflowId}": { post: {
       summary: "Signal one approved Studio workflow",
       description: "Owner-enabled preview. Send no body, query, browser credentials or other authorization. A dedicated event lease can admit one occurrence of its exact signed task. Repeat delivery returns the same ID while the permission is current.",
@@ -271,6 +272,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         connection: { type: "string", enum: STUDIO_TRIAL_CONNECTIONS } }, undefined, ["connectionId", "checksDigest", "priceDigest", "practice", "repeatOf", "approvedPlan"]),
       clientRequestId: uuid, lastClientRequestId: uuid, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS }, model: nullableString, tools,
       toolsDigest: { ...digest, type: ["string", "null"] }, toolNames, folderCopy,
+      copyGone: { ...bool, const: true, description: "The copy that this chat worked in is gone. A person can still read the chat, but it does not go on." },
       mcp: { type: "array", maxItems: 16, description: "The tool programs the chat began with. out: it did not start, and the chat goes on without it.",
         items: object({ id: mcp, sha256: digest, must: bool, out: { type: "boolean", const: true }, tools: { type: "array", maxItems: 128, items: object({ name: string, as: string, kind: string }) } }, undefined, ["out"]) },
       completion: object({ status: { type: "string", enum: [...completionStatuses] },
@@ -323,7 +325,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["cleanup", "settings", "setup", "fast", "asking", "failure", "waiting", "leftOut", "rulesOut", "hosts", "plans", "way", "wayBefore", "folderCopy", "handed", "kept", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "stepsStayed", "tookOver", "wentByItself", "pausedByPerson"]),
+    }, undefined, ["cleanup", "settings", "setup", "fast", "asking", "failure", "waiting", "leftOut", "rulesOut", "hosts", "plans", "way", "wayBefore", "folderCopy", "copyGone", "handed", "kept", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "stepsStayed", "tookOver", "wentByItself", "pausedByPerson"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

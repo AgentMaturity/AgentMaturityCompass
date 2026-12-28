@@ -274,7 +274,8 @@ Type `@` in a chat with a folder, or choose **A file of the folder** behind the 
 your message. The AI reads the file with its own tool, and the record shows that step. The page gets the names from
 `GET /api/v1/native-tasks/files?agentId=…`, for a signed-in owner or operator on this computer only. It returns
 `{files, more}` with at most 5,000 names, the newest first. It leaves out what the signed rules close for the AI,
-what `.gitignore` names, links, build folders, and files that can hold keys or passwords.
+what `.gitignore` names, links, build folders, and files that can hold keys or passwords. `copy=…` names a
+[copy of the folder](WORK_IN_A_FOLDER.md#work-in-a-copy-of-the-folder), and the names are then those of the copy.
 
 Type `/` in an empty message to find what the chat can do, your own questions and your skills. **Keep** under a question of
 yours puts it into that list. Up to 50 questions of up to 500 characters stand in your account as the setting `start.questions`.

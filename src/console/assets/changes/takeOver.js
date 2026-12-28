@@ -61,6 +61,7 @@ export function copyActs({ chat, agent, reload }) {
   async function step(form, api, path, more = {}) {
     const field = form.elements.password, password = field.value;
     field.value = "";
+    api.quiet(); // what the last try said
     try {
       await letGo();
       return await apiNativeRequest(`${PATH}/${path}`, { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, signal: AbortSignal.timeout(MOMENT), body: { ...which, ...more, password } });
