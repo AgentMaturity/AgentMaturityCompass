@@ -139,7 +139,8 @@ export function controls(view) {
   if (checked && t.state === "closed" && !t.archived) list.push(["archive", "Close for good"]);
   if (t.canResume && !setupProblem({ ...view, changing: false, resuming: true })) list.push(["resume", t.recovery?.state === "interrupted" ? "Recover interrupted chat" : "Go on after a break"]);
   if (t.pendingLeaseRetirement && !t.sessionId) list.push(["retire", "End temporary permission"]);
-  else if (!t.queue && t.sessionId && ["idle", "failed"].includes(t.state)) list.push(["release", "Pause this chat"]);
+  // A chat that rests can be woken by a question that AMC sends by itself, also from another window.
+  else if (!t.queue && t.sessionId && (["idle", "failed"].includes(t.state) || t.state === "released" && !t.pausedByPerson && t.wentByItself?.length)) list.push(["release", "Pause this chat"]);
   if (!t.queue && checked && !t.archived && !t.continuedBy && !setupProblem({ ...view, chat: null,
     folder: t.tools === "workspace" ? t.toolsDigest : null, settings: { validation: t.validationSelection } }))
     list.push(["fork", "New chat from here"]);

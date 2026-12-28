@@ -1,5 +1,5 @@
 // Messages that wait while an AI still writes. Each goes out by itself when the answer before it is complete, one after the
-// other. After a stop, a mistake or a reload nothing goes by itself: the person sends the first one with a press.
+// other. After a stop, a pause, a mistake or a reload nothing goes by itself: the person sends the first one with a press.
 //
 // The list is no part of the record: this window has the words, and sessionStorage keeps them for a reload. Files stand in
 // the memory of the window only. In a chat with a folder the words can also go into the running work (steer.js).

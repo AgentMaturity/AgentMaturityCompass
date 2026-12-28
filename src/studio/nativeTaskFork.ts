@@ -34,6 +34,7 @@ import { SETTLE_MS } from "./nativeTaskReads.js";
 import { assertNativeStorageAdmission } from "./nativeResidency.js";
 import { assertPersonal } from "./nativePlanChat.js";
 import { assertContinuable } from "./nativeTrial.js";
+import { assertNotPaused, markPause } from "./nativeTaskPause.js";
 import { goesOnElsewhere, startProgram, whyNot } from "./nativeTaskWake.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
 
@@ -195,7 +196,8 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     assertNativeTaskData(input);
     const parsed = nativeTaskForkSchema.safeParse(input);
     if (!parsed.success) throw new NativeTaskServiceError("INPUT_INVALID", 400, "AMC could not tell what to copy. Open the chat again.");
-    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces, tools: web, takeOver, whole, newTools, stepsStay } = parsed.data;
+    const { byItself = parsed.data.takeOver, ...asked } = parsed.data; // nobody pressed for this copy
+    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces, tools: web, takeOver, whole, newTools, stepsStay } = asked;
     const old = hooks.control(actor, taskId, expectedRevision), parent = old.descriptor, sessionId = parent.sessionId;
     assertContinuable(parent); assertPersonal(actor, parent);
     if (!sessionId) throw new NativeTaskServiceError("NO_SESSION", 409, "This chat never started, so there is nothing to go on with. Start a new chat.");
@@ -207,8 +209,9 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     assertSetupKept(workspace, parent, ai, parsed.data);
     const words: ForkWords | undefined = parsed.data.words && { ...(upTo === undefined ? {} : { upTo }), ...(stepsStay && { stepsStay }) };
     let copy: Pick<CopyMode, "whole" | "words"> = words ? { words } : {}, tools: ReturnType<typeof toolsToday> = null;
-    const childId = nativeTaskId(actor.principalId, clientRequestId), bodyHash = taskBodyHash({ fork: taskId, ...parsed.data });
+    const childId = nativeTaskId(actor.principalId, clientRequestId), bodyHash = taskBodyHash({ fork: taskId, ...asked }); // the same copy, also when a press asks for it again
     if (!descriptors.read(childId)) { // An exact retry of an admitted request starts nothing.
+      assertNotPaused(parent, byItself);
       if (replaces && parent.continuedBy !== undefined) throw goesOnElsewhere();
       if (replaces && answering(old)) unfinished();
       if (!newTools) hooks.assertToolPin(parent);
@@ -237,6 +240,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
         if (existing.submissions[0]!.bodyHash !== bodyHash || existing.trial !== undefined) throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "AMC already used this request for another chat. Load the page again.");
         return existing;
       }
+      assertNotPaused(descriptors.read(taskId) ?? parent, byItself); // its person can pause it while AMC reads it
       hooks.capacity(1, true); assertNativeStorageAdmission(workspace);
       descriptors.assertRoom();
       const now = Date.now(), sameAi = ai.provider === parent.provider && ai.model === parent.model;
@@ -258,6 +262,11 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     });
     const entry = hooks.remember(d);
     if (admitted) await begin(actor, entry, { forkFrom: sessionId, ...(replaces ? { replaces: old } : {}), ...copy });
+    const before = byItself ? descriptors.read(taskId) : null;
+    if (before?.pausedByPerson) { // Its person paused it while the copy started. The old chat stays, and their next message goes into it.
+      if (admitted) { markPause(descriptors, entry, true); await hooks.stop(entry); }
+      assertNotPaused(before, byItself);
+    }
     if (replaces && !entry.startupCancelled) await takePlace(old, entry, expectedRevision);
     return hooks.view(entry);
   };

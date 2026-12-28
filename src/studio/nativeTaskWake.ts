@@ -1,7 +1,8 @@
 /**
  * A chat goes on without a button. A message to a chat whose process was released, was idle too long, failed or ended
- * with AMC starts that process again, through the same checks as the resume route. Four processes run at a time. When
- * one more is needed, the person’s own idle chats give way first, oldest first.
+ * with AMC starts that process again, through the same checks as the resume route. A chat that its person paused starts
+ * only for a message that the person sends (nativeTaskPause.ts). Four processes run at a time. When one more is needed,
+ * the person’s own idle chats give way first, oldest first.
  */
 import { placeStamp } from "./nativeTaskConnections.js";
 import { hostname } from "node:os";
@@ -18,6 +19,7 @@ import type { NativeTaskDescriptor, NativeTaskDescriptors } from "./nativeTaskDe
 import { browserPerson } from "../you/aboutYouPerson.js";
 import type { ChatWay } from "./chatWay.js";
 import type { Entry } from "./nativeTaskEntry.js";
+import { assertNotPaused } from "./nativeTaskPause.js";
 import { TOO_LONG } from "./nativeTaskProjection.js";
 import { NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskState } from "./nativeTaskTypes.js";
 
@@ -80,11 +82,12 @@ const BUSY: Partial<Record<NativeTaskState, string>> = {
 export const goesOnElsewhere = (): NativeTaskServiceError =>
   new NativeTaskServiceError("TASK_CONTINUED", 409, "This chat goes on in a new chat, so it takes no more messages. Open the new chat.");
 
-/** Refuses a message that this chat cannot take, before any process is started for it. */
-export function assertNextMessage(entry: Entry, d: NativeTaskDescriptor, expectedRevision: number): void {
+/** Refuses a message that this chat cannot take, before any process is started for it. `byItself`: nobody pressed for this one. */
+export function assertNextMessage(entry: Entry, d: NativeTaskDescriptor, expectedRevision: number, byItself?: true): void {
   if (d.archivedAt !== undefined) throw new NativeTaskServiceError("TASK_ARCHIVED", 409, "This chat is archived, so it takes no more messages. Start a new chat to go on.");
   if (d.continuedBy !== undefined) throw goesOnElsewhere();
   if (d.closed) throw new NativeTaskServiceError("TASK_CLOSED", 409, "This chat is closed, so it takes no more messages. Start a new chat to go on.");
+  assertNotPaused(d, byItself);
   const busy = BUSY[entry.state];
   if (busy) throw new NativeTaskServiceError("TURN_BUSY", 409, busy);
   if (expectedRevision !== d.revision || d.revision !== entry.descriptor.revision)
@@ -164,7 +167,7 @@ export interface WakeHooks {
 
 export function nativeTaskWake(hooks: WakeHooks): {
   startAgain(actor: NativeTaskActor, entry: Entry): Promise<AbortSignal>;
-  wake(actor: NativeTaskActor, entry: Entry, way?: ChatWay): Promise<AbortSignal>;
+  wake(actor: NativeTaskActor, entry: Entry, way?: ChatWay, byItself?: true): Promise<AbortSignal>;
 } {
   /**
    * Starts the chat's process again on its own recorded session. What is known before the start is thrown and leaves the
@@ -217,15 +220,18 @@ export function nativeTaskWake(hooks: WakeHooks): {
 
   /** The program has the time of one whole answer. The pass of a ChatGPT plan ends earlier, so there its age counts. */
   const lasts = (entry: Entry): boolean => entry.planStopsAt === undefined ? hooks.timeLeft(entry) >= entry.times.turnTimeoutMs : Date.now() - entry.runtimeStartedAt < PLAN_PASS_MS;
-  /** Before a message is admitted: the chat's process runs in the way of this message, and has at least the time that one answer may take. */
-  async function wake(actor: NativeTaskActor, entry: Entry, way?: ChatWay): Promise<AbortSignal> {
+  /** Before a message is admitted: the chat's process runs in the way of this message, and has at least the time that one answer may take.
+   *  Its person can pause the chat while its old process ends, and while the new one starts. Then a message that nobody pressed for ends here. */
+  async function wake(actor: NativeTaskActor, entry: Entry, way?: ChatWay, byItself?: true): Promise<AbortSignal> {
     if (entry.preparation || entry.finishing) throw new NativeTaskServiceError("TURN_BUSY", 409, BUSY.starting!);
     entry.wayWanted = way ?? "usual";
     const { sessionId } = entry.descriptor;
     if (way === "ask-all" && sessionId) await endYesesOfChat(hooks.workspace, sessionId, activeUserRecord(hooks.workspace, browserPerson(actor.principalId) ?? "")?.username ?? actor.principalId);
     if (entry.client && entry.state === "idle" && entry.wayRunning === entry.wayWanted && lasts(entry) && entry.place === placeStamp(hooks.workspace, entry.descriptor)) return entry.startupAbort.signal;
     if (entry.client) await hooks.stop(entry);
+    assertNotPaused(entry.descriptor, byItself);
     const signal = await startAgain(actor, entry);
+    assertNotPaused(entry.descriptor, byItself);
     if (entry.state === "failed") throw new NativeTaskServiceError("RESUME_REFUSED", 409, `${entry.error} Your message was not sent.`);
     checkStart(entry, signal);
     return signal;

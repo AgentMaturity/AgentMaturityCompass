@@ -8,7 +8,7 @@ import { ask } from "./ask.js";
 import { now } from "./flow.js";
 import { menu } from "./menus.js";
 import { listOf, stepsOf } from "./plan.js";
-import { setupProblem } from "./setup.js";
+import { RESTS, setupProblem } from "./setup.js";
 import { over } from "./turns.js";
 
 const OFTEN = [3, 5, 10, 20];
@@ -47,6 +47,7 @@ const because = (why) => `AMC stopped going on, because ${why}.`;
 function halts(state, view, { id, sent, most, done }) {
   const { task, fail } = view, end = task?.turnEndReason, has = count(task);
   if (!task || fail || state.pending || state.stale) return because("the last answer did not work out");
+  if (task.pausedByPerson) return because("you paused this chat");
   if (end === "cancelled") return because("the answer was stopped");
   if (id !== task.lastClientRequestId) return because("another message came in");
   if (task.handed && !task.handed.answered) return because(task.handed.kind === "plan" ? "the AI has a plan for you" : "the AI asks you something");
@@ -57,7 +58,7 @@ function halts(state, view, { id, sent, most, done }) {
   if (has.open === 0) return has.stuck > 0 ? because("the steps that are left are stuck") : "AMC stopped going on: everything on the list is done.";
   if (sent > 0 && has.done <= done) return "AMC stopped going on: nothing on the list got done in the last answer.";
   if (sent >= most) return `AMC sent the ${most} messages that you allowed. ${has.open === 1 ? "1 step is" : `${has.open} steps are`} still open.`;
-  return setupProblem(state) && because("this chat needs a look from you");
+  return setupProblem(state).replace(RESTS, "") && because("this chat needs a look from you"); // a chat that AMC let rest starts again for the message
 }
 
 async function next(api) {
@@ -65,13 +66,13 @@ async function next(api) {
   if (!run || run.sending || view.busy || state.steering || state.changing) return;
   const why = halts(state, view, run);
   if (why) return stop(api, why);
-  await send(api, run);
+  await send(api, run, true);
 }
 
-async function send(api, run) {
+async function send(api, run, byItself = false) {
   const sent = run.sent + 1, text = `Go on with your list. (AMC sent this for you, ${sent} of ${run.most}.)`;
   api.set({ goOn: { ...run, sent, text, done: count(api.state.chat.task).done, sending: true } });
-  if (await ask(api, text) === false && api.state.goOn?.text === text) stop(api, because("the message could not go out"));
+  if (await ask(api, text, [], undefined, false, byItself) === false && api.state.goOn?.text === text) stop(api, because("the message could not go out"));
 }
 
 /** After every drawing. The next message goes out a moment later, so a waiting message of the person goes first. */

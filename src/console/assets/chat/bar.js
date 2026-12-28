@@ -122,7 +122,7 @@ const changing = ({ change, task, folder }) => change && html`<div class="c-wait
  */
 export const bar = (view, big) => {
   const { typed, ai, task, busy, stopping, folder, files, programs, submitting, settings } = view;
-  const problem = !ai?.helperId && setupProblem(view);
+  const problem = !ai?.helperId && setupProblem(view), ready = !problem || problem === RESTS;
   const badFiles = files.some(file => file.type && !view.can?.providers?.find(p => p.id === ai?.provider)
     ?.input?.[file.type === "image" ? "imageMimeTypes" : "audioMimeTypes"]?.includes(file.mimeType));
   const queues = busy && !ai?.helperId && !view.readOnly;
@@ -143,9 +143,9 @@ export const bar = (view, big) => {
     ${hasWay(view) && wayPill(view)}
     ${tuneButton(view)}<i></i>`}
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? pickName(ai) : "Choose an AI", `Which AI answers: ${ai ? pickName(ai) : "none yet"}`, { cls: "who" })}${
-    submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem && problem !== RESTS || badFiles)}</div>
+    submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, !ready || badFiles)}</div>
   ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<div class="c-under"><p class="c-goes">${ai?.helperId
-    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : `${line(view)} ${task ? "" : whyOlder(view.can, ai)}`.trim()}${big && ` ${payWords(ai, view.can)}`}${!queues && sendWords() && ` ${sendWords()}`}</p>${ring(task)}</div>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : `${line(view)} ${task ? "" : whyOlder(view.can, ai)}`.trim()}${big && ` ${payWords(ai, view.can)}`}${!queues && sendWords() && ` ${sendWords()}`}</p>${ring(task)}</div>${newRules(view) || ready && !busy && task?.pausedByPerson && html`<p class="c-goes">You paused this chat. It goes on when you send a message.</p>` || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
     ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;
 };
 
