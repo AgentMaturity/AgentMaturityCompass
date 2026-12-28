@@ -28,7 +28,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("my own AIs", { timeou
       expect(await kinds.getByRole("button").allInnerTexts()).toEqual(["Text", "Code", "Plan"]);
       await who.click();
       const rows = page.getByRole("dialog").locator('[data-act="take"]');
-      expect(await rows.count()).toBe(2); // GPT and Qwen are known here, and not in the person's menu
+      await expect.poll(() => rows.count()).toBe(2); // GPT and Qwen are known here, and not in the person's menu
       expect(await rows.nth(1).innerText()).toMatch(/^Quick one\s+claude-small · Your words go to Anthropic/);
       await rows.nth(1).click();
       expect(await who.getAttribute("aria-label")).toBe("Which AI answers: Quick one");
