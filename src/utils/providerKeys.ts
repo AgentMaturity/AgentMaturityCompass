@@ -153,7 +153,7 @@ export function runtimeChildEnv(parent: NodeJS.ProcessEnv, inheritAll = false): 
   if (env.NODE_USE_ENV_PROXY === "1" && !env.NODE_OPTIONS?.includes(QUIET)) env.NODE_OPTIONS = [env.NODE_OPTIONS, QUIET].filter(Boolean).join(" ");
   if (env.NODE_TLS_REJECT_UNAUTHORIZED !== undefined) env.NODE_TLS_REJECT_UNAUTHORIZED = undefined;
   for (const key of ["HOME", "USERPROFILE", "AMC_HOME", "AMC_CONTROL_CHECKPOINT_DIR",
-    "AMC_CREDENTIALS_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_VAULT_PASSPHRASE_FILE"]) {
+    "AMC_CREDENTIALS_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_VAULT_REMEMBER_FILE"]) {
     const path = env[key]?.trim();
     if (path && !isAbsolute(path)) env[key] = resolve(path);
   }
