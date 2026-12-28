@@ -4,7 +4,7 @@ import { ControlFileLockError, withControlFileLock } from "../lifecycle/controlF
 import { getMode } from "../mode/mode.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import { vaultPassphraseFromEnv } from "../vault/passphraseFile.js";
-import { forgetStoreKey, rememberedStoreKey, rememberEnabled, rememberStoreKey, type RememberBackend } from "../vault/passphraseStore.js";
+import { forgetStoreKey, rememberedStoreKey, rememberEnabled, rememberStoreKey, renewStoreKey, type RememberBackend } from "../vault/passphraseStore.js";
 import { readSecretMountFile } from "../vault/secretMountFile.js";
 import { unlockedOperatorStoreKey } from "../vault/vault.js";
 import { operatorStoreKey, decryptVaultPayload, encryptVaultPayload, type VaultEnvelope, VAULT_ITERATIONS } from "../vault/vaultCrypto.js";
@@ -23,7 +23,9 @@ const LOCKED = {
   different: "This workspace cannot open the keys saved on this computer. They are locked with the passphrase of the workspace where the first key was saved. "
     + "Open AMC in that workspace. Type amc credentials list there, then start AMC here again. If the keys stay closed, follow \"One key store, several workspaces\" "
     + "(https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/VAULT.md#one-key-store-several-workspaces).",
-  named: "The key store stays closed. The passphrase in the file that AMC_CREDENTIALS_PASSPHRASE_FILE names does not open it. Put the right one into that file, then try again."
+  named: "The key store stays closed. The passphrase in the file that AMC_CREDENTIALS_PASSPHRASE_FILE names does not open it. Put the right one into that file, then try again.",
+  damaged: "AMC cannot read the keys saved on this computer, because their file is damaged. Put a copy from a backup in its place, or move the file away and save your keys again. "
+    + "It is .credentials.yaml in the folder of AMC, usually ~/.config/amc."
 } as const;
 /** `missing` in the terminal, where no AMC runs that a person could stop. The folder can have a passphrase that AMC uses only for a person at a terminal. */
 const NO_PASSPHRASE_HERE = "This command has no passphrase, so AMC's key store stays closed. Type amc in this folder once, then this command alone in your own terminal. "
@@ -33,7 +35,7 @@ const NO_PASSPHRASE_HERE = "This command has no passphrase, so AMC's key store s
 export class CredentialVaultLockedError extends Error {
   /**
    * `missing`: AMC holds no passphrase. `different`: the one it holds, usually this workspace's own, does not open the file.
-   * `named`: nor does the one that the operator put into AMC_CREDENTIALS_PASSPHRASE_FILE.
+   * `named`: nor does the one that the operator put into AMC_CREDENTIALS_PASSPHRASE_FILE. `damaged`: no passphrase can open what stands in the file.
    */
   constructor(readonly passphrase: keyof typeof LOCKED) { super(passphrase === "missing" ? NO_PASSPHRASE_HERE : LOCKED[passphrase]); }
   get words(): string { return LOCKED[this.passphrase]; }
@@ -100,14 +102,20 @@ function readPrivate(path: string): string | null {
   } finally { if (fd !== undefined) closeSync(fd); }
 }
 
-/** What stands in the encrypted file, or null when this key does not open it. */
-function cleartext(raw: string, key: string | null): string | null {
-  if (!key || !raw.startsWith(header)) return null;
+/** The encrypted box in the file, or null when nothing can open it any more, for example after a disk error. */
+function envelope(raw: string): VaultEnvelope | null {
   try {
     const box = JSON.parse(raw.slice(header.length)) as VaultEnvelope;
-    if (box.cipher.name !== "aes-256-gcm" || box.kdf.iterations !== VAULT_ITERATIONS ||
-      Buffer.from(box.kdf.saltB64, "base64").length !== 16 || Buffer.from(box.cipher.ivB64, "base64").length !== 12 ||
-      Buffer.from(box.cipher.authTagB64, "base64").length !== 16) throw new Error("not a vault envelope");
+    return box.cipher.name === "aes-256-gcm" && box.kdf.iterations === VAULT_ITERATIONS && Buffer.from(box.kdf.saltB64, "base64").length === 16
+      && Buffer.from(box.cipher.ivB64, "base64").length === 12 && Buffer.from(box.cipher.authTagB64, "base64").length === 16 ? box : null;
+  } catch { return null; }
+}
+
+/** What stands in the encrypted file, or null when this key does not open it. */
+function cleartext(raw: string, key: string | null): string | null {
+  const box = key && raw.startsWith(header) ? envelope(raw) : null;
+  if (!key || box === null) return null;
+  try {
     const plain = decryptVaultPayload(box, key);
     try { return plain.toString("utf8"); } finally { plain.fill(0); }
   } catch { return null; }
@@ -130,7 +138,10 @@ function unseal(raw: string, paths: CredentialsPaths, env: NodeJS.ProcessEnv, re
     const text = cleartext(raw, key);
     return text === null ? null : { text, key, own: key === own };
   };
-  let opened = named ? fits(own) : fits(ambient ? lastOpened.get(paths.file)?.key : null) ?? fits(env[STORE_KEY_ENV]) ?? fits(own);
+  if (envelope(raw) === null) throw new CredentialVaultLockedError("damaged");
+  // This folder's own passphrase is asked for each time, so the store closes with the vault. Only a borrowed key is taken as it was.
+  const last = ambient ? lastOpened.get(paths.file) : undefined;
+  let opened = named ? fits(own) : fits(last?.own === false ? last.key : null) ?? fits(env[STORE_KEY_ENV]) ?? fits(own);
   if (opened === null && !named) {
     const kept = remembered();
     opened = fits(kept);
@@ -189,13 +200,16 @@ export function openCredentialDocument(paths: CredentialsPaths, env: NodeJS.Proc
   return { text, digest: source === null ? null : sha(source), entries: parseCredentialsFile(paths.file, text) };
 }
 
-/** With the credentials lock held, prove the encrypted file can be read back before replacing the original. */
 function seal(paths: CredentialsPaths, text: string, env: NodeJS.ProcessEnv, expected: string | null) {
   if (paths.fileName.toLowerCase() === ".env" || [paths.userEnvFile, paths.projectEnvFile].some(p => p && sameFile(paths.file, p)))
     throw unsuitable("AMC encrypts its key store, so it does not use a .env file for it. Choose another file with AMC_CREDENTIALS_FILE, then start AMC again.");
   // A file that is locked already keeps its lock, also when another folder's passphrase made it.
   const before = checkedSource(paths), opened = before?.startsWith(header) ? unseal(before, paths, env) : null;
-  const lock = (): string | null => opened === null || opened.own ? password(env, paths) : opened.key;
+  sealWith(paths, text, () => opened === null || opened.own ? password(env, paths) : opened.key, expected);
+}
+
+/** With the credentials lock held, prove the encrypted file can be read back before replacing the original. */
+function sealWith(paths: CredentialsPaths, text: string, lock: () => string | null, expected: string | null): void {
   const key = lock();
   if (!key) throw new CredentialVaultLockedError("missing");
   parseCredentialsFile(paths.file, text);
@@ -215,6 +229,24 @@ function seal(paths: CredentialsPaths, text: string, env: NodeJS.ProcessEnv, exp
 
 export function writeCredentialDocument(paths: CredentialsPaths, text: string, env: NodeJS.ProcessEnv, expected: string | null) {
   seal(paths, text, env, expected);
+}
+
+/**
+ * A workspace got a new vault passphrase. When the old one locks the key store, the new one locks it from now on, and a key
+ * that AMC remembers for it is renewed in its place. Says whether it was so: another workspace, or a file that the operator
+ * named, can hold the lock.
+ */
+export function relockKeyStore(previous: string, next: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const paths = resolveCredentialsPaths({ env }), was = operatorStoreKey(previous), key = operatorStoreKey(next);
+  if (was === null || key === null || env.AMC_CREDENTIALS_PASSPHRASE_FILE?.trim() || !checkedSource(paths)?.startsWith(header)) return false;
+  return withControlFileLock({ root: paths.homeDir, name: CREDENTIALS_LOCK_NAME, timeoutMs: 5000, operation: () => {
+    const source = checkedSource(paths), text = source === null ? null : cleartext(source, was);
+    if (source === null || text === null) return false;
+    sealWith(paths, text, () => key, sha(source));
+    lastOpened.delete(paths.file);
+    renewStoreKey(paths.file, was, key, env);
+    return true;
+  } });
 }
 
 /** Read-only legacy installations remain readable until their first operator unlock. Never modify .env layers. */

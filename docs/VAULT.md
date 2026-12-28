@@ -128,13 +128,13 @@ The operator store defaults to `$AMC_HOME/.credentials.yaml`. Its name stays the
 
 All your workspaces on this computer share one key store. Save a key once, and each of them can use it.
 
-One passphrase opens the store: the one AMC had when it made the store, with your first key. Unless you chose another, that is the vault passphrase of the workspace you were in. When you use your keys there, AMC remembers the key that opens the store. Your other workspaces open the store with it.
+One passphrase opens the store: the one AMC had when it made the store, with your first key. Unless you chose another, that is the vault passphrase of the workspace you were in. When you give that workspace a new one with `amc vault passphrase`, it opens the store from then on, and the old one no longer does. Start AMC again where it runs. When you use your keys there, AMC remembers the key that opens the store. Your other workspaces open the store with it.
 
 - **When AMC remembers it:** only if the vault passphrase of that first workspace is in the remembered store or in `.amc/local-vault-passphrase`.
 - **Where it stands:** in the macOS Keychain (service `amc-key-store`), or in `vault-credentials.json` with the remembered passphrases. It opens the key store and no vault.
 - **Who can use it:** you in your own terminal, and the AMC that you start with `amc up`. In a workspace that AMC set up by itself, also `amc ask` and an editor without a terminal. The rules and their limits are those of a [remembered passphrase](#who-the-remembered-passphrase-unlocks-for).
 - **What it means for you:** a program that runs as your user can read it, as it can read a remembered passphrase. Whoever has it and the key store can read your keys.
-- **How to remove it:** `amc vault forget`. It comes back when you use your keys in the first workspace again. It does not come back when you gave that workspace a new vault passphrase since. Your saved keys then stay closed, and you save them again. With `AMC_VAULT_REMEMBER=0` AMC neither keeps it nor uses it.
+- **How to remove it:** `amc vault forget`. It comes back when you use your keys in the first workspace again. With `AMC_VAULT_REMEMBER=0` AMC neither keeps it nor uses it.
 
 A workspace can still say: "This workspace cannot open the keys saved on this computer." Then AMC does not have that key yet, or you removed it. Do this:
 
@@ -143,7 +143,7 @@ A workspace can still say: "This workspace cannot open the keys saved on this co
 
 Until then you can still chat there. Use the stand-in model, a model server on this computer, or a key from an environment variable.
 
-If the keys stay closed, AMC did not keep the passphrase of the first workspace: you type it each time, or a variable holds it. Give the key store a passphrase of its own then. A new vault passphrase does not change the lock of the key store. These steps do:
+If the keys stay closed, AMC did not keep the passphrase of the first workspace: you type it each time, or a variable holds it. Give the key store a passphrase of its own then:
 
 1. Stop AMC in every workspace: `amc down`
 2. Make a file with a new passphrase that only you can read. Keep it outside your projects and outside the folder of the key store: `(umask 077 && openssl rand -base64 32 > ~/amc-keys-passphrase)`

@@ -10,4 +10,8 @@
 
 **`amc credentials set openai` saves the key that a chat with OpenAI takes.** The name of an AI company stands for the name of its key, also in `ask`, `unset` and `describe`.
 
-**`amc credentials` says why saved keys stay closed, and what to do.** `amc credentials agent <agent>` says when AMC does not know the agent.
+**A new vault passphrase also opens the saved keys.** `amc vault passphrase` in the workspace where you saved your first key gives the key store the new lock too, and AMC says so.
+
+**`amc credentials` says why saved keys stay closed, and what to do.** It says so too when their file is damaged. `amc credentials agent <agent>` says when AMC does not know the agent.
+
+**`amc chat` names the missing key in one sentence**, with the command that saves it. When AMC holds no passphrase, the page to sign in says so and names the way on.

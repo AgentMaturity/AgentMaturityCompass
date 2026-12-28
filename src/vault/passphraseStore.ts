@@ -165,6 +165,13 @@ export function rememberStoreKey(file: string, key: string, beside: RememberBack
   if (beside === "file") writeFileStore({ ...readFileStore(env), [storeEntry(account)]: key }, env);
 }
 
+/** The key store got a new lock. A key that AMC remembers for the old one is replaced where it stands; else nothing is remembered. */
+export function renewStoreKey(file: string, was: string, key: string, env: NodeJS.ProcessEnv = process.env): void {
+  if (!rememberEnabled(env)) return;
+  const account = storeAccount(file), inKeychain = keychainAvailable(env) && keychainRead(account, env, STORE_KEY_SERVICE) === was;
+  if (inKeychain || readFileStore(env)[storeEntry(account)] === was) rememberStoreKey(file, key, inKeychain ? "keychain" : "file", env);
+}
+
 export function forgetStoreKey(file: string, env: NodeJS.ProcessEnv = process.env): boolean {
   const account = storeAccount(file), { [storeEntry(account)]: kept, ...others } = readFileStore(env);
   if (kept !== undefined) writeFileStore(others, env);

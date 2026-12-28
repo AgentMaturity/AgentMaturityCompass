@@ -9,6 +9,7 @@ import { pathExists } from "../utils/fs.js";
 import type { newChatWay } from "../llm/providers/openaiLevels.js";
 import { nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
 import { oneLineText } from "../utils/terminalEscape.js";
+import { aiName } from "../you/aboutYouCompanies.js";
 import { chatAiNames, companyNamed, NATIVE_FIRST_USE_PROVIDERS, type NativeFirstUseGuide, type NativeFirstUseOptions } from "./nativeFirstUseGuide.js";
 
 export interface ChatSetupDeps {
@@ -127,7 +128,7 @@ export async function resolveChatSetup(options: NativeFirstUseOptions & { readon
   let guide = await deps.inspect(chosen);
   if (guide.status === "needs-credential" && guide.credential !== null) {
     const ref = guide.credential.ref;
-    deps.log(`${ref} is not configured. Paste it to store it as \`amc credentials set ${ref}\` does (masked; never shown or put on a command line), or press Enter to stop.`);
+    deps.log(`AMC has no key for ${aiName(provider)} yet. Paste it here. AMC does not show it and keeps it on this computer as ${ref}. Enter alone stops.`);
     const value = await deps.askSecret(ref);
     if (value === null) return null;
     if (value.trim().length > 0) {

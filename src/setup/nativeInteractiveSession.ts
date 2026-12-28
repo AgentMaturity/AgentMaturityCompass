@@ -35,7 +35,7 @@ import { readLine, refusedWords, unknownCommand } from "./chat-commands/find.js"
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
 import { mode } from "./chat-commands/mode.js";
 import { hasAnswer } from "./chat-commands/copy.js";
-import { companyName } from "../you/aboutYouCompanies.js";
+import { aiName, companyName } from "../you/aboutYouCompanies.js";
 import { runNativeInteractiveCommand } from "./nativeInteractiveCommandAudit.js";
 import { createNativeInteractiveMcpView } from "./nativeInteractiveMcp.js";
 import { renderNativeInteractiveToolResults } from "./nativeInteractiveResults.js";
@@ -51,7 +51,7 @@ import { learnLocalModel } from "../llm/companyRequest.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { presetChoices } from "../presets/agentPresets.js";
 import { goalParts } from "./nativeChatGoal.js";
-import { NO_MODEL } from "../cli/ask/askWords.js";
+import { NO_KEY, NO_MODEL } from "../cli/ask/askWords.js";
 import { assertForOneStart } from "../cli/ask/forOneStart.js";
 import { readChatRoute, stopsThisMonth, type ChatRoute } from "./nativeChatRoute.js";
 import { aboutYouEnvOf, askAllAtStart, leaveUnfit, NOT_ABOUT_ME, startNotes, toldInChat, type ChatTold } from "./nativeChatDefaults.js";
@@ -309,7 +309,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   try {
     const guide: NativeFirstUseGuide = { ...setup.guide, provider: setup.provider as NativeFirstUseGuide["provider"] };
     if (guide.status !== "ready" || guide.nextAction === null) {
-      const why = guide.status === "needs-model" ? NO_MODEL(setup.provider, ai => `amc chat --ai ${ai}`) : guide.status === "blocked" && guide.nextAction === null ? guide.message : null;
+      const why = guide.status === "needs-model" ? NO_MODEL(setup.provider, ai => `amc chat --ai ${ai}`)
+        : guide.status === "needs-credential" && guide.credential !== null ? NO_KEY(aiName(setup.provider), guide.credential.ref) : guide.status === "blocked" && guide.nextAction === null ? guide.message : null;
       if (why !== null) wrapLine(why, process.stdout.columns ?? null).forEach(io.log); // the reason alone: a person asked for a chat
       else io.log(renderNativeFirstUseGuide(guide));
       io.fail();
