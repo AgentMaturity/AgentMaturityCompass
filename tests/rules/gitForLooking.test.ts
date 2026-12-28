@@ -45,6 +45,6 @@ test("a Git line that only looks starts no program that a Git folder names", () 
 });
 
 test("only a line that ran by such a rule gets these settings", () => {
-  expect(gitForLooking("git status --short")).toEqual(gitForLooking(LOOKS));
-  for (const rule of [undefined, "npm test", "git diff"]) expect(gitForLooking(rule)).toEqual({});
+  for (const rule of ["git status --short", "git status, git branch"]) expect(gitForLooking(rule)).toEqual(gitForLooking(LOOKS));
+  for (const rule of [undefined, "npm test", "git diff", "git status, npm test"]) expect(gitForLooking(rule)).toEqual({});
 });

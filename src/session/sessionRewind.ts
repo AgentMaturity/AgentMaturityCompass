@@ -13,7 +13,7 @@
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { READ_ONLY_TOOLS } from "../agent/turnVerification.js";
-import { LOOKS } from "../rules/keptNames.js";
+import { onlyLookedBy } from "../rules/keptNames.js";
 import { copyTop } from "../toolhub/copyPlaces.js";
 import { loadVerifiedToolsConfigSnapshot, pathAllowedByPatterns, pathAllowedInCopy } from "../toolhub/toolhubValidators.js";
 import { leftByHooks } from "../extensions/hookFiles.js";
@@ -36,9 +36,9 @@ import { extractSpillRef } from "./spill/spillTypes.js";
 
 export const REWIND_INTENDED_AUDIT = "SESSION_REWIND_INTENDED";
 export const REWIND_FINISHED_AUDIT = "SESSION_REWIND_FINISHED";
-/** The calls that ran under the signed rule for commands that only look (../rules/onlyLooks.ts), so they changed nothing. The signed row that names the rule stands outside its answer. */
+/** The calls that ran under a signed rule for commands that only look (../rules/keptNames.ts), so they changed nothing. The signed row that names the rule stands outside its answer. */
 export const lookedOnly = (rows: readonly EvidenceEvent[]): ReadonlySet<unknown> =>
-  new Set(rows.map((row) => row.event_type === "audit" ? metaOf(row) : {}).filter(({ toolName, signedRule }) => toolName === "bash" && signedRule === LOOKS).map(({ callId }) => callId));
+  new Set(rows.map((row) => row.event_type === "audit" ? metaOf(row) : {}).filter(({ toolName, signedRule }) => toolName === "bash" && onlyLookedBy(signedRule)).map(({ callId }) => callId));
 export const FILE_TOOLS: ReadonlySet<string> = new Set(["fs.write", "fs.edit", "apply_patch"]);
 const INSTRUCTION_FILES = new Set(["AGENTS.md", "AMC.md", "AMC.local.md", "CLAUDE.md"]);
 
