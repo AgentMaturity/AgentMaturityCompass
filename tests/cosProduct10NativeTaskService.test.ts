@@ -437,7 +437,6 @@ describe("P10 native task media lifecycle", () => {
       expect(studioTurn(options).turnTimeoutMs).toBe(3_600_000);
     }
   });
-
   test("a chat goes on after 100 messages, and its record keeps the first and the newest ones", async () => {
     const s = service(), { taskId } = await s.start(actor, input());
     const say = (expectedRevision: number) => s.turn(actor, taskId, { clientRequestId: randomUUID(), expectedRevision, prompt: "Go on." });
@@ -447,7 +446,6 @@ describe("P10 native task media lifecycle", () => {
     expect(s.poll(actor, taskId).task).toMatchObject({ state: "idle", revision: 103 });
     expect(new NativeTaskDescriptors(root).read(taskId)!.submissions.map(one => one.revision)).toEqual([1, ...Array.from({ length: 49 }, (_, index) => 55 + index)]);
   }, 60_000);
-
   test("a reviewed example keeps its one step, 1,024 tokens and two minutes", async () => {
     const who: NativeTaskActor = { principalId: "session:LOCAL_USER:test", agentId: "default", demo: false }, s = service();
     const request = { clientRequestId: randomUUID(), agentId: "default", provider: "stub", tools: "none", prompt: "Fictional input", maxSteps: 1, maxTokens: 1024 } as const;
@@ -476,7 +474,6 @@ describe("live words of a chat", () => {
     read();
     return { told, closed, stream };
   }
-
   test("reach its open pages, and `end` comes when the answer stands in the record", async () => {
     const s = service(), { taskId } = await s.start(actor, input()), { told } = page(s, taskId);
     say("Two "); notice({ text: "words of an agent's helper" }, "another-session"); say("words."); said();
@@ -489,7 +486,6 @@ describe("live words of a chat", () => {
     say("More.");
     expect(told.at(-1)).toEqual(["words", { turn: 2, from: 0, text: "More." }, "running"]);
   });
-
   test("end for an answer that failed or never went out, too, and then they claim nothing", async () => {
     const s = service(), { taskId } = await s.start(actor, input()), { told } = page(s, taskId);
     say("It broke");
@@ -502,7 +498,6 @@ describe("live words of a chat", () => {
     await second.turn(actor, next.taskId, { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "Go on." });
     expect(other.told.at(-1)).toEqual(["end", { turn: 2, matches: false }, "releasing"]);
   });
-
   test("are for the chat's own person and agent, and end when Studio closes", async () => {
     const s = service(), { taskId } = await s.start(actor, input()), { closed } = page(s, taskId), reader = { changed: () => {}, close: () => {} };
     for (const who of [{ ...actor, principalId: "other-user" }, { ...actor, agentId: "other-agent" }]) {
@@ -594,14 +589,25 @@ describe("a chat goes on without a button", () => {
     expect(await say(restarted, id, 3)).toMatchObject({ state: "running", revision: 4 });
     expect(clients).toHaveLength(4);
   });
-
   test("a message that was sent already starts nothing", async () => {
     const s = service(), id = await chat(s), message = { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "Go on." };
     await s.turn(actor, id, message); await answered(s, id); await s.release(actor, id, 2);
     expect(await s.turn(actor, id, message)).toMatchObject({ state: "released", revision: 2 });
     expect(clients).toHaveLength(1);
   });
-
+  test("a command keeps its chat past the idle limit up to the lifetime of its program", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const s = service(), id = await chat(s);
+      const background = vi.spyOn(await import("../src/sdk/nativeSdkLaunch.js"), "chatBackground").mockResolvedValue({ stopped: false,
+        commands: [{ id: "job", command: "test", state: "runs", startedAt: 1, endedAt: null, ended: null, output: "", cut: false }] });
+      await vi.advanceTimersByTimeAsync(16 * MINUTE);
+      expect(background).toHaveBeenCalled();
+      expect(state(s, id)).toBe("idle");
+      await vi.advanceTimersByTimeAsync(165 * MINUTE);
+      expect(state(s, id)).toBe("released");
+    } finally { vi.useRealTimers(); }
+  });
   test("after it was idle too long, also when its new start takes longer than the next look for idle chats", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     try {
@@ -621,7 +627,6 @@ describe("a chat goes on without a button", () => {
       expect(await sent).toMatchObject({ state: "running", revision: 2 });
     } finally { vi.useRealTimers(); }
   });
-
   test("with a new process when the old one has less time left than an answer may take", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     try {
@@ -634,7 +639,6 @@ describe("a chat goes on without a button", () => {
       expect(s.poll(actor, id).task.runtimeStopsAt! - Date.now()).toBeGreaterThan(170 * MINUTE);
     } finally { vi.useRealTimers(); }
   });
-
   test("an answer that worked for its whole time says how long that was, also under a signed plan with a shorter pass", async () => {
     const worked = async (s: NativeTaskService) => {
       const { taskId, runtimeStopsAt } = await s.start(actor, text()), options = vi.mocked(AMCNativeClient.start).mock.lastCall![0];
@@ -650,7 +654,6 @@ describe("a chat goes on without a button", () => {
     expect((await s.configuration(actor)).limits).toMatchObject({ turnTimeoutMs: 20 * MINUTE, lifetimeMs: 60 * MINUTE });
     expect(await worked(s)).toEqual({ state: "cancel-requested", error: words("20 minutes"), turnTimeoutMs: 20 * MINUTE, life: 60 });
   });
-
   test("once for two pages that write at the same time, and the second is told what happens", async () => {
     const s = service(), id = await chat(s);
     await s.release(actor, id, 1);
@@ -662,7 +665,6 @@ describe("a chat goes on without a button", () => {
     await expect(say(s, id, 2)).rejects.toMatchObject({ code: "NATIVE_TURN_BUSY",
       message: "The last answer is not finished yet. Wait for it, or stop it, then send your message again." });
   });
-
   test("not when it is closed, has a newer message or is full, and then nothing is started", async () => {
     const s = service(), id = await chat(s);
     await s.release(actor, id, 1);
@@ -675,7 +677,6 @@ describe("a chat goes on without a button", () => {
       message: "This chat is closed, so it takes no more messages. Start a new chat to go on." });
     expect(clients).toHaveLength(2);
   });
-
   test("and says why when it cannot start again, what to do, and that nothing was sent", async () => {
     const s = service(), id = await chat(s);
     await s.release(actor, id, 1);
@@ -700,7 +701,6 @@ describe("a chat goes on without a button", () => {
     vi.mocked(projection.readNativeTaskProjection).mockImplementation(() => current);
     expect(await say(s, id, 1)).toMatchObject({ state: "running", revision: 2 });
   });
-
   test("and gives way to a fifth chat when it was idle longest, never while it writes", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     try {
