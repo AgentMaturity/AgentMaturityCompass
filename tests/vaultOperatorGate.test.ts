@@ -325,3 +325,25 @@ describe("a signing command asks an interactive operator for the passphrase inst
     expect(prompt).not.toHaveBeenCalled();
   });
 });
+
+it("residency-policy asks about the saved passphrase only when setting a region", async () => {
+  const operator = await freshModules();
+  const vault = await import("../src/vault/vault.js");
+  const program = await (await import("./helpers/cliProgram.js")).cliProgram();
+  const { workspace, file } = rememberedWorkspace();
+  vi.stubEnv("AMC_VAULT_REMEMBER_FILE", file);
+  setTTY(process.stdin, true);
+  prompt.mockResolvedValue({ sign: true });
+  const applied = vi.fn();
+  program.commands.find(cmd => cmd.name() === "residency-policy")!.action(applied);
+  const cwd = process.cwd();
+  try {
+    process.chdir(workspace);
+    for (const args of [[], ["--list"], ["--region", "eu"]]) {
+      await program.parseAsync(["residency-policy", ...args], { from: "user" });
+      expect(prompt).toHaveBeenCalledTimes(args.includes("--region") ? 1 : 0);
+      expect(operator.vaultStatus(workspace).unlocked).toBe(args.includes("--region"));
+    }
+    expect(applied).toHaveBeenCalledTimes(3);
+  } finally { process.chdir(cwd); vault.lockVault(workspace); }
+}, 120_000);

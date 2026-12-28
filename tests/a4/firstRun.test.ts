@@ -372,3 +372,25 @@ if (process.env.AMC_PACK_LINK_BROWSER === "1") test("the pack link starts a proj
     } finally { await browser.close(); }
   } finally { await f.close(); }
 }, 150_000);
+
+describe("a person alone reads the first approval", () => {
+  const solo = (status: string, allowed: boolean) => {
+    const direction = { gateId: "g1", status, required: 1, approvals: 0, excludedKeys: ["LOCAL_USER:u1"] };
+    return move(ctx({ project: project({ step: "proposed" }), gates: [direction],
+      allowed: { decide: { allowed, reasonCodes: allowed ? [] : ["PLAN_UNRESOLVED"] } } },
+    { gates: { direction }, selfApprovalAllowed: true }));
+  };
+  test("an open decision leads to the reason for approving", () => {
+    expect(solo("PENDING", true).act?.focus).toBe('.a4-approvals [name="reason"]');
+  });
+  test("a decision that is not available yet leads to the missing items", () => {
+    const result = solo("PENDING", false);
+    expect(result.now).toContain("You cannot approve this one yet.");
+    expect(result.act).toEqual({ label: "Show what is missing", focus: "#a4Missing" });
+  });
+  test("a refusal leads back to the answers", () => {
+    const result = solo("DENIED", false);
+    expect(result.now).toContain("Change an answer under Ask");
+    expect(result.act?.label).toBe("Change an answer");
+  });
+});

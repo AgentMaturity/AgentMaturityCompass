@@ -7,9 +7,9 @@ import { reasonHint, stopReason } from './stopInput.js';
 import { requestContextOf } from "./requestContext.js";
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { KeyProviderError } from '../keys/provider.js';
-import { initAlertsConfigAsync, NoAlertChannelError } from '../drift/alerts.js';
+import { initAlertsConfigAsync, MissingAlertFilesError, NoAlertChannelError } from '../drift/alerts.js';
 import { refusedNameWords } from '../utils/pathSafety.js';
-import { bodyJson, apiSuccess, apiError, queryParam } from './apiHelpers.js';
+import { bodyJson, apiSuccess, apiError, apiInternalError, queryParam } from './apiHelpers.js';
 
 /** The answer to a failed freeze lift, shared by the drift and fleet lift routes: a refused agent (FreezeLiftRefused) gets 403 in words. */
 export function answerFreezeLiftError(res: ServerResponse, err: unknown, checked: boolean): void {
@@ -180,7 +180,8 @@ export async function handleDriftRoute(
       await sendTestAlert(workspace);
       apiSuccess(res, { sent: true });
     } catch (err) {
-      apiError(res, err instanceof NoAlertChannelError ? 409 : 500, err instanceof Error ? err.message : 'Test alert failed');
+      if (err instanceof MissingAlertFilesError) apiInternalError(res, err, err.publicMessage);
+      else apiError(res, err instanceof NoAlertChannelError ? 409 : 500, err instanceof Error ? err.message : 'Test alert failed');
     }
     return true;
   }

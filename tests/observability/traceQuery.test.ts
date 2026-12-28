@@ -54,7 +54,10 @@ describe("trace query on a built store with known counts", () => {
 
   it("tool-errors-by-model: failed over settled calls by the request header's model; eval rows left out unless asked for", () => {
     const result = foldTraceQuery("tool-errors-by-model", rows, ALL, "signed-rows (unanchored)");
-    expect(result.buckets).toEqual([{ key: "stub/amc-stub-1", n: 9, matched: 5 }]);
+    const failures = rows.filter(row => row.event_type === "audit")
+      .map(row => JSON.parse(row.meta_json) as { auditType?: string; toolName?: string })
+      .filter(meta => meta.auditType === "TOOL_CALL_FAILED").map(meta => meta.toolName);
+    expect(result.buckets, `Failed tools across both kinds of session: ${failures.join(", ")}`).toEqual([{ key: "stub/amc-stub-1", n: 9, matched: 5 }]);
     expect(result.notRecorded).toEqual({ key: "not recorded", n: 0, matched: 0 });
     expect(result.excluded).toEqual({ calls: 1, reason: "case-execution" });
     // The left-out count covers only the window: a window that ends before the stamped session counts none.
@@ -340,10 +343,13 @@ describe("fix round: names in both outputs, unreadable and tampered stores, the 
       expect((JSON.parse(cli.logs.join("\n")) as TraceQueryResult).verification).toBe("signed-rows (anchored)");
       await cli.run(["denials-by-guard", "--json"]);
       expect((JSON.parse(cli.logs.join("\n")) as TraceQueryResult).verification).toBe("signed-rows (unanchored)");
-      await cli.run(["denials-by-guard", "--expect-monitor", sha256Hex(getPublicKeyPem(other, "monitor"))]);
-      expect(process.exitCode).toBe(1);
-      expect(cli.logs).toEqual([]);
-      expect(cli.errors.join("\n")).toContain("monitor key did not verify against the pin");
+      const pin = sha256Hex(getPublicKeyPem(other, "monitor"));
+      for (const format of [[], ["--json"]]) {
+        await cli.run(["denials-by-guard", "--expect-monitor", pin, ...format]);
+        expect(process.exitCode).toBe(1);
+        expect(cli.logs).toEqual([]);
+        expect(cli.errors).toEqual([expect.stringContaining("Trace query unavailable: monitor key did not verify against the pin: ")]);
+      }
     } finally { removeWorkspace(other); }
   });
 });
