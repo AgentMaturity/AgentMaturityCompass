@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as humanAudit from "../src/auth/humanLog.js";
 import { initWorkspace } from "../src/workspace.js";
 import { runNativeInteractiveCommand } from "../src/setup/nativeInteractiveCommandAudit.js";
+import { SessionHistoryRefused } from "../src/session/sessionHistoryReader.js";
 
 const roots: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -108,4 +109,17 @@ describe("native command operational audit", () => {
       if (previous === undefined) delete process.env.AMC_VAULT_PASSPHRASE; else process.env.AMC_VAULT_PASSPHRASE = previous;
     }
   });
+});
+
+it.each([
+  ["MISSING", "/new starts a new chat"],
+  ["CHANGED", "Try this command again"],
+  ["TAMPERED", "amc verify"]
+] as const)("explains %s when a chat command cannot use its record", async (code, message) => {
+  const publish = vi.spyOn(humanAudit, "appendHumanActionEventAsync").mockResolvedValue({} as humanAudit.HumanLogEntry);
+  const cause = new SessionHistoryRefused(code, "record refused");
+  await expect(runNativeInteractiveCommand(selection, async () => { throw cause; })).rejects.toMatchObject({
+    message: expect.stringContaining(message), cause
+  });
+  expect(publish.mock.calls.map(([input]) => input.payload?.phase)).toEqual(["started", "refused"]);
 });
