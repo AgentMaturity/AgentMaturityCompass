@@ -33,7 +33,7 @@ test("unchanged reasons round trip, removal saves now and a wider list has one m
   expect(paper([company])).not.toContain("Ask them");
   expect(paper(ais, false)).toContain("I checked this. Save it");
   for (const word of ["New", "Changed", "No longer allowed:", "OpenAI", "&lt;b&gt;Terms", "I checked this. Ask them",
-    "Two other people say yes before this counts. Until then the present list stays."]) expect(paper(ais)).toContain(word);
+    "Other people say yes before this counts. Until then the present list stays."]) expect(paper(ais)).toContain(word);
   expect(paper([ais[0]!])).toContain("Ask them");
 });
 
