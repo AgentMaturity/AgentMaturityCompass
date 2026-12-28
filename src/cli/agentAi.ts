@@ -46,10 +46,16 @@ function pathFor(workspace: string, agentId: string, { routes }: GatewayConfig):
   return (wished) => nameThatFits(wished, agentId, (path) => !others.some((other) => isAtOrBelow(path, other)));
 }
 
+/** One name for each host, because the gateway goes by the computer behind a name. This one has several names. */
+function oneName(host: string): string {
+  const name = canonicalAddress(host);
+  return isThisComputer(name) ? "localhost" : name;
+}
+
 /** The host that the gateway asks, with the names of the environment in its address filled in. */
 function hostOf(config: GatewayConfig, upstream: Pick<Upstream, "baseUrl" | "auth">): string {
   const url = resolveGatewayConfigEnv({ ...config, upstreams: { one: upstream } }).upstreams.one!.baseUrl;
-  return URL.canParse(url) ? new URL(url).hostname : url;
+  return URL.canParse(url) ? oneName(new URL(url).hostname) : url;
 }
 
 /**
@@ -59,17 +65,17 @@ function hostOf(config: GatewayConfig, upstream: Pick<Upstream, "baseUrl" | "aut
 function leaveHost(config: GatewayConfig, prefix: string, host: string): { readonly config: GatewayConfig; readonly stays: readonly string[] } {
   const { upstreams, proxy } = config, own = config.routes.find((one) => one.prefix === prefix), routes = config.routes.filter((one) => one.prefix !== prefix);
   const hostOfRoute = ({ upstream }: GatewayConfig["routes"][number]): string => (upstreams[upstream] ? hostOf(config, upstreams[upstream]!) : "");
-  const left = own ? hostOfRoute(own) : "", limits = own?.refuseRequestFields ?? [], rest = { ...config, routes };
+  const left = own ? hostOfRoute(own) : "", called = left === "localhost" ? "this computer" : left, limits = own?.refuseRequestFields ?? [], rest = { ...config, routes };
   if (left === "" || left === host || limits.length === 0) return { config: rest, stays: [] };
   const users = routes.filter((one) => hostOfRoute(one) === left), lost = limits.filter((limit) => !users.some(({ refuseRequestFields = [] }) => refuseRequestFields.includes(limit)));
   if (users.length > 0) return lost.length === 0 ? { config: rest, stays: [] } : {
     config: { ...rest, routes: routes.map((one) => (users.includes(one) ? { ...one, refuseRequestFields: [...(one.refuseRequestFields ?? []), ...lost] } : one)) },
-    stays: [`For the agents that still ask ${left}, these limits stay: ${lost.join(", ")}`] };
-  const name = canonicalAddress(left), hosts = proxy.allowlistHosts.map(canonicalAddress);
-  if (!proxy.denyByDefault || hosts.some((one) => name.endsWith(`.${one}`)))
-    return { config: rest, stays: [`Programs then reach ${left} through the gateway. It refused that until now, because of the limit on: ${limits.join(", ")}`] };
-  const allowlistHosts = proxy.allowlistHosts.filter((_, at) => hosts[at] !== name && !hosts[at]!.endsWith(`.${name}`));
-  return allowlistHosts.length === hosts.length ? { config: rest, stays: [] } : { config: { ...rest, proxy: { ...proxy, allowlistHosts } }, stays: [`Programs do not reach ${left} through the gateway, as before`] };
+    stays: [`For the agents that still ask ${called}, these limits stay: ${lost.join(", ")}`] };
+  const hosts = proxy.allowlistHosts.map(oneName);
+  if (!proxy.denyByDefault || hosts.some((one) => left.endsWith(`.${one}`)))
+    return { config: rest, stays: [`Programs then reach ${called} through the gateway. It refused that until now, because of the limit on: ${limits.join(", ")}`] };
+  const allowlistHosts = proxy.allowlistHosts.filter((_, at) => hosts[at] !== left && !hosts[at]!.endsWith(`.${left}`));
+  return allowlistHosts.length === hosts.length ? { config: rest, stays: [] } : { config: { ...rest, proxy: { ...proxy, allowlistHosts } }, stays: [`Programs do not reach ${called} through the gateway, as before`] };
 }
 
 interface NewWay { readonly config: GatewayConfig; readonly ai: AgentAi; readonly stays: readonly string[] }
