@@ -436,7 +436,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       }
     })();
   }
-  const { startAgain, wake } = nativeTaskWake({ workspace, capacity, settledRefresh, persist, stop,
+  const { startAgain, wake } = nativeTaskWake({ workspace, capacity, settledRefresh, persist, stop, control,
     timeLeft: entry => entry.runtimeStartedAt + entry.times.lifetimeMs - SWEEP_MS - Date.now(), prepare: (actor, entry) => prepare(actor, entry, "resume") }), rest = nativeTaskRest(stop);
   const sweep = setInterval(() => {
     // One sweep early on lifetime, so a runtime never outlives its lease (minted with the full lifetime).
@@ -730,6 +730,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       assertContinuable(entry.descriptor); assertNotPaused(entry.descriptor, byItself);
       requireWeb(workspace, actor, entry.descriptor);
       if (entry.preparation || entry.state !== "idle" || !entry.client) await startAgain(actor, entry);
+      if (byItself) assertNotPaused(control(actor, taskId, expectedRevision).descriptor, true);
       endPause(descriptors, entry, byItself); return view(entry);
     },
     /**

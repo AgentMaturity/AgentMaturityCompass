@@ -3,6 +3,8 @@ import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symli
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nativeMcpSignIns } from "../src/setup/nativeMcpConfig.js";
+import { nativeMcpOAuthGrantRef } from "../src/mcp/oauth/tokenStore.js";
 import { openCredentialDocument } from "../src/credentials/credentialsVault.js";
 import { credentialRef } from "../src/credentials/credentialRef.js";
 import { EmptyCredentialValueError, ShadowedWriteError } from "../src/credentials/credentialsErrors.js";
@@ -87,6 +89,66 @@ describe("credentials store — precedence, rotation and the write path", () => 
   afterEach(async () => {
     for (const service of opened) await service.close();
     rmSync(home, { recursive: true, force: true });
+  });
+
+  it("checks the current value under the write lock and continues after a refusal", async () => {
+    const first = open(), other = open(), program = { from: "own", argv: ["/bin/echo", "answer"] } as const;
+    await other.set(KEY, "second");
+    const check = vi.fn(() => { throw new Error("authority ended"); });
+    await expect(first.setProgram(KEY, program, check)).rejects.toThrow("authority ended");
+    expect(check).toHaveBeenCalledWith("second");
+    expect(open().resolve(KEY)).toBe("second");
+    await first.setProgram(KEY, program);
+    expect(open().program(KEY)).toEqual(program);
+  });
+
+  it("uses the project or explicit workspace to check a saved program", async () => {
+    const path = join(projectDir, "ask");
+    writeFileSync(path, "#!/bin/sh\necho fixture\n", { mode: 0o700 });
+    const first = open();
+    await first.setProgram(KEY, { from: "own", argv: [path] });
+    expect(() => first.resolve(KEY)).toThrow(/folder where your AIs work/);
+    const reader = (workspace: string | null) => {
+      const store = new LocalCredentialsService({ path: file, projectDir: null, workspace, env: { AMC_VAULT_PASSPHRASE: "store-disposable-secret" }, watch: false });
+      opened.push(store);
+      return store;
+    };
+    expect(() => reader(projectDir).resolve(KEY)).toThrow(/folder where your AIs work/);
+    expect(reader(null).resolve(KEY)).toBe("fixture");
+  });
+
+  it("checks the workspace before a tool service reads a sign-in from a password program", async () => {
+    const issuer = "https://issuer.invalid", resource = "https://tools.invalid", path = join(projectDir, "reader");
+    const marker = join(home, "started");
+    writeFileSync(path, `#!/bin/sh\ntouch "${marker}"\necho fixture\n`, { mode: 0o700 });
+    await open().setProgram(nativeMcpOAuthGrantRef(issuer, resource), { from: "own", argv: [path] });
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "store-disposable-secret");
+    try {
+      const store = nativeMcpSignIns({ workspace: projectDir, credentialsFile: file, credentialsHome: home });
+      await expect(store.load(issuer, resource)).rejects.toThrow(/folder where your AIs work/);
+      expect(() => statSync(marker)).toThrow(/ENOENT/);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("keeps password store names out of all layers and lets a person remove a saved entry", async () => {
+    const names = ["BW_SESSION", "BW_CLIENTSECRET", "BW_PASSWORD", "BW_CLIENTID", "OP_SESSION", "OP_SESSION_user", "OP_SERVICE_ACCOUNT_TOKEN", "OP_CONNECT_TOKEN"];
+    const env = Object.fromEntries(names.map(name => [name, "inherited"]));
+    trustFolderForTest(projectDir);
+    writeFileSync(file, names.map(name => name + ": saved").join("\n"), { mode: 0o600 });
+    for (const path of [userEnvFile, join(projectDir, ".env")]) writeFileSync(path, names.map(name => name + "=from-dotenv").join("\n"));
+    const service = open(env);
+    for (const name of names) {
+      const ref = credentialRef(name);
+      expect(service.resolve(ref)).toBeNull();
+      expect(service.describe(ref).configured).toBe(false);
+      expect(service.keepsUnused(ref)).toBe(true);
+      await expect(service.set(ref, "value")).rejects.toThrow("--env-ref " + name + "=MY_" + name);
+      await expect(service.setProgram(ref, { from: "own", argv: ["/bin/echo"] })).rejects.toThrow(/opens a password store/);
+      await expect(service.modify(ref, async () => ({ result: "unused" }))).rejects.toThrow(/opens a password store/);
+    }
+    const ref = credentialRef("BW_SESSION");
+    expect(await service.unset(ref)).toBe(true);
+    expect(open().keepsUnused(ref)).toBe(false);
   });
 
   describe("precedence — the inherited environment wins and is read-only", () => {

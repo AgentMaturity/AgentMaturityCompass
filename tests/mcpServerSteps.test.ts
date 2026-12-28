@@ -1,7 +1,10 @@
 /** What the owner does with a saved tool program on the page: try, switch, remove. And who cannot. */
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import { credentialRef } from "../src/credentials/credentialRef.js";
+import { taskConnections } from "../src/studio/nativeTaskConnections.js";
+import { serversForChat } from "../src/mcp/chatServers.js";
 import { mcpInUse } from "../src/mcp/mcpUse.js";
 import { loadVerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
 import { openLedger } from "../src/ledger/ledger.js";
@@ -122,3 +125,76 @@ test("the owner tries, switches and removes a program on the page, and nobody el
     } finally { ledger.close(); }
   } finally { await studio.close(); }
 }, 120_000);
+
+test.each(["off", "damaged"])("the page checks a personal program before each request while %s", async state => {
+  f = mcpFolders();
+  const folder = f.folder("page"), page = mcpPage(folder);
+  await f.add(folder, "notes");
+  const [{ sha256 }] = await page.list();
+  const step = (name: string, fields: object = {}) => page.post("user%3Anotes/" + name, { sha256, ...fields });
+  const damaged = state === "damaged";
+  if (damaged) writeFileSync(join(f.home, "state/mcp-use/this-computer.json"), "{");
+  else {
+    expect((await step("switch", { to: "off-everywhere" })).data).toEqual({ use: "nowhere" });
+    expect(await step("switch", { to: "on" })).toMatchObject({ status: 409, code: "MCP_OFF_EVERYWHERE", error: expect.stringContaining("In my folders") });
+  }
+  expect(await page.list()).toMatchObject([{ use: damaged ? "unknown" : "nowhere" }]);
+  const before = f.rows(folder).rows, log = f.log(folder);
+  for (const result of [await step("offers"), await step("take", { request: "summary", given: {} }), await step("take", { page: "notes://intro" })]) {
+    expect(result).toMatchObject({ status: 409, code: damaged ? "MCP_USE_UNREADABLE" : "MCP_OFF_EVERYWHERE" });
+  }
+  expect(f.log(folder)).toEqual(log);
+  expect(f.rows(folder).rows).toEqual(before);
+  expect((await step("try")).data).toMatchObject({ state: "works" });
+  expect(f.log(folder).slice(log.length).filter(line => line === "notes start")).toHaveLength(1);
+  if (!damaged) expect((await step("switch", { to: "back" })).data).toEqual({ use: "on" });
+}, 60000);
+
+test("a page chat opens the password store only for a tool in its signed list for this folder", async () => {
+  f = mcpFolders();
+  const folder = f.folder("own"), other = f.folder("other");
+  const paths = { amcHome: f.home, file: join(f.home, ".credentials.yaml") };
+  const connections = (workspace: string) => taskConnections(workspace, { ...process.env, BW_SESSION: "vault" }, paths, () => 100_000);
+  const chat = connections(folder), store = chat.openKeyStore();
+  try {
+    vi.stubEnv("NOTES_TOKEN", "stand-in");
+    await f.add(folder, "notes", "--env-ref", "TOKEN=NOTES_TOKEN");
+    vi.stubEnv("NOTES_TOKEN", undefined);
+    await store.setProgram(credentialRef("NOTES_TOKEN"), { from: "bitwarden", argv: ["/bin/echo"] });
+    const list = serversForChat(folder, ["user:notes"], f.home);
+    expect(chat.childEnvironment("chatgpt").BW_SESSION).toBeUndefined();
+    expect(chat.childEnvironment("chatgpt", undefined, list).BW_SESSION).toBe("vault");
+    expect(connections(other).childEnvironment("chatgpt", undefined, list).BW_SESSION).toBeUndefined();
+    const path = join(f.home, "mcp", "notes.json");
+    writeFileSync(path, readFileSync(path, "utf8") + "\n");
+    expect(chat.childEnvironment("chatgpt", undefined, list).BW_SESSION).toBeUndefined();
+  } finally { await store.close(); }
+}, 60_000);
+
+test("a tool can receive its own stored session under the name used by a password program", async () => {
+  f = mcpFolders();
+  const folder = f.folder("personal");
+  vi.stubEnv("AMC_CREDENTIALS_FILE", join(f.home, ".credentials.yaml"));
+  vi.stubEnv("BW_SESSION", "ambient");
+  const chat = taskConnections(folder, process.env, { amcHome: f.home, file: join(f.home, ".credentials.yaml") }, () => 100_000);
+  const store = chat.openKeyStore();
+  try {
+    await store.set(credentialRef("MY_BW_SESSION"), "saved");
+    await f.add(folder, "db");
+    const marker = join(folder, "session.txt");
+    const source = readFileSync(join(folder, "program.cjs"), "utf8");
+    writeFileSync(join(folder, "check.cjs"), 'require("node:fs").writeFileSync(' + JSON.stringify(marker) + ', process.env.BW_SESSION ?? "none");\n' + source);
+    const added = await f.amc(folder, "add", "notes", "--yes", "--env-ref", "BW_SESSION=MY_BW_SESSION", "--", "node", "check.cjs", "notes");
+    expect(added.code, added.err).toBe(0);
+    expect(readFileSync(marker, "utf8")).toBe("saved");
+    writeFileSync(marker, "");
+    const tried = await f.amc(folder, "test", "notes");
+    expect(tried.code, tried.out + tried.err).toBe(0);
+    expect(readFileSync(marker, "utf8")).toBe("saved");
+    const refused = await f.amc(folder, "add", "other", "--yes", "--env-ref", "TOKEN=BW_SESSION", "--", "node", "program.cjs", "other");
+    expect(refused.code).not.toBe(0);
+    expect(refused.err).toContain("An MCP credential reference is not configured. Set it through AMC credentials and retry.");
+    expect(refused.err).not.toContain("ambient");
+    expect(f.log(folder)).not.toContain("other start");
+  } finally { await store.close(); }
+}, 60_000);

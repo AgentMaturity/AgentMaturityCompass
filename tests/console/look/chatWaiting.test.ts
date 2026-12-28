@@ -1,5 +1,6 @@
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { turnFailureWords } from "../../../src/studio/nativeResidency.js";
 import type { ChatStandIn, Say } from "./chatStandIn.js";
 import { clinic, withChat, type Chatting } from "./clinic.js";
 import { SettingsStandIn } from "./settingsStandIn.js";
@@ -71,6 +72,74 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("messages that wait", 
       await goOn(chats);
       await complete(page);
     }, { at: "?chat=new" });
+  });
+
+  for (const folder of [false, true]) for (const later of [false, true]) {
+    const place = folder ? "with a folder" : "in a plain chat";
+    test(`a refused ${later ? "later" : "first"} question returns for editing ${place}`, () => {
+      const chats = clinic({ folder, say: () => ({ text: "This is a made-up answer." }) });
+      return chat(chats, async ({ page }) => {
+        if (later) {
+          await write(page, "First");
+          await expect.poll(() => asked(chats)).toEqual(["First"]);
+          await page.getByText("This is a made-up answer.").waitFor();
+          await complete(page);
+        }
+        chats.promptRefusal = turnFailureWords({ kind: "hook", code: "AMC_PROMPT_HOOK_REFUSED", revision: later ? 2 : 1 });
+        await write(page, "Keep these words");
+        await page.getByText("One of your hooks refused this question.").waitFor();
+        await press(page, "Change my words");
+        expect(await field(page).inputValue()).toBe("Keep these words");
+        expect(asked(chats)).toEqual([...(later ? ["First"] : []), "Keep these words"]);
+      }, { at: folder ? "?chat=new&folder=1" : "?chat=new" });
+    });
+  }
+
+  test("an open chat follows a pause and its end even when the chat stays at rest", () => {
+    const chats = slow();
+    return chat(chats, async ({ page }) => {
+      await begin(page);
+      const current = answering(chats);
+      await goOn(chats);
+      await complete(page);
+      const note = page.getByText("You paused this chat. It goes on when you send a message.");
+      const refresh = () => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      const revision = current.view.revision;
+      current.view = { ...current.view, state: "released", pausedByPerson: true };
+      await refresh();
+      await note.waitFor();
+      current.view = { ...current.view, pausedByPerson: undefined };
+      await refresh();
+      await note.waitFor({ state: "detached" });
+      current.view = { ...current.view, pausedByPerson: true };
+      await refresh();
+      await note.waitFor();
+      expect(current.view).toMatchObject({ state: "released", revision });
+      expect(asked(chats)).toEqual(["One"]);
+    });
+  });
+
+  test("a pause in another window keeps the waiting message until its person sends it", () => {
+    const chats = slow();
+    return chat(chats, async ({ page }) => {
+      await begin(page);
+      await write(page, "Two");
+      await list(page).waitFor();
+      const current = answering(chats);
+      current.view = { ...current.view, pausedByPerson: true };
+      await goOn(chats);
+      await complete(page);
+      await page.getByText("You paused this chat. It goes on when you send a message.").waitFor();
+      await page.getByText("It waits for you.").waitFor();
+      expect(asked(chats)).toEqual(["One"]);
+      expect(await list(page).innerText()).toContain("Two");
+      await press(page, "Send it");
+      await expect.poll(() => asked(chats)).toEqual(["One", "Two"]);
+      expect(chats.sent.find(({ body }) => body.prompt === "Two")?.body.byItself).toBeUndefined();
+      await goOn(chats);
+      await complete(page);
+      expect(await list(page).count()).toBe(0);
+    });
   });
 
   test("nothing goes by itself after a stop. The person sends the first one, and the rest follows", () => {

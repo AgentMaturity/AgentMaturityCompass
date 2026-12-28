@@ -1,4 +1,5 @@
 /** `/mcp` in the terminal chat: see, try and switch the tool programs without leaving the chat. */
+import { canonicalize } from "../src/utils/json.js";
 import { rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -11,6 +12,8 @@ vi.mock("node:child_process", async original => {
   return { ...real, spawn: (command: string, args: string[], options: object) => (args.includes(resolve(process.argv[1]!)) ? quiet : real).spawn(command, args, options) };
 });
 
+import { seedChat } from "./helpers/recordedChat.js";
+import { chatExtras } from "../src/setup/nativeChatExtras.js";
 import { mcpInUse } from "../src/mcp/mcpUse.js";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../src/setup/nativeInteractiveSession.js";
 import { mcp } from "../src/setup/chat-commands/mcp.js";
@@ -18,7 +21,7 @@ import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
 import { answerAtTerminal } from "./helpers/terminalAnswers.js";
 import { mcpFolders } from "./helpers/mcpFolder.js";
 import { practiceService } from "./helpers/practiceService.js";
-import { asTerminal, talk, type Talk } from "./helpers/terminalChat.js";
+import { amcPrints, asTerminal, talk, type Talk } from "./helpers/terminalChat.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 asTerminal();
@@ -115,4 +118,51 @@ test("a sign-in starts in the chat: the address, the way back, and Enter stops t
     await mcp.run("login pages", view);
     expect(said.at(-1)).toContain("You are not signed in.");
   } finally { await service.close(); }
+}, 120_000);
+
+test("switching a personal program on everywhere explains how to add it to this chat", async () => {
+  expect((await f.amc(folder, "off", "notes", "--everywhere")).code).toBe(0);
+  const result = await chat(["/mcp", "/mcp on user:notes --everywhere", "one", "/mcp on notes", "two"]);
+  expect(result.problems).toEqual([]);
+  expect(result.said).toContain("off in all folders · /mcp on notes --everywhere");
+  expect(result.said).toContain("notes is no longer off in all folders. It is on where it was on before. For this chat: /mcp on notes");
+  expect(result.runs.map(names)).toEqual([["db"], ["db", "notes"]]);
+}, 120_000);
+
+test("a named program switched off during a chat gives a command that works in that chat", async () => {
+  const file = join(f.home, "state/mcp-use/this-computer.json");
+  seedChat(folder, "invoice", "Invoice", "Done");
+  seedChat(folder, "first", "one", "OK");
+  let switched = false;
+  amcPrints(argv => {
+    if (argv.includes("run") && !switched) {
+      switched = true;
+      writeFileSync(file, canonicalize({ type: "amc.mcp-use", version: 1, folders: {}, nowhere: ["user:notes"] }));
+      return JSON.stringify({ sessionId: "first", driverStatus: "idle", assistantText: ["OK"], endings: [{ reason: "complete" }], validation: { status: "not-requested" } });
+    }
+    return undefined;
+  });
+  const more = { mcp: ["notes"], approvalMode: "default", provider: "anthropic", model: "claude-opus-5" } as const;
+  const result = await chat(["one", "/model claude-sonnet-4-6", "/effort high", "/resume invoice", "/clear"], { ...more, mcp: [...more.mcp] });
+  expect(result.runs).toHaveLength(1);
+  expect(result.problems.filter(line => line.includes("/mcp on user:notes --everywhere")), JSON.stringify(result.problems)).toHaveLength(4);
+  expect(result.questions).toEqual(["one"]);
+  const next = await chat(["three"], { ...more, mcp: [...more.mcp] });
+  expect(next.runs).toHaveLength(0);
+  expect(next.problems.join(" ")).toContain("amc mcp on user:notes --everywhere");
+}, 120_000);
+
+test.each(["off", "unreadable"])("requests, pages and completion start no program while the list says %s", async state => {
+  const error = vi.fn(), extras = chatExtras({ workspace: folder, home: f.home, servers: () => ["user:notes"],
+    names: () => [], helpers: () => [], say: vi.fn(), error, question: async () => "" });
+  if (state === "off") expect((await f.amc(folder, "off", "notes", "--everywhere")).code).toBe(0);
+  else writeFileSync(join(f.home, "state/mcp-use/this-computer.json"), "{");
+  const log = f.log(folder);
+  for (const typed of ["/notes:request", "read @notes:guide"]) {
+    expect(await extras.take(typed)).toBeNull();
+    expect(error).toHaveBeenLastCalledWith(expect.stringMatching(state === "off" ? /notes is off in all folders.*Nothing was sent/ : /cannot read.*Nothing was sent/));
+  }
+  const completion = await new Promise(resolve => extras.complete("/notes:", (_, hits) => resolve(hits)));
+  expect(completion).toEqual([[], "/notes:"]);
+  expect(f.log(folder)).toEqual(log);
 }, 120_000);

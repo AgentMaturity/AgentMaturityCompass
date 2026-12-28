@@ -133,6 +133,7 @@ export class ChatStandIn {
   small = false;
   /** Tools for a folder are ready. */
   folder = false;
+  promptRefusal?: string;
   /** The files of the folder, as `@` finds them. */
   files: string[] = [];
   moreFiles = false;
@@ -226,6 +227,13 @@ export class ChatStandIn {
 
   async #write(chat: Chat, question: string): Promise<void> {
     const turn = chat.view.revision;
+    if (this.promptRefusal) {
+      const error = this.promptRefusal;
+      await wait(this.startTakes);
+      this.#set(chat, { state: "failed", error, turnEndReason: "error" });
+      this.#tell(chat, { event: "end", data: { turn, matches: false } });
+      return;
+    }
     const { text, end = "complete", code, returnsAt, pace = 15, piece = 12, heldAt, waitAt, costUsd = null } = this.say(question, chat.view), from = Date.now();
     let stopped = false, waited = false;
     chat.goOn = undefined;
@@ -435,6 +443,7 @@ export class ChatStandIn {
   #asked(chat: Chat, body: Body): string {
     const { parts = [] } = (body.input ?? {}) as { parts?: { type: string; text?: string; mimeType?: string; data?: string }[] };
     const text = typeof body.prompt === "string" ? body.prompt : parts.flatMap((part) => part.text ?? []).join("");
+    if (this.promptRefusal) return text;
     this.#event(chat, "user", text);
     for (const { mimeType, data = "" } of parts.filter(({ type }) => type === "image")) {
       chat.events.push({ cursor: chat.events.length + 1, kind: "user", text: "", evidence: "committed",
@@ -506,17 +515,19 @@ export class ChatStandIn {
   }
 
   async #change(chat: Chat, action: string, body: Body, done: (status: number, data: unknown) => void, refuse: (status: number, code: string, error?: string) => void, unknown: () => void): Promise<void> {
-    const soon = action === "title" || (action === "fork" && Object.keys(body).some((key) => !["clientRequestId", "expectedRevision"].includes(key)));
+    const soon = action === "title" || (action === "fork" && Object.keys(body).some((key) => !["clientRequestId", "expectedRevision", "byItself"].includes(key)));
     if (!FIELDS[action] || (soon && !this.later)) return unknown();
     if (Object.keys(body).some((field) => !FIELDS[action]!.includes(field)) ||
       ("byItself" in body && body.byItself !== true) || ("intent" in body && body.intent !== "rest" && body.intent !== "end-permission")) return refuse(400, "NATIVE_INVALID_REQUEST");
     if (action === "turn" && body.clientRequestId === chat.view.lastClientRequestId) return done(202, this.#shown(chat));
     if (action !== "title" && body.expectedRevision !== chat.view.revision) return refuse(409, "NATIVE_STALE_REVISION");
     const { state } = chat.view;
+    if (body.byItself !== undefined && body.byItself !== true) return refuse(400, "NATIVE_INVALID_REQUEST");
+    if (chat.view.pausedByPerson && (body.byItself || body.takeOver)) return refuse(409, "NATIVE_CHAT_PAUSED", "You paused this chat, so AMC sends nothing into it by itself until you send a message.");
     if (action === "turn") {
       if (state !== "idle") return refuse(409, "NATIVE_TURN_BUSY");
       const question = this.#asked(chat, body);
-      this.#set(chat, { state: "running", revision: chat.view.revision + 1, lastClientRequestId: body.clientRequestId!, error: null, failure: undefined }); // turnEndReason still tells of the answer before
+      this.#set(chat, { state: "running", pausedByPerson: undefined, revision: chat.view.revision + 1, lastClientRequestId: body.clientRequestId!, error: null, failure: undefined }); // turnEndReason still tells of the answer before
       void this.#write(chat, question);
     } else if (action === "resume") {
       // Also a chat whose answer failed is still open. It has to be let go first: seen with the real server.
@@ -524,11 +535,13 @@ export class ChatStandIn {
       if (!chat.view.canResume) return refuse(409, "NATIVE_NOT_RESUMABLE");
       if (this.#active().length >= 4) return refuse(429, "NATIVE_CAPACITY");
       await wait(this.startTakes);
-      this.#set(chat, { state: "idle" });
+      this.#set(chat, { state: "idle", pausedByPerson: undefined });
       return done(200, this.#shown(chat));
     } else if (action === "release") {
       if (BUSY.includes(state)) return refuse(409, "NATIVE_TURN_BUSY");
-      this.#set(chat, { state: "released" });
+      if (body.intent !== undefined && body.intent !== "rest" && body.intent !== "end-permission") return refuse(400, "NATIVE_INVALID_REQUEST");
+      if (body.intent === "end-permission") return refuse(409, "NATIVE_TASK_CHANGED");
+      if (state !== "closed") this.#set(chat, { state: "released", ...(body.intent === undefined && !chat.view.trial && { pausedByPerson: true as const }) });
       return done(200, this.#shown(chat));
     } else if (action === "cancel") {
       this.#set(chat, { state: "cancel-requested" });
