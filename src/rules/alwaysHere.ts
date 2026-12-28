@@ -10,7 +10,7 @@ import { closingFirst, editCommandRule, entryFor, letLookAround } from "./comman
 import { goalNeeds, letGoalsRun } from "./goalNeeds.js";
 import { LOOKING } from "./keptNames.js";
 import { changeList, planFixesList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
-import { oneIsEnough, ownYesOn, ownYesRefusal } from "./ownYes.js";
+import { namedOwnerRefusal, oneIsEnough, ownYesOn, ownYesRefusal } from "./ownYes.js";
 import { letPagesOpen } from "./pagesOn.js";
 import { personRefusal } from "./rulesCli.js";
 
@@ -53,7 +53,7 @@ const openNeed = (workspace: string, need: Needed) => async (more: Confirmed): P
   const { page, goal } = need, commands = switchesCommands(workspace, need), never = commands ? commandsRefusal(workspace) : null;
   if (never !== null) throw new ListRefusal("NOT_POSSIBLE", never);
   // A goal in a folder where commands run already leaves the number of people as it is.
-  const rules = rulesNow(workspace), kind = page === undefined ? "commands" : "web", one = (goal !== undefined && !commands) || oneIsEnough(rules.approvals, kind), refusal = personRefusal(workspace) ?? (one ? null : ownYesRefusal(rules, kind, true, true));
+  const rules = rulesNow(workspace), kind = page === undefined ? "commands" : "web", one = (goal !== undefined && !commands) || oneIsEnough(rules.approvals, kind), refusal = personRefusal(workspace) ?? (one ? null : ownYesRefusal(rules, kind, true, true)) ?? (goal === undefined ? null : namedOwnerRefusal(workspace));
   if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", `${refusal} ${wayFrom(refusal)}`);
   // An own yes for commands from before ends when they come back, so it is signed again here. One for web pages goes on.
   if (page !== undefined) return await letPagesOpen(input, new URL(page).hostname, !one && !ownYesOn(rules.approvals, kind));

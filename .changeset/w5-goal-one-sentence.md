@@ -4,7 +4,7 @@
 
 In the terminal chat, `/goal` and one sentence are enough to let the AI work until your checks pass.
 
-When the folder lacks something for that, AMC says what. It proposes the tests of your project as the check, or asks which command shows that the goal is reached. One paper names everything that changes. You sign it once with `y`, and the goal starts. Without your `y` nothing changes and nothing starts.
+When the folder lacks something for that, AMC says what. It proposes the tests of your project as the check, or asks which command shows that the goal is reached. One paper names everything that changes. You sign it once with `y`, and the goal starts. Without your `y` nothing changes and nothing starts. In a workspace for regulated work the named owner adds what is missing on the page.
 
 Before the first round you can change the number of rounds and name files that must stay as they are. AMC names a word that it does not understand and a file that is not there, and asks again. The line before the start says which checks ask you each time, which take one yes for all rounds, and which run by a rule of the folder.
 
