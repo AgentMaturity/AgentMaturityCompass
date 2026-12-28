@@ -285,12 +285,17 @@ function revisedGraph(ctx: A4ProducerContext, tools: "none" | "workspace", scope
  */
 function putBackOwnBuild({ workspace, state }: A4ProducerContext): void {
   const agentId = state.project.agent_id, resource = relPath(workspace, agentTypedMultiAgentGraphPath(workspace, agentId));
-  const built = state.revisions.filter(({ stage }) => stage === "assemble")
-    .map((row) => (JSON.parse(row.spec_json) as { build?: { files?: Array<{ sha256: string }> } }).build?.files?.[0]?.sha256).filter((sha256) => sha256 !== undefined).at(-1);
+  type BuildSpec = { baseline?: { state: string; manifestId: string; resourcesSha256: string }; build?: { files?: Array<{ writer: string; sha256: string }> } };
+  const spec = state.revisions.filter(({ stage }) => stage === "assemble")
+    .map(row => JSON.parse(row.spec_json) as BuildSpec).filter(row => row.build !== undefined).at(-1);
+  const graph = spec?.build?.files?.[0], baseline = spec?.baseline;
+  if (graph?.writer !== "typed-graph" || baseline?.state !== "ACTIVE") return;
   const status = projectEnforceResourceLifecycleStatus({ workspace, agentId }), signed = status.active?.manifestId;
-  if (built === undefined || status.state !== "DRIFTED" || typeof signed !== "string") return;
+  // An unsigned change belongs to that build only against the same signed resource set.
+  if (status.state !== "DRIFTED" || typeof signed !== "string" || signed !== baseline.manifestId
+    || !status.active?.resourcesSha256 || status.active.resourcesSha256 !== baseline.resourcesSha256) return;
   const now = readContainedOrNull(workspace, resource, 4 * 1024 * 1024);
-  if (now === null || sha256Hex(now) !== built) return;
+  if (now === null || sha256Hex(now) !== graph.sha256) return;
   assertOwnerMode(workspace, "resource rollback"); // as the command: an AI in agent mode takes nothing back, and the plan says what is in the way
   restoreEnforceResourceSnapshot({ workspace, agentId, resource, apply: true, confirmManifestId: signed });
 }

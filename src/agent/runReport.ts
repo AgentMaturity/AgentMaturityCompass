@@ -521,25 +521,31 @@ async function runRequestDerivations(workspace: string, sessionId: string, captu
 
 type CapturedRun = { inputs: AgentRunInputs; rewind: ReturnType<typeof readRewindVerifier> };
 
+/** A target that is still open cannot stand in for a finished run. */
+export const targetSessionOpen = (id: string): string => `Session ${id} is not closed and sealed`;
+
 /** Another session of the folder is open or broke off. This says nothing about the session that is checked. */
 export const otherSessionOpen = (id: string): string => `Session ${id} is not finalized; a complete-ledger verdict needs every other session closed and sealed`;
 
 /** The other sessions of the folder that keep its check waiting, as the lines that the report names them with. */
-export const waitingSessions = (run: Pick<AgentRunVerification, "unfinalizedSessions" | "sessionChainErrors">): readonly string[] =>
-  (run.unfinalizedSessions ?? []).map(otherSessionOpen).filter(line => run.sessionChainErrors.includes(line));
+export function waitingSessions(run: Pick<AgentRunVerification, "sessionId" | "unfinalizedSessions" | "sessionChainErrors">): readonly string[] {
+  const errors = new Set(run.sessionChainErrors);
+  return [...new Set(run.unfinalizedSessions)].filter(id => id !== run.sessionId).map(otherSessionOpen).filter(line => errors.has(line));
+}
 
-/** Whether every check of this session passed, and nothing but other open sessions keeps the check of the folder waiting. */
-export function soundBesideOpenSessions(run: Pick<AgentRunVerification, "integrityOk" | "ledgerOk" | "unfinalizedSessions" | "sessionChainErrors"
-  | "unsignedRowIds" | "requests" | "erasureInspectionError">): boolean {
-  const waits = waitingSessions(run).length;
-  return run.integrityOk || (waits > 0 && waits === run.sessionChainErrors.length && run.ledgerOk && run.unsignedRowIds.length === 0
-    && run.erasureInspectionError === undefined && run.requests.every(({ status }) => status === "reconstructed" || status === "payload-erased"));
+/** Whether this session is sound and only other open sessions can still hold up the folder check. */
+export function soundBesideOpenSessions(run: AgentRunVerification): boolean {
+  if (!run.ledgerOk || run.ledgerErrors.length || run.unsignedRowIds.length || run.payloadsNotEvaluated?.length
+    || run.quarantinedSessions?.includes(run.sessionId) || run.erasureInspectionError !== undefined || runErasureRefusal(run) !== undefined
+    || run.requests.some(({ status }) => status !== "reconstructed")) return false;
+  return run.sessionChainErrors.length === 0 ? run.integrityOk : waitingSessions(run).length === run.sessionChainErrors.length;
 }
 
 function sessionVerificationFindings(workspace: string, sessionId: string, result: RunLedgerProof, live: boolean, batch?: CapturedRun) {
   // Another native session that is open or interrupted is unfinalized too: a cut session/close leaves that shape. A live
   // legacy session (a running Studio's gateway, sessionLiveness.ts) is named in both scopes and is never a chain error.
-  const otherLive = [...result.sessions.open, ...result.sessions.interrupted].filter((id) => id !== sessionId);
+  const unfinished = [...result.sessions.open, ...result.sessions.interrupted];
+  const otherLive = unfinished.filter(id => id !== sessionId);
   const unfinalizedSessions = [...new Set([...result.sessions.liveLegacy.map((open) => open.sessionId), ...otherLive])];
   const sessionChainErrors = live ? [] : otherLive.map(otherSessionOpen);
   const targetFinalized = result.sessions.closed.includes(sessionId);
@@ -547,6 +553,7 @@ function sessionVerificationFindings(workspace: string, sessionId: string, resul
   if (finalizationErrors) {
     sessionChainErrors.push(`Session ${sessionId} is not closed and sealed; a verified prefix needs a finalized target`);
   }
+  if (!live && unfinished.includes(sessionId)) sessionChainErrors.push(targetSessionOpen(sessionId));
   const { rows: sessionRows, errors, unread } = batch?.inputs ?? readAgentRunInputs(workspace, new Set([sessionId]), false)(sessionId);
   sessionChainErrors.push(...errors);
   // These checks read the details. Over details that did not open they would name faults the run does not have.
@@ -586,7 +593,7 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
   // The sealed history reader checks the target for either backend. `result.sessions.closed` lists SQLite records only.
   // Another open session says nothing about this one, so words that were erased here are looked up beside it too.
   const erasure = reportErasures && !live && monitorFingerprint !== null && result.chain.ok
-    && unsignedRowIds.length === 0 && sessionChainErrors.length === waitingSessions({ unfinalizedSessions, sessionChainErrors }).length && !result.payloadsNotEvaluated?.length
+    && unsignedRowIds.length === 0 && sessionChainErrors.length === waitingSessions({ sessionId, unfinalizedSessions, sessionChainErrors }).length && !result.payloadsNotEvaluated?.length
     ? { rows: sessionRows, monitorFingerprint, anchored, quarantined } : undefined;
   const { requests, ...findings }: RunRequestProof = unread
     ? { requests: sessionRows.filter(row => row.event_type === "request/header").map(row =>

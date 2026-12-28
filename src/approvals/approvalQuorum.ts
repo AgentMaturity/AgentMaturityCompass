@@ -113,8 +113,11 @@ export function evaluateApprovalQuorum(params: {
   const disclosure = isReportDisclosure(request.toolName);
   let ownerCounted = false;
   const reviewerNames = new Set<string>();
+  const seenDecisionIds = new Set<string>();
 
   for (const decision of params.decisions) {
+    if (seenDecisionIds.has(decision.approvalDecisionId)) continue;
+    seenDecisionIds.add(decision.approvalDecisionId);
     if (decision.approvalRequestId !== request.approvalRequestId) {
       continue;
     }

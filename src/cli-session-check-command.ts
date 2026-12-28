@@ -5,7 +5,7 @@
 import { join } from "node:path";
 import type { Command } from "commander";
 import chalk from "chalk";
-import { UNANCHORED_ERASURE, otherSessionOpen, soundBesideOpenSessions, verifyAgentRun, waitingSessions, type AgentRunVerification } from "./agent/runReport.js";
+import { UNANCHORED_ERASURE, otherSessionOpen, soundBesideOpenSessions, targetSessionOpen, verifyAgentRun, waitingSessions, type AgentRunVerification } from "./agent/runReport.js";
 import { openVaultForChats } from "./cli-session-list-commands.js";
 import { agentRunExitCode, trustFromFlags } from "./cli-trust-flags.js";
 import { resolveAgentId } from "./fleet/paths.js";
@@ -24,8 +24,7 @@ const NO_CHAT = "There is no chat in this folder yet. Begin one with amc chat.";
 const REVIEW_CASEBOOK = '"casebookId":"eval-judge:change-review"'; // runJudgeSession with the label of src/review/reviewChange.ts
 const NOT_SHOWN = "Such a check does not show whether an answer is right.";
 
-type Report = Pick<AgentRunVerification, "integrityOk" | "trustRoot" | "status" | "payloadsNotEvaluated" | "erasedReferences" | "restoredAfterErasure" | "unanchoredErasureRecords" | "quarantinedSessions"
-  | "ledgerOk" | "ledgerErrors" | "sessionChainErrors" | "unfinalizedSessions" | "erasureInspectionError" | "unsignedRowIds" | "requests" | "headAnchor">;
+type Report = AgentRunVerification;
 type Seals = Pick<SessionSealDowngradeStatus, "sealDowngradeChecked" | "legacySeals">;
 type Admission = ReturnType<typeof monitorPinStatus>["admission"];
 
@@ -35,7 +34,7 @@ interface CheckWords { readonly found: "good" | "open" | "fault"; readonly lines
 /** What is wrong with the record, from the parts of the report. Words that are locked, or were deleted with a note, are no fault, and neither is another chat that is open. */
 function faults(report: Report): string[] {
   const unsigned = report.unsignedRowIds.length, waits = waitingSessions(report);
-  return [...report.ledgerErrors, ...report.sessionChainErrors.filter(line => !waits.includes(line)), ...(unsigned === 0 ? [] : [`${unsigned} ${unsigned === 1 ? "entry has" : "entries have"} no signature.`]),
+  return [...report.ledgerErrors, ...report.sessionChainErrors.filter(line => !waits.includes(line) && line !== targetSessionOpen(report.sessionId)), ...(unsigned === 0 ? [] : [`${unsigned} ${unsigned === 1 ? "entry has" : "entries have"} no signature.`]),
     ...report.requests.flatMap(({ status, detail }) => ["reconstructed", "payload-erased", "payload-pruned"].includes(status) || detail === UNANCHORED_ERASURE ? [] : [detail ?? "A question to the AI cannot be read back from the record."])];
 }
 
@@ -51,13 +50,14 @@ function checkWords(chat: string, id: string, report: Report, seals: Seals, code
   const waiting = waitingSessions(report);
   const names = (report.unfinalizedSessions ?? []).filter(other => waiting.includes(otherSessionOpen(other)))
     .map(other => `The check of the whole folder still waits for chat ${oneLineText(other, 300)}.`);
+  if (report.sessionChainErrors.includes(targetSessionOpen(id))) return open(`Not checked to the end: ${chat} is still open or broke off.`);
   if (code === 0) return { found: "good", lines: [end.length === 0 ? `Checked: the record of ${chat} is whole, and it is signed with the key that you confirmed for this folder.`
     : `Checked: AMC found no fault in the record of ${chat}, and it is signed with the key that you confirmed for this folder.`, ...end, ...names, NOT_SHOWN] };
   if (report.unanchoredErasureRecords?.length) return open(`Not checked to the end: a note says that words of ${chat} were deleted, and no confirmed key signed that note. AMC does not know who deleted them.`);
   if (report.restoredAfterErasure?.length) return open(`Look at this first: words of ${chat} are there again, although a signed note says that they were deleted.`);
   if (locked || report.payloadsNotEvaluated?.length) return open("Not checked to the end: the words of the chats here are locked. Type the command in a terminal, where AMC asks for the passphrase, or type amc vault unlock first.");
   if (report.erasedReferences?.length || report.requests.some(({ status }) => status === "payload-pruned")) return open(`Not checked to the end: words of ${chat} were deleted, so AMC cannot check all of it.`);
-  const waits = waiting.length, sound = report.integrityOk || (waits > 0 && report.ledgerOk && report.erasureInspectionError === undefined);
+  const waits = waiting.length, sound = soundBesideOpenSessions(report);
   const aside = report.quarantinedSessions?.length ? ["This folder also has chats whose record broke off, and somebody set them aside."] : [];
   const others = waits === 0 ? [] : [`${waits === 1 ? "Another chat in this folder is" : `${waits} other chats in this folder are`} still open, or broke off, so AMC cannot finish the check of the folder now.`,
     ...names, "A chat on the page stays open while AMC runs. Stop AMC with amc down, then check again."];
@@ -103,8 +103,7 @@ export function registerSessionCheckCommand(session: Command): void {
         const trust = trustFromFlags({}, ["ledger-row"]);
         const { result: report, sealStatus } = await captureSessionSealStatus(workspace, id, () => verifyAgentRun(workspace, id, trust, { allowQuarantinedSessions: true, reportSubjectErasures: true }));
         const seals = sealStatus ?? { legacySeals: 0, sealDowngradeChecked: false };
-        const intact = soundBesideOpenSessions(report) && !report.erasedReferences?.length && !report.restoredAfterErasure?.length
-          && !report.unanchoredErasureRecords?.length && !report.quarantinedSessions?.length && !report.payloadsNotEvaluated?.length;
+        const intact = soundBesideOpenSessions(report) && !report.quarantinedSessions?.length;
         const code = agentRunExitCode({ ...report, ...seals, integrityOk: report.integrityOk || intact }, trust);
         let admission: ReturnType<typeof monitorPinStatus>["admission"] = null;
         try { ({ admission } = monitorPinStatus(workspace)); } catch { /* then the key is not one that a person can confirm here */ }
