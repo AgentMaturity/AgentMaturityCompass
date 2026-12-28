@@ -3,7 +3,7 @@
  * program in it can change and send nothing, each option is on the short list of that program, and each word that may be
  * a file lies in this folder, also behind a link, and is not closed. One word that AMC cannot place, and it asks.
  */
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { commandRulesCoverCommand, commandRuleWords, readShellCommand, type JudgedCommand, type ShellCommandReading } from "../enforce/shellCommandJudge.js";
 import { argumentReach, localProgram } from "../enforce/untrustedInputGuard.js";
@@ -24,17 +24,38 @@ export const wholeLine = ({ unread, commands, plan }: ShellCommandReading): read
 /** The words that may name a file: all but the options, and every one after `--`. */
 const names = (words: readonly string[]): readonly string[] => { const end = words.indexOf("--"); return words.filter((word, at) => (end !== -1 && at > end) || !word.startsWith("-")); };
 
-/**
- * `grep -r` opens every file below a folder, and an address in Git's own folder can hold a password.
- * ponytail: it sees Git's folder at the top of what grep reads. A walk of the whole folder would find one further down.
- */
-const readsGit = (workspace: string, [program = "", ...rest]: readonly string[]): boolean => {
-  if (basename(program) !== "grep" || !rest.some((word) => /^-\w*r/.test(word))) return false;
-  const places = names(rest).slice(1).map((word) => resolve(workspace, word)).filter((path) => existsSync(path));
-  return (places.length > 0 ? places : [workspace]).some((place) => existsSync(join(place, ".git")));
-};
-
 const isFolder = (path: string): boolean => { try { return statSync(path).isDirectory(); } catch { return false; } };
+
+const MOST_ENTRIES = 20_000;
+/** Whether Git's own folder lies in a folder, however deep, or the folder holds too much to tell. `grep -r` follows no link in it, and neither does this. */
+function holdsGit(top: string): boolean {
+  const left = [top];
+  for (let seen = 0; left.length > 0;) {
+    const folder = left.pop()!;
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      if (entry.name.toLowerCase() === ".git" || ++seen > MOST_ENTRIES) return true;
+      if (entry.isDirectory()) left.push(join(folder, entry.name));
+    }
+  }
+  return false;
+}
+
+/** `grep -r` opens every file below a folder, and an address in Git's own folder can hold a password. In doubt it does. */
+function readsGit(workspace: string, [program = "", ...rest]: readonly string[]): boolean {
+  const options = rest.filter((word) => word.startsWith("-")).join("");
+  if (basename(program) !== "grep" || !options.includes("r")) return false;
+  // Their value is a word of its own, so no word is the first that names a place.
+  if (/[ABC]/.test(options)) return true;
+  const places = names(rest).slice(1).map((word) => resolve(workspace, word)).filter((path) => existsSync(path));
+  try { return (places.length > 0 ? places : [workspace]).some((place) => isFolder(place) && holdsGit(place)); } catch { return true; }
+}
+
+/**
+ * Whether AMC can say which files these words name. `a/../b` leads elsewhere where `a` is a link, and on a Mac `-n`
+ * behind a file is a second file when one has that name.
+ */
+const namesClearly = (workspace: string, words: readonly string[]): boolean =>
+  !names(words).some((word) => word.split("/").includes("..")) && !words.some((word) => word.startsWith("-") && existsSync(resolve(workspace, word)));
 
 /** Which commands of one line only look. After a step into another folder AMC cannot say which file a word means. */
 export function looksOf(workspace: string, list: ToolsConfig, commands: readonly JudgedCommand[]): readonly boolean[] {
@@ -45,8 +66,9 @@ export function looksOf(workspace: string, list: ToolsConfig, commands: readonly
   const moves = commands.some(({ words: [program = ""] }) => ["cd", "pushd", "popd"].includes(program));
   return commands.map((command) => {
     if (LOOKING.some((line) => commandRulesCoverCommand([{ words: commandRuleWords(line) ?? [], exact: true }], command))) return true;
-    if (moves || command.review !== undefined || !readsOnly(command.words)) return false;
-    const [program = "", ...rest] = command.words, { outside, secret, folder } = argumentReach(workspace, rest);
+    const [program = "", ...rest] = command.words;
+    if (moves || command.review !== undefined || !readsOnly(command.words) || !namesClearly(workspace, rest)) return false;
+    const { outside, secret, folder } = argumentReach(workspace, rest);
     // `diff` follows links inside a folder, and no word names those.
     return !outside && !secret && !(folder && basename(program) === "diff") && names(rest).every((word) => allOpen(resolve(workspace, word))) && !readsGit(workspace, command.words);
   });

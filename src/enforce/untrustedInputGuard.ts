@@ -108,7 +108,7 @@ export function localProgram(binary: unknown, argv: readonly unknown[]): boolean
  * exist yet), or null when it cannot be told (a dangling link, an unreadable folder): such a path counts as outside.
  */
 function realPath(path: string): string | null {
-  const absolute = resolve(path);
+  const absolute = isAbsolute(path) ? path : resolve(path);
   try { return realpathSync.native(absolute); } catch { /* resolved below */ }
   try { lstatSync(absolute); return null; } catch { /* does not exist: walk up */ }
   const parent = dirname(absolute);
@@ -147,7 +147,8 @@ export function argumentReach(workspace: string, argv: readonly unknown[]): { ou
     const value = option ? token.slice(token.indexOf("=") + 1) : token;
     if (/:\/\/|[$`]/.test(value)) { outside = true; continue; }
     if (value === "") continue;
-    const path = value.startsWith("~") ? resolve(homedir(), value.slice(value.startsWith("~/") ? 2 : 1)) : resolve(workspace, value);
+    // As the program opens it: `link/..` is the folder above the place that the link leads to.
+    const path = value.startsWith("~") ? resolve(homedir(), value.slice(value.startsWith("~/") ? 2 : 1)) : isAbsolute(value) ? value : `${resolve(workspace)}/${value}`;
     if (!inProject(workspace, path)) outside = true;
     if (secretPath(workspace, path)) secret = true;
     // A path that is not there yet may be a folder by the time the program runs (an earlier part of the same command can
