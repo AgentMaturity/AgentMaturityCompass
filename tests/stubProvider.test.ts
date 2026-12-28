@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { industryStarters } from "../src/a4/industryStarters.js";
 import { matchReplyRules } from "../src/attest/replyTerms.js";
-import { stubProviderAdapter } from "../src/agent/stubProvider.js";
+import { stubProviderAdapter, stubProviderTransport } from "../src/agent/stubProvider.js";
 import { bodyFromChunks } from "../src/llm/adapter/transport.js";
 import type { StreamChunk } from "../src/llm/streamChunk.js";
 
@@ -68,4 +68,28 @@ describe("the stand-in model's scripted reply (HP-36 review)", () => {
       expect(block?.kind === "text" ? block.text : "", other).toContain("No AI read yours.");
     }
   });
+});
+
+it("a sentence skips a closed schema without text and reaches the first tool that allows it", async () => {
+  const closed = { name: "list", input_schema: { type: "object", additionalProperties: false, properties: {} } };
+  expect(await reply("hello", [closed])).toMatchObject({ kind: "text", text: expect.stringContaining("it cannot choose a tool") });
+  const optional = { name: "note", input_schema: { ...closed.input_schema, properties: { text: { type: "string" } } } };
+  expect(await reply("hello", [closed, optional, echo])).toMatchObject({ kind: "tool_use", name: "note", arguments: JSON.stringify({ text: "hello" }) });
+});
+
+it("a sentence reaches only a tool whose schema accepts that exact text", async () => {
+  const short = { name: "short", input_schema: { type: "object", required: ["text"], properties: { text: { type: "string", maxLength: 3 } } } };
+  expect(await reply("ok", [short, echo])).toMatchObject({ kind: "tool_use", name: "short", arguments: JSON.stringify({ text: "ok" }) });
+  expect(await reply("hello", [short, echo])).toMatchObject({ kind: "tool_use", name: "echo", arguments: JSON.stringify({ text: "hello" }) });
+  expect(await reply("hello", [short])).toMatchObject({ kind: "text", text: expect.stringContaining("it cannot choose a tool") });
+});
+
+it("cancelling a delayed practice answer leaves the next question available", async () => {
+  const send = stubProviderTransport({ thinkMs: 1 });
+  const request = { url: "http://localhost/", method: "POST", headers: {}, body: Buffer.from("{}") } as const;
+  const controller = new AbortController();
+  const pending = send({ ...request, signal: controller.signal });
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  await expect(send(request)).resolves.toMatchObject({ status: 200 });
 });
