@@ -88,9 +88,9 @@ On the page, the last three steps need the password of an owner.
 
 The copy starts from the last commit, on a Git branch of its own such as `amc/new-prices`. Your open changes stay in your folder. In a copy the AI reads, searches and changes files, and it asks you as usual. **Small changes without a question** counts there too. It runs no commands, tool programs or helpers there. Your checks and a pull request need a chat of the folder itself. On the page you can choose a [set-up](HELPERS.md#save-a-set-up-under-a-name) for such a chat. A set-up without files takes the chat out of the copy, and AMC says so.
 
-Taking over puts the changes into your folder as open changes. You look at them and commit them as you like. When your folder changed in the same places, AMC changes nothing and names the files. A file that usually holds keys, such as `.env`, stays in the copy.
+Taking over puts the changes into your folder as open changes. You look at them and commit them as you like. What your folder holds already, with the same words, is no change for it. When your folder changed in the same places, AMC changes nothing and names the files. A file that usually holds keys, such as `.env`, stays in the copy.
 
-AMC removes a copy only when nothing is lost with it: every change is in a commit, or you took it over into your folder. The branch stays, and `git merge amc/new-prices` still brings its work in. You can read the chat afterwards, and it does not go on. A folder holds 20 copies at most. The copies lie in `.agents/copies`, and Git leaves that place out.
+AMC removes a copy only when nothing is lost with it: every change is in a commit, or you took it over into your folder, or your folder holds the same words. The branch stays, and `git merge amc/new-prices` still brings its work in. You can read the chat afterwards, and it does not go on. A folder holds 20 copies at most. The copies lie in `.agents/copies`, and Git leaves that place out.
 
 ## Let the AI look at a picture
 

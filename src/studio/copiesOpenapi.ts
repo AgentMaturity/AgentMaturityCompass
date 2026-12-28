@@ -26,7 +26,7 @@ export function copiesOperations(): Paths {
       data: full({ name, branch, files: { ...list(full({ path: text, kind: { ...text, enum: ["new", "changed", "removed"] } })), description: "What the folder would get." },
         stays: { ...list(text), description: "Files that usually hold keys. They stay in the copy." }, more: { ...flag, description: "There are more files than the list holds." },
         mark: { ...text, description: "Stands for this state of the copy. The next request names it." }, open: { ...list(text), description: "What no commit holds, and nobody took over yet." }, leftOut: { ...list(text), description: "What no commit takes: Git leaves it out, or it usually holds keys." },
-        taken: { ...list(text), description: "What no commit holds, but a person took it over into the folder." }, since: { ...list(text), description: "Of these, what the folder holds with other words by now, or no more." } }),
+        taken: { ...list(text), description: "What no commit holds, but the folder got: a person took it over, or the folder holds the same words." }, since: { ...list(text), description: "Of these, what the folder holds with other words by now, or no more." } }),
       responses: { ...refused, "409": { description: "The chat works in the folder itself, the AI still works, or the copy is gone." } } },
     { method: "POST", path: "/copies/take-over", sessionOnly: true, summary: "Take the work of a copy over into the folder",
       description: "Only for an owner who signed in at this computer, with the password. AMC signs a row before Git starts and one with the result. When the folder changed in the same places, nothing changes.",

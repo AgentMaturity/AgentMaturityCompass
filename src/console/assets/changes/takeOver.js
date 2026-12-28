@@ -39,7 +39,7 @@ function goneView({ name, branch, open, leftOut, taken, since }) {
     <div class="actions">${btn("Take the changes over…", { act: "h-take", go: true })}${btn("Commit these files…", { act: "h-commit" })}${NO}</div>`;
   if (leftOut.length > 0) return html`<h2 tabindex="-1">The copy holds more files</h2><p>No commit takes these: Git leaves them out, or they usually hold keys. AMC does not delete them. Move or delete them yourself in <code>.agents/copies/${name}</code>. Then remove the copy.</p>${names(leftOut)}${CLOSE}`;
   return html`<h2 tabindex="-1">Remove the copy?</h2>
-    <p>Its folder goes away. Every change in it is in a commit${taken.length > 0 && ", or you took it over into your folder"}, and the branch <strong>${branch}</strong> stays. You can still read this chat, but it cannot go on.</p>
+    <p>Its folder goes away. Every change in it is in a commit${taken.length > 0 && ", or your folder got it"}, and the branch <strong>${branch}</strong> stays. You can still read this chat, but it cannot go on.</p>
     ${since.length > 0 && html`<p>You took these files over, and your folder holds other words in them by now, or no longer has them. What the copy holds goes away with it.</p>${names(since)}`}
     <form data-act="h-gone-yes">${password("h-gone-word")}<div class="actions"><button type="submit" class="btn go">Remove the copy</button>${NO}</div></form>`;
 }
