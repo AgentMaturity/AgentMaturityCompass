@@ -241,7 +241,8 @@ async function work(chat: ChatCommandView, text: string, before: Readonly<Record
   if (lastText) say(escapeTerminalControls(lastText));
   say(escapeTerminalControls(completionVerified ? `The goal is reached after ${rounds(result.goalRounds.rounds)}. The checks passed.`
     : `The goal is not reached after ${rounds(result.goalRounds.rounds)}: ${WHY[stoppedBy] ?? plain(reason)}.`));
-  const watched = watchedChange(workspace, result.sessionId);
+  let watched: string | null = null;
+  try { watched = watchedChange(workspace, result.sessionId); } catch { /* The end of the goal is told also without its record. amc session check says what is wrong with that. */ }
   if (watched !== null) say(watched);
   say(`The goal has a record of its own: ${result.sessionId}. The AI of this chat sees the changed files, and not the talk of the rounds.${completionVerified ? "" : " /goal again goes on from here."}`);
   if (["max-rounds", "blocked", "check-failed"].includes(stoppedBy) && failedChecks(workspace, result.sessionId).length > 0) say("/goal shows what the check said.");
