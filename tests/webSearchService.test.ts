@@ -1,4 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
+import { SEARCH_COST, searchesUsd } from "../src/budgets/searchCost.js";
+import { readSearch, searchQuestion } from "../src/llm/web/searchQuestion.js";
+import type { EvidenceEvent } from "../src/types.js";
 import { companySearch } from "../src/tools/companySearch.js";
 import type { WebSearchProviderRequest } from "../src/tools/builtin/webSearchTool.js";
 import { searchState, searchForAgents, testSearch, NO_SERVICE } from "../src/tools/webSearchService.js";
@@ -141,4 +144,35 @@ test("an unanswered search and a cancellation each leave the next search availab
   await expect(search.run()).rejects.toThrow("No answer");
   await expect(search.run(AbortSignal.abort())).rejects.toThrow("Somebody stopped");
   expect(await search.run()).toHaveLength(1);
+});
+
+test("company searches carry the site exclusions and count the price of one search", () => {
+  const key = "synthetic-search-value", closed = ["closed.org"];
+  for (const company of ["openai", "anthropic"] as const) {
+    const { body } = searchQuestion(company, key, "example", 2, closed);
+    expect(body).not.toContain(key);
+    expect(JSON.parse(body)).toMatchObject(company === "openai"
+      ? { input: "example", max_tool_calls: 1, tools: [{ filters: { blocked_domains: closed } }] }
+      : { messages: [{ role: "user", content: "example" }], tools: [{ max_uses: 1, blocked_domains: closed }] });
+    const usage = { input_tokens: 1000, output_tokens: 200 };
+    const answer = company === "openai" ? { output: [{ type: "web_search_call", status: "completed" }] }
+      : { content: [{ type: "web_search_tool_result", content: [] }] };
+    expect(readSearch(company, JSON.stringify({ ...answer, usage }), key)?.usd).toBeCloseTo(0.0102, 8);
+    expect(readSearch(company, JSON.stringify(answer), key)?.usd).toBeNull();
+    expect(readSearch(company, "{}", key)).toBeNull();
+  }
+});
+
+test("each search counts once at its ceiling until its own price is recorded", () => {
+  const row = (session: string, token: string, request: number, usd: number, auditType = "NATIVE_WEB_EGRESS"): EvidenceEvent => ({
+    id: token, ts: 10, session_id: session, runtime: "amc", event_type: "audit", payload_path: null, payload_inline: null,
+    payload_sha256: "", meta_json: JSON.stringify({ token, request, auditType, usd }), prev_event_hash: "", event_hash: "", writer_sig: ""
+  });
+  const mine = (id: string) => id === "chat";
+  const rows = [row("chat", "a", 1, 0.02), row("chat", "b", 1, 0.02), row("chat", "a", 2, 0.02), row("other", "a", 1, 0.02)];
+  expect(searchesUsd(rows, mine)).toBeCloseTo(0.06);
+  const paid = row("chat", "a", 1, 0.012, SEARCH_COST);
+  expect(searchesUsd([...rows, paid, paid, row("chat", "b", 1, 0, SEARCH_COST)], mine)).toBeCloseTo(0.032, 8);
+  expect(searchesUsd(rows, mine, 11)).toBe(0);
+  expect(() => searchesUsd([row("chat", "a", 1, -1)], mine)).toThrow(/price/);
 });
