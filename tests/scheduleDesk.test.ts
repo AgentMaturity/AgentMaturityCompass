@@ -17,6 +17,7 @@ import { activateKillSwitch } from "../src/runtime/killSwitch.js";
 import { StepRefusal, type LocalOwner } from "../src/studio/localOwner.js";
 import { isOwnerPath } from "../src/studio/nativeAdmission.js";
 import { plan, tooSoon } from "../src/studio/nativeWorkflow.js";
+import { namesForPlan } from "../src/studio/chatToolNames.js";
 import { planLimit, planRefusal } from "../src/studio/planAdmission.js";
 import { workspaceMonitorKey } from "../src/trust/monitorPin.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -40,8 +41,8 @@ const pin = () => vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", workspaceMonito
 
 const AIS = [{ id: "stub", local: true, model: "fixed", credential: null }, { id: "anthropic", local: false, model: "required", credential: { ref: "anthropic", configured: true, source: "file" } },
   { id: "openai", local: false, model: "required", credential: { ref: "openai", configured: false, source: null } }, { id: "chatgpt", plan: true, local: false, model: "required", credential: null }];
-async function send(method: string, path = "", body?: unknown, who: LocalOwner | null = owner) {
-  const service = { shellOptIn: unfenced ? "cli-flag" : null, configuration: async () => ({ providers: AIS }), startPlan: async (id: string) => { asked.push(id); return "task-1"; } };
+async function send(method: string, path = "", body?: unknown, who: LocalOwner | null = owner, providers: readonly object[] = AIS) {
+  const service = { shellOptIn: unfenced ? "cli-flag" : null, configuration: async () => ({ providers }), startPlan: async (id: string) => { asked.push(id); return "task-1"; } };
   const context = { workspace, nativeTasks: { ...(who ? { owner: who } : {}), service, principalId: `session:LOCAL_USER:${who?.userId}`, demo: false, executionAllowed: () => true } as unknown as NativeTaskApiContext } as ApiRouteContext;
   const { handled, status, json } = await callRoute((pathname, verb, req, res) => handleSchedulesRoute(pathname, verb, req, res, context), workspace, method, `/api/v1/schedules${path}`, body);
   return { handled, status, data: json?.data, error: json?.error };
@@ -265,4 +266,68 @@ describe("the page of plans", () => {
     expect((await step(id, "go-on", { password: PASSWORD })).error).toBe(store.TIMES_CHANGED);
     expect((await save({ id })).data.plans).toMatchObject([{ id, state: "on", why: null }]);
   });
+});
+
+import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
+import { draftPlan, planBody } from "../src/studio/scheduleDesk.js";
+import { planReads } from "../src/studio/planAdmission.js";
+import { startingToolsConfig } from "../src/setup/startingRules.js";
+import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+
+test("the files tick pins the tool list and leaves an ordinary plan's fingerprint alone", async () => {
+  const now = Date.now(), digest = "d".repeat(64), input = planBody.parse(await form({ id: "plan-aaaaaaaaaaaa" }));
+  const plain = draftPlan(input, owner.userId, now);
+  expect(plan(draftPlan({ ...input, maxSteps: 5 }, owner.userId, now, digest)).definition).toBe(plan(plain).definition);
+  expect(plan(plain).request(1)).toMatchObject({ tools: "none", maxSteps: 1 });
+  const reading = planBody.parse({ ...input, readsFolder: true });
+  expect(() => draftPlan(reading, owner.userId, now)).toThrow(/cannot open/);
+  expect(() => draftPlan({ ...reading, maxSteps: 1 }, owner.userId, now, digest)).toThrow(/2 to 64/);
+  const signed = draftPlan(reading, owner.userId, now, digest);
+  expect(signed.scope).toEqual(["READ_ONLY"]);
+  expect(plan(signed).request(1)).toMatchObject({ tools: "workspace", toolsDigest: digest, maxSteps: 24, detached: true });
+  expect(plan(signed).definition).not.toBe(plan(plain).definition);
+});
+
+test("an owner signs the reading limit and the tool list used at dispatch", async () => {
+  initApprovalPolicy(workspace);
+  initToolsConfig(workspace, startingToolsConfig());
+  const signed = planReads(workspace);
+  if ("why" in signed) throw new Error(signed.why);
+  const ask = { agentId: "default", ownerUserId: owner.userId, provider: "stub", ...signed };
+  expect(planRefusal(workspace, false, ask)).toBeNull();
+  expect(planRefusal(workspace, false, { ...ask, toolsDigest: "e".repeat(64) })).toMatch(/changed/);
+  expect(await save({ readsFolder: true, maxSteps: 5 })).toMatchObject({ status: 200 });
+  expect((await list()).plans[0]?.reads).toEqual({ ...signed, maxSteps: 5 });
+});
+
+test("regulated work needs a person for each read", () => {
+  initApprovalPolicy(workspace);
+  initToolsConfig(workspace, startingToolsConfig());
+  mkdirSync(join(workspace, "amc-control-plans", "regulated-starter"), { recursive: true });
+  expect(planReads(workspace)).toMatchObject({ why: expect.stringContaining("each step") });
+});
+
+test("a plan requires a signed list that contains file reading", () => {
+  initApprovalPolicy(workspace);
+  const { tools } = startingToolsConfig();
+  const { configPath } = initToolsConfig(workspace, { tools: { ...tools, allowedTools: tools.allowedTools.filter(t => t.name !== "fs.read") } });
+  expect(planReads(workspace)).toMatchObject({ why: expect.stringContaining("do not let") });
+  writeFileSync(configPath, "# changed\n" + readFileSync(configPath, "utf8"));
+  expect(planReads(workspace)).toMatchObject({ why: expect.stringContaining("signature") });
+});
+
+test("a plan can ask a text-only AI without opening the folder", async () => {
+  initApprovalPolicy(workspace);
+  initToolsConfig(workspace, startingToolsConfig());
+  const providers = [{ ...AIS[0]!, tools: false }];
+  expect(await send("POST", "", await form({ readsFolder: true }), owner, providers)).toMatchObject({ status: 409, error: expect.stringContaining("cannot open files") });
+  expect((await list()).plans).toEqual([]);
+  expect(await send("POST", "", await form({}), owner, providers)).toMatchObject({ status: 200 });
+  expect((await list()).plans[0]?.reads).toBeNull();
+});
+
+test("a plan keeps only the file readers that the list offers, even when none are left", () => {
+  const others = ["fs.write", "fs.edit", "bash", "job_start", "http.fetch", "delegate", "ask_user"];
+  expect(namesForPlan(others)).toEqual([]);
+  expect(namesForPlan([...others, "glob", "ls", "fs.read", "grep"])).toEqual(["fs.read", "glob", "grep", "ls"]);
 });
