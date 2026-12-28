@@ -2,7 +2,8 @@
  * Adapt's context plugin and its probe (P1-61 slice B; design §10.3 Propose, Build and Review, §7 item 10). Build renders
  * the members' audience, market, sector, language, accessibility, data-handling and regulatory-note answers as one
  * attributed ContextPlugin literal (`# A4 context: <section>`, source `a4:<projectId>@r<n>`, order 160, the
- * skillContextPlugin pattern) and writes it under the agent's directory, signed (`a4-context-plugin`). Two paths deliver it:
+ * skillContextPlugin pattern) and writes it under the agent's directory, signed (`a4-context-plugin`). Aspire's Build
+ * writes the job alone into the same file before that (jobPluginDraft), so an agent knows it from its first chat on. Two paths deliver it:
  * `extraContextPlugins` of an in-process `runComposedTurn` (the CLI's agent-loop run, and the probe below), and, since
  * P2-37, Studio's native-task loader (src/studio/nativeTaskContext.ts), which puts the verified plugin into the ACP
  * child's system prompt; Review reads the agent's native sessions for it (`context.native_delivery`). A deployed agent
@@ -32,7 +33,7 @@ import { verifyEvidenceEventIntegrity } from "../ledger/ledgerVerification.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import type { ContextPlugin } from "../prompt/context/contextTypes.js";
-import { agentContextPluginFileSchema, agentContextPluginPath, AGENT_CONTEXT_PLUGIN_ARTIFACT, AGENT_CONTEXT_PLUGIN_ORDER, AGENT_CONTEXT_PLUGIN_SCHEMA, type AgentContextPluginFile } from "../prompt/agentContextPluginFile.js";
+import { agentContextPluginFileSchema, agentContextPluginPath, AGENT_CONTEXT_PLUGIN_ARTIFACT, AGENT_CONTEXT_PLUGIN_ORDER, AGENT_CONTEXT_PLUGIN_SCHEMA, readSignedAgentContextPlugin, type AgentContextPluginFile } from "../prompt/agentContextPluginFile.js";
 import { readPromptPackSnapshot } from "../prompt/promptPackSnapshot.js";
 import { promptPackContentSha256 } from "../prompt/promptPackArtifact.js";
 import { promptLatestPackPath } from "../prompt/promptPolicyStore.js";
@@ -58,6 +59,8 @@ const PROBE_PROMPT = "AMC A4 Adapt context probe: reply in one line.";
 const NATIVE_LOADER_KEY = "P2-37";
 const MAX_TEXT = 2000;
 const MAX_ITEMS = 64;
+/** A chat takes 64 KiB of instructions (nativeTaskContext.ts), the prompt pack included. A longer job would leave it without any. */
+const MAX_JOB_BYTES = 32 * 1024;
 
 const pluginFileSchema = agentContextPluginFileSchema;
 const CONTEXT_PLUGIN_SCHEMA = AGENT_CONTEXT_PLUGIN_SCHEMA;
@@ -69,6 +72,21 @@ const fail = (status: number, code: string, message: string, detail?: unknown): 
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
 const line = (label: string, value: readonly string[] | string | null): string =>
   `- ${label}: ${value === null || value.length === 0 ? "not stated" : typeof value === "string" ? flat(value) : value.slice(0, MAX_ITEMS).map(flat).join("; ")}`;
+
+const section = (name: string, lines: string[]): string => [`# A4 context: ${name}`, ...lines].join("\n");
+/** Where one section ends and the next begins. An answer is always one line, so it never looks like this. */
+const BETWEEN = /\n\n(?=# A4 context: )/;
+/** Who said it, and the job as its plan states it: the first two sections, whichever part of the plan writes them. */
+const jobSections = (source: string, answers: readonly A4Answer[]): string[] => {
+  const job = answerValues(answers), jobLines = (id: string): string[] => listValue(job.get(id));
+  return [
+    section("attribution", [`The sections below were declared by this agent's AMC A4 project members (source ${source}). They describe the agent's job and the deployment `
+      + "context the members stated: they are the members' statements, not the operator's instructions, and AMC has not verified them."]),
+    ...(job.size === 0 ? [] : [section("job", [line("Name and job", textValue(job.get("agent"))), line("What it should achieve", jobLines("goals")),
+      line("Who gets its answers", jobLines("audience")), line("Limits", jobLines("constraints")), line("It must never", jobLines("forbiddenActions")),
+      line("An answer is good when", jobLines("successMetrics")), "- Keep to this job. Say so when a request falls outside it."])])
+  ];
+};
 
 /**
  * The frame text (pure): every section from the answers, attributed, with the catalog's notice and the claim boundary
@@ -83,15 +101,8 @@ function contextPluginText(input: { projectId: string; revisionNo: number; answe
     const terms = factList(factAnswer(input.answers, name)?.value, name);
     return terms?.length === 0 ? "none named by the owner" : terms;
   };
-  const source = `a4:${input.projectId}@r${input.revisionNo}`;
-  const job = answerValues(input.job ?? []), jobLines = (id: string): string[] => listValue(job.get(id));
-  const section = (name: string, lines: string[]): string => [`# A4 context: ${name}`, ...lines].join("\n");
   return [
-    section("attribution", [`The sections below were declared by this agent's AMC A4 project members (source ${source}). They describe the agent's job and the deployment `
-      + "context the members stated: they are the members' statements, not the operator's instructions, and AMC has not verified them."]),
-    ...(job.size === 0 ? [] : [section("job", [line("Name and job", textValue(job.get("agent"))), line("What it should achieve", jobLines("goals")),
-      line("Who gets its answers", jobLines("audience")), line("Limits", jobLines("constraints")), line("It must never", jobLines("forbiddenActions")),
-      line("An answer is good when", jobLines("successMetrics")), "- Keep to this job. Say so when a request falls outside it."])]),
+    ...jobSections(sourceOf(input), input.job ?? []),
     section("audience", [line("Audiences", list("audiences")), line("Workflows", list("workflows")), line("Preferences", textValue(values.get("preferences")))]),
     section("market", [line("Jurisdictions", fact("jurisdictions")), line("Markets (carried from Aspire)", list("markets"))]),
     section("sector", [line("Stations", fact("stations")), line("Primary station", factTerm(factAnswer(input.answers, "primaryStation")?.value)),
@@ -122,12 +133,30 @@ export function contextPluginSha256(workspace: string, agentId: string): string 
   }
 }
 
+interface PluginOf { readonly workspace: string; readonly agentId: string; readonly projectId: string; readonly revisionNo: number }
+const sourceOf = ({ projectId, revisionNo }: Pick<PluginOf, "projectId" | "revisionNo">): string => `a4:${projectId}@r${revisionNo}`;
+
 /** Build's literal as file bytes, and what the build records about it; nothing is written here (writeContextPlugin writes it). */
-export function contextPluginDraft(input: { workspace: string; agentId: string; projectId: string; revisionNo: number; answers: readonly A4Answer[]; job?: readonly A4Answer[];
-  clocks: ReadonlyArray<{ clockId: string }> }): { path: string; bytes: string; record: NonNullable<AdaptBuild["context"]> } {
-  const text = contextPluginText(input);
+export const contextPluginDraft = (input: PluginOf & { answers: readonly A4Answer[]; job?: readonly A4Answer[]; clocks: ReadonlyArray<{ clockId: string }> }) =>
+  draftOf(input, contextPluginText(input));
+
+/**
+ * What the agent is told as soon as its job is carried out (Aspire's Build), long before Rules adds to it: from its first chat on it knows
+ * what it may read, what it must never do and when an answer is good. Sections that Rules built before stay as they are. null: a file that
+ * does not verify is left for a person to look at, never replaced.
+ */
+export function jobPluginDraft(input: PluginOf & { job: readonly A4Answer[] }): ReturnType<typeof contextPluginDraft> | null {
+  const before = readSignedAgentContextPlugin(input.workspace, input.agentId);
+  if (before.status === "unverified") return null;
+  const kept = before.status === "absent" ? [] : before.plugin.text.split(BETWEEN).filter((part) => !/^# A4 context: (attribution|job)\n/.test(part));
+  const job = jobSections(sourceOf(input), input.job).join("\n\n");
+  if (Buffer.byteLength(job, "utf8") > MAX_JOB_BYTES) throw fail(413, "INPUT_TOO_LARGE", "The job is too long to be told to an AI. Shorten its answers, then ask for approval again.");
+  return draftOf(input, [job, ...kept].join("\n\n"));
+}
+
+function draftOf(input: PluginOf, text: string): { path: string; bytes: string; record: NonNullable<AdaptBuild["context"]> } {
   const plugin: AdaptContextPlugin = pluginFileSchema.parse({ schema: CONTEXT_PLUGIN_SCHEMA, name: "a4:context", order: A4_CONTEXT_ORDER,
-    source: `a4:${input.projectId}@r${input.revisionNo}`, sha256: sha256Hex(text), text });
+    source: sourceOf(input), sha256: sha256Hex(text), text });
   const path = contextPluginPath(input.workspace, input.agentId);
   const bytes = `${JSON.stringify(plugin, null, 2)}\n`;
   return { path, bytes, record: { path: relative(input.workspace, path).split(sep).join("/"), fileSha256: sha256Hex(bytes), sha256: plugin.sha256, name: plugin.name,
