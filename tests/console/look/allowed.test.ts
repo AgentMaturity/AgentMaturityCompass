@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { Browser } from "@playwright/test";
 import { BUSY_MAC, OWNER, pageIsThere, startBrowser, withLook } from "./standIn.js";
-import { allowedHere, allowedSteps, endHere, loadAllowed } from "../../../src/console/assets/chat/allowed.js";
+import { allowedHere, allowedSteps, endHere, endWide, loadAllowed } from "../../../src/console/assets/chat/allowed.js";
 import { allsmall, decide, requests } from "../../../src/console/assets/chat/requests.js";
 import { turnsOf } from "../../../src/console/assets/chat/turns.js";
 import { steps } from "../../../src/console/assets/chat/workView.js";
@@ -292,4 +292,59 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () =
     await asks.waitFor();
     expect(held).toEqual([]);
   }));
+});
+
+test("the list names a tool, commands, small changes and the rule that covers all chats", () => {
+  const words = "Runs without a question in every chat here, because a signed rule says so: commands that only look. An owner takes one out under What an AI may do.";
+  const html = String(allowedSteps([allowed({ tool: "add_note of notes", command: null, folder: null, covers: "step" }),
+    allowed({ covers: "commands", command: null, folder: null }), allowed({ covers: "small-changes", command: null, folder: null }), { id: null, covers: "rule", until: null, words }], true));
+  for (const text of ["add_note of notes", "Commands run without a question", "Small changes run without a question", "Ask me again", "End it now", words, "Open the rules"]) expect(html).toContain(text);
+  expect(html.match(/It ends with the chat/g)).toHaveLength(3);
+  expect(html).not.toContain("npm test");
+});
+
+test("a command permission needs the second press and sends the reviewed binding", async () => {
+  const { p, screen } = question(), task = { agentId: "default", taskId: "t", revision: 1, approvals: [p] };
+  const record = { ...screen.record, chatCommands: true }, slot = { taskId: "t", revision: 1, id: screen.id, screen: { ...screen, record } };
+  const state = { open: "t", chat: { task }, decisions: { [screen.id]: slot } };
+  const view = (patch = {}) => String(requests({ task, stale: false, decisions: { [screen.id]: { ...slot, ...patch } } }));
+  expect(view()).toContain("Yes, and commands without asking in this chat");
+  expect(view({ saying: "commands" })).toContain("Let commands run");
+  const set = (patch: object) => Object.assign(state, patch), sent: object[] = [];
+  vi.stubGlobal("window", { location: { pathname: "/console/chat" } });
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url.endsWith("/auth/me")) return Response.json(screen.me);
+    if (!url.endsWith("/decide")) return url.endsWith(screen.id) ? Response.json(record) : Response.json({ ok: true, data: screen.waiting });
+    sent.push(JSON.parse(String(init.body)) as object);
+    return Response.json({ approval: { approvalRequestId: screen.id, status: "QUORUM_MET" }, forChat: { until: new Date(Date.now() + HOUR).toISOString() } });
+  });
+  await (await import("../../../src/console/assets/api.js")).whoami();
+  vi.stubGlobal("document", { querySelectorAll: () => [], getElementById: () => null });
+  await decide("yes", { isConnected: true, dataset: { lasts: "commands", request: screen.id, binding: record.requestBindingDigestSha256 } }, { me: screen.me, state, set, draw: set });
+  expect(sent).toEqual([{ decision: "APPROVE_EXECUTE", lasts: "commands", expectedRequestDigestSha256: record.requestBindingDigestSha256 }]);
+});
+
+test("Ask as usual ends commands and small changes and keeps a single step", async () => {
+  const commands = "syes_" + "b".repeat(24), small = "syes_" + "c".repeat(24);
+  let held = [allowed({ id: commands, covers: "commands" }), allowed(), allowed({ id: small, covers: "small-changes" })];
+  const ended: string[] = [];
+  vi.stubGlobal("window", { location: { pathname: "/console/chat" } });
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+    if (url.endsWith("/auth/me")) return Response.json({ ...OWNER, nativeCsrfToken: "visit" });
+    if (init.method === "POST") {
+      const id = url.split("/").at(-2)!;
+      ended.push(id);
+      held = held.filter(step => step.id !== id);
+      return Response.json({ ok: true, data: { ended: true, signed: true } });
+    }
+    return Response.json({ ok: true, data: { steps: held } });
+  });
+  await (await import("../../../src/console/assets/api.js")).whoami();
+  vi.stubGlobal("document", { hidden: false });
+  const task = { sessionId: "s1", state: "ready", tools: "workspace" };
+  const state = { chat: { task }, allowed: { sessionId: "s1", steps: held } };
+  const set = (patch: object) => Object.assign(state, patch);
+  await endWide({ disabled: false }, { state, set, draw: set, toast: vi.fn() });
+  expect(ended).toEqual([commands, small]);
+  expect(state.allowed.steps.map(row => row.id)).toEqual([ID]);
 });

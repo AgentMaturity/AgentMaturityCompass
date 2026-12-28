@@ -6,7 +6,7 @@ import { answerWaiting } from "../../src/approvals/answerLoop.js";
 
 const io = vi.hoisted(() => ({
   gate: vi.fn(), users: vi.fn(), login: vi.fn(), password: vi.fn(), close: vi.fn(), actor: vi.fn(), end: vi.fn(),
-  question: vi.fn(), letter: vi.fn(), list: vi.fn(), item: vi.fn(), decide: vi.fn(), grant: vi.fn(), deliver: vi.fn(),
+  question: vi.fn(), letter: vi.fn(), list: vi.fn(), item: vi.fn(), decide: vi.fn(), grant: vi.fn(), commands: vi.fn(), deliver: vi.fn(),
   chats: vi.fn(), others: vi.fn(), permission: vi.fn(), endRow: vi.fn(), finish: vi.fn()
 }));
 vi.mock("node:readline", () => ({ createInterface: () => Object.assign(new EventEmitter(), { question: io.question, close: io.close }) }));
@@ -19,18 +19,27 @@ vi.mock("../../src/studio/studioState.js", () => ({ readStudioState: () => ({ pi
 vi.mock("../../src/utils/fs.js", () => ({ pathExists: io.users }));
 vi.mock("../../src/vault/operatorContext.js", () => ({ interactiveOperator: io.gate, operatorRefusalText: () => "no terminal" }));
 vi.mock("../../src/approvals/nativeApprovalLogin.js", () => ({ NativeApprovalLoginError: class extends Error {}, signInToAnswer: io.login }));
-vi.mock("../../src/approvals/standing/list.js", () => ({ chatRows: io.chats, otherRows: io.others, endRow: io.endRow, WIDE: { "small-changes": "Small changes to files", commands: "Commands" } }));
+vi.mock("../../src/approvals/standing/list.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/approvals/standing/list.js")>(), chatRows: io.chats, otherRows: io.others, endRow: io.endRow, WIDE: { "small-changes": "Small changes to files", commands: "Commands" } }));
 vi.mock("../../src/approvals/standing/smallChanges.js", () => ({ smallChangesPermission: io.permission, endSmallChanges: io.finish }));
-vi.mock("../../src/approvals/standing/grant.js", () => ({ chatYesRefusal: () => null, commandsRefusal: () => "each time", giveYesForChat: io.grant }));
+vi.mock("../../src/approvals/standing/grant.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/approvals/standing/grant.js")>(),
+  chatYesRefusal: () => null, commandsRefusal: io.commands, giveYesForChat: io.grant
+}));
 vi.mock("../../src/residency/aiReview.js", () => ({ AI_REVIEW_TOOL: "review" }));
-vi.mock("../../src/evidence/sessionAudit.js", () => ({ askedStep: () => ({ call: { toolName: "bash" } }) }));
-vi.mock("../../src/setup/nativeApprovalPreview.js", () => ({ callMatchesRequest: () => true, describeReportedCall: () => ({ complete: true }) }));
-vi.mock("../../src/setup/nativeInteractiveApprovals.js", () => ({ chatYesMeans: () => "this chat", COMMANDS_ASK: "Commands?", COMMANDS_MEAN: "commands run", describeAsk: () => ["Show files"], terminalMayDecide: () => true }));
+vi.mock("../../src/evidence/sessionAudit.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/evidence/sessionAudit.js")>(), askedStep: () => ({ call: { toolName: "bash" } }) }));
+vi.mock("../../src/setup/nativeApprovalPreview.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/setup/nativeApprovalPreview.js")>(), callMatchesRequest: () => true, describeReportedCall: () => ({ complete: true }) }));
+vi.mock("../../src/setup/nativeInteractiveApprovals.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/setup/nativeInteractiveApprovals.js")>(), chatYesMeans: () => "this chat", COMMANDS_ASK: "Commands?", COMMANDS_MEAN: "commands run", describeAsk: () => ["Show files"], terminalMayDecide: () => true }));
 vi.mock("../../src/approvals/approvalEligibility.js", () => ({ currentToolVotes: vi.fn() }));
 vi.mock("../../src/approvals/approvalChainStore.js", () => ({ approvalRequestBindingDigest: () => "digest", listApprovalDecisions: () => [{ approvalDecisionId: "yes" }] }));
 vi.mock("../../src/approvals/approvalDelivery.js", () => ({ deliverApprovalLifecycle: io.deliver }));
-vi.mock("../../src/approvals/approvalEngine.js", () => ({ cliInitiator: () => "local", decideApprovalForIntent: io.decide }));
-vi.mock("../../src/approvals/approvalInbox.js", () => ({ getApprovalInboxItem: io.item }));
+vi.mock("../../src/approvals/approvalEngine.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/approvals/approvalEngine.js")>(), cliInitiator: () => "local", decideApprovalForIntent: io.decide }));
+vi.mock("../../src/approvals/approvalInbox.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/approvals/approvalInbox.js")>(), getApprovalInboxItem: io.item }));
 vi.mock("../../src/approvals/approvalOutcome.js", () => ({ approvalOutcomeFields: () => ({ sentence: "Finished" }) }));
 vi.mock("../../src/approvals/waitingList.js", () => ({ waitingList: io.list }));
 
@@ -45,6 +54,7 @@ beforeEach(() => {
   output = ""; errors = "";
   vi.spyOn(process.stdout, "write").mockImplementation(text => { output += String(text); return true; });
   vi.spyOn(process.stderr, "write").mockImplementation(text => { errors += String(text); return true; });
+  io.commands.mockReturnValue("each time");
   io.gate.mockReturnValue({ ok: true });
   io.users.mockReturnValue(true);
   io.actor.mockReturnValue({ userId: "me", username: "Ana", roles: ["OWNER"] });
@@ -150,4 +160,19 @@ test("the number shown identifies the permission to end and an unsigned end is v
   await showAllowed("desk", "4");
   expect(output).toContain("3 lines");
   expect(io.endRow).toHaveBeenCalledOnce();
+});
+
+test.each(["y", "n"])("the approvals terminal waits for confirmation after r (%s)", async confirm => {
+  io.users.mockReturnValue(false);
+  io.commands.mockReturnValue(null);
+  io.letter.mockResolvedValueOnce("r").mockResolvedValueOnce(confirm).mockResolvedValue("q");
+  io.grant.mockResolvedValue({ until: new Date(Date.now() + 60_000).toISOString() });
+  await answerHere("desk", false);
+  expect(io.letter.mock.calls[0]?.[3]).toContain("r");
+  expect(io.letter.mock.calls[1]?.[3]).toEqual(["y", "n"]);
+  expect(io.decide).toHaveBeenCalledTimes(confirm === "y" ? 1 : 0);
+  if (confirm === "y") {
+    expect(io.grant.mock.calls[0]?.at(-1)).toBe("commands");
+    expect(output).toContain("Commands run without a question in this chat");
+  } else expect(io.grant).not.toHaveBeenCalled();
 });
