@@ -106,7 +106,7 @@ test("agents that wait for their maker lie on the desk before the last chats", (
   expect(page).toContain("Three agents wait for you.");
   expect(cards).toHaveLength(3);
   expect(page).toContain('aria-label="Where you left off"');
-  expect(page).toContain("one &lt;b&gt;</strong><span>Ask for a yes</span><small>Rules</small>");
+  expect(page).toContain("one &lt;b&gt;</strong><span>Ask for approval</span><small>Rules</small>");
   expect(page).toContain("Chat a");
   expect(page).not.toContain("Chat b");
   const quiet = String(view({ ...s, projects: { projects: [] }, inbox: { items: [] } }));

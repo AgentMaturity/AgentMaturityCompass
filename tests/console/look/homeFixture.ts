@@ -74,24 +74,25 @@ export function fixture(): {
 
 export async function demoHome(page: Page): Promise<void> {
   const { expect: check } = await import("@playwright/test");
+  // Find knows the example of each industry, by its name and by the words of its field.
   await page.keyboard.press("Control+k");
-  await check(page.locator("#a4FindInput")).toBeFocused();
-  await page.locator("#a4FindInput").fill("digital health record");
-  await page.keyboard.press("ArrowDown");
-  await check(page.locator("#a4FindOptions a").first()).toBeFocused();
+  const search = page.locator("#find-in"), first = page.locator('#found [aria-selected="true"]');
+  await check(search).toBeFocused();
+  await search.fill("digital health record");
+  await check(first).toHaveAttribute("href", /\/a4\?pack=digital-health-record$/);
+  await search.fill("refund");
+  await check(first).toHaveAttribute("href", /\/a4\?pack=digital-payments$/);
   await page.keyboard.press("Escape");
-  await check(page.locator("#a4Finder")).toHaveCount(0);
+  await check(search).toHaveCount(0);
   await page.locator("#homePack").focus();
   await page.keyboard.press("Control+k");
-  const search = page.locator("#a4FindInput");
   await search.fill("claims");
   await search.dispatchEvent("keydown", { key: "Escape", isComposing: true });
   await check(search).toBeFocused();
   await page.keyboard.press("Escape");
-  await check(page.locator("#a4Finder")).toHaveCount(0);
+  await check(search).toHaveCount(0);
   await check(page.locator("#homePack")).toBeFocused();
   await check(page.locator("#roleGateNote")).toContainText("You are looking at an example. Made-up data. No AI ran.");
-  await check(page.locator("#a4FindButton")).toBeHidden();
   await page.getByRole("button", { name: "Use AMC for real" }).click();
   await check(page.getByRole("link", { name: "Open My Workspace" })).toHaveAttribute("href", "./open-my-workspace");
   await check(page.getByText("Open My Workspace", { exact: true })).toHaveCount(1);
