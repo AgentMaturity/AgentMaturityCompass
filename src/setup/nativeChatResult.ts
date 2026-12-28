@@ -1,6 +1,8 @@
 import type { NativeValidationStatus } from "../agent/nativeValidation.js";
 import type { TurnEndReason } from "../session/sessionTypes.js";
 import { turnCheckFrom, type TurnCheckRow } from "../agent/turnVerification.js";
+import { TERMINAL_STATES } from "../actions/receiptStates.js";
+import { parseExecutionStatus } from "../execution/executionContract.js";
 
 /** Only the fields chat actually displays, not a fabricated full run summary. */
 export interface NativeChatChildSummary {
@@ -13,6 +15,8 @@ export interface NativeChatChildSummary {
   readonly diagnostics?: unknown;
   /** HP-04: the child's turn check rows, re-admitted field by field. */
   readonly turnChecks?: readonly TurnCheckRow[];
+  /** Not every action of this chat was done, and the signed receipts say of each how it ended: done, refused, or stopped before it began. */
+  readonly everyEndKnown?: true;
 }
 export type NativeChatResult =
   | { readonly ok: true; readonly summary: NativeChatChildSummary }
@@ -22,6 +26,12 @@ const ENDINGS: ReadonlySet<string> = new Set<TurnEndReason>(["complete", "cancel
 const VALIDATION: ReadonlySet<string> = new Set<NativeValidationStatus>(["not-requested", "pending", "passed", "failed", "unavailable"]);
 function object(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+/** "effects-unsettled" is an answer that came to its end by itself. A receipt that is open, unknown or not readable leaves the end unknown. */
+function everyEndKnown(row: Record<string, unknown>): boolean {
+  const states = object(row.completion)?.reason === "effects-unsettled" ? parseExecutionStatus(row.execution)?.receiptStates ?? [] : [];
+  return states.length > 0 && states.every(state => (TERMINAL_STATES as ReadonlySet<string>).has(state));
 }
 
 /**
@@ -95,6 +105,7 @@ export function parseNativeChatResult(input: {
     ...(validation === undefined ? {} : { validation }),
     ...(row.usage === undefined ? {} : { usage: row.usage }),
     ...(row.diagnostics === undefined ? {} : { diagnostics: row.diagnostics }),
-    ...(Array.isArray(row.turnChecks) ? { turnChecks: row.turnChecks.flatMap(item => { const parsed = turnCheckFrom(item, object(item)?.eventId); return parsed === null ? [] : [parsed]; }) } : {})
+    ...(Array.isArray(row.turnChecks) ? { turnChecks: row.turnChecks.flatMap(item => { const parsed = turnCheckFrom(item, object(item)?.eventId); return parsed === null ? [] : [parsed]; }) } : {}),
+    ...(everyEndKnown(row) ? { everyEndKnown: true as const } : {})
   } };
 }
