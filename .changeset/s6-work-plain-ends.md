@@ -10,4 +10,4 @@ The helpers of a chat can search the web with the company that the owner chose f
 
 AMC runs four chats at a time. When another chat needs the place of a quiet one, the page names the command that stopped with it. What a command in the background printed stays readable while its chat rests, until your next message.
 
-`GET /api/v1/native-tasks/{taskId}/background` can have `gaveWay`. `GET /api/v1/changes` and `GET /api/v1/changes/git` have `hasChecks`.
+The result of a command in `GET /api/v1/native-tasks/{taskId}` can have `ended`, and `GET /api/v1/native-tasks/{taskId}/background` can have `gaveWay`. `GET /api/v1/changes` and `GET /api/v1/changes/git` have `hasChecks`. The checks in `GET /api/v1/policy/ai-rules` have `compared`.
