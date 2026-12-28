@@ -118,7 +118,7 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
   if (opts.continue && (opts.session !== undefined || opts.forkFrom !== undefined)) return refuse("--continue chooses the session itself; it cannot be combined with --session or --fork-from.");
   if (opts.forkWords && opts.forkFrom === undefined) return refuse("--fork-words needs --fork-from <id>, the chat whose words are copied.");
   if (opts.leaveSteps && !opts.forkWords) return refuse("--leave-steps needs --fork-words: without it all of the chat is copied.");
-  if (opts.plan && (context.wantsDelegation || opts.goalRounds !== undefined)) return refuse("--plan cannot be combined with --delegate or --goal-rounds: a child's toolset is built after plan mode narrows the root's, so the restriction would not reach it.");
+  if (opts.plan && ((context.wantsDelegation && opts.delegateScope?.trim() !== "READ_ONLY") || opts.goalRounds !== undefined)) return refuse("--plan cannot be combined with --goal-rounds, or with --delegate unless --delegate-scope is READ_ONLY: a child's toolset is built after plan mode narrows the root's, so the restriction would not reach it.");
   if (opts.plan && context.toolMode !== "workspace") return refuse("--plan narrows the workspace tools; add --tools workspace.");
   if (opts.plan && (opts.validate?.length ?? 0) > 0) return refuse("--plan cannot be combined with --validate: public checks run through bash, which plan mode denies, so they could only fail.");
   const picked = onlyTools(context.workspace, opts.onlyTools, { toolMode: context.toolMode, preset: context.namedByPreset, delegate: context.wantsDelegation,

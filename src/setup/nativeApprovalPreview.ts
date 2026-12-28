@@ -200,6 +200,9 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
       ...(stops === null ? [] : [`AMC stops it after ${stops % 60 === 0 ? minutesOrSeconds(stops / 60, "minute") : minutesOrSeconds(stops, "second")} at the latest.`]),
       ...(said === null ? [] : [`The AI wrote: ${shownLines(said, shown, 3).join(" ")}`])] };
   }
+  const goal = text(args.goal), helper = text(args.runAs);
+  if (call.toolName === "delegate" && goal !== null) return { title: "Ask a helper", used: ["goal", ...(helper === null ? [] : ["runAs"])], lines: [
+    ...shownLines(goal, shown, 20).map((line, index) => (index === 0 ? `Work: ${line}` : `      ${line}`)), ...(helper === null ? [] : [`Name: ${field(helper, shown)}`])] };
   const host = call.toolName === "web_fetch" && url !== null ? hostOf(url) : null;
   if (host !== null) return { title: "Connect to the network", used: ["url"], lines: [`Host:    ${field(host, shown)}`,
     ...shownLines(wrapped(url!, shown), shown, 40).map((line, index) => (index === 0 ? `Address: ${line}` : `         ${line}`))] };

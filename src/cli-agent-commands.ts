@@ -642,7 +642,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       }
       if (workspaceToolset === null && skillTurn.loaded !== undefined) bindToolSession = session => recordSkillStart(skillTurn.loaded as GovernedSkill, session, skillTurn.nameAlone);
       const timers: NodeJS.Timeout[] = [];
-      let disarmSignals = (): void => undefined, disarmSteer = (): void => undefined;
+      let disarmSignals = (): void => undefined, disarmSteer = (): void => undefined, ownSession: string | null = null; const liveText = opts.stream ? liveTextPreviewPrinter() : null;
       const mcpSampling = mcpServers.length ? nativeMcpSamplingRun(opts.interactiveApprovals === true, message => io.error(escapeTerminalControls(message))) : undefined;
       const mcpStatus: NativeMcpResourceSource[] = [];
       const mcpAbort = new AbortController();
@@ -675,7 +675,8 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           ...(approvalMode === undefined ? {} : { approvalMode }),
           resourceStatus: () => projectNativeResourceStatus({ extensions, mcp: mcpStatus,
             skillRoots: workspaceSkillRoots(extensions.workspace, opts.credentialsHome) }),
-          ...(output.sink ? { onLiveText: event => output.sink!.liveText(event) } : opts.stream ? { onLiveText: liveTextPreviewPrinter() } : {}),
+          // The words of a helper are not the answer of this run: they stand in its own record. Rounds and workflows have no other words.
+          ...(output.sink || liveText ? { onLiveText: event => { if (event.sessionId === ownSession || opts.goalRounds !== undefined || opts.workflowPlan !== undefined) { if (output.sink) output.sink.liveText(event); else liveText!(event); } } } : {}),
           // No pinned `systemPrompt`: the prompt is ASSEMBLED, which is what
           // gives the run its identity and pulls the workspace's own AGENTS.md /
           // CLAUDE.md in as runtime context. A hardcoded string here — what this
@@ -759,7 +760,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
             // invocation reports only its newly recorded ending as its exit
             // outcome; the driver's idle state means it can accept more work.
             priorTurnEndings = readAgentRunSummary(process.cwd(), handle.sessionId, "idle").endings.length;
-            disarmSignals = armTurnSignals(handle, io);
+            ownSession = handle.sessionId; disarmSignals = armTurnSignals(handle, io);
             disarmSteer = continuity.listen(handle);
             if (cancelAfter > 0) {
               timers.push(setTimeout(() => handle.cancel({ kind: "user" }), cancelAfter));

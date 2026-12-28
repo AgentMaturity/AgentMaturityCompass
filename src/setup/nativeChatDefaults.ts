@@ -17,6 +17,7 @@ import { chatChoices, programOptions, recordedChoices, type ChatAi, type Choices
 import { settingAt, type SettingId } from "../settings/register.js";
 import { assertOwnWay, settingsFrom, settingsOf, type Settings } from "../settings/settingsStore.js";
 import { inWords } from "../settings/settingTypes.js";
+import { helpersRefusal } from "../studio/helpersOfChat.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
 import { CHAT_ABOUT_YOU_ENV, chatAboutYouEnv } from "../you/aboutYouChat.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
@@ -111,6 +112,22 @@ export function chatSummary(workspace: string, { session, forkFrom }: Pick<Nativ
   const before = session ?? forkFrom, kept = before === undefined ? null : loadChatSettings(workspace, before);
   if (before !== undefined && (kept === null || (kept.provider === provider && kept.model === model))) return undefined;
   return keptWith(workspace, {}).get("chat.summary");
+}
+
+/**
+ * Helpers of a chat with the tools of the folder, "3 5" for three at once and five minutes each: other AIs that read there
+ * for its AI (`chat.helpers`). A chat that goes on keeps what it began with. `note`: the person wants helpers, and this
+ * folder has no room for them. Typed for this start (`--set`), that is refused.
+ */
+export function chatHelpers(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "helpers" | "onlyTools">, tools: string): { readonly helpers?: string; readonly note?: string } {
+  if (typed.helpers !== undefined) return typed.helpers === "none" ? {} : { helpers: typed.helpers };
+  const before = typed.session ?? typed.forkFrom, asked = typed.session === undefined ? forOneStart(typed.set) : {}, mine = keptWith(workspace, asked);
+  if (before !== undefined && !("chat.helpers" in asked)) { const kept = loadChatSettings(workspace, before)?.helpers; return kept === undefined ? {} : { helpers: kept }; }
+  if (tools !== "workspace" || !mine.get("chat.helpers")) return {};
+  const why = typed.onlyTools === undefined ? helpersRefusal(workspace, {}, []) : "This chat has its own list of tools, and helpers bring theirs.";
+  if (why === null) return { helpers: `${mine.get("chat.helpers.at-once")} ${mine.get("chat.helpers.minutes")}` };
+  if ("chat.helpers" in asked) throw new Error(why);
+  return { note: `This chat has no helpers. ${why}` };
 }
 
 /**

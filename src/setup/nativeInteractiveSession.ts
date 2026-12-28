@@ -150,9 +150,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   } catch (error) {
     io.error(error instanceof Error ? error.message : "Native extensions could not be loaded."); io.fail(); return;
   }
-  let mcpNow = (): ChatRoute["mcp"] | null => null;
+  let mcpNow = (): ChatRoute["mcp"] | null => null, helped = (): boolean => options.delegate === true;
   // A file of the same name goes first.
-  const helpers = (): string[] => { try { return options.delegate === true ? [...readWorkspaceAgentDefinitions(cwd, options.credentialsHome).definitions.keys()].filter(name => !existsSync(join(cwd, name))) : []; } catch { return []; } };
+  const helpers = (): string[] => { try { return helped() ? [...readWorkspaceAgentDefinitions(cwd, options.credentialsHome).definitions.keys()].filter(name => !existsSync(join(cwd, name))) : []; } catch { return []; } };
   const extras = chatExtras({ workspace: cwd, helpers, home: options.credentialsHome, servers: () => mcpNow()?.kept.map(({ name }) => name) ?? [], say: line => { io.log(line); }, error: line => { io.error(line); },
     question: prompt => question(prompt), names: () => { try { return [...skillNames(), ...extensions.prepareTurn().commands.map(command => command.name)]; } catch { return []; } } });
   const terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: true, historySize: 500, escapeCodeTimeout: 100, completer: extras.complete });
@@ -312,8 +312,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     }
     selectedAgentId = guide.agentId;
     /** What the person chose, without the defaults: another AI gets its own. */
-    const own = { stop, maxSteps: saved?.maxSteps === undefined ? options.maxSteps : maxSteps }; // no limit of an old chat follows into the next one
-    let typed: NativeChatOptions = { ...options, ...own, provider: guide.provider ?? undefined, ...(guide.provider === "stub" ? {} : { model: guide.model ?? undefined }) };
+    const own = { stop, maxSteps: saved?.maxSteps === undefined ? options.maxSteps : maxSteps, helpers: options.helpers === "none" ? "none" : undefined }; // no limit of an old chat follows into the next one
+    let typed: NativeChatOptions = { ...options, ...own, helpers: options.helpers, provider: guide.provider ?? undefined, ...(guide.provider === "stub" ? {} : { model: guide.model ?? undefined }) };
     let route: ChatRoute;
     // What was typed with --set counts for new chats and for the copy that this start makes.
     const toldOf = (goesOn: string | null): ChatTold => toldInChat(cwd, guide.agentId, goesOn, profile.presetSnapshot?.persona !== undefined, goesOn === null || goesOn === options.forkFrom ? options.set : undefined);
@@ -325,16 +325,16 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const thinking = [options.effort, options.thinking, options.reasoningEffort, options.thinkingBudget].some(given => given !== undefined);
       assertForOneStart(options.set, { ...(options.session === undefined ? {} : { session: options.session }), thinking }, { provider: route.provider, tools: route.tools, model: guide.model, workspace: cwd, agentId: guide.agentId, ownInstruction: told.style === null });
     } catch (error) { io.error(error instanceof Error ? error.message : "Invalid reasoning or route options."); io.fail(); return; }
-    route.notes.forEach(io.log);
-    mcpNow = () => route.mcp;
+    for (const note of route.notes) wrapLine(note, process.stdout.columns ?? null).forEach(part => { io.log(part); });
+    mcpNow = () => route.mcp; helped = () => options.delegate === true || route.options.helpers !== undefined;
     // A chat is bound to the programs that it began with.
     if (route.mcp.copy && sessionId !== null) { forkFrom = sessionId; sessionId = null; }
-    const planRefusal = () => chatPlanRefusal({ tools: route.tools, delegate: options.delegate === true, validating: validation !== undefined });
+    const planRefusal = () => chatPlanRefusal({ tools: route.tools, delegate: options.delegate === true && options.delegateScope !== "READ_ONLY", validating: validation !== undefined });
     const planStart = initialPlanMode(cwd, options, planRefusal());
     let planMode = planStart.on, leaving = false;
     if (options.plan === true && planRefusal() !== null) { io.error(planRefusal()!); io.fail(); return; }
-    const routeArgs = (switches = route.args) => [...switches, ...route.mcp.args, ...nativeChatProfileArgv(profile, "run", told.style)];
-    const chatProfileArgs = [...(options.trustWorkspace === true ? ["--trust-workspace"] : []), ...nativeChatProfileArgv(profile, "chat")];
+    const routeArgs = (switches = route.args, helpers: string | null | undefined = route.options.helpers) => [...switches, ...route.mcp.args, ...nativeChatProfileArgv(profile, "run", told.style, helpers)];
+    const chatProfileArgs = () => [...(options.trustWorkspace === true ? ["--trust-workspace"] : []), ...nativeChatProfileArgv(profile, "chat", null, route.options.helpers)];
     /** Address, key and way of asking as they count now. What a preset brought in is left to the preset. */
     const passedFlags = (): string[] => {
       const now = (key: "baseUrl" | "credential" | "approvalMode") => typed[key] === options[key] ? begun[key] : typed[key];
@@ -344,11 +344,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const resumeCommand = (id: string, full = false) => renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat",
       ...(full ? [...route.args, ...(loadChatSettings(cwd, id) === null ? route.mcp.args : [])] : ["--agent", guide.agentId, ...passedFlags(), ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
         ...(options.webSearchSearxng === undefined ? [] : ["--web-search-searxng", options.webSearchSearxng]), ...route.mcpArgs, ...route.validationArgs]),
-      ...chatProfileArgs, ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions), "--session", id] });
+      ...chatProfileArgs(), ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions), "--session", id] });
     /** Short when the next start finds every choice of this one by itself, else with every switch. */
     const commandsFor = (id: string): ReturnType<typeof shortCommands> => {
       const typedNow = [...passedFlags(), ...(planMode ? ["--plan"] : [])], short = shortCommands(cwd, guide.agentId, id, typedNow);
-      const comesBack = !options.set?.length && comesBackByItself([...route.args, ...chatProfileArgs, ...nativeExtensionRunArgv(extensions)], typedNow, loadChatSettings(cwd, id));
+      const comesBack = !options.set?.length && comesBackByItself([...route.args, ...chatProfileArgs(), ...nativeExtensionRunArgv(extensions)], typedNow, loadChatSettings(cwd, id));
       return comesBack ? short : { ...short, resume: resumeCommand(id, true) };
     };
     const toolsetNow = () => checkToolsetReadiness(cwd, options.unsafeUnconfinedShell === true ? { unconfinedShell: "cli-flag" } : {});
@@ -428,7 +428,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const goOnWith = async (next: ChatAiChange, agree?: (stepsStay: boolean) => Promise<boolean>): Promise<boolean> => {
       const was = here(), id = sessionId ?? forkFrom, provider = next.provider ?? route.provider, other = provider !== route.provider;
       // The limits and the thinking of one company's AI say nothing about another's. With tools, DeepSeek reads earlier steps only with its own thoughts beside them.
-      const fresh = { ...withoutChatSettings(typed), tools: typed.tools, onlyTools: typed.onlyTools, maxSteps: typed.maxSteps, stop: typed.stop, commandMinutes: route.options.commandMinutes, commandOutputKb: route.options.commandOutputKb, ...placeOf(provider), ...(provider === "deepseek" && id !== null && route.tools !== "none" ? { effort: "off" } : {}) };
+      const fresh = { ...withoutChatSettings(typed), tools: typed.tools, onlyTools: typed.onlyTools, maxSteps: typed.maxSteps, stop: typed.stop, commandMinutes: route.options.commandMinutes, commandOutputKb: route.options.commandOutputKb, helpers: typed.helpers ?? route.options.helpers, ...placeOf(provider), ...(provider === "deepseek" && id !== null && route.tools !== "none" ? { effort: "off" } : {}) };
       const { options: choices, notes }: { readonly options: NativeChatOptions; readonly notes: readonly string[] } = leaveUnfit({ ...(other ? fresh : typed), ...(next.effort === undefined ? {} : { thinking: undefined, reasoningEffort: undefined, thinkingBudget: undefined }), ...next, provider }, provider, next.model ?? route.model, other ? null : { tools: route.tools, workspace: cwd, agentId: guide.agentId });
       const found = await guideFor(choices), copy = id === null ? null : forkFrom !== null && typeof forkCopy === "object" ? forkCopy : chatCopyFor(cwd, id, { provider, model: found.model, tools: route.tools, ...(agree && { written: true }) });
       if (agree !== undefined && !await agree(copy === "written")) return false;
@@ -474,7 +474,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       get provider() { return route.provider; }, get tools() { return route.tools; }, get style() { return told.style; }, get aboutMe() { return told.aboutMe; }, get model() { return route.model; }, get sessionId() { return sessionId ?? forkFrom; }, get copyWaits() { return forkFrom !== null; }, get summary() { return previousSummary; },
       say, log: io.log, error: io.error, question, switches: () => routeArgs(), change,
       servers: { home: options.credentialsHome, get now() { return route.mcp.kept; }, get named() { return route.namedMcp; }, last: () => mcpView.render() },
-      ...goalParts({ workspace: cwd, validation, verifyOnStop: options.verifyOnStop, current: () => { assertNativeChatProfileCurrent(profile); }, asks: () => asksHere(), switches: () => [...routeArgs(route.argsWith(stopsThisMonth(cwd, route, null))), ...nativeExtensionRunArgv(extensions)], execute }),
+      ...goalParts({ workspace: cwd, validation, verifyOnStop: options.verifyOnStop, current: () => { assertNativeChatProfileCurrent(profile); }, asks: () => asksHere(), switches: () => [...routeArgs(route.argsWith(stopsThisMonth(cwd, route, null)), null), ...nativeExtensionRunArgv(extensions)], execute }),
       amc: async (words, input) => {
         if (child !== null) throw new Error("This has to wait until the answer is there.");
         if (!plain) chatDisplay.busy("Working");
@@ -756,7 +756,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (unresolvedOutcome) io.error("AMC does not know whether the copy of this chat was begun. /resume shows the chats of this folder. Look there before you make another one.");
       else if (typeof forkCopy === "object") say(`No question went out after the short form. It stays in ${escapeTerminalControls(forkCopy.note)}.`);
       else {
-        io.log("The copy of this chat was not begun. This command begins it later, in this folder:\n  " + renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat", ...route.args, ...chatProfileArgs, ...nativeExtensionRunArgv(extensions), "--fork-from", forkFrom] }));
+        io.log("The copy of this chat was not begun. This command begins it later, in this folder:\n  " + renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat", ...route.args, ...chatProfileArgs(), ...nativeExtensionRunArgv(extensions), "--fork-from", forkFrom] }));
       }
     }
     if (sessionId !== null) {

@@ -60,7 +60,7 @@ const WORDS: Readonly<Record<string, readonly [string, string, string]>> = {
   web_fetch: ["Opens", "Opened", "open"], web_search: ["Searches the web for", "Searched the web for", "search the web for"],
   todo: ["Writes its to-do list", "Wrote its to-do list", "write its to-do list"], plan: ["Writes its plan", "Wrote its plan", "write its plan"],
   plan_exit: ["Shows you its plan", "Showed you its plan", "show you its plan"],
-  delegate: ["Gives work to a helper", "Gave work to a helper", "give work to a helper"], ask_user: ["Asks you", "Asked you", "ask you"],
+  delegate: ["Asks a helper:", "Asked a helper:", "ask a helper:"], ask_user: ["Asks you", "Asked you", "ask you"],
   amc_look: ["Looks at what AMC knows", "Looked at what AMC knows", "look at what AMC knows"],
   "skill.load": ["Loads the skill", "Loaded the skill", "load the skill"]
 };
@@ -90,7 +90,8 @@ const meta = (event: EvidenceEvent): Record<string, unknown> => {
 /** The lines of a result for a person. A change shows only the change; of a new file, its words. */
 function linesOf(tool: string, text: string, call: Record<string, unknown>): string[] {
   const words = mcpResultWords(text);
-  let body = words ?? text;
+  // AMC marks for the AI where the words of a helper begin and end. A person reads the words.
+  let body = words ?? (tool === "delegate" ? text.replace(/^\[amc: reply of delegate [^\n]*\n/m, "").replace(/\n\[amc: end of reply of delegate [^\n]*$/, "") : text);
   if (words === null) try { const parsed: unknown = JSON.parse(text); body = typeof parsed === "string" ? parsed : JSON.stringify(parsed, null, 2); } catch { /* plain text */ }
   if (CHANGES.has(tool)) {
     const change = body.search(/^--- a\//m);

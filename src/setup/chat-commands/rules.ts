@@ -6,7 +6,7 @@ import type { ChatCommand } from "./command.js";
 const FOLLOWS = "This chat follows the new rules from your next question on. Open chats on the page stop.";
 const HOW = ["/rules shows the rules. /rules try git push says whether that would run.", "Change them in your own shell, for example:"];
 const ALONE = "No. This chat began without helpers. Only /goal uses them here.";
-const WITH_HELPERS = "To start a chat that may ask helpers, type /exit and then: amc chat --tools workspace --delegate";
+const WITH_HELPERS = "To start a chat whose AI may send out helpers that read, type /exit and then: amc chat --set chat.helpers=on";
 
 /** The row about helpers as the folder says it, when this chat has none all the same. */
 function helpersOnlyElsewhere(workspace: string, switches: readonly string[]): string | null {

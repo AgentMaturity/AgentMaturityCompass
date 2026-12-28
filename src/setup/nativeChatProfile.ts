@@ -15,6 +15,8 @@ export interface NativeChatProfileOptions extends NativeFirstUseOptions {
   readonly delegateScope?: string;
   /** False explicitly clears a signed preset's extra stops. Effective values are arrays. */
   readonly delegateStop?: readonly string[] | false;
+  /** Helpers that only read (`chat.helpers`): how many at once and how many minutes each, "3 5". "none": the person or a preset said what counts about `--delegate`. */
+  readonly helpers?: string;
   readonly tools?: string;
   readonly toolMode?: string;
   readonly maxTokens?: string;
@@ -139,7 +141,7 @@ export function resolveNativeChatProfile(options: NativeChatProfileOptions, expe
     ...(options.userEnvPath === undefined ? {} : { userEnvPath: options.userEnvPath })
   };
   const effectiveOptions: NativeChatProfileOptions = {
-    ...guideOptions, delegate, toolMode,
+    ...guideOptions, delegate, toolMode, ...(options.delegate !== undefined || preset !== null ? { helpers: "none" } : {}),
     ...(options.preset === undefined ? {} : { preset: options.preset }),
     ...(persona === undefined ? {} : { persona }),
     ...(tools === undefined ? {} : { tools }),
@@ -160,9 +162,10 @@ export function resolveNativeChatProfile(options: NativeChatProfileOptions, expe
  * Append these composition-only arguments to chat's existing provider/model/
  * credential/tool/budget/approval arguments, all from effectiveOptions + guide.
  * Free text stays one argv entry; it is never interpolated into a shell. The words of a chosen way of answering stand
- * behind the persona. Each turn brings them again, because a run without them has none.
+ * behind the persona. Each turn brings them again, because a run without them has none. A chat keeps its `helpers` itself,
+ * so only its runs name them.
  */
-export function nativeChatProfileArgv(profile: NativeChatProfile, surface: "run" | "chat" = "run", style: string | null = null): readonly string[] {
+export function nativeChatProfileArgv(profile: NativeChatProfile, surface: "run" | "chat" = "run", style: string | null = null, helpers?: string | null): readonly string[] {
   const options = profile.effectiveOptions, persona = [options.persona, styleWords(style)].filter(Boolean).join("\n\n");
   return [
     ...(profile.presetId === null ? [] : [`--preset=${profile.presetId}`]),
@@ -175,8 +178,14 @@ export function nativeChatProfileArgv(profile: NativeChatProfile, surface: "run"
       ...(options.maxActiveChildren === undefined ? [] : [`--max-active-children=${options.maxActiveChildren}`]),
       ...(options.delegateScope === undefined ? [] : [`--delegate-scope=${options.delegateScope}`]),
       ...(options.delegateStop === undefined ? [] : options.delegateStop === false || options.delegateStop.length === 0
-        ? ["--no-delegate-stop"] : options.delegateStop.map(condition => `--delegate-stop=${condition}`))] : ["--no-delegate"])
+        ? ["--no-delegate-stop"] : options.delegateStop.map(condition => `--delegate-stop=${condition}`))] : !helpers ? ["--no-delegate"] : surface === "run" ? helperSwitches(helpers) : [])
   ];
+}
+
+/** Helpers that only read, send out none of their own, and end after their minutes. */
+function helperSwitches(helpers: string): readonly string[] {
+  const [atOnce, minutes] = helpers.split(" ");
+  return ["--delegate", "--delegate-provider=in-process", "--max-delegation-depth=1", `--max-active-children=${atOnce}`, "--delegate-scope=READ_ONLY", `--delegate-stop=timeout-ms:${Number(minutes) * 60_000}`];
 }
 
 /** A later turn must not silently adopt a newly edited or unsigned composition. */

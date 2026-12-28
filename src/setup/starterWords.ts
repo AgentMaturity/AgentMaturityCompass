@@ -72,6 +72,13 @@ export function whoSaysYes({ tools, approvalMode, approvalClass }: Pick<ChatRout
 
 const UNCONFINED = "Commands run outside the fence here, with all your rights, because you started the chat that way.";
 
+/** Who else reads here for the AI, when the person lets it send out helpers. */
+function helperLines({ options: { helpers } }: ChatFacts["route"]): string[] {
+  if (helpers === undefined) return [];
+  const [atOnce, minutes] = helpers.split(" "), time = `up to ${minutes} minute${minutes === "1" ? "" : "s"}`;
+  return [atOnce === "1" ? `The AI may send out one helper at a time, for ${time}. It only reads.` : `The AI may send out up to ${atOnce} helpers at once, for ${time} each. They only read.`];
+}
+
 function simpleLines(facts: ChatFacts): string[] {
   const { workspace, route, preset, extensions, checks, plan, unconfined } = facts, { agentId } = route.guide;
   const programs = [...route.namedMcp, ...route.mcp.kept.map(({ name }) => name.slice(name.indexOf(":") + 1))];
@@ -82,7 +89,7 @@ function simpleLines(facts: ChatFacts): string[] {
     ...(route.onlyTools === null ? [] : [`This chat only has these tools: ${route.onlyTools.join(", ")}.`]),
     ...(unconfined ? [UNCONFINED] : []),
     ...(preset === null ? [] : [`This chat follows the signed set-up ${preset}.`]),
-    ...(facts.delegate ? ["The AI may give parts of the work to helpers."] : []),
+    ...(facts.delegate ? ["The AI may give parts of the work to helpers."] : helperLines(route)),
     ...(programs.length > 0 ? [`Tool programs in this chat: ${programs.join(", ")}. /mcp shows them.`] : []),
     ...(extensions.length > 0 ? [`Add-ons are on: ${extensions.join(", ")}.`] : []),
     ...(checks.length > 0 ? [`Checks after each answer: ${checks.join(", ")}.`] : []),
@@ -92,7 +99,7 @@ function simpleLines(facts: ChatFacts): string[] {
 
 const proLines = (facts: ChatFacts): string[] => {
   const { workspace, route, preset, extensions, checks, plan, sessionId, forkFrom } = facts;
-  return chatScope({ route, options: { tools: facts.typedTools, delegate: facts.delegate }, goesTo: whoGetsWords(facts), presetId: preset, extensions, checks, plan, month: monthLine(workspace, terminalPerson(workspace), route), sessionId, forkFrom });
+  return [...chatScope({ route, options: { tools: facts.typedTools, delegate: facts.delegate }, goesTo: whoGetsWords(facts), presetId: preset, extensions, checks, plan, month: monthLine(workspace, terminalPerson(workspace), route), sessionId, forkFrom }), ...helperLines(route)];
 };
 
 export const factLines = (facts: ChatFacts, pro: boolean): string[] => pro ? proLines(facts) : simpleLines(facts);

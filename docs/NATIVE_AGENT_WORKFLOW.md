@@ -123,7 +123,7 @@ A message can have several lines. Ctrl+J, Alt+Enter, or `\` and then Enter start
 
 On a Mac, Ctrl+V adds the picture from the clipboard, for example a screenshot. The box shows `[picture 1: ...]`, and Enter sends it with your words. AMC looks at the clipboard only when you press that key or paste, and removes its own copy of the picture when the chat ends.
 
-In a chat with `--delegate`, `@` and Tab also offer the kinds of helper of this folder. `@reviewer look at the invoice` tells the AI which helper to use. When a file has the same name, the file goes first.
+In a chat with [helpers](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/HELPERS.md#in-the-terminal), `@` and Tab also offer the kinds of helper of this folder. `@reviewer look at the invoice` tells the AI which helper to use. When a file has the same name, the file goes first.
 
 A copy of a chat sometimes cannot take the steps with tools along, for example the steps of Gemini. `/fork`, `/effort` and `/mode` then ask you first: the copy holds your questions and the finished answers, and the steps and pictures stay in the chat until now. `/compact` and `/btw` work with that copy too.
 
