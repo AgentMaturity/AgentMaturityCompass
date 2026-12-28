@@ -232,6 +232,7 @@ You look at the entry first, then **Sign and save** puts it into the signed file
 
 - The values come from the signed file. One chat can be stricter than its set-up, for example with fewer steps or without helpers, and not looser. In the terminal the options that you type still count, as before.
 - A set-up with its own list of tools cannot have helpers, and your [tool programs](NATIVE_MCP.md#on-and-off-in-a-folder) stay out of its chats. A set-up that uses the tools of the folder works with both.
+- On the page, a set-up that uses the tools of the folder also works in [a copy of the folder](WORK_IN_A_FOLDER.md#work-in-a-copy-of-the-folder). Commands, tool programs and helpers stay out there.
 - **Before every step** asks you each time. **Never: it only reads and plans** lets it change nothing.
 - A chat keeps its set-up. When an owner changes or removes the set-up, that chat stays readable and cannot go on. Start a new one.
 - When the signed list of tools changes, an owner opens a set-up with its own list of tools and signs it again.
