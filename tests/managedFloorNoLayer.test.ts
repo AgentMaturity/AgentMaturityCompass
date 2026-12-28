@@ -164,13 +164,13 @@ function receiptOf(root: string): Record<string, unknown> {
 }
 
 describe("no organisation floor: decisions identical to base f5677e4a7", () => {
-  it("writes the base receipt plus managedFloor: null, the managed-floor label and the agent-rules label, nothing else", () => {
+  it("writes the base receipt with a null floor and the managed-floor, agent-rules and chat-copy guards", () => {
     const strip = (receipt: Record<string, unknown>) => {
       const { managedFloor, ...rest } = receipt;
       expect(managedFloor).toBeNull();
       const labels = rest.guardLabels as string[];
-      expect(labels.slice(0, 3)).toEqual(["compiled-policy", "managed-floor", "agent-rules"]);
-      return { ...rest, guardLabels: labels.filter(label => label !== "managed-floor" && label !== "agent-rules") };
+      expect(labels.slice(0, 4)).toEqual(["compiled-policy", "managed-floor", "agent-rules", "chat-copy"]);
+      return { ...rest, guardLabels: [labels[0], ...labels.slice(4)] };
     };
     const now = Object.fromEntries(KINDS.map(kind => [kind, strip(receiptOf(workspaces.get(kind)!))]));
     if (process.env.AMC_RECORD_MANAGED_RECEIPTS === "1") writeFileSync(RECEIPTS, `${JSON.stringify(now, null, 1)}\n`);
