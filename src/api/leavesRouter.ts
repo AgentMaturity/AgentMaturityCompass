@@ -2,8 +2,10 @@
  * What leaves this computer (docs/WHAT_LEAVES.md). Everybody who may open the console reads which ways out are open. Only an owner
  * reads the names of the places, and only owners and auditors read what went out, because it tells about the chats of others.
  */
+import { looksWeekly } from "../computer/newerVersion.js";
 import { connectedAis, waysOut } from "../leaves/leaves.js";
 import { wentOut } from "../leaves/wentOut.js";
+import { browserPerson } from "../you/aboutYouPerson.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
 import type { ApiRouteHandler } from "./index.js";
 
@@ -17,7 +19,7 @@ export const handleLeavesRoute: ApiRouteHandler = async (pathname, method, req, 
   if (pathname === "/api/v1/leaves") {
     const ais = await connectedAis(workspace, context.principalId ?? null);
     if (context.revalidateAuthority?.() === false) return true;
-    apiSuccess(res, { ways: waysOut({ workspace, env: process.env, ais }, roles.has("OWNER")) });
+    apiSuccess(res, { ways: waysOut({ workspace, env: process.env, ais, weekly: looksWeekly(browserPerson(context.principalId)) }, roles.has("OWNER")) });
     return true;
   }
   if (!roles.has("OWNER") && !roles.has("AUDITOR")) { apiError(res, 403, "Only an owner or an auditor can see what went out."); return true; }
