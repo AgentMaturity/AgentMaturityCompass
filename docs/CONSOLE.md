@@ -76,7 +76,7 @@ A shortcut presses the same button that you can press. Where that button is miss
 
 The title of the tab says what waits: **(2) Chat · AMC** means that two things need you, and **• Chat · AMC** that an answer got ready while you looked at something else.
 
-AMC can also show a notice of your browser. Open **Settings**, **Sounds and messages** and press **Allow**. AMC asks once in Chat too, after a long answer that came while you were away. Choose there whether AMC tells you that an answer is ready (never, when you are away, or always) and that an agent needs you. A press on a notice opens the chat or the requests. No notice can say yes.
+AMC can also show a notice of your browser. Open **Settings**, **Sounds and messages** and press **Allow**. AMC asks once in Chat too, after a long answer that came while you were away. Choose there whether AMC tells you that an answer is ready (never, when you are away, or always) and that an agent needs you. The choice for answers counts for [a command in the background](AGENT_LOOP_CONTINUITY.md#commands-that-run-on-in-the-background) that ended too. A press on a notice opens the chat or the requests. No notice can say yes.
 
 The Mac app shows notices too, also while its window is closed. With an account it follows the same choices: what AMC tells you, the names, the sound, the quiet hours and the news during long work. Open **Settings**, **Sounds and messages** in the app and press **Allow** once. Without an account you choose in the menu **AMC**, **Notices**.
 

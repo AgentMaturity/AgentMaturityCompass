@@ -57,6 +57,7 @@ import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { deriveExecutionStatus } from "../execution/executionContract.js";
 import { liveDoor, LiveWords } from "./nativeTaskLive.js";
 import { nativeTaskReads, SETTLE_MS, UNSETTLED } from "./nativeTaskReads.js";
+import { nativeTaskRest } from "./nativeTaskRest.js";
 import { assertNextMessage, checkStart, startProgram, inUse, nativeTaskWake, nativeTaskPlaces } from "./nativeTaskWake.js";
 import { assertNotPaused, endPause, markPause } from "./nativeTaskPause.js";
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
@@ -436,13 +437,12 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     })();
   }
   const { startAgain, wake } = nativeTaskWake({ workspace, capacity, settledRefresh, persist, stop,
-    timeLeft: entry => entry.runtimeStartedAt + entry.times.lifetimeMs - SWEEP_MS - Date.now(), prepare: (actor, entry) => prepare(actor, entry, "resume") });
+    timeLeft: entry => entry.runtimeStartedAt + entry.times.lifetimeMs - SWEEP_MS - Date.now(), prepare: (actor, entry) => prepare(actor, entry, "resume") }), rest = nativeTaskRest(stop);
   const sweep = setInterval(() => {
     // One sweep early on lifetime, so a runtime never outlives its lease (minted with the full lifetime).
-    for (const entry of entries.values()) if (entry.client && !entry.finishing
-      && (Date.now() >= runtimeEnd(entry) - SWEEP_MS || (!entry.turn && entry.state !== "running" && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry, entry.turn ? entry.planStopsAt ? planPassStopWords : lifetimeStopWords(entry.times) : undefined);
-  }, SWEEP_MS);
-  sweep.unref();
+    for (const entry of entries.values()) if (entry.client && !entry.finishing) if (Date.now() >= runtimeEnd(entry) - SWEEP_MS) void stop(entry, entry.turn ? entry.planStopsAt ? planPassStopWords : lifetimeStopWords(entry.times) : undefined);
+      else if (!entry.turn && entry.state !== "running" && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs) void rest(entry);
+  }, SWEEP_MS).unref();
   const service: InternalTaskService = {
     async trialManifest(actor, taskId, sessionId, projectId) {
       const { signedTrial } = await import("./nativeTrialManifest.js");

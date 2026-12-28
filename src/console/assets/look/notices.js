@@ -1,10 +1,10 @@
 // AMC calls a person who looks at something else: an answer is ready, an agent needs a yes. The title of the tab says it
 // always. A notice of the browser says it when the person allowed that. This computer makes the notice, so nothing leaves it.
 //
-// frame.js calls startNotices once. chat/flow.js sends the event amc-answer-ready, and noted.js knows the chats that no page
-// follows any more. quiet.js knows the quiet hours. noticeWorker.js shows the notice and
-// opens the page after a press. A notice never holds words of a chat. A name stands in it only when a person gave it and
-// switched names on.
+// frame.js calls startNotices once. chat/flow.js sends the event amc-answer-ready, and so does chat/background.js for a command
+// that ended. noted.js knows the chats that no page follows any more. quiet.js knows the quiet hours. noticeWorker.js shows
+// the notice and opens the page after a press. A notice never holds words of a chat. A name stands in it only when a person
+// gave it and switched names on.
 import { apiGet, installConsoleWorker, itemsForMe, withBase } from "../api.js";
 import { chosen } from "../choices.js";
 import { store } from "../shell.js";
@@ -59,8 +59,9 @@ function requestWords(items, at = Date.now()) {
   return `An agent asks you something.${left > 0 && left < 120 ? ` ${left} ${left === 1 ? "minute" : "minutes"} left.` : ""}`;
 }
 
-function answerWords({ ok, needs, name }, withName) {
-  const words = needs ? "An AI asks you something" : ok ? "Your answer is ready" : "An answer ended without a result";
+function answerWords({ ok, needs, command, name }, withName) {
+  const words = needs ? "An AI asks you something" : command ? `A command in the background ${ok ? "is finished" : "ended with an error"}`
+    : ok ? "Your answer is ready" : "An answer ended without a result";
   return withName ? `${words}: ${name?.replace(/\s+/g, " ").trim().slice(0, 60) || "A chat"}.` : `${words}.`;
 }
 
