@@ -192,7 +192,7 @@ export async function handleNativeTasksRoute(
       if (context.revalidateAuthority?.() === false) return true;
       const found = await native.service.background(actorFor(context.workspace, native, params.get("agentId")), background[1]!, stop);
       if (stop !== undefined && !found?.stopped) throw new NativeTaskServiceError("COMMAND_FINISHED", 409, "This command does not run any more.");
-      apiSuccess(res, { commands: found?.commands ?? [] });
+      apiSuccess(res, { commands: found?.commands ?? [], ...(found?.gaveWay && { gaveWay: found.gaveWay }) });
       return true;
     }
     const helperStop = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})\/helpers\/([a-zA-Z0-9_-]{1,128})\/stop$/);

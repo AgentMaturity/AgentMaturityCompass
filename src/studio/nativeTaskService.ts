@@ -674,8 +674,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       return answerSteerWithin(answer);
     },
     async background(actor, taskId, stop) {
-      const { client, session, state, descriptor } = owned(actor, taskId); assertPersonal(actor, descriptor);
-      return client && session && (state === "idle" || state === "running") ? chatBackground(client, session.sessionId, stop) : null;
+      const { client, session, state, descriptor, background } = owned(actor, taskId); assertPersonal(actor, descriptor);
+      return client && session && (state === "idle" || state === "running") ? chatBackground(client, session.sessionId, stop) : background ? { ...background, stopped: false } : null;
     },
     async stopHelper(actor, taskId, expectedRevision, helperId) {
       const { client, session, turn, descriptor } = control(actor, taskId, expectedRevision); assertPersonal(actor, descriptor);

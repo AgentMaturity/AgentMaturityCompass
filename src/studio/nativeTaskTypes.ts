@@ -348,8 +348,9 @@ export interface NativeTaskService {
   turn(actor: NativeTaskActor, taskId: string, input: NativeTaskTurn): Promise<NativeTaskView>;
   steer(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly text: string }): Promise<NativeTaskSteerResult>;
   /** Ends one helper of the running answer. The router looks up first that this chat has it. */
-  /** The commands that run on in the background of an open chat; `stop` ends one of them. Null while the chat is not open: nothing of it runs then. */
-  background(actor: NativeTaskActor, taskId: string, stop?: string): Promise<{ readonly commands: readonly BackgroundCommand[]; readonly stopped: boolean } | null>;
+  /** The commands that run on in the background of an open chat; `stop` ends one of them. Nothing of a chat that is
+   *  not open runs. Then this is what became of them when it came to rest, or null. `gaveWay`: they ran until another chat needed the place. */
+  background(actor: NativeTaskActor, taskId: string, stop?: string): Promise<{ readonly commands: readonly BackgroundCommand[]; readonly stopped: boolean; readonly gaveWay?: readonly string[] } | null>;
   stopHelper(actor: NativeTaskActor, taskId: string, expectedRevision: number, helperId: string): Promise<"stopped" | "finished">;
   cancel(actor: NativeTaskActor, taskId: string, expectedRevision: number): NativeTaskView;
   /** `pause`: its person lets the chat rest, and the record keeps that. `rest`, or no word: AMC does, and it leaves no mark. */
