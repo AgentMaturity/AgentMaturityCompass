@@ -3,8 +3,10 @@ import chalk from "chalk";
 import inquirer from "inquirer";
 import { addAgentInteractive, needsKeyName, type AgentConfig, type NewAgentGiven } from "../fleet/registry.js";
 import { agentAddFromObserved } from "../fleet/fleetCli.js";
+import { loadGatewayConfig, resolveGatewayConfigEnv } from "../gateway/config.js";
 import { reviewPresetProposal } from "../presets/presetProposals.js";
 import { listProviderTemplates, providerTemplateChoices } from "../providers/providerTemplates.js";
+import { canonicalize } from "../utils/json.js";
 import { unlockBeforeQuestions } from "../vault/operatorContext.js";
 
 interface AddOptions {
@@ -42,6 +44,20 @@ export const saveKey = ({ auth }: AgentAi): readonly string[] => (auth.type === 
 /** The AI of a new agent as a person reads it, and how to save its key. */
 const aiLines = (ai: AgentAi): readonly string[] =>
   [`Its AI: ${aiCalled(ai)}, at ${ai.baseUrl}`, `Its key: ${ai.auth.type === "none" ? "none" : `the one named ${ai.auth.env}`}`, ...saveKey(ai)];
+
+/** The programs of an agent ask through the gateway. The path in its new file leads there to the AI of that path, which can have another address or key. */
+function wayToAi(workspace: string, agentId: string, { routePrefix, baseUrl, auth }: AgentAi): readonly string[] {
+  try {
+    const config = loadGatewayConfig(workspace), there = config.upstreams[config.routes.find(({ prefix }) => prefix === routePrefix)?.upstream ?? ""];
+    const { one, other } = resolveGatewayConfigEnv({ ...config, upstreams: { one: { baseUrl, auth }, ...(there && { other: { baseUrl: there.baseUrl, auth: there.auth } }) } }).upstreams;
+    if (canonicalize(one) === canonicalize(other)) return [];
+  } catch { return []; } // no settings of the gateway, or none that AMC can read: amc connect says so
+  return [`Its programs need a path of their own to this AI. To make it: amc provider add --agent ${agentId}`];
+}
+
+/** Where nobody is at a terminal to say which key goes to an address, an AI that usually needs none gets none. */
+const usualKey = (given: NewAgentGiven): NewAgentGiven =>
+  listProviderTemplates().some(({ id, defaultAuthStrategy }) => id === given.ai && defaultAuthStrategy === "none") && needsKeyName(given) ? { ...given, key: "none" } : given;
 
 /** The flags that a new agent still needs, where nobody is at a terminal to answer. "" when nothing is missing. */
 function unsaid(given: NewAgentGiven): string {
@@ -132,13 +148,14 @@ export function registerAgentAdd(agent: Command): void {
       }
       await unlockBeforeQuestions(workspace, "agent add", "No agent was added.");
       const { name, job, ai, address, key, id, details } = opts;
-      const given = { name, job, ai, address, key, id, details, ...await knownAis(workspace, ai === undefined) }, missing = process.stdin.isTTY ? "" : unsaid(given);
+      const said = { name, job, ai, address, key, id, details, ...await knownAis(workspace, ai === undefined) };
+      const given = process.stdin.isTTY ? said : usualKey(said), missing = process.stdin.isTTY ? "" : unsaid(given);
       if (missing !== "") throw new Error(`No agent was added. AMC cannot ask you here, because this is not a terminal. ${missing}`);
       const { agentId, config, ...files } = await addAgentInteractive(workspace, given);
       console.log(chalk.green(`Agent added: ${agentId}`));
       console.log(`Its name: ${config.agentName}`);
       console.log(`What it does: ${config.primaryTasks.join(", ")}`);
-      for (const line of aiLines(config.provider)) console.log(line);
+      for (const line of [...aiLines(config.provider), ...wayToAi(workspace, agentId, config.provider)]) console.log(line);
       if (details) for (const [what, path] of [["Config", files.configPath], ["Config signature", files.configSigPath], ["Target", files.targetPath]]) console.log(`${what}: ${path}`);
       else console.log("AMC filled in the rest. To choose it yourself: amc agent add --details");
       console.log("Commands in this folder now work for this agent. To go back: amc agent use default");

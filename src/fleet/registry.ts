@@ -579,7 +579,8 @@ function aboutAi({ ai, address, key: named, details = false, usual, programs = [
     return here.length > 0 ? here.map(({ id, label }) => ({ name: label, value: id })) : [choice];
   });
   const pathOf = (answer: AiAnswers): string => pathFor(kept(answer)?.routePrefix ?? templateOf(answer).routePrefix);
-  const isPath = (path: string): Said => !/^(?:\/[\w-]+)+$/.test(path) ? "Write it with a / in front, for example /openai." : pathFor(path) === path || `This path belongs to others. Take ${pathFor(path)}, or choose another one.`;
+  const isPath = (path: string, answer: AiAnswers = {}): Said => path === pathOf(answer) // the one that AMC proposes, also when a person wrote it into the file with other signs
+    || (!/^(?:\/[\w-]+)+$/.test(path) ? "Begin with a /, and use only letters, digits, - and _. For example /openai." : pathFor(path) === path || `This path belongs to others. Take ${pathFor(path)}, or choose another one.`);
   return {
     questions: [
       { type: "select", name: "templateId", message: "Which AI does it use?", default: now ? NOW : usual ? USUAL : "openai", when: ai === undefined,
@@ -609,8 +610,7 @@ function aboutAi({ ai, address, key: named, details = false, usual, programs = [
 }
 
 /** The address in the command is none that AMC knows for this company, so somebody has to say which key goes there. */
-export const needsKeyName = (given: NewAgentGiven): boolean => given.address !== undefined && given.key === undefined && given.ai !== undefined
-  && getProviderTemplateById(given.ai).defaultAuthStrategy !== "none" && !aboutAi(given).knowsKey({});
+export const needsKeyName = (given: NewAgentGiven): boolean => given.address !== undefined && given.key === undefined && given.ai !== undefined && !aboutAi(given).knowsKey({});
 
 /** Asks which AI an agent uses from now on. Changes nothing itself. */
 export async function askForAi(given: AiGiven): Promise<AgentConfig["provider"]> {
