@@ -10,6 +10,7 @@ import { registerSessionCommands } from "../src/cli-session-commands.js";
 import { initWorkspace } from "../src/workspace.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
+import * as history from "../src/session/sessionEventHistory.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { extractEnvelope } from "../src/session/sessionTypes.js";
 import { assertSessionResumeAgent, forkSession, resumeSession, SessionResumeRefused } from "../src/session/sessionResume.js";
@@ -266,4 +267,43 @@ describe("AMC-1511 — fork with verified lineage", () => {
     try { forkSession({ workspace: dir, parentSessionId: parentId, claimant: B, ...OPEN }); expect.unreachable(); }
     catch (e) { expect((e as SessionResumeRefused).code).toBe("TAMPERED"); }
   });
+});
+
+test("a lineage-only fork cites the parent without copying its conversation", () => {
+  const dir = workspace();
+  const { sessionId, rows } = processA(dir);
+  const { service, parent } = forkSession({ workspace: dir, parentSessionId: sessionId, claimant: B, ...OPEN, inheritConversation: false });
+  try {
+    expect(parent.finalEventHash).toBe(rows.at(-1)!.event_hash);
+    expect(parent.forkTurn).toBeUndefined();
+    expect(service.readEvents().filter(row => row.event_type === "user/message")).toEqual([]);
+    expect(rowsOf(dir, sessionId)).toHaveLength(rows.length);
+  } finally {
+    service.close({ reason: "completed" });
+  }
+});
+
+test("a writer that advances the record during resume wins without a second claim", () => {
+  const dir = workspace();
+  const { sessionId } = processA(dir);
+  const read = history.loadScopedSessionEventHistory;
+  let advanced: readonly EvidenceEvent[] = [];
+  // A second signed writer completes a turn between the row check and the control check.
+  const check = vi.spyOn(history, "loadScopedSessionEventHistory").mockImplementationOnce((...args) => {
+    const { service } = resumeSession({ workspace: dir, sessionId, claimant: B, ...OPEN });
+    try {
+      turnWithTool(service, "second", "call-2");
+    } finally {
+      service.releaseWithoutClosing();
+    }
+    advanced = rowsOf(dir, sessionId);
+    return read(...args);
+  });
+  try {
+    expect(() => resumeSession({ workspace: dir, sessionId, claimant: A, ...OPEN })).toThrow(/LIVE_WRITER.*another writer added/);
+    expect(advanced.filter(row => row.event_type === "session/resume")).toHaveLength(1);
+    expect(rowsOf(dir, sessionId)).toEqual(advanced);
+  } finally {
+    check.mockRestore();
+  }
 });

@@ -1,5 +1,5 @@
 /** `/mode` in the terminal chat: four ways of asking, on top of the signed rules of the folder. */
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -9,6 +9,7 @@ vi.mock("node:child_process", async original => (await import("./helpers/termina
 
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
+import * as chatBox from "../src/setup/nativeChatBox.js";
 import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
 import { initWorkspace } from "../src/workspace.js";
 import { asTerminal, flagIn, talk } from "./helpers/terminalChat.js";
@@ -64,3 +65,46 @@ test("cancelling a copy drops the small changes waiting for that copy", async ()
   expect(talked.said).toContain("Ask as usual (now)");
   expect(talked.said).not.toContain("Small changes without a question (now)");
 }, 60_000);
+
+test("a helper mention in delegation mode leaves a file of the same name to the file reader", async () => {
+  const agents = join(at.project, ".amc", "agents");
+  mkdirSync(agents, { recursive: true });
+  for (const name of ["reader", "notes"]) {
+    writeFileSync(join(agents, name + ".md"), ["---", "name: " + name, "description: Reviews files", "---", "", "Read carefully."].join("\n"));
+  }
+  writeFileSync(join(at.project, "notes"), "Check dates");
+  const result = await chat(["@reader review @notes"], { delegate: true });
+  expect(result.problems).toEqual([]);
+  expect(result.questions[0]).toContain("Use the helper reader for this: review @notes");
+  expect(result.questions[0]).toContain("Check dates");
+  expect(result.questions[0]).not.toContain("the helper notes");
+});
+
+test("the mode shortcut takes effect before sending and toggling thoughts keeps the question intact", async () => {
+  const create = chatBox.createChatBox;
+  const keyboard = vi.spyOn(chatBox, "createChatBox").mockImplementationOnce(options => {
+    const box = create(options);
+    let first = true;
+    return { ...box, open(words) {
+      const opened = box.open(words);
+      if (first) {
+        first = false;
+        options.thoughts();
+        options.thoughts();
+        options.nextWay();
+      }
+      return opened;
+    } };
+  });
+  try {
+    const result = await chat(["Review only"]);
+    expect(result.problems).toEqual([]);
+    expect(result.questions).toEqual(["Review only"]);
+    expect(planned(result)).toEqual([true]);
+    expect(result.said).toContain("Plan first, change nothing, from your next question on");
+    expect(result.said).toContain("What the AI thinks shows from now on");
+    expect(result.said).toContain("What the AI thinks is hidden");
+  } finally {
+    keyboard.mockRestore();
+  }
+});

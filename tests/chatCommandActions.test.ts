@@ -1,0 +1,410 @@
+import { expect, test, vi } from "vitest";
+import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
+import { doctor, bug, changelog } from "../src/setup/chat-commands/aboutAmc.js";
+import { again } from "../src/setup/chat-commands/again.js";
+import { browser } from "../src/setup/chat-commands/browser.js";
+import { checks, checksInTerminal } from "../src/setup/chat-commands/checks.js";
+import { edit } from "../src/setup/chat-commands/edit.js";
+import { instructions } from "../src/setup/chat-commands/instructions.js";
+import { keys, vim } from "../src/setup/chat-commands/keys.js";
+import { pr } from "../src/setup/chat-commands/pullRequest.js";
+import { recap } from "../src/setup/chat-commands/recap.js";
+import { receipt } from "../src/setup/chat-commands/receipt.js";
+import { remember } from "../src/setup/chat-commands/remember.js";
+import { rename } from "../src/setup/chat-commands/rename.js";
+import { research } from "../src/setup/chat-commands/research.js";
+import { rules } from "../src/setup/chat-commands/rules.js";
+import { show } from "../src/setup/chat-commands/show.js";
+import { style } from "../src/setup/chat-commands/style.js";
+import { inspect, verify } from "../src/setup/chat-commands/inspect.js";
+import { queue } from "../src/setup/chat-commands/queue.js";
+import { hooks } from "../src/setup/chat-commands/hooks.js";
+import { asKnown, createVimKeys, readChatKeys } from "../src/setup/nativeChatKeys.js";
+
+const io = vi.hoisted(() => ({
+  history: vi.fn(),
+  answers: vi.fn(),
+  projection: vi.fn(),
+  users: vi.fn(),
+  origin: vi.fn(),
+  open: vi.fn(),
+  check: vi.fn(),
+  plan: vi.fn(),
+  operator: vi.fn(),
+  save: vi.fn(),
+  get: vi.fn(),
+  draft: vi.fn(),
+  list: vi.fn(),
+  name: vi.fn(),
+  way: vi.fn(),
+  hooks: vi.fn(),
+  trial: vi.fn(),
+  steps: vi.fn()
+}));
+vi.mock("../src/approvals/again.js", () => ({ RULE_STOPPED: "Rule stops this" }));
+vi.mock("../src/studio/nativeTaskProjection.js", () => ({ authenticatedHistory: io.history, readNativeTaskProjection: io.projection }));
+vi.mock("../src/studio/refusedSteps.js", () => ({ stepAnswers: io.answers }));
+vi.mock("../src/auth/authApi.js", () => ({ usersConfigPath: () => import.meta.filename, listVerifiedUsers: io.users }));
+vi.mock("../src/auth/firstPerson.js", () => ({ firstPerson: () => undefined }));
+vi.mock("../src/studio/studioBridge.js", () => ({ runningStudioBridgeBase: io.origin }));
+vi.mock("../src/utils/openExternalUrl.js", () => ({ openExternalUrl: io.open }));
+vi.mock("../src/setup/nativeFirstUseGuide.js", () => ({ renderNativeGuideCommand: ({ argv }: { argv: string[] }) => argv.join(" ") }));
+vi.mock("../src/toolhub/personChecks.js", () => ({ personChecks: io.plan, runPersonCheck: io.check }));
+vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: io.operator, operatorRefusalText: () => "no terminal" }));
+vi.mock("../src/cli-instructions-commands.js", () => ({ instructionLines: () => ["folder", "AGENTS.md"] }));
+vi.mock("../src/settings/settingsStore.js", () => ({ changeSettings: io.save, settingsOf: () => ({ get: io.get }) }));
+vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: () => "pat" }));
+vi.mock("../src/toolhub/pullRequestDraft.js", () => ({ pullRequestDraft: io.draft }));
+vi.mock("../src/setup/whereItStands.js", () => ({ whereItStands: () => null }));
+vi.mock("../src/setup/nativeChatReceipt.js", () => ({ receiptOf: () => null }));
+vi.mock("../src/setup/nativeChatSummary.js", () => ({ usageInWords: () => "4 tokens" }));
+vi.mock("../src/session/chatRows.js", () => ({ listChats: io.list, renameChat: io.name }));
+vi.mock("../src/rules/rulesCli.js", () => ({
+  showLines: () => ["rule one"],
+  tryLines: io.trial,
+  shellLine: (action: string, words: string) => "amc rules " + action + " " + words
+}));
+vi.mock("../src/setup/nativeChatSteps.js", () => ({ openSteps: io.steps, lastThoughts: () => "a", thoughtLines: () => ["thought a"] }));
+vi.mock("../src/you/ownWay.js", () => ({ ownWay: io.way, OWN_WAY: "own", NO_OWN_WAY: "No custom style", ownWayStaysOut: () => null }));
+vi.mock("../src/settings/register.js", () => ({
+  settingAt: () => ({ control: { kind: "choice", values: { short: "Short", thorough: "Thorough", own: "Mine" } } })
+}));
+vi.mock("../src/setup/terminalChoices.js", () => ({ seesAll: () => false }));
+vi.mock("../src/extensions/hookDesk.js", () => ({ readHooks: io.hooks }));
+vi.mock("../src/extensions/whenItCounts.js", () => ({ HOOKS_COUNT: "Trust first" }));
+vi.mock("../src/tools/builtin/askUserTool.js", async () => import("../src/utils/terminalEscape.js"));
+
+const result = (stdout: string, code = 0) => ({ stdout, code, cancelRequested: false, truncated: false });
+function chat(...answers: string[]) {
+  const lines: string[] = [],
+    log = (s: string): void => {
+      lines.push(s);
+    };
+  const amc = vi.fn(async (_args: readonly string[]) => result("saved\n")),
+    change = vi.fn(() => []),
+    write = vi.fn(),
+    send = vi.fn();
+  const view = {
+    workspace: process.env.AMC_HOME!,
+    agentId: "a/b",
+    sessionId: "c d",
+    style: "short",
+    tools: "workspace",
+    summary: null,
+    amc,
+    change,
+    send,
+    say: log,
+    log,
+    error: log,
+    pick: async () => null,
+    question: async () => answers.shift() ?? null,
+    own: { write, free: () => true, record: () => "row", waiting: () => answers }
+  } as unknown as ChatCommandView;
+  return { view, amc, lines, change, write, send };
+}
+
+test("doctor distinguishes clean, locked and incomplete reports", async () => {
+  const { view, amc, lines } = chat();
+  amc.mockResolvedValueOnce(result('{"checks":[]}')).mockResolvedValueOnce(result('{"checks":[{"id":"vault","status":"FAIL"}]}'));
+  await doctor.run("", view);
+  await doctor.run("", view);
+  expect(lines[0]).toContain("None need");
+  expect(lines.join(" ")).toMatch(/locked.*amc up/);
+  await expect(doctor.run("", view)).rejects.toThrow("amc doctor");
+  expect(amc).toHaveBeenCalledWith(["doctor", "--json"]);
+});
+
+test("local reports ask for review and release notes preserve line breaks", async () => {
+  const { view, amc, lines } = chat();
+  await bug.run("", view);
+  expect(lines[1]).toContain("sends it nowhere");
+  amc.mockResolvedValueOnce(result("one\ntwo\n")).mockResolvedValue(result("", 1));
+  await changelog.run("", view);
+  expect(lines.slice(-2)).toEqual(["one", "two"]);
+  await expect(bug.run("", view)).rejects.toThrow("--report");
+  await expect(changelog.run("", view)).rejects.toThrow("amc changelog");
+});
+
+test("again only offers a refused step from the latest turn and respects rules", async () => {
+  const { view, lines } = chat();
+  io.history.mockReturnValue({ events: [{ id: "old" }, { event_type: "turn/start" }, { id: "new" }] });
+  const old = { refused: { again: "old request" } };
+  io.answers
+    .mockReturnValueOnce(new Map([["old", old]]))
+    .mockReturnValueOnce(new Map([["new", { refused: {} }]]))
+    .mockReturnValue(new Map([["new", { refused: { again: "retry read" } }]]));
+  await again.run("", view);
+  await again.run("", view);
+  expect(lines).toEqual(["No step of the last answer got a no.", "Rule stops this"]);
+  expect(await again.run("", view)).toBe("retry read");
+  await again.run("", { ...view, copyWaits: true });
+  expect(io.history).toHaveBeenCalledTimes(3);
+});
+
+test("browser requires a single account and an open page before giving a chat link", async () => {
+  const { view, lines } = chat();
+  io.users
+    .mockReturnValueOnce({ users: [{}, {}] })
+    .mockReturnValueOnce({ users: [] })
+    .mockReturnValue({ users: [{}] });
+  io.origin.mockReturnValueOnce(null).mockReturnValue("http://localhost");
+  for (let i = 0; i < 3; i++) await browser.run("", view);
+  expect(lines.join(" ")).toMatch(/export.*amc account.*amc up/);
+  expect(io.open).not.toHaveBeenCalled();
+  await browser.run("", view);
+  expect(io.open).toHaveBeenCalledWith("http://localhost/console/chat?agent=a%2Fb&chat=c%20d");
+  expect(lines.at(-1)).toContain("/exit");
+});
+
+test("checks refuse extra arguments, missing operator, missing chat and unreadable rules", async () => {
+  const { view, lines } = chat();
+  await expect(checks.run("x", view)).rejects.toThrow("alone");
+  io.operator.mockReturnValueOnce({ ok: false }).mockReturnValue({ ok: true });
+  await expect(checks.run("", view)).rejects.toThrow("no terminal");
+  expect(await checksInTerminal({ ...view, sessionId: null })).toBe(false);
+  io.plan.mockReturnValueOnce({ problem: "unsigned" }).mockReturnValue({ problem: null, checks: [] });
+  await expect(checks.run("", view)).rejects.toThrow("unsigned");
+  await checks.run("", view);
+  expect(lines.at(-1)).toContain("suggest --write");
+  expect(io.check).not.toHaveBeenCalled();
+});
+
+test("a failed stage finishes its peers and leaves later stages out", async () => {
+  const { view, lines } = chat();
+  io.operator.mockReturnValue({ ok: true });
+  const rows = ["lint", "unit", "build"].map((title, id) => ({ id, title, stage: id === 2 ? 2 : 1 }));
+  io.plan.mockReturnValueOnce({ problem: null, checks: rows }).mockReturnValue({ problem: null, checks: rows.slice(0, 1) });
+  io.check
+    .mockResolvedValueOnce({ result: "failed", text: "\x1b[31merror", fix: "format", record: null })
+    .mockResolvedValue({ result: "passed" });
+  expect(await checksInTerminal(view)).toBe(false);
+  expect(lines.join(" ")).toMatch(/format.*last row.*unit: passed.*build: left out.*1 of 3/);
+  expect(lines.join("")).not.toContain("\x1b");
+  expect(io.check).toHaveBeenCalledTimes(2);
+  expect(await checksInTerminal(view)).toBe(true);
+  expect(lines.at(-1)).toBe("Your check passed.");
+});
+
+test("edit keeps the draft, queue numbers messages and instructions keep file order", async () => {
+  const { view, write, lines } = chat("first", "next");
+  await edit.run("draft", view);
+  expect(write).toHaveBeenCalledWith("draft");
+  await queue.run("", view);
+  expect(lines.slice(0, 2)).toEqual(["1. first", "2. next"]);
+  await instructions.run("", view);
+  expect(lines.slice(-2)).toEqual(["folder", "AGENTS.md"]);
+  const empty = chat();
+  await queue.run("", empty.view);
+  expect(empty.lines).toEqual(["No message waits."]);
+});
+
+test("keys preserve terminal controls and distinguish conflicts from remapping", async () => {
+  const { view, lines } = chat();
+  io.get.mockImplementation((id: string) => (id === "terminal.keys" ? { line: "alt+n", thinking: "ctrl+r", picture: "bad" } : false));
+  for (const words of ["", "missing", "search ctrl+c", "search ctrl+d", "search ctrl+z", "search ctrl+m", "search ctrl+g"])
+    await keys.run(words, view);
+  expect(lines.join(" ")).toMatch(/Alt\+N.*stop.*leave.*shell.*Enter.*taken/);
+  expect(io.save).not.toHaveBeenCalled();
+  await keys.run("search ctrl+f", view);
+  expect(io.save).toHaveBeenCalledWith("pat", { "terminal.keys": { line: "alt+n", search: "ctrl+f" } }, { workspace: view.workspace });
+  await keys.run("line usual", view);
+  expect(io.save).toHaveBeenLastCalledWith("pat", { "terminal.keys": {} }, expect.anything());
+  await vim.run("", view);
+  expect(io.save).toHaveBeenLastCalledWith("pat", { "terminal.vim": true }, expect.anything());
+  await vim.run("off", view);
+  expect(io.save).toHaveBeenLastCalledWith("pat", { "terminal.vim": false }, expect.anything());
+  const now = readChatKeys(view.workspace);
+  expect(asKnown({ name: "n", meta: true }, now)).toEqual({ name: "enter" });
+  expect(asKnown({ name: "enter" }, now)).toBeNull();
+});
+
+test.each([
+  ["0wde", "one !", false],
+  ["0cw", " two!", true],
+  ["0dw", "two!", false],
+  ["0xpu", "ne two!", false],
+  ["0D", "", false],
+  ["0C", "", true],
+  ["0o", "one two!\n", true],
+  ["0ddp", "\none two!", false],
+  ["0cc", "", true],
+  ["0wbx", "ne two!", false],
+  ["0$xu", "one two!", false]
+] as const)("vim %s edits a message and chooses insert or command mode", (commands, line, writing) => {
+  const editor = createVimKeys();
+  let words = { line: "one two!", cursor: 8 };
+  words = editor.press(undefined, { name: "escape" }, words).words!;
+  for (const key of commands) words = editor.press(key, { name: key }, words).words ?? words;
+  expect(words.line).toBe(line);
+  expect(editor.writes()).toBe(writing);
+  editor.fresh();
+  expect(editor.writes()).toBe(true);
+});
+
+test("a pull request draft prints the destination or a repair without sending anything", async () => {
+  const { view, lines, amc } = chat();
+  await pr.run("", { ...view, sessionId: null });
+  expect(io.draft).not.toHaveBeenCalled();
+  io.draft
+    .mockResolvedValueOnce({ title: "fix", text: "", place: null, problem: { words: "no branch", command: "git status" } })
+    .mockResolvedValue({
+      title: "\x1b[31mfix",
+      text: "first\nsecond",
+      place: { host: "git.local", owner: "pat", repository: "docs" },
+      push: "git push",
+      url: "page",
+      problem: null
+    });
+  await pr.run("", view);
+  await pr.run("", view);
+  expect(lines.join(" ")).toMatch(/no branch.*git status.*first.*second.*git.local.*pat.*docs.*git push.*page/);
+  expect(lines.join("")).not.toContain("\x1b");
+  expect(amc).not.toHaveBeenCalled();
+});
+
+test("recap asks the AI only for more, receipt distinguishes no tools from usage", async () => {
+  const { view, lines } = chat();
+  expect(await recap.run("", view)).toBeUndefined();
+  expect(lines[0]).toContain("cannot show");
+  expect(await recap.run(" more ", view)).toContain("five short lines");
+  await expect(recap.run("wrong", view)).rejects.toThrow("/recap");
+  await receipt.run("", view);
+  expect(lines.at(-1)).toContain("no tools");
+  await receipt.run("", { ...view, summary: {} as NonNullable<ChatCommandView["summary"]> });
+  expect(lines.at(-1)).toContain("4 tokens");
+});
+
+test("remember requires consent for the selected scope and treats options as text", async () => {
+  const { view, amc, lines } = chat("n", "f", " F ", "e");
+  await remember.run("", view);
+  await remember.run("no", view);
+  await remember.run("no", { ...view, tools: "none" });
+  expect(amc).not.toHaveBeenCalled();
+  expect(lines.at(-1)).toBe("Nothing is kept.");
+  await remember.run("--local", view);
+  await remember.run("personal", view);
+  expect(amc.mock.calls).toEqual([[["instructions", "add", "--", "--local"]], [["me", "add", "--from-chat", "--", "personal"]]]);
+  expect(lines.at(-1)).toBe("saved");
+});
+
+test("rename requires a listed chat and leaves a pending copy alone", async () => {
+  const { view, lines } = chat("", "  notes ");
+  await expect(rename.run("a", { ...view, copyWaits: true })).rejects.toThrow("copy");
+  await rename.run("", view);
+  expect(lines).toEqual(["Nothing was changed."]);
+  io.list
+    .mockReturnValueOnce({ rows: [], notes: ["unreadable"] })
+    .mockReturnValue({ rows: [{ sessionId: "other" }, { sessionId: "c d" }] });
+  await expect(rename.run("a", view)).rejects.toThrow("unreadable");
+  io.name.mockReturnValue("notes");
+  await rename.run("", view);
+  expect(io.name).toHaveBeenCalledWith(view.workspace, expect.anything(), { sessionId: "c d" }, "notes");
+  expect(lines.at(-1)).toContain("notes");
+});
+
+test("research follows the edited plan and cites completed reads only", async () => {
+  const { view, lines, send } = chat("invalid", "1 Check dates", "2", "+ Check fees", "");
+  const events: Record<string, string>[] = [];
+  io.projection.mockReturnValue({ events, ending: "complete" });
+  send.mockImplementation((text: string) => {
+    events.push({ kind: "user", text });
+    if (text.startsWith("Part"))
+      events.push(
+        { kind: "tool", text: "fs.read", file: "rates.md", toolCallId: "read", status: "completed" },
+        { kind: "tool", text: "fs.read", file: "other", toolCallId: "failed", status: "failed" }
+      );
+    events.push({ kind: "assistant", text: text.startsWith("Research:") ? "1. Dates\n2. Other" : "Fees apply [1]." });
+  });
+  await research.run("Terms?", view);
+  expect(send).toHaveBeenCalledTimes(4);
+  expect(send.mock.calls[1]?.[0]).toContain("Part 1 of 2: Check dates");
+  expect(send.mock.calls[2]?.[0]).toContain("Part 2 of 2: Check fees");
+  expect(send.mock.calls[3]?.[0]).toContain("1. File: rates.md");
+  expect(send.mock.calls[3]?.[0]).not.toContain("other");
+  expect(lines.join(" ")).toMatch(/did not understand.*Sources:.*rates.md/);
+  await expect(research.run("", view)).rejects.toThrow("what you want");
+});
+
+test("research requires folder tools and confirmation before a file question", async () => {
+  const { view, send, lines } = chat("stop");
+  await expect(research.run("why", { ...view, tools: "none" })).rejects.toThrow("--tools workspace");
+  io.projection.mockReturnValue({ events: [], ending: "complete" });
+  await research.run("why", view);
+  expect(lines.at(-1)).toContain("no plan");
+  const text = String(send.mock.calls[0]?.[0]);
+  io.projection.mockReturnValue({
+    events: [
+      { kind: "user", text },
+      { kind: "assistant", text: "1. Read it" }
+    ],
+    ending: "complete"
+  });
+  await research.run("", view);
+  expect(lines.at(-1)).toContain("Nothing starts");
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+test("rules offer a shell command for changes and run trials as the current agent", async () => {
+  const { view, lines, amc } = chat();
+  io.trial.mockReturnValue(["denied"]);
+  for (const words of ["", "try git push", "never git push", "oops"]) await rules.run(words, view);
+  expect(io.trial).toHaveBeenCalledWith(view.workspace, "git push", "a/b");
+  expect(lines.join(" ")).toMatch(/rule one.*denied.*sign it.*never git push.*rules try/);
+  expect(amc).not.toHaveBeenCalled();
+});
+
+test("show selects steps by number, last or all and rejects zero", async () => {
+  const { view, lines } = chat();
+  io.steps.mockReturnValue(["step"]);
+  for (const words of ["3", "", "all", "thinking", "0"]) await show.run(words, view);
+  expect(io.steps.mock.calls.map((args) => args[2])).toEqual([3, "last", "all"]);
+  expect(lines.slice(0, 4)).toEqual(["step", "step", "step", "thought a"]);
+  expect(lines.at(-1)).toContain("/show 3");
+});
+
+test("style stays in this chat, requires a known choice and respects agent instructions", async () => {
+  const { view, lines, change } = chat();
+  io.way.mockReturnValue(null);
+  await style.run("thorough", { ...view, style: null });
+  await style.run("", view);
+  await expect(style.run("unknown", view)).rejects.toThrow("short, thorough");
+  await expect(style.run("own", view)).rejects.toThrow("No custom style");
+  expect(change).not.toHaveBeenCalled();
+  await style.run("THOROUGH", view);
+  expect(change).toHaveBeenCalledWith({ style: "thorough" });
+  io.way.mockReturnValue({ name: "Concise" });
+  await style.run("own", view);
+  expect(lines.join(" ")).toMatch(/own instruction.*Concise.*normal way/);
+});
+
+test("verify distinguishes a short check from incomplete or untrusted full output", async () => {
+  const { view, amc, lines } = chat();
+  amc
+    .mockResolvedValueOnce(result("open\nrows"))
+    .mockResolvedValueOnce(result("unknown signer", 1))
+    .mockResolvedValue({ ...result("partial"), truncated: true });
+  await verify.run("", view);
+  expect(lines).toEqual(["open", "rows"]);
+  expect(amc).toHaveBeenCalledWith(["session", "check", "--agent", "a/b", "--", "c d"]);
+  await expect(verify.run("all", view)).rejects.toThrow("signature");
+  await expect(verify.run("ALL", view)).rejects.toThrow("too long");
+  await expect(inspect.run("", view)).rejects.toThrow("too long");
+});
+
+test("hooks distinguish disabled local hooks and required organisation hooks", async () => {
+  const { view, lines } = chat();
+  io.hooks
+    .mockReturnValueOnce({ why: "none", hooks: [], organisation: null, state: "none" })
+    .mockReturnValue({
+      why: "local",
+      hooks: [{ sentence: "read", misses: null, off: true }],
+      state: "active",
+      allOff: false,
+      organisation: { why: "policy", hooks: [{ sentence: "log", misses: { words: "missing program" } }] }
+    });
+  await hooks.run("", view);
+  expect(lines).not.toContain("Trust first");
+  await hooks.run("", view);
+  expect(lines.join(" ")).toMatch(/read.*switched off.*policy.*log missing program.*Trust first/);
+});
