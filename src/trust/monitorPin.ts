@@ -31,7 +31,7 @@ import { readSignedTrustListFile, signTrustList, trustListSchema, verifySignedTr
 import { endOfYes, homeListPath, listEnd } from "./yesEnded.js";
 
 const PIN_MONITOR_COMMAND = "amc trust pin-monitor";
-export const PIN_MONITOR_VOUCHING = "Pinning is you, the operator, vouching on this machine that this is the key this workspace signs its evidence "
+const PIN_MONITOR_VOUCHING = "Pinning is you, the operator, vouching on this machine that this is the key this workspace signs its evidence "
   + "with. Compare the fingerprint with one you recorded outside the workspace when you created it; a key read from the workspace alone proves "
   + "only that the workspace is consistent with itself.";
 /** For a key the trust context refuses for any reason other than "nothing pins it": look before pinning anything. */

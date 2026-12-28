@@ -66,7 +66,7 @@ test("the fence describes time, process and file protections separately", () => 
   const closed = apply(timed, editFenceLimits(root, { home: "closed" }, "darwin"));
   const web = apply(closed, editFenceLimits(root, { afterWeb: { asks: false, closes: true } }));
   const guarded = apply(web, editKeysInFiles(true));
-  expect(fenceLimitsView(guarded, "darwin")).toEqual({ numbers, home: "closed", names: [], afterWeb: { asks: false, closes: true }, keys: "refused" });
+  expect(fenceLimitsView(guarded, "darwin")).toEqual({ names: [], numbers, home: "closed", afterWeb: { asks: false, closes: true }, keys: "refused" });
   expect(fenceLimitsView(off).numbers).toBeNull();
   expect(keysChange(web, guarded)[0]).toContain("refuses");
   expect(keysChange(guarded, apply(guarded, editKeysInFiles(false)))[0]).toContain("password");
