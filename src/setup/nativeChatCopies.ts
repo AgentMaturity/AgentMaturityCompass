@@ -39,10 +39,12 @@ export function chatCopyFor(workspace: string, sessionId: string, next: { readon
 const BROKEN = "The record of this folder does not check out. AMC starts no chat until that is solved. To see what is wrong and what you can do, type";
 export const RECORD_DOES_NOT_CHECK_OUT = `${BROKEN}: amc session check`;
 const BROKEN_HERE = `${BROKEN} /exit and then: amc session check`;
-/** Says to the person at the shell why a chat does not open. */
-export function notOpened(io: { readonly error: (line: string) => void; readonly fail: () => void }, error: unknown): void {
-  io.error(error instanceof SessionHistoryRefused && error.code === "TAMPERED" ? ownSentence(RECORD_DOES_NOT_CHECK_OUT) : error instanceof Error ? error.message : String(error));
+/** Says to the person at the shell that no chat opens, because the record does not check out. False for every other cause: that one keeps its own way. */
+export function recordBroken(io: { readonly error: (line: string) => void; readonly fail: () => void }, error: unknown): boolean {
+  if (!(error instanceof SessionHistoryRefused) || error.code !== "TAMPERED") return false;
+  io.error(ownSentence(RECORD_DOES_NOT_CHECK_OUT));
   io.fail();
+  return true;
 }
 
 /** The words for a chat whose rows are not in the record any more (the file was moved, emptied or put back from an older copy) or do not check out, or null. */

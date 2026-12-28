@@ -157,7 +157,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       if (opts.continue) {
         if (opts.session !== undefined || opts.forkFrom !== undefined) { io.error(chalk.red("--continue chooses the session itself; it cannot be combined with --session or --fork-from.")); io.fail(); return; }
         try { const session = continuedSession(io, { workspace: process.cwd(), agentId: resolveAgentId(process.cwd(), agentId) }); if (session === null) return; opts = { ...opts, session }; }
-        catch (error) { (await import("./setup/nativeChatCopies.js")).notOpened(io, error); return; }
+        catch (error) { if ((await import("./setup/nativeChatCopies.js")).recordBroken(io, error)) return; throw error; }
       }
       await runNativeInteractiveSession({ ...opts, agentId, workspace: process.cwd(), question: question.join(" ") }, io);
     })));
