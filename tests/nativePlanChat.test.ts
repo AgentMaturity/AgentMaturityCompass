@@ -141,7 +141,7 @@ test("over HTTP only the owner who sits at this computer is handed the plan", as
     nativeCsrfToken: nativeCsrfTokenForSession({ nonce: randomUUID() }), sessionAuthSource: "LOCAL_USER" };
   let auth = person, writable = true;
   const seen = vi.fn();
-  const service = { openKeyStore: () => { throw new Error("closed"); }, configuration: async (actor: { plan?: unknown }) => { seen(!!actor.plan); return {}; } };
+  const service = { openKeyStore: () => { throw new Error("closed"); }, configuration: async (actor: { plan?: unknown }) => { seen(!!actor.plan); return { agentId: "default", providers: [] }; } };
   const server = createServer((req, res) => {
     void handleStudioApiDelegation({ pathname: new URL(req.url!, "http://local").pathname, method: "GET", req, res, workspace, token: "unused", clientIp: "127.0.0.1",
       authenticate: () => auth, requireRoles: () => true, json: (to, status, value) => { to.statusCode = status; to.end(JSON.stringify(value)); },
@@ -155,7 +155,7 @@ test("over HTTP only the owner who sits at this computer is handed the plan", as
   const plan = async (who: Partial<StudioApiAuthContext> = {}, headers: Record<string, string> = {}) => {
     auth = { ...person, ...who }; seen.mockClear();
     await new Promise<void>((resolve, reject) => httpRequest({ port, host: "127.0.0.1", path: "/api/v1/native-tasks/options", headers },
-      res => { res.resume(); res.once("end", resolve); }).once("error", reject).end());
+      res => { res.resume(); res.once("end", () => res.statusCode === 500 ? reject(new Error("The options request failed")) : resolve()); }).once("error", reject).end());
     return seen.mock.calls[0]?.[0];
   };
   try {
