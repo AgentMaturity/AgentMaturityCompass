@@ -362,5 +362,33 @@ test.each(["allowed", "off", "this chat"])("rules explain helper access when the
   const rules = await inChat(dir, chatRules, [mode === "allowed" ? "--delegate" : "--no-delegate"]);
   expect(rules).toMatch(mode === "allowed" ? /Ask helpers +Yes/ : mode === "off" ? /Ask helpers +No. An AI does its work alone here./
     : /Ask helpers +No. This chat began without helpers. Only \/goal uses them here./);
-  expect(rules.includes("amc chat --tools workspace --delegate")).toBe(mode === "this chat");
+  expect(rules.includes("amc chat --set chat.helpers=on")).toBe(mode === "this chat");
+});
+
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { staysOffHere } from "../src/rules/alwaysHere.js";
+
+test.each(["regulated", "two owners"])("the terminal names the page for a folder beside the project with %s", async kind => {
+  const dir = folder(), path = folder();
+  vi.spyOn(rulesCli, "personRefusal").mockReturnValue(null);
+  if (kind === "two owners") { owner(dir); second(dir); }
+  else mkdirSync(join(dir, "amc-control-plans", "regulated-starter"), { recursive: true });
+  const before = everything(dir);
+  expect(await staysOffHere(dir, { folder: { path, agent: "default" } })).toContain("What an AI may do");
+  expect(everything(dir)).toEqual(before);
+});
+
+test("the owner signs commands and looking around in one request", async () => {
+  const dir = folder();
+  owner(dir);
+  policyFile.initApprovalPolicy(dir, policyFile.defaultApprovalPolicy());
+  await sign(dir, { commands: true, ownYes: true, looking: true });
+  expect((await view(dir)).commands).toMatchObject({ state: "on", ownYes: { on: true } });
+  expect(listText(dir)).toMatch(/looking: true/);
+  const { otherRows } = await import("../src/approvals/standing/list.js");
+  expect(otherRows(dir, { userId: null, owner: true, authSource: "LOCAL_USER" })).toContainEqual({
+    id: null, covers: "rule", until: null,
+    words: "Runs without a question in every chat here, because a signed rule says so: commands that only look. An owner takes one out under What an AI may do."
+  });
 });
