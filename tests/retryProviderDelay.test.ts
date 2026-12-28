@@ -18,7 +18,9 @@ import { LlmError, parseRateLimitResetMs } from "../src/llm/llmFailure.js";
 import { openaiAdapter } from "../src/llm/providers/openaiAdapter.js";
 import { resolveRetryPolicy } from "../src/llm/retryPolicy.js";
 import { readLoopRetryMeta } from "../src/session/loopEventMeta.js";
-import { loopHarness, recordingRetryRuntime, textStep, type LoopHarness } from "./helpers/agentLoopHarness.js";
+import { lastAiFailure } from "../src/studio/nativePlanChat.js";
+import type { Entry } from "../src/studio/nativeTaskEntry.js";
+import { LOOP_PROVIDER, loopHarness, recordingRetryRuntime, textStep, type LoopHarness } from "./helpers/agentLoopHarness.js";
 
 const NOW = Date.parse("2026-11-07T12:00:00Z");
 
@@ -51,6 +53,11 @@ describe("SH-PROVIDERS-04 provider-driven retry delays", () => {
       await silent.driver.whenIdle();
       silent.finish();
       expect(silent.events().filter(e => e.event_type === "request/header")).toHaveLength(2);
+      const entry = { descriptor: { provider: LOOP_PROVIDER, sessionId: silent.sessionId, agentId: "default" } } as Entry;
+      expect(lastAiFailure(silent.dir, entry, null, 1)).toEqual({ kind: "ai", revision: 1, code: "NO_CONTACT" });
+      expect(entry.silence).toBe("The AI sent nothing for 5 minutes. AMC asked twice.");
+      const ending = silent.events().filter(e => e.event_type === "request/failure").at(-1)!;
+      expect(lastAiFailure(silent.dir, entry, ending.id, 2)).toBeNull();
     } finally { spy.mockRestore(); }
   });
 
