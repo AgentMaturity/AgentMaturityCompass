@@ -4,7 +4,7 @@
 
 You can give the AI a goal in a chat that works in a folder. Type `/goal` and what should be true at the end, and choose how many rounds it may take. AMC runs the checks of the folder after each answer that changed files, and only checks that pass make the goal reached. **Stop going on** or `/goal off` ends it. After a check that failed, **Let the AI repair it until the checks pass** starts the same.
 
-A command in the background says when it ends: a line in the chat, a notice when you look at something else, and a button that lets the AI look at the result. The chat stays ready for as long as the command runs.
+A command in the background says when it ends: a line in the chat, a notice when you look at something else, and a button that lets the AI look at the result. A quiet chat stays ready while the command runs, until another chat needs the place.
 
 `@` in a chat with a folder shows your helpers above the files. A press writes down which helper the AI should use.
 
