@@ -131,7 +131,7 @@ You need not leave `amc chat` to see or switch your servers.
 ```
 
 - A recorded chat is bound to the servers that it began with. So after `/mcp on` or `/mcp off` your next question goes on in a copy, as after `/model`, and the first chat stays as it is. `/fork cancel` keeps the first chat and gives it its servers back; the switch in the folder stays.
-- AMC cannot copy a chat with a long result, or with steps that only its own AI can read, for example after Ollama used a tool. AMC says so, and that chat keeps its servers. `/clear` starts a new chat with the ones that are on.
+- AMC cannot copy a chat with sound or with steps that only its own AI can read, for example after Gemini used a tool. AMC says so, and that chat keeps its servers. `/clear` starts a new chat with the ones that are on.
 - A yes to tools is not given inside a chat, because it changes the rules of the folder. AMC names the command for it: `amc mcp review <name>`.
 - A server that you named with `--mcp` at the start stays for the whole chat.
 - While AMC waits for a sign-in, Enter stops the wait.
