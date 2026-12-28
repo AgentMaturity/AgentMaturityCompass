@@ -290,7 +290,7 @@ describe("native Studio authenticated API admission", () => {
       expect((await f.post(`/api/v1/native-tasks/${taskId}/${action}?agentId=reviewer`, {})).status).toBe(400);
       expect(f.service[action]).not.toHaveBeenCalled();
       expect((await f.post(`/api/v1/native-tasks/${taskId}/${action}?agentId=reviewer`, { expectedRevision: 3 })).status).toBe(action === "cancel" ? 202 : 200);
-      expect(f.service[action]).toHaveBeenCalledWith({ principalId: "session:LOCAL_USER:stable-user-id", agentId: "reviewer", demo: false }, taskId, 3);
+      expect(f.service[action]).toHaveBeenCalledWith({ principalId: "session:LOCAL_USER:stable-user-id", agentId: "reviewer", demo: false }, taskId, 3, ...(action === "release" ? ["pause"] : []));
     }
     expect(f.service.start).not.toHaveBeenCalled(); expect(f.service.turn).not.toHaveBeenCalled(); expect(f.service.resume).not.toHaveBeenCalled();
   });
@@ -354,6 +354,16 @@ describe("native Studio authenticated API admission", () => {
     expect(f.service.poll).toHaveBeenCalledWith({ principalId: "session:LOCAL_USER:stable-user-id", demo: false, agentId: "reviewer" }, taskId, 17);
     for (const cursor of ["-1", "1e3", "01", "9007199254740992"]) expect((await fetch(`${f.origin}/api/v1/native-tasks/${taskId}?agentId=reviewer&cursor=${cursor}`)).status).toBe(400);
     expect(f.service.poll).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the pause code when an automatic resume meets a paused chat", async () => {
+    const f = await fixture();
+    const error = "You paused this chat, so AMC sends nothing into it by itself until you send a message.";
+    f.service.resume.mockRejectedValueOnce(new NativeTaskServiceError("NATIVE_CHAT_PAUSED", 409, error));
+    const refusal = await f.post(`/api/v1/native-tasks/${taskId}/resume?agentId=reviewer`, { expectedRevision: 3, byItself: true });
+    expect(f.service.resume).toHaveBeenCalledWith({ principalId: "session:LOCAL_USER:stable-user-id", agentId: "reviewer", demo: false }, taskId, 3, true);
+    expect(refusal.status).toBe(409);
+    expect(await refusal.json()).toMatchObject({ code: "NATIVE_CHAT_PAUSED", error });
   });
 
   it("exposes only declared public service errors, never arbitrary credential/process messages", async () => {

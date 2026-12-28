@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Command } from "commander";
 import type { NativeTaskApiContext } from "../src/api/nativeTasksRouter.js";
 import { registerNativeHookCommands } from "../src/cli-native-hook-commands.js";
+import * as profile from "../src/leases/regulatedProfile.js";
+import * as floor from "../src/managed/managedFloor.js";
 import { readHooks } from "../src/extensions/hookDesk.js";
 import { planHookSwitch } from "../src/extensions/hookSwitch.js";
 import { handleHooksRoute } from "../src/extensions/hooksRouter.js";
@@ -205,4 +207,24 @@ it("takes hooks of Claude Code over and back, with the password and a signed row
   expect(readFileSync(join(workspace, ".amc", "hooks.json"), "utf8")).toBe(had);
   expect(rows().at(-1)).toMatchObject({ auditType: "HOOKS_IMPORT_UNDONE", before: shown.mark });
   expect(JSON.stringify(rows())).not.toContain("private-word");
+});
+
+it.each(["organisation", "regulated", "allowed"])("checks personal hook availability before recording Try it (%s)", async rule => {
+  const form = { kind: "own", event: "PreToolUse", tools: "fs.write", seconds: 5, runs: { by: "script", language: "sh", text: `echo ran > "${join(base, "ran")}"` } };
+  const { data: shown } = await send("POST", "/form", { form, everywhere: true });
+  expect(await send("POST", "/add", { form, everywhere: true, mark: shown.mark, password: RIGHT })).toMatchObject({ status: 200 });
+  if (rule === "regulated") vi.spyOn(profile, "regulatedLeaseProfile").mockReturnValue({ regulated: true, verified: true, maxLeaseTtlMs: null });
+  if (rule === "organisation") vi.spyOn(floor, "managedExtensionRefusal").mockReturnValue("off");
+  const { mine } = (await send("GET")).data;
+  const tried = await send("POST", "/try", { everywhere: true, hook: mine.hooks[0].id, mark: mine.mark });
+  if (rule === "allowed") {
+    expect(tried.status).toBe(200);
+    expect((await send("POST", "/here", { on: false, password: RIGHT })).data.mine.here).toBe(false);
+    expect((await send("POST", "/here", { on: true, password: RIGHT })).data.mine.here).toBe(true);
+  } else {
+    expect(mine.leftOut).toContain(rule);
+    expect(tried).toMatchObject({ status: 409, code: "HOOKS_NOT_NOW" });
+  }
+  expect(rows().filter(row => row.auditType === "HOOK_TRIED")).toHaveLength(rule === "allowed" ? 1 : 0);
+  expect(existsSync(join(base, "ran"))).toBe(rule === "allowed");
 });

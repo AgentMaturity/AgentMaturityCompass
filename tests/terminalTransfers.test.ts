@@ -48,7 +48,7 @@ vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: () => (
 vi.mock("inquirer", () => ({ default: { prompt: async () => ({ go: false }) } }));
 vi.mock("../src/credentials/credentialsPaths.js", () => ({ resolveAmcHome: () => process.env.AMC_HOME }));
 vi.mock("../src/ops/audit.js", () => ({ appendOpsAuditEvent: io.audit }));
-vi.mock("../src/skills/gitAddress.js", () => ({ readAddress: () => ({ host: "example.org", url: "fixture", commit: "abc" }) }));
+vi.mock("../src/skills/gitAddress.js", () => ({ readAddress: () => ({ host: "example.org", url: "fixture", commit: "" }) }));
 vi.mock("../src/skills/pluginDesk.js", () => ({ fetchRow: () => ({ auditType: "fetch", payload: {} }) }));
 vi.mock("../src/skills/pluginGitFetch.js", () => ({ withFetchedPlugin: io.fetch }));
 vi.mock("../src/skills/skillFetch.js", () => ({

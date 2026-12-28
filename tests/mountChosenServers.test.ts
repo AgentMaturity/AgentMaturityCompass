@@ -1,6 +1,8 @@
+import { canonicalize } from "../src/utils/json.js";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { mkdtempSync } from "node:fs";
+import { notStartedIn } from "../src/mcp/mcpNotStarted.js";
+import { mkdirSync, symlinkSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
 import { McpServerNeeded, mountChosenServers } from "../src/mcp/mountChosenServers.js";
@@ -96,3 +98,45 @@ it("tells the person of a run which one is missing, and writes one row for each,
   vi.stubEnv(MCP_NEEDS_ENV, "");
   await expect(run()).rejects.toThrow();
 }, 60_000);
+
+for (const needs of [may, { ...may, notes: "must" } as const, null]) {
+  it.each(["mcp-off-everywhere", "mcp-use-unreadable"])(`stops a ${needs?.notes ?? "direct"} start when key lookup ends with %s`, async code => {
+    const home = mkdtempSync(join(tmpdir(), "amc-mount-")), close = vi.fn(), started: string[] = [];
+    const notes = server("notes"), path = join(home, "mcp", "notes.json");
+    mkdirSync(join(home, "state/mcp-use"), { recursive: true, mode: 0o700 });
+    mkdirSync(join(home, "mcp"));
+    writeFileSync(path, "{}");
+    const pending = mountChosenServers({
+      servers: [server("db"), { ...notes, config: { ...notes.config, path } }],
+      chat: "chat-1", amcHome: home, signal: new AbortController().signal, needs,
+      start: async ({ config, review }) => {
+        if (config.path === path) {
+          const off = { type: "amc.mcp-use", version: 1, folders: {}, nowhere: ["user:notes"] };
+          writeFileSync(join(home, "state/mcp-use/this-computer.json"), code === "mcp-use-unreadable" ? "{" : canonicalize(off), { mode: 0o600 });
+        }
+        review.mayStart(false);
+        started.push(config.config.server.id);
+        return { close } as unknown as MountedNativeMcpServer;
+      }
+    });
+    await expect(pending).rejects.toMatchObject({ code });
+    expect(started).toEqual(["db"]);
+    expect(close).toHaveBeenCalledOnce();
+    expect(notStartedIn("chat-1", home).size).toBe(0);
+  });
+}
+
+it.each(["absent", "dangling"])("refuses to restart a program with %s settings", async kind => {
+  const home = mkdtempSync(join(tmpdir(), "amc-mount-")), path = join(home, "notes.json"), notes = server("notes");
+  let restart: (() => void) | undefined;
+  await mountChosenServers({
+    servers: [{ ...notes, config: { ...notes.config, path } }], needs: may,
+    chat: "chat-1", amcHome: home, signal: new AbortController().signal,
+    start: async ({ review }) => {
+      restart = () => review.mayStart(true);
+      return { close: vi.fn() } as unknown as MountedNativeMcpServer;
+    }
+  });
+  if (kind === "dangling") symlinkSync(join(home, "gone"), path);
+  expect(restart).toThrow(expect.objectContaining({ code: "mcp-scope-missing" }));
+});

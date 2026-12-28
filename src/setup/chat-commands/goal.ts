@@ -27,6 +27,7 @@ import { regulatedWorkspace } from "../../studio/regulatedWorkspace.js";
 import { tellsWhenDone } from "../../toolhub/checkSuggestions.js";
 import { failedChecks } from "../nativeChatSteps.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
+import { readLine } from "./find.js";
 
 const USUAL_ROUNDS = 5, MOST_ROUNDS = 50;
 const NOTHING = "Nothing was started.";
@@ -85,7 +86,8 @@ const plain = (reason: string): string => reason
   .replace(/^the limit max-cost-usd:([\d.]+)(.*) was reached$/, (_, usd: string, unknown: string) => /no known cost/.test(unknown) ? "AMC does not know what one request cost, so it cannot hold your limit in dollars" : `your limit of ${usd} dollars is reached`)
   .replace(/^the limit max-tokens:(\d+)(.*) was reached$/, (_, tokens: string, unknown: string) => /usage/.test(unknown) ? "the AI did not say how many tokens it used, so AMC cannot hold your limit" : `your limit of ${tokens} tokens is reached`)
   .replace("(execution-denied)", "because a rule or a person did not allow it").replace("(day-limit)", "because this workspace reached its limit for today. An owner can change it in House rules").replace(SAME_FAILURE_REASON, SAME_FAILURE)
-  .replace(/^child turn did not complete \(.*\)$/, "the AI gave no whole answer")
+  .replace(/^child turn did not complete \((.*)\)$/, (_, end: string) => end === "max_steps" ? "the AI reached the number of steps that it may take in one round"
+    : `the AI gave no whole answer${end === "error" ? ". Send it a message here to see why" : ""}`)
   .replace(/^hands-off path "(.*)" changed in round (\d+)$/, "$1 changed in round $2, and it had to stay as it was");
 interface Check { readonly title: string; readonly command: string }
 const OTHERS = "The rules of this folder ask other people before a command, so each check waits for them on Approvals.";
@@ -176,10 +178,10 @@ async function namedCheck({ workspace, question, say }: ChatCommandView): Promis
   for (;;) {
     if (found === null) say("Which command shows that it is done? For example: sh check.sh");
     const typed = (await question(found === null ? "Type the command, or no: " : `Which command shows that it is done? Enter takes ${found.command}. Or type another one, or no: `))?.trim() ?? "no";
-    // A yes takes the command that AMC found. It names none itself.
-    const command = typed === "" || /^y(?:es)?$/i.test(typed) ? found?.command ?? "" : typed;
+    // A yes takes the command that AMC found. It names none itself, and neither does a command of the chat, such as /exit.
+    const command = typed === "" || /^y(?:es)?$/i.test(typed) ? found?.command ?? "" : readLine(typed, []).kind === "message" ? typed : "";
     if (/^no?$/i.test(command) || (typed === "" && command === "")) return null;
-    const why = command === "" ? `Type a command, not “${typed}”.` : await refused(command);
+    const why = command === "" ? `AMC cannot take “${typed}” as the check.` : await refused(command);
     if (why === null) return command;
     say(escapeTerminalControls(why));
   }

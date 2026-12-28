@@ -2826,6 +2826,15 @@
       "reason": "Takes away the folder and the entry of a copy that a person removes after every change in it stands in a commit, or that AMC could not finish; its branch stays."
     },
     {
+      "siteId": "src/toolhub/sendBranch.ts:rmSync:b2a02b365d25e2c9:1",
+      "path": "src/toolhub/sendBranch.ts",
+      "line": 168,
+      "call": "rmSync",
+      "source": "} finally { rmSync(own, { recursive: true, force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "push made this private folder itself with mkdtemp a moment before, under the home of AMC. It is an empty Git folder that names the server and borrows the commits of the project; the commits stay where they are. No answer and no record lies in it."
+    },
+    {
       "siteId": "src/toolhub/toolhubExecutors/windowsWrite.ts:unlinkSync:f77d99eaa109a82a:1",
       "path": "src/toolhub/toolhubExecutors/windowsWrite.ts",
       "line": 119,

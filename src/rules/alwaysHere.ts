@@ -10,6 +10,7 @@ import { closingFirst, editCommandRule, entryFor, letLookAround } from "./comman
 import { goalNeeds, letGoalsRun } from "./goalNeeds.js";
 import { changeList, planFixesList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
 import { onlyLooks } from "./onlyLooks.js";
+import { editFolders } from "./openFolders.js";
 import { namedOwnerRefusal, oneIsEnough, ownYesOn, ownYesRefusal } from "./ownYes.js";
 import { letPagesOpen } from "./pagesOn.js";
 import { personRefusal } from "./rulesCli.js";
@@ -36,25 +37,31 @@ export const canOpenSites = (workspace: string): boolean => personRefusal(worksp
 /** The same for a group of web sites that a command needs. */
 export const signSites = (workspace: string, id: SetId, say: Say, confirm: Confirm): Promise<boolean> => signHere(workspace, editCommandSites(workspace, { sets: [id], on: true }), say, confirm, aboutSites);
 
-/** The site of a page, or everything that a goal still needs (./goalNeeds.ts), with the check that goes on the list. Without one of them it is commands alone. */
-type Needed = { readonly page?: string; readonly goal?: { readonly check?: string } };
-const switchesCommands = (workspace: string, { page, goal }: Needed): boolean => page === undefined && (goal === undefined || goalNeeds(workspace).includes("commands"));
+/** The site of a page, a folder outside this one that is only for reading, or everything that a goal still needs (./goalNeeds.ts), with the check that goes on the list. Without one of them it is commands alone. */
+type Needed = { readonly page?: string; readonly folder?: { readonly path: string; readonly agent: string }; readonly goal?: { readonly check?: string } };
+const switchesCommands = (workspace: string, { page, folder, goal }: Needed): boolean => page === undefined && folder === undefined && (goal === undefined || goalNeeds(workspace).includes("commands"));
 const THERE = "To get there, type amc up in another terminal window.";
 /** The one thing to do after a refusal. Agent mode keeps amc up from starting too, so there the mode comes first. */
 const wayFrom = (refusal: string): string => refusal.includes("agent mode") ? "An owner can change that at a terminal: amc mode owner."
   : refusal.includes("House rules") ? THERE : `An owner opens this on the page What an AI may do. ${THERE}`;
 /**
- * Commands inside the fence of this folder, or the pages of one site, each with a question, as the page signs it (./commandsOn.ts, ./pagesOn.ts).
+ * Commands inside the fence of this folder, or the pages of one site, each with a question, as the page signs it (./commandsOn.ts, ./pagesOn.ts), or one more folder to read in (./openFolders.ts).
  * Where two people would have to say yes, the same paper says that the own yes of this person is enough: without it a signature here would lead
  * to a question that nobody can answer alone. A refusal names the one thing to do next.
  */
 const openNeed = (workspace: string, need: Needed) => async (more: Confirmed): Promise<ListPreview | ListSigned> => {
+  if (need.folder !== undefined) {
+    const alone = personRefusal(workspace) ?? namedOwnerRefusal(workspace);
+    if (alone !== null) throw new ListRefusal("NOT_POSSIBLE", `${alone} ${wayFrom(alone)}`);
+    return await changeList({ ...more, workspace, ownerId: THIS_COMPUTER, checkOwner: personOnly(workspace), edit: editFolders(workspace, { ...need.folder, on: true }) });
+  }
   const input = { ...more, workspace, ownerId: THIS_COMPUTER, checkOwner: personOnly(workspace), confirmOwner: () => Promise.reject(new ListRefusal("NOT_POSSIBLE", "This needs the page What an AI may do.")), terminal: true as const };
   const { page, goal } = need, commands = switchesCommands(workspace, need), never = commands ? commandsRefusal(workspace) : null;
   if (never !== null) throw new ListRefusal("NOT_POSSIBLE", never);
   // A goal in a folder where commands run already leaves the number of people as it is.
   const rules = rulesNow(workspace), kind = page === undefined ? "commands" : "web", one = (goal !== undefined && !commands) || oneIsEnough(rules.approvals, kind), refusal = personRefusal(workspace) ?? (one ? null : ownYesRefusal(rules, kind, true, true)) ?? namedOwnerRefusal(workspace);
   if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", `${refusal} ${wayFrom(refusal)}`);
+  if (rules.firewall === "untrusted") throw new ListRefusal("NOT_POSSIBLE", "AMC could not check the rules of this folder, so it refuses every step here. Look at them first: amc firewall status");
   // An own yes for commands from before ends when they come back, so it is signed again here. One for web pages goes on.
   if (page !== undefined) return await letPagesOpen(input, new URL(page).hostname, !one && !ownYesOn(rules.approvals, kind));
   return goal === undefined ? await letCommandsRun(input, one ? [] : ["commands"]) : await letGoalsRun(input, one ? [] : ["commands"], goal.check);
@@ -76,7 +83,8 @@ export async function staysOffHere(workspace: string, need: Needed): Promise<str
   catch (error) {
     if (!(error instanceof ListRefusal)) throw error;
     // Only the check of the goal is missing, and nobody has named it yet.
-    if (error.code === "NOTHING_TO_CHANGE") return need.goal !== undefined && need.goal.check === undefined ? null : "An owner opened it a moment ago. It counts from your next message on.";
+    if (error.code === "NOTHING_TO_CHANGE") return need.goal !== undefined && need.goal.check === undefined ? null
+      : `${need.folder === undefined ? "An owner opened it a moment ago." : error.message} It counts from your next message on.`;
     return error.code === "RULES_NOT_TRUSTED" ? `${error.message} To see what is wrong with them, type amc policy action verify in another terminal window.` : error.message;
   }
 }

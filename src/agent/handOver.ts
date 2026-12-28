@@ -25,8 +25,8 @@ export interface HandOver {
 }
 
 /** One per session object. The mark lives in memory, because reading the whole record before each step gets slow in a long chat.
- *  `needs`: what the AI may name instead of a question, because it is closed in this folder. The page then offers to open it. `hasWeb`: this chat has web_fetch. */
-export function handOver(needs: readonly Need[] = [], hasWeb = false): HandOver {
+ *  `needs`: what the AI may name instead of a question, because it is closed in this folder. The page then offers to open it. `hasWeb`: this chat has web_fetch. `hasFolders`: it has folder_read. */
+export function handOver(needs: readonly Need[] = [], hasWeb = false, hasFolders = false): HandOver {
   let asked = false;
   return {
     tool: (record) => defineTool({
@@ -36,7 +36,10 @@ export function handOver(needs: readonly Need[] = [], hasWeb = false): HandOver 
       description: "Ask the person up to four questions, with choices where they help. This answer ends after the call, "
         + "and the reply comes as the next message. A reply is not a permission. Never ask for passwords or keys." + needWords(needs),
       body: async (execution) => {
-        const questions = askedItems(execution.arguments, needs), need = needOf(questions[0]!);
+        const typed = askedItems(execution.arguments, needs), questions = typed[0]!.folder === undefined ? typed
+          : (await import("../rules/openFolders.js")).folderWish(execution.workspace, execution.agentId, typed[0]!, hasFolders);
+        if (typeof questions === "string") return { ok: false, output: `AMC did not ask the person. ${questions}` };
+        const need = needOf(questions[0]!);
         const stays = await staysClosed(execution.workspace, questions[0]!, hasWeb);
         if (stays !== null) return { ok: false, output: `AMC did not ask the person. ${stays}` };
         if (asked) return { ok: false, output: "Your question already stands in front of the person. Ask everything in one call." };

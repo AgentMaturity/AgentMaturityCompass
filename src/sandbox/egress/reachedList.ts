@@ -54,8 +54,8 @@ function rowsOf(workspace: string, sessionId: string | undefined): { readonly ro
   return { rows: uncheckedRows(workspace), checked: false };
 }
 
-/** A page that a person pasted (src/studio/openPage.ts) and the test of a search service (src/tools/webSearchService.ts). */
-const ASKED_BY_PERSON: readonly unknown[] = ["PAGE_ASKED", "SEARCH_TESTED"];
+/** A page that a person pasted (src/studio/openPage.ts), the test of a search service (src/tools/webSearchService.ts), and a branch that a person sent (src/toolhub/sendBranch.ts). */
+const ASKED_BY_PERSON: readonly unknown[] = ["PAGE_ASKED", "SEARCH_TESTED", "BRANCH_SEND_INTENDED"];
 /** What the row says. The rows of a chat say it in their signed notes, the rows of what a person did in their content. */
 function said(workspace: string, row: EvidenceEvent): { readonly about: Record<string, unknown>; readonly whole: boolean } {
   try {

@@ -34,7 +34,7 @@ vi.mock("../../src/llm/companyKeys.js", () => ({
     await save(key, name); return { name };
   }
 }));
-vi.mock("../../src/studio/nativeWeb.js", () => ({ throughService: () => ({ available: false, message: "Closed" }), webRefusal: f.stopped }));
+vi.mock("../../src/studio/nativeWeb.js", () => ({ throughService: () => ({ available: false, message: "Closed" }), searchOption: () => ({ available: false, message: "Closed" }), webRefusal: f.stopped }));
 vi.mock("../../src/tools/webSearchService.js", () => ({ searchState: () => ({ address: "", problem: "" }) }));
 vi.mock("../../src/identity/openRouterSignIn.js", () => ({ KEY_DAYS: [90], KEY_LIMITS_USD: [10], openRouterSignIn: () => null, beginOpenRouterSignIn: f.begin }));
 vi.mock("../../src/a4/modelChoices.js", () => ({ modelsOf: () => ["local"] }));
@@ -47,7 +47,7 @@ beforeEach(() => {
   f.proxy.mockReturnValue(null);
   f.store.resolve.mockReturnValue(null);
   f.store.stored.mockReturnValue(null);
-  f.store.modify.mockImplementation(async (_ref, update) => (await update(f.store.stored(_ref))).result);
+  f.store.modify.mockImplementation(async (ref, update) => (await update(f.store.stored(ref))).result);
 });
 
 test("picture requests require the agent's own key and check the proxy before contacting the provider", async () => {
@@ -104,6 +104,7 @@ test("a computer session can replace only its own key and an owner can remove th
   f.native.admissionActor.thisComputer = false;
   expect(await keys(remove)).toEqual({ saved: false });
   expect(f.store.unset).toHaveBeenCalledOnce();
+  expect(f.store.resolve).not.toHaveBeenCalled();
 });
 
 test("model and balance requests require a saved company key and close the store on refusal", async () => {

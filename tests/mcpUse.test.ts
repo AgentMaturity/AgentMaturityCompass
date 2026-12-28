@@ -1,11 +1,14 @@
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, symlinkSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mcpForChat } from "../src/mcp/mcpForChat.js";
-import { mcpInUse, mcpKeptOff, mcpKeptOffAt } from "../src/mcp/mcpUse.js";
+import { mergeScopedMcpSelection, refuseKeptOffRequest } from "../src/mcp/mcpScopes.js";
+import { MCP_USE_UNREADABLE as unreadable, mcpInUse, mcpKeptOff, mcpKeptOffAt } from "../src/mcp/mcpUse.js";
 import { canonicalize } from "../src/utils/json.js";
 import { isGovernancePath } from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
+import { withNativeMcpPromptCli } from "./helpers/nativeMcpPromptCli.js";
 import { mcpFolders } from "./helpers/mcpFolder.js";
 
 /** `amc mcp on` and `off`: which tool programs each new chat of a folder starts. */
@@ -103,6 +106,135 @@ it("goes on with the servers that a chat began with, and in a copy when one of t
   await f.amc(folder, "remove", "notes", "--scope", "user");
   expect(chat(folder, kept)).toMatchObject({ kept: [], copy: true, says: [expect.stringContaining("notes is not saved any more"), "This chat began with other tool programs, so it goes on in a copy. The first one stays as it is."] });
 }, 60_000);
+
+const off = "notes is off in all folders. Switch it on again first: amc mcp on user:notes --everywhere";
+
+it.each(["{", '{"folders":[]}'])("keeps every program off while the list holds %s", damaged => {
+  expect(mcpKeptOff("user:notes")).toBeNull();
+  mkdirSync(join(f.home, "state/mcp-use"), { recursive: true });
+  writeFileSync(list(), damaged, { mode: 0o600 });
+  for (const name of ["project:notes", "user:notes", "user:mail"]) expect(mcpKeptOff(name)).toEqual({ code: "mcp-use-unreadable", words: unreadable });
+});
+
+it("keeps the needed choice in two folders while the program is off everywhere", async () => {
+  const a = f.folder("a"), b = f.folder("b");
+  await f.add(a, "notes");
+  expect((await f.amc(b, "review", "notes", "--yes")).code).toBe(0);
+  await f.amc(a, "on", "notes", "--must");
+  const { kept } = chat(a);
+  expect((await f.amc(b, "off", "notes", "--everywhere")).code).toBe(0);
+  expect(mcpKeptOff("user:notes")).toEqual({ code: "mcp-off-everywhere", words: off });
+  for (const name of ["project:notes", "user:mail"]) expect(mcpKeptOff(name)).toBeNull();
+  for (const folder of [a, b]) expect(chat(folder)).toMatchObject({ kept: [], stop: null });
+  expect(chat(a, kept)).toMatchObject({ copy: true, kept: [], says: [expect.stringContaining("/mcp on user:notes --everywhere"), expect.stringContaining("copy")] });
+  expect(await f.amc(a, "on", "notes")).toMatchObject({ code: 1, err: off });
+  expect((await f.amc(a, "on", "user:notes", "--everywhere")).code).toBe(0);
+  expect(chat(a).needs).toEqual({ notes: "must" });
+  expect(chat(b).needs).toEqual({ notes: "may-fail" });
+}, 60000);
+
+it.each(["off", "damaged"])("applies the %s list to the same configuration under every file name", async state => {
+  const folder = f.folder("files");
+  await f.add(folder, "notes");
+  const { kept } = chat(folder);
+  const file = join(f.home, "mcp/notes.json"), link = join(folder, "link"), hard = join(folder, "hard"), copy = join(folder, "copy");
+  symlinkSync(file, link); linkSync(file, hard); copyFileSync(file, copy);
+  symlinkSync(join(f.home, "mcp"), join(folder, "alias"));
+  if (state === "off") await f.amc(folder, "off", "notes", "--everywhere");
+  else writeFileSync(list(), "{");
+  const message = state === "off" ? off : unreadable, code = state === "off" ? "mcp-off-everywhere" : "mcp-use-unreadable";
+  const refused = expect.objectContaining({ message, code });
+  expect(() => mergeScopedMcpSelection({ mcp: ["notes"] }, folder)).toThrow(refused);
+  for (const path of [file, link, hard, join(folder, "alias/notes.json"), folder + "/../" + folder.split("/").at(-1) + "/link",
+    ...(existsSync(file.toUpperCase()) ? [file.toUpperCase()] : [])]) {
+    expect(() => mergeScopedMcpSelection({ mcpConfig: path }, folder)).toThrow(refused);
+    expect(() => mergeScopedMcpSelection({ mcpPromptConfig: path }, folder)).toThrow(refused);
+    expect(() => refuseKeptOffRequest({ mcpPrompt: "mcp:notes/list", mcpPromptConfig: path }, folder)).toThrow(refused);
+  }
+  expect(() => refuseKeptOffRequest({ mcpPrompt: "mcp:notes/list" }, folder)).toThrow(refused);
+  // A copy is nobody's saved server. It starts beside a server that is off, and nothing starts while the list is unreadable.
+  for (const options of [{}, { mcpConfig: copy }, { mcpConfig: [copy] }]) {
+    if (state === "damaged" && "mcpConfig" in options) expect(() => mergeScopedMcpSelection(options, folder)).toThrow(refused);
+    else expect(mergeScopedMcpSelection(options, folder)).toBe(options);
+  }
+  expect(chat(folder, kept)).toMatchObject({ copy: true, kept: [], says: [expect.stringContaining("/mcp"), expect.stringContaining("copy")] });
+  expect((await f.amc(folder, "get", "notes")).code).toBe(0);
+  expect((await f.amc(folder, "sign", "notes", "--scope", "user", "--expect-digest", kept[0]!.sha256)).code).toBe(0);
+}, 60000);
+
+it("distinguishes absent settings from a saved directory that cannot be listed", () => {
+  const file = join(f.home, "copy");
+  writeFileSync(file, "settings");
+  expect(mcpKeptOffAt(file)).toBeNull();
+  writeFileSync(join(f.home, "mcp"), "not a directory");
+  expect(mcpKeptOffAt(file)).toMatchObject({ code: "mcp-use-unreadable", words: expect.stringContaining("cannot read the folder mcp") });
+  expect(mcpKeptOffAt(file + ".missing")).toBeNull();
+});
+
+it.each(["off", "damaged"])("lists and tests only by explicit request while %s", async state => {
+  const folder = f.folder("list");
+  await f.add(folder, "notes");
+  const damaged = state === "damaged";
+  if (damaged) writeFileSync(list(), "{");
+  else await f.amc(folder, "off", "notes", "--everywhere");
+  const starts = () => f.log(folder).filter(line => line === "notes start").length, before = starts();
+  const listed = await f.amc(folder, "list");
+  expect(listed.out).toContain(damaged ? "on or off not known" : "off in all folders");
+  expect(JSON.parse((await f.amc(folder, "list", "--json")).out)).toMatchObject({ servers: [{ id: "notes", use: damaged ? null : "nowhere" }] });
+  if (damaged) {
+    expect(listed.err).toContain(list());
+    expect(listed.err).toContain("switch those off again");
+    for (const action of ["on", "off"]) for (const flags of [[], ["--everywhere"]]) {
+      expect(await f.amc(folder, action, "notes", ...flags)).toMatchObject({ code: 1, err: expect.stringContaining("switch those off again") });
+      expect(readFileSync(list(), "utf8")).toBe("{");
+    }
+  }
+  const result = await f.amc(folder, "test", "--json");
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.out)).toMatchObject({ servers: [{ id: "notes", state: "not-allowed" }] });
+  expect(await f.amc(folder, "test")).toMatchObject({ code: 0, out: expect.stringMatching(damaged ? /^notes .*amc mcp list$/ : /^notes .*amc mcp test user:notes$/) });
+  expect(starts()).toBe(before);
+  expect((await f.amc(folder, "test", "user:notes")).code).toBe(0);
+  expect(starts()).toBe(before + 1);
+}, 60000);
+
+it("allows off everywhere with a locked vault and requires a record to go back", async () => {
+  const folder = f.folder("vault");
+  await f.add(folder, "notes");
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", ""); lockVault(folder);
+  expect(await f.amc(folder, "off", "notes", "--everywhere")).toMatchObject({ code: 0, err: expect.stringContaining("could not write") });
+  expect(await f.amc(folder, "on", "notes", "--everywhere")).toMatchObject({ code: 1, err: expect.stringContaining("nothing was switched on") });
+  expect(mcpKeptOff("user:notes")?.words).toBe(off);
+}, 60000);
+
+it("removes the personal choice with the server, leaving a project of that name alone", async () => {
+  const folder = f.folder("remove");
+  trustFolderForTest(folder);
+  await f.add(folder, "notes", "--scope", "project");
+  expect((await f.amc(folder, "off", "project:notes", "--everywhere")).err).toContain("belongs to this folder only");
+  await f.add(folder, "notes", "--force");
+  await f.amc(folder, "off", "user:notes", "--everywhere");
+  expect(mcpKeptOff("user:notes")?.words).toBe(off);
+  expect((await f.amc(folder, "remove", "notes", "--scope", "user")).code).toBe(0);
+  expect(mcpKeptOff("user:notes")).toBeNull();
+  await f.add(folder, "notes", "--force");
+  expect(mcpInUse(folder)).toMatchObject({ "user:notes": "on" });
+}, 60000);
+
+it.each(["off", "unreadable"])("refuses a saved prompt before starting notes when the personal setting is %s", async state => {
+  const workspace = f.folder("prompt");
+  await f.add(workspace, "notes");
+  const { cli } = withNativeMcpPromptCli({ workspace, server: { id: "notes", command: process.execPath } }, "");
+  if (state === "off") expect((await f.amc(workspace, "off", "notes", "--everywhere")).code).toBe(0);
+  else writeFileSync(list(), "{");
+  const starts = () => f.log(workspace).filter(line => line === "notes start").length;
+  const before = starts();
+  const result = await cli(["run", "--tools", "none", "--mcp-prompt", "mcp:notes/list",
+    "--mcp-prompt-config", join(f.home, "mcp", "notes.json")]);
+  expect(result.fail).toHaveBeenCalledOnce();
+  expect(result.errors).toEqual([state === "off" ? off : unreadable]);
+  expect(starts()).toBe(before);
+}, 60000);
 
 it("checks the current list for project names and settings files before each start", () => {
   const file = join(f.temp("project"), "notes.json");

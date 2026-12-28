@@ -152,7 +152,8 @@ integration("P09 an old real poll cannot restore controls after offline, and fai
     } finally { release(); await page.unroute(pattern); }
 
     await page.route("**/api/v1/native-tasks/options?*", route => route.abort("connectionreset"), { times: 1 });
-    await page.locator("#nativeTaskRefresh").click();
+    // A quiet chat keeps this button in its closed "Record details".
+    await page.locator("#nativeTaskRefresh").dispatchEvent("click");
     await check(page.locator("#nativeTaskError")).toBeVisible();
     await check(page.locator("#nativeTaskReconnect")).toBeEnabled();
     await check(page.locator("#nativeTaskRefresh")).toBeEnabled();

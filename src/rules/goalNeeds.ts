@@ -34,7 +34,8 @@ export function proposedCheck(workspace: string): FoundChecks["found"][number] |
 /** Beside the commands: the check, when the goal needs one, and helpers. What is there already stays as it is. */
 const goalEdit = (workspace: string, check: string | undefined): ListEdit => (document, now) => {
   const known = suggestChecks(workspace).suggestions.find(({ command }) => command === check), kind = known && foundAs(known).kind;
-  if (known?.note !== undefined) throw new ListRefusal("NOT_POSSIBLE", "This command only tidies the files, so it cannot show that the goal is reached. Name another one.");
+  const listed = now.tools.afterEdits?.checks.find(({ command }) => command === check); // AMC proposes no check that is on the list already
+  if (known?.note !== undefined || (listed !== undefined && !tellsWhenDone([listed]))) throw new ListRefusal("NOT_POSSIBLE", "This command only tidies the files, so it cannot show that the goal is reached. Name another one.");
   return switchTools(workspace, ["delegate"], true)(document, check === undefined ? now : editMyChecks(workspace, { keep: [{ command: check, kind }] })(document, now) as ToolsConfig);
 };
 

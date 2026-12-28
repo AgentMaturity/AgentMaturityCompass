@@ -1,13 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, type PathLike, type StatSyncOptions } from "node:fs";
+import fs, { mkdirSync, readFileSync, symlinkSync, writeFileSync, type PathLike, type StatSyncOptions } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { spawn } from "node:child_process";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import { initWorkspace } from "../src/workspace.js";
-import { lockVault } from "../src/vault/vault.js";
+import { expect, test, vi } from "vitest";
 import { budgetsPath, initBudgets, loadBudgetsConfig, signBudgetsConfig } from "../src/budgets/budgets.js";
 import YAML from "yaml";
 import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
@@ -20,42 +17,16 @@ import { loadSessionEventHistory } from "../src/sdk/nativeAgentClient.js";
 import { extractEnvelope } from "../src/session/sessionTypes.js";
 import { trialReview, trialContext } from "../src/studio/nativeTrial.js";
 import { NativeTaskDescriptors, nativeTaskId } from "../src/studio/nativeTaskDescriptors.js";
-import type { NativeTaskActor, NativeTaskService, NativeTaskStart, NativeTaskView } from "../src/studio/nativeTaskTypes.js";
+import type { NativeTaskService } from "../src/studio/nativeTaskTypes.js";
+import { actor, idle, input, pass, useStudioTasks } from "./helpers/studioTaskFixture.js";
 
-// Exercise the actual built SDK's own compiled CLI path, as an installed server does.
-let createService: typeof import("../src/studio/nativeTaskService.js").createNativeTaskService;
-beforeAll(async () => {
-  const file = resolve("dist/studio/nativeTaskService.js");
-  if (!existsSync(file)) throw new Error("Build the coordinated candidate before native Studio process tests.");
-  const built = await import(pathToFileURL(file).href) as typeof import("../src/studio/nativeTaskService.js");
-  createService = built.createNativeTaskService;
-}, 60_000); // importing the built module can outlast the 10 s default on a loaded host
-let root: string, credentialHome: string, prior: string | undefined;
-const services: NativeTaskService[] = [];
-const actor: NativeTaskActor = { principalId: "studio-test:owner", agentId: "default", demo: true };
-const pass = "synthetic-studio-service-vault";
-beforeEach(() => {
-  prior = process.env.AMC_VAULT_PASSPHRASE; process.env.AMC_VAULT_PASSPHRASE = pass;
-  root = mkdtempSync(join(tmpdir(), "amc-studio-service-"));
-  // The operator home (also HOME, so ~/.amc/control-checkpoints) stays OUTSIDE the
-  // governed workspace, as an installed operator's does (P0-57).
-  credentialHome = mkdtempSync(join(tmpdir(), "amc-studio-operator-home-"));
-  initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
-});
-afterEach(async () => {
-  const outcomes = await Promise.allSettled(services.splice(0).map(service => service.close()));
-  lockVault(root); rmSync(root, { recursive: true, force: true }); rmSync(credentialHome, { recursive: true, force: true });
-  if (prior === undefined) delete process.env.AMC_VAULT_PASSPHRASE; else process.env.AMC_VAULT_PASSPHRASE = prior;
-  expect(outcomes.filter(outcome => outcome.status === "rejected")).toEqual([]);
-});
+let root: string, credentialHome: string;
+const { start, rows } = useStudioTasks((workspace, home) => { root = workspace; credentialHome = home; });
+
 function service(workspace = root, extraEnvironment: Record<string, string> = {}): NativeTaskService {
-  const value = createService({ workspace, credentialsHome: credentialHome, credentialsFile: join(credentialHome, ".credentials.yaml"),
+  return start({ workspace, credentialsHome: credentialHome, credentialsFile: join(credentialHome, ".credentials.yaml"),
     // The workspace was initialised under the test runner's AMC home; Studio's credentials home never committed its keys, so the operator consents (SH-SANDBOX-07).
     environment: { HOME: credentialHome, PATH: process.env.PATH, AMC_VAULT_PASSPHRASE: pass, AMC_TRUST_WORKSPACE: "1", ...extraEnvironment } });
-  services.push(value); return value;
-}
-function input(prompt = "Record this synthetic native Studio turn."): NativeTaskStart {
-  return { agentId: "default", clientRequestId: randomUUID(), provider: "stub", tools: "none", prompt, maxSteps: 2, maxTokens: 64 };
 }
 
 test("Studio offers local and hosted Chat Completions routes without sharing keys with the demo or the browser", async () => {
@@ -128,258 +99,6 @@ test("Studio offers a signed read-only subset without advertising unknown or mis
   expect(incompatible.scope.ready).toBe(false);
   expect(incompatible.scope.tools).toEqual([]);
 }, 60_000);
-function rows(sessionId?: string | null) {
-  const ledger = openLedger(root, { readonly: true });
-  try { return ledger.getAllEvents().filter(row => !sessionId || row.session_id === sessionId); } finally { ledger.close(); }
-}
-async function idle(s: NativeTaskService, id: string, who = actor): Promise<NativeTaskView> {
-  const deadline = Date.now() + 25_000;
-  for (;;) {
-    const current = s.poll(who, id).task;
-    if (current.state === "idle" || current.state === "failed") { expect(current.error).toBeNull(); expect(current.state).toBe("idle"); return current; }
-    if (Date.now() >= deadline) throw new Error("Native Studio task did not settle before the fixture deadline.");
-    await new Promise(done => setTimeout(done, 50));
-  }
-}
-
-async function leasedTaskFixture(createNativeTaskService = createService) {
-  const { addUser, initUsersConfig } = await import("../src/auth/authApi.js");
-  const { activateStorageFixturePlan } = await import("./helpers/activateStorageFixturePlan.js");
-  const password = randomUUID();
-  initUsersConfig({ workspace: root, username: "operator", password });
-  const other = addUser({ workspace: root, username: "colleague", password, roles: ["OWNER"] });
-  const owner = { agentId: "default", principalId: "session:LOCAL_USER:" + other.userId, demo: false };
-  const policy = defaultToolsConfig();
-  policy.tools.allowedTools = [{ name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } }];
-  initToolsConfig(root, policy);
-  initBudgets(root, "default");
-  writeRuntimeFirewallPolicy({ workspace: root, mode: "observe" });
-  openSessionEventStore(root, "sqlite").close();
-  activateStorageFixturePlan(root, { allowStub: true });
-  const startService = (factory = createNativeTaskService) => {
-    const s = factory({ workspace: root, credentialsHome: credentialHome,
-      environment: { HOME: credentialHome, PATH: process.env.PATH, AMC_VAULT_PASSPHRASE: pass, AMC_TRUST_WORKSPACE: "1", AMC_DETACHED_TASKS: "1" } });
-    services.push(s);
-    return s;
-  };
-  const s = startService();
-  const { scope } = await s.configuration(owner);
-  expect(scope.ready, scope.message).toBe(true);
-  return { owner, other, s, scope, startService };
-}
-
-async function holdRevocations() {
-  const { leaseRevocationPaths } = await import("../src/leases/leaseStore.js");
-  const { acquireControlFileLock } = await import("../src/lifecycle/controlFileLock.js");
-  return acquireControlFileLock({ root: dirname(leaseRevocationPaths(root).file), name: "revocations" });
-}
-
-test("after a failed first launch, release ends a pending workspace lease without sending the prompt", async () => {
-  const { createNativeTaskService } = await import("../src/studio/nativeTaskService.js");
-  const { owner, scope, s, startService } = await leasedTaskFixture(createNativeTaskService);
-  const { AMCNativeClient } = await import("../src/sdk/nativeAgentClient.js");
-  const { revokedLeaseIdSet } = await import("../src/leases/leaseStore.js");
-  const request = { ...input(), tools: "workspace" as const, toolsDigest: scope.digest! };
-  const taskId = nativeTaskId(owner.principalId, request.clientRequestId);
-  const store = new NativeTaskDescriptors(root);
-  const unavailable = await holdRevocations();
-  const launch = vi.spyOn(AMCNativeClient, "start").mockRejectedValueOnce(new Error("interrupted startup"));
-  let pending: string;
-  try {
-    const failed = await s.start(owner, request);
-    expect(launch).toHaveBeenCalledTimes(1);
-    expect(failed).toMatchObject({ state: "failed", sessionId: null, pendingLeaseRetirement: true });
-    pending = store.read(taskId)!.retiringLeaseIds![0]!;
-    expect(pending).toMatch(/^lease_/);
-    expect(revokedLeaseIdSet(root).has(pending)).toBe(false);
-    await s.close();
-    const offline = startService();
-    await expect(offline.release(owner, taskId, 1, "end-permission")).rejects.toMatchObject({ code: "NATIVE_LEASE_UNREVOKED" });
-    expect(store.read(taskId)!.retiringLeaseIds).toEqual([pending]);
-    await offline.close();
-  } finally { launch.mockRestore(); unavailable(); }
-  const recovered = startService();
-  expect(recovered.poll(owner, taskId).task.error).toContain("End temporary permission");
-  await expect(recovered.release(actor, taskId, 1, "end-permission")).rejects.toMatchObject({ code: "NATIVE_TASK_NOT_FOUND" });
-  expect(revokedLeaseIdSet(root).has(pending)).toBe(false);
-  const released = await recovered.release(owner, taskId, 1, "end-permission");
-  expect(released.pendingLeaseRetirement).toBeUndefined();
-  expect(released.sessionId).toBeNull();
-  expect(released.error ?? "").not.toMatch(/resume/i);
-  expect(startService().poll(owner, taskId).task.error ?? "").not.toMatch(/resume/i);
-  expect(store.read(taskId)!.retiringLeaseIds).toBeUndefined();
-  expect(revokedLeaseIdSet(root).has(pending)).toBe(true);
-  expect((await recovered.start(owner, request)).sessionId).toBeNull();
-  expect(rows().filter(row => row.event_type === "request/header")).toHaveLength(0);
-}, 90_000);
-
-test("an interrupted resume records its provisional workspace lease and preserves the old writer ID", async () => {
-  const { s, owner, revision, taskId, first, store, revoked, unavailable, startService } = await openLeasedTask();
-  const { createNativeTaskService } = await import("../src/studio/nativeTaskService.js");
-  const { AMCNativeClient } = await import("../src/sdk/nativeAgentClient.js");
-  await s.release(owner, taskId, revision);
-  await s.close();
-  const interrupted = startService(createNativeTaskService);
-  const unlock = await unavailable();
-  const launch = vi.spyOn(AMCNativeClient, "start").mockRejectedValueOnce(new Error("interrupted handoff"));
-  let provisional: string;
-  try {
-    const failed = await interrupted.resume(owner, taskId, revision);
-    expect(failed.state).toBe("failed");
-    expect(launch).toHaveBeenCalledTimes(1);
-    const saved = store.read(taskId)!;
-    expect(saved.leaseId).toBe(first);
-    provisional = saved.retiringLeaseIds![0]!;
-    expect(provisional).not.toBe(first);
-    expect(revoked().has(provisional)).toBe(false);
-    await interrupted.close();
-  } finally { launch.mockRestore(); unlock(); }
-  const restored = startService();
-  const ready = await restored.resume(owner, taskId, revision);
-  expect(ready.state).toBe("idle");
-  expect(revoked().has(provisional)).toBe(true);
-  expect(store.read(taskId)!.retiringLeaseIds).toBeUndefined();
-  expect(rows(ready.sessionId).filter(row => row.event_type === "request/header")).toHaveLength(1);
-}, 90_000);
-
-async function openLeasedTask() {
-  const { owner, s, scope, startService } = await leasedTaskFixture();
-  const store = new NativeTaskDescriptors(root);
-  const leases = await import("../src/leases/leaseStore.js");
-  const { taskId } = await s.start(owner, { ...input(), tools: "workspace", toolsDigest: scope.digest! });
-  const { revision } = await idle(s, taskId, owner);
-  const first = store.read(taskId)!.leaseId!;
-  expect(first).toMatch(/^lease_/);
-  const revoked = () => leases.revokedLeaseIdSet(root);
-  expect(revoked().has(first)).toBe(false);
-
-  // Temporarily unavailable revocation writer. Closing a runtime must report the outstanding lease.
-  const unavailable = holdRevocations;
-  return { s, owner, store, taskId, revision, first, revoked, unavailable, startService };
-}
-
-test("a competing resume cannot retire the live writer's workspace lease", async () => {
-  const { s, owner, store, taskId, revision, first, revoked, startService, unavailable } = await openLeasedTask();
-  const original = store.read(taskId)!;
-  // A window showing the temporary permission from before startup must never stop an attached session.
-  await expect(s.release(owner, taskId, revision, "end-permission")).rejects.toMatchObject({ code: "NATIVE_TASK_CHANGED" });
-  expect(s.poll(owner, taskId).task.state).toBe("idle");
-  const other = startService();
-  // Even when revocation is offline, refuse before minting a second runtime lease.
-  const unlock = await unavailable();
-  try {
-    const refused = await other.resume(owner, taskId, revision);
-    expect(refused.state).toBe("failed");
-    expect(refused.error).toContain("already using this task");
-    expect(refused.error).not.toContain("could not be revoked");
-    expect(refused.delegation).toBeNull();
-  } finally { unlock(); }
-  expect(store.read(taskId)).toEqual(original);
-  expect(revoked().has(first)).toBe(false);
-  expect(s.poll(owner, taskId).task.state).toBe("idle");
-  expect((await s.verify(owner, taskId, revision)).state).toBe("closed");
-  expect(revoked().has(first)).toBe(true);
-  expect(s.archive(owner, taskId, revision).archived).toBe(true);
-}, 90_000);
-
-test("a failed lease supersession leaves every outstanding lease recoverable after Studio restarts", async () => {
-  const { s, owner, store, taskId, revision, first, revoked, unavailable, startService } = await openLeasedTask();
-  const unlock = await unavailable();
-  let replacement: string;
-  try {
-    expect((await s.release(owner, taskId, revision)).error).toContain("could not be revoked");
-    await s.close();
-    const next = startService();
-    const refused = await next.resume(owner, taskId, revision);
-    expect(refused.state).toBe("failed");
-    expect(refused.error).toContain("previous runtime");
-    replacement = store.read(taskId)!.leaseId!;
-    expect(replacement).not.toBe(first);
-    expect(store.read(taskId)!.retiringLeaseIds).toEqual([first]);
-    await next.close();
-    expect(revoked().has(first)).toBe(false);
-    const retry = startService();
-    const stillOffline = await retry.resume(owner, taskId, revision);
-    expect(stillOffline.state).toBe("failed");
-    expect(stillOffline.error).toContain("could not continue");
-    expect(stillOffline.delegation).toBeNull();
-    expect(store.read(taskId)!.leaseId).toBe(replacement);
-    await retry.close();
-  } finally { unlock(); }
-  const restored = startService();
-  const resumed = await restored.resume(owner, taskId, revision);
-  expect(resumed.error).toBeNull();
-  expect(resumed.state).toBe("idle");
-  expect(revoked().has(first)).toBe(true);
-  expect(revoked().has(replacement)).toBe(true);
-  expect(store.read(taskId)!.retiringLeaseIds).toBeUndefined();
-  expect(revoked().has(store.read(taskId)!.leaseId!)).toBe(false);
-  expect(rows(resumed.sessionId).filter(row => row.event_type === "request/header")).toHaveLength(1);
-}, 120_000);
-
-test("a resumed workspace task replaces an outstanding lease and cannot archive until revocation succeeds", async () => {
-  const { s, owner, store, taskId, revision, first, revoked, unavailable, startService } = await openLeasedTask();
-  const offline = await unavailable();
-  try {
-    const released = await s.release(owner, taskId, revision);
-    expect(released.error).toContain("could not be revoked");
-    expect(released.error).toContain("choose Resume");
-  } finally { offline(); }
-  await s.close();
-  expect(revoked().has(first)).toBe(false);
-  const next = startService();
-  const resumed = await next.resume(owner, taskId, revision);
-  expect(resumed.error).toBeNull();
-  expect(resumed.state).toBe("idle");
-  const second = store.read(taskId)!.leaseId!;
-  expect(second).toMatch(/^lease_/);
-  expect(second).not.toBe(first);
-  expect(revoked().has(first)).toBe(true);
-  expect(revoked().has(second)).toBe(false);
-
-  const failArchive = await unavailable();
-  try {
-    const closed = await next.verify(owner, taskId, revision);
-    expect(closed.state).toBe("closed");
-    expect(closed.error).toContain("could not be revoked");
-    expect(closed.error).toContain("Archive closed task");
-    expect(() => next.archive(owner, taskId, revision)).toThrow("nothing was archived");
-    expect(store.read(taskId)!.archivedAt).toBeUndefined();
-    expect(revoked().has(second)).toBe(false);
-  } finally { failArchive(); }
-  await next.close();
-  expect(startService().archive(owner, taskId, revision).archived).toBe(true);
-  expect(revoked().has(second)).toBe(true);
-}, 90_000);
-
-test("an owner revoked while a required lease is being issued leaves a cancelled claim with no send", async () => {
-  const { createNativeTaskService } = await import("../src/studio/nativeTaskService.js");
-  const { owner, other, s, scope } = await leasedTaskFixture(createNativeTaskService);
-  const { revokeUser } = await import("../src/auth/authApi.js");
-  const leases = await import("../src/leases/delegatedLease.js");
-  const { taskQueue, queueTerminal } = await import("../src/studio/taskQueueStore.js");
-  const queue = taskQueue(root);
-  // Coordinate revocation precisely at the lease boundary. The real issuer must still check the owner.
-  const issue = leases.issueSessionLease;
-  let claimed = false;
-  const issuing = vi.spyOn(leases, "issueSessionLease").mockImplementationOnce(request => {
-    claimed = !!request.workOrderId && queue.read(request.workOrderId)?.state === "CLAIMED";
-    revokeUser({ workspace: root, username: other.username });
-    return issue(request);
-  });
-  try {
-    const accepted = await s.start(owner, { ...input(), tools: "workspace", toolsDigest: scope.digest!, detached: true });
-    await expect.poll(() => {
-      const head = queue.read(accepted.taskId);
-      return !!head && queueTerminal(head.state);
-    }, { timeout: 30_000, interval: 400 }).toBe(true);
-    expect(claimed).toBe(true);
-    expect(issuing).toHaveBeenCalledTimes(1);
-    expect(issuing.mock.results[0]?.type).toBe("throw");
-    expect(queue.read(accepted.taskId)).toMatchObject({ state: "CANCELLED", reason: "AUTHORITY_REVOKED", teardown: "not-started" });
-    expect(rows().some(row => row.event_type === "request/header")).toBe(false);
-  } finally { issuing.mockRestore(); }
-}, 90_000);
 
 test("Studio refuses invalid tool choices before starting or signing a task", async () => {
   const policy = defaultToolsConfig();

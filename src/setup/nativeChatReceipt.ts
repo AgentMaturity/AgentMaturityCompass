@@ -4,6 +4,7 @@ import { askedHosts } from "../session/askedHosts.js";
 import { ON_CHAT_YES } from "../session/approvalEventMeta.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
+import { lookedOnly } from "../session/sessionRewind.js";
 import { leftAndBack, otherStepsIn } from "../session/sessionRewindChanges.js";
 import { PLAN_READY_AUDIT } from "../tools/builtin/planExitTool.js";
 import { fileChangesOf } from "../tools/toolEvidence.js";
@@ -51,7 +52,8 @@ function lastCheck(events: readonly EvidenceEvent[]): string | null {
  */
 function chatReceipt(workspace: string, sessionId: string, leaving: boolean): string | null {
   const { events } = loadSessionEventHistory({ workspace, sessionId }), files = new Map<string, FileChange[]>();
-  let steps = 0, commands = 0, helpers = 0, failed = 0, refused = 0, others = 0, simulated = 0, yes = 0, no = 0, onChatYes = 0, unanswered = 0, notAsked = 0, brokeOff = 0, unread = 0, handedPlan = false;
+  const looks = lookedOnly(events);
+  let steps = 0, commands = 0, looked = 0, helpers = 0, failed = 0, refused = 0, others = 0, simulated = 0, yes = 0, no = 0, onChatYes = 0, unanswered = 0, notAsked = 0, brokeOff = 0, unread = 0, handedPlan = false;
   for (const event of events) {
     const meta = metaOf(event);
     // An answer that ends with a plan for the person did not break off.
@@ -68,7 +70,7 @@ function chatReceipt(workspace: string, sessionId: string, leaving: boolean): st
     if (meta.auditType === "TOOL_CALL_DENIED") { if (meta.denialStage !== "approval") refused += 1; continue; }
     if (meta.auditType === "TOOL_CALL_FAILED") failed += 1;
     if (simulatedCall(meta) !== null) { simulated += 1; continue; }
-    if (meta.toolName === "bash" || meta.toolName === "job_start") commands += 1;
+    if (looks.has(meta.callId)) looked += 1; else if (meta.toolName === "bash" || meta.toolName === "job_start") commands += 1;
     if (meta.toolName === "delegate") helpers += 1;
     const changed = changesOfStep(workspace, event);
     if (changed === null) unread += 1; else for (const change of changed) files.set(change.path, [...files.get(change.path) ?? [], change]);
@@ -79,6 +81,7 @@ function chatReceipt(workspace: string, sessionId: string, leaving: boolean): st
   return [...(left.length > 0 ? left : [`no file changed${otherStepsIn(events) > 0 ? NOT_COUNTED : ""}`]),
     ...(unread === 0 ? [] : [`AMC could not read what ${count(unread, "step")} changed`]),
     ...(commands === 0 ? [] : [`${count(commands, "command")} ran, and commands can change files too`]),
+    ...(looked === 0 ? [] : [`${count(looked, "command")} only looked`]),
     ...(helpers === 0 ? [] : [`a helper worked ${times(helpers)}, with a record of its own`]),
     ...(others === 0 ? [] : [`${count(others, "other step")}`]),
     ...(simulated === 0 ? [] : [`${count(simulated, "step")} only simulated`]),

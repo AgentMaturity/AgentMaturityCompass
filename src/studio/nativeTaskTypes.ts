@@ -120,6 +120,8 @@ export interface NativeTaskToolScope {
   readonly ready: boolean; readonly digest: string | null; readonly approvalRequired: true;
   readonly tools: readonly { readonly name: string; readonly actionClass: string;
     readonly paths: readonly string[]; readonly deniedPaths: readonly string[]; readonly hosts: readonly string[]; readonly binaries: readonly string[];
+    /** Only for `folder_read`: the folders outside this one that are open for this agent. */
+    readonly folders?: readonly string[];
     readonly nativeSandbox: { readonly kind: "linux-bwrap" | "os-native"; readonly writableDirectories: readonly string[];
       readonly egress?: { readonly allowHosts: readonly string[] }; readonly readDeny?: readonly string[]; readonly hiddenNames?: readonly string[]; readonly maxProcesses?: number } | null }[];
   readonly message: string;
@@ -197,6 +199,8 @@ export interface NativeTaskHistory {
   readonly retryable?: boolean;
   /** The record is whole, and it is longer than AMC can open. */
   readonly tooLong?: true;
+  /** More than half of what AMC can open. It can still go on in a copy. */
+  readonly long?: true;
   /** "not-read" only in a row of the list: open the chat to have its record checked. */
   readonly status: "not-started" | "authenticated" | "unavailable" | "not-read";
   readonly backend: "sqlite" | "jsonl" | "postgres" | null;

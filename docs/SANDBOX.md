@@ -496,6 +496,10 @@ files. It changes nothing there. The change is signed and asks for a tick, becau
 reads goes to the AI it works with. An open chat stops then. Press **Go on under the new rules** in
 it, or start a new one.
 
+In a chat, an AI that needs another folder asks for it. An owner opens it right there with
+**Let it read there…**, or with `f` in the terminal, and the chat goes on. In `amc chat`,
+`/add-dir ~/projects/api` opens a folder before the AI asks.
+
 AMC looks at each call where the name really leads. A link that leads out of the open folder
 does not open, and `.git`, `.amc`, the files that usually hold keys and the names that an
 owner closed for the file tools stay closed. The list of a folder still shows their names.
@@ -696,8 +700,9 @@ unconfined-grader opt-in.
 Without `egress`, the native shell reaches nothing. On a Mac AMC's filter runs all the
 same, with an empty list, so each try gets the words below and a signed row.
 
-An owner opens sites on the page **What an AI may do**, under **Run commands**, **Web sites
-for commands**, or in a terminal. A ready group opens what one package program needs:
+When a command of a chat could not reach a site, **Open the site…** under the answer opens it
+once an owner signs, and the AI tries again. An owner also opens sites on the page
+**What an AI may do**, under **Run commands**, **Web sites for commands**, or in a terminal. A ready group opens what one package program needs:
 
 ```text
 $ amc sandbox sites add npm

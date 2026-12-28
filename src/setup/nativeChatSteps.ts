@@ -224,7 +224,7 @@ function checkSteps(workspace: string, rows: readonly EvidenceEvent[], steps: nu
     const row = rows.find(event => event.id === check.outputEventId), read = row === undefined ? { text: "" } : readText(workspace, row), lines = "problem" in read ? [] : linesOf("bash", read.text, {}).filter(line => line !== "");
     const [ending, said] = check.status === "passed" ? ["done", ""] as const : check.status === "failed" ? ["failed", `exit ${check.exitCode}`] as const
       : check.callId !== null && saidNo(check.callId) ? ["refused-by-person", ""] as const : NOT_CHECKED[check.reason ?? ""] ?? ["unknown", ""] as const;
-    return { kind: "ended", id: check.id, tool: "check", target: check.title, at: steps + index + 1, ending, said: "problem" in read ? read.problem : said, lines, all: lines.length };
+    return { kind: "ended", id: check.id, tool: "check", target: check.title, at: steps + index + 1, ending, said: "problem" in read ? read.problem : said, ...(ending.startsWith("refused") ? { lines: [], all: 0 } : { lines, all: lines.length }) };
   });
 }
 

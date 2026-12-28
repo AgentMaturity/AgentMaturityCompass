@@ -252,7 +252,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true, ...folder,
         tools: supportedTools.map(t => ({ name: t.name, actionClass: t.actionClass,
           paths: t.allow?.paths ?? [], deniedPaths: t.deny?.paths ?? [], hosts: t.allow?.hostAllowlist ?? [], binaries: t.allow?.binariesAllowlist ?? [],
-          nativeSandbox: t.nativeSandbox ?? null })),
+          ...(t.folders && { folders: t.folders.filter(({ agent }) => agent === actor.agentId).map(({ path }) => path) }), nativeSandbox: t.nativeSandbox ?? null })),
         message: actor.demo ? "Demo authentication permits local stub recording with no workspace tools."
           : ready ? (supportedTools.every(tool => tool.actionClass === "READ_ONLY")
             ? "Read-only tools are available. An AI cannot change files or run commands here."
@@ -436,7 +436,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       }
     })();
   }
-  const { startAgain, wake } = nativeTaskWake({ workspace, capacity, settledRefresh, persist, stop,
+  const { startAgain, wake } = nativeTaskWake({ workspace, capacity, settledRefresh, persist, stop, control,
     timeLeft: entry => entry.runtimeStartedAt + entry.times.lifetimeMs - SWEEP_MS - Date.now(), prepare: (actor, entry) => prepare(actor, entry, "resume") }), rest = nativeTaskRest(stop);
   const sweep = setInterval(() => {
     // One sweep early on lifetime, so a runtime never outlives its lease (minted with the full lifetime).
@@ -730,6 +730,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       assertContinuable(entry.descriptor); assertNotPaused(entry.descriptor, byItself);
       requireWeb(workspace, actor, entry.descriptor);
       if (entry.preparation || entry.state !== "idle" || !entry.client) await startAgain(actor, entry);
+      if (byItself) assertNotPaused(control(actor, taskId, expectedRevision).descriptor, true);
       endPause(descriptors, entry, byItself); return view(entry);
     },
     /**

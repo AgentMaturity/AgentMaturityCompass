@@ -244,6 +244,22 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
     expect(seen[0]?.authorization).toBe(`Bearer ${TOKEN_AFTER}`);
   });
 
+  it("keeps a request local when the password program stands in the gateway workspace", async () => {
+    const workspace = newWorkspace(), seen: CapturedRequest[] = [], upstream = await startUpstream(seen);
+    initGatewayConfig(workspace, gatewayConfigFor(upstream.port, { type: "bearer_env", env: REF_NAME }));
+    const credentials = new LocalCredentialsService({ homeDir: newCredentialsHome({}), projectDir: workspace,
+      env: { AMC_VAULT_PASSPHRASE: "gateway-store-disposable" }, watch: false });
+    cleanups.push(() => credentials.close());
+    const path = join(workspace, "reader");
+    writeFileSync(path, "#!/bin/sh\necho fixture\n", { mode: 0o700 });
+    await credentials.setProgram(REF, { from: "own", argv: [path] });
+    trustWorkspace(workspace, "command");
+    const gateway = await startGateway({ workspace, credentials });
+    cleanups.push(() => gateway.close());
+    expect(await post(`http://${gateway.host}:${gateway.port}/test/v1/chat/completions`, leaseFor(workspace))).toBe(500);
+    expect(seen).toHaveLength(0);
+  });
+
   it("fails the request with the reference name, never a value, when nothing configures it", async () => {
     const workspace = newWorkspace();
     const seen: CapturedRequest[] = [];

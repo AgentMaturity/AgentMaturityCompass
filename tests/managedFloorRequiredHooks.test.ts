@@ -4,13 +4,16 @@
  * not writable by anyone else, reached through real folders only. The owner check is the managedPaths seam (this test's
  * uid counts as root until `layer.foreignUid` is set); every mode-bit and symbolic-link check runs on real files.
  */
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/managed/managedPaths.js", async () => (await import("./helpers/managedLayerPaths.js")).mockedManagedPaths());
 
+import { trustFolderForTest } from "./helpers/trustFolder.js";
+import { openPersonHooks } from "../src/extensions/personHooks.js";
+import { loadNativeCommandHooks, trustNativeCommandHooks } from "../src/extensions/nativeCommandHookConfig.js";
 import { workspaceNativeHooks } from "../src/extensions/nativeHookRuntime.js";
 import { denyPromptByCommandHooks } from "../src/extensions/nativeCommandHooks.js";
 import { organisationHookSetup } from "../src/extensions/managedRequiredHooks.js";
@@ -173,4 +176,34 @@ describe("the program check before every run", () => {
     installLayer({ requiredHooks: { PreToolUse: [{ command: join(base, "bin", "guard") }] } });
     expect(await preToolUse()).toBeUndefined();
   });
+});
+
+it("asks the organisation, then the person, then the folder before a tool runs", async () => {
+  const log = join(workspace, "order");
+  const mark = (name: string) => {
+    const body = `cat >/dev/null; echo ${name} >> "${log}"`;
+    if (name === "organisation") return program(name, body);
+    const path = join(process.env.AMC_HOME!, name);
+    writeFileSync(path, `#!/bin/sh\n${body}\n`, { mode: 0o700 });
+    return path;
+  };
+  installLayer({ requiredHooks: { PreToolUse: [{ command: mark("organisation") }] } });
+  mkdirSync(join(workspace, ".amc"), { recursive: true });
+  trustFolderForTest(workspace);
+  for (const [root, label] of [[openPersonHooks(), "person"], [workspace, "folder"]] as const) {
+    mkdirSync(join(root, ".amc"), { recursive: true });
+    const command = [mark(label)];
+    writeFileSync(join(root, ".amc", "hooks.json"), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command }] }] } }));
+    const review = loadNativeCommandHooks(root);
+    if (review.status !== "untrusted") throw new Error(review.status);
+    trustNativeCommandHooks(root, review.mark);
+  }
+  const runtime = workspaceNativeHooks(workspace, () => "ordered")!;
+  expect(runtime.active).toBe(true);
+  const execution = call();
+  await runtime.prepare(execution);
+  expect(runtime.guard(execution)).toBeUndefined();
+  expect(await runtime.observe({ kind: "turn-end", turn: 1 })).toEqual([]);
+  expect(runtime.reports()).toEqual([]);
+  expect(readFileSync(log, "utf8")).toBe("organisation\nperson\nfolder\n");
 });
