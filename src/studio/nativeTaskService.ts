@@ -68,7 +68,7 @@ const PAGE_READ_ATTEMPTS = 5;
 /** One native ACP client per task. This is a fixed AMC protocol binding, not a command bridge. */
 export function createNativeTaskService(options: NativeTaskServiceOptions): NativeTaskService {
   const workspace = resolve(options.workspace), descriptors = new NativeTaskDescriptors(workspace);
-  const { taskLeaseIds, runtimeLease, delegationView, retireLease, revokeSuperseded, revokeForArchive,
+  const { uncleanOf, cleanupOf, taskLeaseIds, runtimeLease, delegationView, retireLease, revokeSuperseded, revokeForArchive,
     pendingRetirement, endProvisionalLease } = nativeTaskLeases(workspace, descriptors);
   const approvals = approvalUpdates(workspace, options.onApproval), environment = { ...(options.environment ?? process.env) };
   // The credentials directory controls key-file permissions and locks. Moving
@@ -216,7 +216,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
       lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: entry.state !== "verifying" && !entry.client && p?.closed ? "closed" : entry.state,
-      createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...(p?.stopCause ? { stop: stopOf(d, p.stopCause) } : {}), ...(entry.near ? { near: entry.near } : {}), ...(unread ? { error: entry.error, ...(d.handed ? { handed: { kind: d.handed } } : {}) } : { ...verificationNotice(entry, p?.storeHeadEventHash),
+      createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...(p?.stopCause ? { stop: stopOf(d, p.stopCause) } : {}), ...(entry.near ? { near: entry.near } : {}), ...(cleanupOf(entry).length ? { cleanup: cleanupOf(entry) } : {}), ...(unread ? { error: entry.error, ...(d.handed ? { handed: { kind: d.handed } } : {}) } : { ...verificationNotice(entry, p?.storeHeadEventHash),
         completion: completionForTask(p, execution, validation, !!d.validation, running || d.pendingTurn || entry.state === "failed"), plans: p?.plans ?? [], usage: p?.usage, ...(p ? { memory: { ...p.memory, size: p.memory.size ?? recordedSize(d) } } : {}), ...(p?.kept && !d.pendingTurn ? { kept: p.kept } : {}), ...handedView(d, p) }),
       validationSelection: d.validation ?? null, validation,
       validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
@@ -334,12 +334,12 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     revokeSuperseded(previousLeases);
     if (entry.descriptor.retiringLeaseIds) persist(entry, { retiringLeaseIds: [] });
     checkStart(entry);
-    entry.state = "idle"; entry.error = null; entry.touchedAt = Date.now(); entry.projectionAt = 0;
+    entry.state = "idle"; entry.error = null; uncleanOf(entry).clear(); entry.touchedAt = Date.now(); entry.projectionAt = 0;
   }
   /** `why`: the stop in words, from what was withdrawn, kept as the task's error once the turn settles (a lifetime stop). */
   async function stop(entry: Entry, why?: (withdrawal: Withdrawal) => string): Promise<void> {
     if (entry.finishing) return entry.finishing;
-    if (entry.preparation) entry.error = null;
+    uncleanOf(entry).clear(); if (entry.preparation) entry.error = null;
     entry.startupCancelled = true; entry.startupAbort.abort();
     entry.processCleanupConfirmed = false;
     entry.finishing = (async () => {
@@ -355,8 +355,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         }
         if (entry.session && entry.client) await entry.session.release();
         entry.state = entry.descriptor.closed ? "closed" : "released";
-      } catch { entry.state = "failed"; entry.error = "The native writer did not release cleanly. Inspect signed evidence before attempting recovery."; }
-      finally { try { await entry.client?.close(); entry.processCleanupConfirmed = true; } catch { entry.state = "failed"; entry.error = "Native process cleanup did not complete cleanly."; }
+      } catch { entry.state = "failed"; entry.error = "The native writer did not release cleanly. Inspect signed evidence before attempting recovery."; uncleanOf(entry).set("writer", entry.error); }
+      finally { try { await entry.client?.close(); entry.processCleanupConfirmed = true; } catch { entry.state = "failed"; entry.error = "Native process cleanup did not complete cleanly."; uncleanOf(entry).set("process", entry.error); }
         finally { retireLease(entry); entry.client = undefined; entry.session = undefined; entry.turn = undefined; entry.finishing = undefined; entry.projectionAt = 0;
           if (why !== undefined) entry.error = stopOutcomeWords({ workspace, ...entry.descriptor }, entry.withdrawal, entry.state === "failed" ? entry.error : null, why); } }
     })();

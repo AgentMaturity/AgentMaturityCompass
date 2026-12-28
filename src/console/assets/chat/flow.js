@@ -7,7 +7,7 @@ import { grow } from "../look/words.js";
 import { hush, listen } from "./aloud.js";
 import { COMPANIES, PLAN, forNew, known, madeUp, nameOf, offerOf, ordered, PDF, recall, same, takeNext } from "./ais.js";
 import { draft, write } from "./bar.js";
-import { endedBadly } from "./fails.js";
+import { endedBadly, serverWords } from "./fails.js";
 import { keptChoices, staying } from "./kept.js";
 import { follow, pour, tail, writing } from "./live.js";
 import { tellOnce } from "./near.js";
@@ -21,7 +21,7 @@ import { chatLocation } from "./taskAddress.js";
 import { isPrivate } from "./private.js";
 import { along } from "./reading.js";
 import { unreadBack } from "./steer.js";
-import { alive, endsAt, joined, turnsOf } from "./turns.js";
+import { alive, endsAt, joined, over, turnsOf } from "./turns.js";
 
 /* ---- the state, and what is drawn of it ---- */
 
@@ -117,8 +117,18 @@ function badEnd(state, { task, events }, ai) {
   if (task.helperId) return null;
   const turn = turnsOf(events, task).at(-1), kind = endedBadly(task, turn) ?? (cutOff(state, task) ? "restarted" : null);
   return kind && failOf(state, kind, ai, {
-    why: ["locked", "proxy", "programs"].includes(kind) ? task.error : undefined, programs: Boolean(task.mcp), text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, pdf: turn?.pictures.some(({ mimeType }) => mimeType === PDF), closed: task.state === "closed"
+    why: ["locked", "proxy", "programs"].includes(kind) ? serverWords(task).plain : undefined, programs: Boolean(task.mcp), text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, pdf: turn?.pictures.some(({ mimeType }) => mimeType === PDF), closed: task.state === "closed"
   });
+}
+
+/** The card under the last answer of a chat, or null. When the page knows already how that answer ended, nothing that the program does later
+ *  changes it: the same card stays, with all that the person began with it, until the chat goes on or takes no more words. */
+export function failFor(state, chat) {
+  if (!chat || chat.task.trial || chat.task.queue || writing(chat.task)) return null;
+  const { task } = chat, was = state.chat?.task;
+  if (state.sent || !was || writing(was) || was.taskId !== task.taskId || was.revision !== task.revision || was.turnEndReason !== task.turnEndReason)
+    return badEnd(state, chat, known(task));
+  return over(task) && !over(was) ? null : state.fail;
 }
 
 const RULES_CHANGED = "The rules of the folder changed. Choose the folder again.";
@@ -147,7 +157,7 @@ export function stateFor(state, chat) {
     open, chat, ai, offered: null, wishId: null, steering: false, steered: [], changing: false, stale: false, pending: null, reviews: null,
     observed: Date.now(), settings: {}, tune: {}, servers: null, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null, unread: null,
-    fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
+    fail: failFor(state, chat),
     times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", kind: "", change: null, finding: false, web: onWeb(chat?.task), folder: null, setup: null, way: chat?.task.way, beforePlan: chat?.task.wayBefore,
     without: false, declined: null, picks: null, goOn: null, goOnEnd: null, two: null, halted: null, shortLeft: null, near: null, ...start
   };

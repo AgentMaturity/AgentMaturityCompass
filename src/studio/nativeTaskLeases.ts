@@ -13,9 +13,19 @@ import { timeWords } from "./chatTimes.js";
 import type { NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 
 const reasonOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
+/** What did not end cleanly with the program of a chat, each in a sentence. */
+type Unclean = Map<"writer" | "process" | "permission", string>;
 
 /** Bind every lease operation to this task service's workspace and the life of the runtime. */
 export function nativeTaskLeases(workspace: string, descriptors: NativeTaskDescriptors) {
+  const unclean = new WeakMap<Entry, Unclean>();
+  function uncleanOf(entry: Entry): Unclean {
+    const known: Unclean = unclean.get(entry) ?? new Map();
+    unclean.set(entry, known);
+    return known;
+  }
+  /** The same for the view of the task. The permission counts only until it is revoked. */
+  const cleanupOf = (entry: Entry): readonly string[] => [...uncleanOf(entry)].flatMap(([what, words]) => what === "permission" && entry.leaseId === undefined ? [] : words);
   /** P1-67: revoke a lease once. Throws when the signed revocation store cannot be verified or written, or no key signs it. */
   function revokeTaskLease(leaseId: string, reason: string): void {
     if (!revokedLeaseIdSet(workspace).has(leaseId)) revokeLease(workspace, leaseId, reason);
@@ -29,7 +39,9 @@ export function nativeTaskLeases(workspace: string, descriptors: NativeTaskDescr
     } catch {
       const next = entry.descriptor.closed ? "Archive closed task" : entry.descriptor.sessionId ? "Resume session" : entry.descriptor.retiringLeaseIds ? "End temporary permission" : null;
       const retry = next ? ` Once access is restored, choose ${next}.` : "";
-      entry.error = `${entry.error ? `${entry.error} ` : ""}The task's temporary permission could not be revoked. It ends by itself ${timeWords(entry.times.lifetimeMs)} after its start. Ask the workspace owner to check access to the revocation list.${retry}`;
+      const words = `The task's temporary permission could not be revoked. It ends by itself ${timeWords(entry.times.lifetimeMs)} after its start. Ask the workspace owner to check access to the revocation list.${retry}`;
+      uncleanOf(entry).set("permission", words);
+      entry.error = `${entry.error ? `${entry.error} ` : ""}${words}`;
     } finally {
       entry.releaseLeaseClaim?.();
       entry.releaseLeaseClaim = undefined;
@@ -121,5 +133,5 @@ export function nativeTaskLeases(workspace: string, descriptors: NativeTaskDescr
       entry.leaseId = undefined;
     } finally { release(); }
   }
-  return { taskLeaseIds, runtimeLease, delegationView, retireLease, revokeSuperseded, revokeForArchive, pendingRetirement, endProvisionalLease };
+  return { uncleanOf, cleanupOf, taskLeaseIds, runtimeLease, delegationView, retireLease, revokeSuperseded, revokeForArchive, pendingRetirement, endProvisionalLease };
 }

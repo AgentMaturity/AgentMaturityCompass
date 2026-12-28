@@ -287,6 +287,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       stop: { ...object({ condition: { type: "string", enum: ["max-turns", "max-tokens", "deadline", "max-cost-usd", "repeated-call", "malformed-responses", "denials", "month"] }, at: { type: "number" }, holds: { type: "boolean" }, more: { type: "number" }, unmeasured: { type: "boolean", const: true }, about: { type: "boolean", const: true }, fixed: { type: "boolean", const: true } }, undefined, ["more", "unmeasured", "about", "fixed"]),
         description: "The limit that the last answer reached. While holds is true, the chat takes no message before go-past." },
       near: { ...object({ what: { type: "string", enum: ["requests", "tokens", "dollars", "actions", "chat", "month"] }, percent: integer }), description: "After an answer: the limit of the day, the price of this chat, or the person's own limit for a month, that is nearly used up. From the percent that the person chose (limit.notice)." },
+      cleanup: { type: "array", maxItems: 3, items: string, description: "What did not end cleanly when the program behind the chat was stopped, each in a sentence: the writer of its record, the program itself, or its temporary permission." },
       maxSteps: integer, maxTokens: integer, settings: { ...chatSettings, description: "The settings the chat started with. One that has its default is not here." },
       fast: { type: "boolean", const: true, description: "The chat asks for the faster way, at a higher price. The record of each answer says which speed ran." },
       setup: { ...string, description: "The name of the set-up the chat started with." },
@@ -311,7 +312,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "setup", "fast", "asking", "failure", "waiting", "leftOut", "hosts", "plans", "way", "wayBefore", "handed", "kept", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver", "wentByItself"]),
+    }, undefined, ["cleanup", "settings", "setup", "fast", "asking", "failure", "waiting", "leftOut", "hosts", "plans", "way", "wayBefore", "handed", "kept", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver", "wentByItself"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

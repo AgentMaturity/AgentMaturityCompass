@@ -259,6 +259,9 @@ export interface NativeTaskView {
   readonly stop?: NativeTaskStop;
   /** A limit that is nearly used up, after an answer that ended while this AMC runs. */
   readonly near?: import("./nativeTaskNear.js").NativeTaskNear;
+  /** What did not end cleanly when the program behind the chat was stopped, each in a sentence: the writer of its record, the program itself,
+   *  or its temporary permission. `error` holds these words too, as long as nothing else is written there. */
+  readonly cleanup?: readonly string[];
   /** "anchored-prefix" (P0-14): anchored, but over a verified prefix; never the same state as "externally-anchored". */
   /** Only present when every check except the recorder key admission succeeded at this exact head. */
   readonly verificationReason?: "MONITOR_PIN_REQUIRED";
