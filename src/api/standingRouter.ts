@@ -9,6 +9,8 @@ import { earlierLine, teaching } from "../approvals/earlierAnswers.js";
 import { chatRows, endRow, otherRows, type ListReader } from "../approvals/standing/list.js";
 import { allowSmallChanges, endSmallChanges, smallChangesPermission } from "../approvals/standing/smallChanges.js";
 import { StandingRefusal } from "../approvals/standing/grant.js";
+import { REGULATED } from "../approvals/standing/match.js";
+import { ordinaryWorkspace } from "../studio/regulatedWorkspace.js";
 import { letSmallChangesRunIn } from "../studio/chatSmallChanges.js";
 import { z } from "zod";
 import { apiError, apiSuccess, bodyJsonSchema, pathParam } from "./apiHelpers.js";
@@ -28,6 +30,7 @@ export const handleStandingRoute: ApiRouteHandler = async (pathname, method, req
     const chat = new URL(req.url ?? "/", "http://amc.invalid").searchParams.get("sessionId") ?? undefined;
     const permission = demo ? null : smallChangesPermission(context.workspace);
     apiSuccess(res, { smallChanges: permission && { id: permission.permissionId, givenBy: permission.givenBy.username, from: permission.from },
+      ...(!ordinaryWorkspace(context.workspace) && { noSmallChanges: REGULATED }),
       steps: demo ? [] : chatRows(context.workspace, reader, chat),
       // One chat shows its own steps. The whole folder is the list on Approvals.
       others: chat === undefined ? otherRows(context.workspace, reader) : [] });
@@ -58,6 +61,7 @@ export const handleStandingRoute: ApiRouteHandler = async (pathname, method, req
     if (!owner || actor.isAdmin || actor.userId === null) { apiError(res, 403, "Only an owner can allow this.", "OWNER_REQUIRED"); return true; }
     await bodyJsonSchema(req, z.strictObject({ weaker: z.literal(true) }));
     if (context.revalidateAuthority?.() === false) return true;
+    if (!ordinaryWorkspace(context.workspace)) { apiError(res, 409, REGULATED, "SMALL_CHANGES_REFUSED"); return true; }
     const permission = await allowSmallChanges(context.workspace, actor.userId);
     apiSuccess(res, { id: permission.permissionId, givenBy: permission.givenBy.username, from: permission.from });
     return true;
