@@ -45,7 +45,7 @@ export function commandsStand(workspace: string, giver: SmallChangesGiver): stri
 }
 /** What such a yes stands on beside the rules: an owner's permission for the folder, or the one owner of it. */
 const STANDS: Readonly<Record<StandingYes["covers"], (workspace: string, record: StandingYes) => boolean>> = {
-  step: () => true, "small-changes": (workspace, record) => smallChangesStand(workspace, record), commands: (workspace, { givenBy }) => commandsStand(workspace, givenBy) === null
+  step: () => true, "small-changes": (workspace, record) => ordinaryWorkspace(workspace) && smallChangesStand(workspace, record), commands: (workspace, { givenBy }) => commandsStand(workspace, givenBy) === null
 };
 /** Whose answers do not end it, and that the folder cannot switch the end off for commands. */
 const reads = ({ covers, toolName }: StandingYes): Parameters<typeof readSinceYes>[3] => ({ step: { ownTool: toolName }, "small-changes": {}, commands: { always: true } })[covers];

@@ -121,6 +121,7 @@ export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord
 
 /** The same for all small changes of the chat. `giver`: the person who would say yes. `allows`: an owner allows them for this folder together with this yes. */
 export function smallChangesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, giver: SmallChangesGiver, allows = false): string | null {
+  if (!ordinaryWorkspace(workspace)) return REGULATED;
   const terminal = giver.authentication === "terminal", named = namedInFolder(workspace, asked.sessionId, request);
   // A copy has instruction files of its own, and those of the folder count for the work that comes back.
   if (!plainQuestion(request) || !isSmallChange(named) || instructsAnAi(workspace, request.files) || (named !== request && instructsAnAi(workspace, named.files))) return NOT_SMALL;
@@ -179,6 +180,7 @@ type Giver = StandingYes["givenBy"];
 const ANY_SMALL_CHANGE = { toolName: "fs.write", actionClass: "WRITE_LOW" } as const;
 /** Why this person cannot allow the small changes of a chat before the AI asks for one, or null when they can. */
 export function smallChangesAheadRefusal(workspace: string, { userId, roles, authentication }: Pick<Giver, "userId" | "roles" | "authentication">): string | null {
+  if (!ordinaryWorkspace(workspace)) return REGULATED;
   const rule = approvalRuleForCall(loadApprovalPolicy(workspace), ANY_SMALL_CHANGE);
   if (!oneYesIsEnough(rule, authentication === "terminal")) return MORE_PEOPLE;
   if (!roles.some((role) => rule.rolesAllowed.includes(role))) return NOT_YOURS;

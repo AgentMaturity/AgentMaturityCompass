@@ -18,13 +18,14 @@ function row({ title, command, seconds, state, done }) {
 
 /** The headline of the results, for the page and for the voice. */
 function summary({ list, running }) {
+  if (list.length === 0) return "No checks ran.";
   if (running) return "AMC runs your checks.";
   const passed = list.filter(({ state }) => state === "passed").length;
   return passed === list.length ? list.length === 1 ? "Your check passed." : `All ${list.length} checks passed.` : `${passed} of ${list.length} checks passed.`;
 }
 
 export const checksView = (checks) => checks && html`<section class="h-gone h-checks" aria-label="Checks"><h2>${summary(checks)}</h2>
-  <p class="soft">${checks.list.length === 1 ? "It" : "They"} ran on the files as they were at that moment, inside the fence of AMC and without the internet.</p>
+  ${checks.list.some(({ state }) => state === "passed" || state === "failed") && html`<p class="soft">Completed checks ran on the files as they were at that moment, inside the fence of AMC and without the internet.</p>`}
   <ul role="list">${checks.list.map(row)}</ul>
   ${!checks.running && html`<p><a class="link" href="./ai-rules#checks">Change these checks</a></p>`}
   ${checks.running && html`<div class="actions">${btn("Stop the checks", { act: "h-checks-stop" })}</div>`}</section>`;

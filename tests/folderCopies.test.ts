@@ -182,7 +182,7 @@ test.each(["link", ".vscode/tasks.json", ".amc/start"])("a protected change at %
 test("removal protects open and ignored work and keeps the branch", async () => {
   const { top, place } = await copy("clean");
   writeFileSync(join(top, "draft"), "open");
-  await expect(removeCopy(place, undefined, yes)).rejects.toThrow(/No commit holds/);
+  await expect(removeCopy(place, undefined, yes)).rejects.toThrow(/in no commit, and you did not take them over yet: draft/);
   rmSync(join(top, "draft"));
   writeFileSync(join(workspace, ".git/info/exclude"), "ignored\n");
   writeFileSync(join(top, "ignored"), "mine");

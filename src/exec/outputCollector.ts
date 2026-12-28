@@ -39,6 +39,7 @@ export class OutputCollector {
   private readonly decoder = new StringDecoder("utf8");
   private emittedBytes = 0;
   private pending = "";
+  private hidden = 0;
   private total = 0;
   private readonly secrets: readonly string[];
   private readonly replacement: string;
@@ -69,26 +70,25 @@ export class OutputCollector {
   push(chunk: Buffer): void {
     this.total += chunk.byteLength;
     this.pending += this.decoder.write(chunk);
-    // Scrub the WHOLE buffer, THEN cut. Cutting first and scrubbing the prefix
-    // leaks any secret that straddles the cut -- which is not hypothetical: two
-    // secrets of different lengths put the carry boundary inside the second one.
-    const scrubbed = this.scrub(this.pending);
-    const wholeLines = Math.min(scrubbed.lastIndexOf("\n") + 1, scrubbed.length - this.carryOverLines);
-    let safeLength = Math.max(0, scrubbed.length - this.carry, wholeLines);
-    // JavaScript slices count UTF-16 units; do not emit half a surrogate pair.
-    if (safeLength > 0 && /[\uD800-\uDBFF]/.test(scrubbed[safeLength - 1]!)) safeLength--;
-    if (safeLength === 0) return;
-    this.emit(scrubbed.slice(0, safeLength));
-    this.pending = scrubbed.slice(safeLength);
+    this.flush(false);
   }
 
   /** Flush the carry. Must be called once the stream has ended. */
   end(): void {
     this.pending += this.decoder.end();
-    if (this.pending.length > 0) {
-      this.emit(this.scrub(this.pending));
-      this.pending = "";
-    }
+    this.flush(true);
+  }
+
+  /** Keep the original tail so a second value can start inside one that was already hidden. */
+  private flush(final: boolean): void {
+    const text = this.pending;
+    const wholeLines = Math.min(text.lastIndexOf("\n") + 1, text.length - this.carryOverLines);
+    let safe = final ? text.length : Math.max(0, text.length - this.carry, wholeLines);
+    if (safe > 0 && /[\uD800-\uDBFF]/.test(text[safe - 1]!)) safe--;
+    if (safe === 0) return;
+    const shown = this.scrub(text, safe);
+    this.pending = text.slice(safe);
+    if (shown) this.emit(shown);
   }
 
   private emit(scrubbed: string): void {
@@ -110,12 +110,24 @@ export class OutputCollector {
     this.truncated = true;
   }
 
-  private scrub(text: string): string {
-    let out = text;
+  /** Union of all matching spans, including overlaps. A preview is independent of the live stream. */
+  private scrub(text: string, live?: number): string {
+    const limit = live ?? text.length;
+    let ends: Uint32Array | undefined;
     for (const secret of this.secrets) {
-      if (out.includes(secret)) out = out.split(secret).join(this.replacement);
+      for (let at = text.indexOf(secret); at >= 0 && at < limit; at = text.indexOf(secret, at + 1)) {
+        ends ??= new Uint32Array(limit);
+        ends[at] = Math.max(ends[at]!, at + secret.length);
+      }
     }
-    return out;
+    let from = live === undefined ? 0 : this.hidden, out = "";
+    if (ends) for (let at = 0; at < limit; at++) {
+      if (!ends[at]) continue;
+      if (at >= from) out += text.slice(from, at) + this.replacement;
+      from = Math.max(from, ends[at]!);
+    }
+    if (live !== undefined) this.hidden = Math.max(0, from - limit);
+    return out + text.slice(from, limit);
   }
 
   snapshot(): CapturedStream {

@@ -204,6 +204,9 @@ describe("enforce resource manifest", () => {
         writeEnforceResourceManifest({ workspace, agentId: "default" });
         const decision = () => evaluateEnforceResourceLifecycle({ workspace, agentId: "default" }).decision;
         expect(decision()).toBe("accept");
+        const { agentConfig } = getAgentPaths(workspace, "default");
+        writeFileSync(agentConfig, readFileSync(agentConfig, "utf8").replace("One name", "Edited name"));
+        expect(decision()).toBe("block");
         saveAgentConfig(workspace, { ...agent, agentName: "Another name" });
         expect(decision()).toBe("review");
         const { agentConfigSig } = getAgentPaths(workspace, "default"), signed = readFileSync(agentConfigSig, "utf8");

@@ -8,8 +8,8 @@ const PATH = "/api/v1/copies", MOMENT = 120_000;
 const KIND = { new: "New", removed: "Goes away", changed: "Changes" };
 const LOST = "AMC did not answer in time. Open this page again to see what happened.";
 const words = (error) => error.code?.startsWith("COPY_") ? error.message : wordsOf(error);
-const list = (files) => html`<ul class="h-fates" role="list">${files.map(({ path, kind }) => html`<li><strong><bdi>${path}</bdi></strong>${kind && html`<span>${KIND[kind]}</span>`}</li>`)}</ul>`;
-const names = (paths) => list(paths.slice(0, 20).map((path) => ({ path })));
+const list = (files) => html`<ul class="h-fates" role="list">${files.map(({ path, kind }) => html`<li><strong><bdi>${JSON.stringify(path).slice(1, -1)}</bdi></strong>${kind && html`<span>${KIND[kind]}</span>`}</li>`)}</ul>`;
+const names = (paths) => list(paths.map((path) => ({ path })));
 const password = (id) => html`<label for="${id}">Your password</label><input id="${id}" name="password" type="password" autocomplete="current-password" required maxlength="1024">`;
 const NO = btn("Not now", { act: "amc-shut" }), CLOSE = html`<div class="actions">${btn("Close", { act: "amc-shut", go: true })}</div>`;
 
@@ -36,6 +36,7 @@ function takeView({ files, stays, more }) {
 
 function goneView({ name, branch, open, leftOut, taken, since }) {
   if (open.length > 0) return html`<h2 tabindex="-1">The copy holds open changes</h2><p>These files are in no commit, and you did not take them over yet. They would be lost with the copy. Take them over into your folder, or commit them. A commit stays on the branch ${branch}.</p>${names(open)}
+    ${leftOut.length > 0 && html`<p>Git leaves these out, or they usually hold keys. They stay in the copy.</p>${names(leftOut)}`}
     <div class="actions">${btn("Take the changes over…", { act: "h-take", go: true })}${btn("Commit these files…", { act: "h-commit" })}${NO}</div>`;
   if (leftOut.length > 0) return html`<h2 tabindex="-1">The copy holds more files</h2><p>No commit takes these: Git leaves them out, or they usually hold keys. AMC does not delete them. Move or delete them yourself in <code>.agents/copies/${name}</code>. Then remove the copy.</p>${names(leftOut)}${CLOSE}`;
   return html`<h2 tabindex="-1">Remove the copy?</h2>
@@ -82,7 +83,7 @@ export function copyActs({ chat, agent, reload }) {
       api.draw({ ...await reload(), done: null, made: null, taken });
     },
     "h-gone-yes": async (_, form, api) => {
-      const gone = await step(form, api, "remove");
+      const gone = await step(form, api, "remove", { removeMark: work.removeMark });
       if (!gone) return;
       api.shut();
       api.toast(`The copy is gone. The branch ${gone.branch} stays.`, { stay: true });

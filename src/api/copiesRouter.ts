@@ -23,6 +23,7 @@ import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ow
 const which = asked.pick({ agentId: true });
 const made = z.strictObject({ agentId: asked.shape.agentId, name: z.string().min(1).max(40).optional() });
 const remove = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.agentId, password: z.string().min(1).max(1_024) });
+const removal = remove.extend({ removeMark: z.string().regex(/^[a-f0-9]{64}$/).optional() });
 const take = remove.extend({ mark: z.string().regex(/^[a-f0-9]{64}$/) });
 
 /** The copy that this chat works in, while its AI does not work. */
@@ -80,8 +81,8 @@ export async function handleCopiesRoute(pathname: string, method: string, req: I
       return true;
     }
     if (pathname === "/api/v1/copies/remove" && method === "POST") {
-      const input = await ownerInput(req, context, remove, NOT_REMOVED);
-      await decided(input, "removing a copy", NOT_REMOVED, (place, yes) => removeCopy(place, ownerOf(context), yes));
+      const input = await ownerInput(req, context, removal, NOT_REMOVED);
+      await decided(input, "removing a copy", NOT_REMOVED, (place, yes) => removeCopy(place, ownerOf(context), yes, input.removeMark ?? ""));
       return true;
     }
     return false;
