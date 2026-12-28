@@ -34,13 +34,13 @@ const keysOf = ({ credentialsHome: home, credentialsFile: file }: ListOptions): 
 
 /** The saved keys for `only`, or for every AI. An AI on this computer needs none, so a key store that stays closed does not hide it. */
 async function storeOf(opts: ListOptions, only?: string): Promise<LocalCredentialsService> {
-  const { openStore, openStoreForPerson } = await import("./cli-credentials-commands.js"), closed = { ...keysOf(opts), allowLocked: true };
-  if (only !== undefined && opts.credential === undefined && placeOf(process.cwd(), only)?.keyName === null) return openStore(closed);
-  try { return await openStoreForPerson(keysOf(opts)); }
+  const { openStore, openStoreForPerson } = await import("./cli-credentials-commands.js"), keys = keysOf(opts);
+  const name = only === undefined ? undefined : opts.credential ?? placeOf(process.cwd(), only)?.keyName;
+  try { return await openStoreForPerson(name === undefined ? keys : { ...keys, needs: [name === null ? null : credentialRef(name)] }); }
   catch (error) {
     if (only !== undefined || !(error instanceof CredentialVaultLockedError)) throw error;
     wrapLine(error.message, process.stderr.columns ?? null).forEach(line => { console.error(line); });
-    return openStore(closed);
+    return openStore({ ...keys, allowLocked: true });
   }
 }
 
