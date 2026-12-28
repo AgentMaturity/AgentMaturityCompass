@@ -217,7 +217,7 @@ export function chatModels(list: CompanyList, listed: readonly { readonly id: st
 }
 
 /** Nothing said about the thinking of a model. */
-const UNSAID = { levels: null, stops: null, usual: null, longest: null } as const;
+export const UNSAID = { levels: null, stops: null, usual: null, longest: null } as const;
 /**
  * What a model server on this computer says about one model: its thinking, and whether it looks at pictures. Ollama:
  * `POST /api/show`, `thinking` with `values` (yes, no or levels) and `default`, and "vision" in `capabilities`

@@ -12,7 +12,7 @@ import { assertWayOut, wayOutFailure } from "../net/networkFailure.js";
 import { checkEgress } from "../residency/checkEgress.js";
 import { readBoundedResponseText } from "../utils/readBoundedResponseText.js";
 import { containsCredential } from "./adapter/credentialGuard.js";
-import { chatModels, companyListFor, keepEnds, LOCAL_PICTURES, ONE_LOCAL_MODEL, readListPage, type CompanyList, type CompanyModel, type ListPage, type LocalAnswer } from "./companyModels.js";
+import { chatModels, companyListFor, keepEnds, LOCAL_PICTURES, ONE_LOCAL_MODEL, readListPage, type CompanyList, type CompanyModel, type ListPage, type LocalAnswer, UNSAID } from "./companyModels.js";
 import { abilitiesOf, rememberAbilities, rememberOne, rememberSome } from "./modelAbilities.js";
 import { studioProxyProblem } from "../studio/firmProxy.js";
 import { placeOf, usualBase, type AiPlace } from "./workspaceAis.js";
@@ -179,7 +179,7 @@ async function askLocal(workspace: string, providerId: string, { path, body }: L
     if (at === null) return null;
     const response = await askCompany(workspace, providerId, urlAt(at, path), { signal, headers: { accept: "application/json", "content-type": "application/json" },
       ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body(model)) }) });
-    if (!response.ok) { await response.body?.cancel(); return null; }
+    if (!response.ok) { await response.body?.cancel(); return response.status === 404 ? {} : null; } // an older program does not know the question
     return z.record(z.string(), z.unknown()).parse(JSON.parse(await readBoundedResponseText(response, MAX_ONE_MODEL_BYTES, { missing: "", overflow: "" })));
   } catch { return null; } // the server is away, or a rule forbids the question: the chat itself says so
 }
@@ -195,16 +195,16 @@ export async function learnLocalModel(workspace: string, providerId: string, mod
   if (said !== null) rememberOne(providerId, name.data, said);
 }
 
-/** Which of these models look at pictures. The list of a program does not say it, so AMC asks once about each model that runs there. */
+/** Which of these models look at pictures. The list of a program does not say it, so AMC asks once about each model that runs there, and keeps "it did not say" too. */
 export async function learnPictures(workspace: string, providerId: string, models: readonly CompanyModel[]): Promise<void> {
   const one = Object.hasOwn(LOCAL_PICTURES, providerId) ? LOCAL_PICTURES[providerId]! : null;
-  const unknown = models.filter(({ id, leaves }) => leaves !== true && (abilitiesOf(providerId, id)?.pictures ?? null) === null).slice(0, MOST_ASKED);
+  const unknown = models.filter(({ id, leaves }) => leaves !== true && abilitiesOf(providerId, id)?.pictures === undefined).slice(0, MOST_ASKED);
   if (one === null || unknown.length === 0 || (one.holdsOne && models.length > 1)) return;
   const signal = AbortSignal.timeout(LOCAL_LIMIT_MS), ask = (model: string) => askLocal(workspace, providerId, one, model, signal);
   const forAll = one.body === undefined ? ask(unknown[0]!.id) : null;
   const said = await Promise.all(unknown.map(async ({ id }) => {
-    const answer = await (forAll ?? ask(id)), about = answer === null ? null : one.says(answer, id);
-    return about === null ? [] : [[id, about] as const];
+    const answer = await (forAll ?? ask(id));
+    return answer === null ? [] : [[id, one.says(answer, id) ?? { ...(abilitiesOf(providerId, id) ?? UNSAID), pictures: null }] as const];
   }));
   rememberSome(providerId, new Map(said.flat()));
 }

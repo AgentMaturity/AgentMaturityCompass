@@ -26,6 +26,10 @@ export interface KnownModels extends CompanyModels { readonly models: readonly K
 export async function modelsOf(route: Pick<A4Route, "workspace">, provider: AiCompanyId | LocalServer, given: CompanyKey): Promise<KnownModels> {
   const listed = await listOf(route, provider, given);
   if (isLocal(provider)) await learnPictures(route.workspace, provider, listed.models);
+  return withFacts(provider, listed);
+}
+
+function withFacts(provider: AiCompanyId | LocalServer, listed: CompanyModels): KnownModels {
   // What the model can do is the company's word; whether AMC can send it pictures is AMC's.
   const sendsPictures = nativeTaskInputCapabilities(provider).maxImages > 0;
   return { ...listed, models: listed.models.map((model) => ({ ...model, ...factsOf(provider, model.id, model.reads),
@@ -36,11 +40,12 @@ export interface ProgramHere extends Pick<KnownModels, "suggested"> { readonly p
 
 /**
  * Which model servers run on this computer, each with its models. One that does not answer, or that a rule forbids, is no
- * fault here: its models are null. A program that runs and holds no model has an empty list.
+ * fault here: its models are null. A program that runs and holds no model has an empty list. AMC asks each one for its list
+ * only: what an AI can do, it asks when the person uses the program.
  */
 export const programsHere = (route: Pick<A4Route, "workspace">): Promise<readonly ProgramHere[]> => Promise.all(STUDIO_LOCAL_PROVIDERS.map(async (provider): Promise<ProgramHere> => {
   try {
-    const { models, suggested } = await modelsOf(route, provider, null);
+    const { models, suggested } = withFacts(provider, await listOf(route, provider, null));
     return { provider, models, suggested };
   } catch (error) {
     if (!(error instanceof A4StoreError)) throw error;
