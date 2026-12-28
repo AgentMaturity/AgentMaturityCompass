@@ -82,6 +82,7 @@ import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as toldActs } from "./chat/told.js";
 import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
 import { acts as besideActs, hearBeside } from "./chat/beside.js";
+import { hearWindows } from "./chat/windows.js";
 import { acts as standActs, countFiles, stands } from "./chat/stands.js";
 import { goOnStudy, studyActs, studyLine } from "./chat/study.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
@@ -330,9 +331,10 @@ function mount(main, api) {
     if (id === "codex" || agent() !== api.state.agent || id === "new" && location.search.includes("folder=1")) location.reload();
     else void openChat(api, id, "replaceState").catch(error => problem(api, error));
   }, { signal });
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api)).then(() => noteNews(api)).catch(() => undefined);
-  }, { signal });
+  /** The page can be old: the person comes back to it, or another window changed a chat. */
+  const again = () => { if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api)).then(() => noteNews(api)).catch(() => undefined); };
+  document.addEventListener("visibilitychange", again, { signal });
+  hearWindows(again, signal);
   // Another chat waits now, or a request changed. While this chat works, its list comes with its own answer.
   addEventListener("amc-requests-changed", () => {
     if (!document.hidden && !document.querySelector("dialog[open]") && !now(api.state).busy) void refresh(api).catch(() => undefined);
