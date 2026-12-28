@@ -165,11 +165,18 @@ const warning = {
   fork: "The new chat takes along what was said, and the steps where AMC can copy them. The permissions and checks stay the same. This chat stays as it is."
 };
 
-export function confirmControl(name, _, api) {
-  const task = api.state.chat.task, item = controls({ ...api.state, task }).find(([key]) => key === name);
-  if (!item) return;
+/** An open menu or question can still show a step that is over, because another window took it. */
+const tooLate = (api) => {
+  api.shut();
+  api.toast("This chat changed meanwhile, so nothing was done. Open its menu again.", { stay: true });
+};
+
+/** `button`: a person pressed it. Without one the caller says by itself why nothing happened. */
+export function confirmControl(name, button, api) {
+  const task = api.state.chat?.task, item = controls({ ...api.state, task }).find(([key]) => key === name);
+  if (!item) return button ? tooLate(api) : undefined;
   api.set({ controlFor: task.taskId });
-  if (!warning[name]) return control(name, _, api);
+  if (!warning[name]) return control(name, button, api);
   api.ask(item[1], warning[name], html`<button type="button" class="btn" data-act="confirmed" data-val="${name}">${item[1]}</button>`);
 }
 
@@ -179,10 +186,7 @@ const stillOpen = (api, { taskId }) => api.state.chat?.task.taskId === taskId;
 async function control(name, _, api) {
   const { chat, controlFor } = api.state, task = chat?.task;
   if (!task || task.taskId !== controlFor) return;
-  if (!controls({ ...api.state, task, busy: writing(task) }).some(([key]) => key === name)) {
-    api.shut();
-    return api.toast("This chat changed meanwhile, so nothing was done. Open its menu again.", { stay: true });
-  }
+  if (!controls({ ...api.state, task, busy: writing(task) }).some(([key]) => key === name)) return tooLate(api);
   if (name === "fork") return forkWhole(api);
   api.shut();
   api.draw({ changing: true, controlFor: null });
