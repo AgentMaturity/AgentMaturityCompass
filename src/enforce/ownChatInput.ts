@@ -78,11 +78,12 @@ export function chatCare(workspace: string, events: () => readonly EvidenceEvent
 const readsBackground = ({ event_type: type, meta_json: json }: EvidenceEvent): boolean => type === "audit" && json.includes('"job_output"') && (JSON.parse(json) as Record<string, unknown>)["toolName"] === "job_output";
 
 /** Whether a yes that a person gave for the whole chat at `since` stopped counting, because the chat got such a text after it.
- *  `toolName`: the yes is for this one tool. The answers of its own tool program do not end it then. Any other text does. */
-export function readSinceYes(workspace: string, sessionId: string, since: number, toolName?: string): boolean {
-  if (!signedCare(workspace).asks) return false;
+ *  `ownTool`: the yes is for this one tool. The answers of its own tool program do not end it then. Any other text does.
+ *  `always`: the yes ends also where an owner switched the care off for the folder. */
+export function readSinceYes(workspace: string, sessionId: string, since: number, { ownTool, always = false }: { readonly ownTool?: string; readonly always?: boolean } = {}): boolean {
+  if (!always && !signedCare(workspace).asks) return false;
   try {
-    const rows = rowsOf(workspace, sessionId), known = toolName === undefined ? undefined : toolsOfProgram(workspace, toolName);
+    const rows = rowsOf(workspace, sessionId), known = ownTool === undefined ? undefined : toolsOfProgram(workspace, ownTool);
     return readStrangeText(workspace, rows, since, known) || (rows.some((row) => row.ts >= since && readsBackground(row)) && readStrangeText(workspace, rows, 0, known));
   } catch { return true; }
 }

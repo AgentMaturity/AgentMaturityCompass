@@ -1,5 +1,5 @@
 import { cliInitiator } from "../../approvals/approvalEngine.js";
-import { endYesesOfChat, giveSmallChangesAhead, smallChangesAheadRefusal, standingYesNow, StandingRefusal } from "../../approvals/standing/grant.js";
+import { endYesesOfChat, giveSmallChangesAhead, smallChangesAheadRefusal, standingYesNow, StandingRefusal, type Covers } from "../../approvals/standing/grant.js";
 import { clock } from "../../utils/time.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { interactiveOperator, operatorRefusalText } from "../../vault/operatorContext.js";
@@ -22,9 +22,12 @@ let copiedByKey: string | null = null;
 /** Everything that a person can choose for the next question. Equal words mean that nothing was chosen in between. */
 const chosenNow = ({ sessionId, switches, style, aboutMe, servers }: ChatCommandView): string => JSON.stringify([sessionId, switches(), style, aboutMe, servers.now]);
 
-const STILL_ASKS = "Commands, sending, deleting and moving still ask.";
+/** The yeses that are wider than one step and hold in this chat. */
+const wideNow = ({ workspace, sessionId, copyWaits }: ChatCommandView): Covers[] => sessionId === null || copyWaits ? [] : standingYesNow(workspace, sessionId).flatMap(({ record: { covers } }) => covers === "step" ? [] : [covers]);
+const stillAsks = (view: ChatCommandView): string => `${wideNow(view).includes("commands") ? "Sending" : "Commands, sending"}, deleting and moving still ask.`;
 /** The signed yes for this chat, before the AI asks. A new chat has no record yet, so there it is written down with the first question. Null when it counts, else why not. */
-async function letSmallChangesRun({ workspace, agentId, sessionId, copyWaits, own, say, error }: ChatCommandView): Promise<string | null> {
+async function letSmallChangesRun(view: ChatCommandView): Promise<string | null> {
+  const { workspace, agentId, sessionId, copyWaits, own, say, error } = view;
   if (own.asking.mode === "untrusted") return "This chat asks before everything. Type /mode usual first, then /mode small.";
   const operator = interactiveOperator({ workspace });
   if (!operator.ok) return `Only a person at this terminal can allow this: ${operatorRefusalText(operator)}.`;
@@ -33,7 +36,7 @@ async function letSmallChangesRun({ workspace, agentId, sessionId, copyWaits, ow
     try {
       own.openVault();
       const { until } = await giveSmallChangesAhead(workspace, { sessionId: chat, agentId }, giver);
-      say(`Small changes to files run without a question in this chat until ${clock(Date.parse(until))}. ${STILL_ASKS} Recorded at this terminal by ${escapeTerminalControls(account)} (no sign-in). /mode usual ends it.`);
+      say(`Small changes to files run without a question in this chat until ${clock(Date.parse(until))}. ${stillAsks(view)} Recorded at this terminal by ${escapeTerminalControls(account)} (no sign-in). /mode usual ends it.`);
       return null;
     } catch (refused) { return refused instanceof StandingRefusal ? refused.message : "AMC could not write this down, so it asks as before."; }
   };
@@ -41,12 +44,12 @@ async function letSmallChangesRun({ workspace, agentId, sessionId, copyWaits, ow
   const refusal = smallChangesAheadRefusal(workspace, giver);
   if (refusal !== null) return refusal;
   own.small.wait(async (chat) => { const why = await give(chat); if (why !== null) error(why); });
-  say(`From your next question on, the AI makes small changes to files in this chat without asking you. ${STILL_ASKS} /mode usual ends it.`);
+  say(`From your next question on, the AI makes small changes to files in this chat without asking you. ${stillAsks(view)} /mode usual ends it.`);
   return null;
 }
 
 /** A yes that holds in this chat, or one that waits for its first question. */
-const smallNow = ({ workspace, sessionId, copyWaits, own }: ChatCommandView): boolean => own.small.waits || sessionId !== null && !copyWaits && standingYesNow(workspace, sessionId).some(({ record }) => record.covers === "small-changes");
+const smallNow = (view: ChatCommandView): boolean => view.own.small.waits || wideNow(view).includes("small-changes");
 function wayNow(view: ChatCommandView): Way["word"] | undefined {
   return view.own.plan.on ? "plan" : smallNow(view) ? "small" : MODES.find(one => one.mode !== null && one.mode === view.own.asking.mode)?.word;
 }
@@ -55,10 +58,14 @@ function wayNow(view: ChatCommandView): Way["word"] | undefined {
 async function take(way: Way, view: ChatCommandView, agree: (stepsStay: boolean) => Promise<boolean>): Promise<string | null> {
   const { workspace, sessionId, change, own, say } = view;
   // The yes ends before anything can be refused.
-  const ended = way.word !== "plan" && way.word !== "small" && smallNow(view), kept = (why: string): string => { if (ended) say("Small changes to files ask you again."); return why; };
-  const waits = own.small.waits;
+  const ends = way.word !== "plan" && way.word !== "small", waited = ends && own.small.waits, ended = ends ? wideNow(view) : [];
+  const kept = (why: string): string => {
+    if (waited || ended.includes("small-changes")) say("Small changes to files ask you again.");
+    if (ended.includes("commands")) say("Commands ask you again.");
+    return why;
+  };
   if (way.word !== "small") own.small.wait(null);
-  if (ended && !waits) await endYesesOfChat(workspace, sessionId!, cliInitiator(), "small-changes");
+  if (ended.length > 0) await endYesesOfChat(workspace, sessionId!, cliInitiator(), ["small-changes", "commands"]);
   if (way.word === "small") {
     const why = await letSmallChangesRun(view);
     if (why === null && own.plan.on) change({ plan: false });
@@ -110,7 +117,8 @@ export const mode: ChatCommand = {
     const now = wayNow(view), typed = words.toLowerCase();
     const taken = words === "" ? await pick("How should AMC ask you?", MODES.map(one => ({ name: `${one.name}${one.word === now ? " (now)" : ""}`, value: one }))) : MODES.find(one => one.word === typed);
     if (taken === undefined) { error(`Type /mode ${MODES.map(one => one.word).join(", /mode ")}, or /mode alone for the list.`); return; }
-    if (taken === null || taken.word === now) { say("Nothing was changed."); return; }
+    // The usual way asks before each command again, also where nothing else changes.
+    if (taken === null || (taken.word === now && !(now === "usual" && wideNow(view).includes("commands")))) { say("Nothing was changed."); return; }
     const why = await take(taken, view, mayLeaveSteps(view));
     if (why !== null) { if (why === "") say(wayNow(view) === now ? "Nothing was changed." : "The rest stays as it is."); else error(why); return; }
     if (taken.word !== "small") say(`${taken.name}: this counts from your next question on. The signed rules of this folder stay as they are.`);

@@ -21,14 +21,14 @@ import { workspaceSelfTrust } from "../../trust/trustContext.js";
 import type { ActionClass, EvidenceEvent } from "../../types.js";
 import { askedBy } from "../approvalStudioService.js";
 import { MAX_EXCEPTION_WINDOW_MS, readExceptionAnswererName } from "../seam/devProfileException.js";
-import { endYesForChat, shellStep, standingYesNow, type StandingStep } from "./grant.js";
+import { endYesForChat, shellStep, standingYesNow, type Covers, type StandingStep } from "./grant.js";
 
 /** `userId` is null for the token of the administrator and for the person at a terminal of a folder without accounts. */
 export interface ListReader { readonly userId: string | null; readonly authSource: string; readonly owner: boolean }
 
-/** A step, or all small changes, that a person let run for one chat. */
+/** A step, all small changes or the commands that a person let run for one chat. */
 export interface ChatRow {
-  readonly id: string; readonly covers: "step" | "small-changes"; readonly sessionId: string; readonly agentId: string; readonly agentName: string;
+  readonly id: string; readonly covers: Covers; readonly sessionId: string; readonly agentId: string; readonly agentName: string;
   readonly command: string | null; readonly folder: string | null; /** "add_note of notes" for a tool of a tool program, else null. */ readonly tool: string | null; readonly givenBy: string; readonly mine: boolean; readonly from: string; readonly until: string;
 }
 /** An exception, a note or a signed rule for one command, said in full. `id` is null where nobody can end it from here, `until` where it has no last day. */
@@ -45,6 +45,9 @@ function chatYeses(workspace: string, reader: ListReader, sessionId?: string): S
   return standingYesNow(workspace, sessionId).filter(({ record, request }) => reader.owner || (reader.userId !== null
     && (record.givenBy.userId === reader.userId || (request !== null && askedBy(request, { userId: reader.userId, authSource: reader.authSource })))));
 }
+
+/** What a yes that is wider than one step covers. */
+export const WIDE: Readonly<Record<Exclude<Covers, "step">, string>> = { "small-changes": "Small changes to files", commands: "Commands" };
 
 /** The tool that a yes for one step covers, in words, or null when that step is a command. */
 export const toolCovered = (workspace: string, { covers, toolName }: StandingStep["record"]): string | null =>

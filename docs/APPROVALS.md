@@ -107,19 +107,39 @@ If you also allow a command for the same chat, such as `npm test`, the agent can
 
 **See it and end it.** Above the message box, Chat says "Small changes run without a question." Press **Ask me again** to end it for this chat. It stays on when you stop an answer. In the terminal chat, use `/allowed` and `/allowed end 1`, or `/mode usual`. An owner ends it for the whole folder, and in every chat at once, with **End it** in **House rules**. It also ends when that owner loses the role, and in a chat that read something from the web.
 
+### Let the commands of a chat run without a question
+
+You work alone in a folder, and an agent runs one command after another. At the question about a command, press **Yes, and commands without asking in this chat**. AMC says what it covers and what still asks. It counts when you press **Let commands run**. The agent then runs commands in this folder without asking you, until this chat ends, 8 hours at most. In the terminal chat and in `amc approvals`, type `r` and Enter. AMC asks once more there: "Commands without a question for this chat?"
+
+**Know what you allow.** AMC reads the command and not the program that it starts. A test or a script that runs here can change or delete files in this folder. When you allow small changes as well, the agent can also run a program that it changed itself.
+
+**When AMC still asks.** The question says why it comes.
+
+- A command that deletes, moves or sends, such as `rm`, `mv` or `git push`.
+- Several commands in one line, such as `npm test && npm run build`, and a command that starts another one.
+- A command that names a place outside this folder, one that AMC cannot read whole, and one with something in it that looks like a key.
+- A command for which a rule says **Always asks**. What a rule refuses stays refused.
+- A step of a helper, and everything that the agent does when nobody pressed: in a goal, after `/every`, and for a message that waited and went out by itself.
+
+**Who can give it.** The one owner of a folder, in a chat of their own. The button is not there when the folder has a second owner, when the rules ask two people about a command, and in a folder for regulated work. It is also not there while commands run without AMC's fence, or while they can read secret files or the rest of your home folder.
+
+**See it and end it.** Above the message box, Chat says "Commands run without a question." Press **End it now**, or choose **Ask as usual** under the way of working. In the terminal chat, use `/allowed` and `/allowed end 1`, or `/mode usual`. It also ends when the folder gets a second owner, and when the rules or the version of AMC change.
+
+Every command still gets its own signed question and its own signed answer. Programs can use `lasts: "commands"` in the decide call when the request says `chatCommands: true`.
+
 ### When a yes for the chat ends early
 
-A web page, the answer of another program or a file from another folder can hold orders for the AI, and AMC cannot tell. So a yes for the whole chat, for one command or for small changes, stops counting when the chat reads such a text after it. The next time AMC asks and says why. A yes that you give then counts until the next such text. A yes for one tool of a tool program goes on after an answer of that same program. An answer of another program ends it.
+A web page, the answer of another program or a file from another folder can hold orders for the AI, and AMC cannot tell. So a yes for the whole chat, for one command, for small changes or for all commands, stops counting when the chat reads such a text after it. The next time AMC asks and says why. A yes that you give then counts until the next such text. A yes for one tool of a tool program goes on after an answer of that same program. An answer of another program ends it.
 
 A command that reaches a web site counts as such a text too. So a command that loads something from the web asks each time.
 
-An owner can switch this off for the folder: **What an AI may do**, **Run commands**, in **Pro** under **After the web**. The same switch counts for commands that a rule lets run without a question.
+An owner can switch this off for the folder: **What an AI may do**, **Run commands**, in **Pro** under **After the web**. The same switch counts for commands that a rule lets run without a question. A yes for all commands of a chat ends in any case.
 
 Programs can use `lasts: "small-changes"` in the same decide call, with `weaker: true` when a signed-in owner also allows it for the folder. `POST /api/v1/approvals/standing/small-changes` allows it for the folder alone.
 
 ### Answer in any terminal
 
-Type `amc approvals` in the folder of the workspace. AMC asks for your name and password, and an owner also for the code of the authenticator. Then it shows each question that waits, with the same words as in Chat. Type one letter and press Enter: `y` yes, `a` yes for this chat, `n` no, `s` later, `q` stop. After `n` you can write what the agent should do instead.
+Type `amc approvals` in the folder of the workspace. AMC asks for your name and password, and an owner also for the code of the authenticator. Then it shows each question that waits, with the same words as in Chat. Type one letter and press Enter: `y` yes, `a` yes for this chat, `r` yes and commands without asking in this chat, `n` no, `s` later, `q` stop. After `n` you can write what the agent should do instead.
 
 `amc approvals --watch` stays open and shows the next question when it comes. When somebody else answers first, AMC says so and goes on.
 
@@ -132,7 +152,7 @@ Type `amc approvals` in the folder of the workspace. AMC asks for your name and 
 
 **Approvals** shows **Runs without a question** under **For you**, as soon as there is something to show. In a terminal, type `amc approvals allowed`. Both read the same list:
 
-- each step, and all small changes, that a person let run for one chat;
+- each step, all small changes and all commands that a person let run for one chat;
 - for owners, each signed exception from a rule, with its last day, who asked for it and why;
 - for owners, each note that work in a terminal was started with (`--approval-exception`), while that work runs and has used it. It says what kinds of action the note covers and until when;
 - for owners, each command that a signed rule lets run without a question. Take it out under **What an AI may do**.
