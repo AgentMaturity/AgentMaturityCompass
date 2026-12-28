@@ -144,7 +144,7 @@ export async function endYesForChat(workspace: string, record: StandingYes, ende
   return signed;
 }
 
-/** Whoever chooses to be asked before everything takes back what ran without a question in this chat. It does not come back with the usual way. `only`: a stop ends the small changes. */
+/** Whoever chooses to be asked before everything takes back what ran without a question in this chat. It does not come back with the usual way. `only`: whoever goes back to the usual way ends the small changes. */
 export async function endYesesOfChat(workspace: string, sessionId: string, endedBy: string, only?: Covers): Promise<void> {
   for (const record of listStandingYes(workspace)) if (record.sessionId === sessionId && (only === undefined || record.covers === only)) await endYesForChat(workspace, record, endedBy);
 }

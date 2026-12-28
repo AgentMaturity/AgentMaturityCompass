@@ -103,7 +103,7 @@ If you also allow a command for the same chat, such as `npm test`, the agent can
 
 **Choose it before the first question.** Choose **Small changes without a question** under the way of working at the message box, for a new chat or for one that runs. In the terminal chat, type `/mode small`, also before your first question. AMC writes a signed record that names the chat and you.
 
-**See it and end it.** Above the message box, Chat says "Small changes run without a question." Press **Ask me again** to end it for this chat. Stopping an answer in Chat ends it too. In the terminal chat, use `/allowed` and `/allowed end 1`, or `/mode usual`. An owner ends it for the whole folder, and in every chat at once, with **End it** in **House rules**. It also ends when that owner loses the role, and in a chat that read something from the web.
+**See it and end it.** Above the message box, Chat says "Small changes run without a question." Press **Ask me again** to end it for this chat. It stays on when you stop an answer. In the terminal chat, use `/allowed` and `/allowed end 1`, or `/mode usual`. An owner ends it for the whole folder, and in every chat at once, with **End it** in **House rules**. It also ends when that owner loses the role, and in a chat that read something from the web.
 
 ### When a yes for the chat ends early
 
