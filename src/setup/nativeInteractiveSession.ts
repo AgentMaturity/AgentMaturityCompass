@@ -667,7 +667,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       } else if (stopped && !sideEffectsUnsettled) {
         say("Stopped. What was done until here is recorded. /inspect shows it.");
       } else if (seen) {
-        if (summary.everyEndKnown !== true) say(chalk.yellow(NOT_EVERY_STEP));
+        if (!summary.everyEndKnown) say(chalk.yellow("Not every step ran, or AMC does not know how it ended. /show all lists the steps, /inspect shows the record."));
       } else if (outcome.cancelRequested || (plan === null && ending?.reason !== "complete") || sideEffectsUnsettled) {
         const why = sideEffectsUnsettled && ending?.reason === "complete" ? "the session's side effects did not all settle (a refused, unknown or still-open receipt; exit code 6)" : ending?.reason ?? "no recorded turn ending";
         io.log(`Task completion is not established: ${why}${outcome.cancelRequested ? "; cancellation was requested" : ""}. Driver idle only means it can accept another explicit task; no retry was sent.`);
