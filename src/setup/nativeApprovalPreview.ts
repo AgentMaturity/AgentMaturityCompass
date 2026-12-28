@@ -166,6 +166,10 @@ function otherArguments(args: Record<string, unknown>, shown: Shown, used: reado
   });
 }
 
+/** The time after which AMC stops a command, when words can say it exactly. Any other value is listed as it was sent. */
+const wholeSeconds = (ms: unknown): number | null => typeof ms === "number" && ms > 0 && ms <= 600_000 && ms % 1_000 === 0 ? ms / 1_000 : null;
+const minutesOrSeconds = (many: number, unit: string): string => `${many} ${unit}${many === 1 ? "" : "s"}`;
+
 /** A special summary for one built-in tool, naming the arguments it showed; null when the call does not fit it. */
 function summary(workspace: string, call: ReportedCall, args: Record<string, unknown>, shown: Shown): { title: string; lines: string[]; used: readonly string[] } | null {
   const path = text(args.path), command = text(args.command), url = text(args.url), patch = text(args.patch);
@@ -184,7 +188,8 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
   if (call.toolName === "bash" && command !== null) {
     const said = text(args.description), workdir = text(args.workdir);
     // A folder or description that is not text is not summarised, so it is listed with the other arguments.
-    const used = ["command", ...(workdir === null && args.workdir !== undefined ? [] : ["workdir"]), ...(said === null ? [] : ["description"])];
+    const stops = wholeSeconds(args.timeoutMs);
+    const used = ["command", ...(workdir === null && args.workdir !== undefined ? [] : ["workdir"]), ...(said === null ? [] : ["description"]), ...(stops === null ? [] : ["timeoutMs"])];
     const unread = readShellCommand(command).unread;
     return { title: "Run a shell command", used, lines: [
       ...shownLines(command, shown, 40, MAX_COMMAND_CHARS).map((line, index) => (index === 0 ? `Command: ${line}` : `         ${line}`)),
@@ -192,6 +197,7 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
       ...(call.afterWeb === undefined ? [] : [AFTER_WEB]),
       ...(call.backgroundMs === undefined ? [] : [backgroundWords(call.backgroundMs)]),
       ...(workdir === null && args.workdir !== undefined ? [] : [`Folder:  ${workdir === null ? ". (this workspace)" : field(workdir, shown)}`]),
+      ...(stops === null ? [] : [`AMC stops it after ${stops % 60 === 0 ? minutesOrSeconds(stops / 60, "minute") : minutesOrSeconds(stops, "second")}.`]),
       ...(said === null ? [] : [`The AI wrote: ${shownLines(said, shown, 3).join(" ")}`])] };
   }
   const host = call.toolName === "web_fetch" && url !== null ? hostOf(url) : null;
