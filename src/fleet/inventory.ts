@@ -167,7 +167,8 @@ function missingFor(row: Omit<FleetInventoryRow, "missing">): string[] {
   return [
     row.owner === null ? "an owner" : null,
     row.budget === null ? "a budget" : null,
-    row.hooks.some((hook) => hook.controlVerified) ? null : "verified control",
+    // Only in Claude Code and Pi can AMC check that its control holds, so only an agent connected there can lack it.
+    row.hooks.some((hook) => hook.provider === "claude-code" || hook.provider === "pi") && !row.hooks.some((hook) => hook.controlVerified) ? "verified control" : null,
     row.runtimes.some((entry) => entry.qualified === false) || row.hooks.some((hook) => hook.releaseWarning !== null) ? "a qualified runtime release" : null
   ].filter((item): item is string => item !== null);
 }

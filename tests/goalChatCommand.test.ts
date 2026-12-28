@@ -61,7 +61,7 @@ async function type(words: string, answers: (string | null)[] = [], view: Partia
 test("rounds go on until the signed check passes, and /goal shows it from the record", async () => {
   sign("test -f ready.txt");
   const { said, asked, runs } = await type("all tests in src/a pass", [" README.md, notes/a.txt "], {}, () => { writeFileSync(join(workspace, "ready.txt"), "now"); });
-  expect(asked).toEqual(["Enter starts it. Or type another number of rounds, files that must stay as they are, or no: "]);
+  expect(asked).toEqual(["Enter starts it. Or type another number of rounds, files to keep as they are (with commas), or no: "]);
   expect(runs).toEqual([{ prompt: "all tests in src/a pass", flags: ["--delegate", "--goal-rounds", "5", "--goal-hands-off", "README.md", "--goal-hands-off", "notes/a.txt"] }]);
   expect(said).toContain("AMC works on this in up to 5 rounds and runs the checks of this folder after each: All tests.");
   expect(said).toContain("5 rounds at most. These files must stay as they are: README.md, notes/a.txt.");

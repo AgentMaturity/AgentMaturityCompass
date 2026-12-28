@@ -35,7 +35,7 @@ export const controlResultsSigPath = (path: string): string => `${path}.sig`;
 /** Writes the result set and `<path>.sig`. Blocked in agent mode, and never under .amc/. */
 export function writeSignedControlResults(workspace: string, path: string, results: readonly ControlResult[]): { path: string; sigPath: string; digestSha256: string } {
   const root = resolve(workspace);
-  assertOwnerMode(root, "control results sign");
+  assertOwnerMode(root, "catalog compile");
   const file = resolve(root, path);
   assertOutsideSignedConfigTree(root, file);
   const bytes = Buffer.from(`${JSON.stringify(results, null, 2)}\n`, "utf8");

@@ -65,10 +65,27 @@ export function answerWords(row, ctx = {}) {
   return Array.isArray(row.value) && row.value.every((value) => typeof value !== "object") ? row.value.join(", ") || "none" : answerText([row], row.questionId);
 }
 export const answerOf = (ctx, id) => list(ctx.answers).find((row) => row.questionId === id)?.value;
+const UNWRITTEN = ["asked", "understood", "explained"];
 /** May the only person here say yes to their own plan? The server counts a job as strict until its plan is written, because it does not
- *  know the risk before. Until then the answers of the person say it. */
-export const mayAlone = (ctx) => ctx.readiness?.selfApprovalAllowed === true || ["asked", "understood", "explained"].includes(ctx.project.step) && !ctx.stageRevision?.spec?.brief
-  && ["low", "medium"].includes(answerOf(ctx, "riskTier")) && list(ctx.project.members).length < 2 && ctx.options?.workspace?.start?.practiceAvailable === true;
+ *  know the risk before. Until then the answers of the person say it, also when they make an earlier plan strict. For an agent that AMC
+ *  knew before (agentKnown), its earlier risk counts too, and only the written plan says who approves it. */
+export function mayAlone(ctx) {
+  const { project, readiness, stageRevision, options } = ctx, risk = answerOf(ctx, "riskTier"), unwritten = UNWRITTEN.includes(project.step);
+  if (unwritten && (ctx.agentKnown || isStrict(risk) && project.practiceActive !== true)) return false;
+  return readiness?.selfApprovalAllowed === true || unwritten && !stageRevision?.spec?.brief && ["low", "med"].includes(risk)
+    && list(project.members).length < 2 && options?.workspace?.start?.practiceAvailable === true;
+}
+/** Had this agent files of its own when its answers were saved? `read` gets their record. It is asked only where the page would say that the
+ *  person may approve alone. What cannot be read counts as yes. */
+export async function knownBefore(ctx, read) {
+  const { project, stage, stageRevision } = ctx;
+  if (stage !== "aspire" || project.stage !== stage || !UNWRITTEN.includes(project.step) || !stageRevision || !mayAlone(ctx)) return false;
+  const files = (await read(`/revisions/${stageRevision.revisionNo}`))?.resourceDigests?.brief;
+  return files?.agentConfigSha256 !== null || files.contextGraphSha256 !== null;
+}
+export const KNOWN = "If AMC knew this agent before, its earlier risk counts too. The plan will say whether you may approve it yourself.";
+/** The head of the page before the plan is written: who approves it. */
+export const whoReads = (ctx) => (mayAlone(ctx) ? "You may approve it yourself." : ctx.agentKnown ? "The plan will say who approves it." : "Now somebody else reads it.");
 
 const ASK_YES = ["confirm", "explain", "propose", "request-direction"];
 /** Presses that belong together: one press of a person, one signed record after the other. */
@@ -124,15 +141,19 @@ const QUIET = {
   away: ({ stage, project }) => [`This is ${QUARTERS[stage]}.`, `The agent now stands at ${QUARTERS[project.stage]}.`],
   hold: ({ project }) => ["This agent is paused.", project.holdReason || "An owner can start it again."]
 };
+const decidesAlone = (ctx, gate) => ctx.readiness?.selfApprovalAllowed === true && gate.required <= 1;
+/** The only person here decides, and something holds the answer back: a locked safe, or a request that is about to end. */
+export const heldBack = (ctx, gate) => gate?.status === "PENDING" && decidesAlone(ctx, gate) && ctx.allowed?.decide?.allowed !== true;
 const PENDING = (ctx, gate) => {
-  const own = isMine(ctx, gate), refusals = list(ctx.allowed?.decide?.reasonCodes), alone = ctx.readiness?.selfApprovalAllowed === true && gate.required <= 1;
+  const own = isMine(ctx, gate), refusals = list(ctx.allowed?.decide?.reasonCodes);
   if (refusals.includes("A4_DUPLICATE_DECISION")) return ["You have answered.", "Now the others decide."];
-  if (own && !alone) return [gate.kind !== "direction" ? "The sign-off is asked for." : askedByMe(ctx, gate) ? "You asked for approval." : "You worked on this plan.", "Someone else decides next."];
+  if (heldBack(ctx, gate)) return ["Your answer is asked for.", "You cannot give it yet."];
+  if (own && !decidesAlone(ctx, gate)) return [gate.kind !== "direction" ? "The sign-off is asked for." : askedByMe(ctx, gate) ? "You asked for approval." : "You worked on this plan.", "Someone else decides next."];
   if (ctx.allowed?.decide?.allowed !== true) return ["This plan waits for an answer.", "You do not have to do anything."];
   return ["It is your turn.", gate.kind === "direction" ? "Is this plan right?" : "Is the work right?"];
 };
 const CLOSED = {
-  DENIED: ["Somebody said no.", "Change an answer to make a new plan."], CHANGES_REQUESTED: ["Somebody wants a change.", "Read the reason first."],
+  DENIED: ["The answer was no.", "Change an answer to make a new plan."], CHANGES_REQUESTED: ["A change was asked for.", "Read the reason first."],
   EXPIRED: ["The time to answer is over.", "Ask again."], STALE: ["The plan has changed.", "So the question must be asked again."], CANCELLED: ["The question was taken back.", "You can ask again."]
 };
 
@@ -141,7 +162,7 @@ function atStep(ctx, move) {
   switch (project.step) {
     case "asked": return !ctx.stageRevision && move.act?.press === "understand" ? [`${QUARTERS[stage]} comes next.`, "Start with what AMC knows."] : checksOpen(ctx) ? ["This is how AMC understood you.", "Is it right?"]
       : move.act?.press === "understand" ? ["You have answered everything.", "Now see what AMC understood."] : gapsOf(ctx).length ? [`${QUARTERS[stage]} starts with questions.`, "Some answers are still missing."] : ["The questions are answered.", mayAlone(ctx) ? "Read them once more." : "Now somebody checks the answers."];
-    case "understood": case "explained": return ["AMC understood you.", mayAlone(ctx) ? "You may approve it yourself." : "Now somebody else reads it."];
+    case "understood": case "explained": return ["AMC understood you.", whoReads(ctx)];
     case "proposed": case "reviewed":
       if (gate?.status === "PENDING") return PENDING(ctx, gate);
       if (gate?.status === "QUORUM_MET") return project.step === "proposed" ? [`${mayAlone(ctx) ? "You" : "They"} said yes to the plan.`, "Now carry it out."] : move.effect || stage === "assemble" && move.act?.press !== "complete"
@@ -180,12 +201,13 @@ export function boxText(ctx, move) {
   const { project, stage, readiness } = ctx, gate = openGate(ctx), press = move.act?.press;
   if (secondAsk(ctx, move)) return secondText(ctx, move);
   if (runWords(move)) return runWords(move).text;
+  if (heldBack(ctx, gate)) return ""; // the move says what is missing
   if (gate?.status === "PENDING") return [Number.isSafeInteger(gate.required) && `${gate.approvals ?? 0} of ${gate.required} said yes.`,
     gate.expiresTs && `The request ends on ${day(gate.expiresTs)}.`, whoCan(ctx, gate), "A change ends the request, and you ask again."].filter(Boolean).join(" ");
   if (ASK_YES.includes(press)) return askText(ctx, readiness?.nextGate);
   if (press === "review" || press === "request-completion") return `${stage === "activate" ? "AMC checks the pack and what is written down about the test place." : "AMC checks once more what it wrote."} ${readiness?.nextGate?.required ? yes(readiness.nextGate.required) : ""} ${whoCan(ctx)}`.trim();
   if (press === "understand" && !ctx.stageRevision) return "AMC brings over what you answered before. Then it asks what is new in this part.";
-  if (project.step === "asked" && !gapsOf(ctx).length && ctx.allowed?.understand?.allowed === false) return "Nothing is needed from you now. An owner or a builder of this agent checks what AMC understood, and then asks for approval.";
+  if (!press && project.step === "asked" && !gapsOf(ctx).length && ctx.allowed?.understand?.allowed === false) return "Nothing is needed from you now. An owner or a builder of this agent checks what AMC understood, and then asks for approval.";
   if (press === "complete" && project.step === "proposed" || press === "build") return CARRY[stage] + (stage === "assemble" ? costs(ctx) + withTools(ctx) : "");
   if (move.act?.label === "Answer the first question") return missingText(missing(ctx).ids.length);
   if (move.waits && !press && move.now.endsWith("nothing is needed from you now.")) return "Nothing is needed from you now. An owner or a builder of this agent goes on.";
@@ -194,7 +216,7 @@ export function boxText(ctx, move) {
   return "";
 }
 const costs = ({ stageRevision }) => (onThisComputer({ provider: stageRevision?.spec?.session?.provider }) ? "." : ", and an AI company can charge for it.");
-const withTools = ({ stageRevision }) => (stageRevision?.spec?.session?.tools === "none" ? " It only gives advice and uses no tool." : " It asks before it uses a tool, and other people answer in Approvals.");
+const withTools = ({ stageRevision }) => (stageRevision?.spec?.session?.tools === "none" ? " It only gives advice and uses no tool." : " It asks before it uses a tool. The question stands in Approvals.");
 const CARRY = {
   aspire: "AMC writes the job down as the plan says. Nothing runs, and nothing goes live.",
   assemble: "This starts the AI that the plan names",
@@ -217,7 +239,7 @@ export function whoCan(ctx, gate = null) {
   return count === 1 ? "One person can decide." : `${count} people can decide.`;
 }
 function askText(ctx, next) {
-  return [mayAlone(ctx) ? "You may approve your own work here. The record shows that." : "Somebody else must read it.",
+  return [mayAlone(ctx) ? "You may approve your own work here. The record shows that." : ctx.agentKnown ? KNOWN : "Somebody else must read it.",
     next?.required && yes(next.required), whoCan(ctx)].filter(Boolean).join(" ");
 }
 

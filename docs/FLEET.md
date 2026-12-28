@@ -79,7 +79,8 @@ For each agent the inventory shows:
 - **Frozen**: yes or no.
 - **Cost**: see below.
 - **Still needs**: what the agent lacks from the fleet minimum: an owner, a budget, verified control and a qualified
-  runtime release. This is a list for you to act on; nothing is blocked because of it.
+  runtime release. Verified control is named only where Claude Code or Pi is connected. This is a list for you to act on; nothing is
+  blocked because of it.
 
 Open **Agents** (`/console/fleet`) and find **Inventory and shared work**. Choose **Download as CSV** or **Download as JSON**. Choose **Pro** behind your picture to see the table. Studio answers `GET /api/v1/fleet/inventory` (add `?format=csv` for the spreadsheet file, `?window=7d` for
 another cost window). Reading the inventory writes nothing.

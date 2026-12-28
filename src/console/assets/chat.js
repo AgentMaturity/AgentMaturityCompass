@@ -42,7 +42,8 @@ import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
 import { memoryActs } from "./chat/memory.js";
 import { shortenActs, showQuestion } from "./chat/shorten.js";
 import { stopActs } from "./chat/stopAt.js";
-import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
+import { CHECKS, observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
+import { NO_REASON, serverWords } from "./chat/fails.js";
 import { pageActs, pageTyped } from "./chat/pages.js";
 import { forgetResults, resultActs } from "./chat/longResult.js";
 import { reading, readingActs, readingButtons, silence, startReading } from "./chat/reading.js";
@@ -186,8 +187,20 @@ const fresh = (view, me, state) => view.role ? html`${view.chats.length > 0 && t
 const menuButton = (work, { helperId }) => html`<button type="button" class="c-round" data-act="chat-menu" aria-label="${helperId ? "Save this chat or put it away" : work ? "More for this chat" : "Name, save or remove this chat"}">${
   ico("more", 22)}</button>`;
 const titleOf = view => view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you);
+
+/** What AMC recorded about the chat. The card of a bad end says it in plain words, so the record is for Pro then, as long as nothing
+ *  else in it needs a look. A reason that only the record has stays under the card, and so does all that did not end cleanly. */
+function recorded(view) {
+  const { task: t, fail } = view, shown = record(view);
+  const unclean = !view.stale && !view.busy && t?.cleanup?.map((words) => html`<p class="c-note">${words}</p>`);
+  if (!shown || !fail || !view.turns.length || view.stale || view.busy || t.approvals?.length || t.approvalError || t.queue || t.trial || t.recovery
+    || t.resumeBlockedReason || t.continuedBy || t.history?.status === "unavailable" || t.verification !== "not-verified"
+    || ["pending", "failed", "unavailable"].includes(t.validation?.status) || CHECKS.includes(t.completion?.reason)) return html`${unclean}${shown}`;
+  const { plain } = serverWords(t, fail);
+  return html`${unclean}${NO_REASON.includes(fail.kind) && plain && html`<p class="c-note simple-only">${plain}</p>`}<div class="pro">${shown}</div>`;
+}
 const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}${titleOf(view)}</h1>${!view.readOnly && view.task && menuButton(view.work, view.task)}${projectLink(view)}</header>${findField(view)}
-  <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${promise(view)}${!view.stale && talk({ ...view, card: planCard(view) || neededPaper({ ...view, me }) || questionCard(view) || keptNote(view) })}${!view.pending && record(view)}</div>
+  <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${promise(view)}${!view.stale && talk({ ...view, card: planCard(view) || neededPaper({ ...view, me }) || questionCard(view) || keptNote(view) })}${!view.pending && recorded(view)}</div>
   ${readingButtons()}<div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}

@@ -74,7 +74,7 @@ test("a snapshot never falls back to live data or accepts writes, even from an e
   const live = read();
   try { expect(live.db.name).toBe(join(workspace, ".amc", "evidence.sqlite")); } finally { live.db.close(); }
   expect(() => openLedgerConnection(workspace, { ...existing, unsignedSignatures: true })).toThrow("existing signed ledger");
-  expect(() => openLedgerConnection(join(workspace, "absent"), existing)).toThrow("Missing evidence ledger");
+  expect(() => openLedgerConnection(join(workspace, "absent"), existing)).toThrow("This folder has no record");
   const damaged = join(workspace, "damaged");
   mkdirSync(join(damaged, ".amc"), { recursive: true });
   writeFileSync(join(damaged, ".amc", "evidence.sqlite"), "this is not a SQLite file");
