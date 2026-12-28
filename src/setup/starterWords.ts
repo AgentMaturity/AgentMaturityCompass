@@ -5,7 +5,7 @@
 import { basename } from "node:path";
 import type { ToolsetReadiness } from "../agent/agentToolset.js";
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
-import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
+import { IN_ITS_CLOUD, STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { hostOf, ownPlace, usualBase } from "../llm/workspaceAis.js";
 import { monthLine } from "../studio/personMonth.js";
 import { companyName } from "../you/aboutYouCompanies.js";
@@ -44,9 +44,6 @@ function answersWhere(workspace: string, { provider, guide }: Pick<ChatRoute, "p
 
 /** Which AI, in the words that a person uses. */
 export const aiInWords = ({ provider, model }: Pick<ChatRoute, "provider" | "model">): string => provider === "stub" ? "Made-up answers" : `${model} (${companyName(provider)})`;
-
-/** How Ollama names an AI that it runs in its own cloud. */
-const IN_ITS_CLOUD = /[-:]cloud$/;
 
 /** Nobody sends a bill for this AI. One that a program here passes on to another computer can cost money. */
 export const costsNothing = (workspace: string, route: Pick<ChatRoute, "provider" | "guide" | "model">): boolean =>
