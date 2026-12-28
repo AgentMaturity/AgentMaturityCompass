@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { otherSessionOpen, targetSessionOpen } from "../src/agent/runReport.js";
 import { registerSessionCheckCommand } from "../src/cli-session-check-command.js";
 import {
   registerSessionChangesCommand,
@@ -13,7 +14,6 @@ import { projectsOfChats } from "../src/session/chatProjects.js";
 
 const io = vi.hoisted(() => ({
   report: vi.fn(),
-  code: vi.fn(),
   pin: vi.fn(),
   vault: vi.fn(),
   list: vi.fn(),
@@ -24,15 +24,11 @@ const io = vi.hoisted(() => ({
   commit: vi.fn(),
   latest: vi.fn()
 }));
-vi.mock("../src/agent/runReport.js", () => ({
-  UNANCHORED_ERASURE: "unconfirmed",
-  verifyAgentRun: io.report,
-  otherSessionOpen: (id: string) => "open " + id,
-  waitingSessions: (report: { waiting?: string[] }) => report.waiting ?? [],
-  soundBesideOpenSessions: () => false
+vi.mock(import("../src/agent/runReport.js"), async original => ({
+  ...await original(),
+  verifyAgentRun: io.report
 }));
 vi.mock("../src/cli-session-list-commands.js", () => ({ openVaultForChats: vi.fn() }));
-vi.mock("../src/cli-trust-flags.js", () => ({ agentRunExitCode: io.code, trustFromFlags: () => ({}) }));
 vi.mock("../src/fleet/paths.js", () => ({ resolveAgentId: () => "agent" }));
 vi.mock("../src/session/chatRows.js", () => ({
   LOCKED: "locked",
@@ -40,7 +36,6 @@ vi.mock("../src/session/chatRows.js", () => ({
   chatBy: (rows: unknown[]) => rows[0],
   listChats: io.list
 }));
-vi.mock("../src/session/sessionOrphanDisposition.js", () => ({ VERIFIED_WITH_QUARANTINE: "set-aside" }));
 vi.mock("../src/session/ledgerHeadAnchor.js", () => ({ anchorNeedsPerson: () => false }));
 vi.mock("../src/session/sessionSealVerification.js", () => ({
   captureSessionSealStatus: (_: string, _id: string, work: () => unknown) => ({ result: work() })
@@ -68,6 +63,10 @@ vi.mock("../src/setup/chat-commands/commit.js", () => ({ commitInTerminal: io.co
 vi.mock("../src/setup/codingAdoption.js", () => ({ readTypedLine: () => null }));
 const exit = process.exitCode;
 const good = {
+  sessionId: "c",
+  ledgerOk: true,
+  scope: "complete-ledger",
+  unfinalizedSessions: [],
   integrityOk: true,
   trustRoot: { anchored: true },
   headAnchor: { checked: true },
@@ -85,7 +84,6 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   io.report.mockReturnValue(good);
-  io.code.mockReturnValue(0);
   io.pin.mockReturnValue({ admission: "not-pinned" });
   io.vault.mockReturnValue({ unlocked: true });
   io.list.mockReturnValue({ rows: [{ sessionId: "c", name: "Notes" }], history: { events: [] } });
@@ -108,28 +106,29 @@ async function run(...args: string[]): Promise<string> {
 }
 
 test("check qualifies a confirmed record and reports other unfinished sessions", async () => {
-  io.report.mockReturnValue({ ...good, waiting: ["open second"], unfinalizedSessions: ["second"] });
+  io.report.mockReturnValue({ ...good, integrityOk: false, sessionChainErrors: [otherSessionOpen("second")], unfinalizedSessions: ["second"] });
   expect(await run("check")).toMatch(/Notes.*whole.*confirmed.*waits for chat second.*whether an answer is right/);
   expect(process.exitCode).toBe(0);
   io.report.mockReturnValue({ ...good, headAnchor: null });
   expect(await run("check", "c")).toContain("newest entries");
+  expect(process.exitCode).toBe(0);
 });
 
 test.each([
-  [{ unsignedRowIds: ["a"] }, "entry has no signature"],
-  [{ requests: [{ status: "mismatch", detail: "changed request" }] }, "changed request"],
-  [{ unanchoredErasureRecords: ["a"] }, "who deleted"],
-  [{ restoredAfterErasure: ["a"] }, "there again"],
-  [{ requests: [{ status: "payload-pruned" }] }, "were deleted"],
-  [{ payloadsNotEvaluated: ["x"] }, "vault unlock"],
-  [{ trustRoot: { anchored: false } }, "Half checked"],
-  [{ status: "set-aside" }, "set them aside"],
-  [{ integrityOk: false }, "Do not rely"]
-] as const)("check reports %s without a success exit", async (over, expected) => {
+  [{ integrityOk: false, unsignedRowIds: ["a"] }, "entry has no signature", 1],
+  [{ integrityOk: false, requests: [{ status: "mismatch", detail: "changed request" }] }, "changed request", 1],
+  [{ trustRoot: { anchored: false }, unanchoredErasureRecords: ["a"] }, "who deleted", 1],
+  [{ ok: false, status: "restored-after-erasure", restoredAfterErasure: ["a"] }, "there again", 3],
+  [{ integrityOk: false, requests: [{ status: "payload-pruned" }] }, "were deleted", 1],
+  [{ payloadsNotEvaluated: ["x"] }, "vault unlock", 3],
+  [{ trustRoot: { anchored: false } }, "Half checked", 1],
+  [{ status: "verified-with-quarantine", quarantinedSessions: ["second"], scope: "ledger-with-quarantined-sessions" }, "set them aside", 3],
+  [{ integrityOk: false }, "Do not rely", 1],
+  [{ integrityOk: false, sessionChainErrors: [targetSessionOpen("c")] }, "the chat “Notes” is still open or broke off", 1]
+] as const)("check reports %s without a success exit", async (over, expected, code) => {
   io.report.mockReturnValue({ ...good, ...over });
-  io.code.mockReturnValue(2);
   expect(await run("check")).toContain(expected);
-  expect(process.exitCode).toBe(2);
+  expect(process.exitCode).toBe(code);
 });
 
 test("a unique review prefix selects the review record and a pending chat has nothing to check", async () => {
@@ -138,8 +137,10 @@ test("a unique review prefix selects the review record and a pending chat has no
     history: { events: [{ event_type: "session/open", session_id: "abcdef1234", meta_json: '{"casebookId":"eval-judge:change-review"}' }] }
   });
   expect(await run("check", "abcdef12")).toContain("the review");
+  expect(process.exitCode).toBe(0);
   expect(io.report).toHaveBeenCalledWith(workspace, "abcdef1234", expect.anything(), expect.anything());
   expect(await run("check", "pending")).toContain("nothing to check");
+  expect(process.exitCode).toBe(1);
   expect(io.report).toHaveBeenCalledOnce();
 });
 
