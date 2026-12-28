@@ -270,8 +270,8 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       if (word === "r" && commands !== null) {
         say(`With r, ${COMMANDS_MEAN}`);
         sure = await confirm(COMMANDS_ASK, "yes");
-        if (closed || cancelled || channelLost || signal.aborted) return;
-        if (!sure) say("Nothing changed.");
+        if (closed || cancelled || channelLost) return;
+        if (!sure && !signal.aborted) say("Nothing changed."); // when its time is over, the lines below the loop end the question
       }
       if ((word === "f" && always !== null) || (word === "w" && shut !== null)) {
         options.unlockVault?.();
