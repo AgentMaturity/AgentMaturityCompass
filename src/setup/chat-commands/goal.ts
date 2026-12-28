@@ -3,6 +3,8 @@
  * starts `agent-loop run --goal-rounds`, so the rounds, the checks and the record are the ones of that command
  * (src/autonomy). Only a check that passed makes a goal reached. What the AI says about it never does.
  */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { handsOffPathProblem, SAME_FAILURE_REASON, snapshotHandsOff } from "../../autonomy/goalChecks.js";
 import type { GoalRoundsResult } from "../../autonomy/goalRounds.js";
 import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher.js";
@@ -128,14 +130,22 @@ function limitWords(switches: readonly string[]): string {
   return limits.length === 0 ? "" : ` It stops at ${limits.join(" or ")}.`;
 }
 
-/** What the person changes in the plan of a goal: a number of rounds, and files that must stay. Enter alone changes nothing, and null starts nothing. */
-function changed(typed: string | null, kept: readonly string[] | null): { readonly most: number; readonly handsOff: readonly string[] } | null {
+/** Why AMC cannot watch a file with this name, or null. A word that is no file at all is told as one that AMC does not understand. */
+function notKept(workspace: string, name: string): string | null {
+  const state = handsOffPathProblem(workspace, name) === null ? snapshotHandsOff(workspace, [name]).get(name)! : "refused";
+  if (state === "missing" || (state === "refused" && !existsSync(join(workspace, name)))) return `AMC does not understand “${name}”. It is not a number, and this folder has no file with this name.`;
+  return state === "refused" || state === "not-a-regular-file" ? `AMC cannot keep “${name}”. Name a file inside this folder, not a folder or a link. The name may have letters, digits, dots, - and _.` : null;
+}
+
+interface Plan { readonly most: number; readonly handsOff: readonly string[] }
+/** What the person changes in the plan of a goal: a number of rounds, and files that must stay. Enter alone changes nothing, and null starts nothing. A text says what is wrong with the answer. */
+function changed(workspace: string, typed: string | null, kept: readonly string[] | null): Plan | string | null {
   if (typed === null || /^no?$/i.test(typed.trim())) return null;
-  const parts = typed.split(",").map(part => part.trim()).filter(part => part !== "" && !/^y(?:es)?$/i.test(part)), numbers = parts.filter(part => /^-?\d+$/.test(part)), files = parts.filter(part => !numbers.includes(part));
+  const parts = typed.split(",").map(part => part.trim()).filter(Boolean), numbers = parts.filter(part => /^[-+]?\d+(?:\.\d+)?$/.test(part)), files = [...new Set(parts.filter(part => !numbers.includes(part)))];
   const most = numbers.length === 0 ? USUAL_ROUNDS : Number(numbers[0]);
-  if (numbers.length > 1 || most < 1 || most > MOST_ROUNDS) throw new Error(`Type one number from 1 to ${MOST_ROUNDS}. Nothing was started.`);
-  if (kept !== null && files.length > 0) throw new Error("The last goal keeps its files. Type the goal in new words to name other ones. Nothing was started.");
-  return { most, handsOff: kept ?? files };
+  const wrong = [...(numbers.length > 1 ? ["Type only one number of rounds."] : Number.isInteger(most) && most >= 1 && most <= MOST_ROUNDS ? [] : [`A goal has 1 to ${MOST_ROUNDS} rounds.`]),
+    ...files.map(file => notKept(workspace, file) ?? (kept === null ? null : "The last goal keeps its files. Type the goal in new words to name other ones."))].filter(Boolean);
+  return wrong.length > 0 ? [...new Set(wrong)].join(" ") : { most, handsOff: kept ?? files };
 }
 
 /** What the signed list lacks for a goal, and the check that goes on it with the rest. */
@@ -187,7 +197,9 @@ async function work(chat: ChatCommandView, text: string, before: Readonly<Record
   const { workspace, say, error } = chat, kept = before === null ? null : Object.keys(before), checks = check === undefined ? chat.checks()!.checks.map(({ title }) => title) : [check];
   say(escapeTerminalControls(`AMC works on this in up to ${rounds(USUAL_ROUNDS)} and runs the checks of this folder after each: ${checks.join(", ")}.${limitWords(chat.switches())} ${whoSaysYes(workspace, needs.includes("commands"))}`));
   const start = needs.length === 0 ? "Enter starts it" : "Enter goes on";
-  const plan = changed(await chat.question(kept === null ? `${start}. Or type another number of rounds, files to keep as they are (with commas), or no: ` : `${start}. Or type another number of rounds, or no: `), kept);
+  const ask = async () => changed(workspace, await chat.question(kept === null ? `${start}. Or type another number of rounds, files to keep as they are (with commas), or no: ` : `${start}. Or type another number of rounds, or no: `), kept);
+  let plan = await ask();
+  while (typeof plan === "string") { say(escapeTerminalControls(plan)); plan = await ask(); }
   if (plan === null) return say(NOTHING);
   const { most, handsOff } = plan;
   for (const file of handsOff) {
