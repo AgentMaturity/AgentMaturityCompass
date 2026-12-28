@@ -2,7 +2,7 @@
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { credentialRef } from "../credentials/credentialRef.js";
 import { agentExists, normalizeAgentId } from "../fleet/paths.js";
-import { AI_COMPANIES, type AiCompany, companyKeyName } from "../llm/aiCompanies.js";
+import { AI_COMPANIES, type AiCompany, type AiCompanyId, companyKeyName } from "../llm/aiCompanies.js";
 import { keepAgentKey } from "../llm/companyKeys.js";
 import { agentKeyId, agentKeys, type AgentKey, hostOf, ownPlace, proposedAgentKey } from "../llm/workspaceAis.js";
 import { companyNamed } from "../setup/nativeFirstUseGuide.js";
@@ -10,7 +10,9 @@ import { aiName, mainAi } from "../you/aboutYouCompanies.js";
 import { changeAis } from "./modelsAddress.js";
 
 const SETTING = "ai.agent-keys";
-const NAME_IT = "Name one: amc credentials agent shop anthropic AGENT_SHOP_ANTHROPIC_API_KEY";
+/** A command that fits this folder as it stands: AMC refuses an agent that it does not know. */
+const nameIt = (workspace: string, agentId: string, company: AiCompanyId): string =>
+  `Name one: amc credentials agent ${agentId} ${company} ${proposedAgentKey(company, agentId, ownPlace(workspace, company) !== null)}`;
 
 /** By AMC's name for the company, by its own name or by the name of its AI: "claude" is Anthropic. */
 function companyMeant(written: string): AiCompany | undefined {
@@ -46,7 +48,7 @@ export async function agentKeyAction(workspace: string, store: LocalCredentialsS
   if (written === undefined) {
     if (options.remove) throw new Error("Name the agent and the company too, for example: amc credentials agent shop anthropic --remove");
     const shown = all.filter(one => agentId === undefined || one.agentId === agentId);
-    return shown.length === 0 ? [`${agentId === undefined ? "Every agent uses" : `The agent ${agentId} uses`} the usual key of each AI company.`, NAME_IT] : shown.map(one => line(one, store));
+    return shown.length === 0 ? [`${agentId === undefined ? "Every agent uses" : `The agent ${agentId} uses`} the usual key of each AI company.`, nameIt(workspace, agentId ?? "default", "anthropic")] : shown.map(one => line(one, store));
   }
   const company = companyMeant(written);
   if (company === undefined) throw new Error(`AMC does not know the company "${written}". It knows: ${AI_COMPANIES.map(({ id }) => id).join(", ")}.`);
@@ -57,7 +59,7 @@ export async function agentKeyAction(workspace: string, store: LocalCredentialsS
     await changeAis(workspace, SETTING, id, null);
     return [`The agent ${agentId} uses the usual key for ${company.name} again. The key ${now.keyName} is still saved. Take it out: amc credentials unset ${now.keyName}`];
   }
-  if (keyName === undefined) return now === undefined ? [`The agent ${agentId} uses the usual key for ${company.name}.`, `Name one: amc credentials agent ${agentId} ${company.id} ${proposedAgentKey(company.id, agentId!, ownPlace(workspace, company.id) !== null)}`] : [line(now, store)];
+  if (keyName === undefined) return now === undefined ? [`The agent ${agentId} uses the usual key for ${company.name}.`, nameIt(workspace, agentId!, company.id)] : [line(now, store)];
   if (!options.yes) throw new Error(`The agent ${agentId} then asks ${company.name} only with the key ${keyName}, and never with the usual one. AMC tests the key first. To do it, add --yes.`);
   const { reason, line: signed } = await keepAgentKey(store, workspace, company.id, keyName, null, false);
   await changeAis(workspace, SETTING, id, signed);
