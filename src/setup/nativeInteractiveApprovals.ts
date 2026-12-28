@@ -199,6 +199,12 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       options.error(refusal);
     }
   };
+  /** The question ends without a yes: its time is over, or the person stopped the AI. */
+  const endWithout = ({ createdTs, expiresTs }: ApprovalInboxItem["request"], signal: AbortSignal): void => {
+    const minutes = Math.round((expiresTs - createdTs) / 60_000);
+    say(signal.aborted ? `${minutes === 1 ? "1 minute is" : `${minutes} minutes are`} over, so AMC stopped. Nothing was allowed. Ask again when you are here.` : "Stopping this turn; nothing was allowed.");
+    cancelTurn();
+  };
   /** The yes to this step is recorded already. When AMC cannot keep it for the chat, the next question comes as always. */
   const keepForChat = async (item: ApprovalInboxItem, step: AskedStep, small: boolean, check: boolean, decisionId: string, account: string): Promise<string> => {
     const { agentId, approvalRequestId } = item.request;
@@ -276,10 +282,10 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     } while ((word === "?" || (word === "c" && own !== null)) && !signal.aborted);
     const lasts = word === "a" ? forChat : word === "s" ? small : null;
     const decision = word === "y" || word === "yes" || (word === "t" && tells) || lasts !== null ? "APPROVED" : word === "n" || word === "no" ? "DENIED" : null;
-    if (decision === null || signal.aborted) { say("Stopping this turn; nothing was allowed."); cancelTurn(); return; }
+    if (decision === null || signal.aborted) { endWithout(item.request, signal); return; }
     const words = decision === "DENIED" && !check ? await askWords("Why not, or what instead? The agent reads it.", signal) : word === "t" ? await askWords("What should the agent know? It reads it after the step.", signal) : "";
     if (closed || cancelled || channelLost) return;
-    if (words === null || signal.aborted) { say("Stopping this turn; nothing was allowed."); cancelTurn(); return; }
+    if (words === null || signal.aborted) { endWithout(item.request, signal); return; }
     const current = loadPending(workspace, event);
     if (current.status !== "PENDING" || current.requestDigestSha256 !== item.requestDigestSha256) throw new Error("The approval changed while you were reviewing it; no decision recorded");
     options.unlockVault?.();
@@ -325,6 +331,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
         : "Only a signed-in reviewer can allow a call this terminal cannot show in full: type approve (then give a sign-in file from `amc approvals login`), deny, or cancel.");
       const choice = await ask("Approval: approve, deny, or cancel this turn (no default): ", controller.signal);
       if (closed || cancelled || channelLost) return;
+      if (controller.signal.aborted) { endWithout(request, controller.signal); return; }
       if (choice === null || choice.trim().toLowerCase() === "cancel") { cancelTurn(); return; }
       const decision = choice.trim().toLowerCase();
       if (decision !== "approve" && decision !== "deny") { warn("No explicit approve/deny decision received; cancelling this turn."); cancelTurn(); return; }
