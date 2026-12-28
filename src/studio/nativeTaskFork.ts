@@ -20,7 +20,9 @@ import { BACKGROUND_TOOLS } from "../setup/startingRules.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { assertSessionOwnerAvailable } from "../session/sessionOwnership.js";
-import { needOf, type Need } from "../tools/builtin/askUserTool.js";
+import { FOLDER_TOOL } from "../toolhub/folderFields.js";
+import { openFoldersNow } from "../toolhub/openFolders.js";
+import { needOf, type AskUserItem, type Need } from "../tools/builtin/askUserTool.js";
 import type { EvidenceEvent } from "../types.js";
 import { assertFolderCopy, namesInCopy } from "./chatCopyFolder.js";
 import { copyOfRows } from "../session/chatCopyRow.js";
@@ -36,7 +38,7 @@ import type { ChatAi } from "../settings/chatSettings.js";
 import { checkedPrivate } from "./nativeTaskPrivate.js";
 import { chosenSteps, settingsForChat, settingsForNext } from "./nativeTaskSettings.js";
 import type { ChatOfAi } from "./nativeTaskTools.js";
-import { authenticatedHistory, ChatTooLongError } from "./nativeTaskProjection.js";
+import { authenticatedHistory, ChatTooLongError, MOST_COPIED_BYTES } from "./nativeTaskProjection.js";
 import { SETTLE_MS } from "./nativeTaskReads.js";
 import { assertNativeStorageAdmission } from "./nativeResidency.js";
 import { assertPersonal } from "./nativePlanChat.js";
@@ -113,13 +115,15 @@ export interface ForkHooks {
 /** An answer of this chat is being written, or its message is about to be sent. */
 const answering = (entry: Entry): boolean => !!entry.turn || !!entry.work || ["starting", "running", "cancel-requested"].includes(entry.state);
 
-const NEEDED_TOOLS: Readonly<Record<Need, readonly string[]>> = { command: ["bash", ...BACKGROUND_TOOLS.map(({ name }) => name)], page: ["web_fetch"] };
+const NEEDED_TOOLS: Readonly<Record<Need, readonly string[]>> = { command: ["bash", ...BACKGROUND_TOOLS.map(({ name }) => name)], page: ["web_fetch"], folder: [FOLDER_TOOL] };
+const STILL_CLOSED: Readonly<Record<Need, string>> = { command: "Commands are still off in this folder. An owner switches them on first.", page: "Web pages are still closed in this folder. An owner opens them first.",
+  folder: "The other folder is still closed. An owner opens it first." };
 /** What the AI needed, when the last thing that it put in front of the person was such a wish (src/agent/handOver.ts). */
-function lastNeed(workspace: string, rows: readonly EvidenceEvent[]): Need | undefined {
+function lastNeed(workspace: string, rows: readonly EvidenceEvent[]): (AskUserItem & { readonly need: Need }) | undefined {
   const last = rows.filter(row => row.event_type === "turn/start" || row.event_type === "turn/end").at(-1);
   const end = last?.event_type === "turn/end" ? readTurnEndMeta(last.meta_json) : null;
-  const question = end && handedIn(workspace, rows, end)?.questions?.[0];
-  return question ? needOf(question) : undefined;
+  const question = end && handedIn(workspace, rows, end)?.questions?.[0], need = question && needOf(question);
+  return question && need ? { ...question, need } : undefined;
 }
 
 export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork" | "fromTerminal"> {
@@ -128,7 +132,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
   /**
    * Today's signed list for a copy, with only the tools that the old chat had. A plan or a signed set-up can have given it
    * fewer than the folder allows, and the record cannot tell that from a full list. So a copy never gets more.
-   * `more`: the one exception, commands or web pages that the AI asked for while the folder had none.
+   * `more`: the one exception, commands, web pages or other folders that the AI asked for while the folder had none.
    */
   function toolsToday(actor: NativeTaskActor, folderCopy: string | undefined, had: readonly string[], more: readonly string[] = []): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> | null {
     const { toolsDigest, toolNames = [] } = hooks.toolsNow(actor);
@@ -140,7 +144,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
   /** The checked record of the old chat. While other work is written to the same store, a read waits for a quiet moment. */
   async function recordOf(sessionId: string, agentId: string): Promise<readonly EvidenceEvent[]> {
     for (const deadline = Date.now() + SETTLE_MS; ; await new Promise(done => { setTimeout(done, 250); })) {
-      try { return authenticatedHistory(workspace, sessionId, agentId).events; }
+      try { return authenticatedHistory(workspace, sessionId, agentId, undefined, MOST_COPIED_BYTES).events; }
       catch (error) {
         if (error instanceof ChatTooLongError) throw new NativeTaskServiceError("CHAT_TOO_LONG", 409, error.message);
         if (!(error instanceof SessionHistoryRefused && error.code === "CHANGED"))
@@ -253,10 +257,10 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
         // The person pressed "Go on under the new rules": the signed record of the copy names the old list and the one of today.
         if (newTools && parent.tools === "workspace") {
           // `ask_user` asks only for a tool that the folder did not have (or that this chat has), so nobody kept it from this chat alone.
-          const need = asked ? lastNeed(workspace, rows) : undefined;
+          const { need, folder } = (asked ? lastNeed(workspace, rows) : undefined) ?? {};
           if (asked && need === undefined) throw new NativeTaskServiceError("NOTHING_ASKED", 409, "This chat did not ask for more. Start a new chat to use other tools.");
           tools = toolsToday(actor, parent.folderCopy, parent.toolNames ?? offeredTools(workspace, rows), need === undefined ? [] : NEEDED_TOOLS[need]);
-          if (need !== undefined && !tools?.toolNames?.includes(NEEDED_TOOLS[need][0]!)) throw new NativeTaskServiceError("STILL_CLOSED", 409, need === "command" ? "Commands are still off in this folder. An owner switches them on first." : "Web pages are still closed in this folder. An owner opens them first.");
+          if (need !== undefined && (!tools?.toolNames?.includes(NEEDED_TOOLS[need][0]!) || folder !== undefined && !openFoldersNow(workspace, parent.agentId).includes(folder))) throw new NativeTaskServiceError("STILL_CLOSED", 409, STILL_CLOSED[need]);
           if (tools === null) throw new NativeTaskServiceError("TOOLS_GONE", 409, "The rules of this folder allow none of the tools that this chat had, so it cannot go on. Start a new chat.");
         }
       }

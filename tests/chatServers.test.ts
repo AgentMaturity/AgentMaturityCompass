@@ -97,7 +97,8 @@ test("a chat of the page starts with the programs of its owner, keeps them in a 
     expect(list.map(({ id, use, kinds }: Record<string, unknown>) => [id, use, kinds])).toEqual([["db", "on", ["WRITE_HIGH"]], ["notes", "on", ["WRITE_HIGH"]]]);
 
     const names = ["user:notes", "user:db"], toolsDigest = loadVerifiedToolsConfigSnapshot(workspace).digestSha256!;
-    const ask = { ...studio.input("Add a note."), tools: "workspace", toolsDigest, toolNames: ["tool_search"], mcp: names };
+    // Discover the available note tool. Calling add_note itself needs a separate approval.
+    const ask = { ...studio.input(JSON.stringify({ tool: "tool_search", arguments: { query: "add_note" } })), tools: "workspace", toolsDigest, toolNames: ["tool_search"], mcp: names };
     expect((await post(ask, "other")).body).toMatchObject({ code: "NATIVE_MCP_OWNER" });
     expect((await post({ ...ask, mcp: [{ command: "node" }] })).status).toBe(400);
     expect((await post({ ...studio.input("Add a note."), mcp: names })).body).toMatchObject({ code: "NATIVE_MCP_WATCHED", error: "Tool programs work in a chat of your own that a person watches." });
@@ -108,6 +109,30 @@ test("a chat of the page starts with the programs of its owner, keeps them in a 
     expect(task.mcp?.map(({ id, out, tools }) => [id, out, tools[0]!.name])).toEqual([["user:notes", undefined, "add_note"], ["user:db", true, "add_note"]]);
     expect(f.log(workspace)).toEqual(expect.arrayContaining(["notes start", "db start"]));
     const ready = await studio.settle(task.taskId);
+    expect(ready.state).toBe("idle");
+
+    const use = join(studio.root, "operator-home/state/mcp-use/this-computer.json");
+    const saved = readFileSync(use);
+    const admission = (step: string, extra = {}) => studio.request(studio.taskPath(task.taskId, step), {
+      body: { expectedRevision: ready.revision, ...extra }
+    });
+    expect((await admission("release", { intent: "rest" })).status).toBe(200);
+    for (const broken of [false, true]) {
+      if (broken) writeFileSync(use, "{");
+      else expect((await f.amc(workspace, "off", "notes", "--everywhere")).code).toBe(0);
+      const reason = broken ? "AMC cannot read which tool programs are off in all your folders, so notes does not start" : "notes is off in all your folders";
+      const fresh = await post({ ...ask, clientRequestId: randomUUID() });
+      expect(fresh).toMatchObject({ status: 409, body: { code: "NATIVE_MCP_NOT_READY", error: expect.stringContaining(reason) } });
+      for (const step of ["resume", "turn", "fork"]) {
+        const refused = await admission(step, step === "resume" ? {} : { clientRequestId: randomUUID(), ...(step === "turn" ? { prompt: "Again" } : {}) });
+        const error = expect.stringContaining(reason + ", and this chat began with it.");
+        if (step === "resume") {
+          expect(refused).toMatchObject({ status: 200, body: { data: { taskId: task.taskId, state: "failed", revision: ready.revision, error } } });
+        } else expect(refused).toMatchObject({ status: 409, body: { code: "NATIVE_MCP_CHANGED", error } });
+      }
+      writeFileSync(use, saved);
+    }
+    expect(await admission("resume")).toMatchObject({ status: 200, body: { data: { taskId: task.taskId, state: "idle", error: null } } });
 
     const copy = await studio.request(studio.taskPath(task.taskId, "fork"), { body: { clientRequestId: randomUUID(), expectedRevision: ready.revision, } });
     expect(copy.status, JSON.stringify(copy.body)).toBe(202);

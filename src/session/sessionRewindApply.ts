@@ -55,6 +55,7 @@ export function rewindActor(owner?: SignedInOwner): { readonly user: string; rea
 interface Kept { readonly salt: Buffer; readonly content: Buffer }
 
 function readKept(workspace: string, plan: RewindPlan): (Kept | null)[] {
+  if (plan.files.length === 0) return [];
   const rows = loadSessionEventHistory({ workspace, sessionId: plan.sessionId }).events;
   return plan.files.map((file) => {
     if (file.commitmentEventId === null) return null;
@@ -118,7 +119,7 @@ function startRewind(plan: RewindPlan, onlyClean: boolean, owner?: SignedInOwner
   const workspace = resolve(plan.workspace), root = realpathSync.native(workspace), kept = readKept(workspace, plan);
   try {
     const intended = appendOpsAuditEvent({ workspace, auditType: REWIND_INTENDED_AUDIT, subjectId: plan.sessionId, payload: {
-      v: 2, sessionId: plan.sessionId, toTurn: plan.toTurn, parentHeadEventHash: plan.parentHeadEventHash, by: rewindActor(owner), onlyClean, ...(plan.chosen && { chosen: true }),
+      v: 2, sessionId: plan.sessionId, toTurn: plan.toTurn, parentHeadEventHash: plan.parentHeadEventHash, by: rewindActor(owner), onlyClean, ...(plan.chosen && { chosen: true }), ...(plan.filesStay && { filesStay: true }),
       conflicts: plan.conflicts.length, uncoveredCalls: plan.uncoveredCalls,
       ...(plan.unfinishedIntendedEventId === null ? {} : { resumes: plan.unfinishedIntendedEventId }),
       files: plan.files.map((file) => ({ checkpointEventId: file.checkpointEventId, commitmentEventId: file.commitmentEventId, action: file.action })) } });
@@ -137,9 +138,14 @@ function finishRewind(plan: RewindPlan, { workspace, root, kept, intended }: Sta
       restoredDigest: at === null ? "unknown" : measured(at, kept[index]?.salt ?? null) };
   });
   const finished = appendOpsAuditEvent({ workspace, auditType: REWIND_FINISHED_AUDIT, subjectId: plan.sessionId, payload: {
-    v: 2, intendedEventId: intended.eventId, intendedEventHash: intended.eventHash, sessionId: plan.sessionId, toTurn: plan.toTurn, ...(plan.chosen && { chosen: true }),
+    v: 2, intendedEventId: intended.eventId, intendedEventHash: intended.eventHash, sessionId: plan.sessionId, toTurn: plan.toTurn, ...(plan.chosen && { chosen: true }), ...(plan.filesStay && { filesStay: true }),
     parentHeadEventHash: plan.parentHeadEventHash, ok: results.every((result) => result.status !== "failed"), conflicts: plan.conflicts.length, outcomes } });
   return { intendedEventId: intended.eventId, finishedEventId: finished.eventId, results };
+}
+
+/** Only the chat goes back: the same two signed rows, with the word that every file stays. No file is opened, so it works on every system. */
+export function signChatBack(plan: RewindPlan & { readonly filesStay: true }): RewindOutcome {
+  return finishRewind(plan, startRewind(plan, false), []);
 }
 
 /** Apply a plan the person confirmed. `platform` is for tests. */

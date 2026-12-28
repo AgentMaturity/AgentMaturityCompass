@@ -180,8 +180,8 @@ async function checksHere({ task, settings, setup, folderCopy }) {
   if (task?.validationSelection) return { names: task.validationSelection.checkIds };
   const here = await apiGet("/api/v1/policy/ai-rules").then(({ data }) => data?.checks, () => null);
   if (!here) return { names: [] };
-  const { checks, refusal, watch } = here, closed = checks.find(({ allowed }) => !allowed);
-  const problem = refusal || closed && `The rules here do not allow the check ${closed.title}, so AMC cannot run it.` || checks.length === 0 && "No check is on the list of this folder yet.";
+  const { checks, refusal, watch, tells } = here, closed = checks.find(({ allowed }) => !allowed);
+  const problem = refusal || closed && `The rules here do not allow the check ${closed.title}, so AMC cannot run it.` || checks.length === 0 && "No check is on the list of this folder yet." || !tells && "The check here only tidies the files, so it cannot say when a goal is reached.";
   return { names: checks.map(({ title }) => title), problem, unwatched: watch.length === 0 };
 }
 

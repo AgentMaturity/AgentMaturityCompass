@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,6 +8,7 @@ import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { initToolsConfig, loadToolsConfig, loadVerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
 import { discoverNativeMcpCatalog, nativeMcpToolName } from "../src/mcp/nativeMcpClient.js";
+import { canonicalize } from "../src/utils/json.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import type { AMCNativeClient, AMCNativeClientOptions } from "../src/sdk/nativeAgentClient.js";
 
@@ -60,7 +61,7 @@ async function fixture() {
     clients.push(client); return client;
   };
   const received = () => logs.map(log => readFileSync(log, "utf8").split("\n").filter(Boolean));
-  return { paths, pins, start, received, sdk, logs, workspace };
+  return { paths, pins, start, received, sdk, logs, workspace, home };
 }
 
 test("the SDK opens one session over several reviewed MCP servers, each actually mounted", async () => {
@@ -134,4 +135,20 @@ test("the SDK reports an unresolved MCP credential at session/new as a coded ref
   expect(error).toBeInstanceOf(f.sdk.AMCNativeStartupRefusedError);
   expect(error).toMatchObject({ reason: "mcp-credential-unavailable", code: -32003, data: { reason: "mcp-credential-unavailable" } });
   for (const secret of ["AMC_ABSENT_MCP_FIXTURE_REFERENCE_9B32", "AMC_FIXTURE_SECRET", ...f.logs]) expect((error as Error).message).not.toContain(secret);
+}, 60_000);
+
+test.each([
+  ["mcp-off-everywhere", "first is off in all folders. Switch it on again first: amc mcp on user:first --everywhere"],
+  ["mcp-use-unreadable", "AMC cannot read which tool programs are off in all folders, so first does not start. What to do: amc mcp list"]
+])("the SDK receives %s on initialize before starting either server", async (reason, message) => {
+  const f = await fixture();
+  mkdirSync(join(f.home, "mcp"), { mode: 0o700 });
+  linkSync(f.paths[0]!, join(f.home, "mcp/first.json"));
+  mkdirSync(join(f.home, "state/mcp-use"), { mode: 0o700, recursive: true });
+  const off = canonicalize({ type: "amc.mcp-use", version: 1, folders: {}, nowhere: ["user:first"] });
+  writeFileSync(join(f.home, "state/mcp-use/this-computer.json"), reason === "mcp-off-everywhere" ? off : "{", { mode: 0o600 });
+  const error = await f.start().then(() => undefined, (failure: unknown) => failure);
+  expect(error).toBeInstanceOf(f.sdk.AMCNativeStartupRefusedError);
+  expect(error).toMatchObject({ code: -32003, reason, message, data: { reason } });
+  expect(f.received()).toEqual([[], []]);
 }, 60_000);

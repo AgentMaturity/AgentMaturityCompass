@@ -21,7 +21,7 @@ interface WentTo {
 }
 export interface WentOut { readonly since: number; readonly until: number; readonly known: boolean; readonly places: readonly WentTo[]; readonly more: number }
 
-const SITE_ROWS: readonly unknown[] = ["NATIVE_WEB_EGRESS", "NATIVE_SHELL_EGRESS", "PAGE_ASKED", "SEARCH_TESTED"];
+const SITE_ROWS: readonly unknown[] = ["NATIVE_WEB_EGRESS", "NATIVE_SHELL_EGRESS", "PAGE_ASKED", "SEARCH_TESTED", "BRANCH_SEND_INTENDED"];
 const MOST = 200, NEVER_LEFT = new Set(["stub", "ondevice"]);
 const addressOf = (route: unknown): string | null => typeof route === "object" && route !== null && "baseUrl" in route ? word(route.baseUrl) : null;
 /** An AI on a computer of the person: null when it runs on this one, else the name of the other computer. */

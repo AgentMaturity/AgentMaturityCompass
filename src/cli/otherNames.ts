@@ -16,6 +16,15 @@ const SAME: ReadonlyMap<string, readonly string[]> = new Map([
 /** These words alone printed only their help. `score` alone asks its questions, so it is not here. */
 const CARDS: ReadonlySet<string> = new Set(SURFACES.filter(name => name !== "score"));
 
+/**
+ * Groups of commands that have a list. Their name alone shows it, and `--help` says what else they do. Each of these lists only reads and stays on
+ * this computer. `models list` asks the AI companies for their models, so `amc models` alone is not one of them.
+ */
+const LISTS: ReadonlyMap<string, readonly string[]> = new Map([["rules", ["rules", "show"]], ["session", ["sessions", "list"]],
+  ...["backup", "credentials", "mcp", "pass", "sessions", "skills"].map((name): [string, string[]] => [name, [name, "list"]])]);
+/** Whether these words show a list and name no command behind the group. */
+export const showsListAlone = (words: readonly string[]): boolean => words.length === 1 && LISTS.has(words[0]!);
+
 /** `session` and `sessions` take the same words, so nobody has to know which one it is. */
 const OF_ONE_CHAT: ReadonlySet<string> = new Set(["open", "rename", "away", "back", "project", "delete", "plan", "find", "show", "check", "changes", "rewind", "commit", "export", "latest"]);
 
@@ -24,7 +33,7 @@ export function asAmcCalls(words: readonly string[]): string[] {
   const [first = "", second = "", ...rest] = words, own = SAME.get(first);
   if (/\S\s+\S/.test(first)) return ["chat", ...words]; // `amc "What is in this folder?"`: no command has a space in it
   if (words.length === 1 && CARDS.has(first)) return ["look", first];
-  if (first === "sessions" && words.length === 1) return ["sessions", "list"];
+  if (showsListAlone(words)) return [...LISTS.get(first)!];
   if (first === "sessions" && OF_ONE_CHAT.has(second)) return ["session", ...words.slice(1)];
   if (first === "session" && ["list", "bring", "brought"].includes(second)) return ["sessions", ...words.slice(1)];
   if (own === CONTINUE && SAME.get(second) === ASK) return ["ask", "--continue", ...rest];

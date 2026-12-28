@@ -31,8 +31,9 @@
  * WHAT IT DOES NOT COVER. A tool whose reviewed class is READ_ONLY but which
  * mutates something outside the workspace (an MCP tool with a wrong review) is
  * the review's claim, not this mode's. In-process children are refused up
- * front (`--plan` with `--delegate` or `--goal-rounds` is an error), because a
- * child's toolset is built after this restriction is applied.
+ * front (`--plan` with `--goal-rounds`, or with `--delegate` whose scope is more
+ * than READ_ONLY, is an error), because a child's toolset is built after this
+ * restriction is applied.
  */
 import type { ToolRegistry } from "../tools/toolRegistry.js";
 import type { ContextPlugin } from "../prompt/context/contextTypes.js";
@@ -58,12 +59,13 @@ export function planModeDenies(name: string, actionClass: string): boolean {
 
 /**
  * Narrow a registry to plan mode. Returns the names withheld at this moment; the
- * guard covers anything defined later. Never undone within a run.
+ * guard covers anything defined later, and the named tools are not offered then
+ * either (a chat with helpers gets `delegate` after this). Never undone within a run.
  */
 export function applyPlanMode(registry: ToolRegistry): readonly string[] {
   const denied = new Set<string>(deniedToolNamesForScope(registry, ["READ_ONLY"]));
   for (const [name] of registry.visible()) if (PLAN_MODE_DENIED_TOOLS.includes(name)) denied.add(name);
-  registry.restrict({ deny: denied });
+  registry.restrict({ deny: new Set([...denied, ...PLAN_MODE_DENIED_TOOLS]) });
   registry.guard(PLAN_MODE_GUARD, (execution) => planModeDenies(execution.name, execution.actionClass) ? PLAN_MODE_DENIAL : undefined);
   return [...denied].sort();
 }

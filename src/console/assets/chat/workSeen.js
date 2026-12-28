@@ -1,6 +1,7 @@
 // How much of the work a person sees above an answer (Settings, "How much of the work you see"), and what the AI was thinking.
 import { chosen } from "../choices.js";
 import { fill, html } from "../look/html.js";
+import { FOLDED_WORK } from "../look/keys.js";
 import { rows } from "./server.js";
 import { tookWords } from "./turns.js";
 import { stepLine } from "./workFacts.js";
@@ -20,6 +21,17 @@ export function work(list, id, finished, task, again) {
   return html`${steps(seen, false, id, task, again)}${hidden.length > 0 && html`<details class="c-work c-unseen" id="${id}"><summary>${
     hidden.length === 1 ? "1 step is not shown." : `${hidden.length} steps are not shown.`} <b>Show them</b></summary>${steps(hidden, false, id, task, again)}</details>`}`;
 }
+
+export const workActs = {
+  /** The key for the steps. It opens the last folded ones and brings their line into sight, for a long answer can stand below them. */
+  "show-work"(_, __, api) {
+    const work = [...document.querySelectorAll(FOLDED_WORK)].at(-1);
+    if (!work) return;
+    work.open = !work.open;
+    work.firstElementChild.scrollIntoView({ block: "nearest" });
+    api.say(work.open ? "The steps are open." : "The steps are closed.");
+  }
+};
 
 /* ---- what the AI was thinking: it comes from the record when somebody opens the line ---- */
 

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { openLedger } from "../src/ledger/ledger.js";
 import type { SessionService } from "../src/session/sessionService.js";
+import { whereItStands } from "../src/setup/whereItStands.js";
 import { receiptOf } from "../src/setup/nativeChatReceipt.js";
 import { wrapLine } from "../src/utils/terminalMarkdown.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -48,7 +49,7 @@ test("it names the files once, counts commands, refusals and answers of a person
 
 test.each([["changed-and-checked-pass", "the check after the last change passed"], ["changed-and-checked-fail", "the check after the last change failed"]])("%s", (value, words) => {
   const line = work((session, ran) => { ran("bash"); status(session, value); });
-  expect(line).toContain(`no file changed by the file tools · 1 command ran, and commands can change files too · nobody was asked for a yes · ${words}`);
+  expect(line).toContain(`no file changed · 1 command ran, and commands can change files too · nobody was asked for a yes · ${words}`);
 });
 
 test("no steps, no receipt; a damaged record gets a sentence and no receipt", () => {
@@ -59,4 +60,16 @@ test("no steps, no receipt; a damaged record gets a sentence and no receipt", ()
   try { for (const name of ["protect_evidence_immutable", "no_update_evidence"]) ledger.db.exec(`DROP TRIGGER IF EXISTS ${name}`); ledger.db.prepare("UPDATE evidence_events SET meta_json = replace(meta_json, '\"bash\"', '\"fs.read\"') WHERE session_id = 'work'").run(); }
   finally { ledger.close(); }
   expect(receiptOf(root, "work")).toBe("AMC could not check the record, so there is no receipt. To see why, type: amc session check");
+});
+
+test("recap, receipt and exit agree about a restored file", () => {
+  const receipt = work((session, ran) => {
+    ran("fs.write", "ALLOWED", ["kept.md", "back.md"]);
+    session.recordProjectedEvidence({ eventType: "audit", meta: { toolName: "apply_patch", auditType: "TOOL_CALL_ALLOWED", effectiveMode: "EXECUTE" },
+      payload: JSON.stringify({ tool: "apply_patch", fileChanges: [{ path: "back.md", beforeSha256: "a".repeat(64), afterSha256: null }] }) });
+  });
+  const files = "1 file changed: kept.md · 1 file is as it was before this chat: back.md";
+  expect(receipt).toContain(files);
+  expect(receiptOf(root, "work", true)).toContain(files);
+  expect(whereItStands(root, "work")?.line).toContain("1 file changed, 1 file is as it was before this chat");
 });

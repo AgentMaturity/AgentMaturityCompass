@@ -9,7 +9,8 @@
  *
  * Every doubt reads as "changed, not checked":
  * - a change is any tool call whose result is not DENIED (refused before the body ran), except the tools in
- *   READ_ONLY_TOOLS. A tool error still counts: no field in the result says that nothing was written.
+ *   READ_ONLY_TOOLS and the commands that ran under the signed rule for commands that only look. A tool error still
+ *   counts: no field in the result says that nothing was written.
  * - a call id that repeats in the turn, a result with no open call of that id, a tool row from another turn inside
  *   this turn's window, and a call with no result all count as changes after any check.
  * - a check counts from its first `check-start` row (when the command actually begins), and only when it began after
@@ -18,6 +19,7 @@
  * - background work (a job, terminal or child agent) still running at the end of the turn means no pass, also when checks ran.
  */
 import { publishNativeConnectorEvidence } from "../integrations/connectorPublication.js";
+import { onlyLookedBy } from "../rules/keptNames.js";
 import { compareFileObservation, expectedFileDigest } from "./fileObservation.js";
 import type { SessionEventRef } from "../session/sessionApiTypes.js";
 import type { SessionService } from "../session/sessionService.js";
@@ -150,6 +152,8 @@ function decide(rows: readonly EvidenceEvent[], turn: number, context: TurnCheck
   // Keyed by the model's call id, the only id both rows carry; any ambiguity in it counts as a change nothing checked.
   const open = new Map<string, { readonly eventId: string; readonly name: string }>();
   const seen = new Set<string>();
+  // AMC read each of these commands whole, and each program in them is one for looking (onlyLooks.ts). The signed row of the call, which stands before its result, names the rule.
+  const looked = new Set<unknown>();
   const approvalByCall = new Map<string, string>(), answerByApproval = new Map<string, unknown>();
   const runs: CheckRun[] = [];
   let changes = 0, erroredWrites = 0, lastChangeAt = -1, lastChangeEventId: string | null = null, runStart: number | null = null;
@@ -157,6 +161,7 @@ function decide(rows: readonly EvidenceEvent[], turn: number, context: TurnCheck
     const meta = metaOf(row);
     const tool = row.event_type === "tool/call" || row.event_type === "tool/result";
     const unclear = (): void => { changes++; lastChangeAt = Infinity; lastChangeEventId = row.id; };
+    if (row.event_type === "audit" && meta.toolName === "bash" && onlyLookedBy(meta.signedRule)) looked.add(meta.callId);
     if (meta.turn !== turn) { if (tool) unclear(); return; }
     if (row.event_type === "tool/call") {
       const id = meta.toolCallId;
@@ -167,7 +172,7 @@ function decide(rows: readonly EvidenceEvent[], turn: number, context: TurnCheck
       const call = typeof meta.toolCallId === "string" ? open.get(meta.toolCallId) : undefined;
       if (call === undefined) { unclear(); return; }
       open.delete(meta.toolCallId as string);
-      if (READ_ONLY_TOOLS.has(call.name) || meta.denied === true || meta.outcome === "DENIED") return;
+      if (READ_ONLY_TOOLS.has(call.name) || looked.has(meta.toolCallId) || meta.denied === true || meta.outcome === "DENIED") return;
       changes++; lastChangeAt = Math.max(lastChangeAt, at); lastChangeEventId = row.id;
       if (WRITE_TOOLS.has(call.name) && meta.outcome === "ERROR") erroredWrites++;
     } else if (row.event_type === "approval/request" && typeof meta.toolCallId === "string") approvalByCall.set(meta.toolCallId, String(meta.approvalId));

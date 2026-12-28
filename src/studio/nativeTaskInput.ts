@@ -6,7 +6,7 @@ import { chatMcpNames } from "../mcp/chatMcpRecord.js";
 import { MAX_CHAT_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { materializeAcpImages } from "../acp/acpPromptInput.js";
 import { advertisesNativeAudio, materializeAcpAudio } from "../acp/acpAudioInput.js";
-import { MAX_NATIVE_IMAGE_BYTES, MAX_NATIVE_IMAGES, MAX_NATIVE_PDF_BYTES, NativeImageInputError, PDF_MEDIA_TYPE } from "../attachments/nativeImageInput.js";
+import { MAX_NATIVE_IMAGE_BYTES, MAX_NATIVE_IMAGES, MAX_NATIVE_PDF_BYTES, NativeImageInputError, PDF_MEDIA_TYPE, readsPdf } from "../attachments/nativeImageInput.js";
 import { encodeNativeOrderedInput, materializeNativeInputParts, snapshotNativeInputParts, NATIVE_ORDERED_INPUT_FORMAT,
   type NativeInputPart, type QueuedNativeInputPart } from "../attachments/nativeOrderedInput.js";
 import { encodeNativeAudioInput, materializeNativeAudioParts, snapshotNativeAudioParts, MAX_NATIVE_AUDIO_BYTES, NativeAudioInputError, NATIVE_AUDIO_INPUT_FORMAT,
@@ -143,8 +143,7 @@ export function nativeTaskInputCapabilities(provider: NativeTaskProvider): Nativ
   // The companies with the Chat dialect name PNG and JPEG alike, so the page turns the other kinds into JPEG for them.
   const alike = openaiCompatibleRouteFor(provider) !== null, audio = provider === "gemini-audio";
   const images = alike || ["openai", "openai-responses", "chatgpt", "anthropic", "gemini", "gemini-audio", "ollama", "deepseek"].includes(provider);
-  // Claude, Gemini and OpenAI's newer interface read a PDF. AMC sends it as it is, and never reads one itself.
-  const pdf = ["openai-responses", "anthropic", "gemini", "gemini-audio"].includes(provider) ? [PDF_MEDIA_TYPE] : [];
+  const pdf = readsPdf(provider) ? [PDF_MEDIA_TYPE] : [];
   return { formats: ["text", ...(images ? [NATIVE_ORDERED_INPUT_FORMAT] as const : []), ...(audio ? [NATIVE_AUDIO_INPUT_FORMAT] as const : [])],
     imageMimeTypes: !images ? [] : alike ? ["image/png", "image/jpeg"] : provider === "gemini" || provider === "ollama" || audio ? ["image/png", "image/jpeg", "image/webp", ...pdf] : ["image/png", "image/jpeg", "image/gif", "image/webp", ...pdf],
     audioMimeTypes: audio ? ["audio/wav"] : [], maxParts: 256, maxImages: images ? MAX_NATIVE_IMAGES : 0, maxAudios: audio ? 8 : 0,

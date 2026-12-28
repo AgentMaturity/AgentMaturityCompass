@@ -75,8 +75,10 @@ A chat can go on in a copy that has everything: your words, your pictures, the a
 
 - On the page: open the menu of the chat and choose **New chat from here**.
 - When you change how the AI works in this chat, your next question goes on in a copy.
-- When you allow commands or a web page that the AI asked for, the chat goes on by itself in a copy. The copy takes its place in the list.
+- When you allow commands, a web page or another folder that the AI asked for, the chat goes on by itself in a copy. The copy takes its place in the list.
+- A chat can get too long for AMC to open. From half of that length on, a line above the box says so and offers **Go on in a copy**. The copy has all that was said, and its record is much shorter. A chat that is full already offers the same when you open it.
 - When an owner changed which tools an AI may use in this folder, a chat that began before cannot go on. **Go on under the new rules** stands in its message bar then. The copy keeps the tools that the old chat had and that the rules still allow, and takes its place in the list. To use a new tool, start a new chat. The signed record of the copy names both lists of tools.
+- An open chat goes on by itself when an owner only closes more files. It keeps to the new names from its next step on. The same holds for a new rule about commands that never run, always ask or run without a question, and for a web site that opens for commands. When something that was closed opens again, the chat stops.
 - In the terminal: `/fork` in a chat, `amc chat --fork-from <number>`, or `amc session open <number>` for a chat of the browser. `amc session open` alone shows a list, and so does `amc -r`.
 
 When a step had a very long result, the AI saw its beginning and its end. The copy holds the same. The whole text stays in the old chat. When the AI of the copy asks for it, AMC says so. When you delete the words of the old chat, the whole text goes too.

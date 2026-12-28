@@ -21,8 +21,8 @@ export const keys: ChatCommand = {
       changeSettings(person, values, { workspace });
     };
     if (name === "") {
-      log(`  ${"".padEnd(8)}${"Shift+Tab".padEnd(10)}The next way of working`);
-      for (const id of Object.keys(CHAT_KEYS) as ChatKeyId[]) log(`  ${id.padEnd(8)}${inWords(keysFor(id, now)).padEnd(10)}${CHAT_KEYS[id].title}`);
+      log(`  ${"".padEnd(10)}${"Shift+Tab".padEnd(10)}The next way of working`);
+      for (const id of Object.keys(CHAT_KEYS) as ChatKeyId[]) log(`  ${id.padEnd(10)}${inWords(keysFor(id, now)).padEnd(10)}${CHAT_KEYS[id].title}`);
       say(HOW);
       say(now.vim ? "Vim keys are on. /keys normal switches them off." : "/keys vim switches vim keys on.");
       return;

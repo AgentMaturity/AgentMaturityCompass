@@ -145,8 +145,10 @@ describe("a chat goes on", () => {
     const next = model.next();
     await f.request(f.taskPath(id, "turn"), { body: { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "Two." } });
     const answer = await next;
-    for (const more of [{}, { upTo: 2 }]) expect(await fork(id, 2, { words: true, ...more })).toMatchObject({ status: 409, body: { code: "NATIVE_TURN_BUSY",
+    const before = await count();
+    for (const more of [{ words: true }, { words: true, upTo: 2 }, { whole: true }]) expect(await fork(id, 2, more)).toMatchObject({ status: 409, body: { code: "NATIVE_TURN_BUSY",
       error: "The last answer is not finished yet. Wait for it, or stop it, then try again." } });
+    expect(await count()).toBe(before);
     expect(await shown((await goOn(id, 2, { upTo: 1 })).taskId)).toEqual(["user: One.", "assistant: First answer."]);
     answer.finish("Second answer."); await f.settle(id);
     expect((await shown((await goOn(id, 2, {})).taskId)).at(-1)).toBe("assistant: Second answer.");
@@ -224,5 +226,37 @@ describe("a chat goes on", () => {
     expect(await task(old)).toMatchObject({ state: "released", continuedBy: first.body.data.taskId, canResume: true });
     expect((await f.control(old, "resume", 1)).body.data.state).toBe("idle");
     expect((await f.control(old, "verify", 1)).body.data).toMatchObject({ state: "closed", verification: expect.stringMatching(/^(externally-anchored|anchored-prefix)$/) });
+    const released = await f.control(old, "release", 1);
+    expect(released).toMatchObject({ status: 200, body: { data: { state: "closed" } } });
+    expect(released.body.data.pausedByPerson).toBeUndefined();
+    expect((await task(old)).pausedByPerson).toBeUndefined();
   }, 180_000);
 });
+
+test("a release without an intent pauses a chat until a person asks again", async () => {
+  const id = await chat("Hello"), expectedRevision = 1;
+  const post = (action: string, body: object = {}) => f.request(f.taskPath(id, action), { body: { expectedRevision, ...body } });
+  expect(await post("release")).toMatchObject({ status: 200, body: { data: { pausedByPerson: true } } });
+  for (const refused of [await post("turn", { prompt: "Again", clientRequestId: randomUUID(), byItself: true }),
+    await post("resume", { byItself: true }), await fork(id, 1, { byItself: true }), await fork(id, 1, { words: true, takeOver: true })]) {
+    expect(refused).toMatchObject({ status: 409, body: { code: "NATIVE_CHAT_PAUSED" } });
+  }
+  expect((await task(id)).pausedByPerson).toBe(true);
+  expect((await post("resume")).status).toBe(200);
+  expect((await task(id)).pausedByPerson).toBeUndefined();
+  expect((await post("release", { intent: "rest" })).status).toBe(200);
+  expect((await post("turn", { prompt: "Again", byItself: true, clientRequestId: randomUUID() })).status).toBe(202);
+  expect((await f.settle(id)).revision).toBe(2);
+}, 120000);
+test("the view keeps the notice only for a copy that leaves steps in the old chat", async () => {
+  const id = await chat("One.");
+  const words = await goOn(id, 1, { stepsStay: true });
+  expect(words.stepsStayed).toBe(true);
+  expect((await task(words.taskId)).stepsStayed).toBe(true);
+  const all = await fork(id, 1, { whole: true });
+  expect(all.status, JSON.stringify(all.body)).toBe(202);
+  const copy = all.body.data as NativeTaskView;
+  expect(copy.stepsStayed).toBeUndefined();
+  expect((await task(copy.taskId)).stepsStayed).toBeUndefined();
+  expect(await shown(copy.taskId)).toEqual(await shown(words.taskId));
+}, 180_000);

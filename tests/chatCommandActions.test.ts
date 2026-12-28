@@ -54,12 +54,14 @@ vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: io.oper
 vi.mock("../src/cli-instructions-commands.js", () => ({ instructionLines: () => ["folder", "AGENTS.md"] }));
 vi.mock("../src/settings/settingsStore.js", () => ({ changeSettings: io.save, settingsOf: () => ({ get: io.get }) }));
 vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: () => "pat" }));
-vi.mock("../src/toolhub/pullRequestDraft.js", () => ({ pullRequestDraft: io.draft }));
-vi.mock("../src/setup/whereItStands.js", () => ({ whereItStands: () => null }));
+vi.mock("../src/toolhub/sendBranch.js", () => ({ NOTHING_SENT: "Nothing was sent.", pullRequest: io.draft, sendBranch: vi.fn() }));
+vi.mock("../src/setup/whereItStands.js", async original => ({ ...await original<object>(), whereItStands: () => null }));
 vi.mock("../src/setup/nativeChatReceipt.js", () => ({ receiptOf: () => null }));
 vi.mock("../src/setup/nativeChatSummary.js", () => ({ usageInWords: () => "4 tokens" }));
 vi.mock("../src/session/chatRows.js", () => ({ listChats: io.list, renameChat: io.name }));
-vi.mock("../src/rules/rulesCli.js", () => ({
+vi.mock("../src/rules/listView.js", async original => ({ ...await original<object>(), rulesView: () => ({ rows: [] }) }));
+vi.mock("../src/rules/rulesCli.js", async original => ({
+  ...await original<object>(),
   showLines: () => ["rule one"],
   tryLines: io.trial,
   shellLine: (action: string, words: string) => "amc rules " + action + " " + words
@@ -91,6 +93,7 @@ function chat(...answers: string[]) {
     style: "short",
     tools: "workspace",
     summary: null,
+    switches: () => [],
     amc,
     change,
     send,
@@ -99,7 +102,7 @@ function chat(...answers: string[]) {
     error: log,
     pick: async () => null,
     question: async () => answers.shift() ?? null,
-    own: { write, free: () => true, record: () => "row", waiting: () => answers }
+    own: { write, free: () => true, record: () => "row", waiting: () => answers, openVault: () => {} }
   } as unknown as ChatCommandView;
   return { view, amc, lines, change, write, send };
 }
@@ -252,6 +255,8 @@ test("a pull request draft prints the destination or a repair without sending an
       title: "\x1b[31mfix",
       text: "first\nsecond",
       place: { host: "git.local", owner: "pat", repository: "docs" },
+      branch: "my-change",
+      send: { commit: "c", commits: 1, there: false, checks: false, problem: null },
       push: "git push",
       url: "page",
       problem: null
@@ -345,12 +350,12 @@ test("research requires folder tools and confirmation before a file question", a
   expect(send).toHaveBeenCalledTimes(1);
 });
 
-test("rules offer a shell command for changes and run trials as the current agent", async () => {
+test("rules show how to change one here and run trials as the current agent", async () => {
   const { view, lines, amc } = chat();
   io.trial.mockReturnValue(["denied"]);
-  for (const words of ["", "try git push", "never git push", "oops"]) await rules.run(words, view);
+  for (const words of ["", "try git push", "never", "oops"]) await rules.run(words, view);
   expect(io.trial).toHaveBeenCalledWith(view.workspace, "git push", "a/b");
-  expect(lines.join(" ")).toMatch(/rule one.*denied.*sign it.*never git push.*rules try/);
+  expect(lines.join(" ")).toMatch(/rule one.*To change a rule here.*never git push.*it never runs.*denied.*Write it behind the word, for example \/rules never git push\..*rules try/);
   expect(amc).not.toHaveBeenCalled();
 });
 

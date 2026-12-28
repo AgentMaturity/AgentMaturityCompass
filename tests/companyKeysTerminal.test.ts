@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import * as confirmation from "../src/cli-skills-commands.js";
 import { registerCredentialsCommands } from "../src/cli-credentials-commands.js";
 import { registerModelsCommands } from "../src/cli-models-commands.js";
 import { credentialRef } from "../src/credentials/credentialRef.js";
@@ -37,7 +38,8 @@ async function amc(key: string | null, ...words: string[]): Promise<{ out: strin
   const program = new Command();
   registerCredentialsCommands(program, { log: (line) => out.push(line), error: (line) => err.push(line), fail: () => { failed = true; },
     readSecret: async () => { if (key === null) throw new Error("no key was expected"); return key; } });
-  await program.parseAsync(["credentials", ...words, "--home", process.env.AMC_HOME!, "--project-dir", folder], { from: "user" });
+  const location = words[0] === "ask" ? [] : ["--home", process.env.AMC_HOME!, "--project-dir", folder];
+  await program.parseAsync(["credentials", ...words, ...location], { from: "user" });
   if (key !== null) expect([...out, ...err].join("\n")).not.toContain(key);
   return { out: out.join("\n"), err: err.join("\n"), failed };
 }
@@ -157,4 +159,19 @@ test("an agent key is checked before storage and changing it needs confirmation"
     companies.answer = () => "offline";
     expect((await testCompanyKey(folder, "openai", madeUp())).test).toBe("not-tested");
   } finally { await store.close(); }
+});
+
+test.each(["set", "ask"])("credentials %s explains which name a tool can use for its own key", async command => {
+  const { workspace } = a4Workspace({ solo: true }), original = process.cwd();
+  const yes = vi.spyOn(confirmation, "personConfirms").mockResolvedValue(null);
+  try {
+    process.chdir(workspace);
+    const result = command === "ask" ? await amc(null, command, "BW_SESSION", "--from", "own", "/bin/echo", "stand-in")
+      : await amc(madeUp(), command, "BW_SESSION");
+    expect(result.failed).toBe(true);
+    expect(result.err).toContain("this name opens a password store");
+    expect(result.err).toContain("--env-ref BW_SESSION=MY_BW_SESSION");
+    expect(await stored("BW_SESSION")).toBeNull();
+    expect(companies.asked).toEqual([]);
+  } finally { process.chdir(original); yes.mockRestore(); }
 });

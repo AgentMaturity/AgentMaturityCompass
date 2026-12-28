@@ -123,3 +123,55 @@ test("the suggestion names the destination and its cost to privacy, with a quiet
   expect(read({ kind: "used", next: { ...next, online: false } })).not.toContain(", online");
   expect(read({ kind: "busy", next: null })).toBe(read({ kind: "busy" }));
 });
+
+test.each([
+  ["AMC_PROMPT_HOOK_REFUSED", "hook", "One of your hooks refused this question.", "Change my words"],
+  ["AMC_PROMPT_HOOK_UNTRUSTED", "hooksWait", "AMC cannot use the hooks here as they are now.", "Try again"]
+] as const)("the card for %s links to Hooks and offers another press only where the question is kept", (code, expected, title, label) => {
+  const error = turnFailureWords({ kind: "hook", code, revision: 1 });
+  const kind = endedBadly(view({ error }));
+  expect(kind).toBe(expected);
+  for (const local of [{ live: true }, { why: error }]) {
+    const card = read({ kind, ...local });
+    expect(card).toContain(title);
+    expect(card).toContain("Open Hooks");
+    expect(card).toContain(label);
+    expect(String(failCard({ ai: CLAUDE, kind: expected, text: "Question", ...local }))).toContain('href="./hooks"');
+    expect(read({ kind, ...local, text: "" })).not.toContain(label);
+  }
+  expect(read({ kind })).not.toContain(label);
+});
+
+test("a locked password program points to the key test under Connections", () => {
+  const kind = endedBadly(view({ failure: { code: "KEY_PROGRAM" } }));
+  expect(read({ kind })).toContain("press Test the key under Connections to see why");
+});
+
+test("a replaced chat has no retry card", () => {
+  expect(endedBadly(view({ continuedBy: "child", error: "stopped" }))).toBeNull();
+});
+
+test.each([["stopped", "restarted"], ["", "empty"]])("a complete turn without text or steps and error %j gets its own card", (error, kind) => {
+  expect(endedBadly(view({ state: "closed", turnEndReason: "complete", error }), { say: "", steps: [] })).toBe(kind);
+});
+
+test.each([[true, "Go on in a new chat"], [false, "Ask in a new chat"]] as const)("a closed interrupted chat offers the next step for its length (longer %s)", (longer, label) => {
+  const card = read({ kind: "restarted", closed: true, longer });
+  expect(card).toContain("AMC stopped before the answer was complete.");
+  expect(card).toContain(label);
+});
+
+test.each(["NATIVE_TAMPERED", "NATIVE_FORK_TAMPERED", "OTHER", undefined])("a refusal and an answer asking for amc session check name the record (%s)", code => {
+  const message = "Nothing was sent. Type amc session check";
+  expect(kindOf({ code, message }, CLAUDE)).toBe("broken");
+  const kind = endedBadly(view({ error: message, failure: { code: "NO_CONTACT" } }));
+  expect(kind).toBe("broken");
+  expect(read({ kind })).toContain("The record of this folder does not check out.");
+});
+
+test("an unfinished record keeps its own repair instructions", () => {
+  const message = "The record of this folder has a part that was never closed. Run amc session check";
+  expect(kindOf({ message }, CLAUDE)).toBe("neverClosed");
+  expect(endedBadly(view({ error: message }))).toBe("neverClosed");
+  expect(read({ kind: "neverClosed" })).toContain("amc verify --repair");
+});

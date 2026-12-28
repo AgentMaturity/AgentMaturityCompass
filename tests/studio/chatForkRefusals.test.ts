@@ -15,6 +15,7 @@ import { nativeTaskFork, type ForkHooks } from "../../src/studio/nativeTaskFork.
 import { LiveWords } from "../../src/studio/nativeTaskLive.js";
 import { NativeTaskServiceError, type NativeTaskView } from "../../src/studio/nativeTaskTypes.js";
 import { cleanupGovernanceFixtures, governanceFixture } from "../governor/governanceFixture.js";
+import { imageInput } from "../fixtures/nativeAcpImageRuntime.js";
 import { LONGEST_TIMES } from "../../src/studio/chatTimes.js";
 import { chatNumber, PERSON } from "../helpers/aboutYouChat.js";
 
@@ -236,4 +237,49 @@ test("a copy made after planning returns to asking before each step and keeps th
   expect(saved).toMatchObject({ way: "ask-all", tools: "workspace", toolsDigest: plan.toolsDigest, toolNames: ["fs_read"] });
   expect(saved).not.toHaveProperty("wayBefore");
   expect(store.read(plan.taskId)).toEqual(plan);
+}, LOADED_MS);
+
+test.each([false, true])("a whole copy with new tools %s waits for a live writer and keeps a question after its exit", async newTools => {
+  old.descriptor = { ...old.descriptor, tools: "workspace", toolsDigest: "c".repeat(64), toolNames: ["fs_read", "bash"] };
+  session.startTurn({ trigger: "user" });
+  session.recordUserMessage("How much water?");
+  const input: Partial<ForkInput> = { words: undefined, whole: true, ...(newTools ? { newTools: true, replaces: true } : {}) } as const;
+  await refused(input, "TURN_BUSY", /not finished yet/);
+  expect(start).not.toHaveBeenCalled();
+  session.simulateCrash();
+  const gone = vi.spyOn(process, "kill").mockImplementation(() => { throw Object.assign(new Error("gone"), { code: "ESRCH" }); });
+  try {
+    const copy = await fork(input);
+    expect(start.mock.calls[0]![2]).toMatchObject({ forkFrom: session.sessionId, words: {} });
+    expect(copy.state).toBe("idle");
+    if (newTools) {
+      const saved = store.read(copy.taskId)!;
+      expect(saved.toolNames).toContain("bash");
+      expect(saved.toolsDigest).toBe("d".repeat(64));
+      expect(saved.forkedFrom?.toolsDigest).toBe("c".repeat(64));
+      expect(end).toHaveBeenCalledOnce();
+    }
+  } finally { gone.mockRestore(); }
+}, LOADED_MS);
+
+test.each(["page", "terminal"])("a whole copy from the %s keeps the words when a picture has no answer", async source => {
+  const image = imageInput();
+  session.startTurn({ trigger: "user" });
+  session.recordUserMessage("This plant?");
+  session.recordUserAttachment({ kind: "image", mimeType: image.mediaType, filename: image.filename, content: image.bytes });
+  session.endTurn({ reason: "complete" });
+  session.sealTurn();
+  const next = source === "page" ? await fork({ words: undefined, whole: true })
+    : await copyService(old).fromTerminal(actor, session.sessionId, randomUUID(), {
+      chat: () => ({ state: "open", ai: { provider: "stub", model: null } }), admit: vi.fn()
+    });
+  expect(next.state).toBe("idle");
+  expect(start.mock.calls[0]![2]).toMatchObject({ forkFrom: session.sessionId, words: { stepsStay: true } });
+  if (source === "page") expect(store.read(next.taskId)?.forkedFrom).toMatchObject({ sessionId: session.sessionId, stepsStay: true });
+}, LOADED_MS);
+
+test("a copy with every step keeps no mark for steps left behind", async () => {
+  const next = await fork({ words: undefined, whole: true });
+  expect(start.mock.calls[0]![2]).toMatchObject({ forkFrom: session.sessionId, whole: true });
+  expect(store.read(next.taskId)?.forkedFrom?.stepsStay).toBeUndefined();
 }, LOADED_MS);

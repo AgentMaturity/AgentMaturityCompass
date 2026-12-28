@@ -60,6 +60,8 @@ export function withWorkingYes(policy: ActionPolicy, kinds: readonly WorkingKind
 const LOOK: ToolDefinition = { name: "amc_look", actionClass: "READ_ONLY" };
 /** Hands an AI only skills that a person accepted, so that it can start a fitting one by itself. */
 const SKILLS: ToolDefinition = { name: "skill.load", actionClass: "READ_ONLY" };
+/** Gives an AI helpers, only in a chat where a person switched them on. */
+const HELPERS: ToolDefinition = { name: "delegate", actionClass: "READ_ONLY" };
 
 /** What looks like a key of a known service stays out of the files that an AI writes: AMC refuses such a call. A list with this rule says version 3. */
 const NO_KEYS_IN_FILES = { version: 3, contentGuard: { secrets: "refuse" } } as const;
@@ -69,12 +71,11 @@ export const BACKGROUND_TOOLS: readonly ToolDefinition[] = [{ name: "job_start",
 
 /**
  * The tool list of a new workspace: its files, the tools that list names and search text, the four that write only into the
- * record of a chat (`recordToolRows`), `amc_look`, the skills, and `delegate`, which gives an AI helpers only in a chat where a person
- * switched them on. No shell and nothing that uses the network.
+ * record of a chat (`recordToolRows`), `amc_look`, the skills and the helpers. No shell and nothing that uses the network.
  */
 export function startingToolsConfig(): ToolsConfig {
   const { tools } = defaultToolsConfig();
-  return toolsConfigSchema.parse({ tools: { ...tools, ...NO_KEYS_IN_FILES, allowedTools: [...fileToolRows(), ...searchRows(), ...recordToolRows(), LOOK, SKILLS, { name: "delegate", actionClass: "READ_ONLY" }] } });
+  return toolsConfigSchema.parse({ tools: { ...tools, ...NO_KEYS_IN_FILES, allowedTools: [...fileToolRows(), ...searchRows(), ...recordToolRows(), LOOK, SKILLS, HELPERS] } });
 }
 
 /** The line for commands: in the fence of this computer, changing files only in this folder, without the internet and, on a Mac, without the rest of the home folder. */
@@ -82,21 +83,40 @@ export function fencedCommandTool(): ToolDefinition {
   return { ...defaultTool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."], homeReading: "closed" } };
 }
 
-/** The file of the coding and the regulated starter: the file tools and a confined shell. `search`: with ls, glob and grep. `record`: with the to-do list, the plan and the questions of the AI. `look`: with `amc_look`.
- *  `hide`: commands cannot open the secret files either. `looking`: commands that only look run without a question.
- *  `before`: as AMC wrote it until 25 December 2026, to know such a list. `closed`: the names of secret files, when they are not the ones of that time. */
-export function starterToolsText({ webHosts = [], spillRead = false, search = false, record = false, look = false, hide = false, looking = false, before = false, closed = before ? CLOSED_BEFORE : SECRET_PATHS }: { readonly webHosts?: readonly string[];
-  readonly spillRead?: boolean; readonly search?: boolean; readonly record?: boolean; readonly look?: boolean; readonly hide?: boolean; readonly looking?: boolean; readonly before?: boolean; readonly closed?: readonly string[] }): string {
+/** What a starter has beside the file tools and a confined shell. */
+interface StarterChoices {
+  readonly webHosts?: readonly string[];
+  readonly spillRead?: boolean;
+  /** ls, glob and grep. */
+  readonly search?: boolean;
+  /** The to-do list, the plan and the questions of the AI. */
+  readonly record?: boolean;
+  /** `amc_look`. */
+  readonly look?: boolean;
+  readonly helpers?: boolean;
+  /** Commands cannot open the secret files either. */
+  readonly hide?: boolean;
+  /** Commands that only look run without a question. "lines": only seven exact ones, as AMC wrote it until 28 December 2026. */
+  readonly looking?: boolean | "lines";
+  /** As AMC wrote it until 25 December 2026, to know such a list. */
+  readonly before?: boolean;
+  /** The names of secret files, when they are not the ones of that time. */
+  readonly closed?: readonly string[];
+}
+
+/** The file of the coding and the regulated starter. */
+export function starterToolsText({ webHosts = [], spillRead = false, search = false, record = false, look = false, helpers = false, hide = false, looking = false, before = false, closed = before ? CLOSED_BEFORE : SECRET_PATHS }: StarterChoices): string {
   const { tools } = defaultToolsConfig();
   const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
   const { nativeSandbox: fence, ...plain } = fencedCommandTool(), then: ToolDefinition = { ...plain, nativeSandbox: { kind: "os-native", writableDirectories: ["."] } };
-  const command: ToolDefinition = { ...plain, ...(looking ? { questions: { skip: [...LOOKING] } } : {}), nativeSandbox: { ...fence!, ...(hide ? { hiddenNames: [...SECRET_PATHS] } : {}) } };
+  const command: ToolDefinition = { ...plain, ...(looking === "lines" ? { questions: { skip: [...LOOKING] } } : looking ? { questions: { looking } } : {}), nativeSandbox: { ...fence!, ...(hide ? { hiddenNames: [...SECRET_PATHS] } : {}) } };
   const config = toolsConfigSchema.parse({ tools: { ...tools, ...(before ? {} : NO_KEYS_IN_FILES), ...(hide || looking ? { version: 4 } : {}), allowedTools: [...fileToolRows(closed), ...(search ? searchRows() : []),
     ...(before ? [then] : [command, SKILLS]),
     ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
     ...(spillRead && !before ? BACKGROUND_TOOLS : []),
     ...(record ? recordToolRows() : []),
     ...(look ? [LOOK] : []),
+    ...(helpers ? [HELPERS] : []),
     ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
   return [
     "# amc init starter tools (P1-40). bash runs confined by the OS (Bubblewrap on Linux, Seatbelt on macOS) and has",
@@ -109,7 +129,8 @@ export function starterToolsText({ webHosts = [], spillRead = false, search = fa
       "# contentGuard: AMC refuses to write what looks like a key of a known service into a file. Commands are not checked."]),
     ...(hide ? ["# hiddenNames: commands cannot open these files either. A program that reads .env when it starts then fails; take the name out here,",
       "# and out of deny.paths of the file tools, or change both on the page What an AI may do."] : []),
-    ...(looking ? ["# questions.skip: these commands only look at this folder, so they run without a question."] : []),
+    ...(looking === "lines" ? ["# questions.skip: these commands only look at this folder, so they run without a question."]
+      : looking ? ["# questions.looking: commands that only look at this folder run without a question, for example ls src and cat README.md."] : []),
     YAML.stringify(config)
   ].join("\n");
 }
@@ -130,19 +151,22 @@ const EARLIER_DEFAULT_LISTS: ReadonlySet<string> = new Set([
 export const isDefaultToolList = (digest: string): boolean => EARLIER_DEFAULT_LISTS.has(digest) || digest === sha256Hex(YAML.stringify(defaultToolsConfig()));
 
 /** The coding list for a folder that has one already, when it is an earlier list of `amc init --coding` that nobody touched; null for every other list.
- *  What a new folder starts with on top (`hide`, `looking`) is the owner's own choice there, on the page What an AI may do. */
+ *  `hide` and `looking` stay as they are there: they are the owner's own choice, on the page What an AI may do. */
 function codingListOfToday(tools: ToolsConfig, digest: string): ToolsConfig | null {
   const coding = { webHosts: tools.tools.allowedTools.find(({ name }) => name === "web_fetch")?.allow?.hostAllowlist ?? [], spillRead: true };
-  // Before it searched text, before it closed more names, before it had the skills and commands in the background, before it had the list, the plan and the questions of the AI, and before it had `amc_look`.
-  const earlier = [{ before: true }, { before: true, search: true }, { before: true, search: true, closed: SECRET_PATHS }, { search: true }, { search: true, record: true }];
-  return !earlier.some((one) => sha256Hex(starterToolsText({ ...coding, ...one })) === digest) ? null
-    : toolsConfigSchema.parse(YAML.parse(starterToolsText({ ...coding, search: true, record: true, look: true })));
+  // Before it searched text, before it closed more names, before it had the skills and commands in the background, before it had the list, the plan and the
+  // questions of the AI, before it had `amc_look`, and before it had the helpers.
+  const chat = { search: true, record: true, look: true };
+  const earlier: readonly StarterChoices[] = [{ before: true }, { before: true, search: true }, { before: true, search: true, closed: SECRET_PATHS }, { search: true }, { search: true, record: true },
+    chat, { ...chat, hide: true, looking: "lines" }];
+  const found = earlier.find((one) => sha256Hex(starterToolsText({ ...coding, ...one })) === digest);
+  return found === undefined ? null : toolsConfigSchema.parse(YAML.parse(starterToolsText({ ...coding, ...chat, helpers: true, hide: found.hide, looking: found.looking })));
 }
 
 /**
  * What an owner signs to give an existing workspace the working rules, or null when it has them. The values a person made
  * stricter stay. A tool list that somebody wrote stays too; an untouched default gives way to today's starting list, and an
- * untouched coding list keeps its shell and gets the search, `amc_look` and the tools that only write into the record. Where
+ * untouched coding list keeps its shell and gets the search, `amc_look`, the helpers and the tools that only write into the record. Where
  * the approval rules ask fewer than two different people for WRITE_HIGH, that kind stays as it is. `kinds` are the kinds
  * whose rule changes.
  */

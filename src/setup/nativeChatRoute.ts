@@ -10,7 +10,7 @@ import type { ActionClass } from "../types.js";
 import { chatWithoutMcp, mcpForChat, type ChatServers, type McpForChat } from "../mcp/mcpForChat.js";
 import { mcpWordsInChat } from "../mcp/mcpNeeds.js";
 import { McpKeptOff, mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
-import { chatApprovalMode, chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "./nativeChatDefaults.js";
+import { chatApprovalMode, chatCommandLimits, chatDefaults, chatHelpers, chatRoom, chatSummary, usualLimits, usualSteps, usualThinking } from "./nativeChatDefaults.js";
 import type { ChatSettings } from "./nativeChatInput.js";
 import type { NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
 import type { NativeChatOptions } from "./nativeChatOptions.js";
@@ -111,6 +111,9 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   if (!typedStops.ok) throw new Error(typedStops.reason);
   const ai = { provider, model: guide.model, tools, agentId: guide.agentId }, usual = usualThinking(workspace, input.options, ai);
   let options: NativeChatOptions = { ...input.options, ...usual.flags, ...chatCommandLimits(workspace, input.options), ...usualLimits(workspace, input.options, { ...ai, workspace }) };
+  const helped = chatHelpers(workspace, input.options, tools);
+  if (helped.note !== undefined) notes.push(helped.note);
+  options = { ...options, thinkingSummary: options.thinkingSummary ?? chatSummary(workspace, input.options, ai), helpers: helped.helpers };
   const maxTokens = chatRoom(workspace, guide.agentId, { provider, model }, options);
   const defaultedMode = chatApprovalMode(options, defaults);
   if (defaultedMode !== undefined) options = { ...options, approvalMode: defaultedMode };
@@ -172,7 +175,7 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
     ...([["--effort", options.effort], ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
       ["--command-minutes", options.commandMinutes], ["--command-output-kb", options.commandOutputKb],
       ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelay],
-      ["--retry-max-provider-delay", options.retryMaxProviderDelay], ["--patience", options.patience]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]),
+      ["--retry-max-provider-delay", options.retryMaxProviderDelay], ["--patience", options.patience], ["--thinking-summary", options.thinkingSummary]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]),
     ...(options.fast === true ? ["--fast"] : []), ...fineArgs(options),
     // Each turn's child run validates these; they are forwarded verbatim, never defaulted here.
     ...(options.contextWindow === undefined ? [] : ["--context-window", options.contextWindow]),
@@ -186,7 +189,7 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   // The stand-in model takes no --model, --base-url or --credential (its guide refuses them).
   const settings = Object.fromEntries(Object.entries({ provider, ...(provider === "stub" ? {} : { model }), tools, onlyTools: options.onlyTools, maxSteps, maxTokens,
     effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, commandMinutes: options.commandMinutes, commandOutputKb: options.commandOutputKb, cacheRetention: options.cacheRetention,
-    maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay, patience: options.patience, ...fineFlags(options),
+    maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay, patience: options.patience, thinkingSummary: options.thinkingSummary, helpers: options.helpers, ...fineFlags(options),
     contextWindow: options.contextWindow, compactThreshold: options.compactThreshold, keepRecentSteps: options.keepRecentSteps,
     autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined, stop: options.stop?.length ? options.stop.join(" ") : undefined,
     servers: mcp.kept.length === 0 ? undefined : mcp.kept

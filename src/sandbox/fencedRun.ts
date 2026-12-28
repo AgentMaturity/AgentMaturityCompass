@@ -45,5 +45,5 @@ export async function fencedRun({ workspace, command, timeoutMs, tool, policySha
   const remote = tool.nativeSandbox?.remote;
   if (remote !== undefined) return runRemoteShell(remote, { script: command, workspace, cwd: root, policy });
   const run = (extra: Partial<SandboxPolicy>) => new SandboxRunner({ backends: [backend] }).run(["/bin/sh", "-c", command], root, { ...policy, ...extra });
-  return withHome ? withCommandHome(root, policy.readDeny ?? [], extra => run({ ...watchedNetwork(policy), ...extra })) : run({});
+  return withHome ? withCommandHome(root, policy.readDeny ?? [], extra => run({ ...watchedNetwork(policy), ...extra, toolNames: { ...policy.toolNames, ...extra.toolNames } })) : run({});
 }
