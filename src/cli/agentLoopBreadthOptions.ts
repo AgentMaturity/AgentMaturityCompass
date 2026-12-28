@@ -65,8 +65,8 @@ export function withBreadthRunOptions(command: Command): Command {
 export interface BreadthRun {
   /** Spread into `agentToolset`. */
   readonly toolset: Pick<AgentToolsetOptions, "askUser" | "webSearchProvider" | "skillRoots">;
-  /** Spread into `runComposedTurn`. */
-  readonly turn: { readonly goalRounds?: { readonly maxRounds: number; readonly signal: AbortSignal; readonly handsOff?: readonly string[]; readonly handsOffTaken?: Readonly<Record<string, string>>; readonly onRound: (round: number) => void }; readonly workflowPass?: WorkflowPassOptions };
+  /** Spread into `runComposedTurn`. `webSearchProvider` is for the helpers of the run. */
+  readonly turn: Pick<AgentToolsetOptions, "webSearchProvider"> & { readonly goalRounds?: { readonly maxRounds: number; readonly signal: AbortSignal; readonly handsOff?: readonly string[]; readonly handsOffTaken?: Readonly<Record<string, string>>; readonly onRound: (round: number) => void }; readonly workflowPass?: WorkflowPassOptions };
   /** Goal rounds run no root turn, so the turn's Ctrl-C never arms; this stops the rounds instead. */
   armCancel(): void;
   dispose(): void;
@@ -140,8 +140,8 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
   return {
     toolset: { ...(opts.interactiveAskUser ? { askUser: ipcAskUserAnswerer() } : {}), ...(webSearchProvider === undefined ? {} : { webSearchProvider }),
       skillRoots: workspaceSkillRoots(process.cwd(), opts.credentialsHome) },
-    turn: workflowPass !== undefined ? { workflowPass: { ...workflowPass, signal: abort.signal } }
-      : maxRounds === undefined ? {} : { goalRounds: { maxRounds, signal: abort.signal, onRound: round => { io.error(chalk.dim(`Round ${round} of ${maxRounds}`)); }, ...(handsOff.length === 0 ? {} : { handsOff }), ...(taken.length === 0 ? {} : { handsOffTaken: Object.fromEntries(taken) as Record<string, string> }) } },
+    turn: { ...(webSearchProvider === undefined ? {} : { webSearchProvider }), ...(workflowPass !== undefined ? { workflowPass: { ...workflowPass, signal: abort.signal } }
+      : maxRounds === undefined ? {} : { goalRounds: { maxRounds, signal: abort.signal, onRound: round => { io.error(chalk.dim(`Round ${round} of ${maxRounds}`)); }, ...(handsOff.length === 0 ? {} : { handsOff }), ...(taken.length === 0 ? {} : { handsOffTaken: Object.fromEntries(taken) as Record<string, string> }) } }) },
     armCancel: () => {
       if (maxRounds === undefined && workflowPass === undefined) return;
       process.on("SIGINT", onSigint);

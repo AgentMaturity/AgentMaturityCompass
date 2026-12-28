@@ -10,6 +10,7 @@
 import { readDisplayEvents } from "../budgets/displayEvents.js";
 import { aboutCost, priorUse, requestsOf } from "../budgets/aboutUsage.js";
 import { projectNativeCost, sentRequests } from "../budgets/nativeCostProjection.js";
+import { searchesUsd } from "../budgets/searchCost.js";
 import type { EvidenceEvent } from "../types.js";
 import type { HelperLimits } from "../settings/chat/helpers.js";
 import type { AgentDefinition } from "./agentDefinitions.js";
@@ -51,7 +52,7 @@ function countEarlier(family: LimitFamily, limits: RunLimits, workspace: string,
     const prior = priorUse(workspace, limits, rows.filter(row => row.session_id === id)), cost = projectNativeCost(sent, id);
     const about = limits.about ? aboutCost(workspace, requests, cost) : { ...cost, estimatedRequests: 0 };
     family.tokens += prior.priorTokens;
-    family.usd += about.attributedSubtotalUsd ?? 0;
+    family.usd += (about.attributedSubtotalUsd ?? 0) + searchesUsd(rows, session => session === id);
     if (prior.priorAbout || about.estimatedRequests > 0) family.about = true;
   }
 }
@@ -95,6 +96,7 @@ export function withReadingHelpers<S extends AgentSessionInit & { readonly sessi
             ...(approval === undefined ? {} : { approvalGate: { ...approval, initiator } }), asks,
             ...(chat.leaseToken === undefined ? {} : { leaseToken: chat.leaseToken }),
             parentShell: toolset.readiness.shell, commandLimits: chat.commandLimits,
+            ...(chat.webSearchProvider === undefined ? {} : { webSearchProvider: chat.webSearchProvider }),
             ...(chat.runLimits === undefined ? {} : { runLimits: childRunLimits(chat.runLimits.limits, family) }),
             config: { ...(chat.maxSteps === undefined ? {} : { maxStepsPerTurn: chat.maxSteps }) } });
           return runner(child).finally(() => asks.ended(child));

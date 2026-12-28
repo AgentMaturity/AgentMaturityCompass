@@ -76,7 +76,7 @@ import { rootIdentity } from "../agent/delegationIdentity.js";
 import type { SubagentRunContext, SubagentRunner } from "../agent/subagentSpawn.js";
 import { parseSubagentStopConditions } from "../agent/subagentStopConditions.js";
 import type { ActionClass, EvidenceEvent } from "../types.js";
-import { createDriverRunner } from "../agent/subagentRunner.js";
+import { createDriverRunner, type DriverRunnerInit } from "../agent/subagentRunner.js";
 import { sealComposedSession } from "./composedSessionSeal.js"; import { CleanupUnconfirmed } from "../agent/cleanupUnconfirmed.js";
 import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
 import { nativeLeaseFields } from "../leases/nativeRunIdentity.js";
@@ -281,7 +281,7 @@ export interface ComposedTurnOptions {
   /** Called once the driver exists and before the prompt is sent. */
   readonly onReady?: (handle: ComposedTurnHandle) => void;
   /** The parent's resolved shell decision, which in-process children inherit and never widen (P0-06). */
-  readonly parentShell?: NativeShellReadiness; readonly commandLimits?: CommandLimits | undefined;
+  readonly parentShell?: NativeShellReadiness; readonly commandLimits?: CommandLimits | undefined; readonly webSearchProvider?: DriverRunnerInit["webSearchProvider"];
   /**
    * The run's lease (P1-79, runLease), which in-process children inherit: delegated ones and a schedule pass's. Under a
    * plan that requires a principal, a run that may spawn them without one is refused before its session opens. Never in
@@ -631,7 +631,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
           ...(options.config === undefined ? {} : { config: options.config }),
           ...(gate === undefined ? {} : { approvalGate: gate }),
           ...(options.approvalMode === undefined ? {} : { approvalMode: options.approvalMode }),
-          ...(options.parentShell === undefined ? {} : { parentShell: options.parentShell }), commandLimits: options.commandLimits,
+          ...(options.parentShell === undefined ? {} : { parentShell: options.parentShell }), commandLimits: options.commandLimits, ...(options.webSearchProvider === undefined ? {} : { webSearchProvider: options.webSearchProvider }),
           ...(options.runLimits === undefined ? {} : { runLimits: childRunLimits(options.runLimits, family) }), ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
           ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
           ...(options.delegation === undefined ? {} : { grantDelegation: { runner: runNative,
