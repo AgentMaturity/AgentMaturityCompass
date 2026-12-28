@@ -22,8 +22,10 @@ vi.mock("../src/tools/builtin/nativeToolBreadth/signedSessionRecords.js", () => 
   readSignedRecord: io.read,
   sessionRecordDir: () => "/fixture"
 }));
-vi.mock("../src/rules/alwaysHere.js", () => ({ signNeed: io.allow, staysOffHere: io.stays }));
-vi.mock("../src/rules/listChange.js", () => ({ ListRefusal: class extends Error {} }));
+vi.mock("../src/rules/alwaysHere.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/rules/alwaysHere.js")>(), signNeed: io.allow, staysOffHere: io.stays }));
+vi.mock("../src/rules/listChange.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/rules/listChange.js")>(), ListRefusal: class extends Error {} }));
 vi.mock("../src/utils/terminalMarkdown.js", () => ({ ownSentence: (text: string) => text }));
 const asked = { type: "amc/native-ask-user", v: 1, questionId: "q_" + "a".repeat(36), sessionId: "chat" };
 const item = { question: "which", choices: ["red", "blue"], multiSelect: true, allowOther: false };

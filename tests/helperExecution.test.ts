@@ -13,7 +13,8 @@ vi.mock("../src/agent/delegationEvidenceWriter.js", () => ({
   mintNativeDelegationReceipt: signReceipt,
   writeDelegationEvidence: vi.fn()
 }));
-vi.mock("../src/agent/turnVerification.js", () => ({ READ_ONLY_TOOLS: new Set(["read"]) }));
+vi.mock("../src/agent/turnVerification.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/agent/turnVerification.js")>(), READ_ONLY_TOOLS: new Set(["read"]) }));
 afterEach(() => {
   vi.useRealTimers();
 });

@@ -18,7 +18,8 @@ const rules = vi.hoisted(() => {
   return { config, current, save, sentence, edit: vi.fn(() => (_doc: unknown, list: unknown) => list), trust: vi.fn(() => ({ loaded: true })), fixed: vi.fn(() => false), alone: vi.fn((): string | null => null) };
 });
 vi.mock("../../src/studio/regulatedWorkspace.js", () => ({ regulatedWorkspace: () => false }));
-vi.mock("../../src/toolhub/toolhubValidators.js", () => ({ loadVerifiedToolsConfigSnapshot: () => ({ signatureValid: true, config: rules.config, digestSha256: "hash" }) }));
+vi.mock("../../src/toolhub/toolhubValidators.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/toolhub/toolhubValidators.js")>(), loadVerifiedToolsConfigSnapshot: () => ({ signatureValid: true, config: rules.config, digestSha256: "hash" }) }));
 vi.mock("../../src/security/workspaceTrust.js", () => ({ folderContentVerdict: rules.trust }));
 vi.mock("../../src/rules/ruleCoverage.js", () => ({
   buildRuleCoverage: () => ({ files: [{ path: "AGENTS.md", sha256: "seen" }], sentences: [{ ...rules.sentence, id: "two" }, { ...rules.sentence, id: "three", notChecked: "condition" }] }),
@@ -27,21 +28,28 @@ vi.mock("../../src/rules/ruleCoverage.js", () => ({
 vi.mock("../../src/rules/ruleProposal.js", () => ({ PROPOSE_CAP: 10, proposeRuleEntries: () => ({ status: "assessed", notHandled: { overCap: 0 }, sentences: [
   { ...rules.sentence, result: "proposed", patterns: ["git reset"] }, { ...rules.sentence, kind: "host" }
 ] }) }));
-vi.mock("../../src/rules/commandRules.js", () => ({
+vi.mock("../../src/rules/commandRules.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/rules/commandRules.js")>(),
   commandRulesView: () => rules.current, entryFor: (list: string, text: string) => ({ list, text }), editCommandRule: rules.edit, closingFirst: vi.fn(), letLookAround: vi.fn()
 }));
 vi.mock("../../src/rules/closedNames.js", () => ({ closedNames: () => ({ own: ["private"], byHand: [] }), globsFor: (_: string, text: string) => [text], editClosedNames: rules.edit }));
-vi.mock("../../src/rules/keptNames.js", () => ({ closedIn: () => [], LOOKING: [] }));
+vi.mock("../../src/rules/keptNames.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/rules/keptNames.js")>(), closedIn: () => [], LOOKING: [] }));
 vi.mock("../../src/rules/ruleControls.js", () => ({ redacted: (s: string) => s }));
-vi.mock("../../src/rules/listChange.js", async () => ({ ListRefusal: (await import("../../src/rules/listRefusal.js")).ListRefusal, planFixesList: rules.fixed, changeList: rules.save }));
-vi.mock("../../src/rules/commandQuestions.js", () => ({ askRefusal: () => null, keepsQuestion: () => null, CLOSE_NAMES_FIRST: "close" }));
+vi.mock("../../src/rules/listChange.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/rules/listChange.js")>(), ListRefusal: (await import("../../src/rules/listRefusal.js")).ListRefusal, planFixesList: rules.fixed, changeList: rules.save }));
+vi.mock("../../src/rules/commandQuestions.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/rules/commandQuestions.js")>(), askRefusal: () => null, keepsQuestion: () => null, CLOSE_NAMES_FIRST: "close" }));
 vi.mock("../../src/rules/callRule.js", () => ({ OWN_YES_TOOLS: new Set(["bash"]), commandsFenced: () => true }));
-vi.mock("../../src/rules/commandsOn.js", () => ({ commandsRefusal: () => null, rulesNow: () => ({ approvals: {} }), letCommandsRun: rules.save, ownYesView: vi.fn(), FENCED: "Commands run in a fence." }));
+vi.mock("../../src/rules/commandsOn.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/rules/commandsOn.js")>(), commandsRefusal: () => null, rulesNow: () => ({ approvals: {} }), letCommandsRun: rules.save, ownYesView: vi.fn(), FENCED: "Commands run in a fence." }));
 vi.mock("../../src/rules/pagesOn.js", () => ({ letPagesOpen: rules.save }));
-vi.mock("../../src/rules/ownYes.js", () => ({ oneIsEnough: () => false, ownYesOn: () => false, ownYesRefusal: rules.alone }));
+vi.mock("../../src/rules/ownYes.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/rules/ownYes.js")>(), oneIsEnough: () => false, ownYesOn: () => false, ownYesRefusal: rules.alone }));
 vi.mock("../../src/rules/commandSites.js", () => ({ editCommandSites: rules.edit, aboutSites: vi.fn(), PACKAGES_RUN: "Packages run" }));
 vi.mock("../../src/vault/operatorContext.js", () => ({ AGENT_ENV_MARKERS: [], interactiveOperator: () => ({ ok: true }) }));
-vi.mock("../../src/you/personalFile.js", () => ({ THIS_COMPUTER: "terminal" }));
+vi.mock("../../src/you/personalFile.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/you/personalFile.js")>(), THIS_COMPUTER: "terminal" }));
 vi.mock("../../src/rules/listView.js", () => ({ rulesView: () => ({
   rows: [{ title: "Read", sentence: "Yes" }], commands: { rules: rules.current }, folders: { open: [{ agent: "desk", path: "notes" }] },
   reach: { sets: [{ on: true, title: "Packages" }] }, problem: null
