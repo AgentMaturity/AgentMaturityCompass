@@ -194,15 +194,20 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("when no answer comes"
     }, { chats, at: "?chat=new", knows: [small, QWEN, CLAUDE] });
   });
 
-  test("a full chat: the question begins a new one, and the full one stays as it is", () => {
+  test("a full chat goes on in a copy with all that was said, and the question is kept there", () => {
     const chats = clinic({ say: () => ({ text: SHORT }) });
-    chats.instead = (action) => (action === "turn" ? { status: 409, body: { ok: false, code: "NATIVE_TURN_LIMIT", error: "This chat has 100 messages." } } : undefined);
+    chats.instead = (action) => (action === "turn" && !chats.sent.some(({ path }) => path.endsWith("/fork")) ? { status: 409, body: { ok: false, code: "NATIVE_TURN_LIMIT", error: "This chat has 100 messages." } } : undefined);
     return withChat(browser, async ({ page }) => {
       await send(page, "When can they come?");
       expect(await card(page).innerText()).toContain("This chat is full.");
-      await page.getByRole("button", { name: "Ask in a new chat" }).click();
+      const before = await page.locator(".c-open").count();
+      await page.getByRole("button", { name: "Go on in a copy" }).click();
+      await page.locator(".c-talk").getByText("From here the chat goes on in this copy.").first().waitFor();
+      expect(chats.sent.find(({ path }) => path.endsWith("/fork"))!.body).toMatchObject({ whole: true, replaces: true });
+      expect(await page.locator(".c-open").count()).toBe(before);
+      expect(await field(page).inputValue()).toBe("When can they come?");
+      await field(page).press("Enter");
       await expect.poll(() => last(page).locator(".c-text").innerText()).toBe(SHORT);
-      expect(await page.locator(".c-open").count()).toBe(6);
     }, { chats });
   });
 
