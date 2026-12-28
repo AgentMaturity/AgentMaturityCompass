@@ -39,7 +39,8 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in the browser", ()
   test("an owner in Pro ticks files, writes the words and makes the commit; a wrong password keeps the words", { timeout: BUSY_MAC }, async () => {
     const sent: { message: string; files: object[] }[] = [];
     const file = { path: "notes/a.txt", kind: "changed", added: 1, removed: 0, text: "@@ -1 +1,2 @@\n a\n+b", cut: false, edits: false, why: null, answers: [1], yes: [] };
-    await withLook(browser, async ({ page, console: base, trouble }) => {
+    await withLook(browser, async ({ page, console: base, trouble, answers }) => {
+      answers.chat.add(["Plan the week", "Changed the notes"], { taskId: chat, tools: "workspace" });
       await page.route(/\/api\/v1\/changes\?/, (route) => route.fulfill({ json: { ok: true, data: { files: [file], facts: [], otherSteps: 0, working: false, back: { session: "s-1", toTurn: 0 } } } }));
       await page.route("**/api/v1/changes/commit**", (route) => {
         if (route.request().method() === "GET") return route.fulfill({ json: { ok: true, data: plan } });
@@ -56,9 +57,9 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in the browser", ()
       await page.setViewportSize({ width: 390, height: 844 });
       await open.click();
       await words.waitFor();
-      expect(await words.inputValue()).toBe("Plan the week\n\n- notes/a.txt\n- it's new.txt");
+      expect(await words.inputValue()).toBe("Plan the week\n\n- Change notes/a.txt\n- Add it's new.txt");
       await box.getByRole("checkbox", { name: /it's new\.txt/ }).uncheck();
-      expect(await words.inputValue(), "the list follows the ticks").toBe("Plan the week\n\n- notes/a.txt");
+      expect(await words.inputValue(), "the list follows the ticks").toBe("Plan the week\n\n- Change notes/a.txt");
       await words.fill("My words");
       await box.getByRole("checkbox", { name: /mine\.txt/ }).check();
       expect(await words.inputValue(), "the person's own words stay").toBe("My words");
