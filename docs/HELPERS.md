@@ -139,7 +139,7 @@ There is a second way: under your last question in a chat, press **Ask this at a
 
 ### A plan that reads files
 
-With the tick, you can ask: "Look at this folder and tell me what is new." The AI then lists, searches and opens the files of this folder. It changes none of them. It runs no command, opens no web page and starts no helper. Files that a chat may not read stay closed for a plan too.
+With the tick, you can ask: "Look at this folder and tell me what is new." The AI then lists, searches and opens the files of this folder. It can see when each file last changed. It changes none of them. It runs no command, opens no web page and starts no helper. Files that a chat may not read stay closed for a plan too.
 
 Nobody is asked while it reads, because nobody sits beside it. Your password allows this once, for the whole plan. What the AI reads goes to the company of the AI, the same way as your words.
 
