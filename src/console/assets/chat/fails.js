@@ -202,6 +202,7 @@ export function kindOf(error, ai) {
 /** How the last answer of a chat ended badly, or null when it did not. */
 export function endedBadly(task, turn) {
   const { state, turnEndReason: end, history, failure, error } = task;
+  if (task.continuedBy) return null; // it goes on in the next chat, so there is nothing to try again here
   if (error?.startsWith?.(rulesNotice)) return "aiRules";
   if (noAddresses(error)) return "addresses";
   if (neverClosed(error)) return "neverClosed";
