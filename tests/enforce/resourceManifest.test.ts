@@ -19,8 +19,11 @@ import {
   verifyEnforceResourceManifest,
   writeEnforceResourceManifest
 } from "../../src/enforce/resourceManifest.js";
+import { getAgentPaths } from "../../src/fleet/paths.js";
+import { buildAgentConfig, saveAgentConfig } from "../../src/fleet/registry.js";
 import { writeTypedMultiAgentGraph } from "../../src/fleet/typedGraph.js";
 import { verifyArtifactFileSignature } from "../../src/lifecycle/artifactSignature.js";
+import { initWorkspace } from "../../src/workspace.js";
 
 function withWorkspace(fn: (workspace: string) => void): void {
   const workspace = mkdtempSync(join(tmpdir(), "amc-enforce-resource-"));
@@ -186,6 +189,32 @@ describe("enforce resource manifest", () => {
       const history = listEnforceResourceHistory({ workspace, agentId: "default" });
       expect(history.some((entry) => entry.kind === "apply-receipt" && entry.signatureValid)).toBe(true);
       expect(history.some((entry) => entry.kind === "snapshot")).toBe(true);
+    });
+  });
+
+  test("reviews a signature that verifies for its changed file and refuses any other", () => {
+    withWorkspace((workspace) => {
+      const before = process.env.AMC_VAULT_PASSPHRASE;
+      process.env.AMC_VAULT_PASSPHRASE = "resource-manifest-signature-pass";
+      try {
+        initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
+        const agent = buildAgentConfig({ agentId: "default", agentName: "One name", role: "assistant", domain: "general", primaryTasks: ["support"], stakeholders: ["owner"],
+          riskTier: "low", templateId: "custom", baseUrl: "http://127.0.0.1:9", routePrefix: "/custom", auth: { type: "none" } });
+        saveAgentConfig(workspace, agent);
+        writeEnforceResourceManifest({ workspace, agentId: "default" });
+        const decision = () => evaluateEnforceResourceLifecycle({ workspace, agentId: "default" }).decision;
+        expect(decision()).toBe("accept");
+        saveAgentConfig(workspace, { ...agent, agentName: "Another name" });
+        expect(decision()).toBe("review");
+        const { agentConfigSig } = getAgentPaths(workspace, "default"), signed = readFileSync(agentConfigSig, "utf8");
+        writeFileSync(agentConfigSig, signed.replace(/"signature":\s*"[^"]+"/, '"signature": "AAAA"'));
+        expect(decision()).toBe("block");
+        rmSync(agentConfigSig);
+        expect(decision()).toBe("block");
+      } finally {
+        if (before === undefined) delete process.env.AMC_VAULT_PASSPHRASE;
+        else process.env.AMC_VAULT_PASSPHRASE = before;
+      }
     });
   });
 
