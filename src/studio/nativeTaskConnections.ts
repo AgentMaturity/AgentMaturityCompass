@@ -14,6 +14,7 @@ import { patchCredentialsFile } from "../credentials/credentialsFileFormat.js";
 import { CredentialsFilePermissionsError } from "../credentials/credentialsStoreErrors.js";
 import { keyStoreWords, openCredentialDocument, writeCredentialDocument } from "../credentials/credentialsVault.js";
 import { isCredentialValuePresent } from "../credentials/credentialValue.js";
+import { STORE_KEY_ENV } from "../credentials/rememberedStoreKey.js";
 import type { ChatMcp } from "../mcp/chatMcpRecord.js";
 import { mcpKeysOf } from "../mcp/mcpRemove.js";
 import { findScopedMcp, scopedMcpDirs } from "../mcp/mcpScopes.js";
@@ -78,7 +79,7 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
     // inheritEnv SDK launch would otherwise merge them back.
     const env: NodeJS.ProcessEnv = Object.fromEntries(Object.keys(process.env).map(key => [key, undefined]));
     const permitted = ["HOME", "USERPROFILE", "SystemRoot", "WINDIR", "PATH", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL",
-      "AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_EXPECTED_MONITOR_FINGERPRINT", "AMC_CONTROL_CHECKPOINT_DIR",
+      "AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", STORE_KEY_ENV, "AMC_EXPECTED_MONITOR_FINGERPRINT", "AMC_CONTROL_CHECKPOINT_DIR",
       // Where a password program finds the person's own store (src/credentials/keyProgram.ts). These names open nothing.
       "BITWARDENCLI_APPDATA_DIR", "OP_ACCOUNT", "PASSWORD_STORE_DIR", "GNUPGHOME",
       // SH-SANDBOX-07: the operator's workspace-trust consent at Studio start; the child records it in the AMC home below.

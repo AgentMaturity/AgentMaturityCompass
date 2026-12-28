@@ -142,5 +142,5 @@ export function planSignInName(name: string): boolean {
 
 export function reservedCredentialName(name: string): boolean {
   if (planSignInName(name)) return true;
-  return /^AMC_(?:CREDENTIALS_PASSPHRASE(?:_FILE)?|VAULT_PASSPHRASE(?:_FILE)?)$/i.test(name);
+  return /^AMC_(?:CREDENTIALS_PASSPHRASE(?:_FILE)?|CREDENTIALS_STORE_KEY|VAULT_PASSPHRASE(?:_FILE)?)$/i.test(name);
 }
