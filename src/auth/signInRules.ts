@@ -4,7 +4,7 @@ import { StepRefusal } from "../studio/localOwner.js";
 import { sessionSigner, type Signer, type SigningRequest } from "../studio/studioPassword.js";
 import { listVerifiedUsers, mutateUsersConfigAsync, signInRule } from "./authApi.js";
 import { factorGeneration } from "./ownerFactor.js";
-import { revokeUserSessions } from "./sessionRecords.js";
+import { endOlderSignIns, revokeUserSessions } from "./sessionRecords.js";
 import { recordUserChange, sessionActor } from "./userAudit.js";
 import type { SignInRule } from "./userSchema.js";
 
@@ -52,6 +52,7 @@ export async function changeSignInRules(ctx: SigningRequest, input: z.infer<type
       const next = { ...current!.signIn, ...input };
       return { config: { ...current!, updatedTs: Date.now(), signIn: next }, result: next };
     }, { actor, assertAuthorized });
+    endOlderSignIns(workspace, Math.min(now?.hours ?? Infinity, signIn.hours ?? Infinity));
     if (input.secondStep) {
       for (const user of listVerifiedUsers(workspace).users) if (!user.roles.includes("OWNER") && !user.secondStep) revokeUserSessions(workspace, user.userId);
     }
