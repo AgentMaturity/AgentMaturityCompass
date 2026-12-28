@@ -63,6 +63,8 @@ interface DescribeRow {
   readonly writable: boolean;
   /** The password program that AMC asks for it. */
   readonly asks?: string;
+  /** AMC keeps a value under this name and does not read it. */
+  readonly keptUnused?: boolean;
 }
 
 /**
@@ -118,20 +120,22 @@ function row(store: LocalCredentialsService, ref: CredentialRef): DescribeRow {
     configured: description.configured,
     source: description.source,
     writable: description.writable,
-    ...(program === null ? {} : { asks: programName(program) })
+    ...(program === null ? {} : { asks: programName(program) }),
+    ...(store.keepsUnused(ref) ? { keptUnused: true } : {})
   };
 }
 
 /**
  * One row, rendered.
  *
- * Every field here is derived from a source name and two booleans. There is no
- * branch that could reach a value, because no value was ever fetched.
+ * Every field here is derived from a source name, a program's name and three
+ * booleans. There is no branch that could reach a value, because no value was ever
+ * fetched.
  */
 function renderRow(entry: DescribeRow): string {
   const name = entry.ref.padEnd(28);
   if (!entry.configured) {
-    return `  ${name} ${chalk.gray("not configured")}`;
+    return `  ${name} ${entry.keptUnused ? chalk.yellow(`kept, not used: AMC does not read this name. Remove it with amc credentials unset ${entry.ref}`) : chalk.gray("not configured")}`;
   }
   const source = (entry.source ?? "?").padEnd(13);
   const writable = entry.writable

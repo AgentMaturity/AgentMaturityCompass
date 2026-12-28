@@ -31,17 +31,22 @@ export interface CredentialsPathsInput {
   readonly homeDir?: string;
   /** Explicit credentials file; beats everything, including `homeDir`. */
   readonly path?: string;
-  /**
-   * Workspace root supplying the `project-env` layer. Defaults to the cwd.
-   *
-   * `null` DISABLES the layer. Required for outbound credentials AMC sends on
-   * the operator's behalf: the workspace is writable by the evaluated agent, so
-   * including it would let that agent supply the very credentials the gateway's
-   * stripAgentProvidedCredentials control exists to reject.
-   */
-  readonly projectDir?: string | null;
+  /** Workspace root supplying the `project-env` layer. Defaults to the cwd. */
+  readonly projectDir?: string;
   /** Explicit user `.env`. Defaults to `~/.env`. */
   readonly userEnvPath?: string;
+}
+
+/**
+ * The same with the `project-env` layer DISABLED. Required for outbound
+ * credentials AMC sends on the operator's behalf: the workspace is writable by
+ * the evaluated agent, so including it would let that agent supply the very
+ * credentials the gateway's stripAgentProvidedCredentials control exists to
+ * reject. A type of its own, because a key store without a project directory
+ * also has to say where the AIs work (./localCredentialsService.ts).
+ */
+interface CredentialsPathsWithoutProject extends Omit<CredentialsPathsInput, "projectDir"> {
+  readonly projectDir: null;
 }
 
 export interface CredentialsPaths {
@@ -72,7 +77,7 @@ function trimmedOrNull(raw: string | undefined): string | null {
  * directory for both secrets means one directory whose permissions matter, and
  * one place an operator has to look.
  */
-export function resolveAmcHome(input: CredentialsPathsInput = {}): string {
+export function resolveAmcHome(input: Pick<CredentialsPathsInput, "env" | "homeDir"> = {}): string {
   const explicit = trimmedOrNull(input.homeDir);
   if (explicit !== null) return resolve(explicit);
   const fromEnv = trimmedOrNull(stateRootEnv(input.env)[AMC_HOME_ENV]);
@@ -88,7 +93,7 @@ export function resolveAmcHome(input: CredentialsPathsInput = {}): string {
  * atomic rewrite (this store's own, or an editor's) replaces the inode, and a
  * file watcher keeps observing the old one. The directory survives the swap.
  */
-export function resolveCredentialsPaths(input: CredentialsPathsInput = {}): CredentialsPaths {
+export function resolveCredentialsPaths(input: CredentialsPathsInput | CredentialsPathsWithoutProject = {}): CredentialsPaths {
   const env = input.env ?? process.env;
   const homeDir = resolveAmcHome(input);
   const override = trimmedOrNull(input.path) ?? trimmedOrNull(env[CREDENTIALS_PATH_ENV]);

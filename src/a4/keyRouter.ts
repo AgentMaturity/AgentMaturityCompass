@@ -175,7 +175,7 @@ async function answer(route: A4Route, body: z.output<typeof keyBody>): Promise<u
     case "status": return status(route, body.agent);
     case "agent-key": return agentKey(route, body);
     case "save": return save(route, body.provider, body.key, body.confirmed, body.address);
-    case "test": await withStore(route, async store => { const program = store.program(credentialRef(ownPlace(route.workspace, body.provider)?.keyName ?? companyKeyName(body.provider))); if (program !== null) await warmKey(program); }); return testCompanyKey(route.workspace, body.provider, await savedKey(route, body.provider));
+    case "test": await withStore(route, async store => { const program = store.program(credentialRef(ownPlace(route.workspace, body.provider)?.keyName ?? companyKeyName(body.provider))); if (program !== null) await warmKey(program, route.workspace); }); return testCompanyKey(route.workspace, body.provider, await savedKey(route, body.provider));
     case "search-test": return searchTest(route);
     case "left": return companyLeft(route.workspace, body.provider, await savedKey(route, body.provider));
     case "models": return modelsOf(route, body.provider, isCompany(body.provider) ? await savedKey(route, body.provider, localChatPerson) : null);

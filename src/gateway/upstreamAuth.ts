@@ -92,9 +92,10 @@ export interface UpstreamCredentials {
  * With no `credentials` supplied this constructs the local layered store —
  * which asserts the store's permissions as it boots, so a world-readable
  * `.credentials.yaml` stops the gateway with the chmod that fixes it rather
- * than being served from quietly. The project `.env` layer is anchored on the
- * gateway's workspace, not the process cwd, so a gateway started from elsewhere
- * still reads the workspace it was pointed at.
+ * than being served from quietly. That store reads no file of the workspace.
+ * It knows the folder only for the look before a password program starts
+ * (src/credentials/keyProgram.ts): one that an AI there could change is not
+ * started, and the request is refused.
  *
  * A store that is only locked does not stop the gateway, and with it AMC: the
  * environment's keys still answer, a request that needs another key is refused,
@@ -114,7 +115,7 @@ export function upstreamCredentials(
   // stripAgentProvidedCredentials refuses to accept over the wire; a second
   // door to the same place is still the same escalation. Operator-controlled
   // sources only: process env and the AMC home store.
-  const store = new LocalCredentialsService({ projectDir: null, allowLocked: true });
+  const store = new LocalCredentialsService({ projectDir: null, workspace, allowLocked: true });
   return { resolve: seamCredentialResolver(store), has: hasKey(store), close: () => store.close(), locked: store.locked };
 }
 

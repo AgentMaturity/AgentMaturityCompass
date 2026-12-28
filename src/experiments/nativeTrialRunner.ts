@@ -251,7 +251,7 @@ export function providerTrialRunner(workspace: string, agentId: string, selectio
   registry.register(options.conversation ? { ...route, retry: { mode: "normal", maxRetries: 0 },
     // Codex reports no model ID. Its signed exercise is marked as such. Other real routes still require an exact ID.
     adapter: codex?.adapter ?? (route.providerId === STUB_PROVIDER_ID ? route.adapter : checkedResponse(route.adapter, model)) } : route);
-  const credentials = new LocalCredentialsService(codex ? { projectDir: null, includeDotenv: false, watch: false, env: {} } :
+  const credentials = new LocalCredentialsService(codex ? { projectDir: null, workspace, includeDotenv: false, watch: false, env: {} } :
     { projectDir: workspace, watch: false, projectEnvAdmitted });
   const transport = codex ? codex.transport : deviceExercise ? deviceExerciseTransport(deviceExercise.system, deviceExercise.prompts) :
     route.providerId === STUB_PROVIDER_ID ? stubTransport ?? stubProviderTransport({}) : undefined;

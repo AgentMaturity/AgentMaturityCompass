@@ -27,13 +27,25 @@ const inWords = (error: unknown): StepRefusal => error instanceof StepRefusal ? 
   : error instanceof CompanyKeyRefused ? new StepRefusal(409, "KEY_PROGRAM_REFUSED", error.message)
   : new StepRefusal(409, "KEY_PROGRAM_NOT_NOW", keyStoreWords(error));
 
+function refuseAgent(workspace: string): void {
+  if (agentMarker() !== null || getMode(workspace) === "agent") throw new StepRefusal(403, "AGENT_REFUSED", `An AI agent cannot choose a password program. Start AMC yourself, in your own terminal. ${NOTHING}`);
+}
+/**
+ * Asked in the turn of the write (`keepProgram`): the password program and the AI company can take a while, and the sign-in
+ * can end meanwhile. The check of the sign-in answers the request itself then, so this error only stops the write.
+ */
+const stillMay = (context: OwnerRouteContext) => (): void => {
+  refuseAgent(context.workspace);
+  if (context.revalidateAuthority?.() === false) throw new StepRefusal(403, "ACCOUNT_NEEDED", NOTHING);
+};
+
 export async function handleKeyProgramRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
   res.setHeader("cache-control", "no-store");
   try {
     if (pathname !== "/api/v1/key-program" || method !== "POST") return false;
     const owner = ownerOf(context), { workspace } = context, input = await ownerInput(req, context, body, NOTHING);
     try {
-      if (agentMarker() !== null || getMode(workspace) === "agent") throw new StepRefusal(403, "AGENT_REFUSED", `An AI agent cannot choose a password program. Start AMC yourself, in your own terminal. ${NOTHING}`);
+      refuseAgent(workspace);
       const { keyName } = keyPlaceFor(workspace, input.provider, input.address), ref = credentialRef(keyName), program = keyProgram(input.from, input.words, workspace), store = mcpKeyStore(workspace);
       try {
         assertKeyCanBeKept(store, input.provider, keyName);
@@ -43,13 +55,14 @@ export async function handleKeyProgramRoute(pathname: string, method: string, re
           payload: { by: "page", user: owner.userId, username: owner.username, ...row.payload, ...more } });
         await record(row.auditType);
         try {
-          const tested = await keepProgram(store, workspace, ref, program, { id: input.provider, ...(input.address === undefined ? {} : { address: input.address }) });
+          const tested = await keepProgram(store, workspace, ref, program, { id: input.provider, ...(input.address === undefined ? {} : { address: input.address }) }, stillMay(context));
           apiSuccess(res, { asks: programName(program), words: `${tested?.reason ?? ""} From now on AMC asks ${programName(program)} for the key of ${aiCompany(input.provider).name}, and keeps none.`.trim() });
         } catch (error) { await record("KEY_PROGRAM_FAILED", { step: row.auditType }); throw error; }
       } finally { await store.close(); }
     } catch (error) { throw inWords(error); } finally { input.password = ""; }
     return true;
   } catch (error) {
+    if (res.headersSent) return true; // the check of the sign-in has answered
     answerRefusal(res, error);
     return true;
   }
