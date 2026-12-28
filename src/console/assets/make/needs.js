@@ -1,4 +1,5 @@
 // What a real job needs besides answers: an AI, other people, a server. Each says only what AMC knows now.
+import { ON_YOUR_OWN } from "../a4Plain.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { pic } from "./pics.js";
@@ -22,7 +23,7 @@ export function otherPeople(people, me, count) {
   if (Array.isArray(people)) {
     const others = people.filter((user) => user.userId !== me?.userId && canSayYes(user)).map((user) => user.username);
     return others.length ? [`${listed(others.slice(0, 3))}${others.length > 3 ? ` and ${others.length - 3} more` : ""} can say yes to a plan.`, null]
-      : ["Nobody else can say yes to a plan yet. The later parts need other people.", btn("Invite someone", { to: "./users" })];
+      : [`With a low or medium risk you need nobody else at first. ${ON_YOUR_OWN}`, btn("Invite someone", { to: "./users" })];
   }
   if (!Number.isSafeInteger(count)) return ["AMC could not count the people in this workspace.", null];
   return [count > 1 ? `${count} people can sign in here. An owner decides who may say yes.` : "Nobody else can sign in here yet. An owner can invite people.", null];

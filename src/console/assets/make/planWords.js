@@ -159,6 +159,7 @@ const CLOSED = {
 
 function atStep(ctx, move) {
   const { project, stage } = ctx, gate = openGate(ctx), last = lastClosed(ctx);
+  if (move.end) return ["Your agent is set up.", "You can use it here."];
   switch (project.step) {
     case "asked": return !ctx.stageRevision && move.act?.press === "understand" ? [`${QUARTERS[stage]} comes next.`, "Start with what AMC knows."] : checksOpen(ctx) ? ["This is how AMC understood you.", "Is it right?"]
       : move.act?.press === "understand" ? ["You have answered everything.", "Now see what AMC understood."] : gapsOf(ctx).length ? [`${QUARTERS[stage]} starts with questions.`, "Some answers are still missing."] : ["The questions are answered.", mayAlone(ctx) ? "Read them once more." : "Now somebody checks the answers."];
