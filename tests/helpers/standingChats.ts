@@ -28,14 +28,14 @@ export function standingChats(at: () => { workspace: string; outside: string }) 
     decision: "DENIED", mode: "EXECUTE", reason: "not now", username: "grace", userId: "grace", userRoles: ["OWNER"], reviewerAuthentication: "authenticated" });
 
   /** One message in a chat whose AI wants this step. `person` stands for whoever sits there, and is only called when AMC asks. */
-  async function use(tool: string, args: object, { chat, person = no, mode = "default", interactive = false }: { chat?: string; person?: Person; mode?: string; interactive?: boolean } = {}) {
+  async function use(tool: string, args: object, { chat, person = no, mode = "default", interactive = false, firstRound = false }: { firstRound?: boolean; chat?: string; person?: Person; mode?: string; interactive?: boolean } = {}) {
     const out: string[] = [], errors: string[] = [], known = new Set(requests().map(row => row.approvalRequestId));
     let failed = false, over = false, asked = 0;
-    const io: AgentLoopCliIo = { log: line => out.push(line), error: line => errors.push(line), fail: () => { failed = true; } };
+    const io: AgentLoopCliIo = { log: line => out.push(line), error: line => errors.push(line), exit: code => { failed = code !== 0; }, fail: () => { failed = true; } };
     const program = new Command().exitOverride();
     registerAgentCommands(program, io);
     const work = program.parseAsync(["agent-loop", "run", JSON.stringify({ tool, arguments: args }), "--provider", "stub", "--credentials-home", at().outside,
-      "--tools", "workspace", "--json", "--keep-open", "--approval-mode", mode, ...(interactive ? ["--interactive-approvals"] : []), ...(chat ? ["--session", chat] : [])], { from: "user" }).finally(() => { over = true; });
+      "--tools", "workspace", "--json", ...(firstRound ? ["--delegate", "--goal-rounds", "1"] : ["--keep-open"]), "--approval-mode", mode, ...(interactive ? ["--interactive-approvals"] : []), ...(chat ? ["--session", chat] : [])], { from: "user" }).finally(() => { over = true; });
     const watch = (async () => {
       while (!over) {
         // A question that a yes for the chat answers is never seen waiting.
