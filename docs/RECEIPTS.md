@@ -59,7 +59,8 @@ evidence complete again.
 **What outcome unknown means.** The effect may or may not have happened: the body threw without proving it had no
 effect, it declared `effect: "unknown"`, a `FINANCIAL`, `DATA_EXPORT` or `IDENTITY` body declared no effect, or the
 process died after `started`. A command that somebody stops is `completed` when its fence held and every process of it
-is gone, and a command that the fence never started is `not_applied`. AMC records an unknown end honestly and never
+is gone, and a command that the fence never started is `not_applied`. So is opening a page or a web search that failed,
+because asking changes nothing. AMC records an unknown end honestly and never
 replays the call. An `outcome_unknown` execution, one
 whose evidence is incomplete, or a `started` one whose process died or whose heartbeat is older than 60 s, blocks the
 same agent's later consequential calls (`blocked_by_unreconciled`) until it is reconciled or an operator resolves it

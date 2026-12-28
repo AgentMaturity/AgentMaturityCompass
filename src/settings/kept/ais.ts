@@ -80,9 +80,9 @@ export const aisKeeper = keeper<AisFile>({
     },
     "web.search": {
       at: "ais.search.service", group: "workspace", title: "A search service for agents",
-      help: "The address of a SearXNG server, like https://search.example.org. Every AI that uses tools can then search the web with it. Agents search only when What an AI may do names the same site.",
-      careful: "Whoever runs this service sees the words that agents search for.",
-      find: "web search searxng engine provider server internet own", pro: true, takesEffect: "now",
+      help: "anthropic or openai: this company searches, and your key pays. Or the address of a SearXNG server, like https://search.example.org. Every AI that uses tools can then search the web. Agents search only when What an AI may do names the same site.",
+      careful: "Whoever runs this service sees the words that agents search for. Claude and OpenAI take about one cent for each search.",
+      find: "web search searxng engine provider server internet own claude openai key brave tavily exa", pro: true, takesEffect: "now",
       control: { kind: "text", longest: 300, default: "" }
     },
     "web.results": {
@@ -93,7 +93,7 @@ export const aisKeeper = keeper<AisFile>({
     },
     "web.wait": {
       at: "ais.search.wait", group: "workspace", title: "How long a search of an agent may take",
-      help: "After this time AMC gives up, and the agent hears that the search service did not answer.",
+      help: "After this time AMC gives up, and the agent hears that the search service did not answer. Claude and OpenAI get up to one minute.",
       find: "web search searxng timeout seconds slow", pro: true, takesEffect: "now",
       control: { kind: "number", min: 5, max: 60, unit: "seconds", default: 20 }
     },

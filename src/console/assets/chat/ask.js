@@ -213,6 +213,7 @@ async function arrived(api, sent, task) {
   api.set({ wish: null });
   if (wish.id === "new") notPrivate();
   await openChat(api, wish.id).catch(() => api.toast("AMC could not open the other chat. Press it once more.", { stay: true }));
+  if (wish.id === "new" && api.state.open === "new") field()?.focus();
 }
 
 async function failed(api, sent, kind, more, next = sent) {
