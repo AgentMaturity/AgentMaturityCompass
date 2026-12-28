@@ -98,11 +98,14 @@ export async function pinAlong(api, from, to) {
   await keep(api, { ...(pinned && { [from]: { pinned: null } }), [to]: { ...(pinned && { pinned }), ...(project && { project }) } });
 }
 
-/** Another window can have sorted the list meanwhile. */
-export async function marksAgain(api) {
-  const sorted = await loadMarks();
+/** Another window can have sorted the list meanwhile. `before`: the page before it read its chats again. When the open chat had
+ *  been read by then and nothing new was said in it, a person marked it as unread in the other window, and so it stays here. */
+export async function marksAgain(api, before = api.state) {
+  const sorted = await loadMarks(), { open, chat } = api.state, had = before.chat?.task;
   if (api.state.signedOut || sorted.unread || JSON.stringify(sorted) === JSON.stringify(api.state.sorted)) return;
-  api.draw({ sorted });
+  const marked = had?.taskId === open && had.revision === chat?.task.revision && before.sorted && !before.sorted.unread
+    && before.sorted.marks[open]?.seen === undefined && sorted.marks[open]?.seen < had.revision;
+  api.draw({ sorted, ...(marked && { unread: open }) });
 }
 
 /** What stands open after a chat left the list: the newest of the others, or a new one. */

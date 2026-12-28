@@ -6,14 +6,15 @@
  * for the clean files only. Applying a plan is ./sessionRewindApply.ts; the record it leaves is ./sessionRewindEvidence.ts.
  *
  * Fences before any byte is read back or written: the session and turn N verify (signed history), every row the plan
- * depends on can be read, the conversation can be forked at turn N, and no session in this workspace has a live writer
- * (the signed writer meta every session row carries; no new lock). The check is not a lock: a writer that starts after it
+ * depends on can be read, the conversation can be forked at turn N, and no session that works on the same files (those of
+ * this workspace, or of the same copy of it) has a live writer (the signed writer meta every session row carries; no new lock). The check is not a lock: a writer that starts after it
  * is not fenced, but each file's location and bytes are checked again right before it is written or removed.
  */
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { READ_ONLY_TOOLS } from "../agent/turnVerification.js";
-import { loadVerifiedToolsConfigSnapshot, pathAllowedByPatterns } from "../toolhub/toolhubValidators.js";
+import { copyTop } from "../toolhub/copyPlaces.js";
+import { loadVerifiedToolsConfigSnapshot, pathAllowedByPatterns, pathAllowedInCopy } from "../toolhub/toolhubValidators.js";
 import { leftByHooks } from "../extensions/hookFiles.js";
 import { FILE_CHECKPOINT_AUDIT } from "../tools/builtin/fileCheckpoint.js";
 import { readRegularFile } from "../tools/builtin/fsRegularFile.js";
@@ -21,6 +22,7 @@ import { insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
 import { fileChangesOf } from "../tools/toolEvidence.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
+import { copyOfRows } from "./chatCopyRow.js";
 import { readEventPayload } from "./eventPayload.js";
 import { prepareForkConversation, selectForkPrefix } from "./forkConversation.js";
 import { prepareForkWords, type ForkWords } from "./forkWords.js";
@@ -132,19 +134,22 @@ export function changesIn(workspace: string, rows: readonly EvidenceEvent[]) {
   });
 }
 
-/** Refuses when any native session in the workspace has a live writer. */
-function assertNoLiveWriter(events: readonly EvidenceEvent[]): void {
+/** Refuses when a chat that works on the same files has a live writer: in the folder itself, or in the same copy of it. */
+function assertNoLiveWriter(events: readonly EvidenceEvent[], folderCopy: string | undefined): void {
   const last = new Map<string, EvidenceEvent>();
   for (const row of events) last.set(row.session_id, row);
   for (const [sessionId, row] of last) {
-    if (readSessionWriter(row)?.state !== "active") continue;
+    if (readSessionWriter(row)?.state !== "active" || copyOfRows(events.filter((one) => one.session_id === sessionId)) !== folderCopy) continue;
     try { assertSessionOwnerAvailable(row); }
     catch { throw new SessionRewindRefused("LIVE_WRITER", `A chat of this folder is still open (${sessionId}). Close it, or wait 15 minutes until AMC lets go of it, then try again. Nothing was changed.`, sessionId); }
   }
 }
 
-/** Whether the signed tools policy (verified once, now) refuses this tool this path. */
-export function pathsDeniedByPolicy(workspace: string): (tool: string, full: string) => boolean {
+/** The same before a person takes over the work of a copy, or removes the copy. */
+export const assertNobodyIn = (workspace: string, folderCopy: string): void => { assertNoLiveWriter(loadCompleteSessionEventHistory({ workspace }).events, folderCopy); };
+
+/** Whether the signed tools policy (verified once, now) refuses this tool this path. `folderCopy`: for a chat that works in this copy of the folder. */
+export function pathsDeniedByPolicy(workspace: string, folderCopy?: string): (tool: string, full: string) => boolean {
   let tools: NonNullable<ReturnType<typeof loadVerifiedToolsConfigSnapshot>["config"]>["tools"]["allowedTools"] = [];
   try {
     const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
@@ -153,7 +158,8 @@ export function pathsDeniedByPolicy(workspace: string): (tool: string, full: str
   return (tool, full) => {
     const entry = tools.find((candidate) => candidate.name === tool);
     if (entry === undefined) return true;
-    try { return !pathAllowedByPatterns(workspace, full, entry.allow?.paths ?? [], entry.deny?.paths ?? []).ok; } catch { return true; }
+    const allow = entry.allow?.paths ?? [], deny = entry.deny?.paths ?? [];
+    try { return !(folderCopy === undefined ? pathAllowedByPatterns(workspace, full, allow, deny) : pathAllowedInCopy(workspace, copyTop(workspace, folderCopy), full, allow, deny)).ok; } catch { return true; }
   };
 }
 
@@ -208,14 +214,15 @@ export function planSessionRewind(workspace: string, sessionId: string, toTurn: 
     .map((row) => ({ row, meta: metaOf(row), payload: payloadOf(workspace, row) }));
   try { if (only === undefined) { if (written) prepareForkWords(workspace, prefix, { stepsStay: true }); else prepareForkConversation(workspace, prefix); } }
   catch (error) { throw new SessionRewindRefused("FORK", `The conversation cannot continue from turn ${toTurn}, so nothing was rewound: ${error instanceof Error ? error.message : String(error)}`); }
-  assertNoLiveWriter(events);
+  const folderCopy = copyOfRows(rows);
+  assertNoLiveWriter(events, folderCopy);
   const hookRows = after.filter((row) => row.event_type === "audit").map((row) => ({ meta: metaOf(row), payload: () => payloadOf(workspace, row) }));
   const firstTs = new Map<string, number>();
   for (const change of changes) if (!firstTs.has(change.path)) firstTs.set(change.path, change.row.ts);
   // Only another session's rows from after this session's first change matter; older ones are not read at all.
   const since = Math.min(...firstTs.values());
   const others = changesIn(workspace, events.filter((row) => row.session_id !== sessionId && row.ts >= since));
-  const hooks = hookScripts(workspace), denied = pathsDeniedByPolicy(workspace);
+  const hooks = hookScripts(workspace), denied = pathsDeniedByPolicy(workspace, folderCopy);
   const files: RewindFile[] = [], conflicts: RewindConflict[] = [];
   for (const [path, first] of firstTs) {
     const mine = changes.filter((change) => change.path === path);

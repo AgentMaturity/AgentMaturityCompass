@@ -29,7 +29,7 @@ import { effortFlags, type Effort } from "../llm/reasoningParams.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
-import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import { LocalCredentialsService, type LocalCredentialsOptions } from "../credentials/localCredentialsService.js";
 import { projectEnvAdmitted } from "../security/workspaceTrust.js";
 import { AdapterRegistry, type LlmRouteConfig } from "../llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../llm/adapter/llmRuntime.js";
@@ -75,6 +75,7 @@ import type { AcpSink } from "./acpConnection.js";
 import { acpAskUserAnswerer } from "./acpAskUser.js";
 import { keptChats } from "./acpSessionList.js";
 import { searxngSearchProvider } from "../tools/builtin/webSearchProviders.js";
+import { companySearch } from "../tools/companySearch.js";
 import { bindAcpSteering } from "./acpSteering.js";
 import { browserAboutYou, type AboutYouInChat } from "../you/aboutYouChat.js";
 
@@ -177,6 +178,8 @@ export interface AcpStdioInit {
   readonly askUser?: boolean;
   /** How the answers of this program work. In no digest: the next program of the same session may work as usual. */
   readonly way?: NativeTaskWay;
+  /** The copy of the folder that the chat works in. It is part of the identity of the chat, so no other program goes on with it. */
+  readonly folderCopy?: string;
   /** `--web-search-searxng`: the opt-in web_search provider origin (WP40). Workspace tools only. */
   readonly webSearchSearxng?: string;
   readonly expectedToolsDigest?: string;
@@ -329,10 +332,11 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   if (tools !== "none" && tools !== "workspace") throw new Error("ACP --tools must be none or workspace.");
   if (init.expectedToolsDigest !== undefined && (tools !== "workspace" || !/^[a-f0-9]{64}$/.test(init.expectedToolsDigest))) throw new Error("A tool policy pin requires workspace tools and an exact SHA-256 digest.");
   const toolNames = init.toolNames === undefined ? undefined : toolNamesSchema.parse(init.toolNames);
+  if (init.folderCopy !== undefined && init.expectedToolsDigest === undefined) throw new Error("A chat in a copy of the folder requires the signed workspace policy.");
   if (toolNames && !init.expectedToolsDigest) throw new Error("Choose the signed workspace policy before selecting individual tools.");
   // Include the exact reviewed names in both identities. Omitting them preserves existing session digests.
   const toolScope = init.expectedToolsDigest === undefined ? {} :
-    { expectedToolsDigest: init.expectedToolsDigest, ...(toolNames ? { toolNames } : {}) };
+    { expectedToolsDigest: init.expectedToolsDigest, ...(toolNames ? { toolNames } : {}), ...(init.folderCopy === undefined ? {} : { folderCopy: init.folderCopy }) };
   const maxTokens = init.maxTokens ?? 512;
   const maxSteps = init.maxSteps ?? (init.providerId === STUB_PROVIDER_ID ? 2 : USUAL_STEPS);
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000 || !Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 1024) throw new Error("ACP token/step limits are outside the supported positive integer bounds.");
@@ -369,7 +373,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
   const compaction = init.compaction;
   const mode = init.approvalMode === undefined ? undefined : composeApprovalMode(init);
-  if (mode && (tools !== "workspace" || init.detachedTask || init.trialReview))
+  if (mode && (tools !== "workspace" || (init.detachedTask && mode.mode !== "refuse") || init.trialReview)) // nobody sits beside work in the background
     throw new Error("--approval-mode needs an interactive chat with workspace tools.");
   const actionClass = init.approveTools?.trim().toUpperCase();
   const riskTier = (init.approveRisk ?? "high").trim().toLowerCase();
@@ -422,13 +426,14 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   // whichever session built it.
   const registry = new AdapterRegistry();
   registry.register(route);
-  const credentials = new LocalCredentialsService({ projectDir: init.workspace, watch: false, allowLocked: true,
+  const openKeys = (how: Pick<LocalCredentialsOptions, "needs" | "allowLocked">): LocalCredentialsService => new LocalCredentialsService({ projectDir: init.workspace, watch: false, ...how,
     includeDotenv: init.credentialsMode !== "operator-only", projectEnvAdmitted,
     ...(init.credentialsHome === undefined ? {} : { homeDir: init.credentialsHome }),
     ...(init.credentialsFile === undefined ? {} : { path: init.credentialsFile }) });
-  // A locked key file stops only a chat whose key may be in it: not the stand-in, a model on this computer or a key from the environment.
   const key = keyForAgent(init.workspace, init.agentId, route);
-  if (credentials.locked !== null && key !== null && !credentials.describe(credentialRef(key)).configured) throw credentials.locked;
+  const credentials = openKeys({ needs: [key === null ? null : credentialRef(key)] });
+  // Claude or OpenAI searches with the key that is saved here (src/tools/companySearch.ts). It is no part of a chat's identity, so a chat goes on when an owner changes it.
+  const searches = webSearchProvider ?? (tools === "workspace" && init.trialReview === undefined ? companySearch(init.workspace, init.agentId, () => openKeys({ allowLocked: true })) : undefined);
 
   // The stub route answers in-process and has no server behind its base URL, so
   // it needs its own transport. Without one the default fetch transport tries to
@@ -509,7 +514,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       ...(validation === undefined ? {} : { validation }), ...lease,
       // `agent` exists by the time any session is composed; its connection carries the client request.
       ...(init.askUser === true ? { askUser: acpAskUserAnswerer({ workspace: params.workspace, request: (method, body, signal) => agent.connection.request(method, body, signal) }) } : {}),
-      ...(webSearchProvider === undefined ? {} : { webSearchProvider })
+      ...(searches === undefined ? {} : { webSearchProvider: searches })
     });
 
   if (init.reviewerSessionTokenFile !== undefined && !approval) throw new Error("--reviewer-session-token-file requires a signed approval gate.");

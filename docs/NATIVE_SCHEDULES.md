@@ -55,7 +55,20 @@ For a first check, use the built-in scripted answer. It needs no subscription. R
 
 ### Limits and missed checks
 
-Each occurrence normally makes one text turn with no tools, attachments, file checks or interactive login. Changing from `stub` requires a supported operator connection and an explicit `model`. A provider may charge for requests, including a possible one-step recovery summary. Set provider and workspace spending limits before enabling a paid connection. Keep secrets and private data out of the saved task. Signed definitions retain their text on disk.
+Each occurrence normally makes one text turn with no tools, attachments, file checks or interactive login. [A timer that reads files](#a-timer-that-reads-files) is the one with tools. Changing from `stub` requires a supported operator connection and an explicit `model`. A provider may charge for requests, including a possible one-step recovery summary. Set provider and workspace spending limits before enabling a paid connection. Keep secrets and private data out of the saved task. Signed definitions retain their text on disk.
+
+### A timer that reads files
+
+A `timer` without `followUp` may read the files of the workspace. Put `"scope": ["READ_ONLY"]` beside `dispatch`, and these two fields inside it:
+
+```json
+"toolsDigest": "THE_64_CHARACTERS_OF_toolsPolicy.digestSha256",
+"maxSteps": 24
+```
+
+`amc native-schedule list` prints `toolsPolicy.digestSha256`, the fingerprint of the signed tool list. `maxSteps` is a number from 2 to 64: the most requests to the AI for one answer. Any other scope is refused, and so is one of the two fields without the scope.
+
+The task gets `fs.read`, `glob`, `grep` and `ls`, as far as the signed list has them, and nothing else. Its approval mode is `refuse`: AMC asks nobody, and a call that is more than reading is refused at once. When the signed list has another fingerprint, the timer does not start until an owner signs it again. New rules for commands alone do not count as a change here.
 
 ### One task with a later follow-up
 

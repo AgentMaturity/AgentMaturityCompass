@@ -28,11 +28,11 @@ export function headline(list) {
 const stateOf = ({ state, note }) => note?.replace(/\.$/, "") ?? (state === "working" ? "Works now" : "Finished");
 
 function one(helper, opened, canStop) {
-  const { id, name, task, lastStep, tokens, unchecked, state } = helper;
+  const { id, name, task, lastStep, tokens, thinks, unchecked, state } = helper;
   return html`<li><p><strong><bdi>${name}</bdi></strong> · ${stateOf(helper)} · ${minutes(helper)}</p>
     ${unchecked ? html`<p role="note">${unchecked}</p>` : html`${task && html`<p class="soft"><bdi>${task}</bdi></p>`}
       ${lastStep && html`<p>Last step: <bdi>${stepLine(lastStep)}</bdi></p>`}`}
-    <p class="pro">Record ${id}${tokens !== null && ` · ${tokens} tokens`}</p>
+    <p class="pro">Record ${id}${tokens !== null && ` · ${tokens} tokens`}${thinks && ` · How hard it thinks: ${thinks.toLowerCase()}`}</p>
     <div class="actions">${!unchecked && html`<button type="button" class="c-act" id="open-${id}" data-act="helper-open" data-val="${id}"
       aria-expanded="${String(Boolean(opened))}">${opened ? "Close" : "Open"}<span class="sr"> ${name}</span></button>`}
     ${canStop && state === "working" && html`<button type="button" class="c-act" id="stop-${id}" data-act="helper-stop" data-val="${id}">Stop<span class="sr"> ${name}</span></button>`}</div>

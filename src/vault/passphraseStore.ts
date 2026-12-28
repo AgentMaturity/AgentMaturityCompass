@@ -11,7 +11,8 @@
  * prompt-per-start semantics can pass `--no-remember` to `amc up`, set AMC_VAULT_REMEMBER=0, or run `amc vault forget`.
  */
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { sha256Hex } from "../utils/hash.js";
 import { credentialsFile, migrateLegacyEntry, readFileStore, removeLegacyEntry, writeFileStore } from "./passphraseFileStore.js";
 import { interactiveOperator, operatorRefusalText } from "./operatorContext.js";
@@ -20,6 +21,8 @@ import { unlockVault, vaultExists, vaultStatus } from "./vault.js";
 export type RememberBackend = "keychain" | "file";
 
 const KEYCHAIN_SERVICE = "amc-vault";
+/** The key of a key store has a name of its own, here and in the file: it is a derived key and never a passphrase. */
+const STORE_KEY_SERVICE = "amc-key-store";
 /** A Keychain call can wait forever on a dialog nobody can answer (no GUI session, no default keychain). */
 const SECURITY_TIMEOUT_MS = 5_000;
 
@@ -52,8 +55,8 @@ function security(args: readonly string[], env: NodeJS.ProcessEnv, input?: strin
  * `find-generic-password -g` prints `password: "<text>"` for plain text and `password: 0x<HEX>  "<escaped>"` for
  * anything else; `-w` prints both forms bare, so there a passphrase that is itself hex cannot be told apart.
  */
-function keychainRead(account: string, env: NodeJS.ProcessEnv): string | null {
-  const line = security(["find-generic-password", "-a", account, "-s", KEYCHAIN_SERVICE, "-g"], env)?.stderr
+function keychainRead(account: string, env: NodeJS.ProcessEnv, service = KEYCHAIN_SERVICE): string | null {
+  const line = security(["find-generic-password", "-a", account, "-s", service, "-g"], env)?.stderr
     .split("\n").find((row) => row.startsWith("password: "));
   if (line === undefined) return null;
   const hex = /^password: 0x([0-9a-f]+)\s/i.exec(line);
@@ -62,10 +65,10 @@ function keychainRead(account: string, env: NodeJS.ProcessEnv): string | null {
 }
 
 /** `security -i` reads the command from stdin, so the passphrase (hex, -X) is in no process's arguments. Read back to confirm. */
-function keychainWrite(account: string, passphrase: string, env: NodeJS.ProcessEnv): boolean {
+function keychainWrite(account: string, passphrase: string, env: NodeJS.ProcessEnv, service = KEYCHAIN_SERVICE): boolean {
   const hex = Buffer.from(passphrase, "utf8").toString("hex");
-  return security(["-i"], env, `add-generic-password -U -a ${account} -s ${KEYCHAIN_SERVICE} -X ${hex}\n`) !== null
-    && keychainRead(account, env) === passphrase;
+  return security(["-i"], env, `add-generic-password -U -a ${account} -s ${service} -X ${hex}\n`) !== null
+    && keychainRead(account, env, service) === passphrase;
 }
 
 /** Where a remembered passphrase is kept, as the operator would look for it. */
@@ -136,6 +139,43 @@ export function forgetVaultPassphrase(
     removed = true;
   }
   return removeLegacyEntry(account, env) || removed;
+}
+
+/** The key store that this entry belongs to: the real place of its file, whatever name led there. */
+function storeAccount(file: string): string {
+  const named = resolve(file);
+  let place = named;
+  try { place = join(realpathSync(dirname(named)), basename(named)); } catch { /* its folder is not there yet, so it has no other name */ }
+  return sha256Hex(place).slice(0, 32);
+}
+const storeEntry = (account: string): string => `key-store:${account}`;
+
+/** The key that opens the key store at `file`. Who may ask for it: src/credentials/rememberedStoreKey.ts. */
+export function rememberedStoreKey(file: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  if (!rememberEnabled(env)) return null;
+  const account = storeAccount(file);
+  return (keychainAvailable(env) ? keychainRead(account, env, STORE_KEY_SERVICE) : null) || readFileStore(env)[storeEntry(account)] || null;
+}
+
+/** One entry in one place. Beside a passphrase in the Keychain the key goes there or nowhere, so it is never kept with less care than that passphrase. */
+export function rememberStoreKey(file: string, key: string, beside: RememberBackend, env: NodeJS.ProcessEnv = process.env): void {
+  const account = storeAccount(file);
+  forgetStoreKey(file, env);
+  if (keychainAvailable(env) && (beside === "keychain" || process.stdin.isTTY === true) && keychainWrite(account, key, env, STORE_KEY_SERVICE)) return;
+  if (beside === "file") writeFileStore({ ...readFileStore(env), [storeEntry(account)]: key }, env);
+}
+
+/** The key store got a new lock. A key that AMC remembers for the old one is replaced where it stands; else nothing is remembered. */
+export function renewStoreKey(file: string, was: string, key: string, env: NodeJS.ProcessEnv = process.env): void {
+  if (!rememberEnabled(env)) return;
+  const account = storeAccount(file), inKeychain = keychainAvailable(env) && keychainRead(account, env, STORE_KEY_SERVICE) === was;
+  if (inKeychain || readFileStore(env)[storeEntry(account)] === was) rememberStoreKey(file, key, inKeychain ? "keychain" : "file", env);
+}
+
+export function forgetStoreKey(file: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const account = storeAccount(file), { [storeEntry(account)]: kept, ...others } = readFileStore(env);
+  if (kept !== undefined) writeFileStore(others, env);
+  return (keychainAvailable(env) && security(["delete-generic-password", "-a", account, "-s", STORE_KEY_SERVICE], env) !== null) || kept !== undefined;
 }
 
 const rememberedUnlocks = new Map<string, string>();

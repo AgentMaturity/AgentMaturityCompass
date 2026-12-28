@@ -180,6 +180,7 @@ export async function previewPromptStage(
     projectDir: workspace,
     includeDotenv: false,
     watch: false,
+    needs: [route.credentialRef],
   });
   const policy = {
     surface: "managed-stage-preview",

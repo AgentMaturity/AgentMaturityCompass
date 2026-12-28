@@ -501,7 +501,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     keepToolsClosed(options.tools, closedTools); // what a skill closed on an earlier line of this chat
     // Smoke L-3: a keyless composition (no route names a credential) never reads, or permission-checks, the store.
     const credentialsFiber = ctx.plugin(credentialsServices, { projectEnvAdmitted, ...options.credentials, // HL-24: .env only in a trusted folder
-      ...(options.routes.every(route => route.credentialRef === null) ? { lazy: true } : {}) });
+      ...(options.routes.every(route => route.credentialRef === null) ? { lazy: true } : { needs: options.routes.map(({ credentialRef: ref }) => ref) }) });
     await credentialsFiber.await();
     fibers.push(credentialsFiber);
 

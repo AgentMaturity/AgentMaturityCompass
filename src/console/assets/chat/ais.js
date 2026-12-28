@@ -31,8 +31,8 @@ let elsewhere = {};
  *  company stood: that is where the words and the key go. */
 export const useAddresses = (providers) => { elsewhere = Object.fromEntries((providers ?? []).filter(({ address }) => address).map(({ id, address }) => [family(id), address])); };
 export const companyOf = (ai) => PROGRAMS[ai.provider] ?? elsewhere[family(ai.provider)] ?? company(ai)?.[0] ?? ai.provider;
-/** For a list of the AIs of one company: its name, also where another address answers for it. */
-export const houseName = (ai) => (elsewhere[family(ai.provider)] ? `${company(ai)?.[0] ?? ai.provider} at ${companyOf(ai)}` : companyOf(ai));
+/** For a list of the AIs of one company: its name, also where another address answers for it. A program is only itself. */
+export const houseName = (ai) => (!Object.hasOwn(PROGRAMS, ai.provider) && elsewhere[family(ai.provider)] ? `${company(ai)?.[0] ?? ai.provider} at ${companyOf(ai)}` : companyOf(ai));
 /** The long name: which model it is. */
 export const modelOf = (ai) => (madeUp(ai) ? "Made-up answers" : ai.name || ai.model || companyOf(ai));
 let own = [];

@@ -506,7 +506,7 @@ button.m-strip:hover b {
 
 /* The later parts have a different number of papers as each answer comes in. */
 .m-part .m-file { height: auto; }
-.m-part .m-file ol { display: grid; grid-auto-rows: 46px; }
+.m-part .m-file ol { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: 46px; }
 .m-part .m-p { position: relative; inset: auto; margin-inline: 10px; }
 .m-part .m-p:first-child { margin-inline: 25px; }
 .m-part .m-front { position: relative; inset: auto; height: 262px; }

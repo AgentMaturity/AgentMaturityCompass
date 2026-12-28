@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import { wrapLine } from "../../utils/terminalMarkdown.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { FIRST_KEYS, inWords, keysFor, readChatKeys, type ChatKeys } from "../nativeChatKeys.js";
 import type { ChatCommand } from "./command.js";
@@ -19,7 +20,7 @@ export function helpLines(commands: readonly ChatCommand[], all: boolean, now: C
   });
   const others = shown.flatMap(one => (one.also ?? []).map(name => `/${name} is /${one.name}`));
   return [...groups, "Keys", ...keyLines(now).map(line => `  ${line}`), "",
-    ...(all ? [`Other names: ${others.join(", ")}.`] : ["/help all shows every command."])];
+    ...(all ? wrapLine(`Other names: ${others.join(", ")}.`, 60) : ["/help all shows every command."])];
 }
 
 export const help: ChatCommand = {

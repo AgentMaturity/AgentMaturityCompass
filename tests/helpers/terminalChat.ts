@@ -13,7 +13,7 @@ import type { NativeChatOptions, runNativeInteractiveSession } from "../../src/s
 
 export interface EarlyProgram { readonly argv: readonly string[]; killed: boolean; asked: boolean }
 
-const seam = { early: null as EarlyProgram[] | null, answers: [] as string[], commands: [] as string[][], questions: [] as string[], prints: (_words: readonly string[]): string | undefined => undefined, ends: (_words: readonly string[]): number | undefined => undefined };
+const seam = { early: null as EarlyProgram[] | null, prompts: [] as string[], answers: [] as (string | null)[], commands: [] as string[][], questions: [] as string[], prints: (_words: readonly string[]): string | undefined => undefined, ends: (_words: readonly string[]): number | undefined => undefined };
 
 /** What another AMC command prints when the chat starts it; undefined leaves the usual answer. It counts for one test. */
 export function amcPrints(prints: (words: readonly string[]) => string | undefined): void { seam.prints = prints; }
@@ -27,7 +27,7 @@ export function earlyPrograms(): readonly EarlyProgram[] { return seam.early = [
 export const typedLines = (original: typeof import("node:readline")): object => ({ ...original, createInterface: () => {
   const terminal = new EventEmitter();
   return Object.assign(terminal, { close: () => { terminal.emit("close"); },
-    question: (_prompt: string, _options: unknown, answer: (line: string) => void) => { queueMicrotask(() => { answer(seam.answers.shift() ?? "/exit"); }); } });
+    question: (prompt: string, _options: unknown, answer: (line: string) => void) => { queueMicrotask(() => { seam.prompts.push(prompt); const next = seam.answers.shift(); if (next === null) terminal.emit("SIGINT"); else answer(next ?? "/exit"); }); } });
 } });
 
 /** Every AMC command that the chat starts ends well at once. A message to the AI is answered with "OK". */
@@ -66,18 +66,20 @@ export interface Talk {
   readonly runs: readonly (readonly string[])[];
   /** What each message said. */
   readonly questions: readonly string[];
+  readonly prompts: readonly string[];
+  readonly lines: readonly string[];
   readonly said: string;
   readonly problems: readonly string[];
 }
 
 /** The person types these lines and leaves. */
-export async function talk(run: typeof runNativeInteractiveSession, at: { readonly project: string; readonly home: string }, lines: readonly string[], more: Partial<NativeChatOptions>): Promise<Talk> {
+export async function talk(run: typeof runNativeInteractiveSession, at: { readonly project: string; readonly home: string }, lines: readonly (string | null)[], more: Partial<NativeChatOptions>): Promise<Talk> {
   const said: string[] = [], problems: string[] = [];
-  Object.assign(seam, { answers: [...lines, "/exit"], commands: [], questions: [] });
+  Object.assign(seam, { prompts: [], answers: [...lines, "/exit"], commands: [], questions: [] });
   await run({ workspace: at.project, agentId: "default", credentialsHome: at.home, credentialsFile: join(at.home, "credentials.yaml"), userEnvPath: join(at.home, "none.env"),
     env: { ANTHROPIC_API_KEY: "a-key-of-this-test", DEEPSEEK_API_KEY: "a-key-of-this-test" }, tools: "none", ...more },
   { log: line => { said.push(line); }, error: line => { problems.push(line); }, fail: () => { problems.push("failed"); } });
-  return { runs: seam.commands.filter(argv => argv.includes("run")), questions: seam.questions, said: said.join(" "), problems };
+  return { prompts: seam.prompts, lines: said, runs: seam.commands.filter(argv => argv.includes("run")), questions: seam.questions, said: said.join(" "), problems };
 }
 
 /** The value of a flag in each message; undefined where the flag is absent. */

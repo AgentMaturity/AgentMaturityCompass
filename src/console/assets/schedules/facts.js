@@ -49,7 +49,7 @@ export const costWords = ai => `${goesTo(ai)}${onThisComputer(ai) && ai.leaves !
 export function fieldsOf(plan, question = "", agentId = "default", now = Date.now()) {
   const timeZone = plan?.timeZone ?? zoneHere();
   const base = { id: plan?.id ?? null, question: plan?.question ?? question, agentId: plan?.agentId ?? agentId, timeZone, kind: "every-day", day: dayField(now + DAY, timeZone),
-    weekday: "1", time: "08:00", hours: 6, until: dayField(now + 30 * DAY, timeZone), times: 30, maxTokens: plan?.maxTokens ?? null, days: null };
+    weekday: "1", time: "08:00", hours: 6, until: dayField(now + 30 * DAY, timeZone), times: 30, maxTokens: plan?.maxTokens ?? null, days: null, folder: Boolean(plan?.reads), maxSteps: plan?.reads?.maxSteps ?? null };
   if (!plan) return base;
   // A day that is over is no answer to "until when", so the form offers a new one.
   const { when } = plan, last = { times: plan.times, ...(plan.until > now && { until: dayField(plan.until, timeZone) }) };
@@ -65,9 +65,12 @@ export function bodyOf(data, { fields, ais, digest }) {
   const kind = data.get("kind"), time = data.get("time"), number = name => data.get(name) ? Number(data.get(name)) : null, ai = ais[Number(data.get("ai"))];
   const days = { "every-day": [0, 1, 2, 3, 4, 5, 6], working: [1, 2, 3, 4, 5], week: [Number(data.get("weekday"))], own: fields.days };
   const when = kind === "once" ? { kind, day: data.get("day"), time } : kind === "hours" ? { kind, hours: Number(data.get("hours")) } : { kind: "days", days: days[kind], time };
-  return { digest, ...(fields.id && { id: fields.id }), agentId: data.get("agentId").trim(), question: data.get("question"), provider: ai.provider, model: ai.model ?? null, maxTokens: number("maxTokens"),
+  return { digest, ...(fields.id && { id: fields.id }), ...(data.get("folder") && { readsFolder: true, maxSteps: number("maxSteps") }), agentId: data.get("agentId").trim(), question: data.get("question"), provider: ai.provider, model: ai.model ?? null, maxTokens: number("maxTokens"),
     timeZone: data.get("timeZone").trim(), when, until: kind === "once" ? null : data.get("until") || null, times: kind === "once" ? null : number("times") };
 }
+
+/** What the tick means. An owner reads it in the form, and again before the password. The sentence of goesTo() stands beside it. */
+export const filesWords = (folder, steps) => `It may open files of the folder ${folder}, and it changes none of them. What it reads goes the same way as your words. One answer then takes several requests, ${steps} at most.`;
 
 const chosenDay = day => day ? daySaid(day) : "a day that you choose";
 /** One or two sentences that say what a person is about to sign. */

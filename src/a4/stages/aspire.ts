@@ -31,6 +31,7 @@ import { valueContractApplyForApi } from "../../value/valueApi.js";
 import { valueContractSchema, valueContractTemplate } from "../../value/valueContracts.js";
 import { valueAgentContractPath, verifyValueContractSignature } from "../../value/valueStore.js";
 import { a4ProjectsRoot } from "../a4Blobs.js";
+import { jobPluginDraft, writeContextPlugin } from "../adaptContextPlugin.js";
 import type { A4EffectContext, A4EffectDef, A4EffectOutcome } from "../a4Effects.js";
 import type { A4ExplainFact, A4ExplainLevel } from "../a4Explain.js";
 import { RESOURCE_SLOTS } from "../a4Gates.js";
@@ -617,7 +618,7 @@ function propose(ctx: A4ProducerContext): A4ProducerResult {
  * Build (after the direction gate is consumed): the context graph through validateContextGraph and initWorkspace's writer,
  * scaffoldAgent for an agent with none of its files, else the signed config re-saved (a placeholder one when it has none)
  * and its own target profile re-signed with the new contextGraphHash and its verified mapping; the outcome contract when
- * there is none; the typed multi-agent graph (writeTypedMultiAgentGraph, which also replaces this agent's and the fleet's latest.json);
+ * there is none; the job in the signed file that every chat with this agent is told (adaptContextPlugin.jobPluginDraft); the typed multi-agent graph (writeTypedMultiAgentGraph, which also replaces this agent's and the fleet's latest.json);
  * then the Enforce manifest so the agent is ACTIVE. It signs what `agent add`, `target set` and `snapshot`
  * sign, so it takes their owner-mode gates, and the router admits only owners (src/api/accessPolicy.ts A4_OWNER). Every
  * check that can refuse runs before the first write. Each write is an implementation ref with its file's sha256; the
@@ -659,6 +660,8 @@ async function build(ctx: A4ProducerContext): Promise<A4ProducerResult> {
     throw fail(409, "A4_NOT_READY", `The brief does not make a valid agent config: ${error instanceof Error ? error.message.slice(0, 300) : "invalid"}`,
       { reasonCodes: ["AGENT_CONFIG_INVALID"] });
   }
+  // What it may read, what it must never do and when an answer is good: the AI is told so from the first chat with this agent on.
+  const told = jobPluginDraft({ workspace, agentId, projectId: ctx.state.project.project_id, revisionNo: ctx.state.project.revision_no, job: answers });
   ensureDir(paths.rootDir);
   writeFileAtomic(paths.contextGraph, JSON.stringify(graph, null, 2), 0o644);
   const contextGraphHash = sha256Hex(canonicalize(graph));
@@ -695,14 +698,17 @@ async function build(ctx: A4ProducerContext): Promise<A4ProducerResult> {
   } catch (error) {
     promptPack = { built: false, error: errorCodeOf(error, "PROMPT_PACK_NOT_BUILT") };
   }
+  // A file that does not verify stays for a person to look at. Every chat works without it, so the plan says so (spec/aspire.ts buildItems).
+  const contextPlugin = told ? { built: true } : { built: false, error: "CONTEXT_PLUGIN_UNVERIFIED" };
+  if (told) writeContextPlugin(workspace, told);
   const files = ([["context-graph", paths.contextGraph, "written"], ["agent-config", paths.agentConfig, "written"], ["target-profile", targetPath, "written"],
-    ["outcome-contract", outcomePath, outcomeKept ? "kept" : "written"], ["typed-graph", graphWritten.graphPath, "written"], ...("path" in manifest ? [["enforce-manifest", manifest.path, "written"] as const] : [])] as const)
+    ["outcome-contract", outcomePath, outcomeKept ? "kept" : "written"], ["typed-graph", graphWritten.graphPath, "written"], ...(told ? [["context-plugin", told.path, "written"] as const] : []), ...("path" in manifest ? [["enforce-manifest", manifest.path, "written"] as const] : [])] as const)
     .map(([writer, path, action]) => ({ writer, path: relPath(workspace, path), action, sha256: fileSha(path, `the ${writer} Build ${action}`) }));
   return {
     outputs: files.map((file) => ({ output: "build", lane: "implementation" as const, method: null, body: file,
       label: `aspire build: ${file.writer} ${file.action === "kept" ? "kept (not written by Build)" : "written"} (${file.path})` })),
     spec: { ...spec, build: { files, agentCreated: !prior.exists, verifiedBefore: prior.checked, contextGraphHash, outcomeContract: outcomeKept ? "kept" : "initialised",
-      typedGraphDigest: graphWritten.ref.digestSha256, promptPack, ...("manifestId" in manifest ? { manifestId: manifest.manifestId } : { manifestError: manifest.error }),
+      typedGraphDigest: graphWritten.ref.digestSha256, promptPack, contextPlugin, ...("manifestId" in manifest ? { manifestId: manifest.manifestId } : { manifestError: manifest.error }),
       provider: prior.config === null ? "local_openai placeholder, no key (Assemble chooses the provider)" : "kept" } }
   };
 }

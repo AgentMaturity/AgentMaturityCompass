@@ -229,7 +229,7 @@ One AMC workspace manages all agents. The workspace owner controls policy, scori
 
 ```bash
 amc fleet init --org "Acme AI Ops"
-amc agent add          # asks for the agent; run it once for each agent
+amc agent add          # asks what it does, its name and its AI; run it once for each agent
 amc fleet policy apply --policy-id enterprise-strict --description "Minimum evidence for every agent" --min-integrity 0.8
 amc fleet report --window 30d
 ```

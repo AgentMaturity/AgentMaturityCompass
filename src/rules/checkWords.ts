@@ -8,7 +8,7 @@ export type Check = AfterEdits["checks"][number];
 export const CHECK_MS = 120_000;
 
 const minutes = (ms: number): string => ms < 60_000 ? `${Math.ceil(ms / 1_000)} seconds` : Math.ceil(ms / 60_000) === 1 ? "1 minute" : `${Math.ceil(ms / 60_000)} minutes`;
-const KIND = { static: "looks at the text", runtime: "runs the tests", system: "runs everything" } as const;
+const KIND = { static: "looks at the text or tidies it", runtime: "runs the tests", system: "runs everything" } as const;
 const named = ({ title, command }: Check): string => title === command ? command : `${title} (${command})`;
 /** Everything that the owner signs with one check. */
 const whole = (check: Check): string => `${named(check)}. It ${KIND[check.layer ?? "runtime"]} and takes at most ${minutes(check.timeoutMs ?? CHECK_MS)}.${check.fix === undefined ? "" : ` When it fails, the AI reads: ${check.fix}`}`;

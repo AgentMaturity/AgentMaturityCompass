@@ -7,6 +7,7 @@ import { verifyLeaseToken } from "../leases/leaseVerifier.js";
 import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
 import type { Ledger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
+import { AGENT_RULES_UNREADABLE, withAgentRules } from "../prompt/context/agentRulesContext.js";
 import { describeAcceptedWork } from "./workAcceptance.js";
 import { decodeParams } from "./wireCodecs.js";
 
@@ -80,13 +81,15 @@ export async function consumeAcceptedWork(init: ConsumeAcceptedWorkInit): Promis
   if (execution.route.providerId !== request.providerId || (request.model !== null && request.model !== execution.route.model)) return refuse("Accepted provider/model differs from the owner-configured route.");
   if ((execution.tools ?? "workspace") !== "none" && !lease.payload.scopes.includes("toolhub:execute")) return refuse("Workspace tools require the submitter's toolhub:execute lease scope.");
   if (init.signal?.aborted) return refuse("Wire work was cancelled before dispatch.");
+  const systemPrompt = withAgentRules(init.workspace, lease.payload.agentId, execution.systemPrompt);
+  if (systemPrompt === null) return refuse(AGENT_RULES_UNREADABLE);
   const workspaceKey = realpathSync(init.workspace);
   if (activeWorkspaces.has(workspaceKey)) return refuse("Wire work consumer is at its active execution cap (1); no work was queued.");
   activeWorkspaces.add(workspaceKey);
   let session: ReturnType<typeof openAgentSession> | undefined;
   const cancel = () => session?.cancel({ kind: "user" }, "wire-owner");
   try {
-    session = openAgentSession({ ...execution, workspace: init.workspace, agentId: lease.payload.agentId,
+    session = openAgentSession({ ...execution, systemPrompt, workspace: init.workspace, agentId: lease.payload.agentId,
       sessionId: described.workSessionId, leaseToken: token,
       acceptedWork: { eventId: described.eventId, receipt: init.receipt, claimId, leaseId: lease.payload.leaseId } });
     init.signal?.addEventListener("abort", cancel, { once: true });

@@ -80,7 +80,7 @@ import { registerNativeScheduleCommands } from "./cli-native-schedule-commands.j
 import { registerAgentGuideCommands, selectedAgentOption } from "./cli-agent-guide-commands.js";
 import { nativeApprovalInstructions } from "./setup/nativeApprovalInstructions.js";
 import { nativeMcpSamplingRun } from "./cli/nativeMcpSamplingRun.js";
-import { nativeApprovalRaised } from "./cli/nativeApprovalRaised.js";
+import { nativeApprovalRaised } from "./cli/nativeApprovalRaised.js"; import { placeInCopy } from "./session/chatCopyRow.js"; import { copyContext } from "./tools/chatCopy.js";
 import { applyNativeDelegationPreset } from "./setup/nativePresetDelegation.js";
 import type { ActionClass } from "./types.js"; import { USUAL_STEPS } from "./agent/answerSteps.js"; import { signedRuleFor } from "./rules/commandQuestions.js"; import { recordedLoopSteps } from "./agent/recordedSteps.js";
 import { loadNativeImageFiles } from "./attachments/nativeImageFiles.js";
@@ -332,7 +332,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         workspace: process.cwd(),
         prompt: rawPrompt, acceptedBy: "cli",
         ...(opts.credentialsHome === undefined ? {} : { amcHome: opts.credentialsHome })
-      }), { workspace: process.cwd(), chat: opts.session ?? opts.forkFrom, folder: (opts.tools ?? preset?.tools) === "workspace" });
+      }), { workspace: process.cwd(), chat: opts.session ?? opts.forkFrom, folder: (opts.tools ?? preset?.tools) === "workspace", folderCopy: opts.copy ?? (await import("./cli/copyOption.js")).copyOfChat(process.cwd(), opts.session ?? opts.forkFrom ?? "") });
       if (!skillTurn.ok) {
         io.error(chalk.red(skillTurn.reason));
         io.fail();
@@ -477,7 +477,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       // goal-round children get none, and a run without workspace tools has no delegate at all.
       const offersDefinitions = wantsDelegation && toolMode === "workspace" && opts.delegateProvider === undefined && opts.goalRounds === undefined;
       const definitions = offersDefinitions ? loadAgentDefinitionsForRun(opts, line => (opts.json ? io.error : io.log)(chalk.dim(line))) : undefined;
-      const breadth = resolveBreadthRun(io, opts, { toolMode, wantsDelegation, ...(definitions === undefined ? {} : { definitions }), cancelAfterMs: cancelAfter, output, hasValidation: validation !== undefined });
+      const breadth = resolveBreadthRun(io, opts, { toolMode, wantsDelegation, agentId, ...(definitions === undefined ? {} : { definitions }), cancelAfterMs: cancelAfter, output, hasValidation: validation !== undefined });
       if (breadth === null) return;
       const maxActiveChildren = activeChildLimitOption(io, opts.maxActiveChildren, wantsDelegation && toolMode === "workspace"); if (maxActiveChildren === null) return;
       if (!wantsDelegation && opts.delegateStop !== undefined) {
@@ -504,7 +504,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       // to the prebuilt toolset before dispatch.
       const turnSessionId = opts.session ?? shadow?.sessionId ?? randomUUID();
       const aboutYou = (await import("./you/aboutYouChat.js")).terminalAboutYou({ workspace: process.cwd(), agentId, sessionId: turnSessionId, goesOn: opts.session !== undefined, amcHome: opts.credentialsHome, ais: [route, ...fallback.routes] });
-      if (aboutYou === null) { const { summary, nextAction } = nativeFailureGuidance("AMC_ABOUT_YOU_REFUSED"); io.error(chalk.red(`${summary} ${nextAction}`)); io.fail(); return; }
+      const { agentRulesContext, AGENT_RULES_UNREADABLE } = await import("./prompt/context/agentRulesContext.js"), rules = agentRulesContext(process.cwd(), agentId); if (aboutYou === null || rules === null) { const { summary, nextAction } = nativeFailureGuidance("AMC_ABOUT_YOU_REFUSED"); io.error(chalk.red(rules === null ? AGENT_RULES_UNREADABLE : `${summary} ${nextAction}`)); io.fail(); return; }
       const claimant = {
         pid: process.pid,
         hostId: hostname(),
@@ -547,14 +547,14 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           ...(approvalMode === undefined ? {} : { approvalMode }),
           ...(preset?.toolNames ? { toolNames: preset.toolNames, expectedToolsDigest: preset.toolsDigest! }
             : continuity.onlyTools ? { toolNames: continuity.onlyTools.names, expectedToolsDigest: trust.toolsDigest ?? continuity.onlyTools.digest } : trust.toolsDigest === null ? {} : { expectedToolsDigest: trust.toolsDigest }),
-          ...breadth.toolset,
+          ...breadth.toolset, folderCopy: continuity.folderCopy,
           ...shellOptIn
         });
         // SH-EXT-05: a loaded skill's disallowed-tools narrows this run; an unregistered name is refused, never ignored.
         const restricted = applySkillToolRestriction(toolset.registry, skillTurn, agentId);
         if (restricted !== undefined) { toolset.close(); io.error(chalk.red(restricted)); io.fail(); return; }
         if (skillTurn.loaded !== undefined) toolset.recordSkillLoad?.(skillTurn.loaded as GovernedSkill, undefined, skillTurn.nameAlone); // HP-29 M5: a person's /name load
-        bindToolSession = (session) => { boundSession = session; chosenMcp?.record(meta => session.recordProjectedEvidence({ eventType: "audit", payload: "", meta })); };
+        bindToolSession = (session) => { boundSession = session; placeInCopy(session, continuity.folderCopy); chosenMcp?.record(meta => session.recordProjectedEvidence({ eventType: "audit", payload: "", meta })); };
         if (wantsDelegation) {
           // Said up front, not discovered mid-run. The capability and the signed
           // allowlist are granted by different parties, so an operator who
@@ -581,7 +581,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           return;
         }
         // Refused means no `bash` this run; the opt-in warning is printed by the toolset itself.
-        if (!toolset.readiness.shell.offered) io.error(chalk.yellow(toolset.readiness.shell.reason ?? "the native shell is refused"));
+        if (!toolset.readiness.shell.offered && continuity.folderCopy === undefined) io.error(chalk.yellow(toolset.readiness.shell.reason ?? "the native shell is refused"));
         progress(chalk.dim(
           `tool writes are scoped to: ${
             toolset.readiness.writeScope.length > 0 ? toolset.readiness.writeScope.join(", ") : "(nothing)"
@@ -695,7 +695,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
             // `literal` exactly as it does for AGENTS.md: one place decides that
             // workspace text is data, not two that could drift.
             ...((plugins: ContextPlugin[]) => plugins.length === 0 ? {} : { extraContextPlugins: plugins })(
-              [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins, ...(await import("./setup/nativeInteractiveMcp.js")).mcpScanPlugins(chosenMcp?.mounted.map(({ mount }) => mount) ?? [], mcpNeedsFrom() !== null), ...aboutYou])
+              [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins, ...(await import("./setup/nativeInteractiveMcp.js")).mcpScanPlugins(chosenMcp?.mounted.map(({ mount }) => mount) ?? [], mcpNeedsFrom() !== null), ...copyContext(continuity.folderCopy), ...aboutYou, ...rules])
           },
           ...(gate === undefined
             ? {}
@@ -735,7 +735,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
                 })
               }),
           config: { maxStepsPerTurn: maxSteps, ...(compaction === undefined ? {} : { compaction }) },
-          ...(validation === undefined ? {} : { validation }), ...(opts.verifyOnStop === false ? { verifyOnStop: false as const } : {}),
+          ...(validation === undefined ? {} : { validation }), ...(opts.verifyOnStop === false || continuity.folderCopy !== undefined ? { verifyOnStop: false as const } : {}),
           ...breadth.turn, ...shadow?.turn(continuity.runLimits),
           credentials: {
             // Watching is for a long-lived process picking up a rotation; a

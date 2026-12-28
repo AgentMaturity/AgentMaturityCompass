@@ -4,7 +4,7 @@ The AI can read the files of one folder, change them and run commands there. You
 
 ## Start
 
-**In the browser.** Open a terminal in the folder and type `amc account`. AMC asks whether it should start here, and opens the page for your account. With an account, `amc up` is enough. Then open **Chat**, press **What it may use** and choose **A folder**.
+**In the browser.** Open a terminal in the folder and type `amc account`. AMC asks whether it should start here, and opens the page for your account. With an account, `amc up` is enough. Then open **Chat**. The button below the box says what the AI may use. If it says **Only this chat** or **The web**, press it and choose **A folder**.
 
 **In a terminal.** Go to the folder, type `amc chat` and choose an AI. It may read the folder and asks you before it changes a file.
 
@@ -65,11 +65,30 @@ In the terminal chat you can also go on from an earlier answer. `/fork 3` starts
 
 Putting back covers the files that the AI changed with its own file tools. It does not undo what a command did. AMC never pushes for you.
 
+## Work in a copy of the folder
+
+Let a chat try something while your own files stay as they are, or let two chats work side by side, each in a copy of its own. The folder needs Git and at least one commit. On Windows AMC does not offer this yet.
+
+| | In the browser | In the terminal chat |
+| --- | --- | --- |
+| Start a chat in a copy | **What it may use**, then **A copy of the folder** | `/worktree`, or `/worktree new-prices` with a name of your own |
+| Bring its changes into your folder | **What changed**, then **Take the changes over…** | `/worktree take` |
+| Keep its changes on a branch | **Commit these files…** on that page | `/commit` |
+| Remove the copy | **Remove the copy…** on that page | `/worktree remove` |
+
+On the page, the last three steps need the password of an owner.
+
+The copy starts from the last commit, on a Git branch of its own such as `amc/new-prices`. Your open changes stay in your folder. In a copy the AI reads, searches and changes files, and it asks you as usual. It runs no commands, tool programs or helpers there. Your checks and a pull request need a chat of the folder itself.
+
+Taking over puts the changes into your folder as open changes. You look at them and commit them as you like. When your folder changed in the same places, AMC changes nothing and names the files. A file that usually holds keys, such as `.env`, stays in the copy.
+
+AMC removes a copy only when a commit holds every change in it. The branch stays, and `git merge amc/new-prices` still brings its work in. You can read the chat afterwards, and it does not go on. A folder holds 20 copies at most. The copies lie in `.agents/copies`, and Git leaves that place out.
+
 ## Let the AI look at a picture
 
 Name the picture that lies in the folder, for example "look at shot.png". The AI reads it with its file tool, and AMC sends the picture with the next request. A picture that a tool program gives back goes the same way.
 
-A picture can have up to 5 MB: PNG or JPEG, and WebP or GIF where the AI company takes them. An AI that cannot look at pictures is told so, and the chat goes on without it. A file that is closed to the AI stays closed.
+A picture can have up to 5 MB: PNG or JPEG, and WebP or GIF where the AI company takes them. An AI that cannot look at pictures is told so, and the chat goes on without it. In the list of AIs, **Reads pictures** marks the ones that can. For an AI on this computer the mark comes from Ollama, LM Studio or llama.cpp. A file that is closed to the AI stays closed.
 
 ## Tell the AI how you work here
 

@@ -191,7 +191,8 @@ AMC reads `name` and `skills` (default: the `skills` folder; each path must stay
 command files in its folder `commands`. They appear as `<plugin>:<skill>` and load only once reviewed or signed. When the
 manifest names other places for its commands, AMC leaves the folder `commands` out, as Claude Code does. Its hooks, MCP
 servers and agents are counted, in the manifest and in the usual places (`hooks/hooks.json`, `.mcp.json`, `agents/`), and
-never started. If the manifest changes, AMC stops reading the plugin until you add it again.
+never started. The MCP servers of a plugin that Claude Code installed can come along on their own, each after your look
+([Bring your things](NATIVE_MCP.md#bring-the-ones-you-have-already)). If the manifest changes, AMC stops reading the plugin until you add it again.
 
 The page **Add-ons** (Connections, then Pro) shows every plugin that you added, where it came from, which version it is,
 how many of its skills work and how many wait. An owner at this computer does the same there as in a terminal:
@@ -308,14 +309,15 @@ If the original already works and the copy still waits, you can see both.
 |---|---|---|
 | `skills` | `skills`, `~/.agents/skills` | A skill in AMC's home that waits for your review |
 | `commands` | `prompts` | A command in AMC's home that waits for your review |
-| Tool programs (MCP servers) from `~/.claude.json`: the ones for every project and the ones of the open folder | Tool programs, after you press **Ask Codex for its tool programs** | A saved tool program that is off until you allow its tools. The ones of the open folder are saved for this folder only |
+| Tool programs (MCP servers): from `~/.claude.json` the ones for every project and the ones of the open folder, and the ones that installed plugins bring | Tool programs, after you press **Ask Codex for its tool programs** | A saved tool program that is off until you allow its tools. The ones of the open folder are saved for this folder only |
 | `CLAUDE.md`, `rules`, the notes in `projects/*/memory` | `AGENTS.md` or `AGENTS.override.md`, `memories` | Single lines. You choose which of them About you keeps |
 
 AMC leaves the other program's sign-in settings, automatic hooks, start rules, allow rules and chats behind.
 A skill can contain scripts or describe hooks in its text. AMC copies those files as data and runs none of them during import. The answers to
 "what is there", to a preview and to a copy say so each time, in `stays`. AMC leaves out what it recognizes as a key, so
-read each text and start command before you copy it. Sub-agents, plugins and the tool programs of other folders stay
-where they are too. A file `.mcp.json` in the open folder is listed as **This folder**, once you trust that folder.
+read each text and start command before you copy it. Sub-agents, the hooks and helpers of plugins, and the tool programs
+of other folders stay where they are too. For the skills and commands of a plugin, `stays` names the command that adds
+them: `amc skills add-plugin <folder>`. A file `.mcp.json` in the open folder is listed as **This folder**, once you trust that folder.
 
 AMC does not read Codex's `config.toml`. When you press the button, AMC starts your own Codex once with
 `codex mcp list --json`. Codex then asks each address on its list whether it wants a sign-in. AMC itself calls nobody.

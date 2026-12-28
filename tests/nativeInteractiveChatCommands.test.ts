@@ -65,12 +65,20 @@ test("a command that fails says why, and the chat goes on", async () => {
 test("/help shows a short list in groups, /help all every one, and each line fits 60 letters without a long dash", async () => {
   const own = CHAT_COMMANDS.filter(one => !["explain", "twice", "choose", "breaks"].includes(one.name));
   const names = (all: boolean) => helpLines(own, all).flatMap(line => /^  \/(\S+)/.exec(line)?.[1] ?? []);
-  expect(names(false)).toEqual(["clear", "fork", "resume", "rename", "exit", "model", "style", "mode", "research", "remember", "instructions", "diff", "rewind",
+  expect(names(false)).toEqual(["every", "clear", "fork", "resume", "rename", "exit", "model", "style", "mode", "research", "remember", "instructions", "diff", "rewind",
     "help", "status", "copy", "browser", "export", "recap", "verify",
     "amc", "score", "shield", "enforce", "vault", "watch", "comply", "fleet", "passport", "a4", "mcp", "skills", "rules"]);
   expect(names(true).sort()).toEqual(own.map(one => one.name).sort());
-  for (const line of helpLines(own, true).filter(one => one.startsWith("  "))) { expect(line.length, line).toBeLessThanOrEqual(60); expect(line).not.toMatch(/[—–]/); }
-  expect(helpLines(own, true).at(-1)).toMatch(/^Other names: .*\/new is \/clear.*\/quit is \/exit/);
+  const short = helpLines(own, false), full = helpLines(own, true);
+  for (const lines of [short, full]) {
+    expect(lines.slice(lines.indexOf("Your chats") + 1, lines.indexOf("The AI"))).toContainEqual(expect.stringMatching(/^  \/every /));
+    for (const line of lines) {
+      expect(line.length, line).toBeLessThanOrEqual(60);
+      expect(line).not.toMatch(/[—–]/);
+    }
+  }
+  const aliases = full.slice(full.findIndex(line => line.startsWith("Other names:"))).join(" ");
+  expect(aliases).toMatch(/^Other names: .*\/loop is \/every.*\/new is \/clear.*\/quit is \/exit/);
   const { said, problems } = await chat("?", "/help all");
   expect(problems).toEqual([]);
   expect(said).toContain("/help all shows every command.");

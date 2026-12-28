@@ -120,7 +120,7 @@ export function budgetGuard(workspace: string, sessionId?: string): ToolGuard {
 export function toolhubAllowlistGuard(workspace: string,
   visibleDefinition?: (execution: ToolExecution) => ToolDefinition | undefined,
   expectedToolsDigest?: string, argumentsFor: GovernedArguments = ownArguments,
-  readTools: () => VerifiedToolsConfigSnapshot = () => loadVerifiedToolsConfigSnapshot(workspace)): ToolGuard {
+  readTools: () => VerifiedToolsConfigSnapshot = () => loadVerifiedToolsConfigSnapshot(workspace), topOfCopy?: string): ToolGuard {
   return (execution) => {
     // The Code Mode transport is presentation infrastructure, not a
     // capability, and the allowlist has nothing useful to say about it. What
@@ -149,6 +149,7 @@ export function toolhubAllowlistGuard(workspace: string,
     }
     const verdict = validateToolRequest({
       workspace,
+      topOfCopy,
       tool: definition,
       args: argumentsFor(execution) as Record<string, unknown>,
       nativeSandboxPermit: snapshot.digestSha256

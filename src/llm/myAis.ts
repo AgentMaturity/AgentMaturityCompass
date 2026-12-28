@@ -34,17 +34,19 @@ export interface MyAisQuestion {
   readonly credentials: Pick<CredentialsService, "resolve">;
   /** Only this company or program. Then a missing key and a program that does not run are named too. */
   readonly only?: AiCompanyId | LocalServer | undefined;
+  /** Another address on this computer that a person named for the program in `only`. No key goes there. */
+  readonly at?: string | undefined;
 }
 
-export async function myAis({ workspace, credentials, only }: MyAisQuestion): Promise<readonly MyAis[]> {
+export async function myAis({ workspace, credentials, only, at }: MyAisQuestion): Promise<readonly MyAis[]> {
   assertRulesHere(workspace, "any AI company");
   const wanted = <T extends { readonly provider: string }>(one: T) => only === undefined || one.provider === only;
   const companies = AI_COMPANIES.map(({ id, name }) => ({ provider: id, name, local: false }));
   const programs = STUDIO_LOCAL_PROVIDERS.map((id) => ({ provider: id, name: aiName(id), local: true }));
   const all: readonly Pick<MyAis, "provider" | "name" | "local">[] = [...companies, ...programs];
   const answers = await Promise.all(all.filter(wanted).map(async (known): Promise<MyAis | null> => {
-    const place = placeOf(workspace, known.provider), one = { ...known, address: place?.own ? hostOf(place) : null };
-    const key: PlacedKey | null = placedKey(workspace, known.provider, (name) => credentials.resolve(credentialRef(name)));
+    const place = at === undefined ? placeOf(workspace, known.provider) : { baseUrl: at, keyName: null, own: true }, one = { ...known, address: place?.own ? hostOf(place) : null };
+    const key: PlacedKey | null = at === undefined ? placedKey(workspace, known.provider, (name) => credentials.resolve(credentialRef(name))) : { place: place!, value: null };
     const nothing = { ...one, models: [], complete: true, silent: false };
     if (!one.local && key === null) {
       return only === undefined ? null

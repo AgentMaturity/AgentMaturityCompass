@@ -16,6 +16,8 @@ import { nativeRouteFor, paramsFor } from "../../cli-agent-options.js";
 import { LocalCredentialsService } from "../../credentials/localCredentialsService.js";
 import { AdapterRegistry } from "../../llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../../llm/adapter/llmRuntime.js";
+import { withoutPlaceholders } from "../../prompt/agentContextPluginFile.js";
+import { AGENT_RULES_UNREADABLE, agentRulesText } from "../../prompt/context/agentRulesContext.js";
 import { projectEnvAdmitted } from "../../security/workspaceTrust.js";
 import type { SessionService } from "../../session/sessionService.js";
 import { assertNoDuplicateJsonKeys } from "../../utils/json.js";
@@ -81,7 +83,8 @@ function howItEnded(answer: AgentPromptResult, record: string): { readonly exitC
 }
 
 export async function askForShape(input: ShapeQuestion): Promise<ShapeAnswer> {
-  const { folder, agentId, ai, shape } = input, registry = new AdapterRegistry();
+  const { folder, agentId, ai, shape } = input, registry = new AdapterRegistry(), rules = agentRulesText(folder, agentId);
+  if (rules === null) throw new AskRefusal(AGENT_RULES_UNREADABLE);
   let route: ReturnType<typeof nativeRouteFor>;
   try { route = nativeRouteFor(ai.provider, { ...input.route, ...input.flags, patience: input.flags?.patience ?? "auto" }, ai.model ?? undefined, folder); } catch (error) { throw new AskRefusal(plainLine((error as Error).message)); }
   registry.register(route);
@@ -91,14 +94,14 @@ export async function askForShape(input: ShapeQuestion): Promise<ShapeAnswer> {
   let images: ReturnType<typeof loadNativeImageFiles>;
   try { images = loadNativeImageFiles(input.images, route.providerId); } catch (error) { throw new AskRefusal(plainLine((error as Error).message)); }
 
-  const credentials = new LocalCredentialsService({ projectDir: folder, watch: false, projectEnvAdmitted });
+  const credentials = new LocalCredentialsService({ projectDir: folder, watch: false, projectEnvAdmitted, needs: [route.credentialRef] });
   const { seam, state } = outputOnly(shape), record = randomUUID();
   let writer: SessionService | undefined, session: OrderedAgentSession | undefined;
   const note = (auditType: string, meta: Record<string, unknown>): void => { writer!.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType, ...meta } }); };
   const stop = (signal: NodeJS.Signals): void => { session?.cancel({ kind: "user" }, `signal:${signal}`); };
   try {
     try {
-      session = openAgentSession({ workspace: folder, agentId, sessionId: record, systemPrompt: PERSONA, tools: "none", verifyOnStop: false, maxSteps: TRIES,
+      session = openAgentSession({ workspace: folder, agentId, sessionId: record, systemPrompt: rules === "" ? PERSONA : `${PERSONA}\n\n${withoutPlaceholders(rules)}`, tools: "none", verifyOnStop: false, maxSteps: TRIES,
         harnessVersion: amcVersion, compositionDigest: sha256Hex(JSON.stringify({ surface: "ask-shape", provider: route.providerId, model, shape: shape.shapeSha256, maxTokens: input.maxTokens })),
         policyDigest: sha256Hex(JSON.stringify({ tools: "none", output: OUTPUT })),
         route: { providerId: route.providerId, model, params: paramsFor(route.providerId, input.maxTokens, { ...(input.route.baseUrl === undefined ? {} : { baseUrl: input.route.baseUrl }), ...input.flags, model, workspace: folder, agentId }) },

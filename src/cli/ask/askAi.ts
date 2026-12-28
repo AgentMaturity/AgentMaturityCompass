@@ -14,7 +14,12 @@ import { aiName } from "../../you/aboutYouCompanies.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { ASK_WITH, AskRefusal, NO_AI, NO_KEY, NO_MODEL, NO_RECORD, NOTHING_EARLIER, UNKNOWN_AI } from "./askWords.js";
 
-export interface AskAi { readonly provider: string; readonly model: string | null }
+export interface AskAi {
+  readonly provider: string;
+  readonly model: string | null;
+  /** The address that a person chose in the list, where it is not the usual one. */
+  readonly baseUrl?: string;
+}
 export interface EarlierRecord { readonly id: string; readonly ai: AskAi | null }
 
 /** What `--ai` takes back: "ollama/llama3.2". */
@@ -62,5 +67,5 @@ export async function findAi(choice: AiChoice, deps: ChatSetupDeps, shown = ASK_
   if (guide.status === "needs-model") throw new AskRefusal(NO_MODEL(provider, shown));
   if (guide.status === "needs-credential") throw new AskRefusal(NO_KEY(aiName(provider), guide.credential?.ref ?? nativeRouteDefaults(provider)?.defaultCredentialRef ?? "NAME"));
   if (guide.status !== "ready") throw new AskRefusal(guide.message);
-  return { provider, model: provider === "stub" ? null : found.model ?? null };
+  return { provider, model: provider === "stub" ? null : found.model ?? null, ...(found.baseUrl === undefined ? {} : { baseUrl: found.baseUrl }) };
 }

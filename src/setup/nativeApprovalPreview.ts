@@ -12,6 +12,7 @@ import { backgroundWords } from "../jobs/backgroundCommand.js";
 import { normalizeArguments } from "../actions/normalizeArguments.js";
 import type { ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import type { ApprovalAskDisplay } from "../approvals/seam/approvalSeamTypes.js";
+import { whoSearches } from "../llm/web/searchQuestion.js";
 import { mcpToolWords } from "../mcp/mcpToolWords.js";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { planLiteralEdits, type LiteralEdit } from "../tools/builtin/fsEditPlan.js";
@@ -206,6 +207,9 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
   const host = call.toolName === "web_fetch" && url !== null ? hostOf(url) : null;
   if (host !== null) return { title: "Connect to the network", used: ["url"], lines: [`Host:    ${field(host, shown)}`,
     ...shownLines(wrapped(url!, shown), shown, 40).map((line, index) => (index === 0 ? `Address: ${line}` : `         ${line}`))] };
+  const words = call.toolName !== "web_search" ? null : typeof args.query === "string" ? [args.query] : Array.isArray(args.queries) ? args.queries : null;
+  if (words?.every(one => typeof one === "string")) return { title: "Search the web", used: [typeof args.query === "string" ? "query" : "queries"],
+    lines: [...words.flatMap(one => shownLines(one, shown, 40).map((line, index) => (index === 0 ? `Words: ${line}` : `       ${line}`))), ...whoSearches(workspace)] };
   return null;
 }
 

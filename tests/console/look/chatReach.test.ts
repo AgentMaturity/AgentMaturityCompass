@@ -61,7 +61,15 @@ const CHAT: Record<string, State> = {
   "a new chat": { show: (page) => page.getByRole("button", { name: "Plan my week" }).waitFor(), at: "?chat=new" },
   "which AI": { show: (page) => press(page, /^Which AI answers/) },
   "all AIs of a company": { show: async (page) => { await press(page, /^Which AI answers/); await press(page, "All AIs of Anthropic"); await box(page).getByRole("button", { name: /Opus/ }).first().waitFor(); } },
-  "what it may use": { show: (page) => press(page, /^What it may use/), chats: () => clinic({ folder: true }), at: "?chat=new" },
+  "what it may use": {
+    show: async (page) => {
+      const own = page.getByRole("button", { name: /^What it may use/ });
+      if (await own.isVisible()) return own.click();
+      await press(page, "More for your message"); // in a small window the row has no room for it
+      return press(page, /What the AI may use in this chat/);
+    },
+    chats: () => clinic({ folder: true }), at: "?chat=new"
+  },
   "add something": { show: (page) => press(page, "Add a file, a picture or a skill"), chats: () => clinic({ skills: SKILLS }) },
   "a file in the message": {
     show: async (page) => {

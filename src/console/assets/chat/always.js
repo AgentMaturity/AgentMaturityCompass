@@ -68,7 +68,7 @@ const open = (list) => (id, _button, api) => {
 };
 
 /** `after`: what the page says and shows once the rule is signed. */
-const signing = (after) => ({
+export const signing = (after) => ({
   week: (_, __, api) => api.state.ruled.current() && look(api.state.ruled.change, api.state.ruled.words, api, { ...api.state.ruled, lastWeek: true }),
   async sign(_, form, api) {
     const { ruled } = api.state, current = () => ruled === api.state.ruled && ruled.current();

@@ -132,6 +132,17 @@ function inWords(call) {
   return html`<ul class="d-plain">${call.plain.map(words => html`<li>${words.startsWith("Careful: ") ? html`<strong>${words}</strong>` : words}</li>`)}</ul>`;
 }
 
+/** The lines of the call as AMC wrote them. Why AMC could not read a command is a line for Pro, because AMC's own sentences
+ *  above say already that it could not. After "Command: " every line of the AI stands behind a heading or a margin, so none
+ *  of them can look like this one. */
+function callLines({ lines, plain }, tool) {
+  const said = tool === "bash" && plain?.length > 0 && lines[0]?.startsWith("Command: ");
+  return lines.map((text, i) => {
+    const line = (i ? "\n" : "") + text;
+    return said && text.startsWith("AMC could not read this command") ? html`<span class="pro">${line}</span>` : line;
+  });
+}
+
 function paper(p, i, all) {
   if (!p || !["message", "file", "change", "command", "web"].includes(p.kind)) return "";
   const head = {
@@ -147,7 +158,7 @@ function paper(p, i, all) {
     ${p.kind === "change" ? html`<pre><del>${p.removed.join("\n")}</del></pre><pre><ins>${p.added.join("\n")}</ins></pre>`
       : (p.line ?? p.text) && html`<div class="d-text">${p.line ?? p.text}</div>`}
     ${p.said && html`<p>The AI wrote: ${p.said}</p>`}${p.reads && html`<p>${p.reads}</p>`}
-    ${Number.isInteger(p.stopsAfterMs) && html`<p>AMC stops it after ${span(p.stopsAfterMs)}.</p>`}</article>`;
+    ${Number.isInteger(p.stopsAfterMs) && html`<p>AMC stops it after ${span(p.stopsAfterMs)} at the latest.</p>`}</article>`;
 }
 
 export function callPaper(s, facts, fold = false) {
@@ -165,7 +176,7 @@ export function callPaper(s, facts, fold = false) {
   const exact = html`<article class="paper"><header class="d-to"><h2>${!fold && shown && call.complete && !facts.missing && "The exact call · "}${s.q?.toolWords || r.toolName || "Requested action"}</h2>
       <span>${plainCode(r.actionClass)}</span><span class="pro">Approval risk · ${r.riskTier || "unknown"}</span></header>
       ${shown && html`<p>${call.folder === "." ? "It works in the folder of this workspace." : html`Working folder <code class="approval-folder">${call.folder}</code>`}</p>
-        <pre class="approval-call-lines"><code>${call.lines.join("\n")}</code></pre>`}
+        <pre class="approval-call-lines"><code>${callLines(call, r.toolName)}</code></pre>`}
       ${facts.missing && html`<p>${facts.missing}</p>`}
     </article>`;
   return html`<div class="approval-call d-letters">

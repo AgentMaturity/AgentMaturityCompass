@@ -37,6 +37,8 @@ export interface GrepArgs {
   readonly maxBytes: number;
   /** Set by AMC from the signed tool list, never by the caller. */
   readonly rules?: readonly PathRules[];
+  /** Set by AMC: where the searched folder stands in the folder that has these rules. What they close counts from there too. */
+  readonly under?: string;
 }
 
 export interface ScanResult {
@@ -100,6 +102,7 @@ export function scanGrep(workspace: string, args: GrepArgs, io: SearchIo = WORKS
   const include = args.include === undefined ? null : globToRegExp(args.include);
   const walked = io.walk(workspace, { maxFiles: MAX_FILES_WALKED, maxFileBytes: MAX_FILE_BYTES, includeIgnored: args.includeIgnored, path: args.path });
   const rules = (args.rules ?? []).map(({ allow, deny }) => pathPatterns(allow, deny));
+  if (args.under !== undefined) rules.push(...(args.rules ?? []).map(({ deny }) => pathPatterns([], deny)).map((refusal) => (name: string) => refusal(`${args.under}/${name}`)));
   let closed = 0;
   const out: string[] = [];
   let emittedBytes = 0;

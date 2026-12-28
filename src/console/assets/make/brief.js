@@ -12,6 +12,7 @@ import { LAST, NOTHING, QUESTIONS, answersFromPlan, answersToSend, changedAnswer
 import { allIdeas, fieldId, planAddress, renderBrief as normalBrief } from "./briefView.js";
 import { inBox } from "./box.js";
 import { serverBox } from "./needs.js";
+import { inChat } from "./partQuestions.js";
 import { refusal, surelyRefused } from "./words.js";
 
 import { chatForm, fromChat, saveChat } from "./chatBrief.js";
@@ -103,7 +104,7 @@ export function readLater(api) {
   const scope = `/api/v1/native-tasks/options?agentId=${encodeURIComponent(project?.agentId ?? "default")}`;
   void apiNativeRequest(scope).then((found) => {
     const tool = listOf(found.scope, "tools").find((entry) => entry.name === "fs.read");
-    return { ais: listOf(found, "providers").filter((ai) => ai.id !== "stub"), reads: tool ? listOf(tool, "paths").map(folderName) : found.scope?.ready ? [] : null };
+    return { ais: listOf(found, "providers").filter((ai) => ai.id !== "stub"), usual: inChat(found)[0]?.label, reads: tool ? listOf(tool, "paths").map(folderName) : found.scope?.ready ? [] : null };
   }, () => ({ ais: null, reads: null })).then(api.draw);
   if (isOwner(me)) void apiGet("/users").then((found) => ({ people: listOf(found, "users") }), () => ({ people: null })).then(api.draw);
   if (project) return;

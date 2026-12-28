@@ -106,10 +106,12 @@ function warnings(waiting, limits) {
   return [...new Set(notes)];
 }
 
-/** The first words of a call for its card. A change to a file starts with marks that only a program reads: the card skips them. */
+/** The first words of a call for its card. A change to a file starts with marks that only a program reads: the card skips them.
+ *  Why AMC could not read a command is a detail for Pro, and the whole request shows it there (callLines in call.js). */
 export function previewOf(lines) {
-  const change = /^(?:New file|Change to): /.test(lines[0]);
-  return lines.filter((line, i) => !(change && (i === 1 || i === 2 || line.startsWith("@@ ")))).join("\n").slice(0, 450);
+  const change = /^(?:New file|Change to): /.test(lines[0]), command = lines[0]?.startsWith("Command: ");
+  return lines.filter((line, i) => !(change && (i === 1 || i === 2 || line.startsWith("@@ "))))
+    .map((line) => (command ? line.replace(/^(AMC could not read this command) \(.+\), so /, "$1, so ") : line)).join("\n").slice(0, 450);
 }
 
 const groupSize = 50;

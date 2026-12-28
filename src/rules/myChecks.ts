@@ -52,7 +52,7 @@ export function myChecksView(list: ToolsConfig): MyChecksView {
 }
 
 export interface FoundChecks {
-  readonly found: readonly { readonly command: string; readonly kind: CheckKind; /** What the project puts behind this name now. Shown only. */ readonly script: string | null; readonly from: string }[];
+  readonly found: readonly { readonly command: string; readonly kind: CheckKind; /** What the project puts behind this name now. Shown only. */ readonly script: string | null; readonly from: string; /** Why no form ticks it beforehand. */ readonly note?: string }[];
   /** Found too, and the rules of the folder do not let them run. */
   readonly refused: readonly string[];
 }
@@ -60,7 +60,7 @@ const KIND_OF: Readonly<Record<string, CheckKind>> = { test: "runtime", build: "
 /** What the files of the project name as their checks. The commands come from a fixed table of AMC, never from a file. */
 export function findChecks(workspace: string): FoundChecks {
   const { suggestions } = suggestChecks(workspace), kept = new Set(suggestions.filter(({ preflight }) => preflight?.ok === true));
-  return { found: [...kept].map(({ id, command, source, shownPre, shownScript, shownPost }) => ({ command, kind: KIND_OF[id] ?? "static", from: source,
+  return { found: [...kept].map(({ id, command, source, note, shownPre, shownScript, shownPost }) => ({ command, kind: KIND_OF[id] ?? "static", from: source, ...(note === undefined ? {} : { note }),
     script: [shownPre, shownScript, shownPost].filter(Boolean).map((text) => redactSecrets(text!, () => "…").redacted).join(" && ") || null })), refused: suggestions.filter((one) => !kept.has(one)).map(({ command }) => command) };
 }
 

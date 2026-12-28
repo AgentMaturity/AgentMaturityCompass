@@ -1,15 +1,26 @@
 /** What the settings about long chats do to the program that runs a chat. */
+import { abilitiesOf } from "../../llm/modelAbilities.js";
 import { createModelMetadataSnapshot } from "../../llm/modelCatalog.js";
 import { TURN_GUARD_DEFAULTS } from "../../agent/turnGuards.js";
 import { hasOwnLength } from "../../llm/chatOutputLimit.js";
+import { settingAt } from "../register.js";
+import { fits } from "../settingsStore.js";
 import type { ChatAi, ChatOptions } from "./option.js";
 
 const FORMS = ["openai-chat-completions", "openai-responses", "deepseek-chat-completions", "anthropic-messages", "gemini-generate-content"];
 
+const inOwnList = (provider: string, model: string): boolean => FORMS.some(form => createModelMetadataSnapshot(provider, form, model)?.contextWindowTokens);
+
 /** The size that the person gave for the memory of this AI. AMC's own list wins, so a name in it counts for nothing here. */
 export function saidSize({ provider, model }: Pick<ChatAi, "provider" | "model">, sizes: Readonly<Record<string, string>>): number | null {
-  if (model === null || !Object.hasOwn(sizes, model) || FORMS.some(form => createModelMetadataSnapshot(provider, form, model)?.contextWindowTokens)) return null;
-  return Number(sizes[model]);
+  return model === null || !Object.hasOwn(sizes, model) || inOwnList(provider, model) ? null : Number(sizes[model]);
+}
+
+/** The size that the list of its company named when AMC last read it, as an entry of the setting. A chat begins with it when neither AMC nor the person knows one. */
+function listedSize({ provider, model }: Pick<ChatAi, "provider" | "model">): Readonly<Record<string, string>> | null {
+  const reads = model === null || inOwnList(provider, model) ? null : abilitiesOf(provider, model)?.reads;
+  const entry = { [String(model)]: String(reads) };
+  return reads && fits(settingAt("ai.memory-size").control, entry) ? entry : null;
 }
 
 /** Whether AMC can say what one request to this AI costs. Two prices for one day (a peak) are none that it can add up. */
@@ -30,7 +41,7 @@ export const LONG_CHATS: ChatOptions = {
   },
   "ai.memory-size": {
     // The record of a chat names its own AI only.
-    narrow: (ai, sizes) => saidSize(ai, sizes) === null ? null : { [ai.model!]: sizes[ai.model!]! },
+    narrow: (ai, sizes) => saidSize(ai, sizes) === null ? listedSize(ai) : { [ai.model!]: sizes[ai.model!]! },
     program: (_, sizes) => Object.keys(sizes).length === 0 ? {} : { contextWindow: Number(Object.values(sizes)[0]) }
   }
 };

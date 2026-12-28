@@ -35,6 +35,8 @@ export interface NativeChatRow {
   readonly name: string | null;
   /** The AI that was asked last, as the signed record names it. */
   readonly ai: { readonly provider: string; readonly model: string } | null;
+  /** Where that AI was asked, by the same record. */
+  readonly address?: string | undefined;
 }
 
 /**
@@ -43,14 +45,14 @@ export interface NativeChatRow {
  */
 export function listChats(workspace: string, agentId: string): NativeChatRow[] {
   const history = loadSessionEventHistory({ workspace }), mine = chatsOf(history.events, agentId), named = seesEveryChat(workspace);
-  const names = new Map<string, string>(), ais = new Map<string, NativeChatRow["ai"]>(), own = new Map<string, EvidenceEvent[]>();
+  const names = new Map<string, string>(), ais = new Map<string, Pick<NativeChatRow, "ai" | "address">>(), own = new Map<string, EvidenceEvent[]>();
   for (const row of history.events) {
     if (!mine.has(row.session_id)) continue;
     const rows = own.get(row.session_id);
     if (rows === undefined) own.set(row.session_id, [row]); else rows.push(row);
     if (row.event_type === "request/header") {
       const asked = parseRequestHeaderMeta(row.meta_json);
-      if (asked !== null) ais.set(row.session_id, { provider: asked.providerId, model: asked.model });
+      if (asked !== null) ais.set(row.session_id, { ai: { provider: asked.providerId, model: asked.model }, address: asked.physicalRoute?.baseUrl });
     }
     if (names.has(row.session_id)) continue;
     const words = sentWords(workspace, row);
@@ -58,7 +60,7 @@ export function listChats(workspace: string, agentId: string): NativeChatRow[] {
   }
   return listNativeInteractiveSessions(workspace, agentId, history).filter(chat => mine.has(chat.sessionId) && chat.turns > 0 && names.get(chat.sessionId) !== ""
     && !besideAnother(chat))
-    .map(chat => ({ chat: { ...chat, waits: chat.state === "sealed" ? undefined : sessionWaits(workspace, own.get(chat.sessionId) ?? []) }, name: named ? names.get(chat.sessionId) ?? null : null, ai: ais.get(chat.sessionId) ?? null }));
+    .map(chat => ({ chat: { ...chat, waits: chat.state === "sealed" ? undefined : sessionWaits(workspace, own.get(chat.sessionId) ?? []) }, name: named ? names.get(chat.sessionId) ?? null : null, ai: null, ...ais.get(chat.sessionId) }));
 }
 
 /** The same chats with the names that `amc sessions list` and the page show: what the person called them, else their first words. */

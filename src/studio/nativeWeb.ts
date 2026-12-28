@@ -7,8 +7,9 @@ import { killSwitchDenial } from "../runtime/killSwitch.js";
 import { actionPolicyOutcomes, actionPolicyState } from "../tools/guards/actionPolicyGuard.js";
 import { kindOutcomes, rulesInForce } from "../governor/yesOutcomes.js";
 import { NO_SERVICE, searchState } from "../tools/webSearchService.js";
+import { searchWay } from "../llm/web/searchQuestion.js";
 import { webRulesFor } from "../llm/web/webRequestRules.js";
-import { AIS_BROKEN, AisRefused, AisUnreadable, ownPlace, readAis } from "../llm/workspaceAis.js";
+import { AIS_BROKEN, AisRefused, AisUnreadable, ownPlace, readAis, type SearchCompany } from "../llm/workspaceAis.js";
 import type { SettingValue } from "../settings/settingTypes.js";
 import { ordinaryWorkspace } from "./regulatedWorkspace.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration } from "./nativeTaskTypes.js";
@@ -81,23 +82,33 @@ export function requireWeb(workspace: string, actor: NativeTaskActor, request: {
 }
 
 type Providers = NativeTaskConfiguration["providers"];
-/** The search service of the workspace, for an AI that cannot search itself. Each search is a step of the agent, so the signed rules for steps say who has to say yes. */
+/** The search service of the workspace, a server or an AI company, for an AI that cannot search itself. Each search is a step of the agent, so the signed rules for steps say who has to say yes. */
 export function throughService(workspace: string, agentId: string, scopeReady = true): WebOption {
-  const { address, problem } = searchState(workspace), no = (message: string): WebOption => ({ available: false, message });
+  const { address, company, problem } = searchState(workspace), name = company === null ? "" : searchWay(company).name, no = (message: string): WebOption => ({ available: false, message });
   if (problem) return no(problem);
   if (!scopeReady) return no("AMC has no working rules here yet, so no agent can search. An owner sets them up on the page House rules.");
   const refused = webRefusal(workspace, agentId);
   if (refused) return no(refused);
   try {
     const [here] = kindOutcomes(rulesInForce(workspace, agentId), ["NETWORK_EXTERNAL"], "web_search"), needed = here?.peopleNeeded ?? 1;
-    if (here?.afterYes === "simulated") return no("A search is only tried out here, also after a yes. An owner changes that on the page House rules, under What a yes can do.");
+    // For a company one press on Connections signs everything that is missing (src/rules/pagesOn.ts).
+    const press = name && `An owner presses Use ${name} on the page Connections, under Web search.`;
+    if (here?.afterYes === "simulated") return no(`A search is only tried out here, also after a yes. ${press || "An owner changes that on the page House rules, under What a yes can do."}`);
     if (here?.afterYes !== "runs") return no(here?.sentence ?? unchecked);
     if (here.outcome !== "runs" && here.peopleHere !== null && here.peopleHere < needed) return no(needed > 1
-      ? `Each search needs a yes from ${needed} people, and ${here.peopleHere === 1 ? "only one person" : "nobody"} here may say it. An owner who works alone makes the own yes enough on the page What an AI may do.`
+      ? `Each search needs a yes from ${needed} people, and ${here.peopleHere === 1 ? "only one person" : "nobody"} here may say it. ${press || "An owner who works alone makes the own yes enough on the page What an AI may do."}`
       : "Each search needs a yes, and nobody here may say it. An owner looks at the page House rules.");
-    return { available: true, service: true, message: `The AI looks things up with ${new URL(address).host}, the search service of this workspace. ${here.outcome === "runs" ? ""
-      : needed > 1 ? `Before each search ${needed} people have to say yes.` : "AMC asks before each search."}`.trim() };
+    const who = name || `${new URL(address).host}, the search service of this workspace`;
+    return { available: true, service: true, message: [`The AI looks things up with ${who}.`, here.outcome === "runs" ? ""
+      : needed > 1 ? `Before each search ${needed} people have to say yes.` : "AMC asks before each search.", name && "A search costs about one cent, and the saved key pays."].filter(Boolean).join(" ") };
   } catch { return no(unchecked); }
+}
+
+/** The same, and a company searches only while its key is saved. */
+export function searchOption(workspace: string, agentId: string, saved: (company: SearchCompany) => boolean, scopeReady?: boolean): WebOption {
+  const option = throughService(workspace, agentId, scopeReady), company = option.available ? searchState(workspace).company : null;
+  return company === null || saved(company) ? option
+    : { available: false, message: `${searchWay(company).name} searches here, and AMC does not find its key. An owner pastes one on the page Connections.` };
 }
 
 export function webOptions(workspace: string, actor: NativeTaskActor, providers: Providers, scopeReady = false): Providers {
@@ -109,7 +120,7 @@ export function webOptions(workspace: string, actor: NativeTaskActor, providers:
     const missing = company ? atOwnAddress(workspace, provider.id) : unavailable(provider.id);
     // Whoever cannot search itself uses the service of the workspace. Nobody named one: then only the first sentence counts.
     if (person && missing && missing !== unchecked && provider.id !== "stub") {
-      service ??= provider.tools === false ? undefined : throughService(workspace, actor.agentId, scopeReady);
+      service ??= provider.tools === false ? undefined : searchOption(workspace, actor.agentId, company => providers.find(({ id }) => id === company)?.credential?.configured !== false, scopeReady);
       const web = provider.tools === false ? { available: false, message: "This AI cannot search here. Choose another one." } : service!;
       return { ...provider, web: web.message === NO_SERVICE ? { available: false, message: `${missing} ${NO_SERVICE}` } : web };
     }

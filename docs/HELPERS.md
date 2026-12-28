@@ -14,7 +14,7 @@ Usually helpers only read. They list, find and read files, and they have no tool
 
 Pro shows two limits: how many helpers of one chat work at the same time (3, at most 8), and how many minutes one helper has (5). A helper always has less time than the answer, so the AI can still use what the others found.
 
-**How hard helpers think** in Pro gives helpers another level than the chat: less for a simple search, more for a check. **Like the chat** is the usual one. Only the levels that this AI has stand there, and the highest level that an owner allows holds for helpers too.
+**How hard helpers think** in Pro gives helpers another level than the chat: less for a simple search, more for a check. **Like the chat** is the usual one. Only the levels that this AI has stand there, and the highest level that an owner allows holds for helpers too. In Pro, each helper names its level beside its record.
 
 The limits of the chat in tokens and in dollars count its helpers too. When the chat and its helpers together reach one, all of them stop, and you can press **Go on**. A helper that you stop, or whose time is over, does not end the others. The company may still count its last question, and AMC cannot.
 
@@ -55,6 +55,8 @@ A kind of helper is a name, a sentence that says when to use it, and your words 
 - **Open** shows the words again, so you can change them.
 - **Switch off** keeps the file and adds `.off` to its name. Nothing is deleted.
 - **Copy the words that call it** gives you "Use the helper reviewer for this:". Put it into a chat with helpers and write the task behind it. The AI can also choose a kind by itself.
+
+In a chat with a folder and with helpers, type `@` in your message. Above the files the list shows **Your helpers**. A press writes the same words for you. Only an owner sees this part.
 
 Pro also sets the tools, the most steps, the most minutes, when the helper asks a person, and the skills that it may load.
 
@@ -125,14 +127,25 @@ AMC does not copy a file that holds what looks like a key, and it follows no lin
 
 An owner opens **Settings**, **Helpers and schedules**, **Open Schedules**. **Plan a question** asks for:
 
-1. The question. The AI sees only these words. It cannot open files or your other chats.
+1. The question. The AI sees these words and not your other chats.
 2. The AI that answers. It must be able to answer while nobody is there: an AI with a key, or one on this computer.
-3. When: once, every day, on working days, on one day of the week, or every few hours.
-4. The last day, and how many times at most. 32 is the most. Then you decide whether it goes on.
+3. Whether it **May read the files of this folder**. [A plan that reads files](#a-plan-that-reads-files) says more.
+4. When: once, every day, on working days, on one day of the week, or every few hours.
+5. The last day, and how many times at most. 32 is the most. Then you decide whether it goes on.
 
-Pro also sets the longest answer, the time zone and the agent whose limits count. **Look at it and sign** shows once more how often AMC asks and where your words go. Your password signs the plan. No AI can make, change or sign one.
+Pro also sets the longest answer, the steps for one answer that reads files, the time zone and the agent whose limits count. **Look at it and sign** shows once more how often AMC asks and where your words go. Your password signs the plan. No AI can make, change or sign one.
 
-There is a second way: under your last question in a chat, press **Ask this at a set time**. The form opens with the same words.
+There is a second way: under your last question in a chat, press **Ask this at a set time**. The form opens with the same words. If the chat works with the files of a folder, the tick for the files is there too.
+
+### A plan that reads files
+
+With the tick, you can ask: "Look at this folder and tell me what is new." The AI then lists, searches and opens the files of this folder. It can see when each file last changed. It changes none of them. It runs no command, opens no web page and starts no helper. Files that a chat may not read stay closed for a plan too.
+
+Nobody is asked while it reads, because nobody sits beside it. Your password allows this once, for the whole plan. What the AI reads goes to the company of the AI, the same way as your words.
+
+One answer then takes several requests, 24 at most. In Pro you choose from 2 to 64.
+
+The plan counts for the tools that this folder has when you sign. If an owner changes them later, the plan does not ask and says so. Press **Change** and sign again. New rules for commands alone do not stop it, because a plan runs no commands.
 
 ### The list
 
@@ -154,6 +167,9 @@ Each run sends the question to the company of the AI and can cost money. An AI o
 | AMC cannot check the record of an answer yet. | Type `amc trust pin-monitor` in a terminal in this folder. You do this once. |
 | This AI answers only while you are here. | Choose an AI with a key, or one on this computer. |
 | It got no answer three times in a row. | Open the last chat to see why, then press **Try again**. |
+| The tools of this folder changed after an owner signed this plan. | Press **Change**, look at the plan and sign it again. |
+| The rules of this folder do not let an AI read files. | An owner changes that on the page **What an AI may do**. Or take the tick away. |
+| Here each step of an AI needs a yes, also when it only reads. | Press **Change** and take the tick away. |
 | AMC was updated since you signed this plan. | The new version knows other time zones. Look at the times and sign again. |
 | Work is stopped here. | An owner stopped every agent. It goes on when the owner opens the work again. |
 | Work under this name is stopped. | An owner opens the agent again on the page **Agents**. |
@@ -269,6 +285,24 @@ In the terminal, `amc status` has one line about it: `Working now: …`.
 An owner opens the page of an agent, for example from **Agents**, and presses **Change its name**. A name has 60 letters at most, and no two agents share one. The records keep the inner name of the agent, so they stay with it. AMC signs the change and writes it in the audit log. An agent that came from a plan has the name of its plan.
 
 Pro also sets how long the notes of this agent last. Notes are the lessons that AMC keeps from its runs. Usually a note ends after 90 days, and a person looks at it again after 30. Other numbers count for new notes only.
+
+## Work towards a goal in a chat
+
+Open a chat on the page **Chat** and choose **A folder** under **What it may use**. Type `/goal` and what should be true at the end, for example `/goal all tests pass`. A box names the checks of this folder and asks how many rounds are allowed: 3, 5, 10 or 20. Your press starts the first round.
+
+AMC sends your goal to the AI. After each answer that changed files, AMC itself runs the checks. When one fails, AMC sends the next message for you, and the message says so. The goal is reached only when the checks passed. What the AI says about it does not count. A check can use files that the AI changed, so read **What changed** before you rely on the work.
+
+- After an answer whose checks failed, **Let the AI repair it until the checks pass** starts the same work without a goal of your own.
+- The line above the message box shows the round. **Stop going on** or `/goal off` ends it.
+- It ends by itself when the rounds are used, when an answer changes no file, when a check cannot run, and when the AI needs you. The line then says why.
+- It ends at once when the AI changed a file that AMC watches for the checks, such as a test. An owner [names these files](AGENT_LOOP_CONTINUITY.md#checks-after-a-turn-that-changed-files) in the signed list. Such a goal never counts as reached. When nobody named a file, the box says so before you start.
+- No round starts while a command runs in the background, because AMC does not count checks beside it. Stop the command first.
+- Your limits for the chat in tokens and in dollars count over all rounds. What needs your yes still needs it.
+- `/goal` alone says how the last goal of this open chat ended. `/goal again` starts it once more.
+- Leave the page open. A reload or another chat ends the rounds. Your files and the chat stay.
+- A question that comes again with `/every` and a goal do not run at the same time.
+
+Without a check there is no goal. AMC then offers **Find checks for this project**, where an owner chooses and signs them.
 
 ## Work towards a goal in the terminal
 

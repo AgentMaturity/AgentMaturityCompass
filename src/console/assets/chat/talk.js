@@ -1,4 +1,4 @@
-import { agentBrief } from "./taskAddress.js";
+import { agentBrief, agentName } from "./taskAddress.js";
 import { webAnswer } from "./sources.js";
 import { keepFromChat } from "../skillForm.js";
 import { canKeep } from "./keptQuestions.js";
@@ -11,6 +11,7 @@ import { helpers } from "./helpers.js";
 import { thinking, work } from "./workSeen.js";
 import { checks, whatChanged } from "./workView.js";
 // The conversation: the questions, the answers, and what stands under an answer.
+import { agentUrl } from "../home/facts.js";
 import { html } from "../look/html.js";
 import { ico, needle } from "../look/icons.js";
 import { btn } from "../look/kit.js";
@@ -56,7 +57,7 @@ export const recordOf = ({ record }, agent = "default") => `./evidence?agent=${e
 const drawn = new Map();
 export function asWords(text) {
   if (drawn.size > 300) drawn.clear();
-  if (!drawn.has(text)) drawn.set(text, words(text));
+  if (!drawn.has(text)) drawn.set(text, words(text, { draws: true }));
   return drawn.get(text);
 }
 /** A tick at "Wrap" stays at the next drawing. */
@@ -178,6 +179,8 @@ function answer(turn, index, now, last) {
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}
+    ${last && task.rulesOut && html`<p class="c-note">${ico("alert", 18)}<span>This chat works without the rules of ${agentName(task.agentId, now.agents) || "its agent"}, because AMC cannot read them.
+      <a href="${agentUrl(task.agentId)}">Look at the agent</a></span></p>`}
     ${longLine(task, turn)}${last && nearLine(now.near)}${last && endLine(now)}${last && usedLine(used, WAYS[task.settings?.["chat.style"]])}${turn.say && !plan && foot(turn, index, now, last)}${index === 0 && folderNote(now)}${last && everyTime(ask)}${takesPlace(turn, last, now)}${last && now.telling && now.telling === task.taskId && shallTell}</div>`;
 }
 
@@ -214,7 +217,7 @@ function change(turns, index) {
 
 /** Under the last question: the page Schedules takes its words from this chat, so the address names the chat and never the words. */
 const atSetTimes = ({ can, task, readOnly }, { n, you, files, pictures }) => can?.owner && !readOnly && you && Number.isSafeInteger(n) && files.length + pictures.length === 0
-  && task?.tools === "none" && !isPrivate({ task }) && !task.helperId && !task.trial && !task.queue && !madeUp(task)
+  && ["none", "workspace"].includes(task?.tools) && !isPrivate({ task }) && !task.helperId && !task.trial && !task.queue && !madeUp(task)
   && html`<a class="c-act c-later" href="./schedules?${new URLSearchParams({ new: "1", chat: task.taskId, turn: String(n), agent: task.agentId })}">${ico("retry", 18)}Ask this at a set time</a>`;
 
 function turnOf(turn, index, now) {

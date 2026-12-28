@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import YAML from "yaml";
 import { z } from "zod";
 import { wallInstant } from "../autonomy/scheduleCalendar.js";
-import { manageScheduleAsync, MAX_CONSECUTIVE_FAILURES, parseScheduleDefinition, scheduleStatus, TIMES_CHANGED, type Schedule } from "../autonomy/scheduleStore.js";
+import { manageScheduleAsync, MAX_CONSECUTIVE_FAILURES, MOST_PLAN_STEPS, parseScheduleDefinition, scheduleStatus, TIMES_CHANGED, type Schedule } from "../autonomy/scheduleStore.js";
 import { CHAT_MAX_TOKENS, chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { getMode } from "../mode/mode.js";
 import { NATIVE_TASK_MAX_TEXT_BYTES } from "../utils/nativeTaskText.js";
@@ -19,6 +19,8 @@ const DAY = 86_400_000, HOUR = 3_600_000;
 /** AMC can sleep at the time of a single question. For so long it still asks later. */
 const ONCE_WAITS = 7 * DAY;
 export const MOST_RUNS = 32;
+/** One step is one request. An AI that lists a folder and opens some files needs about ten. */
+export const USUAL_PLAN_STEPS = 24;
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const weekday = z.number().int().min(0).max(6);
@@ -32,7 +34,9 @@ export const planBody = z.strictObject({
     z.strictObject({ kind: z.literal("hours"), hours: z.number().int().min(1).max(24) })
   ]),
   /** The last day and how many times. A single question needs neither. */
-  until: day.nullable(), times: z.number().nullable(), password: z.string().max(1024)
+  until: day.nullable(), times: z.number().nullable(), password: z.string().max(1024),
+  /** The tick of an owner: the plan may read the files of this folder. Without it the plan opens none. */
+  readsFolder: z.literal(true).optional(), maxSteps: z.number().nullable().optional()
 });
 export type PlanInput = z.infer<typeof planBody>;
 
@@ -42,6 +46,8 @@ interface PlanRun { readonly taskId: string | null; readonly at: number; readonl
 export interface PlanCard {
   readonly id: string; readonly question: string; readonly agentId: string; readonly ownerUserId: string; readonly provider: string; readonly model: string | null;
   readonly when: PlanWhen; readonly timeZone: string | null; readonly until: number; readonly times: number; readonly maxTokens: number;
+  /** What an owner signed when the plan reads the files of this folder: the list of tools of that day, and the most steps of one answer. Null when it opens no file. */
+  readonly reads: { readonly toolsDigest: string; readonly maxSteps: number } | null;
   readonly state: "on" | "paused" | "asking" | "over" | "failed" | "look";
   /** The next time, or null. `why` says what stops it now, though the plan is on. */
   readonly next: number | null; readonly why: string | null;
@@ -85,9 +91,9 @@ export function readPlans(workspace: string, ownerUserId: string, unfenced: bool
     const next = state !== "on" && state !== "paused" ? null : nextDueTs === null ? null : Math.max(nextDueTs, now);
     const agentId = schedule.runAs, provider = d.provider;
     const why = state === "look" ? TIMES_CHANGED : state !== "on" ? null
-      : once(`${agentId}\n${provider}\n${d.ownerUserId}`, () => planRefusal(workspace, unfenced, { ownerUserId: d.ownerUserId, agentId, provider }) ?? planLimit(workspace, agentId) ?? planMonth(workspace, `session:LOCAL_USER:${d.ownerUserId}`, provider));
+      : once(`${agentId}\n${provider}\n${d.ownerUserId}\n${d.toolsDigest ?? ""}`, () => planRefusal(workspace, unfenced, { ownerUserId: d.ownerUserId, agentId, provider, toolsDigest: d.toolsDigest }) ?? planLimit(workspace, agentId) ?? planMonth(workspace, `session:LOCAL_USER:${d.ownerUserId}`, provider));
     return { id: schedule.id, question: schedule.goal, agentId, ownerUserId: d.ownerUserId, provider, model: d.model ?? null, when, timeZone: schedule.calendar?.timeZone ?? null,
-      until: d.expiresTs, times: d.maxRuns, maxTokens: d.maxTokens, state, next: next !== null && next < d.expiresTs ? next : null, why, runs,
+      until: d.expiresTs, times: d.maxRuns, maxTokens: d.maxTokens, reads: d.toolsDigest && d.maxSteps ? { toolsDigest: d.toolsDigest, maxSteps: d.maxSteps } : null, state, next: next !== null && next < d.expiresTs ? next : null, why, runs,
       editable: !d.followUp && (when.kind !== "every" || (when.ms % HOUR === 0 && when.ms <= DAY)), signed: YAML.stringify(schedule), fingerprint: definition };
   }) };
 }
@@ -103,8 +109,17 @@ function instant(timeZone: string, date: string, clock: string): number {
     ?? refuse("PLAN_TIME", "This time does not exist on that day, because the clocks change. Choose another time.");
 }
 
+/** What stands in the signed text only when an owner lets the plan read this folder. `toolsDigest` is the signed list of tools of today (planAdmission.ts). */
+function filesOf({ readsFolder, maxSteps }: PlanInput, toolsDigest: string | undefined): { scope: string[]; dispatch: { toolsDigest: string; maxSteps: number } } | null {
+  if (!readsFolder) return null;
+  if (toolsDigest === undefined) return conflict("PLAN_FILES", "A plan cannot open the files of this folder now.");
+  const steps = maxSteps ?? USUAL_PLAN_STEPS;
+  if (!Number.isInteger(steps) || steps < 2 || steps > MOST_PLAN_STEPS) refuse("PLAN_STEPS", `The steps for one answer go from 2 to ${MOST_PLAN_STEPS}.`);
+  return { scope: ["READ_ONLY"], dispatch: { toolsDigest, maxSteps: steps } };
+}
+
 /** The plan as it would be signed. It checks the words of the form and changes nothing. */
-export function draftPlan(input: PlanInput, ownerUserId: string, now = Date.now()): Schedule {
+export function draftPlan(input: PlanInput, ownerUserId: string, now = Date.now(), toolsDigest?: string): Schedule {
   const question = input.question.trim();
   if (!question) refuse("PLAN_QUESTION", "Write the question first.");
   if (Buffer.byteLength(question) > NATIVE_TASK_MAX_TEXT_BYTES) refuse("PLAN_QUESTION", "This question is too long for a plan. Make it shorter.");
@@ -136,9 +151,10 @@ export function draftPlan(input: PlanInput, ownerUserId: string, now = Date.now(
   }
   const usual = chatMaxTokens(input.provider, input.model), maxTokens = input.maxTokens ?? usual;
   if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > CHAT_MAX_TOKENS) refuse("PLAN_LENGTH", `The length of an answer goes from 1 to ${CHAT_MAX_TOKENS} tokens.`);
+  const files = filesOf(input, toolsDigest);
   const parsed = z.unknown().transform((value, context) => { try { return parseScheduleDefinition(value); } catch { context.addIssue("no"); return z.NEVER; } }).safeParse({
-    id: input.id ?? `plan-${randomBytes(6).toString("hex")}`, runAs: input.agentId, goal: question, maxRounds: 1, ...times_, enabled: true,
-    dispatch: { kind: "timer", ownerUserId, provider: input.provider, ...(input.model === null ? {} : { model: input.model }), maxTokens, maxRuns: times, expiresTs } });
+    id: input.id ?? `plan-${randomBytes(6).toString("hex")}`, runAs: input.agentId, goal: question, maxRounds: 1, ...times_, enabled: true, ...(files && { scope: files.scope }),
+    dispatch: { kind: "timer", ownerUserId, provider: input.provider, ...(input.model === null ? {} : { model: input.model }), maxTokens, maxRuns: times, expiresTs, ...files?.dispatch } });
   return parsed.success ? parsed.data : refuse("PLAN_INVALID", "AMC cannot keep this plan. Look at the question, the AI and the name of the model.");
 }
 

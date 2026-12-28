@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import type { IncomingMessage } from "node:http";
+import { mcpWaiting } from "../mcp/mcpForChat.js";
 import { listScopedMcpConfigs, scopedMcpDirs } from "../mcp/mcpScopes.js";
 import { shownServerText } from "../mcp/mcpAddReview.js";
 import { mcpKeysOf } from "../mcp/mcpRemove.js";
@@ -40,8 +41,9 @@ async function signedIn(workspace: string, { server }: NativeMcpConfiguration): 
 const tokens = (about: number | undefined) => about === undefined ? {} : { tokens: about };
 async function savedServers(workspace: string) {
   const { entries, problems } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace)), use = mcpInUse(workspace), trusted = admitFolderContent(workspace).loaded;
+  const { look, folder } = mcpWaiting(workspace, entries);
   return {
-    ready: READY_SERVERS,
+    ready: READY_SERVERS, waiting: { look: look.length, folder },
     servers: await Promise.all(entries.map(async ({id,scope,transport,reviewed,signatureValid,rollbackStatus,here,config,path,sha256}) => {
       const state = here === "changed" ? "changed" : reviewed && scope === "project" && !trusted ? "not-trusted" : reviewed && here === "not-yet" ? "not-here" : reviewed && rollbackStatus !== "not-checkable" ? "reviewed" : "unreviewed";
       const tools = config.grants?.filter(({ name }) => !name.startsWith("resources/")).map(({ name, actionClass }) => ({ name: /^[a-zA-Z0-9_./-]{1,128}$/.test(name) ? name : "Unrecognized tool name", kind: actionClass })) ?? [];

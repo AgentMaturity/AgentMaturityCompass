@@ -86,3 +86,55 @@ test("folder settings distinguish reads, small changes, and operations that need
     expect(page).toContain('href="./ai-rules"');
   }
 });
+
+vi.mock("../../../src/console/assets/look/frame.js", () => ({ start: vi.fn() }));
+vi.mock("../../../src/console/assets/chat/list.js", async original => ({
+  ...await original<object>(), column: () => "", columnLook: () => ""
+}));
+
+const cleanup = ["The writer did not release.", "The process did not close.", "The permission remains."];
+const signed = "The signed native turn ended with error; no successful task is claimed.";
+const startError = "AMC could not start this chat. Check your settings and try again.";
+const interrupted = "AMC stopped before the last answer was finished. It did not send your message a second time. Read the chat, then go on with your next message.";
+
+async function folderPage(kind: string | null, patch: object = {}) {
+  const { start } = await import("../../../src/console/assets/look/frame.js");
+  await import("../../../src/console/assets/chat.js");
+  const { render } = vi.mocked(start).mock.calls[0]![0] as unknown as { render: (state: object) => unknown };
+  const repeated = kind === "restarted" ? interrupted : startError;
+  const task = { ...view.ai, tools: "workspace", agentId: "clinic", sessionId: "record1", taskId: "task1", revision: 1, state: "failed",
+    history: { status: "authenticated" }, verification: "not-verified", turnEndReason: "error", createdAt: 10, updatedAt: 100,
+    error: [repeated, "The folder is busy.", signed, ...cleanup].join(" "), cleanup, ...patch };
+  const chat = { task, events: [{ kind: "user", text: "Read this", turn: 1 }] };
+  return String(render({ ...view, names: {}, agents: [], work: true, role: "VIEWER", readOnly: true,
+    turns: [], times: [], chats: [task], open: task.taskId, chat, fail: kind && { kind, ai: view.ai, text: "Read this" } }));
+}
+
+const proRecord = /<div class="pro">\s*<div class="c-work" id="nativeTaskRecord"/;
+test.each(["restarted", "unstarted", "unknown", "fault", null])("the folder page separates cleanup from the answer and the Pro record (%s)", async kind => {
+  const page = await folderPage(kind);
+  expect(page.match(/class="c-fail"/g) ?? []).toHaveLength(kind ? 1 : 0);
+  expect(proRecord.test(page)).toBe(Boolean(kind));
+  expect(page).toContain("amc agent-loop verify record1 --agent clinic");
+  expect(page).toContain('<span class="pro">' + signed + '</span>');
+  for (const line of cleanup) {
+    expect(page.split(line)).toHaveLength(2);
+    expect(page).toContain('<p class="c-note">' + line + '</p>');
+  }
+  if (kind && ["restarted", "unstarted", "unknown"].includes(kind)) {
+    expect(page).toContain('<p class="c-note simple-only">The folder is busy.</p>');
+    expect(page).not.toContain(kind === "restarted" ? interrupted : startError);
+  }
+});
+
+test.each([
+  { approvalError: "Cannot read the approval" }, { approvals: [{ approvalRequestId: "one", toolName: "ls", received: 0, required: 1, expiresTs: Date.now() + 60000 }] },
+  { queue: { state: "FAILED", attempt: 1, teardown: "released" } }, { history: { status: "unavailable" } },
+  { validation: { status: "failed", checks: [] } },
+  ...["checks-failed", "checks-modified", "editable-check", "day-limit"].map(reason => ({ completion: { reason } }))
+])("the whole record stays beside the card when it needs attention (%j)", async patch => {
+  const page = await folderPage("fault", patch);
+  expect(page).toContain('class="c-fail"');
+  expect(page).toContain('id="nativeTaskRecord"');
+  expect(page).not.toMatch(proRecord);
+});
