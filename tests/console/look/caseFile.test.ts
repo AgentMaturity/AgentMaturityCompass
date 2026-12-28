@@ -78,7 +78,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a case file", { timeo
     });
 
     test(`that is sealed says what the seal shows and what it does not: ${colorScheme}`, () => open(speaking(), `?binderId=${SEALED.binderId}`, async ({ page }) => {
-      await page.getByText("Nothing changed since it was sealed.").waitFor();
+      await page.locator("#main").getByText("Nothing changed since it was sealed.").waitFor();
       await page.getByText(/so AMC cannot say who sealed it/).waitFor();
       await page.getByText("Billing helper", { exact: true }).waitFor();
       await page.getByText("2.4 of 5").waitFor();
@@ -253,7 +253,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a case file", { timeo
         await read(page);
         await page.getByLabel("Reason").fill("Reviewed");
         await press(page, button);
-        await page.getByText(/You said (yes|no)/).waitFor();
+        await page.locator("#main").getByText(/You said (yes|no)/).waitFor();
         expect(data.posts).toEqual([{ path: "/approvals/requests/apr_1/decide", body: { decision, reason: "Reviewed",
           expectedRequestDigestSha256: copy.requestDigestSha256 } }]);
       }, {}, { me: { userId: "a", username: "ann", roles: ["AUDITOR"] } });
@@ -287,7 +287,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a case file", { timeo
   }));
 
   test("a changed file breaks the seal and hides what is in it", () => open(speaking((path) => (path.endsWith("/verify") ? { status: 422, body: checkOf(SEALED, "fail") } : undefined)), `?binderId=${SEALED.binderId}`, async ({ page }) => {
-    await page.getByText("It was changed after it was sealed, or damaged.").waitFor();
+    await page.locator("#main").getByText("It was changed after it was sealed, or damaged.").waitFor();
     await page.getByRole("img", { name: "Broken seal" }).waitFor();
     expect(await page.locator("main").textContent()).not.toContain("2.4 of 5");
     await page.waitForTimeout(600);
