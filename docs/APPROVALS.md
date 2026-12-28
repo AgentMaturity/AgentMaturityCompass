@@ -120,7 +120,8 @@ You work alone in a folder, and an agent runs one command after another. At the 
 - A command that names a place outside this folder, one that AMC cannot read whole, and one with something in it that looks like a key.
 - A command for which a rule says **Always asks**. What a rule refuses stays refused.
 - A command that runs on in the background.
-- A step of a helper, and everything that the agent does when nobody pressed: in a goal, after `/every`, and for a message that waited and went out by itself.
+- A step of a helper.
+- A command for a message that AMC sent by itself: a goal after its first round, `/every` after the first time, and a message that waited. You send the first message yourself, so this yes counts there.
 
 **Who can give it.** The one owner of a folder, in a chat of their own. The button is not there when the folder has a second owner, when the rules ask two people about a command, and in a folder for regulated work. It is also not there while commands run without AMC's fence, while they can read secret files or the rest of your home folder, and while AMC goes on with the chat by itself.
 
