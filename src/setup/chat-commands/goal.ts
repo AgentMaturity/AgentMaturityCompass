@@ -15,13 +15,14 @@ import { escapeTerminalControls } from "../../tools/builtin/askUserTool.js";
 import { terminalApproverAllowed } from "../../approvals/approvalQuorum.js";
 import { loadApprovalPolicy } from "../../approvals/approvalPolicyEngine.js";
 import { commandAsksEachTime } from "../../approvals/standing/grant.js";
-import { signNeed, staysOffHere } from "../../rules/alwaysHere.js";
+import { ownYesWay, signNeed, staysOffHere } from "../../rules/alwaysHere.js";
 import { approvalRuleForCall } from "../../rules/callRule.js";
 import { signedRuleFor } from "../../rules/commandQuestions.js";
 import { goalNeeds, proposedCheck, type GoalNeed } from "../../rules/goalNeeds.js";
 import { ListRefusal } from "../../rules/listRefusal.js";
 import { workspaceTrustVerdict } from "../../security/workspaceTrust.js";
 import { knowsPrice } from "../../settings/chat/limits.js";
+import { regulatedWorkspace } from "../../studio/regulatedWorkspace.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 const USUAL_ROUNDS = 5, MOST_ROUNDS = 50;
@@ -84,9 +85,12 @@ const plain = (reason: string): string => reason
   .replace(/^child turn did not complete \(.*\)$/, "the AI gave no whole answer")
   .replace(/^hands-off path "(.*)" changed in round (\d+)$/, "$1 changed in round $2, and it had to stay as it was");
 interface Check { readonly title: string; readonly command: string }
+const OTHERS = "The rules of this folder ask other people before a command, so each check waits for them on Approvals.";
 /** Who says yes to the checks, before the first round costs anything. `paper`: with the paper of this goal the own yes is enough. */
 function whoSaysYes({ workspace, own }: ChatCommandView, paper: boolean, checks: readonly Check[]): string {
-  if (!paper && !terminalApproverAllowed(approvalRuleForCall(loadApprovalPolicy(workspace), { toolName: "bash", actionClass: "WRITE_HIGH" }))) return "The rules of this folder ask other people before a command, so each check waits for them on Approvals. An owner can change that in House rules.";
+  // For regulated work AMC never advises one person in place of two.
+  if (!paper && !terminalApproverAllowed(approvalRuleForCall(loadApprovalPolicy(workspace), { toolName: "bash", actionClass: "WRITE_HIGH" })))
+    return regulatedWorkspace(workspace) ? OTHERS : `${OTHERS} ${ownYesWay(workspace, "bash") ?? "An owner can change that in House rules."}`;
   const asks = checks.map(({ command }) => own.asking.mode === "untrusted" ? "each" : signedRuleFor(workspace, { name: "bash", arguments: { command } }) !== null ? "never"
     : commandAsksEachTime(workspace, { toolName: "bash", arguments: { command } }) === null ? "once" : "each");
   const which = (how: typeof asks[number], all: string): string => asks.every(one => one === how) ? all : checks.filter((_, at) => asks[at] === how).map(({ title }) => title).join(", ");
