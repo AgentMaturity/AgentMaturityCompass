@@ -5,7 +5,6 @@ import { agentExists, normalizeAgentId } from "../fleet/paths.js";
 import { AI_COMPANIES, type AiCompany, type AiCompanyId, companyKeyName } from "../llm/aiCompanies.js";
 import { keepAgentKey } from "../llm/companyKeys.js";
 import { agentKeyId, agentKeys, type AgentKey, hostOf, ownPlace, proposedAgentKey } from "../llm/workspaceAis.js";
-import { companyNamed } from "../setup/nativeFirstUseGuide.js";
 import { aiName, mainAi } from "../you/aboutYouCompanies.js";
 import { changeAis } from "./modelsAddress.js";
 
@@ -16,8 +15,8 @@ const nameIt = (workspace: string, agentId: string, company: AiCompanyId): strin
 
 /** By AMC's name for the company, by its own name or by the name of its AI: "claude" is Anthropic. */
 function companyMeant(written: string): AiCompany | undefined {
-  const id = companyNamed(written);
-  return id === null ? undefined : AI_COMPANIES.find(company => company.id === mainAi(id));
+  const word = written.trim().toLowerCase();
+  return AI_COMPANIES.find(({ id, name }) => id === mainAi(word) || name.toLowerCase() === word || aiName(id).toLowerCase() === word);
 }
 
 /** The key that the chats here take for the company that a person names, and the line that says so. Null: no AI company has this name. */
