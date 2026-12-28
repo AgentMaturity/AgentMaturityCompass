@@ -185,17 +185,19 @@ export async function onlyInCopy(place: CopyPlace, work?: CopyWork): Promise<Onl
   const { name, backend } = place, git = await inPlaceOf(place, { copy: name });
   // Commits that lie on no branch would be lost with the copy.
   await assertOnItsBranch(git, name, NOT_REMOVED);
-  const { code, text, cut } = await git("status", "--porcelain", "-z", "--ignored", "--untracked-files=normal", "--no-renames");
+  // Each file by itself: a new folder can hold one that everybody may have and one with a key.
+  const { code, text, cut } = await git("status", "--porcelain", "-z", "--ignored=matching", "--untracked-files=all", "--no-renames");
   if (code !== 0) throw new GitRefused(`Git could not read the copy. ${NOT_REMOVED}`);
   const rows = text.split("\0").filter(Boolean), all = cut ? rows.slice(0, -1) : rows, stays = (one: string): boolean => one.startsWith("!!") || isClosedPath(one.slice(3));
   const open = all.filter((one) => !stays(one)).map((one) => one.slice(3)), leftOut = all.filter(stays).map((one) => one.slice(3)), nothing = { taken: [], since: [] };
   if (open.length === 0) return { open, leftOut, ...nothing };
-  // Git names a new folder with a stroke at its end, and not the files in it.
-  const { files, more } = work ?? await workInCopy(place), isOpen = (path: string): boolean => open.some((one) => one === path || (one.endsWith("/") && path.startsWith(one)));
-  const left = more ? open : files.map(({ path }) => path).filter(isOpen);
+  const { files, more } = work ?? await workInCopy(place), untaken = new Set(files.map(({ path }) => path)), left = more || cut ? open : open.filter((path) => untaken.has(path));
   if (left.length > 0) return { open: left, leftOut, ...nothing };
   const workspace = realpathSync(place.workspace), top = copyTop(workspace, name);
   const taken = (await openGitChanges(workspace, { copy: name, lines: 1, ...(backend && { backend }) })).files.map(({ path }) => path).filter((path) => !isClosedPath(path));
+  // What Git names and AMC does not list, nobody could take over.
+  const unlisted = open.filter((path) => !taken.includes(path));
+  if (unlisted.length > 0) return { open: unlisted, leftOut, ...nothing };
   return { open: [], leftOut, taken, since: taken.filter((path) => !sameFile(join(top, path), join(workspace, path))) };
 }
 
