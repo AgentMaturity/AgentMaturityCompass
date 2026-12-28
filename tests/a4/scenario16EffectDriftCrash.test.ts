@@ -143,7 +143,7 @@ describe("scenario: effect drift and crash", () => {
   });
 });
 
-test.each(["own build", "edited graph", "agent mode", "new manifest", "no build"])("Assemble proposes again with %s", async situation => {
+test.each(["own build", "edited graph", "agent mode", "new manifest", "later baseline", "no build"])("Assemble proposes again with %s", async situation => {
   const j = await Journey.start();
   const { alice, workspace } = j.t;
   await j.throughAspire();
@@ -161,6 +161,13 @@ test.each(["own build", "edited graph", "agent mode", "new manifest", "no build"
   const nextGraph = edited();
   if (situation === "agent mode") setMode(workspace, "agent");
   const before = readFileSync(path);
+  if (situation === "later baseline") {
+    writeFileSync(path, nextGraph);
+    const change = resources.applyEnforceResourceLifecycle({ workspace, agentId, dryRun: true });
+    resources.applyEnforceResourceLifecycle({ workspace, agentId, dryRun: false, confirmManifestId: change.proposal.currentManifestId });
+    // A person chooses the old graph again after the signed baseline moved.
+    writeFileSync(path, before);
+  }
   const restore = resources.restoreEnforceResourceSnapshot;
   const watch = vi.spyOn(resources, "restoreEnforceResourceSnapshot");
   if (situation === "new manifest") watch.mockImplementationOnce(input => {
