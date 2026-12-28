@@ -20,7 +20,7 @@ import { approvalRuleForCall } from "../../rules/callRule.js";
 import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
 import { oneYesIsEnough, plainQuestion, voteBeforeReading, voteOfStandingYes } from "./match.js";
-import { instructsAnAi, isSmallChange, ownsAlone, smallChangesPermission, type SmallChangesGiver } from "./smallChanges.js";
+import { instructsAnAi, isSmallChange, namedInFolder, ownsAlone, smallChangesPermission, type SmallChangesGiver } from "./smallChanges.js";
 import { endStandingYes, listStandingYes, parseStandingYes, rulesFingerprint, standingDir, STANDING_YES_MS, type StandingYes } from "./record.js";
 
 /** A step as the chat asked about it. */
@@ -90,8 +90,9 @@ export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord
 
 /** The same for all small changes of the chat. `giver`: the person who would say yes. `allows`: an owner allows them for this folder together with this yes. */
 export function smallChangesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, giver: SmallChangesGiver, allows = false): string | null {
-  const terminal = giver.authentication === "terminal";
-  if (!plainQuestion(request) || !isSmallChange(request) || instructsAnAi(workspace, request.files)) return NOT_SMALL;
+  const terminal = giver.authentication === "terminal", named = namedInFolder(workspace, asked.sessionId, request);
+  // A copy has instruction files of its own, and those of the folder count for the work that comes back.
+  if (!plainQuestion(request) || !isSmallChange(named) || instructsAnAi(workspace, request.files) || (named !== request && instructsAnAi(workspace, named.files))) return NOT_SMALL;
   if (!oneYesIsEnough(request, terminal) || !oneYesIsEnough(approvalRuleForCall(loadApprovalPolicy(workspace), request), terminal)) return MORE_PEOPLE;
   if (!asked.mayStand) return STRICT;
   return allows || smallChangesPermission(workspace) !== null || ownsAlone(workspace, giver) ? null : ASK_OWNER;

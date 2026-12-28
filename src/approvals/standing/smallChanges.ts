@@ -13,7 +13,9 @@ import { loadInstructionFiles } from "../../prompt/context/instructionFiles.js";
 import { INSTRUCTION_FILE_NAMES, LOCAL_OVERLAY_FILE_NAMES } from "../../prompt/context/instructionPrecedence.js";
 import { INSTRUCTION_FILES } from "../../shield/agentConfigScanner.js";
 import { PROGRAM_PLACES } from "../../sandbox/closedPlaces.js";
+import { copyOfChat } from "../../session/chatCopyRow.js";
 import { isClosedPath } from "../../toolhub/closedPaths.js";
+import { nameInChat, nameInFolder } from "../../toolhub/copyPlaces.js";
 import { foldName } from "../../toolhub/protectedPaths.js";
 import { containedExists } from "../../utils/containedFs.js";
 import { pathExists } from "../../utils/fs.js";
@@ -39,6 +41,17 @@ const NAMES = [/^\.env(\.|$)/, /^\..*rc(\.|$)/, /^\.pnpmfile\./, /[.-]lock(b|fil
 export function asksEachTime(path: string): boolean {
   const parts = path.split("/").map(foldName), name = parts.at(-1)!;
   return isClosedPath(path) || parts.some((part) => FOLDERS.has(part)) || FILES.has(name) || NAMES.some((pattern) => pattern.test(name));
+}
+
+/**
+ * The question with its files by the names that they have in the folder. A chat in a copy of the folder changes only the files
+ * of that copy (src/tools/chatCopy.ts), and each counts as the file of the folder that it stands for. A file in any other copy
+ * keeps its whole place, and there everything asks.
+ */
+export function namedInFolder<T extends Pick<ApprovalRequestRecord, "files">>(workspace: string, sessionId: string, request: T): T {
+  if (!request.files?.some(({ path }) => nameInFolder(path) !== null)) return request;
+  const copy = copyOfChat(workspace, sessionId);
+  return { ...request, files: request.files.map((file) => ({ ...file, path: nameInChat(copy, file.path) })) };
 }
 
 /** A new or changed file of AMC's own tools. Deleting and moving ask, and so does every file of the lists above. */

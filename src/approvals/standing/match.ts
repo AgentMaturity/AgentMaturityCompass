@@ -12,7 +12,7 @@ import { terminalApproverAllowed } from "../approvalQuorum.js";
 import { answeredInEditor } from "../editorYes.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
 import type { ActionClass } from "../../types.js";
-import { isSmallChange, smallChangesStand } from "./smallChanges.js";
+import { isSmallChange, namedInFolder, smallChangesStand } from "./smallChanges.js";
 import { loadStandingYes, rulesFingerprint, standingYesEnded, type StandingYes } from "./record.js";
 
 type Rule = Pick<ApprovalRequestRecord, "requiredApprovals" | "requireDistinctUsers" | "rolesAllowed">;
@@ -29,8 +29,8 @@ export function plainQuestion(request: ApprovalRequestRecord): boolean {
 }
 
 /** The question is one that this yes covers, as far as the signed question can say it. grant.ts compares the words of a step. */
-const isCovered = (record: StandingYes, request: ApprovalRequestRecord): boolean => request.agentId === record.agentId && request.actionClass === record.actionClass
-  && (record.covers === "step" ? request.toolName === record.toolName : isSmallChange(request));
+const isCovered = (workspace: string, record: StandingYes, request: ApprovalRequestRecord): boolean => request.agentId === record.agentId && request.actionClass === record.actionClass
+  && (record.covers === "step" ? request.toolName === record.toolName : isSmallChange(namedInFolder(workspace, record.sessionId, request)));
 
 /** What the person signed: the answer to a question that they read, or for small changes allowed before a question the record itself. */
 function signedYes(workspace: string, { agentId, approvalRequestId, approvalDecisionId, givenBy }: StandingYes): Pick<ApprovalDecisionRecord, "decision" | "authentication" | "userId" | "roles"> | null {
@@ -48,7 +48,7 @@ export function voteOfStandingYes(workspace: string, record: StandingYes, reques
 /** The same without a look at what the chat read since then. Only for the sentence that says why AMC asks again. */
 export function voteBeforeReading(workspace: string, record: StandingYes, request: ApprovalRequestRecord | null, now = Date.now()): Pick<ApprovalDecisionRecord, "roles"> | null {
   const terminal = record.givenBy.authentication === "terminal";
-  if ((request !== null && (!plainQuestion(request) || !isCovered(record, request) || !oneYesIsEnough(request, terminal)))
+  if ((request !== null && (!plainQuestion(request) || !isCovered(workspace, record, request) || !oneYesIsEnough(request, terminal)))
     || now < Date.parse(record.from) || now >= Date.parse(record.until) || standingYesEnded(workspace, record.standingId)
     || (record.covers === "small-changes" && !smallChangesStand(workspace, record))) return null;
   const today = approvalRuleForCall(loadApprovalPolicy(workspace), request ?? { toolName: record.toolName, actionClass: record.actionClass as ActionClass }), yes = signedYes(workspace, record);
