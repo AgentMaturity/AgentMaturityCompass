@@ -1,4 +1,5 @@
 import { cliInitiator } from "../../approvals/approvalEngine.js";
+import { canCreateFirstApprovalPolicy, createFirstApprovalPolicySync } from "../../approvals/approvalPolicyEngine.js";
 import { endYesesOfChat, giveSmallChangesAhead, smallChangesAheadRefusal, standingYesNow, StandingRefusal } from "../../approvals/standing/grant.js";
 import { clock } from "../../utils/time.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
@@ -23,6 +24,7 @@ let copiedByKey: string | null = null;
 const chosenNow = ({ sessionId, switches, style, aboutMe, servers }: ChatCommandView): string => JSON.stringify([sessionId, switches(), style, aboutMe, servers.now]);
 
 const STILL_ASKS = "Commands, sending, deleting and moving still ask.";
+const NOT_WRITTEN = "AMC could not write this down, so it asks as before.";
 /** The signed yes for this chat, before the AI asks. A new chat has no record yet, so there it is written down with the first question. Null when it counts, else why not. */
 async function letSmallChangesRun({ workspace, agentId, sessionId, copyWaits, own, say, error, switches }: ChatCommandView): Promise<string | null> {
   if (own.asking.mode === "untrusted") return "This chat asks before everything. Type /mode usual first, then /mode small.";
@@ -35,11 +37,13 @@ async function letSmallChangesRun({ workspace, agentId, sessionId, copyWaits, ow
       const { until } = await giveSmallChangesAhead(workspace, { sessionId: chat, agentId }, giver);
       say(`Small changes to files run without a question in this chat until ${clock(Date.parse(until))}. ${STILL_ASKS} Recorded at this terminal by ${escapeTerminalControls(account)} (no sign-in). /mode usual ends it.`);
       return null;
-    } catch (refused) { return refused instanceof StandingRefusal ? refused.message : "AMC could not write this down, so it asks as before."; }
+    } catch (refused) { return refused instanceof StandingRefusal ? refused.message : NOT_WRITTEN; }
   };
-  if (sessionId !== null && !copyWaits) return give(sessionId);
   const refusal = smallChangesAheadRefusal(workspace, giver, switches().includes("--copy"));
   if (refusal !== null) return refusal;
+  // The yes is bound to the signed approval rules. A folder where nothing was asked yet gets its first ones here, as with a first question, and before the AI works.
+  try { own.openVault(); if (canCreateFirstApprovalPolicy(workspace)) createFirstApprovalPolicySync(workspace); } catch { return NOT_WRITTEN; }
+  if (sessionId !== null && !copyWaits) return give(sessionId);
   own.small.wait(async (chat) => { const why = await give(chat); if (why !== null) error(why); });
   say(`From your next question on, the AI makes small changes to files in this chat without asking you. ${STILL_ASKS} /mode usual ends it.`);
   return null;
