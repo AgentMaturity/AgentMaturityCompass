@@ -57,7 +57,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat with a folder 
       expect(await button(page, "Go on under the new rules").count()).toBe(0);
       await button(page, "More for this chat").click();
       await button(page, "New chat from here").click();
-      await page.getByText("its words and its steps").waitFor();
+      await page.getByText("the steps where AMC can copy them").waitFor();
       await button(page, "New chat from here").click();
       await page.locator(".c-scroll").getByText("A new chat from here.").waitFor();
       expect(chats.sent.at(-1)!.body).toEqual({ clientRequestId: expect.any(String), expectedRevision: 1, whole: true });
