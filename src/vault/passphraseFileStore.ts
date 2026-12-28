@@ -3,9 +3,10 @@
  * a hash of the workspace path, in the AMC home ($AMC_HOME, else ~/.config/amc) or at AMC_VAULT_REMEMBER_FILE. It is
  * plaintext: any process running as the same OS user can read it.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
+import { writeFileAtomic } from "../utils/fs.js";
 
 /** The file the store reads and writes. A secret deny list must also cover legacyCredentialsFile (S5). */
 export function credentialsFile(env: NodeJS.ProcessEnv = process.env): string {
@@ -39,8 +40,8 @@ function readStore(file: string): Record<string, string> {
 
 function writeStore(file: string, store: Record<string, string>): void {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  writeFileSync(file, JSON.stringify(store, null, 2), { mode: 0o600 });
-  chmodSync(file, 0o600);
+  // In one step: another AMC that reads now sees the old file or the new one, never half of it.
+  writeFileAtomic(file, JSON.stringify(store, null, 2), 0o600);
 }
 
 export function readFileStore(env: NodeJS.ProcessEnv): Record<string, string> {

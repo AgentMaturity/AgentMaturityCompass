@@ -339,7 +339,9 @@ import { assertCommandAllowed, assertOwnerMode, getMode, leaveAgentMode, setMode
 import { writeRuntimeFirewallPolicyAsync, migrateRuntimeFirewallPolicySignatureAsync } from "./runtime/firewallPolicyAsync.js";
 import { installFatalHandlers } from "./runtime/fatalDiagnostic.js";
 import { changeVaultPassphraseInteractive, initVaultInteractive, lockVaultNow, printVaultPassphraseChange, promptPassphrase, unlockVaultInteractive, vaultStatusNow } from "./vault/vaultCli.js";
-import { forgetVaultPassphrase, unlockWithRememberedPassphrase } from "./vault/passphraseStore.js";
+import { forgetStoreKey, forgetVaultPassphrase, unlockWithRememberedPassphrase } from "./vault/passphraseStore.js";
+import { resolveCredentialsPaths } from "./credentials/credentialsPaths.js";
+import { keepStoreKeyBeside } from "./credentials/rememberedStoreKey.js";
 import { adoptVaultPassphraseFile, bootstrapVaultPassphrase, unlockWithPassphraseFile, vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
 import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockSavedForReading } from "./vault/operatorContext.js";
 import { isVaultLockedError, VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
@@ -3711,7 +3713,7 @@ program
     }
     const typedPassphrase = await ensureUpVaultPassphrase(workspace, opts.remember !== false, simple);
     if (catalogRecoveryHead(workspace, "127.0.0.1", false)) {
-      const listener = await startStudioDaemon(workspace);
+      const listener = await startStudioDaemon(workspace, { remember: opts.remember !== false });
       if (!listener.catalogRecovery) throw new Error("This workspace changed. Check Studio status before starting again.");
       return console.log(catalogRecoveryMessage(listener));
     }
@@ -3800,7 +3802,7 @@ program
     }
 
     await prepareFirstChat(workspace);
-    const state = await startStudioDaemon(workspace);
+    const state = await startStudioDaemon(workspace, { remember: opts.remember !== false });
     const linked = await chatAtTerminal(workspace);
     if (linked && process.env.AMC_OPEN_CHAT === "1") return;
     if (!linked && simple) {
@@ -7006,6 +7008,7 @@ vault
   .description("Remove the remembered vault passphrase for this workspace (Keychain or credentials file)")
   .action(() => {
     console.log(forgetVaultPassphrase(process.cwd()) ? chalk.green("Remembered vault passphrase removed.") : "No remembered vault passphrase found for this workspace.");
+    if (forgetStoreKey(resolveCredentialsPaths().file)) console.log("AMC forgot the key that opens your saved keys in other folders.");
   });
 vault
   .command("passphrase")
@@ -18393,7 +18396,9 @@ program
   .option("--host-dir <path>", "host-mode data directory")
   .option("--default-workspace-id <id>", "host-mode default workspace id")
   .option("--allow-local-demo-workspace", "allow no-login access to the default demo workspace on loopback only")
-  .action(async (opts: { workspace: string; apiPort?: string; dashboardPort?: string; hostDir?: string; defaultWorkspaceId?: string; allowLocalDemoWorkspace?: boolean }) => {
+  .addOption(new Option("--keys-beside <place>", "where amc up found this folder's remembered passphrase").choices(["keychain", "file"]))
+  .action(async (opts: { workspace: string; apiPort?: string; dashboardPort?: string; hostDir?: string; defaultWorkspaceId?: string; allowLocalDemoWorkspace?: boolean; keysBeside?: "keychain" | "file" }) => {
+    if (opts.keysBeside) keepStoreKeyBeside(opts.keysBeside);
     const explicitApiPort = opts.apiPort ? Number(opts.apiPort) : undefined;
     const explicitDashboardPort = opts.dashboardPort ? Number(opts.dashboardPort) : undefined;
     const runtimeConfig = loadStudioRuntimeConfig(process.env, {

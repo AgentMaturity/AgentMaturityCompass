@@ -1,7 +1,10 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { ControlFileLockError, withControlFileLock } from "../lifecycle/controlFileLock.js";
+import { getMode } from "../mode/mode.js";
+import { agentMarker } from "../vault/operatorContext.js";
 import { vaultPassphraseFromEnv } from "../vault/passphraseFile.js";
+import { forgetStoreKey, rememberedStoreKey, rememberEnabled, rememberStoreKey, type RememberBackend } from "../vault/passphraseStore.js";
 import { readSecretMountFile } from "../vault/secretMountFile.js";
 import { unlockedOperatorStoreKey } from "../vault/vault.js";
 import { operatorStoreKey, decryptVaultPayload, encryptVaultPayload, type VaultEnvelope, VAULT_ITERATIONS } from "../vault/vaultCrypto.js";
@@ -9,24 +12,31 @@ import { CredentialsError } from "./credentialsErrors.js";
 import { parseCredentialsFile } from "./credentialsFileFormat.js";
 import { assertOwnerOnly } from "./credentialsFilePermissions.js";
 import { writeCredentialsFileAtomic } from "./credentialsFileWriter.js";
-import { resolveCredentialsPaths, type CredentialsPaths } from "./credentialsPaths.js";
+import { resolveCredentialsPaths, type CredentialsPaths, type CredentialsPathsInput } from "./credentialsPaths.js";
+import { folderPassphrasePlace, keepStoreKey, personsStoreKey, STORE_KEY_ENV } from "./rememberedStoreKey.js";
 
 export const CREDENTIALS_LOCK_NAME = "credentials";
 const header = "AMC-CREDENTIALS-VAULT/1\n";
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
+const LOCKED = {
+  missing: "AMC's key store is closed, because AMC was started without its passphrase. Stop AMC and start it again with: amc up",
+  different: "This workspace cannot open the keys saved on this computer. They are locked with the passphrase of the workspace where the first key was saved. "
+    + "Open AMC in that workspace. Type amc credentials list there, then start AMC here again. If the keys stay closed, follow \"One key store, several workspaces\" "
+    + "(https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/VAULT.md#one-key-store-several-workspaces).",
+  named: "The key store stays closed. The passphrase in the file that AMC_CREDENTIALS_PASSPHRASE_FILE names does not open it. Put the right one into that file, then try again."
+} as const;
+/** `missing` in the terminal, where no AMC runs that a person could stop. The folder can have a passphrase that AMC uses only for a person at a terminal. */
+const NO_PASSPHRASE_HERE = "This command has no passphrase, so AMC's key store stays closed. Type amc in this folder once, then this command alone in your own terminal. "
+  + "A script or a pipe needs a private file with the passphrase. Name that file in AMC_VAULT_PASSPHRASE_FILE.";
+
+/** What happened and what to do, for a person: the message in the terminal, `words` on the page. */
 export class CredentialVaultLockedError extends Error {
-  /** `missing`: AMC holds no passphrase. `different`: the one it holds, usually this workspace's own, does not open the file. */
-  constructor(readonly passphrase: "missing" | "different") {
-    super("Cannot open the credential vault. Check the original passphrase or set AMC_CREDENTIALS_PASSPHRASE_FILE to a private passphrase file.");
-  }
-  /** The same for a person on the page: what happened and what to do. */
-  get words(): string {
-    return this.passphrase === "missing"
-      ? "AMC's key store is closed, because AMC was started without its passphrase. Stop AMC and start it again with: amc up"
-      : "This workspace cannot open the keys saved on this computer. They are locked with the passphrase of the workspace where the first key was saved. "
-        + "Open AMC in that workspace. To use the keys here too, follow \"One key store, several workspaces\" "
-        + "(https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/VAULT.md#one-key-store-several-workspaces).";
-  }
+  /**
+   * `missing`: AMC holds no passphrase. `different`: the one it holds, usually this workspace's own, does not open the file.
+   * `named`: nor does the one that the operator put into AMC_CREDENTIALS_PASSPHRASE_FILE.
+   */
+  constructor(readonly passphrase: keyof typeof LOCKED) { super(passphrase === "missing" ? NO_PASSPHRASE_HERE : LOCKED[passphrase]); }
+  get words(): string { return LOCKED[this.passphrase]; }
 }
 
 /** The passphrase file cannot be used. The message keeps the exact reason for the terminal and the log, and it stops every caller. */
@@ -58,7 +68,7 @@ function sameFile(path: string, other: string): boolean {
   }
 }
 
-/** An injected environment never borrows an ambient unlocked session. */
+/** This folder's own key. An injected environment never borrows an ambient unlocked session. */
 function password(env: NodeJS.ProcessEnv, paths: CredentialsPaths) {
   const mounted = env.AMC_CREDENTIALS_PASSPHRASE_FILE?.trim();
   for (const source of [mounted, env.AMC_VAULT_PASSPHRASE_FILE?.trim()]) {
@@ -90,9 +100,9 @@ function readPrivate(path: string): string | null {
   } finally { if (fd !== undefined) closeSync(fd); }
 }
 
-function cleartext(raw: string, key: string | null): string {
-  if (!key) throw new CredentialVaultLockedError("missing");
-  if (!raw.startsWith(header)) throw new CredentialVaultLockedError("different");
+/** What stands in the encrypted file, or null when this key does not open it. */
+function cleartext(raw: string, key: string | null): string | null {
+  if (!key || !raw.startsWith(header)) return null;
   try {
     const box = JSON.parse(raw.slice(header.length)) as VaultEnvelope;
     if (box.cipher.name !== "aes-256-gcm" || box.kdf.iterations !== VAULT_ITERATIONS ||
@@ -100,12 +110,71 @@ function cleartext(raw: string, key: string | null): string {
       Buffer.from(box.cipher.authTagB64, "base64").length !== 16) throw new Error("not a vault envelope");
     const plain = decryptVaultPayload(box, key);
     try { return plain.toString("utf8"); } finally { plain.fill(0); }
-  } catch { throw new CredentialVaultLockedError("different"); }
+  } catch { return null; }
+}
+
+interface Opened { readonly key: string; /** Made from this folder's own passphrase. */ readonly own: boolean }
+/** What opened a file in this process, so that a wrong key is not tried again each time. Only for the environment of the process itself. */
+const lastOpened = new Map<string, Opened>();
+
+/**
+ * Opens the encrypted file. This folder's own passphrase counts first, after a key that is known to fit; the remembered one
+ * only when nothing else opens the file, and a remembered key that does not fit is dropped: it belongs to an older lock.
+ * A passphrase file that the operator named (AMC_CREDENTIALS_PASSPHRASE_FILE) is the only one that counts then.
+ */
+function unseal(raw: string, paths: CredentialsPaths, env: NodeJS.ProcessEnv, remembered = () => personsStoreKey(paths.file, env)): Opened & { readonly text: string } {
+  const own = password(env, paths), named = Boolean(env.AMC_CREDENTIALS_PASSPHRASE_FILE?.trim()), ambient = env === process.env, tried = new Set<string>();
+  const fits = (key: string | null | undefined): Opened & { readonly text: string } | null => {
+    if (!key || tried.has(key)) return null;
+    tried.add(key);
+    const text = cleartext(raw, key);
+    return text === null ? null : { text, key, own: key === own };
+  };
+  let opened = named ? fits(own) : fits(ambient ? lastOpened.get(paths.file)?.key : null) ?? fits(env[STORE_KEY_ENV]) ?? fits(own);
+  if (opened === null && !named) {
+    const kept = remembered();
+    opened = fits(kept);
+    if (opened === null && kept !== null) forgetStoreKey(paths.file);
+  }
+  if (opened === null) throw new CredentialVaultLockedError(own === null ? "missing" : named ? "named" : "different");
+  if (ambient) lastOpened.set(paths.file, { key: opened.key, own: opened.own });
+  if (opened.own && !named) keepStoreKey(paths.file, opened.key, env);
+  return opened;
+}
+
+/** The key that a program of AMC without a terminal needs for this store, because this folder's own passphrase does not open it; else null. */
+export function borrowedStoreKey(input: CredentialsPathsInput = {}): string | null {
+  const paths = resolveCredentialsPaths(input);
+  try { if (!lastOpened.has(paths.file)) openCredentialDocument(paths, process.env); } catch { return null; } // the program says why itself
+  const last = lastOpened.get(paths.file);
+  return last === undefined || last.own ? null : last.key;
+}
+
+/**
+ * What `amc up` gives to the Studio that it starts: a remembered key that it needs, and where this folder's passphrase is
+ * remembered, so that Studio can keep its key beside it. `amc up` reads it without a terminal, as it reads the passphrase of
+ * the folder, but never for an AI.
+ */
+export function storeKeyForStudio(workspace: string): { readonly key?: string; readonly beside?: RememberBackend } {
+  const env = process.env;
+  if (!rememberEnabled(env) || env.AMC_CREDENTIALS_PASSPHRASE_FILE?.trim() || agentMarker(env) !== null || getMode(workspace) === "agent") return {};
+  let place: RememberBackend | null = null, key: string | undefined;
+  try {
+    const paths = resolveCredentialsPaths({ env }), own = password(env, paths);
+    place = own === null ? null : folderPassphrasePlace(workspace, own, env);
+    const source = checkedSource(paths), opened = source?.startsWith(header) ? unseal(source, paths, env, () => rememberedStoreKey(paths.file, env)) : null;
+    if (opened?.own === false) key = opened.key;
+    else if (opened !== null && place !== null && rememberedStoreKey(paths.file, env) !== opened.key) rememberStoreKey(paths.file, opened.key, place, env);
+  } catch { /* The page says why the store stays closed. It never stops the start. */ }
+  return { ...(key === undefined ? {} : { key }), ...(place === null ? {} : { beside: place }) };
 }
 
 /** Refuses when no passphrase is at hand: the store then takes no key, even before its first one exists. */
 export function assertCredentialPassphrase(paths: CredentialsPaths, env: NodeJS.ProcessEnv): void {
-  if (password(env, paths) === null) throw new CredentialVaultLockedError("missing");
+  if (password(env, paths) !== null) return;
+  const source = checkedSource(paths);
+  if (!source?.startsWith(header)) throw new CredentialVaultLockedError("missing");
+  unseal(source, paths, env); // a key that opens the store is enough to save another one in it
 }
 
 function checkedSource(paths: CredentialsPaths) {
@@ -116,7 +185,7 @@ function checkedSource(paths: CredentialsPaths) {
 
 export function openCredentialDocument(paths: CredentialsPaths, env: NodeJS.ProcessEnv) {
   const source = checkedSource(paths);
-  const text = source?.startsWith(header) ? cleartext(source, password(env, paths)) : source ?? "";
+  const text = source?.startsWith(header) ? unseal(source, paths, env).text : source ?? "";
   return { text, digest: source === null ? null : sha(source), entries: parseCredentialsFile(paths.file, text) };
 }
 
@@ -124,7 +193,10 @@ export function openCredentialDocument(paths: CredentialsPaths, env: NodeJS.Proc
 function seal(paths: CredentialsPaths, text: string, env: NodeJS.ProcessEnv, expected: string | null) {
   if (paths.fileName.toLowerCase() === ".env" || [paths.userEnvFile, paths.projectEnvFile].some(p => p && sameFile(paths.file, p)))
     throw unsuitable("AMC encrypts its key store, so it does not use a .env file for it. Choose another file with AMC_CREDENTIALS_FILE, then start AMC again.");
-  const key = password(env, paths);
+  // A file that is locked already keeps its lock, also when another folder's passphrase made it.
+  const before = checkedSource(paths), opened = before?.startsWith(header) ? unseal(before, paths, env) : null;
+  const lock = (): string | null => opened === null || opened.own ? password(env, paths) : opened.key;
+  const key = lock();
   if (!key) throw new CredentialVaultLockedError("missing");
   parseCredentialsFile(paths.file, text);
   const plain = Buffer.from(text, "utf8");
@@ -132,7 +204,7 @@ function seal(paths: CredentialsPaths, text: string, env: NodeJS.ProcessEnv, exp
     const stored = header + JSON.stringify(encryptVaultPayload(plain, key)) + "\n";
     writeCredentialsFileAtomic(paths.file, stored, temporary => {
       const staged = readPrivate(temporary);
-      if (staged !== stored || cleartext(staged, password(env, paths)) !== text)
+      if (staged !== stored || cleartext(staged, lock()) !== text)
         throw new Error("Credential vault read-back failed. The original file is unchanged.");
       const original = checkedSource(paths);
       if ((original === null ? null : sha(original)) !== expected)

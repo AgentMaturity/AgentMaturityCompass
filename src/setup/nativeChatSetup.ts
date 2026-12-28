@@ -8,7 +8,8 @@ import { defaultModelTaxonomy, modelTaxonomyPath, readSignedModelTaxonomy } from
 import { pathExists } from "../utils/fs.js";
 import type { newChatWay } from "../llm/providers/openaiLevels.js";
 import { nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
-import { NATIVE_FIRST_USE_PROVIDER_LIST, NATIVE_FIRST_USE_PROVIDERS, type NativeFirstUseGuide, type NativeFirstUseOptions } from "./nativeFirstUseGuide.js";
+import { oneLineText } from "../utils/terminalEscape.js";
+import { chatAiNames, companyNamed, NATIVE_FIRST_USE_PROVIDERS, type NativeFirstUseGuide, type NativeFirstUseOptions } from "./nativeFirstUseGuide.js";
 
 export interface ChatSetupDeps {
   readonly env: NodeJS.ProcessEnv;
@@ -26,7 +27,7 @@ export interface ChatSetupDeps {
   /** Which of OpenAI's two ways a new chat with this model takes here (src/llm/providers/openaiLevels.ts). */
   readonly openaiWay?: (options: NativeFirstUseOptions, model: string) => Promise<ReturnType<typeof newChatWay>>;
   /** A list of what can answer now (starterAi.ts), of one company when the person named it. `type`: ask for the names instead. */
-  readonly choose?: (options: NativeFirstUseOptions) => Promise<{ readonly provider: string; readonly model?: string } | "type" | null>;
+  readonly choose?: (options: NativeFirstUseOptions) => Promise<{ readonly provider: string; readonly model?: string; readonly baseUrl?: string } | "type" | null>;
 }
 export interface UsualAi { readonly provider: string; readonly model: string; readonly name: string; readonly refused?: boolean }
 
@@ -75,25 +76,40 @@ async function usualSetup(options: NativeFirstUseOptions, deps: ChatSetupDeps): 
   return null;
 }
 
+export interface ChatSetup {
+  readonly provider: string;
+  readonly model: string | undefined;
+  readonly guide: NativeFirstUseGuide;
+  /** The address that the person chose in the list, where it is not the usual one. */
+  readonly baseUrl?: string;
+}
+
 /** Provider, model and credential for chat, or null when the operator cancelled a question. A flag wins over the usual AI. */
-export async function resolveChatSetup(options: NativeFirstUseOptions & { readonly session?: string; readonly forkFrom?: string }, deps: ChatSetupDeps): Promise<{ provider: string; model: string | undefined; guide: NativeFirstUseGuide } | null> {
+export async function resolveChatSetup(options: NativeFirstUseOptions & { readonly session?: string; readonly forkFrom?: string }, deps: ChatSetupDeps): Promise<ChatSetup | null> {
   // An old chat goes on with an AI that somebody names, never with another one by itself.
   if ([options.provider, options.model, options.baseUrl, options.credential, options.session, options.forkFrom].every(flag => flag === undefined)) {
     const usual = await usualSetup(options, deps);
     if (usual !== null) return usual;
   }
-  let provider = options.provider, model = options.model;
-  if (deps.choose !== undefined && provider !== "stub" && !model?.trim() && options.baseUrl === undefined) {
+  let provider = options.provider, model = options.model, place: Pick<ChatSetup, "baseUrl"> = {};
+  if (deps.choose !== undefined && provider !== "stub" && !model?.trim()) {
     const chosen = await deps.choose(options);
     if (chosen === null) return null;
-    if (chosen !== "type") ({ provider, model } = { model, ...chosen });
+    if (chosen !== "type") {
+      ({ provider, model } = { model, ...chosen });
+      if (chosen.baseUrl !== undefined) place = { baseUrl: chosen.baseUrl };
+    }
   }
   if (provider === undefined) {
     const keyed = providerWithKeyInEnv(deps.env);
-    deps.log(`Choose ${NATIVE_FIRST_USE_PROVIDER_LIST.replace(/, or stub$/, "")} for a real answer. Type stub for made-up answers. No AI runs.`);
-    const answer = await deps.ask(keyed === null ? "AI company or local AI: " : `AI company or local AI [${keyed.provider}, ${keyed.ref} is set]: `);
-    if (answer === null) return null;
-    provider = answer.trim() || keyed?.provider || "";
+    deps.log(`AMC can ask these: ${chatAiNames()}. Type stub for made-up answers.${keyed === null ? " Enter alone leaves." : ""}`);
+    while (provider === undefined) {
+      const answer = await deps.ask(keyed === null ? "AI company or local AI: " : `AI company or local AI [${keyed.provider}, ${keyed.ref} is set]: `);
+      const typed = answer === null ? undefined : answer.trim() || keyed?.provider;
+      if (typed === undefined) return null;
+      provider = typed === "stub" ? typed : companyNamed(typed) ?? undefined;
+      if (provider === undefined) deps.log(`AMC does not know the company "${oneLineText(typed, 60)}". Type one of the names above.`);
+    }
   }
   if (provider !== "stub" && !model?.trim()) {
     const families = deps.modelFamilies(options.workspace, provider);
@@ -107,7 +123,7 @@ export async function resolveChatSetup(options: NativeFirstUseOptions & { readon
     provider = way?.provider ?? provider;
     if (way?.why !== undefined) deps.log(way.why);
   }
-  const chosen = { ...options, provider, model };
+  const chosen = { ...options, provider, model, ...place };
   let guide = await deps.inspect(chosen);
   if (guide.status === "needs-credential" && guide.credential !== null) {
     const ref = guide.credential.ref;
@@ -119,5 +135,5 @@ export async function resolveChatSetup(options: NativeFirstUseOptions & { readon
       guide = await deps.inspect(chosen);
     }
   }
-  return { provider, model, guide };
+  return { provider, model, guide, ...place };
 }

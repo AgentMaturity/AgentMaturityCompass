@@ -51,6 +51,7 @@ import { learnLocalModel } from "../llm/companyRequest.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { presetChoices } from "../presets/agentPresets.js";
 import { goalParts } from "./nativeChatGoal.js";
+import { NO_MODEL } from "../cli/ask/askWords.js";
 import { assertForOneStart } from "../cli/ask/forOneStart.js";
 import { readChatRoute, stopsThisMonth, type ChatRoute } from "./nativeChatRoute.js";
 import { aboutYouEnvOf, askAllAtStart, leaveUnfit, NOT_ABOUT_ME, startNotes, toldInChat, type ChatTold } from "./nativeChatDefaults.js";
@@ -115,7 +116,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   try { assertYesHolds(resolve(options.workspace)); ({ options } = opening = openingOf(options, resolve(options.workspace))); } catch (error) { if (!recordBroken(io, error)) { io.error((error as Error).message); io.fail(); } return; }
   const { saved } = opening, { stop, maxSteps } = options;
   options = saved === null ? askAllAtStart(options) : withChatSettings(options, saved);
-  const begun = options;
+  let begun = options;
   let profile: ReturnType<typeof resolveNativeChatProfile>;
   let validation: ReturnType<typeof resolveNativeValidationSelection>;
   // Captured before the preset's values merge in: an explicit --approve-tools/--approve-risk beside a mode is refused, a preset's is replaced.
@@ -144,6 +145,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   const openVault = (): void => { if (vaultPassphrase !== null && !vaultStatus(cwd).unlocked) unlockVault(cwd, vaultPassphrase); }; openVault();
   const setup = await resolveChatSetup({ ...options, workspace: cwd }, chatSetupDeps(io));
   if (setup === null) return;
+  if (setup.baseUrl !== undefined) [options, begun] = [{ ...options, baseUrl: setup.baseUrl }, { ...begun, baseUrl: setup.baseUrl }];
   let extensions: NativeExtensionManager;
   try {
     extensions = loadNativeExtensions({ workspace: cwd, manifestPaths: options.extension, expectedDigests: options.extensionPin,
@@ -307,7 +309,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   try {
     const guide: NativeFirstUseGuide = { ...setup.guide, provider: setup.provider as NativeFirstUseGuide["provider"] };
     if (guide.status !== "ready" || guide.nextAction === null) {
-      io.log(renderNativeFirstUseGuide(guide));
+      const why = guide.status === "needs-model" ? NO_MODEL(setup.provider, ai => `amc chat --ai ${ai}`) : guide.status === "blocked" && guide.nextAction === null ? guide.message : null;
+      if (why !== null) wrapLine(why, process.stdout.columns ?? null).forEach(io.log); // the reason alone: a person asked for a chat
+      else io.log(renderNativeFirstUseGuide(guide));
       io.fail();
       return;
     }

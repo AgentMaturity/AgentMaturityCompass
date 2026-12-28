@@ -50,6 +50,10 @@ function emptyMap(): ReadonlyMap<string, string> {
   return new Map<string, string>();
 }
 
+/** What a store holds that has read nothing, for a run that needs no key. */
+export const NOTHING_READ: CredentialsSnapshot = Object.freeze({ file: emptyMap(), projectEnv: emptyMap(), userEnv: emptyMap(),
+  loadedAt: new Date().toISOString(), filePresent: false, projectEnvSkipped: null, locked: null });
+
 /**
  * Takes a fresh reading of every file-backed layer.
  *
@@ -138,5 +142,5 @@ export function planSignInName(name: string): boolean {
 
 export function reservedCredentialName(name: string): boolean {
   if (planSignInName(name)) return true;
-  return /^AMC_(?:CREDENTIALS_PASSPHRASE(?:_FILE)?|VAULT_PASSPHRASE(?:_FILE)?)$/i.test(name);
+  return /^AMC_(?:CREDENTIALS_PASSPHRASE(?:_FILE)?|CREDENTIALS_STORE_KEY|VAULT_PASSPHRASE(?:_FILE)?)$/i.test(name);
 }
