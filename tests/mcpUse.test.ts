@@ -1,8 +1,8 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mcpForChat } from "../src/mcp/mcpForChat.js";
-import { mcpInUse } from "../src/mcp/mcpUse.js";
+import { mcpInUse, mcpKeptOff, mcpKeptOffAt } from "../src/mcp/mcpUse.js";
 import { canonicalize } from "../src/utils/json.js";
 import { isGovernancePath } from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -103,3 +103,31 @@ it("goes on with the servers that a chat began with, and in a copy when one of t
   await f.amc(folder, "remove", "notes", "--scope", "user");
   expect(chat(folder, kept)).toMatchObject({ kept: [], copy: true, says: [expect.stringContaining("notes is not saved any more"), "This chat began with other tool programs, so it goes on in a copy. The first one stays as it is."] });
 }, 60_000);
+
+it("checks the current list for project names and settings files before each start", () => {
+  const file = join(f.temp("project"), "notes.json");
+  writeFileSync(file, "{}");
+  mkdirSync(join(f.home, "state", "mcp-use"), { recursive: true });
+  const check = () => [mcpKeptOff("project:notes", f.home), mcpKeptOffAt(file, f.home)];
+  expect(check()).toEqual([null, null]);
+  for (const bytes of ["", "{", " ".repeat(262145), canonicalize({ type: "amc.mcp-use", version: 2, folders: {} })]) {
+    writeFileSync(list(), bytes);
+    expect(check().map(one => one?.code)).toEqual(["mcp-use-unreadable", "mcp-use-unreadable"]);
+  }
+  writeFileSync(list(), canonicalize({ type: "amc.mcp-use", version: 1, folders: {} }));
+  expect(check()).toEqual([null, null]);
+});
+
+it("keeps a personal server off in an open chat and through a second name for its settings", async () => {
+  const folder = f.folder("later");
+  await f.add(folder, "notes");
+  const { kept } = chat(folder);
+  expect(kept.map(one => one.name)).toEqual(["user:notes"]);
+  const saved = join(f.home, "mcp", "notes.json"), alias = join(folder, "other.json");
+  symlinkSync(saved, alias);
+  expect((await f.amc(folder, "off", "user:notes", "--everywhere")).code).toBe(0);
+  expect(mcpKeptOffAt(alias, f.home)?.code).toBe("mcp-off-everywhere");
+  expect(chat(folder, kept)).toMatchObject({ kept: [], args: [], copy: true });
+  writeFileSync(list(), "{");
+  expect(chat(folder, kept)).toMatchObject({ kept: [], args: [], copy: true });
+});
