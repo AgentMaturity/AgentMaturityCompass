@@ -20,21 +20,21 @@ const changedMeanwhile = (cause?: unknown): ListRefusal => new ListRefusal("RULE
 const pagesOnlyTried = (workspace: string): boolean => !forReal(rulesNow(workspace).governor().policy.actions.find(({ actionClass }) => actionClass === KIND));
 
 /** Without `approve` it says what would change. The digest covers all parts, so the owner signs what stood on the page. */
-export async function letPagesOpen(input: Change, site: string, ownYes: boolean): Promise<ListPreview | ListSigned> {
+export async function letPagesOpen(input: Change & { readonly terminal?: true }, site: string, ownYes: boolean): Promise<ListPreview | ListSigned> {
   const { workspace, ownerId, checkOwner, approve } = input, name = siteName(site);
   const list = (more: Partial<ListChangeInput> = {}) => changeList({ ...input, approve: undefined, edit: editSite(workspace, { name, on: true, for: input.search ? "search" : "pages" }), signsNext: ownYes ? ["web"] : [], outcomeOf: () => input.search ? "AMC asks before each search and shows its words." : "AMC asks before each page and shows its whole address.", ...more });
   const house = async (yes?: string) => {
     try { return await switchRules({ workspace, ownerId, checkOwner, set: { kind: KIND, forReal: true }, ...(yes === undefined ? {} : { approve: yes }) }); }
     catch (error) { throw error instanceof RulesConflict ? new ListRefusal(error.code === "RULES_CHANGED" || error.code === "RULES_NOT_TRUSTED" ? error.code : error.code === "SWITCH_STOPPED" ? "CHANGE_STOPPED" : "NOT_POSSIBLE", error.message, error) : error; }
   };
-  const again = () => ({ rules: rulesNow(workspace), kinds: ["web"] as const, on: true, fenced: true });
+  const again = () => ({ rules: rulesNow(workspace), kinds: ["web"] as const, on: true, fenced: true, terminal: input.terminal });
   checkOwner();
   if (networkToolRefused(workspace, `https://${name}/`)) throw new ListRefusal("NOT_POSSIBLE", "The rules about where data may go do not allow this site.");
   const { tools, toolsDigest } = rulesNow(workspace), adds = tools === null || !sitesView(tools)[input.search ? "search" : "pages"].includes(name), opens = pagesOnlyTried(workspace);
   if (!adds && !opens && !ownYes) throw new ListRefusal(approve === undefined ? "NOTHING_TO_CHANGE" : "RULES_CHANGED", approve === undefined ? input.search ? "Agents can search with this site already." : "A yes opens the pages of this site already." : "It changed while you were reading. Open it again.");
   const first = adds ? await list() as ListPreview : null, second = opens ? await house() as RulesPreview : null, third = ownYes ? previewOwnYes(again()) : null;
   // The sentence of a kind is left out: it speaks of the rules without the other two parts of this paper. The point below says what changes.
-  const seen: ListPreview = { signed: false, ...(third === null ? {} : { password: true as const }),
+  const seen: ListPreview = { signed: false, ...(third === null || input.terminal ? {} : { password: true as const }),
     digest: sha256Hex([name, toolsDigest, first?.digest, second?.digest, third?.digest].join(":")),
     words: [...first?.words ?? [], ...(second === null ? [] : second.words.slice(second.kinds.length)), ...third?.words ?? []],
     weaker: [...first?.weaker ?? [], ...(second === null ? [] : ["A yes for reaching the network counts for real here. Until now AMC only tried such a step out."]), ...third?.weaker ?? []],
@@ -42,7 +42,7 @@ export async function letPagesOpen(input: Change, site: string, ownYes: boolean)
   if (approve === undefined) return seen;
   if (approve !== seen.digest) throw changedMeanwhile();
   if (seen.weaker.some((point) => input.confirmed?.includes(point) !== true)) throw new ListRefusal("CONFIRM_WEAKER", "This makes AMC less strict. Confirm each point first.");
-  if (third !== null) await input.confirmOwner();
+  if (seen.password) await input.confirmOwner();
   if (rulesNow(workspace).toolsDigest !== toolsDigest) throw changedMeanwhile();
   let signed: { readonly eventId: string } | null = null, listDigest = toolsDigest ?? "";
   try {

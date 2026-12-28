@@ -6,7 +6,7 @@ import { readDisplayEvents } from "../budgets/displayEvents.js";
 import { ABOUT } from "../agent/runLimits.js";
 import { aboutCost, requestsOf } from "../budgets/aboutUsage.js";
 import { projectNativeCost, sentRequests } from "../budgets/nativeCostProjection.js";
-import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
+import { UNPAID_PROVIDERS } from "../llm/studioProviders.js";
 import { foldUsageReport } from "../observability/usageReport.js";
 import { knowsPrice } from "../settings/chat/limits.js";
 import { settingsFrom, settingsOf } from "../settings/settingsStore.js";
@@ -17,8 +17,6 @@ import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 import { searchesUsd, withSearches } from "../budgets/searchCost.js";
 import { picturesUsd } from "./monthPictures.js";
 
-/** Nobody pays these by use: they run on this computer, or a plan covers them. */
-const FREE: ReadonlySet<string> = new Set(["stub", "ondevice", "codex", "chatgpt", ...STUDIO_LOCAL_PROVIDERS]);
 /** The smallest amount that `--stop max-cost-usd` can name. */
 const SMALLEST = 0.000001;
 
@@ -62,7 +60,7 @@ function monthOf(workspace: string, person: string, rows: readonly EvidenceEvent
   return { since, usd, estimated, uncounted };
 }
 
-const paidRows = (workspace: string): readonly EvidenceEvent[] => sentRequests(readDisplayEvents(workspace), FREE);
+const paidRows = (workspace: string): readonly EvidenceEvent[] => sentRequests(readDisplayEvents(workspace), UNPAID_PROVIDERS);
 
 /** For display, or null when AMC cannot count it. */
 export function personMonth(workspace: string, person: string, now = Date.now()): PersonMonth | null {
@@ -86,7 +84,7 @@ interface Room { readonly limit: number; readonly left: number; /** What the cha
 /** Null without a limit, and for an AI that nobody pays by use. `sessionId` null: a new chat. */
 function roomFor(workspace: string, person: string | null, provider: string, sessionId: string | null, now: number): Room | null {
   const limit = monthLimit(person, workspace);
-  if (limit === null || FREE.has(provider)) return null;
+  if (limit === null || UNPAID_PROVIDERS.has(provider)) return null;
   try {
     const rows = paidRows(workspace), left = limit - monthOf(workspace, person!, rows, now).usd;
     if (sessionId === null) return { limit, left, sofar: 0 };
@@ -150,5 +148,5 @@ export function monthLine(workspace: string, person: string | null, ai?: Ai): st
   if (month === null) return "Your limit for a month: AMC could not count this month.";
   return `Your limit for a month: ${month.estimated > 0 ? "about " : ""}${month.usd.toFixed(2)} of ${dollars(limit)} dollars used since ${new Date(month.since).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}.${
     month.uncounted > 0 ? ` ${month.uncounted} requests have no known price and are not in it.` : ""}${
-    ai && !FREE.has(ai.provider) && !knowsPrice(ai) ? " AMC does not know what this AI costs, so it cannot count it." : ""}`;
+    ai && !UNPAID_PROVIDERS.has(ai.provider) && !knowsPrice(ai) ? " AMC does not know what this AI costs, so it cannot count it." : ""}`;
 }

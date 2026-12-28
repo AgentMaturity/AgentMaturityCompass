@@ -13,6 +13,7 @@ export function costWords(cost: Pick<FleetInventoryCost, "estimatedUsd" | "calls
   if (cost === null) return "not known";
   if (cost.calls === 0) return "no calls recorded";
   if (cost.estimatedUsd === null) return `not known (${cost.calls} call${cost.calls === 1 ? "" : "s"} with no price)`;
+  if (cost.estimatedUsd === 0 && cost.unknownCalls === 0) return "no cost";
   const unknown = cost.unknownCalls > 0 ? `, plus ${cost.unknownCalls} call${cost.unknownCalls === 1 ? "" : "s"} not known` : "";
   return `about ${usd(cost.estimatedUsd)} (estimate${unknown})`;
 }
