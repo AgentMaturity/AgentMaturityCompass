@@ -228,3 +228,94 @@ test.each(["high", "off"])("a helper at %s takes the chat temperature only when 
   if (level === "off") expect(helpers?.params).toMatchObject({ options: { temperature: 0.7 } });
   else expect(helpers?.params).not.toHaveProperty("options.temperature");
 });
+
+describe("search in a helper chat", () => {
+  test.each(["yes", "own", "no", "read", "private", "parent"])("checks the words and the answer for %s", async choice => {
+    const { permitAgentActions } = await import("./helpers/actionPolicyFixtures.js");
+    const { decideApprovalForIntent } = await import("../src/approvals/approvalEngine.js");
+    const { listApprovalInbox } = await import("../src/approvals/approvalInbox.js");
+    const workspace = folder(), tools = startingToolsConfig().tools;
+    permitAgentActions(workspace, "default");
+    const own = choice === "own", host = own ? "search.example.org" : "api.openai.com";
+    initToolsConfig(workspace, { tools: { ...tools, allowedTools: [...tools.allowedTools,
+      { name: "web_search", actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [host] } }] } });
+    const search = vi.fn(async () => [{ title: "Library", snippet: "Opens at nine", url: "https://library.example.org/" }]);
+    const secret = "sk-ant-api03-" + "a1B2".repeat(12), privateWords = choice === "private" || choice === "parent";
+    const query = privateWords ? "Invoices for " + secret : "Library hours";
+    const steps = [toolStep("search", "web_search", JSON.stringify({ query })), textStep("done")];
+    const { session, sent } = await chat(workspace, choice === "parent" ? [steps] :
+      [[toolStepMulti([ask("Find the hours")]), textStep("thanks")], steps], {
+      helpers: helpers({ may: choice === "read" ? "read" : "chat" }), toolNames: ["fs.read", "web_search"],
+      webSearchProvider: { id: own ? "searxng" : "openai", origin: "https://" + host, search },
+      ...(privateWords || choice === "read" ? { approvalMode: "refuse" as const } : {})
+    });
+    const yes = choice === "yes" || own;
+    let over = false;
+    const prompt = session.prompt("Look it up").finally(() => { over = true; });
+    try {
+      if (yes || choice === "no") {
+        while (!over) {
+          const [pending] = listApprovalInbox({ workspace, agentId: "default", status: "PENDING" });
+          if (pending) {
+            expect(pending.request.toolName).toBe("web_search");
+            for (const username of yes ? ["robin", "sam"] : ["robin"]) {
+              decideApprovalForIntent({ workspace, agentId: "default", approvalId: pending.request.approvalRequestId,
+                decision: yes ? "APPROVED" : "DENIED", mode: "EXECUTE", reason: "library hours", username,
+                userId: username, userRoles: ["OWNER"], reviewerAuthentication: "authenticated" });
+            }
+            break;
+          }
+          await new Promise(resolve => setTimeout(resolve, 30));
+        }
+      }
+      await prompt;
+    } finally { await session.close(); }
+    const reply = sent.filter(row => row.who === (choice === "parent" ? 0 : 1));
+    const approvals = rows(workspace).filter(row => row.event_type.startsWith("approval/"));
+    expect(search).toHaveBeenCalledTimes(yes ? 1 : 0);
+    if (privateWords) {
+      expect(approvals).toEqual([]);
+      const results = rows(workspace).filter(row => row.event_type === "tool/result");
+      expect(results.length).toBeGreaterThan(0);
+      expect(JSON.stringify(results)).not.toContain(secret);
+      expect(reply[1]!.body).toContain("looks like a key or a password");
+    } else if (choice === "read") {
+      expect(reply[0]!.tools).toEqual(["fs.read"]);
+      expect(reply[1]!.body).not.toContain("Opens at nine");
+    } else {
+      expect(approvals.map(row => row.event_type)).toEqual(["approval/request", "approval/answer"]);
+      expect(approvals[0]!.session_id).not.toBe("the-chat");
+      expect(readApprovalAnswerMeta(approvals[1]!.meta_json)?.answer).toBe(yes ? "allow" : "deny");
+      if (yes) {
+        expect(search).toHaveBeenCalledWith(expect.objectContaining({ query }));
+        expect(reply[1]!.body).toContain("Opens at nine");
+      }
+    }
+  }, 120_000);
+
+  test("amc usage counts the requests of the chat and its helper", async () => {
+    const { Command } = await import("commander"), { registerUsageCommand } = await import("../src/cli-usage-commands.js");
+    const workspace = folder(), cwd = process.cwd();
+    const { session, sent } = await chat(workspace, [[toolStepMulti([ask("Find the hours")]), textStep("thanks")], [textStep("nine")]], { helpers: helpers() });
+    await session.prompt("Ask"); await session.close();
+    expect(sent.map(row => row.who)).toEqual([0, 1, 0]);
+    const program = new Command().exitOverride(), output: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation(line => { output.push(String(line)); });
+    try {
+      process.chdir(workspace);
+      registerUsageCommand(program);
+      await program.parseAsync(["usage", "--json"], { from: "user" });
+      expect(JSON.parse(output.join("\n"))).toMatchObject({ totals: { requests: 3 } });
+    } finally { process.chdir(cwd); log.mockRestore(); }
+  });
+});
+
+test("the AI knows where to read files and which branch its copy uses", async () => {
+  const workspace = folder(), top = join(workspace, ".agents/copies/garden");
+  mkdirSync(top, { recursive: true });
+  writeFileSync(join(top, ".git"), "fixture");
+  const { session, sent } = await chat(workspace, [[textStep("OK")]], { folderCopy: "garden" });
+  await session.prompt("Where are we?"); await session.close();
+  expect(sent[0]!.body).toContain("named garden, on the Git branch amc/garden");
+  expect(sent[0]!.body).toContain("Name files from the top of the project");
+});
