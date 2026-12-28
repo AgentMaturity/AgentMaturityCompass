@@ -112,6 +112,7 @@ Claude and OpenAI search the web themselves in a chat of words. For every other 
 - The price of each search stands in the signed record. It counts in the month limit of a person and in the limit in dollars of a chat. **AI cost, day by day** and `amc usage` leave it out and say so. Where `amc budgets` counts dollars, AMC does not search with a company yet, and it says so.
 - The company gets the words of the search and nothing else from the chat.
 - This works only at the usual address of the company, and not in a regulated project.
+- A helper cannot search with Claude or OpenAI yet. The AI that gave it the task can.
 - **Stop using it** ends the searches from the next one on, also in work that runs already.
 
 **Your own server.** AMC can also ask a [SearXNG](https://docs.searxng.org) server that you or your firm trust. AMC comes with none, and it never asks one that nobody named. The server has to allow the format `json` (`search.formats` in its settings). An owner does three things, once for the workspace:
