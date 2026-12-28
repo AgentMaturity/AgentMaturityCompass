@@ -22,6 +22,7 @@ vi.mock("../src/toolhub/toolhubValidators.js", async (importOriginal) => {
 
 import { resolveVerifyOnStop } from "../src/agent/verifyOnStop.js";
 import { freezeNativeValidationPlan } from "../src/agent/nativeValidation.js";
+import { findChecks } from "../src/rules/myChecks.js";
 import { registerToolsCommands } from "../src/cli-tools-commands.js";
 import { readTypedLine } from "../src/setup/codingAdoption.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
@@ -361,7 +362,10 @@ describe("writeSuggestedChecks refusals", () => {
     expect(suggestChecks(workspace).currentChecks).toEqual(["unit"]);
     const error = await refusal(writeSuggestedChecks(workspace, [check("x")]));
     expect(error).toBeInstanceOf(ChecksWriteRefused);
-    expect(error.message).toContain("could not be edited");
+    expect(error.message).toBe("The edited tools policy does not read back with the new checks.");
+    expect(readFileSync(toolsConfigPath(workspace), "utf8")).toContain("checks: *c");
+    expect(verifyToolsConfigSignature(workspace).valid).toBe(true);
+    expect(suggestChecks(workspace).currentChecks).toEqual(["unit"]);
     expect(error.message).not.toMatch(/vault|an id, title/);
   });
 
@@ -377,4 +381,20 @@ describe("writeSuggestedChecks refusals", () => {
     rmSync(toolsConfigPath(workspace), { force: true }); rmSync(toolsConfigSigPath(workspace), { force: true });
     await expect(writeSuggestedChecks(workspace, [check("x")])).rejects.toThrow(/no AMC tool policy/);
   });
+});
+
+it("names each script that can edit files and shows its pre-script by the package name", async () => {
+  signed(policy());
+  pkg({ format: "prettier --write .", "lint:fix": "lint --fix", "prelint:fix": "check-first", lint: "lint" });
+  const note = "It can change files that the AI did not touch.";
+  const { suggestions } = suggestChecks(workspace);
+  expect(suggestions.map(({ id, note: warning }) => [id, warning])).toEqual([["format", note], ["lint-fix", note], ["lint", undefined]]);
+  expect(findChecks(workspace).found.slice(0, 2)).toMatchObject([{ kind: "static", note }, { kind: "static", note }]);
+  expect((await run()).out).toContain("prelint:fix script: check-first");
+});
+
+it("offers Black with the warning that it can edit other files", () => {
+  signed(policy());
+  file("pyproject.toml", "[tool.black]\n");
+  expect(suggestChecks(workspace).suggestions).toMatchObject([{ id: "format", command: "python -m black .", note: "It can change files that the AI did not touch." }]);
 });
