@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { answerWords, boxText, checksOpen, headline, landAnswers, lastClosed, marks, missing, openGate, placeName, pressOf, riskAnswers, voters } from "../../../src/console/assets/make/planWords.js";
 import { reached, releaseWords } from "../../../src/console/assets/make/release.js";
 
@@ -189,4 +189,61 @@ test.each(["ollama", "stub"])("the build with %s has no company charge", provide
   const setup = base({ stage: "assemble", step: "proposed" }, { stageRevision: { spec: { session: { provider } } } });
   expect(boxText(setup, press("build"))).toContain("This starts the AI that the plan names.");
   expect(boxText(setup, press("build"))).not.toContain("can charge");
+});
+
+import { knownBefore, mayAlone } from "../../../src/console/assets/make/planWords.js";
+import { renderMissing } from "../../../src/console/assets/a4View.js";
+
+const alone = (risk: string, more: Row = {}, project: Row = {}) => base({ step: "understood", members: people.slice(0, 1), ...project },
+  { answers: [{ questionId: "riskTier", value: risk }], options: { workspace: { start: { practiceAvailable: true } } }, ...more });
+
+test.each(["low", "med"])("one person can approve a new %s risk plan after reading the saved answers", async risk => {
+  const ctx = alone(risk);
+  const agentKnown = await knownBefore(ctx, async (path: string) => {
+    expect(path).toBe("/revisions/2");
+    return { resourceDigests: { brief: { agentConfigSha256: null, contextGraphSha256: null } } };
+  });
+  expect(agentKnown).toBe(false);
+  expect(headline({ ...ctx, agentKnown }, {})[1]).toBe("You may approve it yourself.");
+});
+
+test("raising risk before writing the plan takes account of whether this is practice", () => {
+  const high = alone("high", { readiness: { selfApprovalAllowed: true, items: [] } });
+  expect(mayAlone(high)).toBe(false);
+  expect(mayAlone({ ...high, project: { ...high.project, practiceActive: true } })).toBe(true);
+});
+
+test("two people in the project need a second reader", () => {
+  expect(headline(alone("low", {}, { members: people.slice(0, 2) }), {})[1]).toBe("Now somebody else reads it.");
+});
+
+test.each([null, { agentConfigSha256: "saved", contextGraphSha256: null }, { agentConfigSha256: null, contextGraphSha256: "saved" }])(
+  "the plan waits for the agent's earlier risk (%j)", async brief => {
+    const ctx = alone("low");
+    const agentKnown = await knownBefore(ctx, async () => brief && { resourceDigests: { brief } });
+    const saved = { ...ctx, agentKnown };
+    expect(agentKnown).toBe(true);
+    expect(headline(saved, {})[1]).toBe("The plan will say who approves it.");
+    expect(boxText(saved, press("request-direction"))).toContain("its earlier risk counts too");
+    const { dress, planActs } = await import("../../../src/console/assets/make/plan.js");
+    const checking = { ...saved, understandingCurrent: true, project: { ...saved.project, step: "asked" },
+      answers: [...saved.answers, { questionId: "governance", value: "simple" }, { questionId: "markets", value: ["in"] }] };
+    vi.stubGlobal("document", { querySelector: () => null });
+    try {
+      for (const [at, words] of ["Is the risk", "Who approves?", "Does it work in"].entries()) {
+        planActs["m-look"](String(at));
+        const page = String(dress(checking, { move: {}, html: {} }));
+        expect(page).toContain(words);
+        expect(page).not.toContain("you may approve this plan yourself");
+        if (at === 1) expect(page).toContain("its earlier risk counts too");
+      }
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+test.each([true, false])("the missing approver stays in the record when solo approval is %s", permitted => {
+  const item = { id: "members.candidates", status: "MISSING", reasonCodes: ["NO_SECOND_APPROVER"], mandatory: true, evidence: [] };
+  const text = renderMissing({ status: "BLOCKED", items: [item], allowed: {} }, "aspire", undefined, permitted);
+  const needed = text.split("Needed before you go on")[1]!.split("Good to have")[0]!;
+  expect(needed.includes("Nothing.")).toBe(permitted);
+  expect(text.slice(text.indexOf("Mandatory"))).toContain("NO_SECOND_APPROVER");
 });

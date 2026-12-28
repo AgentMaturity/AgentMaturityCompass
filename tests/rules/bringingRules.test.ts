@@ -105,7 +105,7 @@ test("terminal rules distinguish previews, confirmation and removal", async () =
   expect(change.tried?.(list, list)).toBe("preview");
   expect(await signChange(root, change, say, async () => false)).toBeNull();
   await signChange(root, change, say, ask);
-  expect(ask).toHaveBeenCalledWith("Less strict: Runs a command Sign this change?");
+  expect(ask.mock.calls).toEqual([["Less strict: Runs a command Sign this change?"]]);
   expect(rules.save.mock.calls.at(-1)?.[0]).toMatchObject({ approve: "reviewed", confirmed: ["Runs a command"] });
 });
 
@@ -123,4 +123,22 @@ test("a chat asks before signing and warns when a second person must agree", asy
   expect(await signNeed(root, { page: "https://example.org" }, say, yes)).toBe(true);
   expect(await signNeed(root, {}, say, yes)).toBe(true);
   expect(say).toHaveBeenCalledWith("Less strict: Runs a command");
+});
+
+test.each([-1, 0, 1, 2])("rules allow asks once per change and signs only after all answers are yes (no at %i)", async refusal => {
+  const weaker = ["Runs a command", "Reads a file", "Contacts a site"];
+  rules.save.mockClear().mockReturnValueOnce({ words: [], also: [], weaker, digest: "reviewed" });
+  const prompts: string[] = [];
+  const result = await signChange(at.project, changeFor(at.project, { list: "skip", text: "git fetch" }), vi.fn(),
+    async prompt => prompts.push(prompt) - 1 !== refusal);
+  expect(prompts).toEqual(["Less strict: Runs a command Allow this?", "Less strict: Reads a file Allow this?",
+    "Less strict: Contacts a site Sign this change?"].slice(0, refusal < 0 ? 3 : refusal + 1));
+  expect(rules.save.mock.calls[0]![0]).not.toHaveProperty("approve");
+  if (refusal >= 0) {
+    expect(result).toBeNull();
+    expect(rules.save).toHaveBeenCalledTimes(1);
+  } else {
+    expect(rules.save).toHaveBeenCalledTimes(2);
+    expect(rules.save.mock.calls[1]![0]).toMatchObject({ approve: "reviewed", confirmed: weaker });
+  }
 });

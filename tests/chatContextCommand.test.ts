@@ -45,3 +45,20 @@ test("shares are whole, a part whose words were removed counts as empty, and an 
   expect(shares([entry("user", "image", 10), entry("tool", "tool_result", null), entry("assistant", "tool_use", 30)])).toEqual([0, 0, 0, 75, 25]);
   expect(shares([entry("user", "text", null)])).toEqual([0, 0, 0, 0, 0]);
 });
+
+test("/context counts a delivered note with instructions and shows all five shares", async () => {
+  seedChat(at.project, "one", "Read", "Done", { contextNote: "abcdefgh" });
+  const { said, problems } = await chat("one");
+  expect(problems).toEqual([]);
+  expect(said).toMatch(/Instructions and notes +[█░]+ +50%/);
+  expect(said).toMatch(/Your messages +[█░]+ +25%/);
+  expect([...said.matchAll(/[█░]{20} +(\d+)%/g)].map(group => Number(group[1]))).toEqual([50, 25, 25, 0, 0]);
+});
+
+test("/context names the tool behind a large encrypted result", async () => {
+  await (await import("./helpers/recordedChat.js")).protectChatRecords(at.project);
+  seedChat(at.project, "one", "Read", "Done", { result: "x".repeat(3000) });
+  const { said, problems } = await chat("one");
+  expect(problems).toEqual([]);
+  expect(said).toMatch(/The largest results: +3 KB +read/);
+});

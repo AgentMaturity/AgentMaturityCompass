@@ -52,3 +52,29 @@ test("only watched agents have no workspace stop action or empty totals", () => 
   expect(String(view({ ...s, inventory: { agents: [watched, { ...watched, agentId: "two" }] } }))).toContain("Two agents are only watched");
   expect(String(view({ ...s, inventory: { agents: [watched, { agentId: "two" }] } }))).toContain("Stop every agent");
 });
+
+const limits = (missing: string[], hook?: object, agentName: string | null = "Letters") => {
+  const row = { agentId: "letters", agentName, owner: missing.includes("an owner") ? null : "Mina", registered: true, missing, hooks: hook ? [hook] : [] };
+  const page = String(view({ ...states()[0], inventory: { agents: [row], unregistered: [], lastSeenKnown: true } }));
+  return page.split('data-label="Owner and limits">')[1]!.split("</td>")[0]!;
+};
+
+test.each([
+  { missing: "an owner", words: "amc fleet tag letters --owner" },
+  { missing: "a budget", words: "amc budgets init" },
+  { missing: "a qualified runtime release", hook: { provider: "pi", releaseWarning: "Install Pi 2." }, words: "Install Pi 2." },
+  { missing: "verified control", hook: { provider: "claude-code", state: "installed", mode: "control" }, words: "Start it once in this folder." },
+  { missing: "verified control", hook: { provider: "claude-code", state: "installed", mode: "observe" }, words: "AMC only watches Claude Code." },
+  { missing: "verified control", hook: { provider: "pi", state: "installed", mode: "control" }, words: "The connection to Pi needs a look." }
+])("the agent list offers one next step for $words", ({ missing, hook, words }) => {
+  const cell = limits([missing], hook);
+  expect(cell).toContain(words);
+  expect(cell.match(/<p>/g)).toHaveLength(1);
+  if (missing === "verified control") expect(cell).toContain(">Connections</a>");
+  if (missing === "a budget") expect(cell).toContain("AMC found no daily limit");
+});
+
+test("the owner column keeps only the name when nothing is missing", () => {
+  expect(limits([]).trim()).toBe("Mina");
+  expect(limits(["an owner"], undefined, null).trim()).toBe("Owner unknown");
+});

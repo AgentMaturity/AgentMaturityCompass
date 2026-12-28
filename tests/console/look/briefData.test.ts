@@ -129,3 +129,22 @@ test("an unsaved job is kept apart from the answers another paper sends", async 
   expect(view(3)).toContain("Not saved yet");
   expect(view(3)).toContain(said.job);
 });
+
+test("the two start forms explain the same choice and the earlier risk of an existing agent", async () => {
+  const { renderBrief } = await import("../../../src/console/assets/make/briefView.js");
+  const { approverChoiceHtml } = await import("../../../src/console/assets/a4View.js");
+  const start = { practiceAvailable: true };
+  const brief = String(renderBrief({ ...whole, workspace: { start }, mayChange: true, at: LAST } as never));
+  const explanation = approverChoiceHtml(start).match(/While nobody else is here[^<]+/)![0];
+  expect(explanation).toContain("its earlier risk counts too");
+  for (const form of [brief, approverChoiceHtml(start), approverChoiceHtml(start, { fold: true })]) {
+    for (const text of ["Who says yes to the first steps?", "That depends on the risk", "Only me, to practise", explanation]) expect(form).toContain(text);
+  }
+});
+
+test("saved answers that cannot be changed point to the plan", async () => {
+  const { renderBrief } = await import("../../../src/console/assets/make/briefView.js");
+  const page = String(renderBrief({ ...whole, workspace: {}, project: { projectId: "p" }, mayChange: false, at: 0 } as never));
+  expect(page).toContain("You cannot change them now. The plan says what comes next.");
+  expect(page).not.toContain("You may approve");
+});

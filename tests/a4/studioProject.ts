@@ -7,7 +7,7 @@ import { fixtureSessionCookie } from "../helpers/ownerFactor.js";
 import type { Journey } from "./a4Journey.js";
 
 export async function studioProject(journey: Journey, card: string | null, inspect: (page: Page, check: typeof matcher) => Promise<void>,
-  login: "alice" | "bob" | "a4-owner" = "alice") {
+  login: "alice" | "bob" | "a4-owner" = "alice"): Promise<void> {
   const { chromium, webkit, expect: verify } = await import("@playwright/test");
   const built = await import(pathToFileURL(resolve("dist/studio/studioServer.js")).href) as typeof import("../../src/studio/studioServer.js");
   const { workspace } = journey.t;
@@ -26,7 +26,27 @@ export async function studioProject(journey: Journey, card: string | null, inspe
       const detail = card ? "&card=" + encodeURIComponent(card) + jump : "";
       await page.goto(server.url + "/console/a4Project?project=" + encodeURIComponent(journey.p.projectId) + detail);
       await verify(page.locator(card ? `[data-card="${card}"]:not([data-m-approvals])` : ".a4-tools")).toBeVisible({ timeout: 15_000 });
+      // The plan storage journeys sign here, including a password refusal before the accepted decision.
+      let signed = 0, readings = 0;
+      page.on("response", response => {
+        const request = response.request();
+        if (request.method() === "POST" && /\/approvals\/[^/]+\/(approve|deny)$/.test(response.url())
+          && response.ok() && request.postDataJSON()?.esign) signed++;
+      });
+      page.on("request", request => {
+        if (signed && new URL(request.url()).pathname === "/api/v1/console/waiting") readings++;
+      });
+      await page.evaluate(() => {
+        document.body.dataset.decisionCount = "0";
+        window.addEventListener("amc-requests-changed", () => {
+          document.body.dataset.decisionCount = String(Number(document.body.dataset.decisionCount) + 1);
+        });
+      });
       await inspect(page, verify);
+      if (signed > 0) {
+        await verify(page.locator("body")).toHaveAttribute("data-decision-count", String(signed));
+        await verify.poll(() => readings).toBeGreaterThanOrEqual(signed);
+      }
       verify(errors).toEqual([]);
     } finally { await browser.close(); }
   } finally { await server.close(); }
