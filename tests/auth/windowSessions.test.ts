@@ -1,9 +1,9 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { answerLockRoute, lockedAnswer } from "../../src/auth/lock.js";
 import { issueSessionToken, issueSessionTokenAsync, ofThisFolder, parseCookieHeader, sessionCookie, verifySessionToken } from "../../src/auth/sessionTokens.js";
-import { countSignIns, endThisComputerSessions, lockedNow, lockSignIn, manageSignIns, matchingSessions, noteHere, openSignIn,
+import { countSignIns, endOlderSignIns, endThisComputerSessions, lockedNow, lockSignIn, manageSignIns, matchingSessions, noteHere, openSignIn,
   publishWithRetirement, revokeSessionByToken, revokeUserSessions, sessionsDir, SIGN_IN_LOCKED, type SessionStoreRecord } from "../../src/auth/sessionRecords.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { at, leave, PERSON } from "../settings/home.js";
@@ -107,4 +107,18 @@ test("only the same account can unlock a window, with throttling and a fresh ori
   expect(await send("unlock", body)).toBe(403);
   expect(await send("unlock", body)).toBe(200);
   expect(lockedNow(matchingSessions(me, me.payload)[0]!.record)).toBe(false);
+});
+
+test("a shorter password limit ends older owner and member sessions and keeps link and operator sessions", () => {
+  const issuedTs = Date.now() - 170 * 3600000;
+  windowRecord("owner", { issuedTs, roles: ["OWNER"] });
+  windowRecord("member", { issuedTs });
+  windowRecord("link", { issuedTs, thisComputer: true });
+  windowRecord("operator", { issuedTs, authSource: "WORKSPACE_ROUTER" });
+  windowRecord("recent");
+  endOlderSignIns(at.project, 168);
+  for (const name of ["owner", "member", "link", "operator", "recent"]) {
+    const record = JSON.parse(readFileSync(join(sessionsDir(at.project), name + ".json"), "utf8")) as SessionStoreRecord;
+    expect(record.revoked, name).toBe(["owner", "member"].includes(name));
+  }
 });
