@@ -158,6 +158,7 @@ export interface WakeHooks {
   readonly workspace: string;
   /** How long one answer may take, and how long a process may still live at `now`. */
   timeLeft(entry: Entry): number;
+  control(actor: NativeTaskActor, taskId: string, expectedRevision: number): Entry;
   capacity(needed: number, allowIdle: boolean): void;
   settledRefresh(entry: Entry): Promise<boolean>;
   prepare(actor: NativeTaskActor, entry: Entry): Promise<void>;
@@ -229,7 +230,7 @@ export function nativeTaskWake(hooks: WakeHooks): {
     if (way === "ask-all" && sessionId) await endYesesOfChat(hooks.workspace, sessionId, activeUserRecord(hooks.workspace, browserPerson(actor.principalId) ?? "")?.username ?? actor.principalId);
     if (entry.client && entry.state === "idle" && entry.wayRunning === entry.wayWanted && lasts(entry) && entry.place === placeStamp(hooks.workspace, entry.descriptor)) return entry.startupAbort.signal;
     if (entry.client) await hooks.stop(entry);
-    assertNotPaused(entry.descriptor, byItself);
+    if (byItself) assertNotPaused(hooks.control(actor, entry.descriptor.taskId, entry.descriptor.revision).descriptor, true);
     const signal = await startAgain(actor, entry);
     assertNotPaused(entry.descriptor, byItself);
     if (entry.state === "failed") throw new NativeTaskServiceError("RESUME_REFUSED", 409, `${entry.error} Your message was not sent.`);
