@@ -174,10 +174,11 @@ async function namedCheck({ workspace, question, say }: ChatCommandView): Promis
   if (found !== null) say(escapeTerminalControls(`AMC found this check in ${found.from.split(" ")[0]}: ${found.command}.${found.script === null ? "" : ` It runs now: ${found.script}`}`));
   for (;;) {
     if (found === null) say("Which command shows that it is done? For example: sh check.sh");
-    const typed = await question(found === null ? "Type the command, or no: " : `Which command shows that it is done? Enter takes ${found.command}. Or type another one, or no: `);
-    const command = typed === null ? "" : typed.trim() || (found?.command ?? "");
-    if (command === "" || /^no?$/i.test(command)) return null;
-    const why = await refused(command);
+    const typed = (await question(found === null ? "Type the command, or no: " : `Which command shows that it is done? Enter takes ${found.command}. Or type another one, or no: `))?.trim() ?? "no";
+    // A yes takes the command that AMC found. It names none itself.
+    const command = typed === "" || /^y(?:es)?$/i.test(typed) ? found?.command ?? "" : typed;
+    if (/^no?$/i.test(command) || (typed === "" && command === "")) return null;
+    const why = command === "" ? `Type a command, not “${typed}”.` : await refused(command);
     if (why === null) return command;
     say(escapeTerminalControls(why));
   }
