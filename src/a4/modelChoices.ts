@@ -36,7 +36,7 @@ function withFacts(provider: AiCompanyId | LocalServer, listed: CompanyModels): 
     pictures: sendsPictures ? model.pictures ?? abilitiesOf(provider, model.id)?.pictures ?? null : false })) };
 }
 
-export interface ProgramHere extends Pick<KnownModels, "suggested"> { readonly provider: LocalServer; readonly models: KnownModels["models"] | null }
+interface ProgramHere extends Pick<KnownModels, "suggested"> { readonly provider: LocalServer; readonly models: KnownModels["models"] | null }
 
 /**
  * Which model servers run on this computer, each with its models. One that does not answer, or that a rule forbids, is no
