@@ -264,7 +264,8 @@ without a question**. Every other command asks, as before.
 
 AMC lets a command look only when it can read the whole line and place each word in it. It asks when a file is closed or
 lies outside the folder, also behind a link, and when it does not know an option. It also asks before `grep -r` in a folder
-that holds Git's own folder, however deep, because an address in there can carry a password.
+that holds Git's own folder, however deep, because an address in there can carry a password. An answer that only looked
+changed nothing, so your checks after a change do not run after it.
 
 AMC asks in any case when a command deletes or sends, names a place outside the folder, starts another command, runs in
 another folder, or cannot be read whole, for example because of `>` or `$`. It refuses such an entry with
