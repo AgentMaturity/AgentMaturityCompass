@@ -84,12 +84,12 @@ export function closedSetFor(workspace: string, command: string): { readonly id:
   } catch { return null; }
 }
 
-const IN_GIT_FOLDER = /^git (?:add|am|apply|bisect|blame|branch|checkout|cherry-pick|commit|describe|diff|fetch|log|ls-files|merge|mv|pull|push|rebase|reflog|remote|reset|restore|rev-parse|revert|rm|show|stash|status|switch|tag|worktree)(?: |$)/u;
+const IN_GIT_FOLDER = /^git (?:add|am|apply|bisect|blame|branch|checkout|cherry-pick|commit|describe|diff(?! --no-index(?: |$))|fetch|log|ls-files|merge|mv|pull|push|rebase|reflog|remote|reset|restore|rev-parse|revert|rm|show|stash|status|switch|tag|worktree)(?: |$)/u;
 /** Git begins in a folder above this one. The fence shows a command only this folder, so a step of Git fails here. */
 export function gitBeginsAbove(workspace: string, command: string): boolean {
   try {
     const here = realpathSync(workspace), reading = readShellCommand(command);
-    if (existsSync(join(here, ".git")) || !findDeniedCommand(IN_GIT_FOLDER, reading) || findDeniedCommand(/^git (?:init|clone|diff --no-index)(?: |$)/u, reading)) return false;
+    if (existsSync(join(here, ".git")) || !findDeniedCommand(IN_GIT_FOLDER, reading) || findDeniedCommand(/^git (?:init|clone)(?: |$)/u, reading)) return false;
     const { config, signatureValid } = loadVerifiedToolsConfigSnapshot(workspace);
     if (!signatureValid || config === null) return false;
     fenceOf(config); // throws where commands are off or run elsewhere
