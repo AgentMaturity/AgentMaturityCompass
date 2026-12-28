@@ -6,7 +6,7 @@ When a command ends, the chat says in words what that means. For a search it can
 
 The helpers of a chat can search the web with the company that the owner chose for it. The question names the helper and the words, and a yes counts for this one search. A helper that may only read does not search.
 
-**Tell me when the AI changes my test files** also watches the files that your checks run. With the check `sh check.sh`, AMC tells you when the AI changed `check.sh`. In Pro, **Which files** says where each name comes from.
+**Tell me when the AI changes my test files** also watches the files and folders that the commands of your checks name and run. With the check `sh check.sh`, AMC tells you when the AI changed `check.sh`. In Pro, **Which files** says where each name comes from. It also shows the checks whose files AMC cannot tell, such as `npm test`.
 
 AMC runs four chats at a time. When another chat needs the place of a quiet one, the page names the command that stopped with it. What a command in the background printed stays readable while its chat rests, until your next message.
 

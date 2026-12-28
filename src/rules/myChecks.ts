@@ -40,16 +40,17 @@ export interface MyChecksView {
   readonly before: boolean;
   /** The files whose change AMC tells, as the list names them. */
   readonly watch: readonly string[];
-  /** The same files with where each one comes from, and those that a check runs. Empty while the list names none. */
-  readonly compared: readonly { readonly name: string; readonly from: "usual" | "owner" | "check"; readonly check: string | null }[];
+  /** The same files with where each one comes from, and those that a check runs. Empty while the list names none. No name: AMC cannot tell which files this check runs. */
+  readonly compared: readonly { readonly name: string | null; readonly from: "usual" | "owner" | "check"; readonly check: string | null }[];
   /** Why no check can run here, or null. */
   readonly refusal: string | null;
 }
 function comparedIn({ checks, watch }: AfterEdits): MyChecksView["compared"] {
   if (watch === undefined) return [];
-  const run = checks.flatMap(({ title, command }) => filesRun(command).map((name) => ({ name, from: "check" as const, check: title })));
-  const named = [...new Set([...watch.paths ?? [], ...watch.tests ?? []])].filter((name) => !run.some((one) => one.name === name));
-  return [...named.map((name) => ({ name, from: TEST_FILES.includes(name) ? "usual" as const : "owner" as const, check: null })), ...run.filter((one, at) => run.findIndex(({ name }) => name === one.name) === at)];
+  const named = [...new Set([...watch.paths ?? [], ...watch.tests ?? []])];
+  const run = checks.filter(({ command }) => !byHand(command)).flatMap(({ title, command }) => { const names = filesRun(command); return (names.length === 0 ? [null] : names).map((name) => ({ name, from: "check" as const, check: title })); });
+  return [...named.map((name) => ({ name, from: TEST_FILES.includes(name) ? "usual" as const : "owner" as const, check: null })),
+    ...run.filter(({ name }, at) => name === null || !named.includes(name) && run.findIndex((one) => one.name === name) === at)];
 }
 const byHand = (command: string): boolean => command.startsWith("amc:");
 const allowed = (list: ToolsConfig, command: string, timeoutMs = CHECK_MS): boolean => { const bash = byName(list).get("bash"); return bash !== undefined && commandVerdict(bash, { command, timeoutMs }).ok; };
