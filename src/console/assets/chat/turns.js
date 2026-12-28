@@ -184,7 +184,9 @@ export function along({ task, turns }, ai, upTo) {
   if (wordsOnly(goes)) return "words";
   // A picture goes along to the AI that got it. A step of Ollama goes back only to the model that took it, and Ollama takes no step of another AI.
   const other = task.provider !== ai.provider || task.model !== ai.model, apart = other && ([task.provider, ai.provider].includes("ollama") || goes.some(({ pictures }) => pictures.length > 0));
-  return apart || stepsStay({ task, turns: goes }) ? "written" : "whole";
+  // A picture that nobody answered has no AI that got it, so AMC does not copy it (src/session/forkConversation.ts).
+  const alone = goes.slice(goes.findLastIndex(({ say, steps }) => say || steps.length > 0) + 1).some(({ pictures }) => pictures.length > 0);
+  return apart || alone || stepsStay({ task, turns: goes }) ? "written" : "whole";
 }
 
 /** The only question of this chat failed, and nothing of its work can go along to this AI. */
