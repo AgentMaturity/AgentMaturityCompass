@@ -92,16 +92,19 @@ export async function sendBranch({ workspace: folder, sessionId, backend }: Comm
   if (!await yes()) return null;
   const draft = await pullRequestDraft(workspace, sessionId, options);
   if (!same(draft.place, shown) || draft.branch !== branch) throw new GitRefused(`The way to the server changed while you were reading. Look again. ${NOTHING_SENT}`);
+  let commits = 0; // first as this computer knows the server, then as the server says itself
   const looks = async (held?: readonly string[]): Promise<SendPlan & Way> => {
-    const now = await look(workspace, draft, options, held);
-    if (now.problem !== null) throw new GitRefused(`${now.problem} ${held === undefined ? "" : OLD_NOTES}${NOTHING_SENT}`);
+    const now = await look(workspace, draft, options, held), number = now.commits === 1 ? "1 commit" : `${now.commits} commits`;
+    const problem = now.problem ?? (held !== undefined && now.commits > commits ? `This branch holds ${number} that the server does not have, not ${commits}.` : null);
+    if (problem !== null) throw new GitRefused(`${problem} ${held === undefined ? "" : OLD_NOTES}${NOTHING_SENT}`);
     if (now.commit !== commit) throw new GitRefused(`The branch changed while you were reading. Look again. ${NOTHING_SENT}`);
+    commits = now.commits;
     return now;
   };
   const way = await looks();
   try { checkScopedEgress(workspace, "network-tool", `https://${host}/${shown.owner}/${shown.repository}`, { dataClasses: null, purpose: null }); }
   catch { throw new GitRefused(`The rules of this workspace or the network settings of this computer close the way to ${host}. ${NOTHING_SENT}`); }
-  const row = (auditType: string, more: Record<string, unknown>): string => appendOpsAuditEvent({ workspace, auditType, subjectId: sessionId, payload: { by, username: by.user, host, commit, commits: way.commits, ...more } }).eventId;
+  const row = (auditType: string, more: Record<string, unknown>): string => appendOpsAuditEvent({ workspace, auditType, subjectId: sessionId, payload: { by, username: by.user, host, commit, commits, ...more } }).eventId;
   const intendedEventId = row("BRANCH_SEND_INTENDED", { decision: "allow" });
   const there = await push(workspace, shown, way, looks).catch((error: unknown) => {
     // When Git did not say, only the first row stands: the branch was meant to go out.
@@ -131,7 +134,7 @@ const OLD_NOTES = "What this computer noted about the server may be old. Run git
 
 /** Every call of Git here gets these: no hooks, the two usual ways to a server, checked certificates, no other address behind this one, and only the commits themselves. */
 const ALWAYS = ["core.hooksPath=/dev/null", "core.fsmonitor=false", "core.commitGraph=false", "protocol.allow=never", "protocol.https.allow=always", "protocol.ssh.allow=always",
-  "http.sslVerify=true", "http.followRedirects=false", "credential.interactive=false", "gc.auto=0", "maintenance.auto=false"].flatMap((one) => ["-c", one]);
+  "http.sslVerify=true", "http.followRedirects=false", "credential.interactive=false", "fetch.negotiationAlgorithm=consecutive", "gc.auto=0", "maintenance.auto=false"].flatMap((one) => ["-c", one]);
 const OWN_GIT = /^GIT_(?:ASKPASS|SSH|SSH_COMMAND|SSH_VARIANT|CONFIG_GLOBAL|CONFIG_SYSTEM|CONFIG_NOSYSTEM)$/;
 
 /** Sends the commit once, after `looks` saw everything that the server does not hold yet. The answer is whether the server held it already. */
@@ -150,12 +153,14 @@ async function push(workspace: string, { host, owner, repository, branch, commit
     mkdirSync(join(own, "objects", "info"), { recursive: true });
     writeFileSync(join(own, "objects", "info", "alternates"), `${objects}\n`);
     const named = await git("config", "remote.there.url", ssh ? `git@${host}:${owner}/${repository}.git` : `https://${host}/${owner}/${repository}.git`);
-    const goes = await git("remote", "get-url", "--push", "--all", "there");
-    if (made.exitCode !== 0 || named.exitCode !== 0 || !same(placeOf(goes.stdout.text.trim()), { host, owner, repository })) throw new GitRefused(`Your own Git settings lead to another address. ${COPY} ${NOTHING_SENT}`);
-    // The newest commit of the main branch comes first, because a long list is cut.
-    const holds = await git("ls-remote", "there", "HEAD", "refs/heads/*", "refs/tags/*");
+    const ways = [await git("remote", "get-url", "--all", "there"), await git("remote", "get-url", "--push", "--all", "there")];
+    if (made.exitCode !== 0 || named.exitCode !== 0 || !ways.every(({ stdout }) => same(placeOf(stdout.text.trim()), { host, owner, repository }))) throw new GitRefused(`Your own Git settings lead to another address. ${COPY} ${NOTHING_SENT}`);
+    // The server says which commits of this branch it holds. Git before 2.32 and a way over ssh of one's own cannot ask that. Then the
+    // newest commits of its branches count. The one of the main branch comes first, because a long list is cut.
+    let holds = await git("fetch", "--negotiate-only", `--negotiation-tip=${commit}`, "there");
+    if (holds.exitCode !== 0 && holds.terminatedBy === null) holds = await git("ls-remote", "there", "HEAD", "refs/heads/*", "refs/tags/*");
     if (holds.exitCode !== 0) throw because(holds, `AMC could not reach the server. ${NOTHING_SENT}`);
-    await looks([...new Set(holds.stdout.text.match(/^[0-9a-f]{40}(?=\t)/gm))].slice(0, MOST_HELD));
+    await looks([...new Set(holds.stdout.text.match(/^[0-9a-f]{40}(?=\t|$)/gm))].slice(0, MOST_HELD));
     const sent = await git("push", "--porcelain", "--no-verify", "--no-follow-tags", "--no-signed", "--recurse-submodules=no", "there", `${commit}:refs/heads/${branch}`);
     if (sent.terminatedBy !== null) throw new GitRefused(UNSURE);
     if (sent.exitCode === 0) return /^=\t/m.test(sent.stdout.text);

@@ -355,7 +355,7 @@ AMC sends nothing and shows the command to copy when:
 - Git LFS or another filter changes files of the branch
 - the folder holds only a part of the history, or more than 1,000 commits would go out.
 
-It also sends nothing when a commit holds a file that usually holds keys, even if a later commit took the file out. A commit that only takes such a file out goes out. Before AMC sends, it asks the server which commits it has, and it looks at all others. When the notes of this computer about the server are old, AMC asks you to run `git fetch --prune` first. It also sends nothing in a folder in agent mode, and nothing to a server that the rules of the workspace close.
+It also sends nothing when a commit holds a file that usually holds keys, even if a later commit took the file out. A commit that only takes such a file out goes out. Before AMC sends, it asks the server which commits it has, and it looks at all others. When more commits would go out than you saw, nothing goes out, and AMC asks you to run `git fetch --prune` and look again. It also sends nothing in a folder in agent mode, and nothing to a server that the rules of the workspace close.
 
 An AI cannot start this. An agent that works through ToolHub can have a tool of its own, `git.push`, under the signed rules and approvals of [ToolHub](TOOLHUB.md).
 
