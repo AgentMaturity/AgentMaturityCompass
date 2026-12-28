@@ -20,7 +20,7 @@ const io = vi.hoisted(() => ({
   keys: vi.fn()
 }));
 vi.mock("inquirer", () => ({ default: { createPromptModule: () => io.prompt } }));
-vi.mock("../src/fleet/paths.js", () => ({ resolveAgentId: () => "shop" }));
+vi.mock("../src/fleet/paths.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/fleet/paths.js")>(), resolveAgentId: () => "shop" }));
 vi.mock("../src/setup/nativeChatDefaults.js", () => ({
   chatCommandLimits: () => ({}),
   chatDefaults: () => ({ tools: "workspace" }),
@@ -37,9 +37,9 @@ vi.mock("../src/setup/nativeChatVault.js", () => ({
   chatVaultPassphrase: (folder: string, deps: { ask: (folder: string, opens: (s: string) => boolean) => Promise<string> }) =>
     deps.ask(folder, (s) => s === "fixture")
 }));
-vi.mock("../src/prompt/answerStyles.js", () => ({ styleWords: () => null }));
+vi.mock("../src/prompt/answerStyles.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/prompt/answerStyles.js")>(), styleWords: () => null }));
 vi.mock("../src/prompt/ownInstruction.js", () => ({ keepsOwnInstruction: () => false }));
-vi.mock("../src/you/ownWay.js", () => ({ OWN_WAY: "own" }));
+vi.mock("../src/you/ownWay.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/you/ownWay.js")>(), OWN_WAY: "own" }));
 vi.mock("../src/setup/homeFolder.js", () => ({ homeFolder: () => null }));
 vi.mock("../src/studio/nativeTaskNames.js", () => ({ WHOLE_CHAT: "\nInstructions: " }));
 vi.mock("../src/studio/personMonth.js", () => ({ monthStop: () => null, withMonth: () => [] }));
@@ -49,10 +49,10 @@ vi.mock("../src/vault/keptFolder.js", () => ({
   openKeptFolder: () => ({ opened: false, reason: "unanchored" })
 }));
 vi.mock("../src/vault/nobodyHere.js", () => ({ rememberNobodyHere: vi.fn() }));
-vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: io.operator, agentMarker: () => null }));
-vi.mock("../src/vault/passphraseFile.js", () => ({ unlockWithPassphraseFile: vi.fn() }));
-vi.mock("../src/vault/vault.js", () => ({ vaultExists: () => true, vaultStatus: io.vault, unlockVault: io.unlock }));
-vi.mock("../src/llm/companyRequest.js", () => ({ learnLocalModel: vi.fn() }));
+vi.mock("../src/vault/operatorContext.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/vault/operatorContext.js")>(), interactiveOperator: io.operator, agentMarker: () => null }));
+vi.mock("../src/vault/passphraseFile.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/vault/passphraseFile.js")>(), unlockWithPassphraseFile: vi.fn() }));
+vi.mock("../src/vault/vault.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/vault/vault.js")>(), vaultExists: () => true, vaultStatus: io.vault, unlockVault: io.unlock }));
+vi.mock("../src/llm/companyRequest.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/companyRequest.js")>(), learnLocalModel: vi.fn() }));
 vi.mock("../src/cli-agent-commands.js", () => ({
   registerAgentCommands: (p: Command, stream: AgentLoopCliIo) =>
     p
@@ -68,31 +68,28 @@ vi.mock("../src/cli/agentLoopOutputOptions.js", () => ({
   fencedText: (s: string) => "[" + s + "]"
 }));
 vi.mock("../src/cli/ask/askAi.js", () => ({ assertWayOut: vi.fn(), findAi: io.find, aiAsTyped: () => "local/model" }));
-vi.mock("../src/llm/aiCompanies.js", () => ({ splitAi: () => ({ provider: "local", model: "model" }) }));
+vi.mock("../src/llm/aiCompanies.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/aiCompanies.js")>(), splitAi: () => ({ provider: "local", model: "model" }) }));
 vi.mock("../src/cli/ask/askShape.js", () => ({ askForShape: io.shape }));
 vi.mock("../src/cli/ask/askSetup.js", () => ({ setupDeps: () => ({}) }));
 vi.mock("../src/session/sessionResume.js", () => ({ SessionResumeRefused: class extends Error {} }));
-vi.mock("../src/settings/settingsStore.js", () => ({ SettingsError: class extends Error {} }));
+vi.mock("../src/settings/settingsStore.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/settings/settingsStore.js")>(), SettingsError: class extends Error {} }));
 vi.mock("../src/cli/ask/forOneStart.js", () => ({ forOneStart: () => ({}), assertForOneStart: vi.fn(), asSwitches: () => [] }));
 vi.mock("../src/cli/ask/shapeFile.js", () => ({ readShape: () => ({}) }));
 vi.mock("../src/cli/ask/tellReady.js", () => ({
   tellReady: () => io.tell,
   tellOrQuestion: (tell: string, words: string[]) => ({ tell, words })
 }));
-vi.mock("../src/agent/stubProvider.js", () => ({ STUB_PROVIDER_ID: "stub", STUB_PROVIDER_MODEL: "stub" }));
-vi.mock("../src/llm/aiFailures.js", () => ({ aiWords: () => "busy" }));
-vi.mock("../src/llm/providers/ollamaContract.js", () => ({ OLLAMA_DEFAULT_BASE_URL: "http://localhost" }));
-vi.mock("../src/llm/providers/openaiCompatibleRoutes.js", () => ({ OPENAI_COMPATIBLE_ROUTES: [], openaiCompatibleRouteFor: () => null }));
-vi.mock("../src/llm/workspaceAis.js", () => ({
+vi.mock("../src/agent/stubProvider.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/agent/stubProvider.js")>(), STUB_PROVIDER_ID: "stub", STUB_PROVIDER_MODEL: "stub" }));
+vi.mock("../src/llm/aiFailures.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/aiFailures.js")>(), aiWords: () => "busy" }));
+vi.mock("../src/llm/providers/ollamaContract.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/providers/ollamaContract.js")>(), OLLAMA_DEFAULT_BASE_URL: "http://localhost" }));
+vi.mock("../src/llm/providers/openaiCompatibleRoutes.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/providers/openaiCompatibleRoutes.js")>(), OPENAI_COMPATIBLE_ROUTES: [], openaiCompatibleRouteFor: () => null }));
+vi.mock("../src/llm/workspaceAis.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/workspaceAis.js")>(),
   ownPlace: io.place,
   agentKeys: io.keys,
   keyForAgent: io.keyForAgent,
   hostOf: () => "firm.example",
   keyAtOwnAddress: () => "different address"
 }));
-vi.mock("../src/llm/nativeRouteDefaults.js", () => ({}));
-vi.mock("../src/credentials/localCredentialsService.js", () => ({}));
-vi.mock("../src/security/workspaceTrust.js", () => ({}));
 
 let root: string;
 const host = { write: vi.fn(), exit: vi.fn(), readStdin: vi.fn(), setUp: vi.fn(), error: vi.fn() };
