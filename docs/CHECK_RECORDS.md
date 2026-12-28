@@ -19,7 +19,9 @@ On the page, an owner opens the menu under the initials, chooses **Folders** and
 | **Half checked** | The records fit together. AMC cannot say yet who signed them, because nobody confirmed the key of this folder. Every new folder begins like this. | Type `amc trust pin-monitor` once, then check again. |
 | **The records passed the check** (exit code 0) | Nobody changed the records since AMC signed them, and the key is the one that you confirmed. | Nothing. |
 | **AMC could not read all of the records** | A program typed the command, not a person at a terminal. The words are locked with the passphrase of the folder. | Give the passphrase, as below. |
-| Another sentence | AMC found something that does not fit. | Do not rely on the records yet. Type `amc verify --repair`: it explains the fault and changes nothing. |
+| **This record does not check out** | An entry is not the same as when AMC signed it, or one is missing. AMC names the chat when it can tell which one. | Do not rely on the records yet. Type `amc verify --repair`: it explains the fault and changes nothing. |
+| **The newest entries are gone** | This computer saw more entries here before. | When you brought back an older copy yourself, type the command that AMC names. Otherwise look for the newer copy first. |
+| Another sentence | AMC found something that does not fit. | Do not rely on the records yet. Type `amc verify --repair`. |
 
 A script needs the passphrase from you. When AMC made the passphrase itself, it is in a file of the folder:
 

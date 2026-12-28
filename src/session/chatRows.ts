@@ -17,6 +17,7 @@ import { isPrivate } from "../studio/nativeTaskPrivate.js";
 import { NativeTaskServiceError } from "../studio/nativeTaskTypes.js";
 import type { EvidenceEvent } from "../types.js";
 import { pathExists } from "../utils/fs.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import { vaultExists, vaultStatus } from "../vault/vault.js";
 import { browserPerson, terminalPerson } from "../you/aboutYouPerson.js";
@@ -24,6 +25,7 @@ import { THIS_COMPUTER } from "../you/personalFile.js";
 import { summarizeNativeSessions, type NativeSessionSummary } from "./latestSession.js";
 import { parseRequestHeaderMeta } from "./requestHeaderMeta.js";
 import { loadListableSessionHistory, type SessionEventHistory } from "./sessionEventHistory.js";
+import { SessionHistoryRefused } from "./sessionHistoryReader.js";
 
 export interface ChatRow {
   /** The chat's number for its marks: of a browser chat the task, of a terminal chat the session. */
@@ -57,6 +59,20 @@ export interface ChatList {
   readonly history: SessionEventHistory;
   readonly unreadable: ReturnType<typeof loadListableSessionHistory>["unreadable"];
 }
+
+type Stored = Pick<SessionEventHistory, "events" | "sessions">;
+
+/**
+ * The record does not check out, so there is no list. `events` and `rows` come from a record that nobody may rely on: they serve
+ * only to say in which chat the fault stands (recordFaults.ts).
+ */
+export class NoChatList extends SessionHistoryRefused {
+  constructor(refusal: SessionHistoryRefused, readonly findings: readonly string[], readonly events: SessionEventHistory["events"], readonly rows: readonly ChatRow[]) {
+    super(refusal.code, "");
+    this.message = refusal.message;
+  }
+}
+
 /** `signedIn`: the person who is signed in to the page. Without it, the one at this terminal. */
 export interface ChatRowOptions { readonly amcHome?: string; readonly signedIn?: string }
 
@@ -91,7 +107,7 @@ function personHere(workspace: string, signedIn?: string): { readonly person: st
 export const seesTerminalChats = (workspace: string, signedIn: string): boolean => personHere(workspace, signedIn).seesTerminal;
 
 /** The helpers of other chats: a chat's record names each one that it started. */
-function helpers(history: SessionEventHistory): ReadonlySet<string> {
+function helpers(history: Stored): ReadonlySet<string> {
   return new Set(history.events.flatMap(row => {
     if (!row.meta_json.includes('"childSessionId"')) return [];
     const { childSessionId } = JSON.parse(row.meta_json) as { childSessionId?: unknown };
@@ -100,7 +116,7 @@ function helpers(history: SessionEventHistory): ReadonlySet<string> {
 }
 
 /** The chats whose words were deleted. Their record stays, and they stand in no list. */
-function deletedChats(history: SessionEventHistory): ReadonlySet<unknown> {
+function deletedChats(history: Stored): ReadonlySet<unknown> {
   return new Set(history.events.flatMap(row => {
     if (!row.meta_json.includes(WORDS_DELETED)) return [];
     const { auditType, subjectId } = JSON.parse(row.meta_json) as { auditType?: unknown; subjectId?: unknown };
@@ -109,14 +125,14 @@ function deletedChats(history: SessionEventHistory): ReadonlySet<unknown> {
 }
 
 /** The chats of the terminal that go on in a chat of the browser, one that is not closed for good. */
-function goneOn(history: SessionEventHistory, browser: readonly NativeTaskDescriptor[] | null): ReadonlySet<unknown> {
+function goneOn(history: Stored, browser: readonly NativeTaskDescriptor[] | null): ReadonlySet<unknown> {
   const goOn = new Set(browser?.flatMap(chat => chat.wordsDeletedAt === undefined && (!chat.closed || chat.continuedBy !== undefined) ? [chat.sessionId] : []));
   return new Set(history.events.flatMap(row => row.event_type === "session/open" && goOn.has(row.session_id)
     ? [(JSON.parse(row.meta_json) as { parentSession?: { sessionId?: unknown } }).parentSession?.sessionId] : []));
 }
 
 /** The copies that begin where a chat was closed for good. `amc ask --continue` goes on in one, so it is no side question. */
-function goOnAfterTheEnd(history: SessionEventHistory): ReadonlySet<string> {
+function goOnAfterTheEnd(history: Stored): ReadonlySet<string> {
   const ends = new Set<unknown>(history.events.flatMap(row => row.event_type === "session/close" ? [row.event_hash] : []));
   return new Set(history.events.flatMap(row => row.event_type === "session/open"
     && ends.has((JSON.parse(row.meta_json) as { parentSession?: { finalEventHash?: unknown } }).parentSession?.finalEventHash) ? [row.session_id] : []));
@@ -130,7 +146,22 @@ const stateOf = (session: NativeSessionSummary): ChatRow["state"] =>
 
 export function listChats(workspace: string, agentId: string, options: ChatRowOptions = {}): ChatList {
   if (options.signedIn === undefined) assertChatPerson(workspace);
-  const { history, unreadable } = loadListableSessionHistory(workspace), here = personHere(workspace, options.signedIn), notes = here.note ? [here.note] : [];
+  const heard: { findings?: readonly string[]; stored?: Stored } = {};
+  try {
+    const { history, unreadable } = loadListableSessionHistory(workspace, (findings, stored) => { Object.assign(heard, { findings, stored }); });
+    return { ...chatsIn(workspace, agentId, history, options), history, unreadable };
+  } catch (error) {
+    const { findings = [], stored } = heard;
+    // Somebody else wrote while AMC read: that is no fault.
+    if (stored === undefined || !(error instanceof SessionHistoryRefused) || error.code !== "TAMPERED") throw error;
+    let rows: readonly ChatRow[] = [];
+    try { ({ rows } = chatsIn(workspace, agentId, stored, options)); } catch { /* then no chat can be named */ }
+    throw new NoChatList(error, findings, stored.events, rows);
+  }
+}
+
+function chatsIn(workspace: string, agentId: string, history: Stored, options: ChatRowOptions): Omit<ChatList, "history" | "unreadable"> {
+  const here = personHere(workspace, options.signedIn), notes = here.note ? [here.note] : [];
   const sorted = here.person === null ? null : chatMarks(here.person, options), marks: Readonly<Record<string, ChatMark | undefined>> = sorted?.marks ?? {};
   if (sorted?.problem) notes.push(sorted.problem);
   const put = (number: string, messages: number): boolean => messages <= (marks[number]?.away ?? -1);
@@ -171,7 +202,7 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
       waits: session.state === "sealed" ? undefined : sessionWaits(workspace, own), away: put(session.sessionId, session.turns), ...project(session.sessionId) } satisfies ChatRow;
   })].sort((a, b) => b.at - a.at || a.number.localeCompare(b.number));
   if (all.some(row => row.name === UNREADABLE) && vaultExists(workspace) && !vaultStatus(workspace).unlocked) notes.push(LOCKED);
-  return { agentId, person: here.person, notes, history, unreadable, rows: all };
+  return { agentId, person: here.person, notes, rows: all };
 }
 
 const LETTERS = 4;
@@ -180,6 +211,15 @@ export function shortNumbers(rows: readonly ChatRow[]): ReadonlyMap<string, stri
   const sorted = rows.map(row => row.number).sort();
   const same = (a: string, b = ""): number => { let at = 0; while (at < a.length && a[at] === b[at]) at += 1; return at; };
   return new Map(sorted.map((number, at) => [number, number.slice(0, Math.max(LETTERS, same(number, sorted[at - 1]) + 1, same(number, sorted[at + 1]) + 1))]));
+}
+
+/** How a sentence names a chat of the list: its name, and the letters in front of it. Null for every other one. */
+export function chatNames(rows: readonly ChatRow[]): (sessionId: string) => string | null {
+  const numbers = shortNumbers(rows);
+  return sessionId => {
+    const row = rows.find(one => one.sessionId === sessionId);
+    return row === undefined ? null : `“${oneLineText(row.name, 80)}” (${numbers.get(row.number)})`;
+  };
 }
 
 const plain = (text: string): string => text.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();
