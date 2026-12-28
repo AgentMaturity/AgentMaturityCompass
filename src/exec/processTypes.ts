@@ -47,6 +47,8 @@ export interface ProcessSpec {
   readonly maxCaptureBytes: number;
   /** Exact values removed from output before anyone sees it. */
   readonly scrubValues: readonly string[];
+  /** Values to hide at any length, for example a short password that an owner lets commands have. */
+  readonly namedValues?: readonly string[] | undefined;
   /**
    * Called with text that has already been bounded-checked and scrubbed.
    *

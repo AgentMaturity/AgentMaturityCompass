@@ -416,7 +416,8 @@ A command gets the value that the name has where AMC runs. Set it there first, f
 The page says for each name whether AMC has a value for it. An AMC that the Mac app started usually does not know the values of your shell.
 
 - All commands in the fence get the value: those of the AI, the checks, and your own commands with `!`. A command on another machine does not.
-- AMC takes a value of 8 letters or more out of what a command prints, so the AI and the record see `[amc:redacted]`. A shorter value stays readable.
+- AMC takes a value of 8 letters or more out of what a command prints, so the AI and the record see `[amc:redacted]`. It takes out
+  a shorter one too when the name sounds like a key or a password, such as `SHOP_TOKEN`. Every other short value stays readable.
 - A command can still write the value into a file, change it, or send it to a site that is open. Use a value that is only for tests.
 - AMC refuses names that open a password store or belong to an AI company, its own names (`AMC_…`), and names that change how each program
   starts, which settings it reads or where it connects: `PATH`, `HOME`, `NODE_OPTIONS`, `GIT_…`, `SSH_…`, `LD_…`, `DYLD_…`, `XDG_…`, the names of a proxy and those of certificates.

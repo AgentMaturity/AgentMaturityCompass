@@ -196,11 +196,13 @@ export function gateToolCallsOnApproval(
           : `in the background, for up to ${Math.ceil(execution.background.timeoutMs / 60_000)} minutes`, signal: execution.signal,
         legacyPayload: { toolName: execution.name, arguments: execution.arguments }, display: { arguments: execution.arguments,
           ...(execution.background === undefined ? {} : { backgroundMs: execution.background.timeoutMs }) } });
+      if (execution.signal?.aborted) return null;
       if (decision.listChanged === true) return { listChanged: true };
       return decision.proceed ? { approvalRequestIds: decision.approvalRequestId === null ? [] : [decision.approvalRequestId] }
         : options.refuses ? { refused: ` ${decision.reason}` } : decision.said === undefined ? null : { refused: saidSentence(decision.said) };
     }
   });
+  const cancelled = (): ToolCallOutcome => ({ outcome: "CANCELLED", content: "", exitCode: null, timedOut: false, denied: false });
   const gate: AgentToolSeam = {
     ...(inner.extensionHooks === undefined ? {} : { extensionHooks: inner.extensionHooks }),
     ...(inner.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: inner.expectedToolsDigest }),
@@ -221,6 +223,7 @@ export function gateToolCallsOnApproval(
     executionMode: (request: ToolCallRequest): "parallel" | "exclusive" =>
       inner.executionMode(request),
     execute: async (request: ToolCallRequest): Promise<ToolCallOutcome> => {
+      if (request.signal.aborted) return cancelled();
       // A call whose arguments cannot be read as one call (HP-14) fails in the pipeline; nobody is asked about it.
       if (request.argumentRefusal !== undefined) return inner.execute(request);
       const gated = asks(request.toolName, classOf(request.toolName, request.rawArguments)) && (inner.signedRule?.(request) ?? null) === null;
@@ -251,6 +254,7 @@ export function gateToolCallsOnApproval(
           && managedApprovalRequirement(loadManagedState(), request.toolName, null, classOf(request.toolName, request.rawArguments)) === null,
         ...(request.argumentCoercions === undefined ? {} : { argumentCoercions: request.argumentCoercions }) });
 
+      if (request.signal.aborted) return cancelled();
       // Nothing was granted. The call starts from the top: a new rule lets it run or stops it, or the person is asked again.
       if (decision.listChanged === true) return gate.execute(request);
       if (!decision.proceed) {
