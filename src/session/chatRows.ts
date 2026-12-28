@@ -115,6 +115,21 @@ function helpers(history: Stored): ReadonlySet<string> {
   }));
 }
 
+/**
+ * The goals of the terminal, each with the record of its first round, where the words of the person stand. In a goal that round
+ * starts before any turn. A helper that an AI sends out stands inside a turn, so its words never name a goal.
+ */
+function goals(history: Stored): ReadonlyMap<string, string> {
+  const turned = new Set<string>(), first = new Map<string, string>();
+  for (const row of history.events) {
+    if (row.event_type === "turn/start") turned.add(row.session_id);
+    if (row.event_type !== "agent_delegation_started" || turned.has(row.session_id) || first.has(row.session_id)) continue;
+    const { childRunAs, childSessionId } = JSON.parse(row.meta_json) as { childRunAs?: unknown; childSessionId?: unknown };
+    if (childRunAs === "goal-round" && typeof childSessionId === "string") first.set(row.session_id, childSessionId);
+  }
+  return first;
+}
+
 /** The chats whose words were deleted. Their record stays, and they stand in no list. */
 function deletedChats(history: Stored): ReadonlySet<unknown> {
   return new Set(history.events.flatMap(row => {
@@ -192,12 +207,14 @@ function chatsIn(workspace: string, agentId: string, history: Stored, options: C
     && (later.has(session.sessionId) || !besideAnother(session) || marks[session.sessionId]?.name !== undefined));
   const shown = here.seesTerminal && (kept !== null || here.alone) ? terminal : [];
   if (terminal.length > 0 && !here.seesTerminal && here.note === undefined) notes.push(options.signedIn === undefined ? OWNER_ONLY : SEVERAL);
-  const rows = new Map<string, EvidenceEvent[]>(shown.map(session => [session.sessionId, []]));
+  const goal = goals(history), rows = new Map<string, EvidenceEvent[]>([...shown.map(session => session.sessionId), ...goal.values()].map(id => [id, []]));
   for (const row of history.events) rows.get(row.session_id)?.push(row);
   const all: ChatRow[] = [...browser, ...shown.map(session => {
     const own = rows.get(session.sessionId)!, header = own.filter(row => row.event_type === "request/header").at(-1);
-    const words = firstWordsIn(workspace, own.filter(row => row.event_type === "user/message")), asked = header && parseRequestHeaderMeta(header.meta_json);
-    return { number: session.sessionId, sessionId: session.sessionId, name: noWordsLeft(words) ? words.title : marks[session.sessionId]?.name ?? words.title, begun: "terminal",
+    const round = goal.get(session.sessionId), asked = header && parseRequestHeaderMeta(header.meta_json);
+    const words = firstWordsIn(workspace, (round === undefined ? own : rows.get(round)!).filter(row => row.event_type === "user/message"));
+    const named = round === undefined || words.eventId === null ? words.title : `Goal: ${words.title}`;
+    return { number: session.sessionId, sessionId: session.sessionId, name: noWordsLeft(words) ? words.title : marks[session.sessionId]?.name ?? named, begun: "terminal",
       ai: asked ? { provider: asked.providerId, model: asked.model } : null, at: session.updatedAt, messages: session.turns, state: stateOf(session),
       waits: session.state === "sealed" ? undefined : sessionWaits(workspace, own), away: put(session.sessionId, session.turns), ...project(session.sessionId) } satisfies ChatRow;
   })].sort((a, b) => b.at - a.at || a.number.localeCompare(b.number));
