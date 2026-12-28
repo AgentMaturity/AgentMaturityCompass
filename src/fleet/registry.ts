@@ -1,7 +1,7 @@
 import { defaultAgentArtifactBodies, defaultAgentContextGraph as defaultContextGraph, scaffoldAgentForAddAsync } from "./agentScaffoldPublication.js";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import inquirer from "inquirer";
+import inquirer, { type DistinctQuestion } from "inquirer";
 import YAML from "yaml";
 import { z } from "zod";
 import { captureRawConfigPair, captureRawConfigPairForAsync, verifyRawConfigSignature, type ConfigSignaturePairOptions } from "../config/configSignaturePair.js";
@@ -492,6 +492,16 @@ export interface NewAgentGiven {
   /** Where the AI of a template answers. Null: only the person knows the address. */
   readonly addressOf?: (templateId: string) => string | null;
 }
+/** `now`: the AI that the agent has already, where it gets another one. */
+type AiGiven = NewAgentGiven & { readonly now?: AgentConfig["provider"] };
+interface AiAnswers {
+  templateId?: string; baseUrl?: string; routePrefix?: string; authType?: keyof typeof KEY_WAYS; authEnv?: string; authHeader?: string; authParam?: string;
+}
+
+/** How a key travels, in words. The ids stand in the file of the agent. */
+const KEY_WAYS = {
+  bearer_env: "In the usual place, as most AIs want it", header_env: "In a header with a name of its own", query_env: "In the web address", none: "This AI needs no key"
+} as const;
 
 type Said = true | string;
 /** The limits of the page "Make an agent". */
@@ -515,6 +525,58 @@ function idFrom(workspace: string, name: string): string {
   return id;
 }
 
+/** The questions about the AI of an agent, the same in every command that asks for it, and what the answers write into its file. */
+function aboutAi({ ai, address, details = false, usual, programs = [], addressOf, now }: AiGiven): {
+  readonly questions: ReadonlyArray<DistinctQuestion<AiAnswers>>; readonly providerOf: (answer: AiAnswers) => AgentConfig["provider"];
+} {
+  const USUAL = "usual", NOW = "now", kept = (answer: AiAnswers) => (answer.templateId === NOW ? now : undefined);
+  const nameOf = (id: string) => providerTemplateChoices().find(({ value }) => value === id)?.name ?? id;
+  const placed = (answer: AiAnswers): Pick<PlacedAi, "templateId" | "baseUrl"> | undefined => kept(answer) ?? (answer.templateId === USUAL ? usual : programs.find(({ id }) => id === answer.templateId));
+  const templateOf = (answer: AiAnswers) => getProviderTemplateById(placed(answer)?.templateId ?? answer.templateId ?? ai ?? "openai");
+  const placeOf = (answer: AiAnswers): string | null => {
+    const template = templateOf(answer);
+    return placed(answer)?.baseUrl ?? addressOf?.(template.id) ?? (template.defaultBaseUrl || null);
+  };
+  const offered = providerTemplateChoices().flatMap((choice) => {
+    const here = programs.filter(({ templateId }) => templateId === choice.value);
+    return here.length > 0 ? here.map(({ id, label }) => ({ name: label, value: id })) : [choice];
+  });
+  const keyOf = (answer: AiAnswers) => {
+    const { defaultAuthStrategy: type, defaultAuthEnv: env, defaultHeader: header = "x-api-key", defaultQueryParam: param = "key" } = templateOf(answer);
+    return { type, env, header, param, ...kept(answer)?.auth };
+  };
+  const pathOf = (answer: AiAnswers): string => kept(answer)?.routePrefix ?? templateOf(answer).routePrefix;
+  return {
+    questions: [
+      { type: "select", name: "templateId", message: "Which AI does it use?", default: now ? NOW : usual ? USUAL : "openai", when: ai === undefined,
+        choices: [...(now ? [{ name: `The one it has now: ${nameOf(now.templateId)}, at ${now.baseUrl}`, value: NOW }] : []), ...(usual ? [{ name: `Your usual AI: ${usual.label}`, value: USUAL }] : []), ...offered] },
+      { type: "input", name: "baseUrl", message: "The web address of this AI:", validate: isAddress,
+        default: (answer: AiAnswers) => placeOf(answer) ?? undefined, when: (answer: AiAnswers) => address === undefined && (details || kept(answer) !== undefined || placeOf(answer) === null) },
+      { type: "input", name: "routePrefix", message: "Its path on the AMC gateway:", default: pathOf, when: details },
+      { type: "select", name: "authType", message: "How does the key travel?", when: details, default: (answer: AiAnswers) => keyOf(answer).type,
+        choices: (answer: AiAnswers) => templateOf(answer).authStrategies.map((value) => ({ name: KEY_WAYS[value], value })) },
+      { type: "input", name: "authEnv", message: "The name of the key (never the key itself):", default: (answer: AiAnswers) => keyOf(answer).env, when: (answer: AiAnswers) => details && answer.authType !== "none" },
+      { type: "input", name: "authHeader", message: "The header that carries the key:", default: (answer: AiAnswers) => keyOf(answer).header, when: (answer: AiAnswers) => answer.authType === "header_env" },
+      { type: "input", name: "authParam", message: "The part of the address that carries the key:", default: (answer: AiAnswers) => keyOf(answer).param, when: (answer: AiAnswers) => answer.authType === "query_env" }
+    ],
+    providerOf: (answer) => {
+      const template = templateOf(answer), key = keyOf(answer), type = answer.authType ?? key.type, env = answer.authEnv || key.env || "API_KEY";
+      return {
+        templateId: template.id, upstreamId: template.id, openaiCompatible: template.openaiCompatible, routePrefix: answer.routePrefix || pathOf(answer),
+        baseUrl: (answer.baseUrl ?? address ?? placeOf(answer) ?? "").trim(),
+        auth: type === "bearer_env" ? { type, env } : type === "header_env" ? { type, header: answer.authHeader || key.header, env }
+          : type === "query_env" ? { type, param: answer.authParam || key.param, env } : { type: "none" }
+      };
+    }
+  };
+}
+
+/** Asks which AI an agent uses from now on. Changes nothing itself. */
+export async function askForAi(given: AiGiven): Promise<AgentConfig["provider"]> {
+  const { questions, providerOf } = aboutAi(given);
+  return providerOf(await inquirer.prompt<AiAnswers>([...questions]));
+}
+
 /** Asks what an agent is for, its name and its AI, and makes it. Everything else has an answer already (`details` asks for it). */
 export async function addAgentInteractive(workspace: string, given: NewAgentGiven = {}): Promise<{
   agentId: string;
@@ -535,70 +597,29 @@ export async function addAgentInteractive(workspace: string, given: NewAgentGive
   const assertStableInputs = () => { assertOwnerMode(workspace, "agent add"); assertOrgPairsCurrent(fleetBefore); };
   const assertOriginalInputs = () => { assertStableInputs(); assertOrgPairsCurrent(selectionBefore); };
   assertOriginalInputs();
-  const USUAL = "usual", { usual, programs = [] } = given;
-  type Chosen = { templateId?: string };
-  const placed = (answers: Chosen): PlacedAi | undefined => (answers.templateId === USUAL ? usual : programs.find(({ id }) => id === answers.templateId));
-  const templateOf = (answers: Chosen) => getProviderTemplateById(placed(answers)?.templateId ?? answers.templateId ?? given.ai ?? "openai");
-  const addressOf = (answers: Chosen): string | null => {
-    const template = templateOf(answers);
-    return placed(answers)?.baseUrl ?? given.addressOf?.(template.id) ?? (template.defaultBaseUrl || null);
-  };
-  const offered = providerTemplateChoices().flatMap((choice) => {
-    const here = programs.filter(({ templateId }) => templateId === choice.value);
-    return here.length > 0 ? here.map(({ id, label }) => ({ name: label, value: id })) : [choice];
-  });
-  const details = () => given.details === true;
-  const answer = await inquirer.prompt<{
+  const details = () => given.details === true, ai = aboutAi(given);
+  const answer = await inquirer.prompt<AiAnswers & {
     primaryTasks?: string;
     agentName?: string;
-    templateId?: string;
-    baseUrl?: string;
     agentId?: string;
     role?: string;
     domain?: string;
     stakeholders?: string;
     riskTier?: RiskTier;
-    routePrefix?: string;
-    authType?: "bearer_env" | "header_env" | "query_env" | "none";
-    authEnv?: string;
-    authHeader?: string;
-    authParam?: string;
   }>([
     { type: "input", name: "primaryTasks", message: "What should it do? One sentence is enough:", validate: isJob, when: given.job === undefined },
     { type: "input", name: "agentName", message: "Its name:", validate: isName, when: given.name === undefined },
-    { type: "select", name: "templateId", message: "Which AI does it use?", default: usual ? USUAL : "openai", when: given.ai === undefined,
-      choices: [...(usual ? [{ name: `Your usual AI: ${usual.label}`, value: USUAL }] : []), ...offered] },
-    { type: "input", name: "baseUrl", message: "The web address of this AI:", validate: isAddress,
-      default: (answers: Chosen) => addressOf(answers) ?? undefined, when: (answers: Chosen) => given.address === undefined && (details() || addressOf(answers) === null) },
+    ...ai.questions,
     { type: "input", name: "agentId", message: "Its id, for commands and files:", validate: isFreeId(workspace), when: () => details() && given.id === undefined,
       default: (answers: { agentName?: string }) => idFrom(workspace, answers.agentName ?? given.name ?? "") },
     { type: "input", name: "role", message: "Its role:", default: "assistant", when: details },
     { type: "input", name: "domain", message: "Its field:", default: "general", when: details },
     { type: "input", name: "stakeholders", message: "Who it works for (a comma between them):", default: "owner,users", when: details },
-    { type: "select", name: "riskTier", message: "How much risk does its work carry?", choices: ["low", "med", "high", "critical"], default: fleet.defaultRiskTier, when: details },
-    { type: "input", name: "routePrefix", message: "Its path on the AMC gateway:", default: (answers: Chosen) => templateOf(answers).routePrefix, when: details },
-    { type: "select", name: "authType", message: "How does the key travel?", when: details,
-      choices: (answers: Chosen) => templateOf(answers).authStrategies, default: (answers: Chosen) => templateOf(answers).defaultAuthStrategy },
-    { type: "input", name: "authEnv", message: "The name of the key (never the key itself):",
-      default: (answers: Chosen) => templateOf(answers).defaultAuthEnv, when: (answers: { authType?: string }) => details() && answers.authType !== "none" },
-    { type: "input", name: "authHeader", message: "The header that carries the key:",
-      default: (answers: Chosen) => templateOf(answers).defaultHeader ?? "x-api-key", when: (answers: { authType?: string }) => answers.authType === "header_env" },
-    { type: "input", name: "authParam", message: "The part of the address that carries the key:",
-      default: (answers: Chosen) => templateOf(answers).defaultQueryParam ?? "key", when: (answers: { authType?: string }) => answers.authType === "query_env" }
+    { type: "select", name: "riskTier", message: "How much risk does its work carry?", choices: ["low", "med", "high", "critical"], default: fleet.defaultRiskTier, when: details }
   ]);
 
   assertOriginalInputs();
-  const template = templateOf(answer), agentName = (answer.agentName ?? given.name ?? "").trim(), baseUrl = (answer.baseUrl ?? given.address ?? addressOf(answer) ?? "").trim();
-  const type = answer.authType ?? template.defaultAuthStrategy, env = answer.authEnv || template.defaultAuthEnv || "API_KEY";
-  const auth =
-    type === "bearer_env"
-      ? ({ type, env } as const)
-      : type === "header_env"
-        ? ({ type, header: answer.authHeader || template.defaultHeader || "x-api-key", env } as const)
-        : type === "query_env"
-          ? ({ type, param: answer.authParam || template.defaultQueryParam || "key", env } as const)
-          : ({ type: "none" } as const);
-
+  const agentName = (answer.agentName ?? given.name ?? "").trim();
   const config = buildAgentConfig({
     agentId: answer.agentId ?? given.id ?? idFrom(workspace, agentName),
     agentName,
@@ -607,10 +628,7 @@ export async function addAgentInteractive(workspace: string, given: NewAgentGive
     primaryTasks: [(answer.primaryTasks ?? given.job ?? "").trim()],
     stakeholders: parseCsvList(answer.stakeholders || "owner,users"),
     riskTier: answer.riskTier ?? fleet.defaultRiskTier,
-    templateId: template.id,
-    baseUrl,
-    routePrefix: answer.routePrefix || template.routePrefix,
-    auth
+    ...ai.providerOf(answer)
   });
 
   const scaffolding = await scaffoldAgentForAddAsync(workspace, config, assertStableInputs, selectionBefore);

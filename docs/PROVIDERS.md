@@ -32,7 +32,12 @@ amc provider list
 amc provider add --agent <agentId>
 ```
 
-`provider add` updates and signs:
+`provider add` asks which AI the agent uses, with the same list as `amc agent add`: the one it has now, your usual AI,
+the programs on this computer and the companies. AMC knows the address of most of them and fills in the rest. With
+`--details` it also asks for the path on the AMC gateway and for the name of the key. It never asks for the key itself.
+Save that with `amc credentials set <name>`.
+
+It updates and signs:
 
 - `.amc/agents/<agentId>/agent.config.yaml`
 - `.amc/agents/<agentId>/agent.config.yaml.sig`

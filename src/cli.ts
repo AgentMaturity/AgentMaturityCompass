@@ -145,6 +145,7 @@ import { noteVerification } from "./incidents/checkIncidents.js";
 import { startIncidentClocks } from "./incidents/clockRuntime.js";
 import { printIncidentClocks } from "./cli-incident-clocks.js";
 import {
+  askForAi,
   buildAgentConfig,
   initFleetAsync,
   listAgents,
@@ -162,7 +163,7 @@ import { GRADE_MINIMUM, REGRESSION_GATE } from "./unified/grades.js";
 import { surveyScope } from "./diagnostic/surveyScope.js";
 import { printIncompleteSurvey } from "./cli/questionApplicabilityCli.js";
 import { printNoAgentInstructionFile, printTopGaps, refuseMistypedAgent, refuseNewFolderWithoutTerminal, refuseUnknownAgent, scoreStep } from "./cli/firstRunGuards.js";
-import { getProviderTemplateById, listProviderTemplates, providerTemplateChoices } from "./providers/providerTemplates.js";
+import { listProviderTemplates } from "./providers/providerTemplates.js";
 import { runSandboxCommand } from "./sandbox/sandbox.js";
 import { attestIngestSessionAsync, ingestEvidence, type IngestType } from "./ingest/ingest.js";
 import { generateFleetReport } from "./fleet/report.js";
@@ -195,7 +196,7 @@ import {
   type DelegationEdge
 } from "./fleet/trustComposition.js";
 import { registerPassportCard } from "./cli/passportCard.js";
-import { registerAgentAdd } from "./cli/agentAdd.js";
+import { aiLines, knownAis, registerAgentAdd } from "./cli/agentAdd.js";
 import { fleetStatusExtras, fleetTag, fleetTrustReceipts, type FleetStatusOptions } from "./fleet/fleetCli.js";
 import {
   createDag,
@@ -13929,7 +13930,7 @@ indices
 
 const fleet = program.command("fleet").description("Fleet operations");
 const agent = program.command("agent").description("Agent registry operations");
-const provider = program.command("provider").description("Provider template operations");
+const provider = program.command("provider").description("The AIs that an agent can use");
 const sandbox = program.command("sandbox").description("Hardened sandbox execution");
 registerFenceCommands(sandbox);
 
@@ -15114,119 +15115,32 @@ provider
 
 provider
   .command("add")
-  .description("Assign or update provider template for an agent")
+  .description("Give an agent another AI, or its AI another address")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
-  .action(async (opts: { agent?: string }) => {
-    const agentId = resolveAgentId(process.cwd(), opts.agent ?? activeAgent(program));
-    const existing = loadAgentConfig(process.cwd(), agentId);
-    await unlockBeforeQuestions(process.cwd(), "provider add", "The AI of this agent was not changed.");
-    const templateChoice = await inquirer.prompt([
-      {
-        type: "select",
-        name: "templateId",
-        message: "Provider template",
-        choices: providerTemplateChoices(),
-        default: existing.provider.templateId
-      }
-    ]);
+  .option("--details", "also ask for its path on the AMC gateway and for its key")
+  .action(async (opts: { agent?: string; details?: boolean }) => {
+    const workspace = process.cwd(), agentId = resolveAgentId(workspace, opts.agent ?? activeAgent(program));
+    const { agentName, provider: now } = loadAgentConfig(workspace, agentId), unchanged = "The AI of this agent was not changed.";
+    if (!process.stdin.isTTY) throw new Error(`${unchanged} AMC asks which one it uses, so type this command yourself in a terminal.`);
+    await unlockBeforeQuestions(workspace, "provider add", unchanged);
+    const next = await askForAi({ ...await knownAis(workspace, true), now, details: opts.details });
+    const updated = updateAgentProvider(workspace, agentId, next);
 
-    const template = getProviderTemplateById(templateChoice.templateId);
-    const details = await inquirer.prompt<{
-      baseUrl: string;
-      routePrefix: string;
-      authType: "bearer_env" | "header_env" | "query_env" | "none";
-      authEnv: string;
-      authHeader?: string;
-      authParam?: string;
-    }>([
-      {
-        type: "input",
-        name: "baseUrl",
-        message: "Upstream base URL",
-        default: existing.provider.baseUrl || template.defaultBaseUrl || "https://example.com"
-      },
-      {
-        type: "input",
-        name: "routePrefix",
-        message: "Gateway route prefix",
-        default: existing.provider.routePrefix || template.routePrefix
-      },
-      {
-        type: "select",
-        name: "authType",
-        message: "Auth strategy",
-        choices: template.authStrategies,
-        default: template.defaultAuthStrategy
-      },
-      {
-        type: "input",
-        name: "authEnv",
-        message: "Auth env var",
-        default: template.defaultAuthEnv,
-        when: (answers) => answers.authType !== "none"
-      },
-      {
-        type: "input",
-        name: "authHeader",
-        message: "Header name for header_env",
-        default: template.defaultHeader ?? "x-api-key",
-        when: (answers) => answers.authType === "header_env"
-      },
-      {
-        type: "input",
-        name: "authParam",
-        message: "Query param for query_env",
-        default: template.defaultQueryParam ?? "key",
-        when: (answers) => answers.authType === "query_env"
-      }
-    ]);
-
-    const auth =
-      details.authType === "bearer_env"
-        ? ({ type: "bearer_env", env: details.authEnv || template.defaultAuthEnv } as const)
-        : details.authType === "header_env"
-          ? ({ type: "header_env", header: details.authHeader || "x-api-key", env: details.authEnv || template.defaultAuthEnv } as const)
-          : details.authType === "query_env"
-            ? ({ type: "query_env", param: details.authParam || "key", env: details.authEnv || template.defaultAuthEnv } as const)
-            : ({ type: "none" } as const);
-
-    const providerConfig = {
-      templateId: template.id,
-      routePrefix: details.routePrefix,
-      upstreamId: template.id,
-      baseUrl: details.baseUrl,
-      openaiCompatible: template.openaiCompatible,
-      auth
-    };
-    const updated = updateAgentProvider(process.cwd(), agentId, providerConfig);
-
-    const gatewayConfig = loadGatewayConfig(process.cwd());
-    const next = {
+    const gatewayConfig = loadGatewayConfig(workspace);
+    saveGatewayConfig(workspace, {
       ...gatewayConfig,
-      upstreams: {
-        ...gatewayConfig.upstreams,
-        [template.id]: {
-          baseUrl: details.baseUrl,
-          auth,
-          providerId: template.id
-        }
-      },
+      upstreams: { ...gatewayConfig.upstreams, [next.upstreamId]: { baseUrl: next.baseUrl, auth: next.auth, providerId: next.templateId } },
       routes: [
-        ...gatewayConfig.routes.filter((route) => route.prefix !== details.routePrefix),
-        {
-          prefix: details.routePrefix,
-          upstream: template.id,
-          stripPrefix: true,
-          openaiCompatible: template.openaiCompatible,
-          agentId
-        }
+        ...gatewayConfig.routes.filter((route) => route.prefix !== next.routePrefix),
+        { prefix: next.routePrefix, upstream: next.upstreamId, stripPrefix: true, openaiCompatible: next.openaiCompatible, agentId }
       ]
-    };
-    saveGatewayConfig(process.cwd(), next);
-    signGatewayConfig(process.cwd());
+    });
+    signGatewayConfig(workspace);
 
-    console.log(chalk.green(`Updated provider for agent ${agentId}`));
-    console.log(`Agent config: ${updated.configPath}`);
+    console.log(chalk.green(`Saved for ${agentName} (${agentId})`));
+    for (const line of aiLines(next)) console.log(line);
+    if (opts.details) console.log(`Agent config: ${updated.configPath}`);
+    else console.log("AMC filled in the rest. To choose it yourself: amc provider add --details");
   });
 
 sandbox
