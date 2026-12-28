@@ -1,5 +1,8 @@
 // `@` in a message: the files of the folder, to pick one. Only the place of the file goes into the words. The AI reads the file
-// with its own tool, under the rules of the folder, and that step stands in the record.
+// with its own tool, under the rules of the folder, and that step stands in the record. In a chat whose AI may use helpers, the
+// kinds of helper of the folder stand there too. A press writes the words that call one.
+import { apiNativeRequest } from "../api.js";
+import { owner } from "../home/facts.js";
 import { fill, html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import { field, keepDraft, write } from "./bar.js";
@@ -7,17 +10,25 @@ import { now } from "./flow.js";
 import { pageLines } from "./offers.js";
 import { menu } from "./menus.js";
 import { fileNames } from "./server.js";
+import { mayUseHelpers } from "./tune.js";
 
 const SHOWN = 50, NO_FOLDER = "This chat has no folder, so the AI cannot read files.";
 const NONE = "No file with this name. AMC leaves out files with keys or passwords, files that .gitignore names, and folders such as node_modules and dist.";
-let names = [], more = false, place = { from: 0, to: 0 }, round = 0, told = false;
+let names = [], more = false, helpers = [], place = { from: 0, to: 0 }, round = 0, told = false;
 
 /** The words on the sign: a name with a space stands in quotes. */
 const sign = (path) => /\s/.test(path) ? `@"${path}"` : `@${path}`;
 
-/** The files that fit, those with the letters in their own name first. The newest stand first in both parts. */
-function fitting(all, typed) {
-  const wanted = typed.trim().toLowerCase(), own = [], other = [];
+/** The kinds of helper that work here. Only an owner gets an answer about them, and only a chat with helpers has a use for them. */
+async function kindsHere({ state, me }) {
+  if (!owner(me) || !await mayUseHelpers(state)) return [];
+  const { kinds, used } = await apiNativeRequest("/api/v1/helper-kinds");
+  return used ? kinds.filter(({ on, problem }) => on && !problem) : [];
+}
+
+/** The files that fit the small letters, those with them in their own name first. The newest stand first in both parts. */
+function fitting(all, wanted) {
+  const own = [], other = [];
   for (const path of all) {
     const small = path.toLowerCase();
     if (small.slice(small.lastIndexOf("/") + 1).includes(wanted)) own.push(path);
@@ -33,16 +44,19 @@ function counted(found) {
     more ? " AMC did not list every file of this folder." : ""}`;
 }
 
-/** Draws the files that fit the letters in the search field. */
+/** Draws the helpers and the files that fit the letters in the search field. */
 export function findFile(box, api) {
   const list = document.getElementById("c-names");
   if (!list || !box || list.dataset.ready === undefined) return;
-  const found = fitting(names, box.value), words = counted(found);
-  fill(list, html`<p class="tiny">${words}</p>${found.slice(0, SHOWN).map((path) => {
+  const wanted = box.value.trim().toLowerCase(), found = fitting(names, wanted), words = counted(found);
+  const theirs = helpers.filter(({ name }) => name.toLowerCase().includes(wanted));
+  const files = html`<p class="tiny">${words}</p>${found.slice(0, SHOWN).map((path) => {
     const cut = path.lastIndexOf("/");
     return line("file", path.slice(cut + 1), { act: "at-take", val: path, text: cut > 0 && path.slice(0, cut) });
-  })}`);
-  api.say(words);
+  })}`;
+  fill(list, theirs.length === 0 ? files : html`<h2 class="menu-head">Your helpers</h2>${theirs.map(({ name, description }) =>
+    line("agents", name, { act: "at-helper", val: name, text: description }))}${found.length > 0 && html`<h2 class="menu-head">Files of the folder</h2>${files}`}`);
+  api.say(theirs.length === 0 ? words : `${theirs.length === 1 ? "1 helper" : `${theirs.length} helpers`}. ${found.length > 0 ? words : "No file."}`);
 }
 
 async function openList(api) {
@@ -53,11 +67,11 @@ async function openList(api) {
     return menu(api, button, pages ? "What do you want to add?" : "A file of the folder", html`${pages}<p>${NO_FOLDER}</p>${btn("Choose a folder", { act: "may" })}`);
   }
   const mine = ++round;
-  menu(api, button, "A file of the folder", html`<input type="search" data-seek="file" placeholder="Find a file" aria-label="Find a file"
+  menu(api, button, "What do you want to add?", html`<input type="search" data-seek="file" placeholder="Find a file" aria-label="Find a file"
     autocomplete="off" spellcheck="false" autofocus><div id="c-names" class="pop-lines"><p class="tiny">AMC looks through the folder…</p></div>${pages}`);
   let failed = "";
   try {
-    ({ files: names, more } = await fileNames());
+    [{ files: names, more }, helpers] = await Promise.all([fileNames(), kindsHere(api).catch(() => [])]); // the files stand there without them too
   } catch (error) {
     failed = error?.code === "CHAT_PRIVATE" ? "Sign in on this computer to see the files of this folder."
       : "AMC could not read the names of the files.";
@@ -69,7 +83,9 @@ async function openList(api) {
     return api.say(failed);
   }
   list.dataset.ready = "";
-  return findFile(document.querySelector('[data-seek="file"]'), api);
+  const box = document.querySelector('[data-seek="file"]');
+  if (helpers.length > 0) box.placeholder = box.ariaLabel = "Find a file or a helper";
+  return findFile(box, api);
 }
 
 /** After each letter in the message: `@` at the start or behind a space opens the list. In an e-mail address it does not. */
@@ -86,12 +102,13 @@ export function atSign(event, box, api) {
   }
 }
 
-function take(path, _, api) {
+/** Writes the place of a file, or the words that call a helper, where the @ stands. */
+function putIn(words, api) {
   api.shut();
   const box = field(), { value } = box;
-  // The words can have changed behind the box. Then the file goes to their end.
+  // The words can have changed behind the box. Then the new ones go to their end.
   const { from, to } = place.to <= value.length && ["", "@"].includes(value.slice(place.from, place.to)) ? place : { from: value.length, to: value.length };
-  const before = value.slice(0, from), after = value.slice(to), put = `${before && !/\s$/.test(before) ? " " : ""}${sign(path)}${/^\s/.test(after) ? "" : " "}`;
+  const before = value.slice(0, from), after = value.slice(to), put = `${before && !/\s$/.test(before) ? " " : ""}${words}${/^\s/.test(after) ? "" : " "}`;
   const text = before + put + after, caret = before.length + put.length;
   write(text);
   keepDraft(api.state.open, text);
@@ -107,5 +124,6 @@ export const atActs = {
     return openList(api);
   },
   "at-again": (_, __, api) => openList(api),
-  "at-take": take
+  "at-take": (path, _, api) => putIn(sign(path), api),
+  "at-helper": (name, _, api) => putIn(`Use the helper ${name} for this:`, api) // as Settings copies them (preferences/parts/helpers.js)
 };

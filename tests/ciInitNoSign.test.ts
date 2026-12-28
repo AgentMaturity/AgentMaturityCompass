@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 function runCli(args: string[], cwd: string = process.cwd()) {
   const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1" };
@@ -87,3 +87,45 @@ describe("ci init --no-sign", () => {
     expect(audit).not.toContain("Add provider-specific CI secret examples for GitHub, GitLab, and CircleCI");
   });
 });
+
+test.each([false, true])("signed ci init explains how to open the signing keys and writes no workflow or policy (vault exists %s)", async exists => {
+  const workspace = mkdtempSync(join(tmpdir(), "amc-ci-sign-"));
+  if (exists) (await import("../src/workspace.js")).initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  const result = runCli(["ci", "init", "--agent", "default"], workspace);
+  expect(result.error).toBeUndefined();
+  expect(result.status).toBe(1);
+  if (exists) {
+    expect(result.stderr).toContain("Vault locked.");
+    expect(result.stderr).toMatch(/AMC_VAULT_PASSPHRASE.*AMC_VAULT_PASSPHRASE_FILE/);
+  } else expect(result.stderr).toContain("Run `amc setup` to create a vault");
+  for (const path of [".github/workflows/amc.yml", ".amc/agents/default/gatePolicy.json", ".amc/agents/default/gatePolicy.json.sig"])
+    expect(existsSync(join(workspace, path)), path).toBe(false);
+});
+
+test("ci init hands a locked vault back to the unlock question and gives setup instructions only in an empty folder", async () => {
+  const cwd = process.cwd(), root = mkdtempSync(join(tmpdir(), "amc-ci-keys-")), workspace = join(root, "work");
+  const { cliProgram } = await import("./helpers/cliProgram.js");
+  const { isVaultLockedError } = await import("../src/vault/vaultLockedError.js");
+  const program = await cliProgram();
+  (await import("../src/workspace.js")).initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  (await import("../src/vault/vault.js")).lockVault(workspace);
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+  vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", undefined);
+  const exit = vi.spyOn(process, "exit").mockImplementation(() => { throw new Error("CLI exit"); });
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const run = () => program.parseAsync(["ci", "init", "--agent", "default"], { from: "user" });
+  try {
+    process.chdir(workspace);
+    const reason: unknown = await run().catch((failure: unknown) => failure);
+    expect(isVaultLockedError(reason)).toBe(true);
+    expect(exit).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    process.chdir(root);
+    await expect(run()).rejects.toThrow("CLI exit");
+    expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("Run `amc setup` to create a vault"));
+  } finally {
+    process.chdir(cwd); exit.mockRestore(); error.mockRestore(); vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 120_000);

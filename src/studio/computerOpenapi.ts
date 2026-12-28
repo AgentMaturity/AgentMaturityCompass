@@ -1,5 +1,5 @@
 /** /api/v1/computer in Studio's API description. src/api/computerRouter.ts answers it and docs/DOCTOR.md explains it. */
-import { flag, full, integer, list, only, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
+import { flag, full, integer, list, object, only, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
 
 const one = { id: { ...text, description: "Names the repair. Send it back to have it done." }, check: { ...text, description: "The row of the check that it puts right." }, says: text };
 const refused = { "403": { description: "Not an owner with an account on this computer." } };
@@ -16,8 +16,9 @@ export function computerOperations(): Paths {
     { method: "GET", path: "/computer/leaving", sessionOnly: true, summary: "Say how to take AMC off this computer. Removes nothing",
       data: full({ steps: list(full({ title: text, text, run: { type: ["string", "null"] } })), folders: list(full({ what: text, path: text, bytes: integer, atLeast: { ...flag, description: "True when AMC measured only a part." } })) }), responses: refused },
     { method: "POST", path: "/computer/newer", sessionOnly: true, nativeIntent: true, summary: "Ask for the number of the newest release",
-      description: "Asks one fixed address at github.com, only for this request, and sends nothing about this computer. AMC installs nothing.", body: only({}),
-      data: full({ here: text, newest: text, newer: { ...flag, description: "False also when this AMC is ahead of the last release." }, get: full({ says: text, run: { type: ["string", "null"] } }) }),
+      description: "Asks one fixed address at github.com and sends nothing about this computer. AMC installs nothing. With `weekly` it asks only for a person who chose `news.version` weekly, and at most once in seven days on this computer.",
+      body: { ...object({ weekly: { ...flag, const: true, description: "A page asks by itself. The answer is then what AMC knows, or null, and never an error for a look without an answer." } }), additionalProperties: false },
+      data: { oneOf: [full({ here: text, newest: text, newer: { ...flag, description: "False also when this AMC is ahead of the last release." }, get: full({ says: text, run: { type: ["string", "null"] } }) }), { type: "null" }] },
       responses: { ...refused, "409": { description: "No answer, or one that AMC cannot read." } } }
   ]);
 }

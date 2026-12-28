@@ -73,8 +73,8 @@ export function fileOf(thing, at) {
 const WEB = /url\((?!\s*(?:['"]\s*)?(?:data:|#))|@import/i; // written so that no text of an AI makes it slow
 const isWeb = (value) => value && !/^\s*(?:data:|#)/i.test(value);
 
-/** The text as a page for the frame, and what of it cannot be there. DOMParser runs and loads nothing. */
-function sheetOf({ kind, text }) {
+/** The text as a page for the frame, and what of it cannot be there. `file`: it stands in the folder already. DOMParser runs and loads nothing. */
+function sheetOf({ kind, text, file }) {
   const sheet = new DOMParser().parseFromString(text, "text/html"), all = [...sheet.querySelectorAll("*")];
   const scripts = all.some((one) => (one.localName === "script" && !/json/i.test(one.type)) || one.getAttributeNames().some((name) => name.startsWith("on")));
   const web = all.some((one) => ["src", "srcset", "poster", "data", "background"].some((name) => isWeb(one.getAttribute(name)))
@@ -94,18 +94,16 @@ function sheetOf({ kind, text }) {
   const looks = Object.assign(sheet.createElement("style"), { textContent: kind === "drawing"
     ? "body{margin:0;min-height:100vh;display:grid;place-items:center}svg{max-width:100%;max-height:100vh}" : "" });
   sheet.head.prepend(rule, looks);
-  return { code: `<!doctype html>${sheet.documentElement.outerHTML}`, note: scripts ? "Parts of this page only run in a browser of their own. Save it and open it there."
-    : web ? "It asks for something from the web. AMC does not load it here." : inside ? "Some of its pictures do not show here. Save it and open it there." : links ? "Its links do nothing here. Save it and open it there." : "" };
+  const whole = file ? "Open it from its folder." : "Save it and open it there.";
+  return { code: `<!doctype html>${sheet.documentElement.outerHTML}`, note: file && web ? `Some of it lies in other files or on the web, for example its styles. AMC does not load that here. ${whole}`
+    : scripts ? `Parts of this page only run in a browser of their own. ${whole}`
+    : web ? "It asks for something from the web. AMC does not load it here." : inside ? `Some of its pictures do not show here. ${whole}` : links ? `Its links do nothing here. ${whole}` : "" };
 }
 
-function frameOf(version, name) {
-  const { code, note } = sheetOf(version), frame = document.createElement("iframe");
-  frame.setAttribute("sandbox", ""); // before it stands in the page: the rights count from the first load
-  frame.setAttribute("referrerpolicy", "no-referrer");
-  frame.className = "paper";
-  frame.title = name;
-  frame.srcdoc = code;
-  return { frame, note };
+/** A page or a drawing, and above it what cannot show. The frame comes with its empty rights, so they count from the first load. */
+export function frameOf(version, name) {
+  const { code, note } = sheetOf(version);
+  return html`${note && html`<p class="c-made-note">${note}</p>`}<iframe class="paper" sandbox="" referrerpolicy="no-referrer" title="${name}" srcdoc="${code}"></iframe>`;
 }
 
 /* ---- the panel ---- */
@@ -179,11 +177,7 @@ function drawPanel(api, thing) {
     shown.text = text;
     if (text.length > MOST) fill(inside, html`<p class="c-made-note">Too large to show here. Save it as a file.</p>`);
     else if (kind === "document") fill(inside, html`<article class="paper words c-made-doc" tabindex="0" aria-label="${thing.name}">${words(text)}</article>`);
-    else {
-      const { frame, note } = frameOf(version, thing.name);
-      fill(inside, html`${note && html`<p class="c-made-note">${note}</p>`}`);
-      inside.append(frame);
-    }
+    else fill(inside, frameOf(version, thing.name));
   }
   const asks = !view.readOnly && !over(view.task);
   fill(foot, html`<div class="actions">${asks && btn("Ask for a change", { act: "made-change", icon: "edit" })}${btn("Copy", { act: "made-copy", icon: "copy" })}${

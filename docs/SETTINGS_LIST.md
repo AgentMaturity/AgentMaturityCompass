@@ -134,7 +134,7 @@ On follows your computer. Off stops all movement in AMC.
 
 ### Tips
 
-One small tip a day at the end of Home, when nothing needs you. In the terminal, a line at the start of a chat when tool programs wait for you.
+One small tip a day at the end of Home, when nothing needs you. And a line in a new chat, also in the terminal, when tool programs wait for you.
 
 - Name: `start.tips`
 - Can be: on or off
@@ -249,7 +249,7 @@ How long you stay signed in, and when AMC locks.
 After this time AMC asks for your password again. A change counts from your next sign-in.
 
 - Name: `account.sign-in-hours`
-- Can be: `1` (1 hour), `4` (4 hours), `8` (8 hours), `24` (1 day)
+- Can be: `1` (1 hour), `4` (4 hours), `8` (8 hours), `24` (1 day), `168` (7 days), `720` (30 days)
 - Without your choice: 8 (8 hours)
 - Counts: at once
 
@@ -1224,6 +1224,17 @@ The page with the changes of a chat has a button for each file. Choose what it d
 - Name: `code.editor`
 - Can be: `folder` (Show in folder), `code` (VS Code), `cursor` (Cursor), `zed` (Zed), `sublime` (Sublime Text), `xcode` (Xcode), `jetbrains` (JetBrains)
 - Without your choice: folder (Show in folder)
+- Counts: at once
+
+### Tell me about a new version
+
+For an owner. AMC looks at most once in seven days and says when a newer one is out. It installs nothing.
+
+With Once a week, AMC asks github.com by itself. It says nothing about this computer.
+
+- Name: `news.version`
+- Can be: `ask` (Ask me once), `weekly` (Once a week), `never` (Never)
+- Without your choice: ask (Ask me once)
 - Counts: at once
 
 ## The workspace

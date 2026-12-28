@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
+import { assertHoursAllowed } from "./auth/signInTime.js";
 import { registerSettingsSetsCommands } from "./cli-settings-sets-commands.js";
 import { settingsAt, type SettingsThen } from "./evidence/settingsAt.js";
 import { changeKept, keptSetting, keptView, looserSettings, type KeptSettingView } from "./settings/keptSettings.js";
@@ -123,6 +124,7 @@ export function registerSettingsCommands(program: Command): void {
   };
   const change = (id: string, value: SettingValue | null, yes = false): Promise<void> => answer(async (person, { workspace }) => {
     const row = one(person, workspace, id);
+    if (person !== THIS_COMPUTER) assertHoursAllowed(workspace, { [id]: value });
     if ("file" in row) await changeHere(workspace, id, value, yes);
     else if (row.asks !== undefined && value !== null && value !== row.control.default && !yes) throw new Error(`${row.asks} To do it anyway, add --yes.`);
     else changeSettings(person, { [id]: value }, { workspace });

@@ -1,4 +1,6 @@
 /** SH-OBS-02: `amc usage` over verified rows, per-request bucketing, unknowns kept unknown, tamper -> exit 2. */
+import { getPublicKeyPem } from "../../src/crypto/keys.js";
+import { sha256Hex } from "../../src/utils/hash.js";
 import Database from "better-sqlite3";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -86,6 +88,8 @@ describe("usage report", () => {
     expect(report.buckets[0]!.invalidRequests).toBe(1);
     expect(report.buckets[0]!.tokens.inputTokens.observedTokens).toBeNull();
     expect(report.buckets[0]!.cost.status).toBe("invalid");
+    expect(renderUsageReport(report)).toContain("Tokens and cost: not shown, because the record of 1 request is damaged.");
+    expect(renderUsageReport(report)).not.toMatch(/Tokens in:|Cost:|\$/);
   });
 
   it("`amc usage` exits 2 and prints no table when a signed row was tampered with; --json otherwise round-trips", async () => {
@@ -255,4 +259,49 @@ it("an empty time window ends with the no-request sentence", async () => {
   const text = log.mock.calls.flat().join("\n").trim();
   expect(text.endsWith("No request of AMC's own chats and tasks falls in this time.")).toBe(true);
   expect(text).not.toMatch(/Cost:|Not reported does not mean zero/);
+});
+
+describe("amc usage in the terminal", () => {
+  it.each([false, true])("reports the amount and coverage of a cost (partial %s)", partial => {
+    const empty = foldUsageReport([], { since: 0, until: 1, by: "day" }, "signed-rows (unanchored)");
+    const cost = { ...empty.totals.cost, status: partial ? "partial" as const : "complete" as const,
+      estimatedSubtotalUsd: 0.012345, partialRequests: Number(partial), completeRequests: Number(!partial) };
+    const text = renderUsageReport({ ...empty, totals: { ...empty.totals, cost, requests: 1 } });
+    expect(text).toContain("$0.012345 by the price list of AMC.");
+    expect(text).toContain(partial ? "This is not the whole cost. Requests with only a part of their cost: 1." : "This covers every request.");
+  });
+
+  it("names the local clock, unknown cost and the folder key", async () => {
+    await runPlainStubSession(ws, "unknown");
+    const cli = usageProgram();
+    await cli.run(["usage"]);
+    expect(cli.logs[0]).toContain("(the clock of this computer)");
+    expect(cli.logs[0]).toContain("Cost: not known");
+    expect(cli.logs[0]).toContain("with the key in this folder.");
+  });
+
+  it("names the pinned monitor and the empty UTC window", async () => {
+    const pin = sha256Hex(getPublicKeyPem(ws, "monitor")), cli = usageProgram();
+    await cli.run(["usage", "--since", "2000-01-01", "--until", "2000-01-02", "--utc", "--expect-monitor", pin]);
+    expect(cli.logs[0]).toContain("(UTC)");
+    expect(cli.logs[0]).toContain("with the key that --expect-monitor names.");
+    expect(cli.logs[0]).toContain("No request of AMC's own chats and tasks falls in this time.");
+  });
+
+  it("prints exactly the indented version two usage report as JSON", async () => {
+    await runPlainStubSession(ws, "one");
+    const until = Date.now() + 1000;
+    const expected = buildUsageReport({ workspace: ws, by: "day", since: 0, until, utc: true });
+    const cli = usageProgram();
+    await cli.run(["usage", "--since", new Date(0).toISOString(), "--until", new Date(until).toISOString(), "--utc", "--json"]);
+    expect(cli.logs).toEqual([JSON.stringify(expected, null, 2)]);
+  });
+
+  it.each([false, true])("reports another monitor only on stderr (JSON %s)", async json => {
+    const cli = usageProgram();
+    await cli.run(["usage", "--expect-monitor", "0".repeat(64), ...(json ? ["--json"] : [])]);
+    expect(process.exitCode).toBe(1);
+    expect(cli.logs).toEqual([]);
+    expect(cli.errors).toEqual(["Usage unavailable: this folder does not use the key that --expect-monitor names, so AMC shows no numbers."]);
+  });
 });

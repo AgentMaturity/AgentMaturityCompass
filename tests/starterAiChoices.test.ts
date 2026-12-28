@@ -70,6 +70,7 @@ function chooser(...answers: string[]): StarterAsk {
     credentials: { resolve: () => null },
     keepKey: vi.fn(async () => true),
     refused: io.refused,
+    ask: async () => answers.shift() ?? null,
     pick: rowPicker({ plain: true, log, ask: async () => answers.shift() ?? null })
   };
 }

@@ -22,6 +22,8 @@ interface ChatExtrasInput {
   readonly say: (line: string) => void;
   readonly error: (line: string) => void;
   readonly question: (prompt: string) => Promise<string | null>;
+  /** Where the files of this chat lie, when it works in a copy of the folder. */
+  readonly files?: () => string;
 }
 export interface TakenExtras { readonly words: string; readonly texts: readonly string[]; readonly pages: ReadonlySet<string> }
 
@@ -45,7 +47,7 @@ function requestArguments(typed: string, places: ListedPrompt["arguments"]): { r
 export const callHelpers = (words: string, helpers: readonly string[]): string =>
   words.replace(/(^\s*|\s)@([A-Za-z0-9_-]+)(?=[\s.,;:!?)]|$)/g, (all, before: string, name: string, at: number) => !helpers.includes(name) ? all : at === 0 ? `${before}Use the helper ${name} for this:` : `${before}the helper ${name}`);
 
-export function chatExtras({ workspace, home, servers, names, helpers, say, error, question }: ChatExtrasInput) {
+export function chatExtras({ workspace, home, servers, names, helpers, say, error, question, files: filesAt = () => workspace }: ChatExtrasInput) {
   const seen = new Map<string, Promise<ServerExtras>>();
   const nameOf = (id: string): string | undefined => servers().find(name => name.slice(name.indexOf(":") + 1) === id);
   const entryOf = (id: string) => findScopedMcp(workspace, nameOf(id)!, scopedMcpDirs(workspace, home));
@@ -74,11 +76,11 @@ export function chatExtras({ workspace, home, servers, names, helpers, say, erro
       return [(await offered(request[1]!)).requests.map(({ name }) => `/${request[1]}:${name}`).filter(name => name.startsWith(line)), line];
     }
     if (page && !line.startsWith("/")) {
-      const files = nativeInteractiveCompleter(line, names(), workspace)[0];
+      const files = nativeInteractiveCompleter(line, names(), filesAt())[0];
       const all = page[3] === undefined ? ids().map(id => `@${id}:`) : nameOf(page[2]!) === undefined ? [] : (await offered(page[2]!)).pages.map(({ uri }) => `@${page[2]}:${uri}`);
       return [[...files, ...[...helpers().map(name => `@${name}`), ...all].filter(name => name.startsWith(page[1]!) && !files.includes(name))], page[1]!];
     }
-    const [commands, typed] = nativeInteractiveCompleter(line, names(), workspace);
+    const [commands, typed] = nativeInteractiveCompleter(line, names(), filesAt());
     const own = /^\/[A-Za-z0-9_-]*$/.test(line) ? ids().map(id => `/${id}:`).filter(name => name.startsWith(line)) : [];
     // The commands come with near misses when none begins like this.
     return [own.length === 0 ? commands : [...commands.filter(name => name.startsWith(line)), ...own], typed];
@@ -134,7 +136,7 @@ export function chatExtras({ workspace, home, servers, names, helpers, say, erro
       const page = line.startsWith("/") ? null : begun(line), request = REQUEST.exec(line);
       if (page?.[3] === undefined ? page !== null && [...ids().map(id => `@${id}:`), ...helpers().map(name => `@${name}`)].some(name => name !== page[1] && name.startsWith(page[1]!)) : nameOf(page[2]!) !== undefined) return true;
       if (/^\/[A-Za-z0-9_-]*$/.test(line) && ids().some(id => `/${id}:`.startsWith(line)) || request !== null && request[3] === undefined && nameOf(request[1]!) !== undefined) return true;
-      const [found, word] = nativeInteractiveCompleter(line, names(), workspace);
+      const [found, word] = nativeInteractiveCompleter(line, names(), filesAt());
       return found.some(one => one !== word);
     },
     named,

@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v93";
+const CACHE_NAME = "amc-console-v94";
 importScripts("./look/noticeWorker.js");
 
 function scopeBasePath() {
@@ -349,6 +349,7 @@ function staticAssets() {
     assetPath("assets/look/light.js"),
     assetPath("assets/look/letters.js"),
     assetPath("assets/look/menus.js"),
+    assetPath("assets/look/newer.js"),
     assetPath("assets/look/news.js"),
     assetPath("assets/look/notices.js"),
     assetPath("assets/look/noted.js"),
@@ -418,6 +419,7 @@ function staticAssets() {
     assetPath("assets/chat/sources.js"),
     assetPath("assets/chat/bar.js"),
     assetPath("assets/chat/connect.js"),
+    assetPath("assets/chat/copyFolder.js"),
     assetPath("assets/chat/earlier.js"),
     assetPath("assets/chat/fails.js"),
   assetPath("assets/chat/memory.js"),
@@ -448,6 +450,7 @@ function staticAssets() {
     assetPath("assets/chat/goOn.js"),
     assetPath("assets/chat/stands.js"),
     assetPath("assets/chat/beside.js"),
+    assetPath("assets/chat/windows.js"),
     assetPath("assets/chat/start.js"),
     assetPath("assets/chat/offers.js"),
     assetPath("assets/chat/program.js"),
@@ -566,6 +569,7 @@ function staticAssets() {
     assetPath("assets/changes/checks.js"),
     assetPath("assets/changes/commit.js"),
     assetPath("assets/changes/remarks.js"),
+    assetPath("assets/changes/takeOver.js"),
     assetPath("assets/changes/view.js"),
     assetPath("assets/skills/actions.js"),
     assetPath("assets/skills/draft.js"),

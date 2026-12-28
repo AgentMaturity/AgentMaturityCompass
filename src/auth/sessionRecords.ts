@@ -5,6 +5,7 @@ import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { settingsOf } from "../settings/settingsStore.js";
 import { sha256Hex } from "../utils/hash.js";
+import { signInRule } from "./authApi.js";
 import type { UserRole } from "./roles.js";
 import { verifySessionToken, type SessionPayload } from "./sessionTokens.js";
 
@@ -53,10 +54,22 @@ type Credential = { workspace: string; token: string };
 /** What the check of a sign-in answers while it is locked. */
 export const SIGN_IN_LOCKED = "sign-in locked";
 
+const HOUR = 3_600_000;
+/** A sign-in with a password of this folder in a browser. */
+const withPassword = ({ seenAs, thisComputer, authSource }: SessionStoreRecord): boolean => !!seenAs && !thisComputer && authSource === "LOCAL_USER";
+
+/** When it ends by itself. The rule of an owner (signInTime.ts) also counts for the sign-ins from before it. */
+const endsTs = (record: SessionStoreRecord, hours = Infinity): number => withPassword(record) ? Math.min(record.expiresTs, record.issuedTs + hours * HOUR) : record.expiresTs;
+
+/** The hours that an owner allows here, for the lists below. Without a list of accounts there is no rule. What a sign-in may still do is decided in authApi.ts. */
+function hoursAllowed(workspace: string): number | undefined {
+  try { return signInRule(workspace)?.hours; } catch { return undefined; }
+}
+
 /** Locked by the person, or nobody was there for as long as the person chose. A sign-in without a browser has nobody who could move a mouse, so it never locks by itself. */
 export function lockedNow(record: SessionStoreRecord): boolean {
   if (record.lockedTs !== undefined) return true;
-  if (!record.seenAs || record.thisComputer || record.authSource !== "LOCAL_USER") return false;
+  if (!withPassword(record)) return false;
   const after = settingsOf(record.userId).get("privacy.lock-after");
   return after !== "never" && Date.now() - Math.max(record.issuedTs, record.hereTs ?? 0) >= Number(after) * 60_000;
 }
@@ -87,6 +100,13 @@ function markRevoked(path: string, record: SessionStoreRecord): string {
 export function endThisComputerSessions(workspace: string): void {
   retiring(workspace, () => forEachSessionRecord(workspace, (path, record) => {
     if (record.thisComputer && !record.revoked) markRevoked(path, record);
+  }));
+}
+
+/** For a new rule of an owner: ends the sign-ins that are older than so many hours. They stay ended, also when a longer rule comes later. */
+export function endOlderSignIns(workspace: string, hours: number): void {
+  retiring(workspace, () => forEachSessionRecord(workspace, (path, record) => {
+    if (!record.revoked && withPassword(record) && Date.now() - record.issuedTs > hours * HOUR) markRevoked(path, record);
   }));
 }
 
@@ -126,9 +146,10 @@ function whereSeen({ seenAs, here }: SessionStoreRecord, beside: boolean): Pick<
 
 /** The sign-ins a person can still use, for `amc account`. */
 export function countSignIns(workspace: string, userId: string): number {
+  const hours = hoursAllowed(workspace);
   let count = 0;
   forEachSessionRecord(workspace, (_, record) => {
-    if (record.userId === userId && record.revoked === false && !record.pendingLogin && !record.terminalProof && record.expiresTs > Date.now()) count++;
+    if (record.userId === userId && record.revoked === false && !record.pendingLogin && !record.terminalProof && endsTs(record, hours) > Date.now()) count++;
   });
   return count;
 }
@@ -160,7 +181,7 @@ function ownSessions(params: Credential, end?: { everywhere: true } | { id: stri
 } {
   return retiring(params.workspace, () => {
     const current = uniqueRecord(params);
-    const now = Date.now(), me = current.record;
+    const now = Date.now(), me = current.record, hours = hoursAllowed(params.workspace);
     if (me.revoked || me.pendingLogin || me.expiresTs <= now) throw new SignInChanged();
     const sessions: SignIn[] = [];
     let ended = 0, logoutHere = false;
@@ -169,8 +190,8 @@ function ownSessions(params: Credential, end?: { everywhere: true } | { id: stri
           !Number.isSafeInteger(record.issuedTs) || !Number.isSafeInteger(record.expiresTs) || record.expiresTs <= now ||
           typeof record.sessionId !== "string" || (record.revoked && !pendingLogin(record))) return;
       const id = sha256Hex("amc/window/v1:" + record.sessionId), here = path === current.path;
-      const visible = !record.terminalProof && !record.pendingLogin && !record.revoked;
-      if (visible) sessions.push({ id, since: record.issuedTs, until: record.expiresTs, here, ...whereSeen(record, me.here === true) });
+      const until = endsTs(record, hours), visible = !record.terminalProof && !record.pendingLogin && !record.revoked && until > now;
+      if (visible) sessions.push({ id, since: record.issuedTs, until, here, ...whereSeen(record, me.here === true) });
       if (!end || ("id" in end && (!visible || end.id !== id))) return;
       if (here) { logoutHere = "id" in end; return; }
       markRevoked(path, record);

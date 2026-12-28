@@ -102,6 +102,7 @@ const FAILS = {
     html`Run <code>amc verify all</code>. If you restored the store on purpose or accepted a repair, run
       <code>amc session accept-head --reason "&lt;why&gt;"</code> yourself in a terminal with the vault passphrase or an owner sign-in.
       If the agent is still refused, an owner must check and save its rules again.`, HOUSE],
+  planRules: () => ["AMC cannot read the rules of this agent.", `${KEPT} Nothing was sent, because this chat may not start without them. The plan of the agent writes them anew when it is carried out: Job first, then Rules.`, ["Open Agents", { to: "./fleet" }]],
   hook: () => ["One of your hooks refused this question.", "Look at it on the page Hooks. Nothing was sent.", HOOKS],
   hooksWait: () => ["AMC cannot use the hooks here as they are now.", "Look at them on the page Hooks. Nothing was sent.", HOOKS],
   rule: () => ["A rule of this workspace stopped the answer.", "The record says which rule it was.",
@@ -129,6 +130,7 @@ const FAILS = {
     <code>amc verify --repair</code> shows it and changes nothing. Then <code>amc verify --repair --apply</code> closes it.`, AGAIN],
   broken: () => ["The record of this folder does not check out.", html`${KEPT} AMC sends nothing to an AI until that is solved. In a terminal, <code>amc session check</code> shows what is wrong and what you can do.`, AGAIN],
   way: ({ why }) => ["AMC cannot work in this way here.", `${why ?? ""} ${KEPT} Choose another way of working at the message box.`.trim(), AGAIN],
+  copy: ({ why }) => ["AMC cannot use the copy of the folder here.", `${why ?? ""} ${KEPT}`.trim(), ["Take my words into a new chat", { act: "copy-new" }]],
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
   web: () => ["This AI cannot search the web here.", "Choose another AI or ask without the web.", PLAIN],
   webBlocked: () => ["Web search is off here.", "Ask without the web or check with an owner.", PLAIN],
@@ -143,7 +145,7 @@ const FAILS = {
 
 /** What the codes of AMC mean for a person: first a refused request, then the reasons why an answer failed. */
 const KINDS = {
-  NATIVE_WAY_REFUSED: "way", SMALL_CHANGES_REFUSED: "way",
+  NATIVE_WAY_REFUSED: "way", SMALL_CHANGES_REFUSED: "way", COPY_REFUSED: "copy", NATIVE_COPY_REFUSED: "copy",
   NATIVE_MCP_NOT_READY: "programs", NATIVE_MCP_TWICE: "programs", NATIVE_MCP_TOO_MANY: "programs", NATIVE_MCP_NEEDED: "programs",
   NATIVE_MCP_OWNER: "programs", NATIVE_MCP_WATCHED: "programs", NATIVE_MCP_CHANGED: "programsChanged",
   NATIVE_ORIGIN_REQUIRED: "origin", NATIVE_HOST_DENIED: "origin", NATIVE_ORIGIN_DENIED: "origin",
@@ -179,7 +181,7 @@ const NO_COPY = /^NATIVE_FORK_/;
 
 /** Why a chat never began: AMC says it in a sentence, without a code. */
 const NEVER_BEGAN = [
-  [/^AMC_EVIDENCE_INTEGRITY:/, "broken"],
+  [/^AMC_EVIDENCE_INTEGRITY:/, "broken"], [/^The agent's (prompt pack|A4 context plugin) /, "planRules"],
   [/a chat here needs it/, "programs"], [/no key for this AI company/, "missing"], [/key store|cannot open the keys/, "locked"],
   [/amc trust workspace/, "untrusted"], [/Sign in to ChatGPT/, "signin"], [/ proxy .*Nothing was sent\.$|kind of proxy/, "proxy"]
 ];

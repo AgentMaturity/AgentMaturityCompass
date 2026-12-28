@@ -106,7 +106,7 @@ import { studioAdminAuthority } from "./adminToken.js";
 import { prepareAgentTokenIndex } from "./agentTokenIndex.js";
 import { agentExecuteClassCheck, scopeRefusal } from "./agentTokenScopeGuard.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
-import { getVaultSecret, vaultStatus } from "../vault/vault.js";
+import { getVaultSecret, vaultStatus } from "../vault/vault.js"; import { isVaultLockedError } from "../vault/vaultLockedError.js";
 import { ToolHubService } from "../toolhub/toolhubServer.js";
 import { ApprovalRequestContinuationError } from "../approvals/approvalRequestPublication.js";
 import { authenticate, hasScope, verifyLeaseForScope, captureStudioToolhubIntentAuthority, StudioToolhubIntentAuthorityError, type AuthContext } from "./toolhubIntentAuthority.js";
@@ -8442,6 +8442,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       if (error instanceof TransformPublicationError) { if (!res.headersSent) json(res, 409, { error: error.message, code: error.code, publishedPaths: error.publishedPaths, attemptedPhase: error.attemptedPhase, knownTransparencyHash: error.knownTransparencyHash }); return; }
       const refusal = studioInputError(url.pathname, error) ?? studioSetupError(error);
       if (refusal) { json(res, refusal.status, refusal.body); return; }
+      if (isVaultLockedError(error)) { json(res, 423, { error: "The vault is locked. Unlock it, then try again.", code: "VAULT_LOCKED" }); return; }
       console.error("[studio] %s %s failed:", req.method, (req.url ?? "").split("?")[0], error); json(res, 500, { error: "internal server error" });
     } finally {
       // A disconnected client may still have a tool or a signer writing evidence.

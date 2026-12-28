@@ -316,7 +316,9 @@ In a new directory, default doctor exits zero when the CLI is healthy and tells 
 
 Back up first: a signed `amc backup create` bundle, copied off the machine, before any new version touches the workspace. From 1.1.1, read [docs/releases/2.0.0.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/releases/2.0.0.md), "Migration from 1.1.1", and [docs/MIGRATION_RUNBOOK.md](MIGRATION_RUNBOOK.md) first.
 
-Is there a newer version? In the browser, an owner opens **Settings**, **This computer** and presses **Look for a newer version**. In a terminal, type `amc update`. AMC then asks one address, `https://github.com/AgentMaturity/AgentMaturityCompass/releases/latest`, and only at that moment. It sends nothing about your computer, never offers an older version and installs nothing. It shows the command that fits the way AMC came to your computer.
+Is there a newer version? In the browser, an owner opens **Settings**, **This computer** and presses **Look for a newer version**. In a terminal, type `amc update`. AMC then asks one address, `https://github.com/AgentMaturity/AgentMaturityCompass/releases/latest`. It sends nothing about your computer, never offers an older version and installs nothing. It shows the command that fits the way AMC came to your computer.
+
+AMC does not look by itself until you say yes. From the second day on, the browser asks an owner once: **Yes** or **No**. The same choice stands in **Settings**, **This computer**, at **Tell me about a new version**, and in a terminal as `amc settings set news.version weekly` or `never`. After a yes AMC asks the same address at most once in seven days on this computer. It then says on Home, over a new chat and at the start of `amc chat` when a newer version is out. You still install it yourself.
 
 **What is new** on the same page, and `amc changelog` in a terminal, say in plain words what each version brought. Both work without a connection. `CHANGELOG.md` has every change with its details.
 

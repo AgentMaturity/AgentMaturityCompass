@@ -4,7 +4,7 @@ import { flag, list, full, object, only, protectedEndpoints, stringList, text, t
 const digest = { ...text, pattern: "^[a-f0-9]{64}$" };
 const names = { ...stringList, minItems: 1, maxItems: 16 };
 const minutes = { type: "integer", minimum: 1, maximum: 10 }, programs = { type: "integer", minimum: 1, maximum: 4096 };
-const checkKind = { ...text, enum: ["static", "runtime", "system"], description: "Looks at the text, runs the tests, or runs everything. They run in this order." };
+const checkKind = { ...text, enum: ["static", "runtime", "system"], description: "Looks at the text or tidies it, runs the tests, or runs everything. They run in this order." };
 const siteSets = { ...list({ ...text, enum: ["npm", "python", "rust", "github"] }), maxItems: 16, description: "Ready groups of web sites that commands may reach." };
 const action = { type: "object", nullable: true, description: "What the button does: names and on for a switch, commands and label for the form about commands, page and label for a way to another page, or null.", additionalProperties: true };
 const ownYes = full({ on: flag, refusal: { ...text, nullable: true }, ask: flag });
@@ -43,7 +43,7 @@ export function aiRulesOperations(): Paths {
       responses: { "409": { description: "AMC could not read the files." } } },
     { method: "GET", path: "/policy/ai-rules/checks", summary: "Find the checks of this project",
       description: "Commands such as npm run test, from a fixed table and the names in package.json, Makefile, pyproject.toml, Cargo.toml and go.mod. AMC runs nothing and keeps nothing. For owners.",
-      data: full({ found: list(full({ command: text, kind: checkKind, script: { ...text, nullable: true, description: "What the project puts behind this name now." }, from: text })), refused: { ...stringList, description: "Found too, and the rules here do not let them run." } }),
+      data: full({ found: list({ ...full({ command: text, kind: checkKind, script: { ...text, nullable: true, description: "What the project puts behind this name now." }, from: text, note: { ...text, description: "What to know before the yes. Only at a check that can change files." } }), required: ["command", "kind", "script", "from"] }), refused: { ...stringList, description: "Found too, and the rules here do not let them run." } }),
       responses: { "409": { description: "AMC could not read the files." } } },
     { method: "POST", path: "/policy/ai-rules/try", summary: "Ask whether something would run",
       description: "A command, a file of the folder, a web address or the name of a tool of a server, judged by the signed rules in the order of a real call. AMC starts nothing and keeps nothing, and the answer does not repeat the text. For every signed-in person.",

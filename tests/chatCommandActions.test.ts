@@ -72,7 +72,7 @@ vi.mock("../src/settings/register.js", () => ({
   settingAt: () => ({ control: { kind: "choice", values: { short: "Short", thorough: "Thorough", own: "Mine" } } })
 }));
 vi.mock("../src/setup/terminalChoices.js", () => ({ seesAll: () => false }));
-vi.mock("../src/extensions/hookDesk.js", () => ({ readHooks: io.hooks }));
+vi.mock("../src/extensions/hookDesk.js", () => ({ readHooks: io.hooks, readHooksHere: io.hooks }));
 vi.mock("../src/extensions/whenItCounts.js", () => ({ HOOKS_COUNT: "Trust first" }));
 vi.mock("../src/tools/builtin/askUserTool.js", async () => import("../src/utils/terminalEscape.js"));
 
@@ -398,13 +398,14 @@ test("verify distinguishes a short check from incomplete or untrusted full outpu
 test("hooks distinguish disabled local hooks and required organisation hooks", async () => {
   const { view, lines } = chat();
   io.hooks
-    .mockReturnValueOnce({ why: "none", hooks: [], organisation: null, state: "none" })
+    .mockReturnValueOnce({ why: "none", hooks: [], organisation: null, state: "none", mine: { state: "none" } })
     .mockReturnValue({
       why: "local",
-      hooks: [{ sentence: "read", misses: null, off: true }],
+      hooks: [{ sentence: "read", misses: null, stopped: null, off: true }],
+      mine: { state: "none" },
       state: "active",
       allOff: false,
-      organisation: { why: "policy", hooks: [{ sentence: "log", misses: { words: "missing program" } }] }
+      organisation: { why: "policy", hooks: [{ sentence: "log", misses: { words: "missing program" }, stopped: null }] }
     });
   await hooks.run("", view);
   expect(lines).not.toContain("Trust first");

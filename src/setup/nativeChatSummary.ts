@@ -13,6 +13,8 @@ export interface ChatUsageTotals {
   readonly outputTokens: number | null;
   readonly costUsd: number | null;
   readonly costComplete: boolean;
+  /** The whole cost comes from web searches, because the AI said none. */
+  readonly searchesOnly?: true;
 }
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -28,15 +30,16 @@ export function chatUsageTotals(usage: unknown): ChatUsageTotals {
   const totals = record(row?.totals);
   const metric = (name: string) => amount(record(totals?.[name])?.observedTokens);
   const input = [metric("inputTokens"), metric("cacheReadTokens"), metric("cacheWriteTokens")];
-  const cost = record(row?.cost);
+  const cost = record(row?.cost), searches = amount(row?.searchesUsd), asked = amount(cost?.attributedSubtotalUsd) ?? amount(cost?.estimatedSubtotalUsd) ?? amount(cost?.reportedSubtotalUsd);
   const requests = amount(row?.requests) ?? 0;
   return {
     requests,
     standIn: requests > 0 && amount(row?.syntheticRequests) === requests,
     inputTokens: input.every(value => value === null) ? null : input.reduce<number>((sum, value) => sum + (value ?? 0), 0),
     outputTokens: metric("outputTokens"),
-    costUsd: amount(cost?.attributedSubtotalUsd) ?? amount(cost?.estimatedSubtotalUsd) ?? amount(cost?.reportedSubtotalUsd),
-    costComplete: cost?.status === "complete"
+    costUsd: searches === null ? asked : (asked ?? 0) + searches,
+    costComplete: cost?.status === "complete",
+    ...(searches !== null && asked === null ? { searchesOnly: true as const } : {})
   };
 }
 
@@ -46,7 +49,7 @@ function renderChatUsage(totals: ChatUsageTotals, free = false): string {
   if (totals.requests === 0) return "no model requests yet";
   const counted = totals.inputTokens === null && totals.outputTokens === null ? "AI did not report token use"
     : `${tokens(totals.inputTokens ?? 0)} tokens in, ${tokens(totals.outputTokens ?? 0)} out`;
-  const cost = totals.costUsd === null ? free ? "no cost" : "cost unknown" : `cost about $${totals.costUsd.toFixed(totals.costUsd < 0.01 ? 4 : 2)}${totals.costComplete ? "" : " or more"} (estimated)`;
+  const cost = totals.costUsd === null ? free ? "no cost" : "cost unknown" : `cost about $${totals.costUsd.toFixed(totals.costUsd < 0.01 ? 4 : 2)}${totals.costComplete || (free && totals.searchesOnly) ? "" : " or more"} (estimated)`;
   return `${counted} · ${cost}`;
 }
 
@@ -95,7 +98,7 @@ export function renderCostLines(summary: NativeChatChildSummary | null, free = f
   if (summary === null) return ["No answer came since you opened this chat, so there is nothing to count yet. After the next answer /cost counts the whole chat."];
   const totals = chatUsageTotals(summary.usage);
   if (totals.standIn || totals.requests === 0) return [`This chat: ${renderChatUsage(totals)}.`];
-  if (free && totals.costUsd === null) return [`This chat: ${renderChatUsage(totals, free)}. This AI runs on this computer.`];
+  if (free && (totals.costUsd === null || totals.searchesOnly)) return [`This chat: ${renderChatUsage(totals, free)}. This AI runs on this computer.${totals.searchesOnly ? " Its web searches cost this." : ""}`];
   return [`This chat: ${renderChatUsage(totals)}.`, ...(totals.costUsd === null ? ["AMC has no price for this AI, or the AI did not report its tokens."] : totals.costComplete ? [] : ["For some answers AMC knows no price, so the cost can be higher."]),
     "Estimates use the model price list AMC ships with; the AI company’s bill is what counts."];
 }

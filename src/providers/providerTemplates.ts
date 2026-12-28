@@ -310,9 +310,15 @@ export function getProviderTemplateById(id: string): ProviderTemplate {
   return { ...found, hints: { ...found.hints } };
 }
 
+/** Where the name of a template says how it is wired, a person reads what it is. */
+const SAID: Readonly<Record<string, string>> = {
+  anthropic: "Claude (Anthropic)", gemini: "Gemini (Google)", xai_grok: "Grok (xAI)", bedrock: "AWS Bedrock", vertex_ai: "Google Vertex AI", deepseek: "DeepSeek",
+  qwen: "Qwen", local_openai: "An AI on this computer (LM Studio, Ollama, llama.cpp, vLLM)", custom: "Another AI, at an address you name"
+};
+
 export function providerTemplateChoices(): Array<{ name: string; value: string }> {
   return templates.map((template) => ({
-    name: template.displayName,
+    name: SAID[template.id] ?? template.displayName,
     value: template.id
   }));
 }

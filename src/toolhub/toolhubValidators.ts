@@ -392,6 +392,15 @@ export function pathAllowedByPatterns(workspace: string, candidatePath: string, 
   return { ok: true, resolvedPath, checkedPath: real, checkedRoot: realRoot };
 }
 
+/**
+ * The same for a chat that works in a copy of the folder (src/tools/chatCopy.ts). What the list allows counts from the top
+ * of the copy, as it does in the folder itself. What the list closes, and what is always closed, counts from both.
+ */
+export function pathAllowedInCopy(workspace: string, topOfCopy: string, candidatePath: string, allow: string[] = [], deny: string[] = []): ReturnType<typeof pathAllowedByPatterns> {
+  const there = pathAllowedByPatterns(workspace, candidatePath, [], deny);
+  return there.ok ? pathAllowedByPatterns(topOfCopy, candidatePath, allow, deny) : there;
+}
+
 function locationRefusal(workspace: string, resolvedPath: string, allow: string[], deny: string[]): string | null {
   // The floor, before any allow or deny list is consulted. Named and exported
   // now (see protectedPaths.ts) so it can be printed and audited, and still
@@ -522,6 +531,8 @@ export function validateToolRequest(input: {
   args: Record<string, unknown>;
   nativeSandboxPermit?: NativeSandboxValidationPermit;
   commandIntent?: boolean;
+  /** The top of the copy that the chat works in, as a whole path. */
+  topOfCopy?: string | undefined;
 }): { ok: boolean; reason?: string } {
   const result = checkToolRequest(input);
   if (result.ok) return { ok: true };
@@ -564,12 +575,9 @@ function checkToolRequest(input: Parameters<typeof validateToolRequest>[0]): {
       return { ok: false, reason: "path is required" };
     }
     for (const candidate of paths) {
-      const pathResult = pathAllowedByPatterns(
-        input.workspace,
-        resolve(input.workspace, candidate),
-        allowPaths,
-        denyPaths
-      );
+      const full = resolve(input.workspace, candidate);
+      const pathResult = input.topOfCopy === undefined ? pathAllowedByPatterns(input.workspace, full, allowPaths, denyPaths)
+        : pathAllowedInCopy(input.workspace, input.topOfCopy, full, allowPaths, denyPaths);
       if (!pathResult.ok) {
         return { ok: false, reason: pathResult.reason };
       }

@@ -60,6 +60,8 @@ function selectedSettings(input: Partial<CompactionConfig>, route: Selection): P
 /** HL-18: how a catalogued route's default reserve is applied; `smaller-of` only under the eval `compaction-smaller-of` switch. */
 export type CompactionRule = "reserve" | "smaller-of";
 const DEFAULT_RESERVE_TOKENS = 16384;
+/** These programs end an answer where their memory ends. Everybody else refuses a question that does not fit beside the room for its answer. */
+const CUT_THE_ANSWER: readonly string[] = ["ollama", "lmstudio", "llamacpp"];
 
 /** The answer limit in a request's params, by the name each provider gives it. */
 function answerLimit(params: Record<string, unknown> | undefined): number {
@@ -73,6 +75,8 @@ function answerLimit(params: Record<string, unknown> | undefined): number {
  * otherwise no reserve is set and the ratio decides, so the receipt records the condition that fired.
  * A run that lets one answer take more than 16384 tokens keeps that much free, up to half of the window: without it the
  * provider would refuse the question before the compaction comes.
+ * The size of a model outside the catalog comes from a person or from the company's list. There the ratio decides, unless
+ * the answer needs more room: then the compaction comes while its own question still fits beside that room.
  */
 export function resolveRouteCompaction(input: Partial<CompactionConfig> | undefined, route: Selection & { readonly params?: Record<string, unknown> }, metadata: unknown, rule: CompactionRule = "reserve"): CompactionConfig {
   if (input !== undefined) resolveCompactionConfig(input);
@@ -80,11 +84,13 @@ export function resolveRouteCompaction(input: Partial<CompactionConfig> | undefi
   const window = snapshot?.providerId === route.providerId && snapshot.model === route.model ? snapshot.contextWindowTokens : null;
   const effectiveWindow = selected.contextWindowTokens === undefined ? window : selected.contextWindowTokens;
   const threshold = selected.threshold ?? DEFAULT_COMPACTION.threshold;
-  const reserve = Math.max(DEFAULT_RESERVE_TOKENS, Math.min(answerLimit(route.params), Math.floor((effectiveWindow ?? 0) / 2)));
+  const size = effectiveWindow ?? 0, room = Math.min(answerLimit(route.params), Math.floor(size / 2)), reserve = Math.max(DEFAULT_RESERVE_TOKENS, room);
+  const early = room + Math.floor(Math.min(room, DEFAULT_RESERVE_TOKENS / 2, size / 5)); // the last answer goes into that question too
+  const comesEarly = window === null && size - early < threshold * size && !CUT_THE_ANSWER.includes(route.providerId);
   const reserveFits = effectiveWindow !== null && effectiveWindow > reserve
     && (rule === "reserve" || effectiveWindow - reserve <= threshold * effectiveWindow);
   return resolveCompactionConfig({
-    ...(window === null ? {} : { contextWindowTokens: window, reserveTokens: reserveFits ? reserve : null }),
+    ...(window === null ? comesEarly ? { reserveTokens: early } : {} : { contextWindowTokens: window, reserveTokens: reserveFits ? reserve : null }),
     ...selected,
     ...(selected.threshold !== undefined && selected.reserveTokens === undefined ? { reserveTokens: null } : {})
   });

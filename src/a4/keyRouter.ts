@@ -19,13 +19,13 @@ import { placedKey } from "../llm/companyRequest.js";
 import { agentKeyName, agentKeys, AisRefused, hostOf, ownAddresses, ownPlace, proposedAgentKey } from "../llm/workspaceAis.js";
 import { assertKeyCanBeKept, assertMayReplace, CompanyKeyRefused, keepAgentKey, keepCompanyKey, keyPlaceFor, notAllowed, testCompanyKey } from "../llm/companyKeys.js";
 import { companyListFor } from "../llm/companyModels.js";
-import { throughService, webRefusal } from "../studio/nativeWeb.js";
+import { searchOption, webRefusal } from "../studio/nativeWeb.js";
 import { searchState, testSearch, type SearchState } from "../tools/webSearchService.js";
 import { studioProxyProblem } from "../studio/firmProxy.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { a4Fail, assertQuery, readJson, type A4Route } from "./a4Router.js";
 import { A4StoreError } from "./a4Store.js";
-import { modelsOf } from "./modelChoices.js";
+import { modelsOf, programsHere } from "./modelChoices.js";
 import { keepConnection, localChatPerson, localPerson, ownerScope } from "./trialRouter.js";
 
 const provider = z.enum(AI_COMPANY_IDS);
@@ -43,6 +43,8 @@ const keyBody = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("search-test") }),
   z.strictObject({ action: z.literal("left"), provider }),
   z.strictObject({ action: z.literal("models"), provider: z.enum([...AI_COMPANY_IDS, ...STUDIO_LOCAL_PROVIDERS]) }),
+  /** What runs on this computer. One question for all, because most of them do not run. */
+  z.strictObject({ action: z.literal("programs") }),
   z.strictObject({ action: z.literal("remove"), provider, confirmed: z.literal(true) }),
   z.strictObject({ action: z.literal("begin"), provider: z.literal("openrouter"), confirmed: z.literal(true).optional(), limitUsd: z.literal(KEY_LIMITS_USD).default(10), days: z.literal(KEY_DAYS).default(90) })
 ]);
@@ -77,7 +79,7 @@ async function status(route: A4Route, agentId?: string) {
   let own: ReturnType<typeof ownAddresses> = [], mine: ReturnType<typeof agentKeys> = [];
   try { own = ownAddresses(route.workspace); mine = agentKeys(route.workspace).filter(one => one.agentId === agentId); } catch { /* `closed` says it */ }
   const ofAgent = mine.length === 0 ? [] : (await localPerson(route).native.service.describeKeys(agentId)).keys;
-  return { ...(closed === null ? { store: "open" } : { store: "locked", reason: closed.words }), search: searchHere(route.workspace), companies: AI_COMPANIES.map((company) => {
+  return { ...(closed === null ? { store: "open" } : { store: "locked", reason: closed.words }), search: searchHere(route.workspace, (id) => keys.find((key) => key.id === id)?.configured !== false), companies: AI_COMPANIES.map((company) => {
     const at = own.find(({ provider: id }) => id === company.id), { ref, configured, source, asks } = keys.find((key) => key.id === company.id)!;
     const alone = mine.find(one => one.provider === company.id), now = ofAgent.find(key => key.id === company.id);
     return { ...company, saved: configured, ...(asks === undefined ? {} : { asks }), ...(alone === undefined ? {} : { agentKey: { name: alone.keyName, saved: now?.configured ?? null, ...(now?.problem === undefined ? {} : { problem: now.problem }) } }), ...(agentId === undefined ? {} : { agentKeyName: proposedAgentKey(company.id, agentId, at !== undefined) }), from: source, ...(source === "env" ? { variable: ref } : {}), canList: companyListFor(company.id) !== null,
@@ -125,10 +127,10 @@ const agentKey = (route: A4Route, { provider: id, keyName, key, confirmed }: Ext
   }));
 });
 
-/** The search service of the workspace, and what keeps agents from using it now. */
-function searchHere(workspace: string): SearchState {
-  const { address, problem } = searchState(workspace), chat = problem === "" ? throughService(workspace, "default") : null;
-  return { address, problem: chat === null || chat.available ? problem : chat.message };
+/** Who searches in this workspace, and what keeps agents from it now. `words`: who gets the words, who says yes and what it costs. */
+function searchHere(workspace: string, saved: Parameters<typeof searchOption>[2]): SearchState & { readonly words: string } {
+  const { problem, ...state } = searchState(workspace), chat = problem === "" ? searchOption(workspace, "default", saved) : null;
+  return { ...state, problem: chat === null || chat.available ? problem : chat.message, words: chat?.available ? chat.message : "" };
 }
 
 /** Its site gets a request from this computer, so only an owner with an account asks for it, as in the settings. */
@@ -179,6 +181,7 @@ async function answer(route: A4Route, body: z.output<typeof keyBody>): Promise<u
     case "search-test": return searchTest(route);
     case "left": return companyLeft(route.workspace, body.provider, await savedKey(route, body.provider));
     case "models": return modelsOf(route, body.provider, isCompany(body.provider) ? await savedKey(route, body.provider, localChatPerson) : null);
+    case "programs": return { programs: await programsHere(route) };
     case "remove": return remove(route, body.provider);
     case "begin": return begin(route, body);
   }
@@ -189,7 +192,7 @@ export async function handleKeys(asked: A4Route): Promise<void> {
   const route = keepConnection(asked); // The session, the role and the emergency stop are looked up again each time.
   assertQuery(route.params, []);
   const { body } = await readJson(route, keyBody, wipeKey);
-  const person = body.action === "models" ? localChatPerson : localPerson;
+  const person = body.action === "models" || body.action === "programs" ? localChatPerson : localPerson;
   person(route);
   const unusable = "provider" in body && body.action !== "remove" ? studioProxyProblem(route.workspace, process.env, body.provider) : null;
   if (unusable !== null) throw a4Fail(409, "PROXY_UNUSABLE", unusable);

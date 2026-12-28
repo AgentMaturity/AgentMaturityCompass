@@ -124,3 +124,17 @@ test("a local call costs zero for the agent and owner on the page and at the ter
     expect(page.match(/>no cost</g)).toHaveLength(2);
   } finally { removeWorkspace(workspace); }
 }, 60_000);
+
+test.each([
+  [null, false, false], ["codex", false, false], ["gemini-cli", false, false],
+  ["claude-code", false, true], ["claude-code", true, false], ["pi", false, true], ["pi", true, false]
+] as const)("the list, CSV and minimum count agree for %s with control verified %s", (provider, controlVerified, missing) => {
+  const inventory = assembleFleetInventory(facts({
+    registered: [{ id: "billing", owner: "Priya Shah" }], events: [],
+    hooks: provider ? [{ agentId: "billing", provider, mode: "control", state: "installed", controlVerified, releaseWarning: null }] : []
+  }));
+  expect(inventory.agents[0]!.missing).toEqual(missing ? ["verified control"] : []);
+  expect(inventory.summary.belowMinimum).toBe(Number(missing));
+  expect(renderFleetInventoryText(inventory).includes("Still needs: verified control")).toBe(missing);
+  expect(fleetInventoryCsv(inventory).split("\r\n")[1]!.endsWith(missing ? ",verified control" : ",")).toBe(true);
+});

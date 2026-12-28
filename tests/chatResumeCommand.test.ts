@@ -13,6 +13,7 @@ import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSessi
 import { lastChatName, listChats, renderChatRow } from "../src/setup/nativeInteractiveNavigation.js";
 import { initWorkspace } from "../src/workspace.js";
 import { seedChat, type RecordedChat } from "./helpers/recordedChat.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { asTerminal, flagIn, talk } from "./helpers/terminalChat.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
@@ -114,4 +115,24 @@ test("a row says the name, the time, the answers and the AI", () => {
   expect(renderChatRow(row(new Date(2026, 11, 23, 16, 20).getTime(), { turns: 1 }), now)).toBe("March invoice · yesterday 16:20 · 1 answer · claude-opus-5");
   expect(renderChatRow(row(new Date(2026, 11, 3, 16, 20).getTime(), { state: "active" }), now)).toBe("March invoice · 3 Dec 16:20 · 6 answers · claude-opus-5 · open in another window");
   expect(renderChatRow({ ...row(new Date(2025, 11, 3, 16, 20).getTime()), name: null, ai: null }, now)).toBe("Chat without words to show · 3 Dec 2025 16:20 · 6 answers");
+});
+
+test.each([
+  { label: "quoted empty name", lines: ['/rename ""'] },
+  { label: "quoted empty answer", lines: ["/rename", '""'] },
+  { label: "Enter", lines: ["/rename", ""] },
+  { label: "Ctrl+C", lines: ["/rename", null] },
+  { label: "long name", lines: ["/rename " + "x".repeat(81)] }
+])("/rename handles $label in the open chat", async ({ label, lines }) => {
+  clearAgentMarkersForTest();
+  seed("invoice-1", "The March invoice", "Done");
+  const result = await talk(runNativeInteractiveSession, at, ["/rename My title", ...lines],
+    { provider: "anthropic", model: "claude-opus-5", session: "invoice-1" });
+  expect(result.said, result.problems.join(" ")).toContain("My title");
+  if (label === "long name") expect(result.problems.join(" ")).toContain("80");
+  else expect(result.problems).toEqual([]);
+  if (label === "Enter") expect(result.prompts).toContain('Name of this chat (Enter changes nothing, "" brings back its first words): ');
+  if (["Enter", "Ctrl+C"].includes(label)) expect(result.said).toContain("Nothing was changed.");
+  const { listChats: chats } = await import("../src/session/chatRows.js");
+  expect(chats(at.project, "default").rows[0]!.name).toBe(["Enter", "Ctrl+C", "long name"].includes(label) ? "My title" : "The March invoice");
 });

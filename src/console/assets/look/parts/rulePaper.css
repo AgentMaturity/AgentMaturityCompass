@@ -1,10 +1,17 @@
-/* The paper of a rule that an owner signs in a box: at a question in a chat, and at an idea on Approvals. */
+/* The papers of a rule that an owner fills in and signs in a box: at a question in a chat, and at an idea on Approvals.
+   The pages of the rules themselves have the same look in self.css. */
 .c-rule h3 { margin-top: 24px; }
-.c-rule p, .c-rule ul { margin: 14px 0 0; }
+:is(.c-rule, .y-invite) :is(p, ul) { margin: 14px 0 0; }
 .c-rule > .c-why { margin: 0 0 20px; }
 .c-rule ul { display: grid; gap: 8px; padding: 0; list-style: none; color: var(--ink-2); }
 .c-rule .btn.quiet[data-act="week"] { margin: 10px 0 0 -22px; }
 .c-rule .y-warning { display: block; margin-top: 20px; color: var(--wait); padding: 14px; border: 1px solid currentColor; border-radius: var(--r-ctl); cursor: pointer; }
 .c-rule .y-warning span { display: flex; gap: 10px; align-items: center; min-height: 44px; }
 .c-rule .y-warning input { width: 20px; height: 20px; }
-.c-rule .actions { margin-top: 24px; }
+:is(.c-rule, .y-invite) .actions { margin-top: 24px; }
+.y-invite fieldset { min-width: 0; margin: 24px 0 0; padding: 0; border: 0; }
+.y-pick { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); cursor: pointer; }
+.y-pick + .y-pick { margin-top: 8px; }
+.y-pick:has(:checked) { border-color: var(--ink); background: var(--hover); }
+.y-pick input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--ink); }
+.c-rule .y-warning + .field-in { margin-top: 24px; }

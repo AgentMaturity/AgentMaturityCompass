@@ -12,6 +12,7 @@ import { saysRecordBroken } from "../../setup/nativeChatDisplay.js";
 import { attachMentionedFiles } from "../../setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
 import { styleWords } from "../../prompt/answerStyles.js";
+import { agentRulesNote } from "../../prompt/context/agentRulesContext.js";
 import { keepsOwnInstruction } from "../../prompt/ownInstruction.js";
 import { OWN_WAY } from "../../you/ownWay.js";
 import { homeFolder } from "../../setup/homeFolder.js";
@@ -209,10 +210,12 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     copies = earlier !== null;
     const named = opts.ai !== undefined ? splitAi(opts.ai) : opts.provider !== undefined || opts.model !== undefined ? { provider: opts.provider, model: opts.model }
       : { provider: earlier?.ai?.provider, model: earlier?.ai?.model ?? undefined };
-    const address = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
-    ai = await findAi({ workspace: folder, agentId, ...(named.provider ? { provider: named.provider } : {}), ...(named.model ? { model: named.model } : {}), ...address }, setupDeps(host.error, person()));
+    const wanted = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
+    ai = await findAi({ workspace: folder, agentId, ...(named.provider ? { provider: named.provider } : {}), ...(named.model ? { model: named.model } : {}), ...wanted }, setupDeps(host.error, person()));
+    const address: { readonly baseUrl?: string; readonly credential?: string } = { ...wanted, ...(ai.baseUrl === undefined ? {} : { baseUrl: ai.baseUrl }) };
     assertWayOut(folder, ai);
     host.chosen?.(ai);
+    for (const note of agentRulesNote(folder, agentId)) host.error(note);
     await learnLocalModel(folder, ai.provider, ai.model);
     const { tools } = chatDefaults(folder, ai.provider, ai.model), which = { ...ai, tools, workspace: folder, agentId, ownInstruction: keepsOwnInstruction(folder, { agentId }) };
     assertForOneStart(opts.set, { thinking: false }, which);
@@ -230,7 +233,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
       return;
     }
     const exitCode = await runQuestion(["--provider", ai.provider, ...(ai.model === null ? [] : ["--model", ai.model]),
-      ...(opts.baseUrl === undefined ? [] : ["--base-url", opts.baseUrl]), ...(opts.credential === undefined ? [] : ["--credential", opts.credential]),
+      ...(address.baseUrl === undefined ? [] : ["--base-url", address.baseUrl]), ...(address.credential === undefined ? [] : ["--credential", address.credential]),
       "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...asSwitches({ ...flags, ...chatCommandLimits(folder, chosen), ...limits, maxSteps: usualSteps(folder, opts.set === undefined ? {} : { set: opts.set }, ai.provider), stop: withMonth(limits.stop, monthStop(folder, terminalPerson(folder), ai, null)) }), ...(way === null ? [] : [`--persona=${way}`]),
       ...(earlier === null ? [] : ["--fork-from", earlier.id]), ...images.flatMap(file => ["--image", file])],
       question, opts, host, answer, agentId);

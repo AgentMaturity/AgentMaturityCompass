@@ -1,19 +1,22 @@
 import { lstatSync, readdirSync, type Stats } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import type { McpScopeDirs } from "../mcp/mcpScopes.js";
 import { admitFolderContent } from "../security/workspaceTrust.js";
 import { defaultClaudeHome } from "../skills/skillTiers.js";
 import { realSkillPath } from "../skills/skillTrustStore.js";
 import { stateRootHome } from "../utils/machineStateRoots.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
 import { CODEX_ASKS, codexTools } from "./bringCodexTools.js";
-import { claudeToolServers } from "./bringMcp.js";
+import { claudeToolServers, planTool, toolId, toolNamesTaken } from "./bringMcp.js";
+import { pluginTools } from "./bringPlugins.js";
 import { LINK, PROGRAM_IDS, type BringItem, type BringKind, type BringSource, type ProgramId, type Stays } from "./bringTypes.js";
 import { IMPORT_LIMITS } from "./configImport.js";
 
 /**
  * What Claude Code and Codex left on this computer that AMC can copy (docs/NATIVE_SKILLS.md). AMC reads the names in their
- * folders. It opens the file in which Claude Code lists its tool programs, and the file .mcp.json of the open folder once a
- * person trusted that folder, and uses only the lists in them. Nothing here writes, follows a link or starts anything.
+ * folders. It opens the files in which Claude Code and its plugins list their tool programs, and the file .mcp.json of the
+ * open folder once a person trusted that folder, and uses only the lists in them. Nothing here writes, follows a link or
+ * starts anything.
  */
 interface Part { readonly things: readonly BringSource[]; readonly stays: readonly Stays[] }
 /** The folders AMC looks into. They are handed in, so that nothing else decides where it looks. */
@@ -113,8 +116,8 @@ function inClaudeCode({ claude, folder }: BringPlaces): Part {
     // Beside its folder, or inside it when the folder has another name.
     tools(root, top === ".claude" ? ".claude.json" : `${top}/.claude.json`, folder, "for all"),
     inFolder(root, `${top}/projects`, (path, stat) => stat?.isDirectory() === true ? texts("note", root, `${path}/memory`) : NOTHING),
-    ...([["agents", "Sub-agents", "Copy them in the settings: Helpers and schedules, Kinds of helper, From Claude Code."], ["plugins", "Plugins", "AMC does not copy them yet."]] as const)
-      .map(([folder, what, why]) => look(root, `${top}/${folder}`) === null ? NOTHING : left(what, why))
+    pluginTools(root, `${top}/plugins`, folder),
+    look(root, `${top}/agents`) === null ? NOTHING : left("Sub-agents", "Copy them in the settings: Helpers and schedules, Kinds of helper, From Claude Code.")
   ]);
 }
 
@@ -133,10 +136,18 @@ function inCodex({ codex, agents }: BringPlaces): Part {
 }
 
 /** The tool programs that a project brings for everybody who works on it. The file is somebody else's until a person trusted the folder. */
-function inOpenFolder({ folder }: BringPlaces): Part | null {
+function inOpenFolder({ folder }: Pick<BringPlaces, "folder">): Part | null {
   if (folder === undefined || look(folder, ".mcp.json") === null) return null;
   if (!admitFolderContent(folder).loaded) return left("Tool programs in .mcp.json", "AMC opens this file after you trust the folder. In a terminal, type amc trust workspace.");
   return tools(folder, ".mcp.json", undefined, "for this folder");
+}
+
+/** How many tool programs of the open folder's .mcp.json could still come along. Null: the file is there, and AMC has not read it. */
+export function folderToolsToBring(workspace: string, dirs: McpScopeDirs): number | null {
+  const found = inOpenFolder({ folder: realSkillPath(workspace) });
+  if (found === null) return 0;
+  const taken = toolNamesTaken(dirs);
+  return found.things.length === 0 && found.stays.length > 0 ? null : found.things.filter(one => planTool(one, toolId(one.item.name), taken).copy !== null).length;
 }
 
 const PROGRAMS: Readonly<Record<ProgramId, { readonly name: string; readonly folder: keyof BringPlaces; readonly things: (places: BringPlaces) => Part | null }>> = {

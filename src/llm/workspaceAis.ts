@@ -96,10 +96,18 @@ const inCapitals = (word: string): string => word.toUpperCase().replace(/[^A-Z0-
 /** The name that AMC proposes for the key of one agent, at the place where the questions for this company go. */
 export const proposedAgentKey = (company: AiCompanyId, agentId: string, own: boolean): string => own ? `FIRM_AI_${inCapitals(agentId)}_API_KEY` : `AGENT_${inCapitals(agentId)}_${companyKeyName(company)}`;
 
+/** These two also search for the agents of a workspace, with their key that is saved here (src/tools/companySearch.ts). */
+export const SEARCH_COMPANIES = ["anthropic", "openai"] as const;
+export type SearchCompany = typeof SEARCH_COMPANIES[number];
+/** The company that an owner chose as the search service, or null: the setting holds an address, or nothing. */
+export const searchCompany = (service: string): SearchCompany | null => SEARCH_COMPANIES.find(one => one === service) ?? null;
+/** Where the words of a search go: to the company itself, or to the address of the service. Throws in words. */
+export const searchPlace = (service: string): string => { const company = searchCompany(service); return company === null ? searchOrigin(service) : new URL(usualBase(company)!).origin; };
+
 /** The address of a search service, as AMC keeps it. Throws in words. */
 export function searchOrigin(typed: string): string {
   const origin = typed.includes("://") ? originForEntry(typed) : null;
-  if (origin === null) throw new AisRefused("Write only the address of the search service, like https://search.example.org.");
+  if (origin === null) throw new AisRefused("Write only the address of the search service, like https://search.example.org. To search with your key of Claude or OpenAI, write anthropic or openai.");
   if (origin.startsWith("http://") && !isLoopbackHttp(new URL(origin))) throw new AisRefused("Use an address that begins with https://. Only a program on this computer may use http://, and then as http://127.0.0.1.");
   return origin;
 }
@@ -153,7 +161,7 @@ const fileSchema = z.strictObject({ ais: z.strictObject({
   pages: z.boolean().default(false),
   /** For the web search of a chat (src/llm/web/webRequestRules.ts): the most searches for one answer, and sites that no search and no pasted page reaches. */
   search: z.strictObject({
-    /** The search service for agents (src/tools/webSearchService.ts): the address of a SearXNG server, how many results one search gives, and the seconds it may take. */
+    /** The search service for agents (src/tools/webSearchService.ts): the address of a SearXNG server or one of SEARCH_COMPANIES, how many results one search gives, and the seconds that a server may take. */
     service: z.string().max(300).default(""),
     results: z.number().int().min(1).max(20).default(5),
     wait: z.number().int().min(5).max(60).default(20),
@@ -167,7 +175,7 @@ export type AisFile = z.output<typeof fileSchema>;
 export function parseAis(bytes: Buffer): AisFile {
   const file = fileSchema.parse(YAML.parse(bytes.toString("utf8")));
   assertOneAddressEach(file);
-  if (file.ais.search.service !== "") searchOrigin(file.ais.search.service);
+  if (file.ais.search.service !== "") searchPlace(file.ais.search.service);
   return file;
 }
 
@@ -179,7 +187,7 @@ export const aisPair = (workspace: string): { readonly body: Buffer | null; read
 /** Every host that the file names beside the usual ones. */
 function namedHosts({ ais }: AisFile): string[] {
   const agents = Object.entries(ais.agentKeys).map(([id, line]) => readAgentLine(id, line)).filter(({ provider, baseUrl }) => baseUrl !== usualBase(provider));
-  const all = [...Object.entries(ais.addresses).map(([provider, line]) => readLine(provider, line).baseUrl), ...agents.map(({ baseUrl }) => baseUrl), ...(ais.search.service === "" ? [] : [searchOrigin(ais.search.service)])];
+  const all = [...Object.entries(ais.addresses).map(([provider, line]) => readLine(provider, line).baseUrl), ...agents.map(({ baseUrl }) => baseUrl), ...(ais.search.service === "" ? [] : [searchPlace(ais.search.service)])];
   return [...new Set(all.map(address => new URL(address).host))];
 }
 

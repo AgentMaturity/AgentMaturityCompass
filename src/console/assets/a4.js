@@ -208,7 +208,14 @@ function mountProject(projectId, options, session, make = null) {
     answerStarts.clear();
     answerBase = null;
   };
-  const buildRunning = () => state.readiness?.items.some((item) => item.reasonCodes.includes("BUILD_RUNNING")) === true;
+  /** What keeps the check of Setup waiting: its AI run works, stands open or failed (src/a4/assembleBuild.ts reviewRefusals). */
+  const runHolds = (readiness) => stage === "assemble" && state.project?.step === "built" ? (readiness?.allowed?.review?.reasonCodes ?? []).join(" ") : "";
+  const buildRunning = () => runHolds(state.readiness).includes("BUILD_RUNNING") || state.readiness?.items.some((item) => item.reasonCodes.includes("BUILD_RUNNING")) === true;
+  /** The end of that run is no event of the project. So the page asks how it stands, for as long as the check waits for it. */
+  const runMoved = async () => {
+    const shown = runHolds(state.readiness);
+    return shown !== "" && runHolds(one(await apiNativeRequest(projectPath(`/readiness?stage=${stage}`)), "readiness")) !== shown;
+  };
   const shownReview = () => {
     const { open, met } = view.currentGates(state.gates, stage, state.readiness);
     return view.gateReview(open ?? met, state.readiness);
@@ -900,7 +907,7 @@ function mountProject(projectId, options, session, make = null) {
       cursor = Math.max(cursor, update.nextCursor);
       presence = update.presence;
       renderPresenceChips();
-      if (update.head.headSeq > state.project.headSeq || update.events.length > 0 || await planVoteChanged(state, planReviewCurrent, root) || await secondVoteChanged(root)) await load();
+      if (update.head.headSeq > state.project.headSeq || update.events.length > 0 || await planVoteChanged(state, planReviewCurrent, root) || await secondVoteChanged(root) || await runMoved()) await load();
     } catch (error) {
       await refreshFailure(error);
     }

@@ -52,11 +52,14 @@ export function remaining(length) {
 }
 
 const tooMany = "Too many attempts. Wait a minute before trying again.";
+/** AMC writes down who signs in, and it signs that. Without its passphrase it lets nobody in. */
+export const noPassphrase = "AMC holds no passphrase now, so nobody can sign in. Whoever started AMC stops it and starts it again with: amc up";
 
 /** @returns {string} Only known replies. A server response could contain a credential. */
 export function problem(step, error, help = true) {
   if (error?.status === 429) return tooMany;
   if (error?.code === "SECOND_STEP_LOST") return "AMC cannot check your second step. Ask an owner to take it off.";
+  if (error?.code === "VAULT_LOCKED") return noPassphrase;
   if (error?.status >= 500) return "AMC could not finish that step. Try again in a moment.";
   if (step === "first") return "Check the setup code and username. Choose a password different from your name, with at least 12 characters.";
   if (step === "link" || step === "recovery") return "That code did not work. Check it or start sign-in again.";

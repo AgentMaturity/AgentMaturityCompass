@@ -277,7 +277,7 @@ export function madeKind(language, text) {
 const wraps = new Map();
 export const keepWrap = (box) => wraps.set(box.closest(".w-code").querySelector("code").textContent.slice(0, 80), box.checked);
 
-function fence(lines, from, { live, found }) {
+function fence(lines, from, { live, found, draws }) {
   const [, sign, about] = FENCE.exec(lines[from]);
   const margin = indentOf(lines[from]);
   const closes = (line) => /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1].startsWith(sign);
@@ -286,9 +286,10 @@ function fence(lines, from, { live, found }) {
   const text = lines.slice(from + 1, end).map((line) => dedent(line, margin)).join("\n");
   const language = /^\s*([\w+#.-]{1,20})/.exec(about)?.[1] ?? "Code";
   const whole = !live || end < lines.length; // as long as the words arrive the block is drawn again and again
-  const kind = !live && end < lines.length && text.trim() ? madeKind(language, text) : "";
+  const done = !live && end < lines.length && text.trim() !== "", kind = done ? madeKind(language, text) : "";
   if (kind) found?.push({ kind, text });
-  return [html`<div class="w-code"><div class="w-head"><span>${language}</span>${kind && html`<button type="button" class="w-show" data-act="made" data-val="${kind}" aria-label="Show it: a ${kind}">Show it</button>`}<label class="w-wrap"><input type="checkbox"${
+  return [html`<div class="w-code"><div class="w-head"><span>${language}</span>${kind && html`<button type="button" class="w-show" data-act="made" data-val="${kind}" aria-label="Show it: a ${kind}">Show it</button>`}${
+    draws && done && language.toLowerCase() === "mermaid" && html`<button type="button" class="w-show" data-act="draw-it" title="Asks the AI for one more answer" aria-label="Draw it: the AI answers with a drawing">Draw it</button>`}<label class="w-wrap"><input type="checkbox"${
     (wraps.get(text.slice(0, 80)) ?? chosen("look.code-wrap") === true) && html` checked`}>Wrap</label>${copyButton(text, "Copy the code")}</div><pre tabindex="0"><code>${
     whole ? coloured(text, language) : text}</code></pre></div>`, end + 1];
 }
@@ -407,7 +408,7 @@ function parse(lines, options) {
   return drawn;
 }
 
-const blocks = (text, live, found) => parse(String(text ?? "").replace(/\r\n?/g, "\n").split("\n"), { live, depth: 0, tight: false, found });
+const blocks = (text, live, found, draws) => parse(String(text ?? "").replace(/\r\n?/g, "\n").split("\n"), { live, depth: 0, tight: false, found, draws });
 
 /** The blocks of a complete answer that can be shown beside the chat, in their order: [{ kind, text }]. */
 export function madeIn(text) {
@@ -416,10 +417,13 @@ export function madeIn(text) {
   return found;
 }
 
-/** @param {{ live?: boolean, cites?: ((numbers: number[]) => object) | null }} [options] */
-export function words(text, { live = false, cites: draw = null } = {}) {
+/**
+ * `draws`: a diagram that stands there as text gets "Draw it". Only an answer in the chat has somebody to ask (chat/answers.js).
+ * @param {{ live?: boolean, cites?: ((numbers: number[]) => object) | null, draws?: boolean }} [options]
+ */
+export function words(text, { live = false, cites: draw = null, draws = false } = {}) {
   cites = draw;
-  try { return html`${blocks(text, live)}`; } finally { cites = null; }
+  try { return html`${blocks(text, live, undefined, draws)}`; } finally { cites = null; }
 }
 
 /** What stands in an element that grows, block by block. */

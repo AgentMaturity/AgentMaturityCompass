@@ -7,11 +7,13 @@
 import chalk from "chalk";
 import type { Command } from "commander";
 import { credentialRef } from "./credentials/credentialRef.js";
-import { AI_COMPANIES } from "./llm/aiCompanies.js";
+import { CredentialVaultLockedError } from "./credentials/credentialsVault.js";
+import type { LocalCredentialsService } from "./credentials/localCredentialsService.js";
 import { companyListFor } from "./llm/companyModels.js";
 import type { MyAis } from "./llm/myAis.js";
+import { placeOf } from "./llm/workspaceAis.js";
 import type { KnownModel } from "./a4/modelChoices.js";
-import { NATIVE_FIRST_USE_PROVIDERS } from "./setup/nativeFirstUseGuide.js";
+import { chatAiNames, companyNamed } from "./setup/nativeFirstUseGuide.js";
 import { withFirst } from "./studio/chatStart.js";
 import { aiName, mainAi } from "./you/aboutYouCompanies.js";
 import { terminalPerson } from "./you/aboutYouPerson.js";
@@ -21,6 +23,7 @@ import type { AddressOptions } from "./cli/modelsAddress.js";
 import { ranThroughProxy } from "./cli/throughProxy.js";
 import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { wrapLine } from "./utils/terminalMarkdown.js";
 import { isVaultLockedError } from "./vault/vaultLockedError.js";
 
 const MAX_SHOWN_CHARS = 200;
@@ -29,27 +32,35 @@ const show = (value: string): string => escapeTerminalControls(value.length > MA
 interface ListOptions { provider?: string; protocol?: string; baseUrl?: string; credential?: string; credentialsHome?: string; credentialsFile?: string; json?: boolean }
 const keysOf = ({ credentialsHome: home, credentialsFile: file }: ListOptions): { home?: string; file?: string } => ({ ...(home === undefined ? {} : { home }), ...(file === undefined ? {} : { file }) });
 
+/** The saved keys for `only`, or for every AI. An AI on this computer needs none, so a key store that stays closed does not hide it. */
+async function storeOf(opts: ListOptions, only?: string): Promise<LocalCredentialsService> {
+  const stores = await import("./cli-credentials-commands.js"), keys = keysOf(opts);
+  const name = only === undefined ? undefined : opts.credential ?? placeOf(process.cwd(), only)?.keyName;
+  try { return await stores.openStoreForPerson(name === undefined ? keys : { ...keys, needs: [name === null ? null : credentialRef(name)] }); }
+  catch (error) {
+    if (only !== undefined || !(error instanceof CredentialVaultLockedError)) throw error;
+    wrapLine(error.message, process.stderr.columns ?? null).forEach(line => { console.error(line); });
+    return stores.openStore({ ...keys, allowLocked: true });
+  }
+}
+
 /** The company's own list as it is, over enumerateRemoteModels: nothing is pinned, routed or added to the reviewed catalog. */
 async function listAction(opts: ListOptions): Promise<void> {
   const { provider } = opts;
   if (provider === undefined) throw new Error("Name the company too, for example: --provider anthropic");
   const { enumerateRemoteModels } = await import("./llm/modelEnumeration.js");
-  const { openStoreForPerson } = await import("./cli-credentials-commands.js");
   const result = await enumerateRemoteModels({ workspace: process.cwd(), providerId: provider, protocol: opts.protocol ?? companyListFor(provider)?.protocols[0] ?? provider,
     ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credentialRef: credentialRef(opts.credential) }),
-    credentials: await openStoreForPerson(keysOf(opts)) });
+    credentials: await storeOf(opts, provider) });
   if (opts.json === true) { console.log(JSON.stringify(result, null, 2)); return; }
   console.log(chalk.bold(`${result.models.length} model(s) from ${show(result.source)}`));
   console.log(chalk.gray(`  trust ${result.trust}, model support ${result.modelSupport}, coverage ${result.coverage}, retrieved ${result.retrievedAt}: the provider's list, not checked by AMC`));
   for (const model of result.models) console.log(`  ${show(model.model)}`);
 }
 
-/** The company as a person writes it: AMC's own name for it, the name of its AI, or the name of the company. */
 function companyId(written: string): string {
-  const word = written.trim().toLowerCase(), all = NATIVE_FIRST_USE_PROVIDERS.filter(id => id !== "stub");
-  const found = all.find(id => id === word) ?? all.find(id => aiName(id).toLowerCase() === word)
-    ?? AI_COMPANIES.find(({ name }) => name.toLowerCase() === word)?.id;
-  if (found === undefined) throw new Error(`AMC does not know the company "${written}". Choose one of these: ${all.join(", ")}.`);
+  const found = companyNamed(written);
+  if (found === null) throw new Error(`AMC does not know the company "${written}". Choose one of these: ${chatAiNames()}.`);
   return found;
 }
 
@@ -114,9 +125,8 @@ function listLines(ais: readonly MyAis[], words: readonly string[]): string[] {
 /** Without the flags of the technical list, `--provider` only narrows the list down. */
 async function myAisAction(words: readonly string[], opts: ListOptions): Promise<void> {
   const { myAis } = await import("./llm/myAis.js");
-  const { openStoreForPerson } = await import("./cli-credentials-commands.js");
   const only = opts.provider === undefined ? undefined : mainAi(companyId(opts.provider)) as MyAis["provider"];
-  const store = await openStoreForPerson(keysOf(opts));
+  const store = await storeOf(opts, only);
   try {
     const ais = await myAis({ workspace: process.cwd(), credentials: store, only });
     if (opts.json === true) { console.log(JSON.stringify(ais, null, 2)); return; }

@@ -6,7 +6,7 @@ import { back, facts, group, lede } from "../look/parts/facts.js";
 import { notice, unavailable } from "../mine/common.js";
 import { known } from "../chat/ais.js";
 import { allView } from "./all.js";
-import { aiName, costWords, dayWords, every, HOURS, KINDS, WEEKDAYS, whenWords } from "./facts.js";
+import { aiName, costWords, dayWords, every, filesWords, HOURS, KINDS, WEEKDAYS, whenWords } from "./facts.js";
 
 const STATES = { on: "On", paused: "Paused", asking: "Asking now", over: "Finished", failed: "Stopped", look: "Look at it" };
 const RESULTS = { asking: "It answers now", answered: "Answered", stopped: "Stopped", failed: "No answer" };
@@ -51,7 +51,7 @@ function card(s, plan) {
   return html`<li class="pane p-plan" id="plan-${id}"><div class="p-top"><h2>${plan.question}</h2><span class="p-state" data-state="${state}">${STATES[state]}</span></div>
     <p class="p-when"><strong>${whenWords(plan)}</strong> <span>${aiName(ai)}</span></p>
     ${plan.why ? !s.off && reason(plan.why) : html`<p>${told(plan)}</p>`}
-    <p class="soft">${bounds(plan)}</p>
+    <p class="soft">${bounds(plan)}${plan.reads && " It may read the files of this folder."}</p>
     ${runs?.length > 0 && html`<ul class="p-runs">${runs.slice(0, 3).map(runRow(plan))}</ul>
       ${runs.length > 3 && group(`runs-${id}`, `${runs.length - 3} more`, html`<ul class="p-runs">${runs.slice(3).map(runRow(plan))}</ul>`)}`}
     ${!s.readOnly && html`<div class="actions">
@@ -62,7 +62,7 @@ function card(s, plan) {
       ${free && state !== "asking" && plan.editable && btn(named(state === "look" ? "Look at its times" : "Change"), { to: `./schedules?change=${encodeURIComponent(id)}` })}
       ${state !== "asking" && btn(named("Remove"), { act: "p-out", val: id, quiet: true })}</div>`}
     ${!plan.editable && html`<p class="soft">This plan was made in a terminal. Change it there.</p>`}
-    <div class="pro">${facts([["Agent", plan.agentId], ["Clock of", plan.timeZone ?? "No clock, it counts the hours"], ["Longest answer", `${plan.maxTokens} tokens`], ["Fingerprint", html`<code>${plan.fingerprint}</code>`]])}
+    <div class="pro">${facts([["Agent", plan.agentId], ["Clock of", plan.timeZone ?? "No clock, it counts the hours"], ["Longest answer", `${plan.maxTokens} tokens`], ...plan.reads ? [["Steps for one answer", `${plan.reads.maxSteps} at most`]] : [], ["Fingerprint", html`<code>${plan.fingerprint}</code>`]])}
       ${group(`signed-${id}`, "The signed text", html`<pre tabindex="0" aria-label="The signed text"><code>${plan.signed}</code></pre>`)}</div></li>`;
 }
 
@@ -79,7 +79,7 @@ export function listView(s) {
       <li>AMC must be running at that time. If it was not, it asks once, as soon as it runs again. More missed times are skipped.</li>
       <li>Each run sends the question to the company of the AI and can cost money. An AI on this computer costs nothing.</li>
       <li>Each result is a chat and stays as long as your other chats.</li>
-      <li>A plan can ask a question. It cannot open files yet.</li></ul>
+      <li>A plan opens files of this folder only when you allow it. It never changes one, runs no commands and uses no web.</li></ul>
       ${cmd("amc native-schedule list", "The same plans in the terminal")}</section>
     ${allView(s)}`;
 }
@@ -94,7 +94,7 @@ export const aiOptions = ais => ais.map((ai, at) => option(0)([at, aiName(ai)]))
 export function formView(s) {
   const shut = closed(s);
   if (shut) return shut;
-  const { fields: f, ais } = s.form, here = back(s.form.from ?? "./schedules", s.form.from ? "Back to the chat" : "Schedules");
+  const { files } = s, { fields: f, ais } = s.form, here = back(s.form.from ?? "./schedules", s.form.from ? "Back to the chat" : "Schedules");
   if (s.readOnly || s.off) return html`${here}${lede("Schedules", "No plan can be signed here now.")}${s.off ? reason(s.off) : notice(s)}`;
   if (ais.length === 0) return html`${here}${lede("First choose an AI.", "It has to answer while nobody is here.", "That works with a key of a company, or with an AI that runs on this computer.")}
     <div class="actions" data-lamp>${btn("Choose an AI", { act: "p-other", go: true })}</div><p id="p-problem" role="alert"></p>`;
@@ -102,10 +102,12 @@ export function formView(s) {
     <form class="pane p-form" data-act="p-save" data-lamp autocomplete="off">
       ${s.form.missing && html`<p>AMC could not open that question. Write it here.</p>`}
       ${field("p-question", "What should AMC ask?", html`<textarea id="p-question" name="question" rows="4" required aria-describedby="p-question-help" placeholder="For example: Give me three ideas for a quick lunch.">${f.question}</textarea>`,
-        "The AI sees only these words. It cannot open files or your other chats.")}
+        "The AI sees these words and not your other chats. It opens files only when you allow it here.")}
       ${field("p-ai", "Which AI answers?", html`<select id="p-ai" name="ai" aria-describedby="p-cost">${aiOptions(ais)}</select>`)}
       <p id="p-cost" role="status">${costWords(ais[0])}</p>
       ${btn("Choose another AI", { act: "p-other", icon: "plus" })}
+      ${files.why ? html`<p class="soft">${files.why}</p>` : html`<label class="p-tick"><input id="p-folder" name="folder" type="checkbox" value="1"${f.folder && html` checked`} aria-describedby="p-folder-help"><span>May read the files of this folder</span></label>
+      <p id="p-folder-help">${filesWords(files.folder, f.maxSteps ?? files.usualSteps)}</p>`}
       <fieldset class="p-kinds"><legend>When?</legend>${[...KINDS, ...(f.kind === "own" ? [["own", whenWords({ when: { kind: "days", days: f.days, hour: 0, minute: 0 }, timeZone: null }).replace(/ at .*/, "")]] : [])].map(([value, words]) =>
         html`<label class="pill"><input type="radio" name="kind" value="${value}"${value === f.kind && html` checked`}><span>${words}</span></label>`)}</fieldset>
       <div class="p-row">
@@ -118,6 +120,7 @@ export function formView(s) {
         ${field("p-times", "How many times at most", html`<input id="p-times" name="times" type="number" min="1" max="${s.mostTimes}" value="${f.times}" required aria-describedby="p-times-help">`, `${s.mostTimes} is the most. Then AMC asks you whether to go on.`)}</fieldset></div>
       <div class="pro p-row"><fieldset>
         ${field("p-length", "Longest answer, in tokens", html`<input id="p-length" name="maxTokens" type="number" min="1" max="${s.mostTokens}" value="${f.maxTokens ?? ""}" aria-describedby="p-length-help">`, "Empty: as long as in a chat.")}
+        ${!files.why && field("p-steps", "Steps for one answer that reads files", html`<input id="p-steps" name="maxSteps" type="number" min="2" max="${files.mostSteps}" value="${f.maxSteps ?? ""}" aria-describedby="p-steps-help">`, `One step is one request to the AI. Empty: ${files.usualSteps}.`)}
         ${field("p-zone", "Clock of this place", html`<input id="p-zone" name="timeZone" value="${f.timeZone}" required spellcheck="false" aria-describedby="p-zone-help">`, "Written like Europe/Berlin.")}
         ${field("p-agent", "Agent", html`<input id="p-agent" name="agentId" value="${f.agentId}" required spellcheck="false" aria-describedby="p-agent-help">`, "Its limits count for this plan.")}</fieldset></div>
       ${f.id && html`<p>A changed plan begins a new list of answers. The chats that it made stay.</p>`}

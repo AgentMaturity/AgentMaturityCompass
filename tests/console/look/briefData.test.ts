@@ -87,7 +87,7 @@ describe("what a real job also needs", () => {
   test("only people who may say yes are named, and never the person alone", () => {
     const say = (...found: unknown[]) => otherPeople(found as never, me, 9)[0];
     expect(say(me, user("lena", "APPROVER"), user("daniel", "OWNER"), user("ben", "VIEWER"), { ...user("old", "OWNER"), status: "DISABLED" })).toBe("lena and daniel can say yes to a plan.");
-    expect(say(me, user("ben", "AUDITOR"))).toContain("Nobody else can say yes");
+    expect(say(me, user("ben", "AUDITOR"))).toContain("What comes after that needs a yes from two other people.");
     expect(otherPeople(null, me, undefined)[0]).toBe("AMC could not count the people in this workspace.");
     expect(otherPeople(undefined, me, 1)[0]).toContain("Nobody else can sign in here yet.");
   });
@@ -128,4 +128,23 @@ test("an unsaved job is kept apart from the answers another paper sends", async 
   expect(view(0)).toContain("Draft &lt;b&gt;</textarea>");
   expect(view(3)).toContain("Not saved yet");
   expect(view(3)).toContain(said.job);
+});
+
+test("the two start forms explain the same choice and the earlier risk of an existing agent", async () => {
+  const { renderBrief } = await import("../../../src/console/assets/make/briefView.js");
+  const { approverChoiceHtml } = await import("../../../src/console/assets/a4View.js");
+  const start = { practiceAvailable: true };
+  const brief = String(renderBrief({ ...whole, workspace: { start }, mayChange: true, at: LAST } as never));
+  const explanation = approverChoiceHtml(start).match(/While nobody else is here[^<]+/)![0];
+  expect(explanation).toContain("its earlier risk counts too");
+  for (const form of [brief, approverChoiceHtml(start), approverChoiceHtml(start, { fold: true })]) {
+    for (const text of ["Who says yes to the first steps?", "That depends on the risk", "Only me, to practise", explanation]) expect(form).toContain(text);
+  }
+});
+
+test("saved answers that cannot be changed point to the plan", async () => {
+  const { renderBrief } = await import("../../../src/console/assets/make/briefView.js");
+  const page = String(renderBrief({ ...whole, workspace: {}, project: { projectId: "p" }, mayChange: false, at: 0 } as never));
+  expect(page).toContain("You cannot change them now. The plan says what comes next.");
+  expect(page).not.toContain("You may approve");
 });

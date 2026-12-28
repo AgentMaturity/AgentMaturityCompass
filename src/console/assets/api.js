@@ -95,11 +95,12 @@ if (typeof window !== "undefined") {
   window.addEventListener?.("pageshow", () => { leaving = false; unloadingUntil = 0; settleDeparture(); });
   window.navigation?.addEventListener?.("navigateerror", settleDeparture);
 }
-function checkConnectivity() {
+/** `slow`: the page waited as long as it wanted to. Who asked says so, and only an AMC that has stopped gets a notice of its own. */
+function checkConnectivity(slow = false) {
   if (leaving || healthProbe !== undefined) return;
   healthProbe = setTimeout(() => {
     healthProbe = undefined;
-    if (!leaving && !departure) void reportNoAnswer();
+    if (!leaving && !departure) void reportNoAnswer(undefined, undefined, slow);
   }, Math.max(150, unloadingUntil - Date.now()));
 }
 
@@ -315,7 +316,7 @@ async function requestOnce(path, options) {
   } catch (error) {
     // No answer at all. One shared notice (C-06) says what is true: the health read tells a lost request from AMC having
     // stopped. The caller still sees the error.
-    if (error?.name !== "AbortError") checkConnectivity();
+    if (error?.name !== "AbortError") checkConnectivity(error?.name === "TimeoutError");
     throw error;
   }
   const text = await response.text();
@@ -539,7 +540,7 @@ export async function apiNativeRequest(path, options = {}) {
   const sources = (options.method === "POST" && path === "/api/v1/compliance/regulatory/check")
     || ((options.method ?? "GET") === "GET" && path === "/api/v1/compliance/regulatory/changes");
   const details = /^\/api\/v1\/agents\/[a-z0-9_-]+\/(?:details|tests-plan|score-limits)$/.test(path);
-  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !details && !/^\/api\/v1\/(?:native-tasks|chats|program-chats|a4|about-you|settings|instructions|told|skills|hooks|addons|key-program|bring|account|mcp|fence|keeping|program-passes|policy\/signatures|approvals\/standing|changes|folders|computer|helper-kinds|other-programs|setups|schedules)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
+  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !details && !/^\/api\/v1\/(?:native-tasks|chats|copies|program-chats|a4|about-you|settings|instructions|told|skills|hooks|addons|key-program|bring|account|mcp|fence|keeping|program-passes|policy\/signatures|approvals\/standing|changes|folders|computer|helper-kinds|other-programs|setups|schedules)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
   const method = options.method || "GET";
   if (method === "GET" && navigationPending() && !await waitForPage()) throw new DOMException("Page closed", "AbortError");
   const headers = {};

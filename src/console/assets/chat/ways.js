@@ -23,9 +23,11 @@ const WAYS = [
 ];
 /** What the set-up of the chat says about asking: "plan", "untrusted" or nothing. */
 const asking = ({ setup, task }) => setup?.asking ?? task?.asking;
+/** What the person chose. In a copy of the folder no change is small (src/approvals/standing/smallChanges.ts), so there it asks as usual. */
+const chosen = ({ way, folderCopy }) => (folderCopy && way === "small" ? undefined : way);
 /** The line of the menu that counts now. A set-up and a yes for small changes count as long as nobody chose a way. */
 const wayOf = (view) => {
-  const { way = "usual" } = view, signed = asking(view);
+  const way = chosen(view) ?? "usual", signed = asking(view);
   const counts = signed === "plan" ? "read" : way !== "usual" ? way : signed === "untrusted" ? "ask-all" : smallRuns(view) ? "small" : way;
   return WAYS.find((one) => one.way === counts);
 };
@@ -33,7 +35,9 @@ const wayOf = (view) => {
 export const underField = (view, may) => wayOf(view).under(may);
 /** Tool programs have a way too, also without a folder. */
 export const hasWay = ({ folder, mcp }) => Boolean(folder) || mcp?.names.length > 0;
-export const wayFor = (view) => (hasWay(view) ? view.way : undefined);
+export const wayFor = (view) => (hasWay(view) ? chosen(view) : undefined);
+/** What the button says. */
+export const wayWords = (view) => { const { name, short = name } = wayOf(view); return short; };
 
 /** The way that counts once a plan is done: whoever wanted a question before every step gets it, also when they chose it after the plan and from the usual start of a new chat. */
 export const afterPlan = (state) => [state.way, state.beforePlan, startWith(state, state.ai).way].find((way) => way === "ask-all");
@@ -50,11 +54,11 @@ export function noWays({ task, settings }) {
 const canWork = (view, way) => way === "usual" || (!noWays(view) && Boolean(view.can?.scope?.ways?.includes(way)));
 
 /** Why small changes cannot run without a question in this chat, or "". An owner allows it for the folder first. */
-const noSmall = (view) => noWays(view) || (view.can.scope.smallChanges ? "" : view.can.scope.noSmallChanges ?? "AMC cannot offer this here.");
+const noSmall = (view) => noWays(view) || (view.folderCopy ? "In a copy the AI asks you before each change." : view.can.scope.smallChanges ? "" : view.can.scope.noSmallChanges ?? "AMC cannot offer this here.");
 
 export function wayPill(view) {
-  const { icon, name, short = name } = wayOf(view);
-  return pill("way", short, `Way of working: ${name}`, { icon,
+  const { icon, name } = wayOf(view);
+  return pill("way", wayWords(view), `Way of working: ${name}`, { icon,
     off: view.busy ? "“Send it now” goes to the answer that is being written, and that one keeps its way." : asking(view) === "plan" && "The set-up of this chat only reads and plans. It changes nothing." });
 }
 
