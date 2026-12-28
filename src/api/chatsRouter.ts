@@ -68,7 +68,7 @@ export async function handleChatsRoute(
       return { rows: rows.filter(row => row.begun === "terminal"), notes };
     } catch (error) {
       if (error instanceof SessionHistoryRefused && error.code === "TAMPERED") throw new NativeTaskServiceError("TAMPERED", 409,
-        "AMC cannot show the chats of the terminal, because the record of this folder does not check out. In a terminal, amc session check shows what is wrong and what you can do.");
+        "AMC cannot read the chats of the terminal, because the record of this folder does not check out. In a terminal, amc session check shows what is wrong and what you can do.");
       throw error;
     }
   };

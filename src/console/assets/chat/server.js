@@ -174,7 +174,7 @@ export async function read(id, tries = 0, have = null) {
     const chat = await apiNativeRequest(`${CHATS}/${id}?${AGENT}&cursor=0`, { signal: AbortSignal.timeout(15000) });
     if (chat.task.history?.status === "unavailable") {
       if (chat.task.history.tooLong) throw Object.assign(new Error(chat.task.history.message), { status: 409, code: "NATIVE_CHAT_TOO_LONG" });
-      throw Object.assign(new Error("AMC cannot check the record of this chat. Open it again."),
+      throw Object.assign(new Error("AMC cannot check the record of this chat. Open it again. If that does not help, amc session check in a terminal shows what is wrong and what you can do."),
         { status: 409, code: "NATIVE_EVIDENCE_UNAVAILABLE" });
     }
     if (chat.task.taskId !== id || (chat.task.agentId ?? "default") !== agent() || chat.task.userId && chat.task.userId !== getCurrentUser()?.userId) throw new Error("This chat does not match.");
