@@ -328,3 +328,24 @@ describe("running what is due", () => {
     expect(ran).toBe(0);
   });
 });
+
+import { parseScheduleDefinition } from "../src/autonomy/scheduleStore.js";
+
+const timer = { id: "daily", goal: "Read the notes", runAs: "default", everyMs: 3600000, maxRounds: 1, enabled: true };
+const dispatch = { kind: "timer", ownerUserId: "owner", provider: "stub", maxTokens: 512, maxRuns: 1, expiresTs: Date.now() + 86400000 };
+const reads = { toolsDigest: "a".repeat(64), maxSteps: 2 };
+it.each([
+  [undefined, reads], [undefined, { maxSteps: 2 }], [undefined, { toolsDigest: reads.toolsDigest }],
+  [["READ_ONLY"], {}], [["READ_ONLY"], { maxSteps: 2 }], [["READ_ONLY"], { toolsDigest: reads.toolsDigest }],
+  [["WRITE_LOW"], reads], [["READ_ONLY", "WRITE_LOW"], reads], [["READ_ONLY"], { ...reads, kind: "event" }],
+  [["READ_ONLY"], { ...reads, followUp: { afterMs: 60000, prompt: "Again" } }],
+  [["READ_ONLY"], { ...reads, maxSteps: 1 }], [["READ_ONLY"], { ...reads, maxSteps: 65 }],
+  [["READ_ONLY"], { ...reads, toolsDigest: "short" }]
+] as const)("the schedule store refuses inconsistent reading permission %j with %j", (scope, extra) => {
+  expect(() => parseScheduleDefinition({ ...timer, scope, dispatch: { ...dispatch, ...extra } })).toThrow();
+});
+
+it("a timer may read with a pinned list and two steps", () => {
+  const signed = { ...timer, scope: ["READ_ONLY"], dispatch: { ...dispatch, ...reads } };
+  expect(parseScheduleDefinition(signed)).toMatchObject(signed);
+});

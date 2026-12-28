@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -215,3 +215,20 @@ test("the route itself, for the person of the chat and for others", async () => 
   expect((await ask(`chat=${chat}`, asOwner(), back)).status, "the chat stands open").toBe(409);
   expect((await ask("", asOwner(), back, body)).status).toBe(409);
 }, 120_000);
+
+test.each([
+  ["GET", ""], ["POST", ""], ["GET", "/work"], ["POST", "/take-over"], ["POST", "/remove"]
+])("copies require sign-in for %s /copies%s", async (method, suffix) => {
+  const result = await f.request("/api/v1/copies" + suffix, { method, identity: "nobody", ...(method === "POST" && { body: {} }) });
+  expect(result.status).toBe(401);
+});
+
+test("a copy gone before the first message leaves no new chat or work", async () => {
+  const tasks = new NativeTaskDescriptors(f.workspace), ids = () => tasks.list(true).map(task => task.taskId).sort();
+  const before = ids(), toolsDigest = loadVerifiedToolsConfigSnapshot(f.workspace).digestSha256;
+  const started = await f.request("/api/v1/native-tasks", { identity: "other",
+    body: { ...f.input(write("workspace/output/unasked.txt", "never")), tools: "workspace", toolsDigest, folderCopy: "gone" } });
+  expect(started).toMatchObject({ status: 409, body: { code: "NATIVE_COPY_REFUSED", error: expect.stringContaining("is gone") } });
+  expect(ids()).toEqual(before);
+  expect(existsSync(join(f.workspace, "workspace/output/unasked.txt"))).toBe(false);
+});

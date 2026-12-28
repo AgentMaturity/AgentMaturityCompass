@@ -55,6 +55,28 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("beside the chat", { t
   afterAll(() => browser.close());
   const chat = (chats: ChatStandIn, run: (look: Chatting) => Promise<void>, more: Parameters<typeof withChat>[2] = {}) => withChat(browser, run, { chats, ...more });
 
+  test("a diagram goes into a letter and onto paper without the Draw it button", () =>
+    chat(made("Draw the route", fenced("mermaid", "graph LR\nA --> B")), async ({ page }) => {
+      const draw = page.locator('[data-act="draw-it"]');
+      await draw.waitFor();
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "clipboard", { value: {
+          async write(items: ClipboardItem[]) {
+            document.body.dataset.letter = await (await items[0]!.getType("text/html")).text();
+          }
+        } });
+      });
+      await page.getByRole("button", { name: "Copy answer 1" }).click();
+      await expect.poll(() => page.locator("body").getAttribute("data-letter")).toContain("graph LR");
+      expect(await page.locator("body").getAttribute("data-letter")).not.toContain("draw-it");
+      await page.getByRole("button", { name: "More for answer 1" }).click();
+      await page.getByText("Open as a page", { exact: true }).click();
+      await page.getByRole("button", { name: "Print", exact: true }).waitFor();
+      await page.emulateMedia({ media: "print" });
+      expect(await page.locator('.c-page [data-act="draw-it"]:visible').count()).toBe(0);
+      expect(await page.locator(".c-page").innerText()).toContain("graph LR");
+    }, { options: { viewport: { width: 1440, height: 900 } } }));
+
   for (const [width, colorScheme] of [[1440, "dark"], [1100, "light"], [390, "light"], [390, "dark"]] as const) test(`a page, a change and the version before: ${width} ${colorScheme}`, () => {
     const chats = made("Make a page with our hours", fenced("html", HOURS));
     chats.say = () => ({ text: fenced("html", HOURS.replace("18:00", "20:00")) });

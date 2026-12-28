@@ -142,7 +142,7 @@ export async function runPublicTaskBrowser({ browser, expect, createFixture }) {
     await expect(page.locator("main")).toContainText("AMC cannot check the record of this chat.");
     await expect(page.locator("#c-in")).toBeEditable();
     await expect(page.locator("#c-in")).toHaveValue("");
-    await expect(page.locator("#nativeTaskTranscript")).not.toContainText("JSONL browser history after restart.");
+    await expect(page.locator("#nativeTaskTranscript")).toHaveCount(0);
     restore(); restore = undefined;
     await page.reload();
     await expect(page.locator("#nativeTaskTranscript")).toContainText("JSONL browser history after restart.");

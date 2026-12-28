@@ -705,3 +705,73 @@ describe("glob sortBy", () => {
     expect(remark).toMatch(/^\[amc: .* it is \d{4}-\d\d-\d\d \d\d:\d\d there now\]$/);
   });
 });
+
+import { scanGlob } from "../src/tools/builtin/grepWorker.js";
+import { WORKSPACE_IO } from "../src/tools/builtin/workspaceWalk.js";
+
+it("a held glob returns bare names and a vanished file sorts last with unknown time", () => {
+  const { workspace } = harness();
+  write(workspace, "a.ts", "a");
+  write(workspace, "b.ts", "b");
+  const input = { kind: "glob", workspace, args: { pattern: "*.ts", sortBy: "mtime", timeoutMs: 1000, maxResults: 10, includeIgnored: false } } as const;
+  const io = { ...WORKSPACE_IO, modified: () => new Map([["b.ts", 1000], ["a.ts", -1]]) };
+  expect(scanGlob(input, io).output).toBe("b.ts\na.ts");
+  expect(scanGlob({ ...input, args: { ...input.args, times: true } }, io).output.split("\n")[1]).toBe("a.ts  unknown");
+});
+
+import { realpathSync, statSync } from "node:fs";
+import { scanGrep, type GrepArgs } from "../src/tools/builtin/grepScan.js";
+
+it("a held search shows names without dates when the request leaves times out", async () => {
+  const workspace = realpathSync(harness().workspace);
+  write(workspace, "note.ts", "notes");
+  const { dev, ino } = statSync(workspace, { bigint: true });
+  const job = { workspace, kind: "glob", root: { path: workspace, dev: String(dev), ino: String(ino) },
+    args: { pattern: "*.ts", sortBy: "mtime", timeoutMs: 1000, maxResults: 10, includeIgnored: false } };
+  // Held searches enter the pinned folder, so run this one in its own process as the tool does.
+  const moduleUrl = new URL("../dist/tools/builtin/heldSearch.js", import.meta.url).href;
+  const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e",
+    "const { scanHeld } = await import(process.argv[1]); process.stdout.write(JSON.stringify(await scanHeld(JSON.parse(process.argv[2]))));",
+    moduleUrl, JSON.stringify(job)], { cwd: workspace });
+  expect(JSON.parse(stdout)).toEqual({ ok: true, output: "note.ts" });
+});
+
+describe("a search in a copy counts only files the chat can read", () => {
+  function search() {
+    const { workspace } = harness();
+    write(workspace, "a.txt", "before\nItem.\nafter\nspace\nmore\nItem.\nend");
+    write(workspace, "b.txt", "item.\n");
+    write(workspace, "private.txt", "Item. confidential");
+    write(workspace, ".env", "Item. key");
+    write(workspace, "note.md", "other");
+    const base: GrepArgs = { pattern: "item.", under: ".agents/copies/market", caseInsensitive: true, includeIgnored: true, fixedStrings: true,
+      context: 1, mode: "content", multiline: false, offset: 0, timeoutMs: 1000, maxBytes: 1000, maxResults: 10, maxScannedBytes: 5000,
+      rules: [{ allow: [], deny: [".agents/copies/market/private.txt"] }] };
+    return (more: Partial<GrepArgs> = {}) => scanGrep(workspace, { ...base, ...more });
+  }
+  it("shows context in groups and keeps the folder's closed paths out of the results", () => {
+    const found = search()().output;
+    expect(found).toContain("a.txt-1-before\na.txt:2:Item.\na.txt-3-after\n--\na.txt-5-more\na.txt:6:Item.");
+    expect(found).toContain("2 files were not searched");
+    expect(found).not.toMatch(/key\b|confidential/);
+  });
+  it("counts by file and resumes on the next file", () => {
+    const scan = search(), first = scan({ mode: "count", maxResults: 1 }).output;
+    expect(first).toContain("a.txt:2");
+    expect(first).toContain("pass offset 1");
+    expect(scan({ mode: "count", offset: 1 }).output).toContain("b.txt:1");
+    expect(scan({ mode: "files", offset: 1 }).output.split("\n")[0]).toBe("b.txt");
+    expect(scan({ offset: 5 }).output).toContain("3 matches in total");
+  });
+  it("distinguishes an output limit, incomplete scan and a search with no hits", () => {
+    const scan = search();
+    expect(scan({ maxBytes: 2 }).output).toContain("2 bytes of output");
+    expect(scan({ maxScannedBytes: 4 }).output).toContain("4 bytes scanned");
+    expect(scan({ include: "*.md" }).output).toContain("no matches");
+  });
+  it("finds a pattern across lines and explains an invalid pattern", () => {
+    const scan = search();
+    expect(scan({ fixedStrings: false, multiline: true, pattern: "before.*after" }).output).toContain("a.txt:1:before");
+    expect(scan({ fixedStrings: false, pattern: "[" })).toMatchObject({ ok: false, output: expect.stringContaining("invalid search pattern") });
+  });
+});

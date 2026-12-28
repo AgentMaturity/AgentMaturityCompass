@@ -10,10 +10,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("node:readline", async original => (await import("./helpers/terminalChat.js")).typedLines(await original()));
 // Which keys count as an answer has its own tests (tests/nativeApprovalAnswer.test.ts).
-vi.mock("../src/setup/nativeApprovalAnswer.js", () => ({ readApprovalAnswer: vi.fn(async () => "y") }));
+vi.mock("../src/setup/nativeApprovalAnswer.js", async original => ({ ...await original<object>(), readApprovalAnswer: vi.fn(async () => "y") }));
 
-import * as copies from "../src/setup/nativeChatCopies.js";
 import { readApprovalAnswer } from "../src/setup/nativeApprovalAnswer.js";
+import * as copies from "../src/setup/nativeChatCopies.js";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../src/setup/nativeInteractiveSession.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -105,7 +105,7 @@ test("a tool of the kind Reading only is loaded, and the answer says why the pro
 
 test("/mcp off copies the chat before and after a tool call from the same AI", async () => {
   await f.add(folder, "notes"); await f.add(folder, "db");
-  const said = await chat(["hello", "/mcp off db", "hello again", "/mcp details", "add a note", "/mcp off notes", "hello", "/clear", "a new one", "/mcp details"]);
+  const said = await chat(["hello", "/sessions all", "/mcp off db", "hello again", "/mcp details", "add a note", "/mcp off notes", "hello", "/clear", "a new one", "/mcp details"]);
   expect(said.problems, said.said).toEqual([]);
   expect(calls()).toEqual(['notes call {"text":"milk"}']);
   expect(said.said.split("Your next question goes on in a copy of this chat.")).toHaveLength(3);

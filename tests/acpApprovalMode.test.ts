@@ -45,3 +45,94 @@ test("the SDK sends plan to the child and it survives the session identity check
   const same = await AMCNativeClient.start({ ...options, approvalMode: "plan" });
   try { expect((await same.resumeSession(id)).sessionId).toBe(id); } finally { await same.close(); }
 }, 60000);
+
+import { PassThrough } from "node:stream";
+import { NativeTaskDescriptors, nativeTaskId, taskDescriptorSchema, type NativeTaskDescriptor } from "../src/studio/nativeTaskDescriptors.js";
+
+test("Studio signs refuse mode for detached workspace tasks only", () => {
+  const clientRequestId = randomUUID(), principalId = "session:LOCAL_USER:owner";
+  const record = { kind: "amc/studio-native-task/v1", principalId, taskId: nativeTaskId(principalId, clientRequestId),
+    agentId: "default", provider: "stub", sessionId: null, model: null, demo: false, tools: "workspace", toolsDigest: "d".repeat(64),
+    maxSteps: 3, maxTokens: 512, createdAt: 1, updatedAt: 1, revision: 1, pendingTurn: true, closed: false,
+    submissions: [{ clientRequestId, revision: 1, bodyHash: "e".repeat(64) }], approvalMode: "refuse" };
+  expect(taskDescriptorSchema.safeParse(record).success).toBe(false);
+  expect(taskDescriptorSchema.parse({ ...record, detached: true })).toMatchObject({ approvalMode: "refuse" });
+  expect(taskDescriptorSchema.safeParse({ ...record, detached: true, approvalMode: "default" }).success).toBe(false);
+});
+
+test("a detached ACP launch accepts refusal and rejects interactive decisions", async () => {
+  applyStarterProfile(workspace, "coding", { username: "owner", password: randomUUID() });
+  const id = "a".repeat(64);
+  const options = { workspace, providerId: "stub", agentId: "default", systemPrompt: "Read.", tools: "workspace",
+    stdin: new PassThrough(), stdout: new PassThrough(), steeringTaskId: id, detachedTask: id,
+    initiator: "LOCAL_USER:owner", credentialsMode: "operator-only", maxRetries: "0" } as const;
+  expect(() => startAcpStdio({ ...options, approvalMode: "default" })).toThrow(/--approval-mode/);
+  const read = vi.spyOn(NativeTaskDescriptors.prototype, "read").mockReturnValue({ agentId: "default", principalId: "session:LOCAL_USER:owner", closed: false } as NativeTaskDescriptor);
+  try {
+    const handle = startAcpStdio({ ...options, approvalMode: "refuse" });
+    await handle.close();
+  } finally { read.mockRestore(); }
+});
+
+import { Command } from "commander";
+import { registerAcpCommands } from "../src/acp/acpCli.js";
+import * as stdio from "../src/acp/acpStdioMain.js";
+import * as startup from "../src/acp/acpStartupRefusal.js";
+import * as signatures from "../src/ledger/signaturesAhead.js";
+import { NATIVE_TASK_COPY_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "../src/acp/acpRuntimeContracts.js";
+
+test.each(["garden", "../other"])("ACP consumes the page's copy choice before startup (%s)", async name => {
+  vi.stubEnv(NATIVE_TASK_COPY_ENV, name);
+  vi.stubEnv(NATIVE_TASK_SYSTEM_PROMPT_ENV, "Work in the copy.");
+  const program = new Command().exitOverride();
+  registerAcpCommands(program);
+  const start = vi.spyOn(stdio, "startAcpStdio").mockReturnValue({ agent: {} as stdio.AcpStdioHandle["agent"], close: async () => {} });
+  // The test has no protocol client to read the refusal or process to close.
+  const refusal = vi.spyOn(startup, "serveAcpStartupRefusal").mockReturnValue(new Promise(() => {}));
+  vi.spyOn(signatures, "beginSignatureChecks").mockResolvedValue();
+  vi.spyOn(process, "cwd").mockReturnValue(workspace);
+  vi.spyOn(process, "on").mockReturnValue(process);
+  const errors = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  try {
+    await program.parseAsync(["acp", "--tools", "workspace", "--workspace-tool", "fs.read", "--workspace-tool", "ls",
+      "--approval-mode", "default", "--stop", "max-turns:2"], { from: "user" });
+    expect(process.env[NATIVE_TASK_COPY_ENV]).toBeUndefined();
+    expect(process.env[NATIVE_TASK_SYSTEM_PROMPT_ENV]).toBeUndefined();
+    if (name === "garden") {
+      expect(start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ workspace, folderCopy: name, tools: "workspace",
+        approvalMode: "default", toolNames: ["fs.read", "ls"], stop: ["max-turns:2"], systemPrompt: "Work in the copy." }));
+      expect(refusal).not.toHaveBeenCalled();
+    } else {
+      expect(start).not.toHaveBeenCalled();
+      expect(refusal).toHaveBeenCalledOnce();
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining("does not know this copy"));
+    }
+  } finally { vi.restoreAllMocks(); }
+});
+
+test.each(["SIGINT", "SIGTERM"] as const)("ACP closes its program on %s and reports any unsealed session", async signal => {
+  const program = new Command().exitOverride();
+  registerAcpCommands(program);
+  const close = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  if (signal === "SIGTERM") close.mockRejectedValueOnce(new Error("Cannot seal"));
+  const start = vi.spyOn(stdio, "startAcpStdio").mockReturnValue({ agent: {} as stdio.AcpStdioHandle["agent"], close });
+  vi.spyOn(signatures, "beginSignatureChecks").mockResolvedValue();
+  vi.spyOn(process, "cwd").mockReturnValue(workspace);
+  const signals = vi.spyOn(process, "on").mockReturnValue(process);
+  const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+  const errors = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  try {
+    await program.parseAsync(["acp", "--provider", "stub", "--model", "test", "--max-retries", "0", "--tools", "workspace",
+      "--keep-chats", "--trust-workspace", "--credentials-home", workspace, "--credentials-mode", "operator-only",
+      "--validate", "unit", "--validate", "types", "--mcp", "project:notes", "--mcp", "user:calendar"], { from: "user" });
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ validate: ["unit", "types"], mcp: ["project:notes", "user:calendar"],
+      keepChats: true, credentialsHome: workspace, credentialsMode: "operator-only", maxRetries: "0" }));
+    expect(exit).not.toHaveBeenCalled();
+    const stop = signals.mock.calls.find(([event]) => event === signal)?.[1] as (() => void) | undefined;
+    stop!();
+    await Promise.resolve();
+    expect(close).toHaveBeenCalledOnce();
+    expect(exit).toHaveBeenCalledExactlyOnceWith(signal === "SIGINT" ? 0 : 1);
+    if (signal === "SIGTERM") expect(errors).toHaveBeenCalledWith(expect.stringContaining("could not seal every owned session"));
+  } finally { vi.restoreAllMocks(); }
+});

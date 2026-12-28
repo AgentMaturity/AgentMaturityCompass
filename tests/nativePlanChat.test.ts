@@ -7,7 +7,7 @@ import { a4Workspace, serviceFor } from "./a4/a4Harness.js";
 import { cleanupGovernanceFixtures } from "./governor/governanceFixture.js";
 import { handleStudioApiDelegation, type StudioApiAuthContext } from "../src/studio/apiDelegation.js";
 import { nativeCsrfTokenForSession } from "../src/studio/nativeAdmission.js";
-import type { NativeTaskService } from "../src/studio/nativeTaskTypes.js";
+import type { NativeTaskActor, NativeTaskService } from "../src/studio/nativeTaskTypes.js";
 import { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
 import { acpRouteFor } from "../src/acp/acpStdioMain.js";
 import { nativeRouteFor } from "../src/cli-agent-options.js";
@@ -141,7 +141,12 @@ test("over HTTP only the owner who sits at this computer is handed the plan", as
     nativeCsrfToken: nativeCsrfTokenForSession({ nonce: randomUUID() }), sessionAuthSource: "LOCAL_USER" };
   let auth = person, writable = true;
   const seen = vi.fn();
-  const service = { openKeyStore: () => { throw new Error("closed"); }, configuration: async (actor: { plan?: unknown }) => { seen(!!actor.plan); return { agentId: "default", providers: [] }; } };
+  let offered: NativeTaskActor["plan"];
+  const service = { openKeyStore: () => { throw new Error("closed"); }, configuration: async (actor: NativeTaskActor) => {
+    offered = actor.plan;
+    seen(!!actor.plan);
+    return { agentId: actor.agentId, providers: [] };
+  } };
   const server = createServer((req, res) => {
     void handleStudioApiDelegation({ pathname: new URL(req.url!, "http://local").pathname, method: "GET", req, res, workspace, token: "unused", clientIp: "127.0.0.1",
       authenticate: () => auth, requireRoles: () => true, json: (to, status, value) => { to.statusCode = status; to.end(JSON.stringify(value)); },
@@ -152,14 +157,21 @@ test("over HTTP only the owner who sits at this computer is handed the plan", as
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as { port: number }).port;
+  let status: number | undefined;
   const plan = async (who: Partial<StudioApiAuthContext> = {}, headers: Record<string, string> = {}) => {
     auth = { ...person, ...who }; seen.mockClear();
     await new Promise<void>((resolve, reject) => httpRequest({ port, host: "127.0.0.1", path: "/api/v1/native-tasks/options", headers },
-      res => { res.resume(); res.once("end", () => res.statusCode === 500 ? reject(new Error("The options request failed")) : resolve()); }).once("error", reject).end());
+      res => { status = res.statusCode; res.resume(); res.once("end", resolve); }).once("error", reject).end());
     return seen.mock.calls[0]?.[0];
   };
   try {
     expect(await plan()).toBe(true);
+    expect(status).toBe(200);
+    const local = offered!;
+    expect(await local.signedIn()).toBe(false);
+    expect(local.models?.()).toBeUndefined();
+    await expect(local.open("fixture")).rejects.toMatchObject({ statusCode: 409, code: "NATIVE_CHATGPT_SIGN_IN" });
+    local.forget();
     for (const who of [{ isAdmin: true }, { userId: "local-demo" }, { roles: new Set(["APPROVER"]) }, { nativeCsrfToken: null }, { sessionAuthSource: "WORKSPACE_ROUTER" }])
       expect([who, await plan(who as Partial<StudioApiAuthContext>)]).not.toEqual([who, true]);
     const away: Record<string, string>[] = [{ "x-forwarded-for": "192.0.2.1" }, { forwarded: "for=192.0.2.1" }, { host: "studio.example" }];
@@ -169,6 +181,7 @@ test("over HTTP only the owner who sits at this computer is handed the plan", as
     vi.unstubAllEnvs();
     writable = false;
     expect(await plan()).toBe(false);
+    await expect(local.open("fixture")).rejects.toMatchObject({ statusCode: 409, code: "NATIVE_CHATGPT_SIGN_IN" });
   } finally { vi.unstubAllEnvs(); server.close(); }
 }, 60_000);
 

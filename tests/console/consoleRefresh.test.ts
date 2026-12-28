@@ -41,23 +41,29 @@ test("a genuine outage triggers one shared probe but navigation cancellation sta
     await Promise.all([lost(), lost()]);
     await vi.advanceTimersByTimeAsync(500);
     expect(reportNoAnswer).toHaveBeenCalledTimes(1);
+    expect(reportNoAnswer).toHaveBeenLastCalledWith(undefined, undefined, false);
+    context.fetch.mockRejectedValueOnce(new DOMException("Time up", "TimeoutError"));
+    await expect(context.requestOnce("/auth/me")).rejects.toThrow("Time up");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(reportNoAnswer).toHaveBeenLastCalledWith(undefined, undefined, true);
+    reportNoAnswer.mockClear();
     // A reload can cancel API calls while the server is still preparing the next document.
     page.dispatchEvent(new Event("beforeunload"));
     await Promise.all([lost(), lost()]);
     await vi.advanceTimersByTimeAsync(480);
     expect(context.navigationPending()).toBe(true);
-    expect(reportNoAnswer).toHaveBeenCalledTimes(1);
+    expect(reportNoAnswer).not.toHaveBeenCalled();
     page.dispatchEvent(new Event("pagehide"));
     await vi.advanceTimersByTimeAsync(1800);
     expect(context.navigationPending()).toBe(true);
-    expect(reportNoAnswer).toHaveBeenCalledTimes(1);
+    expect(reportNoAnswer).not.toHaveBeenCalled();
     page.dispatchEvent(new Event("pageshow"));
     // If navigation is cancelled, connectivity checks must still recover.
     page.dispatchEvent(new Event("beforeunload"));
     await lost();
     await vi.advanceTimersByTimeAsync(2200);
     expect(context.navigationPending()).toBe(false);
-    expect(reportNoAnswer).toHaveBeenCalledTimes(2);
+    expect(reportNoAnswer).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); }
 });
 

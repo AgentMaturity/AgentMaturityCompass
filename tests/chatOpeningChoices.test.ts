@@ -28,9 +28,9 @@ const io = vi.hoisted(() => ({
 }));
 // Use the same terminal escape function without loading the interactive question tool.
 vi.mock("../src/tools/builtin/askUserTool.js", () => import("../src/utils/terminalEscape.js"));
-vi.mock("node:child_process", () => ({ spawnSync: io.spawn }));
-vi.mock("../src/harness/harnessRows.js", () => ({ askedBeforeAll: () => true }));
-vi.mock("../src/session/requestHeaderMeta.js", () => ({
+vi.mock("node:child_process", async original => ({ ...await original<object>(), spawnSync: io.spawn }));
+vi.mock("../src/harness/harnessRows.js", async original => ({ ...await original<object>(), askedBeforeAll: () => true }));
+vi.mock("../src/session/requestHeaderMeta.js", async original => ({ ...await original<object>(),
   parseRequestHeaderMeta: () => ({ providerId: "ollama", model: "small", toolSchemaEventId: null })
 }));
 vi.mock("../src/session/sessionRewindChanges.js", async original => ({
@@ -40,29 +40,29 @@ vi.mock("../src/session/sessionRewindChanges.js", async original => ({
   chatHistory: io.rows,
 
 }));
-vi.mock("../src/settings/chatSettings.js", () => ({ programOptions: (_: unknown, settings: unknown) => settings }));
-vi.mock("../src/studio/nativeTaskDescriptors.js", () => ({
+vi.mock("../src/settings/chatSettings.js", async original => ({ ...await original<object>(), programOptions: (_: unknown, settings: unknown) => settings }));
+vi.mock("../src/studio/nativeTaskDescriptors.js", async original => ({ ...await original<object>(),
   NativeTaskDescriptors: class {
     scan = io.tasks;
   }
 }));
-vi.mock("../src/studio/nativeTaskPrivate.js", () => ({ isPrivate: (row?: { private: boolean }) => row?.private === true }));
-vi.mock("../src/setup/nativeChatInput.js", () => ({ loadChatSettings: () => null }));
-vi.mock("../src/session/readNativeSessionEvents.js", () => ({ readNativeSessionEvents: io.rows }));
-vi.mock("../src/studio/handedOver.js", () => ({ handedOver: io.handed, sessionWaits: io.waits }));
-vi.mock("../src/session/sessionEventHistory.js", () => ({ loadSessionEventHistory: io.events }));
-vi.mock("../src/tools/builtin/todoTool.js", () => ({ readSessionTodo: io.todo }));
-vi.mock("../src/setup/nativeChatHistory.js", () => ({
+vi.mock("../src/studio/nativeTaskPrivate.js", async original => ({ ...await original<object>(), isPrivate: (row?: { private: boolean }) => row?.private === true }));
+vi.mock("../src/setup/nativeChatInput.js", async original => ({ ...await original<object>(), loadChatSettings: () => null }));
+vi.mock("../src/session/readNativeSessionEvents.js", async original => ({ ...await original<object>(), readNativeSessionEvents: io.rows }));
+vi.mock("../src/studio/handedOver.js", async original => ({ ...await original<object>(), handedOver: io.handed, sessionWaits: io.waits }));
+vi.mock("../src/session/sessionEventHistory.js", async original => ({ ...await original<object>(), loadSessionEventHistory: io.events }));
+vi.mock("../src/tools/builtin/todoTool.js", async original => ({ ...await original<object>(), readSessionTodo: io.todo }));
+vi.mock("../src/setup/nativeChatHistory.js", async original => ({ ...await original<object>(),
   seesEveryChat: io.sees,
   sentWords: (_: string, row: { text?: string }) => row.text ?? null
 }));
-vi.mock("../src/setup/nativeInteractiveNavigation.js", () => ({ when: () => "today" }));
-vi.mock("../src/agent/nativeFailureGuidance.js", () => ({
+vi.mock("../src/setup/nativeInteractiveNavigation.js", async original => ({ ...await original<object>(), when: () => "today" }));
+vi.mock("../src/agent/nativeFailureGuidance.js", async original => ({ ...await original<object>(),
   nativeFailureGuidance: (code: string) => ({ code, summary: "Failure", nextAction: "Retry" }),
   renderNativeRunDiagnostics: () => "diagnostic"
 }));
-vi.mock("../src/agent/nativeRunUsage.js", () => ({ renderNativeRunUsage: () => "usage" }));
-vi.mock("../src/llm/aiFailures.js", () => ({
+vi.mock("../src/agent/nativeRunUsage.js", async original => ({ ...await original<object>(), renderNativeRunUsage: () => "usage" }));
+vi.mock("../src/llm/aiFailures.js", async original => ({ ...await original<object>(),
   recordedAiFailure: (_: boolean, code: string) => (code === "QUOTA" ? "QUOTA" : null),
   aiWords: () => "other"
 }));
@@ -75,7 +75,7 @@ vi.mock("../src/approvals/standing/grant.js", async importOriginal => ({
   smallChangesAheadRefusal: () => null,
   StandingRefusal: class extends Error {}
 }));
-vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: io.operator, operatorRefusalText: () => "no operator" }));
+vi.mock("../src/vault/operatorContext.js", async original => ({ ...await original<object>(), interactiveOperator: io.operator, operatorRefusalText: () => "no operator" }));
 const root = process.env.AMC_HOME!;
 
 test("clipboard uses private numbered files on a local Mac and closes them with the chat", () => {
@@ -259,6 +259,15 @@ test("copy consent is needed only when steps stay behind, and a refusal is visib
   own.goOnWith.mockRejectedValue(new Error("locked\x1b"));
   expect(await turned(view.own, {}, say)).toBe(false);
   expect(say).toHaveBeenCalledWith("locked\\u001b");
+});
+
+test("a copy keeps asking before each small change", async () => {
+  io.standing.mockReturnValue([]);
+  const { view, say, own } = terminal();
+  await mode.run("small", { ...view, switches: () => ["--copy", "garden"] });
+  expect(say).toHaveBeenCalledWith("In a copy the AI asks you before each change.");
+  expect(io.give).not.toHaveBeenCalled();
+  expect(own.openVault).not.toHaveBeenCalled();
 });
 
 test("mode gives the next stricter choice first and requires an operator for small changes", async () => {

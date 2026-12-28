@@ -8,7 +8,7 @@ import { list } from "../../../src/console/assets/chat/list.js";
 import { bar } from "../../../src/console/assets/chat/bar.js";
 
 // These render checks run without the page observer.
-vi.mock("../../../src/console/assets/look/cover.js", () => ({ coverActs: {}, coverPerson: vi.fn(), startCover: vi.fn(), coverLine: vi.fn() }));
+vi.mock("../../../src/console/assets/look/cover.js", async original => ({ ...await original<object>(), coverActs: {}, coverPerson: vi.fn(), startCover: vi.fn(), coverLine: vi.fn() }));
 
 const id = "a".repeat(64);
 const task = { taskId: "program:" + id, helperId: "codex", revision: 1, state: "ready", updatedAt: Date.now() };
@@ -124,6 +124,9 @@ test("the page spends each decision once, keeps the question through sign-in and
     const state = { ...stateFor({ can }, null), ai: helper, can, programs, chats: [], names: {} };
     const set = (patch: object) => Object.assign(state, patch);
     const api = { state, me: OWNER, set, draw: set, show: vi.fn(), shut: vi.fn(), ask: vi.fn(), say: vi.fn(), toast: vi.fn() };
+    const welcome = String(bar(now(state), true));
+    expect(welcome).toContain("Codex");
+    expect(welcome).not.toMatch(/A long answer costs|An answer costs|You pay .* for each answer|Your ChatGPT plan pays/);
     const confirm = (step: string) => programActs["confirm-helper"](step, { isConnected: true, closest: () => true }, api);
     await ask(api, field.value);
     expect(program.calls).toEqual([]);
@@ -134,16 +137,31 @@ test("the page spends each decision once, keeps the question through sign-in and
     await confirm("check");
     expect(field.value).toBe("");
     expect(program.calls).toEqual(["review", "status", "review", "login", "review", "status", "review", "start"]);
+    const ready = vi.fn();
+    vi.stubGlobal("dispatchEvent", ready);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await catchUp(api);
+    set({ goOn: { sending: true } });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ready).not.toHaveBeenCalled();
+    set({ goOn: null, sent: { id: "second", ai: helper, open: state.open, files: [], before: 1, text: "Next" } });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(ready).not.toHaveBeenCalled();
+    set({ sent: null });
+    vi.useRealTimers();
     expect(now(state).turns[0]?.say).toBe("Answer 1");
     field.value = "Next draft";
     await ask(api, "Make it shorter.");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await catchUp(api);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(ready).toHaveBeenCalledWith(expect.objectContaining({ type: "amc-answer-ready" }));
+    vi.useRealTimers();
     expect(program.prompts).toEqual(["First", "Make it shorter."]);
     expect(field.value).toBe("Next draft");
     expect(now(state).turns[1]?.say).toBe("Answer 2");
     leaveProgram(api);
     expect(program.calls.at(-1)).toBe("turn");
     expect(program.chat.state).toBe("ready");
-  } finally { await close(); }
+  } finally { vi.useRealTimers(); await close(); }
 });

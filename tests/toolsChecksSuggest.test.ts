@@ -366,8 +366,29 @@ describe("writeSuggestedChecks refusals", () => {
     expect(error).toBeInstanceOf(ChecksWriteRefused);
     expect(error.message).toBe("The edited tools policy does not read back with the new checks.");
     expect(error.message).not.toMatch(/vault|an id, title/);
+    expect(suggestChecks(workspace).currentChecks).toEqual(["unit"]);
+    expect(verifyToolsConfigSignature(workspace).valid).toBe(true);
     expect(readFileSync(toolsConfigPath(workspace))).toEqual(before);
     expect(readFileSync(toolsConfigSigPath(workspace))).toEqual(signature);
+  });
+
+  it("keeps the signed policy when an alias supplies the entire afterEdits section", async () => {
+    const policyText = `${HEADER}shared: &section
+  checks:
+    - { id: unit, title: Unit, command: npm test }
+tools:
+  version: 1
+  allowedTools: []
+  afterEdits: *section
+`;
+    signed(policyText);
+    expect(suggestChecks(workspace).currentChecks).toEqual(["unit"]);
+    const error = await refusal(writeSuggestedChecks(workspace, [check("x")]));
+    expect(error).toBeInstanceOf(ChecksWriteRefused);
+    expect(readFileSync(toolsConfigPath(workspace), "utf8")).toBe(policyText);
+    expect(verifyToolsConfigSignature(workspace).valid).toBe(true);
+    expect(error.message).toContain("could not be edited");
+    expect(error.message).not.toMatch(/vault|an id, title/);
   });
 
   it("does not blame the checks when a YAML 1.1 file does not read back with them", async () => {

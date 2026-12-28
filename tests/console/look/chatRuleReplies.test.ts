@@ -8,16 +8,18 @@ import { act, options } from "../../../src/console/assets/chat/server.js";
 import { apiNativeRequest } from "../../../src/console/assets/api.js";
 import { readApi } from "../../../src/console/assets/hpKit.js";
 
-vi.mock("../../../src/console/assets/api.js", () => ({ apiNativeRequest: vi.fn() }));
-vi.mock("../../../src/console/assets/hpKit.js", () => ({ readApi: vi.fn() }));
-vi.mock("../../../src/console/assets/chat/ask.js", () => ({ ask: vi.fn(), newNumber: () => "copy" }));
-vi.mock("../../../src/console/assets/chat/bar.js", () => ({ draft: vi.fn(), field: vi.fn(), keepDraft: vi.fn() }));
+vi.mock("../../../src/console/assets/api.js", async original => ({ ...await original<object>(), apiNativeRequest: vi.fn() }));
+vi.mock("../../../src/console/assets/hpKit.js", async original => ({ ...await original<object>(), readApi: vi.fn() }));
+vi.mock("../../../src/console/assets/chat/ask.js", async original => ({ ...await original<object>(), ask: vi.fn(), newNumber: () => "copy" }));
+vi.mock("../../../src/console/assets/chat/bar.js", async original => ({ ...await original<object>(), draft: vi.fn(), field: vi.fn(), keepDraft: vi.fn() }));
+// Without the original: flow.js and the scripts around it import each other, and a script that the original loads would keep the original.
 vi.mock("../../../src/console/assets/chat/flow.js", () => ({ now: vi.fn(() => ({ turns: [] })), openChat: vi.fn(), put: vi.fn(), refresh: vi.fn() }));
-vi.mock("../../../src/console/assets/chat/marks.js", () => ({ pinAlong: vi.fn() }));
-vi.mock("../../../src/console/assets/chat/server.js", () => ({ act: vi.fn(), options: vi.fn() }));
+vi.mock("../../../src/console/assets/chat/marks.js", async original => ({ ...await original<object>(), pinAlong: vi.fn() }));
+vi.mock("../../../src/console/assets/chat/server.js", async original => ({ ...await original<object>(), act: vi.fn(), options: vi.fn() }));
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllGlobals(); });
 
 function page() {
+  vi.stubGlobal("document", { getElementById: () => null });
   const task = { taskId: "first", revision: 1, state: "idle", handed: { kind: "question", questions: [{ command: "pwd" }] } };
   const state = { open: task.taskId, chat: { task } };
   const set = (patch: object) => Object.assign(state, patch);
@@ -107,6 +109,22 @@ test.each([false, true])("go on from a finished chat with steps when archived is
   vi.mocked(openChat).mockImplementation(async () => { api.set({ open: "copy", chat: { task: { taskId: "copy", state: "idle" } } }); });
   await acts["go-on-new"]("", {}, api);
   expect(act).toHaveBeenCalledWith(task, "fork", archived ? { clientRequestId: "copy", words: true, upTo: undefined, stepsStay: true }
-    : { clientRequestId: "copy", whole: true });
+    : { clientRequestId: expect.any(String), whole: true });
   expect(String((api.state as { next?: unknown }).next)).toContain("Open the old chat");
+});
+
+test.each([{ busy: true }, { readOnly: true }, { task: { state: "closed" } }])("Draw it waits for a writable chat (%s)", change => {
+  const api = page();
+  vi.mocked(now).mockReturnValue({ task: api.state.chat.task, ...change });
+  acts["draw-it"]("", {}, api);
+  expect(api.toast).toHaveBeenCalledWith(expect.stringMatching(/still writing|only read/));
+  expect(ask).not.toHaveBeenCalled();
+});
+
+test("Draw it identifies a long diagram by its first eighty characters", async () => {
+  const api = page();
+  const val = 'graph "A" `B` “C”\n' + "x".repeat(100);
+  const button = { closest: () => ({ querySelector: () => ({ dataset: { val } }) }) };
+  await acts["draw-it"]("", button, api);
+  expect(vi.mocked(ask).mock.calls[0]?.[1]).toBe("Draw this diagram as one complete SVG in an svg block. Its text begins with “graph A B C " + "x".repeat(68) + "”.");
 });

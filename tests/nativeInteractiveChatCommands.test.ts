@@ -83,6 +83,10 @@ test("/help shows a short list in groups, /help all every one, and each line fit
       expect(line).not.toMatch(/[—–]/);
     }
   }
+  const hooks = own.find(one => one.name === "hooks")!;
+  const hookLine = full.findIndex(line => line.startsWith("  /hooks "));
+  const [first, second] = full.slice(hookLine);
+  expect([first, !second?.startsWith("  /") && second].filter(Boolean).join(" ").replace(/\s+/g, " ").trim()).toBe("/hooks " + hooks.description);
   const aliases = full.slice(full.findIndex(line => line.startsWith("Other names:"))).join(" ");
   expect(aliases).toMatch(/^Other names: .*\/loop is \/every.*\/new is \/clear.*\/quit is \/exit/);
   const { said, problems } = await chat("?", "/help all");

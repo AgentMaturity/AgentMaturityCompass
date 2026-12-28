@@ -1,6 +1,10 @@
 import { canonicalize } from "../src/utils/json.js";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import { Command } from "commander";
+import { registerAgentCommands } from "../src/cli-agent-commands.js";
+import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
+import { sha256Hex } from "../src/utils/hash.js";
 import { notStartedIn } from "../src/mcp/mcpNotStarted.js";
 import { mkdirSync, symlinkSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -139,4 +143,35 @@ it.each(["absent", "dangling"])("refuses to restart a program with %s settings",
   });
   if (kind === "dangling") symlinkSync(join(home, "gone"), path);
   expect(restart).toThrow(expect.objectContaining({ code: "mcp-scope-missing" }));
+});
+
+it("the CLI records a reviewed program in the folder and refuses it in a copy", async () => {
+  const f = setupNativeMcpFixture({ tools: [{ name: "lookup", description: "Looks up", inputSchema: { type: "object" } }] });
+  const { digest } = await discoverNativeMcpCatalog(f.server, f.workspace);
+  const path = join(f.workspace, "fixture.json");
+  const bytes = JSON.stringify({ schemaVersion: 1, server: f.server, expectedCatalogDigest: digest,
+    grants: [{ name: "lookup", actionClass: "READ_ONLY" }] });
+  writeFileSync(path, bytes);
+  const run = async (...extra: string[]) => {
+    const errors: string[] = [], output: string[] = [], fail = vi.fn();
+    const program = new Command().exitOverride();
+    registerAgentCommands(program, { log: line => output.push(line), error: line => errors.push(line), fail });
+    const cwd = process.cwd();
+    process.chdir(f.workspace);
+    try {
+      await program.parseAsync(["agent-loop", "run", "Hello", "--provider", "stub", "--json", "--tools", "workspace",
+        "--approve-tools", "READ_ONLY", "--mcp-config", path, "--mcp-config-sha256", sha256Hex(bytes), ...extra], { from: "user" });
+      return { errors: errors.join("\n"), output, fail };
+    } finally { process.chdir(cwd); }
+  };
+  const copy = await run("--copy", "red");
+  expect(copy.fail).toHaveBeenCalledOnce();
+  expect(copy.errors).toContain("A chat in a copy works only there.");
+  const plain = await run();
+  expect(plain.fail, plain.errors).not.toHaveBeenCalled();
+  const { sessionId } = JSON.parse(plain.output.at(-1)!) as { sessionId: string };
+  const events = readNativeSessionEvents(f.workspace, sessionId);
+  const receipts = events.map(row => JSON.parse(row.meta_json)).filter(meta => meta.auditType === "NATIVE_MCP_PIN");
+  expect(receipts).toEqual([expect.objectContaining({ serverId: "fixture", configDigest: sha256Hex(bytes) })]);
+  expect(f.calls()).toEqual([]);
 });
