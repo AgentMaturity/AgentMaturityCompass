@@ -38,6 +38,8 @@ You can also switch commands on before you begin:
 
 AMC runs commands inside a fence: they can change this folder and cannot reach the internet unless an owner allows a site. On Windows there is no fence yet, so AMC does not switch commands on there.
 
+When a command could not reach a web site, the chat says so under the answer. An owner presses **Open the site…**, reads the name of the site and signs. The AI then tries again in the same chat. All other sites stay closed.
+
 The first time the AI wants to make a commit and Git does not know your name in the folder, the question says so. **Commit under your name…** shows the name and the address from your own Git settings. Press **Use this name**, and commits in your chats carry it. In the terminal chat, type `c`. You change the name in **Settings**, under **Your name in commits of an AI**. `amc settings reset code.chat-name` takes it back.
 
 ## Web pages
@@ -47,6 +49,12 @@ In a new folder, all web sites are closed. When the AI needs a page, it shows yo
 If you work alone, tick **My own yes is enough to open web pages**. Without it, two people have to say yes. In the terminal chat, `f` opens the site, and the paper says that your own yes is enough. A yes that you signed on the page counts in the terminal too.
 
 A question can say “AMC only tries this out here, so the page would not open.” Then a yes would not reach the internet. **Open web pages here…** changes that, once an owner signs. AMC then asks about the page again.
+
+## A folder beside this one
+
+The AI works in one folder. When it needs to read something in another one, it shows you that folder in the chat. An owner presses **Let it read there…**, reads what changes and signs. The chat goes on. The AI can read and search in that folder and changes nothing there. Your home folder as a whole and files that usually hold keys stay closed.
+
+In the terminal chat, type `f` at the question. With `/add-dir ../api` you open a folder before the AI asks. `/add-dir` alone shows the open folders and how you close one.
 
 ## See what changed, and take it back
 
@@ -59,8 +67,11 @@ A question can say “AMC only tries this out here, so the page would not open.�
 | Run your tests | **Run my checks**, with **Pro** on | `/checks` |
 | Commit | **Commit these files…** | `/commit` |
 | Prepare a pull request | **Prepare a pull request…**, with **Pro** on | `/pr` |
+| Send your branch to GitHub or GitLab | **Send my branch…**, with **Pro** on | `/pr send` |
 
-Putting back covers the files that the AI changed with its own file tools. It does not undo what a command did. AMC never pushes for you.
+Putting back covers the files that the AI changed with its own file tools. It does not undo what a command did.
+
+AMC sends your branch when an owner presses that button. You read the server, the owner, the repository and the branch first. Then you give your password, or type `send` in the terminal. An AI cannot start this. [How AMC sends a branch](AGENT_LOOP_CONTINUITY.md#send-your-branch).
 
 ## Let the AI look at a picture
 

@@ -339,7 +339,29 @@ This view only reads. It does not follow links and shows nothing outside the fol
 
 After a commit, an owner who chose Pro presses "Prepare a pull request…" on the page "Changes". In `amc chat`, type `/pr`. The title is the first line of the last commit. The text names what you asked for, the commits and files of the branch, and what the checks said after the last answer that changed files. Files that usually hold keys are not named, and text that looks like a key is hidden. You can change both and copy them.
 
-AMC reads the address of `origin` and says in words where the branch goes: the server, the owner and the repository. It shows `git push -u origin <branch>` to copy and, for GitHub and GitLab, a link to the page for a new pull request. Your own browser opens it; title and text are not part of the link. AMC sends nothing and never offers a forced push. A name or a password in the address of the server is not shown. On the main branch, without a server, and when Git reads from one server and sends to another, AMC says what to do instead of showing the link.
+AMC reads the address of `origin` and says in words where the branch goes: the server, the owner and the repository. It shows `git push -u origin <branch>` to copy and, for GitHub and GitLab, a link to the page for a new pull request. Your own browser opens it; title and text are not part of the link. AMC never offers a forced push. A name or a password in the address of the server is not shown. On the main branch, without a server, and when Git reads from one server and sends to another, AMC says what to do instead of showing the link.
+
+### Send your branch
+
+An owner who chose Pro presses "Send my branch…" on the page "Changes". The same form stands in "Prepare a pull request…". It names the server, the owner, the repository, the branch and how many commits go out. With the owner's password, AMC sends the branch once. In `amc chat`, type `/pr send`, read the same and type `send`.
+
+Your own Git sends the branch to GitHub or GitLab, with the sign-in that it has on this computer. AMC does not read this sign-in and asks for none. It sends exactly the commit that you saw. When the branch or its address changed in the meantime, nothing goes out and you look again. AMC overwrites nothing on the server.
+
+AMC starts Git in an empty folder of its own, so hooks and settings of the project take no part. When the project has a check before a push, the form says so. The command to copy runs that check.
+
+AMC sends nothing and shows the command to copy when:
+
+- the settings of the project name a way of their own to the server, for example `core.sshCommand`, `credential.helper` or `url.<base>.insteadOf`
+- Git LFS or another filter changes files of the branch
+- the folder holds only a part of the history, or more than 1,000 commits would go out.
+
+It also sends nothing when a commit holds a file that usually holds keys, even if a later commit took the file out. The same goes for a folder in agent mode, and for a server that the rules of the workspace close.
+
+An AI cannot start this. An agent that works through ToolHub can have a tool of its own, `git.push`, under the signed rules and approvals of [ToolHub](TOOLHUB.md).
+
+AMC signs a row before it sends (`BRANCH_SEND_INTENDED`) and one with the result (`BRANCH_SENT_BY_PERSON` or `BRANCH_NOT_SENT`). They name the person, the server and the commit. After two minutes AMC stops Git and says that it does not know whether the branch arrived. Then only the first row stands.
+
+`git push -u` also notes where `git pull` looks for the branch, and AMC does not. This command does it: `git branch --set-upstream-to=origin/<branch>`.
 
 ### Run your checks yourself
 
