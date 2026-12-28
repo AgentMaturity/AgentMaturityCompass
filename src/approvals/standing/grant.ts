@@ -36,6 +36,8 @@ export interface AskedStep {
   readonly call: ReportedCall;
   /** The chat says so in the signed row of its question: neither its way of asking nor a rule wants a person for each step. */
   readonly mayStand: boolean;
+  /** It runs on in the background while the AI goes on. */
+  readonly background?: boolean;
 }
 
 export const EACH_TIME = "This needs more than one yes, so AMC asks each time.";
@@ -46,6 +48,7 @@ export const UNREAD = "AMC cannot read this command whole, so it asks each time.
 export const SENDS = "This deletes, moves or sends. AMC asks each time.";
 export const NO_FENCE = "This command runs without a fence, so AMC asks each time.";
 export const RULE = "This chat or a rule asks a person each time.";
+const BACKGROUND = "What runs on in the background asks each time.";
 
 export const NOT_SMALL = "AMC asks each time before a change like this one.";
 export const MORE_PEOPLE = "The rules of this folder ask more people about each change.";
@@ -242,7 +245,7 @@ export function whyAgain(workspace: string, request: ApprovalRequestRecord, aske
   if (request.toolName !== "bash") return null;
   try {
     const held = standingYesNow(workspace, asked.sessionId).find(({ record }) => record.covers === "commands" && record.agentId === request.agentId);
-    const why = held === undefined ? null : commandsRefusal(workspace, request, asked, held.record.givenBy);
+    const why = held === undefined ? null : asked.background === true ? BACKGROUND : commandsRefusal(workspace, request, asked, held.record.givenBy);
     return why === null ? null : `Commands run without a question in this chat, but not this one. ${why}`;
   } catch { return null; }
 }

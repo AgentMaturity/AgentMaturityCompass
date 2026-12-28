@@ -119,6 +119,7 @@ You work alone in a folder, and an agent runs one command after another. At the 
 - Several commands in one line, such as `npm test && npm run build`, and a command that starts another one.
 - A command that names a place outside this folder, one that AMC cannot read whole, and one with something in it that looks like a key.
 - A command for which a rule says **Always asks**. What a rule refuses stays refused.
+- A command that runs on in the background.
 - A step of a helper, and everything that the agent does when nobody pressed: in a goal, after `/every`, and for a message that waited and went out by itself.
 
 **Who can give it.** The one owner of a folder, in a chat of their own. The button is not there when the folder has a second owner, when the rules ask two people about a command, and in a folder for regulated work. It is also not there while commands run without AMC's fence, while they can read secret files or the rest of your home folder, and while AMC goes on with the chat by itself.

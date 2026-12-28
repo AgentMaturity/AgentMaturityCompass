@@ -320,13 +320,16 @@ function coercedCall(workspace: string, call: { toolName: string; rawArguments: 
   return { toolName: call.toolName, rawArguments: JSON.stringify(again.arguments), adjusted: again.coercions };
 }
 
+const stepOf = (asked: EvidenceEvent, { toolName, rawArguments, backgroundMs }: RecordedCall): AskedStep =>
+  ({ sessionId: asked.session_id, call: { toolName, rawArguments }, mayStand: meta(asked).mayStand === true, background: backgroundMs !== undefined });
+
 /** The chat, the call and the signed word of the chat whether one yes may cover it for longer; null when AMC cannot read them. */
 export function askedStep(workspace: string, request: ApprovalRequestRecord): AskedStep | null {
   try {
     const events = loadCompleteSessionEventHistory({ workspace }).events, asked = askedRow(events, request);
     const call = asked === undefined ? null : recordedCall(workspace, request, events);
     if (asked === undefined || call === null || "unavailable" in call) return null;
-    return { sessionId: asked.session_id, call: { toolName: call.toolName, rawArguments: call.rawArguments }, mayStand: meta(asked).mayStand === true };
+    return stepOf(asked, call);
   } catch { return null; }
 }
 
@@ -478,7 +481,7 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
     // Everything the card would carry is scanned too (M1): a secret the arguments hid in a key or a derived line withholds.
     const derived = secretKinds(JSON.stringify(shown), "");
     if (derived.length > 0) return { withheld: derived, digest, approveHere: false };
-    const again = whyAgain(workspace, request, { sessionId: askedRow(events, request)!.session_id, call: { toolName: call.toolName, rawArguments: call.rawArguments }, mayStand: true });
+    const again = whyAgain(workspace, request, stepOf(askedRow(events, request)!, call));
     const notes = [...(call.check === undefined ? [] : [`This is the check "${call.check}". A person set it, not the AI.`]), ...(call.adjusted === undefined ? [] : [adjustedWords(call.adjusted)]),
       ...(again === null ? [] : [again])];
     // Approve is offered only for a call shown whole (M3), as the terminal allows a local decision only then.

@@ -125,7 +125,7 @@ function commandsForm(id, binding, small) {
   return html`<form class="c-paper" data-act="decide" data-val="yes" data-lasts="commands" data-request="${id}" data-binding="${binding}">
     <p id="c-commands-${id}" tabindex="-1">From now on the AI runs commands in this folder without asking you, until this chat ends, 8 hours at most.
       A program that runs here can change or delete files, because AMC reads the command and not the program. ${small && RUNS_ITS_OWN}</p>
-    <p>A command that deletes, moves or sends still asks. So do several commands in one line, places outside this folder, and what AMC cannot read.
+    <p>A command that deletes, moves or sends still asks. So do several commands in one line, commands in the background, places outside this folder, and what AMC cannot read.
       A text from the web or from another program ends this sooner.</p>
     <div class="actions"><button type="submit" class="btn">Let commands run</button><button type="button" class="btn quiet" data-act="allcommands" data-val="${id}">Go back</button></div></form>`;
 }
