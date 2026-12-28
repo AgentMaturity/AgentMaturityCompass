@@ -55,7 +55,7 @@ vi.mock("../src/cli-instructions-commands.js", () => ({ instructionLines: () => 
 vi.mock("../src/settings/settingsStore.js", () => ({ changeSettings: io.save, settingsOf: () => ({ get: io.get }) }));
 vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: () => "pat" }));
 vi.mock("../src/toolhub/pullRequestDraft.js", () => ({ pullRequestDraft: io.draft }));
-vi.mock("../src/setup/whereItStands.js", () => ({ whereItStands: () => null }));
+vi.mock("../src/setup/whereItStands.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/setup/whereItStands.js")>(), whereItStands: () => null }));
 vi.mock("../src/setup/nativeChatReceipt.js", () => ({ receiptOf: () => null }));
 vi.mock("../src/setup/nativeChatSummary.js", () => ({ usageInWords: () => "4 tokens" }));
 vi.mock("../src/session/chatRows.js", () => ({ listChats: io.list, renameChat: io.name }));
@@ -88,6 +88,7 @@ function chat(...answers: string[]) {
     workspace: process.env.AMC_HOME!,
     agentId: "a/b",
     sessionId: "c d",
+    switches: () => [],
     style: "short",
     tools: "workspace",
     summary: null,
@@ -408,4 +409,23 @@ test("hooks distinguish disabled local hooks and required organisation hooks", a
   expect(lines).not.toContain("Trust first");
   await hooks.run("", view);
   expect(lines.join(" ")).toMatch(/read.*switched off.*policy.*log missing program.*Trust first/);
+});
+
+test.each([
+  ["active", true, null, "They are on here."],
+  ["active", false, null, "They do not run here."],
+  ["off", false, null, "Switched off"],
+  ["changed", false, null, "Changed"],
+  ["broken", false, null, "Broken"],
+  ["active", false, "Not allowed by the organisation", "Not allowed by the organisation"]
+] as const)("hooks show personal state %s, active here %s, organisation choice %s", async (state, here, leftOut, expected) => {
+  const { view, lines } = chat();
+  io.hooks.mockReturnValueOnce({ state: "changed", why: "Folder hooks changed", hooks: [], organisation: null,
+    mine: { state, here, leftOut, why: state === "off" ? "Switched off" : state === "changed" ? "Changed" : state === "broken" ? "Broken" : "Trusted",
+      hooks: [{ sentence: "Check files", stopped: "No program", mayRefuse: true }] } });
+  await hooks.run("", view);
+  expect(lines[0]).toBe("Folder hooks changed");
+  expect(lines[1]).toContain("Yours, in all folders.");
+  expect(lines[1]).toContain(expected);
+  expect(lines[2]).toContain("refuses everything that the hook checks");
 });
