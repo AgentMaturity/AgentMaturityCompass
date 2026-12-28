@@ -252,6 +252,8 @@ export interface NativeTaskView {
   readonly archived: boolean;
   /** The chat that this one comes from, and the chat that goes on in place of this one. */
   readonly forkedFrom?: string; readonly continuedBy?: string;
+  /** Only the words of the chat in `forkedFrom` went along. Its steps and pictures stayed there. */
+  readonly stepsStayed?: true;
   /** Without a question another AI answered this message, because this one did not. The settings of the person allowed it. */
   readonly tookOver?: { readonly provider: NativeTaskProvider; readonly message: number };
   /** The numbers of the messages that went out without a press. */

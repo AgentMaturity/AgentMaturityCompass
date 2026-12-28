@@ -199,6 +199,9 @@ function pair(turn, { task, turns, two: { ai, busy, say, fail, cost, levels: [lo
 }
 
 const mark = (text) => html`<li class="c-mark"><span>${text}</span></li>`;
+/** A copy that has only the words says for good where the steps are. */
+const wordsCame = ({ task }) => task?.stepsStayed && mark(html`This chat began with the questions and the finished answers of another one. The steps stayed there. ${
+  btn("Open the old chat", { act: "open", val: task.forkedFrom, quiet: true })}`);
 
 /** Another AI took over between two answers. It is said where it happened, also after a week. */
 function change(turns, index) {
@@ -234,5 +237,5 @@ function turnOf(turn, index, now) {
  * @param {object} now what flow.js makes of the state, and `card`, what waits for the person under the last answer: { turns, task, writer, busy, stopping, fail, used, ask, fresh, next, … }
  */
 export const talk = (now) => html`<ol class="c-turns" id="nativeTaskTranscript">${
-  beginning(now)}${
+  beginning(now)}${!now.next && wordsCame(now)}${
   now.turns.map((turn, index) => turnOf(turn, index, now))}${now.next && mark(now.next)}</ol>`;

@@ -256,6 +256,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       title: { ...string, description: "The name that the person gave, or the first words of the first message." },
       named: { const: true, description: "The person gave the title. Without this field the title holds words of the chat." },
       forkedFrom: { ...digest, description: "The chat that this one comes from." }, continuedBy: { ...digest, description: "The chat that goes on in place of this one. This one takes no more messages." },
+      stepsStayed: { const: true, description: "Only the questions and the finished answers of the chat in forkedFrom went along. Its steps and pictures stayed there." },
       tookOver: { ...object({ provider, message: { ...integer, minimum: 1 } }), description: "This AI did not answer the message, so the AI of this chat answered it without a question. The person allowed that in the setting ai.fallback." },
       wentByItself: { type: "array", minItems: 1, items: { ...integer, minimum: 1 }, description: "The numbers of the messages that went out by themselves, as the page said when it sent them: nobody pressed for them then." },
       pausedByPerson: { const: true, description: "Its person paused this chat. It refuses what comes with byItself until they send a message or resume it. A chat that AMC let rest does not have this field." },
@@ -318,7 +319,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["cleanup", "settings", "setup", "fast", "asking", "failure", "waiting", "leftOut", "hosts", "plans", "way", "wayBefore", "handed", "kept", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver", "wentByItself", "pausedByPerson"]),
+    }, undefined, ["cleanup", "settings", "setup", "fast", "asking", "failure", "waiting", "leftOut", "hosts", "plans", "way", "wayBefore", "handed", "kept", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "stepsStayed", "tookOver", "wentByItself", "pausedByPerson"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

@@ -187,6 +187,7 @@ async function arrived(api, sent, task) {
   const all = put(api.state.chats, task, stays ? undefined : sent.open), written = !writing(task);
   last = { ...sent, taskId: task.taskId };
   if (sent.open !== "new" && !stays) void pinAlong(api, sent.open, task.taskId);
+  if (sent.goes === "whole" && task.stepsStayed) api.toast("AMC could not copy the steps of this chat, so they stayed in the old one. Your questions and the finished answers came along.", { stay: true });
   moveList(sent.open, task.taskId);
   if (sent.open === "new") dropChoices();
   // The chat never began. AMC knows this number now, and would only say again that it failed: the next try gets another one.

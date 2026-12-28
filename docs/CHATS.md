@@ -87,7 +87,7 @@ What goes along depends on the AI that goes on:
 - Sound, the steps of Gemini, and a picture that got no answer stay in the old chat with every AI.
 - When AMC stopped in the middle of the last answer, the steps stay as well. Send a message in the old chat first, and a copy takes them along. When the old chat is closed, **New chat from here** in its menu takes them along at once.
 
-When something has to stay, the new chat gets your questions and the finished answers, with the text of the files that you added. The old chat then keeps all steps and pictures, and also an answer that you stopped or that broke off. One line in the new chat says so, and **Open the old chat** stands beside it. When you choose another AI, AMC tells you before and asks. In the terminal, `/model` and `/fork` ask in the same way.
+When something has to stay, the new chat gets your questions and the finished answers, with the text of the files that you added. The old chat then keeps all steps and pictures, and also an answer that you stopped or that broke off. A line at the beginning of the new chat says so for good, and **Open the old chat** stands beside it. When you choose another AI, AMC tells you before and asks. In the terminal, `/model` and `/fork` ask in the same way.
 
 ## Save a chat
 
