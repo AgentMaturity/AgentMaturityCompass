@@ -48,7 +48,8 @@ What other agents use stays as it is. When another agent uses the path already, 
 example `/openai-support`. When it asks at another address or with another key, it gets an entry of its own under
 `upstreams` too. Fields that a route refuses (`refuseRequestFields`) come along. The gateway looks for them in every
 question to that host, so they can count for more agents than before, and the command says so before your yes. When other
-agents still ask the host before, the fields stay refused there too.
+agents still ask the host before, the fields stay refused there too. When nobody asks it any more, the host leaves
+`proxy.allowlistHosts`, so programs do not reach it past the gateway.
 
 A running AMC uses the new settings after a new start: `amc down`, then `amc up`. AMC sends a key to an address that only
 this folder names when you trust the folder (`amc trust workspace`); the command says when that is needed. To start the
