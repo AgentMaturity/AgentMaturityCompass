@@ -27,7 +27,7 @@ const COMMIT = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const WRITES = ["-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "worktree.useRelativePaths=false"];
 const WHY = {
   AGENT: "This folder is in agent mode, so AMC makes no copy of it.",
-  NO_GIT: "A copy needs Git. This folder has none.",
+  NO_GIT: "A copy needs Git, and this folder has none. Open a terminal in this folder and type: git init. Then make a first commit.",
   ABOVE: "The Git folder lies outside this folder, and AMC writes only in this one. Open the folder that holds it.",
   NO_COMMIT: "Make a first commit, then AMC can copy the folder.",
   RULES: "The rules of this folder let an AI change files in one place only, so a copy would not help.",
