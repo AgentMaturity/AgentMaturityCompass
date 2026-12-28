@@ -424,7 +424,7 @@ describe("in-process delegated children under an activated identity-binding plan
   // Under an activated plan the compiled visible tools come from the default tools config, which has no `delegate`, so a
   // root turn's delegate call is refused (toolPipeline.visibleTools) before any child exists. The child is spawned through
   // the driver runner directly, as the delegate tool does once the call is permitted.
-  it("a child spawned with the run's lease binds the OS user's principal, that lease id and the delegation scope; without it, the child is denied", async () => {
+  it("a child spawned with the run's lease binds the OS user's principal, that lease id and the delegation scope; without it, the child is denied", { timeout: 2 * LOADED_MS }, async () => {
     const ownerId = activatePlan(OS_USER);
     // The lease `amc agent-loop run` mints once and hands to both its toolset and the kernel.
     const { leaseToken } = runLease({ workspace, agentId: "default", model: LOOP_MODEL, tools: "workspace" });

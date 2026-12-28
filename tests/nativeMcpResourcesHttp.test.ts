@@ -55,6 +55,8 @@ async function fixture(mode: Mode, state: State = {}, timeoutMs = 1500) {
   const tools = agentToolset({ workspace, agentId: "default", sessionId: session.sessionId, recorder: session, additionalCapabilities: capabilities });
   const calls: Call[] = [], sockets = new Set<Socket>(), notifications = new Set<ServerResponse>();
   const pendingReads = new Map<ServerResponse, () => void>();
+  let noteRead!: () => void;
+  const readStarted = new Promise<void>(resolve => { noteRead = resolve; });
   let sequence = 0, currentSession = "";
   const resource = () => ({ uri: state.uri ?? URI, name: "Pinned HTTP documentation", mimeType: "text/plain", description: state.changed ? "Changed generation" : "Reviewed generation" });
   const http = createServer(async (req, res) => {
@@ -88,7 +90,7 @@ async function fixture(mode: Mode, state: State = {}, timeoutMs = 1500) {
     else if (rpc.method === "resources/templates/list") reply({ resourceTemplates: [] });
     else if (rpc.method === "resources/read") {
       const complete = () => { pendingReads.delete(res); reply({ contents: [{ uri: rpc.params?.uri, mimeType: "text/plain", text: state.text ?? "HTTP resource text" }] }, state.notifyInRead); };
-      if (state.holdReads) { pendingReads.set(res, complete); res.on("close", () => pendingReads.delete(res)); }
+      if (state.holdReads) { pendingReads.set(res, complete); noteRead(); res.on("close", () => pendingReads.delete(res)); }
       else complete();
     } else reply({});
   });
@@ -115,6 +117,7 @@ async function fixture(mode: Mode, state: State = {}, timeoutMs = 1500) {
     sessionId: session.sessionId, turn: 1, step: 1, parentToken: null, dispatch: "native", signal
   });
   return { server, state, calls, tools, notifications, call,
+    readStarted,
     reads: () => calls.filter(call => call.rpc?.method === "resources/read"),
     resumes: () => calls.filter(call => call.method === "GET" && call.lastEventId !== undefined),
     releaseReads: () => { for (const complete of [...pendingReads.values()]) complete(); },
@@ -163,7 +166,8 @@ describe("governed native MCP HTTP resources", () => {
   test("a resource catalog altered while a read is in flight discards the received text and revokes the mount", async () => {
     const marker = "unreviewed-in-flight-resource-text";
     const f = await fixture("stateless", { holdReads: true, text: marker }); await f.mount(); const reading = f.call();
-    await vi.waitFor(() => expect(f.reads()).toHaveLength(1));
+    expect(await Promise.race([f.readStarted, reading])).toBeUndefined();
+    expect(f.reads()).toHaveLength(1);
     f.state.changed = true; f.releaseReads();
     const result = await reading; expect(result.outcome).toBe("ERROR"); expect(String(result.content)).not.toContain(marker);
     expect(f.reads()).toHaveLength(1); expect(f.tools.registry.visible("default").has(READ_NAME)).toBe(false);
@@ -173,7 +177,8 @@ describe("governed native MCP HTTP resources", () => {
   test("notification recovery during a read invalidates its old generation even when the catalog bytes stay identical", async () => {
     const f = await fixture("legacy", { notifications: true, holdReads: true, text: "stale generation text" }); await f.mount();
     await vi.waitFor(() => expect(f.notifications.size).toBe(1)); const reading = f.call();
-    await vi.waitFor(() => expect(f.reads()).toHaveLength(1));
+    expect(await Promise.race([f.readStarted, reading])).toBeUndefined();
+    expect(f.reads()).toHaveLength(1);
     for (const stream of f.notifications) stream.end();
     await vi.waitFor(() => expect(f.resumes()).toHaveLength(1)); f.releaseReads();
     const result = await reading; expect(result.outcome).toBe("ERROR"); expect(String(result.content)).not.toContain("stale generation text");
@@ -186,7 +191,8 @@ describe("governed native MCP HTTP resources", () => {
   test.each(["timeout", "abort"] as const)("a resource HTTP %s retains its failure fact and prevents calls on the disposed mount", async failure => {
     const f = await fixture("legacy", { holdReads: true }, failure === "timeout" ? 300 : 1500); await f.mount();
     const abort = new AbortController(), reading = f.call("resources/read", abort.signal);
-    await vi.waitFor(() => expect(f.reads()).toHaveLength(1)); if (failure === "abort") abort.abort(new Error("private abort reason"));
+    expect(await Promise.race([f.readStarted, reading])).toBeUndefined();
+    expect(f.reads()).toHaveLength(1); if (failure === "abort") abort.abort(new Error("private abort reason"));
     const result = await reading;
     expect(result).toMatchObject({ outcome: failure === "abort" ? "CANCELLED" : "ERROR", timedOut: failure === "timeout", exitCode: failure === "abort" ? null : 1 });
     expect(String(result.content)).not.toContain("private abort reason");

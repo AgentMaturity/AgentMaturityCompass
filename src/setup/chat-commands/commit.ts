@@ -2,10 +2,13 @@ import { copyOfChat } from "../../cli/copyOption.js";
 import { commitChange, commitPlan, suggestedWords, type CommitPlace } from "../../toolhub/commitChange.js";
 import { commitCommand, commitWords, FILTERED, HOOKS_WAIT, NO_COMMIT, STAYS_OUT } from "../../toolhub/personCommit.js";
 import { branchOf } from "../../toolhub/copyPlaces.js";
+import { oneLineText } from "../../utils/terminalEscape.js";
 import { interactiveOperator, operatorRefusalText } from "../../vault/operatorContext.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
+/** The name of a file. A line break in it stays in its line. */
+const shown = (path: string): string => oneLineText(path, 1000);
 type Speaks = Pick<ChatCommandView, "workspace" | "sessionId" | "say" | "log" | "question">;
 
 /** The files a person means: nothing for the ones of this chat, `all`, or numbers of the list. Null when AMC did not understand. */
@@ -26,7 +29,7 @@ export async function commitInTerminal(words: string, { workspace, sessionId, sa
   if (files.length === 0) { say(`Nothing is open in ${folderCopy ?? "this Git folder"}. Every change is in a commit.`); return; }
   if (problem !== null && !problem.byHand) { say(problem.words); for (const command of problem.commands) log(`  ${command}`); return; }
   say(`Open changes in ${folderCopy === undefined ? "this Git folder" : `${folderCopy}, a copy of this folder. The commit goes on its branch ${branchOf(folderCopy)}`}. This chat changed the ones with a star:`);
-  for (const [at, { path, kind, mine, closed }] of files.entries()) say(`  ${at + 1}${mine ? " *" : ""} ${path}${kind === "changed" ? "" : ` (${kind})`}${closed ? `. ${STAYS_OUT}` : ""}`);
+  for (const [at, { path, kind, mine, closed }] of files.entries()) say(`  ${at + 1}${mine ? " *" : ""} ${shown(path)}${kind === "changed" ? "" : ` (${kind})`}${closed ? `. ${STAYS_OUT}` : ""}`);
   if (plan.more) say("There are more files than AMC can list.");
   const any = files.some(({ mine, closed }) => mine && !closed);
   const answer = await question(`Which files? ${any ? "Enter for the ones with a star, " : ""}all, or numbers such as 1 3: `);
@@ -35,13 +38,13 @@ export async function commitInTerminal(words: string, { workspace, sessionId, sa
   if (chosen === null || chosen.length === 0) { say(`${chosen === null ? "That is no number of the list." : "No file was chosen."} ${NO_COMMIT}`); return; }
   let message = words;
   if (message === "") {
-    const ready = suggestedWords(plan.first, chosen), typed = await question(`What did you change? Enter for: ${ready.split("\n")[0]!}\n> `);
+    const ready = suggestedWords(plan.first, chosen.map(({ path, kind }) => ({ path: shown(path), kind }))), typed = await question(`What did you change? Enter for: ${ready.split("\n")[0]!}\n> `);
     if (typed === null) return;
     message = typed.trim() || ready;
   }
   const command = commitCommand({ files: chosen, words: [...commitWords(message), plan.end].filter(Boolean) });
   const filtered = chosen.find((file) => file.filtered);
-  if (problem !== null || filtered !== undefined) { say(problem?.words ?? `${filtered!.path}: ${FILTERED}`); log(`  ${command}`); return; }
+  if (problem !== null || filtered !== undefined) { say(problem?.words ?? `${shown(filtered!.path)}: ${FILTERED}`); log(`  ${command}`); return; }
   say(`This commit holds ${chosen.length === 1 ? "1 file" : `${chosen.length} files`}, in the name of ${plan.who!.name} <${plan.who!.address}>:`);
   for (const line of [...message.split("\n"), ...plan.end.split("\n").filter(Boolean)]) say(`  ${line}`);
   if (plan.hooks) { say(HOOKS_WAIT); log(`  ${command}`); }

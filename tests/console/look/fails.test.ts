@@ -134,6 +134,29 @@ test.each(["prompt pack", "A4 context plugin"])("the card leads to Agents when t
   expect(card).toContain("Open Agents");
 });
 
+test.each([
+  ["AMC_PROMPT_HOOK_REFUSED", "hook", "One of your hooks refused this question.", "Change my words"],
+  ["AMC_PROMPT_HOOK_UNTRUSTED", "hooksWait", "AMC cannot use the hooks here as they are now.", "Try again"]
+] as const)("the card for %s links to Hooks and offers another press only where the question is kept", (code, expected, title, label) => {
+  const error = turnFailureWords({ kind: "hook", code, revision: 1 });
+  const kind = endedBadly(view({ error }));
+  expect(kind).toBe(expected);
+  for (const local of [{ live: true }, { why: error }]) {
+    const card = read({ kind, ...local });
+    expect(card).toContain(title);
+    expect(card).toContain("Open Hooks");
+    expect(card).toContain(label);
+    expect(String(failCard({ ai: CLAUDE, kind: expected, text: "Question", ...local }))).toContain('href="./hooks"');
+    expect(read({ kind, ...local, text: "" })).not.toContain(label);
+  }
+  expect(read({ kind })).not.toContain(label);
+});
+
+test("a locked password program points to the key test under Connections", () => {
+  const kind = endedBadly(view({ failure: { code: "KEY_PROGRAM" } }));
+  expect(read({ kind })).toContain("press Test the key under Connections to see why");
+});
+
 test("a replaced chat has no retry card", () => {
   expect(endedBadly(view({ continuedBy: "child", error: "stopped" }))).toBeNull();
 });

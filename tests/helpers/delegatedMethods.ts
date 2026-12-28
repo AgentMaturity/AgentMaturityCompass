@@ -73,6 +73,7 @@ export function delegatedMethods(): Map<string, string[]> {
     if (guards.length !== 1 || guards[0]!.rejected !== rejection) throw new Error("Check delegated method gate");
     return guards[0]!;
   }
+  add("key-program", oneGuard(api("keyProgram")));
   add("agents/{}/timeline", oneGuard(api("agentTimeline")));
   const watch = api("watch");
   for (const [name, path] of [["hookHealthMatch", "hooks/{}/health"], ["hookActionMatch", "hook-actions/{}"]] as const) {

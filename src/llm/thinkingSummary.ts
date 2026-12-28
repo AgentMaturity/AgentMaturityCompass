@@ -21,6 +21,13 @@ export function canSummarise(provider: string, model: string): boolean {
   return provider === "openai-responses" && gptLevels(provider, model).offered.length > 0;
 }
 
+/** The same for the typed wish (`--thinking-summary`). Nothing typed leaves the values as they are, and so does an AI that writes no summary. */
+export function withTypedSummary(provider: string, model: string | undefined, params: Record<string, unknown>, typed: string | undefined): Record<string, unknown> {
+  if (typed === undefined) return params;
+  if (typed !== "usual" && typed !== "always" && typed !== "never") throw new Error("--thinking-summary takes usual, always or never.");
+  return withSummary(provider, model ?? "", params, typed);
+}
+
 /** The values of a request with the wish for a summary, or the same values. */
 export function withSummary(provider: string, model: string, params: Record<string, unknown>, wish: SummaryWish): Record<string, unknown> {
   if (wish === "never" || !canSummarise(provider, model)) return params;

@@ -108,17 +108,19 @@ export function createNativeInteractiveAskUser(options: NativeAskUserPromptOptio
     if (!options.child.connected) return;
     try { options.child.send({ type: ANSWERED, v: 1, questionId, answer }); } catch { /* the tool fails on its own timeout or close */ }
   };
-  /** The AI needs a command or a web page that is closed in this folder: one key brings the paper that the page signs too. Returns what the AI reads. */
-  const openForIt = async (need: Need, { command, page, question: reason }: AskUserItem, signal: AbortSignal): Promise<string> => {
-    const about = need === "command" ? { wants: "The AI wants to run a command. Commands are off in this folder.", no: "Commands stay off. Go on without them.", key: "f lets agents run commands here",
+  /** The AI needs a command, a web page or a folder that is closed: one key brings the paper that the page signs too. Returns what the AI reads. */
+  const openForIt = async (need: Need, { command, page, folder, question: reason }: AskUserItem, agent: string, signal: AbortSignal): Promise<string> => {
+    const about = need === "folder" ? { wants: "The AI wants to read files in a folder outside this one. That folder is closed.", no: "The folder stays closed. Go on without it.", key: "f opens this folder for reading",
+      done: "The folder is open. The AI can read there and change nothing.", next: "Go on: you can read in this folder now." }
+      : need === "command" ? { wants: "The AI wants to run a command. Commands are off in this folder.", no: "Commands stay off. Go on without them.", key: "f lets agents run commands here",
       done: "Commands are on. AMC asks you before each one.", next: "Go on: you can run commands now." }
       : { wants: "The AI wants to open a web page. Its site is closed in this folder.", no: "The site stays closed. Go on without this page.", key: "f opens this site for agents",
         done: "The site is open. AMC asks you before each page.", next: "Go on: you can open this page now." };
     options.log(about.wants);
-    for (const line of (command ?? page ?? "").split("\n")) options.log(`  ${escapeTerminalControls(line)}`);
+    for (const line of (command ?? page ?? folder ?? "").split("\n")) options.log(`  ${escapeTerminalControls(line)}`);
     options.log(ownSentence(escapeTerminalControls(reason)));
     options.unlockVault?.();
-    const needed = page === undefined ? {} : { page }, stays = await staysOffHere(workspace, needed);
+    const needed = page !== undefined ? { page } : folder !== undefined ? { folder: { path: folder, agent } } : {}, stays = await staysOffHere(workspace, needed);
     if (stays !== null) { options.log(ownSentence(stays)); return `${about.no} ${stays}`; }
     if ((await options.question(`${about.key}, Enter goes on without it: `, signal))?.trim().toLowerCase() !== "f") return about.no;
     try {
@@ -142,7 +144,7 @@ export function createNativeInteractiveAskUser(options: NativeAskUserPromptOptio
     await options.ready?.(signal);
     if (closed || signal.aborted) return null;
     const [needed] = question.questions as [AskUserItem], need = needOf(needed);
-    if (need !== undefined) return signAskUserAnswer(workspace, question, [[await openForIt(need, needed, signal)]], "native-chat-terminal");
+    if (need !== undefined) return signAskUserAnswer(workspace, question, [[await openForIt(need, needed, question.agentId, signal)]], "native-chat-terminal");
     options.log("The AI asks you:");
     const answers: string[][] = [];
     for (const [index, item] of question.questions.entries()) {

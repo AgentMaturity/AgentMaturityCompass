@@ -164,6 +164,18 @@ describe("URL and commit check (before any git call)", () => {
 });
 
 describe("fetch from a local repository", () => {
+  it.each([undefined, "main"])("resolves the newest version of %s and records its date", async ref => {
+    const repo = repository(pluginFiles());
+    spawn.localRepo = repo.bare;
+    const from = checkGitPluginSource(TEST_URL, undefined, ref);
+    expect(from.commit).toBe("");
+    await withFetchedPlugin(from, amcHome, ws, async copy => {
+      expect(copy.commit).toBe(repo.commit);
+      expect(copy.date).toBe(new Date(fixtureGit(base, "--git-dir", repo.bare, "log", "-1", "--format=%cI")).toISOString());
+    });
+    expect(spawn.calls.find(call => call.args.includes("fetch"))!.args.at(-1)).toBe(ref ?? "HEAD");
+  });
+
   it("runs each git command as built, with only the designed environment, and hands over a copy without .git", async () => {
     const repo = repository(pluginFiles());
     const tree = await fetchLocal(repo, async fetched => {

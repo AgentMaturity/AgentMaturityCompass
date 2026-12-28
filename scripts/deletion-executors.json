@@ -2801,16 +2801,25 @@
     {
       "siteId": "src/toolhub/copyResult.ts:rmSync:ed0e88cf1a819dbe:1",
       "path": "src/toolhub/copyResult.ts",
-      "line": 135,
+      "line": 150,
       "call": "rmSync",
       "source": "} finally { rmSync(patch, { force: true }); }",
       "status": "non-data-exempt",
       "reason": "Takes away AMC's own patch file with a random name after the taking over; it holds nothing that the copy does not hold."
     },
     {
+      "siteId": "src/toolhub/copyResult.ts:rmSync:c25c68f7ba5e3b5e:1",
+      "path": "src/toolhub/copyResult.ts",
+      "line": 150,
+      "call": "rmSync",
+      "source": "} finally { rmSync(index, { force: true }); rmSync(patch, { force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "The list of Git and the patch of one taking over have a name that nobody knows before, and AMC takes them away when it ends."
+    },
+    {
       "siteId": "src/toolhub/folderCopy.ts:rmSync:4c3fa13f3e1915e1:1",
       "path": "src/toolhub/folderCopy.ts",
-      "line": 148,
+      "line": 152,
       "call": "rmSync",
       "source": "if (isRealFolder(top) && realpathSync.native(top) === top) rmSync(top, { recursive: true });",
       "status": "non-data-exempt",
@@ -2819,11 +2828,20 @@
     {
       "siteId": "src/toolhub/folderCopy.ts:rmSync:45d8a11f0f659a4c:1",
       "path": "src/toolhub/folderCopy.ts",
-      "line": 149,
+      "line": 153,
       "call": "rmSync",
       "source": "if (entry !== null) rmSync(entry, { recursive: true });",
       "status": "non-data-exempt",
       "reason": "Takes away the folder and the entry of a copy that a person removes after every change in it stands in a commit, or that AMC could not finish; its branch stays."
+    },
+    {
+      "siteId": "src/toolhub/sendBranch.ts:rmSync:b2a02b365d25e2c9:1",
+      "path": "src/toolhub/sendBranch.ts",
+      "line": 168,
+      "call": "rmSync",
+      "source": "} finally { rmSync(own, { recursive: true, force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "push made this private folder itself with mkdtemp a moment before, under the home of AMC. It is an empty Git folder that names the server and borrows the commits of the project; the commits stay where they are. No answer and no record lies in it."
     },
     {
       "siteId": "src/toolhub/toolhubExecutors/windowsWrite.ts:unlinkSync:f77d99eaa109a82a:1",

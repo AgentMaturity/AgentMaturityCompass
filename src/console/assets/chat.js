@@ -19,7 +19,7 @@ import { earlierActs } from "./chat/earlier.js";
 import { stopWaiting } from "./chat/later.js";
 import { every, everyActs, everyKeys, everyLine, goAgain as askAgain, isEvery, stopEvery } from "./chat/every.js";
 import { enterLooks, finderActs, hearFind } from "./chat/finder.js";
-import { aiFor, followOpen, learnMore, leave, look, now, openChat, opensAfter, refresh, stateFor, whyNot } from "./chat/flow.js";
+import { TOO_LONG, address, aiFor, followOpen, learnMore, leave, look, now, openChat, opensAfter, refresh, stateFor, whyNot } from "./chat/flow.js";
 import { goal, goOnActs, goOnLine, goOnOffer, goOnWithList, isGoal } from "./chat/goOn.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { backgroundActs, followBackground, forgetBackground } from "./chat/background.js";
@@ -70,7 +70,7 @@ import { endLine } from "./chat/aiFacts.js";
 import { isCovered } from "./look/coverRule.js";
 import { asideActs } from "./chat/aside.js";
 import { nameTab } from "./look/notices.js";
-import { forgetThoughts, readThoughts } from "./chat/workSeen.js";
+import { forgetThoughts, readThoughts, workActs } from "./chat/workSeen.js";
 import { notice as noticeWish, rememberActs } from "./chat/remember.js";
 import { keepChoices, keptChoices } from "./chat/kept.js";
 import { keepTick, talk } from "./chat/talk.js";
@@ -81,7 +81,7 @@ import { wayMenuActs } from "./chat/ways.js";
 import { everyChatActs } from "./chat/always.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as toldActs } from "./chat/told.js";
-import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
+import { addTerminal, tellFull, terminalEnd, wholeActs } from "./chat/whole.js";
 import { acts as besideActs, hearBeside } from "./chat/beside.js";
 import { hearWindows } from "./chat/windows.js";
 import { acts as standActs, countFiles, stands } from "./chat/stands.js";
@@ -139,6 +139,8 @@ async function load() {
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {
+    // Without a number in the address nobody asked for this chat, so a new one begins. The list still has it.
+    if (error.code === TOO_LONG && open) return { ...state, ...stateFor(state, null), full: params.has("chat") && id };
     const unchecked = error?.code === "NATIVE_EVIDENCE_UNAVAILABLE"; // the other chats and a new one stay in reach
     if (!open?.helperId && !unchecked) throw error;
     return { ...state, ...stateFor(state, null), notice: unchecked ? error.message : programProblem(error) };
@@ -289,6 +291,7 @@ function mount(main, api) {
   void learnMore(api);
   void learnNames(api);
   void addTerminal(api);
+  if (api.state.full) { address("new", "replaceState"); void tellFull(api, api.state.full); }
   cardOfAddress(api);
   const visit = new AbortController();
   const { signal } = visit;
@@ -471,7 +474,7 @@ const acts = {
   ...madeActs, ...dockActs, ...cardActs, ...makeActs, ...agentPlanActs,
   ...questionActs,
   ...readingActs,
-  ...resultActs,
+  ...resultActs, ...workActs,
   slash: (act, _, api) => act === "fork" ? acts.control(act, leaveSlash(act, api), api) : acts[act](undefined, leaveSlash(act, api), api), elsewhere,
   ...folderActs(),
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */

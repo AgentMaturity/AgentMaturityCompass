@@ -50,7 +50,7 @@ export const model: ChatCommand = {
       const recorded = listChats(chat.workspace, chat.agentId).find(row => row.chat.sessionId === chat.sessionId)?.chat;
       // A copy also holds what was said before it.
       const what = stepsStay ? "your questions and the finished answers" : recorded === undefined || recorded.parentSessionId !== null ? "everything in it until now" : recorded.turns === 1 ? "its question and answer" : `its ${recorded.turns} questions and answers`;
-      const yes = await chat.question(`From now on this chat goes to ${companyName(next.provider)}, with ${what}. ${stepsStay ? "The text of a file that you attached is a part of your message, so it goes along. The steps with tools stay in the chat until now, and so do pictures. " : ""}Go on? Type y (Enter cancels): `);
+      const yes = await chat.question(`From now on this chat goes to ${companyName(next.provider)}, with ${what}. ${stepsStay ? "The text of a file that you attached is a part of your message, so it goes along. The steps with tools stay in the chat until now, and so do pictures and PDFs. " : ""}Go on? Type y (Enter cancels): `);
       if (yes?.trim().toLowerCase() === "y") return true;
       chat.say("Nothing was changed.");
       return false;

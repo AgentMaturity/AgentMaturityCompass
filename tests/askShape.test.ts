@@ -175,6 +175,16 @@ describe("amc ask --shape", () => {
     expect(here.ai.sent).toEqual([]);
   });
 
+  it("directs the person to Hooks when the personal file needs review", async () => {
+    const directory = join(process.env.AMC_HOME!, "hooks", ".amc");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "hooks.json"), JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: ["/bin/true"] }] }] } }));
+    const { out, errors, code } = await ask([filled(RIGHT)]);
+    expect([out, code, here.ai.sent]).toEqual(["", 1, []]);
+    expect(errors).toContain("The checks of this folder or yours for all folders are new or changed");
+    expect(errors).toContain("page Hooks");
+  });
+
   it("a hook that refuses questions refuses this one too", async () => {
     if (layer.dir === null) newLayerDir();
     const guard = join(dirname(layer.dir!), "guard");

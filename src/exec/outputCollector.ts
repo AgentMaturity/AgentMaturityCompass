@@ -38,17 +38,24 @@ export class OutputCollector {
   private pending = "";
   private total = 0;
   private readonly secrets: readonly string[];
+  private readonly replacement: string;
   private readonly carry: number;
   private readonly omission: Buffer;
 
   constructor(
     private readonly maxBytes: number,
     scrubValues: readonly string[],
-    private readonly onText?: (text: string) => void
+    private readonly onText?: (text: string) => void,
+    namedValues: readonly string[] = []
   ) {
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new RangeError("maxBytes must be a nonnegative safe integer");
     this.omission = Buffer.from(maxBytes >= 32 ? "\n[amc: output middle omitted]\n" : maxBytes > 0 ? "\n" : "");
-    this.secrets = scrubValues.filter((value) => value.length >= MIN_SCRUBBABLE_LENGTH);
+    const usual = scrubValues.filter((value) => value.length >= MIN_SCRUBBABLE_LENGTH);
+    this.secrets = [...new Set([...usual, ...namedValues.filter(Boolean)])].sort((a, b) => b.length - a.length);
+    // A short value may itself occur in the marker. Keep the marker stable when the carry is scrubbed again.
+    let marker = SCRUB_PLACEHOLDER;
+    for (let code = 0x2588; this.secrets.some(value => marker.includes(value)); code++) marker = String.fromCodePoint(code);
+    this.replacement = marker;
     const longest = this.secrets.reduce((max, value) => Math.max(max, value.length), 0);
     this.carry = longest > 0 ? longest - 1 : 0;
   }
@@ -100,7 +107,7 @@ export class OutputCollector {
   private scrub(text: string): string {
     let out = text;
     for (const secret of this.secrets) {
-      if (out.includes(secret)) out = out.split(secret).join(SCRUB_PLACEHOLDER);
+      if (out.includes(secret)) out = out.split(secret).join(this.replacement);
     }
     return out;
   }

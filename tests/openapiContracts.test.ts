@@ -361,3 +361,23 @@ describe("full OpenAPI contract", () => {
     }
   });
 });
+
+test("Studio and the published contract tell a personal pause from an automatic rest", () => {
+  const publicSpec = YAML.parse(readFileSync("website/openapi.yaml", "utf8"));
+  for (const [spec, prefix, yes] of [
+    [generateFullOpenApiSpec(), "/api/v1", { const: true }],
+    [publicSpec, "/v1", { enum: [true] }]
+  ] as const) {
+    const schemas = spec.components.schemas;
+    expect(schemas.NativeTaskRelease).toMatchObject({ required: ["expectedRevision"], properties: { intent: { enum: ["end-permission", "rest"] } } });
+    expect(schemas.NativeTask.properties.pausedByPerson).toMatchObject(yes);
+    expect(schemas.NativeTask.required).not.toContain("pausedByPerson");
+    for (const verb of ["Turn", "Fork", "Resume"]) {
+      const name = "NativeTask" + verb;
+      expect(schemas[name].properties.byItself).toMatchObject(yes);
+      expect(schemas[name].required).not.toContain("byItself");
+      const route = spec.paths[`${prefix}/native-tasks/{taskId}/${verb.toLowerCase()}`];
+      expect(route.post.requestBody.content["application/json"].schema.$ref).toBe("#/components/schemas/" + name);
+    }
+  }
+});

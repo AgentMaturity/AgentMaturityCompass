@@ -90,8 +90,9 @@ names every command for the rules.
 
 Each of them first says what changes and asks for every point that makes AMC less strict. The last question signs the change. Without a
 yes nothing changes. While AMC runs for agents (`amc mode agent`), nobody changes a rule, here or on the page. It needs a person at a terminal: a shell that an AI started cannot sign. Under **Earlier rules** such a change
-stands as made "in the terminal of this computer", because a terminal does not say which account is typing. `--json` prints the answer
-as JSON. Put a command with options of its own in quotes.
+stands as made "in the terminal of this computer", because a terminal does not say which account is typing. So in a folder with more than one
+account, for regulated work, with a signed plan or with the rules of an organisation, a terminal only makes rules stricter: an owner makes
+them less strict on the page **What an AI may do**. `--json` prints the answer as JSON. Put a command with options of its own in quotes.
 
 In the terminal chat, `/rules` shows the rules and `/rules try git push` tries them. You can also change them there: `/rules never git push`,
 and `ask`, `allow`, `only` and `remove` in the same way. AMC says what changes, asks for every point that makes it less strict, and signs

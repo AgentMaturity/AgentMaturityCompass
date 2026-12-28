@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchFrom, readAddress } from "../src/skills/gitAddress.js";
 import * as git from "../src/skills/pluginGitFetch.js";
 import { lookAtSkills, planFolder, planTaking, refuseTaking, skillCards, skillFolders } from "../src/skills/skillFetch.js";
+import { cameFrom, lookAtNewer, planNewer, skillsFromAddresses, skillToRenew } from "../src/skills/skillNewer.js";
 import { packSkill } from "../src/skills/skillGive.js";
 import { fetchRow, planPluginKeeping, planPluginRemoval, planPluginSwitch, readPlugins, whatIsIn } from "../src/skills/pluginDesk.js";
 import { importSkillFolder } from "../src/importers/configImport.js";
@@ -418,9 +419,55 @@ describe("taking and giving skills", () => {
     expect(readAddress(url + "/tree/main/skills/", commit).folder).toBe("skills");
     expect(() => readAddress(url + "/commit/" + commit, "a".repeat(40))).toThrow(/different versions/);
     expect(readAddress(url, "main")).toEqual({ ...source, commit: "", ref: "main" });
+    expect(readAddress(url + "/tree/release/letter/SKILL.md", "")).toEqual({ ...source, commit: "", ref: "release", folder: "letter" });
+    expect(readAddress(url, commit, "stable")).toEqual({ ...source, ref: "stable" });
+    for (const bad of ["abcdef0", "-main", "x..y", "a.lock", "a//b"]) expect(() => readAddress(url, bad)).toThrow(/cannot read this version/);
     expect(() => readAddress(url, "abc1234")).toThrow(/whole commit/);
     expect(() => readAddress("http://code.example/team", commit)).toThrow(/https/);
     expect(() => readAddress("https://ada@code.example/team", commit)).toThrow(/name or a password/);
+  });
+
+  function takenLetter() {
+    const tree = join(base, "first");
+    skill(tree, "letter", "", "First.", { "old.md": "Hello" });
+    const first = planTaking(fetched(tree), readAddress(url, commit, "stable"), ["letter"], workspace).taken[0]!;
+    first.step.run();
+    const next = join(base, "next");
+    skill(next, "letter", "", "Second.", { "more.md": "Read.", ".env": "private" });
+    return { first, tree, copy: { ...fetched(next), commit: "d".repeat(40) }, one: skillToRenew(workspace, "letter") };
+  }
+
+  it("compares the named branch, saves the reviewed version and keeps the first copy", () => {
+    const { one, first, copy } = takenLetter();
+    expect(skillsFromAddresses()).toEqual(["letter"]);
+    expect(cameFrom(one.entry.place)).toEqual({ address: url, ref: "stable" });
+    expect(one.source).toMatchObject({ url, ref: "stable", commit: "", folder: "letter" });
+    const shown = lookAtNewer(one, copy);
+    expect(shown).toMatchObject({ version: copy.commit, date: copy.date, host: "code.example", changed: expect.arrayContaining([
+      { path: "SKILL.md", how: "changed" }, { path: "more.md", how: "new" }, { path: "old.md", how: "gone" }
+    ]) });
+    expect(shown.text).toMatch(/-First\.[\s\S]*\+Second\./);
+    expect(shown.notes.join(" ")).toContain(".env");
+    const pinned = skillToRenew(workspace, "letter", shown.version);
+    expect(pinned.source.commit).toBe(shown.version);
+    const newer = planNewer(pinned, copy, shown.digest!);
+    expect(newer.step.row.payload).toMatchObject({ before: first.digest, treeSha256: shown.digest, commit: copy.commit });
+    expect(card("letter").digest).toBe(first.digest);
+    newer.step.run();
+    expect(showSkill(workspace, "letter", first.digest)).toMatchObject({ text: expect.stringContaining("First.") });
+    expect(skillToRenew(workspace, "letter").entry.card).toMatchObject({ state: "waiting", digest: shown.digest });
+  });
+
+  it("leaves identical files alone and refuses a second fetch with different bytes or a different name", () => {
+    expect(() => skillToRenew(workspace, "unknown")).toThrow(/does not know an address/);
+    const { one, tree, copy, first } = takenLetter();
+    expect(lookAtNewer(one, fetched(tree))).toMatchObject({ digest: null, changed: [], notes: [] });
+    const shown = lookAtNewer(one, copy);
+    writeFileSync(join(copy.tree, "letter/more.md"), "Changed.");
+    expect(() => planNewer(one, copy, shown.digest!)).toThrow(/other files/);
+    writeFileSync(join(copy.tree, "letter/SKILL.md"), "---\nname: other\n---\nOther.");
+    expect(() => lookAtNewer(one, copy)).toThrow(/name other/);
+    expect(card("letter").digest).toBe(first.digest);
   });
 
   it("keeps one fetch in flight and shows only the reason for refusal", async () => {

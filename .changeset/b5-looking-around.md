@@ -10,4 +10,4 @@ Change a rule without leaving the terminal chat: `/rules never git push`, and `a
 
 Close one more file while chats are open. They go on, and cannot open it from their next step on.
 
-Let commands have one value of your environment, such as `DATABASE_URL` for your tests: with Pro on, under **Values for commands** on **What an AI may do**, or with `/rules value DATABASE_URL`. The signed rules hold the name and never the value. AMC takes a value of 8 letters or more out of what a command prints.
+Let commands have one value of your environment, such as `DATABASE_URL` for your tests: with Pro on, under **Values for commands** on **What an AI may do**, or with `/rules value DATABASE_URL`. The signed rules hold the name and never the value. AMC takes a value of 8 letters or more out of what a command prints, and a shorter one when its name sounds like a key or a password.

@@ -235,7 +235,7 @@ function approvalCreationRule(input: ApprovalRequestInput, policySig: ReturnType
   if (!policySig.valid) {
     throw new Error(
       `approval policy signature invalid: ${policySig.reason ?? "unknown"}. ` +
-        `AMC refuses to approve anything against a policy it cannot verify — sign it with: amc approvals policy sign`
+        `AMC takes no yes under rules it cannot verify. Put .amc/approval-policy.yaml and its .sig file back as they were, for example from a backup. Then check them with: amc policy approval verify`
     );
   }
   const policy = input.classFloor ? loadVerifiedApprovalPolicy(input.workspace).policy : loadApprovalPolicy(input.workspace);

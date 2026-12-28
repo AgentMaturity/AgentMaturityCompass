@@ -1,3 +1,4 @@
+import { hooksView } from "../../../src/console/assets/hooks/view.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
@@ -149,6 +150,17 @@ test.each(["PostToolUse", "Stop", "PreToolUse"])("the %s hook card offers an aft
   const shown = String(takeView({ hooks: [hook], closed: [], typed: {} }));
   expect(shown).toContain(hook.line);
   expect(shown.includes("Checks after a change")).toBe(event !== "PreToolUse");
+});
+
+test("personal hooks offer Try it only where they can run", () => {
+  const page = (leftOut: string | null) => String(hooksView({ ...list, state: "none", hooks: [], changed: null, files: [], organisation: null,
+    mine: { ...list, state: "works", leftOut, here: !leftOut, changed: null, hooks: [{ ...hook, stopped: "The program stands in a project." }] } }));
+  expect(page(null)).toContain("Try it");
+  expect(page(null)).toContain("The program stands in a project.");
+  for (const why of ["Your organisation switched hooks of people off", "This project is regulated"]) {
+    expect(page(why)).toContain(why);
+    expect(page(why)).not.toContain("Try it");
+  }
 });
 
 test.each([[true, "Yours for all folders run here."], [false, "Yours for all folders are off here."]] as const)(

@@ -1,5 +1,6 @@
+import { canonicalize } from "../src/utils/json.js";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -193,4 +194,35 @@ test("a server that AMC's page lets fail is left out with a signed row, and one 
   vi.stubEnv(MCP_NEEDS_ENV, JSON.stringify({ first: "may-fail", second: "must" }));
   const refused = await client(f).open();
   expect(refused.error).toMatchObject({ message: "second did not start, and you said that the chat needs it.", data: { reason: "mcp-server-needed" } });
+}, 60_000);
+
+test("an open editor checks the personal list for every new, loaded and copied session", async () => {
+  const f = await fixture(), home = join(f.workspace, "empty-home");
+  mkdirSync(home, { mode: 0o700 });
+  mkdirSync(join(home, "mcp"), { mode: 0o700 });
+  mkdirSync(join(home, "state/mcp-use"), { recursive: true, mode: 0o700 });
+  linkSync(f.paths[0]!, join(home, "mcp/first.json"));
+  const peer = client(f, { keepChats: true });
+  const opened = await peer.open();
+  expect(opened.error).toBeUndefined();
+  const sessionId = opened.result!.sessionId!;
+  expect((await peer.call("session/prompt", { sessionId, prompt: [{ type: "text", text: "Record this answer" }] })).error).toBeUndefined();
+  await peer.handle.close();
+  const next = client(f, { keepChats: true }), mount = vi.spyOn(mcp, "mountNativeMcpServerForSession");
+  expect((await next.call("initialize", { protocolVersion: 1, clientCapabilities: {} })).error).toBeUndefined();
+  mount.mockClear();
+  const path = join(home, "state/mcp-use/this-computer.json");
+  for (const reason of ["mcp-off-everywhere", "mcp-use-unreadable"]) {
+    const off = { type: "amc.mcp-use", version: 1, folders: {}, nowhere: ["user:first"] };
+    writeFileSync(path, reason === "mcp-off-everywhere" ? canonicalize(off) : "{", { mode: 0o600 });
+    for (const method of ["session/new", "session/load", "session/fork"]) {
+      const frame = await next.call(method, { cwd: f.workspace, mcpServers: [], ...(method === "session/new" ? {} : { sessionId }) });
+      expect(frame.error).toMatchObject({ code: -32003, data: { reason } });
+      expect(frame.error?.message).toContain(reason === "mcp-off-everywhere" ? "amc mcp on user:first --everywhere" : "cannot read");
+    }
+    expect(mount).not.toHaveBeenCalled();
+  }
+  writeFileSync(path, canonicalize({ type: "amc.mcp-use", version: 1, folders: {} }));
+  expect((await next.call("session/new", { cwd: f.workspace, mcpServers: [] })).error).toBeUndefined();
+  expect(mount).toHaveBeenCalledTimes(2);
 }, 60_000);

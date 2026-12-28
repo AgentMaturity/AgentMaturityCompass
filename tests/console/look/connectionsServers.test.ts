@@ -147,3 +147,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Tool programs", { tim
     } finally { await browser.close(); }
   });
 });
+
+test("In my folders explains each choice, including when the switch cannot be used", () => {
+  expect(one({ use: "on" })).toContain("Off means that no chat, no run and no editor starts it");
+  expect(one({ use: "nowhere" })).toContain("Switch it on, and each folder counts as it was before.");
+  const unread = one({ use: "unknown" });
+  expect(unread).toContain("amc mcp list");
+  expect(unread).toMatch(/aria-label="notes in all my folders" disabled><i><\/i>Off/);
+  expect(unread).toContain("You can still start it once");
+  expect(one({ use: "unknown", state: "not-here" })).not.toContain("You can still start it once");
+});

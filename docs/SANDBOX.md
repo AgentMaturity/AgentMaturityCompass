@@ -416,7 +416,8 @@ A command gets the value that the name has where AMC runs. Set it there first, f
 The page says for each name whether AMC has a value for it. An AMC that the Mac app started usually does not know the values of your shell.
 
 - All commands in the fence get the value: those of the AI, the checks, and your own commands with `!`. A command on another machine does not.
-- AMC takes a value of 8 letters or more out of what a command prints, so the AI and the record see `[amc:redacted]`. A shorter value stays readable.
+- AMC takes a value of 8 letters or more out of what a command prints, so the AI and the record see `[amc:redacted]`. It takes out
+  a shorter one too when the name sounds like a key or a password, such as `SHOP_TOKEN`. Every other short value stays readable.
 - A command can still write the value into a file, change it, or send it to a site that is open. Use a value that is only for tests.
 - AMC refuses names that open a password store or belong to an AI company, its own names (`AMC_…`), and names that change how each program
   starts, which settings it reads or where it connects: `PATH`, `HOME`, `NODE_OPTIONS`, `GIT_…`, `SSH_…`, `LD_…`, `DYLD_…`, `XDG_…`, the names of a proxy and those of certificates.
@@ -495,6 +496,10 @@ tool `folder_read`: it lists that folder, reads a file in it and searches the te
 files. It changes nothing there. The change is signed and asks for a tick, because what an agent
 reads goes to the AI it works with. An open chat stops then. Press **Go on under the new rules** in
 it, or start a new one.
+
+In a chat, an AI that needs another folder asks for it. An owner opens it right there with
+**Let it read there…**, or with `f` in the terminal, and the chat goes on. In `amc chat`,
+`/add-dir ~/projects/api` opens a folder before the AI asks.
 
 AMC looks at each call where the name really leads. A link that leads out of the open folder
 does not open, and `.git`, `.amc`, the files that usually hold keys and the names that an
@@ -696,8 +701,9 @@ unconfined-grader opt-in.
 Without `egress`, the native shell reaches nothing. On a Mac AMC's filter runs all the
 same, with an empty list, so each try gets the words below and a signed row.
 
-An owner opens sites on the page **What an AI may do**, under **Run commands**, **Web sites
-for commands**, or in a terminal. A ready group opens what one package program needs:
+When a command of a chat could not reach a site, **Open the site…** under the answer opens it
+once an owner signs, and the AI tries again. An owner also opens sites on the page
+**What an AI may do**, under **Run commands**, **Web sites for commands**, or in a terminal. A ready group opens what one package program needs:
 
 ```text
 $ amc sandbox sites add npm

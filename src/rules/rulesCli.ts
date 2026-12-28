@@ -1,4 +1,5 @@
 /** The rules in a terminal: the same view, the same question "Would this run?" and the same signed change as the page What an AI may do. */
+import { namedOwnerRefusal } from "./ownYes.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
@@ -69,10 +70,17 @@ export async function signChange(workspace: string, change: Pick<ListChangeInput
   const seen = await changeList(input);
   for (const text of seen.words) say(text);
   for (const text of seen.also) say(text);
+  const checkOwner = (): void => {
+    input.checkOwner();
+    if (seen.weaker.length === 0) return;
+    const refusal = namedOwnerRefusal(workspace);
+    if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", `${refusal} An owner does that on the page What an AI may do. ${NOT_SIGNED}`);
+  };
+  checkOwner();
   const points = seen.weaker.map((point) => `Less strict: ${point} `);
   for (const point of points.slice(0, -1)) if (!await ask(`${point}Allow this?`)) return null;
   if (!await ask(`${points.at(-1) ?? ""}Sign this change?`)) return null;
-  return await changeList({ ...input, approve: seen.digest, confirmed: seen.weaker }) as ListSigned;
+  return await changeList({ ...input, checkOwner, approve: seen.digest, confirmed: seen.weaker }) as ListSigned;
 }
 
 /** The line for a shell that makes this rule, with the words in quotes. */

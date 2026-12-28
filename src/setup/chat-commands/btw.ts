@@ -32,7 +32,7 @@ async function ask(chat: ChatCommandView, sessionId: string, words: string): Pro
   say(provider === "stub" ? "This asks beside the chat. The answers are made up, so nothing is charged."
     : `This asks ${escapeTerminalControls(model ?? provider)} beside the chat, without tools. It reads ${copy === "written" ? "what you both wrote, not the steps" : "the chat"} again, and that costs its tokens again.`);
   const { prompt, notes, pictures } = attachMentionedFiles(workspace, words);
-  if (pictures.length > 0) throw new Error("A picture cannot go along with a side question. Nothing was sent.");
+  if (pictures.length > 0) throw new Error("A picture or a PDF cannot go along with a side question. Nothing was sent.");
   notes.forEach(say);
   const ran = await amc(["agent-loop", "run", "--fork-from", sessionId, ...copyFlags(copy), "--tools", "none", "--json",
     ...taken(ROUTE), ...(tools === "none" ? taken(THINKING) : []), "--", "-"], /^\s*\//.test(prompt) ? `Question:\n${prompt}` : prompt);

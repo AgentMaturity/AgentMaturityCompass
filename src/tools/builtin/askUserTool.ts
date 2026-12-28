@@ -62,9 +62,10 @@ const itemSchema = z.object({
   multiSelect: z.boolean().optional()
 }).strict();
 
-/** The command that the AI would run where commands are off, or the page that it would open while its site is closed (src/rules/commandsWanted.ts). */
+/** The command that the AI would run where commands are off, the page that it would open while its site is closed (src/rules/commandsWanted.ts), or the folder outside this one that it would read (src/rules/openFolders.ts). */
 const needSchemas = { command: z.object({ command: shown(4_000), question: shown(2_000).default("It needs this command to go on.") }).strict(),
-  page: z.object({ page: shown(2_000).regex(/^\S+$/), question: shown(2_000).default("It needs this page to go on.") }).strict() };
+  page: z.object({ page: shown(2_000).regex(/^\S+$/), question: shown(2_000).default("It needs this page to go on.") }).strict(),
+  folder: z.object({ folder: shown(1_024), question: shown(2_000).default("It needs this folder to go on.") }).strict() };
 
 /** One question inline, or up to four in `questions`; either way one signed question and one signed answer. */
 const argsSchema = z.union([itemSchema, z.object({ questions: z.array(itemSchema).min(1).max(MAX_QUESTIONS) }).strict()]);
@@ -80,6 +81,8 @@ export interface AskUserItem {
   readonly command?: string;
   /** The same for a web page whose site is closed: its whole address. */
   readonly page?: string;
+  /** The same for a folder outside this one, only for reading: its real place. */
+  readonly folder?: string;
 }
 
 /** The questions of a call within the limits of the tool, or a ZodError. `needs`: what it may name instead of a question. */
@@ -194,6 +197,8 @@ export interface AskUserToolOptions {
   readonly needs?: readonly Need[];
   /** False when this chat left web_fetch out of the folder’s tools. */
   readonly hasWeb?: boolean;
+  /** The same for folder_read. */
+  readonly hasFolders?: boolean;
 }
 
 /** Both forms of the tool take these arguments. */
@@ -225,19 +230,21 @@ const ASK_USER_PARAMETERS = {
 };
 
 /** What the AI may name instead of a question. */
-export type Need = "command" | "page";
+export type Need = "command" | "page" | "folder";
 const NEED_WORDS: Readonly<Record<Need, string>> = {
   command: " Commands are switched off in this folder. When the work needs one, such as a test or a build, do not only say so: "
     + "call this tool with command, the exact command that you would run, and question, one short sentence that says why. The person then decides whether to switch commands on.",
-  page: " When you need a web page and web_fetch is missing or its site is not on the list, call this tool with page, the whole https address, and question, one short sentence that says why. The person then decides whether AMC opens this site."
+  page: " When you need a web page and web_fetch is missing or its site is not on the list, call this tool with page, the whole https address, and question, one short sentence that says why. The person then decides whether AMC opens this site.",
+  folder: " When you need files of a folder outside this one that is not open for you, call this tool with folder, its path such as ../api, and question, one short sentence that says why. The person then decides whether you may read there."
 };
 const NEED_PARAMETERS: Readonly<Record<Need, object>> = {
   command: { type: "string", description: "The command that you need. Only while commands are switched off, and only together with question." },
-  page: { type: "string", description: "The https address of the page that you need. Only while its site is closed, and only together with question." } };
+  page: { type: "string", description: "The https address of the page that you need. Only while its site is closed, and only together with question." },
+  folder: { type: "string", description: "The path of the folder that you need to read, for example ../api. Only together with question." } };
 /** What the tool says and takes on top. */
 export const needWords = (needs: readonly Need[]): string => needs.map((need) => NEED_WORDS[need]).join("");
 export const askParameters = (needs: readonly Need[]) => ({ ...ASK_USER_PARAMETERS, properties: { ...ASK_USER_PARAMETERS.properties, ...Object.fromEntries(needs.map((need) => [need, NEED_PARAMETERS[need]])) } });
-export const needOf = ({ command, page }: AskUserItem): Need | undefined => command !== undefined ? "command" : page !== undefined ? "page" : undefined;
+export const needOf = ({ command, page, folder }: AskUserItem): Need | undefined => command !== undefined ? "command" : page !== undefined ? "page" : folder !== undefined ? "folder" : undefined;
 
 export function askUserTool(options: AskUserToolOptions): ToolDefinition {
   const currentSession = sessionIdResolver(options.sessionId), needs = options.needs ?? [];
@@ -247,7 +254,9 @@ export function askUserTool(options: AskUserToolOptions): ToolDefinition {
     description: "Ask the human operator a question and wait for their signed answer. Never auto-answered." + needWords(needs),
     parameters: askParameters(needs),
     body: receiptedBody("NATIVE_ASK_USER", options.record, async (execution, allow) => {
-      const questions = askedItems(execution.arguments, needs);
+      const typed = askedItems(execution.arguments, needs), questions = typed[0]!.folder === undefined ? typed
+        : (await import("../../rules/openFolders.js")).folderWish(execution.workspace, execution.agentId, typed[0]!, options.hasFolders ?? true);
+      if (typeof questions === "string") throw new NativeToolRefusal("ask_user", `AMC did not ask. ${questions}`);
       const stays = await staysClosed(execution.workspace, questions[0]!, options.hasWeb ?? true);
       if (stays !== null) throw new NativeToolRefusal("ask_user", `AMC did not ask. ${stays}`);
       if (onlySimulated(execution)) return { ok: true, output: "[amc: SIMULATE ask_user; no question asked]" };

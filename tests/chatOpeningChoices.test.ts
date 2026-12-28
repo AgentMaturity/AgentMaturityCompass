@@ -78,7 +78,7 @@ vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: io.oper
 const root = process.env.AMC_HOME!;
 
 test("clipboard uses private numbered files on a local Mac and closes them with the chat", () => {
-  expect(createChatClipboard({}, "linux").picture()).toContain("only on a Mac");
+  expect(createChatClipboard({}, "linux").picture()).toContain("AMC finds no clipboard here.");
   expect(createChatClipboard({ SSH_TTY: "tty" }, "darwin").picture()).toContain("another computer");
   expect(io.spawn).not.toHaveBeenCalled();
   const clipboard = createChatClipboard({ OPENAI_API_KEY: "fixture" }, "darwin");

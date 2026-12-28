@@ -173,7 +173,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--extension-pin <sha256>", "exact reviewed digest for each extension in the same order", collectOption)
     .option("--stream", "show provisional live text on stderr; final structured result remains on stdout")
     .argument("[prompt...]", "the prompt that opens the turn")
-    .option("--image <path>", "attach original local image bytes through the signed inbox; repeat for more; requires native image-input support", collectOption)
+    .option("--image <path>", "attach original local image or PDF bytes through the signed inbox; repeat for more; requires native image-input support, and a PDF needs Claude, Gemini or OpenAI Responses", collectOption)
     .option("--audio-input <manifest>", "original ordered text/image/WAV input from a canonical local amc-audio-files@1 manifest; requires --provider gemini-audio; exclusive with positional text and --image")
     .option("--provider <id>", `provider route to send on (at a terminal you name one; elsewhere the default is "${STUB_PROVIDER_ID}", a local recording demonstration)`)
     .option("--model <model>", "model to address")
@@ -408,7 +408,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         if ((opts.image?.length ?? 0) > 0 && route.adapter.capabilities?.features["image-input"] !== "supported") {
           throw new Error("This AI cannot look at pictures through AMC, so AMC read no picture and sent nothing. Choose another AI.");
         }
-        images = loadNativeImageFiles(opts.image);
+        images = loadNativeImageFiles(opts.image, providerId);
       } catch (error) { io.error(error instanceof Error ? error.message : "Native image input refused."); io.fail(); return; }
       let requestParams: Record<string, unknown>;
       try { requestParams = paramsFor(providerId, maxTokens, { ...opts, model: route.models?.[0], workspace: process.cwd(), agentId }); }
@@ -642,7 +642,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       }
       if (workspaceToolset === null && skillTurn.loaded !== undefined) bindToolSession = session => recordSkillStart(skillTurn.loaded as GovernedSkill, session, skillTurn.nameAlone);
       const timers: NodeJS.Timeout[] = [];
-      let disarmSignals = (): void => undefined, disarmSteer = (): void => undefined;
+      let disarmSignals = (): void => undefined, disarmSteer = (): void => undefined, ownSession: string | null = null; const liveText = opts.stream ? liveTextPreviewPrinter() : null;
       const mcpSampling = mcpServers.length ? nativeMcpSamplingRun(opts.interactiveApprovals === true, message => io.error(escapeTerminalControls(message))) : undefined;
       const mcpStatus: NativeMcpResourceSource[] = [];
       const mcpAbort = new AbortController();
@@ -675,7 +675,8 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           ...(approvalMode === undefined ? {} : { approvalMode }),
           resourceStatus: () => projectNativeResourceStatus({ extensions, mcp: mcpStatus,
             skillRoots: workspaceSkillRoots(extensions.workspace, opts.credentialsHome) }),
-          ...(output.sink ? { onLiveText: event => output.sink!.liveText(event) } : opts.stream ? { onLiveText: liveTextPreviewPrinter() } : {}),
+          // The words of a helper are not the answer of this run: they stand in its own record. Rounds and workflows have no other words.
+          ...(output.sink || liveText ? { onLiveText: event => { if (event.sessionId === ownSession || opts.goalRounds !== undefined || opts.workflowPlan !== undefined) { if (output.sink) output.sink.liveText(event); else liveText!(event); } } } : {}),
           // No pinned `systemPrompt`: the prompt is ASSEMBLED, which is what
           // gives the run its identity and pulls the workspace's own AGENTS.md /
           // CLAUDE.md in as runtime context. A hardcoded string here — what this
@@ -759,7 +760,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
             // invocation reports only its newly recorded ending as its exit
             // outcome; the driver's idle state means it can accept more work.
             priorTurnEndings = readAgentRunSummary(process.cwd(), handle.sessionId, "idle").endings.length;
-            disarmSignals = armTurnSignals(handle, io);
+            ownSession = handle.sessionId; disarmSignals = armTurnSignals(handle, io);
             disarmSteer = continuity.listen(handle);
             if (cancelAfter > 0) {
               timers.push(setTimeout(() => handle.cancel({ kind: "user" }), cancelAfter));

@@ -149,7 +149,7 @@ export function board(s, { ai, watched, places, channels, missing, known }) {
     <div class="l-bank">${[1,2,3].map(i => group(i, groupsNow[i], known[i], s))}</div>${ai.length > 0 && strip(ai)}</div>
     <div class="actions">${chat && btn(ai.length ? "Ask it something" : "Ask a question", { to: "./chat?chat=new" })}${chat && !s.me.thisComputer && btn("Give an agent a job", { to: "./a4?new=1" })}
     ${!s.me.thisComputer && btn("Messages to people", { to: "./integrations?view=messages" })}
-    ${s.me.roles.includes("OWNER") && s.connect && btn("Tool programs", { to: "./integrations?view=servers" })}</div>
+    ${s.me.roles.includes("OWNER") && s.connect && html`${btn("Tool programs", { to: "./integrations?view=servers" })}${btn("Web search", { to: "./integrations?view=ais#web-search" })}`}</div>
     ${keepMyWork(s.me)}
     ${!s.me.thisComputer && html`${s.status?.signature?.reason === "integrations config missing" && html`<p class="pro">To set up messages, run <code>amc integrations init</code> in this workspace.</p>`}
       ${s.me.roles.includes("OWNER") && boxes(s)}${money(s)}${programs(watched, s.now, s.pro, s.connect)}${inventory(s,prepared)}${ways(s)}`}`;
