@@ -318,7 +318,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       if (stay.length > 0) say(`You said that ${stay.map(path => oneLineText(path, 200)).join(" and ")} must stay as ${stay.length === 1 ? "it is" : "they are"}. With a yes, the goal ends as not reached.`);
       if (request.toolName === "mcp_sampling" && !shown) { warn("The sampling text could not be shown in full. Sampling was refused."); cancelTurn(); return; }
       if (here) { await decideHere(event, item, controller.signal, usual ? lines.at(-1) ?? null : null); return; }
-      const way = ownYesWay(workspace, request.toolName);
+      const way = shown ? ownYesWay(workspace, request.toolName) : null;
       if (way !== null) say(way);
       say(shown
         ? "This approval needs a signed-in reviewer: type approve, deny or cancel, then give a sign-in file from `amc approvals login`."
