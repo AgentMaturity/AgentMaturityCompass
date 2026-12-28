@@ -2,6 +2,7 @@
 import { answerWriters } from "../session/answerWriters.js";
 import { prepareForkConversation, selectForkPrefix } from "../session/forkConversation.js";
 import { prepareForkWords } from "../session/forkWords.js";
+import { RECORD_BROKEN_FIRST, RECORD_DOES_NOT_CHECK_OUT } from "../session/recordFaults.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import type { EvidenceEvent } from "../types.js";
@@ -36,9 +37,7 @@ export function chatCopyFor(workspace: string, sessionId: string, next: { readon
   throw new Error(`${why} Nothing was changed. ${instead}`);
 }
 
-const BROKEN = "The record of this folder does not check out. AMC starts no chat until that is solved. To see what is wrong and what you can do, type";
-export const RECORD_DOES_NOT_CHECK_OUT = `${BROKEN}: amc session check`;
-const BROKEN_HERE = `${BROKEN} /exit and then: amc session check`;
+const BROKEN_HERE = `${RECORD_BROKEN_FIRST} /exit and then: amc session check`;
 /** Says to the person at the shell that no chat opens, because the record does not check out. False for every other cause: that one keeps its own way. */
 export function recordBroken(io: { readonly error: (line: string) => void; readonly fail: () => void }, error: unknown): boolean {
   if (!(error instanceof SessionHistoryRefused) || error.code !== "TAMPERED") return false;

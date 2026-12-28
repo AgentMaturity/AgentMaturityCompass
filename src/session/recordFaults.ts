@@ -17,6 +17,9 @@ const CHANGED_WORDS = ["is not the same as when AMC signed it", "are not the sam
 const GAP_WORDS = ["is missing, or somebody put one in", "are missing, or somebody put some in"] as const;
 const NAMES = 3;
 
+export const RECORD_BROKEN_FIRST = "The record of this folder does not check out. AMC starts no chat until that is solved. To see what is wrong and what you can do, type";
+/** For somebody at the shell. */
+export const RECORD_DOES_NOT_CHECK_OUT = `${RECORD_BROKEN_FIRST}: amc session check`;
 export const FAULT_STEP = "Next: amc verify --repair shows the entry and what you can do. It changes nothing by itself.";
 const OLDER_COPY = 'Did you bring back an older copy yourself? Then type: amc session accept-head --reason "I brought back an older copy"';
 

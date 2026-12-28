@@ -168,9 +168,11 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
   } catch (error) {
     // Somebody else wrote while AMC read: that is no fault.
     if (!(error instanceof SessionHistoryRefused) || !["TAMPERED", "UNREADABLE"].includes(error.code)) throw error;
+    // Neither is a record that cannot be read while its keys are closed.
+    if (error.code === "UNREADABLE" && vaultExists(workspace) && !vaultStatus(workspace).unlocked) throw new Error(LOCKED, { cause: error });
     const { findings = [], stored } = heard; // nothing when AMC could not even read an entry, or the file
     let rows: readonly ChatRow[] = [];
-    if (stored !== undefined) try { ({ rows } = chatsIn(workspace, agentId, stored, options)); } catch { /* then no chat can be named */ }
+    try { if (stored !== undefined) ({ rows } = chatsIn(workspace, agentId, stored, options)); } catch { /* then no chat can be named */ }
     throw new NoChatList(error, findings, stored?.events ?? [], rows);
   }
 }
