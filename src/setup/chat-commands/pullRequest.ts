@@ -12,7 +12,7 @@ export const pr: ChatCommand = {
   pro: true,
   group: "files",
   words: "[send]",
-  description: "Prepare a pull request, or send your branch",
+  description: "Prepare a pull request or send the branch",
   run: async (words, { workspace, sessionId, say, log, question }) => {
     const sends = words.trim().toLowerCase() === "send";
     if (words.trim() !== "" && !sends) { say("Type /pr to prepare a pull request, or /pr send to send your branch."); return; }
