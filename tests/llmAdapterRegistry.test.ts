@@ -188,3 +188,20 @@ describe("the adapter registry", () => {
     expect(anthropicAdapter.encoderId).not.toBe(openaiAdapter.encoderId);
   });
 });
+
+test("a Studio route advertises unrestricted model choice and validates its endpoint and timeouts", () => {
+  const registry = new AdapterRegistry();
+  expect(() => registry.register(route({ baseUrl: "" }))).toThrow(/baseUrl/);
+  expect(() => registry.register(route({ firstByteTimeoutMs: -1 }))).toThrow(/timeout/i);
+  registry.register(route({ models: null, studioChat: true }));
+  expect(registry.describe()).toMatchObject([{ providerId: "anthropic", models: null }]);
+  expect(registry.pin({ providerId: "anthropic", model: "claude-test-2" }).studioChat).toBe(true);
+});
+
+test("a custom adapter without a catalog protocol pins no inferred metadata", () => {
+  const registry = new AdapterRegistry();
+  const { capabilities: _capabilities, ...adapter } = anthropicAdapter;
+  registry.register(route({ adapter: { ...adapter, encoderId: "custom" }, models: null }));
+  expect(registry.pin({ providerId: "anthropic", model: "local" }).modelMetadata).toBeNull();
+  expect(() => registry.pin({ providerId: "anthropic", model: "" })).toThrow(/identity/);
+});
