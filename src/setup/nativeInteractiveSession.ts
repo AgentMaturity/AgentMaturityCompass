@@ -371,7 +371,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (opening.words !== null) say(opening.words);
     else if (forkFrom !== null) io.log("AMC copies the checked chat into a new one. If it cannot read the history, it refuses the copy.");
     if (route.thinkingNote !== undefined) say(route.thinkingNote);
-    [...agentRulesNote(cwd, guide.agentId), ...startNotes(cwd, route.tools, told, options.credentialsHome)].forEach(say);
+    let withoutRules = agentRulesNote(cwd, guide.agentId);
+    [...withoutRules, ...startNotes(cwd, route.tools, told, options.credentialsHome)].forEach(say);
     const old = options.session ?? options.forkFrom;
     if (old !== undefined) showEnd(old);
     keyLines(pro, process.env.TERM === "dumb" ? null : inWords(keysFor("line", readChatKeys(cwd)))).forEach(line => { say(chalk.dim(line)); });
@@ -566,6 +567,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       let args: string[];
       try { args = runArgs([...extra, ...pictures.flatMap(path => ["--image", path])]); }
       catch (error) { wrapLine((error as Error).message, process.stdout.columns ?? null).forEach(io.error); returned = [...returned, sent.back()]; return; } // the month is used up
+      // Each message reads the rules of the agent anew, so an open chat that loses them says it too, once.
+      const had = withoutRules.length === 0; withoutRules = agentRulesNote(cwd, guide.agentId); if (had) withoutRules.forEach(say);
       chatDisplay.beginTurn();
       // Once per chat, from this process's own readiness check (never from the child's output); not on a resumed session.
       if (!confinementShown && route.tools === "workspace" && options.session === undefined) {
