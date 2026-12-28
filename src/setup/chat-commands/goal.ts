@@ -26,6 +26,7 @@ import { knowsPrice } from "../../settings/chat/limits.js";
 import { regulatedWorkspace } from "../../studio/regulatedWorkspace.js";
 import { tellsWhenDone } from "../../toolhub/checkSuggestions.js";
 import { failedChecks } from "../nativeChatSteps.js";
+import { readLine } from "./find.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 const USUAL_ROUNDS = 5, MOST_ROUNDS = 50;
@@ -179,7 +180,8 @@ async function namedCheck({ workspace, question, say }: ChatCommandView): Promis
     // A yes takes the command that AMC found. It names none itself.
     const command = typed === "" || /^y(?:es)?$/i.test(typed) ? found?.command ?? "" : typed;
     if (/^no?$/i.test(command) || (typed === "" && command === "")) return null;
-    const why = command === "" ? `Type a command, not “${typed}”.` : await refused(command);
+    const why = readLine(command, []).kind === "command" ? "Type a check here, such as sh check.sh. Chat commands do not run as checks."
+      : command === "" ? `Type a command, not “${typed}”.` : await refused(command);
     if (why === null) return command;
     say(escapeTerminalControls(why));
   }
