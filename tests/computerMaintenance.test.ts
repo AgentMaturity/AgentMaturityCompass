@@ -2,10 +2,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { leaving, inMegabytes } from "../src/computer/leaving.js";
-import { cameFrom, newerVersion } from "../src/computer/newerVersion.js";
+import { cameFrom, newerVersion, weeklyNewer } from "../src/computer/newerVersion.js";
 import { setMode } from "../src/mode/mode.js";
 import { openExternalUrl } from "../src/utils/openExternalUrl.js";
-import { ownHome, at } from "./settings/home.js";
+import { ownHome, at, PERSON, leave } from "./settings/home.js";
 
 const fake = vi.hoisted(() => ({ ask: vi.fn(), spawn: vi.fn() }));
 vi.mock("../src/residency/checkEgress.js", () => ({ residencyFetch: fake.ask, isEgressRefusal: () => false }));
@@ -70,4 +70,20 @@ test.each([["win32", "cmd"], ["linux", "xdg-open"], ["darwin", "open"]])("select
     expect(fake.spawn).toHaveBeenLastCalledWith(command, platform === "win32" ? ["/c", "start", "", "https://example.org/?a^&b"] : ["https://example.org/?a&b"],
       { detached: true, stdio: "ignore" });
   } finally { Object.defineProperty(process, "platform", { value: original }); }
+});
+
+test("weekly release news needs a choice and two windows share one check", async () => {
+  const ask = vi.fn(async () => "99.1.0"), now = Date.now(), week = 7 * 86_400_000;
+  const look = (atTime: number) => weeklyNewer(at.project, PERSON, ask, atTime);
+  expect(await look(now)).toBeNull();
+  expect(ask).not.toHaveBeenCalled();
+  leave({ "news.version": "weekly" });
+  await Promise.all([look(now), look(now)]);
+  expect(await look(now + week - 1)).toMatchObject({ newest: "99.1.0" });
+  expect(ask).toHaveBeenCalledTimes(1);
+  await look(now + week);
+  expect(ask).toHaveBeenCalledTimes(2);
+  leave({ "news.version": "never" });
+  expect(await look(now + 2 * week)).toBeNull();
+  expect(ask).toHaveBeenCalledTimes(2);
 });
