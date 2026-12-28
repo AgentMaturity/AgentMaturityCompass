@@ -11,6 +11,8 @@ export function named(id) {
   const name = companyOf({ provider: id });
   return name === id ? `${id[0].toUpperCase()}${id.slice(1)}` : name;
 }
+/** The AI of a plan, which keeps it as "company:model", in words. */
+export const aiWords = (value) => (value === "stub" ? "Made-up answers. No AI runs." : /^[\w-]+:\S+$/.test(value) ? `${named(value.split(":")[0])}, ${value.slice(value.indexOf(":") + 1)}` : value);
 export const listed = (names, last = "and") => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${last} ${names.at(-1)}`);
 
 /** `ais` and `people` are undefined while AMC looks them up, and null when it could not. `usual` is the AI that Setup proposes. */

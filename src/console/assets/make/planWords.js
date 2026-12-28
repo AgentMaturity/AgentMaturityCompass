@@ -7,7 +7,7 @@ import { retryMove } from "../a4PlanStep.js";
 import { answerSummary } from "../a4Choices.js";
 import { answerText } from "../a4View.js";
 import { FIELDS, fieldName, isStrict } from "./answers.js";
-import { listed, named } from "./needs.js";
+import { aiWords, listed } from "./needs.js";
 import { onThisComputer } from "../chat/ais.js";
 
 export { QUARTERS };
@@ -56,7 +56,7 @@ const SPOKEN = {
   markets: lands,
   jurisdictions: lands,
   stations: (value) => list(value).map(fieldName).join(", "),
-  providers: (value) => (value === "stub" ? "Made-up answers. No AI runs." : /^[\w-]+:\S+$/.test(value) ? `${named(value.split(":")[0])}, ${value.slice(value.indexOf(":") + 1)}` : value)
+  providers: aiWords
 };
 /** One answer in words: a choice by its name, a list without its brackets, and everything with a structure as a4View shows it. */
 export function answerWords(row, ctx = {}) {

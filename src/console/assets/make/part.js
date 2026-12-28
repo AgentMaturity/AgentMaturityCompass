@@ -2,13 +2,15 @@
 import { apiNativeRequest } from "../api.js";
 import { isOwner } from "../a4Who.js";
 import { refusalRepairs } from "../a4Plain.js";
+import { modelsOf } from "../chat/server.js";
 import { fill, html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { answersFromPlan } from "./answers.js";
 import { inBox } from "./box.js";
+import { plainErrorText } from "../plainError.js";
 import { refusal, surelyRefused } from "./words.js";
 import { routePills } from "./partView.js";
-import { STAGES, budgets, complete, liveRoute, neededFacts, partAnswers, partQuestions, partValues, planWaits, problem, routes } from "./partQuestions.js";
+import { STAGES, budgets, complete, liveRoute, neededFacts, otherAis, partAnswers, partQuestions, partValues, planWaits, problem, routes } from "./partQuestions.js";
 
 const base = id => "/api/v1/a4/projects/" + encodeURIComponent(id);
 const uuid = () => crypto.randomUUID();
@@ -96,9 +98,22 @@ function pick(value, _button, api) {
     return change(api, value === "own" ? { custom: true } : { custom: false, [current]: requests, [budgets[1]]: tokens });
   }
   if (current === "leaseScopes") return change(api, { leaseScopes: value.split(",") });
+  if (current === "providers" && value.endsWith(":")) return readAis(api, value);
   if (!Array.isArray(before)) return change(api, { [current]: value });
   const next = before.includes(value) ? before.filter(v => v !== value) : value === "none" ? ["none"] : add(before, value);
   change(api, { [current]: next });
+}
+
+/** One press on a company or a program: AMC asks once which AIs it has and takes the first, until the person takes another. */
+async function readAis(api, prefix) {
+  const known = api.state.ais?.[prefix], put = list => api.set({ ais: { ...api.state.ais, [prefix]: list } });
+  if (!known?.models) put(null);
+  change(api, { providers: prefix + (otherAis(api.state, prefix)[0]?.id ?? "") });
+  if (known?.models) return;
+  put(await modelsOf(prefix.replace(/(?:-audio)?:$/, "")).catch(error => ({ why: plainErrorText(error) })));
+  // Whoever chose something else or went on meanwhile keeps that.
+  if (api.state.current !== "providers" || api.state.edits.providers.providers !== prefix) return;
+  change(api, { providers: prefix + (otherAis(api.state, prefix)[0]?.id ?? "") });
 }
 
 function turn(index, _button, api) {
