@@ -34,9 +34,9 @@ export function questionCard(view) {
 }
 
 let shown = ""; // the question that the page brought into sight
-/** A question that comes, or waits in a chat that opens, stands whole in the window. Once: then the person scrolls. */
+/** A question that comes, or waits in a chat that opens, stands whole in the window, also the one for a folder, a page or commands (./needed.js). Once: then the person scrolls. */
 export function bringQuestion({ open, chat }) {
-  const card = document.querySelector(".c-scroll .c-asks"), of = card ? `${open} ${chat.task.handed.turn}` : "";
+  const card = document.querySelector('.c-scroll :is(.c-asks, .c-handed:has([data-act="needed-no"]))'), of = card ? `${open} ${chat.task.handed.turn}` : "";
   if (card && of !== shown) card.scrollIntoView({ block: card.offsetHeight > card.closest(".c-scroll").clientHeight ? "start" : "nearest" });
   shown = of;
 }
