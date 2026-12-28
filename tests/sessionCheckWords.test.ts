@@ -1,0 +1,213 @@
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { join } from "node:path";
+import { Command } from "commander";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { registerSessionCheckCommand } from "../src/cli-session-check-command.js";
+import {
+  registerSessionChangesCommand,
+  registerSessionChecksCommand,
+  registerSessionCommitCommand
+} from "../src/cli-session-changes-command.js";
+import { sayKeptToPlan } from "../src/cli-session-plan-command.js";
+import { projectsOfChats } from "../src/session/chatProjects.js";
+
+const io = vi.hoisted(() => ({
+  report: vi.fn(),
+  code: vi.fn(),
+  pin: vi.fn(),
+  vault: vi.fn(),
+  list: vi.fn(),
+  kept: vi.fn(),
+  changes: vi.fn(),
+  git: vi.fn(),
+  check: vi.fn(),
+  commit: vi.fn(),
+  latest: vi.fn()
+}));
+vi.mock("../src/agent/runReport.js", () => ({
+  UNANCHORED_ERASURE: "unconfirmed",
+  verifyAgentRun: io.report,
+  otherSessionOpen: (id: string) => "open " + id,
+  waitingSessions: (report: { waiting?: string[] }) => report.waiting ?? [],
+  soundBesideOpenSessions: () => false
+}));
+vi.mock("../src/cli-session-list-commands.js", () => ({ openVaultForChats: vi.fn() }));
+vi.mock("../src/cli-trust-flags.js", () => ({ agentRunExitCode: io.code, trustFromFlags: () => ({}) }));
+vi.mock("../src/fleet/paths.js", () => ({ resolveAgentId: () => "agent" }));
+vi.mock("../src/session/chatRows.js", () => ({
+  LOCKED: "locked",
+  assertChatPerson: vi.fn(),
+  chatBy: (rows: unknown[]) => rows[0],
+  listChats: io.list
+}));
+vi.mock("../src/session/sessionOrphanDisposition.js", () => ({ VERIFIED_WITH_QUARANTINE: "set-aside" }));
+vi.mock("../src/session/ledgerHeadAnchor.js", () => ({ anchorNeedsPerson: () => false }));
+vi.mock("../src/session/sessionSealVerification.js", () => ({
+  captureSessionSealStatus: (_: string, _id: string, work: () => unknown) => ({ result: work() })
+}));
+vi.mock("../src/trust/monitorPin.js", () => ({ monitorPinStatus: io.pin }));
+vi.mock("../src/vault/passphraseFile.js", () => ({ vaultPassphraseFromEnv: () => null }));
+vi.mock("../src/vault/vault.js", () => ({ vaultExists: () => true, vaultStatus: io.vault }));
+vi.mock("../src/studio/keptToPlan.js", () => ({ KEPT_NOTES: ["read the record"], keptLine: () => "Compared", sessionKeptToPlan: io.kept }));
+vi.mock("../src/studio/nativeTaskDescriptors.js", () => ({
+  NativeTaskDescriptors: class {
+    scan() {
+      return [];
+    }
+  }
+}));
+vi.mock("../src/studio/nativeTaskDelete.js", () => ({
+  earlierParts: (_: unknown, n: number) => (n === 1 ? [{ sessionId: "early" }] : [])
+}));
+vi.mock("../src/session/latestSession.js", () => ({ summarizeNativeSessions: io.latest }));
+vi.mock("../src/session/sessionRewindChangesView.js", () => ({ changesView: () => ["shown"], allFiles: () => ["open file"] }));
+vi.mock("../src/session/sessionRewindChanges.js", () => ({ sessionChanges: io.changes }));
+vi.mock("../src/toolhub/gitChanges.js", () => ({ openGitChanges: io.git }));
+vi.mock("../src/setup/chat-commands/checks.js", () => ({ checksInTerminal: io.check }));
+vi.mock("../src/setup/chat-commands/commit.js", () => ({ commitInTerminal: io.commit }));
+vi.mock("../src/setup/codingAdoption.js", () => ({ readTypedLine: () => null }));
+const exit = process.exitCode;
+const good = {
+  integrityOk: true,
+  trustRoot: { anchored: true },
+  headAnchor: { checked: true },
+  unsignedRowIds: [],
+  sessionChainErrors: [],
+  ledgerErrors: [],
+  requests: []
+};
+let workspace: string;
+beforeEach(() => {
+  vi.clearAllMocks();
+  workspace = mkdtempSync(join(process.env.AMC_HOME!, "session-"));
+  mkdirSync(join(workspace, ".amc", "jsonl"), { recursive: true });
+  vi.spyOn(process, "cwd").mockReturnValue(workspace);
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  io.report.mockReturnValue(good);
+  io.code.mockReturnValue(0);
+  io.pin.mockReturnValue({ admission: "not-pinned" });
+  io.vault.mockReturnValue({ unlocked: true });
+  io.list.mockReturnValue({ rows: [{ sessionId: "c", name: "Notes" }], history: { events: [] } });
+  io.latest.mockReturnValue([{ agentId: "agent", source: "native", sessionId: "c" }]);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  process.exitCode = exit;
+});
+async function run(...args: string[]): Promise<string> {
+  const cmd = new Command();
+  registerSessionCheckCommand(cmd);
+  registerSessionChangesCommand(cmd);
+  registerSessionChecksCommand(cmd);
+  registerSessionCommitCommand(cmd);
+  const out = vi.mocked(console.log).mockClear(),
+    err = vi.mocked(console.error).mockClear();
+  await cmd.parseAsync(args, { from: "user" });
+  return [...out.mock.calls, ...err.mock.calls].flat().join(" ").replace(/\s+/g, " ");
+}
+
+test("check qualifies a confirmed record and reports other unfinished sessions", async () => {
+  io.report.mockReturnValue({ ...good, waiting: ["open second"], unfinalizedSessions: ["second"] });
+  expect(await run("check")).toMatch(/Notes.*whole.*confirmed.*waits for chat second.*whether an answer is right/);
+  expect(process.exitCode).toBe(0);
+  io.report.mockReturnValue({ ...good, headAnchor: null });
+  expect(await run("check", "c")).toContain("newest entries");
+});
+
+test.each([
+  [{ unsignedRowIds: ["a"] }, "entry has no signature"],
+  [{ requests: [{ status: "mismatch", detail: "changed request" }] }, "changed request"],
+  [{ unanchoredErasureRecords: ["a"] }, "who deleted"],
+  [{ restoredAfterErasure: ["a"] }, "there again"],
+  [{ requests: [{ status: "payload-pruned" }] }, "were deleted"],
+  [{ payloadsNotEvaluated: ["x"] }, "vault unlock"],
+  [{ trustRoot: { anchored: false } }, "Half checked"],
+  [{ status: "set-aside" }, "set them aside"],
+  [{ integrityOk: false }, "Do not rely"]
+] as const)("check reports %s without a success exit", async (over, expected) => {
+  io.report.mockReturnValue({ ...good, ...over });
+  io.code.mockReturnValue(2);
+  expect(await run("check")).toContain(expected);
+  expect(process.exitCode).toBe(2);
+});
+
+test("a unique review prefix selects the review record and a pending chat has nothing to check", async () => {
+  io.list.mockReturnValue({
+    rows: [{ name: "Pending", sessionId: null }],
+    history: { events: [{ event_type: "session/open", session_id: "abcdef1234", meta_json: '{"casebookId":"eval-judge:change-review"}' }] }
+  });
+  expect(await run("check", "abcdef12")).toContain("the review");
+  expect(io.report).toHaveBeenCalledWith(workspace, "abcdef1234", expect.anything(), expect.anything());
+  expect(await run("check", "pending")).toContain("nothing to check");
+  expect(io.report).toHaveBeenCalledOnce();
+});
+
+test("plan output separates unrelated work, earlier files and commands", () => {
+  sayKeptToPlan(workspace, null, false);
+  expect(console.log).toHaveBeenCalledWith(expect.stringContaining("no work followed"));
+  io.kept.mockReturnValue({ named: ["a"], outside: ["b"], before: ["c"], commands: 2 });
+  sayKeptToPlan(workspace, "chat", false);
+  expect(vi.mocked(console.log).mock.calls.flat().join(" ")).toMatch(/In the plan: +a Not in the plan: +b Changed before.*c 2 commands/);
+  sayKeptToPlan(workspace, "chat", true);
+  expect(JSON.parse(String(vi.mocked(console.log).mock.calls.at(-1)?.[0]))).toMatchObject({ sessionId: "chat", plan: true, commands: 2 });
+});
+
+test("project attribution follows earlier parts and descendants without replacing explicit choices", () => {
+  const child = (id: string, next: string) => ({ session_id: id, meta_json: JSON.stringify({ childSessionId: next }) });
+  io.list.mockReturnValue({
+    notes: ["locked", "missing", "missing"],
+    rows: [
+      { sessionId: "first", number: 1, project: "Docs" },
+      { sessionId: "other", number: 2, project: null }
+    ],
+    history: {
+      events: [
+        child("child", "grandchild"),
+        child("early", "child"),
+        child("child", "other"),
+        child("missing", "ignored"),
+        { meta_json: "{}" }
+      ]
+    }
+  });
+  const result = projectsOfChats(workspace, ["agent", "agent"]);
+  expect(Object.fromEntries(result.bySession)).toEqual({
+    first: "Docs",
+    other: "no project",
+    early: "Docs",
+    child: "Docs",
+    grandchild: "Docs"
+  });
+  expect(result.notes).toEqual(["missing"]);
+  expect(io.list).toHaveBeenCalledOnce();
+});
+
+test("changes checks answer numbers, separates Git scope and selects the newest native chat", async () => {
+  expect(await run("changes", "--answer", "0")).toContain("number");
+  expect(await run("changes", "c", "--git")).toContain("whole folder");
+  io.git.mockResolvedValueOnce({ files: [] }).mockResolvedValue({ files: ["a"], more: true });
+  expect(await run("changes", "--git")).toContain("Nothing is open");
+  expect(await run("changes", "--git")).toContain("more files");
+  io.changes.mockReturnValue({ files: ["a"] });
+  expect(JSON.parse(await run("changes", "--answer", "2", "--json"))).toEqual({ files: ["a"] });
+  expect(io.changes).toHaveBeenCalledWith(workspace, "c", { answer: 2 });
+  io.latest.mockImplementationOnce(() => {
+    throw new Error("unreadable");
+  });
+  expect(await run("changes")).toContain("verify --orphans");
+});
+
+test("checks and commit use the chosen chat and display escaped tool messages", async () => {
+  io.check.mockImplementation(({ say }: { say: (s: string) => void }) => {
+    say("failed\x1b");
+    return false;
+  });
+  expect(await run("checks")).toContain("failed\\u001b");
+  expect(process.exitCode).toBe(1);
+  io.commit.mockImplementation(async (_: string, view: { say: (s: string) => void; question: (s: string) => Promise<string | null> }) => {
+    if ((await view.question("words")) === null) view.say("cancelled");
+  });
+  expect(await run("commit", "named", "-m", "docs")).toContain("cancelled");
+  expect(io.commit).toHaveBeenCalledWith("docs", expect.objectContaining({ sessionId: "named" }));
+});
