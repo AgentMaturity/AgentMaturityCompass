@@ -16,11 +16,17 @@ import { AGENT_RULES_CONTEXT, type ContextPlugin } from "./contextTypes.js";
 export const AGENT_RULES_UNREADABLE = "AMC cannot read the rules of this agent, and this folder asks no AI without them. Nothing was sent. "
   + "The plan of the agent writes them anew when it is carried out: Job first, then Rules.";
 
-/** null: the file is there and does not verify, and this folder asks no AI without it. */
-export function agentRulesContext(workspace: string, agentId: string): readonly ContextPlugin[] | null {
+/** The text itself, "" without one. null: the plan wrote a file that does not verify, and this folder asks no AI without it. */
+export function agentRulesText(workspace: string, agentId: string): string | null {
   const read = readSignedAgentContextPlugin(workspace, agentId);
-  if (read.status === "verified") return [{ name: AGENT_RULES_CONTEXT, order: AGENT_CONTEXT_PLUGIN_ORDER, collect: async () => read.plugin.text }];
-  return read.status === "unverified" && regulatedLeaseProfile(workspace).regulated ? null : [];
+  if (read.status === "verified") return read.plugin.text;
+  return read.status === "unverified" && regulatedLeaseProfile(workspace).regulated ? null : "";
+}
+
+/** The same as a part of its own in each message. */
+export function agentRulesContext(workspace: string, agentId: string): readonly ContextPlugin[] | null {
+  const text = agentRulesText(workspace, agentId);
+  return text === null ? null : text === "" ? [] : [{ name: AGENT_RULES_CONTEXT, order: AGENT_CONTEXT_PLUGIN_ORDER, collect: async () => text }];
 }
 
 /** What a chat in the terminal says before its first answer when it goes on without them. */
