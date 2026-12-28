@@ -2,14 +2,30 @@
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { credentialRef } from "../credentials/credentialRef.js";
 import { agentExists, normalizeAgentId } from "../fleet/paths.js";
-import { AI_COMPANIES } from "../llm/aiCompanies.js";
+import { AI_COMPANIES, type AiCompany, companyKeyName } from "../llm/aiCompanies.js";
 import { keepAgentKey } from "../llm/companyKeys.js";
 import { agentKeyId, agentKeys, type AgentKey, hostOf, ownPlace, proposedAgentKey } from "../llm/workspaceAis.js";
+import { companyNamed } from "../setup/nativeFirstUseGuide.js";
 import { aiName, mainAi } from "../you/aboutYouCompanies.js";
 import { changeAis } from "./modelsAddress.js";
 
 const SETTING = "ai.agent-keys";
 const NAME_IT = "Name one: amc credentials agent shop anthropic AGENT_SHOP_ANTHROPIC_API_KEY";
+
+/** By AMC's name for the company, by its own name or by the name of its AI: "claude" is Anthropic. */
+function companyMeant(written: string): AiCompany | undefined {
+  const id = companyNamed(written);
+  return id === null ? undefined : AI_COMPANIES.find(company => company.id === mainAi(id));
+}
+
+/** The key that the chats here take for the company that a person names, and the line that says so. Null: no AI company has this name. */
+export function keyOfCompany(workspace: string, written: string): { readonly name: string; readonly says: string } | null {
+  const company = companyMeant(written);
+  if (company === undefined) return null;
+  // An own address on this computer takes no key, so the usual one is meant there.
+  const own = ownPlace(workspace, company.id), name = own?.keyName ?? companyKeyName(company.id);
+  return { name, says: `${company.name}${own?.keyName == null ? "" : ` at ${hostOf(own)}`}: ${name}` };
+}
 
 /** Which agents have this key for themselves, for whoever takes it out. */
 export function agentsWith(workspace: string, keyName: string): string | null {
@@ -32,7 +48,7 @@ export async function agentKeyAction(workspace: string, store: LocalCredentialsS
     const shown = all.filter(one => agentId === undefined || one.agentId === agentId);
     return shown.length === 0 ? [`${agentId === undefined ? "Every agent uses" : `The agent ${agentId} uses`} the usual key of each AI company.`, NAME_IT] : shown.map(one => line(one, store));
   }
-  const company = AI_COMPANIES.find(({ id, name }) => id === mainAi(written.toLowerCase()) || name.toLowerCase() === written.toLowerCase());
+  const company = companyMeant(written);
   if (company === undefined) throw new Error(`AMC does not know the company "${written}". It knows: ${AI_COMPANIES.map(({ id }) => id).join(", ")}.`);
   const id = agentKeyId(agentId!, company.id), now = all.find(one => one.agentId === agentId && one.provider === company.id);
   if (options.remove) {

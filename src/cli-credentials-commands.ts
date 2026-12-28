@@ -175,6 +175,21 @@ function parseRef(io: CredentialsCliIo, raw: string): CredentialRef | null {
   }
 }
 
+/**
+ * The key that a person names: by its own name, or by its AI company, because no chat would find a key that is called
+ * "claude". Every other name stays as it is typed; a tool program may want it.
+ * @param saved for a command that looks at an entry or takes it out: one with exactly this name is meant first
+ */
+async function keyNamed(io: CredentialsCliIo, raw: string, opts: StoreOptions & { readonly json?: boolean }, saved?: LocalCredentialsService): Promise<CredentialRef | null> {
+  const company = saved?.names().some(name => name === raw) ? null : (await import("./cli/credentialsAgent.js")).keyOfCompany(opts.projectDir ?? process.cwd(), raw);
+  if (company === null) return parseRef(io, raw);
+  if (opts.json !== true) io.log(company.says);
+  return credentialRef(company.name);
+}
+
+const ASK_EXAMPLES = ["amc credentials ask anthropic --from 1password op://Private/Anthropic/credential", "amc credentials ask OPENAI_API_KEY --from bitwarden OpenAI"] as const;
+const KEY_WORDS = "the name of the key, for example OPENAI_API_KEY, or of its AI company, for example openai";
+
 function withStoreOptions(command: Command): Command {
   return command
     .option("--home <path>", "AMC home directory holding .credentials.yaml (default: $AMC_HOME or ~/.config/amc)")
@@ -324,11 +339,11 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
     credentials
       .command("describe")
       .description("Report whether a reference is configured, by which layer, and whether AMC may write it")
-      .argument("<ref>", "credential reference, e.g. OPENAI_API_KEY")
+      .argument("<ref>", KEY_WORDS)
       .option("--json", "Output as JSON")
   ).action(async (raw: string, opts: StoreOptions & { json?: boolean }) => {
-    await runWithStore(io, opts, (store) => {
-      const ref = parseRef(io, raw);
+    await runWithStore(io, opts, async (store) => {
+      const ref = await keyNamed(io, raw, opts, store);
       if (ref === null) return;
       const entry = row(store, ref);
       // HL-24: a .env this folder holds but AMC skipped explains a missing or user-env answer.
@@ -349,12 +364,12 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
     credentials
       .command("set")
       .description("Store a key under its name. An AI company's key is tested with that company first, and not kept when it is refused. The key is read from stdin or a prompt, never from the command line")
-      .argument("<ref>", "credential reference, e.g. OPENAI_API_KEY")
+      .argument("<ref>", KEY_WORDS)
       .option("--json", "Output as JSON")
   ).action(async (raw: string, opts: StoreOptions & { json?: boolean }) => {
     if ((await import("./cli/throughProxy.js")).ranThroughProxy(process.cwd())) return; // the key is tested at its company
     await runWithStore(io, opts, async (store) => {
-      const ref = parseRef(io, raw);
+      const ref = await keyNamed(io, raw, opts);
       if (ref === null) return;
       // Read before the write so a shadowed reference still consumes stdin
       // rather than leaving a pipe half-drained for the next command.
@@ -375,15 +390,20 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
     }, true);
   });
 
-  credentials.command("ask <ref> [words...]")
+  credentials.command("ask")
     .description("Ask your password program for a key each time, and keep none. The words are the name of the entry there, or with --from own the program and its words")
-    .requiredOption("--from <program>", `one of: ${PASSWORD_PROGRAMS.join(", ")}`)
-    .action(async (raw: string, words: string[], opts: { from: string }) => {
-      const ref = parseRef(io, raw), from = PASSWORD_PROGRAMS.find(one => one === opts.from);
-      if (ref === null) return;
+    .argument("[ref]", KEY_WORDS)
+    .argument("[words...]", "the name of the entry in your password program")
+    .option("--from <program>", `one of: ${PASSWORD_PROGRAMS.join(", ")}`)
+    .addHelpText("after", `\nExamples:\n${ASK_EXAMPLES.map(example => `  ${example}`).join("\n")}\n\nGuide: docs/KEY_PROGRAM.md`)
+    .action(async (raw: string | undefined, words: string[], opts: { from?: string }) => {
+      const from = PASSWORD_PROGRAMS.find(one => one === opts.from);
+      if (raw === undefined || opts.from === undefined) { reportError(io, new Error(`Name the key, your password program and the entry there. For example: ${ASK_EXAMPLES[0]}`)); return; }
       if (from === undefined) { io.error(chalk.red(`Choose one of: ${PASSWORD_PROGRAMS.join(", ")}.`)); io.fail(); return; }
       if ((await import("./cli/throughProxy.js")).ranThroughProxy(process.cwd())) return; // the key is tested at its company
       await runWithStore(io, {}, async store => {
+        const ref = await keyNamed(io, raw, {});
+        if (ref === null) return;
         const workspace = process.cwd(), program = keyProgram(from, words, workspace), name = programName(program);
         io.log(escapeTerminalControls(`AMC will start ${program.argv.join(" ")} each time it needs ${ref}, with your rights and outside the fence. It keeps the answer until that AMC ends.`));
         const { carryOut, personConfirms } = await import("./cli-skills-commands.js"), refused = await personConfirms(workspace, "ask", `let AMC ask ${name} for ${ref}`, "amc credentials ask");
@@ -399,11 +419,11 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
     credentials
       .command("unset")
       .description("Remove a reference from the writable layer (refused when the environment supplies it)")
-      .argument("<ref>", "credential reference, e.g. OPENAI_API_KEY")
+      .argument("<ref>", KEY_WORDS)
       .option("--json", "Output as JSON")
   ).action(async (raw: string, opts: StoreOptions & { json?: boolean }) => {
     await runWithStore(io, opts, async (store) => {
-      const ref = parseRef(io, raw);
+      const ref = await keyNamed(io, raw, opts, store);
       if (ref === null) return;
       const removed = await store.unset(ref);
       const entry = row(store, ref);
