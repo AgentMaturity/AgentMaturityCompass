@@ -1,3 +1,4 @@
+import { assertNotInCopy } from "../../cli/copyOption.js";
 import { pullRequestDraft } from "../../toolhub/pullRequestDraft.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import type { ChatCommand } from "./command.js";
@@ -10,6 +11,7 @@ export const pr: ChatCommand = {
   description: "Prepare a pull request. Nothing is sent",
   run: async (_, { workspace, sessionId, say, log }) => {
     if (sessionId === null) { say("Nothing changed in this chat yet."); return; }
+    assertNotInCopy(workspace, sessionId);
     const { title, text, place, url, push, problem } = await pullRequestDraft(workspace, sessionId);
     say("Title:"); log(`  ${escapeTerminalControls(title)}`);
     if (text !== "") { say("Text:"); for (const line of text.split("\n")) log(`  ${escapeTerminalControls(line)}`); }

@@ -1,6 +1,8 @@
+import { copyOfChat } from "../../cli/copyOption.js";
 import { assertOwnerMode } from "../../mode/mode.js";
 import { sessionChanges } from "../../session/sessionRewindChanges.js";
 import { allFiles, changesView } from "../../session/sessionRewindChangesView.js";
+import { baseOf } from "../../toolhub/folderCopy.js";
 import { openGitChanges } from "../../toolhub/gitChanges.js";
 import type { ChatCommand } from "./command.js";
 
@@ -12,9 +14,10 @@ export const diff: ChatCommand = {
   async run(words, chat) {
     assertOwnerMode(chat.workspace, "session changes"); // as the command: it shows the text of files before a change
     if (words === "git") {
-      const { files, more } = await openGitChanges(chat.workspace);
-      if (files.length === 0) { chat.say("Nothing is open in this Git folder. Every change is in a commit."); return; }
-      chat.say(`Open changes of this Git folder, also those that you or a command made: ${files.length === 1 ? "1 file" : `${files.length} files`}${more ? " and more" : ""}`);
+      const copy = chat.sessionId === null ? undefined : copyOfChat(chat.workspace, chat.sessionId);
+      const { files, more } = await openGitChanges(chat.workspace, copy === undefined ? {} : { copy, base: baseOf(chat.workspace, copy) });
+      if (files.length === 0) { chat.say(copy === undefined ? "Nothing is open in this Git folder. Every change is in a commit." : `Your folder has everything from ${copy} already.`); return; }
+      chat.say(`${copy === undefined ? "Open changes of this Git folder, also those that you or a command made" : `What is new in ${copy}, a copy of this folder`}: ${files.length === 1 ? "1 file" : `${files.length} files`}${more ? " and more" : ""}`);
       for (const line of ["", ...allFiles(files)]) chat.log(line);
       return;
     }

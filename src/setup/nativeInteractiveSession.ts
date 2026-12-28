@@ -18,6 +18,8 @@ import { createNativeInteractiveSteering, type ChatSteering } from "./nativeInte
 import { renderSessionLists } from "../tools/builtin/todoTool.js";
 import { loadNativeExtensions, nativeExtensionRunArgv, type NativeExtensionManager } from "../extensions/nativeExtensionRuntime.js";
 import { withItsChange } from "../skills/ready/change.js";
+import { copyOfChat } from "../cli/copyOption.js";
+import { copyTop } from "../toolhub/copyPlaces.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { openSkillSessionGuard } from "../skills/skillSessionGuard.js";
@@ -152,7 +154,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   let mcpNow = (): ChatRoute["mcp"] | null => null;
   // A file of the same name goes first.
   const helpers = (): string[] => { try { return options.delegate === true ? [...readWorkspaceAgentDefinitions(cwd, options.credentialsHome).definitions.keys()].filter(name => !existsSync(join(cwd, name))) : []; } catch { return []; } };
-  const extras = chatExtras({ workspace: cwd, helpers, home: options.credentialsHome, servers: () => mcpNow()?.kept.map(({ name }) => name) ?? [], say: line => { io.log(line); }, error: line => { io.error(line); },
+  /** Where the files of this chat lie: in the folder, or in the copy of it that the chat works in. */
+  let filesAt = (): string => cwd;
+  const extras = chatExtras({ workspace: cwd, files: () => filesAt(), helpers, home: options.credentialsHome, servers: () => mcpNow()?.kept.map(({ name }) => name) ?? [], say: line => { io.log(line); }, error: line => { io.error(line); },
     question: prompt => question(prompt), names: () => { try { return [...skillNames(), ...extensions.prepareTurn().commands.map(command => command.name)]; } catch { return []; } } });
   const terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: true, historySize: 500, escapeCodeTimeout: 100, completer: extras.complete });
   let asksMessage = false, stopping = false;
@@ -301,6 +305,12 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   let previousSummary: NativeChatChildSummary | null = null, unresolvedOutcome = false;
   let selectedHistory: NativeInteractiveSessionSummary | null = null;
   chatId = () => sessionId ?? forkFrom;
+  /** The copy of the folder that the next question works in: the one of its chat, or the one that /worktree chose for a new chat. */
+  let newCopy: string | undefined;
+  const copyFor = (id: string | null): string | undefined => id === null ? newCopy : copyOfChat(cwd, id), folderCopy = () => copyFor(chatId());
+  filesAt = () => { const copy = folderCopy(); return copy === undefined ? cwd : copyTop(cwd, copy); };
+  /** Tool programs would work in the folder itself, so a chat in a copy has none. */
+  const inPlace = (choices: NativeChatOptions, copy: string | undefined): NativeChatOptions => copy === undefined ? choices : { ...choices, mcp: false };
   const fixedTools = profile.presetSnapshot?.toolNames !== undefined;
   try {
     const guide: NativeFirstUseGuide = { ...setup.guide, provider: setup.provider as NativeFirstUseGuide["provider"] };
@@ -319,7 +329,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     try {
       told = toldOf(sessionId ?? forkFrom);
       await learnLocalModel(cwd, guide.provider!, guide.model);
-      route = readChatRoute({ workspace: cwd, options: typed, guide, savedTools: saved?.tools, explicitApproval, validation, fixedTools, servers: sessionId === null && !opening.copy ? undefined : saved?.servers ?? null });
+      route = readChatRoute({ workspace: cwd, options: inPlace(typed, folderCopy()), guide, savedTools: saved?.tools, explicitApproval, validation, fixedTools, servers: sessionId === null && !opening.copy ? undefined : saved?.servers ?? null });
       if (opening.copy) forkCopy = chatCopyFor(cwd, forkFrom!, { provider: route.provider, tools: route.tools }, "Go on with it in the browser.");
       const thinking = [options.effort, options.thinking, options.reasoningEffort, options.thinkingBudget].some(given => given !== undefined);
       assertForOneStart(options.set, { ...(options.session === undefined ? {} : { session: options.session }), thinking }, { provider: route.provider, tools: route.tools, model: guide.model, workspace: cwd, agentId: guide.agentId, ownInstruction: told.style === null });
@@ -332,7 +342,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const planStart = initialPlanMode(cwd, options, planRefusal());
     let planMode = planStart.on, leaving = false;
     if (options.plan === true && planRefusal() !== null) { io.error(planRefusal()!); io.fail(); return; }
-    const routeArgs = (switches = route.args) => [...switches, ...route.mcp.args, ...nativeChatProfileArgv(profile, "run", told.style)];
+    const routeArgs = (switches = route.args) => { const copy = route.tools === "workspace" ? folderCopy() : undefined; return [...switches, ...route.mcp.args, ...nativeChatProfileArgv(profile, "run", told.style), ...(copy === undefined ? [] : ["--copy", copy])]; };
     const chatProfileArgs = [...(options.trustWorkspace === true ? ["--trust-workspace"] : []), ...nativeChatProfileArgv(profile, "chat")];
     /** Address, key and way of asking as they count now. What a preset brought in is left to the preset. */
     const passedFlags = (): string[] => {
@@ -363,7 +373,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     };
     const say = (line: string) => { for (const part of wrapLine(line, process.stdout.columns ?? null)) io.log(part); };
     const pro = seesAll(cwd);
-    const facts = (): ChatFacts => ({ workspace: cwd, route, typedTools: options.tools, preset: profile.presetId, delegate: options.delegate === true, unconfined: options.unsafeUnconfinedShell === true, sessionId, forkFrom,
+    const facts = (): ChatFacts => ({ workspace: cwd, route, typedTools: options.tools, preset: profile.presetId, delegate: options.delegate === true, unconfined: options.unsafeUnconfinedShell === true, sessionId, forkFrom, folderCopy: folderCopy(),
       extensions: extensions.list().map(item => item.id), checks: validation?.checks.map(check => check.title) ?? [], plan: !planMode ? null : planStart.restored ? PLAN_MODE_RESTORED : PLAN_MODE_ON });
     factLines(facts(), pro).forEach((line, at) => { say(at === 0 ? chalk.bold(line) : line); });
     route.mcp.says.forEach(say);
@@ -387,8 +397,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     };
     const aiNow = () => route.provider === "stub" ? "made-up answers" : `${escapeTerminalControls(route.model)} (${companyName(route.provider)})`;
     /** A new chat passes undefined to read the folder's current tool programs. A change of AI keeps the chat's list. */
-    const choose = (choices: NativeChatOptions, ai: NativeFirstUseGuide, savedTools: string, servers: ChatRoute["servers"] | null | undefined): void => {
-      route = readChatRoute({ workspace: cwd, options: choices, guide: ai, savedTools, explicitApproval, validation, fixedTools, servers }); typed = choices;
+    const choose = (choices: NativeChatOptions, ai: NativeFirstUseGuide, savedTools: string, servers: ChatRoute["servers"] | null | undefined, copy = folderCopy()): void => {
+      route = readChatRoute({ workspace: cwd, options: inPlace(choices, copy), guide: ai, savedTools, explicitApproval, validation, fixedTools, servers }); typed = choices;
     };
     /** The address and the key that the person began with. They count only for that company. */
     const placeOf = (provider: string | null | undefined) => provider === guide.provider ? { baseUrl: options.baseUrl, credential: options.credential } : { baseUrl: undefined, credential: undefined };
@@ -409,7 +419,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const choices = { ...(kept === null ? typed : withChatSettings({ ...withoutChatSettings(typed), stop: own.stop }, kept)), ...(copy ? { session: undefined, forkFrom: chat.sessionId } : { session: chat.sessionId, forkFrom: undefined, approvalMode: options.approvalMode }), ...(options.approvalMode === undefined && options.approveTools === undefined ? asks : {}) };
       const found = await guideFor(choices);
       const tools = kept?.tools ?? route.tools, how = copy ? chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, tools }) : null;
-      choose(found.provider === route.provider ? choices : { ...choices, ...placeOf(found.provider) }, found, tools, kept?.servers ?? null);
+      choose(found.provider === route.provider ? choices : { ...choices, ...placeOf(found.provider) }, found, tools, kept?.servers ?? null, copyFor(chat.sessionId));
       let its = how;
       if (its === null && route.mcp.copy) try { its = chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, tools }); } catch (error) { ({ route, typed } = now); throw error; }
       smallAhead = null; if (chat.sessionId !== chatId()) repeats.otherChat(); // the same chat, or a copy of it, keeps its question
@@ -454,7 +464,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (next.style !== undefined) told = { ...told, style: next.style };
       if (next.chat !== undefined) {
         smallAhead = null;
-        choose({ ...typed, ...own, session: next.chat?.sessionId, ...(next.chat === null ? { forkFrom: undefined } : {}) }, route.guide, route.tools, next.chat === null ? undefined : loadChatSettings(cwd, next.chat.sessionId)?.servers ?? null);
+        choose({ ...typed, ...own, session: next.chat?.sessionId, ...(next.chat === null ? { forkFrom: undefined } : {}) }, route.guide, route.tools, next.chat === null ? undefined : loadChatSettings(cwd, next.chat.sessionId)?.servers ?? null, next.chat === null ? next.folderCopy : copyFor(next.chat.sessionId));
+        newCopy = next.folderCopy;
         repeats.otherChat(); selectedHistory = next.chat; sessionId = next.chat?.sessionId ?? null; forkFrom = null; before = null; previousSummary = null; told = toldOf(sessionId);
       }
       if (next.copy) goOnInCopy();
@@ -462,7 +473,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       return next.servers === undefined && next.chat === undefined ? [] : route.mcp.says;
     };
     const statusLines = (all: boolean): StatusLine[] => {
-      const toolset = route.tools === "workspace" ? toolsetNow() : null;
+      const toolset = route.tools === "workspace" && folderCopy() === undefined ? toolsetNow() : null;
       if (!all && !pro) return shortStatus({ facts: facts(), toolset, summary: previousSummary, context: chatDisplay.context(), commands: sessionId === null ? null : commandsFor(sessionId) });
       const shell = toolset === null ? null : `Shell: ${toolset.shell.offered ? `offered, ${toolset.shell.boundary ?? "UNCONFINED"}` : "not offered"}${toolset.shell.reason ? ` (${toolset.shell.reason})` : ""}. File tools: limited by policy; process confinement: ${toolset.sandboxReason ?? "unknown"}.`;
       const known = sessionId ?? forkFrom;
@@ -525,7 +536,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (!named) {
         // The program that answers would take these words for the /name of a skill.
         if (sent.whole(words) !== words && /^\s*\//.test(prompt)) prompt = `Pasted text:\n${prompt}`;
-        const attached = attachMentionedFiles(cwd, words, [], new Set([...taken?.pages ?? [], ...called]));
+        const attached = attachMentionedFiles(filesAt(), words, [], new Set([...taken?.pages ?? [], ...called]));
         prompt = [prompt + attached.prompt.slice(words.length), ...(taken?.texts ?? [])].join("\n\n");
         pictures = [...pictures, ...attached.pictures]; ({ notes } = attached);
       }
@@ -540,7 +551,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         if (named) {
           const expanded = extensions.expandCommand(prompt.trim());
           if (expanded === null) {
-            const skill = await withItsChange(prepareSkillTurn({ workspace: cwd, prompt: prompt.trim(), amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills }), { workspace: cwd, chat: sessionId ?? forkFrom ?? undefined, folder: route.tools === "workspace" });
+            const skill = await withItsChange(prepareSkillTurn({ workspace: cwd, prompt: prompt.trim(), amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills }), { workspace: cwd, chat: sessionId ?? forkFrom ?? undefined, folder: route.tools === "workspace", folderCopy: folderCopy() });
             if (!skill.ok) {
               const name = words.trim().slice(1).split(/\s/, 1)[0]!;
               // "*" stands for skills that could not be looked up, so then the reason of the skills counts.
@@ -707,7 +718,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const said = (text: string) => read.kind === "command" ? text.replace(/^\/steer\s*/, "") : text;
       if (said(sent.typed) === "") return;
       const message: WaitingMessage = { line: said(line), typed: said(sent.typed), whole: sent.whole, pictures: sent.pictures, back: () => said(sent.back()) };
-      const named = attachMentionedFiles(cwd, message.typed);
+      const named = attachMentionedFiles(filesAt(), message.typed);
       if (sent.wait || stopping || talk === null) wait(message);
       else if (read.kind === "message" && (sent.pictures.length + named.pictures.length > 0 || named.prompt !== message.typed)) wait(message, "A file or a picture goes along with a question of its own.");
       else talk.say(message);

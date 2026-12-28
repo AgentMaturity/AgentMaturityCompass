@@ -55,7 +55,7 @@ export function withContinuityRunOptions(command: Command): Command {
     .option("--continue-from <id>", CONTINUE_FROM_HELP).option("--note <file>", NOTE_HELP)
     .option("--fork-words", "with --fork-from: copy only the words of the chat, which every AI can read; refused when it used tools or files")
     .option("--leave-steps", "with --fork-words: copy the words of a chat that used tools, files or pictures too; those stay in the old chat")
-    .addOption(new Option("--copy <name>", COPY_HELP).hideHelp())
+    .option("--copy <name>", COPY_HELP)
     .option("--interactive-steer", "accept steer, queue and withdraw frames from the AMC parent over dedicated Node IPC; each is answered with its signed inbox receipt");
 }
 

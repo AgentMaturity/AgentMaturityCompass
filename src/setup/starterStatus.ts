@@ -10,7 +10,7 @@ import type { ChatSettings } from "./nativeChatInput.js";
 import type { NativeChatChildSummary } from "./nativeChatResult.js";
 import { usageInWords } from "./nativeChatSummary.js";
 import { renderNativeGuideCommand } from "./nativeFirstUseGuide.js";
-import { aiInWords, costsNothing, whoGetsWords, whoSaysYes, type ChatFacts } from "./starterWords.js";
+import { aiInWords, costsNothing, inCopyWords, whoGetsWords, whoSaysYes, type ChatFacts } from "./starterWords.js";
 
 const inTry = <T>(work: () => T, otherwise: T): T => { try { return work(); } catch { return otherwise; } };
 
@@ -75,6 +75,7 @@ export function shortStatus({ facts, toolset, summary, context, commands }: Shor
   return [
     { say: `AI: ${aiInWords(route)}. ${whoGetsWords(facts)}` },
     { say: `Folder: ${workspace}` },
+    ...(facts.folderCopy === undefined ? [] : [{ say: inCopyWords(facts.folderCopy) }]),
     { say: `Your yes: ${plan ?? whoSaysYes(route)}` },
     ...(may === null ? [] : [{ say: `Limits: ${may}` }]),
     { say: `How full: ${filled(context)}` },

@@ -129,7 +129,7 @@ const FAILS = {
     <code>amc verify --repair</code> shows it and changes nothing. Then <code>amc verify --repair --apply</code> closes it.`, AGAIN],
   broken: () => ["The record of this folder does not check out.", html`${KEPT} AMC starts no chat until that is solved. In a terminal, <code>amc verify</code> shows what is wrong.`, AGAIN],
   way: ({ why }) => ["AMC cannot work in this way here.", `${why ?? ""} ${KEPT} Choose another way of working at the message box.`.trim(), AGAIN],
-  copy: ({ why }) => ["AMC cannot use the copy of the folder here.", `${why ?? ""} ${KEPT}`.trim(), NEW],
+  copy: ({ why }) => ["AMC cannot use the copy of the folder here.", `${why ?? ""} ${KEPT}`.trim(), ["Take my words into a new chat", { act: "copy-new" }]],
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
   web: () => ["This AI cannot search the web here.", "Choose another AI or ask without the web.", PLAIN],
   webBlocked: () => ["Web search is off here.", "Ask without the web or check with an owner.", PLAIN],

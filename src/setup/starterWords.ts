@@ -29,6 +29,8 @@ export interface ChatFacts {
   readonly plan: string | null;
   readonly sessionId: string | null;
   readonly forkFrom: string | null;
+  /** The copy of the folder that the chat works in, if in any. */
+  readonly folderCopy: string | undefined;
 }
 
 const isLocal = (provider: string): boolean => STUDIO_LOCAL_PROVIDERS.some(id => id === provider);
@@ -98,7 +100,10 @@ const proLines = (facts: ChatFacts): string[] => {
   return chatScope({ route, options: { tools: facts.typedTools, delegate: facts.delegate }, goesTo: whoGetsWords(facts), presetId: preset, extensions, checks, plan, month: monthLine(workspace, terminalPerson(workspace), route), sessionId, forkFrom });
 };
 
-export const factLines = (facts: ChatFacts, pro: boolean): string[] => pro ? proLines(facts) : simpleLines(facts);
+/** Where a chat works that has a copy of the folder. */
+export const inCopyWords = (name: string): string => `This chat works in ${name}, a copy of this folder. It runs no commands there.`;
+export const factLines = (facts: ChatFacts, pro: boolean): string[] => [...(pro ? proLines(facts) : simpleLines(facts)),
+  ...(facts.folderCopy === undefined ? [] : [inCopyWords(facts.folderCopy)])];
 
 /** How to type. `newLine`: the key of this person that starts a new line, or null in a terminal that cannot redraw a line. That one has fewer keys. */
 export function keyLines(pro: boolean, newLine: string | null): string[] {

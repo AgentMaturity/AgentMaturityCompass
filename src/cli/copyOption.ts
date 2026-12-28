@@ -8,11 +8,17 @@ import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import { copyStands } from "../toolhub/folderCopy.js";
 
-export const COPY_HELP = "work in this copy of the folder, for example new-prices; the chat runs no commands";
+export const IN_COPY = "This chat works in a copy of the folder. Take its changes over first with /worktree take, then do this in a chat of the folder itself.";
+export const COPY_HELP = "work in this copy of the folder and run no commands; /worktree in amc chat makes one";
 
 /** The copy that the chat with this id works in. Without a record that AMC can read, the tools of the chat refuse later (src/tools/chatCopy.ts). */
 export function copyOfChat(workspace: string, sessionId: string): string | undefined {
   try { return copyOfRows(readNativeSessionEvents(workspace, sessionId)); } catch { return undefined; }
+}
+
+/** Refuses a step that works in the folder itself, for a chat in a copy. */
+export function assertNotInCopy(workspace: string, sessionId: string | null): void {
+  if (sessionId !== null && copyOfChat(workspace, sessionId) !== undefined) throw new Error(IN_COPY);
 }
 
 /** The copy that this run works in, if in any, or the sentence why it cannot. `from`: the chat that goes on, or the one that a new chat begins from. */

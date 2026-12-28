@@ -54,6 +54,7 @@ export function now(state) {
     stopping: Boolean(state.stopping || (waits && sent.stop)) || task?.state === "cancel-requested",
     web: Boolean(state.web), // in a chat that runs: what counts from the next message on (web.js)
     folder: task ? task.tools === "workspace" && !onWeb(task) && !onlyPrograms(task) : state.folder,
+    folderCopy: task ? task.folderCopy : state.folder ? state.settings?.folderCopy : undefined, // the copy of the folder that the chat works in (copyFolder.js)
     search: task ? onWeb(task) && task.tools === "workspace" : searchRules(state.can, state.ai, state.web),
     mcp: programsOf(state, task)
   };

@@ -3,6 +3,7 @@
  * starts `agent-loop run --goal-rounds`, so the rounds, the checks and the record are the ones of that command
  * (src/autonomy). Only a check that passed makes a goal reached. What the AI says about it never does.
  */
+import { IN_COPY } from "../../cli/copyOption.js";
 import { handsOffPathProblem, SAME_FAILURE_REASON, snapshotHandsOff } from "../../autonomy/goalChecks.js";
 import type { GoalRoundsResult } from "../../autonomy/goalRounds.js";
 import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher.js";
@@ -134,6 +135,7 @@ function changed(typed: string | null, kept: readonly string[] | null): { readon
 
 async function work(chat: ChatCommandView, text: string, before: Readonly<Record<string, string>> | null): Promise<void> {
   const { workspace, say, error } = chat, kept = before === null ? null : Object.keys(before);
+  if (chat.switches().includes("--copy")) throw new Error(IN_COPY);
   say(escapeTerminalControls(`AMC works on this in up to ${rounds(USUAL_ROUNDS)} and runs the checks of this folder after each: ${chat.checks()!.checks.map(({ title }) => title).join(", ")}.${limitWords(chat.switches())} ${whoSaysYes(workspace)}`));
   const plan = changed(await chat.question(kept === null ? "Enter starts it. Or type another number of rounds, files to keep as they are (with commas), or no: " : "Enter starts it. Or type another number of rounds, or no: "), kept);
   if (plan === null) return say("Nothing was started.");
