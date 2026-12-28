@@ -251,9 +251,12 @@ export async function refresh(api) {
   if (seen && chat && (seen.title ?? null) !== (chat.task.title ?? null)) api.set({ chat: { ...chat, task: { ...chat.task, title: seen.title } } });
   if (api.state.submitting || now(api.state).busy || !seen && !gone || seen && seen.revision === chat?.task.revision && seen.state === chat.task.state && seen.pausedByPerson === chat.task.pausedByPerson) return api.draw({ chats: all });
   api.set({ chats: all });
-  await openChat(api, open, "replaceState", true).catch((failure) => {
+  await openChat(api, open, "replaceState", true).catch(async (failure) => {
     if (failure?.status !== 404) throw failure;
-    return openChat(api, "new", "replaceState"); // its words were deleted
+    // The words of the chat were deleted. What the person writes now was not, unless it changes one of its messages.
+    const begun = api.state.change ? "" : field()?.value;
+    await openChat(api, "new", "replaceState");
+    if (begun && field()?.value === "") { write(begun); keepDraft("new", begun); keepDraft(open, ""); }
   });
 }
 
