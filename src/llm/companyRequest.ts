@@ -195,7 +195,10 @@ export async function learnLocalModel(workspace: string, providerId: string, mod
   if (said !== null) rememberOne(providerId, name.data, said);
 }
 
-/** Which of these models look at pictures. The list of a program does not say it, so AMC asks once about each model that runs there, and keeps "it did not say" too. */
+/**
+ * Which of these models look at pictures. The list of a program does not say it, so AMC asks once about each model that
+ * runs there, and keeps "it did not say" too. A program with one answer for all is asked again: its next version may say it.
+ */
 export async function learnPictures(workspace: string, providerId: string, models: readonly CompanyModel[]): Promise<void> {
   const one = Object.hasOwn(LOCAL_PICTURES, providerId) ? LOCAL_PICTURES[providerId]! : null;
   const unknown = models.filter(({ id, leaves }) => leaves !== true && abilitiesOf(providerId, id)?.pictures === undefined).slice(0, MOST_ASKED);
@@ -203,8 +206,9 @@ export async function learnPictures(workspace: string, providerId: string, model
   const signal = AbortSignal.timeout(LOCAL_LIMIT_MS), ask = (model: string) => askLocal(workspace, providerId, one, model, signal);
   const forAll = one.body === undefined ? ask(unknown[0]!.id) : null;
   const said = await Promise.all(unknown.map(async ({ id }) => {
-    const answer = await (forAll ?? ask(id));
-    return answer === null ? [] : [[id, one.says(answer, id) ?? { ...(abilitiesOf(providerId, id) ?? UNSAID), pictures: null }] as const];
+    const answer = await (forAll ?? ask(id)), about = answer === null ? null : one.says(answer, id);
+    if (about !== null) return [[id, about] as const];
+    return answer === null || forAll !== null ? [] : [[id, { ...(abilitiesOf(providerId, id) ?? UNSAID), pictures: null }] as const];
   }));
   rememberSome(providerId, new Map(said.flat()));
 }
