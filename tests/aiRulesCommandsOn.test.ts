@@ -362,7 +362,7 @@ test.each(["allowed", "off", "this chat"])("rules explain helper access when the
   const rules = await inChat(dir, chatRules, [mode === "allowed" ? "--delegate" : "--no-delegate"]);
   expect(rules).toMatch(mode === "allowed" ? /Ask helpers +Yes/ : mode === "off" ? /Ask helpers +No. An AI does its work alone here./
     : /Ask helpers +No. This chat began without helpers. Only \/goal uses them here./);
-  expect(rules.includes("amc chat --tools workspace --delegate")).toBe(mode === "this chat");
+  expect(rules.includes("amc chat --set chat.helpers=on")).toBe(mode === "this chat");
 });
 
 test("one signature covers looking around and the owner's yes", async () => {
@@ -393,7 +393,7 @@ test.each(["regulated", "named", "unverified"] as const)("the terminal leaves co
   } else vi.spyOn(plans, "loadActiveCompiledPolicy").mockImplementation(() => { throw new Error("cannot verify plan"); });
   const confirm = vi.fn(async () => true), before = listText(dir);
   for (const need of [{}, { page: "https://example.org" }, { goal: { check: "sh check.sh" } }]) {
-    await expect(signNeed(dir, need, vi.fn(), confirm)).rejects.toThrow(/named owner|could not check the signed plan|signed plan asks two/);
+    await expect(signNeed(dir, need, vi.fn(), confirm)).rejects.toThrow(/rules of this folder less strict|could not check the signed plan|signed plan asks two/);
   }
   expect(confirm).not.toHaveBeenCalled();
   expect(listText(dir)).toBe(before);
