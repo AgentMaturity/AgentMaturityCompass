@@ -1,0 +1,27 @@
+/**
+ * The job and the rules that the plan of an agent wrote down (../agentContextPluginFile.ts), for an answer in the terminal.
+ * A chat on the page gets the same text with its first instructions (src/studio/nativeTaskContext.ts).
+ *
+ * Each message of a terminal chat reads and checks the file anew, so a job that is carried out again counts from the next
+ * message on. What was checked holds for the whole answer. A text that does not verify reaches no AI: an ordinary folder
+ * goes on without it, and the chat says so. A regulated folder asks no AI then.
+ */
+import { loadAgentConfig } from "../../fleet/registry.js";
+import { regulatedLeaseProfile } from "../../leases/regulatedProfile.js";
+import { AGENT_CONTEXT_PLUGIN_ORDER, readSignedAgentContextPlugin } from "../agentContextPluginFile.js";
+import { AGENT_RULES_CONTEXT, type ContextPlugin } from "./contextTypes.js";
+
+/** null: the file is there and does not verify, and this folder asks no AI without it. */
+export function agentRulesContext(workspace: string, agentId: string): readonly ContextPlugin[] | null {
+  const read = readSignedAgentContextPlugin(workspace, agentId);
+  if (read.status === "verified") return [{ name: AGENT_RULES_CONTEXT, order: AGENT_CONTEXT_PLUGIN_ORDER, collect: async () => read.plugin.text }];
+  return read.status === "unverified" && regulatedLeaseProfile(workspace).regulated ? null : [];
+}
+
+/** What a chat in the terminal says before its first answer when it goes on without them. */
+export function agentRulesNote(workspace: string, agentId: string): readonly string[] {
+  if (readSignedAgentContextPlugin(workspace, agentId).status !== "unverified" || regulatedLeaseProfile(workspace).regulated) return [];
+  let name = agentId;
+  try { name = loadAgentConfig(workspace, agentId).agentName; } catch { /* The settings of the agent are not readable either: its id names it. */ }
+  return [`This chat works without the rules of ${name}, because AMC cannot read them. Look at the agent in AMC under Agents.`];
+}

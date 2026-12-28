@@ -52,6 +52,7 @@ import { presetChoices } from "../presets/agentPresets.js";
 import { goalParts } from "./nativeChatGoal.js";
 import { assertForOneStart } from "../cli/ask/forOneStart.js";
 import { readChatRoute, stopsThisMonth, type ChatRoute } from "./nativeChatRoute.js";
+import { agentRulesNote } from "../prompt/context/agentRulesContext.js";
 import { aboutYouEnvOf, askAllAtStart, leaveUnfit, NOT_ABOUT_ME, startNotes, toldInChat, type ChatTold } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
@@ -370,7 +371,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (opening.words !== null) say(opening.words);
     else if (forkFrom !== null) io.log("AMC copies the checked chat into a new one. If it cannot read the history, it refuses the copy.");
     if (route.thinkingNote !== undefined) say(route.thinkingNote);
-    startNotes(cwd, route.tools, told, options.credentialsHome).forEach(say);
+    [...agentRulesNote(cwd, guide.agentId), ...startNotes(cwd, route.tools, told, options.credentialsHome)].forEach(say);
     const old = options.session ?? options.forkFrom;
     if (old !== undefined) showEnd(old);
     keyLines(pro, process.env.TERM === "dumb" ? null : inWords(keysFor("line", readChatKeys(cwd)))).forEach(line => { say(chalk.dim(line)); });
