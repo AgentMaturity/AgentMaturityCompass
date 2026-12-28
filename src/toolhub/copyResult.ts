@@ -72,24 +72,40 @@ const inPlaceOf = ({ workspace, backend }: CopyPlace, more: { readonly write?: b
 
 const CHANGED = `The copy changed while you were reading. Open the list again. ${NOT_TAKEN}`;
 type Snapshot = ReadonlyMap<string, string>;
-const markFor = (base: string, entries: Snapshot): string => sha256Hex(JSON.stringify([base, [...entries].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)]));
+const markFor = (base: string, entries: Snapshot, held: readonly string[]): string => sha256Hex(JSON.stringify([base, [...entries].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0), [...held].sort()]));
 
-/** What is new in the copy since it was made, or since a person took it over last. It changes nothing. */
-export async function workInCopy(place: CopyPlace): Promise<CopyWork> {
+/** Both hold the same words, or neither is there. */
+function sameFile(one: string, other: string): boolean {
+  try {
+    const first = regularFileStat(one), second = regularFileStat(other);
+    return first === null || second === null ? first === second : first.size === second.size && scanRegularFile(one).digest === scanRegularFile(other).digest;
+  } catch { return false; }
+}
+const isProgram = (path: string): boolean => ((lstatSync(path, { throwIfNoEntry: false })?.mode ?? 0) & 0o100) !== 0;
+
+/** `held`: what the folder has already, with the same words. That is no change for it. */
+async function newInCopy(place: CopyPlace): Promise<CopyWork & { readonly held: readonly string[] }> {
   assertPlace(place, NOT_TAKEN);
   const { name, backend } = place, workspace = realpathSync(place.workspace), top = copyTop(workspace, name);
   const base = baseOf(workspace, name);
   const { files: all, more } = await openGitChanges(workspace, { copy: name, base, ...(backend && { backend }) });
-  const files = all.filter(({ path }) => !isClosedPath(path)).map(({ path, kind }) => ({ path, kind }));
-  const present = files.filter(file => file.kind !== "removed");
+  const work = all.filter(({ path }) => !isClosedPath(path)).map(({ path, kind }) => ({ path, kind }));
+  const present = work.filter(file => file.kind !== "removed");
   const entries = more || present.length === 0 ? new Map<string, string>() : await workingEntries(await inPlaceOf(place, { copy: name }), top, present);
-  for (const file of files) if (file.kind === "removed") entries.set(file.path, "removed");
-  return { name, branch: branchOf(name), more, files, stays: all.filter(({ path }) => isClosedPath(path)).map(({ path }) => path),
-    mark: markFor(base, entries) };
+  for (const file of work) if (file.kind === "removed") entries.set(file.path, "removed");
+  const held = work.map(({ path }) => path).filter((path) => { const one = join(top, path), other = join(workspace, path); return sameFile(one, other) && isProgram(one) === isProgram(other); });
+  return { name, branch: branchOf(name), more, held, files: work.filter(({ path }) => !held.includes(path)), stays: all.filter(({ path }) => isClosedPath(path)).map(({ path }) => path),
+    mark: markFor(base, entries, held) };
 }
 
-/** `:100644 100755 <id> <id> M`, then the path. Why AMC does not carry one of them into the folder, or nothing. */
-function assertCarries(workspace: string, list: string): Snapshot {
+/** What is new in the copy since it was made, or since a person took it over last, and not in the folder yet. It changes nothing. */
+export async function workInCopy(place: CopyPlace): Promise<CopyWork> {
+  const { held: _, ...work } = await newInCopy(place);
+  return work;
+}
+
+/** `:100644 100755 <id> <id> M`, then the path. Why AMC does not carry one of them into the folder, or nothing. What the folder holds already is not written, so a person may have put it in any place. */
+function assertCarries(workspace: string, list: string, held: readonly string[]): Snapshot {
   const entries = new Map<string, string>();
   const parts = list.split("\0").slice(0, -1), root = realpathSync(workspace), { places } = closedPlacesAtOnce({ workspace: root, writable: [root] });
   // Also in other letters: on most Macs and on Windows `.VSCode` is the same folder as `.vscode`.
@@ -99,7 +115,7 @@ function assertCarries(workspace: string, list: string): Snapshot {
     const stop = (why: string): never => { throw new GitRefused(`${path}: ${why} ${NOT_TAKEN}`); };
     if (LEADS_ELSEWHERE.has(before) || LEADS_ELSEWHERE.has(after)) stop("This is a link or a Git folder of its own, and AMC carries over neither.");
     if (isClosedPath(path)) stop("This file usually holds keys, so AMC does not carry it over.");
-    if (path.normalize("NFKC").split("/").some((part) => /^\.(?:git|amc)$/iu.test(part.replace(/\p{Cf}/gu, ""))) || starts(full)) {
+    if (!held.includes(path) && (path.normalize("NFKC").split("/").some((part) => /^\.(?:git|amc)$/iu.test(part.replace(/\p{Cf}/gu, ""))) || starts(full))) {
       stop("Programs of this computer start what stands here, so AMC does not write it. Carry it over yourself.");
     }
     entries.set(path, after === "000000" ? "removed" : `${after} ${id}`);
@@ -110,9 +126,9 @@ function assertCarries(workspace: string, list: string): Snapshot {
 /** `yes` asks the person, after everything was looked at once. When it says no, nothing happens and the answer is null. */
 export async function takeOver(place: CopyPlace, mark: string, owner: SignedInOwner | undefined, yes: () => Promise<boolean>): Promise<{ readonly files: number; readonly record: string } | null> {
   const { workspace, name } = place, row = signed(place, owner);
-  const look = async (): Promise<CopyWork> => {
+  const look = async (): ReturnType<typeof newInCopy> => {
     assertQuiet(place, NOT_TAKEN);
-    const work = await workInCopy(place);
+    const work = await newInCopy(place);
     if (work.more) throw new GitRefused(MANY);
     if (work.files.length === 0) throw new GitRefused("Your folder has everything from this copy already.");
     if (work.mark !== mark) throw new GitRefused(CHANGED);
@@ -120,7 +136,7 @@ export async function takeOver(place: CopyPlace, mark: string, owner: SignedInOw
   };
   await look();
   if (!await yes()) return null;
-  const { files } = await look(), intendedEventId = row("FOLDER_COPY_TAKE_OVER_INTENDED", { files: files.length });
+  const { files, held } = await look(), carried = files.map(({ path }) => path), intendedEventId = row("FOLDER_COPY_TAKE_OVER_INTENDED", { files: files.length });
   // Nobody knows this name before, and Git and every search of the folder leave it out.
   const patch = join(realpathSync(workspace), COPIES, `${name}.${randomBytes(8).toString("hex")}.patch`);
   const index = `${patch}.index`;
@@ -135,16 +151,16 @@ export async function takeOver(place: CopyPlace, mark: string, owner: SignedInOw
     // A private index starts at the reviewed base. The person's staged files stay as they are.
     const base = baseOf(workspace, name);
     await told("read-tree", base);
-    await told("add", "-A", "--", ...files.map(({ path }) => path));
+    await told("add", "-A", "--", ...carried, ...held);
     // From here on it is about this one state, whatever else happens in the copy.
     const tree = (await told("write-tree")).trim(), states = ["--no-renames", base, tree];
-    const staged = assertCarries(workspace, await told("diff-tree", "-r", "-z", "--raw", "--no-abbrev", ...states));
-    if (markFor(base, staged) !== mark) throw new GitRefused(CHANGED);
-    await told("diff-tree", "-r", "-p", "--binary", "--full-index", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", `--output=${patch}`, ...states);
+    const staged = assertCarries(workspace, await told("diff-tree", "-r", "-z", "--raw", "--no-abbrev", ...states), held);
+    if (markFor(base, staged, held) !== mark) throw new GitRefused(CHANGED);
+    await told("diff-tree", "-r", "-p", "--binary", "--full-index", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", `--output=${patch}`, ...states, "--", ...carried);
     const apply = (...more: readonly string[]) => folder(...WRITES, "apply", "--whitespace=nowarn", ...more, "--", patch), fits = await apply("--check");
     if (fits.code !== 0) throw new GitRefused(clash(files, fits.problem));
     if ((await apply()).code !== 0) throw new GitRefused(HALF);
-    return { files: files.length, record: row(COPY_TAKEN_OVER, { tree, files: files.length, intendedEventId }) };
+    return { files: files.length, record: row(COPY_TAKEN_OVER, { tree, files: files.length, ...(held.length > 0 && { held: held.length }), intendedEventId }) };
   } catch (error) {
     row("FOLDER_COPY_NOT_TAKEN_OVER", { intendedEventId });
     throw error;
@@ -153,22 +169,14 @@ export async function takeOver(place: CopyPlace, mark: string, owner: SignedInOw
 
 /** What stands in the copy and in no commit. */
 export interface OnlyInCopy {
-  /** Nobody took it over yet, so it would be lost with the copy. */
+  /** Nobody took it over yet, and the folder does not hold the same. It would be lost with the copy. */
   readonly open: readonly string[];
   /** No commit takes it, because Git leaves it out or because it usually holds keys. It would be lost too. */
   readonly leftOut: readonly string[];
-  /** A person took it over into the folder. */
+  /** The folder got it: a person took it over, or it holds the same words. */
   readonly taken: readonly string[];
   /** Of these, what the folder holds with other words by now, or no more. */
   readonly since: readonly string[];
-}
-
-/** Both hold the same words, or neither is there. */
-function sameFile(one: string, other: string): boolean {
-  try {
-    const first = regularFileStat(one), second = regularFileStat(other);
-    return first === null || second === null ? first === second : first.size === second.size && scanRegularFile(one).digest === scanRegularFile(other).digest;
-  } catch { return false; }
 }
 
 /** `work`: what workInCopy said a moment ago, for whoever asked already. */
@@ -204,7 +212,7 @@ export async function removeCopy(place: CopyPlace, owner: SignedInOwner | undefi
   if (!await yes()) return null;
   const { length: takenOverBefore } = await look(), intendedEventId = row("FOLDER_COPY_REMOVE_INTENDED", { takenOverBefore });
   try {
-    // With force only for what a person took over. Else Git looks once more by itself. The fence keeps a part of its entry closed, so it ends with an error after the files are gone.
+    // With force only for what the folder got. Else Git looks once more by itself. The fence keeps a part of its entry closed, so it ends with an error after the files are gone.
     await (await inPlaceOf(place, { write: true }))(...WRITES, "worktree", "remove", ...(takenOverBefore > 0 ? ["--force"] : []), "--", copyPlace(name));
     if (lstatSync(copyTop(realpathSync(workspace), name), { throwIfNoEntry: false }) !== undefined) throw new GitRefused(`Git did not remove the copy. ${NOT_REMOVED}`);
     takeAway(realpathSync.native(workspace), name);
