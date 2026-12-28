@@ -171,7 +171,7 @@ export function applyStarterProfile(workspace: string, kind: StarterProfileKind,
 
 /** Coding: a chat that asks before each edit or command. Regulated: a run under the two-approver preset. */
 const nextCommandFor = (kind: StarterProfileKind): string => kind === "coding"
-  ? "amc agent-loop chat --provider stub --tools workspace --approval-mode default"
+  ? "amc chat"
   // The stand-in calls a tool only when asked in this form (UX-28), so the line reaches the regulated approval wait.
   : `amc agent-loop run '{"tool":"fs.write","arguments":{"path":"hello.txt","content":"hi"}}' --provider stub --tools workspace --preset regulated`;
 
@@ -318,7 +318,8 @@ function printReport(workspace: string, report: StarterProfileReport): void {
     console.log("  APPROVER or OWNER users); add a reviewer with: amc user add --username <name> --role APPROVER");
   }
   console.log(`Next: ${report.nextCommand}`);
-  console.log("  The stub provider is a synthetic demonstration: no model runs, and its output is never a real-model result.");
+  console.log(report.kind === "coding" ? "  AMC asks which AI you want. To try the chat with made-up answers first: amc chat --provider stub"
+    : "  The stub provider is a synthetic demonstration: no model runs, and its output is never a real-model result.");
   console.log("  TypeScript SDK quickstart: docs/sdk/TYPESCRIPT_SDK.md");
   for (const line of publicAnchorInitHint(workspace)) console.log(line);
 }
