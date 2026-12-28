@@ -7,6 +7,7 @@ import { instructionNote } from "../cli-instructions-commands.js";
 import { forOneStart } from "../cli/ask/forOneStart.js";
 import { withoutUnfit } from "../cli/fineFlags.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
+import { canSummarise } from "../llm/thinkingSummary.js";
 import { waitingMcp } from "../mcp/mcpForChat.js";
 import { FINE_NAMES, type FineFlags } from "../llm/fineValues.js";
 import { fastTimes } from "../llm/providers/fastWays.js";
@@ -30,6 +31,8 @@ export interface AnswerFlags extends FineFlags {
   readonly retryMaxDelay?: string;
   readonly retryMaxProviderDelay?: string;
   readonly patience?: string;
+  /** usual, always or never (src/llm/thinkingSummary.ts). */
+  readonly thinkingSummary?: string;
   readonly fast?: boolean;
 }
 
@@ -85,6 +88,7 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
   const rest: AnswerFlags = {
     cacheRetention: typed.cacheRetention ?? (value("chat.cache") === "longer" ? "long" : undefined),
     patience: typed.patience ?? value("chat.patience"),
+    thinkingSummary: typed.thinkingSummary ?? ("chat.summary" in asked ? value("chat.summary") : undefined),
     maxRetries: typed.maxRetries ?? value("chat.retries"),
     retryMaxProviderDelay: typed.retryMaxProviderDelay ?? (pause === undefined ? undefined : String(Number(pause) * 1000)),
     ...Object.fromEntries(Object.entries(FINE_IDS).map(([id, name]) => [name, typed[name] ?? value(id as keyof typeof FINE_IDS)]))
@@ -96,6 +100,17 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
   const stepsAside = from === "default" && (mine.source("chat.effort") !== "default" || mine.source("ai.effort") !== "default");
   return { flags: { ...rest, ...(effort === "auto" ? {} : { effort: String(effort) }) },
     ...(note !== undefined && (from === "ai" || stepsAside) ? { note: level === undefined ? note : note.replace("Your usual choice", "The choice for this chat") } : {}) };
+}
+
+/**
+ * When a terminal chat asks for a summary of the thinking: as the person usually wants it. A chat that goes on keeps its own
+ * wish, so one that began without it stays without. With another AI it goes on in a copy, and there the person's wish counts.
+ */
+export function chatSummary(workspace: string, { session, forkFrom }: Pick<NativeChatOptions, "session" | "forkFrom">, { provider, model }: ChatAi): string | undefined {
+  if (model === null || !canSummarise(provider, model)) return undefined;
+  const before = session ?? forkFrom, kept = before === undefined ? null : loadChatSettings(workspace, before);
+  if (before !== undefined && (kept === null || (kept.provider === provider && kept.model === model))) return undefined;
+  return keptWith(workspace, {}).get("chat.summary");
 }
 
 /**

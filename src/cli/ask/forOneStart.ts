@@ -14,8 +14,7 @@ import { AskRefusal } from "./askWords.js";
 
 /** What only a chat on the page can do. Taken here, it would say yes and do nothing. */
 const ONLY_ON_THE_PAGE: Readonly<Record<string, string>> = {
-  "chat.private": "A private chat starts on the page Chat, with New private chat. In the terminal every chat is an ordinary one.",
-  "chat.summary": "AMC asks for a summary of the thinking only in a chat on the page Chat."
+  "chat.private": "A private chat starts on the page Chat, with New private chat. In the terminal every chat is an ordinary one."
 };
 
 /** The typed settings, each one checked: a name of a chat setting, a value that it takes, and nothing that the organisation set. */

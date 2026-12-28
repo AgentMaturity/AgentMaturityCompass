@@ -129,7 +129,7 @@ function readBounded(workspace: string, path: string, size: number): Buffer {
  * (src/mcp/mcpForChat.ts): a chat goes on with exactly these, and each start checks the yes to them again.
  */
 const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "onlyTools", "maxSteps", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget", "commandMinutes", "commandOutputKb",
-  "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "patience", "contextWindow", "compactThreshold", "keepRecentSteps", ...FINE_NAMES, "style", "aboutMe"] as const;
+  "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "patience", "thinkingSummary", "contextWindow", "compactThreshold", "keepRecentSteps", ...FINE_NAMES, "style", "aboutMe"] as const;
 type RestoredKey = typeof RESTORED_CHAT_OPTIONS[number];
 export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false; /** The `--stop` conditions, with a space between them. */ readonly stop?: string; readonly servers?: ChatServers };
 
