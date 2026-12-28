@@ -9,6 +9,7 @@ import { commandsRefusal, FENCED, letCommandsRun, ownYesView, rulesNow } from ".
 import { closingFirst, editCommandRule, entryFor, letLookAround } from "./commandRules.js";
 import { LOOKING } from "./keptNames.js";
 import { changeList, planFixesList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
+import { editFolders } from "./openFolders.js";
 import { oneIsEnough, ownYesOn, ownYesRefusal } from "./ownYes.js";
 import { letPagesOpen } from "./pagesOn.js";
 import { personRefusal } from "./rulesCli.js";
@@ -35,17 +36,22 @@ export const canOpenSites = (workspace: string): boolean => personRefusal(worksp
 /** The same for a group of web sites that a command needs. */
 export const signSites = (workspace: string, id: SetId, say: Say, confirm: Confirm): Promise<boolean> => signHere(workspace, editCommandSites(workspace, { sets: [id], on: true }), say, confirm, aboutSites);
 
-type Needed = { readonly page?: string };
+type Needed = { readonly page?: string; /** A folder outside this one, only for reading. */ readonly folder?: { readonly path: string; readonly agent: string } };
 const THERE = "To get there, type amc up in another terminal window.";
 /** The one thing to do after a refusal. Agent mode keeps amc up from starting too, so there the mode comes first. */
 const wayFrom = (refusal: string): string => refusal.includes("agent mode") ? "An owner can change that at a terminal: amc mode owner."
   : refusal.includes("House rules") ? THERE : `An owner opens this on the page What an AI may do. ${THERE}`;
 /**
- * Commands inside the fence of this folder, or the pages of one site, each with a question, as the page signs it (./commandsOn.ts, ./pagesOn.ts).
+ * Commands inside the fence of this folder, or the pages of one site, each with a question, as the page signs it (./commandsOn.ts, ./pagesOn.ts), or one more folder to read in (./openFolders.ts).
  * Where two people would have to say yes, the same paper says that the own yes of this person is enough: without it a signature here would lead
  * to a question that nobody can answer alone. A refusal names the one thing to do next.
  */
-const openNeed = (workspace: string, { page }: Needed) => async (more: Confirmed): Promise<ListPreview | ListSigned> => {
+const openNeed = (workspace: string, { page, folder }: Needed) => async (more: Confirmed): Promise<ListPreview | ListSigned> => {
+  if (folder !== undefined) {
+    const alone = personRefusal(workspace);
+    if (alone !== null) throw new ListRefusal("NOT_POSSIBLE", `${alone} ${wayFrom(alone)}`);
+    return await changeList({ ...more, workspace, ownerId: THIS_COMPUTER, checkOwner: personOnly(workspace), edit: editFolders(workspace, { ...folder, on: true }) });
+  }
   const input = { ...more, workspace, ownerId: THIS_COMPUTER, checkOwner: personOnly(workspace), confirmOwner: () => Promise.reject(new ListRefusal("NOT_POSSIBLE", "This needs the page What an AI may do.")), terminal: true as const };
   const never = page === undefined ? commandsRefusal(workspace) : null;
   if (never !== null) throw new ListRefusal("NOT_POSSIBLE", never);
@@ -70,13 +76,13 @@ export async function staysOffHere(workspace: string, need: Needed): Promise<str
   try { await openNeed(workspace, need)({}); return null; }
   catch (error) {
     if (!(error instanceof ListRefusal)) throw error;
-    if (error.code === "NOTHING_TO_CHANGE") return "An owner opened it a moment ago. It counts from your next message on.";
+    if (error.code === "NOTHING_TO_CHANGE") return `${need.folder ? error.message : "An owner opened it a moment ago."} It counts from your next message on.`;
     return error.code === "RULES_NOT_TRUSTED" ? `${error.message} To see what is wrong with them, type amc policy action verify in another terminal window.` : error.message;
   }
 }
 /** True: it is open now. */
 export async function signNeed(workspace: string, need: Needed, say: Say, confirm: Confirm): Promise<boolean> {
-  if (need.page === undefined) say(FENCED);
+  if (need.page === undefined && need.folder === undefined) say(FENCED);
   return await shownAndSigned(openNeed(workspace, need), say, confirm, () => true);
 }
 

@@ -75,17 +75,18 @@ const otherRules = (task, { demo, scope }) => task.tools === "workspace" && !dem
 const rulesChanged = ({ task, turns, can, readOnly, stale, busy }) => !readOnly && !stale && !busy && Boolean(task?.sessionId) && turns.length > 0
   && canMove(task) && !over(task) && otherRules(task, can);
 
-/** What the AI needed at the end of its last answer while it was closed in the folder (src/agent/handOver.ts): a command, or a web page. Null: nothing. */
+/** What the AI needed at the end of its last answer while it was closed in the folder (src/agent/handOver.ts): a command, a web page, or a folder outside this one. Null: nothing. */
 export const wanted = (task = {}) => {
   const { handed } = task;
   if (over(task) || handed?.unconfirmed) return null;
-  const { command, page, question: reason } = (handed?.kind === "question" && !handed.answered && handed.questions?.[0]) || {};
-  return command ? { kind: "command", text: command, reason } : page ? { kind: "page", text: page, reason } : null;
+  const { command, page, folder, question: reason } = (handed?.kind === "question" && !handed.answered && handed.questions?.[0]) || {};
+  return command ? { kind: "command", text: command, reason } : page ? { kind: "page", text: page, reason } : folder ? { kind: "folder", text: folder, reason } : null;
 };
 /** Whether that is open in the folder now. This chat gets it in a copy. */
 export const openNow = ({ task, can }) => {
   const need = wanted(task ?? undefined), tool = (name) => can?.scope?.tools?.find((one) => one.name === name);
-  return need?.kind === "command" ? Boolean(tool("bash")) : need?.kind === "page" && Boolean(tool("web_fetch")?.hosts?.includes(new URL(need.text).hostname));
+  return need?.kind === "command" ? Boolean(tool("bash")) : need?.kind === "page" ? Boolean(tool("web_fetch")?.hosts?.includes(new URL(need.text).hostname))
+    : need?.kind === "folder" && Boolean(tool("folder_read")?.folders?.includes(need.text));
 };
 
 /** This person can let the chat go on in a copy that takes its place. */

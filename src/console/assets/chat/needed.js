@@ -1,6 +1,6 @@
-// The AI needs its first command while commands are off in this folder, or a web page whose site is closed. The paper stands in
-// the chat, the owner signs on the same form as under "What an AI may do", and the chat goes on in a copy that takes its
-// place, because a running chat keeps its tools.
+// The AI needs its first command while commands are off in this folder, a web page whose site is closed, or files of a folder
+// outside this one. The paper stands in the chat, the owner signs on the same form as under "What an AI may do", and the chat
+// goes on in a copy that takes its place, because a running chat keeps its tools.
 import { why } from "../aiRules/ownYes.js";
 import { commandsForm, pagesForm } from "../aiRules/view.js";
 import { readApi } from "../hpKit.js";
@@ -13,13 +13,16 @@ import { look, sameTurn } from "./always.js";
 import { ask } from "./ask.js";
 import { now } from "./flow.js";
 import { act } from "./server.js";
+import { agent } from "./taskAddress.js";
 import { copyWhole, openNow, wanted } from "./whole.js";
 
 const WORDS = {
   command: { label: "The AI needs a command", off: "The AI wants to run a command. Commands are off in this folder.", on: "The AI wants to run a command. Commands are on in this folder now.",
     open: "Let agents run commands here…", go: "Go on with commands", still: "AMC still asks you before each command.", next: "Commands are on. The chat goes on here.", said: "Go on: you can run commands now.", no: "Go on without commands." },
   page: { label: "The AI needs a web page", off: "The AI wants to open a web page. Its site is closed in this folder.", on: "The AI wants to open a web page. Its site is open in this folder now.",
-    open: "Open this site here…", go: "Go on with the page", still: "AMC still asks you before each page and shows its whole address.", next: "The site is open. The chat goes on here.", said: "Go on: you can open this page now.", no: "Go on without this page." }
+    open: "Open this site here…", go: "Go on with the page", still: "AMC still asks you before each page and shows its whole address.", next: "The site is open. The chat goes on here.", said: "Go on: you can open this page now.", no: "Go on without this page." },
+  folder: { label: "The AI needs a folder", off: "The AI wants to read files in a folder outside this one. That folder is closed.", on: "The AI wants to read files in a folder outside this one. That folder is open now.",
+    open: "Let it read there…", go: "Go on with the folder", still: "The AI can read and search there, and change nothing. Files that usually hold keys stay closed.", next: "The folder is open. The chat goes on here.", said: "Go on: you can read in this folder now.", no: "Go on without this folder." }
 };
 
 /** In place of a question with an answer. "" when the AI asked something else. */
@@ -66,6 +69,7 @@ export const neededActs = {
   "needed-open": press(async (_, api, current) => {
     const need = wanted(api.state.chat?.task);
     if (need?.kind === "page") return openForm(api, need.text);
+    if (need?.kind === "folder") return look({ folder: { path: need.text, agent: agent(), on: true } }, "Once you sign, the chat goes on and the AI can read there.", api, { then: goOn });
     if (!need) return;
     const { commands, sites, reach } = await readApi("/api/v1/policy/ai-rules");
     if (!current()) return;

@@ -53,10 +53,15 @@ export function picturesRefusal(paths: readonly string[], sees: boolean): string
   catch { return `AMC cannot use ${paths.length === 1 ? "this picture" : "one of these pictures"}. It takes PNG, JPEG, GIF and WebP up to ${MAX_NATIVE_IMAGE_BYTES / 1024 / 1024} MB each and ${MAX_NATIVE_IMAGE_INPUT_BYTES / 1024 / 1024} MB together. Nothing was sent.`; }
 }
 
-/** The picture behind a pasted text that is nothing but its path, as a terminal writes it when a file is dropped into the window. */
-export function droppedPicture(text: string): { readonly path: string; readonly name: string } | null {
+/** A path as a terminal writes it when something is dropped into the window: in quotes, or with a backslash before each blank. */
+export function droppedPath(text: string): string {
   const line = text.trim(), quoted = /^(['"])(.+)\1$/.exec(line);
-  const path = quoted !== null ? quoted[2]! : process.platform === "win32" ? line : line.replace(/\\(.)/g, "$1");
+  return quoted !== null ? quoted[2]! : process.platform === "win32" ? line : line.replace(/\\(.)/g, "$1");
+}
+
+/** The picture behind a pasted text that is nothing but its path. */
+export function droppedPicture(text: string): { readonly path: string; readonly name: string } | null {
+  const path = droppedPath(text);
   // A path of another computer is not looked at: asking for it can already sign in there.
   if (/^[\\/]{2}/.test(path) || path.includes("\n") || !isAbsolute(path) || imageTypeForFilename(path) === null || isClosedPath(path.replaceAll("\\", "/").replace(/^\/+/, ""))) return null;
   try { return lstatSync(path).isFile() ? { path, name: basename(path) } : null; } catch { return null; }

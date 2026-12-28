@@ -72,6 +72,7 @@ ol.c-work { padding-inline-start: 0; }
 .c-tick { flex: none; width: 18px; height: 24px; display: grid; place-items: center; }
 .c-tick:empty::before { content: ""; width: 12px; height: 12px; border: 1.5px solid var(--ink-3); border-radius: 50%; }
 .c-handed { margin-block: 12px; padding: 16px 20px; }
+.c-handed pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .c-talk .c-handed .small { justify-content: start; margin: 0; text-align: start; }
 .c-handed .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-block: 14px 6px; }
 .c-handed :is(textarea, input) { width: 100%; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--ground); line-height: 1.5; }

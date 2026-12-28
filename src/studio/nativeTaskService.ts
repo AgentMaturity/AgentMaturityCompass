@@ -251,7 +251,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true, ...folder,
         tools: supportedTools.map(t => ({ name: t.name, actionClass: t.actionClass,
           paths: t.allow?.paths ?? [], deniedPaths: t.deny?.paths ?? [], hosts: t.allow?.hostAllowlist ?? [], binaries: t.allow?.binariesAllowlist ?? [],
-          nativeSandbox: t.nativeSandbox ?? null })),
+          ...(t.folders && { folders: t.folders.filter(({ agent }) => agent === actor.agentId).map(({ path }) => path) }), nativeSandbox: t.nativeSandbox ?? null })),
         message: actor.demo ? "Demo authentication permits local stub recording with no workspace tools."
           : ready ? (supportedTools.every(tool => tool.actionClass === "READ_ONLY")
             ? "Read-only tools are available. An AI cannot change files or run commands here."
