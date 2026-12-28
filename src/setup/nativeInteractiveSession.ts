@@ -113,7 +113,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   try { ({ options } = opening = openingOf(options, resolve(options.workspace))); } catch (error) { io.error((error as Error).message); io.fail(); return; }
   const { saved } = opening, { stop, maxSteps } = options;
   options = saved === null ? askAllAtStart(options) : withChatSettings(options, saved);
-  const begun = options;
+  let begun = options;
   let profile: ReturnType<typeof resolveNativeChatProfile>;
   let validation: ReturnType<typeof resolveNativeValidationSelection>;
   // Captured before the preset's values merge in: an explicit --approve-tools/--approve-risk beside a mode is refused, a preset's is replaced.
@@ -142,6 +142,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   const openVault = (): void => { if (vaultPassphrase !== null && !vaultStatus(cwd).unlocked) unlockVault(cwd, vaultPassphrase); }; openVault();
   const setup = await resolveChatSetup({ ...options, workspace: cwd }, chatSetupDeps(io));
   if (setup === null) return;
+  if (setup.baseUrl !== undefined) [options, begun] = [{ ...options, baseUrl: setup.baseUrl }, { ...begun, baseUrl: setup.baseUrl }];
   let extensions: NativeExtensionManager;
   try {
     extensions = loadNativeExtensions({ workspace: cwd, manifestPaths: options.extension, expectedDigests: options.extensionPin,

@@ -7,11 +7,10 @@
 import chalk from "chalk";
 import type { Command } from "commander";
 import { credentialRef } from "./credentials/credentialRef.js";
-import { AI_COMPANIES } from "./llm/aiCompanies.js";
 import { companyListFor } from "./llm/companyModels.js";
 import type { MyAis } from "./llm/myAis.js";
 import type { KnownModel } from "./a4/modelChoices.js";
-import { NATIVE_FIRST_USE_PROVIDERS } from "./setup/nativeFirstUseGuide.js";
+import { chatAiNames, companyNamed } from "./setup/nativeFirstUseGuide.js";
 import { withFirst } from "./studio/chatStart.js";
 import { aiName, mainAi } from "./you/aboutYouCompanies.js";
 import { terminalPerson } from "./you/aboutYouPerson.js";
@@ -44,12 +43,9 @@ async function listAction(opts: ListOptions): Promise<void> {
   for (const model of result.models) console.log(`  ${show(model.model)}`);
 }
 
-/** The company as a person writes it: AMC's own name for it, the name of its AI, or the name of the company. */
 function companyId(written: string): string {
-  const word = written.trim().toLowerCase(), all = NATIVE_FIRST_USE_PROVIDERS.filter(id => id !== "stub");
-  const found = all.find(id => id === word) ?? all.find(id => aiName(id).toLowerCase() === word)
-    ?? AI_COMPANIES.find(({ name }) => name.toLowerCase() === word)?.id;
-  if (found === undefined) throw new Error(`AMC does not know the company "${written}". Choose one of these: ${all.join(", ")}.`);
+  const found = companyNamed(written);
+  if (found === null) throw new Error(`AMC does not know the company "${written}". Choose one of these: ${chatAiNames()}.`);
   return found;
 }
 

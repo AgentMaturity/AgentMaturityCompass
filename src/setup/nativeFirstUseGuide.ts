@@ -10,15 +10,23 @@ import { projectEnvAdmitted, skippedProjectEnvWords } from "../security/workspac
 import { STUB_PROVIDER_MODEL } from "../agent/stubProvider.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "../llm/providers/ollamaContract.js";
 import { credentialOptionalOrigin, OPENAI_COMPATIBLE_ROUTES, openaiCompatibleRouteFor } from "../llm/providers/openaiCompatibleRoutes.js";
-import { keyOfAnotherCompany } from "../llm/aiCompanies.js";
+import { AI_COMPANIES, keyOfAnotherCompany } from "../llm/aiCompanies.js";
 import { defaultCredentialRefFor, nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
 import { agentKeys, type AiPlace, type AisUnreadable, hostOf, keyAtOwnAddress, keyForAgent, ownPlace } from "../llm/workspaceAis.js";
+import { aiName } from "../you/aboutYouCompanies.js";
 
 const COMPATIBLE = OPENAI_COMPATIBLE_ROUTES.map(route => route.providerId);
 /** Every provider the native CLI/ACP route inventory admits (see cli-agent-options.ts), in the order the guide offers them. */
 export const NATIVE_FIRST_USE_PROVIDERS: readonly string[] = Object.freeze(["openai", "openai-responses", "anthropic", "deepseek", "gemini", "gemini-audio", "ollama", ...COMPATIBLE, "stub"]);
 export type NativeFirstUseProvider = string;
 export const NATIVE_FIRST_USE_PROVIDER_LIST = `openai (Chat Completions), openai-responses, anthropic, deepseek, gemini, gemini-audio, ollama (local model server), ${COMPATIBLE.join(", ")} (OpenAI-compatible), or stub`;
+/** The AIs that a chat can use, by the names that a person knows. */
+export const chatAiNames = (): string => [...new Set(NATIVE_FIRST_USE_PROVIDERS.filter(id => id !== "stub").map(aiName))].join(", ");
+/** The company as a person writes it: AMC's own name for it, the name of its AI, or the name of the company. Null: AMC does not know it. */
+export function companyNamed(written: string): string | null {
+  const word = written.trim().toLowerCase(), all = NATIVE_FIRST_USE_PROVIDERS.filter(id => id !== "stub");
+  return all.find(id => id === word) ?? all.find(id => aiName(id).toLowerCase() === word) ?? AI_COMPANIES.find(({ name }) => name.toLowerCase() === word)?.id ?? null;
+}
 function isNativeFirstUseProvider(value: string): value is NativeFirstUseProvider {
   return NATIVE_FIRST_USE_PROVIDERS.includes(value);
 }

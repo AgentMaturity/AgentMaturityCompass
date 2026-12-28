@@ -125,7 +125,7 @@ export async function runReview(paths: readonly string[], opts: ReviewOptions, h
     beside.forEach(say);
     say(words.BEGINS(aiInWords(ai), files.length, parts.length));
     const chosen = ai;
-    const review = await stoppable(host.error, stopped => reviewChange({ folder, ai: chosen, route, parts, nobody: !person(), stopped,
+    const review = await stoppable(host.error, stopped => reviewChange({ folder, ai: chosen, route: { ...route, ...(chosen.baseUrl === undefined ? {} : { baseUrl: chosen.baseUrl }) }, parts, nobody: !person(), stopped,
       before: at => { if (parts.length > 1) say(words.QUESTION_OF(at, parts.length, parts[at - 1]!.files)); } }));
     const of = (verdict: string): string[] => [...new Set(review.parts.filter(part => part.verdict === verdict).flatMap(part => part.files))];
     const unreadable = of("no-verdict"), unsure = of("unsure"), notReviewed = [...new Set([...change.tooLarge, ...unreadable, ...review.notReached])];

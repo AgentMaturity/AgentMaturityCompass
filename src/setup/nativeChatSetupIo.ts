@@ -7,14 +7,16 @@ import type { LocalCredentialsService } from "../credentials/localCredentialsSer
 import { resolveAgentId } from "../fleet/paths.js";
 import { nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
 import { STUDIO_TRIAL_PROVIDERS } from "../llm/studioProviders.js";
+import { usualBase } from "../llm/workspaceAis.js";
 import { chatStartOf } from "../studio/chatStart.js";
 import { goesAroundProxy } from "../studio/firmProxy.js";
 import { aiName } from "../you/aboutYouCompanies.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
-import { inspectNativeFirstUse } from "./nativeFirstUseGuide.js";
+import { inspectNativeFirstUse, renderNativeGuideCommand } from "./nativeFirstUseGuide.js";
 import { workspaceModelFamilies, type ChatSetupDeps, type UsualAi } from "./nativeChatSetup.js";
 import { chooseAi, rowPicker } from "./starterAi.js";
 import { plainLines } from "./terminalChoices.js";
+import { wrapLine } from "../utils/terminalMarkdown.js";
 
 /** Ctrl-C at an inquirer question rejects; chat treats it as a cancelled question. */
 async function orNull<T>(question: () => Promise<T>): Promise<T | null> {
@@ -37,13 +39,14 @@ async function refusedHere(workspace: string, ids: readonly string[]): Promise<R
 }
 
 export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDeps {
+  const log = (line: string): void => { wrapLine(line, process.stdout.columns ?? null).forEach(io.log); };
   const ask: ChatSetupDeps["ask"] = (message) => orNull(async () => (await inquirer.prompt<{ answer: string }>([{ type: "input", name: "answer", message }])).answer);
   const askSecret: ChatSetupDeps["askSecret"] = (ref) => orNull(() => readSecretFromStdinOrPrompt(credentialRef(ref)));
   const storeCredential: ChatSetupDeps["storeCredential"] = async ({ ref, value, options }) => {
     const store = openStore({ projectDir: options.workspace, home: options.credentialsHome, file: options.credentialsFile });
     try {
       const tested = await keepNamedKey(store, options.workspace, credentialRef(ref), value);
-      if (tested !== null) io.log(tested.reason);
+      if (tested !== null) log(tested.reason);
       return store.paths.file;
     } finally {
       await store.close();
@@ -51,7 +54,7 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
   };
   return {
     env: process.env,
-    log: io.log,
+    log,
     ask,
     askSecret,
     inspect: inspectNativeFirstUse,
@@ -66,12 +69,12 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
         if (goesAroundProxy(workspace, process.env)) return "type"; // the names can be typed
         store = find();
         const closed = store.locked?.message;
-        if (closed !== undefined) io.log(closed);
-        return await chooseAi({
-          workspace, agentId: resolveAgentId(workspace, options.agentId), log: io.log, pick: rowPicker({ plain: plainLines(workspace), log: io.log, ask }), refused: (ids) => refusedHere(workspace, ids),
+        if (closed !== undefined && options.baseUrl === undefined) log(closed);
+        const chosen = await chooseAi({
+          workspace, agentId: resolveAgentId(workspace, options.agentId), log, ask, pick: rowPicker({ plain: plainLines(workspace), log: io.log, ask }), refused: (ids) => refusedHere(workspace, ids),
           credentials: { resolve: (name) => store?.resolve(name) ?? null },
           keepKey: async (ref) => {
-            if (closed !== undefined) { io.log(closed); return false; }
+            if (closed !== undefined) { log(closed); return false; }
             const value = (await askSecret(ref))?.trim();
             if (!value) return false;
             await storeCredential({ ref, value, options });
@@ -79,7 +82,10 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
             store = find(); // it read the keys when it was opened
             return true;
           }
-        }, options.provider);
+        }, options.provider, options.baseUrl);
+        if (chosen !== null && chosen !== "type" && chosen.baseUrl !== undefined && chosen.baseUrl !== usualBase(chosen.provider))
+          log(`To keep this address for the folder, type once: ${renderNativeGuideCommand({ cwd: workspace, argv: ["amc", "models", "address", chosen.provider, chosen.baseUrl, "--yes"] })}`);
+        return chosen;
       } catch { return "type"; } // the questions for the names say what is wrong with this folder or this file
       finally { await store?.close(); }
     },
