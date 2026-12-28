@@ -131,14 +131,16 @@ function plan({ workspace, edit, outcomeOf, from = [], signsNext = [] }: ListCha
 
 const twoAgain = (workspace: string, kinds: readonly OwnYesKind[]) => ({ rules: rulesInForce(workspace), kinds, on: false, fenced: true });
 
+/** What a chat offers that the change stops (src/console/assets/chat/whole.js, `newRules`). */
+const GO_ON = "and press “Go on under the new rules”. When AMC cannot copy a chat, you can still read it.";
 /** What else happens: questions and chats that end, and places that have to hear of the new list. */
 function alsoChanges(workspace: string, before: string, lists: Planned["lists"]): string[] {
   let chats: string[] = [];
   const goesOn = onlyQuestionsDiffer(...lists), waiting = questionsThatEnd(workspace, 1);
   if (!goesOn) try {
     const open = new NativeTaskDescriptors(workspace).list().filter((task) => task.tools === "workspace" && !task.closed && task.toolsDigest === before).length;
-    chats = open === 0 ? [] : [`${open === 1 ? "1 open chat stops here" : `${open} open chats stop here`}. Start a new chat to go on under the new rules.`];
-  } catch { chats = ["A chat that is open now may have to be started again, because the list of tools changes."]; }
+    chats = open === 0 ? [] : [`${open === 1 ? "1 open chat stops here. Open it" : `${open} open chats stop here. Open one`} ${GO_ON}`];
+  } catch { chats = [`Open chats may stop here, because the list of tools changes. Open one ${GO_ON}`]; }
   const trust = workspaceTrustVerdict(workspace);
   return [...(goesOn ? waiting === 0 ? [] : [`${waiting === 1 ? "One open question is" : `${waiting} open questions are`} looked at again under the new rules.`] : endWords(waiting)), ...chats, "Rules for one agent stay as they are when they are stricter.",
     ...(trust.state === "trusted" && trust.reason === "consented" ? ["Trust this folder again afterwards. In a terminal: amc trust workspace"] : []),
