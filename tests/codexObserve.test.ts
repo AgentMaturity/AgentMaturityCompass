@@ -3,7 +3,7 @@
  * forwarder posts what Codex reports to the Bridge's Codex route, which records digests only and claims "observed".
  * No Codex binary runs here (pending): payloads follow Codex's own post-tool-use input schema at the pin.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -18,6 +18,7 @@ import { CODEX_OBSERVE_PATH } from "../src/bridge/codexObserveHttp.js";
 import { handleHookControlRequest } from "../src/bridge/hookControlRoute.js";
 import { HookControlError } from "../src/bridge/hookProviders.js";
 import { revokeLeaseForCli } from "../src/leases/leaseCli.js";
+import { applyGuardrailControlProfile } from "../src/enforce/guardrailControlState.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { signFileWithAuditor } from "../src/org/orgSigner.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -255,5 +256,27 @@ describe("Codex observations", () => {
     } finally {
       await bridge.close();
     }
+  });
+});
+
+test("a Codex observation remembers an outside read through a link when the guard is turned on", () => {
+  const workspace = controlledWorkspace(agentId), outside = controlledWorkspace("outside");
+  symlinkSync(join(outside, "workspace"), join(workspace, "link"));
+  for (const root of [workspace, outside]) writeFileSync(join(root, "notes"), "text");
+  const observe = (session_id: string, tool_use_id: string, tool_name: string, tool_input: unknown) => {
+    const rawInput = JSON.stringify(report({ cwd: workspace, session_id, tool_use_id, tool_name, tool_input }));
+    const row = recordCodexPostToolUse({ workspace, authenticatedAgentId: agentId, rawInput });
+    return ledgerRow(workspace, row.eventId)?.inputGuard;
+  };
+  expect(observe("local", "read", "Bash", { command: "cat workspace/../notes" })).toMatchObject({ untrusted: null, observed: true });
+  const source = "a file outside this project (Codex Bash: cat)";
+  expect(observe("linked", "read", "Bash", { command: "cat link/../notes" })).toMatchObject({ untrusted: source, observed: true, verdict: null });
+  applyGuardrailControlProfile({ workspace, profileName: "untrusted-input-guard", source: "api", actor: "test", mode: "enforce" });
+  const change = { command: ["bash", "-lc", "echo ready"] };
+  expect(observe("local", "next", "Bash", change)).toMatchObject({ mode: "enforce", verdict: null });
+  expect(observe("linked", "next", "Bash", change)).toMatchObject({ observed: true, verdict: "ask", note: expect.stringContaining(source) });
+  expect(observe("linked", "private", "read_file", { path: ".env" })).toMatchObject({ private: "a secret file (Codex read_file)" });
+  expect(observe("linked", "send", "shell", { cmd: ["curl", "https://example.com"] })).toMatchObject({
+    observed: true, verdict: "deny", note: expect.stringContaining("Codex is observed only and the call already ran.")
   });
 });
