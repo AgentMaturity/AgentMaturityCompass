@@ -17,29 +17,29 @@ const io = vi.hoisted(() => ({
   refused: vi.fn()
 }));
 vi.mock("inquirer", () => ({ default: { prompt: io.prompt } }));
-vi.mock("../src/cli-credentials-commands.js", () => ({ openStore: io.open, readSecretFromStdinOrPrompt: io.secret }));
-vi.mock("../src/credentials/credentialRef.js", () => ({ credentialRef: (s: string) => s }));
-vi.mock("../src/llm/companyKeys.js", () => ({ keepNamedKey: io.keep }));
-vi.mock("../src/llm/companyRequest.js", () => ({ placedKey: io.key }));
-vi.mock("../src/llm/aiCompanies.js", () => ({ AI_COMPANIES: [{ id: "cloud", name: "Cloud", ais: "Cloud", keyPage: "key page" }] }));
-vi.mock("../src/llm/workspaceAis.js", () => ({ placeOf: () => ({ keyName: "CLOUD_KEY" }) }));
-vi.mock("../src/llm/myAis.js", () => ({ myAis: io.list }));
-vi.mock("../src/llm/studioProviders.js", () => ({ STUDIO_LOCAL_PROVIDERS: ["ollama"], STUDIO_TRIAL_PROVIDERS: ["ollama", "cloud"] }));
-vi.mock("../src/llm/nativeRouteDefaults.js", () => ({ nativeRouteDefaults: () => undefined }));
-vi.mock("../src/setup/nativeFirstUseGuide.js", () => ({ inspectNativeFirstUse: vi.fn() }));
-vi.mock("../src/setup/nativeChatSetup.js", () => ({ workspaceModelFamilies: vi.fn() }));
-vi.mock("../src/setup/terminalChoices.js", () => ({ plainLines: () => true }));
-vi.mock("../src/setup/nativeInteractiveNavigation.js", () => ({ listChats: io.last }));
-vi.mock("../src/studio/chatStart.js", () => ({ chatStartOf: io.usual }));
-vi.mock("../src/studio/chatNext.js", () => ({
+vi.mock("../src/cli-credentials-commands.js", async original => ({ ...await original<object>(), openStore: io.open, readSecretFromStdinOrPrompt: io.secret }));
+vi.mock("../src/credentials/credentialRef.js", async original => ({ ...await original<object>(), credentialRef: (s: string) => s }));
+vi.mock("../src/llm/companyKeys.js", async original => ({ ...await original<object>(), keepNamedKey: io.keep }));
+vi.mock("../src/llm/companyRequest.js", async original => ({ ...await original<object>(), placedKey: io.key }));
+vi.mock("../src/llm/aiCompanies.js", async original => ({ ...await original<object>(), AI_COMPANIES: [{ id: "cloud", name: "Cloud", ais: "Cloud", keyPage: "https://cloud.example.test/keys" }] }));
+vi.mock("../src/llm/workspaceAis.js", async original => ({ ...await original<object>(), placeOf: () => ({ keyName: "CLOUD_KEY" }) }));
+vi.mock("../src/llm/myAis.js", async original => ({ ...await original<object>(), myAis: io.list }));
+vi.mock("../src/llm/studioProviders.js", async original => ({ ...await original<object>(), STUDIO_LOCAL_PROVIDERS: ["ollama"], STUDIO_TRIAL_PROVIDERS: ["ollama", "cloud"] }));
+vi.mock("../src/llm/nativeRouteDefaults.js", async original => ({ ...await original<object>(), nativeRouteDefaults: () => undefined }));
+vi.mock("../src/setup/nativeFirstUseGuide.js", async original => ({ ...await original<object>(), inspectNativeFirstUse: vi.fn() }));
+vi.mock("../src/setup/nativeChatSetup.js", async original => ({ ...await original<object>(), workspaceModelFamilies: vi.fn() }));
+vi.mock("../src/setup/terminalChoices.js", async original => ({ ...await original<object>(), plainLines: () => true }));
+vi.mock("../src/setup/nativeInteractiveNavigation.js", async original => ({ ...await original<object>(), listChats: io.last }));
+vi.mock("../src/studio/chatStart.js", async original => ({ ...await original<object>(), chatStartOf: io.usual }));
+vi.mock("../src/studio/chatNext.js", async original => ({ ...await original<object>(),
   forNewChat: () => (ai: unknown) => ai,
   refusedChatRoutes: io.refused,
   openaiWays: () => () => "direct"
 }));
-vi.mock("../src/studio/firmProxy.js", () => ({ goesAroundProxy: io.proxy }));
-vi.mock("../src/fleet/paths.js", () => ({ resolveAgentId: () => "agent" }));
-vi.mock("../src/you/aboutYouCompanies.js", () => ({ aiName: (s: string) => s }));
-vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: () => "me" }));
+vi.mock("../src/studio/firmProxy.js", async original => ({ ...await original<object>(), goesAroundProxy: io.proxy }));
+vi.mock("../src/fleet/paths.js", async original => ({ ...await original<object>(), resolveAgentId: () => "agent" }));
+vi.mock("../src/you/aboutYouCompanies.js", async original => ({ ...await original<object>(), aiName: (s: string) => s }));
+vi.mock("../src/you/aboutYouPerson.js", async original => ({ ...await original<object>(), terminalPerson: () => "5945aa93-234a-4e18-bbf0-233718721f81" }));
 const workspace = process.env.AMC_HOME!,
   local = { provider: "ollama", model: "local" };
 const models = {
@@ -111,7 +111,7 @@ test("the picker groups long lists and offers manual names when discovery cannot
 
 test("setup closes both stores and reopens after a key is entered", async () => {
   const log = vi.fn(),
-    deps = chatSetupDeps({ log });
+    deps = chatSetupDeps({ log: line => log(line) });
   io.list.mockResolvedValueOnce([]).mockResolvedValue([{ ...models, models: [{ id: "small" }] }]);
   io.secret.mockResolvedValue(" sample ");
   io.keep.mockResolvedValue({ reason: "accepted" });
