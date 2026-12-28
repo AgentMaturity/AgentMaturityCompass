@@ -1,4 +1,5 @@
 /** A chat goes on with another AI in a copy of it. This says beforehand which copy works, and afterwards whether a refused one was sent anywhere. */
+import { OLLAMA_CALL_KEY_PREFIX } from "../llm/providers/ollamaToolIdentity.js";
 import { answerWriters } from "../session/answerWriters.js";
 import { prepareForkConversation, selectForkPrefix } from "../session/forkConversation.js";
 import { prepareForkWords } from "../session/forkWords.js";
@@ -20,15 +21,15 @@ function inTheWay(prepare: () => unknown): string | null {
   catch (error) { return error instanceof SessionHistoryRefused && error.code === "UNSUPPORTED_FORMAT" ? error.message : null; }
 }
 
-/** The copy in which this chat can go on with this AI. Throws words for the person when there is none; `instead` is what can be done then. `written`: the caller tells the person when the steps stay behind. Writes nothing. */
-export function chatCopyFor(workspace: string, sessionId: string, next: { readonly provider: string; readonly tools: string; readonly written?: true }, instead = "/new starts a new chat, there every AI can be chosen."): ChatCopy {
+/** The copy in which this chat can go on with this AI. Throws words for the person when there is none; `instead` is what can be done then. `model`: which one answers next, when it can be another one than until now. `written`: the caller tells the person when the steps stay behind. Writes nothing. */
+export function chatCopyFor(workspace: string, sessionId: string, next: { readonly provider: string; readonly model?: string | null; readonly tools: string; readonly written?: true }, instead = "/new starts a new chat, there every AI can be chosen."): ChatCopy {
   let rows: readonly EvidenceEvent[];
   try { rows = loadSessionEventHistory({ workspace, sessionId }).events.map(row => evidenceWithOpenedMetadata(workspace, row)).filter(row => extractEnvelope(row.meta_json) !== null); }
   catch { return "whole"; } // The program that copies says what is wrong with the record.
   if (next.tools === "none" && inTheWay(() => prepareForkWords(workspace, rows, {})) === null) return "words";
   const others = (): boolean => [...answerWriters(rows).values()].some(writer => writer.provider !== next.provider);
-  const why = inTheWay(() => prepareForkConversation(workspace, selectForkPrefix(rows).rows)) !== null ? "AMC cannot copy this chat yet: it holds a long result, a sound, or steps that only its own AI can read."
-    : next.provider === "ollama" && others() && rows.some(row => row.event_type === "tool/call") ? "Ollama cannot take over the steps of another AI." : null;
+  const why = inTheWay(() => prepareForkConversation(workspace, selectForkPrefix(rows).rows, next)) !== null ? "AMC cannot copy this chat yet. A part of it cannot go along: for example sound, a picture that this AI did not answer, or a step that only its own AI can read."
+    : next.provider === "ollama" && others() && rows.some(row => row.event_type === "tool/call" && !row.meta_json.includes(OLLAMA_CALL_KEY_PREFIX)) ? "Ollama cannot take over the steps of another AI." : null;
   if (why === null) return "whole";
   if (next.written && inTheWay(() => prepareForkWords(workspace, rows, { stepsStay: true })) === null) return "written";
   throw new Error(`${why} Nothing was changed. ${instead}`);

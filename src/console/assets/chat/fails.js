@@ -12,7 +12,7 @@ import { moment } from "./turns.js";
 
 const KEPT = "Your words are kept.";
 const AGAIN = ["Try again", { act: "again" }], CHANGE = ["Change my words", { act: "back" }];
-const CHOOSE = ["Choose another AI", { act: "who" }], NEW = ["Ask in a new chat", { act: "ask-new" }];
+const CHOOSE = ["Choose another AI", { act: "who" }], NEW = ["Ask in a new chat", { act: "ask-new" }], ON = ["Go on in a new chat", { act: "go-on-new" }];
 const PLAIN = ["Ask with Only this chat", { act: "ask-plain" }];
 const WITHOUT = ["Ask without tool programs", { act: "ask-plain" }];
 const HOUSE = ["Open House rules", { to: "./house-rules" }], HOOKS = ["Open Hooks", { to: "./hooks" }];
@@ -20,7 +20,7 @@ const NETWORK = ["Set up the company network", { to: "./settings#computer" }];
 /** Another AI that can answer now, when this browser knows one. */
 const other = ({ other: ai }) => (ai ? [`Let ${nameOf(ai)} answer`, { act: "ask-other" }] : CHOOSE);
 
-/** kind: ({ ai, other, text, why, returnsAt, pictures, closed }) => [what happened, what is true now and what to do, the one
+/** kind: ({ ai, other, text, why, returnsAt, pictures, closed, longer }) => [what happened, what is true now and what to do, the one
  *  press that helps] */
 const FAILS = {
   aiRules: ({ owner }) => [rulesNotice, KEPT, owner ? HOUSE : CHOOSE],
@@ -96,8 +96,8 @@ const FAILS = {
     `${KEPT} Close a chat for good that you do not need. Then try again.`, AGAIN],
   long: () => ["That is too much for one message.", `${KEPT} Make them shorter, or send a part of them.`, CHANGE],
   four: () => ["Four chats are being answered right now.", `${KEPT} They can go when one of the four is done.`, AGAIN],
-  restarted: ({ closed }) => ["AMC stopped before the answer was complete.", `${KEPT} ${closed
-    ? "This chat cannot go on, but a new one can take them." : "Ask again to get a whole answer."}`, closed ? NEW : AGAIN],
+  restarted: ({ closed, longer }) => ["AMC stopped before the answer was complete.", `${KEPT} ${closed
+    ? `This chat cannot go on, but a new one can take ${longer ? "all that was said" : "them"}.` : "Ask again to get a whole answer."}`, !closed ? AGAIN : longer ? ON : NEW],
   agentRules: () => ["AMC could not check the rules of this agent.",
     html`Run <code>amc verify all</code>. If you restored the store on purpose or accepted a repair, run
       <code>amc session accept-head --reason "&lt;why&gt;"</code> yourself in a terminal with the vault passphrase or an owner sign-in.
@@ -217,6 +217,7 @@ export function kindOf(error, ai) {
 /** How the last answer of a chat ended badly, or null when it did not. */
 export function endedBadly(task, turn) {
   const { state, turnEndReason: end, history, failure, error } = task;
+  if (task.continuedBy) return null; // it goes on in the next chat, so there is nothing to try again here
   if (error?.startsWith?.(rulesNotice)) return "aiRules";
   if (noAddresses(error)) return "addresses";
   if (neverClosed(error)) return "neverClosed";
@@ -236,14 +237,15 @@ export function endedBadly(task, turn) {
   }
   if (state === "failed") return end ? "unknown" : "restarted";
   if (end === "error") return "unknown";
-  return end === "complete" && turn && !turn.say && turn.steps.length === 0 ? "empty" : null;
+  if (end !== "complete" || !turn || turn.say || turn.steps.length > 0) return null;
+  return error ? "restarted" : "empty"; // an error: AMC stopped in the middle, and the end is the one of the answer before
 }
 
 /** The one sentence that says what happened. */
 export const whatHappened = (kind, ai) => (FAILS[kind] ?? FAILS.unknown)({ ai })[0];
 
 /** @param {{ kind: string, ai: object, other?: object, text?: string, why?: string, returnsAt?: number, pictures?: boolean,
- *  closed?: boolean, programs?: boolean, owner?: boolean, next?: {name: string, online: boolean, sentence: string} }} fail
+ *  closed?: boolean, longer?: boolean, programs?: boolean, owner?: boolean, next?: {name: string, online: boolean, sentence: string} }} fail
  *  @param {unknown} [more] what stands at the end of the card (later.js) */
 export function failCard(fail, more = "") {
   const [title, text, help] = (FAILS[fail.kind] ?? FAILS.unknown)(fail);

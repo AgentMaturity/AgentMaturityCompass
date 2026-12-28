@@ -123,6 +123,8 @@ export interface ForkSessionParams extends OpenIdentity {
   readonly inheritConversation?: boolean;
   /** Copy only the words, as text that every AI can read, instead of the exact conversation (./forkWords.ts). */
   readonly words?: ForkWords;
+  /** Who answers in the copy. Some steps can go back only to the AI that took them (./forkConversation.ts). */
+  readonly ai?: { readonly provider: string; readonly model: string };
   /** HL-22: a handoff note recorded once as the lineage-only child's first conversation row (./handoffNote.ts). */
   readonly handoffNote?: string;
   readonly claimant: RecoveryClaimant;
@@ -421,7 +423,7 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
         // after `amc session recover`; resume settles it.
         if (params.inheritConversation !== false && copied === null && hasUnsettledCompaction(selected.rows)) throw new SessionResumeRefused("UNRECOVERED",
           `session ${params.parentSessionId} has an unsettled automatic compaction (interrupted or failed); resume it once to settle it, then fork again`);
-        const parts = copied?.parts ?? (params.inheritConversation === false ? [] : prepareForkConversation(params.workspace, selected.rows));
+        const parts = copied?.parts ?? (params.inheritConversation === false ? [] : prepareForkConversation(params.workspace, selected.rows, params.ai));
         const last = selected.rows.at(-1)!;
         const parent: SessionLineage = { sessionId: params.parentSessionId, finalEventHash: last.event_hash,
           seq: extractEnvelope(last.meta_json)!.seq, ...(selected.forkTurn === undefined ? {} : { forkTurn: selected.forkTurn }) };

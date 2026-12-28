@@ -51,7 +51,7 @@ sections of the compaction summary, and writes every text block of that turn's r
 `--force` writes a new file and renames it over the old one. In a workspace that redacts protected data, the draft is
 redacted as `amc session compact` text is. The session named gets no row. Each draft leaves its fork session in the
 workspace's session history. When the fork refuses the parent, the refusal is printed and nothing is written; a
-session the fork cannot copy (for example one with spilled output) needs a note written by hand. Read and edit the
+session the fork cannot copy (for example one with sound) needs a note written by hand. Read and edit the
 draft before you use it.
 
 ## Writer fencing, leases and takeover (P2-12)

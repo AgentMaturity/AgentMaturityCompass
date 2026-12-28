@@ -78,8 +78,9 @@ export const taskDescriptorSchema = z.object({
   // owns the session this records its predecessors. The per-task claim protects both transitions.
   retiringLeaseIds: z.array(runtimeLeaseId).min(1).max(2).optional(),
   // P2-13: the parent task and session a forked task's lineage names; omitted likewise. `toolsDigest`: the parent's list
-  // of tools, when the person let the copy begin with the list of today (this record's own `toolsDigest`).
-  forkedFrom: z.object({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict().optional(),
+  // of tools, when the person let the copy begin with the list of today (this record's own `toolsDigest`). `stepsStay`: only
+  // the words went along.
+  forkedFrom: z.object({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(), stepsStay: z.literal(true).optional() }).strict().optional(),
   // Another AI answered this message without a question, because the person allowed it in the settings; omitted likewise.
   tookOver: z.strictObject({ provider: z.enum(STUDIO_TRIAL_PROVIDERS), message: revision }).optional(),
   // The messages (their numbers in the chat) that went out by themselves, without a press; omitted likewise.
