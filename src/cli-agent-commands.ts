@@ -504,7 +504,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       // to the prebuilt toolset before dispatch.
       const turnSessionId = opts.session ?? shadow?.sessionId ?? randomUUID();
       const aboutYou = (await import("./you/aboutYouChat.js")).terminalAboutYou({ workspace: process.cwd(), agentId, sessionId: turnSessionId, goesOn: opts.session !== undefined, amcHome: opts.credentialsHome, ais: [route, ...fallback.routes] });
-      const rules = (await import("./prompt/context/agentRulesContext.js")).agentRulesContext(process.cwd(), agentId); if (aboutYou === null || rules === null) { const { summary, nextAction } = nativeFailureGuidance(aboutYou === null ? "AMC_ABOUT_YOU_REFUSED" : "AMC_AGENT_RULES_REFUSED"); io.error(chalk.red(`${summary} ${nextAction}`)); io.fail(); return; }
+      const { agentRulesContext, AGENT_RULES_UNREADABLE } = await import("./prompt/context/agentRulesContext.js"), rules = agentRulesContext(process.cwd(), agentId); if (aboutYou === null || rules === null) { const { summary, nextAction } = nativeFailureGuidance("AMC_ABOUT_YOU_REFUSED"); io.error(chalk.red(rules === null ? AGENT_RULES_UNREADABLE : `${summary} ${nextAction}`)); io.fail(); return; }
       const claimant = {
         pid: process.pid,
         hostId: hostname(),

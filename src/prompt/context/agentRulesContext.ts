@@ -11,6 +11,10 @@ import { regulatedLeaseProfile } from "../../leases/regulatedProfile.js";
 import { AGENT_CONTEXT_PLUGIN_ORDER, readSignedAgentContextPlugin } from "../agentContextPluginFile.js";
 import { AGENT_RULES_CONTEXT, type ContextPlugin } from "./contextTypes.js";
 
+/** What a person reads then in place of an answer. */
+export const AGENT_RULES_UNREADABLE = "AMC cannot read the rules of this agent, and this folder asks no AI without them. Nothing was sent. "
+  + "The plan of the agent writes them anew when it is carried out: Job first, then Rules.";
+
 /** null: the file is there and does not verify, and this folder asks no AI without it. */
 export function agentRulesContext(workspace: string, agentId: string): readonly ContextPlugin[] | null {
   const read = readSignedAgentContextPlugin(workspace, agentId);
