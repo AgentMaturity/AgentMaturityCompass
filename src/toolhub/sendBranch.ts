@@ -94,11 +94,11 @@ export async function sendBranch({ workspace: folder, sessionId, backend }: Comm
   if (!same(draft.place, shown) || draft.branch !== branch) throw new GitRefused(`The way to the server changed while you were reading. Look again. ${NOTHING_SENT}`);
   let commits = 0; // first as this computer knows the server, then as the server says itself
   const looks = async (held?: readonly string[]): Promise<SendPlan & Way> => {
-    const now = await look(workspace, draft, options, held), number = now.commits === 1 ? "1 commit" : `${now.commits} commits`;
-    const problem = now.problem ?? (held !== undefined && now.commits > commits ? `This branch holds ${number} that the server does not have, not ${commits}.` : null);
+    const now = await look(workspace, draft, options, held), known = commits, number = now.commits === 1 ? "1 commit" : `${now.commits} commits`;
+    commits = now.commits;
+    const problem = now.problem ?? (held !== undefined && commits > known ? `This branch holds ${number} that the server does not have, not ${known}.` : null);
     if (problem !== null) throw new GitRefused(`${problem} ${held === undefined ? "" : OLD_NOTES}${NOTHING_SENT}`);
     if (now.commit !== commit) throw new GitRefused(`The branch changed while you were reading. Look again. ${NOTHING_SENT}`);
-    commits = now.commits;
     return now;
   };
   const way = await looks();
