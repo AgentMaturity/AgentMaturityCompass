@@ -16,7 +16,7 @@ def run(*args, answer=b"y", code=0):
     fd, tty = pty.openpty()
     fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack("HHHH", 60, 60 if os.environ.get("FIRST_UP") else 80, 0, 0))
     accepted = declined = skipped = False
-    child = subprocess.Popen(sys.argv[1:] + list(args), stdin=tty, stdout=tty, stderr=tty, cwd=os.environ["HOME"])
+    child = subprocess.Popen(sys.argv[1:] + list(args), stdin=tty, stdout=tty, stderr=tty, cwd=os.environ.get("CHECK_ENDED_IN", os.environ["HOME"]))
     os.close(tty)
     data, deadline = b"", time.monotonic() + 100
     try:
@@ -32,6 +32,8 @@ def run(*args, answer=b"y", code=0):
             if not part:
                 break
             data += part
+            if "CHECK_ENDED_IN" in os.environ:
+                assert b"passphrase" not in data.lower(), "asked for a passphrase after confirmation ended"
             if args[:1] == ("chat",) and b"you> " in data and not accepted:
                 accepted = True
                 os.write(fd, b"/exit\r")
@@ -51,6 +53,18 @@ def run(*args, answer=b"y", code=0):
         if child.poll() is None:
             child.terminate()
         os.close(fd)
+
+if "CHECK_ENDED_IN" in os.environ:
+    workspace = Path(os.environ["CHECK_ENDED_IN"])
+    record = workspace / ".amc"
+    def snapshot():
+        return {str(p): p.read_bytes() for p in record.rglob("*") if p.is_file() and not p.name.endswith("-shm")}
+    before = snapshot()
+    for args in [(), ("chat",), ("ask", "Hello"), ("review", "--diff", "sample.diff"), ("up", "--no-open"), ("init",)]:
+        output = b" ".join(run(*args, code=1).split())
+        assert output.count(os.environ["ENDED_WORDS"].encode()) == 1, args
+        assert snapshot() == before, args
+    sys.exit(0)
 
 try:
     first_up = os.environ.get("FIRST_UP") == "1"
@@ -90,4 +104,4 @@ finally:
     if b"Could not read the command line" in stopped:
         print("pid inspection refused")
     else:
-        assert b"Sent SIGTERM" in stopped
+        assert b"AMC closes now. To open it again, type: amc up" in stopped

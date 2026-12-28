@@ -104,7 +104,7 @@ describe("amc init --coding (P1-40)", () => {
     expect(presets.ok && presets.presets.length).toBe(0);
     expect(report.plan).toBeNull();
     expect(report.readiness.ready, report.readiness.blockers.join("; ")).toBe(true);
-    expect(report.nextCommand).toBe("amc agent-loop chat --provider stub --tools workspace --approval-mode default");
+    expect(report.nextCommand).toBe("amc chat");
     expect(report.monitorFingerprint).toMatch(/^[0-9a-f]{64}$/);
   });
 
@@ -305,7 +305,9 @@ describe("runStarterInit (P1-40)", () => {
     expect(out).not.toContain(PASSPHRASE);
     expect(out).not.toContain(OWNER.password);
     expect(out).toContain(report.monitorFingerprint);
-    expect(out).toContain("synthetic");
+    expect(out).toContain("Confirm the key of this folder once: amc trust pin-monitor. AMC then notices when somebody puts other records here.\n"
+      + `  For scripts, keep this line outside the folder: export AMC_EXPECTED_MONITOR_FINGERPRINT=${report.monitorFingerprint}`);
+    expect(out).toContain("Next: amc chat\n  AMC asks which AI you want. To try the chat with made-up answers first: amc chat --provider stub");
     expect(out).not.toMatch(/\b(certified|compliant)\b/i);
     // T-107: a starter workspace has no public log configured, so init points at the anchoring guide.
     expect(out).toContain("This ledger has no public log anchor");

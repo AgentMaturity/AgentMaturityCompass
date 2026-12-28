@@ -1,3 +1,6 @@
+import { AMCNativeRefusedError } from "../src/sdk/nativeAgentErrors.js";
+import { NativeTaskServiceError } from "../src/studio/nativeTaskTypes.js";
+import { whyNot } from "../src/studio/nativeTaskWake.js";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { lmStudioStandIn } from "./helpers/lmStudioStandIn.js";
@@ -106,4 +109,19 @@ describe("a chat in Studio", () => {
       expect(await state(second)).toBe("released");
     } finally { try { await f.close(); } finally { f = usual; } }
   }, 420_000);
+});
+
+test.each(["TAMPERED", "ROLLBACK_DETECTED", "FORK_DETECTED"])("a chat that cannot restart after %s names the record check", reason => {
+  expect(whyNot(new AMCNativeRefusedError(-32003, "refused", { reason }), f.workspace))
+    .toBe("Its record does not check out. In a terminal, amc session check shows what is wrong and what you can do.");
+});
+
+test.each(["MISSING", "UNRECOVERED"])("a chat that cannot restart after %s offers a new chat", reason => {
+  expect(whyNot(new AMCNativeRefusedError(-32003, "refused", { reason }), f.workspace))
+    .toBe("AMC does not find its way through the record of this chat. Start a new chat to go on.");
+});
+
+test.each(["SCOPE_CHANGED", "NATIVE_SCOPE_CHANGED"])("a chat that cannot restart after %s explains the new tools", reason => {
+  expect(whyNot(new NativeTaskServiceError(reason, 409, "detail"), f.workspace))
+    .toBe("The tools that this agent may use have changed since the chat began. Start a new chat to go on.");
 });

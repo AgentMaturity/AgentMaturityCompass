@@ -1,6 +1,10 @@
 /** How the terminal chat draws the steps of the AI while it works. */
 import chalk from "chalk";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { nativeFailureGuidance } from "../src/agent/nativeFailureGuidance.js";
+import { KEYS_CLOSED_FINDING } from "../src/ledger/sessionVerification.js";
+import { NEVER_CLOSED_FINDING, startRefusalNextAction } from "../src/session/startRefusal.js";
+import { refusedInWords } from "../src/setup/nativeChatCopies.js";
 import { createChatDisplay } from "../src/setup/nativeChatDisplay.js";
 import { colourChange, LIVE_STEP, stepLines, type EndedStep, type StepFrame } from "../src/setup/nativeChatSteps.js";
 
@@ -87,4 +91,36 @@ test("a line that is no step stays what it is, and a broken view names no record
   expect(err.join("")).toBe("\\u001estep not json\n");
   expect(out.join("")).toContain("so it shows no steps");
   expect(view.record()).toBeNull();
+});
+
+function refusalLines(lines: string[]) {
+  const said: string[] = [], write = (text: string): void => { said.push(text); };
+  const view = createChatDisplay({ write, writeError: write, columns: () => 180, spinner: false });
+  view.beginTurn();
+  for (const line of lines) view.child(line + "\n");
+  view.end();
+  return { said: said.join(""), failure: view.failure() };
+}
+
+test("a refused start explains the record check once and keeps raw findings off the screen", () => {
+  const shown = refusalLines(["Session start refused. AMC_EVIDENCE_INTEGRITY: cannot verify",
+    "  Next: " + nativeFailureGuidance("AMC_EVIDENCE_INTEGRITY").nextAction, "  First failure: private detail"]);
+  expect(shown).toEqual({ said: "", failure: "RECORD_BROKEN" });
+  expect(refusedInWords(".", null, shown.failure, false)).toBe("The record of this folder does not check out. AMC sends nothing to an AI until that is solved. To see what is wrong and what you can do, type /exit and then: amc session check");
+});
+
+test.each([KEYS_CLOSED_FINDING, NEVER_CLOSED_FINDING, "Session s has a legacy seal after the session seal format cutover."])(
+  "a refused start keeps the specific advice for %s", finding => {
+    const next = startRefusalNextAction(finding)!;
+    expect(next).toBeTruthy();
+    const shown = refusalLines(["Session start refused. AMC_EVIDENCE_INTEGRITY: " + finding, "  Next: " + next]);
+    expect(shown.failure).toBeNull();
+    expect(shown.said).toContain(finding);
+    expect(shown.said.replace(/\s+/g, " ")).toContain(next);
+  });
+
+test("a chat that just broke off waits one minute before another try", () => {
+  const shown = refusalLines(["UNRECOVERED: session s: session is not stale yet"]);
+  expect(shown.said).toBe("");
+  expect(refusedInWords(".", null, shown.failure, false)).toBe("This chat broke off a moment ago, and its program may still be at work. AMC waits one minute. Nothing was sent to an AI. Ask again then.");
 });

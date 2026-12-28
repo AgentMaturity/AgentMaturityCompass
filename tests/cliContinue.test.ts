@@ -141,3 +141,22 @@ describe("amc agent-loop run --stop", () => {
     expect((await verifyAgentRun(workspace, first.summary!.sessionId)).integrityOk).toBe(true);
   });
 });
+
+it("chat --continue sends no question and explains how to check a changed record", async () => {
+  const first = await run(["first", "--keep-open"]);
+  const requests = () => events(first.summary!.sessionId).filter(row => row.event_type === "request/header").map(row => row.id);
+  const sent = requests();
+  expect(sent.length).toBeGreaterThan(0);
+  const ledger = openLedger(workspace);
+  try {
+    for (const name of ["protect_evidence_immutable", "no_update_evidence"]) ledger.db.exec(`DROP TRIGGER IF EXISTS ${name}`);
+    expect(ledger.db.prepare("UPDATE evidence_events SET writer_sig = 'changed' WHERE id = (SELECT id FROM evidence_events WHERE session_id = ? AND event_type = 'user/message' ORDER BY rowid DESC LIMIT 1)").run(first.summary!.sessionId).changes).toBe(1);
+  } finally { ledger.close(); }
+  const program = new Command().exitOverride(), errors: string[] = [];
+  let failed = false;
+  registerAgentCommands(program, { log: () => {}, error: line => errors.push(line), fail: () => { failed = true; } });
+  await program.parseAsync(["agent-loop", "chat", "--continue", "second"], { from: "user" });
+  expect(failed).toBe(true);
+  expect(errors.join(" ").replace(/\s+/g, " ")).toBe("The record of this folder does not check out. AMC sends nothing to an AI until that is solved. To see what is wrong and what you can do, type: amc session check");
+  expect(requests()).toEqual(sent);
+});
