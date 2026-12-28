@@ -37,9 +37,11 @@ export function neededPaper(view) {
 async function goOn(api) {
   const need = wanted(api.state.chat?.task);
   if (!need) return;
-  const copied = await copyWhole(api, (clientRequestId) => act(api.state.chat.task, "fork", { clientRequestId, whole: true, newTools: true, asked: true, replaces: true }),
-    { replaces: true, next: WORDS[need.kind].next });
-  if (copied) await ask(api, WORDS[need.kind].said);
+  const line = await copyWhole(api, (clientRequestId) => act(api.state.chat.task, "fork", { clientRequestId, whole: true, newTools: true, asked: true, replaces: true }),
+    { replaces: true, next: WORDS[need.kind].next }), copy = api.state.open;
+  if (!line || !await ask(api, WORDS[need.kind].said)) return;
+  // The message goes out at once and takes the line away. That the steps stayed behind has to stand longer than that.
+  if (line !== WORDS[need.kind].next && api.state.open === copy) api.draw({ next: line });
 }
 
 /** The form for one address, also at a question whose yes would only try the page out. */

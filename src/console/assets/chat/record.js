@@ -12,7 +12,7 @@ import { requests } from "./requests.js";
 import { onlyPrograms } from "./servers.js";
 import { changedFiles } from "./workFacts.js";
 import { changesLink, filesLink } from "./workView.js";
-import { cannotFork, forkWhole } from "./whole.js";
+import { forkWhole } from "./whole.js";
 
 const date = n => Number.isFinite(n) ? stamp(n) : "Unknown";
 const verification = {
@@ -159,12 +159,12 @@ const warning = {
   verify: "This can end the chat. AMC checks the record. It cannot check whether the answer is correct.",
   archive: "Nobody can write in this chat again. It leaves the list, and you can still read it and its signed record under “Put away”.",
   retire: "This ends the temporary permission. You cannot use it again.",
-  fork: "The new chat takes all of this one along: its words and its steps. The permissions and checks stay the same. This chat stays as it is."
+  fork: "The new chat takes this one along: every word, and the steps where AMC can copy them. The permissions and checks stay the same. This chat stays as it is."
 };
 
 export function confirmControl(name, _, api) {
   const task = api.state.chat.task, item = controls({ ...api.state, task }).find(([key]) => key === name);
-  if (!item || name === "fork" && cannotFork(api)) return;
+  if (!item) return;
   api.set({ controlFor: task });
   if (!warning[name]) return control(name, _, api);
   api.ask(item[1], warning[name], html`<button type="button" class="btn" data-act="confirmed" data-val="${name}">${item[1]}</button>`);
