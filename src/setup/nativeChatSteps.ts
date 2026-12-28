@@ -13,7 +13,7 @@ import { LIVE_FRAME } from "../llm/adapter/liveTextPreview.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { wrapLine } from "../utils/terminalMarkdown.js";
 import type { EvidenceEvent } from "../types.js";
-import { callArguments, callTarget, readText, simulatedCall, simulatedReason } from "./nativeInteractiveResults.js";
+import { callArguments, callTarget, commandEnds, readText, simulatedCall, simulatedReason } from "./nativeInteractiveResults.js";
 
 /**
  * The steps of the AI, as the terminal chat shows them. The program that answers reads each step from the signed record and
@@ -38,6 +38,8 @@ export interface EndedStep {
   readonly ending: Ending;
   /** The reason of a refusal, or the first words of an output. */
   readonly said: string;
+  /** `said` is no line of the output, but what the end of the command means. */
+  readonly meant?: true;
   readonly lines: readonly string[];
   /** All lines, also those that are not in `lines`. */
   readonly all: number;
@@ -108,14 +110,14 @@ function linesOf(tool: string, text: string, call: Record<string, unknown>): str
 /** Reads steps from checked rows, one row after the other. */
 export function createStepReader(workspace: string) {
   const calls = new Map<string, { readonly tool: string; readonly at: number; readonly event: EvidenceEvent }>();
-  const asked = new Map<string, string>(), no = new Set<string>(), open = new Set<string>(), tried = new Set<string>();
+  const asked = new Map<string, string>(), no = new Set<string>(), open = new Set<string>(), tried = new Set<string>(), ends = commandEnds(workspace);
   let count = 0;
   return {
     /** A person said no to this call. */
     saidNo: (id: string): boolean => no.has(id),
     /** What this row says about a step, or null. `whole` keeps every line. */
     read(event: EvidenceEvent, whole = false): Exclude<StepFrame, { kind: "chat" | "list" | "lost" | "thinking" }> | null {
-      const row = meta(event), id = row.toolCallId;
+      const row = meta(event), id = row.toolCallId, end = ends(event);
       if (event.event_type === "turn/start") { count = 0; calls.clear(); }
       if (event.event_type === "approval/request" && typeof row.approvalId === "string" && typeof id === "string") asked.set(row.approvalId, id);
       if (event.event_type === "approval/answer") {
@@ -139,16 +141,17 @@ export function createStepReader(workspace: string) {
       const call = calls.get(id), tool = call?.tool ?? "tool", read = readText(workspace, event), text = "text" in read ? read.text : "";
       const simulated = row.outcome === "OK" && tried.has(id);
       const ending: Ending = simulated ? "simulated" : row.outcome === "OK" ? "done" : row.outcome === "DENIED" ? no.has(id) ? "refused-by-person" : "refused"
-        : row.outcome === "ERROR" ? "failed" : row.outcome === "CANCELLED" ? "stopped" : "unknown";
+        : end?.fine === true ? "done" : row.outcome === "ERROR" ? "failed" : row.outcome === "CANCELLED" ? "stopped" : "unknown";
       const lines = "problem" in read ? [] : linesOf(tool, text, callArguments(workspace, call?.event));
       const spilled = extractSpillRef(event.meta_json) !== null, exit = Number.isSafeInteger(row.exitCode) && row.exitCode !== 0 ? `exit ${String(row.exitCode)}: ` : "";
       const said = "problem" in read ? read.problem : ending === "refused" && open.has(id) ? "nobody said yes" : ending === "refused" ? hidden(text.replace(/^\[amc\] /, "")).replace(/\s+/g, " ").slice(0, 2000)
         : simulated ? cut(simulatedReason(text), 240)
+        : end !== null ? end.fine ? end.words : `exit ${String(row.exitCode)}, and ${end.words}`
         : ending === "done" && (CHANGES.has(tool) || READS.has(tool)) ? "" : `${row.timedOut === true ? "timed out: " : exit}${cut(lines.find(line => line.trim() !== "")?.trim() ?? "", 100)}`;
       return { kind: "ended", id, tool, target: call === undefined ? "" : callTarget(workspace, call.event, whole ? WHOLE_TARGET : undefined), at: call?.at ?? 0, ending, said,
         lines: whole ? [...lines, ...(spilled ? ["AMC kept only this part of a long output here."] : [])]
           : CHANGES.has(tool) && (ending === "done" || ending === "simulated") ? lines.slice(0, SHOWN_LINES).map(line => cut(line, MAX_LINE)) : [],
-        all: lines.length };
+        all: end === null ? lines.length : lines.filter(line => line.trim() !== "" && !/^\[?amc[\]:] /.test(line)).length, ...(end !== null && { meant: true as const }) };
     }
   };
 }
@@ -202,7 +205,7 @@ export function stepLines(step: StepFrame, columns: number | null): string[] {
   // The list, or the plan with its question, comes right after it.
   if (step.ending === "done" && ["todo", "plan", "plan_exit"].includes(step.tool)) return [];
   const width = columns === null || columns < 21 ? MAX_LINE : columns - 5, more = step.all - step.lines.length;
-  const seen = step.lines.length > 0 ? 0 : step.said === "" ? 0 : 1;
+  const seen = step.lines.length > 0 || step.said === "" || step.meant ? 0 : 1;
   const rest = more - seen <= 0 || step.ending === "refused" || step.ending === "refused-by-person" || step.ending === "simulated" ? ""
     : `${more - seen}${step.lines.length + seen > 0 ? " more" : ""} line${more - seen === 1 ? "" : "s"}: /show ${step.at}`;
   return [...wrapLine(`${headOf(step)}${rest !== "" && step.lines.length === 0 ? chalk.dim(` · ${rest}`) : ""}`, columns, "    "),

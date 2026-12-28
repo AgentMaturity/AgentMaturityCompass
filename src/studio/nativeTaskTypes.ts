@@ -176,6 +176,8 @@ export interface NativeTaskEvent {
   readonly refused?: RefusedStep;
   /** On the result of a step that ran without a question, on a yes for the whole chat. */
   readonly allowed?: AllowedStep;
+  /** On the result of a command that ended with another number than 0, when AMC knows what that means. The status stays "failed". */
+  readonly ended?: import("../tools/commandEnd.js").CommandEnd;
   /** The message of the person that begins here, counted from 1. The fork route takes this number as `upTo`. */
   readonly message?: number;
   /** The skill that the person started with this message. `alone`: only its name was typed, and `text` is its description. */

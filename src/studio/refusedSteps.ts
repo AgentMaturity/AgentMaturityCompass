@@ -1,7 +1,7 @@
 /**
  * What the signed record says about the answer to a step. AMC did not let it run: a person said no, nobody answered, or a
  * rule stopped it. Or it ran without a question, on a yes for the whole chat. This never comes from the text of a step,
- * because a command can print AMC's own sentences.
+ * because a command can print AMC's own sentences. For a command that ended with another number than 0 it says what that means.
  */
 import { listApprovalDecisions } from "../approvals/approvalChainStore.js";
 import { againMessage } from "../approvals/again.js";
@@ -9,6 +9,8 @@ import { denialWords } from "../approvals/seam/denialWords.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
 import { ON_CHAT_YES, readApprovalAnswerMeta, readApprovalRequestMeta } from "../session/approvalEventMeta.js";
 import { readEventPayload } from "../session/eventPayload.js";
+import { commandEnds } from "../setup/nativeInteractiveResults.js";
+import type { CommandEnd } from "../tools/commandEnd.js";
 import type { EvidenceEvent } from "../types.js";
 
 export interface RefusedStep {
@@ -25,7 +27,7 @@ export interface AllowedStep {
   readonly since: number;
 }
 
-export type StepAnswer = { readonly refused: RefusedStep } | { readonly allowed: AllowedStep };
+export type StepAnswer = { readonly refused: RefusedStep } | { readonly allowed?: AllowedStep; readonly ended?: CommandEnd };
 
 // An open chat is read again and again, and one look reads every signed answer of the folder. A settled answer does not change.
 const settled = new Map<string, string | AllowedStep | null>();
@@ -62,8 +64,9 @@ export function stepAnswers(workspace: string, agentId: string, rows: readonly E
   const answered = new Map<string, RefusedStep & { readonly requestId: string | null }>();
   const onYes = new Map<string, string>();
   const answers = new Map<string, StepAnswer>();
-  const calls = new Map<string, EvidenceEvent>();
+  const calls = new Map<string, EvidenceEvent>(), ends = commandEnds(workspace);
   for (const row of rows) {
+    const ended = ends(row);
     if (row.event_type === "tool/call") {
       const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
       calls.set(stepKey(meta.turn, meta.step, meta.toolCallId), row);
@@ -83,7 +86,7 @@ export function stepAnswers(workspace: string, agentId: string, rows: readonly E
       const key = stepKey(meta.turn, meta.step, meta.toolCallId), yes = onYes.get(key);
       if (meta.outcome !== "DENIED") {
         const allowed = yes === undefined ? null : once(workspace, agentId, yes, () => chatYes(workspace, agentId, yes));
-        if (allowed !== null) answers.set(row.id, { allowed });
+        if (allowed !== null || ended !== null) answers.set(row.id, { ...(allowed !== null && { allowed }), ...(ended !== null && { ended }) });
         continue;
       }
       const { by, requestId } = answered.get(key) ?? { by: "rule" as const, requestId: null };

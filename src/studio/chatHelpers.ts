@@ -8,6 +8,7 @@ import { NOT_STARTED, STOPPED_BY_A_PERSON } from "../agent/subagentSpawn.js";
 import { EFFORT_WORDS } from "../llm/highestEffort.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { authenticatedHistory, readNativeTaskProjection, type NativeTaskProjection } from "./nativeTaskProjection.js";
+import type { CommandEnd } from "../tools/commandEnd.js";
 import type { NativeTaskEvent } from "./nativeTaskTypes.js";
 
 export interface ChatHelper {
@@ -19,7 +20,7 @@ export interface ChatHelper {
   /** Why it ended early, in the words of AMC. */
   readonly note?: string;
   readonly startedAt: number; readonly endedAt: number | null;
-  readonly lastStep: { readonly text: string; readonly status: string } | null;
+  readonly lastStep: { readonly text: string; readonly status: string; readonly ended?: CommandEnd } | null;
   readonly tokens: number | null;
   /** How hard it thinks, in the words of the setting. Left out when the AI decides. */
   readonly thinks?: string;
@@ -85,7 +86,7 @@ function seen(work: HandOver, { workspace, agentId, running }: ChatOfHelpers): {
   const name = [...steps].reverse().find(({ kind, toolCallId }) => kind === "tool" && toolCallId === last?.toolCallId) ?? last;
   return { events: record.events, helper: { ...base, ...(base.state === "working" && record.approvals.length > 0 ? { note: "It waits for a yes." } : {}),
     task: task.slice(0, TASK_LETTERS),
-    lastStep: last === undefined ? null : { text: name!.text, status: last.status ?? "" },
+    lastStep: last === undefined ? null : { text: name!.text, status: last.status ?? "", ...(last.ended && { ended: last.ended }) },
     tokens: counts.length === 0 ? null : counts.reduce((sum, count) => sum + count, 0), ...(record.thinks && { thinks: EFFORT_WORDS[record.thinks] }) } };
 }
 

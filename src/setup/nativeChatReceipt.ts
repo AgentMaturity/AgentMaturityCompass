@@ -10,7 +10,7 @@ import { fileChangesOf } from "../tools/toolEvidence.js";
 import type { FileChange } from "../tools/toolTypes.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
-import { simulatedCall } from "./nativeInteractiveResults.js";
+import { commandEnds, simulatedCall } from "./nativeInteractiveResults.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 
 /** This many names of files stand in the receipt. */
@@ -52,8 +52,11 @@ function lastCheck(events: readonly EvidenceEvent[]): string | null {
 function chatReceipt(workspace: string, sessionId: string, leaving: boolean): string | null {
   const { events } = loadSessionEventHistory({ workspace, sessionId }), files = new Map<string, FileChange[]>();
   let steps = 0, commands = 0, helpers = 0, failed = 0, refused = 0, others = 0, simulated = 0, yes = 0, no = 0, onChatYes = 0, unanswered = 0, notAsked = 0, brokeOff = 0, unread = 0, handedPlan = false;
+  const ends = commandEnds(workspace);
   for (const event of events) {
     const meta = metaOf(event);
+    // Its result stands behind the row that calls it failed. A search that found nothing is no failed step.
+    if (ends(event)?.fine === true) failed -= 1;
     // An answer that ends with a plan for the person did not break off.
     if (event.event_type === "turn/start") handedPlan = false;
     if (meta.auditType === PLAN_READY_AUDIT) handedPlan = true;
