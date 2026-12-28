@@ -11,7 +11,7 @@ const line = ({ sentence, misses, stopped, mayRefuse, off }: HooksList["hooks"][
 export function yourHooks({ mine }: ReturnType<typeof readHooksHere>): readonly string[] {
   if (mine.state === "none") return [];
   const here = mine.leftOut !== null || mine.state === "off" ? "" : mine.here ? " They are on here." : " They do not run here.";
-  return [`Yours, in all folders. ${mine.leftOut ?? mine.why}${here}`, ...mine.hooks.map(one => line(one, mine.allOff)), "Read, trust and switch these on the page Hooks."];
+  return [`Yours, in all folders.${here} ${mine.leftOut ?? mine.why}`, ...mine.hooks.map(one => line(one, mine.allOff)), "Read, trust and switch these on the page Hooks."];
 }
 
 export const hooks: ChatCommand = {
