@@ -14,7 +14,8 @@ export function named(id) {
 export const listed = (names, last = "and") => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${last} ${names.at(-1)}`);
 
 /** `ais` and `people` are undefined while AMC looks them up, and null when it could not. `usual` is the AI that Setup proposes. */
-function anAi(ais, usual) {
+function anAi(ais, usual, project) {
+  if (project && project.stage !== "aspire") return ["The second part, Setup, names its AI. You change it there.", null];
   if (ais === undefined) return ["AMC looks which AI is connected.", null];
   if (usual) return [`Your usual AI is ${usual}. This agent uses it too, until you choose another in the second part, Setup.`, null];
   if (ais === null) return ["AMC could not look up which AI is connected.", btn("Open Connections", { to: "./integrations" })];
@@ -38,8 +39,8 @@ export function otherPeople(people, me, count) {
 const aServer = (start) => (start?.deployFromHere === true ? ["AMC runs on a server here, so an agent can go live from here.", null]
   : ["Here you can define the job, the setup and the rules. Real work runs on a server.", btn("See what it needs", { act: "server" })]);
 
-export function needs({ ais, usual, people, me, workspace }) {
-  const three = [["key", "An AI", anAi(ais, usual)], ["people", "Other people", otherPeople(people, me, workspace.start?.people)], ["server", "A server", aServer(workspace.start)]];
+export function needs({ ais, usual, people, me, workspace, project }) {
+  const three = [["key", "An AI", anAi(ais, usual, project)], ["people", "Other people", otherPeople(people, me, workspace.start?.people)], ["server", "A server", aServer(workspace.start)]];
   return html`<section class="m-real"><h2>What a real job also needs</h2><div class="glass m-needs">${three.map(([picture, title, [text, more]]) =>
     html`<div>${pic(picture, 26)}<h3>${title}</h3><p>${text}</p>${more}</div>`)}</div></section>`;
 }
