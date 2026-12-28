@@ -6,7 +6,7 @@ import type { ChatServers } from "../../mcp/mcpForChat.js";
 import { mcpWordsInChat } from "../../mcp/mcpNeeds.js";
 import { nameQuestion } from "../../mcp/mcpReviewSteps.js";
 import { MCP_USE_DAMAGED, mcpInUse, mcpKeptOff, McpUseError } from "../../mcp/mcpUse.js";
-import { chatCopyFor } from "../nativeChatCopies.js";
+import { chatCopyFor, copyEnd } from "../nativeChatCopies.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 const RULES = "Allowing tools changes the rules of this folder. Leave the chat, then:";
@@ -53,7 +53,7 @@ function goOn(chat: ChatCommandView, id: string, next: ChatServers, unchanged: s
     return;
   }
   for (const note of chat.change({ servers: next })) say(inChat(note));
-  if (sessionId !== null && list(servers.now) !== before) say("Your next question goes on in a copy of this chat. This one stays as it is. To keep this one instead: /fork cancel");
+  if (sessionId !== null && list(servers.now) !== before) say(`Your next question goes on in a copy of this chat${copyEnd(chat.workspace, sessionId)}. This one stays as it is. To keep this one instead: /fork cancel`);
 }
 
 async function login(chat: ChatCommandView, name: string): Promise<void> {

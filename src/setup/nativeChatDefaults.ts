@@ -121,8 +121,11 @@ export function chatSummary(workspace: string, { session, forkFrom }: Pick<Nativ
  * the person wants helpers, and there is no room for them. Typed for this start (`--set`), that is refused.
  */
 export function chatHelpers(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "helpers" | "onlyTools">, tools: string): { readonly helpers?: string; readonly note?: string } {
-  if (typed.helpers === "none" || tools !== "workspace") return {};
   const before = typed.session ?? typed.forkFrom, asked = typed.session === undefined ? forOneStart(typed.set) : {}, mine = keptWith(workspace, asked);
+  if (typed.helpers === "none" || tools !== "workspace") {
+    if (asked["chat.helpers"] !== true) return {};
+    throw new Error(typed.helpers === "none" ? "Say once whether the AI may use helpers: with --set chat.helpers, or with the other switch." : "Helpers read in your folder. Add --tools workspace.");
+  }
   const now = "chat.helpers" in asked, kept = now ? undefined : typed.helpers ?? (before === undefined ? undefined : loadChatSettings(workspace, before)?.helpers);
   if (kept === undefined && ((before !== undefined && !now) || !mine.get("chat.helpers"))) return {};
   const why = mine.source("chat.helpers") === "organisation" && !mine.get("chat.helpers") ? "Your organisation switched them off."

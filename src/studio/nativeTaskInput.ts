@@ -204,7 +204,7 @@ export function prepareNativeTaskInput(request: NativeTaskPrompt, provider: Nati
         : { type: "audio", audio: materializeAcpAudio(part, audioIndex++) });
     return Object.freeze({ kind: "audio", parts: snapshotNativeAudioParts(parts) });
   } catch (error) {
-    if (error instanceof NativeImageInputError && error.message.startsWith("This file is not a PDF")) throw new NativeTaskServiceError("INPUT_INVALID", 400, error.message);
+    if (error instanceof NativeImageInputError && /^This (file|PDF|picture) /.test(error.message)) throw new NativeTaskServiceError("INPUT_INVALID", 400, error.message);
     if (error instanceof NativeAudioInputError || error instanceof NativeImageInputError)
       throw new NativeTaskServiceError("INPUT_INVALID", 400, "Original attachment bytes, canonical base64, MIME, headers or native admission policy were refused. No attachment was converted or discarded.");
     throw error;
