@@ -156,7 +156,9 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   let ledgerHandle: ReturnType<typeof openLedger> | null = null;
   // Opened on the first journaled call (P1-03), which also recovers what crashed runs left. One that cannot open denies that call `journal_unavailable` and is tried again on the next.
   let journal: ActionJournal | null = null;
-  const readiness = checkToolsetReadiness(workspace, { ...(toolNames ? { toolNames } : {}), additionalCapabilities: [
+  // In a copy of the folder its fixed list counts here too, so AMC makes no shell for such a chat.
+  const listed = options.folderCopy === undefined ? toolNames : [...copyTools()].filter(name => toolNames?.includes(name) !== false);
+  const readiness = checkToolsetReadiness(workspace, { ...(listed ? { toolNames: listed } : {}), additionalCapabilities: [
     ...(options.additionalCapabilities ?? []), ...(options.subagents ? NATIVE_DELEGATION_CAPABILITIES : [])
   ], ...(options.unconfinedShell === undefined ? {} : { unconfinedShell: options.unconfinedShell }),
   ...(options.parentShell === undefined ? {} : { parentShell: options.parentShell }) });

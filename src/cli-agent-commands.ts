@@ -581,7 +581,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           return;
         }
         // Refused means no `bash` this run; the opt-in warning is printed by the toolset itself.
-        if (!toolset.readiness.shell.offered) io.error(chalk.yellow(toolset.readiness.shell.reason ?? "the native shell is refused"));
+        if (!toolset.readiness.shell.offered && continuity.folderCopy === undefined) io.error(chalk.yellow(toolset.readiness.shell.reason ?? "the native shell is refused"));
         progress(chalk.dim(
           `tool writes are scoped to: ${
             toolset.readiness.writeScope.length > 0 ? toolset.readiness.writeScope.join(", ") : "(nothing)"
