@@ -361,7 +361,7 @@ Where the request's own rule and the class's rule in the signed approval policy 
 one approval, no distinct-user rule, OWNER among the roles, as in a workspace made by `amc init --coding`), the person
 at the terminal types `y` and presses Enter to allow this one call, or `n` and Enter to refuse it. The line under the question
 names every key that works for this step. `?` and Enter explain each of them and show who may answer, until when, and the number
-of the request, and the question comes again. For a command that AMC cannot read whole, the question says so in one sentence.
+of the request, and the question comes again. For a command that AMC cannot read whole, the question says so, and that the rules for commands cannot stop every part of it.
 With `amc settings set look.depth pro` it also says why. After anything else, or
 an answer that came before the question could be read, AMC asks again, three times at most. Esc stops the turn. This answer is offered only when every argument of the call is shown in full; when any part is cut
 short, escaped or cannot be shown, the call goes to the signed-in path below. The answer counts only when `y` or `n`

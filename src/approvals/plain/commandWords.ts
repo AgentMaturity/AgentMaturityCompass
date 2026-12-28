@@ -16,9 +16,9 @@ import { deletesOrSends } from "../../rules/commandQuestions.js";
 import { programWords, warningsFor } from "./words.js";
 
 const UNKNOWN = "AMC has no words for this program. Read the command itself.";
-const UNREAD = "AMC cannot read this command whole. Say no when you do not know it.";
-const PARTLY = "AMC cannot tell everything that this command does. Read it before you answer.";
-const SCRIPT = "AMC cannot see what this script does. Read it first if you do not know it.";
+const UNREAD = "AMC cannot read this command whole, so the rules for commands cannot stop every part of it. Say no when you do not know it.";
+const PARTLY = "AMC cannot tell everything that this command does, so the rules for commands cannot stop every part of it. Read it before you answer.";
+const SCRIPT = "AMC cannot see what this script does, so the rules for commands cannot stop a step in it. Read it first if you do not know it.";
 const NO_FENCE = "It can reach the internet and every file of yours.";
 const NO_RULES = "AMC cannot read its own rules for commands, so it cannot say what this command can reach.";
 const WEB = "It opens one web page. The address itself can carry words out of this folder, so read all of it.";
