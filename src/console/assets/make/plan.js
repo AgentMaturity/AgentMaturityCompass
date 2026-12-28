@@ -257,8 +257,8 @@ function planTop(ctx, pieces) {
       <section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${asking ? now === null ? checked(ctx, state, pieces.move) : check(ctx, state) : step(ctx, pieces)}${!pieces.move.end && talkNow(ctx)}${untold(ctx) && html`<p class="tiny" role="status">${untold(ctx)}</p>`}</section></div>
     ${historyOf(ctx)}${proPart(ctx)}<div class="m-tools">${slot("tools")}${slot("example")}</div></div>`;
 }
-/** Why the chats of this agent miss its rules now, and what writes them anew, or "". */
-const untold = ({ readiness }) => list(readiness?.items).find(({ id }) => id === "chats_told_rules")?.nextAction?.label ?? "";
+/** Why the chats of this agent miss its rules now, and what writes them anew, or "". No plan of an agent that has ended is carried out any more. */
+const untold = ({ project, readiness }) => project.stage !== "retired" && list(readiness?.items).find(({ id }) => id === "chats_told_rules")?.nextAction?.label || "";
 /** The agent is written with the first part of its plan, so a person can try it long before it goes live. */
 const WRITTEN = ["built", "reviewed", "completion_approved"];
 function talkNow({ project, stage }) {
