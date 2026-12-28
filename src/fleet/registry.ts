@@ -1,6 +1,6 @@
 import { defaultAgentArtifactBodies, defaultAgentContextGraph as defaultContextGraph, scaffoldAgentForAddAsync } from "./agentScaffoldPublication.js";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import inquirer, { type DistinctQuestion } from "inquirer";
 import YAML from "yaml";
 import { z } from "zod";
@@ -280,13 +280,14 @@ export function agentConfigText(workspace: string, path: string, config: AgentCo
   return settingsText(document);
 }
 
-export function saveAgentConfig(workspace: string, config: AgentConfig): {
+/** `seen`: the files that the new settings were made from. With other files there meanwhile, nothing is written. */
+export function saveAgentConfig(workspace: string, config: AgentConfig, seen?: OrgPairsSnapshot): {
   configPath: string;
   sigPath: string;
 } {
   const paths = getAgentPaths(workspace, config.id);
   ensureDir(paths.rootDir);
-  const previous = captureOrgPairs([paths.agentConfig]);
+  const previous = seen ?? captureOrgPairs([paths.agentConfig]);
   const payload = Buffer.from(agentConfigText(workspace, paths.agentConfig, config), "utf8");
   const { sigPath } = captureRawConfigPair(workspace, paths.agentConfig, payload, { previous }).publishSync();
   return {
@@ -304,13 +305,13 @@ export function updateAgentProvider(
   sigPath: string;
   config: AgentConfig;
 } {
-  const existing = loadAgentConfig(workspace, agentId);
+  const { config: existing, seen } = signedAgentConfig(workspace, agentId);
   const next = agentConfigSchema.parse({
     ...existing,
     provider,
     updatedTs: Date.now()
   });
-  const saved = saveAgentConfig(workspace, next);
+  const saved = saveAgentConfig(workspace, next, seen);
   return {
     ...saved,
     config: next
@@ -340,6 +341,18 @@ export function verifyAgentConfigSignature(workspace: string, agentId?: string):
     configPath: paths.agentConfig,
     sigPath: result.sigPath
   };
+}
+
+/** What a person reads when a command would sign settings that somebody changed after they were signed. */
+export const signFirst = (workspace: string, file: string, agentId: string): string =>
+  `AMC changed nothing. ${relative(workspace, file)} is not signed, or somebody changed it after it was signed. Read it. When it says what you want, type: amc fix-signatures --agent ${agentId}`;
+
+/** The settings of an agent as they were signed. Others are refused, so a command that signs them again never signs somebody else's change along. */
+export function signedAgentConfig(workspace: string, agentId: string): { readonly config: AgentConfig; readonly seen: OrgPairsSnapshot } {
+  const { agentConfig: file } = getAgentPaths(workspace, agentId), seen = captureOrgPairs([file]), text = orgPairBytes(seen, file);
+  if (text === null) throw new Error(`Agent config not found: ${file}`);
+  if (!verifyAgentConfigSignature(workspace, agentId).valid) throw new Error(signFirst(workspace, file, agentId));
+  return { seen, config: agentConfigSchema.parse(YAML.parse(text.toString("utf8"))) };
 }
 
 export function signAgentConfig(workspace: string, agentId?: string): { configPath: string; sigPath: string } {
@@ -473,8 +486,8 @@ function parseCsvList(value: string): string[] {
     .filter(Boolean);
 }
 
-/** An AI whose address AMC knows, so nobody has to type it. */
-interface PlacedAi { readonly label: string; readonly templateId: string; readonly baseUrl: string }
+/** An AI whose address AMC knows, so nobody has to type it. `keyName`: the key that belongs to this address, null for none. */
+interface PlacedAi { readonly label: string; readonly templateId: string; readonly baseUrl: string; readonly keyName: string | null }
 /** What a person said in the command itself, and what AMC knows for them. An answer that stands here is not asked for. */
 export interface NewAgentGiven {
   readonly name?: string;
@@ -482,6 +495,8 @@ export interface NewAgentGiven {
   /** The id of a template (`amc provider list`). */
   readonly ai?: string;
   readonly address?: string;
+  /** The name of the key for this address. `none`: it needs no key. */
+  readonly key?: string;
   readonly id?: string;
   /** Ask for everything that AMC otherwise fills in, too. */
   readonly details?: boolean;
@@ -489,14 +504,17 @@ export interface NewAgentGiven {
   readonly usual?: PlacedAi;
   /** The programs on this computer, each at its own address. In the list they stand where the one template for all of them would. */
   readonly programs?: ReadonlyArray<PlacedAi & { readonly id: string }>;
-  /** Where the AI of a template answers. Null: only the person knows the address. */
-  readonly addressOf?: (templateId: string) => string | null;
+  /** Where the AI of a template answers, and with which key. Null: only the person knows the address. */
+  readonly addressOf?: (templateId: string) => Pick<PlacedAi, "baseUrl" | "keyName"> | null;
 }
 /** `now`: the AI that the agent has already, where it gets another one. */
 type AiGiven = NewAgentGiven & { readonly now?: AgentConfig["provider"] };
 interface AiAnswers {
   templateId?: string; baseUrl?: string; routePrefix?: string; authType?: keyof typeof KEY_WAYS; authEnv?: string; authHeader?: string; authParam?: string;
 }
+
+/** How a key travels: the way, the name of the key, and the header or the part of the address that carries it. */
+interface KeyWay { readonly type: keyof typeof KEY_WAYS; readonly env: string; readonly header: string; readonly param: string }
 
 /** How a key travels, in words. The ids stand in the file of the agent. */
 const KEY_WAYS = {
@@ -513,6 +531,10 @@ const isAddress = (text: string): Said => {
   if (url === null || !/^https?:$/.test(url.protocol)) return "Write the whole address, for example https://ai.example.com";
   return (url.username === "" && url.password === "") || "Leave the name and the password out of the address.";
 };
+const NO_KEY = "none";
+const isKeyName = (name: string): Said => /^[A-Z][A-Z0-9_]{0,99}$/.test(name.trim()) || "Write the name of the key, for example FIRM_AI_API_KEY. Never the key itself.";
+/** A key belongs to one program on one computer, whatever path stands behind the address. */
+const sameHost = (one: string, other: string): boolean => one === other || (URL.canParse(one) && URL.canParse(other) && new URL(one).origin === new URL(other).origin);
 const isKnownAi = (id: string): Said => providerTemplateChoices().some(({ value }) => value === id)
   || `Choose one of these: ${providerTemplateChoices().map(({ value }) => value).join(", ")}`;
 const isFreeId = (workspace: string) => (id: string): Said => !holdsAgentName(id) ? "An id needs a letter or a digit."
@@ -526,50 +548,68 @@ function idFrom(workspace: string, name: string): string {
 }
 
 /** The questions about the AI of an agent, the same in every command that asks for it, and what the answers write into its file. */
-function aboutAi({ ai, address, details = false, usual, programs = [], addressOf, now }: AiGiven): {
+function aboutAi({ ai, address, key: named, details = false, usual, programs = [], addressOf, now }: AiGiven): {
   readonly questions: ReadonlyArray<DistinctQuestion<AiAnswers>>; readonly providerOf: (answer: AiAnswers) => AgentConfig["provider"];
+  /** AMC knows which key belongs to the address in the answers. */
+  readonly knowsKey: (answer: AiAnswers) => boolean;
 } {
   const USUAL = "usual", NOW = "now", kept = (answer: AiAnswers) => (answer.templateId === NOW ? now : undefined);
   const nameOf = (id: string) => providerTemplateChoices().find(({ value }) => value === id)?.name ?? id;
-  const placed = (answer: AiAnswers): Pick<PlacedAi, "templateId" | "baseUrl"> | undefined => kept(answer) ?? (answer.templateId === USUAL ? usual : programs.find(({ id }) => id === answer.templateId));
-  const templateOf = (answer: AiAnswers) => getProviderTemplateById(placed(answer)?.templateId ?? answer.templateId ?? ai ?? "openai");
-  const placeOf = (answer: AiAnswers): string | null => {
-    const template = templateOf(answer);
-    return placed(answer)?.baseUrl ?? addressOf?.(template.id) ?? (template.defaultBaseUrl || null);
+  const chosen = (answer: AiAnswers): PlacedAi | undefined => (answer.templateId === USUAL ? usual : programs.find(({ id }) => id === answer.templateId));
+  const templateOf = (answer: AiAnswers) => getProviderTemplateById((kept(answer) ?? chosen(answer))?.templateId ?? answer.templateId ?? ai ?? "openai");
+  const wayOf = (answer: AiAnswers) => {
+    const { defaultAuthStrategy: type } = templateOf(answer);
+    return type === "none" ? "bearer_env" : type;
+  };
+  /** Every address that AMC knows for this AI, the proposed one first, each with the key that belongs to it. */
+  const placesOf = (answer: AiAnswers): ReadonlyArray<{ readonly baseUrl: string; readonly auth: Partial<KeyWay> }> => {
+    const { id, defaultBaseUrl } = templateOf(answer), mine = kept(answer);
+    const known = [chosen(answer), addressOf?.(id)].flatMap((place) => (place ? [{ baseUrl: place.baseUrl, auth: place.keyName === null ? { type: "none" as const } : { type: wayOf(answer), env: place.keyName } }] : []));
+    return [...(mine ? [mine] : []), ...known, ...(defaultBaseUrl ? [{ baseUrl: defaultBaseUrl, auth: {} }] : [])];
+  };
+  const addressIn = (answer: AiAnswers): string => (answer.baseUrl ?? address ?? placesOf(answer)[0]?.baseUrl ?? "").trim();
+  /** The key for the address in the answers. At an address that AMC does not know the key of the company stays away until a person names one. */
+  const keyOf = (answer: AiAnswers): KeyWay & { readonly known: boolean } => {
+    const { defaultAuthStrategy: type, defaultAuthEnv: env, defaultHeader: header = "x-api-key", defaultQueryParam: param = "key" } = templateOf(answer), places = placesOf(answer);
+    const place = places.find(({ baseUrl }) => sameHost(baseUrl, addressIn(answer))), known = place !== undefined || (places.length === 0 && type !== "none");
+    return { type, header, param, env, ...(known ? place?.auth : { type: "none" as const, env: "" }), known };
   };
   const offered = providerTemplateChoices().flatMap((choice) => {
     const here = programs.filter(({ templateId }) => templateId === choice.value);
     return here.length > 0 ? here.map(({ id, label }) => ({ name: label, value: id })) : [choice];
   });
-  const keyOf = (answer: AiAnswers) => {
-    const { defaultAuthStrategy: type, defaultAuthEnv: env, defaultHeader: header = "x-api-key", defaultQueryParam: param = "key" } = templateOf(answer);
-    return { type, env, header, param, ...kept(answer)?.auth };
-  };
   const pathOf = (answer: AiAnswers): string => kept(answer)?.routePrefix ?? templateOf(answer).routePrefix;
   return {
     questions: [
       { type: "select", name: "templateId", message: "Which AI does it use?", default: now ? NOW : usual ? USUAL : "openai", when: ai === undefined,
         choices: [...(now ? [{ name: `The one it has now: ${nameOf(now.templateId)}, at ${now.baseUrl}`, value: NOW }] : []), ...(usual ? [{ name: `Your usual AI: ${usual.label}`, value: USUAL }] : []), ...offered] },
-      { type: "input", name: "baseUrl", message: "The web address of this AI:", validate: isAddress,
-        default: (answer: AiAnswers) => placeOf(answer) ?? undefined, when: (answer: AiAnswers) => address === undefined && (details || kept(answer) !== undefined || placeOf(answer) === null) },
+      { type: "input", name: "baseUrl", message: "The web address of this AI:", validate: (text: string, answer: AiAnswers = {}) => text === placesOf(answer)[0]?.baseUrl || isAddress(text),
+        default: (answer: AiAnswers) => placesOf(answer)[0]?.baseUrl, when: (answer: AiAnswers) => address === undefined && (details || kept(answer) !== undefined || placesOf(answer).length === 0) },
       { type: "input", name: "routePrefix", message: "Its path on the AMC gateway:", default: pathOf, when: details },
       { type: "select", name: "authType", message: "How does the key travel?", when: details, default: (answer: AiAnswers) => keyOf(answer).type,
-        choices: (answer: AiAnswers) => templateOf(answer).authStrategies.map((value) => ({ name: KEY_WAYS[value], value })) },
-      { type: "input", name: "authEnv", message: "The name of the key (never the key itself):", default: (answer: AiAnswers) => keyOf(answer).env, when: (answer: AiAnswers) => details && answer.authType !== "none" },
+        choices: (answer: AiAnswers) => [...new Set([...templateOf(answer).authStrategies, "none" as const])].map((value) => ({ name: KEY_WAYS[value], value })) },
+      { type: "input", name: "authEnv", message: details ? "The name of the key (never the key itself):" : "The name of the key for this address, never the key itself (Enter: it needs no key):",
+        default: (answer: AiAnswers) => keyOf(answer).env, validate: (name: string, answer: AiAnswers = {}) => (name === keyOf(answer).env && (name !== "" || !details)) || isKeyName(name),
+        when: (answer: AiAnswers) => named === undefined && (details ? answer.authType !== "none" : !keyOf(answer).known) },
       { type: "input", name: "authHeader", message: "The header that carries the key:", default: (answer: AiAnswers) => keyOf(answer).header, when: (answer: AiAnswers) => answer.authType === "header_env" },
       { type: "input", name: "authParam", message: "The part of the address that carries the key:", default: (answer: AiAnswers) => keyOf(answer).param, when: (answer: AiAnswers) => answer.authType === "query_env" }
     ],
+    knowsKey: (answer) => keyOf(answer).known,
     providerOf: (answer) => {
-      const template = templateOf(answer), key = keyOf(answer), type = answer.authType ?? key.type, env = answer.authEnv || key.env || "API_KEY";
+      const template = templateOf(answer), key = keyOf(answer), name = answer.authEnv?.trim() ?? (named === NO_KEY ? "" : named), env = name || key.env;
+      const keyed = key.type === "none" ? wayOf(answer) : key.type, type = answer.authType ?? (name === undefined ? key.type : name === "" ? "none" : keyed);
       return {
-        templateId: template.id, upstreamId: template.id, openaiCompatible: template.openaiCompatible, routePrefix: answer.routePrefix || pathOf(answer),
-        baseUrl: (answer.baseUrl ?? address ?? placeOf(answer) ?? "").trim(),
+        templateId: template.id, upstreamId: template.id, openaiCompatible: template.openaiCompatible, routePrefix: answer.routePrefix || pathOf(answer), baseUrl: addressIn(answer),
         auth: type === "bearer_env" ? { type, env } : type === "header_env" ? { type, header: answer.authHeader || key.header, env }
           : type === "query_env" ? { type, param: answer.authParam || key.param, env } : { type: "none" }
       };
     }
   };
 }
+
+/** The address in the command is none that AMC knows for this company, so somebody has to say which key goes there. */
+export const needsKeyName = (given: NewAgentGiven): boolean => given.address !== undefined && given.key === undefined && given.ai !== undefined
+  && getProviderTemplateById(given.ai).defaultAuthStrategy !== "none" && !aboutAi(given).knowsKey({});
 
 /** Asks which AI an agent uses from now on. Changes nothing itself. */
 export async function askForAi(given: AiGiven): Promise<AgentConfig["provider"]> {
@@ -586,7 +626,7 @@ export async function addAgentInteractive(workspace: string, given: NewAgentGive
   config: AgentConfig;
 }> {
   assertOwnerMode(workspace, "agent add");
-  for (const [flag, value, check] of [["--name", given.name, isName], ["--job", given.job, isJob], ["--ai", given.ai, isKnownAi], ["--address", given.address, isAddress], ["--id", given.id, isFreeId(workspace)]] as const) {
+  for (const [flag, value, check] of [["--name", given.name, isName], ["--job", given.job, isJob], ["--ai", given.ai, isKnownAi], ["--address", given.address, isAddress], ["--key", given.key, (name: string): Said => name === NO_KEY || isKeyName(name)], ["--id", given.id, isFreeId(workspace)]] as const) {
     const said = value === undefined || check(value);
     if (said !== true) throw new Error(`${flag}: ${said}`);
   }

@@ -1,8 +1,12 @@
+import { join } from "node:path";
 import type { Command } from "commander";
 import chalk from "chalk";
 import inquirer from "inquirer";
-import { addAgentInteractive, type AgentConfig, type NewAgentGiven } from "../fleet/registry.js";
+import YAML from "yaml";
+import { addAgentInteractive, askForAi, listAgents, loadAgentConfig, needsKeyName, signedAgentConfig, signFirst, updateAgentProvider, type AgentConfig, type NewAgentGiven } from "../fleet/registry.js";
 import { agentAddFromObserved } from "../fleet/fleetCli.js";
+import { prepareGatewayConfigPair, verifyGatewayConfigSignature, type GatewayConfig } from "../gateway/config.js";
+import { captureOrgPairs, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { reviewPresetProposal } from "../presets/presetProposals.js";
 import { listProviderTemplates, providerTemplateChoices } from "../providers/providerTemplates.js";
 import { unlockBeforeQuestions } from "../vault/operatorContext.js";
@@ -10,43 +14,97 @@ import { unlockBeforeQuestions } from "../vault/operatorContext.js";
 interface AddOptions {
   json?: boolean; practiceTarget?: string; conversationTarget?: string; model?: string; approveTarget?: string; revokeTarget?: string;
   fromObserved?: string; owner?: string; preset?: string; description?: string; clonePreset?: string; approvePreset?: string;
-  name?: string; job?: string; ai?: string; address?: string; id?: string; details?: boolean;
+  name?: string; job?: string; ai?: string; address?: string; key?: string; id?: string; details?: boolean;
 }
 
 /** Something in the command names a new agent. */
-const isNew = ({ name, job, ai, address, id, details }: AddOptions): boolean => [name, job, ai, address, id, details].some((value) => value !== undefined);
+const isNew = ({ name, job, ai, address, key, id, details }: AddOptions): boolean => [name, job, ai, address, key, id, details].some((value) => value !== undefined);
 
 /**
- * The AI that new chats of the person at this terminal begin with, as the file of an agent names it, and where each AI answers.
+ * The AI that new chats of the person at this terminal begin with, as the file of an agent names it, and where each AI answers and with which key.
  * `asks`: the person chooses from the list, so the programs on this computer stand there one by one, each with its address.
  */
-export async function knownAis(workspace: string, asks: boolean): Promise<Pick<NewAgentGiven, "usual" | "programs" | "addressOf">> {
+async function knownAis(workspace: string, asks: boolean): Promise<Pick<NewAgentGiven, "usual" | "programs" | "addressOf">> {
   const [{ usualAis }, { placeOf }, { lookupProviderCatalog }, { credentialOptionalOrigin }, { COMPANY_OF_TEMPLATE }, { STUDIO_LOCAL_PROVIDERS }, { aiName }] = await Promise.all([
     import("../setup/nativeChatSetupIo.js"), import("../llm/workspaceAis.js"), import("../llm/providerCatalog.js"), import("../llm/providers/openaiCompatibleRoutes.js"),
     import("../assurance/directRoute.js"), import("../llm/studioProviders.js"), import("../you/aboutYouCompanies.js")]);
   const programs = !asks ? [] : STUDIO_LOCAL_PROVIDERS.flatMap((id) => {
     const at = placeOf(workspace, id);
-    return at === null || !credentialOptionalOrigin(at.baseUrl) ? [] : [{ id, label: `${aiName(id)}, on this computer`, templateId: "local_openai", baseUrl: at.baseUrl }];
+    return at === null || !credentialOptionalOrigin(at.baseUrl) ? [] : [{ id, label: `${aiName(id)}, on this computer`, templateId: "local_openai", baseUrl: at.baseUrl, keyName: at.keyName }];
   });
-  const addressOf = (templateId: string): string | null => placeOf(workspace, COMPANY_OF_TEMPLATE[templateId] ?? templateId)?.baseUrl ?? null;
+  const addressOf = (templateId: string) => placeOf(workspace, COMPANY_OF_TEMPLATE[templateId] ?? templateId);
   const first = (await usualAis(workspace)).find((ai) => !ai.refused), place = first && placeOf(workspace, first.provider);
   if (!first || !place) return { addressOf, programs };
   const templateId = lookupProviderCatalog(first.provider)?.templateId ?? (credentialOptionalOrigin(place.baseUrl) ? "local_openai" : null);
-  return { addressOf, programs, ...(templateId !== null && { usual: { label: `${first.model} (${first.name})`, templateId, baseUrl: place.baseUrl } }) };
+  return { addressOf, programs, ...(templateId !== null && { usual: { label: `${first.model} (${first.name})`, templateId, baseUrl: place.baseUrl, keyName: place.keyName } }) };
 }
 
-/** The AI of an agent as a person reads it after a change, and how to save its key. */
-export function aiLines({ templateId, baseUrl, auth }: AgentConfig["provider"]): readonly string[] {
-  return [`Its AI: ${providerTemplateChoices().find(({ value }) => value === templateId)?.name}, at ${baseUrl}`,
-    ...(auth.type === "none" ? [] : [`Its key: the one named ${auth.env}. To save it: amc credentials set ${auth.env}`])];
+type AgentAi = AgentConfig["provider"];
+const aiCalled = ({ templateId }: AgentAi): string => providerTemplateChoices().find(({ value }) => value === templateId)?.name ?? templateId;
+const saveKey = ({ auth }: AgentAi): readonly string[] => (auth.type === "none" ? [] : [`To save its key: amc credentials set ${auth.env}`]);
+
+/** The AI of a new agent as a person reads it, and how to save its key. */
+const aiLines = (ai: AgentAi): readonly string[] =>
+  [`Its AI: ${aiCalled(ai)}, at ${ai.baseUrl}`, `Its key: ${ai.auth.type === "none" ? "none" : `the one named ${ai.auth.env}`}`, ...saveKey(ai)];
+
+/** What gets signed, for a person to read before the yes: the address and its key in one line, and what stays as it is now. */
+function aiPaper(ai: AgentAi, now: AgentAi): readonly string[] {
+  const rows = (one: AgentAi): readonly string[] => {
+    const { auth } = one, way = auth.type === "header_env" ? `the header ${auth.header}` : auth.type === "query_env" ? "the web address" : "the usual place";
+    return [`Its AI: ${aiCalled(one)}`, `Where AMC asks it: ${one.baseUrl}, ${auth.type === "none" ? "without a key" : `with the key ${auth.env} in ${way}`}`, `Its path on the AMC gateway: ${one.routePrefix}`];
+  };
+  const before = rows(now);
+  return rows(ai).map((row, at) => `  ${row}${row === before[at] ? ", as before" : ""}`);
+}
+
+/** The other agents whose words take the same path on the gateway, so the change moves them too. */
+const alsoMoved = (workspace: string, agentId: string, ai: AgentAi): readonly string[] => listAgents(workspace).flatMap(({ id, configSigned }) => {
+  if (id === agentId || !configSigned) return [];
+  const { agentName, provider } = loadAgentConfig(workspace, id);
+  return provider.routePrefix === ai.routePrefix && (provider.baseUrl !== ai.baseUrl || JSON.stringify(provider.auth) !== JSON.stringify(ai.auth)) ? [agentName] : [];
+});
+
+/** The settings of the gateway as they were signed. Others are refused: this command signs them again, and somebody else's change must not come along. */
+function signedGateway(workspace: string, agentId: string): { readonly config: GatewayConfig; readonly seen: OrgPairsSnapshot } {
+  const file = join(workspace, ".amc", "gateway.yaml"), seen = captureOrgPairs([file]);
+  let config: GatewayConfig | undefined;
+  const { reason } = verifyGatewayConfigSignature(workspace, undefined, (signed) => { config = signed; });
+  if (config === undefined) throw new Error(reason === "gateway config missing" ? "This folder has no settings for the AMC gateway yet. Type: amc gateway init" : signFirst(workspace, file, agentId));
+  return { config, seen };
+}
+
+/** `amc provider add`: asks which AI an agent uses from now on, shows what gets signed, and changes both files after the yes. */
+export async function changeAi(workspace: string, agentId: string, details = false): Promise<readonly string[]> {
+  const unchanged = "The AI of this agent was not changed.";
+  const checked = () => ({ agent: signedAgentConfig(workspace, agentId).config, gateway: signedGateway(workspace, agentId) });
+  if (!process.stdin.isTTY) throw new Error(`${unchanged} AMC asks which one it uses, so type this command yourself in a terminal.`);
+  const { agentName, provider: now } = checked().agent;
+  await unlockBeforeQuestions(workspace, "provider add", unchanged);
+  const next = await askForAi({ ...await knownAis(workspace, true), now, details }), others = alsoMoved(workspace, agentId, next);
+  for (const line of [`What AMC saves for ${agentName}:`, ...aiPaper(next, now),
+    ...(others.length === 0 ? [] : [`  ${new Intl.ListFormat("en-GB").format(others)} ${others.length === 1 ? "takes" : "take"} the same path, so what goes through the gateway for ${others.length === 1 ? "it" : "them"} goes there too.`])]) console.log(line);
+  if (!(await inquirer.prompt<{ go: boolean }>([{ type: "confirm", name: "go", message: "Save this?", default: true }])).go) return [unchanged];
+
+  const { config, seen } = checked().gateway;
+  const gateway = await prepareGatewayConfigPair(workspace, Buffer.from(YAML.stringify({
+    ...config,
+    upstreams: { ...config.upstreams, [next.upstreamId]: { baseUrl: next.baseUrl, auth: next.auth, providerId: next.templateId } },
+    routes: [...config.routes.filter(({ prefix }) => prefix !== next.routePrefix), { prefix: next.routePrefix, upstream: next.upstreamId, stripPrefix: true, openaiCompatible: next.openaiCompatible, agentId }]
+  })), { previous: seen });
+  const { configPath } = updateAgentProvider(workspace, agentId, next);
+  gateway.publish();
+  return [chalk.green(`Saved for ${agentName} (${agentId})`), ...saveKey(next), details ? `Agent config: ${configPath}` : "AMC filled in the rest. To choose it yourself: amc provider add --details"];
 }
 
 /** The flags that a new agent still needs, where nobody is at a terminal to answer. "" when nothing is missing. */
-function unsaid({ name, job, ai, address, details }: AddOptions, addressOf: NewAgentGiven["addressOf"]): string {
+function unsaid(given: NewAgentGiven): string {
+  const { name, job, ai, address, details, addressOf } = given;
   const flags = Object.entries({ "--name": name, "--job": job, "--ai": ai }).flatMap(([flag, value]) => (value === undefined ? [flag] : []));
   const known = listProviderTemplates().find(({ id }) => id === ai);
   if (address === undefined && known && !known.defaultBaseUrl && !addressOf?.(known.id)) flags.push("--address");
-  const more = flags.includes("--ai") ? " The ids for --ai are in: amc provider list" : flags.includes("--address") ? " --address is the web address of that AI." : "";
+  if (known && needsKeyName(given)) flags.push("--key");
+  const more = flags.includes("--ai") ? " The ids for --ai are in: amc provider list" : flags.includes("--address") ? " --address is the web address of that AI."
+    : flags.includes("--key") ? " --key is the name of the key for that address, or none." : "";
   const said = flags.length === 0 ? "" : `Add ${new Intl.ListFormat("en-GB").format(flags)} to the command.${more}`;
   return details ? `Leave out --details. ${said}`.trim() : said;
 }
@@ -58,6 +116,7 @@ export function registerAgentAdd(agent: Command): void {
     .option("--job <text>", "what the new agent does, in one sentence")
     .option("--ai <id>", "the AI of the new agent, by its id (see: amc provider list)")
     .option("--address <url>", "the web address of that AI, where AMC does not know it")
+    .option("--key <name>", "the name of the key for that address, or none")
     .option("--id <id>", "the id of the new agent; without it AMC makes one from the name")
     .option("--details", "also ask for its role, field, risk, address and key")
     .option("--json", "return gateway practice connection details in JSON")
@@ -125,10 +184,10 @@ export function registerAgentAdd(agent: Command): void {
         return agentAddFromObserved(workspace, opts.fromObserved, opts.owner);
       }
       await unlockBeforeQuestions(workspace, "agent add", "No agent was added.");
-      const { name, job, ai, address, id, details } = opts;
-      const known = await knownAis(workspace, ai === undefined), missing = process.stdin.isTTY ? "" : unsaid(opts, known.addressOf);
+      const { name, job, ai, address, key, id, details } = opts;
+      const given = { name, job, ai, address, key, id, details, ...await knownAis(workspace, ai === undefined) }, missing = process.stdin.isTTY ? "" : unsaid(given);
       if (missing !== "") throw new Error(`No agent was added. AMC cannot ask you here, because this is not a terminal. ${missing}`);
-      const { agentId, config, ...files } = await addAgentInteractive(workspace, { name, job, ai, address, id, details, ...known });
+      const { agentId, config, ...files } = await addAgentInteractive(workspace, given);
       console.log(chalk.green(`Agent added: ${agentId}`));
       console.log(`Its name: ${config.agentName}`);
       console.log(`What it does: ${config.primaryTasks.join(", ")}`);

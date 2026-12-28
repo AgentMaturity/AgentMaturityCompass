@@ -37,12 +37,21 @@ the programs on this computer and the companies. AMC knows the address of most o
 `--details` it also asks for the path on the AMC gateway and for the name of the key. It never asks for the key itself.
 Save that with `amc credentials set <name>`.
 
+The name of a key belongs to its address. An address that an owner named with `amc models address` brings the name of its
+own key along. When you type the address of another host, AMC asks which key belongs to it, and Enter means none. The same
+holds for `amc agent add`; in a script, name the key with `--key <name>` or write `--key none`.
+
+Before it signs anything, `provider add` shows the address and the name of its key together, the path on the gateway, and
+what stays as it was. It names the other agents that take the same path. Then it asks for your yes.
+
 It updates and signs:
 
 - `.amc/agents/<agentId>/agent.config.yaml`
 - `.amc/agents/<agentId>/agent.config.yaml.sig`
 
-It also updates `.amc/gateway.yaml` and re-signs `.amc/gateway.yaml.sig`.
+It also updates `.amc/gateway.yaml` and re-signs `.amc/gateway.yaml.sig`. When one of these files is not signed, or somebody
+changed it after it was signed, the command changes nothing and names the file. Read it, then sign it with
+`amc fix-signatures --agent <agentId>`.
 
 ## Gateway Routing
 

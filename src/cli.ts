@@ -69,8 +69,6 @@ import {
   initGatewayConfigAsync,
   loadGatewayConfig,
   presetGatewayConfigForProvider,
-  saveGatewayConfig,
-  signGatewayConfig,
   verifyGatewayConfigSignature
 } from "./gateway/config.js";
 import { gatewayStatus, startGateway } from "./gateway/server.js";
@@ -145,13 +143,10 @@ import { noteVerification } from "./incidents/checkIncidents.js";
 import { startIncidentClocks } from "./incidents/clockRuntime.js";
 import { printIncidentClocks } from "./cli-incident-clocks.js";
 import {
-  askForAi,
   buildAgentConfig,
   initFleetAsync,
   listAgents,
-  loadAgentConfig,
   removeAgent,
-  updateAgentProvider,
   useAgent,
   verifyAgentConfigSignature,
   verifyFleetConfigSignature
@@ -196,7 +191,7 @@ import {
   type DelegationEdge
 } from "./fleet/trustComposition.js";
 import { registerPassportCard } from "./cli/passportCard.js";
-import { aiLines, knownAis, registerAgentAdd } from "./cli/agentAdd.js";
+import { changeAi, registerAgentAdd } from "./cli/agentAdd.js";
 import { fleetStatusExtras, fleetTag, fleetTrustReceipts, type FleetStatusOptions } from "./fleet/fleetCli.js";
 import {
   createDag,
@@ -344,7 +339,7 @@ import { forgetStoreKey, forgetVaultPassphrase, unlockWithRememberedPassphrase }
 import { resolveCredentialsPaths } from "./credentials/credentialsPaths.js";
 import { keepStoreKeyBeside } from "./credentials/rememberedStoreKey.js";
 import { adoptVaultPassphraseFile, bootstrapVaultPassphrase, unlockWithPassphraseFile, vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
-import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockBeforeQuestions, unlockSavedForReading } from "./vault/operatorContext.js";
+import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockSavedForReading } from "./vault/operatorContext.js";
 import { isVaultLockedError, VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
 import { homeFolder } from "./setup/homeFolder.js";
 import { success, fold, table, title, warning } from "./cliFormat.js";
@@ -15119,28 +15114,8 @@ provider
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .option("--details", "also ask for its path on the AMC gateway and for its key")
   .action(async (opts: { agent?: string; details?: boolean }) => {
-    const workspace = process.cwd(), agentId = resolveAgentId(workspace, opts.agent ?? activeAgent(program));
-    const { agentName, provider: now } = loadAgentConfig(workspace, agentId), unchanged = "The AI of this agent was not changed.";
-    if (!process.stdin.isTTY) throw new Error(`${unchanged} AMC asks which one it uses, so type this command yourself in a terminal.`);
-    await unlockBeforeQuestions(workspace, "provider add", unchanged);
-    const next = await askForAi({ ...await knownAis(workspace, true), now, details: opts.details });
-    const updated = updateAgentProvider(workspace, agentId, next);
-
-    const gatewayConfig = loadGatewayConfig(workspace);
-    saveGatewayConfig(workspace, {
-      ...gatewayConfig,
-      upstreams: { ...gatewayConfig.upstreams, [next.upstreamId]: { baseUrl: next.baseUrl, auth: next.auth, providerId: next.templateId } },
-      routes: [
-        ...gatewayConfig.routes.filter((route) => route.prefix !== next.routePrefix),
-        { prefix: next.routePrefix, upstream: next.upstreamId, stripPrefix: true, openaiCompatible: next.openaiCompatible, agentId }
-      ]
-    });
-    signGatewayConfig(workspace);
-
-    console.log(chalk.green(`Saved for ${agentName} (${agentId})`));
-    for (const line of aiLines(next)) console.log(line);
-    if (opts.details) console.log(`Agent config: ${updated.configPath}`);
-    else console.log("AMC filled in the rest. To choose it yourself: amc provider add --details");
+    const workspace = process.cwd();
+    for (const line of await changeAi(workspace, resolveAgentId(workspace, opts.agent ?? activeAgent(program)), opts.details)) console.log(line);
   });
 
 sandbox
