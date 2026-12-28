@@ -357,7 +357,7 @@ A new `amc chat` follows the same switch. With **May use helpers** on, its AI ca
 - The chat shows a helper as a step, "Asked a helper:" with its task. `/show 1` opens what it said.
 - When the chat asks you before everything, a helper asks too, under its own name.
 - While the AI only plans (`/plan`), it reads by itself and sends out no helper.
-- A chat keeps the helpers that it began with, also after `amc chat --continue`. A chat from the browser brings its helpers along, and in the terminal they only read.
+- A chat keeps the helpers that it began with, also after `amc chat --continue`. A copy with `--tools none` or `--only-tools` has none. A chat from the browser brings its helpers along, and in the terminal they only read.
 - When the folder did not sign `delegate`, the chat starts without helpers and says so.
 
 `/rules` in the chat says what helpers may do. `/goal` works in rounds of its own and does not need the switch.
