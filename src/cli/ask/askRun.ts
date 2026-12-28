@@ -9,7 +9,7 @@ import inquirer from "inquirer";
 import { resolveAgentId } from "../../fleet/paths.js";
 import { chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "../../setup/nativeChatDefaults.js";
 import { saysRecordBroken } from "../../setup/nativeChatDisplay.js";
-import { attachMentionedFiles } from "../../setup/nativeChatInput.js";
+import { attachAllowedFiles } from "../../setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
 import { styleWords } from "../../prompt/answerStyles.js";
 import { agentRulesNote } from "../../prompt/context/agentRulesContext.js";
@@ -100,7 +100,7 @@ export function goToFolder(person: () => boolean): void {
 /** The typed question with its files, then the text from the pipe. A name with an @ counts only where a person typed it. */
 async function questionOf(words: readonly string[], opts: AskOptions, host: AskHost, moved: boolean): Promise<{ readonly question: string; readonly pictures: readonly string[] }> {
   const typed = words.join(" ").trim(), fromPipe = typed === "" || typed === "-";
-  const attached = attachMentionedFiles(process.cwd(), fromPipe ? "" : typed, opts.file, undefined, resolveAgentId(process.cwd()));
+  const attached = await attachAllowedFiles(process.cwd(), process.cwd(), fromPipe ? "" : typed, opts.file, undefined, resolveAgentId(process.cwd()));
   const missing = moved && attached.notes.length > 0 ? [MOVED(process.cwd())] : [];
   if (attached.refused.length > 0) throw new AskRefusal([...attached.refused, ...missing].join("\n"));
   for (const note of [...attached.notes, ...missing]) host.error(note);

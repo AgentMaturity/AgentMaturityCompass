@@ -4,7 +4,7 @@ import { chatCopyFor, copyFlags, type ChatCopy } from "../nativeChatCopies.js";
 import { whyNoAnswer } from "../nativeChatFailure.js";
 import { assertMonth } from "../../studio/personMonth.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
-import { attachMentionedFiles } from "../nativeChatInput.js";
+import { attachAllowedFiles } from "../nativeChatInput.js";
 import { parseNativeChatResult } from "../nativeChatResult.js";
 import { usageInWords } from "../nativeChatSummary.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
@@ -31,7 +31,7 @@ async function ask(chat: ChatCommandView, sessionId: string, words: string): Pro
   const taken = (flags: readonly string[]) => flags.flatMap(flag => all.includes(flag) ? [flag, all[all.indexOf(flag) + 1]!] : []);
   say(provider === "stub" ? "This asks beside the chat. The answers are made up, so nothing is charged."
     : `This asks ${escapeTerminalControls(model ?? provider)} beside the chat, without tools. It reads ${copy === "written" ? "what you both wrote, not the steps" : "the chat"} again, and that costs its tokens again.`);
-  const { prompt, notes, pictures } = attachMentionedFiles(workspace, words, [], undefined, chat.agentId);
+  const { prompt, notes, pictures } = await attachAllowedFiles(workspace, workspace, words, [], undefined, chat.agentId);
   if (pictures.length > 0) throw new Error("A picture or a PDF cannot go along with a side question. Nothing was sent.");
   notes.forEach(say);
   const ran = await amc(["agent-loop", "run", "--fork-from", sessionId, ...copyFlags(copy), "--tools", "none", "--json",
