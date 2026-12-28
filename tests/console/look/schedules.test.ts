@@ -59,6 +59,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the page Schedules", 
     const answer = async (route: Route) => {
       const request = route.request(), path = new URL(request.url()).pathname, body = request.postDataJSON() as Record<string, unknown> | null;
       const list = () => ({ digest: DIGEST, plans: server.plans, off: server.off, mostTimes: 32, mostTokens: 16384, ais: [{ id: "openai", needsModel: true, models: [], usualTokens: 4096 }] });
+      if (request.method() === "GET" && path === "/api/v1/schedules/all") {
+        return route.fulfill({ json: { ok: true, data: { studio: [], online: [], tests: { damaged: false, seen: "", plans: [] } } } });
+      }
       if (!body) return route.fulfill({ json: { ok: true, data: list() } });
       server.sent.push({ path, body });
       const refuse = (status: number, code: string, error: string) => route.fulfill({ status, json: { ok: false, code, error } });
@@ -78,7 +81,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the page Schedules", 
       await look.page.goto(`${look.console}/${address}`);
       await look.page.locator("main h1").waitFor();
       await run(look);
-    }, { viewport: { width, height: width < 500 ? 844 : 900 }, colorScheme: width < 500 ? "light" : "dark" }, { me: { ...OWNER, roles } });
+    }, { locale: "en-GB", viewport: { width, height: width < 500 ? 844 : 900 }, colorScheme: width < 500 ? "light" : "dark" }, { me: { ...OWNER, roles } });
   };
   const press = (page: Page, name: string | RegExp) => page.getByRole("button", { name }).first().click();
   /** Measured when the page has come in: until then its parts still move. */
@@ -149,7 +152,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the page Schedules", 
   test("where no plan can run the page says why, and no button promises one; a person who is no owner reads who can", async () => {
     await open("schedules", { plans: [plan()], off: "AMC cannot check the record of an answer yet. In a terminal in this folder, type amc trust pin-monitor.", sent: [] }, async ({ page }) => {
       await page.getByText("No plan runs here now.").waitFor();
-      expect(await page.locator(".p-off code").innerText()).toBe("amc trust pin-monitor");
+      await page.getByRole("button", { name: "Confirm the key…" }).waitFor();
+      expect(await page.locator(".p-off code").textContent()).toBe("amc trust pin-monitor");
       expect(await page.getByText(/^(Plan a question|Start now|Change)$/).count()).toBe(0);
       expect(await page.getByRole("button", { name: /^(Pause|Remove)/ }).count()).toBe(2);
       await fits(page);

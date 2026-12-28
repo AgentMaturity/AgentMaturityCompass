@@ -56,12 +56,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the pages of Evidence
     await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
     await page.getByLabel("I read what goes out").check();
     await page.getByRole("button", { name: "Make the file" }).click();
-    await page.getByText("Now send two things.").waitFor({ timeout: 60_000 });
+    await page.locator("#main").getByText("Now send two things.").waitFor({ timeout: 60_000 });
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Save the file" }).click();
     expect((await download).suggestedFilename()).toMatch(/\.amcaudit$/);
     await page.getByRole("button", { name: "Check it again" }).click();
-    await page.getByText("Nothing changed since it was sealed.").waitFor({ timeout: 60_000 });
+    await page.locator("#main").getByText("Nothing changed since it was sealed.").waitFor({ timeout: 60_000 });
     await picture(page, "studio-casefile");
     await page.getByRole("link", { name: "Evidence" }).first().click();
     await page.locator(".e-folder").first().waitFor();

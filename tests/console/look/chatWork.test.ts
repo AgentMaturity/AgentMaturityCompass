@@ -259,7 +259,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
     await page.goto(base + "/native-tasks?agent=default&task=" + chat.view.taskId);
     await page.waitForURL("**/chat?agent=default&chat=" + chat.view.taskId);
     await page.getByText("Read a file", { exact: true }).waitFor();
-    await page.getByText("Step 2 of 2 · Compare").click();
+    await page.getByText("1 of 2 done · Now: Compare", { exact: true }).click();
+    await page.locator('#c-plan li[data-is="now"]').getByText("Compare").waitFor();
     await page.locator(".approval-call-lines").waitFor();
     for (const width of [1440, 1366, 1024, 1920, 720]) {
       await page.setViewportSize({ width, height: 900 });
@@ -385,8 +386,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
   }));
 
   test("the old example needs one explicit yes, no model and no real decision", () => withLook(browser, async ({ page, console: base }) => {
-    const writes: string[] = [];
-    page.on("request", r => { if (r.method() === "POST") writes.push(r.url()); });
+    const writes: [string, string | null][] = [];
+    page.on("request", r => { if (r.method() === "POST") writes.push([r.url(), r.postData()]); });
     await page.goto(base + "/native-tasks?agent=clinic&sample=1");
     await page.getByText(/Made-up data. No AI ran/).waitFor();
     await page.getByRole("button", { name: "Yes, once" }).click();
@@ -394,7 +395,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
     await page.getByRole("button", { name: "Start again" }).click();
     await page.getByRole("button", { name: "No", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "You said no. The example shows that no file was created." }).waitFor();
-    expect(writes).toEqual([]);
+    expect(writes).toEqual([[new URL("/auth/here", base).href, "{}"]]);
   }));
 });
 

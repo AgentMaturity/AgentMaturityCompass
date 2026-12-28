@@ -76,7 +76,9 @@ function models(store: KeyStore, id: string): [number, unknown] {
   }
   if (!MODEL_SERVERS[id] && !store.saved.includes(id)) return no(409, "A4_KEY_MISSING", `No key from ${nameOf(id)} is saved yet. Paste one first.`);
   if (UNTESTED.includes(id)) return no(409, "A4_MODELS_UNAVAILABLE", `AMC has no list of models for ${nameOf(id)}. Type the name of the model as ${nameOf(id)} writes it.`);
-  return ok({ models: MODELS[id] ?? [], suggested: MODELS[id]?.[0]?.id ?? null, complete: true });
+  const local = MODEL_SERVERS[id];
+  const listed = MODELS[id] ?? (local ? [{ id: `${id}-chat`, name: `${local} Chat`, pictures: false, leaves: false, maxOutput: 4096 }] : []);
+  return ok({ models: listed, suggested: listed[0]?.id ?? null, complete: true });
 }
 
 /** POST /api/v1/a4/connections/chatgpt: the forms of src/a4/chatgptRouter.ts, and no request to OpenAI. */

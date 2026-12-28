@@ -63,7 +63,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("helpers at work under
       expect(await part(page).locator("li details summary").innerText()).toBe("Read prices/gloves.md");
       expect(await focused(page)).toBe("open-child-1");
       await picture(page, "helpers-work-1440-dark");
-      expect(trouble).toEqual([]); // measuring the contrast makes the browser warn about its canvas
+      expect(trouble).toEqual([]);
       for (const measure of [cutOff, outOfReach, tooSmall, faint]) expect(await measure(page)).toEqual([]);
       await page.keyboard.press("Tab");
       expect(await focused(page)).toBe("stop-child-1");
@@ -74,7 +74,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("helpers at work under
       expect([now.stopped(), await page.locator("#stop-child-1").count(), await page.locator("#stop-child-2").count()]).toEqual([{ expectedRevision: 1 }, 0, 1]);
       await page.evaluate(() => { document.documentElement.dataset.depth = "pro"; });
       expect(await part(page).innerText()).toContain("Record child-1 · 1204 tokens");
-      expect(trouble.filter(line => !line.includes("getImageData"))).toEqual([]);
+      expect(trouble).toEqual([]);
     }, { chats: now.chats });
   });
 
@@ -86,7 +86,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("helpers at work under
       await part(page).getByText("AMC could not check the record of this helper. Its steps are not shown.").waitFor();
       expect(await page.locator("#open-child-2").count()).toBe(0);
       await page.locator("#stop-child-1").click();
-      await page.getByText("This helper has finished already.").first().waitFor();
+      await page.locator("#toast").getByText("This helper has finished already.").waitFor();
     }, { chats: now.chats, options: { viewport: { width: 390, height: 844 }, colorScheme: "light" } });
   });
 

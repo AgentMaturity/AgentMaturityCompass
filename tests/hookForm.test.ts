@@ -1,9 +1,12 @@
 /** A new hook by the form: what the person reads is what stands in the folder afterwards, and what may not be made. */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hookFormBody, planNewHook, type HookForm } from "../src/extensions/hookForm.js";
+import { startForAllFolders } from "../src/extensions/personHooks.js";
+import { planHookTry } from "../src/extensions/hookSteps.js";
+import * as profiles from "../src/leases/regulatedProfile.js";
 import { readHooks } from "../src/extensions/hookDesk.js";
 import { planHookSwitch } from "../src/extensions/hookSwitch.js";
 import { loadNativeCommandHooks } from "../src/extensions/nativeCommandHookConfig.js";
@@ -32,6 +35,32 @@ const add = (form: HookForm) => { const { shown, step } = planNewHook(folder, fo
 const refusal = (form: HookForm): string => { try { planNewHook(folder, form); return "made"; } catch (error) { return (error as Error).message.replace(" Nothing was changed.", ""); } };
 
 describe.skipIf(process.platform === "win32")("a new hook", () => {
+  it("follows the current path and home settings for personal hook programs", () => {
+    const from = join(base, "from"), via = join(folder, "via");
+    symlinkSync(program, via);
+    symlinkSync(via, from);
+    expect(startForAllFolders(folder, from)).toEqual(expect.stringContaining("folder where the AI works"));
+    expect(startForAllFolders(folder, program)).toMatchObject({ program });
+    mkdirSync(join(base, ".amc", "diagnostics"), { recursive: true });
+    expect(startForAllFolders(folder, program)).toMatchObject({ program });
+    writeFileSync(join(base, ".amc", "settings.json"), "{}");
+    expect(startForAllFolders(folder, program)).toEqual(expect.stringContaining("holds .amc"));
+    renameSync(join(base, ".amc"), join(base, "old"));
+    mkdirSync(join(base, ".git"));
+    expect(startForAllFolders(folder, program)).toEqual(expect.stringContaining("holds .git"));
+  });
+
+  it("checks the current project profile when trying a personal hook", async () => {
+    const plan = planNewHook(folder, byProgram(program), true);
+    plan.step(plan.shown.mark).run();
+    const tryHook = () => planHookTry(folder, "PreToolUse:1", plan.shown.mark, true);
+    await expect(tryHook().run()).resolves.toMatchObject({ answer: "lets-through", exitCode: 0 });
+    const pending = tryHook();
+    vi.spyOn(profiles, "regulatedLeaseProfile").mockReturnValue({ regulated: true, verified: true, maxLeaseTtlMs: null });
+    expect(tryHook).toThrow(/regulated/);
+    await expect(pending.run()).resolves.toMatchObject({ answer: "refused", exitCode: null, reason: expect.stringContaining("regulated") });
+  });
+
   it("writes exactly what the person read, trusts it, and it works", async () => {
     const shown = add(keep), load = loadNativeCommandHooks(folder);
     expect(shown.writes.map(({ path }) => path)).toEqual([".amc/hooks/keep-away.sh", ".amc/hooks.json"]);

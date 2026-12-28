@@ -106,7 +106,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("beside the chat", { t
         const at = inside(page);
         await at.locator("#words").getByText("Words").waitFor();
         await panel(page).getByText("Parts of this page only run in a browser of their own. Save it and open it there.").waitFor();
-        page.on("request", (request) => { own.push(request.url()); });
+        page.on("request", (request) => {
+          const url = new URL(request.url());
+          const refresh = request.frame() === page.mainFrame() && request.method() === "GET" && url.origin === new URL(page.url()).origin
+            && /^(?:\/events\/org|\/api\/v1\/(?:runtime\/kill-switch|console\/waiting|fleet\/freeze\/status|native-tasks\/[^/]+\/live))$/.test(url.pathname);
+          if (!refresh) own.push(request.url());
+        });
         for (const one of ["#away", "#own", "#down", "#drawn", "#go"]) await at.locator(one).click({ force: true });
         await at.locator("#go").press("Enter");
         await page.waitForTimeout(800);
@@ -119,7 +124,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("beside the chat", { t
       away.close();
     }
     expect(asked).toEqual([]);
-    expect(own.filter((url) => !/\/(?:live|events\/org|stops)/.test(url))).toEqual([]);
+    expect(own).toEqual([]);
   });
 
   test("a frame that somebody tries to end stays text", () => chat(made("Make a drawing", fenced("svg", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 30"><title>"></iframe><script>document.title="gone"</script></title><text y="20">Hello</text></svg>')), async ({ page }) => {

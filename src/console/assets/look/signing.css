@@ -12,3 +12,6 @@
 #key-change .cmd { margin: 8px 0 16px; }
 [data-page=trust] .block > p + p { margin-top: 12px; }
 #key-change p { margin: 8px 0; }
+@media (max-width: 860px) {
+  [data-page=trust] .table-wrap :is(td, th) { min-width: 0; padding-inline: 6px; white-space: normal; }
+}
