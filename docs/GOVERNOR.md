@@ -154,13 +154,14 @@ name. A signed plan or an organisation that asks for two people wins. After a co
 one yes is enough for `amc action resolve`, while the rule counts here.
 
 On the page, AMC asks for the password of the owner before it signs that one yes is enough. "Two people again" needs none. In
-the terminal chat, `f` signs the same with one paper when an AI asks for commands that are off. It works for a person who works
-alone, also before anybody has an account. In a workspace from `amc init --regulated`, the named owner signs it on the page.
+the terminal chat, `f` shows the same paper when an AI asks for commands that are off. `y` signs it, and `l` signs it together
+with looking around. It works for a person who works alone, also before anybody has an account. In a workspace from `amc init --regulated`, the named owner signs it on the page.
 The rule counts on the page and in the terminal. It ends when commands are switched off and come back, and the owner signs it
 again. It does not count for work that goes on after the owner leaves the chat.
 
 With **Let it look around without asking** in the same form, `ls src`, `cat README.md` and other commands that only look run
-without a question from the start ("Commands that run without a question" below). One signature covers both. The tick
+without a question from the start ("Commands that run without a question" below). One signature covers both. When commands
+come on for the first time in your own folder, the tick is set, and you can take it away. The tick
 counts where one yes is enough: tick your own yes too, unless the form says that one yes is enough here.
 
 The form has one more tick, **My own yes is enough to open web pages**, and the row "Open web pages" has the same button. It

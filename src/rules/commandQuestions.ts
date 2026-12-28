@@ -6,7 +6,7 @@
  */
 import { basename } from "node:path";
 import { existsSync } from "node:fs";
-import { loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { defaultApprovalPolicy, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { commandRulesCoverCommand, commandRuleWords, denyPatternHits, readShellCommand, type JudgedCommand } from "../enforce/shellCommandJudge.js";
 import { actionPolicyPath, loadActionPolicy } from "../governor/actionPolicyStore.js";
 import { managedApprovalRequirement } from "../managed/managedFloor.js";
@@ -48,7 +48,7 @@ export const CLOSE_NAMES_FIRST = "First close the secret files for commands, und
 /** Why no command may run without a question here now, or null. `ownYes`: the owner signs in the same step that one yes is enough. */
 export function askRefusal(workspace: string, list: ToolsConfig, ownYes = false): string | null {
   if (managedApprovalRequirement(loadManagedState(), COMMAND.toolName, null, COMMAND.actionClass) !== null) return "Your organisation wants a yes for each command, so this rule would change nothing.";
-  const { policy } = loadVerifiedApprovalPolicy(workspace);
+  const { verdict, policy: signed } = loadVerifiedApprovalPolicy(workspace), policy = verdict === "missing" ? defaultApprovalPolicy() : signed; // a new folder has only the usual rules
   if (policy === null) return "AMC could not check the rules about who has to say yes. Look at them in House rules first.";
   const { requiredApprovals, requireDistinctUsers } = approvalRuleForCall(policy, COMMAND);
   if (!ownYes && (requiredApprovals > 1 || requireDistinctUsers)) return "Two people have to say yes to a command here, so a rule cannot take the question away.";
