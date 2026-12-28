@@ -4,7 +4,7 @@ The AI can read the files of one folder, change them and run commands there. You
 
 ## Start
 
-**In the browser.** Open a terminal in the folder and type `amc account`. AMC asks whether it should start here, and opens the page for your account. With an account, `amc up` is enough. Then open **Chat**, press **What it may use** and choose **A folder**.
+**In the browser.** Open a terminal in the folder and type `amc account`. AMC asks whether it should start here, and opens the page for your account. With an account, `amc up` is enough. Then open **Chat**, press **Only this chat** below the box and choose **A folder**.
 
 **In a terminal.** Go to the folder, type `amc chat` and choose an AI. It may read the folder and asks you before it changes a file.
 
