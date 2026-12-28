@@ -7,8 +7,7 @@ import { waitingLine } from "./requests.js";
 import { act, begin, chats, read } from "./server.js";
 
 /** Another window asked something in the same chat, so this page shows an old state of it. */
-export const MOVED_ON = "CHAT_MOVED_ON";
-const movedOn = () => Object.assign(new Error("Another window is using this chat."), { code: MOVED_ON });
+const movedOn = () => Object.assign(new Error("Another window is using this chat."), { code: "CHAT_MOVED_ON" });
 
 /** This page lets a chat go by itself. Without this word it is the person who pauses the chat (src/studio/nativeTaskPause.ts). */
 export const REST = { intent: "rest" };

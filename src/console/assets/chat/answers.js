@@ -26,7 +26,7 @@ import { projectLine } from "./project.js";
 import { saveText } from "./save.js";
 import { canScript, scriptBox } from "./script.js";
 import { reportFile } from "./study.js";
-import { archive, MOVED_ON } from "./send.js";
+import { archive } from "./send.js";
 import { canShorten } from "./shorten.js";
 import { act, answerAsk, rawId, askDeletion, canForget, canMove, deleteWords, forgetLine, rename, signal } from "./server.js";
 import { GO_ON, WAYS, WISHES, answerText, asWords, buildLink } from "./talk.js";
@@ -284,7 +284,7 @@ async function gone(way, _, api) {
 
 /** Why AMC keeps a chat in the list. */
 const NEVER_ENDED = "Its last question never came to an end, and AMC keeps such a chat in sight.";
-const STAYS = { [MOVED_ON]: "It went on in the meantime, so AMC left it as it is.", NATIVE_ARCHIVE_UNCERTAIN: NEVER_ENDED, NATIVE_NO_SESSION: NEVER_ENDED,
+const STAYS = { CHAT_MOVED_ON: "It went on in the meantime, so AMC left it as it is.", NATIVE_ARCHIVE_UNCERTAIN: NEVER_ENDED, NATIVE_NO_SESSION: NEVER_ENDED,
   NATIVE_ARCHIVE_NOT_CLOSED: "AMC could not close it. Try again in a moment." };
 /** Why a chat stays as it is, in words for a person. */
 export const stays = (error) => whyNot(error) ?? STAYS[error?.code] ?? "AMC did not answer. Open the chat to see how it is.";
