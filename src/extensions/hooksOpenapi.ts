@@ -8,7 +8,8 @@ const password = { ...text, format: "password", minLength: 1, maxLength: 1_024, 
 const hidden = { ...integer, description: "How many signs that nobody can see stand in the text as their numbers, such as `[U+202E]`." };
 const card = full({
   id: { ...text, description: "The event and its number there, such as `PreToolUse:1`." }, sentence: { ...text, description: "When it runs, which program, and whether it may refuse." }, mayRefuse: flag,
-  misses: { ...full({ all: { ...flag, description: "No tool here can have any of its names, so it never runs." }, words: text }), nullable: true, description: "Names it listens to that no tool of AMC has. Null when all of them fit." }, off: { ...flag, description: "Somebody switched it off." }, program: text,
+  misses: { ...full({ all: { ...flag, description: "No tool here can have any of its names, so it never runs." }, words: text }), nullable: true, description: "Names it listens to that no tool of AMC has. Null when all of them fit." },
+  stopped: orNull("Why AMC does not start it in this folder, for a hook that the person keeps for all folders. Null for every other hook, and when it starts."), off: { ...flag, description: "Somebody switched it off." }, program: text,
   file: orNull("Its file in the folder. Null for a program that stands somewhere else."), command: stringList, matcher: { ...text, description: "The tools it listens to, as written in the file." }, seconds: integer,
   notes: list(full({ name: text, text }))
 });

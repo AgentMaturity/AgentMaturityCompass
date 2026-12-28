@@ -24,10 +24,11 @@ function card(hook, s, { locked = false } = {}) {
     <h3>${locked && ico("lock", 20)}<span>${hook.sentence}</span>${!locked && maySwitch(s) && !s.allOff
       && toggle("k-on-" + hook.id.replace(":", "-"), !hook.off, hook.off ? "Off" : "On", { val: hook.id, name: "Run " + hook.program })}</h3>
     ${hook.misses && !tried && html`<p>${hook.misses.words}</p>`}
-    ${!locked && hook.file === null && html`<p class="soft">This program stands ${s.mine === true ? "somewhere else" : "outside the folder"}. AMC does not notice when it changes.</p>`}
+    ${hook.stopped && !tried && html`<p>AMC does not start this hook here${hook.mayRefuse && ", so it refuses everything that the hook checks"}. ${hook.stopped}</p>`}
+    ${!locked && hook.file === null && html`<p class="soft">This program stands ${s.prefix ? "somewhere else" : "outside the folder"}. AMC does not notice when it changes.</p>`}
     ${hook.notes.length > 0 && facts(noteRows(hook.notes))}
     ${!locked && html`<div class="actions">${file && btn("Show the program", { act: "k-show", val: fileId((s.prefix ?? "") + file.path) })}
-      ${s.state === "works" && !hook.off && !s.readOnly && btn(s.trying === hook.id ? "It runs…" : "Try it", { act: "k-try", val: hook.id, off: !!s.trying })}</div>`}
+      ${s.state === "works" && !hook.off && !s.readOnly && !s.leftOut && btn(s.trying === hook.id ? "It runs…" : "Try it", { act: "k-try", val: hook.id, off: !!s.trying })}</div>`}
     <div role="status">${tried && html`<p class="k-tried">${triedWords(tried, hook.misses)}</p>${tried.messages && html`<pre class="k-out">${tried.messages}</pre>`}`}</div>
     <div class="pro">${facts([["Listens to", hook.matcher], ["Runs", html`<code>${hook.command.join(" ")}</code>`], ["Has", hook.seconds + " seconds"], ["Number", at]])}</div></li>`;
 }
@@ -77,7 +78,7 @@ function yours(s) {
   if (m.state === "none") return "";
   return html`<section><h2>Yours, in all folders</h2><p class="soft">${m.leftOut ?? m.why}</p>
     ${!s.readOnly && m.leftOut === null && m.state !== "off" && html`<section class="pane k-decide"><div><h3 id="k-here-name">In this folder</h3>
-      <p>${m.here ? "They run here too, before the hooks of this folder." : "They do not run here. In other folders they stay as they are."}</p></div>${toggle("k-here", m.here, m.here ? "On" : "Off", { val: "here", by: "k-here-name" })}</section>`}
+      <p>${m.here ? "They are on here too, and come before the hooks of this folder." : "They do not run here. In other folders they stay as they are."}</p></div>${toggle("k-here", m.here, m.here ? "On" : "Off", { val: "here", by: "k-here-name" })}</section>`}
     ${m.hooks.length > 0 && html`<ul class="k-cards">${m.hooks.map(hook => card(hook, m))}</ul>`}
     ${allOff(m)}${whatChanged(m)}
     ${m.files.length > 0 && html`<div class="k-files">${m.files.map(file => program(file, open, MINE))}</div>`}

@@ -48,7 +48,7 @@ The trust value binds the hooks.json digest to the digest of every regular file 
 - A sign that nobody can see, or that turns the direction of a line, stands in a program as its number, such as `[U+202E]`. When the files change while the page is open, the page says so on top.
 - Hooks that your organisation requires stand below with a lock. The page also says when nothing runs because nobody trusted the folder, or because your organisation switched the hooks of folders off.
 
-**In a chat on the page.** When a hook stops a step, the step says "A hook stopped it" and shows the words of the hook.
+**In a chat on the page.** When a hook stops a step, the step says "A hook stopped it" and shows the words of the hook. It also says when the hook is one of yours for all folders. When AMC cannot use a whole hooks file as it is now, the step says whether it is the one of this folder or yours for all folders. When a hook refuses a question, a card says so and leads to the page Hooks.
 
 **In the terminal chat.** `/hooks` says whether the hooks of the folder run, each hook as a sentence, and when a change counts. It decides nothing. **Read again** on the page reads the folder anew.
 
@@ -115,10 +115,19 @@ are the same as for a folder, and like every hook it can watch, refuse or ask fo
 
 - Order: the hooks of your organisation, then yours, then the ones of the folder. The first refusal counts.
 - Each folder's page Hooks shows them under "Yours, in all folders", with a switch for that folder. The switch needs your password and leaves a signed row.
-- When one of their files changes, AMC refuses every action of an AI in the folders where they are on, until you look again.
+- When one of their files changes, AMC refuses every action of an AI in the folders where they are on, until you look again. A chat that is open while a script changes, or while you add a hook with a script of its own, refuses every action until it starts again.
 - The signed row of each run has `everywhere: true`, and `amc session show` says "of yours for all folders".
-- The program of such a hook must stand outside the folder where the AI works. AMC checks that before each run.
-- They do not run where the organisation switched hooks off (`extensions.workspaceCommandHooks: false`), nor in a regulated project.
+- The program of such a hook has to stand where no AI works: outside the folder of the chat, outside every workspace of AMC (a folder that holds `.amc`), and outside every project (a folder that holds `.git`). This counts for the place where the program really stands, and for every link on the way there, at the place where the link itself stands.
+- A script runs with a program such as `sh`, `node` or `python3`, which stands in the hook by its bare name. AMC looks the name up in the folders of its own `PATH`, passes over the copies that stand where an AI works, takes the first other one, and starts exactly the file that it looked at. The hook gets only the folders of `PATH` where no AI works, so its script finds no command by name that stands only in another one. When a script ends with code 127, which a shell gives for a command that it did not find, AMC says this as part of the reason. AMC does not look at the commands that a script starts itself: a link in one of these folders that leads into a project, as `npm link` makes, still leads there.
+- When AMC finds no copy that it may take, or the one that it takes is no program that it can start on its own, such as the stand-in of some tool managers, the hook does not start. AMC then cannot use the file with your hooks at all, so it refuses every action of an AI in the folders where they are on. The page Hooks says which program it is and, when there is a copy, where it stands. One case is different: when the first copy in `PATH` would start, but stands where an AI works, the file stays in use, and only this one hook does not start.
+- The home folder counts as a workspace as soon as its `.amc` holds anything but what AMC keeps there by itself (`control-checkpoints`, `control-checkpoints.shards` and `diagnostics`), and also when AMC cannot look into it. Then no program below the home folder serves, not even one of a tool manager. `/usr/local/bin` and `/opt/homebrew/bin` still serve.
+- A folder with `.git` is no project for the programs of a tool manager. That holds for programs in `/opt/homebrew`, `/usr/local`, `~/go/bin`, `~/.local/bin`, `~/.cargo/bin`, `~/.nvm`, `~/.pyenv`, `~/.rbenv`, `~/.asdf`, `~/.local/pipx`, `~/.local/share/uv`, `~/.local/share/mise` and `~/.local/share/pipx`, when the folder with `.git` is that folder or lies around it. So Homebrew and nvm serve, and so do these folders in a home folder that you keep in Git.
+- AMC asks this when you make the hook on the page, and again before each start, also for a hooks file that you wrote by hand. A hook that does not pass does not start, and AMC gives the reason: which program it is, where it stands, and what you can do. The page Hooks shows the reason on the card of the hook, and so does **Try it**. In a chat it depends on the moment:
+  - Before an action (`PreToolUse`, `PermissionRequest`) AMC refuses the action, and the step shows the reason.
+  - Before a question (`UserPromptSubmit`) AMC refuses the question. The terminal chat, `amc agent-loop run` and `amc ask` show the reason. For words that you type while the AI still works, with `amc ask --shape`, on the page, in an editor and through the SDK, AMC says only that a hook refused. On the page, the card leads to the page Hooks, which shows the reason.
+  - At every other moment a hook only watches, so AMC refuses nothing. It writes the reason to its error output. The terminal chat and `amc agent-loop run` show that, an editor gets it as the error output of `amc acp`, and a chat on the page or through the SDK does not show it. The signed row of the run says `deny` and has no exit code.
+- For the ready hook that puts changed files in order, AMC asks the same about its program, and about `node` for Prettier, when you make the hook. At each start its script looks again, with the command `readlink`: the program, `node` and every link on the way to them have to stand outside the folder of the chat. When one does not, or when the script cannot find out, it starts nothing, gives the reason and ends with code 2. You see this reason in the same places as that of a hook that only watches.
+- They do not run where the organisation switched hooks off (`extensions.workspaceCommandHooks: false`), nor in a regulated project. **Try it** is refused there too.
 - Where they are on, AMC starts no Claude Code, Codex or other outside helper, as with the hooks of a folder.
 
 ## What a hook receives and may answer
@@ -204,6 +213,6 @@ Each hook example has its script, a `hooks.json` fragment, a cases file for `amc
 
 - No `allow`, `updatedInput`, `additionalContext` or HTTP hooks: D55. `ask` only on `PermissionRequest`.
 - `PreCompact` cannot stop compaction, and `SessionStart` cannot add context: both are observe only here.
-- No `~/.amc/hooks.json` user file yet: home config is an unreviewed input unless the operator opts in, and the opt-in is not wired for hooks.
+- AMC does not read `~/.amc/hooks.json`. Your hooks for all folders stand in AMC's own folder, and they run only after you trusted them (see "Your own hooks for all folders").
 - A `PostToolUse` handler sees the input of the call and the result digest, not the result's text; a hook that needs text reads the signed session with `amc` itself.
 - Hooks in plugin bundles are not loaded (deferred: they would run publisher code unconfined).

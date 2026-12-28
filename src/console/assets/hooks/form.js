@@ -35,7 +35,7 @@ const ownForm = ({ typed }) => html`<section class="pro"><h2>One of your own</h2
     ${field("n-seconds", "Seconds it may take, at most 60", html`<input id="n-seconds" name="seconds" type="number" min="1" max="60" required value="${typed.seconds ?? "10"}">`)}
     ${field("n-runs", "What runs", picks("n-runs", "runs", RUNS, typed.runs ?? "sh"))}
     <div class="k-by-script">${field("n-script", "The script", html`<textarea id="n-script" name="script" rows="10" maxlength="65536" spellcheck="false" autocapitalize="off">${typed.script ?? ""}</textarea>`)}</div>
-    <div class="k-by-program">${field("n-path", "Its whole path", html`<input id="n-path" name="path" type="text" maxlength="1024" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="n-path-hint" placeholder="/usr/local/bin/my-check" value="${typed.path ?? ""}">`, "It has to stand outside this folder. An AI could change one inside.")}</div>
+    <div class="k-by-program">${field("n-path", "Its whole path", html`<input id="n-path" name="path" type="text" maxlength="1024" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="n-path-hint" placeholder="/usr/local/bin/my-check" value="${typed.path ?? ""}">`, "It has to stand outside this folder. For a hook in all your folders it has to stand outside every project. An AI could change one inside.")}</div>
     ${send}</form></section>`;
 
 /** One folder or all of them. A place that takes no new hook now says why. */

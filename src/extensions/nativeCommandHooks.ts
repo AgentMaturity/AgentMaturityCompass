@@ -17,7 +17,7 @@ import { filesAfter, filesBefore, StartedCalls, watchFiles, type ClosedRow } fro
 import { hookRunRow, type HookRunRecorder } from "./nativeCommandHookEvidence.js";
 import { loadRunnableCommandHooks } from "./nativeCommandHookGate.js";
 import { organisationHookSetup, type OrganisationHooks } from "./managedRequiredHooks.js";
-import { loadPersonHooks, personHooksRoot } from "./personHooks.js";
+import { isPersonHooks, loadPersonHooks, personHooksRoot, startForAllFolders } from "./personHooks.js";
 import {
   commandHookMatches, NATIVE_COMMAND_HOOK_LIMITS, staleCommandHookReferences,
   type NativeCommandHookEvent, type NativeCommandHookHandler, type NativeCommandHookLoad, type NativeCommandHookReference
@@ -72,12 +72,20 @@ function stageHookFiles(root: string, directory: string, references: readonly Na
   }
 }
 
+/** What a person can do about a hook for all folders that AMC does not start in a folder. The page Hooks has both switches. */
+const PERSON_CAN = "On the page Hooks a person can switch this hook off, or all of these hooks in this folder.";
+/** For a hook for all folders that ends with code 127, with which a shell says that a command is not there. */
+const NO_COMMAND = "The script did not find a command. A hook for all folders gets only the folders of PATH where no AI works.";
+
 async function spawnHook(handler: NativeCommandHookHandler, input: Record<string, unknown>, workspace: string,
   references: readonly NativeCommandHookReference[], root: string, signal?: AbortSignal, files?: readonly string[]): Promise<ProcessOutcome | string> {
   let outcome: ProcessOutcome | string;
   let directory: string | undefined;
   try {
-    const program = resolveHookProgram(handler.argv[0]!, workspace);
+    // A hook for all folders starts only a program that stands where no AI works, and gets only such folders as its PATH. The sentence is the reason of the refusal.
+    const everywhere = isPersonHooks(root) ? startForAllFolders(workspace, handler.argv[0]!) : undefined;
+    if (typeof everywhere === "string") return `${everywhere} ${PERSON_CAN}`;
+    const program = everywhere?.program ?? resolveHookProgram(handler.argv[0]!, workspace);
     const parent = outsideHookWorkspace(workspace, tmpdir());
     if (parent === null) return "hook temporary directory must be outside the workspace";
     directory = mkdtempSync(join(parent, "amc-command-hook-"));
@@ -88,7 +96,7 @@ async function spawnHook(handler: NativeCommandHookHandler, input: Record<string
     }
     const argv = script === undefined ? [program] : [program, join(directory, ...script.split("/")), ...handler.argv.slice(2)];
     const running = runProcess({ argv, cwd: directory,
-      env: { PATH: hookChildPath(workspace, process.env.PATH), HOME: process.env.HOME ?? "", AMC_HOOK_EVENT: handler.event, AMC_WORKSPACE: workspace, [STARTED_BY_AI]: "1",
+      env: { PATH: everywhere?.path ?? hookChildPath(workspace, process.env.PATH), HOME: process.env.HOME ?? "", AMC_HOOK_EVENT: handler.event, AMC_WORKSPACE: workspace, [STARTED_BY_AI]: "1",
         ...(files === undefined ? {} : { AMC_HOOK_FILES: files.join("\n") }) },
       stdin: "pipe", stdout: "capture", stderr: "capture", maxCaptureBytes: NATIVE_COMMAND_HOOK_LIMITS.outputBytes, scrubValues: [],
       graceMs: 500, timeoutMs: handler.timeoutMs, ...(signal === undefined ? {} : { signal }) });
@@ -128,7 +136,7 @@ async function runOnce(handler: NativeCommandHookHandler, input: Record<string, 
   if (typeof outcome === "string") return { ...NO_RUN, handler, reason: outcome };
   const answer = hookAnswerOf(outcome, handler.event);
   const common = { handler, exitCode: outcome.exitCode, terminatedBy: outcome.terminatedBy, durationMs: 0, stderr: safeHookText(outcome.stderr.text) };
-  if (answer.kind === "deny") return { ...common, decision: "deny", reason: answer.reason, ignored: [] };
+  if (answer.kind === "deny") return { ...common, decision: "deny", reason: outcome.exitCode === 127 && isPersonHooks(root) ? `${answer.reason}. ${NO_COMMAND}` : answer.reason, ignored: [] };
   return { ...common, decision: answer.kind, ignored: answer.kind === "abstain" ? answer.ignored : [] };
 }
 
@@ -165,6 +173,7 @@ export class NativeCommandHooks implements NativeHookRuntime {
   private readonly failures: NativeExtensionHookFailure[] = [];
   private readonly prepared = new WeakMap<ToolExecution, string | undefined>();
   private readonly started: StartedCalls;
+  private readonly said = new Set<string>();
   constructor(private readonly load: Exclude<NativeCommandHookLoad, { status: "absent" }>, private readonly context: NativeCommandHooksContext) {
     this.started = new StartedCalls(context.workspace);
   }
@@ -173,9 +182,10 @@ export class NativeCommandHooks implements NativeHookRuntime {
   reports(): readonly NativeExtensionHookFailure[] { return this.failures.map(report => ({ ...report })); }
   handles(event: NativeCommandHookEvent, key?: string): boolean { return this.handlers(event, key).length > 0; }
 
+  /** Every hook of a file begins the same way, because a chat on the page knows the refusal of a hook by these words (console/assets/chat/workFacts.js). */
   private identity(handler?: NativeCommandHookHandler): string {
-    const source = this.context.person === true ? "your hooks for all folders" : this.context.organisation === undefined ? `hooks.json sha256 ${this.sha256 ?? "unreadable"}` : `managed-floor: required hook of the organisation floor ${this.context.organisation.label}`;
-    return `${source}${handler === undefined ? "" : ` ${handler.event} #${handler.index}`}`;
+    const source = this.context.organisation === undefined ? `hooks.json sha256 ${this.sha256 ?? "unreadable"}` : `managed-floor: required hook of the organisation floor ${this.context.organisation.label}`;
+    return `${source}${handler === undefined ? "" : ` ${handler.event} #${handler.index}${this.context.person === true ? ": one of your hooks for all folders" : ""}`}`;
   }
   /** `manifestDigest` is null, never a made-up digest, when the file could not be read. */
   private report(kind: NativeExtensionHookEvent["kind"], code: string): NativeExtensionHookFailure {
@@ -195,6 +205,20 @@ export class NativeCommandHooks implements NativeHookRuntime {
   private writeObserved(event: NativeCommandHookEvent, run: Parameters<NativeCommandHooks["write"]>[1], extra?: Record<string, unknown>): void {
     const failed = this.write(event, run, extra);
     if (failed !== undefined) process.stderr.write(`AMC: ${event} hook ran, but ${failed}.\n`);
+  }
+  /**
+   * At a moment where a hook only watches, nothing is refused that would carry a reason. So AMC writes to stderr why it
+   * did not start a hook for all folders, what such a hook said when it ended with code 2, and that a script did not find a
+   * command (code 127). Each line once. A terminal shows it (the terminal chat, `amc agent-loop run`), and an editor gets it
+   * from `amc acp`. A chat on the page does not show it (sdk/nativeShellWarnings.ts passes other words on). There "Try it"
+   * on the page Hooks shows the sentence.
+   */
+  private sayWhy(run: NativeCommandHookRun): void {
+    if (this.context.person !== true || run.decision !== "deny" || run.terminatedBy !== null || ![null, 2, 127].includes(run.exitCode)) return;
+    const line = `one of your hooks for all folders (${run.handler.event} #${run.handler.index}) ${run.exitCode === null ? `did not start: ${run.reason ?? "AMC could not start it"}` : `${run.exitCode === 2 ? "ended with code 2" : "failed"}: ${run.reason ?? "it gave no reason"}`}`;
+    if (this.said.has(line)) return;
+    this.said.add(line);
+    process.stderr.write(`AMC: ${line}\n`);
   }
   private handlers(event: NativeCommandHookEvent, key?: string): readonly NativeCommandHookHandler[] {
     if (this.load.status !== "trusted") return [];
@@ -219,7 +243,9 @@ export class NativeCommandHooks implements NativeHookRuntime {
   private get root(): string { return this.context.person === true ? personHooksRoot() : this.context.workspace; }
   private staleFiles(load: Extract<NativeCommandHookLoad, { status: "trusted" }>): string | undefined {
     const stale = staleCommandHookReferences(this.root, load);
-    return stale !== undefined && this.context.person === true ? "one of their files changed. A person has to look at them on the page Hooks" : stale;
+    if (stale === undefined || this.context.person !== true) return stale;
+    const now = loadPersonHooks(this.context.workspace); // a file that AMC cannot use now says why, such as the program that is gone
+    return `${now.status === "invalid" ? now.reason : "a file of your hooks for all folders changed, or AMC cannot start one of their programs any more. A person has to look at them on the page Hooks"}. When they are fine there, start this chat again`;
   }
   private refusalCode(): string { return this.load.status === "invalid" ? "HOOKS_INVALID" : "HOOKS_UNTRUSTED"; }
 
@@ -234,6 +260,7 @@ export class NativeCommandHooks implements NativeHookRuntime {
       const handed = places === undefined ? undefined : filesAfter(this.context.workspace, places);
       const run = await runNativeCommandHook(handler, nativeCommandHookInput(event, this.base(), detail), this.context.workspace, this.load.references, signal, handed?.files, this.root);
       this.writeObserved(event, run, handed === undefined || handed.leftOut === 0 ? extra : { ...extra, filesLeftOut: handed.leftOut });
+      this.sayWhy(run);
       runs.push(run);
     }
     return { runs };

@@ -6,7 +6,7 @@ import { shallAsk } from "../look/notices.js";
 import { grow } from "../look/words.js";
 import { hush, listen } from "./aloud.js";
 import { COMPANIES, PLAN, forNew, known, madeUp, nameOf, offerOf, ordered, PDF, recall, same, takeNext } from "./ais.js";
-import { draft, write } from "./bar.js";
+import { draft, keepDraft, write } from "./bar.js";
 import { endedBadly } from "./fails.js";
 import { keptChoices, staying } from "./kept.js";
 import { follow, pour, tail, writing } from "./live.js";
@@ -117,7 +117,7 @@ function badEnd(state, { task, events }, ai) {
   if (task.helperId) return null;
   const turn = turnsOf(events, task).at(-1), kind = endedBadly(task, turn) ?? (cutOff(state, task) ? "restarted" : null);
   return kind && failOf(state, kind, ai, {
-    why: ["locked", "proxy", "programs"].includes(kind) ? task.error : undefined, programs: Boolean(task.mcp), text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, pdf: turn?.pictures.some(({ mimeType }) => mimeType === PDF), closed: task.state === "closed"
+    why: ["locked", "proxy", "programs"].includes(kind) ? task.error : undefined, programs: Boolean(task.mcp), text: kind.startsWith("hook") ? state.sent?.text : turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, pdf: turn?.pictures.some(({ mimeType }) => mimeType === PDF), closed: task.state === "closed"
   });
 }
 
@@ -221,7 +221,7 @@ export async function openChat(api, id, how = "pushState") {
   await learnMore(api);
 }
 
-/** The list again, and the open chat when another window went on with it. */
+/** The list again, and the open chat when another window went on with it, paused it or ended its pause. */
 export async function refresh(api) {
   if (api.state.stale || api.state.pending || api.state.changing || api.state.sent) return;
   const before = api.state.chat, request = opening;
@@ -231,7 +231,7 @@ export async function refresh(api) {
   if (api.state.signedOut) return;
   if (!error && api.state.listNotice) api.set({ listNotice: "" });
   const { open, chat } = api.state, seen = all.find(({ taskId }) => taskId === open);
-  if (api.state.submitting || now(api.state).busy || !seen || (seen.revision === chat?.task.revision && seen.state === chat.task.state)) return api.draw({ chats: all });
+  if (api.state.submitting || now(api.state).busy || !seen || (seen.revision === chat?.task.revision && seen.state === chat.task.state && seen.pausedByPerson === chat.task.pausedByPerson)) return api.draw({ chats: all });
   api.set({ chats: all });
   await openChat(api, open, "replaceState");
 }
@@ -311,6 +311,8 @@ async function settled(api, { chat, chats: all, sent, times: reported }) {
   // A question that never got into the record has no answer either, and nobody says why.
   const nobodySays = !task.helperId && sent && task.turnEndReason !== "cancelled";
   const fail = task.trial || task.queue ? null : badEnd(api.state, chat, ai) ?? (nobodySays ? failOf(api.state, "unknown", ai, { text: sent.text }) : null);
+  // The record does not hold this question, for example because a hook refused it. Whoever leaves the page finds its words in the field again.
+  if (fail && sent && !draft(task.taskId)) keepDraft(task.taskId, sent.text);
   const began = following?.began, stoppedHere = api.state.halted && api.state.halted === task.lastClientRequestId;
   const ok = !fail && !task.stop && !["stopped", "failed"].includes(task.state) && task.turnEndReason !== "cancelled";
   leave();

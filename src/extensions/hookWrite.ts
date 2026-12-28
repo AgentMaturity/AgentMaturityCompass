@@ -12,8 +12,7 @@ import { readHooks, type HooksState } from "./hookDesk.js";
 import { asSteps, changed, NOT_NOW, refuse, refuseHookDecisions, type HookStep } from "./hookSteps.js";
 import { trustedHooksNow } from "./hookSwitch.js";
 import { readHookTexts } from "./hookTexts.js";
-import { resolveHookProgram } from "./nativeCommandHookArgv.js";
-import { isPersonHooks } from "./personHooks.js";
+import { assertHookProgram, isPersonHooks } from "./personHooks.js";
 import { commandHookTrustMark, hooksStatePlace, hooksTreeReferences, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_LIMITS, NATIVE_COMMAND_HOOKS_DIR, NATIVE_COMMAND_HOOKS_REL,
   NativeCommandHookError, parseNativeCommandHooks, trustNativeCommandHooks, untrustNativeCommandHooks, type NativeCommandHookEvent, type NativeCommandHookReference } from "./nativeCommandHookConfig.js";
 
@@ -68,7 +67,7 @@ export function planHookFiles(workspace: string, build: (free: (name: string, en
   const now = before === null ? { hooks: {} } : JSON.parse(before.toString("utf8")) as HooksFile;
   const hooks = groups.reduce<HooksFile["hooks"]>((all, { event, group }) => ({ ...all, [event]: [...all[event] ?? [], group] }), now.hooks), text = `${JSON.stringify({ ...now, hooks }, null, 2)}\n`;
   try {
-    for (const { argv } of parseNativeCommandHooks(text)) resolveHookProgram(argv[0]!, root);
+    for (const { argv } of parseNativeCommandHooks(text)) assertHookProgram(root, argv[0]!);
   } catch (error) {
     if (error instanceof NativeCommandHookError) throw refuse("HOOKS_FORM", /more than/.test(error.message) ? `A folder can hold ${NATIVE_COMMAND_HOOK_LIMITS.handlers} hooks at most.` : error.message);
     throw refuse("HOOKS_FORM", "AMC did not find a program on this computer that a hook needs, such as sh, node or python3.");

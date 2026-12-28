@@ -41,6 +41,7 @@ export function asSteps<T>(work: () => T): T {
     if (!(error instanceof NativeCommandHookError)) throw error;
     throw error.code === "HOOKS_DIGEST_MISMATCH" || error.code === "HOOKS_ABSENT" || error.code === "HOOK_UNKNOWN" ? changed()
       : error.code === "HOOKS_UNTRUSTED" ? refuse("HOOKS_NOT_TRUSTED", "Look at the file first. Only hooks that you trust can be switched.")
+      : error.code === "HOOKS_NO_PROGRAM" ? refuse(error.code, error.message)
       : error.code === "HOOKS_INVALID" ? refuse("HOOKS_NO_PROGRAM", "AMC cannot run this hook, because its program is not there. Put the program back first.")
       : new StepRefusal(409, "HOOKS_NOT_SAVED", "AMC could not write this down in its own folder. Check that you may write there, then look at the hooks again.");
   }
@@ -104,9 +105,11 @@ export interface HookTried {
   /** The made-up tool it was tried with, for a hook that listens to tools. */
   readonly tool: string | null;
 }
-/** Needs no password: the same version runs at every action of an AI anyway. */
+/** Needs no password: the same version runs at every action of an AI anyway. `mine`: a hook of the person for all folders, which starts only where these may run. */
 export function planHookTry(workspace: string, id: string, mark: string, mine = false): HookStep<Promise<HookTried>> {
   refuseHookDecisions(workspace);
+  const left = mine ? personHooksLeftOut(workspace) : null;
+  if (left !== null) throw refuse("HOOKS_NOT_NOW", left);
   const root = mine ? personHooksRoot() : workspace, load = mine ? loadNativeCommandHooks(root) : loadRunnableCommandHooks(workspace);
   if (load.status === "absent" && load.paused) throw refuse("HOOKS_NOT_NOW", "This hook is switched off. Switch it on first.");
   if (load.status !== "trusted" || !(mine || admitFolderContent(workspace).loaded)) throw refuse("HOOKS_NOT_TRUSTED", "Trust it first. A hook runs with your rights, outside the fence.");

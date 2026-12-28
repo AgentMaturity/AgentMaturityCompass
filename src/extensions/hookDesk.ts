@@ -8,7 +8,7 @@ import { cleanLabel } from "../utils/untrustedFence.js";
 import { hookMisses, hookSentence, programOf, type HookMisses } from "./hookWords.js";
 import { readHookTexts, toShow, visible, type HookText, type Shown } from "./hookTexts.js";
 import { organisationHookSetup } from "./managedRequiredHooks.js";
-import { isPersonHooks, loadPersonHooks, personHooksLeftOut, personHooksOffHere, personHooksRoot } from "./personHooks.js";
+import { isPersonHooks, loadPersonHooks, personHooksLeftOut, personHooksOffHere, personHooksRoot, startForAllFolders } from "./personHooks.js";
 import { hooksTrustedBefore, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOKS_REL, type NativeCommandHookHandler, type NativeCommandHookLoad, type ParsedHooks } from "./nativeCommandHookConfig.js";
 import { HOOKS_COUNT } from "./whenItCounts.js";
 
@@ -32,6 +32,8 @@ interface HookCard {
   readonly mayRefuse: boolean;
   /** The names it listens to that no tool here has. */
   readonly misses: HookMisses | null;
+  /** Why AMC does not start it in this folder, for a hook that the person keeps for all folders. Else null. */
+  readonly stopped: string | null;
   readonly off: boolean;
   readonly program: string;
   /** Its file in the folder, or null for a program that stands somewhere else. */
@@ -88,14 +90,19 @@ const WHY_MINE: Readonly<Record<Exclude<HooksState, "invalid">, string>> = {
   gone: "You trusted hooks for all folders, and their file is gone. AMC refuses every action of an AI in the folders where they are on, until the file is back or until you stop trusting it."
 };
 
-const hookCard = (handler: NativeCommandHookHandler, off = false): HookCard => {
-  return { id: `${handler.event}:${handler.index}`, sentence: hookSentence(handler), misses: hookMisses(handler), off, mayRefuse: NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(handler.event),
+/** In place of `WHY_MINE.works`, when AMC does not start one of them in this folder. */
+const ONE_STOPPED = "At least one of these hooks does not start in this folder. Its card says why.";
+
+/** `here`: the folder where a hook of the person for all folders has to start. */
+const hookCard = (handler: NativeCommandHookHandler, off = false, here?: string): HookCard => {
+  const start = here === undefined || off ? null : startForAllFolders(here, handler.argv[0]!);
+  return { id: `${handler.event}:${handler.index}`, sentence: hookSentence(handler), misses: hookMisses(handler), stopped: typeof start === "string" ? start : null, off, mayRefuse: NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(handler.event),
     program: programOf(handler), file: handler.argv[1] ?? null, command: handler.argv.map(cleanLabel), matcher: handler.matcher === "" ? "*" : handler.matcher, seconds: handler.timeoutMs / 1000,
     notes: Object.entries(handler.controlNote ?? {}).flatMap(([name, text]) => text === undefined ? [] : [{ name, text: cleanLabel(text) }]) };
 };
 /** In the order of the file, with the ones that are switched off in their places. */
-const cardsOf = ({ handlers, off = [] }: ParsedHooks): readonly HookCard[] => [...handlers.map(one => ({ one, paused: false })), ...off.map(one => ({ one, paused: true }))]
-  .sort((a, b) => NATIVE_COMMAND_HOOK_EVENTS.indexOf(a.one.event) - NATIVE_COMMAND_HOOK_EVENTS.indexOf(b.one.event) || a.one.index - b.one.index).map(({ one, paused }) => hookCard(one, paused));
+const cardsOf = ({ handlers, off = [] }: ParsedHooks, here?: string): readonly HookCard[] => [...handlers.map(one => ({ one, paused: false })), ...off.map(one => ({ one, paused: true }))]
+  .sort((a, b) => NATIVE_COMMAND_HOOK_EVENTS.indexOf(a.one.event) - NATIVE_COMMAND_HOOK_EVENTS.indexOf(b.one.event) || a.one.index - b.one.index).map(({ one, paused }) => hookCard(one, paused, here));
 
 function organisationCards(): OrganisationCards | null {
   const setup = organisationHookSetup();
@@ -138,16 +145,18 @@ export interface MyHooks extends Omit<HooksList, "organisation"> {
   readonly leftOut: string | null;
 }
 export function readHooksHere(workspace: string): HooksList & { readonly mine: MyHooks } {
-  const { organisation: _organisation, ...mine } = readHooks(personHooksRoot());
-  return { ...readHooks(workspace), mine: { ...mine, here: !personHooksOffHere(workspace) && loadPersonHooks(workspace).status !== "absent", leftOut: personHooksLeftOut(workspace) } };
+  const { status } = loadPersonHooks(workspace), { organisation: _organisation, ...mine } = readHooks(personHooksRoot(), status === "trusted" ? workspace : undefined);
+  return { ...readHooks(workspace), mine: { ...mine, here: !personHooksOffHere(workspace) && status !== "absent", leftOut: personHooksLeftOut(workspace) } };
 }
 
-export function readHooks(workspace: string): HooksList {
+/** `here`: for the hooks of the person, the folder where they run now. Each card then says when AMC does not start its hook there. */
+export function readHooks(workspace: string, here?: string): HooksList {
   const load = loadNativeCommandHooks(workspace), before = hooksTrustedBefore(workspace, load), state = stateOf(workspace, load, before !== null);
   const parsed = load.status === "trusted" || load.status === "untrusted" ? load : load.status === "absent" ? load.paused ?? null : null;
   const files = parsed === null ? [] : readHookTexts(workspace, [{ rel: NATIVE_COMMAND_HOOKS_REL, sha256: parsed.sha256 }, ...parsed.references]);
   if (files === null) throw new StepRefusal(409, "HOOKS_CHANGED", "The file changed. Look at it again.");
-  return { state, path: load.path, mark: parsed?.mark ?? null, trustedBefore: before !== null, hooks: parsed === null ? [] : cardsOf(parsed), allOff: parsed?.allOff === true, files: files.map(toShow),
-    why: state === "invalid" ? `AMC cannot use the file, so it refuses every action of an AI ${isPersonHooks(workspace) ? "in every folder where they are on" : "in this folder"}. The mistake: ${load.status === "invalid" ? cleanLabel(load.reason) : ""}` : (isPersonHooks(workspace) ? WHY_MINE : WHY)[state],
+  const hooks = parsed === null ? [] : cardsOf(parsed, here);
+  return { state, path: load.path, mark: parsed?.mark ?? null, trustedBefore: before !== null, hooks, allOff: parsed?.allOff === true, files: files.map(toShow),
+    why: state === "invalid" ? `AMC cannot use the file, so it refuses every action of an AI ${isPersonHooks(workspace) ? "in every folder where they are on" : "in this folder"}. The mistake: ${load.status === "invalid" ? cleanLabel(load.reason) : ""}` : hooks.some(one => one.stopped !== null) ? ONE_STOPPED : (isPersonHooks(workspace) ? WHY_MINE : WHY)[state],
     changed: state === "changed" && before !== null ? changesOf(files, before) : null, organisation: organisationCards(), counts: HOOKS_COUNT };
 }
