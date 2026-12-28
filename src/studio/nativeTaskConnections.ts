@@ -80,6 +80,8 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
     const env: NodeJS.ProcessEnv = Object.fromEntries(Object.keys(process.env).map(key => [key, undefined]));
     const permitted = ["HOME", "USERPROFILE", "SystemRoot", "WINDIR", "PATH", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL",
       "AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", STORE_KEY_ENV, "AMC_EXPECTED_MONITOR_FINGERPRINT", "AMC_CONTROL_CHECKPOINT_DIR",
+      // The chat reads nothing there (AMC_VAULT_REMEMBER below). Its fence closes this file for every command (src/sandbox/shellSecretPaths.ts).
+      "AMC_VAULT_REMEMBER_FILE",
       // Where a password program finds the person's own store (src/credentials/keyProgram.ts). These names open nothing.
       "BITWARDENCLI_APPDATA_DIR", "OP_ACCOUNT", "PASSWORD_STORE_DIR", "GNUPGHOME",
       // SH-SANDBOX-07: the operator's workspace-trust consent at Studio start; the child records it in the AMC home below.
