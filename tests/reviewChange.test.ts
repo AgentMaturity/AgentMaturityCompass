@@ -8,7 +8,7 @@ import { MAX_PARTS, NO_FENCE_HERE } from "../src/review/reviewWords.js";
 import type { SandboxBackend } from "../src/sandbox/sandboxTypes.js";
 import { gitIn } from "../src/toolhub/fencedGit.js";
 import { localVaultPassphrasePath } from "../src/vault/localPassphrase.js";
-import { askFolder, setUpFolder, type Reply, type Sent } from "./helpers/askFolder.js";
+import { askFolder, lockedAskStore, setUpFolder, type Reply, type Sent } from "./helpers/askFolder.js";
 import { installLayer, layer, newLayerDir, removeLayer } from "./helpers/managedLayer.js";
 import { noFence, openFence, type Fenced } from "./helpers/openFence.js";
 
@@ -50,6 +50,20 @@ describe("amc review", () => {
     try { return ledger.getAllEvents().map(row => JSON.parse(row.meta_json) as Record<string, unknown>).filter(meta => meta.auditType === type); } finally { ledger.close(); }
   };
   const PATCH = "diff --git a/src/api.ts b/src/api.ts\n--- a/src/api.ts\n+++ b/src/api.ts\n@@ -10,2 +10,2 @@\n ten\n-eleven\n+rm(all)\n";
+
+  it("reviews a piped patch at the chosen address with an environment key and a locked store", async () => {
+    const credential = await lockedAskStore(here.folder);
+    const reply = await review(["-"], { pipe: PATCH, credential });
+    expect(reply.errors).toContain("cannot open the keys");
+    expect(here.ai.sent).toEqual([]);
+    vi.stubEnv(credential, "review-test-sentinel");
+    here.ai.replies = [clean];
+    const result = await review(["-"], { pipe: PATCH, credential });
+    expect(result.code, result.errors).toBe(0);
+    expect(here.ai.sent).toHaveLength(1);
+    expect(given(here.ai.sent[0]!)).toContain("rm(all)");
+    expect(JSON.stringify([result, here.ai.sent])).not.toContain("review-test-sentinel");
+  });
 
   it("names file and line of each remark, for a changed, a new and a removed file", async () => {
     begin();
