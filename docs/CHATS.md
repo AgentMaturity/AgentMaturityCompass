@@ -85,6 +85,7 @@ What goes along depends on the AI that goes on:
 - Another AI gets the words and the steps when the chat holds no picture. A picture goes only to the AI that answered after it.
 - An AI in Ollama takes over no steps of another AI, and another AI takes over none of its steps. Two models in Ollama count as two AIs.
 - Sound, the steps of Gemini, and a picture that got no answer stay in the old chat with every AI.
+- When AMC stopped in the middle of the last answer, the steps stay as well. Send a message in the old chat first, and a copy takes them along.
 
 When something has to stay, the new chat gets what you both wrote, with the text of the files that you added. The old chat then keeps all steps and pictures. One line in the new chat says so, and **Open the old chat** stands beside it. When you choose another AI, AMC tells you before and asks. In the terminal, `/model` and `/fork` ask in the same way.
 

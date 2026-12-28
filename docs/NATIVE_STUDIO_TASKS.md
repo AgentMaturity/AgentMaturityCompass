@@ -136,7 +136,7 @@ The new AI reads the messages of the person and the finished answers, as plain t
 
 `upTo` is the number of the last message to copy, with its answer. `0` copies nothing. The events of a chat carry this number: an event of kind `user` has `message` where a new message of the person begins. A picture or a text that belongs to the same message has none.
 
-With `words: true` AMC copies only words. A part of a chat in which a tool was used, or that holds a picture, a sound or a file, is refused with `NATIVE_FORK_UNSUPPORTED_FORMAT`. A smaller `upTo` can leave that part out, and `stepsStay: true` copies the words around it. With `whole: true` AMC copies the steps and the pictures too. When it cannot copy them for the AI that goes on, the new chat gets the words, and the steps and pictures stay in the old one. While an answer is being written, only the part before it can be copied. Anything more is refused with `NATIVE_TURN_BUSY`.
+With `words: true` AMC copies only words. A part of a chat in which a tool was used, or that holds a picture, a sound or a file, is refused with `NATIVE_FORK_UNSUPPORTED_FORMAT`. A smaller `upTo` can leave that part out, and `stepsStay: true` copies the words around it. With `whole: true` AMC copies the steps and the pictures too. When it cannot copy them for the AI that goes on, or when AMC stopped in the middle of the last answer, the new chat gets the words, and the steps and pictures stay in the old one. While an answer is being written, only the part before it can be copied. Anything more is refused with `NATIVE_TURN_BUSY`.
 
 The new AI goes through the checks of a new chat: the right of this person to use it, its key and its model. A refusal of these checks starts no chat and leaves the old one as it was.
 
