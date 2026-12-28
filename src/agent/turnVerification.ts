@@ -23,6 +23,7 @@ import { onlyLookedBy } from "../rules/keptNames.js";
 import { compareFileObservation, expectedFileDigest } from "./fileObservation.js";
 import type { SessionEventRef } from "../session/sessionApiTypes.js";
 import type { SessionService } from "../session/sessionService.js";
+import { copyOfRows } from "../session/chatCopyRow.js";
 import type { EvidenceEvent } from "../types.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 
@@ -58,6 +59,8 @@ export interface TurnCheckRow extends TurnVerification {
   readonly turn: number;
   readonly verifyOnStop: VerifyOnStopSetting;
   readonly eventId: string;
+  /** Present only when true: the chat works in a copy of the folder, where no check runs. A signed row of its own says so (src/session/chatCopyRow.ts). */
+  readonly inCopy?: true;
 }
 /** What the live writer knows that the rows alone do not; both can only weaken the status. */
 export interface TurnCheckContext {
@@ -236,6 +239,7 @@ export function turnCheckFrom(value: unknown, eventId: unknown): TurnCheckRow | 
     reason: meta.reason === null || meta.reason === undefined ? null : REASON_CODES.has(String(meta.reason)) ? String(meta.reason) : "unknown-reason", eventId,
     ...(meta.repaired === true ? { repaired: true } : {}),
     ...(meta.passedBeside === true ? { passedBeside: true } : {}),
+    ...(meta.inCopy === true ? { inCopy: true } : {}),
     ...(Array.isArray(meta.matchedFiles) && meta.matchedFiles.every(id => typeof id === "string") ? { matchedFiles: meta.matchedFiles } : {}),
     ...(Array.isArray(meta.baselineFailed) ? { baselineFailed: meta.baselineFailed.filter((id): id is string => typeof id === "string") } : {}),
     ...(Number.isSafeInteger(meta.verificationChanged) ? { verificationChanged: meta.verificationChanged as number } : {}) };
@@ -245,9 +249,10 @@ const isStatusRow = (row: EvidenceEvent): boolean => row.event_type === "audit" 
 
 /** The recorded rows, as written. Malformed rows are left out here and caught by {@link turnVerificationErrors}. */
 export function projectTurnChecks(rows: readonly EvidenceEvent[]): TurnCheckRow[] {
+  const inCopy = copyOfRows(rows) === undefined ? {} : { inCopy: true as const };
   return rows.flatMap(row => {
     const parsed = isStatusRow(row) ? turnCheckFrom(metaOf(row), row.id) : null;
-    return parsed === null ? [] : [parsed];
+    return parsed === null ? [] : [{ ...parsed, ...inCopy }];
   });
 }
 
@@ -322,6 +327,7 @@ function turnCheckWords(row: TurnCheckRow): string {
   if (row.status === "changed-and-checked-pass") return `${actions}; the configured check ran afterwards and passed.`;
   if (row.status === "changed-and-checked-fail") return `${actions}; the configured check ran afterwards and FAILED. Do not read the reply above as "done".`;
   if (row.passedBeside === true) return `${actions}. Your checks passed while a background command was running, so they do not count as passed.`;
+  if (row.inCopy === true) return `No check runs in a copy of the folder, so nothing shows yet that the result of turn ${row.turn} works.`;
   const why = row.reason === null || row.reason === "no-check" ? "" : ` (${REASONS[row.reason] ?? "the check did not finish"})`;
   return `${actions}; no check ran afterwards${why}. Nothing in this record shows the result works.${off}`;
 }

@@ -357,15 +357,37 @@ describe("writeSuggestedChecks refusals", () => {
     expect([text.includes("# other signed"), text.includes("make x"), verifyToolsConfigSignature(workspace).valid]).toEqual([true, false, true]);
   });
 
-  it("names the real cause for a checks list written as a YAML alias", async () => {
+  it("keeps the signed list when editing a YAML alias would lose an existing check", async () => {
     signed(`${HEADER}shared: &c\n  - { id: unit, title: Unit, command: npm test }\ntools:\n  version: 1\n  allowedTools: []\n  afterEdits:\n    checks: *c\n`);
     expect(suggestChecks(workspace).currentChecks).toEqual(["unit"]);
+    const before = readFileSync(toolsConfigPath(workspace));
+    const signature = readFileSync(toolsConfigSigPath(workspace));
     const error = await refusal(writeSuggestedChecks(workspace, [check("x")]));
     expect(error).toBeInstanceOf(ChecksWriteRefused);
     expect(error.message).toBe("The edited tools policy does not read back with the new checks.");
-    expect(readFileSync(toolsConfigPath(workspace), "utf8")).toContain("checks: *c");
-    expect(verifyToolsConfigSignature(workspace).valid).toBe(true);
+    expect(error.message).not.toMatch(/vault|an id, title/);
     expect(suggestChecks(workspace).currentChecks).toEqual(["unit"]);
+    expect(verifyToolsConfigSignature(workspace).valid).toBe(true);
+    expect(readFileSync(toolsConfigPath(workspace))).toEqual(before);
+    expect(readFileSync(toolsConfigSigPath(workspace))).toEqual(signature);
+  });
+
+  it("keeps the signed policy when an alias supplies the entire afterEdits section", async () => {
+    const policyText = `${HEADER}shared: &section
+  checks:
+    - { id: unit, title: Unit, command: npm test }
+tools:
+  version: 1
+  allowedTools: []
+  afterEdits: *section
+`;
+    signed(policyText);
+    expect(suggestChecks(workspace).currentChecks).toEqual(["unit"]);
+    const error = await refusal(writeSuggestedChecks(workspace, [check("x")]));
+    expect(error).toBeInstanceOf(ChecksWriteRefused);
+    expect(readFileSync(toolsConfigPath(workspace), "utf8")).toBe(policyText);
+    expect(verifyToolsConfigSignature(workspace).valid).toBe(true);
+    expect(error.message).toContain("could not be edited");
     expect(error.message).not.toMatch(/vault|an id, title/);
   });
 

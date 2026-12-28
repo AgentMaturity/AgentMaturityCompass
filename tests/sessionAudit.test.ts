@@ -8,7 +8,7 @@ import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
 import { handleEvidenceRoute } from "../src/api/evidenceRouter.js";
 import type { ApprovalRequestRecord } from "../src/approvals/approvalChainStore.js";
 import { homedir } from "node:os";
-import { approvalCallField, approvalCallFor, listAuditSessions, sessionAuditExport } from "../src/evidence/sessionAudit.js";
+import { approvalCallField, approvalCallFor, askedCalls, askedStep, listAuditSessions, sessionActions, sessionAuditExport } from "../src/evidence/sessionAudit.js";
 import { redactSecrets } from "../src/shield/redaction/redactSecrets.js";
 import { initApprovalPolicy, loadApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { buildSessionExport, verifySessionExport } from "../src/observability/sessionExport.js";
@@ -16,11 +16,14 @@ import { renderSessionExportHtml } from "../src/observability/sessionExportHtml.
 import { issueLeaseToken } from "../src/leases/leaseSigner.js";
 import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
+import { placeInCopy } from "../src/session/chatCopyRow.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { SessionHistoryRefused } from "../src/session/sessionEventHistory.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { lockVault } from "../src/vault/vault.js";
+import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { chatLines } from "../src/cli-session-list-commands.js";
@@ -131,6 +134,37 @@ describe("session audit for the console", () => {
     }
     expect(approvalCallFor(workspace, { ...request, intentId: "elsewhere" } as ApprovalRequestRecord, "PENDING"))
       .toMatchObject({ unavailable: expect.stringContaining("no agent session") });
+  });
+
+  it("the record keeps the requested file and the approval names the file in the chat's copy", () => {
+    const sessionId = "garden-session", toolName = "fs.write", toolCallId = "garden-write", intentId = "appr-garden";
+    const session = new SessionService(workspace, openSessionEventStore(workspace, "sqlite"));
+    session.open({ sessionId, agentId: "default", harnessVersion: "audit-test", compositionDigest: sha256Hex("c"), policyDigest: sha256Hex("p") });
+    const args = JSON.stringify({ path: "menu", content: "tea" });
+    try {
+      placeInCopy(session, "garden");
+      session.startTurn({ trigger: "user" });
+      session.startStep();
+      session.recordToolCall({ toolCallId, toolName, args, dispatch: "native", parentToken: null });
+      session.recordApproval({ phase: "request", approvalId: intentId, toolCallId, toolName, actionClass: "WRITE_LOW", question: "Write menu?",
+        argumentCoercions: [{ field: "path", from: "folder", to: "copy garden" }] });
+      expect(session.readEvents().map(row => row.payload_sha256)).toContain(sha256Hex(args));
+    } finally { session.disposeWithoutClosing(); }
+    const request = (rawArguments: string) => ({ intentId, toolName, actionClass: "WRITE_LOW",
+      boundHashes: { intentHash: sha256Hex(canonicalize({ toolName, rawArguments })) } } as unknown as ApprovalRequestRecord);
+    const rawArguments = JSON.stringify({ path: ".agents/copies/garden/menu", content: "tea" });
+    const shown = approvalCallFor(workspace, request(rawArguments), "PENDING");
+    expect(shown).toMatchObject({ approveHere: true, adjusted: 'This chat works in "garden", a copy of this folder. Your own files stay as they are.' });
+    expect("lines" in shown && shown.lines.join("\n")).toContain(".agents/copies/garden/menu");
+    expect(askedStep(workspace, request(rawArguments))).toMatchObject({ sessionId, call: { toolName, rawArguments } });
+    const recorded = askedCalls(workspace);
+    expect(recorded(request(rawArguments))).toMatchObject({ sessionId, call: { toolName, rawArguments }, outcome: null, endedTs: null });
+    expect(recorded({ ...request(rawArguments), intentId: "other" })).toBeNull();
+    expect(sessionActions(workspace, "default", sessionId)).toEqual([expect.objectContaining({
+      tool: toolName, actionClass: "WRITE_LOW", askedAt: expect.any(Number), approvedBy: null, outcome: "no result recorded"
+    })]);
+    expect(sessionActions(workspace, "other", sessionId)).toBeNull();
+    expect(approvalCallFor(workspace, request(args), "PENDING")).toMatchObject({ approveHere: false, unavailable: expect.stringContaining("does not match") });
   });
 
   it("HP-14: a coerced call is shown as it runs, says which fields AMC converted, and may be approved here", () => {
@@ -453,5 +487,34 @@ describe("session audit for the console", () => {
     expect(listAuditSessions(workspace, "default").sessions.map((session) => session.sessionId)).toEqual(["cli-chat-0001"]);
     expect(listAuditSessions(workspace, "agent-b").sessions.map((session) => session.sessionId)).toEqual(["cli-chat-0002"]);
     expect(listAuditSessions(workspace, "agent-c")).toMatchObject({ sessions: [], total: 0 });
+  });
+
+  it("the owner sees a folder check on the approval only while its signed command matches the recorded check", () => {
+    const sessionId = "chat-check-0001", toolName = "bash", timeoutMs = 20_000;
+    const sign = (command: string) => initToolsConfig(workspace, { tools: { ...defaultToolsConfig().tools,
+      afterEdits: { checks: [{ id: "unit", title: "Unit tests", command, timeoutMs }] } } });
+    sign("npm test");
+    const rawArguments = JSON.stringify({ command: "npm test", timeoutMs });
+    const s = new SessionService(workspace, openSessionEventStore(workspace, "sqlite"));
+    s.open({ sessionId, agentId: "default", harnessVersion: "audit-test", compositionDigest: sha256Hex("c"), policyDigest: sha256Hex("p") });
+    s.startTurn({ trigger: "user" });
+    s.startStep();
+    s.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { phase: "check-start", checkId: "unit", callId: "check-1", argumentsSha256: sha256Hex(rawArguments) } });
+    s.recordApproval({ phase: "request", approvalId: "appr-1", toolCallId: "check-1", toolName, actionClass: "WRITE_HIGH", question: "Run the tests?" });
+    s.disposeWithoutClosing();
+    const request = { intentId: "appr-1", toolName, actionClass: "WRITE_HIGH", rolesAllowed: ["OWNER"],
+      boundHashes: { intentHash: sha256Hex(canonicalize({ toolName, rawArguments })) } } as unknown as ApprovalRequestRecord;
+    expect(asked(toolName, rawArguments).call).toMatchObject({ adjusted: 'This is the check "Unit tests". A person set it, not the AI.', approveHere: true });
+    expect(askedCalls(workspace)(request)).toMatchObject({ sessionId, call: { toolName, rawArguments }, outcome: null, endedTs: null });
+    sign("npm run other");
+    expect(asked(toolName, rawArguments).call).toMatchObject({ unavailable: expect.stringContaining("arguments cannot be shown") });
+    expect(askedCalls(workspace)(request)).toMatchObject({ sessionId, call: null });
+  });
+
+  it("the decision history pairs a recorded call with its own result and leaves an unknown question out", () => {
+    const sessionId = chat(), calls = askedCalls(workspace);
+    const request = { intentId: "appr-1", toolName: "fs.write", actionClass: "WRITE_LOW" } as ApprovalRequestRecord;
+    expect(calls(request)).toMatchObject({ sessionId, call: { toolName: "fs.write", rawArguments: defaultArgs }, outcome: "OK", endedTs: expect.any(Number) });
+    expect(calls({ ...request, intentId: "not-asked" })).toBeNull();
   });
 });

@@ -61,7 +61,8 @@ vi.mock("../src/toolhub/sendBranch.js", async importOriginal => ({
 vi.mock("../src/setup/whereItStands.js", async original => ({ ...await original<object>(), whereItStands: () => null }));
 vi.mock("../src/setup/nativeChatReceipt.js", () => ({ receiptOf: () => null }));
 vi.mock("../src/setup/nativeChatSummary.js", () => ({ usageInWords: () => "4 tokens" }));
-vi.mock("../src/session/chatRows.js", () => ({ listChats: io.list, renameChat: io.name }));
+vi.mock("../src/session/chatRows.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/session/chatRows.js")>(), listChats: io.list, renameChat: io.name }));
 vi.mock("../src/rules/listView.js", async original => ({ ...await original<object>(), rulesView: () => ({ rows: [] }) }));
 vi.mock("../src/rules/rulesCli.js", async original => ({
   ...await original<object>(),
@@ -69,7 +70,8 @@ vi.mock("../src/rules/rulesCli.js", async original => ({
   tryLines: io.trial,
   shellLine: (action: string, words: string) => "amc rules " + action + " " + words
 }));
-vi.mock("../src/setup/nativeChatSteps.js", () => ({ openSteps: io.steps, lastThoughts: () => "a", thoughtLines: () => ["thought a"] }));
+vi.mock("../src/setup/nativeChatSteps.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/nativeChatSteps.js")>(), openSteps: io.steps, lastThoughts: () => "a", thoughtLines: () => ["thought a"] }));
 vi.mock("../src/you/ownWay.js", () => ({ ownWay: io.way, OWN_WAY: "own", NO_OWN_WAY: "No custom style", ownWayStaysOut: () => null }));
 vi.mock("../src/settings/register.js", () => ({
   settingAt: () => ({ control: { kind: "choice", values: { short: "Short", thorough: "Thorough", own: "Mine" } } })
@@ -271,6 +273,15 @@ test("a pull request draft prints the destination or a repair without sending an
   expect(amc).not.toHaveBeenCalled();
 });
 
+test("a pull request describes the last local observation of the remote branch", async () => {
+  const { view, lines } = chat();
+  io.draft.mockResolvedValueOnce({ title: "Notes", text: "", branch: "topic", problem: null,
+    place: { host: "github.com", owner: "team", repository: "notes" }, push: "git push", url: "page",
+    send: { commit: "a".repeat(40), commits: 0, there: true, checks: false, problem: null } });
+  await pr.run("", view);
+  expect(lines.join(" ")).toMatch(/This computer last saw the same commit on github.com.*team.*notes.*topic.*Check the server/);
+});
+
 test("recap asks the AI only for more, receipt distinguishes no tools from usage", async () => {
   const { view, lines } = chat();
   expect(await recap.run("", view)).toBeUndefined();
@@ -418,6 +429,19 @@ test("hooks distinguish disabled local hooks and required organisation hooks", a
   expect(lines.join(" ")).toMatch(/read.*switched off.*policy.*log missing program.*Trust first/);
 });
 
+test.each([true, false])("/hooks says whether personal hooks run in this folder (%s)", async here => {
+  const { view, lines } = chat();
+  io.hooks.mockReturnValueOnce({
+    why: "No folder hooks.", hooks: [], organisation: null, state: "none",
+    mine: { state: "active", here, leftOut: null, allOff: false, why: "One personal hook.",
+      hooks: [{ sentence: "Check files.", misses: null, stopped: "File missing.", mayRefuse: true, off: false }] }
+  });
+  await hooks.run("", view);
+  expect(lines).toContain(`Yours, in all folders. ${here ? "They are on here." : "They do not run here."} One personal hook.`);
+  expect(lines).toContain("- Check files. AMC does not start it here, so it refuses everything that the hook checks. File missing.");
+  expect(lines).toContain("Read, trust and switch these on the page Hooks.");
+});
+
 test.each([
   ["active", true, null, "They are on here."],
   ["active", false, null, "They do not run here."],
@@ -447,7 +471,7 @@ test.each(["send", "yes", ""])("/pr send requires the word send after showing th
   io.operator.mockReturnValue({ ok: true });
   io.draft.mockResolvedValueOnce({ ...ready, send: delivery });
   io.push.mockReset().mockImplementation(async (_where, _branch, _options, confirm: () => Promise<boolean>) => {
-    expect(lines.join(" ")).toMatch(/git.local: owner pat, repository docs, branch my-change.*2 commits go out.*git push origin my-change.*checks a branch/);
+    expect(lines.join(" ")).toMatch(/git.local: owner pat, repository docs, branch my-change.*expects to send 2 commits.*git push origin my-change.*checks a branch/);
     return await confirm() ? { record: "sent" } : null;
   });
   await pr.run("send", view);
@@ -468,7 +492,7 @@ test.each([true, false])("/pr send leaves a branch alone when it is already ther
   io.push.mockReset();
   io.draft.mockResolvedValueOnce({ ...ready, send: { ...delivery, there, problem: there ? null : "Open the terminal." } });
   await pr.run("send", view);
-  expect(lines.join(" ")).toContain(there ? "Your branch is on the server already." : "Open the terminal.");
+  expect(lines.join(" ")).toContain(there ? "This computer last saw the same commit on git.local" : "Open the terminal.");
   expect(lines.includes("  " + ready.push)).toBe(!there);
   expect(lines.at(-1)).toBe("  " + ready.url);
   expect(io.push).not.toHaveBeenCalled();

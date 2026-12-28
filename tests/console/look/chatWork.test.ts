@@ -403,7 +403,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
         await page.evaluate('import("./assets/look/boxes.js").then(({ toast }) => toast("The file was saved."))');
         await page.locator("#toast").waitFor();
         const note = (await page.locator("#toast").boundingBox())!;
-        expect(note.y).toBeCloseTo(88, 0);
+        expect(note.y).toBeCloseTo(88 * scale, 0);
         for (const part of [".c-vote", ".c-bar"]) {
           const box = (await page.locator(part).boundingBox())!;
           expect(note.y + note.height <= box.y || box.y + box.height <= note.y ||
@@ -537,7 +537,7 @@ test.each([true, false])("the site list explains why it has no names (checked %s
   const read = vi.spyOn(reads, "readApi").mockResolvedValue({ checked, sentence: "The signed list does not check out.", wanted: [] });
   const toast = vi.fn(), show = vi.fn(), button = { disabled: false };
   try {
-    await neededActs["reach-open"]("", button, { toast, show, state: { open: "a", chat: { task: { sessionId: "one", revision: 2 } } } });
+    await neededActs["reach-open"]("", button, { toast, show, me: OWNER, state: { open: "a", chat: { task: { sessionId: "one", revision: 2 } } } });
     expect(read).toHaveBeenCalledWith("/api/v1/fence/reached?session=one");
     expect(toast).toHaveBeenCalledWith(checked ? "There is nothing to open. The site is open already, or AMC keeps addresses like it closed." : "The signed list does not check out.", { stay: true });
     expect(show).not.toHaveBeenCalled();

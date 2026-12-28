@@ -71,9 +71,9 @@ async function openList(api) {
     autocomplete="off" spellcheck="false" autofocus><div id="c-names" class="pop-lines"><p class="tiny">AMC looks through the folder…</p></div>${pages}`);
   let failed = "";
   try {
-    [{ files: names, more }, helpers] = await Promise.all([fileNames(), kindsHere(api).catch(() => [])]); // the files stand there without them too
+    [{ files: names, more }, helpers] = await Promise.all([fileNames(now(api.state).folderCopy), kindsHere(api).catch(() => [])]); // the files stand there without them too
   } catch (error) {
-    failed = error?.code === "CHAT_PRIVATE" ? "Sign in on this computer to see the files of this folder."
+    failed = error?.code === "CHAT_PRIVATE" ? "Sign in on this computer to see the files of this folder." : error?.code === "COPY_GONE" ? error.message
       : "AMC could not read the names of the files.";
   }
   const list = document.getElementById("c-names");

@@ -503,7 +503,9 @@ In a chat, an AI that needs another folder asks for it. An owner opens it right 
 
 AMC looks at each call where the name really leads. A link that leads out of the open folder
 does not open, and `.git`, `.amc`, the files that usually hold keys and the names that an
-owner closed for the file tools stay closed. The list of a folder still shows their names.
+owner closed for the file tools stay closed. The list of a folder leaves them and all links out.
+The permission counts for the path that the owner signed. When you put another folder in its
+place, the AI can read that one. A link in its place opens nothing.
 AMC refuses your home folder as a whole, a folder that programs keep keys in, and every
 folder that holds the workspace. When something else stands in the place of the
 folder later, nothing opens until an owner opens it again.

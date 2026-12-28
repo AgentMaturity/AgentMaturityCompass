@@ -38,10 +38,11 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function page() {
+  vi.stubGlobal("document", { getElementById: () => null });
   const task = { taskId: "first", revision: 1, state: "idle", handed: { kind: "question", questions: [{ command: "pwd" }] } };
   const state = { open: task.taskId, chats: [task], chat: { task } };
   const set = (patch: object) => Object.assign(state, patch);
-  return { state, set, draw: vi.fn(set), me: { userId: "reader" }, show: vi.fn(), shut: vi.fn(), toast: vi.fn() };
+  return { state, set, draw: vi.fn(set), me: { userId: "reader" } as { userId: string; roles?: string[] }, show: vi.fn(), shut: vi.fn(), toast: vi.fn() };
 }
 
 test.each(["chat", "person", "closed"])("the Git name stays with the person and chat that asked for it (%s)", async change => {
@@ -138,6 +139,8 @@ test("the message about a signed site waits until AMC has read the chat again", 
   vi.mocked(apiNativeRequest).mockResolvedValue({ words: [], weaker: [], also: [] });
   vi.mocked(options).mockResolvedValue({});
   vi.mocked(openChat).mockImplementation(() => read);
+  api.me = { ...api.me, roles: ["OWNER"] };
+  api.set({ reachChoice: { current: () => true, wanted: ["docs.example.org"] } });
   await neededActs["reach-site"]("docs.example.org", {}, api);
   const signing = everyChatActs.sign("", {}, api);
   await vi.waitFor(() => expect(openChat).toHaveBeenCalledWith(api, "first", "replaceState"));
@@ -157,4 +160,20 @@ test.each([true, false])("copying a full chat reads the latest rules when they c
   await wholeActs["copy-full"]("full", {}, api);
   expect(act).toHaveBeenCalledExactlyOnceWith(task, "fork", { clientRequestId: requestId, whole: true, replaces: true, ...(changed && { newTools: true }) });
   expect(openChat).toHaveBeenCalledWith(api, "copy", "pushState", false, false);
+});
+
+test.each([{ busy: true }, { readOnly: true }, { task: { state: "closed" } }])("Draw it waits for a writable chat (%s)", change => {
+  const api = page();
+  vi.mocked(now).mockReturnValue({ task: api.state.chat.task, ...change });
+  acts["draw-it"]("", {}, api);
+  expect(api.toast).toHaveBeenCalledWith(expect.stringMatching(/still writing|only read/));
+  expect(ask).not.toHaveBeenCalled();
+});
+
+test("Draw it identifies a long diagram by its first eighty characters", async () => {
+  const api = page();
+  const val = 'graph "A" `B` “C”\n' + "x".repeat(100);
+  const button = { closest: () => ({ querySelector: () => ({ dataset: { val } }) }) };
+  await acts["draw-it"]("", button, api);
+  expect(vi.mocked(ask).mock.calls[0]?.[1]).toBe("Draw this diagram as one complete SVG in an svg block. Its text begins with “graph A B C " + "x".repeat(68) + "”.");
 });

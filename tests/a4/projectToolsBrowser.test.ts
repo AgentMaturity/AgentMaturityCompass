@@ -144,7 +144,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await shot("project");
     const writes: string[] = [];
     const recordWrites = (req: import("@playwright/test").Request) => {
-      if (req.method() === "POST" && !req.url().endsWith("/presence")) writes.push(new URL(req.url()).pathname);
+      // The page says by itself that a person is there.
+      if (req.method() === "POST" && !/\/(?:presence|auth\/here)$/.test(req.url())) writes.push(new URL(req.url()).pathname);
     };
     page.on("request", recordWrites);
     for (const button of ["Test", "Tune", "Deploy", "Score"]) {

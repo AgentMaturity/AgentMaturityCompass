@@ -178,6 +178,8 @@ export interface NativeTaskEvent {
   readonly refused?: RefusedStep;
   /** On the result of a step that ran without a question, on a yes for the whole chat. */
   readonly allowed?: AllowedStep;
+  /** On the result of a command that ended with another number than 0, when AMC knows what that means. The status stays "failed". */
+  readonly ended?: import("../tools/commandEnd.js").CommandEnd;
   /** The message of the person that begins here, counted from 1. The fork route takes this number as `upTo`. */
   readonly message?: number;
   /** The skill that the person started with this message. `alone`: only its name was typed, and `text` is its description. */
@@ -235,6 +237,8 @@ export interface NativeTaskView {
   readonly toolNames?: readonly string[];
   /** The copy of the folder that the chat works in; absent, it works in the folder itself. */
   readonly folderCopy?: string;
+  /** A person took that copy away, so the chat does not go on. */
+  readonly copyGone?: true;
   /** The tool programs the chat began with. `out`: it did not start this time, and the chat goes on without it. */
   readonly mcp?: readonly (import("../mcp/chatMcpRecord.js").ChatMcp[number] & { readonly out?: true })[];
   readonly completion?: import("../agent/taskCompletion.js").TaskCompletion & { readonly check?: { readonly status: import("../agent/turnVerification.js").TurnCheckRow["status"];
@@ -350,8 +354,9 @@ export interface NativeTaskService {
   turn(actor: NativeTaskActor, taskId: string, input: NativeTaskTurn): Promise<NativeTaskView>;
   steer(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly text: string }): Promise<NativeTaskSteerResult>;
   /** Ends one helper of the running answer. The router looks up first that this chat has it. */
-  /** The commands that run on in the background of an open chat; `stop` ends one of them. Null while the chat is not open: nothing of it runs then. */
-  background(actor: NativeTaskActor, taskId: string, stop?: string): Promise<{ readonly commands: readonly BackgroundCommand[]; readonly stopped: boolean } | null>;
+  /** The commands that run on in the background of an open chat; `stop` ends one of them. Nothing of a chat that is
+   *  not open runs. Then this is what became of them when it came to rest, or null. `gaveWay`: they ran until another chat needed the place. */
+  background(actor: NativeTaskActor, taskId: string, stop?: string): Promise<{ readonly commands: readonly BackgroundCommand[]; readonly stopped: boolean; readonly gaveWay?: readonly string[] } | null>;
   stopHelper(actor: NativeTaskActor, taskId: string, expectedRevision: number, helperId: string): Promise<"stopped" | "finished">;
   cancel(actor: NativeTaskActor, taskId: string, expectedRevision: number): NativeTaskView;
   /** `pause`: its person lets the chat rest, and the record keeps that. `rest`, or no word: AMC does, and it leaves no mark. */

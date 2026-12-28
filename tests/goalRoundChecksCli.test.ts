@@ -2,11 +2,13 @@
  * HL-10 on the real `agent-loop run --goal-rounds` path, with nothing mocked: the check plan, its refusals, the
  * `--no-verify-on-stop` path, the three-equal-failures stop and `--goal-hands-off`.
  */
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
+import { listApprovalInbox } from "../src/approvals/approvalInbox.js";
 import { initWorkspace } from "../src/workspace.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
@@ -45,14 +47,14 @@ function signChecks(command: string | null): void {
     ...(command === null ? {} : { afterEdits: { checks: [{ id: "tests", title: "Workspace tests", command, timeoutMs: 20_000 }] } }) } });
 }
 
-async function run(extra: readonly string[]) {
+async function run(extra: readonly string[], prompt = "make the tests pass") {
   process.chdir(dir);
   const out: string[] = [], errors: string[] = [], failures: number[] = [], exits: number[] = [];
   const io: AgentLoopCliIo = { log: line => out.push(String(line)), error: line => errors.push(String(line)), fail: () => failures.push(1), exit: code => exits.push(code) };
   const program = new Command().exitOverride();
   registerAgentCommands(program, io);
   try {
-    await program.parseAsync(["agent-loop", "run", "make the tests pass", "--provider", "stub", "--credentials-home", home, ...extra], { from: "user" });
+    await program.parseAsync(["agent-loop", "run", prompt, "--provider", "stub", "--credentials-home", home, ...extra], { from: "user" });
   } finally { process.chdir(cwd); }
   const last = out.at(-1);
   let json: Record<string, any> | null = null;
@@ -62,6 +64,15 @@ async function run(extra: readonly string[]) {
 const goal = (rounds: string, ...extra: string[]) => run(["--tools", "workspace", "--delegate", "--goal-rounds", rounds, "--json", ...extra]);
 const goalRows = (sessionId: string) => readNativeSessionEvents(dir, sessionId).map(row => JSON.parse(row.meta_json) as Record<string, unknown>)
   .filter(meta => meta.kind === "native-goal-check");
+
+/** A person who waits for the question of the run and says no. */
+async function sayNo(): Promise<void> {
+  await vi.waitFor(() => {
+    const [asked] = listApprovalInbox({ workspace: dir, agentId: "default", status: "PENDING" });
+    decideApprovalForIntent({ workspace: dir, agentId: "default", approvalId: asked!.request.approvalRequestId, decision: "DENIED", mode: "SIMULATE",
+      reason: "not now", username: "robin", userId: "robin", userRoles: ["OWNER"], reviewerAuthentication: "authenticated" });
+  }, { timeout: 60_000, interval: 100 });
+}
 
 describe("the check plan of a goal run", () => {
   it("refuses --goal-rounds with no signed checks and no --validate, before any session", async () => {
@@ -144,8 +155,8 @@ describe("the check plan of a goal run", () => {
 
   it("stops unavailable when the check cannot run", async () => {
     signChecks("true");
-    // The run's approval mode asks about the shell, and nobody answers in a headless run: the check is denied.
-    const result = await goal("3", "--approval-mode", "default");
+    // The run's approval mode asks about the shell, and a person says no: the check is denied.
+    const [result] = await Promise.all([goal("3", "--approval-mode", "default"), sayNo()]);
     expect(result.json?.goalRounds).toMatchObject({ rounds: 1, stoppedBy: "check-unavailable" });
     expect(result.json?.exitCode).toBe(1);
   }, 90_000);
@@ -187,3 +198,78 @@ describe("--goal-hands-off", () => {
       paths: { "tests/calc.test.ts": "missing", "README.md": expect.any(String) } });
   }, 60_000);
 });
+
+it("a goal round uses the search server chosen in the terminal", async () => {
+  const providers = await import("../src/tools/builtin/webSearchProviders.js");
+  const origin = "https://search.example.org", query = "Library hours", search = vi.fn(async () => []);
+  const server = vi.spyOn(providers, "searxngSearchProvider").mockReturnValue({ id: "searxng", origin, search });
+  const { tools } = loadToolsConfig(dir);
+  initToolsConfig(dir, { tools: { ...tools, allowedTools: [...tools.allowedTools.filter(tool => tool.name !== "web_search"),
+    { name: "web_search", actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: ["search.example.org"] } }] } });
+  try {
+    const result = await run(["--tools", "workspace", "--delegate", "--goal-rounds", "1", "--no-verify-on-stop",
+      "--web-search-searxng", origin, "--json"], JSON.stringify({ tool: "web_search", arguments: { query } }));
+    expect(result.json?.goalRounds, result.errors).toMatchObject({ rounds: 1 });
+    expect(server).toHaveBeenCalledWith(origin);
+    expect(search).toHaveBeenCalledWith(expect.objectContaining({ query }));
+  } finally { server.mockRestore(); }
+}, 60_000);
+
+it.each(["testsAdded", "testsEdited", "testsDeleted"])("a goal round records %s for the script the check runs", async field => {
+  const { openLedger } = await import("../src/ledger/ledger.js");
+  const path = "workspace/output/check.sh";
+  mkdirSync(join(dir, "workspace/output"), { recursive: true });
+  if (field !== "testsAdded") writeFileSync(join(dir, path), "exit 1\n");
+  const { tools } = loadToolsConfig(dir);
+  initToolsConfig(dir, { tools: { ...tools, version: 3, afterEdits: {
+    checks: [{ id: "tests", title: "Workspace tests", command: "sh " + path, timeoutMs: 20_000 }], watch: { paths: ["other"] }
+  } } });
+  const { stubProviderAdapter } = await import("../src/agent/stubProvider.js");
+  const { toolStep } = await import("./helpers/agentLoopHarness.js");
+  const step = field === "testsDeleted"
+    ? { tool: "apply_patch", arguments: { patch: "*** Begin Patch\n*** Delete File: " + path + "\n*** End Patch" } }
+    : { tool: "fs.write", arguments: { path, content: "exit 0\n" } };
+  const { readBodyText } = await import("../src/llm/adapter/transport.js");
+  const model = vi.spyOn(stubProviderAdapter, "decode");
+  if (field !== "testsAdded") {
+    model.mockImplementationOnce(async function* (response) {
+      await readBodyText(response.body);
+      yield* toolStep("read", "fs.read", JSON.stringify({ path }));
+    });
+    model.mockImplementationOnce(async function* (response) {
+      await readBodyText(response.body);
+      yield* toolStep("change", step.tool, JSON.stringify(step.arguments));
+    });
+  }
+  const result = await run(["--tools", "workspace", "--delegate", "--goal-rounds", "1", "--json"], JSON.stringify(step))
+    .finally(() => model.mockRestore());
+  expect(result.json?.goalRounds, result.errors).toMatchObject({ rounds: 1 });
+  if (field === "testsDeleted") expect(existsSync(join(dir, path))).toBe(false);
+  else expect(readFileSync(join(dir, path), "utf8")).toBe("exit 0\n");
+  const ledger = openLedger(dir, { readonly: true });
+  try {
+    const rows = ledger.getAllEvents().map(row => JSON.parse(row.meta_json) as Record<string, unknown>);
+    expect(rows.filter(row => row.kind === "native-verification-changed")).toEqual([expect.objectContaining({ [field]: 1 })]);
+  } finally { ledger.close(); }
+}, 60_000);
+
+it("the terminal keeps a private search out of the approval inbox", async () => {
+  const providers = await import("../src/tools/builtin/webSearchProviders.js");
+  const origin = "https://search.example.org", search = vi.fn(async () => []);
+  const secret = "sk-ant-api03-" + "a1B2".repeat(12);
+  const { tools } = loadToolsConfig(dir);
+  initToolsConfig(dir, { tools: { ...tools, allowedTools: [...tools.allowedTools.filter(tool => tool.name !== "web_search"),
+    { name: "web_search", actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: ["search.example.org"] } }] } });
+  const server = vi.spyOn(providers, "searxngSearchProvider").mockReturnValue({ id: "searxng", origin, search });
+  try {
+    const result = await run(["--tools", "workspace", "--approval-mode", "default", "--web-search-searxng", origin, "--json"],
+      JSON.stringify({ tool: "web_search", arguments: { query: "Invoices for " + secret } }));
+    expect(result.json?.sessionId, result.errors).toEqual(expect.any(String));
+    const rows = readNativeSessionEvents(dir, String(result.json!.sessionId));
+    const replies = rows.filter(row => row.event_type === "tool/result");
+    expect(replies).toHaveLength(1);
+    expect(JSON.stringify(replies)).not.toContain(secret);
+    expect(rows.filter(row => row.event_type.startsWith("approval/"))).toEqual([]);
+    expect(search).not.toHaveBeenCalled();
+  } finally { server.mockRestore(); }
+}, 60_000);

@@ -27,7 +27,7 @@ beforeEach(() => {
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
   initBudgets(workspace, "default");
   mkdirSync(join(workspace, "workspace"), { recursive: true });
-  writeFileSync(join(workspace, "workspace", "note.txt"), "One note.\n");
+  writeFileSync(join(workspace, "workspace", "menu.txt"), "Tea");
   writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
   priorExitListeners = process.listeners("exit");
   process.chdir(workspace);
@@ -59,9 +59,11 @@ async function runCli(extra: string[]): Promise<AgentRunSummary> {
     error: (line) => errors.push(line),
     fail: () => { failed = true; }
   });
-  const message = extra.includes("workspace") ? JSON.stringify({ tool: "fs.read", arguments: { path: "workspace/note.txt" } }) : "Start the chat";
+  const prompt = extra.includes("workspace")
+    ? JSON.stringify({ tool: "fs.read", arguments: { path: "workspace/menu.txt" } })
+    : "Start the chat";
   await program.parseAsync([
-    "agent-loop", "run", message, "--provider", "stub",
+    "agent-loop", "run", prompt, "--provider", "stub",
     "--credentials-home", credentialsHome, "--json", ...extra
   ], { from: "user" });
   expect(failed, errors.join("\n")).toBe(false);
@@ -80,7 +82,7 @@ describe("CLI workspace tools use the actual native session writer", () => {
   it.each(["fresh", "resume", "fork"] as const)("records governed evidence for a %s run", async (mode) => {
     let seed: AgentRunSummary | null = null;
     if (mode !== "fresh") {
-      // Only the next turn asks to read the file.
+      // Only the next turn asks for the file.
       seed = await runCli(["--tools", "none", ...(mode === "resume" ? ["--keep-open"] : [])]);
     }
     const seedRows = seed === null ? [] : rows(seed.sessionId);

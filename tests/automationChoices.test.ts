@@ -128,3 +128,26 @@ test("editor output keeps instructions separate from JSON and revocation require
   expect(console.log).toHaveBeenCalledWith(JSON.stringify({ enabled: true }, null, 2));
   expect(console.error).toHaveBeenCalledWith(expect.stringContaining("restart"));
 });
+
+test.each(["rules", "credentials", "skills", "mcp", "pass", "backup", "session", "sessions"])("amc %s alone opens its local list", name => {
+  const call = (...args: string[]) => withShortForm(["node", "amc", name, ...args]).slice(2);
+  expect(call()).toEqual(name === "rules" ? ["rules", "show"] : [name === "session" ? "sessions" : name, "list"]);
+  expect(call("--help")).toEqual([name, "--help"]);
+  expect(call("details")).toEqual([name, "details"]);
+});
+
+test.each([0, 1])("amc pass offers more help only after a successful list (code %i)", async status => {
+  process.argv = ["node", "amc", "pass"];
+  io.list.mockImplementation(() => { process.exitCode = status; });
+  const program = new Command().exitOverride();
+  registerAutomationCommands(program, host.setUp);
+  await program.parseAsync(process.argv);
+  expect(io.list).toHaveBeenCalledOnce();
+  expect(vi.mocked(console.log).mock.calls.at(-1)).toEqual(status === 0 ? ["\nMore: amc pass --help"] : undefined);
+});
+
+test("a request for permissions points to amc rules", async () => {
+  const { calledByOthers } = await import("../src/cli/otherNames.js");
+  expect(calledByOthers(" Permissions ")).toEqual(["rules"]);
+  expect(calledByOthers("unknown")).toBeUndefined();
+});

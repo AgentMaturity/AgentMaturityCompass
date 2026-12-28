@@ -4,6 +4,7 @@
 import { apiNativeRequest } from "../api.js";
 import { bookmark, say } from "../look/boxes.js";
 import { fill, html } from "../look/html.js";
+import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { givenName } from "../look/noted.js";
 import { ask } from "./ask.js";
@@ -13,12 +14,13 @@ import { agent, chatLocation } from "./taskAddress.js";
 const LOOK_AGAIN = 3000, HIDDEN_AGAIN = 30_000; // milliseconds
 /** What the press sends. The words stand in the chat. The AI has the list of its commands and reads what they printed itself. */
 const LOOK_AT_IT = "A command in the background has ended. Look at what it printed. Tell me whether it worked, and what to do next.";
-const nothing = (of) => ({ of, list: [], open: false, shown: new Set(), drawn: "", asking: false, asked: 0 });
+/** `gaveWay`: the commands that ran until AMC ended the chat for another one, or null. */
+const nothing = (of) => ({ of, list: [], gaveWay: null, open: false, shown: new Set(), drawn: "", asking: false, asked: 0 });
 let last = nothing(""), timer = 0;
 
 export function forgetBackground() { clearTimeout(timer); last = nothing(""); }
 
-const OPEN = new Set(["idle", "running"]); // otherwise nothing of the chat runs
+const OPEN = new Set(["idle", "running", "released"]); // AMC still knows what became of the commands of a chat that rests
 /** Only a chat whose AI started such a command asks for the list. */
 const started = ({ turns }) => turns.some(({ steps }) => steps.some(({ text }) => text.split(" ")[0] === "job_start"));
 export const backgroundPlace = (view) => view.task && !view.task.helperId && !view.task.terminal && OPEN.has(view.task.state) && started(view)
@@ -42,13 +44,16 @@ function one(it, at, canStop) {
   return html`<li><p><code><bdi>${command}</bdi></code></p><p class="soft">${stateOf(it)} · ${minutes(it)}</p>
     <div class="actions"><button type="button" class="c-act" id="c-bg-open-${at}" data-act="background-open" data-val="${id}" aria-expanded="${String(shown)}">${shown ? "Hide what it printed" : "Show what it printed"}<span class="sr"> ${command}</span></button>
     ${canStop && state === "runs" && html`<button type="button" class="c-act" id="c-bg-stop-${at}" data-act="background-stop" data-val="${id}">Stop<span class="sr"> ${command}</span></button>`}</div>
-    ${shown && html`${cut && html`<p class="soft">This is the end of it. There was more.</p>`}<pre tabindex="0" aria-label="What the command printed">${output || "Nothing yet."}</pre>`}</li>`;
+    ${shown && html`${cut && html`<p class="soft">This is the end of it. There was more.</p>`}<pre tabindex="0" aria-label="What the command printed">${output || (state === "ended" ? "Nothing to show." : "Nothing yet.")}</pre>`}</li>`;
 }
+/** What a person reads when they come back to a chat whose place another chat took. */
+const lost = (names) => names?.length > 0 && html`<p class="c-note">${ico("stopped", 18)}<span>AMC ended this chat for another one. ${names.length === 1 ? "Its command" : "Its commands"} ${
+  names.map((name, at) => html`${at > 0 && (at === names.length - 1 ? " and " : ", ")}<code><bdi>${name}</bdi></code>`)} stopped with it. Ask the AI to start ${names.length === 1 ? "it" : "them"} again if you need ${names.length === 1 ? "it" : "them"}.</span></p>`;
 /** Those that ended by themselves after the last words of the AI: an answer can still wait for its checks then. What a person or the
  *  AI stopped is known, and while the AI writes, its answer comes. */
 const news = ({ task, turns, busy }) => busy ? [] : last.list.filter(({ ended, endedAt }) => (ended === "done" || ended === "failed") && endedAt > (turns.at(-1)?.at ?? task.updatedAt));
-const content = (view) => last.list.length > 0 && html`<details class="c-work"${last.open && html` open`}><summary id="c-background-line">${headline(last.list)}</summary>
-  <ul>${last.list.map((it, at) => one(it, at, !view.readOnly))}</ul></details>${!view.readOnly && news(view).length > 0 && html`<div class="actions">${btn("Let the AI look at it", { act: "background-ask" })}</div>`}`;
+const content = (view) => last.list.length > 0 && html`${lost(last.gaveWay)}<details class="c-work"${last.open && html` open`}><summary id="c-background-line">${headline(last.list)}</summary>
+  <ul>${last.list.map((it, at) => one(it, at, !view.readOnly))}</ul></details>${!view.readOnly && view.task.state !== "released" && news(view).length > 0 && html`<div class="actions">${btn("Let the AI look at it", { act: "background-ask" })}</div>`}`;
 
 const watch = (place) => place.querySelector("details")?.addEventListener("toggle", ({ target }) => { last.open = target.open; });
 /** Draws only this part, and only when something changed. An output that stands at its end stays there. */
@@ -67,9 +72,10 @@ function show(api) {
 /** For look/notices.js and for a person who listens: what ran at the last look and has ended since then. */
 function tell(view, before) {
   const { task } = view, fresh = news(view).filter(({ id }) => before.some((one) => one.id === id && one.state === "runs"));
-  for (const { id, ended } of fresh) dispatchEvent(new CustomEvent("amc-answer-ready", { detail: { id: task.taskId, revision: id, ok: ended === "done", command: true,
+  const gone = last.gaveWay ? last.list.filter(({ id, ended }) => ended === "stopped" && before.some((one) => one.id === id && one.state === "runs")) : [];
+  for (const { id, ended } of [...fresh, ...gone]) dispatchEvent(new CustomEvent("amc-answer-ready", { detail: { id: task.taskId, revision: id, ok: ended === "done", command: ended,
     path: `./chat${chatLocation(task.taskId)}`, name: givenName(task) } }));
-  if (fresh.length > 0) say(`${headline(last.list)}.`);
+  if (fresh.length + gone.length > 0) say(gone.length > 0 ? document.querySelector("#c-background .c-note")?.innerText ?? "" : `${headline(last.list)}.`);
 }
 
 const address = (task, stop = "") => `/api/v1/native-tasks/${task.taskId}/background${stop}?agentId=${encodeURIComponent(agent())}`;
@@ -87,9 +93,10 @@ async function look(api) {
   mine.asked = Date.now();
   let busy = true;
   try {
-    const { commands } = await apiNativeRequest(address(task), { signal: AbortSignal.timeout(15_000) });
+    const { commands, gaveWay = null } = await apiNativeRequest(address(task), { signal: AbortSignal.timeout(15_000) });
     if (last === mine && mine.list === before) {
       last.list = commands;
+      last.gaveWay = gaveWay;
       show(api);
       tell(now(api.state), before);
     }

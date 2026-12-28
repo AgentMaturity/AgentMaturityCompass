@@ -21,6 +21,7 @@ for (const [source, destination] of [
   ["src/console/assets", "dist/console/assets"],
   ["src/dashboard/archive/templates", "dist/dashboard/templates"],
   ["src/dashboard/components", "dist/dashboard/components"],
+  ["src/mirofish/scenarios", "dist/mirofish/scenarios"],
 ]) {
   const target = join(root, destination);
   rmSync(target, { recursive: true, force: true });

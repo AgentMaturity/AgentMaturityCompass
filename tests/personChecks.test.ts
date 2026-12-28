@@ -14,10 +14,13 @@ vi.mock("../src/toolhub/toolhubValidators.js", () => ({
 vi.mock("../src/managed/managedPolicy.js", () => ({ loadManagedState: vi.fn() }));
 vi.mock("../src/managed/managedFloor.js", () => ({ managedFloorDenial: vi.fn() }));
 vi.mock("../src/ops/audit.js", () => ({ appendOpsAuditEvent: fake.audit }));
-vi.mock("../src/sandbox/nativeSandboxPolicy.js", () => ({ nativeShellSandboxPolicy: () => ({ allowHosts: ["example.org"] }) }));
+vi.mock("../src/sandbox/nativeSandboxPolicy.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/sandbox/nativeSandboxPolicy.js")>(), nativeShellSandboxPolicy: () => ({ allowHosts: ["example.org"] }) }));
 vi.mock("../src/sandbox/sandboxRunner.js", () => ({ SandboxRunner: class { run = fake.run; } }));
-vi.mock("../src/session/sessionRewindChanges.js", () => ({ sessionChanges: () => ({ files: [{ path: "a" }, { path: "gone" }] }), chatHistory: () => [] }));
-vi.mock("../src/agent/turnVerification.js", () => ({ projectTurnChecks: () => [{ status: "changed-and-checked-pass" }] }));
+vi.mock("../src/session/sessionRewindChanges.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/session/sessionRewindChanges.js")>(), sessionChanges: () => ({ files: [{ path: "a" }, { path: "gone" }] }), chatHistory: () => [] }));
+vi.mock("../src/agent/turnVerification.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/agent/turnVerification.js")>(), projectTurnChecks: () => [{ status: "changed-and-checked-pass" }] }));
 vi.mock("../src/toolhub/commitChange.js", () => ({ askedFor: () => "Review the change" }));
 vi.mock("../src/toolhub/fencedGit.js", () => ({ gitIn: () => fake.git, GitRefused: class extends Error {}, NO_GIT: "No Git", SHOWN_ANYWAY: "" }));
 ownHome();

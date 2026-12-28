@@ -698,7 +698,7 @@ async function build(ctx: A4ProducerContext): Promise<A4ProducerResult> {
   } catch (error) {
     promptPack = { built: false, error: errorCodeOf(error, "PROMPT_PACK_NOT_BUILT") };
   }
-  // A file that does not verify stays for a person to look at. Every chat works without it, so the plan says so (spec/aspire.ts buildItems).
+  // A file that does not verify stays for a person to look at. Every chat works without it, so the plan says so (spec/aspire.ts chatsToldRules).
   const contextPlugin = told ? { built: true } : { built: false, error: "CONTEXT_PLUGIN_UNVERIFIED" };
   if (told) writeContextPlugin(workspace, told);
   const files = ([["context-graph", paths.contextGraph, "written"], ["agent-config", paths.agentConfig, "written"], ["target-profile", targetPath, "written"],

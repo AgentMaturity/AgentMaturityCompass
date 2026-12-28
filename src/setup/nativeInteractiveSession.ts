@@ -379,7 +379,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       catch { io.error("AMC could not read the last words of this chat."); return; }
       lines.forEach(io.log);
       if (lines.length > 0) endShown = id;
-      say("/inspect shows all of it. Your next question goes on from here.");
+      const copy = copyOfChat(cwd, id); say(`/inspect shows all of it.${copy === undefined || copyStands(cwd, copy) ? " Your next question goes on from here." : ""}`);
     };
     const say = (line: string) => { for (const part of wrapLine(line, process.stdout.columns ?? null)) io.log(part); };
     const pro = seesAll(cwd);
@@ -440,7 +440,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const planned = initialPlanMode(cwd, { session: chat.sessionId }, planRefusal()).on;
       planMode = planRefusal() === null && (planned || planMode);
       say(`${kept === null ? "AMC does not know which AI this chat was begun with. It" : "This chat"} goes on with ${aiNow()}${route.tools === "workspace" ? ` and the tools for this folder. AMC ${route.approvalMode === "refuse" ? "refuses what needs a yes" : `asks ${route.approvalMode === "untrusted" ? "before everything" : "as usual"}`} here` : ""}.`);
-      if (itsCopy !== undefined) say(inCopyWords(itsCopy));
+      if (itsCopy !== undefined) say(inCopyWords(cwd, itsCopy));
       if (planMode) say(planned ? PLAN_MODE_RESTORED : PLAN_MODE_ON);
       route.mcp.says.forEach(say);
       if (!told.aboutMe) say(NOT_ABOUT_ME);
@@ -482,7 +482,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
       if (next.copy) goOnInCopy();
       if (next.copy === false && forkFrom !== null) back();
-      return [...(place === true && to !== undefined ? [inCopyWords(to)] : left === undefined ? [] : [`The new chat works in your folder itself, not in ${left}. This starts one there again: /worktree ${left}`]), ...(next.servers === undefined && next.chat === undefined ? [] : route.mcp.says)];
+      return [...(place === true && to !== undefined ? [inCopyWords(cwd, to)] : left === undefined ? [] : [`The new chat works in your folder itself, not in ${left}. This starts one there again: /worktree ${left}`]), ...(next.servers === undefined && next.chat === undefined ? [] : route.mcp.says)];
     };
     const statusLines = (all: boolean): StatusLine[] => {
       const toolset = route.tools === "workspace" && folderCopy() === undefined ? toolsetNow() : null;

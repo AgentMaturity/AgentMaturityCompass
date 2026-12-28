@@ -47,13 +47,15 @@ vi.mock("../src/settings/settingsStore.js", () => ({
     }
   }
 }));
-vi.mock("../src/session/chatRows.js", () => ({ assertChatPerson: vi.fn() }));
+vi.mock("../src/session/chatRows.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/session/chatRows.js")>(), assertChatPerson: vi.fn() }));
 vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: io.person }));
 vi.mock("../src/budgets/nativeBudgetUsage.js", () => ({ localDayStart: () => 0 }));
 vi.mock("../src/you/takeOut.js", () => ({ takeOut: io.zip }));
 vi.mock("../src/evidence/daysPage.js", () => ({ daysPage: () => "<html>summary</html>" }));
 vi.mock("../src/evidence/daysSummary.js", () => ({ daysSummary: io.days }));
-vi.mock("../src/you/personalFile.js", () => ({ THIS_COMPUTER: "terminal" }));
+vi.mock("../src/you/personalFile.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/you/personalFile.js")>(), THIS_COMPUTER: "terminal" }));
 vi.mock("../src/console/assets/oldChats/read.js", () => ({ PROGRAMS: { pi: "Pi" }, readOldChats: io.read }));
 vi.mock("../src/studio/oldChats.js", () => ({
   bringOldChats: io.bring,
@@ -74,7 +76,7 @@ vi.mock("../src/surfaces/surfaceCards.js", () => ({ surfaceCard: io.card, surfac
 vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: io.operator }));
 vi.mock("../src/auth/authApi.js", () => ({ usersConfigPath: () => import.meta.filename, listVerifiedUsers: () => ({ users: [{}] }) }));
 vi.mock("../src/auth/firstPerson.js", () => ({ firstPerson: () => undefined }));
-vi.mock("../src/cli/otherNames.js", () => ({ asAmcCalls: (args: string[]) => args }));
+vi.mock("../src/cli/otherNames.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/cli/otherNames.js")>(), asAmcCalls: (args: string[]) => args }));
 vi.mock("../src/utils/openExternalUrl.js", () => ({ openExternalUrl: io.open }));
 vi.mock("../src/passport/passportStore.js", () => ({ passportPolicyPath: () => import.meta.filename }));
 vi.mock("../src/setup/nativeInteractiveNavigation.js", () => ({ when: () => "today" }));

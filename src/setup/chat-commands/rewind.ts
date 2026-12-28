@@ -1,7 +1,9 @@
+import { copyOfChat } from "../../cli/copyOption.js";
 import { planChatBack, planSessionRewind, SessionRewindRefused, type RewindPlan } from "../../session/sessionRewind.js";
 import { assertRewindCanRun, executeSessionRewindBesideOthers, signChatBack } from "../../session/sessionRewindApply.js";
 import { answerOf, chatHistory, filesOfAnswer } from "../../session/sessionRewindChanges.js";
 import { STAYS } from "../../studio/putFilesBack.js";
+import { nameInChat } from "../../toolhub/copyPlaces.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
 import { interactiveOperator, operatorRefusalText } from "../../vault/operatorContext.js";
 import { chatCopyFor, copyWords, type ChatCopy } from "../nativeChatCopies.js";
@@ -13,8 +15,8 @@ const HOW = "Type /rewind for the last answer, /rewind 2 for answer 2, or /rewin
 const WAYS = { files: "files: only the files go back.", both: "both: the chat goes back too, in a copy, and this chat stays as it is.", chat: "chat: only the chat goes back, in a copy. The files stay as they are now." } as const;
 type Way = keyof typeof WAYS;
 type Touched = ReturnType<typeof filesOfAnswer>;
-/** The names of these files. A line break in a name stays in its line. */
-const names = (files: readonly { readonly path: string }[]): string => files.map(({ path }) => oneLineText(path, 1000)).join(", ");
+/** The names of these files, in a copy of the folder from the top of the copy. A line break in a name stays in its line. */
+const namesIn = (copy: string | undefined) => (files: readonly { readonly path: string }[]): string => files.map(({ path }) => oneLineText(nameInChat(copy, path), 1000)).join(", ");
 
 /** The chat as it was before this answer, alone and with every file since then. Null when the chat cannot go on from there. */
 function fromThere({ workspace, sessionId, provider, tools }: ChatCommandView, rows: ReturnType<typeof chatHistory>, answer: number, filesMove: boolean) {
@@ -29,9 +31,9 @@ function fromThere({ workspace, sessionId, provider, tools }: ChatCommandView, r
 }
 
 /** The one file that the person named: by its path, or by the end of it when no other one ends so. */
-function fileNamed(files: Touched, typed: string, of: string): Touched {
-  const name = typed.replace(/^@/, "").replace(/^(["'])(.*)\1$/, "$2").replace(/^\.\//, ""), same = files.filter(({ path }) => path === name);
-  const found = same.length > 0 ? same : files.filter(({ path }) => path.endsWith(`/${name}`));
+function fileNamed(files: Touched, typed: string, of: string, copy: string | undefined): Touched {
+  const name = typed.replace(/^@/, "").replace(/^(["'])(.*)\1$/, "$2").replace(/^\.\//, ""), same = files.filter(({ path }) => path === name || nameInChat(copy, path) === name);
+  const found = same.length > 0 ? same : files.filter(({ path }) => path.endsWith(`/${name}`)), names = namesIn(copy);
   if (found.length === 1) return found;
   if (found.length > 1) throw new Error(`More than one file has this name: ${names(found)}. Type the whole path.`);
   throw new Error(`${of} did not change ${name} with the file tools of AMC.${files.length === 0 ? "" : ` It changed: ${names(files)}.`}`);
@@ -56,10 +58,10 @@ export const rewind: ChatCommand = {
     if (!operator.ok) throw new Error(`Only a person at a terminal can put files back, and ${operatorRefusalText(operator)}. No file was changed.`);
     if (chat.sessionId === null) { chat.say("Nothing changed in this chat yet."); return; }
     const rows = chatHistory(chat.workspace, chat.sessionId), { answer } = answerOf(rows, which === "chat" ? undefined : which === undefined ? "last" : Number(which));
-    const touched = filesOfAnswer(chat.workspace, rows, answer), before = answer === null ? "this chat" : `answer ${answer}`, of = answer === null ? "This chat" : `Answer ${answer}`;
+    const copy = copyOfChat(chat.workspace, chat.sessionId), names = namesIn(copy), touched = filesOfAnswer(chat.workspace, rows, answer), before = answer === null ? "this chat" : `answer ${answer}`, of = answer === null ? "This chat" : `Answer ${answer}`;
     // A bare word that is no file of the last answer is a word that this command does not know.
     if (which === undefined && /^\w+$/.test(name) && !touched.some(({ path }) => path.split("/").at(-1) === name)) throw new Error(HOW);
-    const files = name === "" ? touched : fileNamed(touched, name, of);
+    const files = name === "" ? touched : fileNamed(touched, name, of, copy);
     /** Why no file can go back now. The chat alone still can. */
     let why: string | null = null, plan: RewindPlan | null = null;
     try { assertRewindCanRun(); if (files.length > 0) plan = planSessionRewind(chat.workspace, chat.sessionId, answer === null ? 0 : answer - 1, null, files.map(({ path }) => path)); }

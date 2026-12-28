@@ -8,8 +8,8 @@
  * build must reproduce it exactly. The organisation folder does not exist on a test machine, so the real loader is used.
  *
  * Receipts (review L9): with no floor, each workspace's effective-policy receipt must equal the base receipt plus exactly
- * three things: `managedFloor: null`, the `managed-floor` guard label right after `compiled-policy`, and after it the
- * `agent-rules` label of the stricter rules of one agent (none is saved here, so that guard decides nothing).
+ * four things: `managedFloor: null`, the `managed-floor` guard label right after `compiled-policy`, then the
+ * `agent-rules` and `chat-copy` guards. Neither has a rule to apply here.
  * `tests/fixtures/managed/no-layer-receipts.json` holds the base receipts. It was written by this file after HP-22 with
  * the additions of HP-22 taken out (AMC_RECORD_MANAGED_RECEIPTS=1), because the receipt builder and the guard list differed
  * from base by exactly those two (git diff f5677e4a7 -- src/policy/effectivePolicyReceipt.ts src/agent/agentToolset.ts).
@@ -164,7 +164,7 @@ function receiptOf(root: string): Record<string, unknown> {
 }
 
 describe("no organisation floor: decisions identical to base f5677e4a7", () => {
-  it("writes the base receipt with a null floor and the managed-floor, agent-rules and chat-copy guards", () => {
+  it("records the organisation, agent and chat copy guards in order on the base receipt", () => {
     const strip = (receipt: Record<string, unknown>) => {
       const { managedFloor, ...rest } = receipt;
       expect(managedFloor).toBeNull();

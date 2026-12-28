@@ -240,9 +240,9 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
     expect(logs.find(line => line.startsWith("Go on in this folder:"))).toContain("--session known-session");
   });
   it("does not adopt the parent as a new fork or submit another task after the bad result", async () => {
-    seam.answers = ["/fork", "forked task", "must not be submitted", "/exit"];
+    seam.answers = ["forked task", "must not be submitted", "/exit"];
     seam.onCommand = () => ({ code: 0, stdout: JSON.stringify({ sessionId: "parent-session", driverStatus: "idle", assistantText: ["Not a fork reply"] }) });
-    await runNativeInteractiveSession(options({ session: "parent-session" }), {
+    await runNativeInteractiveSession(options({ forkFrom: "parent-session" }), {
       log: line => logs.push(line), error: line => errors.push(line), fail
     });
     expect(fail).toHaveBeenCalledOnce();
@@ -250,12 +250,12 @@ describe("AMC-1512 native home propagation through the chat composition seam", (
     expect(option(seam.commands[0]!.argv, "--fork-from")).toBe("parent-session");
     expect(errors.join("\n")).toContain("FORK_IDENTITY_INVALID");
     expect(logs.join("\n")).not.toContain("Not a fork reply");
-    expect(logs.find(line => line.startsWith("Go on in this folder:"))).toContain("--session parent-session");
+    expect(logs.some(line => line.startsWith("Go on in this folder:"))).toBe(false); // there is no copy to go on with
   });
   it("adopts a distinct fork child and uses that exact reference on the next operator task", async () => {
-    seam.answers = ["/fork", "forked task", "follow-up", "/exit"];
+    seam.answers = ["forked task", "follow-up", "/exit"];
     seam.onCommand = () => ({ code: 0, stdout: JSON.stringify({ sessionId: "new-child-session", driverStatus: "idle", assistantText: ["Child reply"] }) });
-    await runNativeInteractiveSession(options({ session: "parent-session" }), {
+    await runNativeInteractiveSession(options({ forkFrom: "parent-session" }), {
       log: line => logs.push(line), error: line => errors.push(line), fail
     });
     expect(fail).not.toHaveBeenCalled();

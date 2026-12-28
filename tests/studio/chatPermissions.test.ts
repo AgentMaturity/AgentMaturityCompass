@@ -9,7 +9,8 @@ import { at, leave, ownHome, PERSON } from "../settings/home.js";
 const fixtures = vi.hoisted(() => ({ grant: vi.fn(), end: vi.fn(), remove: vi.fn(), ordinary: vi.fn(() => true), manifest: vi.fn(() => ({ boundManifest: null })) }));
 vi.mock("../../src/studio/regulatedWorkspace.js", () => ({ ordinaryWorkspace: fixtures.ordinary }));
 vi.mock("../../src/lifecycle/governanceLifecycle.js", () => ({ lifecycleView: fixtures.manifest }));
-vi.mock("../../src/approvals/standing/grant.js", () => ({
+vi.mock("../../src/approvals/standing/grant.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/approvals/standing/grant.js")>(),
   StandingRefusal: class extends Error {}, giveSmallChangesAhead: fixtures.grant, endYesesOfChat: fixtures.end, smallChangesAheadRefusal: () => null
 }));
 vi.mock("../../src/auth/authApi.js", () => ({

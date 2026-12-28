@@ -133,6 +133,60 @@ describe("the AI that a new chat begins with", () => {
     expect(aiFor(damaged, undefined)).toMatchObject(gpt);
     expect(whyNot(damaged, gpt)).toBe("AMC cannot read what you saved about yourself, so GPT answers.");
   });
+
+  test("a new chat uses the finished Setup of this agent unless a person chose another AI", async () => {
+    const { setupAi } = await import("../../../src/console/assets/chat/flow.js");
+    const state = { agent: "reports", agents: [{ agentId: "reports", setupAi: gpt }], can: can(), chats: [] };
+    expect(setupAi(state)).toMatchObject(gpt);
+    expect(setupAi({ ...state, agent: "other" })).toBeUndefined();
+    expect(setupAi({ ...state, can: can({ demo: true }) })).toBeUndefined();
+    keepNext(claude);
+    expect(stateFor(state, null).ai).toMatchObject(claude);
+    expect(stateFor(state, null).ai).toMatchObject(gpt);
+    const missing = can({}, ["anthropic"]);
+    expect(aiFor(missing, undefined, gpt)).toMatchObject(claude);
+    expect(whyNot(missing, claude, gpt, "Reports")).toContain("the AI of Reports. AMC has no key");
+  });
+
+  test.each([
+    [undefined, gpt, ""], [gpt, null, ""], [gpt, claude, ""], [claude, claude, ""],
+    [gpt, gpt, "GPT answers here"], [{ ...claude, model: "second" }, { ...claude, model: "second" }, "second"],
+  ] as const)("explains the Setup choice %j when %j answers", async (setup, current, words) => {
+    const { whySetup } = await import("../../../src/console/assets/chat/flow.js");
+    const line = whySetup(can(), current, setup, "Reports");
+    if (words) {
+      expect(line).toContain(words);
+      expect(line).toContain("Setup of Reports");
+    } else expect(line).toBe("");
+  });
+
+  test("the Setup explanation distinguishes a usual local AI from a remote one", async () => {
+    const { whySetup } = await import("../../../src/console/assets/chat/flow.js");
+    const local = { provider: "ollama", model: "desk", leaves: false };
+    remember(ai("ollama", local));
+    const choices = can({ start: { ais: [local] }, providers: [{ id: "ollama", local: true }, ...can().providers] });
+    expect(whySetup(choices, gpt, gpt, "Reports")).toContain("your words would stay here");
+  });
+
+  test.each([
+    [true, ["fs.read"], "new", "begins with the new ones"],
+    [true, ["bash"], null, "Choose the folder again"],
+    [false, ["fs.read"], null, "Choose the folder again"]
+  ] as const)("restores only available tools after the folder rules change (%s, %j)", async (ready, chatTools, folder, notice) => {
+    const { keepChoices, dropChoices, keptChoices } = await import("../../../src/console/assets/chat/kept.js");
+    vi.stubGlobal("location", { pathname: "/chat", search: "" });
+    const user = vi.spyOn(await import("../../../src/console/assets/api.js"), "getCurrentUser").mockReturnValue({ userId: "owner", createdTs: 1 } as never);
+    try {
+      const settings = { folderCopy: "garden", toolNames: ["fs.read", "ls"] };
+      keepChoices({ ...stateFor({ can: can(), chats: [] }, null), can: can(), ai: claude, folder: "old", settings, web: false }, claude);
+      const view = stateFor({ can: can({ scope: { ready, chatTools, digest: "new" } }), chats: [] }, null);
+      expect(view.folder).toBe(folder);
+      expect(view.settings).toEqual(folder ? { folderCopy: "garden", toolNames: ["fs.read"] } : {});
+      expect(view.notice).toContain(notice);
+      dropChoices();
+      expect(keptChoices()).toEqual({});
+    } finally { user.mockRestore(); vi.unstubAllGlobals(); }
+  });
 });
 
 describe("the small words under the name of an AI in a list", () => {

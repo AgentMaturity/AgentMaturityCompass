@@ -16,7 +16,7 @@ import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { shellFence } from "../src/sandbox/fencedRun.js";
 import { codingActionPolicy } from "../src/setup/starterProfiles.js";
 import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
-import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { initWorkspace } from "../src/workspace.js";
 import { scriptedAdapter, silentTransport, textStep, toolStep } from "./helpers/agentLoopHarness.js";
@@ -73,11 +73,12 @@ async function answer(steps: readonly Step[], says: "APPROVED" | "DENIED" = "APP
       tools: toolset.seam, bindToolSession: selected => { writer = selected; }, credentials: { homeDir: amcHome, env: {}, watch: false, projectDir: null, workspace: null },
       approvalMode: "default", approvalGate: { actionClass: "WRITE_HIGH", riskTier: "high", gatesClasses: approvalModeGatedClasses("default")!, onRaised: onRaised as never }
     });
+    const background = toolset.background.list();
     await toolset.shutdown();
     const ledger = openLedger(workspace, { readonly: true });
     try {
       const rows = (ledger.getAllEvents() as EvidenceEvent[]).filter(row => row.session_id === outcome.sessionId).map(row => JSON.parse(row.meta_json) as Record<string, unknown>);
-      return { asked, rows, ran: (tool: string) => rows.filter(row => row.toolName === tool && (row.auditType === "TOOL_CALL_ALLOWED" || row.auditType === "TOOL_CALL_FAILED")) };
+      return { asked, rows, background, ran: (tool: string) => rows.filter(row => row.toolName === tool && (row.auditType === "TOOL_CALL_ALLOWED" || row.auditType === "TOOL_CALL_FAILED")) };
     } finally { ledger.close(); }
   } finally { await toolset.close(); }
 }
@@ -123,4 +124,17 @@ describe.skipIf(!shellFence().available().ok)("a command in the background", () 
     expect(await lost()).toEqual([0]);
     expect((await lost({ minutes: 10, outputKb: 16 }))[0]).toBeGreaterThanOrEqual(24_000);
   }, 60_000);
+
+  it("background output hides a signed value and keeps the words around it", async () => {
+    vi.stubEnv("PROJECT_TEST_VALUE", "eight123");
+    const { tools } = loadToolsConfig(workspace);
+    initToolsConfig(workspace, { tools: { ...tools, version: 4, allowedTools: tools.allowedTools.map(tool => tool.name === "bash"
+      ? { ...tool, nativeSandbox: { ...tool.nativeSandbox!, environmentNames: ["PROJECT_TEST_VALUE"] } } : tool) } });
+    const { background } = await answer([
+      ["job_start", { command: 'echo "start $PROJECT_TEST_VALUE end"; echo ready > up.txt' }],
+      ["job_list", {}, until("up.txt")]
+    ]);
+    expect(background[0]?.output).toContain("start [amc:redacted] end");
+    expect(background[0]?.output).not.toContain("eight123");
+  });
 });

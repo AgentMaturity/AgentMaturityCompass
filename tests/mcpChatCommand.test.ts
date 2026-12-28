@@ -196,7 +196,7 @@ function allowCopy(listFromGit = false) {
   vi.spyOn(copies, "listCopies").mockResolvedValue([{ name: "notes-copy", branch: "notes-branch", head: "a".repeat(40) }]);
   vi.spyOn(place, "copyTop").mockReturnValue(folder);
   vi.spyOn(chosenCopy, "copyOfChat").mockImplementation((_, id) => id === "invoice" ? undefined : "notes-copy");
-  vi.spyOn(resultOfCopy, "onlyInCopy").mockResolvedValue({ open: [], leftOut: [] });
+  vi.spyOn(resultOfCopy, "onlyInCopy").mockResolvedValue({ open: [], leftOut: [], taken: [], since: [], removeMark: "read" });
   vi.spyOn(resultOfCopy, "removeCopy").mockImplementation(async (_, __, yes) => await yes() ? { branch: "notes-branch", record: "removed" } : null);
 }
 

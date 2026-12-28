@@ -21,7 +21,8 @@ vi.mock("../../src/trust/monitorPin.js", () => ({ pinMonitorKey: mock.pin, monit
 vi.mock("../../src/studio/chatChanges.js", () => ({ stillWorking: mock.working }));
 vi.mock("../../src/studio/putFilesBack.js", () => ({ busy: new Set() }));
 vi.mock("../../src/toolhub/personChecks.js", () => ({ personChecks: () => ({ checks: [], problem: null, rules: "signed" }), runPersonCheck: mock.run }));
-vi.mock("../../src/toolhub/checkSuggestions.js", () => ({ suggestChecks: mock.suggest, writeSuggestedChecks: mock.write }));
+vi.mock("../../src/toolhub/checkSuggestions.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/toolhub/checkSuggestions.js")>(), suggestChecks: mock.suggest, writeSuggestedChecks: mock.write }));
 vi.mock("../../src/ops/audit.js", () => ({ appendOpsAuditEvent: mock.journal }));
 vi.mock("../../src/session/sessionRewindApply.js", () => ({ rewindActor: () => ({ user: "Ana" }) }));
 

@@ -140,3 +140,13 @@ describe("a long text", () => {
     expect(() => show(Array.from({ length: 1000 }, (_, at) => `${" ".repeat(at * 2)}- x`).join("\n"))).not.toThrow();
   });
 });
+
+test.each([
+  ["Mermaid", "A --> B", true, false, true], ["mermaid", "  ", true, false, false],
+  ["mermaid", "A --> B", false, false, false], ["mermaid", "A --> B", true, true, false],
+  ["text", "A --> B", true, false, false]
+] as const)("Draw it for %s with %s, closed %s and live %s", (language, body, closed, live, offered) => {
+  const block = ["```" + language, body, closed ? "```" : ""].join("\n");
+  expect(String(words(block, { draws: true, live })).includes('data-act="draw-it"')).toBe(offered);
+  expect(show(block)).not.toContain("draw-it");
+});

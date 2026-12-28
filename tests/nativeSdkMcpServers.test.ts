@@ -139,7 +139,7 @@ test("the SDK reports an unresolved MCP credential at session/new as a coded ref
 
 test.each([
   ["mcp-off-everywhere", "first is off in all folders. Switch it on again first: amc mcp on user:first --everywhere"],
-  ["mcp-use-unreadable", "AMC cannot read which tool programs are off in all folders, so first does not start. What to do: amc mcp list"]
+  ["mcp-use-unreadable", "AMC cannot read which tool programs are on, so none starts by itself. See them: amc mcp list"]
 ])("the SDK receives %s on initialize before starting either server", async (reason, message) => {
   const f = await fixture();
   mkdirSync(join(f.home, "mcp"), { mode: 0o700 });

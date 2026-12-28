@@ -1,7 +1,14 @@
+import { fence } from "./helpers/mockFence.js";
+import * as operator from "../src/vault/operatorContext.js";
+import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
+import * as terminal from "../src/rules/rulesCli.js";
+import { VAULT_LOCKED_MESSAGE } from "../src/vault/vaultLockedError.js";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { LOOKING } from "../src/rules/keptNames.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import YAML from "yaml";
 vi.mock("../src/managed/managedPaths.js", async () => (await import("./helpers/managedLayerPaths.js")).mockedManagedPaths());
-import { fence } from "./helpers/mockFence.js";
 import { everything, folder, listText, press, refused, removeFolders, sign, view } from "./helpers/aiRules.js";
 import { installLayer, removeLayer } from "./helpers/managedLayer.js";
 import * as auth from "../src/auth/authApi.js";
@@ -145,4 +152,172 @@ test("the list needs version 4 and plain commands, and only for the tool of comm
   expect(list(3, { always: ["git push"] })).toContain("version: 4");
   expect(list(4, { skip: ["a && b"] })).toContain("is not one plain command");
   expect(list(4, { skip: ["ls"] }, "ls")).toContain("applies only to the native bash tool");
+});
+
+async function lookingFolder(): Promise<string> {
+  const dir = await alone();
+  await sign(dir, { looking: true });
+  mkdirSync(join(dir, "src"));
+  for (const name of ["a", "src/x", "README.md", ".env"]) writeFileSync(join(dir, name), "sample");
+  return dir;
+}
+
+test("looking follows file limits and reads the whole command line", async () => {
+  const dir = await lookingFolder();
+  symlinkSync("..", join(dir, "link"));
+  for (const command of ["cat a", "cat -- a", "head -n 2 a", "diff a README.md", "grep -r x src", "ls src && cat src/x"]) {
+    expect(answer(dir, command), command).toBe("free");
+  }
+  for (const command of ["cat link/x", "cat link/../x", "cat -- .env", "cat -- ../x", "diff src a", "cd src && cat x",
+    "cat a > copy", "cat $HOME", "grep -rA 9 x src", "grep --file=.env a", "head -n 2 .env"]) {
+    expect(answer(dir, command), command).toBe("asks");
+  }
+});
+
+test("a step back to the folder above asks, also through a plain folder", async () => {
+  const dir = await lookingFolder();
+  expect(answer(dir, "cat src/../README.md")).toBe("asks");
+  expect(answer(dir, "cat missing/../README.md")).toBe("asks");
+  expect(answer(dir, "cat src/../../README.md")).toBe("asks");
+  expect(answer(dir, "cat src/../.env")).toBe("asks");
+});
+
+test("a file with the name of an option and a project program both need a question", async () => {
+  const dir = await lookingFolder();
+  expect(answer(dir, "cat a -n")).toBe("free");
+  writeFileSync(join(dir, "-n"), "data");
+  expect(answer(dir, "cat a -n")).toBe("asks");
+  const bin = join(dir, "node_modules/.bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "cat"), "exit 0", { mode: 0o755 });
+  vi.stubEnv("PATH", bin + delimiter + process.env.PATH);
+  expect(answer(dir, "cat a")).toBe("asks");
+});
+
+test("recursive search asks about a nested Git folder and stops at twenty thousand entries", async () => {
+  const dir = await lookingFolder();
+  mkdirSync(join(dir, "src/one/two/three/.git"), { recursive: true });
+  expect(answer(dir, "grep -r x src")).toBe("asks");
+  const many = join(dir, "many");
+  mkdirSync(many);
+  for (let i = 0; i < 20_000; i++) writeFileSync(join(many, String(i)), "");
+  expect(answer(dir, "grep -r x many")).toBe("free");
+  writeFileSync(join(many, "last"), "");
+  expect(answer(dir, "grep -r x many")).toBe("asks");
+});
+
+test("turning off file reading leaves only the exact lines that show names", async () => {
+  const dir = await lookingFolder();
+  await sign(dir, { names: ["fs.read"], on: false });
+  for (const command of LOOKING) expect(answer(dir, command), command).toBe("free");
+  for (const command of ["cat README.md", "grep x a", "head a", "ls src"]) expect(answer(dir, command), command).toBe("asks");
+});
+
+test("a list of seven lines covers only those commands", async () => {
+  const dir = await alone(), list = listOf(dir);
+  const old = { tools: { ...list.tools, allowedTools: list.tools.allowedTools.map(tool => tool.name === "bash" ? { ...tool, questions: { skip: [...LOOKING] } } : tool) } };
+  expect(LOOKING).toHaveLength(7);
+  for (const command of LOOKING) expect(questionFor(dir, old, { command }).is, command).toBe("free");
+  for (const command of ["ls src", "cat a", "git status --long"]) expect(questionFor(dir, old, { command }).is, command).toBe("asks");
+});
+
+test("a web address is not a path outside the folder", async () => {
+  const dir = await alone(), command = "npm test https://example.com/a";
+  await sign(dir, rule("skip", command));
+  expect(answer(dir, command)).toBe("free");
+});
+
+async function chatRule(workspace: string, words: string, replies: string[], openVault = () => {}) {
+  vi.spyOn(operator, "interactiveOperator").mockReturnValue({ ok: true });
+  const { rules } = await import("../src/setup/chat-commands/rules.js");
+  const said: string[] = [], print = (line: string) => { said.push(line); };
+  const question = vi.fn(async (_text: string) => replies.shift() ?? "");
+  await rules.run(words, { workspace, agentId: "default", own: { openVault }, switches: () => [], question, say: print, log: print } as unknown as ChatCommandView);
+  return { said: said.join("\n"), asked: question.mock.calls.map(([text]) => text) };
+}
+
+test.each([
+  ["never 'git push'", "git push", "never"], ['ask "npm test"', "npm test", "always"], ["allow npm test", "npm test", "free"]
+])("/rules %s shows the change and signs on yes", async (words, command, state) => {
+  const dir = await alone();
+  vi.spyOn(terminal, "personRefusal").mockReturnValue(null);
+  const before = listText(dir);
+  const declined = await chatRule(dir, words, [""]);
+  expect(declined.said).toContain(terminal.NOT_SIGNED);
+  expect(listText(dir)).toBe(before);
+  const result = await chatRule(dir, words, ["y"]);
+  expect(result.asked).toEqual(["Sign this change? (y/N) "]);
+  expect(result.said).toContain("AMC signed the change.");
+  expect(answer(dir, command)).toBe(state);
+  await chatRule(dir, "remove " + command, ["yes"]);
+  expect(answer(dir, command)).toBe("asks");
+});
+
+test("the four changes to /rules only explain which programs can run", async () => {
+  const dir = await alone();
+  vi.spyOn(terminal, "personRefusal").mockReturnValue(null);
+  for (const [words, sentence] of [
+    ["only npm", "from now on it may run only what begins with npm."],
+    ["only git", "from now on it may also run what begins with git."],
+    ["remove npm", "it may no longer run what begins with npm."],
+    ["remove git", "from now on it may run every command again, not only what begins with git."]
+  ] as const) expect((await chatRule(dir, words, ["y"])).said).toContain(sentence);
+});
+
+test("the terminal asks about each weaker rule before signing a removal", async () => {
+  const dir = await alone();
+  vi.spyOn(terminal, "personRefusal").mockReturnValue(null);
+  await chatRule(dir, "ask npm test", ["y"]);
+  await chatRule(dir, "never npm test", ["y"]);
+  const before = listText(dir);
+  const declined = await chatRule(dir, "remove npm test", ["y", ""]);
+  expect(declined.asked).toEqual(["Allow this? (y/N) ", "Sign this change? (y/N) "]);
+  expect(listText(dir)).toBe(before);
+  await chatRule(dir, "remove npm test", ["yes", "y"]);
+  expect(answer(dir, "npm test")).toBe("asks");
+});
+
+test.each([["reach", "example.org"], ["value", "DATABASE_URL"]])("/rules %s adds and removes a signed choice", async (action, name) => {
+  const dir = await alone();
+  vi.spyOn(terminal, "personRefusal").mockReturnValue(null);
+  vi.stubEnv("DATABASE_URL", "eight123");
+  const before = listText(dir);
+  await chatRule(dir, action + " " + name, [""]);
+  expect(listText(dir)).toBe(before);
+  const added = await chatRule(dir, action + " " + name, ["y", "y"]);
+  expect(added.said).toContain("AMC signed the change.");
+  expect(listText(dir)).toContain(name);
+  const read = await chatRule(dir, "", []);
+  expect(read.said).toContain(name);
+  expect([added.said, read.said, listText(dir)].join(" ")).not.toContain("eight123");
+  expect((await chatRule(dir, "remove " + name, ["y"])).said).toContain("AMC signed the change.");
+  expect(listText(dir)).not.toContain(name);
+});
+
+test("the chat gives the shell command without a person and leaves a locked vault closed", async () => {
+  const dir = await alone(), before = listText(dir);
+  const person = vi.spyOn(terminal, "personRefusal").mockReturnValue("Signing needs a person.");
+  const result = await chatRule(dir, "never git push", []);
+  expect(result.asked).toEqual([]);
+  expect(result.said).toContain("amc rules never 'git push'");
+  person.mockReturnValue(null);
+  await expect(chatRule(dir, "never git push", [], () => { throw new Error(VAULT_LOCKED_MESSAGE); })).rejects.toThrow(VAULT_LOCKED_MESSAGE);
+  expect(listText(dir)).toBe(before);
+});
+
+test("removing a value in /rules takes it away from the next terminal command", async () => {
+  const { madeUpFence } = await import("./helpers/commandFolder.js");
+  const { trustFolderForTest } = await import("./helpers/trustFolder.js");
+  const { runPersonCommand } = await import("../src/sandbox/personCommand.js");
+  const workspace = await alone(), backend = madeUpFence();
+  const run = () => runPersonCommand({ workspace, command: "printenv PROJECT_TEST_VALUE", via: "terminal", person: "this-computer", backend });
+  vi.stubEnv("PROJECT_TEST_VALUE", "eight123");
+  await chatRule(workspace, "value PROJECT_TEST_VALUE", ["y", "y"]);
+  trustFolderForTest(workspace);
+  expect((await run()).exitCode).toBe(0);
+  expect(backend.asked[0]?.policy.toolNames?.PROJECT_TEST_VALUE).toBe("eight123");
+  await chatRule(workspace, "remove PROJECT_TEST_VALUE", ["y"]);
+  trustFolderForTest(workspace);
+  expect((await run()).exitCode).toBe(0);
+  expect(backend.asked[1]?.policy.toolNames?.PROJECT_TEST_VALUE).toBeUndefined();
 });

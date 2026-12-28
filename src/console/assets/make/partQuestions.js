@@ -1,6 +1,7 @@
 // Questions for the three later parts. Only a confirmed paper contributes values to a write.
 import { choiceLabel, labelFor, missingToolMessage, toolLimits, validToolAnswer } from "../a4Choices.js";
-import { companyOf, madeUp, nameOf, ordered, PROGRAMS, recall } from "../chat/ais.js";
+import { companyOf, madeUp, modelOf, nameOf, ordered, PROGRAMS, recall } from "../chat/ais.js";
+import { aiWords } from "./needs.js";
 
 export const STAGES = { setup: "assemble", rules: "adapt", live: "activate" };
 export const partOf = stage => Object.keys(STAGES).find(key => STAGES[key] === stage);
@@ -14,16 +15,25 @@ const free = (id, short, ask, help, ideas, values, name = v => v) =>
 
 /** The AIs that the person uses in Chat stand first; the usual one is chosen until they take another. */
 export const inChat = ({ providers = [], start }) => [...ordered({ start }), ...recall()].filter(ai => ai.model && !madeUp(ai) && providers.some(p => p.id === ai.provider && p.refused !== "rules"))
-  .map((ai, at) => choice(`${ai.provider}:${ai.model}`, nameOf(ai), at ? "You use it in Chat" : "Your usual AI"));
+  .map((ai, at) => choice(`${ai.provider}:${ai.model}`, nameOf(ai), `${at ? "You use it in Chat" : "Your usual AI"} · ${modelOf(ai) === nameOf(ai) ? companyOf(ai) : modelOf(ai)}`));
+/** The second way to a company, and what AMC sends there that it does not send the first way. */
+const SECOND = { "openai-responses": ["Responses", "read PDF files"], "gemini-audio": ["Audio", "listen to sound"] };
 function aiChoices(state) {
   const { providers = [] } = state, first = inChat(state);
   const ais = providers.filter(p => p.refused !== "rules" && p.id !== "stub" && !["ondevice", "chatgpt", "codex"].includes(p.id)
     && (p.local || p.credential?.configured || (!p.credential && p.models?.length)));
   return [...first, ...ais.flatMap(p => {
-    const title = companyOf({ provider: p.id }) + (p.id.endsWith("-responses") ? " Responses" : p.id.endsWith("-audio") ? " Audio" : "");
+    const [way, also] = SECOND[p.id] ?? [], title = [companyOf({ provider: p.id }), way].filter(Boolean).join(" ");
     return p.models?.length ? p.models.map(m => choice(`${p.id}:${m.id}`, `${title} · ${m.name || m.id}`))
-      : [choice(p.id + ":", title, p.local ? "If installed on this computer" : "")];
+      : first.some(({ value }) => value.startsWith(p.id + ":")) ? [choice(p.id + ":", `Another AI ${p.local ? "in" : "of"} ${title}`)]
+        : [choice(p.id + ":", title, p.local ? "If installed on this computer" : also ? `Its AIs can also ${also}` : "")];
   }), ...(providers.some(p => p.id === "stub" && p.refused === "rules") ? [] : [choice("stub", "Practice AI. Made-up answers, no key, no cost.")])].filter((one, at, all) => all.findIndex(({ value }) => value === one.value) === at);
+}
+
+/** The AIs of the company or program in `prefix` ("mistral:") that do not stand in the question by themselves. The one that AMC suggests is the first. */
+export function otherAis(state, prefix) {
+  const { models = [], suggested } = state.ais?.[prefix] ?? {}, shown = aiChoices(state).map(({ value }) => value);
+  return models.filter(({ id }) => !shown.includes(prefix + id)).sort((one, two) => (two.id === suggested) - (one.id === suggested));
 }
 
 const acting = values => values.autonomy === "act_with_approval";
@@ -56,14 +66,16 @@ export function partQuestions(state) {
   return live(state);
 }
 
-/** An unseen default or an optional answer from the long form never goes into this request. */
+/** A rule or a file that the plan was made with is another one now. */
+export const filesChanged = readiness => (readiness?.items ?? []).some(({ id, status }) => id === "resources.current" && status === "BLOCKED");
+/** An unseen default or an optional answer from the long form never goes into this request. After a rule or a file changed, an answer counts as it is: saved again, it makes the new version. */
 export function partAnswers(state) {
-  const out = [];
+  const out = [], again = filesChanged(state.readiness);
   for (const q of partQuestions(state)) {
     if (!state.seen.includes(q.id)) continue;
     for (const questionId of q.keys) {
       const value = state.values[questionId] ?? null;
-      if (JSON.stringify(value) !== JSON.stringify(state.saved[questionId] ?? null)) out.push({ questionId, value });
+      if (again && value !== null && state.saved[questionId] !== undefined || JSON.stringify(value) !== JSON.stringify(state.saved[questionId] ?? null)) out.push({ questionId, value });
     }
   }
   return out;
@@ -168,7 +180,7 @@ export function papers(state) {
   const v = state.values;
   return Object.fromEntries(partQuestions(state).map(q => {
     const name = value => q.choices.find(c => c.value === value)?.label ?? value;
-    const text = q.id === budgets[0] ? budgets.map((key, i) => Number(v[key]).toLocaleString("en") + (i ? " tokens" : " requests")).join(", ")
+    const text = q.id === "providers" ? aiWords(v.providers) : q.id === budgets[0] ? budgets.map((key, i) => Number(v[key]).toLocaleString("en") + (i ? " tokens" : " requests")).join(", ")
       : q.id === "autonomy" && acting(v) ? name(v.autonomy) + " · AMC, on this computer"
       : q.id === "leaseScopes" ? name(list(v[q.id]).join(","))
         : q.id === "modelAllowlist" ? [list(v.modelAllowlist).join(", "), "Test: " + list(v.stagingRoutes).join(", "), "Live: " + list(v.productionRoutes).join(", ")].join(" · ")
@@ -185,7 +197,7 @@ export function problem(state, id, v) {
   if (!filled(v[id])) return "Choose an answer or fill in the field first.";
   if (id === "providers" && !aiChoices(state).some(c => c.value.endsWith(":") ? v.providers.startsWith(c.value) : v.providers === c.value)) return "Choose an AI from the current list.";
   if (id === "tools") return !validToolAnswer(state.scope, v.tools) ? "Choose tools from the current list." : missingToolMessage(v.tools);
-  if (id === "providers" && v.providers !== "stub" && !/^[^:]+:.{1,200}$/.test(v.providers)) return "Enter the model name your AI company uses.";
+  if (id === "providers" && v.providers !== "stub" && !/^[^:]+:.{1,200}$/.test(v.providers)) return "Choose one of its AIs, or write the name of one.";
   if (id === "modelAllowlist") {
     if (v[id].length > 64 || v[id].some(m => m.length > 128)) return "Choose up to 64 models with names up to 128 letters long.";
     if (routes.some(key => !v[key]?.length || v[key].some(r => !/^\/[A-Za-z0-9._~/-]{0,199}$/.test(r)))) return "Enter a route starting with / for testing and for live work.";

@@ -5,10 +5,10 @@
 /** The words while self-approval can meet the gate (readiness.selfApprovalAllowed; src/a4/a4Words.ts SELF_APPROVE). */
 export const SELF_APPROVE = "You are the only person who can sign in here, so you approve this one yourself, and it is recorded as self-approved.";
 
-/** The start form's practice choice (docs/A4_FORGE.md, "How many people a walk needs"). */
-export const PRACTICE_CHOICE = "You may approve your own work. Each such approval is recorded and shown as self-approved, and a practice project "
+/** The start form's practice choice (docs/A4_FORGE.md, "How many people a walk needs"). `count` is how many other people the signed rules ask for, in a word. */
+export const practiceChoice = (count) => "You may approve your own work. Each such approval is recorded and shown as self-approved, and a practice project "
   + "stops being one as soon as a second person can sign in. Alone you can get as far as building the agent in step 2, Build it (Assemble); "
-  + "its final approval and every later step need two other people. Do not use it for real work.";
+  + `its final approval and every later step need ${count} other people. Do not use it for real work.`;
 
 /**
  * Whether the one person alone approves this gate themselves: the single-user rule is open (readiness.selfApprovalAllowed)

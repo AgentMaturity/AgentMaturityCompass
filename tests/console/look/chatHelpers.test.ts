@@ -8,7 +8,7 @@ import { list } from "../../../src/console/assets/chat/list.js";
 import { bar } from "../../../src/console/assets/chat/bar.js";
 
 // These render checks run without the page observer.
-vi.mock("../../../src/console/assets/look/cover.js", () => ({ coverActs: {}, coverPerson: vi.fn(), startCover: vi.fn(), coverLine: vi.fn() }));
+vi.mock("../../../src/console/assets/look/cover.js", async original => ({ ...await original<object>(), coverActs: {}, coverPerson: vi.fn(), startCover: vi.fn(), coverLine: vi.fn() }));
 
 const id = "a".repeat(64);
 const task = { taskId: "program:" + id, helperId: "codex", revision: 1, state: "ready", updatedAt: Date.now() };
@@ -124,6 +124,9 @@ test("the page spends each decision once, keeps the question through sign-in and
     const state = { ...stateFor({ can }, null), ai: helper, can, programs, chats: [], names: {} };
     const set = (patch: object) => Object.assign(state, patch);
     const api = { state, me: OWNER, set, draw: set, show: vi.fn(), shut: vi.fn(), ask: vi.fn(), say: vi.fn(), toast: vi.fn() };
+    const welcome = String(bar(now(state), true));
+    expect(welcome).toContain("Codex");
+    expect(welcome).not.toMatch(/A long answer costs|An answer costs|You pay .* for each answer|Your ChatGPT plan pays/);
     const confirm = (step: string) => programActs["confirm-helper"](step, { isConnected: true, closest: () => true }, api);
     await ask(api, field.value);
     expect(program.calls).toEqual([]);
@@ -134,16 +137,65 @@ test("the page spends each decision once, keeps the question through sign-in and
     await confirm("check");
     expect(field.value).toBe("");
     expect(program.calls).toEqual(["review", "status", "review", "login", "review", "status", "review", "start"]);
+    const ready = vi.fn();
+    vi.stubGlobal("dispatchEvent", ready);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await catchUp(api);
+    set({ goOn: { sending: true } });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ready).not.toHaveBeenCalled();
+    set({ goOn: null, sent: { id: "second", ai: helper, open: state.open, files: [], before: 1, text: "Next" } });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(ready).not.toHaveBeenCalled();
+    set({ sent: null });
+    vi.useRealTimers();
     expect(now(state).turns[0]?.say).toBe("Answer 1");
     field.value = "Next draft";
     await ask(api, "Make it shorter.");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await catchUp(api);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(ready).toHaveBeenCalledWith(expect.objectContaining({ type: "amc-answer-ready" }));
+    vi.useRealTimers();
     expect(program.prompts).toEqual(["First", "Make it shorter."]);
     expect(field.value).toBe("Next draft");
     expect(now(state).turns[1]?.say).toBe("Answer 2");
     leaveProgram(api);
     expect(program.calls.at(-1)).toBe("turn");
     expect(program.chat.state).toBe("ready");
-  } finally { await close(); }
+  } finally { vi.useRealTimers(); await close(); }
+});
+
+test.each([
+  [{ status: 500 }, "AMC could not read your helper chats."],
+  [{ status: 403 }, ""],
+  [{ code: "HISTORY_UNAVAILABLE" }, "AMC could not check the record. Start a new chat."]
+])("the helper list explains a failed read (%j)", async (failure, words) => {
+  const { unreadHelpers } = await import("../../../src/console/assets/chat/server.js");
+  expect(unreadHelpers(failure)).toBe(words);
+});
+
+test.each(["success", "timeout", "left"])("after the first helper list times out the next look ends in %s", async outcome => {
+  const { refresh } = await import("../../../src/console/assets/chat/flow.js");
+  const server = await import("../../../src/console/assets/chat/server.js");
+  const state = { open: null, chat: null, chats: [], late: true, listNotice: "", can, signedOut: false };
+  const change = vi.fn((patch: object) => Object.assign(state, patch));
+  const look = vi.spyOn(server, "allChats").mockResolvedValue(outcome === "timeout"
+    ? { tasks: [], error: { name: "TimeoutError" } } : { tasks: [task], error: undefined });
+  try {
+    const pending = refresh({ state, draw: change, set: change });
+    state.signedOut = outcome === "left";
+    await pending;
+    if (outcome === "left") expect(change).not.toHaveBeenCalled();
+    else expect(state).toMatchObject({ late: false, chats: outcome === "success" ? [task] : [],
+      listNotice: outcome === "timeout" ? "AMC could not read your helper chats." : "" });
+  } finally { look.mockRestore(); }
+});
+
+test("the page names the helpers left out of the price of an answer", () => {
+  const paid = { taskId: id, agentId: "default", provider: "openai", state: "idle", revision: 1, usage: { apiCost: { usd: 0.25, basis: "provider-reported" } } };
+  const step = { cursor: 2, turn: 1, kind: "tool", text: "delegate reports", toolCallId: "reports", status: "completed" };
+  const chat = { task: paid, events: [{ ...events[0], kind: "user" }, step, { ...events[1], kind: "assistant", cursor: 3 }] };
+  const view = now({ can, ...stateFor({ can }, chat) });
+  expect(String(talk(view))).toContain("$0.25 without its helpers");
 });

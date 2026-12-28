@@ -120,3 +120,12 @@ test("the long chat reminder starts as soon as either half limit is exceeded", (
     }
   } finally { vi.restoreAllMocks(); writer.disposeWithoutClosing(); }
 });
+
+import { completionForTask, type NativeTaskProjection } from "../src/studio/nativeTaskProjection.js";
+
+test.each([[2, false, true], [1, false, false], [2, true, false]] as const)("turn two shows the check for turn %i while running %s", (turn, running, visible) => {
+  const history = { endingTurn: 2, lastCheck: { turn, status: "changed-and-checked-fail", reason: "nonzero-exit", verificationChanged: 1 } } as NativeTaskProjection;
+  const result = completionForTask(history, null, { status: "not-requested", turn: null, configSha256: null, checks: [] }, false, running);
+  if (visible) expect(result.check).toEqual({ status: "changed-and-checked-fail", reason: "nonzero-exit", testsChanged: true });
+  else expect(result).not.toHaveProperty("check");
+});

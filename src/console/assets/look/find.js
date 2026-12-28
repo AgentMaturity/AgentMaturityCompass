@@ -35,7 +35,7 @@ const group = ([title, pages]) => html`<div role="group" aria-label="${title}"><
 export function openFind({ me, typing = true } = {}) {
   const doing = actions(me), [places, ...others] = sections(), own = surfaces();
   const all = typing ? [places, ["Do", doing], ["AMC beside the chat", own], ...others] : [places, ...others];
-  const kinds = { doing, surfaces: own, inChat: [], chats: [], agents: [], settings: [], pages: withOtherNames([places, ...others].flatMap(([, own]) => own)) };
+  const kinds = { doing, surfaces: own, inChat: [], chats: [], agents: [], settings: [], industries: [], pages: withOtherNames([places, ...others].flatMap(([, own]) => own)) };
   show(html`<label class="find-in">${ico("search", 24)}<input id="find-in" type="text" role="combobox" enterkeyhint="go" autocomplete="off"
       autocapitalize="off" spellcheck="false" aria-label="Find" aria-expanded="true" aria-controls="found" aria-autocomplete="list"
       placeholder="What do you want to do or find?" ${typing && html`autofocus`}></label>

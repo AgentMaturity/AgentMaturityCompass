@@ -1,5 +1,5 @@
 import type { Browser, Page } from "@playwright/test";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { ChatStandIn } from "./chatStandIn.js";
 import { clinic, withChat, type Chatting } from "./clinic.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
@@ -101,4 +101,62 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a file of the folder"
     await field(page).pressSequentially(" @");
     await page.locator("#c-names").getByText("74 files.").waitFor();
   }, { at: "?chat=new" }));
+});
+
+import { atActs, atSign, findFile } from "../../../src/console/assets/chat/atFile.js";
+
+const { choice, request, box, draft } = vi.hoisted(() => ({
+  choice: vi.fn(), request: vi.fn(), draft: vi.fn(),
+  box: { value: "Before @ after", selectionStart: 8, focus: vi.fn(), setSelectionRange: vi.fn() }
+}));
+vi.mock("../../../src/console/assets/api.js", async original => ({ ...await original<object>(), apiNativeRequest: request }));
+vi.mock("../../../src/console/assets/chat/tune.js", async original => ({ ...await original<object>(), mayUseHelpers: choice }));
+vi.mock("../../../src/console/assets/chat/server.js", async original => ({ ...await original<object>(), fileNames: async () => ({ files: ["notes.txt", "review list.md"] }) }));
+vi.mock("../../../src/console/assets/chat/flow.js", async original => ({ ...await original<object>(), now: () => ({ folder: true }) }));
+vi.mock("../../../src/console/assets/chat/menus.js", async original => ({ ...await original<object>(), menu: vi.fn() }));
+vi.mock("../../../src/console/assets/chat/offers.js", async original => ({ ...await original<object>(), pageLines: () => [] }));
+vi.mock("../../../src/console/assets/chat/bar.js", async original => ({
+  ...await original<object>(), field: () => box, write: (text: string) => { box.value = text; }, keepDraft: draft
+}));
+vi.mock("../../../src/console/assets/look/cover.js", async original => ({ ...await original<object>(), coverActs: {}, coverPerson: vi.fn(), startCover: vi.fn(), coverLine: vi.fn() }));
+afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
+
+async function menu(why = "") {
+  const list = { innerHTML: "", dataset: {} }, search = { value: "" };
+  vi.stubGlobal("document", { getElementById: () => list, querySelector: () => search });
+  box.value = "Before @ after";
+  choice.mockResolvedValue(why !== "off");
+  if (why === "refused") request.mockRejectedValueOnce(new Error("refused"));
+  else request.mockResolvedValue({ used: why !== "untrusted", kinds: [
+    { name: "reviewer", on: true }, { name: "inactive", on: false }, { name: "broken", on: true, problem: "missing" }
+  ] });
+  const api = { me: { roles: why === "reader" ? [] : ["OWNER"] }, state: { open: "one" }, say: vi.fn(), set: vi.fn(), shut: vi.fn() };
+  atSign({ data: "@" }, box, api);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  return { api, list, search };
+}
+
+test.each(["reader", "off", "refused", "untrusted"])("files remain available at @ when helpers are %s", async why => {
+  const { list } = await menu(why);
+  expect(list.innerHTML).toContain("notes.txt");
+  expect(list.innerHTML).not.toContain("at-helper");
+  expect(request).toHaveBeenCalledTimes(["reader", "off"].includes(why) ? 0 : 1);
+});
+
+test.each([["review", true, true], ["reviewer", true, false], ["notes", false, true]] as const)("the @ search for %s shows each matching kind", async (value, helper, file) => {
+  const { api, list } = await menu();
+  expect(list.innerHTML).not.toMatch(/inactive|broken/);
+  findFile({ value }, api);
+  expect(list.innerHTML.includes('data-act="at-helper"')).toBe(helper);
+  expect(list.innerHTML.includes('data-act="at-take"')).toBe(file);
+});
+
+test.each([
+  ["at-helper", "reviewer", "Use the helper reviewer for this:"], ["at-take", "review list.md", '@"review list.md"']
+] as const)("a choice from %s replaces only the @", async (act, name, words) => {
+  const { api } = await menu();
+  atActs[act](name, undefined, api);
+  expect(box.value).toBe("Before " + words + " after");
+  expect(draft).toHaveBeenCalledWith("one", box.value);
+  expect(box.setSelectionRange).toHaveBeenCalledWith(7 + words.length, 7 + words.length);
 });

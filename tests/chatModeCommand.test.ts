@@ -110,3 +110,32 @@ test("the mode shortcut takes effect before sending and toggling thoughts keeps 
     keyboard.mockRestore();
   }
 });
+
+test.each(["open", "locked", "agent", "regulated"])("/mode small with first approval rules and %s keys or work", async scenario => {
+  const { approvalPolicyPath, verifyApprovalPolicySignature } = await import("../src/approvals/approvalPolicyEngine.js");
+  const { setMode } = await import("../src/mode/mode.js");
+  const { lockVault } = await import("../src/vault/vault.js");
+  const { existsSync } = await import("node:fs");
+  for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, "");
+  const project = join(root, "first"), path = approvalPolicyPath(project);
+  initWorkspace({ workspacePath: project, trustBoundaryMode: "isolated", startingRules: true });
+  trustFolderForTest(project);
+  if (scenario === "agent") setMode(project, "agent");
+  if (scenario === "regulated") mkdirSync(join(project, "amc-control-plans", "regulated-starter"), { recursive: true });
+  if (scenario === "locked") {
+    lockVault(project);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+  }
+  expect(existsSync(path)).toBe(false);
+  const vault = await import("../src/setup/nativeChatVault.js");
+  const unlock = scenario === "locked" ? vi.spyOn(vault, "chatVaultPassphrase").mockResolvedValue(null) : null;
+  const result = await talk(runNativeInteractiveSession, { ...at, project }, ["/mode small"],
+    { provider: "anthropic", model: "claude-opus-5", tools: "workspace" }).finally(() => unlock?.mockRestore());
+  if (scenario === "open") {
+    expect(verifyApprovalPolicySignature(project).valid).toBe(true);
+    expect(result.said).toContain("From your next question on");
+  } else {
+    expect.soft(result.said).not.toContain("From your next question on");
+    expect([existsSync(path), existsSync(path + ".sig")]).toEqual([false, false]);
+  }
+});

@@ -187,6 +187,7 @@ ln -s "$PWD/sub" .git/hooks/x; mv .git/hooks .git/h; mv .git .g; mv .git/config 
 
   macTest("a commit without a name says what to type, and a rebase that stops is named", async () => {
     git(ws, "init", "-q"); put("a", "1"); git(ws, "add", "a"); git(ws, "commit", "-qm", "one"); git(ws, "commit", "-q", "--allow-empty", "-m", "two");
+    git(ws, "config", "user.useConfigOnly", "true"); // without it Git makes up a name where the computer has a full host name
     expect((await run("echo 2 > a; git add a; git commit -qm x")).stderr).toContain("amc: Git does not know your name in this folder.");
     git(ws, "config", "user.name", "T"); git(ws, "config", "user.email", "t@example.org"); git(ws, "reset", "-q", "--hard");
     const outcome = await run("GIT_SEQUENCE_EDITOR=\"sh -c 'printf \\\"break\\\\nexec touch evil\\\\n\\\" >> \\$0'\" git rebase -q -i HEAD~1; ls .git/rebase-merge/git-rebase-todo");

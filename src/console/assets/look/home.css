@@ -205,9 +205,8 @@
 @media(forced-colors:active){.h-bar,.paper,.h-ask,.stack .h-pane{border:1px solid CanvasText}}
 @media(prefers-reduced-transparency:reduce){.page .pane{background:var(--solid)}}
 .w-lt .paper span {color:var(--on-lume)}
-#homeStart .topbar-actions button,#homePackStart,#a4Finder button,#welcomeGuide button {padding:10px 16px;color:var(--ink);background:var(--btn);border:1px solid var(--btn-edge);border-radius:var(--r-pill)}
-#a4Finder,#welcomeGuide {color:var(--ink);background:var(--solid);border:1px solid var(--edge);border-radius:var(--r-card);width:min(660px,92%);padding:28px}
-#a4Finder a,#a4Finder input {display:block;min-height:44px;padding:12px;color:var(--ink);background:var(--ground)}
+#homePackStart,#welcomeGuide button {padding:10px 16px;color:var(--ink);background:var(--btn);border:1px solid var(--btn-edge);border-radius:var(--r-pill)}
+#welcomeGuide {color:var(--ink);background:var(--solid);border:1px solid var(--edge);border-radius:var(--r-card);width:min(660px,92%);padding:28px}
 .page .h-chat small {color:var(--on-lume)}
 #homeMore h2 {margin-top:24px;font-size:1.17em;font-weight:bold;letter-spacing:normal;line-height:inherit}
 #homeMore p {max-width:68ch;margin-bottom:12px}

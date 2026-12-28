@@ -17,8 +17,8 @@ import { InvalidName, NameConflict } from "../auth/printedName.js";
 import { EndDayError } from "../auth/userSchema.js";
 import { addUserAsync, listUsers } from "../auth/authApi.js";
 import { hostingNow } from "./a4Deploy.js";
-import { canCreateFirstApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
-import { signedA4Floor } from "./a4Gates.js";
+import { a4FloorFor, canCreateFirstApprovalPolicy, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { startingGateRules, type GateRule } from "./a4GateRules.js";
 import { liveRolesFor, principalPopulation } from "./a4Identity.js";
 import { a4Fail, assertNoSecrets, callOf, mutationResult, precheck, priorReplay, readJson, requirePrincipal, type A4Route } from "./a4Router.js";
 import { COMPOSE_STEPS } from "./spec/activate.js";
@@ -38,17 +38,20 @@ export interface A4StartFacts {
   /** Whether this Studio can record a deployment (it runs under Compose or Helm). */
   readonly deployFromHere: boolean;
   readonly deployNote: string | null;
+  /** Who has to say yes to each part of a new plan, by the signed rules of this workspace; absent when they do not verify. */
+  readonly gateRules?: readonly GateRule[];
 }
 
 /** What a person should know before creating a project: can they practise alone, and can this Studio deploy. */
 export function startFacts(workspace: string, principal: A4Principal | null, hostedRouter: boolean): A4StartFacts {
   const population = principalPopulation(workspace);
-  let floor: ReturnType<typeof signedA4Floor> | null;
+  let signed: ReturnType<typeof loadVerifiedApprovalPolicy>["policy"];
   try {
-    floor = signedA4Floor(workspace);
+    ({ policy: signed } = loadVerifiedApprovalPolicy(workspace));
   } catch {
-    floor = null; // an unverified approval policy: creation refuses on its own (APPROVAL_POLICY_MISSING / _UNSIGNED)
+    signed = null; // an unverified approval policy: creation refuses on its own (APPROVAL_POLICY_MISSING / _UNSIGNED)
   }
+  const floor = signed && a4FloorFor(signed);
   const people = population.activeLocal === null || population.hostPrincipals === null ? null : population.activeLocal.length + population.hostPrincipals;
   const alone = deriveSelfApprovalAllowed({ activeLocal: population.activeLocal, hostPrincipals: population.hostPrincipals, hostedRouter, regulated: false,
     workspaceFloor: floor?.allowSelfApproval, ratcheted: false, decidingPrincipal: principal });
@@ -60,7 +63,7 @@ export function startFacts(workspace: string, principal: A4Principal | null, hos
             : "A practice project is for the one person who can sign in to a workspace on this computer. AMC could not confirm that here, so start a normal project.";
   const hosting = hostingNow().kind;
   const approvalSetup = floor ? "ready" : canCreateFirstApprovalPolicy(workspace) ? "new" : "repair";
-  return { people, approvalSetup, practiceAvailable: practiceRefusal === null, practiceRefusal, deployFromHere: hosting !== null,
+  return { people, approvalSetup, practiceAvailable: practiceRefusal === null, practiceRefusal, deployFromHere: hosting !== null, gateRules: signed ? startingGateRules(signed) : undefined,
     deployNote: hosting !== null ? null : "This AMC runs directly on this computer. A project here can go through Aspire, Assemble and Adapt and answer Activate's "
       + `questions, but it cannot request a release or record a deployment. ${COMPOSE_STEPS}` };
 }

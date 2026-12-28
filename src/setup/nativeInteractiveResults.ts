@@ -8,6 +8,7 @@ import { extractEnvelope } from "../session/sessionTypes.js";
 import { extractSpillRef } from "../session/spill/spillTypes.js";
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
+import { commandEnd, type CommandEnd } from "../tools/commandEnd.js";
 import { sha256Hex } from "../utils/hash.js";
 import type { EvidenceEvent } from "../types.js";
 
@@ -61,6 +62,28 @@ export function callTarget(workspace: string, event: EvidenceEvent | undefined, 
   return key === undefined ? "" : short(redactSecrets(String(args[key]), type => `[REDACTED:${type}]`).redacted, max);
 }
 
+// An open chat is read again and again, and what a recorded end means does not change.
+const meanings = new Map<string, CommandEnd | null>();
+const MAX_MEANINGS = 1_000;
+
+/** Takes the checked rows of a chat in their order. At the result of a command that ended with another number than 0 it says what that means, or null. */
+export function commandEnds(workspace: string): (row: EvidenceEvent) => CommandEnd | null {
+  const calls = new Map<unknown, EvidenceEvent>();
+  return row => {
+    if (row.event_type !== "tool/call" && row.event_type !== "tool/result") return null;
+    const meta = JSON.parse(row.meta_json) as Record<string, unknown>, id = meta.toolCallId;
+    if (row.event_type === "tool/call") { calls.delete(id); if (meta.toolName === "bash") calls.set(id, row); return null; }
+    const call = calls.get(id);
+    if (call === undefined || meta.outcome !== "ERROR" || typeof meta.exitCode !== "number" || meta.exitCode === 0) return null;
+    const known = meanings.get(row.event_hash);
+    if (known !== undefined) return known;
+    const read = readText(workspace, row), end = "text" in read ? commandEnd({ args: callArguments(workspace, call), exitCode: meta.exitCode, output: read.text }) : null;
+    meanings.set(row.event_hash, end);
+    if (meanings.size > MAX_MEANINGS) meanings.delete(meanings.keys().next().value!);
+    return end;
+  };
+}
+
 /** First non-empty line of a result, and how many more lines it had. */
 function firstLine(text: string): string {
   let body = text;
@@ -90,8 +113,10 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
     for (const event of events) if (event.event_type === "turn/start") turn = extractEnvelope(event.meta_json)?.turn ?? null;
     if (turn === null) return [];
     const current = events.filter(event => extractEnvelope(event.meta_json)?.turn === turn);
-    const calls = new Map<string, { name: string; event: EvidenceEvent }>(), simulated = new Set<string>();
+    const calls = new Map<string, { name: string; event: EvidenceEvent }>(), simulated = new Set<string>(), ends = commandEnds(workspace), ended = new Map<string, CommandEnd>();
     for (const event of current) {
+      const end = ends(event);
+      if (end !== null) ended.set(event.id, end);
       if (event.event_type === "audit") { const id = simulatedCall(JSON.parse(event.meta_json) as Record<string, unknown>); if (id !== null) simulated.add(id); }
       if (event.event_type !== "tool/call") continue;
       const meta = JSON.parse(event.meta_json) as { toolCallId?: unknown; toolName?: unknown };
@@ -116,6 +141,8 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
       // A refusal is shown whole (UX-03): its reason, a hook's own words included, is what a person acts on.
       if (outcome === "DENIED") return `  ${chalk.red("✗")} ${head} · denied: ${short(redactSecrets(text.replace(/^\[amc\] /, ""), (type) => `[REDACTED:${type}]`).redacted, 2000)}${
         /^\[amc\] guard denied: daily tool budget exhausted for /.test(text) ? ". amc budgets status shows the numbers for a day. An owner can change them." : ""}`;
+      const end = ended.get(event.id);
+      if (end !== undefined) return end.fine ? `  ${chalk.green("✓")} ${head} · ${end.words}${spill}` : `  ${chalk.red("✗")} ${head} · failed: exit ${String(meta.exitCode)}, and ${end.words}`;
       const word = outcome === "CANCELLED" ? "cancelled" : outcome === "ERROR" ? "failed" : "outcome unknown";
       return `  ${chalk.red("✗")} ${head} · ${word}: ${exit}${firstLine(text)}${spill}`;
     });

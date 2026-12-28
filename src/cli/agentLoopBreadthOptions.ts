@@ -5,6 +5,7 @@ import type { AgentToolsetOptions } from "../agent/agentToolset.js";
 import type { AgentStatus } from "../agent/loopTypes.js";
 import { readAgentRunSummary, renderRunSummary } from "../agent/runReport.js";
 import { renderNativeInteractiveToolResults } from "../setup/nativeInteractiveResults.js";
+import { watchedChange } from "../setup/nativeChatSteps.js";
 import { describeRunLimit, wayOnFrom, type RunLimitBreach } from "../agent/runLimits.js";
 import { describeTurnStop } from "../agent/turnGuards.js";
 import { executionStatusFor } from "../execution/executionStatus.js";
@@ -65,8 +66,8 @@ export function withBreadthRunOptions(command: Command): Command {
 export interface BreadthRun {
   /** Spread into `agentToolset`. */
   readonly toolset: Pick<AgentToolsetOptions, "askUser" | "webSearchProvider" | "skillRoots">;
-  /** Spread into `runComposedTurn`. */
-  readonly turn: { readonly goalRounds?: { readonly maxRounds: number; readonly signal: AbortSignal; readonly handsOff?: readonly string[]; readonly handsOffTaken?: Readonly<Record<string, string>>; readonly onRound: (round: number) => void }; readonly workflowPass?: WorkflowPassOptions };
+  /** Spread into `runComposedTurn`. `webSearchProvider` is for the helpers of the run. */
+  readonly turn: Pick<AgentToolsetOptions, "webSearchProvider"> & { readonly goalRounds?: { readonly maxRounds: number; readonly signal: AbortSignal; readonly handsOff?: readonly string[]; readonly handsOffTaken?: Readonly<Record<string, string>>; readonly onRound: (round: number) => void }; readonly workflowPass?: WorkflowPassOptions };
   /** Goal rounds run no root turn, so the turn's Ctrl-C never arms; this stops the rounds instead. */
   armCancel(): void;
   dispose(): void;
@@ -140,8 +141,8 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
   return {
     toolset: { ...(opts.interactiveAskUser ? { askUser: ipcAskUserAnswerer() } : {}), ...(webSearchProvider === undefined ? {} : { webSearchProvider }),
       skillRoots: workspaceSkillRoots(process.cwd(), opts.credentialsHome) },
-    turn: workflowPass !== undefined ? { workflowPass: { ...workflowPass, signal: abort.signal } }
-      : maxRounds === undefined ? {} : { goalRounds: { maxRounds, signal: abort.signal, onRound: round => { io.error(chalk.dim(`Round ${round} of ${maxRounds}`)); }, ...(handsOff.length === 0 ? {} : { handsOff }), ...(taken.length === 0 ? {} : { handsOffTaken: Object.fromEntries(taken) as Record<string, string> }) } },
+    turn: { ...(webSearchProvider === undefined ? {} : { webSearchProvider }), ...(workflowPass !== undefined ? { workflowPass: { ...workflowPass, signal: abort.signal } }
+      : maxRounds === undefined ? {} : { goalRounds: { maxRounds, signal: abort.signal, onRound: round => { io.error(chalk.dim(`Round ${round} of ${maxRounds}`)); }, ...(handsOff.length === 0 ? {} : { handsOff }), ...(taken.length === 0 ? {} : { handsOffTaken: Object.fromEntries(taken) as Record<string, string> }) } }) },
     armCancel: () => {
       if (maxRounds === undefined && workflowPass === undefined) return;
       process.on("SIGINT", onSigint);
@@ -176,6 +177,8 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
         if (goal !== undefined) {
           io.log(`Goal rounds: ${goal.rounds} run, stopped by ${goal.stoppedBy} (${goal.reason}). Each round is a delegated child session in this session's log.`);
           if (goal.lastText) io.log(goal.lastText);
+          const watched = watchedChange(process.cwd(), summary.sessionId);
+          if (watched !== null) io.log(chalk.yellow(watched));
         }
         if (workflow !== undefined) {
           io.log(`Workflow ${workflow.runId}: ${workflow.ok ? "ok" : workflow.cancelled ? "cancelled" : "failed"}; ${workflow.agentsRun} delegation(s) run, ${Object.keys(workflow.outputs).length} node output(s). Each node is a delegated child session in this session's log.`);

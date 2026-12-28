@@ -148,3 +148,17 @@ test("saved answers that cannot be changed point to the plan", async () => {
   expect(page).toContain("You cannot change them now. The plan says what comes next.");
   expect(page).not.toContain("You may approve");
 });
+
+test("the setup pages count the largest applicable approval requirement", async () => {
+  const { others } = await import("../../../src/console/assets/a4Plain.js") as unknown as { others: (rules: object[] | undefined, stages?: string[]) => string };
+  const { renderIntro } = await import("../../../src/console/assets/a4Start.js");
+  const { approverChoiceHtml } = await import("../../../src/console/assets/a4View.js");
+  const gateRules = [{ stage: "assemble", gate: "direction", required: 8 }, { stage: "assemble", gate: "completion", required: 3 },
+    { stage: "adapt", gate: "completion", required: 2, second: { required: 4 } }];
+  expect(others(undefined)).toBe("two");
+  expect(others(gateRules, ["assemble"])).toBe("three");
+  expect(others(gateRules)).toBe("four");
+  const start = { gateRules, practiceAvailable: true };
+  for (const page of [renderIntro({ creating: true, canAdd: true, rules: gateRules } as Parameters<typeof renderIntro>[0]), approverChoiceHtml(start),
+    String(needs({ ais: [], people: [], workspace: { start } } as never))]) expect(page).toContain("four other people");
+});

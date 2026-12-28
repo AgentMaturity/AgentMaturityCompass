@@ -44,7 +44,7 @@ def run(*args, answer=b"y", code=0):
                 assert answer != b"n", "declining account setup must not ask for a passphrase"
                 skipped = True
                 os.write(fd, b"\r")
-            if not declined and b"Type yes to trust" in data:
+            if not declined and b"Type yes to confirm this key" in data:
                 declined = True
                 os.write(fd, b"\r")
         assert child.wait(timeout=2) == code, "command failed"

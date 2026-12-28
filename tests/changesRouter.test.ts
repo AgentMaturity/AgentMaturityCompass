@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -227,3 +227,50 @@ test("the route itself, for the person of the chat and for others", async () => 
   expect((await ask(`chat=${chat}`, asOwner(), back)).status, "the chat stands open").toBe(409);
   expect((await ask("", asOwner(), back, body)).status).toBe(409);
 }, 120_000);
+
+test.each([
+  ["GET", ""], ["POST", ""], ["GET", "/work"], ["POST", "/take-over"], ["POST", "/remove"]
+])("copies require sign-in for %s /copies%s", async (method, suffix) => {
+  const result = await f.request("/api/v1/copies" + suffix, { method, identity: "nobody", ...(method === "POST" && { body: {} }) });
+  expect(result.status).toBe(401);
+});
+
+test("a copy gone before the first message leaves no new chat or work", async () => {
+  const tasks = new NativeTaskDescriptors(f.workspace), ids = () => tasks.list(true).map(task => task.taskId).sort();
+  const before = ids(), toolsDigest = loadVerifiedToolsConfigSnapshot(f.workspace).digestSha256;
+  const started = await f.request("/api/v1/native-tasks", { identity: "other",
+    body: { ...f.input(write("workspace/output/unasked.txt", "never")), tools: "workspace", toolsDigest, folderCopy: "gone" } });
+  expect(started).toMatchObject({ status: 409, body: { code: "NATIVE_COPY_REFUSED", error: expect.stringContaining("is gone") } });
+  expect(ids()).toEqual(before);
+  expect(existsSync(join(f.workspace, "workspace/output/unasked.txt"))).toBe(false);
+});
+
+test.each(["signed", "none", "unsigned", "no bash"])("the changes page gets the check availability with %s rules", async situation => {
+  const { tools } = defaultToolsConfig();
+  const checks = [{ id: "tests", title: "Workspace tests", command: "node tests.js", timeoutMs: 20_000 }];
+  const { sigPath } = initToolsConfig(f.workspace, { tools: { ...tools,
+    allowedTools: tools.allowedTools.filter(tool => situation !== "no bash" || tool.name !== "bash"),
+    ...(situation === "none" ? {} : { afterEdits: { checks } }) } });
+  try {
+    if (situation === "unsigned") writeFileSync(sigPath, "{}");
+    const { hasChecks } = await import("../src/studio/folderChecks.js");
+    expect(hasChecks(f.workspace)).toBe(situation === "signed");
+    const whole = await read("chat=" + chat);
+    expect(whole.body.data).toMatchObject({ hasChecks: situation === "signed", copyGone: false, folderCopy: null });
+    const gitChanges = await import("../src/toolhub/gitChanges.js");
+    const open = vi.spyOn(gitChanges, "openGitChanges").mockResolvedValue({ files: [], more: false, filtered: new Set<string>() });
+    try {
+      const task = new NativeTaskDescriptors(f.workspace).read(chat)!, path = "/api/v1/changes/git";
+      const nativeTasks = { principalId: task.principalId, demo: false, admissionActor: {}, currentAuth: () => ({
+        userId: task.principalId.replace("session:LOCAL_USER:", ""), username: "x", nativeCsrfToken: "x", sessionAuthSource: "LOCAL_USER", roles: new Set(["OPERATOR"])
+      }) };
+      let body = "";
+      const req = Object.assign(Readable.from([]), { url: path + "?chat=" + chat, method: "GET", headers: { host: "127.0.0.1:1" },
+        socket: { remoteAddress: "127.0.0.1", localAddress: "127.0.0.1", localPort: 1 } });
+      const res = { setHeader: () => undefined, writeHead: () => res, end: (sent: string) => { body = sent; } };
+      await handleChangesRoute(path, "GET", req as never, res as never, { workspace: f.workspace, nativeTasks: nativeTasks as never });
+      expect(JSON.parse(body)).toMatchObject({ data: { hasChecks: situation === "signed", folderCopy: null } });
+      expect(open).toHaveBeenCalledOnce();
+    } finally { open.mockRestore(); }
+  } finally { initToolsConfig(f.workspace, defaultToolsConfig()); }
+});

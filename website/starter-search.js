@@ -20,7 +20,8 @@ var amcPackFinder = (() => {
   var stdin_exports = {};
   __export(stdin_exports, {
     connectPackKeys: () => connectPackKeys,
-    matchIndustryPacks: () => matchIndustryPacks
+    matchIndustryPacks: () => matchIndustryPacks,
+    topics: () => topics
   });
   const topics = {
     "farm-to-fork": "food groceries agriculture produce crop livestock farm traceability",

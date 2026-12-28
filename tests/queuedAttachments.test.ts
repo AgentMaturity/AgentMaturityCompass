@@ -13,7 +13,14 @@ test("queued PDF bytes round trip and the declared format, filename and size mus
   const big = Buffer.alloc(MAX_NATIVE_PDF_BYTES + 1);
   pdf.bytes.copy(big);
   expect(() => snapshotNativeImages([{ ...pdf, bytes: big }])).toThrow(/larger/);
-  expect(() => snapshotNativeImages([{ ...pdf, bytes: Buffer.from("%PDF-1.7\n#!/bin/sh") }])).toThrow("This PDF holds a program or the words of a script, so AMC does not send it.");
+  for (const marker of ["#!/bin/sh", "PowerShell.exe -EncodedCommand AA", "/S /JavaScript", "/S /Launch", "/JS (text)", "stream\nxx\nendstream /JS (text)"]) {
+    expect(() => snapshotNativeImages([{ ...pdf, bytes: Buffer.from(`%PDF-1.7\n${marker}\n%%EOF`) }])).toThrow(/This PDF holds a program or the words of a script/);
+  }
+  expect(snapshotNativeImages([{ ...pdf, filename: "notes.v2.pdf" }])).toHaveLength(1);
+  // A guide may name the program, and packed bytes may hold these letters by chance.
+  for (const plain of ["/Title (PowerShell for beginners)", "stream\nq/JS (x\nendstream"]) expect(snapshotNativeImages([{ ...pdf, bytes: Buffer.from(`%PDF-1.7\n${plain}\n%%EOF`) }])).toHaveLength(1);
+  expect(() => snapshotNativeImages([{ ...pdf, filename: "notes.EXE.pdf" }])).toThrow(/ending of another kind/);
+  expect(detonateAttachment("notes.v2.pdf", "text").threats).toContain("Double extension detected");
   expect(() => encodeNativeImageInput("read", [])).toThrow(/at least one/);
   expect(() => decodeNativeImageInput(Buffer.from("{"))).toThrow(/not JSON/);
   expect(() => decodeNativeImageInput(Buffer.from("{}"))).toThrow(/unsupported/);

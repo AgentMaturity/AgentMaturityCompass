@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { liveWords, startLiveSteps } from "../src/cli-agent-live-steps.js";
 import { createChatDisplay } from "../src/setup/nativeChatDisplay.js";
 import { SessionService } from "../src/session/sessionService.js";
-import { readStepLine, openSteps, stepLines, type StepFrame } from "../src/setup/nativeChatSteps.js";
+import { failedChecks, lastSteps, readStepLine, openSteps, stepLines, type StepFrame } from "../src/setup/nativeChatSteps.js";
 import { todoTool } from "../src/tools/builtin/todoTool.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -116,8 +116,6 @@ test("/show opens one step of the last answer, the last one or all of them, from
   expect(openSteps(workspace, sessionId, 7)).toEqual(["That answer had 2 steps. Type a number from 1 to 2."]);
 });
 
-import { failedChecks, lastSteps } from "../src/setup/nativeChatSteps.js";
-
 test.each([21, 60])("the step key shows twenty of %i lines and names the rest", count => {
   const lines = Array.from({ length: count }, (_, i) => "line " + (i + 1));
   step("one", "bash", { command: "npm test" }, lines.join("\n"));
@@ -157,4 +155,35 @@ test("/show opens the failed check before a later passing one and the short repo
   const summary = failedChecks(workspace, sessionId);
   expect(summary[0]).toMatch(/Check spelling.*failed/);
   expect(summary.slice(1)).toEqual(["    Its last 20 lines:", ...lines.slice(-20).map(line => "    " + line)]);
+});
+
+function checkRun(payload: string): void {
+  const { eventId } = writer.recordProjectedEvidence({ eventType: "stdout", payload, meta: { kind: "native-validation", phase: "output" } });
+  const failed = { id: "tests", title: "Project tests", status: "failed", exitCode: 1, reason: "nonzero-exit", timedOut: false, callId: "a", outputEventId: eventId };
+  writer.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { kind: "native-validation", phase: "finished", checks: [
+    failed, { ...failed, id: "lint", title: "Lint", callId: "b", status: "passed", exitCode: 0, reason: null, outputEventId: null }
+  ] } });
+}
+
+test("/show opens the failed check ahead of a later pass and hides a key", () => {
+  const key = `sk-ant-api03-${"x".repeat(90)}AA`;
+  checkRun(`missing file\n${key}`);
+  const shown = openSteps(workspace, sessionId, "last").join("\n");
+  expect(shown).toContain("Project tests");
+  expect(shown).toContain("missing file");
+  expect(shown).not.toContain(key);
+  expect(shown).not.toContain("Lint");
+  expect(openSteps(workspace, sessionId, "all").join("\n")).toContain("Lint");
+});
+
+test("the goal shows the last twenty output lines of the latest failed run with keys hidden", () => {
+  checkRun("first run");
+  const key = `sk-ant-api03-${"x".repeat(90)}AA`;
+  checkRun([...Array.from({ length: 21 }, (_, i) => `row ${i}`), key].join("\n"));
+  const lines = failedChecks(workspace, sessionId);
+  expect(lines).toHaveLength(22);
+  expect(lines[1]).toContain("Its last 20 lines:");
+  expect(lines.slice(2, -1)).toEqual(Array.from({ length: 19 }, (_, i) => `    row ${i + 2}`));
+  expect(lines.join("\n")).not.toContain("first run");
+  expect(lines.join("\n")).not.toContain(key);
 });

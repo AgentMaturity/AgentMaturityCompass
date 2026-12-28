@@ -85,6 +85,7 @@ export const neededActs = {
   "pages-open": press((page, api) => openForm(api, page)),
   "reach-open": press(async (_, api, current) => {
     const reached = ({ sessionId }) => readApi(`/api/v1/fence/reached?session=${encodeURIComponent(sessionId)}`);
+    if (!owner(api.me) || !api.state.chat?.task.sessionId || api.state.chat.task.folderCopy) return;
     let { task } = api.state.chat, found = await reached(task);
     // A copy has the steps of the chat that it comes from, and the signed rows about them stand in that chat.
     for (let back = 0; task && found.checked && found.wanted.length === 0 && task.forkedFrom && back < 8; back++) {
@@ -96,10 +97,17 @@ export const neededActs = {
     if (wanted.length === 0) return api.toast(!checked ? sentence : task ? "There is nothing to open. The site is open already, or AMC keeps addresses like it closed."
       : "This command ran in an earlier chat. An owner opens its site under What an AI may do.", { stay: true });
     if (wanted.length === 1) return openSite(wanted[0], api);
+    api.set({ reachChoice: { current, wanted } });
     api.show(html`<h2 tabindex="-1">Which site do you want to open?</h2><p>A command chose these names. Open only a site that you know.</p>
       <div class="actions">${wanted.map((name) => btn(name, { act: "reach-site", val: name }))}${close("Cancel")}</div>`, { label: "Open a site for commands", look: "ask" });
   }),
-  "reach-site": press(openSite),
+  "reach-site": press((name, api) => {
+    const choice = api.state.reachChoice;
+    if (owner(api.me) && !api.state.chat?.task.folderCopy && choice?.current() && choice.wanted.includes(name)) {
+      api.set({ reachChoice: null });
+      return openSite(name, api);
+    }
+  }),
   askCommands(_, form, api) {
     if (!api.state.needCurrent?.()) return;
     const fields = new FormData(form), refusal = ticksRefusal(form, fields);

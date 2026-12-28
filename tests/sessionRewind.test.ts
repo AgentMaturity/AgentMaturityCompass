@@ -23,8 +23,8 @@ import { lockVault } from "../src/vault/vault.js";
 import { appendOpsAuditEvent } from "../src/ops/audit.js";
 import { assertCommandAllowed, setMode } from "../src/mode/mode.js";
 import { SessionService } from "../src/session/sessionService.js";
-import { planSessionRewind, REWIND_FINISHED_AUDIT, REWIND_INTENDED_AUDIT } from "../src/session/sessionRewind.js";
-import { executeSessionRewind } from "../src/session/sessionRewindApply.js";
+import { planChatBack, planSessionRewind, REWIND_FINISHED_AUDIT, REWIND_INTENDED_AUDIT } from "../src/session/sessionRewind.js";
+import { executeSessionRewind, signChatBack } from "../src/session/sessionRewindApply.js";
 import { describeSessionRewinds, FORK_AFTER_REWIND_AUDIT, rewindVerificationErrors } from "../src/session/sessionRewindEvidence.js";
 import { registerSessionRewindCommand } from "../src/cli-session-rewind-command.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
@@ -122,6 +122,19 @@ async function fourTurns(): Promise<string> {
 }
 
 describe("amc session rewind, end to end", () => {
+  it("chat and file rewinds use the last row the person reviewed", async () => {
+    const parent = await fourTurns(), all = rows(parent);
+    const plan = planChatBack(workspace, parent, all, 1, null);
+    const earlier = all.find(row => row.event_type === "turn/seal")!.event_hash;
+    expect(() => signChatBack({ ...plan, parentHeadEventHash: earlier })).toThrow(/chat changed/);
+    const files = planSessionRewind(workspace, parent, 1);
+    expect(() => executeSessionRewind({ ...files, parentHeadEventHash: earlier }, { onlyClean: false })).toThrow(/chat changed/);
+    expect(readFileSync(out("note.txt"), "utf8")).toBe("v2\n");
+    expect(describeSessionRewinds(workspace, parent, all)).toEqual([]);
+    expect(signChatBack(plan).results).toEqual([]);
+    expect(describeSessionRewinds(workspace, parent, all).join(" ")).toContain("Every file stayed");
+  });
+
   it("edit, edit, rewind to turn 1: files and hashes are back, the fork continues from turn 1, and both sessions verify", async () => {
     const parent = await fourTurns();
     const plan = planSessionRewind(workspace, parent, 1);

@@ -138,13 +138,15 @@ export async function handleNativeTasksRoute(
       return true;
     }
     if (pathname === `${prefix}/files` && method === "GET") {
-      assertQuery(params, ["agentId"]);
+      assertQuery(params, ["agentId", "copy"]);
       actorFor(context.workspace, native, params.get("agentId"));
       const { directChatPerson } = await import("../studio/chatDraft.js");
       if (context.revalidateAuthority?.() === false) return true;
       if (!directChatPerson(req, native)) { apiError(res, 403, "Sign in on this computer to see the files of this folder.", "CHAT_PRIVATE"); return true; }
+      const copy = params.get("copy") ?? undefined;
+      if (copy !== undefined && !(await import("../toolhub/folderCopy.js")).copyStands(context.workspace, copy)) { apiError(res, 409, "This copy of the folder is gone. Start a new chat.", "COPY_GONE"); return true; }
       const { folderFiles } = await import("../studio/chatReads.js");
-      const found = await folderFiles(context.workspace);
+      const found = await folderFiles(context.workspace, undefined, copy);
       if (context.revalidateAuthority?.() === false) return true;
       if (found) apiSuccess(res, found);
       else apiError(res, 503, "AMC could not read the names of the files. Try again.", "FILES_UNREADABLE");
@@ -191,7 +193,7 @@ export async function handleNativeTasksRoute(
       if (context.revalidateAuthority?.() === false) return true;
       const found = await native.service.background(actorFor(context.workspace, native, params.get("agentId")), background[1]!, stop);
       if (stop !== undefined && !found?.stopped) throw new NativeTaskServiceError("COMMAND_FINISHED", 409, "This command does not run any more.");
-      apiSuccess(res, { commands: found?.commands ?? [] });
+      apiSuccess(res, { commands: found?.commands ?? [], ...(found?.gaveWay && { gaveWay: found.gaveWay }) });
       return true;
     }
     const helperStop = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})\/helpers\/([a-zA-Z0-9_-]{1,128})\/stop$/);

@@ -392,3 +392,37 @@ test("the owner signs commands and looking around in one request", async () => {
     words: "Runs without a question in every chat here, because a signed rule says so: commands that only look. An owner takes one out under What an AI may do."
   });
 });
+
+test("one signature covers looking around and the owner's yes", async () => {
+  const dir = folder();
+  owner(dir);
+  policyFile.initApprovalPolicy(dir);
+  expect((await view(dir)).commands?.oneYes).toBe(false);
+  const without = await press(dir, { commands: true, ownYes: false, looking: true });
+  expect(without.error).toContain("Two people have to say yes");
+  expect(bashOf(dir)).toBeUndefined();
+  const paper = await sign(dir, { commands: true, ownYes: true, looking: true });
+  expect(paper.weaker.join(" ")).toContain("Commands that only look run without asking you");
+  expect(paper.weaker.join(" ")).toContain("One yes is enough for a command");
+  expect(bashOf(dir)?.questions).toEqual({ looking: true });
+  expect(ownYesFor(dir)).toEqual(["bash"]);
+});
+
+test.each(["regulated", "named", "unverified"] as const)("the terminal leaves commands, sites and goals to the owner under %s rules", async mode => {
+  const dir = folder();
+  vi.spyOn(rulesCli, "personRefusal").mockReturnValue(null);
+  if (mode === "regulated") {
+    const { applyStarterProfile } = await import("../src/setup/starterProfiles.js");
+    applyStarterProfile(dir, "regulated", { username: "ana", password: PASSWORD });
+  } else if (mode === "named") {
+    vi.spyOn(plans, "loadActiveCompiledPolicy").mockReturnValue({
+      runtimePolicy: { approvals: {}, toolPipeline: { guards: [{ id: "identity-binding", params: { requirePrincipal: true } }] } }
+    } as unknown as ReturnType<typeof plans.loadActiveCompiledPolicy>);
+  } else vi.spyOn(plans, "loadActiveCompiledPolicy").mockImplementation(() => { throw new Error("cannot verify plan"); });
+  const confirm = vi.fn(async () => true), before = listText(dir);
+  for (const need of [{}, { page: "https://example.org" }, { goal: { check: "sh check.sh" } }]) {
+    await expect(signNeed(dir, need, vi.fn(), confirm)).rejects.toThrow(/rules of this folder less strict|could not check the signed plan|signed plan asks two/);
+  }
+  expect(confirm).not.toHaveBeenCalled();
+  expect(listText(dir)).toBe(before);
+});

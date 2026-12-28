@@ -69,7 +69,7 @@ AMC provides 1,638 public CLI command paths in the live command inventory.
 | 50 | `amc advisory list` | List advisories for scope |
 | 51 | `amc advisory show` | Show one advisory by ID |
 | 52 | `amc agent` | Agent registry operations |
-| 53 | `amc agent add` | Add a fleet agent or preview a local native preset for separate approval |
+| 53 | `amc agent add` | Add an agent: what it does, its name and its AI. Or preview a local native preset for separate approval |
 | 54 | `amc agent diagnose` | Lease-auth self-run diagnostic (agent-triggered, evidence-scored server-side) |
 | 55 | `amc agent harness` | Run the autonomous improvement harness loop |
 | 56 | `amc agent list` | List fleet agents |
@@ -1177,8 +1177,8 @@ AMC provides 1,638 public CLI command paths in the live command inventory.
 | 1158 | `amc prompt verify` | Verify prompt policy, pack, lint and scheduler signatures |
 | 1159 | `amc proof` | Domain Proof Lane source-to-rule checks |
 | 1160 | `amc proof check` | Check a claim against a declared source-to-rule manifest and emit an amcproof artifact |
-| 1161 | `amc provider` | Provider template operations |
-| 1162 | `amc provider add` | Assign or update provider template for an agent |
+| 1161 | `amc provider` | The AIs that an agent can use |
+| 1162 | `amc provider add` | Give an agent another AI, or its AI another address |
 | 1163 | `amc provider list` | List provider templates |
 | 1164 | `amc python-sdk` | Inspect or export the Python SDK for agents and Bridge calls |
 | 1165 | `amc quality-report` | Show quality report |
@@ -1239,7 +1239,7 @@ AMC provides 1,638 public CLI command paths in the live command inventory.
 | 1220 | `amc rules folders remove` | Close this folder for the agent again |
 | 1221 | `amc rules never` | Never run a command that begins with these words |
 | 1222 | `amc rules only` | Run only commands that begin with these words, and no other |
-| 1223 | `amc rules propose` | Print deny patterns for the native bash entry for commands read from instruction files that it runs today (nothing is written) |
+| 1223 | `amc rules propose` | Find commands that a file such as AGENTS.md forbids and that still run here, and print rules against them. It changes nothing |
 | 1224 | `amc rules remove` | Take the rules for this command away |
 | 1225 | `amc rules show` | Show what an AI may do in this folder |
 | 1226 | `amc rules try` | Ask whether a command, a file or a web address would run. Nothing starts |
@@ -1546,7 +1546,7 @@ AMC provides 1,638 public CLI command paths in the live command inventory.
 | 1527 | `amc trust enable-notary` | Enable fail-closed NOTARY trust mode |
 | 1528 | `amc trust freshness` | Report temporal trust freshness and half-life decay |
 | 1529 | `amc trust init` | Create and sign .amc/trust.yaml — sets up the trust mode (SELF/NOTARY) that governs artifact signing |
-| 1530 | `amc trust pin-monitor` | Pin this workspace's monitor key for ledger-row in the AMC home trust list (needed before any verified artefact is issued) |
+| 1530 | `amc trust pin-monitor` | Confirm the key that signs the records of this folder. AMC shows it, explains it and asks for your yes. It holds for one year. |
 | 1531 | `amc trust resign` | Re-sign the current .amc/trust.yaml in place with the current artifact-seal key, keeping NOTARY settings |
 | 1532 | `amc trust status` | Show trust mode, signature status, and notary health |
 | 1533 | `amc trust workspace` | Trust this workspace's signed configuration (key set, tools policy and presets) on this machine, or show, revoke or repair that record |
@@ -2176,11 +2176,18 @@ List advisories for scope
 
 #### `amc agent add`
 
-Add a fleet agent or preview a local native preset for separate approval
+Add an agent: what it does, its name and its AI. Or preview a local native preset for separate approval
 
 
 | Option | Description |
 |--------|-------------|
+| `--name <text>` | - |
+| `--job <text>` | - |
+| `--ai <id>` | - |
+| `--address <url>` | - |
+| `--key <name>` | - |
+| `--id <id>` | - |
+| `--details` | - |
 | `--json` | - |
 | `--practice-target <agentId>` | - |
 | `--conversation-target <agentId>` | - |
@@ -2280,6 +2287,7 @@ Ask an AI a question and continue the chat here.
 | `--max-retries <n>` | - |
 | `--retry-max-delay <ms>` | - |
 | `--retry-max-provider-delay <ms>` | - |
+| `--thinking-summary <when>` | - |
 | `--patience <minutes>` | - |
 | `--fast` | - |
 | `--max-steps <n>` | - |
@@ -2380,6 +2388,7 @@ Run one agent turn and report what the signed log recorded
 | `--max-retries <n>` | - |
 | `--retry-max-delay <ms>` | - |
 | `--retry-max-provider-delay <ms>` | - |
+| `--thinking-summary <when>` | - |
 | `--patience <minutes>` | - |
 | `--fast` | - |
 | `--max-steps <n>` | - |
@@ -2436,6 +2445,7 @@ Run one agent turn and report what the signed log recorded
 | `--note <file>` | - |
 | `--fork-words` | - |
 | `--leave-steps` | - |
+| `--copy <name>` | - |
 | `--interactive-steer` | - |
 | `--lease-file <path>` | - |
 | `--mcp-prompt <mcp:server/name>` | - |
@@ -4044,6 +4054,7 @@ Ask an AI a question and continue the chat here.
 | `--max-retries <n>` | - |
 | `--retry-max-delay <ms>` | - |
 | `--retry-max-provider-delay <ms>` | - |
+| `--thinking-summary <when>` | - |
 | `--patience <minutes>` | - |
 | `--fast` | - |
 | `--max-steps <n>` | - |
@@ -10971,12 +10982,13 @@ Check a claim against a declared source-to-rule manifest and emit an amcproof ar
 
 #### `amc provider add`
 
-Assign or update provider template for an agent
+Give an agent another AI, or its AI another address
 
 
 | Option | Description |
 |--------|-------------|
 | `--agent <agentId>` | - |
+| `--details` | - |
 
 #### `amc python-sdk`
 
@@ -11488,7 +11500,7 @@ Run only commands that begin with these words, and no other
 
 #### `amc rules propose`
 
-Print deny patterns for the native bash entry for commands read from instruction files that it runs today (nothing is written)
+Find commands that a file such as AGENTS.md forbids and that still run here, and print rules against them. It changes nothing
 
 
 | Option | Description |
@@ -14106,7 +14118,7 @@ Report temporal trust freshness and half-life decay
 
 #### `amc trust pin-monitor`
 
-Pin this workspace's monitor key for ledger-row in the AMC home trust list (needed before any verified artefact is issued)
+Confirm the key that signs the records of this folder. AMC shows it, explains it and asks for your yes. It holds for one year.
 
 
 | Option | Description |

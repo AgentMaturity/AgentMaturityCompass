@@ -13,7 +13,7 @@ import { answeredInEditor } from "../editorYes.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
 import { ordinaryWorkspace } from "../../studio/regulatedWorkspace.js";
 import type { ActionClass } from "../../types.js";
-import { isSmallChange, ownsAlone, smallChangesStand, type SmallChangesGiver } from "./smallChanges.js";
+import { isSmallChange, namedInFolder, ownsAlone, smallChangesStand, type SmallChangesGiver } from "./smallChanges.js";
 import { loadStandingYes, rulesFingerprint, standingYesEnded, type StandingYes } from "./record.js";
 
 type Rule = Pick<ApprovalRequestRecord, "requiredApprovals" | "requireDistinctUsers" | "rolesAllowed">;
@@ -29,14 +29,14 @@ export function plainQuestion(request: ApprovalRequestRecord): boolean {
     && request.esignRequirement === undefined && request.requiredAssurancePacks === undefined;
 }
 
-const COVERED: Readonly<Record<StandingYes["covers"], (record: StandingYes, request: ApprovalRequestRecord) => boolean>> = {
-  step: (record, request) => request.toolName === record.toolName,
-  "small-changes": (_, request) => isSmallChange(request),
-  commands: (_, request) => request.toolName === "bash"
+const COVERED: Readonly<Record<StandingYes["covers"], (workspace: string, record: StandingYes, request: ApprovalRequestRecord) => boolean>> = {
+  step: (_, record, request) => request.toolName === record.toolName,
+  "small-changes": (workspace, { sessionId }, request) => isSmallChange(namedInFolder(workspace, sessionId, request)),
+  commands: (_, __, request) => request.toolName === "bash"
 };
 /** The question is one that this yes covers, as far as the signed question can say it. grant.ts reads the words of a step and of a command. */
-const isCovered = (record: StandingYes, request: ApprovalRequestRecord): boolean => request.agentId === record.agentId && request.actionClass === record.actionClass
-  && COVERED[record.covers](record, request);
+const isCovered = (workspace: string, record: StandingYes, request: ApprovalRequestRecord): boolean => request.agentId === record.agentId && request.actionClass === record.actionClass
+  && COVERED[record.covers](workspace, record, request);
 export const REGULATED = "This folder is for regulated work, so AMC asks each time.";
 const ONE_OWNER = "Only the one owner of a folder can let the commands of a chat run.";
 /** The folder and the person behind a yes for commands: an ordinary folder with one owner, and this is the owner. Null, or why it does not stand. */
@@ -45,7 +45,7 @@ export function commandsStand(workspace: string, giver: SmallChangesGiver): stri
 }
 /** What such a yes stands on beside the rules: an owner's permission for the folder, or the one owner of it. */
 const STANDS: Readonly<Record<StandingYes["covers"], (workspace: string, record: StandingYes) => boolean>> = {
-  step: () => true, "small-changes": (workspace, record) => smallChangesStand(workspace, record), commands: (workspace, { givenBy }) => commandsStand(workspace, givenBy) === null
+  step: () => true, "small-changes": (workspace, record) => ordinaryWorkspace(workspace) && smallChangesStand(workspace, record), commands: (workspace, { givenBy }) => commandsStand(workspace, givenBy) === null
 };
 /** Whose answers do not end it, and that the folder cannot switch the end off for commands. */
 const reads = ({ covers, toolName }: StandingYes): Parameters<typeof readSinceYes>[3] => ({ step: { ownTool: toolName }, "small-changes": {}, commands: { always: true } })[covers];
@@ -66,7 +66,7 @@ export function voteOfStandingYes(workspace: string, record: StandingYes, reques
 /** The same without a look at what the chat read since then. Only for the sentence that says why AMC asks again. */
 export function voteBeforeReading(workspace: string, record: StandingYes, request: ApprovalRequestRecord | null, now = Date.now()): Pick<ApprovalDecisionRecord, "roles"> | null {
   const terminal = record.givenBy.authentication === "terminal";
-  if ((request !== null && (!plainQuestion(request) || !isCovered(record, request) || !oneYesIsEnough(request, terminal)))
+  if ((request !== null && (!plainQuestion(request) || !isCovered(workspace, record, request) || !oneYesIsEnough(request, terminal)))
     || now < Date.parse(record.from) || now >= Date.parse(record.until) || standingYesEnded(workspace, record.standingId)
     || !STANDS[record.covers](workspace, record)) return null;
   const today = approvalRuleForCall(loadApprovalPolicy(workspace), request ?? { toolName: record.toolName, actionClass: record.actionClass as ActionClass }), yes = signedYes(workspace, record);

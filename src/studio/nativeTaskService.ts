@@ -47,7 +47,7 @@ import { asksHere, namesForNewChat, shownInChat } from "./chatToolNames.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { NativeTaskDescriptors, recordWentByItself, withByItself, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, withPause, withSubmission, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { assertSmallChanges, letSmallChangesRun, smallChangesHere } from "./chatSmallChanges.js";
-import { assertWay, wayNow, waysHere, withWay } from "./chatWay.js"; import { assertFolderCopy, namesInCopy } from "./chatCopyFolder.js";
+import { assertWay, wayNow, waysHere, withWay } from "./chatWay.js"; import { assertFolderCopy, copyView, namesInCopy } from "./chatCopyFolder.js";
 import { handedKind, handedView } from "./handedOver.js";
 import { nativeTaskNames } from "./nativeTaskNames.js";
 import { readAcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
@@ -212,7 +212,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       verified: entry.verification === "not-verified" ? null : entry.verification !== "failed" })
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
     const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(entry.rulesOut ? { rulesOut: true as const } : {}), ...(p?.hosts.length ? { hosts: [...p.hosts] } : {}), ...(running && p?.waiting ? { waiting: p.waiting } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId, ...(d.forkedFrom.stepsStay ? { stepsStayed: true as const } : {}) } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), ...(d.wentByItself ? { wentByItself: [...d.wentByItself] } : {}), ...(d.pausedByPerson ? { pausedByPerson: true as const } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest === null ? null : listOfChat(workspace, d.toolsDigest),
-      ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}), ...(d.folderCopy ? { folderCopy: d.folderCopy } : {}),
+      ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}), ...copyView(workspace, d.folderCopy),
       ...(d.mcp ? { mcp: d.mcp.map(one => entry.client && entry.mcpOut?.includes(one.id) ? { ...one, out: true as const } : one) } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
@@ -674,8 +674,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       return answerSteerWithin(answer);
     },
     async background(actor, taskId, stop) {
-      const { client, session, state, descriptor } = owned(actor, taskId); assertPersonal(actor, descriptor);
-      return client && session && (state === "idle" || state === "running") ? chatBackground(client, session.sessionId, stop) : null;
+      const { client, session, state, descriptor, background } = owned(actor, taskId); assertPersonal(actor, descriptor);
+      return client && session && (state === "idle" || state === "running") ? chatBackground(client, session.sessionId, stop) : background ? { ...background, stopped: false } : null;
     },
     async stopHelper(actor, taskId, expectedRevision, helperId) {
       const { client, session, turn, descriptor } = control(actor, taskId, expectedRevision); assertPersonal(actor, descriptor);

@@ -127,3 +127,20 @@ test("refuses another method and an agent that is named twice, and does not pass
   expect(failed).toMatchObject({ status: 503, body: { code: "FILES_UNREADABLE" } });
   expect(JSON.stringify(failed.body)).not.toContain("something private");
 });
+
+test("the file picker reads only permitted files in the named copy", async () => {
+  put("outside.md");
+  for (const path of [".git", "visible.md", "closed/private.md", ".env", "src/index.ts"]) put(".agents/copies/garden/" + path);
+  const list = () => ask("?agentId=default&copy=garden");
+  expect(await list()).toMatchObject({ status: 200, body: { data: { files: expect.arrayContaining(["visible.md", "src/index.ts"]) } } });
+  rules.now = signed({ ...rules.read, allow: { paths: ["./src/**"] } });
+  expect(await list()).toMatchObject({ status: 200, body: { data: { files: ["src/index.ts"] } } });
+  rules.now = { signatureValid: false, config: null };
+  expect((await list()).status).toBe(503);
+});
+
+test.each(["../outside", "garden"])("the file picker refuses a missing or invalid copy %s before reading", async copy => {
+  put("project.md");
+  expect(await ask("?agentId=default&copy=" + encodeURIComponent(copy))).toMatchObject({ status: 409, body: { code: "COPY_GONE" } });
+  expect(answer.asked).toBe(0);
+});

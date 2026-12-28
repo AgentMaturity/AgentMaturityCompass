@@ -3,6 +3,7 @@ import { asksLine } from "../chat/handed.js";
 import { callTitle } from "../chat/workFacts.js";
 import { canCreate, isOwner } from "../a4Who.js";
 import { shownAs } from "../look/kit.js";
+import { QUARTERS } from "../look/parts/dial.js";
 
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function greetingName(me, note) {
@@ -105,20 +106,29 @@ export function carry(row) {
 export const worksHere = row => row?.worksHere === true && !row.hold;
 export const chatWith = id => `./chat?agent=${encodeURIComponent(id)}&chat=new`;
 
+/** Does the plan need a new version, because a rule or a file is another one now? Switching any rules on in the workspace moves the journal's
+ *  head: an agent that works here goes on under the rules that count now. While a part still asks, the next answer makes the new version. */
+export function outdated(row) {
+  const moved = row?.blockers?.find(b => b.id === "resources.current" && b.reasonCodes?.includes("RESOURCE_DRIFTED"))?.reasonCodes;
+  return Boolean(moved) && !(worksHere(row) ? moved.every(c => c === "RESOURCE_DRIFTED" || c === "plan.journalEntrySha256")
+    : row.step === "asked" && row.blockers.some(b => b.id === "ask_complete"));
+}
+
 /** What an agent on its way needs from the person who makes it. Empty: other people go on, or AMC cannot tell. */
 export function nextFor(row, project, me) {
   const makes = project?.members?.some(m => m.authSource === "LOCAL_USER" && m.username === me?.username &&
     m.roles?.some(role => role === "owner" || role === "builder"));
   if (!makes || !row || row.hold || worksHere(row)) return "";
+  if (outdated(row)) return "Make a new version";
   const gate = row.gates?.completion ?? row.gates?.direction;
   if (gate?.status === "DENIED" || gate?.status === "CHANGES_REQUESTED") return "Read why somebody said no";
   if (gate?.status === "EXPIRED") return "Ask again. Nobody answered in time";
   if (gate?.status === "PENDING") return "";
-  if (gate?.status === "QUORUM_MET") return row.gates.completion ? "Finish this part" : "";
+  if (gate?.status === "QUORUM_MET") return row.gates.completion ? `Finish ${QUARTERS[["aspire", "assemble", "adapt", "activate"].indexOf(project.stage)]}` : "";
   const open = row.blockers?.find(b => b.id === "ask_complete")?.reasonCodes?.filter(code => /^ANSWER_(MISSING|STALE):/.test(code)) ?? [];
   if (open.length) return `Answer ${count(open.length, "question")}`;
-  if (row.step === "proposed") return row.allowed?.requestGate?.reasonCodes?.includes("plan_unresolved") ? "Its rules need one more answer" : "Ask for a yes";
-  return { asked: "Let AMC write the plan", understood: "Let AMC write the plan", explained: "Let AMC write the plan",
+  if (row.step === "proposed") return row.allowed?.requestGate?.reasonCodes?.includes("plan_unresolved") ? "Its rules need one more answer" : "Ask for approval";
+  return { asked: "See what AMC understood", understood: "Ask for approval", explained: "Ask for approval",
     built: "Look at the work", reviewed: "Ask for the sign-off" }[row.step] ?? "";
 }
 

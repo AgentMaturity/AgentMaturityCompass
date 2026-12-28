@@ -36,10 +36,10 @@ vi.mock("../src/studio/chatNext.js", () => ({
   refusedChatRoutes: io.refused,
   openaiWays: () => () => "direct"
 }));
-vi.mock("../src/studio/firmProxy.js", () => ({ goesAroundProxy: io.proxy }));
-vi.mock("../src/fleet/paths.js", () => ({ resolveAgentId: () => "agent" }));
-vi.mock("../src/you/aboutYouCompanies.js", () => ({ aiName: (s: string) => s }));
-vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: () => "me" }));
+vi.mock("../src/studio/firmProxy.js", async original => ({ ...await original<object>(), goesAroundProxy: io.proxy }));
+vi.mock("../src/fleet/paths.js", async original => ({ ...await original<object>(), resolveAgentId: () => "agent" }));
+vi.mock("../src/you/aboutYouCompanies.js", async original => ({ ...await original<object>(), aiName: (s: string) => s }));
+vi.mock("../src/you/aboutYouPerson.js", async original => ({ ...await original<object>(), terminalPerson: () => "5945aa93-234a-4e18-bbf0-233718721f81" }));
 const workspace = process.env.AMC_HOME!,
   local = { provider: "ollama", model: "local" };
 const models = {
@@ -111,7 +111,7 @@ test("the picker groups long lists and offers manual names when discovery cannot
 
 test("setup closes both stores and reopens after a key is entered", async () => {
   const log = vi.fn(),
-    deps = chatSetupDeps({ log });
+    deps = chatSetupDeps({ log: line => log(line) });
   io.list.mockResolvedValueOnce([]).mockResolvedValue([{ ...models, models: [{ id: "small" }] }]);
   io.secret.mockResolvedValue(" sample ");
   io.keep.mockResolvedValue({ reason: "accepted" });

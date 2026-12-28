@@ -16,7 +16,8 @@ import { decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
 import { inspectApprovalChainIntegrity, listApprovalDecisions, type ApprovalRequestRecord } from "../src/approvals/approvalChainStore.js";
 import { listApprovalInbox } from "../src/approvals/approvalInbox.js";
 import { approvalRequestBindingDigest } from "../src/approvals/approvalSchemas.js";
-import { commandsRefusal, whyAgain, chatYesRefusal, EACH_TIME, endYesForChat, NO_FENCE, RULE, SENDS, standingYesNow, UNREAD } from "../src/approvals/standing/grant.js";
+import { GIT_ABOVE } from "../src/rules/commandSites.js";
+import { commandAsksEachTime, commandsRefusal, whyAgain, chatYesRefusal, EACH_TIME, endYesForChat, NO_FENCE, RULE, SENDS, standingYesNow, UNREAD } from "../src/approvals/standing/grant.js";
 import { listStandingYes, standingDir, STANDING_YES_MS } from "../src/approvals/standing/record.js";
 import { addUser, setUserRoles } from "../src/auth/authApi.js";
 import { askedStep, sessionActions } from "../src/evidence/sessionAudit.js";
@@ -624,3 +625,17 @@ it("the first command of a goal comes from the person and the separate goal chec
   expect(questions[0]!.why).toBeNull();
   expect(questions[1]).toEqual({ session: result.chat, why: expect.stringContaining("Nobody pressed") });
 }, 120_000);
+
+it("explains which commands need a fresh answer in every round", () => {
+  const why = (command: string) => commandAsksEachTime(workspace, { toolName: "bash", arguments: { command } });
+  expect(commandAsksEachTime(workspace, { toolName: "fs.read", arguments: { path: "a" } })).toContain("can have no yes for the whole chat");
+  expect(why("npm test")).toBeNull();
+  expect(why('npm test "$(cat names.txt)"')).toBe(UNREAD);
+  expect(why("git push")).toBe(SENDS);
+  mkdirSync(join(root, ".git"));
+  expect(why("git status")).toBe(GIT_ABOVE);
+  backend.ready = false;
+  expect(why("npm test")).toBe(NO_FENCE);
+  writeFileSync(join(workspace, ".amc", "tools.yaml"), "unsigned");
+  expect(why("npm test")).toBe(RULE);
+});

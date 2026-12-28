@@ -190,6 +190,46 @@ test("secret files: which names are closed, one more, and whether commands keep 
   expect(String(review({ words: ["x"], weaker: [], also: [] }, { closed: { commands: false } }))).toContain("Open these files again?");
 });
 
+test("the looking choice explains when the owner's tick is needed", () => {
+  const choose = String(commandsForm(off));
+  expect(choose).toMatch(/name="ownYes".*name="looking".*This needs the tick above\./s);
+  const fixed = { ...off, ownYes: { refusal: "The number of people is fixed." } };
+  expect(String(commandsForm(fixed))).not.toContain('name="looking"');
+  const single = String(commandsForm({ ...fixed, oneYes: true }));
+  expect(single).toContain('name="looking"');
+  expect(single).not.toMatch(/name="ownYes"|This needs the tick above/);
+});
+
+test.each([
+  { oneYes: false, tick: false, sends: false },
+  { oneYes: false, tick: true, sends: true },
+  { oneYes: true, tick: false, sends: true }
+])("the looking form checks the owner's tick before opening the paper ($oneYes, $tick)", async ({ oneYes, tick, sends }) => {
+  const owner = me("OWNER"), sent: unknown[] = [], toast = vi.fn(), show = vi.fn();
+  vi.stubGlobal("window", { location: { pathname: "/console/ai-rules" }, dispatchEvent: () => true });
+  vi.stubGlobal("document", { cookie: "", documentElement: { dataset: { depth: "simple" } } });
+  vi.stubGlobal("FormData", class {
+    has(name: string) { return name === "looking" || (name === "ownYes" && tick); }
+    getAll() { return []; }
+  });
+  vi.stubGlobal("fetch", async (url: string, { body }: { body?: string }) => {
+    if (String(url).endsWith("/auth/me")) return Response.json(owner);
+    sent.push(String(url), JSON.parse(body!));
+    return Response.json({ ok: true, data: { ...waits, signed: false } });
+  });
+  try {
+    await acts.askCommands("", { elements: oneYes ? {} : { ownYes: {} } }, { me: owner, state: {}, set() {}, toast, show });
+    if (!sends) {
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining("needs your own yes"));
+      expect(sent).toEqual([]);
+      expect(show).not.toHaveBeenCalled();
+    } else {
+      expect(sent).toEqual([expect.stringMatching(/\/policy\/ai-rules$/), { change: { commands: true, ownYes: tick, ownYesWeb: false, looking: true, sets: [] } }]);
+      expect(show).toHaveBeenCalledWith(expect.anything(), { label: "Read what changes", look: "ask" });
+    }
+  } finally { vi.unstubAllGlobals(); }
+});
+
 test("the search paper asks for permission to search the web", () => {
   const page = String(review({ words: ["Allow api.openai.com"], weaker: [], also: [] }, { pages: "api.openai.com", search: true, ownYesWeb: false }));
   expect(page).toContain("Let agents search the web?");

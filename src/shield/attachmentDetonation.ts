@@ -40,6 +40,14 @@ function holdsProgram(bytes: Buffer): boolean {
 }
 
 /**
+ * Whether a PDF says in plain sight that it holds a script or starts a program. Between `stream` and `endstream` its parts are packed:
+ * there these letters meet by chance in one of thirty files of 10 MB, and a script inside such a part is not seen.
+ */
+const startsSomething = (pdf: string): boolean => pdf.split('endstream').some(part => /\/(?:JavaScript|JS|Launch)(?=$|[\s/<>()[\]{}%])/u.test(part.split('stream', 1)[0]!));
+/** PowerShell with an option behind it, however it is written. A guide may name the program. */
+const STARTED_POWERSHELL = /\bpowershell(?:\.exe)?["']?\s+[-/]\w/i;
+
+/**
  * `picture`: the bytes of a file that was checked to be a picture or a PDF. Three given bytes stand by chance in every third
  * photo of 5 MB, so there a script needs its path and a program its header.
  */
@@ -57,7 +65,8 @@ export function detonateAttachment(filename: string, content: string, picture?: 
   if (picture ? inner.some(part => DANGEROUS_EXTENSIONS.has(part) || SCRIPT_EXTENSIONS.has(part) || MACRO_EXTENSIONS.has(part)) : inner.length > 0) threats.push('Double extension detected');
 
   // Content checks
-  if ((picture ? /#!\/[a-z]{2,}\/[\w.-]{2,}/.test(content) : content.includes('#!/')) || content.includes('powershell')) threats.push('Script content detected');
+  if ((ext === '.pdf' && startsSomething(content)) || (picture ? /#!\/[a-z]{2,}\/[\w.-]{2,}/.test(content) : content.includes('#!/'))
+    || content.includes('powershell') || STARTED_POWERSHELL.test(content)) threats.push('Script content detected');
   if (picture ? holdsProgram(picture) : /MZ[\x90\x00]/.test(content)) threats.push('PE executable signature');
 
   const safe = threats.length === 0;

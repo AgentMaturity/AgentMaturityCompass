@@ -35,8 +35,9 @@ export function actions(me) {
   ];
 }
 
+const inDemo = (me) => me.userId === "local-demo"; // no chats, no settings and no agents of anybody
 /** The last row: the words that somebody remembers from a chat. Only an account has a list of chats that AMC can look through. */
-export const lookInside = (me, typed) => me && !me.thisComputer && me.userId !== "local-demo" && (typed.match(/[\p{L}\p{N}]/gu)?.length ?? 0) > 1
+export const lookInside = (me, typed) => me && !me.thisComputer && !inDemo(me) && (typed.match(/[\p{L}\p{N}]/gu)?.length ?? 0) > 1
   ? [{ act: "amc-look-said", val: typed, id: "said", name: `Look for “${typed}” in all your chats`, text: "In what you asked and what the AI answered", icon: "search" }] : [];
 
 /** What a chat offers behind the sign /. In an open chat that list is one key away. */
@@ -61,11 +62,20 @@ async function settings() {
     text: `Settings, ${groups.get(group)}`, words: `${find} ${help} ${Object.values(control.values ?? {}).join(" ")}` }));
 }
 
+/** The example of each industry, where a plan for an agent can begin. In the demo it is a practice. */
+async function industries(me) {
+  const demo = inDemo(me), owner = Boolean(me.roles?.includes("OWNER"));
+  if (!demo && !owner && !me.roles?.includes("OPERATOR")) return [];
+  const [{ examples }, { packStartHref }, { topics }] = await Promise.all([import("../a4Examples.js"), import("../a4Html.js"), import("../industrySearch.js")]);
+  return examples.filter(({ id }) => id).map(({ id, name, task }) => ({ id: `industry-${id}`, to: packStartHref(id, demo, owner), name,
+    text: demo ? "Practice with a made-up task" : "Begin an agent with the example of this industry", words: `${task} ${topics[id] ?? ""} industry`, icon: "agents" }));
+}
+
 export const findActs = { "amc-look-said": async (words) => (await import("../chat/finder.js")).lookInChats(words) };
 
 /** Reads the other rows. add(kind, rows) runs for each list that AMC could read. */
 export function readMore(me, add) {
   if (!me) return;
-  const read = { chats, settings, ...(document.body.dataset.page !== "chat" && { inChat }), ...(!me.thisComputer && { agents }) };
-  for (const [kind, rows] of Object.entries(read)) void rows().then((found) => add(kind, found), () => undefined);
+  const read = { ...(!inDemo(me) && { chats, settings }), ...(document.body.dataset.page !== "chat" && { inChat }), ...(!me.thisComputer && { industries, ...(!inDemo(me) && { agents }) }) };
+  for (const [kind, rows] of Object.entries(read)) void rows(me).then((found) => add(kind, found), () => undefined);
 }

@@ -94,7 +94,7 @@ test.each(["ready", "there", "closed", "no server"])("the branch box shows the n
   try {
     await pullRequestActs({ chat, agent: "default" })["h-pr"]("", null, { say: vi.fn(), show });
     const html = String(show.mock.calls[0]![0]);
-    expect(html).toContain({ ready: "1 commit goes out", there: "Your branch is on", closed: "Use your terminal", "no server": "Choose a server" }[state]!);
+    expect(html).toContain({ ready: "expects to send 1 commit", there: "last saw the same commit on", closed: "Use your terminal", "no server": "Choose a server" }[state]!);
     expect(html.includes("Send my branch")).toBe(state === "ready");
     expect(html.includes('type="password"')).toBe(state === "ready");
     expect(request).toHaveBeenCalledOnce();

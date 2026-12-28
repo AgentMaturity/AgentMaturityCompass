@@ -117,4 +117,57 @@ describe("native chat recorded tool results", () => {
     const lines = renderNativeInteractiveToolResults(workspace, "result-session").join("\n");
     expect(lines).toContain("retained output"); expect(lines).toContain("session.spill_read"); expect(lines).toContain("preview");
   });
+
+  it.each([
+    ["rg missing", 1, "", "it found nothing", true],
+    ["diff old new", 1, "< one\n> two", "it found a difference", true],
+    ["false", 1, "", "it gave no output", false],
+  ] as const)("explains %s on the page, in chat and on the receipt", async (command, exitCode, output, words, fine) => {
+    const { receiptOf } = await import("../src/setup/nativeChatReceipt.js");
+    const { stepAnswers } = await import("../src/studio/refusedSteps.js");
+    const session = start(), toolCallId = "look", sessionId = session.sessionId;
+    session.startTurn({ trigger: "user" });
+    session.startStep();
+    session.recordToolCall({ toolCallId, toolName: "bash", args: JSON.stringify({ command }), dispatch: "native", parentToken: null });
+    session.recordProjectedEvidence({ eventType: "audit", payload: "{}", meta: { auditType: "TOOL_CALL_FAILED", callId: toolCallId, toolName: "bash" } });
+    session.recordToolResult({ toolCallId, outcome: "ERROR", exitCode, timedOut: false, denied: false, content: output + "\n[amc: exit 1]" });
+    session.endStep({ stopReason: "end_turn", usage: null });
+    session.endTurn({ reason: "complete" });
+    session.sealTurn();
+    finish(session);
+    const { events } = loadSessionEventHistory({ workspace, sessionId });
+    const result = events.find(row => row.event_type === "tool/result")!;
+    expect(stepAnswers(workspace, "default", events).get(result.id)).toEqual({ ended: { words, fine } });
+    expect(renderNativeInteractiveToolResults(workspace, sessionId).join(" ")).toContain(words);
+    const receipt = receiptOf(workspace, sessionId);
+    expect(receipt).toContain("command");
+    expect(receipt?.includes("step failed")).toBe(!fine);
+    expect(JSON.parse(result.meta_json)).toMatchObject({ outcome: "ERROR", exitCode });
+  });
+});
+
+describe("what a command's exit means", () => {
+  const silent = "it gave no output", left = "it found nothing, and left out the folder .amc, which is closed for commands";
+  it.each([
+    ["cat file | /usr/bin/grep 'the | word'", 1, "", "it found nothing"],
+    ["git grep -c needle", 1, "notes:0", "it found nothing"],
+    ["echo ready && rg x", 1, "ready", "its last search found nothing"],
+    ["false && grep x file", 1, "", silent],
+    ["false; cmp a b", 1, "files differ", "it found a difference"],
+    ["set -e; diff a b", 1, "", silent],
+    ["cd missing && rg x", 1, "cd: missing", null],
+    ["find . 2>/dev/null", 1, "", silent],
+    ["grep -r x . 2> /dev/null", 2, "", silent],
+    ["rg x .", 2, "rg: .amc: Permission denied", left],
+    ["rg x .amc", 2, "rg: .amc: Permission denied", null],
+    ["rg x .", 2, "rg: docs: Permission denied", null],
+    ["./grep x", 1, "", silent],
+    ["find . -delete 2>/dev/null", 1, "", silent],
+    ["find . -exec echo {} \\; 2>/dev/null", 1, "", silent],
+    ["grep x", 0, "x", null],
+    ["make", 9, "[amc] rule\n[amc: exit 9]", silent],
+  ] as const)("reports %s ending with %i and %s", async (command, exitCode, output, words) => {
+    const { commandEnd } = await import("../src/tools/commandEnd.js");
+    expect(commandEnd({ args: { command }, exitCode, output })).toEqual(words === null ? null : { words, fine: words !== silent });
+  });
 });

@@ -104,7 +104,8 @@ function bySessionRows(ledger: EvidenceLedgerReader, workspace: string, { reques
   if (problems.length > 0) return BAD_RECORD;
   const { auditType, effectiveMode, actionClass } = openedMeta(workspace, end);
   if (end.event_type === "approval/answer" || auditType === "TOOL_CALL_DENIED") return STOPPED;
-  if (auditType !== "TOOL_CALL_ALLOWED") return unclear("It ended with an error.");
+  // A search that finds nothing ends with a number of its own too. Only its step in the chat can tell the two apart.
+  if (auditType !== "TOOL_CALL_ALLOWED") return unclear(request.toolName === "bash" ? "The command ended with an error, or it found nothing. Its step in the chat says which." : "It ended with an error.");
   return onlySimulated(effectiveMode, actionClass) ? SIMULATED : ran("It ran.");
 }
 

@@ -23,9 +23,11 @@ export function copyEntry(workspace: string, name: string): string | null {
   return readdirSync(entries).map((one) => join(entries, one)).find((entry) => is(entry, "isDirectory") && is(join(entry, "gitdir"), "isFile") && readFileSync(join(entry, "gitdir"), "utf8").trim() === top) ?? null;
 }
 
-const IN_A_COPY = /^(?:\.\/)?\.agents\/copies\/[^/]+\/(.+)$/i;
+const IN_A_COPY = /^(?:\.\/)?\.agents\/copies\/([^/]+)\/(.+)$/i;
 /** The name that a file in a copy has in the folder, or null for every other file. Both names count from the top. */
-export const nameInFolder = (path: string): string | null => IN_A_COPY.exec(path)?.[1] ?? null;
+export const nameInFolder = (path: string): string | null => IN_A_COPY.exec(path)?.[2] ?? null;
+/** The name in a question to a person: `plan.txt, in the copy tea`. A file that is in no copy keeps its name. */
+export const nameInWords = (path: string): string => { const [, copy, name] = IN_A_COPY.exec(path) ?? []; return copy === undefined ? path : `${name}, in the copy ${copy}`; };
 
 /** A file of the record, as the person of the chat reads it: from the top of the copy that the chat works in, if in any. */
 export const nameInChat = (folderCopy: string | undefined, path: string): string => {

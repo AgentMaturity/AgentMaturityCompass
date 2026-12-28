@@ -4,9 +4,10 @@
  * folder itself.
  */
 import type { EvidenceEvent } from "../types.js";
+import { readNativeSessionEvents } from "./readNativeSessionEvents.js";
 import { extractEnvelope } from "./sessionTypes.js";
 
-export const CHAT_IN_COPY = "CHAT_WORKS_IN_COPY";
+const CHAT_IN_COPY = "CHAT_WORKS_IN_COPY";
 
 /** The copy that this chat works in, out of its own rows. Two that disagree are no name of any copy, so nothing fits them. */
 export function copyOfRows(rows: readonly EvidenceEvent[]): string | undefined {
@@ -16,6 +17,11 @@ export function copyOfRows(rows: readonly EvidenceEvent[]): string | undefined {
     return meta.auditType === CHAT_IN_COPY ? [String(meta.folderCopy)] : [];
   });
   return names.length === 0 ? undefined : [...new Set(names)].join(" ");
+}
+
+/** The copy that the chat with this id works in. Without a record that AMC can read, the tools of the chat refuse later (src/tools/chatCopy.ts). */
+export function copyOfChat(workspace: string, sessionId: string): string | undefined {
+  try { return copyOfRows(readNativeSessionEvents(workspace, sessionId)); } catch { return undefined; }
 }
 
 /**

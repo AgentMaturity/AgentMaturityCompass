@@ -109,3 +109,61 @@ test("a changed Rules file stays in place through Job sign-off and leaves a poin
   renameSync(file, file + ".kept");
   expect(readSignedAgentContextPlugin(workspace, id)).toMatchObject({ status: "unverified", reason: "the file is gone", anew: true });
 }, 180_000);
+
+test("an open Setup request stays open when the chats cannot read their rules", async () => {
+  const { startFacts } = await import("../../src/a4/a4Onboarding.js");
+  const { agentRulesNote, untoldRules } = await import("../../src/prompt/context/agentRulesContext.js");
+  const j = await Journey.start(), { workspace, alice } = j.t;
+  await j.throughAspire();
+  const id = String((await j.p.get(alice)).body.data!.agentId);
+  const signed = startFacts(workspace, null, false).gateRules;
+  const stages = ["aspire", "assemble", "adapt", "activate"];
+  expect(signed?.map(rule => [rule.stage, rule.gate])).toEqual(stages.flatMap(stage => [[stage, "direction"], [stage, "completion"]]));
+  expect(untoldRules(workspace, id)).toBeNull();
+  await j.propose("assemble", ASSEMBLE_ANSWERS);
+  const gate = await j.p.openGate(alice, "assemble", "direction");
+  const file = agentContextPluginPath(workspace, id), before = readFileSync(file);
+  writeFileSync(file, before.toString() + "\nOutside the plan");
+  expect(untoldRules(workspace, id)).toMatchObject({ stops: false });
+  expect(agentRulesNote(workspace, id).join(" ")).toContain("works without the rules");
+  for (const stage of stages) expect(await j.item("chats_told_rules", stage)).toMatchObject({
+    mandatory: false, status: "BLOCKED", reasonCodes: ["CONTEXT_PLUGIN_UNVERIFIED"]
+  });
+  expect((await j.p.gate(alice, gate.gateId)).status).toBe("PENDING");
+  writeFileSync(file, before);
+  expect(await j.item("chats_told_rules")).toBeUndefined();
+  expect(agentRulesNote(workspace, id)).toEqual([]);
+}, 120_000);
+
+test("a new Setup proposal takes its baseline from the resources accepted after a provider change", async () => {
+  const { default: inquirer } = await import("inquirer");
+  const { vi } = await import("vitest");
+  const { changeAi } = await import("../../src/cli/agentAi.js");
+  const { applyEnforceResourceLifecycle, validateEnforceResourceLifecycle } = await import("../../src/enforce/resourceManifest.js");
+  const { initGatewayConfig } = await import("../../src/gateway/config.js");
+  const j = await Journey.start(), { workspace, alice } = j.t;
+  initGatewayConfig(workspace);
+  await j.throughAspire();
+  await j.stage("assemble", ASSEMBLE_ANSWERS);
+  const agentId = String((await j.p.get(alice)).body.data!.agentId);
+  const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+  const ask = vi.spyOn(inquirer, "prompt").mockResolvedValueOnce({ templateId: "now", baseUrl: "https://reports.example.org", authType: "none" })
+    .mockResolvedValueOnce({ go: true });
+  const screen = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  try {
+    expect((await changeAi(workspace, agentId, true)).join(" ")).toContain("Saved for");
+  } finally {
+    ask.mockRestore();
+    screen.mockRestore();
+    if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else Reflect.deleteProperty(process.stdin, "isTTY");
+  }
+  const applied = applyEnforceResourceLifecycle({ workspace, agentId, dryRun: false });
+  expect(applied.applied).toBe(true);
+  expect(validateEnforceResourceLifecycle({ workspace, agentId }).status).toBe("valid");
+  await j.p.ok(alice, "/reopen", { toStage: "assemble", reason: "Use the new address." });
+  await j.p.ok(alice, "/stages/assemble/answers", { answers: [{ questionId: "capabilities", value: ASSEMBLE_ANSWERS.capabilities }] });
+  expect(await j.item("baseline_manifest")).toMatchObject({ status: "WAITING", reasonCodes: ["PRODUCED_AT_PROPOSE"] });
+  await j.propose("assemble", ASSEMBLE_ANSWERS, {}, []);
+  expect(await j.item("baseline_manifest")).toMatchObject({ status: "READY" });
+}, 180_000);

@@ -36,7 +36,7 @@ To start an agent from your chat, name it, review the first question and choose 
 - Open your picture menu and choose **People and roles** to see who can decide. With local password sign-in, only owners also need an authenticator app. Review requests in [Approvals](APPROVALS.md).
 - Choose **Bring your things** from the same menu to review skills and settings from **Claude Code and Codex** before copying them. In **About you**, check what AMC has learned or choose **Pause**. Old chats keep the words they received.
 - For a single test without tools, a local owner can open **More** on Home and choose **Try a guided example** in a writable workspace. A shared website or forwarded connection cannot run it. [Try the job and check the saved reply](A4_FORGE.md#try-one-task-before-asking-for-approval), [repeat it with fresh input](A4_FORGE.md#run-the-same-task-with-another-example) or [change a permission](A4_FORGE.md#check-a-change-in-permission). [Ask someone to check the reply](A4_FORGE.md#ask-someone-to-check-one-reply).
-- Industry Packs are experimental. If you choose **Only me, to practise** under **More choices**, AMC records your own initial approval. You still need two other people to finish Setup and continue. [Check who must approve each part](A4_FORGE.md#approvals-and-separation-of-duties).
+- Industry Packs are experimental. If you choose **Only me, to practise** under **More choices**, AMC records your own initial approval. Other people sign off Setup and decide about every part after it. [Check who must approve each part](A4_FORGE.md#approvals-and-separation-of-duties).
 
 ### Use a terminal
 

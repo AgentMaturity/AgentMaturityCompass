@@ -90,9 +90,11 @@ An agent that writes code changes one file after another. With **Yes, and all sm
 
 **With more owners, one of them allows it first, once for the folder.** Chat shows what it means and one tick: "People may do this in this folder. Yes, make it weaker." An owner can do the same ahead of time in **House rules**, under **Small changes without a question**. After that, everybody whose one yes is enough sees the button.
 
+**In a folder for regulated work, AMC asks before each change.** Nobody can allow small changes there, and a yes from before does not count.
+
 In the terminal chat, type `s` and Enter.
 
-**What it covers.** New and changed files that the agent writes with AMC's own file tools, inside this folder and this chat.
+**What it covers.** New and changed files that the agent writes with AMC's own file tools, inside this folder and this chat. In a chat that works in a [copy of the folder](WORK_IN_A_FOLDER.md#work-in-a-copy-of-the-folder) it covers the files of that copy. AMC judges each one by the name that it has in the folder.
 
 **When AMC still asks.**
 

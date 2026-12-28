@@ -226,8 +226,9 @@ describe("end to end: a stub run exports a GenAI trace to a loopback OTLP collec
     process.env.OTEL_EXPORTER_OTLP_HEADERS = "authorization=Bearer%20top-secret-token";
     process.env.AMC_OTEL_FLUSH_MAX_RETRIES = "0";
     resetSharedObservabilityExporterForTests();
-    writeFileSync(join(ws, "workspace", "note.txt"), "A note");
-    const { sessionId } = await runStubSession(ws, JSON.stringify({ tool: "fs.read", arguments: { path: "workspace/note.txt" } }), { tools: "workspace" });
+    const path = "workspace/hello.txt";
+    writeFileSync(join(ws, path), "private sample");
+    const { sessionId } = await runStubSession(ws, JSON.stringify({ tool: "fs.read", arguments: { path } }), { tools: "workspace" });
     await flushSharedObservabilityExporter({ budgetMs: 5_000 });
     // session/close triggers a flush of its own; wait for both to land.
     for (let i = 0; i < 50 && !received.some((r) => r.path === "/v1/metrics"); i += 1) await new Promise((done) => setTimeout(done, 50));
@@ -249,6 +250,7 @@ describe("end to end: a stub run exports a GenAI trace to a loopback OTLP collec
       .some((a) => a.key === "amc.session.id" && a.value.stringValue?.startsWith("native-budget-"))), "only budget bookkeeping rows keep evidence spans").toBe(true);
     const json = JSON.stringify(received);
     expect(json).not.toContain("hello"); // no prompt content leaves the process
+    expect(json).not.toContain("private sample");
     const metricsBodies = received.filter((r) => r.path === "/v1/metrics");
     expect(metricsBodies.length).toBeGreaterThan(0);
     const metricNames = metricsBodies.flatMap((r) => ((r.body as any).resourceMetrics[0].scopeMetrics[0].metrics as Array<{ name: string }>).map((m) => m.name));

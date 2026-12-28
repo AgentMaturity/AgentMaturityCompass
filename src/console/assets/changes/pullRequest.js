@@ -14,7 +14,7 @@ const LOST = "AMC did not answer in time. The branch may be on the server. Look 
 /** The form for the password, or the command for a terminal when AMC cannot send this branch. */
 function wayOut({ push, send }) {
   if (send.problem) return html`<p>${send.problem}</p>${cmd(push, null)}`;
-  return html`<p>${send.commits === 1 ? "1 commit goes out" : `${send.commits} commits go out`}. AMC sends this branch once and overwrites nothing there.</p>
+  return html`<p>This computer expects to send ${send.commits === 1 ? "1 commit" : `${send.commits} commits`}. The latest commit is <code>${send.commit.slice(0, 12)}</code>. AMC sends this branch once and overwrites nothing there.</p>
     ${send.checks && html`<p>${CHECKS}</p>`}
     <form data-act="h-send"><label for="h-send-word">Your password</label><input id="h-send-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">
     <div class="actions"><button type="submit" class="btn go">Send my branch</button>${btn("Copy the command", { act: "h-pr-command", icon: "copy" })}</div></form>`;
@@ -29,7 +29,7 @@ function pullRequestView({ title, text, branch, place, url, problem, ...way }, o
       <label for="h-pr-text">Text</label><textarea id="h-pr-text" rows="${place ? 5 : 8}" maxlength="20000">${text}</textarea></div>
     <div class="actions">${btn("Copy the title", { act: "h-pr-copy", val: "h-pr-title", icon: "copy" })}${btn("Copy the text", { act: "h-pr-copy", val: "h-pr-text", icon: "copy" })}</div>`}
     ${problem && html`<p>${problem.words}</p>${problem.command && cmd(problem.command, null)}`}
-    ${place && html`<p>${ready ? "Your branch is on" : only ? "It goes to" : "First your branch goes to"} <strong>${place.host}</strong>, owner <strong><bdi>${place.owner}</bdi></strong>, repository <strong><bdi>${place.repository}</bdi></strong>, branch <strong><bdi>${branch}</bdi></strong>.</p>
+    ${place && html`<p>${ready ? "This computer last saw the same commit on" : only ? "It goes to" : "First your branch goes to"} <strong>${place.host}</strong>, owner <strong><bdi>${place.owner}</bdi></strong>, repository <strong><bdi>${place.repository}</bdi></strong>, branch <strong><bdi>${branch}</bdi></strong>.</p>
       ${!ready && wayOut(way)}${!only && html`<p>${ready ? "Open" : "Then open"} the page of ${SERVER[place.host]} and put title and text in.</p>`}`}
     <div class="actions">${url && !only && html`<a class="btn${ready && " go"}" href="${url}" target="_blank" rel="noopener noreferrer">Open ${SERVER[place.host]}</a>`}${btn(only && place && !way.send.problem ? "Not now" : "Close", { act: "amc-shut", go: !url })}</div>`;
 }

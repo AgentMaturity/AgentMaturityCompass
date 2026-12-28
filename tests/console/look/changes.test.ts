@@ -205,3 +205,11 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () =
     });
   });
 });
+
+test.each([true, false])("the owner's check button follows the available checks (%s)", hasChecks => {
+  const data = { ...state.data, hasChecks };
+  const page = String(changesView({ ...state, data }));
+  expect(page).toContain("Run my checks");
+  expect(page).toMatch(hasChecks ? /<span class=""><button[^>]*data-act="h-checks"/ : /<span class="pro"><button[^>]*data-act="h-checks"/);
+  expect(String(changesView({ ...state, data, owner: false }))).not.toContain("Run my checks");
+});

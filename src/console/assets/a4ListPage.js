@@ -144,7 +144,7 @@ export async function renderListPage(options) {
   const guide = trialOwner ? `<section class="try-entry"><div><h2>Try one task</h2>
     <p>Take a made-up example, test a reply and improve the instructions. No key needed.</p></div>
     <a class="button" href="./a4?try=1">Choose a task</a></section>` : "";
-  root.innerHTML = `${guide}${start.renderIntro({ creating, canAdd: isOwner(me) })}${canCreate(me, options) ? view.renderCreateForm(creating,
+  root.innerHTML = `${guide}${start.renderIntro({ creating, canAdd: isOwner(me), rules: options?.workspace?.start?.gateRules })}${canCreate(me, options) ? view.renderCreateForm(creating,
     packs.packSelectHtml(catalog, packs.packIdOf(params.get("pack")), { fold: true, cards: true }), { start: options?.workspace?.start ?? null })
     : `<p class="muted">${view.CREATE_NEEDS}.</p>`}${view.renderProjectList(projects, new Map(), trialOwner)}`;
   if (root.querySelector("#a4CreateForm")) bindQuestions(root.querySelector("#a4CreateForm"));

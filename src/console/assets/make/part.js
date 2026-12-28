@@ -2,13 +2,15 @@
 import { apiNativeRequest } from "../api.js";
 import { isOwner } from "../a4Who.js";
 import { refusalRepairs } from "../a4Plain.js";
+import { modelsOf } from "../chat/server.js";
 import { fill, html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { answersFromPlan } from "./answers.js";
 import { inBox } from "./box.js";
+import { plainErrorText } from "../plainError.js";
 import { refusal, surelyRefused } from "./words.js";
 import { routePills } from "./partView.js";
-import { STAGES, budgets, complete, liveRoute, neededFacts, partAnswers, partQuestions, partValues, planWaits, problem, routes } from "./partQuestions.js";
+import { STAGES, budgets, complete, liveRoute, neededFacts, otherAis, partAnswers, partQuestions, partValues, planWaits, problem, routes } from "./partQuestions.js";
 
 const base = id => "/api/v1/a4/projects/" + encodeURIComponent(id);
 const uuid = () => crypto.randomUUID();
@@ -96,9 +98,22 @@ function pick(value, _button, api) {
     return change(api, value === "own" ? { custom: true } : { custom: false, [current]: requests, [budgets[1]]: tokens });
   }
   if (current === "leaseScopes") return change(api, { leaseScopes: value.split(",") });
+  if (current === "providers" && value.endsWith(":")) return readAis(api, value);
   if (!Array.isArray(before)) return change(api, { [current]: value });
   const next = before.includes(value) ? before.filter(v => v !== value) : value === "none" ? ["none"] : add(before, value);
   change(api, { [current]: next });
+}
+
+/** One press on a company or a program: AMC asks once which AIs it has and takes the first, until the person takes another. */
+async function readAis(api, prefix) {
+  const known = api.state.ais?.[prefix], put = list => api.set({ ais: { ...api.state.ais, [prefix]: list } });
+  if (!known?.models) put(null);
+  change(api, { providers: prefix + (otherAis(api.state, prefix)[0]?.id ?? "") });
+  if (known?.models) return;
+  put(await modelsOf(prefix.replace(/(?:-audio)?:$/, "")).catch(error => ({ why: plainErrorText(error) })));
+  // Whoever chose something else or went on meanwhile keeps that.
+  if (api.state.current !== "providers" || api.state.edits.providers.providers !== prefix) return;
+  change(api, { providers: prefix + (otherAis(api.state, prefix)[0]?.id ?? "") });
 }
 
 function turn(index, _button, api) {
@@ -157,15 +172,18 @@ function next(api, later = false) {
 }
 
 function confirm(api) {
-  const { project, readiness, reopen, filling } = api.state;
-  if (!partAnswers(api.state.pending ?? api.state).length) return filling ? leave(api) : draw(api, { pending: null, current: null, seen: [], history: [], edits: {} });
+  const { project, readiness, reopen, filling, saved } = api.state, answers = partAnswers(api.state.pending ?? api.state);
+  if (!answers.length) return filling ? leave(api) : draw(api, { pending: null, current: null, seen: [], history: [], edits: {} });
   // Nothing is lost here, so nothing has to be confirmed.
   if (!reopen && (project.step === "asked" || planWaits(readiness))) return write(api);
-  inBox(api, "Change these answers?", html`<h2>Change these answers?</h2><p>${reopen
+  // After a rule or a file changed, an answer may go out as it is.
+  const same = answers.every(({ questionId, value }) => JSON.stringify(value) === JSON.stringify(saved[questionId] ?? null));
+  const [title, go, stay] = same ? ["Make a new version?", "Make a new version", "Not now"] : ["Change these answers?", "Save the change", "Keep it as it is"];
+  inBox(api, title, html`<h2>${title}</h2><p>${reopen
     ? "This reopens a signed part. You will need to repeat the steps after it."
     : "This makes a new plan. Any open request ends and you ask for approval again."}</p>
     <form data-act="confirm-part">${reopen && html`<label class="m-field">Why does it change?<textarea id="part-reason" name="reason" maxlength="2000" required></textarea></label>`}
-    <div class="actions"><button class="btn go" type="submit">Save the change</button>${btn("Keep it as it is", { act: "cancel-part", quiet: true })}</div></form>`);
+    <div class="actions"><button class="btn go" type="submit">${go}</button>${btn(stay, { act: "cancel-part", quiet: true })}</div></form>`);
 }
 
 function leave(api) {

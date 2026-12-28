@@ -17,14 +17,16 @@ import { aboutChecks, checkChange, checkWeaker } from "../../src/rules/checkWord
 import { at, ownHome } from "../settings/home.js";
 
 const fixture = vi.hoisted(() => ({ signed: vi.fn(), refused: vi.fn(), plan: vi.fn(), allowed: vi.fn() }));
-vi.mock("../../src/toolhub/toolhubValidators.js", () => ({ loadVerifiedToolsConfigSnapshot: fixture.signed, commandVerdict: () => ({ ok: true }) }));
+vi.mock("../../src/toolhub/toolhubValidators.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/toolhub/toolhubValidators.js")>(), loadVerifiedToolsConfigSnapshot: fixture.signed, commandVerdict: () => ({ ok: true }) }));
 vi.mock("../../src/toolhub/checkSuggestions.js", async importOriginal => ({
-  ...await importOriginal<typeof import("../../src/toolhub/checkSuggestions.js")>(),
-  suggestChecks: () => ({ suggestions: [
+  ...await importOriginal<typeof import("../../src/toolhub/checkSuggestions.js")>(), suggestChecks: () => ({ suggestions: [
   { id: "test", command: "npm test", source: "package", shownScript: "vitest", preflight: { ok: true } }, { command: "build" }
 ] }) }));
-vi.mock("../../src/rules/listChange.js", async () => ({ ListRefusal: (await import("../../src/rules/listRefusal.js")).ListRefusal, planFixesList: fixture.plan }));
-vi.mock("../../src/rules/commandsOn.js", () => ({ commandsRefusal: () => null }));
+vi.mock("../../src/catalog/compiler/activate.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/catalog/compiler/activate.js")>(), loadActiveCompiledPolicy: fixture.plan }));
+vi.mock("../../src/rules/commandsOn.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/rules/commandsOn.js")>(), commandsRefusal: () => null }));
 vi.mock("../../src/rules/toolSwitch.js", () => ({ closedByCompany: () => false }));
 vi.mock("../../src/fleet/paths.js", () => ({ agentExists: () => true, normalizeAgentId: (name: string) => name }));
 vi.mock("../../src/governor/agentRules.js", () => ({ readAgentRules: () => ({ state: "none" }) }));
@@ -68,7 +70,7 @@ test("the fence describes time, process and file protections separately", () => 
   const closed = apply(timed, editFenceLimits(root, { home: "closed" }, "darwin"));
   const web = apply(closed, editFenceLimits(root, { afterWeb: { asks: false, closes: true } }));
   const guarded = apply(web, editKeysInFiles(true));
-  expect(fenceLimitsView(guarded, "darwin")).toEqual({ numbers, names: [], home: "closed", afterWeb: { asks: false, closes: true }, keys: "refused" });
+  expect(fenceLimitsView(guarded, "darwin")).toEqual({ names: [], numbers, home: "closed", afterWeb: { asks: false, closes: true }, keys: "refused" });
   expect(fenceLimitsView(off).numbers).toBeNull();
   expect(keysChange(web, guarded)[0]).toContain("refuses");
   expect(keysChange(guarded, apply(guarded, editKeysInFiles(false)))[0]).toContain("password");
@@ -122,6 +124,10 @@ test("package sites are grouped and custom ports stay explicit", () => {
   const block = { site: "elsewhere.org", port: 443, stopped: 1, by: "command" as const, letThrough: 0, firstAt: 1, lastAt: 2, what: "fetch" };
   const wanted = wantedSites(root, [block, block, { ...block, site: "example.org" }, { ...block, site: "page.org", by: "web-tool" }]);
   expect(wanted).toEqual(["elsewhere.org"]);
+  const refused = [".example.org", "*.example.org", "intranet.local", "127.0.0.1", "other.example:8443", "elsewhere.org\n", ""];
+  expect(wantedSites(root, refused.map(site => ({ ...block, site })))).toEqual([]);
+  expect(wantedSites(root, [0, 1.5, 65536].map(port => ({ ...block, port })))).toEqual([]);
+  expect(wantedSites(root, [{ ...block, port: 8443 }])).toEqual(["elsewhere.org:8443"]);
   expect(siteLines({ ...sitesNow(root), wanted }).join(" ")).toMatch(/registry.npmjs.org.*example.org.*elsewhere.org/);
   expect(fenceOf(apply(list, editCommandSites(root, { on: false, ...sites }))).fence.egress).toBeUndefined();
   for (const name of ["*", ".com", "closed.org", "example.org:0"]) expect(() => apply(base, editCommandSites(root, { on: true, names: [name] }))).toThrow();
@@ -137,8 +143,9 @@ test("a missing signature never looks like commands turned off and web access re
   expect(await staysClosed(here, { page }, true)).toContain("open already");
   expect(await staysClosed(here, { page: "bad" }, true)).toContain("whole address");
   expect(await staysClosed(here, { page: "https://me@example.org" }, true)).toContain("password");
-  fixture.plan.mockReturnValueOnce(true);
+  fixture.plan.mockReturnValueOnce({ runtimePolicy: { toolPipeline: { toolsConfigSha256: "a".repeat(64) } } });
   expect(await staysClosed(here, { command: "pwd" }, false)).toContain("signed plan");
+  expect(fixture.plan).toHaveBeenCalledWith(here);
   expect(await staysClosed(here, {}, false)).toBeNull();
 });
 
@@ -179,4 +186,16 @@ test("checks sort by layer and edits preserve identity, time limits and watch no
   expect(() => change(list, { keep: [testRun] })).toThrow(/already/);
   expect(() => change(off, { keep: [testRun] })).toThrow(/off/);
   expect(change(change(list, { remove: "lint" }), { remove: "test" })).toEqual(base);
+});
+
+test("the name limit and duplicate checks keep the signed selection intact", () => {
+  const edit = (name: string, on = true) => editFenceLimits(at.project, { name, on });
+  const named = apply(base, edit("PROJECT_VALUE"));
+  expect(fenceLimitsView(named).names).toEqual([{ name: "PROJECT_VALUE", set: false }]);
+  expect(() => apply(named, edit("PROJECT_VALUE"))).toThrow("already");
+  expect(() => apply(named, edit("OTHER_VALUE", false))).toThrow("do not get");
+  expect(() => edit("NODE_OPTIONS")).toThrow("changes how programs start");
+  const full = Array.from({ length: 31 }, (_, i) => "ITEM_" + i).reduce((list, name) => apply(list, edit(name)), named);
+  expect(() => apply(full, edit("ANOTHER"))).toThrow("32 names at most");
+  expect(fenceLimitsView(apply(named, edit("PROJECT_VALUE", false))).names).toEqual([]);
 });

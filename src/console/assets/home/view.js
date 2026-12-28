@@ -195,7 +195,6 @@ function apiExamples(s) {
 
 function more(s, d) {
   if (demo(s.me)) return s.me.a4Preview && html`<section class="pane h-pack">
-    <div class="topbar-actions" hidden></div>
     <div><h2>Choose your field of work</h2><p>Pick a field to see a task an agent could do.</p>
       <div id="homeIndustry" aria-busy="true"></div></div>
     <div class="paper" id="homePreview" aria-live="polite"></div></section>`;

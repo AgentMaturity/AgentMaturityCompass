@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import * as names from "../src/cli/otherNames.js";
 import { validateCliExec as validate } from "../src/studio/cliBridge.js";
 
 // These cases describe the full bridge (the admin token or an OWNER); tests/cliBridgeLeastPrivilege.test.ts covers the restricted caller.
@@ -122,4 +123,12 @@ describe("CLI entry (H2)", () => {
       rmSync(workspace, { recursive: true, force: true });
     }
   }, 90_000);
+});
+
+it("the page judges amc rules as rules show", () => {
+  const calls = vi.spyOn(names, "asAmcCalls");
+  try {
+    expect(validateCliExec({ command: "amc rules" })).toBeNull();
+    expect(calls).toHaveReturnedWith(["rules", "show"]);
+  } finally { calls.mockRestore(); }
 });

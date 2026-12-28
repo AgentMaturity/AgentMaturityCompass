@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { addObservedAgent, describeTimeOverlap, fleetWindowMs, TIME_OVERLAP_NOTE } from "../src/fleet/fleetActions.js";
 import { fleetInventoryHtml } from "../src/console/assets/fleetInventory.js";
 import { removeWorkspace, runPlainStubSession, stubWorkspace } from "./observability/helpers/stubSessionWorkspace.js";
@@ -137,4 +137,52 @@ test.each([
   expect(inventory.summary.belowMinimum).toBe(Number(missing));
   expect(renderFleetInventoryText(inventory).includes("Still needs: verified control")).toBe(missing);
   expect(fleetInventoryCsv(inventory).split("\r\n")[1]!.endsWith(missing ? ",verified control" : ",")).toBe(true);
+});
+
+describe("the AI in the agent list", () => {
+  const histories = [
+    ["", null], ["draft", null], ["blank", null], ["stub", null], ["unknown", null], ["broken", null],
+    ["one", "one"], ["one draft", "one"], ["one direction", "one"], ["one approve", "one"],
+    ["one deny", null], ["one revise", null], ["one consume", "one"], ["one two", "two"],
+    ["one two deny", "one"], ["one two revise", "one"], ["one two deny three revise", "one"],
+    ["one two deny three consume", "three"], ["one two deny consume", "two"], ["one broken", null]
+  ] as const;
+  test.each(histories)("shows the finished model after '%s'", async (history, model) => {
+    const { default: Database } = await import("better-sqlite3");
+    const registry = await import("../src/fleet/registry.js"), ledger = await import("../src/ledger/ledger.js");
+    const workspace = mkdtempSync(join(tmpdir(), "setup-ai-")), db = new Database(":memory:");
+    const agents = vi.spyOn(registry, "listAgents").mockReturnValue(["desk", "mail", "old"].map(id => ({ id, hasConfig: false, configSigned: false })));
+    const open = vi.spyOn(ledger, "openLedger").mockReturnValue({ db, close: () => undefined } as unknown as ReturnType<typeof ledger.openLedger>);
+    try {
+      db.exec(`CREATE TABLE a4_projects(project_id,agent_id,deployed_release_id,stage);
+        CREATE TABLE a4_transitions(project_id,stage,kind,revision_no,seq,body_json);
+        CREATE TABLE a4_revisions(project_id,revision_no,spec_json);
+        CREATE TABLE a4_gates(gate_id,gate);
+        INSERT INTO a4_projects VALUES ('a','desk',NULL,'assemble'),('b','mail','release','activate'),('c','old',NULL,'retired');
+        INSERT INTO a4_gates VALUES ('d','direction'),('c','completion');`);
+      function event(project: string, name: string, seq: number) {
+        const kind = name === "consume" ? "GATE_CONSUMED" : name === "revise" ? "CHANGES_REQUESTED"
+          : ["direction", "approve", "deny"].includes(name) ? "GATE_DECIDED" : "STEP";
+        const body = { to: name === "draft" ? "proposed" : "built", gateId: name === "direction" ? "d" : "c", decision: name === "approve" ? "APPROVE" : "DENY" };
+        const value = name === "stub" ? "stub" : name === "unknown" ? "other:model" : "openai:" + name;
+        const spec = name === "broken" ? "{" : meta({ answers: name === "blank" ? [] : [{ questionId: "providers", value }] });
+        db.prepare("INSERT INTO a4_revisions VALUES (?,?,?)").run(project, seq, spec);
+        db.prepare("INSERT INTO a4_transitions VALUES (?,?,?,?,?,?)").run(project, "assemble", kind, seq, seq, meta(body));
+      }
+      if (history) history.split(" ").forEach((name, index) => event("a", name, index));
+      event("b", "letters", 0);
+      event("c", "retired", 0);
+      const { agents: listed } = await buildFleetInventory(workspace, { light: true });
+      const find = (id: string) => listed.find(row => row.agentId === id)!;
+      expect(find("mail")).toMatchObject({ making: false, setupAi: { provider: "openai", model: "letters" } });
+      expect(find("old").setupAi).toBeUndefined();
+      expect(find("desk").making).toBe(true);
+      expect(find("desk").setupAi).toEqual(model ? { provider: "openai", model } : undefined);
+    } finally {
+      open.mockRestore();
+      agents.mockRestore();
+      db.close();
+      removeWorkspace(workspace);
+    }
+  });
 });

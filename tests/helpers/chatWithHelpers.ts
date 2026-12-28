@@ -41,7 +41,8 @@ export const helpers = (more: Partial<ReadingHelpers> = {}): ReadingHelpers => (
 export const ask = (goal: string, runAs = "looker", id = runAs) => ({ id, name: "delegate", args: JSON.stringify({ runAs, goal }) });
 
 /** A chat whose AI and helpers answer from `scripts`: the first list is the AI, each next one is the next helper. */
-export async function chat(workspace: string, scripts: readonly (readonly Script[])[], options: { readonly effort?: "high"; readonly providerNames?: true; readonly approvalMode?: "default" | "refuse"; readonly helpers?: ReadingHelpers; readonly toolNames?: readonly string[]; readonly wait?: (who: number) => Promise<void>; readonly sessionId?: string; readonly mcp?: Parameters<typeof prepareAcpNativeSession>[0]["mcp"]; readonly pictures?: boolean; readonly refuseImage?: boolean } = {}) {
+export async function chat(workspace: string, scripts: readonly (readonly Script[])[], options: { readonly folderCopy?: string; readonly webSearchProvider?: import("../../src/tools/builtin/webSearchTool.js").WebSearchProvider;
+  readonly effort?: "high"; readonly providerNames?: true; readonly approvalMode?: "default" | "refuse"; readonly helpers?: ReadingHelpers; readonly toolNames?: readonly string[]; readonly wait?: (who: number) => Promise<void>; readonly sessionId?: string; readonly mcp?: Parameters<typeof prepareAcpNativeSession>[0]["mcp"]; readonly pictures?: boolean; readonly refuseImage?: boolean } = {}) {
   const sent: { readonly who: number; readonly tools: readonly string[]; readonly body: string }[] = [], mode = composeApprovalMode({ approvalMode: options.approvalMode ?? "default" });
   let made = 0;
   const makeLlm = (session: SessionService) => {
@@ -60,6 +61,8 @@ export async function chat(workspace: string, scripts: readonly (readonly Script
   const session = await prepareAcpNativeSession({
     session: { workspace, sessionId: options.sessionId ?? "the-chat", agentId: "default", makeLlm, route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: { max_tokens: 256, ...(options.effort && { reasoning_effort: options.effort }) } },
       systemPrompt: "Words of the persona.", harnessVersion: "test", compositionDigest: "test", policyDigest: "test", tools: "workspace", maxSteps: 4,
+      ...(options.folderCopy && { folderCopy: options.folderCopy }),
+      ...(options.webSearchProvider && { webSearchProvider: options.webSearchProvider }),
       expectedToolsDigest: loadVerifiedToolsConfigSnapshot(workspace).digestSha256!, ...(options.mcp ? {} : { toolNames: options.toolNames ?? ALL }), composedApproval: mode },
     ...(options.mcp ? { mcp: options.mcp } : {}), ...(mode.gate ? { approval: mode.gate } : {}), ...(options.helpers ? { helpers: options.helpers } : {}),
     signal: new AbortController().signal, initiator: "LOCAL_USER:a-person", onApprovalRaised: () => undefined });

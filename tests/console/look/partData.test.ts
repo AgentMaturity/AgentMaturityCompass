@@ -113,3 +113,29 @@ test("Setup selects the usual chat AI first and leaves the custom model field cl
   expect(show("ollama:custom")).toContain('data-val="ollama:" aria-pressed="true"');
   expect(show("ollama:custom")).toContain('value="custom"');
 });
+
+test.each([[setup, "providers"], [rules, "languages"], [live, "target"]] as const)("a new version resends only the seen saved answer for $stage", (state, key) => {
+  const saved: Record<string, unknown> = { ...state.values };
+  const seen = { ...state, seen: [key], saved, values: { ...saved, unseen: "automatic" } };
+  expect(partAnswers({ ...seen, readiness: { items: [] } })).toEqual([]);
+  const readiness = { items: [{ id: "resources.current", status: "BLOCKED", reasonCodes: ["RESOURCE_DRIFTED"] }] };
+  expect(partAnswers({ ...seen, readiness })).toEqual([{ questionId: key, value: saved[key] }]);
+  expect(partAnswers({ ...seen, seen: [], readiness })).toEqual([]);
+});
+
+test("Setup offers another model once, with the suggestion first and a field for an unlisted name", async () => {
+  const { otherAis } = await import("../../../src/console/assets/make/partQuestions.js");
+  const { aiWords } = await import("../../../src/console/assets/make/needs.js");
+  const state = { ...setup, start: { ais: [{ provider: "ollama", model: "mine" }] },
+    providers: [{ id: "ollama", local: true }, { id: "stub", refused: "rules" }, { id: "openai", refused: "rules" }],
+    ais: { "ollama:": { models: [{ id: "mine" }, { id: "old" }, { id: "fast", name: "Quick" }], suggested: "fast" } },
+    part: "setup", name: "Reader", project: { agentId: "reader" }, owner: true, mayChange: true, history: [], current: "providers" };
+  expect(otherAis(state, "ollama:").map((model: { id: string }) => model.id)).toEqual(["fast", "old"]);
+  expect(partQuestions(state).find(q => q.id === "providers")!.choices.map(c => c.value)).toEqual(["ollama:mine", "ollama:"]);
+  const show = (name: string, ais: object = state.ais) => String(renderPart({ ...state, ais, edits: { providers: { providers: "ollama:" + name } } }));
+  expect(show("fast")).toContain('<option value="fast" selected>Quick</option>');
+  expect(show("new")).toContain("Model name");
+  expect(show("new", { "ollama:": null })).toContain("which AIs it has");
+  expect(aiWords("ollama:model:8b")).toContain("model:8b");
+  expect(aiWords("stub")).toBe("Made-up answers. No AI runs.");
+});

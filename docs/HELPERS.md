@@ -10,7 +10,7 @@ A helper is another AI that the AI of your chat sends out. Other programs call i
 
 Then ask as usual, for example: "Send a helper through each part of this folder and tell me what is still open." The AI decides when it sends one out. The chat shows it as a step, **Asked a helper**, with the answer of the helper.
 
-Usually helpers only read. They list, find and read files, and they have no tool that the chat itself lacks. The [tool programs](NATIVE_MCP.md#on-and-off-in-a-folder) of the chat stay with the chat: a helper does not get them. A helper cannot send out more helpers. It works with the same AI and the same key as the chat. Each helper asks the AI by itself, and that costs extra.
+Usually helpers only read. They list, find and read files, and they have no tool that the chat itself lacks. The [tool programs](NATIVE_MCP.md#on-and-off-in-a-folder) of the chat stay with the chat: a helper does not get them. A helper cannot send out more helpers. It works with the same AI and the same key as the chat. Each helper asks the AI by itself, and that costs extra. The tokens and the cost that a chat shows are its own, and it says so when it had helpers. `amc usage` counts them too.
 
 Pro shows two limits: how many helpers of one chat work at the same time (3, at most 8), and how many minutes one helper has (5). A helper always has less time than the answer, so the AI can still use what the others found.
 
@@ -232,6 +232,7 @@ You look at the entry first, then **Sign and save** puts it into the signed file
 
 - The values come from the signed file. One chat can be stricter than its set-up, for example with fewer steps or without helpers, and not looser. In the terminal the options that you type still count, as before.
 - A set-up with its own list of tools cannot have helpers, and your [tool programs](NATIVE_MCP.md#on-and-off-in-a-folder) stay out of its chats. A set-up that uses the tools of the folder works with both.
+- On the page, a set-up that uses the tools of the folder also works in [a copy of the folder](WORK_IN_A_FOLDER.md#work-in-a-copy-of-the-folder). Commands, tool programs and helpers stay out there.
 - **Before every step** asks you each time. **Never: it only reads and plans** lets it change nothing.
 - A chat keeps its set-up. When an owner changes or removes the set-up, that chat stays readable and cannot go on. Start a new one.
 - When the signed list of tools changes, an owner opens a set-up with its own list of tools and signs it again.

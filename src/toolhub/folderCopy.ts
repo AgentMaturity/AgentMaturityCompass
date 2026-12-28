@@ -28,7 +28,7 @@ const COMMIT = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const WRITES = ["-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "worktree.useRelativePaths=false"];
 const WHY = {
   AGENT: "This folder is in agent mode, so AMC makes no copy of it.",
-  NO_GIT: "A copy needs Git. This folder has none.",
+  NO_GIT: "A copy needs Git, and this folder has none. Open a terminal in this folder and type: git init. Then make a first commit.",
   ABOVE: "The Git folder lies outside this folder, and AMC writes only in this one. Open the folder that holds it.",
   NO_COMMIT: "Make a first commit, then AMC can copy the folder.",
   RULES: "The rules of this folder let an AI change files in one place only, so a copy would not help.",
@@ -112,6 +112,10 @@ export async function makeCopy(folder: string, by: Omit<ReturnType<typeof rewind
   if (why !== null) throw new GitRefused(`${why} ${NO_COPY}`);
   if (wanted !== undefined && !isCopyName(wanted)) throw new GitRefused(`${WHY.NAME} ${NO_COPY}`);
   if (wanted === "take" || wanted === "remove") throw new GitRefused(`${WHY.STEP} ${NO_COPY}`);
+  for (const path of [".agents", COPIES]) {
+    const part = lstatSync(join(workspace, path), { throwIfNoEntry: false });
+    if (part && !part.isDirectory()) throw new GitRefused(`${WHY.PLACE} ${NO_COPY}`);
+  }
   // Each copy holds all files of the last commit.
   if (copyNames(workspace).length >= 20) throw new GitRefused(`${WHY.MANY} ${NO_COPY}`);
   const git = await writeGit(workspace, options), newest = await git("rev-parse", "--verify", "-q", "HEAD^{commit}"), head = newest.text.trim();

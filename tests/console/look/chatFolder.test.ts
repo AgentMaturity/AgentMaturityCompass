@@ -2,6 +2,10 @@ import { expect, test, vi } from "vitest";
 import { readAgents, fileReview, folderOptions, suggestions, taskSetup } from "../../../src/console/assets/chat/setup.js";
 import { record } from "../../../src/console/assets/chat/record.js";
 import { now, opensAfter } from "../../../src/console/assets/chat/flow.js";
+import { copyActs } from "../../../src/console/assets/chat/copyFolder.js";
+import { use } from "../../../src/console/assets/chat/menus.js";
+import { startOptions } from "../../../src/console/assets/chat/send.js";
+import { allowed } from "../../../src/console/assets/chat/bar.js";
 
 const missing = "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable";
 test("a blocked folder offers owners the working rules review and tells others who can help", () => {
@@ -87,7 +91,7 @@ test("folder settings distinguish reads, small changes, and operations that need
   }
 });
 
-vi.mock("../../../src/console/assets/look/frame.js", () => ({ start: vi.fn() }));
+vi.mock("../../../src/console/assets/look/frame.js", async original => ({ ...await original<object>(), start: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/list.js", async original => ({
   ...await original<object>(), column: () => "", columnLook: () => ""
 }));
@@ -242,4 +246,112 @@ test("a new chat shows the two waiting counts only with Tips on", async () => {
     await readServers(person);
     expect(draw()).not.toContain("tool program");
   } finally { vi.restoreAllMocks(); vi.unstubAllGlobals(); }
+});
+
+test.each(["folder", "none"])("choosing %s after a copy clears its name from the next message", selection => {
+  const digest = "a".repeat(64);
+  const state = { ...view, folder: null as string | null, ai: null, can: { ...can, scope: { ...can.scope, digest } }, settings: { maxSteps: 5 }, open: "new", chat: null, times: [] };
+  const draw = (patch: object) => Object.assign(state, patch);
+  const api = { state, draw, set: draw, shut: vi.fn() };
+  vi.stubGlobal("document", { getElementById: () => ({ focus: vi.fn() }) });
+  vi.stubGlobal("history", { replaceState: vi.fn() });
+  vi.stubGlobal("location", { href: "http://localhost/console/chat" });
+  try {
+    copyActs["copy-take"]("garden", undefined, api);
+    expect(allowed(now(state))).toMatchObject({ name: "A copy", says: "garden, a copy of the folder" });
+    expect(startOptions(state)).toMatchObject({ tools: "workspace", toolsDigest: digest, folderCopy: "garden", maxSteps: 5 });
+    use(selection, undefined, api);
+    expect(startOptions(state)).not.toHaveProperty("folderCopy");
+    expect(startOptions(state)).toMatchObject({ tools: selection === "folder" ? "workspace" : "none", maxSteps: 5 });
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test.each(["/every 1m status", "/every off"])("%s leaves a running list in charge of the chat", async value => {
+  const { start } = await import("../../../src/console/assets/look/frame.js");
+  await import("../../../src/console/assets/chat.js");
+  const { acts } = vi.mocked(start).mock.calls[0]![0] as unknown as { acts: { send: (id: string, form: object, api: object) => Promise<void> } };
+  const state = { ...view, open: "one", goOn: { most: 3, sent: 1 } };
+  const api = { state, toast: vi.fn(), set: vi.fn() };
+  vi.stubGlobal("document", { getElementById: () => ({ value, focus: vi.fn() }) });
+  try {
+    await acts.send("", { dataset: {} }, api);
+    expect(api.toast).toHaveBeenCalledWith(expect.stringContaining("Stop going on"), { stay: true });
+    expect(api.set).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test.each(["verify", "archive", "release", "retire", "resume", "fork", "withdrawn"])("the chat menu checks %s again when the page reads the chat", async name => {
+  const { recordActs } = await import("../../../src/console/assets/chat/record.js");
+  const server = await import("../../../src/console/assets/chat/server.js");
+  const task = { taskId: "a".repeat(64), sessionId: name === "retire" ? null : "chat", revision: 1, state: name === "archive" ? "closed" : name === "resume" ? "released" : "idle",
+    history: { status: "authenticated" }, canResume: name === "resume", pendingLeaseRetirement: name === "retire", tools: "none" };
+  const state = { chat: { task, events: [] }, chats: [task], open: task.taskId, times: [] };
+  const draw = (patch: object) => Object.assign(state, patch);
+  const api = { state, draw, set: draw, shut: vi.fn(), ask: vi.fn(), toast: vi.fn() };
+  const send = vi.spyOn(server, "act").mockImplementation(async () => {
+    state.chat = { ...state.chat, task: { ...task, revision: 3 } };
+    if (name === "fork") return { state: "failed", error: "The copy could not start." };
+    throw new Error("Read the current status");
+  });
+  try {
+    const step = name === "withdrawn" ? "archive" : name;
+    if (name === "withdrawn") state.chat.task.state = "closed";
+    if (["verify", "archive", "retire", "fork"].includes(step)) {
+      recordActs.control(step, {}, api);
+      expect(api.ask).toHaveBeenCalledOnce();
+      state.chat = { ...state.chat, task: { ...task, state: name === "withdrawn" ? "idle" : task.state, revision: 2 } };
+      await recordActs.confirmed(step, {}, api);
+    } else {
+      state.chat = { ...state.chat, task: { ...task, revision: 2 } };
+      await recordActs.control(step, {}, api);
+    }
+    if (name === "withdrawn") {
+      expect(send).not.toHaveBeenCalled();
+      expect(api.toast).toHaveBeenCalledWith(expect.stringContaining("Open its menu again"), { stay: true });
+    } else {
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ revision: 2 }), name === "retire" ? "release" : name,
+        name === "retire" ? { intent: "end-permission" } : name === "fork" ? expect.objectContaining({ whole: true }) : {});
+      if (name === "fork") expect(api.ask).toHaveBeenLastCalledWith("AMC did not copy this chat", "The copy could not start.", expect.anything());
+      else expect(state).toMatchObject({ stale: true, changing: false, notice: "Read the current status Refresh status before trying again." });
+    }
+  } finally { send.mockRestore(); }
+});
+
+test("a chat whose copy is gone stays readable with the message box closed", async () => {
+  const { setupProblem } = await import("../../../src/console/assets/chat/setup.js");
+  const { bar } = await import("../../../src/console/assets/chat/bar.js");
+  const task = { taskId: "a".repeat(64), agentId: "clinic", provider: "stub", tools: "workspace", state: "idle", folderCopy: "tea", copyGone: true };
+  const state = { ...view, chat: { task, events: [] }, open: task.taskId, chats: [task], times: [], settings: {} };
+  const current = now(state);
+  expect(setupProblem(current)).toContain("The copy tea is gone");
+  expect(String(bar(current, false))).toContain("You can still read this chat.");
+});
+
+test.each(["helpers", "tools"])("a set-up chosen before the copy keeps its signed %s", async kind => {
+  const digest = "f".repeat(64);
+  const setup = { name: "Reports", fingerprint: "d".repeat(64), tools: "workspace", toolsDigest: digest,
+    ...(kind === "helpers" ? { tune: { "chat.helpers": true } } : { toolNames: ["fs.read", "bash"] }) };
+  const state = { ...view, folder: digest, setup, ai: null, can: { ...can, scope: { ...can.scope, digest } },
+    settings: {}, open: "new", chat: null, times: [] };
+  const draw = (patch: object) => Object.assign(state, patch);
+  vi.stubGlobal("document", { getElementById: () => ({ focus: vi.fn() }) });
+  vi.stubGlobal("history", { replaceState: vi.fn() });
+  vi.stubGlobal("location", { href: "http://localhost/console/chat" });
+  try {
+    copyActs["copy-take"]("garden", undefined, { state, draw, set: draw, shut: vi.fn() });
+    expect(state.setup).toEqual(setup);
+    expect(startOptions(state)).toMatchObject({ folderCopy: "garden", toolsDigest: digest, setup: { name: "Reports", fingerprint: setup.fingerprint } });
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test.each(["default", "reports"])("the copy menu names the starting commit and checks the rules of %s", async agent => {
+  const api = await import("../../../src/console/assets/api.js");
+  vi.stubGlobal("location", { search: "?agent=" + agent });
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  const show = vi.fn(), request = vi.spyOn(api, "apiNativeRequest").mockResolvedValue({ copies: [], why: null });
+  try {
+    await copyActs["copy-folder"](null, { closest: () => true }, { state: view, show });
+    expect(request).toHaveBeenCalledWith("/api/v1/copies?" + (agent === "default" ? "" : "agentId=reports"));
+    expect(String(show.mock.calls[0]![0])).toContain("The copy starts from the last commit, on a Git branch of its own. Your open changes stay in your folder.");
+  } finally { request.mockRestore(); vi.unstubAllGlobals(); }
 });

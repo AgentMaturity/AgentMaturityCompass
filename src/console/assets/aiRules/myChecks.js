@@ -4,6 +4,7 @@ import { btn } from "../look/kit.js";
 import { close } from "../self/parts.js";
 
 const KINDS = { static: "Looks at the text or tidies it", runtime: "Runs the tests", system: "Runs everything" };
+const FROM = { usual: "A usual name for tests", owner: "Added by an owner" };
 const long = seconds => seconds < 60 ? `${seconds} seconds` : Math.ceil(seconds / 60) === 1 ? "1 minute" : `${Math.ceil(seconds / 60)} minutes`;
 const change = (value, words, name = words, look = "btn") => html`<button type="button" class="${look}" data-act="switch" data-val="${JSON.stringify({ checks: value })}" aria-label="${name}">${words}</button>`;
 
@@ -16,7 +17,7 @@ const row = (one, may) => html`<li><span><strong>${one.title}</strong>${one.titl
 export function myChecks(s, one, may) {
   const mine = s.rules.checks;
   if (one.id !== "change" || !mine) return "";
-  const { checks, before, watch, refusal } = mine, some = checks.length > 0;
+  const { checks, before, watch, compared, refusal } = mine, some = checks.length > 0;
   return html`<details class="i-which" id="which-checks"${(s.which === "checks" || location.hash === "#checks") && html` open`}><summary>Checks after a change</summary>
     <p>${some ? "AMC runs these after each answer that changed files. When one fails, the AI gets one more try." : "A check is a command, for example npm test. AMC runs it after each answer that changed files, and when it fails, the AI gets one more try. No check is on the list yet. A command that tidies your files fits here too, for example npm run format."}</p>
     ${refusal && html`<p>${refusal}</p>`}
@@ -26,8 +27,8 @@ export function myChecks(s, one, may) {
       ${may && change({ before: !before }, before ? "Do not run them before the first change" : "Run them once before the first change")}
       <p>${before ? "They also run once before the first change of an answer. So the AI knows what failed already." : "Then the AI knows what failed already, before it changed anything. An answer takes longer."}</p>
       ${may && change({ tests: watch.length === 0 }, watch.length === 0 ? "Tell me when the AI changes my test files" : "Do not tell me about test files")}
-      <p>${watch.length === 0 ? "An AI can make a check pass by changing the test. AMC then says so under the answer." : "AMC says so under an answer that changed one of these files."}</p>
-      ${watch.length > 0 && html`<details class="pro"><summary>Which files</summary><ul class="i-list">${watch.map(name => html`<li><code dir="auto">${name}</code>${may && change({ watch: { name, on: false } }, "Remove", `Remove: ${name}`, "btn quiet")}</li>`)}</ul>
+      <p>${watch.length === 0 ? "An AI can make a check pass by changing the test. AMC then says so under the answer." : "AMC says so under an answer that changed a test file, or a file that one of your checks names and runs, for example check.sh."}</p>
+      ${watch.length > 0 && html`<details class="pro"><summary>Which files</summary><ul class="i-list">${compared.map(({ name, from, check }) => name === null ? html`<li><span><code dir="auto">${check}</code><small>AMC cannot tell which files this check runs.</small></span></li>` : html`<li><span><code dir="auto">${name}</code><small>${FROM[from] ?? `Your check runs it: ${check}`}</small></span>${may && from !== "check" && change({ watch: { name, on: false } }, "Remove", `Remove: ${name}`, "btn quiet")}</li>`)}</ul>
         ${may && html`<form data-act="addWatch" class="i-add"><label class="i-wide" for="watch-name">File or folder<input id="watch-name" name="name" required maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false" dir="auto" placeholder="tests" aria-describedby="watch-hint"></label>
           <button class="btn" type="submit">Add</button><p id="watch-hint">One star stands for any letters in a name, and two stars for any folders. For example **/*.test.js.</p></form>`}</details>`}`}</details>`;
 }

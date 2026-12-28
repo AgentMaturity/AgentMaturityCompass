@@ -6,6 +6,7 @@ import { ToolRegistry } from "../src/tools/toolRegistry.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
 import { fsTools } from "../src/tools/builtin/fsTools.js";
 import { ReadBeforeEditLedger } from "../src/tools/builtin/readBeforeEdit.js";
+import { copyPlace } from "../src/toolhub/copyPlaces.js";
 import { lsTool } from "../src/tools/builtin/lsTool.js";
 
 /** ls (SH-TOOLS-02): one level, sorted, ignore-aware, capped and honest, never inside .git/.amc or outside the workspace. */
@@ -33,6 +34,25 @@ function harness() {
 }
 
 describe("ls", () => {
+  it("lists only the chat's copy and uses its own ignore rules", async () => {
+    const { workspace } = harness();
+    const path = copyPlace("red"), other = copyPlace("blue");
+    for (const name of [path, other]) mkdirSync(join(workspace, name), { recursive: true });
+    writeFileSync(join(workspace, path, "note.log"), "red");
+    writeFileSync(join(workspace, path, "secret.txt"), "private");
+    writeFileSync(join(workspace, path, ".gitignore"), "secret.txt\n");
+    writeFileSync(join(workspace, other, "blue.txt"), "blue");
+    const registry = new ToolRegistry();
+    registry.define(lsTool("red"));
+    const pipeline = new ToolPipeline({ registry, workspace });
+    const list = (dir: string) => pipeline.execute({ name: "ls", agentId: "a", arguments: { path: dir }, requestedMode: "EXECUTE" });
+    expect((await list(path)).output.split("\n")).toEqual(["f .gitignore  11", "f note.log  3",
+      "[amc: 1 entries hidden by ignore rules; pass includeIgnored to see them]"]);
+    const refused = await list(other);
+    expect(refused.ok).toBe(false);
+    expect(refused.output).not.toContain("blue.txt");
+  });
+
   it("lists the root with no arguments and a subdirectory by path, applying ignore rules", async () => {
     const h = harness();
     const root = await h.run({});

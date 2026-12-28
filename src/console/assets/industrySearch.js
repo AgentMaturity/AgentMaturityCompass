@@ -1,6 +1,6 @@
 // Related words only affect discovery. The server binds the chosen ID to its real
 // version, station, questionnaire and control floor. No text from a search is code.
-const topics = {
+export const topics = {
   "farm-to-fork": "food groceries agriculture produce crop livestock farm traceability",
   "weave-to-wear": "textile clothing garment fabric fashion dye cotton",
   "material-to-machines": "appliance factory equipment warranty manufacturing machinery",

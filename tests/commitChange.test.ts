@@ -161,8 +161,8 @@ test.each(["sent", "refused", "timeout"])("sending a branch to a bare repository
       expect(execFileSync("git", ["--git-dir", server, "rev-parse", "refs/heads/week"], { encoding: "utf8" }).trim()).toBe(shown.commit);
     } else await expect(sent).rejects.toThrow(outcome === "timeout" ? UNSURE : /server|Git/);
     const events = audit().slice(before);
-    expect(events.map(row => row.auditType)).toEqual(["BRANCH_SEND_INTENDED", ...(outcome === "timeout" ? [] : [outcome === "sent" ? "BRANCH_SENT_BY_PERSON" : "BRANCH_NOT_SENT"])]);
-    if (outcome !== "timeout") expect(events[1]!.intendedEventId).toBe(events[0]!.id);
+    expect(events.map(row => row.auditType)).toEqual(["BRANCH_SEND_INTENDED", { sent: "BRANCH_SENT_BY_PERSON", refused: "BRANCH_NOT_SENT", timeout: "BRANCH_SEND_UNKNOWN" }[outcome]]);
+    expect(events[1]!.intendedEventId).toBe(events[0]!.id);
     expect(privateDirs.size).toBe(1);
     for (const path of privateDirs) expect(existsSync(path)).toBe(false);
   } finally {

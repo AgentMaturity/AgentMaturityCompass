@@ -8,7 +8,7 @@ import { gateToolCallsOnApproval, type ToolApprovalGateOptions, type ToolApprova
 import type { ApprovalMode } from "../approvals/approvalModes.js";
 import { DEFAULT_AGENT_LOOP_CONFIG, NO_HOOKS, type AgentLoopConfig, type LoopHookControl, type LoopHooks } from "./loopTypes.js";
 import type { ActionClass } from "../types.js";
-import { agentToolset } from "./agentToolset.js";
+import { agentToolset, type AgentToolsetOptions } from "./agentToolset.js";
 import type { CommandLimits } from "./commandLimits.js";
 import type { NativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import type { AgentDriver, AgentDriverInit } from "./agentDriver.js";
@@ -127,6 +127,8 @@ export interface DriverRunnerInit {
   readonly parentShell?: NativeShellReadiness;
   /** The numbers of the chat for commands; they count for a helper too. */
   readonly commandLimits?: CommandLimits | undefined;
+  /** Who searches for the chat. A helper searches the same way, and each of its searches asks, counts and is recorded as one of its own steps. */
+  readonly webSearchProvider?: AgentToolsetOptions["webSearchProvider"];
   /**
    * The parent run's lease (P1-79), which every child and grandchild composes its toolset with. Its agent is the root's
    * (`toolsetAgentId`), so each call binds the parent's principal, under the narrower of the child's scope and the lease's
@@ -422,6 +424,7 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
               recorder: session, agentId: ctx.toolsetAgentId,
               ...(ctx.getGoal === undefined ? {} : { getGoal: ctx.getGoal }),
               parentShell: init.parentShell ?? null, commandLimits: init.commandLimits,
+              ...(init.webSearchProvider === undefined ? {} : { webSearchProvider: init.webSearchProvider }),
               ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
               ...(toolNames === undefined ? {} : { toolNames }),
               ...(childMode === undefined ? {} : { approvalMode: childMode }),
