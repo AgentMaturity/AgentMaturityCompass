@@ -10,7 +10,7 @@ import { readApi } from "../../../src/console/assets/hpKit.js";
 vi.mock("../../../src/console/assets/api.js", () => ({ apiNativeRequest: vi.fn() }));
 vi.mock("../../../src/console/assets/hpKit.js", () => ({ readApi: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/ask.js", () => ({ ask: vi.fn(), newNumber: () => "copy" }));
-vi.mock("../../../src/console/assets/chat/bar.js", () => ({ field: vi.fn(), keepDraft: vi.fn() }));
+vi.mock("../../../src/console/assets/chat/bar.js", () => ({ draft: vi.fn(), field: vi.fn(), keepDraft: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/flow.js", () => ({ now: () => ({ turns: [] }), openChat: vi.fn(), put: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/marks.js", () => ({ pinAlong: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/server.js", () => ({ act: vi.fn(), options: vi.fn() }));
