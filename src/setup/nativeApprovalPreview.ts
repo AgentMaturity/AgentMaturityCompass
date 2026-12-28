@@ -166,7 +166,7 @@ function otherArguments(args: Record<string, unknown>, shown: Shown, used: reado
   });
 }
 
-/** The time after which AMC stops a command, when words can say it exactly. Any other value is listed as it was sent. */
+/** The time that a call asks for, when words can say it exactly. Any other value is listed as it was sent. The longest time of the chat or the folder can stop the command earlier (tools/builtin/bashTool.ts). */
 const wholeSeconds = (ms: unknown): number | null => typeof ms === "number" && ms > 0 && ms <= 600_000 && ms % 1_000 === 0 ? ms / 1_000 : null;
 const minutesOrSeconds = (many: number, unit: string): string => `${many} ${unit}${many === 1 ? "" : "s"}`;
 
@@ -197,7 +197,7 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
       ...(call.afterWeb === undefined ? [] : [AFTER_WEB]),
       ...(call.backgroundMs === undefined ? [] : [backgroundWords(call.backgroundMs)]),
       ...(workdir === null && args.workdir !== undefined ? [] : [`Folder:  ${workdir === null ? ". (this workspace)" : field(workdir, shown)}`]),
-      ...(stops === null ? [] : [`AMC stops it after ${stops % 60 === 0 ? minutesOrSeconds(stops / 60, "minute") : minutesOrSeconds(stops, "second")}.`]),
+      ...(stops === null ? [] : [`AMC stops it after ${stops % 60 === 0 ? minutesOrSeconds(stops / 60, "minute") : minutesOrSeconds(stops, "second")} at the latest.`]),
       ...(said === null ? [] : [`The AI wrote: ${shownLines(said, shown, 3).join(" ")}`])] };
   }
   const host = call.toolName === "web_fetch" && url !== null ? hostOf(url) : null;
