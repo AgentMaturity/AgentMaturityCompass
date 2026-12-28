@@ -1,5 +1,5 @@
 /** SH-OBS-01: GenAI-shaped spans and metrics for native sessions, OTLP/HTTP JSON export, OTEL_* env, otel-preview. */
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -226,7 +226,8 @@ describe("end to end: a stub run exports a GenAI trace to a loopback OTLP collec
     process.env.OTEL_EXPORTER_OTLP_HEADERS = "authorization=Bearer%20top-secret-token";
     process.env.AMC_OTEL_FLUSH_MAX_RETRIES = "0";
     resetSharedObservabilityExporterForTests();
-    const { sessionId } = await runStubSession(ws, "hello", { tools: "workspace" });
+    writeFileSync(join(ws, "workspace", "note.txt"), "A note");
+    const { sessionId } = await runStubSession(ws, JSON.stringify({ tool: "fs.read", arguments: { path: "workspace/note.txt" } }), { tools: "workspace" });
     await flushSharedObservabilityExporter({ budgetMs: 5_000 });
     // session/close triggers a flush of its own; wait for both to land.
     for (let i = 0; i < 50 && !received.some((r) => r.path === "/v1/metrics"); i += 1) await new Promise((done) => setTimeout(done, 50));
