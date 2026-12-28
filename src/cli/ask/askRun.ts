@@ -33,6 +33,7 @@ import { askForShape } from "./askShape.js";
 import { setupDeps } from "./askSetup.js";
 import { SessionResumeRefused } from "../../session/sessionResume.js";
 import { SettingsError } from "../../settings/settingsStore.js";
+import { assertYesHolds } from "../../trust/yesEnded.js";
 import { assertForOneStart, asSwitches, forOneStart } from "./forOneStart.js";
 import { AskRefusal, FAULT, LOCKED, MOVED, NEW_FOLDER, NEW_FOLDER_ASK, NO_COPY, NO_QUESTION, NO_TOOL_RULES, NOBODY_FOR_A_YES, SET_UP, STAYED_LOCKED, waitsForYes, WRONG_FILE } from "./askWords.js";
 import { readShape } from "./shapeFile.js";
@@ -89,6 +90,7 @@ export function goToFolder(person: () => boolean): void {
   let own: string | null;
   try { own = homeFolder(person() ? "chat" : "status"); } catch (error) { throw new AskRefusal(error instanceof Error ? error.message : NEW_FOLDER); }
   if (own !== null) process.chdir(own);
+  assertYesHolds(process.cwd(), AskRefusal);
 }
 
 /** The typed question with its files, then the text from the pipe. A name with an @ counts only where a person typed it. */

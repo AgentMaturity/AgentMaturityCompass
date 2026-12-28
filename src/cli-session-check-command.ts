@@ -17,7 +17,7 @@ import { FAULT_STEP, faultWords } from "./session/recordFaults.js";
 import type { SessionEventHistory } from "./session/sessionEventHistory.js";
 import { captureSessionSealStatus, type SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
 import { monitorPinStatus } from "./trust/monitorPin.js";
-import { TrustListError } from "./trust/trustList.js";
+import { endOfYes, yesEnded } from "./trust/yesEnded.js";
 import { pathExists } from "./utils/fs.js";
 import { oneLineText } from "./utils/terminalEscape.js";
 import { ownSentence } from "./utils/terminalMarkdown.js";
@@ -65,7 +65,6 @@ function fault({ report, locked, rows, events }: Pick<Checked, "report" | "locke
 
 const everyDetail = (id: string): string => `Every detail: amc agent-loop verify ${id}`;
 const doNotRely = (chat: string): string => `This record does not check out. Do not rely on ${chat} until you know why.`;
-const KEYS_RAN_OUT = "Not checked: your yes for the keys on this computer ended after one year. To renew it, type: amc trust pin-monitor";
 const chatName = (row: ChatRow): string => `the chat “${oneLineText(row.name, 80)}”`;
 const chatAsked = (rows: readonly ChatRow[], typed: string | undefined): ChatRow | undefined => typed === undefined ? rows.find(one => one.sessionId !== null) : chatBy(rows, typed);
 
@@ -164,8 +163,9 @@ export function registerSessionCheckCommand(session: Command): void {
         for (const line of rest) console.log(ownSentence(line));
         process.exitCode = code;
       } catch (error) {
+        const end = endOfYes(error);
         const [verdict = "", ...rest] = error instanceof NoChatList ? noListWords(error, typed)
-          : error instanceof TrustListError && error.code === "TRUST_LIST_EXPIRED" ? [KEYS_RAN_OUT] : [oneLineText(error instanceof Error ? error.message : String(error), 1024)];
+          : end !== null ? [`Not checked. ${yesEnded(end)}`] : [oneLineText(error instanceof Error ? error.message : String(error), 1024)];
         console.error(chalk.red(ownSentence(verdict)));
         for (const line of rest) console.error(ownSentence(line));
         process.exitCode = 1;

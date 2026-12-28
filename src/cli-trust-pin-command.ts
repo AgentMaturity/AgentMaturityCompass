@@ -2,14 +2,15 @@
 import chalk from "chalk";
 import type { Command } from "commander";
 import { monitorPinStep } from "./ledger/ledgerIssuanceVerdict.js";
+import { workspaceIsNew } from "./transparency/configWitness.js";
 import { canConfirmLocalPin, MONITOR_PIN_CHECK_LIST, monitorPinStatus, PIN_DAYS, PinDeclined, pinMonitorKey, type MonitorPinStatus, type PinMonitorResult } from "./trust/monitorPin.js";
+import { day, yesEnded } from "./trust/yesEnded.js";
 import { ownSentence } from "./utils/terminalMarkdown.js";
 import { interactiveOperator, unlockSavedForReading } from "./vault/operatorContext.js";
 import { promptPassphrase } from "./vault/vaultCli.js";
 
 const LATER = "Nothing was confirmed. You can do it later: amc trust pin-monitor";
 const askPassphrase = (): Promise<string> => promptPassphrase("Passphrase of this folder:");
-const day = (at: number | string): string => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
 /** Says what a yes means, why, and how long it holds. Then the person types it: AMC never says yes to a key by itself. */
 async function askForKey({ fingerprint, pinned, ended }: Pick<MonitorPinStatus, "fingerprint" | "pinned" | "ended">): Promise<string> {
@@ -66,6 +67,10 @@ export function registerTrustPinCommand(trust: Command): void {
     .option("--session-token-file <path>", "an owner sign-in (amc approvals login) instead of typing the vault passphrase")
     .option("--status", "only show the fingerprint, where it came from and whether it is confirmed")
     .action(async (opts: { rootKey?: string; sessionTokenFile?: string; status?: boolean }) => {
+      if (workspaceIsNew(process.cwd())) {
+        console.error(chalk.red("AMC is not set up in this folder, so it has no key to confirm. Go to a folder where you use AMC, or start here with: amc"));
+        process.exitCode = 1; return;
+      }
       const workspace = process.cwd(), status = monitorPinStatus(workspace), person = interactiveOperator({ workspace }).ok;
       if (opts.status || !person) {
         console.log(`Monitor key fingerprint: ${status.fingerprint}`);
@@ -107,7 +112,7 @@ export async function offerMonitorPin(workspace: string, canPrompt: boolean, com
   if (status?.pinned) return;
   // A trust list that does not load (bad signature, rollback, expiry) is not "never pinned": say why, and do not offer to pin over it.
   if (status !== null && status.admission === null) {
-    console.error(chalk.red(status.ended === undefined ? `Monitor key pin not checked: ${status.how}` : `Your yes for the keys on this computer ended on ${day(status.ended)}. To renew it, type: amc trust pin-monitor`));
+    console.error(chalk.red(status.ended === undefined ? `Monitor key pin not checked: ${status.how}` : yesEnded(status.ended)));
     return;
   }
   // Revoked, expired, distrusted and the rest are a decision someone made about this key: name it, never offer to pin over it.

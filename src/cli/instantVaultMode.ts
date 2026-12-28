@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { assertYesHolds } from "../trust/yesEnded.js";
 import { pathExists } from "../utils/fs.js";
 import { createLocalVaultPassphrase, loadLocalVaultPassphrase, localPassphraseRefusal, localVaultPassphrasePath } from "../vault/localPassphrase.js";
 import { adoptVaultPassphraseFile } from "../vault/passphraseFile.js";
@@ -51,6 +52,7 @@ export function ensureInstantVaultMode(workspace: string): InstantVaultMode {
     };
   }
 
+  assertYesHolds(workspace);
   return {
     noSign: false,
     createdLocalPassphrase: true,

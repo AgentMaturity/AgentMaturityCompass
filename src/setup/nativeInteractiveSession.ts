@@ -44,6 +44,7 @@ import { nativeUnknownUsageNotice } from "../budgets/nativeBudgetAdmission.js";
 import { VAULT_LOCKED_PREFIX } from "../vault/vaultLockedError.js";
 import { chatVaultPassphrase } from "./nativeChatVault.js";
 import { proxyProblem } from "../studio/firmProxy.js";
+import { assertYesHolds } from "../trust/yesEnded.js";
 import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { learnLocalModel } from "../llm/companyRequest.js";
@@ -108,7 +109,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   // Only after trust: a resumed session's saved choices fill in what the person did not pass (nativeChatInput.ts). Address,
   // credential and approval settings are never among them; the person's own flags for those go on the resume line.
   let opening: ChatOpening;
-  try { ({ options } = opening = openingOf(options, resolve(options.workspace))); } catch (error) { io.error((error as Error).message); io.fail(); return; }
+  try { assertYesHolds(resolve(options.workspace)); ({ options } = opening = openingOf(options, resolve(options.workspace))); } catch (error) { io.error((error as Error).message); io.fail(); return; }
   const { saved } = opening, { stop, maxSteps } = options;
   options = saved === null ? askAllAtStart(options) : withChatSettings(options, saved);
   const begun = options;

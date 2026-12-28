@@ -27,7 +27,8 @@ import { interactiveOperator, confirmOperatorFactor, type OperatorFactor, type O
 import { readPinnedTrustRoots } from "./rootRotation.js";
 import { admitKey, type IssuerAdmission } from "./admission.js";
 import { loadTrustContext } from "./trustContext.js";
-import { parseTrustValue, readSignedTrustListFile, signedTrustListSchema, signTrustList, TrustListError, trustListSchema, verifySignedTrustList, type TrustList } from "./trustList.js";
+import { readSignedTrustListFile, signTrustList, trustListSchema, verifySignedTrustList, type TrustList } from "./trustList.js";
+import { endOfYes, homeListPath, listEnd } from "./yesEnded.js";
 
 const PIN_MONITOR_COMMAND = "amc trust pin-monitor";
 export const PIN_MONITOR_VOUCHING = "Pinning is you, the operator, vouching on this machine that this is the key this workspace signs its evidence "
@@ -60,9 +61,6 @@ export interface MonitorPinStatus extends MonitorKeyFact {
   ended?: string;
 }
 
-const homeListPath = (): string => join(resolveAmcHome(), "trust", "amc-trust-list.json");
-const listEnd = (path: string): string => parseTrustValue(signedTrustListSchema, readSignedTrustListFile(path), path).list.expiresAt;
-
 /** Whether the operator's trust context (environment pin or AMC home trust list) admits this workspace's monitor key. */
 export function monitorPinStatus(workspace: string): MonitorPinStatus {
   const key = workspaceMonitorKey(workspace);
@@ -71,8 +69,9 @@ export function monitorPinStatus(workspace: string): MonitorPinStatus {
     const pinned = admission.status === "admitted" && admission.source !== "workspace-self";
     return { ...key, pinned, how: pinned ? `pinned (${admission.source})` : `not pinned (${admission.status})`, admission: admission.status, detail: admission.detail };
   } catch (error) {
+    const ended = endOfYes(error);
     return { ...key, pinned: false, how: `the operator trust context could not be loaded: ${error instanceof Error ? error.message : String(error)}`, admission: null, detail: null,
-      ...(error instanceof TrustListError && error.code === "TRUST_LIST_EXPIRED" ? { ended: listEnd(homeListPath()) } : {}) };
+      ...(ended === null ? {} : { ended }) };
   }
 }
 

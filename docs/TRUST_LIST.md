@@ -172,6 +172,9 @@ until it is fixed. The refusal names the list:
 TRUST_LIST_EXPIRED: list "<listId>" expired at <expiresAt>
 ```
 
+The commands that a person types say it in words before they ask for anything: `amc`, `amc chat`, `amc ask`, `amc up` and
+`amc init`. `amc init` then sets up no folder, and `amc doctor` names the ended list first.
+
 To renew an expired list, type `amc trust pin-monitor` in a terminal, in a folder whose key you confirm. It checks the
 signature of the old list, asks for your `yes` and the passphrase, and signs the list again for one year. The other keys
 and the distrusted keys in the list stay as they are. The command uses one root key, so a list that needs several

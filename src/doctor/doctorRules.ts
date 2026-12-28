@@ -217,6 +217,8 @@ function safeDoctorError(error: unknown, workspace: string): string {
 function monitorPinCheck(workspace: string): DoctorCheck {
   try {
     const status = monitorPinStatus(workspace);
+    if (status.ended !== undefined) return { id: "monitor-key-ended", status: "FAIL",
+      message: `the operator's yes for the keys on this machine ended ${status.ended}: no session starts until it is renewed`, fixHint: "Run: amc trust pin-monitor" };
     return status.pinned ? { id: "monitor-key-pin", status: "PASS", message: `monitor key ${status.fingerprint.slice(0, 16)}… ${status.how}` }
       : { id: "monitor-key-pin", status: "WARN", message: `monitor key not pinned: verified artefacts will be refused (${status.how})`,
         fixHint: status.admission === "not-pinned" ? monitorPinStep(status.fingerprint) : MONITOR_PIN_CHECK_LIST };
@@ -413,7 +415,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
   pushSignatureCheck(checks, "sig-approval-policy", "approval-policy.yaml", verifyApprovalPolicySignature(workspace));
   pushSignatureCheck(checks, "sig-adapters", "adapters.yaml", verifyAdaptersConfigSignature(workspace));
   const trustSig = verifyTrustConfigSignature(workspace);
-  pushSignatureCheck(checks, "sig-trust", "trust.yaml", trustSig);
+  if (!checks.some(({ id }) => id === "monitor-key-ended")) pushSignatureCheck(checks, "sig-trust", "trust.yaml", trustSig); // else nothing is known about this file
   let trustMode: "LOCAL_VAULT" | "NOTARY" = "LOCAL_VAULT";
   try {
     trustMode = loadTrustConfig(workspace).trust.mode;
