@@ -160,7 +160,8 @@ OS-confined `bash` without network access that cannot open secret files such as 
 in a signed `users.yaml`. It asks for the owner's Studio login (or reads `AMC_BOOTSTRAP_OWNER_USERNAME` and
 `AMC_BOOTSTRAP_OWNER_PASSWORD` in a non-interactive shell) and prints the monitor fingerprint to pin. The signed tools
 also list `session.spill_read` (read-only), which reads back output a session kept. AMC asks before each command, except
-for seven that only look: `ls`, `ls -la`, `pwd`, `git status`, `git status --short`, `git log --oneline -20` and `git branch`.
+for commands that only look, for example `ls src`, `cat README.md` and `git status`. A chat can also use
+[helpers](HELPERS.md) once you switch them on in it.
 
 `amc init --coding --kit` also writes five starter files next to `.amc`: `AGENTS.md` (headings, a Verify section that
 points to `amc tools checks suggest`, and an Escalate section), `PROGRESS.md`, `docs/decisions/0000-template.md`,
