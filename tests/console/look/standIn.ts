@@ -59,6 +59,12 @@ function answer(path: string, url: URL, answers: Answers, method: string | undef
     : { status: 401, body: { code: "SIGN_IN_ENDED", error: "This sign-in has ended. Sign in again." } };
   if (method === "GET" && answers.me) {
     const { userId, username, roles } = answers.me;
+    if (path === "/api/v1/approvals/standing/earlier") {
+      const ideas = roles.includes("OWNER") ? { shown: [], others: 0, unread: 0 } : null;
+      const data = url.searchParams.has("approvalRequestId") ? { line: null } : { ideas, answers: [], partly: false };
+      return { status: 200, body: { ok: true, data } };
+    }
+    if (path === "/leases") return { status: 200, body: { leases: [], asOf: Date.now(), complete: false, message: "AMC cannot list every older pass." } };
     if (path === "/users") return { status: 200, body: { users: hasAccount(answers) ? [{ userId, username, roles, status: "ACTIVE", createdTs: 1 }] : [] } };
     if (path === "/ops/backup/status") return { status: 200, body: { lastBackupTs: null, backupAgeDays: null, warning: true, warningThresholdDays: 7, backupEventHash: null } };
     const data = answers.chat.settings.read(path, answers.chat.keys.saved);

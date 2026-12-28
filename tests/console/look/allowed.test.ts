@@ -250,7 +250,7 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () =
     }
     await page.getByRole("button", { name: "End it now: npm test" }).click();
     await list.waitFor({ state: "detached" });
-    await page.getByText("AMC asks again.").waitFor();
+    await page.locator("#toast").getByText("AMC asks again.").waitFor();
   }));
 
   test("an owner ticks the paper with the keyboard, and Ask me again ends it", () => withLook(browser, async ({ page, answers, console: base }) => {

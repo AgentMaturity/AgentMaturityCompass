@@ -71,9 +71,9 @@ const keyCompany = (provider: string) => provider.replace(/-(?:responses|audio)$
 const BUSY = ["starting", "running", "cancel-requested"];
 const FIELDS: Record<string, readonly string[]> = {
   start: ["validation", "clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "toolNames", "mcp", "prompt", "input", "maxSteps", "maxTokens", "settings"],
-  turn: ["clientRequestId", "expectedRevision", "prompt", "input"], cancel: ["expectedRevision"], release: ["expectedRevision"],
-  resume: ["expectedRevision"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"],
-  fork: ["clientRequestId", "expectedRevision", "words", "whole", "newTools", "upTo", "provider", "model", "maxTokens", "replaces", "settings", "tools", "takeOver"]
+  turn: ["clientRequestId", "expectedRevision", "prompt", "input", "byItself"], cancel: ["expectedRevision"], release: ["expectedRevision", "intent"],
+  resume: ["expectedRevision", "byItself"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"],
+  fork: ["clientRequestId", "expectedRevision", "words", "whole", "newTools", "upTo", "provider", "model", "maxTokens", "replaces", "settings", "tools", "takeOver", "byItself"]
 };
 const id = () => randomBytes(32).toString("hex");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -91,6 +91,12 @@ function cardsFor(agentId: string): SurfaceCard[] {
 function chatPanel(path: string, url: URL, agentId: string): object | undefined {
   switch (path) {
     case "/api/v1/surfaces": return { cards: cardsFor(url.searchParams.get("agentId") ?? "default") };
+    case "/api/v1/approvals/standing": return { smallChanges: null, steps: [], others: [] };
+    case "/api/v1/instructions": return {
+      organisation: null, trusted: true, why: null, switchesBroken: false, above: [], files: [], findings: [],
+      searched: [".cursorrules", "GEMINI.md", "CLAUDE.md", ".claude/CLAUDE.md", ".claude/rules/*.md", ".amc/rules/*.md", "AMC.md",
+        ".claude/AGENTS.md", "AGENTS.md", "CLAUDE.local.md", "AMC.local.md", "AGENTS.override.md", "AGENTS.local.md"],
+      limits: { fileBytes: 65536, allBytes: 131072 }, first: ["AGENTS.md", "AGENTS.local.md"] };
     case "/api/v1/setups": return { seen: "", damaged: null, setups: [], terminal: [] };
     case "/api/v1/fleet/agents": return { agents: [{ id: agentId, hasConfig: true, configSigned: true }], total: 1 };
     case "/api/v1/fleet/inventory": {
@@ -502,7 +508,8 @@ export class ChatStandIn {
   async #change(chat: Chat, action: string, body: Body, done: (status: number, data: unknown) => void, refuse: (status: number, code: string, error?: string) => void, unknown: () => void): Promise<void> {
     const soon = action === "title" || (action === "fork" && Object.keys(body).some((key) => !["clientRequestId", "expectedRevision"].includes(key)));
     if (!FIELDS[action] || (soon && !this.later)) return unknown();
-    if (Object.keys(body).some((field) => !FIELDS[action]!.includes(field))) return refuse(400, "NATIVE_INVALID_REQUEST");
+    if (Object.keys(body).some((field) => !FIELDS[action]!.includes(field)) ||
+      ("byItself" in body && body.byItself !== true) || ("intent" in body && body.intent !== "rest" && body.intent !== "end-permission")) return refuse(400, "NATIVE_INVALID_REQUEST");
     if (action === "turn" && body.clientRequestId === chat.view.lastClientRequestId) return done(202, this.#shown(chat));
     if (action !== "title" && body.expectedRevision !== chat.view.revision) return refuse(409, "NATIVE_STALE_REVISION");
     const { state } = chat.view;

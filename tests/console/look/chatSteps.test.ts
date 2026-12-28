@@ -87,7 +87,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the work above an ans
   test("with Pro the thinking is there too, and a failure can be tried again", () => chat(null, async ({ page, chats }) => {
     chats.instead = action => (action === "timeline" ? { status: 409, body: { ok: false, error: "in the words of the server", code: "X" } } : undefined);
     await thinking(page).click();
-    await page.getByText("AMC could not read it. Close this line and open it again.").waitFor();
+    await page.locator("#main").getByText("AMC could not read it. Close this line and open it again.").waitFor();
     chats.instead = () => undefined;
     await thinking(page).click();
     await thinking(page).click();

@@ -25,7 +25,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("An agent’s score", 
         await page.locator('[data-act="example"]').click();
         expect(f.posts).toEqual([]);
         await page.locator("#agentRunScore").click();
-        await page.getByText(/could not sign it/).waitFor();
+        await page.locator("#main").getByText(/could not sign it/).waitFor();
         expect(f.posts).toEqual(["/agents/notes/full-score"]);
         f.data["/agents/notes/status"] = { agentId: "notes", state: "untrusted", latest: null, comparison: null };
         await page.reload();
@@ -35,6 +35,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("An agent’s score", 
         expect(await copy.count()).toBe(0);
         f.data["/agents/notes/status"] = { agentId: "notes", state: "untrusted", reason: "MONITOR_UNPINNED", latest: null, comparison: null };
         await page.reload();
+        const confirm = page.getByRole("button", { name: "Confirm the key…", exact: true });
+        await confirm.waitFor();
+        expect(await copy.isVisible()).toBe(false);
+        await page.locator(".me").click();
+        await page.getByRole("dialog").getByRole("button", { name: "Pro", exact: true }).click();
+        await page.keyboard.press("Escape");
         await copy.waitFor();
         await layout(page, "score-unpinned-" + colorScheme);
         answers.me = { userId: "approver", username: "owner", roles: ["APPROVER"] };
@@ -42,6 +48,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("An agent’s score", 
         await page.getByText("Only an owner or operator can run the full score.").waitFor();
         await page.getByText("Ask an owner to confirm the recording key.").waitFor();
         expect(await copy.count()).toBe(0);
+        expect(await confirm.count()).toBe(0);
         expect(await page.locator("#agentRunScore").count()).toBe(0);
       }, { colorScheme });
     } finally { await browser.close(); }

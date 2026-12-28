@@ -78,7 +78,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") screen("agent-rules", async ({ 
   const request = page.waitForRequest(req => req.url().endsWith("/policy/working-rules"));
   await page.getByText("Sign and switch on").click();
   expect((await request).postDataJSON()).toEqual({set:"working",approve:digest});
-  await page.getByText("It changed while you were reading. Open it again.").waitFor();
+  await page.locator("#main").getByText("It changed while you were reading. Open it again.").waitFor();
 }, async page => {
   await page.locator('main a[href="./house-rules"]').click();
   await page.waitForURL("**/house-rules");
