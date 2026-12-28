@@ -123,3 +123,26 @@ test("the suggestion names the destination and its cost to privacy, with a quiet
   expect(read({ kind: "used", next: { ...next, online: false } })).not.toContain(", online");
   expect(read({ kind: "busy", next: null })).toBe(read({ kind: "busy" }));
 });
+
+test.each([
+  ["AMC_PROMPT_HOOK_REFUSED", "hook", "One of your hooks refused this question.", "Change my words"],
+  ["AMC_PROMPT_HOOK_UNTRUSTED", "hooksWait", "AMC cannot use the hooks here as they are now.", "Try again"]
+] as const)("the card for %s links to Hooks and offers another press only where the question is kept", (code, expected, title, label) => {
+  const error = turnFailureWords({ kind: "hook", code, revision: 1 });
+  const kind = endedBadly(view({ error }));
+  expect(kind).toBe(expected);
+  for (const local of [{ live: true }, { why: error }]) {
+    const card = read({ kind, ...local });
+    expect(card).toContain(title);
+    expect(card).toContain("Open Hooks");
+    expect(card).toContain(label);
+    expect(String(failCard({ ai: CLAUDE, kind: expected, text: "Question", ...local }))).toContain('href="./hooks"');
+    expect(read({ kind, ...local, text: "" })).not.toContain(label);
+  }
+  expect(read({ kind })).not.toContain(label);
+});
+
+test("a locked password program points to the key test under Connections", () => {
+  const kind = endedBadly(view({ failure: { code: "KEY_PROGRAM" } }));
+  expect(read({ kind })).toContain("press Test the key under Connections to see why");
+});
