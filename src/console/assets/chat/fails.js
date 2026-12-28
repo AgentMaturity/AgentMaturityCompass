@@ -127,7 +127,7 @@ const FAILS = {
     `${KEPT} Its settings may come from somebody else. Look at them first. Then send your words again.`, ["Look at it and decide…", { act: "fo-trust" }]],
   neverClosed: () => ["The record of this folder has a part that was never closed.", html`${KEPT} AMC starts no chat before it is closed. In a terminal,
     <code>amc verify --repair</code> shows it and changes nothing. Then <code>amc verify --repair --apply</code> closes it.`, AGAIN],
-  broken: () => ["The record of this folder does not check out.", html`${KEPT} AMC starts no chat until that is solved. In a terminal, <code>amc verify</code> shows what is wrong.`, AGAIN],
+  broken: () => ["The record of this folder does not check out.", html`${KEPT} AMC starts no chat until that is solved. In a terminal, <code>amc session check</code> shows what is wrong and what you can do.`, AGAIN],
   way: ({ why }) => ["AMC cannot work in this way here.", `${why ?? ""} ${KEPT} Choose another way of working at the message box.`.trim(), AGAIN],
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
   web: () => ["This AI cannot search the web here.", "Choose another AI or ask without the web.", PLAIN],

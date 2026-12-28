@@ -8,6 +8,8 @@ import { Command } from "commander";
 import inquirer from "inquirer";
 import { resolveAgentId } from "../../fleet/paths.js";
 import { chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "../../setup/nativeChatDefaults.js";
+import { RECORD_DOES_NOT_CHECK_OUT } from "../../setup/nativeChatCopies.js";
+import { saysRecordBroken } from "../../setup/nativeChatDisplay.js";
 import { attachMentionedFiles } from "../../setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
 import { styleWords } from "../../prompt/answerStyles.js";
@@ -164,6 +166,7 @@ async function runQuestion(argv: readonly string[], question: string, opts: AskO
   registerAgentCommands(program, io);
   await program.parseAsync(["agent-loop", "run", ...argv, "--output-format", "stream-json", "--", "-"], { from: "user" });
   if (answer.refused !== null) {
+    if (held.some(saysRecordBroken)) throw new AskRefusal(RECORD_DOES_NOT_CHECK_OUT);
     const why = held.filter(line => !/^(approval mode|workspace trusted)/i.test(line));
     throw new AskRefusal(why.join("\n") || answer.refused || FAULT);
   }

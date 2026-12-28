@@ -6,6 +6,8 @@ import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import type { EvidenceEvent } from "../types.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
+import { ownSentence } from "../utils/terminalMarkdown.js";
+import { RECORD_BROKEN } from "./nativeChatDisplay.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 
 /** `words`: what was written, which every AI can read. `whole`: every part as it is, with the steps of the tools. `written`: the words of a chat whose steps and pictures stay behind. The text of an attached file is a part of the words. */
@@ -34,10 +36,20 @@ export function chatCopyFor(workspace: string, sessionId: string, next: { readon
   throw new Error(`${why} Nothing was changed. ${instead}`);
 }
 
-/** The words for a chat whose rows are not in the record any more (the file was moved, emptied or put back from an older copy), or null. */
+const BROKEN = "The record of this folder does not check out. AMC starts no chat until that is solved. To see what is wrong and what you can do, type";
+export const RECORD_DOES_NOT_CHECK_OUT = `${BROKEN}: amc session check`;
+const BROKEN_HERE = `${BROKEN} /exit and then: amc session check`;
+/** Says to the person at the shell why a chat does not open. */
+export function notOpened(io: { readonly error: (line: string) => void; readonly fail: () => void }, error: unknown): void {
+  io.error(error instanceof SessionHistoryRefused && error.code === "TAMPERED" ? ownSentence(RECORD_DOES_NOT_CHECK_OUT) : error instanceof Error ? error.message : String(error));
+  io.fail();
+}
+
+/** The words for a chat whose rows are not in the record any more (the file was moved, emptied or put back from an older copy) or do not check out, or null. */
 export function recordGone(workspace: string, sessionId: string): string | null {
   try { loadSessionEventHistory({ workspace, sessionId }); return null; }
   catch (error) {
+    if (error instanceof SessionHistoryRefused && error.code === "TAMPERED") return BROKEN_HERE;
     return error instanceof SessionHistoryRefused && error.code === "MISSING"
       ? "AMC does not find the record of this chat, so it cannot go on, and nobody can tell whether the AI got this question. /new starts a new chat." : null;
   }
@@ -47,6 +59,7 @@ export function recordGone(workspace: string, sessionId: string): string | null 
 export function refusedInWords(workspace: string, sessionId: string | null, code: string | null, other: boolean): string {
   const gone = sessionId === null ? null : recordGone(workspace, sessionId), copy = other ? "" : " /fork goes on in a copy of it.";
   if (gone !== null) return gone;
+  if (code === RECORD_BROKEN) return BROKEN_HERE;
   if (code === "LIVE_WRITER") return `This chat is still open somewhere else: in a terminal, in the browser, or in a program that has not ended yet. Nothing was sent to an AI. Close it there and ask again.${copy}`;
   if (code === "CONFIGURATION_MISMATCH") return `This chat was begun with other settings, for example another address of the AI, another way of asking or other rules of this folder, and a chat keeps what it began with. Nothing was sent to an AI.${copy}`;
   if (code === "SEALED") return `This chat is closed for good. Nothing was sent to an AI.${copy}`;
@@ -54,7 +67,7 @@ export function refusedInWords(workspace: string, sessionId: string | null, code
 }
 
 /** With these the program of an answer refuses before it writes or sends anything. */
-const BEFORE_ANYTHING: ReadonlySet<string | null> = new Set(["CONFIGURATION_MISMATCH", "LIVE_WRITER", "SEALED"]);
+const BEFORE_ANYTHING: ReadonlySet<string | null> = new Set(["CONFIGURATION_MISMATCH", "LIVE_WRITER", "SEALED", RECORD_BROKEN]);
 
 /** True only when the program refused at the start, or when the record shows that nothing went to an AI since then: no chat that began after it holds a request, and `opened`, an old chat that goes on, holds no new one. */
 export function nothingWasSent(workspace: string, since: number, opened: string | null = null, refused: string | null = null): boolean {
