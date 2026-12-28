@@ -38,15 +38,25 @@
   field-sizing: content;
 }
 
+/* One row with whole words, and Send at its end. Only the name of the AI gives way when it is very long. */
 .c-tools {
+  container: bar / inline-size;
   display: flex;
   align-items: center;
   gap: 6px;
   margin-top: 10px;
 }
 
+.c-tools > * {
+  flex: none;
+}
+
 .c-tools > i {
   flex: 1;
+}
+
+.c-tools > .who {
+  flex: 0 1 auto;
 }
 
 .c-round {
@@ -67,7 +77,7 @@
   gap: 8px;
   min-width: 0;
   min-height: 44px;
-  padding: 0 14px;
+  padding: 0 10px;
   border: 0;
   border-radius: var(--r-pill);
   background: none;
@@ -86,13 +96,44 @@
   flex: none;
 }
 
-/* With the level in the row every name still has room. */
-.c-tools:has(.c-pill[data-act="tune"]) .c-pill {
-  padding: 0 10px;
+.c-tools > .c-more {
+  display: none;
 }
 
-.c-tools:has(.c-pill[data-act="tune"]) .c-pill:is([data-act="may"], [data-act="way"]) .ico:last-child {
-  display: none;
+/* Without room for every name, "More" holds the buttons that are needed less (menus.js). bar.js says when the names are long.
+   On a phone the words go instead, below. */
+@media (min-width: 641px) {
+  .c-tools .ico ~ .ico {
+    display: none; /* an icon in front says enough */
+  }
+
+  @container bar (max-width: 899px) {
+    .c-tools.is-tight > .c-more {
+      display: grid;
+    }
+
+    .c-tools.is-tight > :is([data-act="surfaces"], [data-act="may"]),
+    .c-tools.is-full > [data-act="tune"] {
+      display: none;
+    }
+  }
+
+  @container bar (max-width: 719px) {
+    .c-tools > .c-more {
+      display: grid;
+    }
+
+    .c-tools:has(> .c-more) > :is([data-act="surfaces"], [data-act="may"]),
+    .c-tools.is-tight > [data-act="tune"] {
+      display: none;
+    }
+  }
+
+  @container bar (max-width: 559px) {
+    .c-tools:has(> .c-more) > [data-act="tune"] {
+      display: none;
+    }
+  }
 }
 
 :is(.c-round, .c-pill):hover {
@@ -373,10 +414,6 @@ main[data-drop]::after {
   .c-bar {
     padding: 12px 12px 10px;
     border-radius: 26px;
-  }
-
-  .c-pill {
-    padding: 0 10px;
   }
 
   .c-waiting li {

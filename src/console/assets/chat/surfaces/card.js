@@ -11,6 +11,7 @@ import { address, btn, cmd } from "../../look/kit.js";
 import { stillHere } from "../../self/reads.js";
 import { field, keepDraft, write } from "../bar.js";
 import { shutMade } from "../made.js";
+import { inRow } from "../menus.js";
 import { scope } from "../programView.js";
 import { leaveSlash } from "../slash.js";
 import { agent, agentName } from "../taskAddress.js";
@@ -141,7 +142,7 @@ function openCard(surface, button, api) {
       leave();
     });
     document.querySelector("main > .page").after(aside);
-    shown = { surface, aside, of: agent(), back: bookmark(button?.closest("#pop") ? document.querySelector(".s-open") : button) };
+    shown = { surface, aside, of: agent(), back: bookmark(inRow(button?.closest("#pop") ? document.querySelector(".s-open") : button)) };
   }
   shown.surface = surface;
   delete told[surface];
