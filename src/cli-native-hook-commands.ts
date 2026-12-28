@@ -141,7 +141,7 @@ export function registerNativeHookCommands(extension: Command, person: PersonChe
     .option("--json", "machine-readable output")
     .action((opts: { json?: boolean }) => {
       try {
-        const view = inspection(process.cwd()), here = readHooksHere(process.cwd()), { files: _files, changed: _changed, ...yours } = here.mine;
+        const view = inspection(process.cwd()), here = readHooksHere(process.cwd()), { files: _files, changed: _changed, mark: _mark, ...yours } = here.mine;
         if (opts.json) { console.log(JSON.stringify({ ...view, yours: yours.state === "none" ? null : yours }, null, 2)); return; }
         console.log(`Hooks file: ${view.path}\nStatus: ${view.status}${"sha256" in view && view.sha256 ? `\nsha256: ${view.sha256}` : ""}${"reason" in view ? `\n${view.reason}` : ""}`);
         for (const reference of "references" in view ? view.references : []) console.log(`bound workspace file: ${reference.rel} sha256=${reference.sha256}`);
