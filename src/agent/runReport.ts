@@ -178,7 +178,7 @@ export function readAgentRunSummary(
     }
   }
   const count = (type: string): number => events.filter((event) => event.event_type === type).length;
-  const usage = projectNativeRunUsage(events, sessionId), byHelpers = helperSearchesUsd(workspace, sessionId, events);
+  const usage = projectNativeRunUsage(events, sessionId), byHelpers = helperSearchesUsd(workspace, events);
   return {
     sessionId,
     driverStatus,
