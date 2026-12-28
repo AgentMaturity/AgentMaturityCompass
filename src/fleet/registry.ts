@@ -473,6 +473,8 @@ function parseCsvList(value: string): string[] {
     .filter(Boolean);
 }
 
+/** An AI whose address AMC knows, so nobody has to type it. */
+interface PlacedAi { readonly label: string; readonly templateId: string; readonly baseUrl: string }
 /** What a person said in the command itself, and what AMC knows for them. An answer that stands here is not asked for. */
 export interface NewAgentGiven {
   readonly name?: string;
@@ -484,7 +486,9 @@ export interface NewAgentGiven {
   /** Ask for everything that AMC otherwise fills in, too. */
   readonly details?: boolean;
   /** The AI that new chats of this person begin with. It stands first in the list. */
-  readonly usual?: { readonly label: string; readonly templateId: string; readonly baseUrl: string };
+  readonly usual?: PlacedAi;
+  /** The programs on this computer, each at its own address. In the list they stand where the one template for all of them would. */
+  readonly programs?: ReadonlyArray<PlacedAi & { readonly id: string }>;
   /** Where the AI of a template answers. Null: only the person knows the address. */
   readonly addressOf?: (templateId: string) => string | null;
 }
@@ -531,14 +535,18 @@ export async function addAgentInteractive(workspace: string, given: NewAgentGive
   const assertStableInputs = () => { assertOwnerMode(workspace, "agent add"); assertOrgPairsCurrent(fleetBefore); };
   const assertOriginalInputs = () => { assertStableInputs(); assertOrgPairsCurrent(selectionBefore); };
   assertOriginalInputs();
-  const USUAL = "usual", { usual } = given;
+  const USUAL = "usual", { usual, programs = [] } = given;
   type Chosen = { templateId?: string };
-  const isUsual = (answers: Chosen): boolean => usual !== undefined && answers.templateId === USUAL;
-  const templateOf = (answers: Chosen) => getProviderTemplateById((isUsual(answers) ? usual?.templateId : answers.templateId) ?? given.ai ?? "openai");
+  const placed = (answers: Chosen): PlacedAi | undefined => (answers.templateId === USUAL ? usual : programs.find(({ id }) => id === answers.templateId));
+  const templateOf = (answers: Chosen) => getProviderTemplateById(placed(answers)?.templateId ?? answers.templateId ?? given.ai ?? "openai");
   const addressOf = (answers: Chosen): string | null => {
     const template = templateOf(answers);
-    return (isUsual(answers) ? usual?.baseUrl : given.addressOf?.(template.id)) ?? (template.defaultBaseUrl || null);
+    return placed(answers)?.baseUrl ?? given.addressOf?.(template.id) ?? (template.defaultBaseUrl || null);
   };
+  const offered = providerTemplateChoices().flatMap((choice) => {
+    const here = programs.filter(({ templateId }) => templateId === choice.value);
+    return here.length > 0 ? here.map(({ id, label }) => ({ name: label, value: id })) : [choice];
+  });
   const details = () => given.details === true;
   const answer = await inquirer.prompt<{
     primaryTasks?: string;
@@ -559,7 +567,7 @@ export async function addAgentInteractive(workspace: string, given: NewAgentGive
     { type: "input", name: "primaryTasks", message: "What should it do? One sentence is enough:", validate: isJob, when: given.job === undefined },
     { type: "input", name: "agentName", message: "Its name:", validate: isName, when: given.name === undefined },
     { type: "select", name: "templateId", message: "Which AI does it use?", default: usual ? USUAL : "openai", when: given.ai === undefined,
-      choices: [...(usual ? [{ name: `Your usual AI: ${usual.label}`, value: USUAL }] : []), ...providerTemplateChoices()] },
+      choices: [...(usual ? [{ name: `Your usual AI: ${usual.label}`, value: USUAL }] : []), ...offered] },
     { type: "input", name: "baseUrl", message: "The web address of this AI:", validate: isAddress,
       default: (answers: Chosen) => addressOf(answers) ?? undefined, when: (answers: Chosen) => given.address === undefined && (details() || addressOf(answers) === null) },
     { type: "input", name: "agentId", message: "Its id, for commands and files:", validate: isFreeId(workspace), when: () => details() && given.id === undefined,

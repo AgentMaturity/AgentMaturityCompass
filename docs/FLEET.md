@@ -26,8 +26,9 @@ amc fleet tag salesbot --owner "Priya Shah"
 ```
 
 `amc agent add` asks what the agent does, its name and its AI. The vault passphrase comes first, and the AI that your new
-chats begin with stands at the top of the list. AMC makes the id from the name and fills in the rest. `--details` asks for the
-role, the field, the risk, the address and the key as well. In a script, give the answers in the command:
+chats begin with stands at the top of the list. Ollama, LM Studio, vLLM and llama.cpp stand there by name, each with its own
+address on this computer. AMC makes the id from the name and fills in the rest. `--details` asks for the role, the field, the
+risk, the address and the key as well. In a script, give the answers in the command:
 
 ```bash
 amc agent add --name "Sales Bot" --id salesbot --job "Answer questions about our prices" --ai openai

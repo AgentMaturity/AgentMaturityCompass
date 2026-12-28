@@ -16,16 +16,23 @@ interface AddOptions {
 /** Something in the command names a new agent. */
 const isNew = ({ name, job, ai, address, id, details }: AddOptions): boolean => [name, job, ai, address, id, details].some((value) => value !== undefined);
 
-/** The AI that new chats of the person at this terminal begin with, as the file of an agent names it, and where each AI answers. */
-async function knownAis(workspace: string): Promise<Pick<NewAgentGiven, "usual" | "addressOf">> {
-  const [{ usualAis }, { placeOf }, { lookupProviderCatalog }, { credentialOptionalOrigin }, { COMPANY_OF_TEMPLATE }] = await Promise.all([
-    import("../setup/nativeChatSetupIo.js"), import("../llm/workspaceAis.js"), import("../llm/providerCatalog.js"),
-    import("../llm/providers/openaiCompatibleRoutes.js"), import("../assurance/directRoute.js")]);
+/**
+ * The AI that new chats of the person at this terminal begin with, as the file of an agent names it, and where each AI answers.
+ * `asks`: the person chooses from the list, so the programs on this computer stand there one by one, each with its address.
+ */
+async function knownAis(workspace: string, asks: boolean): Promise<Pick<NewAgentGiven, "usual" | "programs" | "addressOf">> {
+  const [{ usualAis }, { placeOf }, { lookupProviderCatalog }, { credentialOptionalOrigin }, { COMPANY_OF_TEMPLATE }, { STUDIO_LOCAL_PROVIDERS }, { aiName }] = await Promise.all([
+    import("../setup/nativeChatSetupIo.js"), import("../llm/workspaceAis.js"), import("../llm/providerCatalog.js"), import("../llm/providers/openaiCompatibleRoutes.js"),
+    import("../assurance/directRoute.js"), import("../llm/studioProviders.js"), import("../you/aboutYouCompanies.js")]);
+  const programs = !asks ? [] : STUDIO_LOCAL_PROVIDERS.flatMap((id) => {
+    const at = placeOf(workspace, id);
+    return at === null || !credentialOptionalOrigin(at.baseUrl) ? [] : [{ id, label: `${aiName(id)}, on this computer`, templateId: "local_openai", baseUrl: at.baseUrl }];
+  });
   const addressOf = (templateId: string): string | null => placeOf(workspace, COMPANY_OF_TEMPLATE[templateId] ?? templateId)?.baseUrl ?? null;
   const first = (await usualAis(workspace)).find((ai) => !ai.refused), place = first && placeOf(workspace, first.provider);
-  if (!first || !place) return { addressOf };
+  if (!first || !place) return { addressOf, programs };
   const templateId = lookupProviderCatalog(first.provider)?.templateId ?? (credentialOptionalOrigin(place.baseUrl) ? "local_openai" : null);
-  return { addressOf, ...(templateId !== null && { usual: { label: `${first.model} (${first.name})`, templateId, baseUrl: place.baseUrl } }) };
+  return { addressOf, programs, ...(templateId !== null && { usual: { label: `${first.model} (${first.name})`, templateId, baseUrl: place.baseUrl } }) };
 }
 
 export function registerAgentAdd(agent: Command): void {
@@ -103,7 +110,7 @@ export function registerAgentAdd(agent: Command): void {
       }
       await unlockBeforeQuestions(workspace, "agent add", "No agent was added.");
       const { name, job, ai, address, id, details } = opts;
-      const { agentId, config, ...files } = await addAgentInteractive(workspace, { name, job, ai, address, id, details, ...await knownAis(workspace) });
+      const { agentId, config, ...files } = await addAgentInteractive(workspace, { name, job, ai, address, id, details, ...await knownAis(workspace, ai === undefined) });
       console.log(chalk.green(`Agent added: ${agentId}`));
       console.log(`Its name: ${config.agentName}`);
       console.log(`What it does: ${config.primaryTasks.join(", ")}`);
