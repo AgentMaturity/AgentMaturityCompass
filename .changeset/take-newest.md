@@ -10,3 +10,5 @@ Six new things a person can do:
 - Choose from a list with date and name where a tool page asks for an inner number, such as a plan, an approval, a pass or a record.
 - Ask the same question again and again while a chat is open: `/every 10m how far is the build?`, on the page and in the terminal.
 - Switch a tool program off in all folders: "In my folders" on its page, or `amc mcp off notes --everywhere`.
+
+AMC does not hand `BW_SESSION`, `OP_SERVICE_ACCOUNT_TOKEN` and the other names that open a password store from its own environment to an agent that it starts, or to a command or a tool program that it starts for an AI. `docs/KEY_PROGRAM.md` names them all.
