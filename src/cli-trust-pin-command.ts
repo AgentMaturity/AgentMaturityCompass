@@ -2,12 +2,13 @@
 import chalk from "chalk";
 import type { Command } from "commander";
 import { monitorPinStep } from "./ledger/ledgerIssuanceVerdict.js";
-import { canConfirmLocalPin, MONITOR_PIN_CHECK_LIST, monitorPinStatus, PIN_DAYS, PIN_MONITOR_VOUCHING, PinDeclined, pinMonitorKey, type MonitorPinStatus, type PinMonitorResult } from "./trust/monitorPin.js";
+import { canConfirmLocalPin, MONITOR_PIN_CHECK_LIST, monitorPinStatus, PIN_DAYS, PinDeclined, pinMonitorKey, type MonitorPinStatus, type PinMonitorResult } from "./trust/monitorPin.js";
 import { ownSentence } from "./utils/terminalMarkdown.js";
 import { interactiveOperator, unlockSavedForReading } from "./vault/operatorContext.js";
 import { promptPassphrase } from "./vault/vaultCli.js";
 
 const LATER = "Nothing was confirmed. You can do it later: amc trust pin-monitor";
+const askPassphrase = (): Promise<string> => promptPassphrase("Passphrase of this folder:");
 const day = (at: number | string): string => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
 /** Says what a yes means, why, and how long it holds. Then the person types it: AMC never says yes to a key by itself. */
@@ -79,7 +80,7 @@ export function registerTrustPinCommand(trust: Command): void {
           throw new PinDeclined(status.pinned ? "Nothing was changed. Your earlier yes still holds." : LATER);
         if (!opts.sessionTokenFile && canConfirmLocalPin(workspace)) console.log("AMC made the passphrase of this folder itself. It stands in .amc/local-vault-passphrase.");
         sayConfirmed(await pinMonitorKey(workspace, { ...(opts.rootKey ? { rootKeyPath: opts.rootKey } : {}),
-          io: { ask: () => promptPassphrase("Passphrase of this folder:"), ...(opts.sessionTokenFile ? { sessionTokenFile: opts.sessionTokenFile } : {}) } }));
+          io: { ask: askPassphrase, ...(opts.sessionTokenFile ? { sessionTokenFile: opts.sessionTokenFile } : {}) } }));
         console.log("To check your newest chat, type: amc session check");
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -105,30 +106,25 @@ export async function offerMonitorPin(workspace: string, canPrompt: boolean, com
   try { status = monitorPinStatus(workspace); } catch { /* an unreadable key still gets the step, without a fingerprint */ }
   if (status?.pinned) return;
   // A trust list that does not load (bad signature, rollback, expiry) is not "never pinned": say why, and do not offer to pin over it.
-  if (status !== null && status.admission === null) { console.error(chalk.red(`Monitor key pin not checked: ${status.how}`)); return; }
+  if (status !== null && status.admission === null) {
+    console.error(chalk.red(status.ended === undefined ? `Monitor key pin not checked: ${status.how}` : `Your yes for the keys on this computer ended on ${day(status.ended)}. To renew it, type: amc trust pin-monitor`));
+    return;
+  }
   // Revoked, expired, distrusted and the rest are a decision someone made about this key: name it, never offer to pin over it.
   if (status !== null && status.admission !== "not-pinned") {
     console.error(chalk.red(`Monitor key not admitted (${status.admission}): ${status.detail ?? "no detail"}. ${MONITOR_PIN_CHECK_LIST}`));
     return;
   }
-  const line = compact
-    ? "Check the signing key with amc trust pin-monitor." + (process.stdout.isTTY ? "" :
-      ` For scripts, set AMC_EXPECTED_MONITOR_FINGERPRINT from your separate copy.${status ? " This workspace's monitor key fingerprint is " + status.fingerprint : ""}`)
+  const line = process.stdout.isTTY ? "Confirm the key of this folder once. AMC then notices when somebody puts other records here. Type: amc trust pin-monitor"
+    : compact ? `Check the signing key with amc trust pin-monitor. For scripts, set AMC_EXPECTED_MONITOR_FINGERPRINT from your separate copy.${status ? " This workspace's monitor key fingerprint is " + status.fingerprint : ""}`
     : `Verified artefacts (audit packets, binders, proofs, bundles, certificates) need this workspace's monitor key pinned once. ${monitorPinStep(status?.fingerprint ?? null)}`;
   if (!canPrompt || status === null) { console.log(chalk.yellow(line)); return; }
-  const { default: inquirer } = await import("inquirer");
-  const { pin } = await inquirer.prompt([{ type: "confirm", name: "pin", default: true,
-    message: `Pin this workspace's monitor key (${status.fingerprint.slice(0, 16)}…) now, so verified artefacts can be issued?` }]);
-  if (!pin) { console.log(chalk.yellow(line)); return; }
-  console.log(chalk.yellow(PIN_MONITOR_VOUCHING));
+  if (await askForKey(status) !== "yes") { console.log(LATER); return; }
   // Init exported the passphrase it just took; the pin takes it typed at its own prompt, never from the environment.
   delete process.env.AMC_VAULT_PASSPHRASE;
-  try {
-    const pinned = await pinMonitorKey(workspace, { io: { ask: promptPassphrase } });
-    console.log(chalk.green(`Pinned ${pinned.fingerprint} for ledger-row in ${pinned.listPath}.`));
-    if (pinned.createdRootKey) console.log(`Created a trust-list root key at ${pinned.createdRootKey}; keep a copy offline.`);
-  } catch (error) {
-    console.error(chalk.red(`Not pinned: ${error instanceof Error ? error.message : String(error)}`));
-    console.log(chalk.yellow(line));
+  try { sayConfirmed(await pinMonitorKey(workspace, { io: { ask: askPassphrase } })); }
+  catch (error) {
+    console.error(chalk.red(error instanceof Error ? error.message : String(error)));
+    console.log(LATER);
   }
 }
