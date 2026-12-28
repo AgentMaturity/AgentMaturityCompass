@@ -111,7 +111,7 @@ If you also allow a command for the same chat, such as `npm test`, the agent can
 
 You work alone in a folder, and an agent runs one command after another. At the question about a command, press **Yes, and commands without asking in this chat**. AMC says what it covers and what still asks. It counts when you press **Let commands run**. The agent then runs commands in this folder without asking you, until this chat ends, 8 hours at most. In the terminal chat and in `amc approvals`, type `r` and Enter. AMC asks once more there: "Commands without a question for this chat?"
 
-**Know what you allow.** AMC reads the command and not the program that it starts. A test or a script that runs here can change or delete files in this folder. When you allow small changes as well, the agent can also run a program that it changed itself.
+**Know what you allow.** AMC reads the command and not the program that it starts. A test or a script that runs here can change or delete files in this folder. These can also be files that later chats read, such as `CLAUDE.md`. **What changed** does not list what a command changed. In a Git folder, `/diff git` in the terminal chat does. When an owner opened a web site for commands, a program can also send something there, and then this yes is over. When you allow small changes as well, the agent can also run a program that it changed itself.
 
 **When AMC still asks.** The question says why it comes.
 
@@ -121,7 +121,8 @@ You work alone in a folder, and an agent runs one command after another. At the 
 - A command for which a rule says **Always asks**. What a rule refuses stays refused.
 - A command that runs on in the background.
 - A step of a helper.
-- A command for a message that AMC sent by itself: a goal after its first round, `/every` after the first time, and a message that waited. You send the first message yourself, so this yes counts there.
+- A command for a message that AMC sent by itself: `/every` after the first time and, on the page Chat, a goal after its first round and a message that waited. You send the first message yourself, so this yes counts there.
+- Each command of a goal in the terminal, because every round has a record of its own.
 
 **Who can give it.** The one owner of a folder, in a chat of their own. The button is not there when the folder has a second owner, when the rules ask two people about a command, and in a folder for regulated work. It is also not there while commands run without AMC's fence, while they can read secret files or the rest of your home folder, and while AMC goes on with the chat by itself.
 

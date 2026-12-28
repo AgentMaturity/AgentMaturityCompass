@@ -43,6 +43,7 @@ export interface AskedStep {
 export const EACH_TIME = "This needs more than one yes, so AMC asks each time.";
 const NO_SUCH_STEP = "A step like this can have no yes for the whole chat, so AMC asks each time.";
 const NOT_WHOLE = "AMC cannot show this step whole, so it asks each time.";
+const SEVERAL = "This is more than one command, so AMC asks each time.";
 const HOLDS_A_KEY = "Something in this step looks like a key, so AMC asks each time.";
 export const UNREAD = "AMC cannot read this command whole, so it asks each time.";
 export const SENDS = "This deletes, moves or sends. AMC asks each time.";
@@ -126,7 +127,8 @@ export function commandsRefusal(workspace: string, request: ApprovalRequestRecor
   const each = chatYesRefusal(workspace, request, asked, giver.authentication === "terminal");
   if (each !== null) return each;
   const kept = keepsQuestion(step.command);
-  if (kept !== null) return kept.slice(0, kept.indexOf(".") + 1); // the rest says how to write a signed rule
+  // The words of keepsQuestion also say how to write a signed rule, which helps nobody here.
+  if (kept !== null) return readShellCommand(step.command).plan.segments.length > 1 ? SEVERAL : kept.slice(0, kept.indexOf(".") + 1);
   return holdsAKey(asked.call) ? HOLDS_A_KEY : commandsHereRefusal(workspace, request, asked.sessionId, giver);
 }
 

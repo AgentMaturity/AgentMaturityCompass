@@ -118,13 +118,13 @@ const SMALL = "Yes, and all small changes in this chat";
 
 /** What still asks after a yes for small changes. */
 const smallAsks = commands => commands ? STILL_ASKS.replace("Commands, sending", "Sending") : STILL_ASKS;
-const RUNS_ITS_OWN = "It can then also run a program that it changed itself.";
+const RUNS_ITS_OWN = "The AI can then also run a program that it changed itself.";
 
 /** The one owner of a folder reads what it means before it counts. */
 function commandsForm(id, binding, small) {
   return html`<form class="c-paper" data-act="decide" data-val="yes" data-lasts="commands" data-request="${id}" data-binding="${binding}">
     <p id="c-commands-${id}" tabindex="-1">From now on the AI runs commands in this folder without asking you, until this chat ends, 8 hours at most.
-      A program that runs here can change or delete files, because AMC reads the command and not the program. ${small && RUNS_ITS_OWN}</p>
+      AMC reads the command and not the program that it starts. Such a program can change or delete files here, and send to a web site that is open for commands. ${small && RUNS_ITS_OWN}</p>
     <p>A command that deletes, moves or sends still asks. So do several commands in one line, commands in the background, places outside this folder, and what AMC cannot read.
       A text from the web or from another program ends this sooner.</p>
     <div class="actions"><button type="submit" class="btn">Let commands run</button><button type="button" class="btn quiet" data-act="allcommands" data-val="${id}">Go back</button></div></form>`;
