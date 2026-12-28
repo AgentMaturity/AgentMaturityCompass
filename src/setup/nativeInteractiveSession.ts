@@ -33,7 +33,7 @@ import { MCP_NEEDED_WORDS } from "../mcp/mcpNeeds.js";
 import { assertNativeInteractiveSelection, lastWords, type NativeChatRow, type NativeInteractiveSessionSummary } from "./nativeInteractiveNavigation.js";
 import type { ChatChange, ChatCommandView } from "./chat-commands/command.js";
 import type { ChatAiChange } from "./chat-commands/own.js";
-import { chatCopyFor, copyFlags, nothingWasSent, recordBroken, recordGone, refusedInWords, type ChatCopy } from "./nativeChatCopies.js";
+import { chatCopyFor, copyEnd, copyFlags, nothingWasSent, recordBroken, recordGone, refusedInWords, type ChatCopy } from "./nativeChatCopies.js";
 import { BROWSER_COPY, chatBegun, openingOf, type ChatOpening } from "./nativeChatOpening.js";
 import { readLine, refusedWords, unknownCommand } from "./chat-commands/find.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
@@ -459,7 +459,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       notes.forEach(say);
       const address = other ? otherAddress(route) : null;
       if (address !== null) say(address);
-      if (id !== null) { copyOf(id, was, copy!); say(`Your next question goes on ${typeof copy === "object" ? "from the short form" : `in a copy${copy === "whole" ? "" : " of the words"} of this chat`}. The chat until now stays as it is.`); }
+      if (id !== null) { copyOf(id, was, copy!); say(`Your next question goes on ${typeof copy === "object" ? "from the short form" : `in a copy${copy === "whole" ? "" : " of the words"} of this chat${copyEnd(cwd, id)}`}. The chat until now stays as it is.`); }
       if (route.thinkingNote !== undefined && next.model !== undefined) say(route.thinkingNote);
       return true;
     };

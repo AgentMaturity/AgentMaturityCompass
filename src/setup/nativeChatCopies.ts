@@ -6,6 +6,9 @@ import { prepareForkWords, type ForkWords } from "../session/forkWords.js";
 import { RECORD_BROKEN_FIRST, RECORD_DOES_NOT_CHECK_OUT } from "../session/recordFaults.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
+import { turnOf } from "../session/sessionRewind.js";
+import { chatHistory } from "../session/sessionRewindChanges.js";
+import { rewindForFork } from "../session/sessionRewindEvidence.js";
 import type { EvidenceEvent } from "../types.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { ownSentence } from "../utils/terminalMarkdown.js";
@@ -39,6 +42,18 @@ export function chatCopyFor(workspace: string, sessionId: string, next: { readon
   if (why === null) return "whole";
   if (next.written && inTheWay(() => prepareForkWords(workspace, rows, { stepsStay: true })) === null) return "written";
   throw new Error(`${why} Nothing was changed. ${instead}`);
+}
+
+/** The answer after which the next copy ends, because the person went back to there with /rewind or /fork 2. Null when it takes the whole chat. */
+export function endsEarlier(workspace: string, sessionId: string): { readonly at: number; readonly last: number; readonly filesStay: boolean } | null {
+  const rows = chatHistory(workspace, sessionId), last = Math.max(0, ...rows.filter((row) => row.event_type === "turn/seal").map(turnOf)), cut = rewindForFork(workspace, sessionId, rows);
+  return cut === null || cut.toTurn >= last ? null : { at: cut.toTurn, last, filesStay: cut.filesStay };
+}
+
+/** The same for the sentence about a copy that another command makes. The program that copies says what is wrong with a record that AMC cannot read. */
+export function copyEnd(workspace: string, sessionId: string): string {
+  try { const early = endsEarlier(workspace, sessionId); return early === null ? "" : ` that ends before answer ${early.at + 1}, because you went back to there`; }
+  catch { return ""; }
 }
 
 const BROKEN_HERE = `${RECORD_BROKEN_FIRST} /exit and then: amc session check`;
