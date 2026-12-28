@@ -6,7 +6,7 @@ A chat goes on after your signature, with every AI. Sign for commands or a web p
 
 A copy of a chat takes your pictures along, for the AI that answered after them. So does every other way that goes on in a copy: **New chat from here**, **Go on here**, **Go on under the new rules**, a changed setting, and `/fork` and `/rewind` in the terminal.
 
-Some things cannot go along, for example the steps of Gemini, or your pictures when another AI goes on. The chat then goes on with its words. One line in the new chat says what stayed, and **Open the old chat** stands beside it.
+Some things cannot go along, for example the steps of Gemini, or your pictures when another AI goes on. The same holds when AMC stopped in the middle of the last answer. The chat then goes on with its words. One line in the new chat says what stayed, and **Open the old chat** stands beside it.
 
 **Go on in a new chat** stands under a finished chat, also when the AI worked with files, commands or pictures.
 
