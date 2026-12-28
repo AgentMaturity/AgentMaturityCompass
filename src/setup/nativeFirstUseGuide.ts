@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { credentialRef } from "../credentials/credentialRef.js";
 import type { CredentialDescription } from "../credentials/credentialSources.js";
 import { CredentialsFileParseError, CredentialsFilePermissionsError } from "../credentials/credentialsStoreErrors.js";
+import { CredentialVaultLockedError } from "../credentials/credentialsVault.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { projectEnvAdmitted, skippedProjectEnvWords } from "../security/workspaceTrust.js";
 import { STUB_PROVIDER_MODEL } from "../agent/stubProvider.js";
@@ -205,7 +206,7 @@ export async function inspectNativeFirstUse(options: NativeFirstUseOptions): Pro
     if (directory === "missing") return finish("needs-setup", "WORKSPACE_MISSING", "Initialize this workspace explicitly, then rerun the guide. This is a setup recommendation; the guide has created nothing.", action("amc", "init", "--minimal"));
     if (directory !== "directory" || config !== "file") return finish("blocked", "WORKSPACE_INCOMPLETE", "The existing .amc path lacks the expected directory or config file. Inspect it before changing setup; the guide will not overwrite it.", action("amc", "doctor"));
     store = new LocalCredentialsService({
-      watch: false, projectDir: cwd, projectEnvAdmitted,
+      watch: false, projectDir: cwd, projectEnvAdmitted, needs: [ref],
       ...(options.credentialsHome === undefined ? {} : { homeDir: options.credentialsHome }),
       ...(options.credentialsFile === undefined ? {} : { path: options.credentialsFile }),
       ...(options.env === undefined ? {} : { env: options.env }),
@@ -239,6 +240,7 @@ export async function inspectNativeFirstUse(options: NativeFirstUseOptions): Pro
       action("chmod", error.kind === "file" ? "600" : "700", error.path));
     if (error instanceof CredentialsFileParseError) return finish("blocked", error.code,
       `Repair the credentials file ${JSON.stringify(error.path)}${error.position ? ` at line ${error.position.line}, column ${error.position.column}` : ""}, then rerun the guide. File content is withheld.`);
+    if (error instanceof CredentialVaultLockedError) return finish("blocked", "CREDENTIAL_LOCKED", error.words);
     return finish("blocked", "LOCAL_INSPECTION_FAILED", "Could not read local setup. Check workspace and credential-file access, then rerun the guide.");
   } finally {
     if (store !== undefined) await store.close();
@@ -254,7 +256,7 @@ const SET_CREDENTIAL_WORDS = "Set the reference using the masked terminal prompt
 export async function missingCredentialGuidance(options: NativeFirstUseOptions): Promise<string | null> {
   try {
     const guide = await inspectNativeFirstUse(options);
-    if (guide.code === "AGENT_KEY") return guide.message;
+    if (guide.code === "AGENT_KEY" || guide.code === "CREDENTIAL_LOCKED") return guide.message;
     if (guide.status !== "needs-credential" || guide.credential === null || guide.nextAction === null) return null;
     const ref = guide.credential.ref;
     const skipped = guide.message.slice(SET_CREDENTIAL_WORDS.length).trim(); // HL-24: the skipped-.env sentence, if any

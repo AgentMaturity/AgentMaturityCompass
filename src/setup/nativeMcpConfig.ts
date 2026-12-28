@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { credentialRef } from "../credentials/credentialRef.js";
+import { CredentialVaultLockedError } from "../credentials/credentialsVault.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { freezeToolArguments } from "../tools/toolArguments.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
@@ -551,7 +552,7 @@ async function resolveNativeMcpServerValues(config: NativeMcpConfiguration, opti
   if (references === undefined || Object.keys(references).length === 0) return server;
   let store: LocalCredentialsService | undefined;
   try {
-    store = new LocalCredentialsService({ watch: false, projectDir: options.workspace, projectEnvAdmitted,
+    store = new LocalCredentialsService({ watch: false, projectDir: options.workspace, projectEnvAdmitted, needs: Object.values(references).map(credentialRef),
       ...(options.credentialsHome === undefined ? {} : { homeDir: options.credentialsHome }),
       ...(options.credentialsFile === undefined ? {} : { path: options.credentialsFile }) });
     const values: Record<string, string> = Object.create(null) as Record<string, string>;
@@ -563,6 +564,7 @@ async function resolveNativeMcpServerValues(config: NativeMcpConfiguration, opti
     return server.transport === "streamable-http" ? { ...server, headers: values } : { ...server, env: values };
   } catch (error) {
     if (error instanceof NativeMcpConfigError) throw error;
+    if (error instanceof CredentialVaultLockedError) return refuse(error.words, "mcp-credential-unavailable");
     return refuse("Could not resolve the MCP credential references. Inspect credential metadata separately; values and file content are withheld.", "mcp-credential-unavailable");
   } finally { await store?.close(); }
 }

@@ -54,6 +54,8 @@ interface StoreOptions {
   home?: string;
   file?: string;
   projectDir?: string;
+  /** For a list of AIs: those on this computer answer without the saved keys, so a locked store does not stop it. */
+  allowLocked?: boolean;
 }
 
 interface DescribeRow {
@@ -103,8 +105,9 @@ const defaultIo: CredentialsCliIo = {
 
 /** Opens the layered store for one command. Never watches: this process is about to end. */
 export function openStore(options: StoreOptions): LocalCredentialsService {
-  const input: CredentialsPathsInput & { watch: boolean; projectEnvAdmitted: typeof projectEnvAdmitted } = {
+  const input: CredentialsPathsInput & { watch: boolean; projectEnvAdmitted: typeof projectEnvAdmitted; allowLocked: boolean } = {
     watch: false,
+    allowLocked: options.allowLocked === true,
     projectEnvAdmitted, // HL-24: the folder's .env is read only in a folder this machine trusts
     projectDir: options.projectDir ?? process.cwd(),
     ...(options.home ? { homeDir: options.home } : {}),

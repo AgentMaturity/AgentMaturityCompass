@@ -59,16 +59,19 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
     modelFamilies: workspaceModelFamilies,
     usual: usualAis,
     choose: async (options) => {
-      const { workspace } = options, find = (): LocalCredentialsService => openStore({ projectDir: workspace, home: options.credentialsHome, file: options.credentialsFile });
+      const { workspace } = options, find = (): LocalCredentialsService => openStore({ projectDir: workspace, home: options.credentialsHome, file: options.credentialsFile, allowLocked: true });
       if (options.credential !== undefined && options.credential !== nativeRouteDefaults(options.provider ?? "")?.defaultCredentialRef) return "type";
       let store: LocalCredentialsService | null = null;
       try {
         if (goesAroundProxy(workspace, process.env)) return "type"; // the names can be typed
         store = find();
+        const closed = store.locked?.words;
+        if (closed !== undefined) io.log(closed);
         return await chooseAi({
           workspace, agentId: resolveAgentId(workspace, options.agentId), log: io.log, pick: rowPicker({ plain: plainLines(workspace), log: io.log, ask }), refused: (ids) => refusedHere(workspace, ids),
           credentials: { resolve: (name) => store?.resolve(name) ?? null },
           keepKey: async (ref) => {
+            if (closed !== undefined) { io.log(closed); return false; }
             const value = (await askSecret(ref))?.trim();
             if (!value) return false;
             await storeCredential({ ref, value, options });

@@ -50,6 +50,10 @@ function emptyMap(): ReadonlyMap<string, string> {
   return new Map<string, string>();
 }
 
+/** What a store holds that has read nothing, for a run that needs no key. */
+export const NOTHING_READ: CredentialsSnapshot = Object.freeze({ file: emptyMap(), projectEnv: emptyMap(), userEnv: emptyMap(),
+  loadedAt: new Date().toISOString(), filePresent: false, projectEnvSkipped: null, locked: null });
+
 /**
  * Takes a fresh reading of every file-backed layer.
  *

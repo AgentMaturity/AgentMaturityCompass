@@ -305,7 +305,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   try {
     const guide: NativeFirstUseGuide = { ...setup.guide, provider: setup.provider as NativeFirstUseGuide["provider"] };
     if (guide.status !== "ready" || guide.nextAction === null) {
-      io.log(renderNativeFirstUseGuide(guide));
+      if (guide.status === "blocked" && guide.nextAction === null) wrapLine(guide.message, process.stdout.columns ?? null).forEach(io.log); // the reason alone: a person asked for a chat
+      else io.log(renderNativeFirstUseGuide(guide));
       io.fail();
       return;
     }

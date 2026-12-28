@@ -75,7 +75,7 @@ export function registerWireCommands(program: Command): void {
         const maxSteps = integerFlag("--max-steps", opts.maxSteps) ?? 8;
         if (maxSteps > 1024) throw new Error("--max-steps must be an integer from 1 through 1024.");
         const maxTokens = integerFlag("--max-tokens", opts.maxTokens) ?? 1024;
-        credentials = new LocalCredentialsService({ projectDir: workspace, includeDotenv: false, watch: false });
+        credentials = new LocalCredentialsService({ projectDir: workspace, includeDotenv: false, watch: false, needs: [route.credentialRef] });
         const ownerCredentials = credentials;
         execution = { route: { providerId: route.providerId, model: route.models?.[0] ?? STUB_PROVIDER_MODEL,
           params: paramsFor(route.providerId, maxTokens, { ...opts, workspace }) },
