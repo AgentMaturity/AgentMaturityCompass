@@ -59,6 +59,7 @@ import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import { authenticateJsonlContinuation, jsonlNativeContinuationPreflight, type AuthenticatedJsonlContinuation } from "./jsonlContinuation.js";
 import { realpathSync } from "node:fs";
 import { canonicalize } from "../utils/json.js";
+import { copyOfRows, placeInCopy } from "./chatCopyRow.js";
 import { loadCompleteSessionEventHistory, loadScopedSessionEventHistory, loadSessionEventHistory } from "./sessionEventHistory.js";
 import { sessionResumeNotice, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
 import { closedToolsRow, SKILL_TOOLS_CLOSED_AUDIT, toolsClosedEarlier } from "../skills/skillEvidence.js";
@@ -433,7 +434,7 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
         const closed = closedTools(workspace, carried);
         // Even a lineage-only fork or rewind cannot give a web chat new tools.
         const web = !closed.includes("amc:web-only") && closedTools(workspace, all, carried.length === 0).includes("amc:web-only");
-        return { parent, parts, writers: answerWriters(all), tokenCounts, rewind, closed: web ? [...closed, "amc:web-only"] : closed };
+        return { parent, parts, writers: answerWriters(all), tokenCounts, rewind, closed: web ? [...closed, "amc:web-only"] : closed, folderCopy: copyOfRows(all) };
       });
     } catch (error) {
       if (error instanceof SessionHistoryRefused) throw new SessionResumeRefused(
@@ -453,6 +454,7 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
       const row = closedToolsRow(prepared.parent.sessionId, opening.sessionId, prepared.closed);
       service.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row });
     }
+    placeInCopy(service, prepared.folderCopy); // it goes on in the copy of the folder that the parent worked in
     copyForkConversation(redactingSessionFor(service), prepared.parts, prepared.writers);
     if (params.handoffNote !== undefined) {
       if (params.inheritConversation !== false) throw new SessionResumeRefused("UNSUPPORTED_FORMAT", "a handoff note opens a lineage-only child; no conversation is copied with it");

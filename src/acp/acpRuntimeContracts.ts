@@ -43,6 +43,8 @@ export const NATIVE_PRIVATE_CHAT_ENV = "AMC_NATIVE_PRIVATE_CHAT";
 export const NATIVE_DETACHED_TASK_ENV = "AMC_NATIVE_DETACHED_TASK_ID";
 /** How this program of a Studio chat works (src/studio/chatWay.ts). Read and unset at startup. */
 export const NATIVE_TASK_WAY_ENV = "AMC_NATIVE_TASK_WAY";
+/** The copy of the folder that this program of a Studio chat works in (src/studio/chatCopyFolder.ts). Read and unset at startup. */
+export const NATIVE_TASK_COPY_ENV = "AMC_NATIVE_TASK_COPY";
 /** plan: its answers only read and may end with a plan. read: they only read. ask-all: every step waits for a yes, reading too. */
 export const NATIVE_TASK_WAYS = ["plan", "read", "ask-all"] as const;
 export type NativeTaskWay = (typeof NATIVE_TASK_WAYS)[number];

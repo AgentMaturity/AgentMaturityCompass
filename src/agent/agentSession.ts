@@ -1,6 +1,8 @@
 import type { SteeringOwner, SteeringResult } from "./steering.js";
 import { randomUUID } from "node:crypto";
 import type { FileBoundary } from "../tools/toolTypes.js";
+import { copyContext } from "../tools/chatCopy.js";
+import { placeInCopy } from "../session/chatCopyRow.js";
 import type { UntrustedSourceFindings } from "../shield/injection/untrustedTextScan.js";
 import { resolve } from "node:path";
 import { applyToolRouting, switchCompositionProblem, type HarnessSwitchName } from "./harnessSwitches.js";
@@ -96,6 +98,8 @@ export interface AgentSessionInit {
   readonly workspace: string;
   /** HP-36 third review: the file tools confine every path to this folder when they resolve it to open (an eval attempt). */
   readonly fileBoundary?: FileBoundary;
+  /** The copy of the folder that the chat works in (src/toolhub/folderCopy.ts). A chat keeps it for good, because its signed record names it. */
+  readonly folderCopy?: string | undefined;
   /** HP-36 third/fourth review: the system prompt is the whole context, sent literally: no identity, no runtime context, no variables (the eval judge). */
   readonly fixedContext?: boolean;
   /** With `fixedContext`: the text of the organisation goes along all the same, because a person gave this work, and no test. */
@@ -326,14 +330,14 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
     // so a run that actually called a tool left rows referencing a session with no
     // row of its own, and `amc verify` reported "references missing session". Tool
     // evidence also simply belongs to the session whose turn caused it.
-    const questions = init.questionsEndAnswer ? handOver([...(commandsOff(workspace) ? ["command"] as const : []), "page"], init.toolNames?.includes("web_fetch") !== false) : undefined;
+    const questions = init.questionsEndAnswer ? handOver([...(commandsOff(workspace) && init.folderCopy === undefined ? ["command"] as const : []), "page"], init.toolNames?.includes("web_fetch") !== false) : undefined;
     const makeToolset = () => agentToolset({
       workspace,
       agentId: init.agentId,
       sessionId,
       ...(init.composedApproval ? { approvalMode: init.composedApproval.mode } : {}),
       ...(init.journalAllCalls ? { journalAllCalls: true } : {}), ...(init.planMode ? { planMode: init.planMode } : {}),
-      ...(init.fileBoundary === undefined ? {} : { fileBoundary: init.fileBoundary }),
+      ...(init.fileBoundary === undefined ? {} : { fileBoundary: init.fileBoundary }), folderCopy: init.folderCopy,
       ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }),
       ...(init.chosenBesideList === undefined ? {} : { chosenBesideList: init.chosenBesideList }),
       ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
@@ -424,7 +428,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         extraContextPlugins: init.fixedContext === true ? init.organisationText === true ? organisationContext() : [] : [{ name: "context:operator-skill", order: SKILL_CONTEXT_ORDER,
           collect: async (context) => activeSkill === undefined ? "" : activeSkill.collect(context),
           findings: () => [...(activeSkill?.findings?.() ?? []), ...(init.untrustedFindings?.() ?? [])] },
-        ...(init.aboutYou?.part === undefined ? [] : [init.aboutYou.part])] });
+        ...copyContext(init.folderCopy), ...(init.aboutYou?.part === undefined ? [] : [init.aboutYou.part])] });
       composing = true;
       composed = composeNativeAgent({
         session,
@@ -465,12 +469,14 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         driver: {
           ...(init.runLimits === undefined ? {} : { runLimits: init.runLimits }),
           ...(init.validation === undefined ? {} : { validation: init.validation }),
-          ...(init.verifyOnStop === false ? { verifyOnStop: false as const } : {}),
+          // The checks of the folder run there and not in a copy, so they would check other files than the chat changed.
+          ...(init.verifyOnStop === false || init.folderCopy !== undefined ? { verifyOnStop: false as const } : {}),
           ...(trial.compactionRule === undefined ? {} : { compactionRule: trial.compactionRule }),
           config: { ...(init.maxSteps === undefined ? {} : { maxStepsPerTurn: init.maxSteps }), ...(compaction === undefined ? {} : { compaction }) }
         }
       });
       driver = composed.driver;
+      if (resumed === null) placeInCopy(session, init.folderCopy);
       // After the admission above, so the record shows the chat's own tools; before any request, as the driver starts none.
       if (resumed !== null) keepToolsClosed(toolset?.seam, resumed.closedTools);
       if (init.steeringOwner) driver.bindSteeringOwner(init.steeringOwner);

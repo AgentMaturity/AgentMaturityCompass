@@ -16,6 +16,7 @@ import { KEYS_CLOSED_FINDING } from "../ledger/sessionVerification.js";
 import { NEVER_CLOSED_FINDING, startRefusalFinding, startRefusalNextAction } from "../session/startRefusal.js";
 import { DEFAULT_HANDOFF_NOTE_LIMIT, handoffFlags } from "../session/handoffNote.js";
 import type { NativeValidationPlan } from "../agent/nativeValidation.js";
+import { COPY_HELP, copyForRun } from "./copyOption.js";
 import { ONLY_TOOLS_HELP, onlyTools, type OnlyTools } from "./onlyTools.js";
 
 /**
@@ -33,6 +34,7 @@ export interface ContinuityOptions extends RunOptions {
   readonly continueFrom?: string;
   readonly note?: string;
   readonly onlyTools?: string;
+  readonly copy?: string;
 }
 
 const CONTINUE_FROM_HELP = "with --note: open a new child of this verified session that copies no conversation and starts from the note";
@@ -53,6 +55,7 @@ export function withContinuityRunOptions(command: Command): Command {
     .option("--continue-from <id>", CONTINUE_FROM_HELP).option("--note <file>", NOTE_HELP)
     .option("--fork-words", "with --fork-from: copy only the words of the chat, which every AI can read; refused when it used tools or files")
     .option("--leave-steps", "with --fork-words: copy the words of a chat that used tools, files or pictures too; those stay in the old chat")
+    .addOption(new Option("--copy <name>", COPY_HELP).hideHelp())
     .option("--interactive-steer", "accept steer, queue and withdraw frames from the AMC parent over dedicated Node IPC; each is answered with its signed inbox receipt");
 }
 
@@ -75,6 +78,8 @@ export interface ContinuityRun {
   readonly planMode: boolean;
   /** `--only-tools`, for the toolset; absent without it. */
   readonly onlyTools?: OnlyTools;
+  /** The copy of the folder that the chat works in; absent, it works in the folder. */
+  readonly folderCopy?: string;
   readonly runLimits: RunLimits | undefined;
   readonly interactiveSteer: boolean;
   readonly chatOwner?: SteeringOwner;
@@ -141,12 +146,15 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
     session = chosen;
     (opts.json ? io.error : io.log)(chalk.dim(escapeTerminalControls(`continuing session ${chosen}`)));
   }
+  const place = copyForRun(context.workspace, opts.copy, { from: session ?? opts.forkFrom ?? handoff?.parentSessionId, toolMode: context.toolMode,
+    beside: context.wantsDelegation || opts.goalRounds !== undefined || opts.workflowPlan !== undefined || opts.mcpConfig !== undefined || opts.toolMode === "code" || context.checks !== undefined });
+  if ("refused" in place) return refuse(place.refused);
   if (limits.conditions.length > 0) (opts.json ? io.error : io.log)(chalk.dim(`run limits: ${limits.conditions.filter(one => one !== ABOUT).join(", ")}; a breach ends the run with a signed limit cause${limits.limits.about ? ", and a stopped or failed request counts by an estimate" : ""}`));
   if (opts.plan) (opts.json ? io.error : io.log)(chalk.dim("plan mode: only READ_ONLY tools run in this turn; execute the plan with a later turn without --plan"));
   const interactiveSteer = opts.interactiveSteer === true;
   const chatOwner = interactiveSteer ? chatSteeringOwner(io) : undefined;
   return {
-    ...(chatOwner === undefined ? {} : { chatOwner }), ...(picked === undefined ? {} : { onlyTools: picked }),
+    ...(chatOwner === undefined ? {} : { chatOwner }), ...(picked === undefined ? {} : { onlyTools: picked }), ...(place.name === undefined ? {} : { folderCopy: place.name }),
     session, handoff, continued: opts.continue === true, planMode: opts.plan === true,
     runLimits: limits.conditions.length === 0 ? undefined : limits.limits, interactiveSteer,
     listen: target => {

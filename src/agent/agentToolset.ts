@@ -162,7 +162,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   ...(options.parentShell === undefined ? {} : { parentShell: options.parentShell }) });
   const registry = new ToolRegistry();
   if (toolNames) registry.restrict({ allow: new Set([...toolNames, ...(options.chosenBesideList ?? []).filter(name => (options.additionalCapabilities ?? []).some(one => one.name === name))]) }); // for the registry's lifetime: late registrations must obey it too
-  if (options.copy !== undefined) registry.restrict({ allow: copyTools() });
+  if (options.folderCopy !== undefined) registry.restrict({ allow: copyTools() });
   let pipeline!: ToolPipeline;
   const background = composeNativeBackground({ workspace, sessionId: () => options.sessionId,
     pipeline: () => pipeline, confinedShell: () => readiness.shell.decision === "confined",
@@ -194,8 +194,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const checkpoint = skills.wrapCheckpoint(fileCheckpoints(() => recorder?.retainFileCheckpoint === undefined ? null : recorder as FileCheckpointWriter));
   for (const tool of fsTools({ ledger, checkpoint })) registry.define(tool);
   registry.define(applyPatchTool({ ledger, checkpoint }));
-  registry.define(lsTool(options.copy));
-  for (const tool of searchTools(options.copy)) registry.define(tool);
+  registry.define(lsTool(options.folderCopy));
+  for (const tool of searchTools(options.folderCopy)) registry.define(tool);
   const admittedCatalog = (scope: string, snapshot = loadVerifiedToolsConfigSnapshot(workspace), strict = true) => {
     if (scope !== agentId) throw new ToolLoadoutError("UNAUTHORIZED");
     if (!snapshot.signatureValid || !snapshot.config || (options.expectedToolsDigest !== undefined
@@ -471,7 +471,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // HP-22: after compiled-policy, so its receipt (which names the floor) exists before the floor denies anything.
   registry.guard("managed-floor", managedFloorGuard(toolsThisPass));
   registry.guard("agent-rules", agentRulesGuard);
-  if (options.copy !== undefined) registry.guard("chat-copy", copyGuard(workspace, options.copy));
+  // Every chat: its signed record says where it works, also when a program opens it again that was not told so.
+  registry.guard("chat-copy", copyGuard(workspace, options.folderCopy, () => recorder?.readEvents?.() ?? []));
   registry.guard("prompt-injection", promptInjectionGuard());
   registry.guard("runtime-firewall", runtimeFirewallGuard(workspace));
   // CLI binds the native writer after constructing the toolset; forks can
@@ -486,7 +487,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     execution.name === "web_search" ? { ...execution.arguments, url: webSearchProvider?.origin } : governedToolArguments(execution);
   registry.guard("network-egress", networkEgressGuard(workspace, governedArguments, toolsThisPass));
   registry.guard("tool-allowlist", toolhubAllowlistGuard(workspace, execution => registry.visible(execution.agentId).get(execution.name),
-    options.expectedToolsDigest, governedArguments, toolsThisPass, options.copy === undefined ? undefined : copyTop(workspace, options.copy)));
+    options.expectedToolsDigest, governedArguments, toolsThisPass, options.folderCopy === undefined ? undefined : copyTop(workspace, options.folderCopy)));
   registry.guard("write-content", writeContentGuard(toolsThisPass)); // HL-06: tools.contentGuard, from the same snapshot
   registry.guard("native-tool-identity", execution => {
     const identity = nativeIdentities.get(execution.name);
@@ -588,7 +589,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // HP-08: plan_exit exists only in a plan-mode turn; it records the plan and ends the turn, and changes no mode.
   if (options.planMode === true && recorder !== undefined) registry.define(planExitTool((row) => recorder.recordProjectedEvidence(row)));
   const planModeWithheld = options.planMode ? applyPlanMode(registry) : null;
-  const seam = pipelineToolSeam({ registry, pipeline, agentId, copy: options.copy, answered: background.answered });
+  const seam = pipelineToolSeam({ registry, pipeline, agentId, folderCopy: options.folderCopy, answered: background.answered });
   const closeHandles = (): void => { ledgerHandle?.close(); ledgerHandle = null; journal?.close(); journal = null; };
   const hasOwnedWork = (): boolean => activeShells.size > 0 || shellCleanup.size > 0 || background.hasOwnedWork() || delegates.hasOwnedWork();
   // HP-29 review M4: the skill close check runs after delegates and background work have stopped.

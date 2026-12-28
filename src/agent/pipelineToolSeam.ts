@@ -31,7 +31,7 @@ export interface PipelineToolSeamInit {
   readonly pipeline: ToolPipeline;
   readonly agentId: string;
   /** The copy of the folder that the chat works in (src/tools/chatCopy.ts). */
-  readonly copy?: string | undefined;
+  readonly folderCopy?: string | undefined;
   /** Waits until a person has answered the question about a command that was started in the background. */
   readonly answered?: (startCallId: string, signal: AbortSignal) => Promise<void>;
 }
@@ -134,7 +134,7 @@ export function pipelineToolSeam(init: PipelineToolSeamInit): AgentToolSeam {
       const definition = init.registry.visible(init.agentId).get(request.toolName);
       const conflict = aliasConflict(definition, args);
       if (conflict !== null) return { refusal: conflict };
-      const coerced = settledArguments(definition, request.toolName, args, init.copy);
+      const coerced = settledArguments(definition, request.toolName, args, init.folderCopy);
       return coerced === null ? null : { rawArguments: JSON.stringify(coerced.arguments), coercions: coerced.coercions };
     },
 

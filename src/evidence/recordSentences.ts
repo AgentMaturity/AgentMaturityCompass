@@ -47,6 +47,7 @@ export const runSentences: Readonly<Record<string, string>> = {
   COMMIT_BY_PERSON: "A person made a commit.",
   COMMIT_INTENDED: "A person asked AMC for a commit.",
   COMMIT_NOT_MADE: "Git did not make a commit that a person asked for.",
+  CHAT_WORKS_IN_COPY: "This chat works in a copy of the folder.",
   FOLDER_COPY_MADE: "AMC made a copy of this folder for a chat.",
   NATIVE_FILE_CHECKPOINT: "AMC saved a copy of a file before a change.",
   NATIVE_FORK_AFTER_REWIND: "A new chat started from an earlier point.",

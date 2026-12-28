@@ -7,7 +7,8 @@ import { browserPerson } from "../you/aboutYouPerson.js";
 import { startAcpStdio } from "./acpStdioMain.js";
 import { serveAcpStartupRefusal } from "./acpStartupRefusal.js";
 import { openKeyForEditor } from "./editorKey.js";
-import { NATIVE_DETACHED_TASK_ENV, NATIVE_PRIVATE_CHAT_ENV, NATIVE_TRIAL_REVIEW_ENV, NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV, NATIVE_TASK_WAY_ENV, NATIVE_TASK_WAYS } from "./acpRuntimeContracts.js";
+import { NATIVE_DETACHED_TASK_ENV, NATIVE_PRIVATE_CHAT_ENV, NATIVE_TRIAL_REVIEW_ENV, NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_COPY_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV, NATIVE_TASK_WAY_ENV, NATIVE_TASK_WAYS } from "./acpRuntimeContracts.js";
+import { isCopyName } from "../toolhub/copyPlaces.js";
 import { takeNativeTaskLease } from "./nativeTaskLease.js";
 import { takeNativeTaskSteeringId } from "./acpSteering.js";
 import { registerAcpHostCommands } from "./client/acpHostsCli.js";
@@ -128,6 +129,8 @@ export function registerAcpCommands(program: Command): void {
       delete process.env[NATIVE_DETACHED_TASK_ENV];
       const way = process.env[NATIVE_TASK_WAY_ENV];
       delete process.env[NATIVE_TASK_WAY_ENV];
+      const folderCopy = process.env[NATIVE_TASK_COPY_ENV];
+      delete process.env[NATIVE_TASK_COPY_ENV];
       const privateChat = process.env[NATIVE_PRIVATE_CHAT_ENV] === "1";
       delete process.env[NATIVE_PRIVATE_CHAT_ENV];
       const sdk = process.env[NATIVE_SDK_LAUNCH_ENV];
@@ -140,9 +143,10 @@ export function registerAcpCommands(program: Command): void {
         const compaction = compactionFromFlags(opts);
         const known = NATIVE_TASK_WAYS.find((one) => one === way);
         if (known !== way) throw new Error("AMC does not know this way of working, so it did not start the chat.");
+        if (folderCopy !== undefined && !isCopyName(folderCopy)) throw new Error("AMC does not know this copy of the folder, so it did not start the chat.");
         const editor = openKeyForEditor(process.cwd(), opts.editor);
         handle = startAcpStdio({
-          ...(known === undefined ? {} : { way: known }),
+          ...(known === undefined ? {} : { way: known }), ...(folderCopy === undefined ? {} : { folderCopy }),
           ...(taskId === undefined ? {} : { steeringTaskId: taskId }),
           ...(sdk === "sdk" || sdk === "denied" ? { sdkSteering: sdk } : {}),
           ...(leaseToken ? { leaseToken } : {}),

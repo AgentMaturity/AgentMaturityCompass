@@ -9,6 +9,9 @@ import { isAbsolute, join, posix, relative } from "node:path";
 import { WITHOUT_FILES } from "../governor/agentReach.js";
 import { copyPlace, isCopyName } from "../toolhub/copyPlaces.js";
 import { argumentStrings, checkedArgumentStrings, PATH_ARGUMENTS } from "../toolhub/toolArgumentRoles.js";
+import type { ContextPlugin } from "../prompt/context/contextTypes.js";
+import { copyOfRows } from "../session/chatCopyRow.js";
+import type { EvidenceEvent } from "../types.js";
 import { insideWorkspace, insideWorkspaceNoLinks } from "./builtin/workspacePath.js";
 import type { ArgumentCoercion, ToolGuard } from "./toolTypes.js";
 
@@ -69,4 +72,18 @@ export function lookIn(workspace: string, path: string, copy: string | undefined
   return { folder, full, rel: relative(folder, full) };
 }
 
-export const copyGuard = (workspace: string, name: string): ToolGuard => (execution) => copyRefusal(workspace, name, execution.name, execution.arguments) ?? undefined;
+/** For every chat. `rows`: the signed record of the chat, which is read once. It says in which copy the chat works, if in any. */
+export function copyGuard(workspace: string, folderCopy: string | undefined, rows: () => readonly EvidenceEvent[]): ToolGuard {
+  let recorded: { readonly name: string | undefined } | undefined;
+  return (execution) => {
+    recorded ??= { name: copyOfRows(rows()) };
+    if (recorded.name !== folderCopy) return "This chat works in a copy of the folder, and the program that opened it does not know that copy. Open the chat in AMC again.";
+    return folderCopy === undefined ? undefined : copyRefusal(workspace, folderCopy, execution.name, execution.arguments) ?? undefined;
+  };
+}
+
+const COPY_CONTEXT = "context:folder-copy";
+/** What the AI is told. The name of this part also stands in the pinned set-up of a chat in the terminal, so a run that leaves it out cannot go on with the chat. */
+export const copyContext = (folderCopy: string | undefined): ContextPlugin[] => folderCopy === undefined ? [] : [{ name: COPY_CONTEXT, order: 95, collect: async () =>
+  `You work in a copy of the project folder, named ${folderCopy}, on the Git branch amc/${folderCopy}. It began from the last commit, and the person takes your result over later. `
+  + "Name files from the top of the project, for example README.md. AMC puts them into the copy. You can read, write, list and search files there. You cannot run commands in this chat, so say what still has to be run or tested." }];
