@@ -48,7 +48,7 @@ export function isAmcSecretEnv(name: string): boolean {
   return AMC_SECRET_ENV_PATTERN.test(name);
 }
 
-const PASSWORD_STORE_ENV_PATTERN = /^(?:BW_(?:SESSION|PASSWORD|CLIENTID|CLIENTSECRET)|OP_SESSION\w*|OP_SERVICE_ACCOUNT_TOKEN|OP_CONNECT_TOKEN)$/i;
+const PASSWORD_STORE_ENV_PATTERN = /^(?:BW_(?:SESSION|PASSWORD|CLIENTID|CLIENTSECRET)|OP_SESSION[\s\S]*|OP_SERVICE_ACCOUNT_TOKEN|OP_CONNECT_TOKEN)$/i;
 /**
  * Names that open a person's password store: a session, a password or a token of Bitwarden or 1Password. AMC itself keeps
  * them to ask the password program for a key (src/credentials/keyProgram.ts). No program that AMC starts for an AI gets

@@ -50,13 +50,17 @@ screen("profile", ".y-badge", () => {
   const [one] = await Promise.all([page.waitForRequest(r => r.url().endsWith("/auth/logout")),
     page.getByRole("button", { name: "End it" }).last().click()]);
   expect(one.postDataJSON()).toEqual({ id: "2".repeat(64) });
-  await page.getByText("This sign-in has ended.").waitFor();
+  await page.locator("#main").getByText("This sign-in has ended.").waitFor();
   const [others] = await Promise.all([page.waitForRequest(r => r.url().endsWith("/auth/logout")), press(page, "End all the others")]);
   expect(others.postDataJSON()).toEqual({ everywhere: true });
-  await page.getByText("All other sign-ins have ended.").waitFor();
+  await page.locator("#main").getByText("All other sign-ins have ended.").waitFor();
   await page.getByText("Anthropic", { exact: true }).waitFor();
-  await press(page, "How to change it");
-  await page.getByText("amc user password owner", { exact: true }).first().waitFor({ state: "attached" });
+  await press(page, "Change it");
+  const password = page.getByRole("dialog", { name: "Change your password" });
+  await password.getByLabel("The password you have now").waitFor();
+  expect(await password.getByLabel("Your new password (at least 12 characters)").getAttribute("minlength")).toBe("12");
+  await password.getByLabel("The six numbers from your phone").waitFor();
+  await password.getByText("amc user password owner --spare-code", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await press(page, "How to use another phone");
   await page.getByText(/The old phone stops working/).waitFor();

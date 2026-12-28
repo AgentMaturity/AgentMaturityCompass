@@ -146,14 +146,14 @@ screen("ai-rules", ".i-rows", () => {
   expect(await page.locator(".i-row").count()).toBe(6);
   await page.getByLabel("A command, a file or a web address").fill("git push");
   await page.getByRole("button", { name: "Look", exact: true }).click();
-  await page.getByText("Never. A rule says never: git push.").waitFor();
+  await page.locator("#main").getByText("Never. A rule says never: git push.").waitFor();
   await page.getByRole("button", { name: "Switch on: Ask helpers" }).click();
   await page.getByText("One open question ends.").waitFor();
   const request = page.waitForRequest((one) => one.method() === "POST" && one.url().endsWith("/policy/ai-rules"));
   for (const box of await page.getByRole("checkbox", { name: "Yes, allow this" }).all()) await box.check();
   await page.getByRole("button", { name: "Sign this change" }).click();
   expect((await request).postDataJSON()).toEqual({ change: { names: ["tool-4"], on: true }, approve: digest, confirmed: waits.weaker });
-  await page.getByText("AMC signed the change.").waitFor();
+  await page.locator("#main").getByText("AMC signed the change.").waitFor();
   await page.getByText("Yes, now.").waitFor();
 }, async (page) => { await page.locator(".i-row").first().waitFor(); });
 

@@ -37,6 +37,9 @@ vi.mock("../src/skills/pluginGitFetch.js", async importOriginal => {
     : real.withFetchedPlugin(source, home, workspace, use, internal)) as typeof real.withFetchedPlugin };
 });
 
+const destination = vi.hoisted(() => vi.fn());
+vi.mock("../src/net/outgoing.js", async original => ({ ...await original<object>(), checkWayOut: destination }));
+
 const { checkGitPluginSource, withFetchedPlugin } = await import("../src/skills/pluginGitFetch.js");
 const { registerSkillsCommands } = await import("../src/cli-skills-commands.js");
 const { readSkillTrust } = await import("../src/skills/skillTrustStore.js");
@@ -128,14 +131,19 @@ describe("URL and commit check (before any git call)", () => {
     ["https://host/re po.git", "spaces, control characters"], ["https://host/repo.git\n", "spaces, control characters"],
     ["https://hóst/repo.git", "non-ASCII"], ["https://host/r\u0000", "control characters"], ["", "empty or longer"], [`https://h/${"a".repeat(2050)}`, "empty or longer"],
     ["https:///repo.git", "a host AMC cannot record as written"], ["https://host\\evil/repo.git", "a host AMC cannot record as written"],
-    ["https://[::1/repo.git", "not a valid URL"]
+    ["https://[::1/repo.git", "not a valid URL"],
+    ["https://localhost/repo.git", "public"], ["https://127.0.0.1/repo.git", "public"], ["https://[::1]/repo.git", "public"]
   ])("refuses %j", (url, words) => {
     expect(() => checkGitPluginSource(url, SHA)).toThrow(words);
     expect(spawn.calls).toEqual([]);
   });
 
-  it.each(["main", "v1.0.0", "0123456", SHA.toUpperCase(), "a".repeat(64), `${SHA}\n`, undefined])("refuses commit %j", commit => {
+  it.each(["main", "v1.0.0", "0123456", SHA.toUpperCase(), "a".repeat(64), `${SHA}\n`])("refuses commit %j", commit => {
     expect(() => checkGitPluginSource("https://host/repo.git", commit)).toThrow("--commit needs the full 40-character lowercase commit id");
+  });
+
+  it("asks for the newest version when no commit is supplied", () => {
+    expect(checkGitPluginSource("https://host.example.test/r.git")).toEqual({ url: "https://host.example.test/r.git", host: "host.example.test", commit: "" });
   });
 
   it("accepts an https URL and names its host", () => {
@@ -171,6 +179,7 @@ describe("fetch from a local repository", () => {
       [...config, "init", "--quiet", "--template=", "--", repoDir],
       [...config, "fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "--", repo.bare, repo.commit],
       [...config, "rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}"],
+      [...config, "log", "-1", "--format=%cI", repo.commit, "--"],
       [...config, "ls-tree", "-r", "-l", "-z", "--full-tree", repo.commit],
       [...config, "checkout", "--quiet", "--detach", repo.commit, "--"]]);
     for (const call of spawn.calls) {
@@ -182,6 +191,19 @@ describe("fetch from a local repository", () => {
         GIT_NO_REPLACE_OBJECTS: "1", GIT_LITERAL_PATHSPECS: "1", GIT_PROTOCOL_FROM_USER: "0" });
     }
     expect(temp.startsWith(join(amcHome, "state", "plugin-git-"))).toBe(true);
+  });
+
+  it("checks the repository destination and passes the checked address to Git", async () => {
+    const source = { url: "https://host.example.test/r.git", commit: "a".repeat(40) };
+    spawn.override = call => call.args.includes("fetch") ? { ...call, cmd: process.execPath, args: ["-e", "process.exit(128)"] } : call;
+    destination.mockResolvedValueOnce({ addresses: ["127.0.0.1"], decision: { allowed: false } });
+    await expect(withFetchedPlugin(source, amcHome, ws, vi.fn())).rejects.toThrow(/public/);
+    expect(spawn.calls.some(call => call.args.includes("fetch"))).toBe(false);
+    destination.mockResolvedValueOnce({ addresses: ["8.8.8.8"], decision: { allowed: true } });
+    await expect(withFetchedPlugin(source, amcHome, ws, vi.fn())).rejects.toThrow(/git fetch failed/);
+    expect(spawn.calls.find(call => call.args.includes("fetch"))?.options.env).toMatchObject({
+      GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "http.curloptResolve", GIT_CONFIG_VALUE_0: "host.example.test:443:8.8.8.8"
+    });
   });
 
   it("the default (command line) path allows https and no other protocol", async () => {
@@ -247,7 +269,7 @@ describe("fetch from a local repository", () => {
       const use = vi.fn();
       await expect(fetchLocal(repository(files), use)).rejects.toThrow(words);
       expect(use).not.toHaveBeenCalled();
-      expect(gitVerbs()).toEqual(["init", "fetch", "rev-parse", "ls-tree"]);
+      expect(gitVerbs()).toEqual(["init", "fetch", "rev-parse", "log", "ls-tree"]);
       expect(temps()).toEqual([]);
     }
     const atLimit = repository(pluginFiles("tools", Object.fromEntries(Array.from({ length: 254 }, (_, i) => [`many/f${i}.txt`, `${i}`]))));

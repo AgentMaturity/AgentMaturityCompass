@@ -790,6 +790,11 @@
   justify-content: center;
 }
 
+/* In front of the shadow of the message box, which would make them look switched off. */
+.c-ideas {
+  position: relative;
+}
+
 .c-kinds .pill[aria-pressed=true] {
   border-color: var(--ink);
   background: var(--ink);
