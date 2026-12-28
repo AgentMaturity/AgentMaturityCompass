@@ -11,7 +11,7 @@ import { hostOf, readAis, searchCompany, searchPlace, type SearchCompany } from 
 import { address, clean } from "./webEvidence.js";
 import { claudeSearchTool, openaiSearchTool, searchFee, type WebRules } from "./webLimits.js";
 
-export interface FoundPage { readonly title: string; readonly url: string; readonly snippet: string }
+interface FoundPage { readonly title: string; readonly url: string; readonly snippet: string }
 export interface SearchAnswer {
   readonly pages: readonly FoundPage[];
   /** In dollars, or null when the company did not say what it used. */

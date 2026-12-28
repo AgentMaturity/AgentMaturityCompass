@@ -18,7 +18,7 @@ import { at, ownHome } from "../settings/home.js";
 
 const fixture = vi.hoisted(() => ({ signed: vi.fn(), refused: vi.fn(), plan: vi.fn(), allowed: vi.fn() }));
 vi.mock("../../src/toolhub/toolhubValidators.js", () => ({ loadVerifiedToolsConfigSnapshot: fixture.signed, commandVerdict: () => ({ ok: true }) }));
-vi.mock("../../src/toolhub/checkSuggestions.js", () => ({ suggestChecks: () => ({ suggestions: [
+vi.mock("../../src/toolhub/checkSuggestions.js", async original => ({ ...await original<typeof import("../../src/toolhub/checkSuggestions.js")>(), suggestChecks: () => ({ suggestions: [
   { id: "test", command: "npm test", source: "package", shownScript: "vitest", preflight: { ok: true } }, { command: "build" }
 ] }) }));
 vi.mock("../../src/rules/listChange.js", async () => ({ ListRefusal: (await import("../../src/rules/listRefusal.js")).ListRefusal, planFixesList: fixture.plan }));
@@ -66,7 +66,7 @@ test("the fence describes time, process and file protections separately", () => 
   const closed = apply(timed, editFenceLimits(root, { home: "closed" }, "darwin"));
   const web = apply(closed, editFenceLimits(root, { afterWeb: { asks: false, closes: true } }));
   const guarded = apply(web, editKeysInFiles(true));
-  expect(fenceLimitsView(guarded, "darwin")).toEqual({ numbers, home: "closed", afterWeb: { asks: false, closes: true }, keys: "refused" });
+  expect(fenceLimitsView(guarded, "darwin")).toEqual({ names: [], numbers, home: "closed", afterWeb: { asks: false, closes: true }, keys: "refused" });
   expect(fenceLimitsView(off).numbers).toBeNull();
   expect(keysChange(web, guarded)[0]).toContain("refuses");
   expect(keysChange(guarded, apply(guarded, editKeysInFiles(false)))[0]).toContain("password");

@@ -118,7 +118,7 @@ export async function sendBranch({ workspace: folder, sessionId, backend }: Comm
   return { commit, there, record };
 }
 
-export const UNSURE = "Git took too long, so AMC stopped it and does not know whether the branch went out. Look at the page of the server.";
+const UNSURE = "Git took too long, so AMC stopped it and does not know whether the branch went out. Look at the page of the server.";
 /** The words of Git stay here: they can hold an address or a name. */
 const WHY: readonly (readonly [RegExp, string])[] = [
   [/non-fast-forward|fetch first/, `The server has commits on this branch that are not here. AMC overwrites nothing. Get them first, then send again. ${NOTHING_SENT}`],
