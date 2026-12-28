@@ -115,6 +115,7 @@ are the same as for a folder, and like every hook it can watch, refuse or ask fo
 
 - Order: the hooks of your organisation, then yours, then the ones of the folder. The first refusal counts.
 - Each folder's page Hooks shows them under "Yours, in all folders", with a switch for that folder. The switch needs your password and leaves a signed row.
+- `/hooks` in a terminal chat and `amc native-extension hooks inspect` name them too, one line for each, and say whether they run in this folder. With `--json` they stand under `yours`.
 - When one of their files changes, AMC refuses every action of an AI in the folders where they are on, until you look again. A chat that is open while a script changes, or while you add a hook with a script of its own, refuses every action until it starts again.
 - The signed row of each run has `everywhere: true`, and `amc session show` says "of yours for all folders".
 - The program of such a hook has to stand where no AI works: outside the folder of the chat, outside every workspace of AMC (a folder that holds `.amc`), and outside every project (a folder that holds `.git`). This counts for the place where the program really stands, and for every link on the way there, at the place where the link itself stands.
