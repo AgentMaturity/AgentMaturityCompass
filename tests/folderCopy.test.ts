@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { SandboxBackend } from "../src/sandbox/sandboxTypes.js";
@@ -109,4 +109,44 @@ test("a cancelled transfer leaves the folder alone and the next review reflects 
   })).rejects.toThrow("copy changed");
   expect(readFileSync(join(folder.workspace, "report"), "utf8")).toBe("first\n");
   expect(readFileSync(file, "utf8")).toBe("third\n");
+});
+
+test("removal keeps a separately staged draft in the copy", async () => {
+  await make();
+  writeFileSync(join(top(), "report"), "staged\n");
+  git(top(), "add", "report");
+  writeFileSync(join(top(), "report"), "reviewed\n");
+  const { mark } = await workInCopy(place());
+  await takeOver(place(), mark, undefined, async () => true);
+  expect((await onlyInCopy(place())).open).toContain("report");
+  await expect(removeCopy(place(), undefined, async () => true)).rejects.toThrow("report");
+  expect(git(top(), "show", ":report")).toBe("staged\n");
+});
+
+test("removal names a folder that Git leaves out once", async () => {
+  await make();
+  mkdirSync(join(top(), "draft"));
+  writeFileSync(join(top(), "draft", "one"), "1");
+  writeFileSync(join(top(), "draft", "two"), "2");
+  expect((await onlyInCopy(place())).leftOut).toEqual(["draft/"]);
+});
+
+test("removal checks the folder again after confirmation", async () => {
+  await make();
+  writeFileSync(join(top(), "report"), "reviewed\n");
+  const { mark } = await workInCopy(place());
+  await takeOver(place(), mark, undefined, async () => true);
+  await expect(removeCopy(place(), undefined, async () => {
+    writeFileSync(join(folder.workspace, "report"), "other\n");
+    return true;
+  })).rejects.toThrow("changed");
+  expect(readFileSync(join(top(), "report"), "utf8")).toBe("reviewed\n");
+});
+
+test("removal counts the executable bit when listing later changes", async () => {
+  await make();
+  writeFileSync(join(top(), "run"), "run\n", { mode: 0o755 });
+  await takeOver(place(), (await workInCopy(place())).mark, undefined, async () => true);
+  chmodSync(join(folder.workspace, "run"), 0o644);
+  expect((await onlyInCopy(place())).since).toEqual(["run"]);
 });
