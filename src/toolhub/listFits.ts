@@ -1,13 +1,14 @@
 /**
- * Whether a chat that began under one signed list of tools can go on under a newer one. It can when nothing but the rules
- * for commands changed: which commands run without a question, more commands that always ask or never run, more names of
- * files that no command can open, and more web sites that commands may reach. Tools, folders, the rest of the fence and
- * everything else have to be the same, or the chat stays bound to its own list. These rules are read from the signed list
- * before each call in any case.
+ * Whether a chat that began under one signed list of tools can go on under a newer one. It can when only this changed: more
+ * files are closed for the file tools, the text search or commands, more commands always ask or never run, commands may
+ * reach more web sites, and which commands run without a question. Tools, folders, the rest of the fence and everything
+ * else have to be the same, or the chat stays bound to its own list. These rules are read from the signed list before each
+ * call in any case.
  */
 import { readContained } from "../utils/containedFs.js";
 import { join } from "node:path";
 import YAML from "yaml";
+import { closesFiles } from "../rules/keptNames.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "./toolsSchema.js";
@@ -18,23 +19,23 @@ const copyName = (digest: string): string => `.amc/rule-copies/${digest}.yaml`;
 export const rulesCopyPath = (workspace: string, digest: string): string => join(workspace, copyName(digest));
 
 const isBash = ({ name, context }: ToolDefinition): boolean => name === "bash" && context?.kind !== "mcp";
-const commandLine = (list: ToolsConfig): ToolDefinition | undefined => list.tools.allowedTools.find(isBash);
+const without = <T extends object>(name: string, left: T): Record<string, T> => Object.keys(left).length > 0 ? { [name]: left } : {};
 /** The list without those rules. An example only tests a rule, and the version says which AMC can read the file. */
 const rest = (list: ToolsConfig): string => canonicalize({ ...list, tools: { ...list.tools, version: 0, allowedTools: list.tools.allowedTools.map((tool) => {
+  if (closesFiles(tool)) { const { deny, ...others } = tool, { paths: _closed, ...more } = deny ?? {}; return { ...others, ...without("deny", more) }; }
   if (!isBash(tool)) return tool;
   const { questions: { skip: _skip, always: _always, looking: _looking, ...questions } = {}, ruleExamples: _examples, deny, nativeSandbox, ...others } = tool, { argvRegexDenylist: _never, ...closed } = deny ?? {}, { hiddenNames: _hidden, egress: { allowHosts: _sites, ...egress } = {}, ...fence } = nativeSandbox ?? {};
-  return { ...others, questions, ...(nativeSandbox === undefined ? {} : { nativeSandbox: { ...fence, egress } }), ...(Object.keys(closed).length > 0 ? { deny: closed } : {}) };
+  return { ...others, questions, ...(nativeSandbox === undefined ? {} : { nativeSandbox: { ...fence, egress } }), ...without("deny", closed) };
 }) } });
 const keeps = (before: readonly string[] = [], after: readonly string[] = []): boolean => before.every((one) => after.includes(one));
 
 /** Whether only those rules differ, and nothing that always asked, never ran or was closed is free now, and no web site was taken away. */
-export function onlyQuestionsDiffer(before: ToolsConfig, after: ToolsConfig): boolean {
-  const was = commandLine(before), is = commandLine(after);
-  return was !== undefined && is !== undefined && rest(before) === rest(after)
-    && keeps(was.questions?.always, is.questions?.always) && keeps(was.deny?.argvRegexDenylist, is.deny?.argvRegexDenylist)
-    && keeps(was.nativeSandbox?.hiddenNames, is.nativeSandbox?.hiddenNames)
-    && keeps(was.nativeSandbox?.egress?.allowHosts, is.nativeSandbox?.egress?.allowHosts);
-}
+export const onlyQuestionsDiffer = (before: ToolsConfig, after: ToolsConfig): boolean => rest(before) === rest(after)
+  && before.tools.allowedTools.every((was, at) => { // the same tools in the same order, or the rest would differ
+    const is = after.tools.allowedTools[at]!;
+    return keeps(was.deny?.paths, is.deny?.paths) && keeps(was.deny?.argvRegexDenylist, is.deny?.argvRegexDenylist) && keeps(was.questions?.always, is.questions?.always)
+      && keeps(was.nativeSandbox?.hiddenNames, is.nativeSandbox?.hiddenNames) && keeps(was.nativeSandbox?.egress?.allowHosts, is.nativeSandbox?.egress?.allowHosts);
+  });
 
 /** Both names are fingerprints, so an answer stays right. Only a yes is kept, because a copy may still come. */
 const fitting = new Set<string>();

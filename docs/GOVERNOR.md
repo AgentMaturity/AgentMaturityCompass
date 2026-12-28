@@ -52,7 +52,7 @@ In a workspace that an earlier version of AMC made, a yes only leads to a simula
 - Every value that is stricter stays, and so does a list of tools that somebody wrote. Only a default list that nobody changed gives way to the newest one.
 - Where the approval rules do not ask two different people for `WRITE_HIGH`, that kind stays as it is.
 - A workspace without a Runtime Firewall policy gets one in the mode `warn`. AMC cannot take it away again. After going back, the tools that only read therefore go on working, and the safer list of tools stays.
-- An open question ends, because it is bound to the rules it was asked under. The agent has to ask again. A chat that is open follows the new rules, but it may have to be started again when the list of tools changed.
+- An open question ends, because it is bound to the rules it was asked under. The agent has to ask again. A chat that is open follows the new rules. Where the list of tools changed, press **Go on under the new rules** in it.
 - AMC keeps the earlier files in `.amc/rule-copies/`. It writes one signed row before it changes the first file (`WORKSPACE_RULES_SWITCH_STARTED`) and one at the end (`WORKSPACE_RULES_SWITCHED`), each with the owner and the digests. An owner can finish or take back a switch that stopped half-way.
 - Once somebody signs other rules after the switch, AMC does not put the old ones back.
 
@@ -173,7 +173,7 @@ for example `.env` and `*.key`. A folder with an older list may lack some of the
 more with **Close more files**: a name such as `customers.csv`, a folder such as `keys/`, or a star as in `*.sqlite`. The name
 counts in every folder of the workspace, in capital and small letters, through links, for files that are made later, and for
 Claude Code and the other programs under AMC's hooks. **Open again** takes a name of an owner away, and AMC asks the owner to
-confirm that. AMC's own names have no such button.
+confirm that. AMC's own names have no such button. Open chats go on when a name is added, and keep to it from their next step on.
 
 In `.amc/tools.yaml` each file tool holds the names in `deny.paths`, as `**/customers.csv`. When somebody wrote different
 names for different tools, the page says so and offers **Make them the same**. A file tool that is switched on later closes
