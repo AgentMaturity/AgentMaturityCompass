@@ -87,3 +87,32 @@ test("notary logs require separate authentication, bound the requested count and
     rmSync(root, { recursive: true, force: true });
   }
 }, LOADED_MS);
+
+test("the notary needs a shared secret and publication confirms the pin and signed file", async () => {
+  const { root, workspace } = fixture();
+  const { givenNotarySecret } = await import("../../src/trust/givenNotarySecret.js");
+  const { publishNotaryEnablement, captureBootstrapNotaryEnablement } = await import("../../src/trust/notaryEnablementPublication.js");
+  try {
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    vi.stubEnv("AMC_NOTARY_AUTH_SECRET", undefined);
+    vi.stubEnv("AMC_NOTARY_AUTH_SECRET_FILE", undefined);
+    expect(() => givenNotarySecret(workspace)).toThrow(/same secret/);
+    const pinPubkeyPath = join(root, "fixture.pub"), secret = join(root, "secret");
+    writeFileSync(secret, "shared-for-test-only\n");
+    vi.stubEnv("AMC_NOTARY_AUTH_SECRET_FILE", secret);
+    expect(givenNotarySecret(workspace)).toBe("shared-for-test-only");
+    const input = { workspace, pinPubkeyPath, baseUrl: "https://notary.example.org", requiredAttestationLevel: "SOFTWARE" as const,
+      authSecret: givenNotarySecret(workspace)! };
+    await expect(publishNotaryEnablement(input)).rejects.toThrow(/file missing/);
+    writeFileSync(pinPubkeyPath, generateKeyPairSync("ed25519").publicKey.export({ format: "pem", type: "spki" }));
+    const result = await publishNotaryEnablement(input);
+    result.assertCurrent();
+    expect(result.progress).toMatchObject({ complete: true, historyReadBack: true, secretReadBack: true });
+    expect(verifyTrustConfigSignature(workspace).valid).toBe(true);
+    vi.stubEnv("AMC_NOTARY_AUTH_SECRET_FILE", undefined);
+    expect(givenNotarySecret(workspace)).toBeUndefined();
+    expect(() => captureBootstrapNotaryEnablement({ ...input, requiredSecret: "wrong" })).toThrow(/read back/);
+    writeFileSync(pinPubkeyPath, "changed");
+    expect(() => result.assertCurrent()).toThrow(/did not complete/);
+  } finally { lockVault(workspace); rmSync(root, { recursive: true, force: true }); }
+});

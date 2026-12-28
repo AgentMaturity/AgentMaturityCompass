@@ -1,3 +1,5 @@
+import { settingsAt } from "../../src/evidence/settingsAt.js";
+import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 /** The settings that count for everybody in a workspace: they stand in its signed files, and only an owner changes them. */
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -251,4 +253,18 @@ describe("nothing changes, and AMC says why", () => {
     await change({ "records.copy-warning": 3 });
     expect(valueOf("records.copy-warning")).toEqual([3, "workspace"]);
   });
+});
+
+test("the signed history gives the setting before the first later change", async () => {
+  pinWorkspaceMonitor(at.project);
+  const key = "records.copy-warning";
+  const before = valueOf(key)[0];
+  await change({ [key]: 4 });
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now + 2 * 86_400_000);
+  try { await change({ [key]: 3 }); } finally { clock.mockRestore(); }
+  const day = new Date(now).toLocaleDateString("sv-SE");
+  expect(before).not.toBe(4);
+  expect(settingsAt(at.project, day, new Set(["OWNER"])).settings).toContainEqual(
+    expect.objectContaining({ id: key, value: 4, known: true }));
 });

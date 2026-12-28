@@ -307,3 +307,11 @@ describe("every secret-looking AMC_* variable the source reads stays out of mode
     expect(reached).toEqual(RUNTIME_CHILD_EXEMPT.filter((name) => names.includes(name)));
   });
 });
+
+test("a runtime child enables the shell proxy once and keeps certificate checks on", () => {
+  const env = runtimeChildEnv({ HTTPS_PROXY: "http://proxy.example.org", NODE_TLS_REJECT_UNAUTHORIZED: "0", NODE_OPTIONS: "--no-warnings" }, true);
+  expect(env.NODE_USE_ENV_PROXY).toBe("1");
+  expect(env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
+  expect(env.NODE_OPTIONS).toContain("--no-warnings ");
+  expect(runtimeChildEnv(env, true).NODE_OPTIONS).toBe(env.NODE_OPTIONS);
+});

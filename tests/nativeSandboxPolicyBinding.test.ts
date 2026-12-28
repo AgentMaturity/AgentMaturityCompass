@@ -51,9 +51,9 @@ function sign(root: string, changes: Partial<SignedTool> = {}): SignedTool {
   initToolsConfig(root, config);
   return shell;
 }
-function compose(root: string) {
+function compose(root: string, hooks: Pick<Parameters<typeof createNativeSandboxBash>[0], "onOutput" | "recordEgress" | "closesSites"> = {}) {
   const receipts: SandboxOutcome[] = [];
-  const tool = createNativeSandboxBash({ workspace: root, record: (_execution, outcome) => receipts.push(outcome) });
+  const tool = createNativeSandboxBash({ ...hooks, workspace: root, record: (_execution, outcome) => receipts.push(outcome) });
   const registry = new ToolRegistry();
   registry.define(tool);
   registry.guard("tool-allowlist", toolhubAllowlistGuard(root, execution => registry.visible(execution.agentId).get(execution.name)));
@@ -112,7 +112,7 @@ describe("signed native shell mount policy", () => {
     expect(backend.run).not.toHaveBeenCalled();
   });
 
-  it("rechecks a workdir changed during sandbox policy preparation (DXC-01)", async () => {
+  it.each(["symlink", "file"])("rechecks a workdir replaced by a %s during sandbox policy preparation (DXC-01)", async replacement => {
     const root = setup(); sign(root);
     const directory = join(root, "workspace", "sub");
     mkdirSync(directory);
@@ -120,12 +120,14 @@ describe("signed native shell mount policy", () => {
     const policy = vi.spyOn(sandboxPolicy, "nativeShellSandboxPolicy").mockImplementation((...args) => {
       const value = original(...args);
       renameSync(directory, `${directory}-moved`);
-      symlinkSync(tmpdir(), directory);
+      if (replacement === "symlink") symlinkSync(tmpdir(), directory);
+      else writeFileSync(directory, "plain file");
       return value;
     });
     try {
       const result = await compose(root).pipeline.execute({ ...call(), arguments: { command: "printf reviewed", workdir: "workspace/sub" } });
       expect(result.ok).toBe(false);
+      if (replacement === "file") expect(result.output).toContain("workdir changed during admission");
       expect(backend.run).not.toHaveBeenCalled();
     } finally { policy.mockRestore(); }
   });
@@ -265,4 +267,38 @@ describe("the requirement follows the actual confined body", () => {
     await expect(tool.body(execution)).rejects.toThrow("signed policy admission");
     expect(backend.run).not.toHaveBeenCalled();
   });
+});
+
+it("a chat with closed sites keeps the output and egress record tied to the same execution", async () => {
+  const root = setup();
+  sign(root);
+  const onOutput = vi.fn(), recordEgress = vi.fn();
+  const composed = compose(root, { onOutput, recordEgress, closesSites: () => true });
+  expect((await composed.pipeline.execute(call())).ok).toBe(true);
+  const policy = backend.run.mock.calls[0]![2];
+  expect(policy.egressNarrowing).toContainEqual([]);
+  const refusal = { decision: "deny" as const, reason: "closed", host: "example.org", port: 443 };
+  policy.onOutput!("stdout", "checked");
+  policy.onEgress!(refusal);
+  expect(onOutput).toHaveBeenCalledWith(expect.objectContaining({ name: "bash" }), "stdout", "checked");
+  expect(recordEgress).toHaveBeenCalledWith(onOutput.mock.calls[0]![0], refusal);
+});
+
+it("the shell stops when its final command validation refuses dispatch", async () => {
+  const root = setup();
+  sign(root);
+  const composed = compose(root);
+  const validators = await import("../src/toolhub/toolhubValidators.js");
+  const validate = validators.validateToolRequest;
+  let calls = 0;
+  const spy = vi.spyOn(validators, "validateToolRequest").mockImplementation(input => {
+    if (++calls === 1) return validate(input);
+    return { ok: false, reason: "command closed" };
+  });
+  try {
+    const result = await composed.pipeline.execute(call());
+    expect(result.ok).toBe(false);
+    expect(composed.receipts).toMatchObject([{ notStarted: true, failure: { reason: expect.stringContaining("command closed") } }]);
+    expect(backend.run).not.toHaveBeenCalled();
+  } finally { spy.mockRestore(); }
 });

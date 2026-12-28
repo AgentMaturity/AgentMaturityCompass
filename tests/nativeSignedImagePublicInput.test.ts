@@ -123,3 +123,9 @@ describe("native image public input and durable admission", () => {
     expect(rows[0]).toMatchObject({ status: "reconstructed", bytes: upstream.sent[0]!.body.toString("base64") });
   });
 });
+
+test("file errors identify a missing image without exposing its parent directory", () => {
+  const missing = join(tmpdir(), "private-folder", "missing.jpg");
+  expect(() => loadNativeImageFiles([missing])).toThrow('There is no picture "missing.jpg". Nothing was sent.');
+  expect(() => loadNativeImageFiles(Array.from({ length: 21 }, () => missing))).toThrow(/Too many/);
+});

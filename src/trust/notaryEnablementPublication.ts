@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { buildKeyHistoryEntry } from "../crypto/keyHistoryChain.js";
 import { addPublicKeyToHistory, getAuthenticatedKeyHistory, getPublicKeyPem } from "../crypto/keys.js";
 import { signingKeyId } from "../keys/algorithmPolicy.js";
 import { keyHistoryMarkKey, readHighWater } from "../keys/highWater.js";
@@ -146,12 +147,14 @@ function captureNotaryOperation(params: Omit<NotaryInputs, "pinPubkeyPath">, act
           throw new Error("duplicate auditor admission changed history or its mark");
       } else {
         const last = admitted.entries.at(-1);
+        // Admission writes the new entry in builder order. Reading it through the schema orders the two hash fields differently.
+        const expected = { ...admitted, entries: [...prior.entries, buildKeyHistoryEntry(pin.pem, prior.entries, "notary", last?.createdTs)] };
         if (admitted.v !== prior.v || admitted.role !== prior.role || admitted.purpose !== prior.purpose
           || admitted.anchorFingerprint !== prior.anchorFingerprint || admitted.revision !== prior.revision + 1
           || admitted.entries.length !== prior.entries.length + 1
           || canonicalize(admitted.entries.slice(0, -1)) !== canonicalize(prior.entries)
           || last?.publicKeyPem !== pin.pem || last.fingerprint !== pin.fingerprint || last.source !== "notary"
-          || observed.members[0]!.mode !== 0o600 || !observed.members[0]!.bytes!.equals(Buffer.from(JSON.stringify(admitted, null, 2)))) {
+          || observed.members[0]!.mode !== 0o600 || !observed.members[0]!.bytes!.equals(Buffer.from(JSON.stringify(expected, null, 2)))) {
           throw new Error("returned auditor admission is not the genuine prior-prefix notary successor");
         }
         const raised = mark !== null && mark.sequence === admitted.revision && mark.sha256 === sha256Hex(canonicalize(admitted));

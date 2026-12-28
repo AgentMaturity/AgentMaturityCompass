@@ -4,7 +4,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { describeReportedCall } from "../src/setup/nativeApprovalPreview.js";
-import { mcpToolWords } from "../src/mcp/mcpToolWords.js";
+import { mcpTimingOf, saveMcpTiming } from "../src/mcp/mcpTiming.js";
+import { listScopedMcpConfigs, scopedMcpDirs } from "../src/mcp/mcpScopes.js";
+import { fenceUntrusted } from "../src/utils/untrustedFence.js";
+import { mcpResultWords, mcpToolWords } from "../src/mcp/mcpToolWords.js";
 import { chatMcpNames, chatMcpSchema, type ChatMcp } from "../src/mcp/chatMcpRecord.js";
 import { assertChatServers, chatServerOptions, serverNeeded, serversForChat, serversLeftOut } from "../src/mcp/chatServers.js";
 import { nativeMcpToolName } from "../src/mcp/nativeMcpClient.js";
@@ -29,6 +32,7 @@ test("names become an entry of the record, and the entry starts exactly those pr
     { id: "project:db", sha256: expect.stringMatching(/^[a-f0-9]{64}$/), must: true, tools: [{ name: "add_note", as: nativeMcpToolName("db", "add_note"), kind: "WRITE_HIGH" }] }]);
   expect(chatMcpSchema.parse(mcp)).toEqual(mcp);
   // A person reads the name that the program gave its tool, and a name that no saved program has stays as it is.
+  expect(mcpToolWords(folder, "read", f.home)).toBeNull();
   expect(mcpToolWords(folder, mcp[1]!.tools[0]!.as, f.home)).toBe("add_note of db");
   expect(describeReportedCall(folder, { toolName: mcp[1]!.tools[0]!.as, arguments: { text: "milk" } })).toMatchObject({ title: "Use add_note of db", complete: true });
   expect(describeReportedCall(folder, { toolName: "mcp_db_0000000000000000", arguments: {} }).title).toBe('Call the tool "mcp_db_0000000000000000"');
@@ -117,3 +121,35 @@ test("a chat of the page starts with the programs of its owner, keeps them in a 
     await vi.waitFor(() => { const log = f.log(workspace); expect(log.filter(line => line.endsWith("end")).length).toBeGreaterThan(0); });
   } finally { await studio.close(); }
 }, 300_000);
+
+test("saving time limits signs the next review and keeps the approved tools", async () => {
+  f = mcpFolders();
+  const workspace = f.folder("timing"), dirs = scopedMcpDirs(workspace, f.home);
+  await f.add(workspace, "notes", "--scope", "project");
+  trustFolderForTest(workspace);
+  const current = () => listScopedMcpConfigs(workspace, dirs).entries[0]!;
+  const before = current();
+  expect(mcpTimingOf(before.config)).toEqual({ callMs: 30_000, allMs: 300_000, loading: "by-itself" });
+  const choice = { callMs: 2_000, allMs: 9_000, loading: "when-needed" as const };
+  await saveMcpTiming({ workspace, dirs }, before, loadVerifiedToolsConfigSnapshot(workspace).config!, choice);
+  const after = current();
+  expect(mcpTimingOf(after.config)).toEqual(choice);
+  expect(after).toMatchObject({ signatureValid: true, here: "allowed", config: { grants: before.config.grants } });
+  expect(after.sha256).not.toBe(before.sha256);
+  expect(after.config.reviewGeneration).toBeGreaterThan(before.config.reviewGeneration ?? 0);
+  await saveMcpTiming({ workspace, dirs }, after, loadVerifiedToolsConfigSnapshot(workspace).config!, { ...choice, loading: "by-itself" });
+  expect(current().config.server).not.toHaveProperty("loading");
+});
+
+test("people see text once and keep extra fields, while mixed results stay intact", () => {
+  f = mcpFolders();
+  const frame = (body: string) => fenceUntrusted("result of MCP tool mcp_notes_ab", "external data", body);
+  const content = [{ type: "text", text: "one" }, { type: "text", text: "two" }];
+  const words = (structuredContent?: unknown) => mcpResultWords(frame(JSON.stringify({ content, structuredContent })));
+  expect(words()).toBe("one\ntwo");
+  expect(words({ result: "one\ntwo" })).toBe("one\ntwo");
+  expect(words({ count: 2 })).toBe('one\ntwo\n{\n  "count": 2\n}');
+  expect(mcpResultWords("ordinary")).toBeNull();
+  expect(mcpResultWords(frame("{"))).toBeNull();
+  expect(mcpResultWords(frame(JSON.stringify({ content: [...content, { type: "image" }] })))).toBeNull();
+});

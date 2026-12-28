@@ -47,11 +47,11 @@ export const atMost = ({ by, level }: HighestEffort): string => `${by} allows at
  * What AMC asks an AI for when nobody chose a level: null where the AI stays below the highest one by itself, or where AMC
  * cannot set its level; "none" where every level of this AI is higher.
  */
-export function askedInstead(provider: string, { offered, known, usual }: EffortLevels, highest: HighestEffort): Effort | "none" | null {
+export function askedInstead(provider: string, { offered, known, usual }: EffortLevels, highest: HighestEffort, replacing = false): Effort | "none" | null {
   const fits = (level: Effort): boolean => rank(level) <= rank(highest.level);
-  if (offered.every(fits) || (usual !== null && fits(usual))) return null;
+  if (!replacing && (offered.every(fits) || (usual !== null && fits(usual)))) return null;
   // Nobody knows whether this model on this computer thinks at all, and it costs nothing there.
-  if (known.length === 0 && ["ollama", "vllm", "llamacpp"].includes(provider)) return null;
+  if (!replacing && known.length === 0 && ["ollama", "vllm", "llamacpp"].includes(provider)) return null;
   return (known.length > 0 ? known : offered).filter(fits).at(-1) ?? "none";
 }
 
@@ -101,7 +101,7 @@ export function withinHighest(workspace: string | undefined, provider: string, m
   if (asked === "tokens") throw new HighestEffortRefused(`${atMost(highest)} A number of tokens for thinking cannot be compared with that. Choose a level with --effort.`);
   if (asked !== null && rank(asked) <= rank(highest.level)) return params;
   if (asked !== null && !fromRecord) throw new HighestEffortRefused(`${atMost(highest)} Choose that level or a lower one.`);
-  const instead = askedInstead(provider, levels, highest);
+  const instead = askedInstead(provider, levels, highest, asked !== null);
   if (instead === null) return params;
   if (instead === "none") throw new HighestEffortRefused(`${atMost(highest)} ${model} always thinks harder than that. Choose another AI.`);
   const changed = together(params, reasoningParamsFor(provider, { effort: instead }, { maxTokens: Number.MAX_SAFE_INTEGER }));
