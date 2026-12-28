@@ -28,8 +28,8 @@ interface ToolServers {
   readonly ofProjects: number;
 }
 
-type Fields = Readonly<Record<string, unknown>>;
-const fieldsOf = (value: unknown): Fields => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Fields : {};
+export type Fields = Readonly<Record<string, unknown>>;
+export const fieldsOf = (value: unknown): Fields => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Fields : {};
 
 /** Throws when the file is no readable JSON. What stood in it is never part of the error. */
 export function claudeToolServers(root: string, rel: string, open?: string): ToolServers {
@@ -135,16 +135,20 @@ const isHeader = (name: string): boolean => { try { validateNativeMcpHeaderNames
 
 interface Way { readonly server: NativeMcpConfiguration["server"]; readonly text: string; readonly used: readonly string[]; readonly named: Named; readonly changed: readonly string[]; readonly warnings: readonly string[] }
 
-function byCommand(id: string, entry: Fields, literal: boolean): Way | string {
-  const { command, args = [] } = entry;
-  if (typeof command !== "string" || command.trim() === "" || !Array.isArray(args) || !args.every((one): one is string => typeof one === "string")) return "AMC cannot read its start command.";
-  const words = [command, ...args], named = namesIn(id, entry.env, isCredentialRefName);
+const PLUGIN_ROOT = "${CLAUDE_PLUGIN_ROOT}";
+function byCommand(id: string, entry: Fields, literal: boolean, plugin?: string): Way | string {
+  const { command: first, args: rest = [] } = entry;
+  if (typeof first !== "string" || first.trim() === "" || !Array.isArray(rest) || !rest.every((one): one is string => typeof one === "string")) return "AMC cannot read its start command.";
+  // The name of a plugin's folder can look like a key, so the words are looked through as the plugin wrote them.
+  const written = [first, ...rest], inPlugin = plugin !== undefined && written.some(word => word.includes(PLUGIN_ROOT));
+  const words = inPlugin ? written.map(word => word.replaceAll(PLUGIN_ROOT, () => plugin)) : written, [command, ...args] = words as [string, ...string[]], named = namesIn(id, entry.env, isCredentialRefName);
   if (words.length > 256 || named.needsKey.length > 64) return "Its start command is longer than AMC takes.";
   if (words.some(word => UNSEEN.test(word))) return "Its start command holds signs that nobody can see.";
-  if (mayHoldKey(words)) return KEY_HERE;
+  if (mayHoldKey(written)) return KEY_HERE;
   // The names alone: what stands there when nothing is filled in can be anything.
   const gaps = literal ? [] : [...new Set(words.flatMap(word => [...word.matchAll(/\$\{([\w.]+)/g)].map(([, name]) => `\${${name}}`)))];
-  return { server: { id, command, ...(args.length === 0 ? {} : { args }), ...(named.needsKey.length === 0 ? {} : { envRefs: named.refs }) }, named, used: ["command", "args", "env"], changed: [],
+  return { server: { id, command, ...(args.length === 0 ? {} : { args }), ...(named.needsKey.length === 0 ? {} : { envRefs: named.refs }) }, named, used: ["command", "args", "env"],
+    changed: inPlugin ? ["Its files stay in the folder of the plugin. After Claude Code updates the plugin, remove this copy and bring it again."] : [],
     text: words.map(word => /^[\w@%+=:,./~-]+$/.test(word) ? word : JSON.stringify(word)).join(" "), warnings: [
       ...(FETCHES.test(command.split(/[\\/]/).at(-1)!) ? ["It can fetch its program from the internet when it starts."] : []),
       ...(gaps.length === 0 ? [] : [`Claude Code fills in ${gaps.join(", ")}. AMC does not.`])] };
@@ -168,9 +172,9 @@ function byAddress(id: string, entry: Fields, literal: boolean): Way | string {
 }
 
 /** Which way a tool program is reached, by the name that Claude Code has for it. */
-function wayOf(id: string, entry: Fields, literal: boolean): Way | string {
+function wayOf(id: string, entry: Fields, literal: boolean, plugin?: string): Way | string {
   switch (entry.type ?? (entry.command === undefined && entry.url !== undefined ? "http" : "stdio")) {
-    case "stdio": return byCommand(id, entry, literal);
+    case "stdio": return byCommand(id, entry, literal, plugin);
     case "http": case "streamable-http": return byAddress(id, entry, literal);
     case "sse": return OLDER;
     default: return "AMC does not know how it is reached.";
@@ -178,10 +182,10 @@ function wayOf(id: string, entry: Fields, literal: boolean): Way | string {
 }
 
 /** What a copy of one tool program would be. It is saved as not reviewed: no chat uses it, and AMC does not start it, before a person looked at it. */
-export function planTool({ item: { name }, entry, here, notes = [], literal }: BringSource, id: string | null, taken: ReadonlySet<string>): Planned {
+export function planTool({ item: { name }, entry, here, notes = [], literal, plugin }: BringSource, id: string | null, taken: ReadonlySet<string>): Planned {
   if (id === null) return staysBehind("AMC cannot make a name from this one.");
   if (taken.has(id)) return staysBehind("AMC already has a tool program with this name. Nothing is replaced.");
-  const fields = fieldsOf(entry), way = wayOf(id, fields, literal === true);
+  const fields = fieldsOf(entry), way = wayOf(id, fields, literal === true, plugin);
   if (typeof way === "string") return staysBehind(way);
   const config: NativeMcpConfiguration = { schemaVersion: 1, server: way.server };
   const more = Object.keys(fields).filter(key => key !== "type" && !way.used.includes(key));

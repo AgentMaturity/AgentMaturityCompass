@@ -8,13 +8,15 @@ import { stateRootHome } from "../utils/machineStateRoots.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
 import { CODEX_ASKS, codexTools } from "./bringCodexTools.js";
 import { claudeToolServers, planTool, toolId, toolNamesTaken } from "./bringMcp.js";
+import { pluginTools } from "./bringPlugins.js";
 import { LINK, PROGRAM_IDS, type BringItem, type BringKind, type BringSource, type ProgramId, type Stays } from "./bringTypes.js";
 import { IMPORT_LIMITS } from "./configImport.js";
 
 /**
  * What Claude Code and Codex left on this computer that AMC can copy (docs/NATIVE_SKILLS.md). AMC reads the names in their
- * folders. It opens the file in which Claude Code lists its tool programs, and the file .mcp.json of the open folder once a
- * person trusted that folder, and uses only the lists in them. Nothing here writes, follows a link or starts anything.
+ * folders. It opens the files in which Claude Code and its plugins list their tool programs, and the file .mcp.json of the
+ * open folder once a person trusted that folder, and uses only the lists in them. Nothing here writes, follows a link or
+ * starts anything.
  */
 interface Part { readonly things: readonly BringSource[]; readonly stays: readonly Stays[] }
 /** The folders AMC looks into. They are handed in, so that nothing else decides where it looks. */
@@ -114,8 +116,8 @@ function inClaudeCode({ claude, folder }: BringPlaces): Part {
     // Beside its folder, or inside it when the folder has another name.
     tools(root, top === ".claude" ? ".claude.json" : `${top}/.claude.json`, folder, "for all"),
     inFolder(root, `${top}/projects`, (path, stat) => stat?.isDirectory() === true ? texts("note", root, `${path}/memory`) : NOTHING),
-    ...([["agents", "Sub-agents", "Copy them in the settings: Helpers and schedules, Kinds of helper, From Claude Code."], ["plugins", "Plugins", "AMC does not copy them yet."]] as const)
-      .map(([folder, what, why]) => look(root, `${top}/${folder}`) === null ? NOTHING : left(what, why))
+    pluginTools(root, `${top}/plugins`, folder),
+    look(root, `${top}/agents`) === null ? NOTHING : left("Sub-agents", "Copy them in the settings: Helpers and schedules, Kinds of helper, From Claude Code.")
   ]);
 }
 
