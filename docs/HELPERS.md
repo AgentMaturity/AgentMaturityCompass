@@ -270,6 +270,22 @@ An owner opens the page of an agent, for example from **Agents**, and presses **
 
 Pro also sets how long the notes of this agent last. Notes are the lessons that AMC keeps from its runs. Usually a note ends after 90 days, and a person looks at it again after 30. Other numbers count for new notes only.
 
+## Work towards a goal in a chat
+
+Open a chat on the page **Chat** and choose **A folder** under **What it may use**. Type `/goal` and what should be true at the end, for example `/goal all tests pass`. A box names the checks of this folder and asks how many rounds are allowed: 3, 5, 10 or 20. Your press starts the first round.
+
+AMC sends your goal to the AI. After each answer that changed files, AMC itself runs the checks. When one fails, AMC sends the next message for you, and the message says so. The goal is reached only when the checks passed. What the AI says about it does not count. A check can use files that the AI changed, so read **What changed** before you rely on the work.
+
+- After an answer whose checks failed, **Let the AI repair it until the checks pass** starts the same work without a goal of your own.
+- The line above the message box shows the round. **Stop going on** ends it.
+- It ends by itself when the rounds are used, when an answer changes no file, when a check cannot run, and when the AI needs you. The line then says why.
+- Your limits for the chat in tokens and in dollars count over all rounds. What needs your yes still needs it.
+- `/goal` alone says how the last goal of this open chat ended. `/goal again` starts it once more.
+- Leave the page open. A reload or another chat ends the rounds. Your files and the chat stay.
+- A question that comes again with `/every` and a goal do not run at the same time.
+
+Without a check there is no goal. AMC then offers **Find checks for this project**, where an owner chooses and signs them.
+
 ## Work towards a goal in the terminal
 
 In `amc chat`, type `/goal` and what should be true at the end:

@@ -227,7 +227,8 @@ export interface NativeTaskView {
   readonly toolNames?: readonly string[];
   /** The tool programs the chat began with. `out`: it did not start this time, and the chat goes on without it. */
   readonly mcp?: readonly (import("../mcp/chatMcpRecord.js").ChatMcp[number] & { readonly out?: true })[];
-  readonly completion?: import("../agent/taskCompletion.js").TaskCompletion;
+  readonly completion?: import("../agent/taskCompletion.js").TaskCompletion & { readonly check?: { readonly status: import("../agent/turnVerification.js").TurnCheckRow["status"];
+    readonly reason: string | null; readonly testsChanged?: true } };
   readonly validationSelection: NativeTaskValidationSelection | null;
   readonly validation: NativeValidationResult;
   readonly validationOutputs: readonly NativeTaskValidationOutput[];
