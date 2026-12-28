@@ -95,6 +95,16 @@ test("rejects a substituted acknowledgement and closes the process", async () =>
   expect(child.killed).toBe(true);
 });
 
+test("a signed reply queued before the checker exits is read before the channel closes", async () => {
+  const { child } = await channel();
+  const checker = await openReplyChecker(scope, checks);
+  const blocks = ["green"];
+  const run = sample(checker.setup, blocks);
+  child.prependOnceListener("message", () => child.emit("exit", 0, null));
+  const { verdict } = await checker.finish(manifest(run), blocks);
+  expect(verdict).toMatchObject({ status: "passed", textDigest: sha256Hex("green"), runDigest: fileDigest(run) });
+});
+
 test.each(["green", "red"])("binds the signed verdict to joined blocks for %s and only accepts one job", async color => {
   await channel();
   const checker = await openReplyChecker(scope, checks);

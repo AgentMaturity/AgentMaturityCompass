@@ -42,12 +42,12 @@ export async function openPrivately(url: string, env = process.env, platform = p
     return await new Promise<boolean>(done => {
       const child = spawn(mac ? "osascript" : windows ? "powershell.exe" : "xdg-open",
         mac ? ["-"] : windows ? ["-NoProfile", "-NonInteractive", "-Command", "-"] : [url],
-        { stdio: ["pipe","ignore","ignore"], env: Object.fromEntries(Object.entries(env).filter(([name]) =>
+        { stdio: [mac || windows ? "pipe" : "ignore","ignore","ignore"], env: Object.fromEntries(Object.entries(env).filter(([name]) =>
           /^(PATH|HOME|USER|LOGNAME|LANG|DISPLAY|XAUTHORITY|WAYLAND_DISPLAY|XDG_[A-Z_]+|DBUS_SESSION_BUS_ADDRESS|SystemRoot|USERPROFILE|TEMP|TMPDIR)$/.test(name))) });
       child.on("error", () => done(false));
       child.on("exit", code => done(code === 0));
-      child.stdin.on("error", () => done(false));
-      child.stdin.end(mac ? 'open location "' + url + '"\n' : windows ? "Start-Process '" + url + "'\n" : "");
+      child.stdin?.on("error", () => done(false));
+      child.stdin?.end(mac ? 'open location "' + url + '"\n' : "Start-Process '" + url + "'\n");
     });
   } catch { return false; }
 }

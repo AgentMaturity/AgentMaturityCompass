@@ -18,14 +18,15 @@ function receive(child: ChildProcess, request?: object): Promise<unknown> {
     function clear() {
       clearTimeout(timer);
       child.off("message", received);
-      child.off("exit", failed);
+      child.off("close", failed);
       child.off("error", failed);
       child.off("disconnect", failed);
     }
     function received(value: unknown) { clear(); resolve(value); }
     function failed() { clear(); reject(unavailable()); }
     child.once("message", received);
-    child.once("exit", failed);
+    // The checker can exit while its signed reply is still queued on the IPC channel.
+    child.once("close", failed);
     child.once("error", failed);
     child.once("disconnect", failed);
     if (request !== undefined) {
