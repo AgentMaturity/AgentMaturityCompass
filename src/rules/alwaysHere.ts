@@ -55,6 +55,7 @@ const openNeed = (workspace: string, need: Needed) => async (more: Confirmed): P
   // A goal in a folder where commands run already leaves the number of people as it is.
   const rules = rulesNow(workspace), kind = page === undefined ? "commands" : "web", one = (goal !== undefined && !commands) || oneIsEnough(rules.approvals, kind), refusal = personRefusal(workspace) ?? (one ? null : ownYesRefusal(rules, kind, true, true)) ?? namedOwnerRefusal(workspace);
   if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", `${refusal} ${wayFrom(refusal)}`);
+  if (rules.firewall === "untrusted") throw new ListRefusal("NOT_POSSIBLE", "AMC could not check the rules of this folder, so it refuses every step here. Look at them first: amc firewall status");
   // An own yes for commands from before ends when they come back, so it is signed again here. One for web pages goes on.
   if (page !== undefined) return await letPagesOpen(input, new URL(page).hostname, !one && !ownYesOn(rules.approvals, kind));
   return goal === undefined ? await letCommandsRun(input, one ? [] : ["commands"]) : await letGoalsRun(input, one ? [] : ["commands"], goal.check);

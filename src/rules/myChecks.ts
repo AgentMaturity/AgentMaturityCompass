@@ -8,7 +8,7 @@ import { YAMLSeq, type Document } from "yaml";
 import { freezeNativeValidationPlan, validCheckFix } from "../agent/nativeValidation.js";
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { pathGlobProblem } from "../skills/skillPathGlob.js";
-import { suggestChecks, type CheckSuggestion } from "../toolhub/checkSuggestions.js";
+import { suggestChecks, tellsWhenDone, type CheckSuggestion } from "../toolhub/checkSuggestions.js";
 import { commandVerdict } from "../toolhub/toolhubValidators.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { canonicalize } from "../utils/json.js";
@@ -41,6 +41,8 @@ export interface MyChecksView {
   readonly watch: readonly string[];
   /** Why no check can run here, or null. */
   readonly refusal: string | null;
+  /** One of them can say that work is done. What only tidies the files passes at any time. */
+  readonly tells: boolean;
 }
 const byHand = (command: string): boolean => command.startsWith("amc:");
 const allowed = (list: ToolsConfig, command: string, timeoutMs = CHECK_MS): boolean => { const bash = byName(list).get("bash"); return bash !== undefined && commandVerdict(bash, { command, timeoutMs }).ok; };
@@ -48,7 +50,7 @@ const allowed = (list: ToolsConfig, command: string, timeoutMs = CHECK_MS): bool
 export function myChecksView(list: ToolsConfig): MyChecksView {
   const { checks = [], baseline = false, watch } = list.tools.afterEdits ?? {};
   return { checks: checks.map(({ id, title, command, timeoutMs = CHECK_MS, layer, fix }) => ({ id, title, command, kind: layer ?? "runtime", seconds: Math.ceil(timeoutMs / 1_000), fix: fix ?? null, allowed: byHand(command) || allowed(list, command, timeoutMs), byHand: byHand(command) })),
-    before: baseline, watch: [...watch?.paths ?? [], ...watch?.tests ?? []], refusal: byName(list).has("bash") ? null : COMMANDS_OFF };
+    before: baseline, watch: [...watch?.paths ?? [], ...watch?.tests ?? []], refusal: byName(list).has("bash") ? null : COMMANDS_OFF, tells: tellsWhenDone(checks) };
 }
 
 export interface FoundChecks {

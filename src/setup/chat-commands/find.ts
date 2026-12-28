@@ -1,6 +1,7 @@
 import { findClosest } from "../../repl/replParser.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { ownSentence } from "../../utils/terminalMarkdown.js";
+import { isVaultLockedError } from "../../vault/vaultLockedError.js";
 import type { ChatCommand } from "./command.js";
 
 const COMMAND = /^\/([a-zA-Z0-9][a-zA-Z0-9_-]{0,63}(?::[a-zA-Z0-9][a-zA-Z0-9_-]{0,63})?)(?:\s+([\s\S]*))?$/;
@@ -40,6 +41,7 @@ export function unknownCommand(name: string, names: readonly string[]): string {
 
 /** The words of a command that said no. */
 export function refusedWords(error: unknown): string {
+  if (isVaultLockedError(error)) return "The keys of this folder are locked, so AMC cannot sign here. Type /exit, open the chat again and give the passphrase.";
   const refused = escapeTerminalControls(error instanceof Error ? error.message : "Native command refused.");
   return refused.includes(": amc ") ? refused : ownSentence(refused); // a command stays in one piece, so that it can be copied
 }
