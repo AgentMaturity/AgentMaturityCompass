@@ -54,6 +54,7 @@ import { visitEventRows } from "../persistence/jsonl/jsonlEventLog.js";
 import { readSessionRecords } from "../persistence/jsonl/sessionRecords.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import { projectNativeRunUsage, renderNativeRunUsage, type NativeRunUsage } from "./nativeRunUsage.js";
+import { helperSearchesUsd } from "../budgets/helperSearches.js";
 import { projectNativeRunDiagnostics, renderNativeRunDiagnostics, type NativeRunDiagnostic } from "./nativeFailureGuidance.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "../session/sessionOrphanDisposition.js";
 import { compactionSummaryRows } from "./compaction/summaryPrompt.js";
@@ -177,6 +178,7 @@ export function readAgentRunSummary(
     }
   }
   const count = (type: string): number => events.filter((event) => event.event_type === type).length;
+  const usage = projectNativeRunUsage(events, sessionId), byHelpers = helperSearchesUsd(workspace, sessionId, events);
   return {
     sessionId,
     driverStatus,
@@ -192,7 +194,7 @@ export function readAgentRunSummary(
     assistantText: assistantTextOf(workspace, events),
     unsignedRows: events.filter((event) => event.writer_sig === UNSIGNED).length,
     validation: projectNativeValidation(workspace, stored),
-    usage: projectNativeRunUsage(events, sessionId),
+    usage: byHelpers === 0 ? usage : { ...usage, searchesUsd: (usage.searchesUsd ?? 0) + byHelpers },
     diagnostics: projectNativeRunDiagnostics(events, sessionId),
     turnChecks: projectTurnChecks(events)
   };

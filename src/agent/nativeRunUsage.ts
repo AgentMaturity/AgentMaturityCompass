@@ -41,7 +41,7 @@ export interface NativeRequestCache {
 export interface NativeRunUsage {
   /** Optional on historical summaries; estimates remain separate from observed tokens and budgets. */
   readonly cost?: NativeCostProjection;
-  /** What the searches cost that a company made with a key, beside the requests above. Missing: none did. */
+  /** What the searches cost that a company made with a key, beside the requests above. The summary of a run adds those of its helpers. Missing: none did. */
   readonly searchesUsd?: number;
   readonly scope: "recorded-session";
   readonly status: "recorded" | "partial" | "unavailable" | "invalid";

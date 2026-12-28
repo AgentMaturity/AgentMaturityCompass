@@ -86,7 +86,7 @@ function chatReceipt(workspace: string, sessionId: string, leaving: boolean): st
     ...(helpers === 0 ? [] : [`a helper worked ${times(helpers)}, with a record of its own`]),
     ...(others === 0 ? [] : [`${count(others, "other step")}`]),
     ...(simulated === 0 ? [] : [`${count(simulated, "step")} only simulated`]),
-    ...(yes + no > 0 ? [`a person said yes ${times(yes)} and no ${times(no)}`] : unanswered + onChatYes + notAsked === 0 ? ["nobody was asked for a yes"] : []),
+    ...(yes + no > 0 ? [`a person said yes ${times(yes)} and no ${times(no)}`] : unanswered + onChatYes + notAsked === 0 ? [helpers === 0 ? "nobody was asked for a yes" : "the chat itself asked nobody for a yes"] : []),
     ...(onChatYes === 0 ? [] : [`${count(onChatYes, "step")} ran on a yes for the whole chat`]),
     ...(unanswered === 0 ? [] : [`${count(unanswered, "question")} got no answer`]),
     ...(notAsked === 0 ? [] : [`AMC did not do ${count(notAsked, "step")} that needed a yes, and asked nobody`]),
