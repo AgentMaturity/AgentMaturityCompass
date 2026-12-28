@@ -35,6 +35,7 @@ const COST_NOTE = "Cost is an estimate from the token counts AMC recorded and th
   + "Calls to a model with no price are not known, never counted as zero. Only calls that went through AMC are counted. "
   + "Calls from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials) are included.";
 
+interface SetupAi { provider: string; model: string }
 interface FleetInventoryRuntime { runtime: string; version: string | null; qualified: boolean | null }
 interface FleetInventoryHook { piNotice?: string; provider: string; mode: string | null; state: string; controlVerified: boolean; releaseWarning: string | null }
 export interface FleetInventoryCost {
@@ -61,6 +62,8 @@ export interface FleetInventoryRow extends QuietStatus {
   registered: boolean;
   /** true while an agent project for it has put nothing to work yet; null when AMC could not read the projects. */
   making: boolean | null;
+  /** The AI that the Setup of its plan names. Absent without one, and for made-up answers: those are always a person's choice. */
+  setupAi?: SetupAi;
   owner: string | null;
   environment: string | null;
   riskTier: string | null;
@@ -105,6 +108,7 @@ export interface InventoryFacts {
   seen?: Map<string, Seen>;
   /** Agents that somebody still makes; null or absent when the projects could not be read. */
   making?: ReadonlySet<string> | null;
+  setupAis?: ReadonlyMap<string, SetupAi>;
   limitFor?: (agentId: string) => FleetInventoryRow["limit"];
   budgetFor: (agentId: string) => FleetInventoryRow["budget"];
   freezeFor: (agentId: string) => FleetInventoryRow["freeze"];
@@ -194,8 +198,9 @@ export function assembleFleetInventory(facts: InventoryFacts): FleetInventory {
     for (const hook of hooks) add(hook.provider, found?.versions.get(hook.provider)?.version ?? null);
     for (const [runtime, value] of found?.versions ?? []) add(runtime, value.version);
     for (const runtime of found?.runtimes ?? []) add(runtime, null);
+    const setupAi = facts.setupAis?.get(agentId);
     const base = {
-      agentId, agentName: config?.agentName ?? null, registered: config !== null, making: facts.making?.has(agentId) ?? null,
+      agentId, agentName: config?.agentName ?? null, registered: config !== null, making: facts.making?.has(agentId) ?? null, ...(setupAi && { setupAi }),
       owner: config?.owner?.trim() ? config.owner.trim() : null,
       environment: config?.environment ?? null, riskTier: config?.riskTier ?? null, runtimes, hooks,
       role: config?.role ?? null, domain: config?.domain ?? null, primaryTask: config?.primaryTasks?.[0] ?? null,
@@ -240,15 +245,23 @@ function costsByAgent(rows: EvidenceEvent[], since: number, until: number): Map<
   }));
 }
 
-/** Who is still being made, and nothing else about the plan: only its members, owners and auditors may read that. */
-function inMaking(workspace: string): Set<string> | null {
+/** Who is still being made and which AI its Setup names, and nothing else about the plan: only its members, owners and auditors may read that. */
+async function fromPlans(workspace: string): Promise<Pick<InventoryFacts, "making" | "setupAis">> {
   try {
+    const { parseProvider } = await import("../a4/spec/assemble.js");
     const ledger = openLedger(workspace, { readonly: true, existingOnly: true });
     try {
-      const rows = ledger.db.prepare("SELECT agent_id FROM a4_projects WHERE stage <> 'retired' AND deployed_release_id IS NULL").all() as Array<{ agent_id: string }>;
-      return new Set(rows.map((row) => row.agent_id));
+      const rows = ledger.db.prepare(`SELECT agent_id, deployed_release_id, (SELECT spec_json FROM a4_revisions r WHERE r.project_id = p.project_id
+        AND r.stage = 'assemble' ORDER BY r.revision_no DESC LIMIT 1) AS setup FROM a4_projects p WHERE stage <> 'retired'`)
+        .all() as Array<{ agent_id: string; deployed_release_id: string | null; setup: string | null }>;
+      return { making: new Set(rows.filter((row) => row.deployed_release_id === null).map((row) => row.agent_id)),
+        setupAis: new Map(rows.flatMap((row) => {
+          const { answers = [] } = JSON.parse(row.setup ?? "{}") as { answers?: Array<{ questionId: string; value: unknown }> };
+          const ai = parseProvider(answers.find(({ questionId }) => questionId === "providers")?.value);
+          return ai?.model ? [[row.agent_id, { provider: ai.provider, model: ai.model }] as const] : [];
+        })) };
     } finally { ledger.close(); }
-  } catch { return null; }
+  } catch { return { making: null }; }
 }
 
 const observations = new Map<string, { stamp: string; seen: Map<string, Seen> }>();
@@ -305,7 +318,7 @@ export async function buildFleetInventory(workspace: string, options: { light?: 
     try { limits = limitSnapshot(workspace, registered.map(agent => agent.id), now, rows); } catch { /* Limits unavailable. */ }
   }
   return assembleFleetInventory({
-    now, costWindow, registered, events: seen ? [] : null, seen, hooks, costs, costProblem, making: inMaking(workspace),
+    now, costWindow, registered, events: seen ? [] : null, seen, hooks, costs, costProblem, ...await fromPlans(workspace),
     quietFor: (id, last) => quietStatus(workspace, id, last, now),
     limitFor: id => {
       const status = limits?.statuses.get(id);

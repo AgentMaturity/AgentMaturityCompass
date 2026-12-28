@@ -5,7 +5,7 @@ import { givenName, note, unnote } from "../look/noted.js";
 import { shallAsk } from "../look/notices.js";
 import { grow } from "../look/words.js";
 import { hush, listen } from "./aloud.js";
-import { COMPANIES, PLAN, forNew, known, madeUp, nameOf, offerOf, ordered, PDF, recall, same, takeNext } from "./ais.js";
+import { COMPANIES, PLAN, forNew, known, madeUp, modelOf, nameOf, offerOf, ordered, PDF, recall, same, takeNext } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, serverWords } from "./fails.js";
 import { keptChoices, staying } from "./kept.js";
@@ -80,24 +80,31 @@ export const inMenu = (can, without, now = without) => {
 /** The AIs that can answer now: the ones that this browser knows, the last chosen one first, then the others of the order. */
 export const usable = (can, now) => fitting(can, [...recall(), ...ordered(can)], now);
 
-/** The AI that a new chat takes by itself: the person's usual one, then this browser's last one, the AI of the newest chat,
- *  and a configured one. Made-up answers are always a choice. */
-export function aiFor(can, newest) {
+/** The AI that the Setup of this agent names. A person without an account gets no list of agents, so for them there is none. */
+export const setupAi = ({ can, agent, agents }) => {
+  const ai = agents?.find(({ agentId }) => agentId === agent)?.setupAi;
+  return ai && !can.demo ? forNew(can, known(ai)) : undefined;
+};
+/** The AI that a new chat takes by itself: the one that the Setup of its agent names, the person's usual one, then this browser's
+ *  last one, the AI of the newest chat, and a configured one. Made-up answers are always a choice. */
+export function aiFor(can, newest, setup) {
   if (can.demo) return known({ provider: "stub" }); // the example has no other AI, so nobody has to choose
+  if (setup && available(can, setup)) return setup;
   const company = can.providers.find(({ id, credential, refused }) => !refused && credential?.configured && Object.hasOwn(COMPANIES, id));
   const ready = company?.id ?? can.providers.find(p => p.id === PLAN && !p.refused)?.id;
   return mine(can)[0] ?? usable(can)[0]
     ?? (newest && !newest.helperId && !madeUp(newest) && available(can, newest) ? forNew(can, known(newest)) : null) ?? (ready ? known({ provider: ready }) : null);
 }
 
-/** Why a new chat does not begin with the usual AI of this person, or "". */
-export function whyNot(can, ai) {
-  if (can.start?.damaged) return `AMC cannot read what you saved about yourself, so ${ai ? `${nameOf(ai)} answers` : "choose an AI"}.`;
-  const usual = forNew(can, ordered(can)[0]);
+/** Why a new chat does not begin with the AI of its agent (`setup`, under the name of the agent) or with the usual AI of this person, or "". */
+export function whyNot(can, ai, setup, agent) {
+  if (can.start?.damaged && !setup) return `AMC cannot read what you saved about yourself, so ${ai ? `${nameOf(ai)} answers` : "choose an AI"}.`;
+  const usual = setup ?? forNew(can, ordered(can)[0]);
   if (!usual || available(can, usual)) return "";
   const offer = offerOf(can, usual), reason = offer?.refused ? "The rules here do not allow it"
     : offer?.credential?.configured === false ? "AMC has no key for it now" : "It is not available here now";
-  return `${nameOf(usual)} is your usual AI. ${reason}, so ${ai ? `${nameOf(ai)} answers` : "choose another one"}.`;
+  const name = ai && nameOf(ai) === nameOf(usual) ? modelOf : nameOf; // two AIs of one company
+  return `${name(usual)} is ${setup ? `the AI of ${agent}` : "your usual AI"}. ${reason}, so ${ai ? `${name(ai)} answers` : "choose another one"}.`;
 }
 
 /** Puts a chat into the list. `old`: the chat that it takes the place of. */
@@ -135,9 +142,9 @@ export function failFor(state, chat) {
 const RULES_CHANGED = "The rules of the folder changed. Choose the folder again.";
 /** What this window kept for a new chat, as far as it still counts, under an AI that the person just chose on another page.
  *  Work after leaving is never brought back. */
-function begun({ can, chats }) {
-  const kept = can.demo ? {} : keptChoices();
-  const ai = [!can.demo && forNew(can, takeNext()), kept.ai].find((one) => one && available(can, one)) ?? aiFor(can, chats?.[0]), own = !kept.ai || ai && same(ai, kept.ai);
+function begun(state) {
+  const { can, chats } = state, kept = can.demo ? {} : keptChoices();
+  const ai = [!can.demo && forNew(can, takeNext()), kept.ai].find((one) => one && available(can, one)) ?? aiFor(can, chats?.[0], setupAi(state)), own = !kept.ai || ai && same(ai, kept.ai);
   const first = startWith({ can }, ai), old = Boolean(kept.folder) && kept.folder !== can.scope?.digest;
   const without = kept.plain || kept.web || old || isPrivate({ tune: kept.tune }); // what the person chose here, before the usual start
   const chosen = kept.folder && !old && can.scope.ready && offerOf(can, ai)?.tools !== false ? kept.folder : null, folder = chosen ?? (without ? null : first.folder);

@@ -19,7 +19,7 @@ import { earlierActs } from "./chat/earlier.js";
 import { stopWaiting } from "./chat/later.js";
 import { every, everyActs, everyKeys, everyLine, goAgain as askAgain, isEvery, stopEvery } from "./chat/every.js";
 import { enterLooks, finderActs, hearFind } from "./chat/finder.js";
-import { aiFor, followOpen, learnMore, leave, look, now, openChat, opensAfter, refresh, stateFor, whyNot } from "./chat/flow.js";
+import { aiFor, followOpen, learnMore, leave, look, now, openChat, opensAfter, refresh, setupAi, stateFor, whyNot } from "./chat/flow.js";
 import { goal, goOnActs, goOnLine, goOnOffer, goOnWithList, isGoal } from "./chat/goOn.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { backgroundActs, followBackground, forgetBackground } from "./chat/background.js";
@@ -39,7 +39,7 @@ import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read } from "./chat/server.js";
 import { readServers } from "./chat/servers.js";
 import { bestOf, elsewhere, leaveSlash, wordsOf } from "./chat/slash.js";
-import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
+import { agent, agentLabel, agentName, sample, chatLocation } from "./chat/taskAddress.js";
 import { memoryActs } from "./chat/memory.js";
 import { shortenActs, showQuestion } from "./chat/shorten.js";
 import { stopActs } from "./chat/stopAt.js";
@@ -175,12 +175,15 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
   ${btn(role.label, { to: role.to, go: true })}
   <p class="small">An owner can give you the role Operator. Then you can chat here.</p></div>`;
 
-const usualNote = (text, damaged) => text && html`<p class="small" role="status">${text}${damaged && html` <a class="link" href="./about-you">Open About you</a>`}</p>`;
+const firstNote = view => {
+  const setup = setupAi(view), text = whyNot(view.can, view.ai, setup, agentName(view.agent, view.agents));
+  return text && html`<p class="small" role="status">${text}${!setup && view.can.start?.damaged && html` <a class="link" href="./about-you">Open About you</a>`}</p>`;
+};
 
 const sameInTerminal = ({ agent }) => cmd(agent === "default" ? "amc chat" : `amc chat --agent ${agent}`, "The same in the terminal");
 const fresh = (view, me, state) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}${dock()}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
-  ${opening(state)}${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${endLine(view)}${usualNote(whyNot(view.can, view.ai), view.can.start?.damaged)}${kinds(view)}${keepMyWork(me)}
+  ${opening(state)}${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${endLine(view)}${firstNote(view)}${kinds(view)}${keepMyWork(me)}
   ${view.chats.length === 0 && !view.work && (view.can.owner || me?.thisComputer) && html`<p class="small"><a class="link" href="./settings#start">Set AMC up in four steps</a></p>`}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
@@ -276,7 +279,7 @@ function mount(main, api) {
   followDock();
   readWaits();
   twoAgain(state);
-  if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0]));
+  if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0], setupAi(state)));
   if (state.fresh) showQuestion();
   if (state.fresh) queueMicrotask(() => { sendNext(api); goOnStudy(api); });
   queueMicrotask(() => { askAgain(api); }); // the time can have come while an answer was written // one drawing must not start inside another
