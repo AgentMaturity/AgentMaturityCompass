@@ -117,7 +117,7 @@ export function changesView(state) {
 
 function changesPart(state) {
   const { answer, scope, side, data, failure, made } = state;
-  const scopes = [answer && ["answer", `Answer ${answer}`], ["chat", "Whole chat"], ["git", "All open changes"]].filter(Boolean);
+  const scopes = [answer && ["answer", `Answer ${answer}`], ["chat", "Whole chat"], ["git", data?.folderCopy ? "Whole copy" : "All open changes"]].filter(Boolean);
   return html`${headline(state)}
     <div class="h-tools">${answer && html`<div class="${data?.files.length || scope !== "answer" ? "pro" : ""}">${seg("h-scope", scope, scopes, "What to show")}</div>`}
       ${!answer && html`<div class="pro">${seg("h-scope", scope, scopes, "What to show")}</div>`}

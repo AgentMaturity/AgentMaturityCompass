@@ -116,7 +116,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
       let changed = new Set<string>();
       try { changed = new Set(filesToPutBack(context.workspace, chat).files.map((file) => here(file).path)); } catch (error) { if (!(error instanceof ChangesRefused)) throw error; } // without the marks the list still helps
       const top = topOf(context.workspace, chat), list = find.trim() === "" ? folderList(top, folder, hidden === "1", changed) : await findFiles(top, find, hidden === "1", changed);
-      if (context.revalidateAuthority?.() !== false) apiSuccess(res, list);
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, { ...list, folderCopy: chat.folderCopy ?? null });
       return true;
     }
     if (pathname === "/api/v1/changes/files/text" && method === "GET") {

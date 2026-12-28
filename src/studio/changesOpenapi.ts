@@ -52,7 +52,7 @@ export function changesOperations(): Paths {
     { method: "GET", path: "/changes/files", sessionOnly: true, summary: "List the files of the folder in which a chat works",
       description: "One folder, or a search by name in all of them. No link is followed. Without hidden, files that start with a dot or that .gitignore names are counted in left.",
       query: { chat, agentId: text, in: { ...text, description: "The folder to list. Without it, the top." }, find: { ...text, description: "Words of the name, in place of in." }, hidden: { ...text, enum: ["1"] } }, requiredQuery: ["chat"],
-      data: full({ in: text, entries: list(full({ path: text, name: text, kind: { ...text, enum: ["folder", "file", "other"] }, size: orNull("integer", "Bytes."), changed: { ...flag, description: "This chat changed it." } })), more: flag, left: integer }),
+      data: full({ in: text, entries: list(full({ path: text, name: text, kind: { ...text, enum: ["folder", "file", "other"] }, size: orNull("integer", "Bytes."), changed: { ...flag, description: "This chat changed it." } })), more: flag, left: integer, folderCopy }),
       responses: { ...refused, "409": { description: "The chat has no folder, or the place is not in it." } } },
     { method: "GET", path: "/changes/files/text", sessionOnly: true, summary: "Read a file of the folder in which a chat works",
       description: "Up to 256 KB of text, with keys hidden. A file that usually holds keys, one that the rules close to the AI and one without text come without it.",

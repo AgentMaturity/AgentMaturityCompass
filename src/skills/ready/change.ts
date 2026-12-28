@@ -25,7 +25,7 @@ export type ReadyTurn = Exclude<PreparedSkillTurn, { readonly ok: false }> | (Ex
 /** `folder`: this chat works with the files of the folder, so all open changes may go along.
  *  `page`: a number counts the messages of the page. Without it, it counts the answers of this record, as `/diff 3` does. */
 interface Chat { readonly workspace: string; readonly chat?: string | undefined; readonly folder: boolean; readonly page?: true;
-  /** The copy of the folder that this chat works in. All open changes are then those in the copy. */ readonly folderCopy?: string | undefined }
+  /** The copy of the folder that this chat works in. `git` then means all that is new in it. */ readonly folderCopy?: string | undefined }
 
 class Unread extends Error {}
 
@@ -36,8 +36,9 @@ async function changeOf({ workspace, chat, folder, page, folderCopy: copy }: Cha
   if (which === "git") {
     if (!folder) throw new Unread("This chat does not work in the folder.");
     const { openGitChanges } = await import("../../toolhub/gitChanges.js");
-    const { files, more } = await openGitChanges(workspace, { lines: 5_000, closed, copy });
-    return files.length === 0 ? "Nothing is open in this Git folder. Every change is in a commit." : { name: "all open changes of this Git folder", files, more };
+    const { files, more } = await openGitChanges(workspace, { lines: 5_000, closed, ...(copy !== undefined && { copy, base: (await import("../../toolhub/folderCopy.js")).baseOf(workspace, copy) }) });
+    if (files.length === 0) return copy === undefined ? "Nothing is open in this Git folder. Every change is in a commit." : "Nothing is new in this copy. Your folder has it all.";
+    return { name: copy === undefined ? "all open changes of this Git folder" : "everything new in this copy of the folder", files, more };
   }
   const { sessionChanges, ChangesRefused } = await import("../../session/sessionRewindChanges.js");
   const nothing = "Nothing changed in this chat yet. For all open changes of a Git folder, write git behind the name of the task.";
