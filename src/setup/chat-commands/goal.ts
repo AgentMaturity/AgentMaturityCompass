@@ -26,6 +26,7 @@ import { regulatedWorkspace } from "../../studio/regulatedWorkspace.js";
 import { tellsWhenDone } from "../../toolhub/checkSuggestions.js";
 import { failedChecks } from "../nativeChatSteps.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
+import { readLine } from "./find.js";
 
 const USUAL_ROUNDS = 5, MOST_ROUNDS = 50;
 const NOTHING = "Nothing was started.";
@@ -175,10 +176,10 @@ async function namedCheck({ workspace, question, say }: ChatCommandView): Promis
   for (;;) {
     if (found === null) say("Which command shows that it is done? For example: sh check.sh");
     const typed = (await question(found === null ? "Type the command, or no: " : `Which command shows that it is done? Enter takes ${found.command}. Or type another one, or no: `))?.trim() ?? "no";
-    // A yes takes the command that AMC found. It names none itself.
-    const command = typed === "" || /^y(?:es)?$/i.test(typed) ? found?.command ?? "" : typed;
+    // A yes takes the command that AMC found. It names none itself, and neither does a command of the chat, such as /exit.
+    const command = typed === "" || /^y(?:es)?$/i.test(typed) ? found?.command ?? "" : readLine(typed, []).kind === "message" ? typed : "";
     if (/^no?$/i.test(command) || (typed === "" && command === "")) return null;
-    const why = command === "" ? `Type a command, not “${typed}”.` : await refused(command);
+    const why = command === "" ? `AMC cannot take “${typed}” as the check.` : await refused(command);
     if (why === null) return command;
     say(escapeTerminalControls(why));
   }
