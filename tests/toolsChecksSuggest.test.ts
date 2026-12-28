@@ -357,16 +357,17 @@ describe("writeSuggestedChecks refusals", () => {
     expect([text.includes("# other signed"), text.includes("make x"), verifyToolsConfigSignature(workspace).valid]).toEqual([true, false, true]);
   });
 
-  it("names the real cause for a checks list written as a YAML alias", async () => {
+  it("keeps the signed list when editing a YAML alias would lose an existing check", async () => {
     signed(`${HEADER}shared: &c\n  - { id: unit, title: Unit, command: npm test }\ntools:\n  version: 1\n  allowedTools: []\n  afterEdits:\n    checks: *c\n`);
     expect(suggestChecks(workspace).currentChecks).toEqual(["unit"]);
+    const before = readFileSync(toolsConfigPath(workspace));
+    const signature = readFileSync(toolsConfigSigPath(workspace));
     const error = await refusal(writeSuggestedChecks(workspace, [check("x")]));
     expect(error).toBeInstanceOf(ChecksWriteRefused);
     expect(error.message).toBe("The edited tools policy does not read back with the new checks.");
-    expect(readFileSync(toolsConfigPath(workspace), "utf8")).toContain("checks: *c");
-    expect(verifyToolsConfigSignature(workspace).valid).toBe(true);
-    expect(suggestChecks(workspace).currentChecks).toEqual(["unit"]);
     expect(error.message).not.toMatch(/vault|an id, title/);
+    expect(readFileSync(toolsConfigPath(workspace))).toEqual(before);
+    expect(readFileSync(toolsConfigSigPath(workspace))).toEqual(signature);
   });
 
   it("does not blame the checks when a YAML 1.1 file does not read back with them", async () => {

@@ -21,9 +21,11 @@ vi.mock("../../src/vault/operatorContext.js", () => ({ interactiveOperator: io.g
 vi.mock("../../src/approvals/nativeApprovalLogin.js", () => ({ NativeApprovalLoginError: class extends Error {}, signInToAnswer: io.login }));
 vi.mock("../../src/approvals/standing/list.js", () => ({ chatRows: io.chats, otherRows: io.others, endRow: io.endRow, WIDE: { "small-changes": "Small changes to files", commands: "Commands" } }));
 vi.mock("../../src/approvals/standing/smallChanges.js", () => ({ smallChangesPermission: io.permission, endSmallChanges: io.finish }));
-vi.mock("../../src/approvals/standing/grant.js", () => ({ chatYesRefusal: () => null, commandsRefusal: () => "each time", giveYesForChat: io.grant }));
+vi.mock("../../src/approvals/standing/grant.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/approvals/standing/grant.js")>(), chatYesRefusal: () => null, commandsRefusal: () => "each time", giveYesForChat: io.grant }));
 vi.mock("../../src/residency/aiReview.js", () => ({ AI_REVIEW_TOOL: "review" }));
-vi.mock("../../src/evidence/sessionAudit.js", () => ({ askedStep: () => ({ call: { toolName: "bash" } }) }));
+vi.mock("../../src/evidence/sessionAudit.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/evidence/sessionAudit.js")>(), askedStep: () => ({ call: { toolName: "bash" } }) }));
 vi.mock("../../src/setup/nativeApprovalPreview.js", () => ({ callMatchesRequest: () => true, describeReportedCall: () => ({ complete: true }) }));
 vi.mock("../../src/setup/nativeInteractiveApprovals.js", () => ({ chatYesMeans: () => "this chat", COMMANDS_ASK: "Commands?", COMMANDS_MEAN: "commands run", describeAsk: () => ["Show files"], terminalMayDecide: () => true }));
 vi.mock("../../src/approvals/approvalEligibility.js", () => ({ currentToolVotes: vi.fn() }));

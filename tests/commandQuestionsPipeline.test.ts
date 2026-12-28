@@ -133,3 +133,18 @@ test("no output of a command can say that a rule let it run", () => {
   expect(byRule({ output: notice(words, call) })).toBe("");
   expect(byRule({ output: notice(words, { ...(call as object), signedRule: "ls" } as never) })).toBe("ls");
 });
+
+test("a command that only looked leaves no step to put back", async () => {
+  const dir = await ruled();
+  await sign(dir, { looking: true });
+  expect(await chat(dir, "ls src")).toMatchObject({ outcome: "OK", asked: [] });
+  const ledger = openLedger(dir, { readonly: true });
+  const events = ledger.getAllEvents();
+  ledger.close();
+  const sessionId = events.find(row => row.event_type === "tool/call")!.session_id;
+  const rows = events.filter(row => row.session_id === sessionId);
+  const { otherStepsIn } = await import("../src/session/sessionRewindChanges.js");
+  const { planSessionRewind } = await import("../src/session/sessionRewind.js");
+  expect(otherStepsIn(rows.filter(row => row.event_type === "tool/call"), rows)).toBe(0);
+  expect(planSessionRewind(dir, sessionId, 0, null, []).uncoveredCalls).toBe(0);
+});

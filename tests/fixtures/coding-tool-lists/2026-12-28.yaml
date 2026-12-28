@@ -1,0 +1,259 @@
+# amc init starter tools (P1-40). bash runs confined by the OS (Bubblewrap on Linux, Seatbelt on macOS) and has
+# no network: without nativeSandbox.egress every connection is denied. To let it reach a package registry, add
+# under bash.nativeSandbox, for example:
+#       egress: { allowHosts: [registry.npmjs.org, pypi.org, files.pythonhosted.org] }
+# then run: amc tools sign
+# Note: each entry covers ports 443 and 80 only; write host:port for another port.
+# homeReading: on a Mac, commands read this folder and your tools, and nothing else of your home folder.
+# contentGuard: AMC refuses to write what looks like a key of a known service into a file. Commands are not checked.
+# hiddenNames: commands cannot open these files either. A program that reads .env when it starts then fails; take the name out here,
+# and out of deny.paths of the file tools, or change both on the page What an AI may do.
+# questions.skip: these commands only look at this folder, so they run without a question.
+tools:
+  version: 4
+  denyByDefault: true
+  allowedTools:
+    - name: fs.read
+      actionClass: READ_ONLY
+      allow:
+        paths:
+          - ./**
+      deny:
+        paths:
+          - "**/.amc/**"
+          - .amc/**
+          - "**/.git/**"
+          - "**/.env"
+          - "**/.env.*"
+          - "**/*.env"
+          - "**/.envrc"
+          - "**/*.pem"
+          - "**/*.key"
+          - "**/*.p12"
+          - "**/*.pfx"
+          - "**/id_rsa*"
+          - "**/id_dsa*"
+          - "**/id_ecdsa*"
+          - "**/id_ed25519*"
+          - "**/.ssh/**"
+          - "**/.aws/**"
+          - "**/.gnupg/**"
+          - "**/.netrc"
+          - "**/.npmrc"
+          - "**/.pypirc"
+          - "**/.git-credentials"
+          - "**/credentials.json"
+          - "**/.credentials.json"
+          - "**/auth.json"
+          - "**/token.json"
+          - "**/secrets/**"
+      maxBytes: 200000
+      requireExecTicket: false
+    - name: fs.write
+      actionClass: WRITE_LOW
+      allow:
+        paths:
+          - ./**
+      deny:
+        paths:
+          - "**/.amc/**"
+          - .amc/**
+          - "**/.git/**"
+          - "**/.env"
+          - "**/.env.*"
+          - "**/*.env"
+          - "**/.envrc"
+          - "**/*.pem"
+          - "**/*.key"
+          - "**/*.p12"
+          - "**/*.pfx"
+          - "**/id_rsa*"
+          - "**/id_dsa*"
+          - "**/id_ecdsa*"
+          - "**/id_ed25519*"
+          - "**/.ssh/**"
+          - "**/.aws/**"
+          - "**/.gnupg/**"
+          - "**/.netrc"
+          - "**/.npmrc"
+          - "**/.pypirc"
+          - "**/.git-credentials"
+          - "**/credentials.json"
+          - "**/.credentials.json"
+          - "**/auth.json"
+          - "**/token.json"
+          - "**/secrets/**"
+      requireExecTicket: false
+    - name: fs.edit
+      actionClass: WRITE_LOW
+      allow:
+        paths:
+          - ./**
+      deny:
+        paths:
+          - "**/.amc/**"
+          - .amc/**
+          - "**/.git/**"
+          - "**/.env"
+          - "**/.env.*"
+          - "**/*.env"
+          - "**/.envrc"
+          - "**/*.pem"
+          - "**/*.key"
+          - "**/*.p12"
+          - "**/*.pfx"
+          - "**/id_rsa*"
+          - "**/id_dsa*"
+          - "**/id_ecdsa*"
+          - "**/id_ed25519*"
+          - "**/.ssh/**"
+          - "**/.aws/**"
+          - "**/.gnupg/**"
+          - "**/.netrc"
+          - "**/.npmrc"
+          - "**/.pypirc"
+          - "**/.git-credentials"
+          - "**/credentials.json"
+          - "**/.credentials.json"
+          - "**/auth.json"
+          - "**/token.json"
+          - "**/secrets/**"
+      requireExecTicket: false
+    - name: ls
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+    - name: glob
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+    - name: grep
+      actionClass: READ_ONLY
+      allow:
+        paths:
+          - ./**
+      deny:
+        paths:
+          - "**/.amc/**"
+          - .amc/**
+          - "**/.git/**"
+          - "**/.env"
+          - "**/.env.*"
+          - "**/*.env"
+          - "**/.envrc"
+          - "**/*.pem"
+          - "**/*.key"
+          - "**/*.p12"
+          - "**/*.pfx"
+          - "**/id_rsa*"
+          - "**/id_dsa*"
+          - "**/id_ecdsa*"
+          - "**/id_ed25519*"
+          - "**/.ssh/**"
+          - "**/.aws/**"
+          - "**/.gnupg/**"
+          - "**/.netrc"
+          - "**/.npmrc"
+          - "**/.pypirc"
+          - "**/.git-credentials"
+          - "**/credentials.json"
+          - "**/.credentials.json"
+          - "**/auth.json"
+          - "**/token.json"
+          - "**/secrets/**"
+    - name: bash
+      actionClass: WRITE_HIGH
+      allow:
+        binariesAllowlist: []
+      deny:
+        argvRegexDenylist:
+          - (^|\s)rm\s+-rf(\s|$)
+          - (^|\s)sudo(\s|$)
+          - (^|\s)curl(\s|$)
+          - (^|\s)wget(\s|$)
+      requireExecTicket: false
+      nativeSandbox:
+        kind: os-native
+        writableDirectories:
+          - .
+        homeReading: closed
+        hiddenNames:
+          - "**/.env"
+          - "**/.env.*"
+          - "**/*.env"
+          - "**/.envrc"
+          - "**/*.pem"
+          - "**/*.key"
+          - "**/*.p12"
+          - "**/*.pfx"
+          - "**/id_rsa*"
+          - "**/id_dsa*"
+          - "**/id_ecdsa*"
+          - "**/id_ed25519*"
+          - "**/.ssh/**"
+          - "**/.aws/**"
+          - "**/.gnupg/**"
+          - "**/.netrc"
+          - "**/.npmrc"
+          - "**/.pypirc"
+          - "**/.git-credentials"
+          - "**/credentials.json"
+          - "**/.credentials.json"
+          - "**/auth.json"
+          - "**/token.json"
+          - "**/secrets/**"
+      questions:
+        skip:
+          - ls
+          - ls -la
+          - pwd
+          - git status
+          - git status --short
+          - git log --oneline -20
+          - git branch
+    - name: skill.load
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+    - name: session.spill_read
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+    - name: job_start
+      actionClass: WRITE_HIGH
+      allow: {}
+      deny: {}
+    - name: job_list
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+    - name: job_output
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+    - name: job_kill
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+    - name: todo
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+    - name: plan
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+    - name: plan_exit
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+    - name: ask_user
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+    - name: amc_look
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+  contentGuard:
+    secrets: refuse

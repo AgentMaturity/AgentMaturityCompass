@@ -226,7 +226,8 @@ describe("end to end: a stub run exports a GenAI trace to a loopback OTLP collec
     process.env.OTEL_EXPORTER_OTLP_HEADERS = "authorization=Bearer%20top-secret-token";
     process.env.AMC_OTEL_FLUSH_MAX_RETRIES = "0";
     resetSharedObservabilityExporterForTests();
-    const { sessionId } = await runStubSession(ws, "hello", { tools: "workspace" });
+    const prompt = JSON.stringify({ tool: "fs.read", arguments: { path: "hello.txt" } });
+    const { sessionId } = await runStubSession(ws, prompt, { tools: "workspace" });
     await flushSharedObservabilityExporter({ budgetMs: 5_000 });
     // session/close triggers a flush of its own; wait for both to land.
     for (let i = 0; i < 50 && !received.some((r) => r.path === "/v1/metrics"); i += 1) await new Promise((done) => setTimeout(done, 50));

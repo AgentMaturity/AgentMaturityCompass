@@ -1,3 +1,4 @@
+import { checkEnd } from "../src/setup/nativeChatCheckEnd.js";
 import { describe, expect, it } from "vitest";
 import { whyNoAnswer } from "../src/setup/nativeChatFailure.js";
 import { parseNativeChatResult } from "../src/setup/nativeChatResult.js";
@@ -135,4 +136,36 @@ describe("receipt endings in an answer", () => {
     "requires a readable execution with receipts (%j)", value => { unknown({ completion, execution: value }); });
   it.each([undefined, null, [], { reason: 1 }, { reason: "turn-incomplete" }])(
     "requires the reason effects-unsettled (%j)", value => { unknown({ completion: value, execution: execution(["denied"]) }); });
+});
+
+describe("the check under the last answer", () => {
+  const phases = { admission: "succeeded", "model-completion": "succeeded", "side-effect-completion": "succeeded", "evidence-verification": "succeeded" };
+  const execution = { sessionId: "known-session", receiptStates: ["completed"], recheckFailures: [], phases };
+  const row = { turn: 1, changes: 1, status: "changed-and-checked-fail", eventId: "c", verifyOnStop: "on" };
+  function end(extra: object = {}, outcome: object = {}) {
+    const result = parse(summary({ execution, endings: [{ turn: 1, reason: "complete" }], turnChecks: [row], ...extra }));
+    if (!result.ok) throw new Error(result.message);
+    return checkEnd(result.summary, result.summary.endings.at(-1), { code: 1, truncated: false, cancelRequested: false, ...outcome });
+  }
+  it("distinguishes a failed check from an unsettled step", () => {
+    expect(end()).toMatchObject({ alone: true, unsettled: false });
+    expect(end({ execution: { ...execution, phases: { ...phases, "side-effect-completion": "failed" } } })).toMatchObject({ alone: true, unsettled: true });
+  });
+  it.each([
+    { driverStatus: "failed" }, { execution: undefined }, { execution: { ...execution, receiptStates: ["integrity_failed"] } },
+    { execution: { ...execution, phases: { ...phases, "evidence-verification": "failed" } } },
+    { endings: [{ turn: 1, reason: "error" }] }, { endings: [{ turn: 2, reason: "complete" }] }, { turnChecks: [{ ...row, reason: "check-errored" }] }
+  ])("keeps the failure of the answer visible for %j", extra => {
+    expect(end(extra).alone).toBe(false);
+  });
+  it.each([{ code: 2 }, { truncated: true }, { cancelRequested: true }])("keeps the process outcome visible for %j", outcome => {
+    expect(end({}, outcome).alone).toBe(false);
+  });
+  it("names a failed check chosen for an unchanged answer", () => {
+    const check = { id: "test", title: "Project tests", status: "failed", callId: "c", outputEventId: "o", exitCode: 2, timedOut: false, reason: "nonzero-exit" };
+    const shown = end({ turnChecks: [{ ...row, status: "no-changes", changes: 0, verifyOnStop: "validate" }],
+      validation: { turn: 1, status: "failed", configSha256: "1".repeat(64), checks: [check] } });
+    expect(shown.alone).toBe(true);
+    expect(shown.lines.join(" ")).toContain("FAILED: Project tests.");
+  });
 });

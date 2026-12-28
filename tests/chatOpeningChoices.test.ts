@@ -67,7 +67,8 @@ vi.mock("../src/llm/aiFailures.js", () => ({
   aiWords: () => "other"
 }));
 vi.mock("../src/approvals/approvalEngine.js", () => ({ cliInitiator: () => "terminal" }));
-vi.mock("../src/approvals/standing/grant.js", () => ({
+vi.mock("../src/approvals/standing/grant.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/approvals/standing/grant.js")>(),
   giveSmallChangesAhead: io.give,
   endYesesOfChat: io.end,
   standingYesNow: io.standing,
@@ -232,6 +233,7 @@ function terminal() {
     change = vi.fn();
   const view = {
     workspace: root,
+    servers: { now: [] },
     sessionId: "c",
     tools: "workspace",
     switches: () => [],

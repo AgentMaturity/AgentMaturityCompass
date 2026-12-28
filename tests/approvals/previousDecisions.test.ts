@@ -22,9 +22,11 @@ vi.mock("../../src/approvals/approvalChainStore.js", () => ({
   countedApprovalDecisions: (rows: unknown) => rows,
   inspectApprovalActivityInventory: ({ onVerified }: { onVerified: (rows: unknown) => void }) => { onVerified(data.rows); return { valid: true, requests: data.rows }; }
 }));
-vi.mock("../../src/evidence/sessionAudit.js", () => ({ askedCalls: () => data.step, earlierNo: () => null, askedStep: () => data.step(data.rows[0]!) }));
+vi.mock("../../src/evidence/sessionAudit.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/evidence/sessionAudit.js")>(), askedCalls: () => data.step, earlierNo: () => null, askedStep: () => data.step(data.rows[0]!) }));
 vi.mock("../../src/approvals/approvalStudioService.js", () => ({ askedBy: () => false }));
-vi.mock("../../src/approvals/standing/grant.js", () => ({
+vi.mock("../../src/approvals/standing/grant.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/approvals/standing/grant.js")>(),
   standingYesNow: () => [{ record: data.record, request: data.rows[0] }], endYesForChat: data.end,
   shellStep: ({ rawArguments }: { rawArguments: string }) => ({ ...JSON.parse(rawArguments), workdir: "." })
 }));
@@ -32,7 +34,8 @@ vi.mock("../../src/approvals/standing/smallChanges.js", () => ({ smallChangesPer
 vi.mock("../../src/studio/chatSmallChanges.js", () => ({ letSmallChangesRunIn: () => data.record }));
 vi.mock("../../src/setup/nativeApprovalPreview.js", () => ({ callMatchesRequest: () => true }));
 vi.mock("../../src/fleet/registry.js", () => ({ listAgents: () => [], loadAgentConfig: () => ({ agentName: "Desk" }) }));
-vi.mock("../../src/rules/commandQuestions.js", () => ({ deletesOrSends: () => false, keepsQuestion: () => null, signedRuleFor: () => null }));
+vi.mock("../../src/rules/commandQuestions.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/rules/commandQuestions.js")>(), deletesOrSends: () => false, keepsQuestion: () => null, signedRuleFor: () => null }));
 vi.mock("../../src/audit/insiderRisk.js", () => ({ getInsiderRiskConfig: () => ({ rubberStampThresholdMs: 1000, rubberStampApprovalRateThreshold: 0.9, rubberStampMinDecisions: 4 }) }));
 vi.mock("../../src/auth/authApi.js", () => ({ activeUserRecord: () => ({ username: "Ana" }) }));
 vi.mock("../../src/governor/boundRecords.js", () => ({ BoundRecordError: class extends Error {} }));
@@ -45,7 +48,8 @@ vi.mock("../../src/ledger/encryption/ledgerCipher.js", () => ({ evidenceWithOpen
 vi.mock("../../src/ledger/ledger.js", () => ({ openLedger: () => ({ close: vi.fn(), db: { prepare: () => ({ all: () => [{ session_id: "s" }] }) } }) }));
 vi.mock("../../src/persistence/sessionStoreVerification.js", () => ({ verifyRowIntegrity: vi.fn() }));
 vi.mock("../../src/session/approvalEventMeta.js", () => ({ readApprovalAnswerMeta: () => ({ answeredBy: "answerer:adr5-exception:job (approved by Dee, expires " + data.until + ", classes READ_ONLY)" }) }));
-vi.mock("../../src/rules/commandRules.js", () => ({ commandRulesView: () => ({ skip: ["pwd"], asks: null }) }));
+vi.mock("../../src/rules/commandRules.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/rules/commandRules.js")>(), commandRulesView: () => ({ skip: ["pwd"], asks: null }) }));
 vi.mock("../../src/toolhub/toolhubValidators.js", () => ({ loadVerifiedToolsConfigSnapshot: () => ({ config: {}, signatureValid: true }) }));
 vi.mock("../../src/trust/trustContext.js", () => ({ workspaceSelfTrust: vi.fn() }));
 

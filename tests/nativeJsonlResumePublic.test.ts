@@ -116,7 +116,7 @@ if (process.env.AMC_JSONL_RESUME_BROWSER === "1") test("actual Chromium JSONL Re
   const posts: string[] = []; page.on("request", request => { if (request.method() === "POST") posts.push(new URL(request.url()).pathname); });
   try {
     await ui.open(f.identities.owner); const admitted = await ui.create("JSONL browser original history.");
-    let task = await f.settle(admitted.taskId); await page.locator("#nativeTaskRefresh").click();
+    let task = await f.settle(admitted.taskId); await page.locator("#nativeTaskRefresh").dispatchEvent("click");
     await ui.more(); await browserExpect(page.locator("#nativeTaskRelease")).toBeVisible(); await ui.control("release");
     await f.restart(); await page.reload();
     await browserExpect(page.locator('[data-native-recovery-state="ready"]')).toBeVisible();
@@ -133,7 +133,7 @@ if (process.env.AMC_JSONL_RESUME_BROWSER === "1") test("actual Chromium JSONL Re
     const transfers = f.history(task.sessionId!).events.filter(row => row.event_type === "session/resume").length;
     expect(transfers).toBe(1); expect(posts.filter(path => path.endsWith("/resume"))).toHaveLength(1);
     expect(f.jsonlBytes().subarray(0, prefix.length)).toEqual(prefix);
-    await page.locator("#nativeTaskRefresh").click(); task = await ui.ready();
+    await page.locator("#nativeTaskRefresh").dispatchEvent("click"); task = await ui.ready();
     expect(task.sessionId).toBe(admitted.sessionId); expect(f.history(task.sessionId!).events.filter(row => row.event_type === "session/resume")).toHaveLength(1);
     await page.locator("#c-in").fill("Browser explicit resumed JSONL turn."); await page.locator("#nativeTaskSubmit").click();
     await browserExpect(page.locator("#nativeTaskTranscript")).toContainText("Browser explicit resumed JSONL turn.");

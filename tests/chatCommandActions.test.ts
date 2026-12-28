@@ -58,7 +58,8 @@ vi.mock("../src/toolhub/sendBranch.js", () => ({ NOTHING_SENT: "Nothing was sent
 vi.mock("../src/setup/whereItStands.js", async original => ({ ...await original<object>(), whereItStands: () => null }));
 vi.mock("../src/setup/nativeChatReceipt.js", () => ({ receiptOf: () => null }));
 vi.mock("../src/setup/nativeChatSummary.js", () => ({ usageInWords: () => "4 tokens" }));
-vi.mock("../src/session/chatRows.js", () => ({ listChats: io.list, renameChat: io.name }));
+vi.mock("../src/session/chatRows.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/session/chatRows.js")>(), listChats: io.list, renameChat: io.name }));
 vi.mock("../src/rules/listView.js", async original => ({ ...await original<object>(), rulesView: () => ({ rows: [] }) }));
 vi.mock("../src/rules/rulesCli.js", async original => ({
   ...await original<object>(),
@@ -66,7 +67,8 @@ vi.mock("../src/rules/rulesCli.js", async original => ({
   tryLines: io.trial,
   shellLine: (action: string, words: string) => "amc rules " + action + " " + words
 }));
-vi.mock("../src/setup/nativeChatSteps.js", () => ({ openSteps: io.steps, lastThoughts: () => "a", thoughtLines: () => ["thought a"] }));
+vi.mock("../src/setup/nativeChatSteps.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/nativeChatSteps.js")>(), openSteps: io.steps, lastThoughts: () => "a", thoughtLines: () => ["thought a"] }));
 vi.mock("../src/you/ownWay.js", () => ({ ownWay: io.way, OWN_WAY: "own", NO_OWN_WAY: "No custom style", ownWayStaysOut: () => null }));
 vi.mock("../src/settings/register.js", () => ({
   settingAt: () => ({ control: { kind: "choice", values: { short: "Short", thorough: "Thorough", own: "Mine" } } })
@@ -422,6 +424,19 @@ test("hooks distinguish disabled local hooks and required organisation hooks", a
   expect(lines).not.toContain("Trust first");
   await hooks.run("", view);
   expect(lines.join(" ")).toMatch(/read.*switched off.*policy.*log missing program.*Trust first/);
+});
+
+test.each([true, false])("/hooks says whether personal hooks run in this folder (%s)", async here => {
+  const { view, lines } = chat();
+  io.hooks.mockReturnValueOnce({
+    why: "No folder hooks.", hooks: [], organisation: null, state: "none",
+    mine: { state: "active", here, leftOut: null, allOff: false, why: "One personal hook.",
+      hooks: [{ sentence: "Check files.", misses: null, stopped: "File missing.", mayRefuse: true, off: false }] }
+  });
+  await hooks.run("", view);
+  expect(lines).toContain(`Yours, in all folders. ${here ? "They are on here." : "They do not run here."} One personal hook.`);
+  expect(lines).toContain("- Check files. AMC does not start it here, so it refuses everything that the hook checks. File missing.");
+  expect(lines).toContain("Read, trust and switch these on the page Hooks.");
 });
 
 test.each([

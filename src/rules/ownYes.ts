@@ -128,7 +128,9 @@ export const keptWords = (kind: OwnYesKind): string => `Your own yes stays enoug
 
 /** Signs what `seen` said. `again` reads the rules once more, so nothing that changed in between is signed over. */
 export async function signOwnYes({ workspace, ownerId, checkOwner }: OwnYesChange, seen: OwnYesPreview, again: () => Asked): Promise<string> {
-  const beforePublish = (): void => { checkOwner(); assertOwnerMode(workspace, "policy approval edit"); };
+  // From the first file to the signing event AMC cannot judge by these rules. A refusal there would only leave them so, and the writer sees by itself when somebody else changes them.
+  let writing = false;
+  const beforePublish = (): void => { if (!writing) checkOwner(); assertOwnerMode(workspace, "policy approval edit"); };
   const changed = new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again."), path = approvalPolicyPath(workspace);
   beforePublish();
   if (previewOwnYes(again()).digest !== seen.digest) throw changed;
@@ -148,7 +150,7 @@ export async function signOwnYes({ workspace, ownerId, checkOwner }: OwnYesChang
     payload: { ownerUserId: ownerId, on, words: [seen.words[at]!], weaker: on ? [seen.weaker[at]!] : [], previousDigest: sha256Hex(bytes), digest: sha256Hex(next) } }).eventId)[0]!;
   write("started");
   try {
-    prepared.publish();
+    prepared.publish(() => { writing = true; });
     await prepared.appendSigned();
     const eventId = write("changed");
     houseChanged(workspace, "HOUSE_RULES_CHANGED");

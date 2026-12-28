@@ -60,7 +60,7 @@ test("an empty chat has no recap", () => {
 
 test("the recap says when AMC cannot check the folder", () => {
   const id = chat(["Look"]);
-  const failure = vi.spyOn(changes, "sessionChanges").mockImplementation(() => { throw new Error("unreadable"); });
+  const failure = vi.spyOn(changes, "filesTouched").mockImplementation(() => { throw new Error("unreadable"); });
   try { expect(whereItStands(root, id)?.line).toContain("AMC cannot say which files changed"); }
   finally { failure.mockRestore(); }
 });

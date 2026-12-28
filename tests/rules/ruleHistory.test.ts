@@ -17,14 +17,18 @@ vi.mock("../../src/ledger/encryption/ledgerCipher.js", () => ({ evidenceWithOpen
 vi.mock("../../src/ledger/ledger.js", () => ({ openLedger: () => ({ close: source.close, db: { prepare: () => ({ all: source.calls }) } }) }));
 vi.mock("../../src/persistence/sessionStoreVerification.js", () => ({ verifyRowIntegrity: vi.fn() }));
 vi.mock("../../src/trust/trustContext.js", () => ({ workspaceSelfTrust: vi.fn() }));
-vi.mock("../../src/session/chatRows.js", () => ({ seesTerminalChats: () => true }));
+vi.mock("../../src/session/chatRows.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/session/chatRows.js")>(), seesTerminalChats: () => true }));
 vi.mock("../../src/studio/nativeTaskDescriptors.js", () => ({ NativeTaskDescriptors: class {
   scan() { return [{ sessionId: "mine", principalId: "session:LOCAL_USER:me" }, { sessionId: "private", principalId: "someone" }]; }
 } }));
-vi.mock("../../src/rules/listChange.js", async () => ({ ListRefusal: (await import("../../src/rules/listRefusal.js")).ListRefusal }));
-vi.mock("../../src/rules/commandQuestions.js", () => ({ questionFor: (_w: string, list: { is: string }) => list }));
+vi.mock("../../src/rules/listChange.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/rules/listChange.js")>(), ListRefusal: (await import("../../src/rules/listRefusal.js")).ListRefusal }));
+vi.mock("../../src/rules/commandQuestions.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/rules/commandQuestions.js")>(), questionFor: (_w: string, list: { is: string }) => list }));
 vi.mock("../../src/rules/ruleControls.js", () => ({ redacted: (text: string) => text }));
-vi.mock("../../src/rules/ruleWords.js", () => ({ byName: (list: { names: string[] }) => new Map(list.names.map(name => [name, {}])), toolName: (name: string) => name }));
+vi.mock("../../src/rules/ruleWords.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/rules/ruleWords.js")>(), byName: (list: { names: string[] }) => new Map(list.names.map(name => [name, {}])), toolName: (name: string) => name }));
 vi.mock("../../src/rules/toolSwitch.js", () => ({ closedByCompany: () => false }));
 vi.mock("../../src/rules/tryCall.js", () => ({ lineRefuses: () => null }));
 ownHome();

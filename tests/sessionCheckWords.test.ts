@@ -57,7 +57,8 @@ vi.mock("../src/studio/nativeTaskDelete.js", () => ({
 }));
 vi.mock("../src/session/latestSession.js", () => ({ summarizeNativeSessions: io.latest }));
 vi.mock("../src/session/sessionRewindChangesView.js", () => ({ changesView: () => ["shown"], allFiles: () => ["open file"] }));
-vi.mock("../src/session/sessionRewindChanges.js", () => ({ sessionChanges: io.changes }));
+vi.mock("../src/session/sessionRewindChanges.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/session/sessionRewindChanges.js")>(), sessionChanges: io.changes }));
 vi.mock("../src/toolhub/gitChanges.js", () => ({ openGitChanges: io.git }));
 vi.mock("../src/setup/chat-commands/checks.js", () => ({ checksInTerminal: io.check }));
 vi.mock("../src/setup/chat-commands/commit.js", () => ({ commitInTerminal: io.commit }));

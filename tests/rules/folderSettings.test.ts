@@ -17,12 +17,16 @@ import { aboutChecks, checkChange, checkWeaker } from "../../src/rules/checkWord
 import { at, ownHome } from "../settings/home.js";
 
 const fixture = vi.hoisted(() => ({ signed: vi.fn(), refused: vi.fn(), plan: vi.fn(), allowed: vi.fn() }));
-vi.mock("../../src/toolhub/toolhubValidators.js", () => ({ loadVerifiedToolsConfigSnapshot: fixture.signed, commandVerdict: () => ({ ok: true }) }));
-vi.mock("../../src/toolhub/checkSuggestions.js", async original => ({ ...await original<typeof import("../../src/toolhub/checkSuggestions.js")>(), suggestChecks: () => ({ suggestions: [
+vi.mock("../../src/toolhub/toolhubValidators.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/toolhub/toolhubValidators.js")>(), loadVerifiedToolsConfigSnapshot: fixture.signed, commandVerdict: () => ({ ok: true }) }));
+vi.mock("../../src/toolhub/checkSuggestions.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/toolhub/checkSuggestions.js")>(), suggestChecks: () => ({ suggestions: [
   { id: "test", command: "npm test", source: "package", shownScript: "vitest", preflight: { ok: true } }, { command: "build" }
 ] }) }));
-vi.mock("../../src/rules/listChange.js", async () => ({ ListRefusal: (await import("../../src/rules/listRefusal.js")).ListRefusal, planFixesList: fixture.plan }));
-vi.mock("../../src/rules/commandsOn.js", () => ({ commandsRefusal: () => null }));
+vi.mock("../../src/catalog/compiler/activate.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/catalog/compiler/activate.js")>(), loadActiveCompiledPolicy: fixture.plan }));
+vi.mock("../../src/rules/commandsOn.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/rules/commandsOn.js")>(), commandsRefusal: () => null }));
 vi.mock("../../src/rules/toolSwitch.js", () => ({ closedByCompany: () => false }));
 vi.mock("../../src/fleet/paths.js", () => ({ agentExists: () => true, normalizeAgentId: (name: string) => name }));
 vi.mock("../../src/governor/agentRules.js", () => ({ readAgentRules: () => ({ state: "none" }) }));
@@ -139,8 +143,9 @@ test("a missing signature never looks like commands turned off and web access re
   expect(await staysClosed(here, { page }, true)).toContain("open already");
   expect(await staysClosed(here, { page: "bad" }, true)).toContain("whole address");
   expect(await staysClosed(here, { page: "https://me@example.org" }, true)).toContain("password");
-  fixture.plan.mockReturnValueOnce(true);
+  fixture.plan.mockReturnValueOnce({ runtimePolicy: { toolPipeline: { toolsConfigSha256: "a".repeat(64) } } });
   expect(await staysClosed(here, { command: "pwd" }, false)).toContain("signed plan");
+  expect(fixture.plan).toHaveBeenCalledWith(here);
   expect(await staysClosed(here, {}, false)).toBeNull();
 });
 
@@ -179,4 +184,16 @@ test("checks sort by layer and edits preserve identity, time limits and watch no
   expect(() => change(list, { keep: [testRun] })).toThrow(/already/);
   expect(() => change(off, { keep: [testRun] })).toThrow(/off/);
   expect(change(change(list, { remove: "lint" }), { remove: "test" })).toEqual(base);
+});
+
+test("the name limit and duplicate checks keep the signed selection intact", () => {
+  const edit = (name: string, on = true) => editFenceLimits(at.project, { name, on });
+  const named = apply(base, edit("PROJECT_VALUE"));
+  expect(fenceLimitsView(named).names).toEqual([{ name: "PROJECT_VALUE", set: false }]);
+  expect(() => apply(named, edit("PROJECT_VALUE"))).toThrow("already");
+  expect(() => apply(named, edit("OTHER_VALUE", false))).toThrow("do not get");
+  expect(() => edit("NODE_OPTIONS")).toThrow("changes how programs start");
+  const full = Array.from({ length: 31 }, (_, i) => "ITEM_" + i).reduce((list, name) => apply(list, edit(name)), named);
+  expect(() => apply(full, edit("ANOTHER"))).toThrow("32 names at most");
+  expect(fenceLimitsView(apply(named, edit("PROJECT_VALUE", false))).names).toEqual([]);
 });

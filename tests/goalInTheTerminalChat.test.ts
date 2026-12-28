@@ -11,7 +11,7 @@ import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSessi
 import { startingToolsConfig } from "../src/setup/startingRules.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initWorkspace } from "../src/workspace.js";
-import { asTerminal, talk } from "./helpers/terminalChat.js";
+import { amcEnds, amcPrints, asTerminal, talk } from "./helpers/terminalChat.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 asTerminal();
@@ -26,7 +26,7 @@ beforeEach(() => {
   initToolsConfig(at.project, { ...config, tools: { ...config.tools, allowedTools: [...config.tools.allowedTools, { name: "bash", actionClass: "WRITE_HIGH" }], afterEdits: { checks: [{ id: "tests", title: "All tests", command: "true", timeoutMs: 20_000 }] } } });
   trustFolderForTest(at.project);
 });
-afterEach(() => { rmSync(join(at.project, ".."), { recursive: true, force: true }); vi.unstubAllEnvs(); });
+afterEach(() => { vi.restoreAllMocks(); rmSync(join(at.project, ".."), { recursive: true, force: true }); vi.unstubAllEnvs(); });
 const chat = (lines: string[], more = {}) => talk(runNativeInteractiveSession, at, lines, { provider: "anthropic", model: "claude-opus-5", tools: "workspace", approvalMode: "default", ...more });
 
 test("the run asks the person as the chat does, and cannot be steered", async () => {
@@ -55,3 +55,78 @@ test("a chat that runs no checks has no goal, and /help all names the command", 
   expect(problems[0]).toContain("This chat was started with --no-verify-on-stop, so no check runs here, and nothing could say when a goal is reached. Start a new chat without it.");
   expect(said).toContain("/goal ");
 }, 60_000);
+
+test("a failed check under a complete answer still sets the chat exit code", async () => {
+  amcEnds(args => args.includes("run") ? 1 : 0);
+  amcPrints(args => !args.includes("run") ? undefined : JSON.stringify({
+    sessionId: "session-1", driverStatus: "idle", assistantText: ["Finished."], endings: [{ turn: 1, reason: "complete" }],
+    execution: { sessionId: "session-1", receiptStates: ["completed"], recheckFailures: [],
+      phases: { admission: "succeeded", "model-completion": "succeeded", "side-effect-completion": "succeeded", "evidence-verification": "succeeded" } },
+    turnChecks: [{ turn: 1, changes: 1, status: "changed-and-checked-fail", eventId: "check-1", verifyOnStop: "on" }],
+    validation: { status: "failed", turn: 1, configSha256: "a".repeat(64), checks: [{ id: "test", title: "Page", callId: "c", outputEventId: "out",
+      exitCode: 1, reason: "nonzero-exit", timedOut: false, status: "failed" }] }
+  }));
+  const { said, problems } = await chat(["Check the page"]);
+  expect(said).toContain("/show shows what the check said.");
+  expect(problems).toEqual(["failed"]);
+});
+
+async function allowCheckSetup(): Promise<void> {
+  const gate = await import("../src/sandbox/nativeShellGate.js"), rules = await import("../src/rules/rulesCli.js");
+  vi.spyOn(rules, "personRefusal").mockReturnValue(null);
+  vi.spyOn(gate, "nativeShellReadiness").mockReturnValue({ decision: "confined", boundary: "macos-seatbelt", offered: true, enforcement: "enforced", optInSource: null, reason: null });
+}
+
+test("the terminal signs a proposed check and carries just the corrected files and rounds to the goal", async () => {
+  const { writeFileSync } = await import("node:fs");
+  const { defaultActionPolicy, initActionPolicy } = await import("../src/governor/actionPolicyEngine.js");
+  const { withWorkingYes } = await import("../src/setup/startingRules.js");
+  const { goalCheckPlan } = await import("../src/autonomy/goalChecks.js");
+  await allowCheckSetup();
+  const workspace = at.project, { tools } = startingToolsConfig();
+  initActionPolicy(workspace, withWorkingYes(defaultActionPolicy()));
+  initToolsConfig(workspace, { tools: { ...tools, allowedTools: tools.allowedTools.filter(one => one.name !== "delegate") } });
+  writeFileSync(join(workspace, "README.md"), "Keep this file");
+  writeFileSync(join(workspace, "package.json"), JSON.stringify({ scripts: { test: "node --test" } }));
+  amcPrints(args => !args.includes("--goal-rounds") ? undefined : JSON.stringify({ sessionId: "signed-goal",
+    goalRounds: { rounds: 2, stoppedBy: "done", completionVerified: true } }));
+  const { questions, runs, said, problems } = await chat(["/goal", "/goal make it work", "/exit", "y", "51", "2, README.md", "y"]);
+  expect(problems, said).toEqual([]);
+  expect(said).toContain("No goal yet.");
+  expect(said).toContain("AMC cannot take “/exit” as the check.");
+  expect(said).toContain("A goal has 1 to 50 rounds.");
+  expect(questions).toEqual(["make it work"]);
+  expect(runs[0]!.join(" ")).toContain("--goal-rounds 2 --goal-hands-off README.md");
+  expect(goalCheckPlan({ workspace })?.checks.map(one => one.command)).toEqual(["npm run test"]);
+  expect(said).toContain("The goal is reached after 2 rounds.");
+});
+
+test.each([["max-cost-usd:5", "5 dollars"], ["max-tokens:5000", "5000 tokens"]])("the terminal explains a goal stopped by %s", async (limit, words) => {
+  amcPrints(args => !args.includes("--goal-rounds") ? undefined : JSON.stringify({ sessionId: "limited-goal",
+    goalRounds: { rounds: 1, stoppedBy: "limit", reason: `the limit ${limit} was reached`, completionVerified: false } }));
+  const { said } = await chat(["/goal check it", ""]);
+  expect(said).toContain(`The goal is not reached after 1 round: your limit of ${words} is reached.`);
+  expect(said).not.toContain("/goal shows what the check said.");
+});
+
+test("the terminal repeats the rounds question for two counts, a folder and a missing file until the person says no", async () => {
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(join(at.project, "notes"));
+  const { said, runs, prompts } = await chat(["/goal check it", "2, 3", "notes", "absent.md", "no"]);
+  expect(said).toContain("Type only one number of rounds.");
+  expect(said).toContain("AMC cannot keep “notes”.");
+  expect(said).toContain("AMC does not understand “absent.md”.");
+  expect(prompts.filter(prompt => prompt.includes("Enter starts it"))).toHaveLength(4);
+  expect(said).toContain("Nothing was started.");
+  expect(runs).toEqual([]);
+});
+
+test("without a proposed check the terminal asks what yes means and accepts a blank answer to stop", async () => {
+  await allowCheckSetup();
+  initToolsConfig(at.project, startingToolsConfig());
+  const { said, runs, prompts } = await chat(["/goal finish", "yes", ""]);
+  expect(said).toContain("AMC cannot take “yes” as the check.");
+  expect(prompts.filter(prompt => prompt.includes("Type the command, or no"))).toHaveLength(2);
+  expect(said).toContain("Nothing was started.");
+  expect(runs).toEqual([]);
+});
