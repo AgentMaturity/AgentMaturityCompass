@@ -130,10 +130,8 @@ const stateOf = (session: NativeSessionSummary): ChatRow["state"] =>
   session.state === "sealed" ? "closed" : session.state === "active" ? "busy" : session.state === "interrupted" ? "stopped" : "open";
 
 export function listChats(workspace: string, agentId: string, options: ChatRowOptions = {}): ChatList {
-  if (options.signedIn === undefined) {
-    assertChatPerson(workspace);
-    if (!pathExists(join(workspace, ".amc"))) refuse("NOT_SET_UP", "AMC is not set up in this folder. Go to your workspace, or start here with: amc");
-  }
+  if (options.signedIn === undefined && !pathExists(join(workspace, ".amc"))) refuse("NOT_SET_UP", "AMC is not set up in this folder. Go to your workspace, or start here with: amc");
+  if (options.signedIn === undefined) assertChatPerson(workspace);
   const { history, unreadable } = loadListableSessionHistory(workspace), here = personHere(workspace, options.signedIn), notes = here.note ? [here.note] : [];
   const sorted = here.person === null ? null : chatMarks(here.person, options), marks: Readonly<Record<string, ChatMark | undefined>> = sorted?.marks ?? {};
   if (sorted?.problem) notes.push(sorted.problem);
