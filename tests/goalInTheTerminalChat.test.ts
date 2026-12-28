@@ -55,3 +55,57 @@ test("a chat that runs no checks has no goal, and /help all names the command", 
   expect(problems[0]).toContain("A goal needs a check that says when it is reached.");
   expect(said).toContain("/goal ");
 }, 60_000);
+
+import { SessionService } from "../src/session/sessionService.js";
+import { amcPrints } from "./helpers/terminalChat.js";
+
+function recordedGoal(decision: string, reason: string | null) {
+  const identity = { agentId: "default", harnessVersion: "goal", compositionDigest: "0".repeat(64), policyDigest: "0".repeat(64) };
+  const child = new SessionService(at.project);
+  child.open(identity);
+  child.startTurn({ trigger: "user" });
+  child.recordUserMessage("Finish the menu");
+  child.startStep();
+  child.recordAssistantBlock({ blockIndex: 0, blockKind: "text", content: "Edited.", stopReason: "end_turn" });
+  child.endStep({ stopReason: "end_turn", usage: null });
+  child.endTurn({ reason: "complete" });
+  child.sealTurn();
+  child.close({ reason: "completed" });
+  const root = new SessionService(at.project);
+  root.open(identity);
+  const link = { childSessionId: child.sessionId, childRunAs: "goal-round", packetId: "packet-menu" };
+  const audit = (meta: object) => root.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(meta), meta: { kind: "native-goal-check", ...meta } });
+  audit({ phase: "hands-off-snapshot", paths: { "keep.txt": "f".repeat(64) } });
+  root.recordLoopEvent({ kind: "delegation-started", ...link, governedAs: "default", depth: 1 });
+  root.recordLoopEvent({ kind: "delegation-completed", ...link, settledAs: "reported", reason: "child returned" });
+  audit({ phase: "round-decision", round: 1, decision, reason });
+  root.close({ reason: "completed" });
+  return root.sessionId;
+}
+
+test.each([
+  ["complete", null, "Reached: the checks passed."],
+  ["cancelled", null, "you stopped it"],
+  ["failed", "the limit max-tokens:900 was reached", "your limit of 900 tokens is reached"],
+  ["failed", "the limit max-cost-usd:0.4 was reached", "your limit of 0.4 dollars is reached"],
+  ["failed", 'hands-off path "keep.txt" changed in round 1', "keep.txt changed in round 1, and it had to stay as it was"]
+] as const)("the terminal reads the recorded goal and explains %s (%s)", async (decision, reason, words) => {
+  const id = recordedGoal(decision, reason);
+  const { said, runs } = await chat(["/goal"]);
+  expect(said).toContain("Last goal: Finish the menu");
+  expect(said).toContain(words);
+  expect(said).toContain("Its record: " + id);
+  expect(runs).toEqual([]);
+});
+
+test("a missing file must be accepted before repeating a goal that keeps it", async () => {
+  recordedGoal("failed", null);
+  amcPrints(argv => argv.includes("--goal-rounds") ? JSON.stringify({ sessionId: "again", goalRounds: {
+    stoppedBy: "done", completionVerified: true, rounds: 1, lastText: "Menu finished." } }) : undefined);
+  const { said, runs, questions } = await chat(["/goal again", "2", "no", "/goal again", "2", "yes"]);
+  expect(said).toContain("Bring the old keep.txt back");
+  expect(questions).toEqual(["Finish the menu"]);
+  expect(runs[0]).toEqual(expect.arrayContaining(["--goal-hands-off", "keep.txt", "--goal-hands-off-taken", "keep.txt=" + "f".repeat(64)]));
+  expect(said).toContain("Menu finished.");
+  expect(said).toContain("The goal is reached after 1 round.");
+});
