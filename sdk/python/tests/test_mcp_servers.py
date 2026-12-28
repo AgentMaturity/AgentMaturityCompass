@@ -182,7 +182,7 @@ def test_unresolved_credential_at_new_session_raises_the_runtime_reason(reviewed
 @needs_cli
 @pytest.mark.parametrize("reason, message", [
     ("mcp-off-everywhere", "first is off in all folders. Switch it on again first: amc mcp on user:first --everywhere"),
-    ("mcp-use-unreadable", "AMC cannot read which tool programs are off in all folders, so first does not start. What to do: amc mcp list"),
+    ("mcp-use-unreadable", "AMC cannot read which tool programs are on, so none starts by itself. See them: amc mcp list"),
 ])
 def test_personal_switch_refuses_initialize_before_starting_either_server(reviewed, reason, message):
     home = Path(reviewed["home"])
