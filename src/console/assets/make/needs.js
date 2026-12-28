@@ -1,11 +1,16 @@
 // What a real job needs besides answers: an AI, other people, a server. Each says only what AMC knows now.
 import { ON_YOUR_OWN } from "../a4Plain.js";
+import { companyOf } from "../chat/ais.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { pic } from "./pics.js";
 
-const NAMES = { anthropic: "Anthropic", openai: "OpenAI", google: "Google", xai: "xAI", openrouter: "OpenRouter", mistral: "Mistral", deepseek: "DeepSeek", moonshot: "Moonshot", stub: "made-up answers, no AI" };
-export const named = (id) => NAMES[id] ?? `${id[0].toUpperCase()}${id.slice(1)}`;
+/** The company or the program behind an AI, by the name that the chats use. */
+export function named(id) {
+  if (id === "stub") return "made-up answers, no AI";
+  const name = companyOf({ provider: id });
+  return name === id ? `${id[0].toUpperCase()}${id.slice(1)}` : name;
+}
 export const listed = (names, last = "and") => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${last} ${names.at(-1)}`);
 
 /** `ais` and `people` are undefined while AMC looks them up, and null when it could not. `usual` is the AI that Setup proposes. */
