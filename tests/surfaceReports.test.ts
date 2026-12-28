@@ -32,7 +32,7 @@ vi.mock("../src/compliance/complianceEngine.js", () => ({ loadVerifiedCompliance
 vi.mock("../src/rules/listView.js", () => ({ rulesView: data.rules }));
 vi.mock("../src/governor/agentRules.js", () => ({ readAgentRules: data.own }));
 vi.mock("../src/vault/vault.js", () => ({ vaultStatus: data.vault }));
-vi.mock("../src/leaves/leaves.js", () => ({ connectedAis: data.ais, companyOf: (name: string) => name }));
+vi.mock("../src/leaves/leaves.js", () => ({ connectedAis: data.ais, companyOf: (name: string) => name === "openai-responses" ? "openai" : name }));
 vi.mock("../src/toolhub/toolhubValidators.js", () => ({ loadVerifiedToolsConfigSnapshot: () => ({ signatureValid: true, config: {} }) }));
 vi.mock("../src/rules/closedNames.js", () => ({ closedNames: () => ({ usual: ["private"], own: [], byHand: [], commands: "closed" }) }));
 
@@ -150,4 +150,10 @@ test("waiting questions come first and counts omit the last tool", () => {
   expect(readWatch({ ...card, sees: "counts" }).facts.at(-1)?.label).toBe("Waits for a person");
   expect(readWatch({ ...card, waiting: () => 0 }).brief).toBe("Works now");
   expect(readWatch({ ...card, week: () => new Map(), waiting: () => 0 }).brief).toBe("Quiet for 7 days");
+});
+
+test("two routes to one AI company count once in Vault", async () => {
+  data.vault.mockReturnValue({ exists: true, unlocked: true });
+  data.ais.mockReturnValue(["openai", "openai-responses"]);
+  expect(await readVault(look())).toMatchObject({ brief: "1 AI key", facts: expect.arrayContaining([{ label: "Saved AI keys", value: "1 (openai)" }]) });
 });

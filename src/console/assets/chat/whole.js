@@ -53,13 +53,12 @@ export async function copyWhole(api, send, { task, replaces = false, next: words
   if (!current()) return;
   if (copy.state === "failed") { noCopy(api, copy.error); return; }
   if (replaces) {
-    keepDraft(copy.taskId, here && field()?.value || draft(id)); // what was typed before the press
-    keepDraft(id, "");
+    if (!here) { keepDraft(copy.taskId, draft(id)); keepDraft(id, ""); } // the open chat: openChat takes the words along
     await pinAlong(api, id, copy.taskId);
     if (!current()) return;
   }
   api.set({ chats: put(api.state.chats, copy, replaces && id) });
-  await openChat(api, copy.taskId, replaces && here ? "replaceState" : "pushState");
+  await openChat(api, copy.taskId, replaces && here ? "replaceState" : "pushState", false, replaces && here);
   if (api.state.signedOut || api.me !== me || api.state.open !== copy.taskId || api.state.chat?.task.taskId !== copy.taskId || over(api.state.chat.task)) return;
   const line = beginsWith(api, words, turns, id);
   if (line === words) api.toast(words);

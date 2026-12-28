@@ -3,14 +3,14 @@ import { clock } from "../utils/time.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 import { atTerminal } from "./answerCommand.js";
 import { cliInitiator } from "./approvalEngine.js";
-import { chatRows, endRow, otherRows, type ChatRow, type ListReader } from "./standing/list.js";
+import { chatRows, endRow, otherRows, WIDE, type ChatRow, type ListReader } from "./standing/list.js";
 import { endSmallChanges, smallChangesPermission } from "./standing/smallChanges.js";
 
 interface Line { readonly title: string; readonly more: string; /** Null: nobody can end it here. False: over, and AMC could not sign it. */ readonly end: (() => Promise<boolean>) | null }
 
-const chatWords = ({ covers, command, folder, agentName, givenBy, mine, from, until }: ChatRow): Pick<Line, "title" | "more"> => ({
-  title: covers === "small-changes" ? "Small changes to files, in one chat" : command ?? "A command that AMC cannot show",
-  more: `${agentName}. ${covers === "small-changes" ? "" : `In ${folder && folder !== "." ? folder : "the main folder"}. `}${mine ? "You" : givenBy} allowed it at ${clock(Date.parse(from))}. It ends with the chat, or at ${clock(Date.parse(until))}.`
+const chatWords = ({ covers, command, tool, folder, agentName, givenBy, mine, from, until }: ChatRow): Pick<Line, "title" | "more"> => ({
+  title: covers !== "step" ? `${WIDE[covers]}, in one chat` : tool ?? command ?? "A command that AMC cannot show",
+  more: `${agentName}. ${covers !== "step" ? "" : tool !== null ? "One tool of a tool program, in one chat. " : `In ${folder && folder !== "." ? folder : "the main folder"}. `}${mine ? "You" : givenBy} allowed it at ${clock(Date.parse(from))}. It ends with the chat, or at ${clock(Date.parse(until))}.`
 });
 
 function lines(workspace: string, reader: ListReader, by: string): Line[] {

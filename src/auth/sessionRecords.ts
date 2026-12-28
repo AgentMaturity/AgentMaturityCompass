@@ -6,6 +6,7 @@ import { pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { settingsOf } from "../settings/settingsStore.js";
 import { sha256Hex } from "../utils/hash.js";
 import { signInRule } from "./authApi.js";
+import { signInHours } from "./userSchema.js";
 import type { UserRole } from "./roles.js";
 import { verifySessionToken, type SessionPayload } from "./sessionTokens.js";
 
@@ -63,7 +64,7 @@ const endsTs = (record: SessionStoreRecord, hours = Infinity): number => withPas
 
 /** The hours that an owner allows here, for the lists below. Without a list of accounts there is no rule. What a sign-in may still do is decided in authApi.ts. */
 function hoursAllowed(workspace: string): number | undefined {
-  try { return signInRule(workspace)?.hours; } catch { return undefined; }
+  try { return signInHours(signInRule(workspace)); } catch { return undefined; }
 }
 
 /** Locked by the person, or nobody was there for as long as the person chose. A sign-in without a browser has nobody who could move a mouse, so it never locks by itself. */
@@ -106,7 +107,7 @@ export function endThisComputerSessions(workspace: string): void {
 /** For a new rule of an owner: ends the sign-ins that are older than so many hours. They stay ended, also when a longer rule comes later. */
 export function endOlderSignIns(workspace: string, hours: number): void {
   retiring(workspace, () => forEachSessionRecord(workspace, (path, record) => {
-    if (!record.revoked && withPassword(record) && Date.now() - record.issuedTs > hours * HOUR) markRevoked(path, record);
+    if (!record.revoked && withPassword(record) && Date.now() - record.issuedTs >= hours * HOUR) markRevoked(path, record);
   }));
 }
 
@@ -182,7 +183,7 @@ function ownSessions(params: Credential, end?: { everywhere: true } | { id: stri
   return retiring(params.workspace, () => {
     const current = uniqueRecord(params);
     const now = Date.now(), me = current.record, hours = hoursAllowed(params.workspace);
-    if (me.revoked || me.pendingLogin || me.expiresTs <= now) throw new SignInChanged();
+    if (me.revoked || me.pendingLogin || endsTs(me, hours) <= now) throw new SignInChanged();
     const sessions: SignIn[] = [];
     let ended = 0, logoutHere = false;
     forEachSessionRecord(params.workspace, (path, record) => {

@@ -83,6 +83,9 @@ export function askFolder(options: { readonly setUp?: boolean } = {}): AskFolder
   beforeEach(async () => {
     folder = realpathSync(mkdtempSync(join(tmpdir(), "amc-ask-")));
     ai = await standInAi();
+    // The stand-in has no model catalogue. Keep discovery away from the person's own server.
+    const companies = await import("../../src/llm/companyRequest.js");
+    vi.spyOn(companies, "learnLocalModel").mockResolvedValue(undefined);
     for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, "");
     vi.stubEnv("AMC_VAULT_PASSPHRASE", ""); vi.stubEnv("AMC_VAULT_REMEMBER", "0");
     person(false);
@@ -109,4 +112,20 @@ export function askFolder(options: { readonly setUp?: boolean } = {}): AskFolder
       return { out: out.join(""), errors: said, code, record: wholeNumber(folder, /session check ([0-9a-f]{8})/.exec(said)?.[1]) };
     }
   };
+}
+
+/** A store made in another folder. The only model that can answer is the test's loopback server. */
+export async function lockedAskStore(folder: string): Promise<string> {
+  const { LocalCredentialsService } = await import("../../src/credentials/localCredentialsService.js");
+  const { credentialRef } = await import("../../src/credentials/credentialRef.js");
+  const name = "TEST_LOCAL_MODEL_KEY", home = join(folder, "keys");
+  vi.stubEnv("AMC_CREDENTIALS_FILE", join(home, ".credentials.yaml"));
+  vi.stubEnv("AMC_CREDENTIALS_STORE_KEY", undefined);
+  vi.stubEnv("AMC_CREDENTIALS_PASSPHRASE_FILE", undefined);
+  vi.stubEnv(name, undefined);
+  const service = new LocalCredentialsService({ homeDir: home, projectDir: null, workspace: null,
+    env: { AMC_VAULT_PASSPHRASE: "separate-test-folder-passphrase" }, includeDotenv: false, watch: false });
+  try { await service.set(credentialRef(name), "first-folder-sentinel"); }
+  finally { await service.close(); }
+  return name;
 }

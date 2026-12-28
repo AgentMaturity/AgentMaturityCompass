@@ -60,7 +60,7 @@ test.each(["second", "copy"])("a command continuation goes only to the opened co
   vi.mocked(act).mockResolvedValue({ taskId: "copy", state: "idle" });
   vi.mocked(openChat).mockImplementation(async () => { api.set({ open: id, chat: { task: { taskId: id, state: "idle" } } }); });
   await neededActs["needed-go"]("", {}, api);
-  expect(openChat).toHaveBeenCalledWith(api, "copy", "replaceState");
+  expect(openChat).toHaveBeenCalledWith(api, "copy", "replaceState", false, true);
   expect(ask).toHaveBeenCalledTimes(id === "copy" ? 1 : 0);
 });
 

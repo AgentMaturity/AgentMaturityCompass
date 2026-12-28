@@ -21,10 +21,17 @@ const OWN = new Set([...NATIVE_BUILTIN_CAPABILITIES, ...NATIVE_DELEGATION_CAPABI
 const sessionsNamed = (meta: Record<string, unknown>): string[] => [meta["childSessionId"], (meta["parentSession"] as { sessionId?: unknown } | undefined)?.sessionId]
   .filter((id): id is string => typeof id === "string");
 
-function bringsText(meta: Record<string, unknown>): boolean {
+/** The tools of the tool program that this tool belongs to, as the signed list names them. None for a command and for AMC's own tools. */
+function toolsOfProgram(workspace: string, toolName: string): ReadonlySet<string> {
+  const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace), program = signatureValid && config !== null ? findToolDefinition(config, toolName)?.context : undefined;
+  return new Set(program?.kind !== "mcp" ? [] : config!.tools.allowedTools.flatMap(({ name, context }) => context?.kind === "mcp" && context.server.id === program.server.id ? [name] : []));
+}
+
+/** `known`: tools whose answers do not count, because the person let the AI ask that very program. */
+function bringsText(meta: Record<string, unknown>, known: ReadonlySet<string>): boolean {
   switch (meta["auditType"]) {
     // AMC reads in another folder also where it only tries things out, as with every tool of its own that only reads.
-    case "TOOL_CALL_ALLOWED": case "TOOL_CALL_FAILED": return (meta["effectiveMode"] !== "SIMULATE" || meta["toolName"] === FOLDER_TOOL) && typeof meta["toolName"] === "string" && !OWN.has(meta["toolName"]);
+    case "TOOL_CALL_ALLOWED": case "TOOL_CALL_FAILED": return (meta["effectiveMode"] !== "SIMULATE" || meta["toolName"] === FOLDER_TOOL) && typeof meta["toolName"] === "string" && !OWN.has(meta["toolName"]) && !known.has(meta["toolName"]);
     case "NATIVE_WEB_EGRESS": case "NATIVE_SHELL_EGRESS": return meta["decision"] === "allow";
     case WEB_AUDIT: return (meta["web"] as { status?: unknown } | undefined)?.status !== "unused";
     case "NATIVE_MCP_PROMPT": return true;
@@ -35,17 +42,17 @@ function bringsText(meta: Record<string, unknown>): boolean {
 const rowsOf = (workspace: string, sessionId: string): EvidenceEvent[] => readNativeSessionEvents(workspace, sessionId).map((row) => evidenceWithOpenedMetadata(workspace, row));
 
 /** Whether this chat, a helper of it or the chat that it goes on from got such a text, at `since` or later. Rows that AMC cannot read count as yes. */
-function readStrangeText(workspace: string, events: readonly EvidenceEvent[], since = 0, seen: Set<string> = new Set()): boolean {
+function readStrangeText(workspace: string, events: readonly EvidenceEvent[], since = 0, known: ReadonlySet<string> = new Set(), seen: Set<string> = new Set()): boolean {
   const others: string[] = [];
   try {
     for (const { event_type: type, meta_json: json, session_id: id, ts } of events) {
       seen.add(id);
       if (type !== "audit" && type !== "session/open" && type !== "agent_delegation_started") continue;
       const meta = JSON.parse(json) as Record<string, unknown>;
-      if (type === "audit" && ts >= since && bringsText(meta)) return true;
+      if (type === "audit" && ts >= since && bringsText(meta, known)) return true;
       others.push(...sessionsNamed(meta));
     }
-    return others.some((id) => !seen.has(id) && readStrangeText(workspace, rowsOf(workspace, id), since, seen));
+    return others.some((id) => !seen.has(id) && readStrangeText(workspace, rowsOf(workspace, id), since, known, seen));
   } catch { return true; }
 }
 
@@ -70,11 +77,13 @@ export function chatCare(workspace: string, events: () => readonly EvidenceEvent
 /** The AI read what a command in the background printed. That command may have fetched it long before. */
 const readsBackground = ({ event_type: type, meta_json: json }: EvidenceEvent): boolean => type === "audit" && json.includes('"job_output"') && (JSON.parse(json) as Record<string, unknown>)["toolName"] === "job_output";
 
-/** Whether a yes that a person gave for the whole chat at `since` stopped counting, because the chat got such a text after it. */
-export function readSinceYes(workspace: string, sessionId: string, since: number): boolean {
-  if (!signedCare(workspace).asks) return false;
+/** Whether a yes that a person gave for the whole chat at `since` stopped counting, because the chat got such a text after it.
+ *  `ownTool`: the yes is for this one tool. The answers of its own tool program do not end it then. Any other text does.
+ *  `always`: the yes ends also where an owner switched the care off for the folder. */
+export function readSinceYes(workspace: string, sessionId: string, since: number, { ownTool, always = false }: { readonly ownTool?: string; readonly always?: boolean } = {}): boolean {
+  if (!always && !signedCare(workspace).asks) return false;
   try {
-    const rows = rowsOf(workspace, sessionId);
-    return readStrangeText(workspace, rows, since) || (rows.some((row) => row.ts >= since && readsBackground(row)) && readStrangeText(workspace, rows));
+    const rows = rowsOf(workspace, sessionId), known = ownTool === undefined ? undefined : toolsOfProgram(workspace, ownTool);
+    return readStrangeText(workspace, rows, since, known) || (rows.some((row) => row.ts >= since && readsBackground(row)) && readStrangeText(workspace, rows, 0, known));
   } catch { return true; }
 }

@@ -16,10 +16,10 @@ import { commitWithoutName } from "../sandbox/commitName.js";
 import { changeSettings, SettingsError } from "../settings/settingsStore.js";
 import { nameFromGit } from "../toolhub/personCommit.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
+import { mcpToolWords } from "../mcp/mcpToolWords.js";
 import { ListRefusal } from "../rules/listChange.js";
 import { canAlways, canOpenSites, ownYesWay, signAlways, signSites } from "../rules/alwaysHere.js";
-import { chatYesRefusal, giveYesForChat, readingEndedYes, shellStep, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
-import { AFTER_YES } from "../enforce/ownChatInput.js";
+import { chatYesRefusal, commandsRefusal, giveYesForChat, reviewedProgram, shellStep, smallChangesRefusal, whyAgain, type AskedStep, type Covers } from "../approvals/standing/grant.js";
 import { askedStep, earlierNo } from "../evidence/sessionAudit.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
 import { readNativeApprovalActor } from "./nativeApprovalIdentity.js";
@@ -72,9 +72,18 @@ export function terminalMayDecide(workspace: string, item: ApprovalInboxItem, sh
   try { return terminalApproverAllowed(approvalRuleForCall(loadApprovalPolicy(workspace), item.request)); }
   catch { return false; }
 }
-export const CHAT_YES_MEANS = "this same command in this folder runs without a question until this chat ends, 8 hours at most. A text from the web can end this sooner. An owner can let it run in every chat on the page What an AI may do.";
+const CHAT_YES_MEANS = "this same command in this folder runs without a question until this chat ends, 8 hours at most. A text from the web can end this sooner. An owner can let it run in every chat on the page What an AI may do.";
+/** What the letter a means at this question. What the AI asks a tool program leaves AMC, so the words name where it goes. */
+export function chatYesMeans(workspace: string, toolName: string): string {
+  const program = reviewedProgram(workspace, toolName);
+  return program === null ? CHAT_YES_MEANS : `the agent uses ${mcpToolWords(workspace, toolName) ?? toolName} without a question until this chat ends, 8 hours at most. What the agent asks there goes to ${program.id}. A text from the web or from another program can end this sooner.`;
+}
 const CHECK_YES_MEANS = "AMC runs this same check after each round or answer without a question until this chat or goal ends, 8 hours at most. A text from the web can end this sooner.";
 const SMALL_MEANS = "the agent changes files in this folder without asking you, in this chat. Commands, sending, deleting and moving still ask. It ends with the chat, after 8 hours, or with /allowed end. A text from the web can end it sooner.";
+/** The second question before commands run without one. */
+export const COMMANDS_ASK = "Commands without a question for this chat?";
+export const COMMANDS_MEAN = "the agent runs commands in this folder without asking you, until this chat ends, 8 hours at most. AMC reads the command and not the program that it starts. Such a program can change or delete files here, and send to a web site that is open for commands. A command that deletes, moves or sends still asks. So do several commands in one line, commands in the background, places outside this folder, and what AMC cannot read. A text from the web or from another program ends this sooner.";
+const ALLOWED: Readonly<Record<Covers, string>> = { step: "Allowed", "small-changes": "Small changes are allowed", commands: "Commands are allowed" };
 /** Where the person changes the name of their commits again. The words are the title of the setting. */
 const NAME_LATER = "You change it in Settings, under “Your name in commits of an AI”. To take it back, type in another terminal window: amc settings reset code.chat-name.";
 /** What happens after one yes, when nothing special holds (approvalOutcome.ts). Any other words stay on the screen. */
@@ -98,7 +107,7 @@ export function describeAsk(workspace: string, item: ApprovalInboxItem, call: Re
   const request = item.request, who = typeof helper === "string" ? `The helper "${oneLineText(helper, 80)}"` : "The agent";
   const needs = request.requiredApprovals <= 1 ? "one approval" : `${request.requiredApprovals} approvals`;
   const server = request.toolName === "mcp_sampling" && what !== null && call?.rawArguments === undefined ? call?.arguments?.server : undefined;
-  const no = what === null ? null : earlierNo(workspace, request), step = what === null || check !== null ? null : askedStep(workspace, request);
+  const no = what === null ? null : earlierNo(workspace, request), step = what === null || check !== null ? null : askedStep(workspace, request), again = step && whyAgain(workspace, request, step);
   const words = call === null || what === null ? [] : plainWords(workspace, call);
   // The words of AMC say already that it cannot read the command whole. Why the reader stopped is for experts.
   const steps = what === null ? [] : request.toolName !== "bash" || words.length === 0 || seesAll(workspace) ? what.lines : what.lines.filter(line => !line.startsWith(NOT_READ));
@@ -110,7 +119,7 @@ export function describeAsk(workspace: string, item: ApprovalInboxItem, call: Re
     ...(what === null
       ? [ownSentence(call === null ? "  AMC cannot show this call here: the run did not send its arguments." : "  AMC cannot show this call here: the arguments sent do not match the signed request.")]
       : [...(CHANGES.has(request.toolName) ? asChange(steps).map(line => `  ${colourChange(line)}`) : steps.map(line => `  ${line}`)), ...words.map(line => ownSentence(`  ${line}`)), ...(what.complete ? [] : [ownSentence("  Part of this call is not shown here, so it cannot be allowed from this terminal alone.")])]),
-    ...(step === null || !readingEndedYes(workspace, request, step) ? [] : [ownSentence(AFTER_YES)]),
+    ...(again === null ? [] : [ownSentence(again)]),
     ...(no === null ? [] : [ownSentence(`${no.by === cliInitiator() ? "You" : oneLineText(no.by, 80)} said no to this same step at ${clock(no.at)}.`)]),
     ownSentence(`Needs ${needs} from ${request.rolesAllowed.map(role => ROLE_WORDS[role] ?? role.toLowerCase()).join(" or ")}${request.requireDistinctUsers ? ", each a different person who did not start this chat" : ""}. ` +
       `${WHAT[request.actionClass]}. ${approvalOutcome(workspace, item)?.sentence ?? ""} Asks until ${new Date(request.expiresTs).toLocaleTimeString()}. Request ${request.approvalRequestId}.`)
@@ -206,23 +215,24 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     cancelTurn();
   };
   /** The yes to this step is recorded already. When AMC cannot keep it for the chat, the next question comes as always. */
-  const keepForChat = async (item: ApprovalInboxItem, step: AskedStep, small: boolean, check: boolean, decisionId: string, account: string): Promise<string> => {
+  const keepForChat = async (item: ApprovalInboxItem, step: AskedStep, covers: Covers, check: boolean, decisionId: string, account: string): Promise<string> => {
     const { agentId, approvalRequestId } = item.request;
     try {
       const yes = listApprovalDecisions({ workspace, agentId, approvalRequestId }).find(row => row.approvalDecisionId === decisionId);
       if (yes === undefined) throw new Error("no such answer");
-      const { until } = await giveYesForChat(workspace, item.request, step, yes, small ? "small-changes" : "step");
+      const { until } = await giveYesForChat(workspace, item.request, step, yes, covers);
       if (check) return `This check runs without a question until this chat or goal ends, or until ${clock(Date.parse(until))}. Recorded at this terminal by ${account} (no sign-in).`;
-      return `${small ? "Small changes are allowed" : "Allowed"} for this chat until ${clock(Date.parse(until))}. Recorded at this terminal by ${account} (no sign-in). /allowed shows it and ends it.`;
+      return `${ALLOWED[covers]} for this chat until ${clock(Date.parse(until))}. Recorded at this terminal by ${account} (no sign-in). /allowed shows it and ends it.`;
     } catch { return "Allowed once. AMC could not keep the yes for the whole chat, so it asks again next time."; }
   };
-  /** y then Enter at this terminal allows this one call, a or s also later steps of this chat, n refuses it, ? says more. After any other word the question comes again; Esc and Ctrl+C stop the turn. Signed in this process. */
+  /** y then Enter at this terminal allows this one call, a, s or r also later steps of this chat, n refuses it, ? says more. After any other word the question comes again; Esc and Ctrl+C stop the turn. Signed in this process. */
   const decideHere = async (event: Raised, item: ApprovalInboxItem, signal: AbortSignal, more: string | null): Promise<void> => {
     const step = askedStep(workspace, item.request), check = event.harnessCheck !== undefined;
     const forChat = step !== null && chatYesRefusal(workspace, item.request, step, true) === null ? step : null;
     const account = cliInitiator();
     // Where an owner allowed it for the folder, or where nobody else could: a folder with one owner.
     const small = step !== null && smallChangesRefusal(workspace, item.request, step, { userId: account, authentication: "terminal" }) === null ? step : null;
+    const commands = check || forChat === null || commandsRefusal(workspace, item.request, forChat, { userId: account, authentication: "terminal" }) !== null ? null : forChat;
     const once = small === null && forChat === null;
     const command = forChat === null || check || event.helper !== undefined ? null : shellStep(forChat.call), always = command !== null && canAlways(workspace, command) ? command.command : null;
     const asked = step === null || event.helper !== undefined ? null : shellStep(step.call), shut = asked === null || !canOpenSites(workspace) ? null : closedSetFor(workspace, asked.command);
@@ -238,17 +248,19 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     const keys = (): readonly (readonly [string, string, string])[] => [
       ["y", once ? "yes" : "yes, once", "this one step runs. AMC asks again before the next one."],
       ...(small !== null ? [["s", "yes, and all small changes in this chat", SMALL_MEANS] as const] : []),
-      ...(small !== null || forChat === null ? [] : [["a", check ? "yes, each time it checks" : always === null ? "yes, this same command until the chat ends" : "yes, in this chat", check ? CHECK_YES_MEANS : CHAT_YES_MEANS] as const]),
+      ...(small !== null || forChat === null ? [] : [["a", check ? "yes, each time it checks" : always !== null ? "yes, in this chat" : `yes, this ${shellStep(forChat.call) === null ? "tool" : "same command"} until the chat ends`, check ? CHECK_YES_MEANS : chatYesMeans(workspace, item.request.toolName)] as const]),
       ...(always === null ? [] : [["f", "always, in this folder", "AMC shows you the rule and you sign it. Then it runs without a question in every chat of this folder. /rules shows it."] as const]),
       ...(shut === null ? [] : [["w", `open the web sites for ${shut.title}`, "AMC shows you these web sites and you sign for them. Then the commands of an AI in this folder reach them, and AMC asks about this step again."] as const]),
       ...(own === null || named ? [] : [["c", "commit under your name", `all commits in your chats carry this name, and AMC asks about this step again. ${NAME_LATER}`] as const]),
+      ...(commands === null ? [] : [["r", "yes, and commands without asking in this chat", `${COMMANDS_MEAN} /allowed ends it at once.`] as const]),
       ...(tells ? [["t", "yes, and tell the agent something", "it is a yes to this one step, and you write a sentence that the agent reads after it."] as const] : []),
       ["n", "no", check ? goal ? "the check does not run, and the goal ends there." : "the check does not run, and AMC says so under the answer." : "this step does not run. You can write why, or what the agent should do instead."]
     ];
     const readLetter = async (words: string, allowed: readonly string[]): Promise<string> => (options.answer === undefined ? await ask(words, signal)
       : closed || cancelled || signal.aborted ? null : await options.answer(words, signal, allowed).catch(() => null) ?? "")?.trim().toLowerCase() ?? "";
+    const confirm = async (question: string, yes = "sign"): Promise<boolean> => ["y", "yes"].includes(await readLetter(`${question} y (${yes}) or n (go back), then Enter: `, ["y", "n"]));
     const prompt = (): string => `Allow this${once ? " once" : ""}? ${keys().map(([key, words]) => `${key} (${words})`).join(", ")} or ? (more), then Enter. ${options.answer === undefined ? "Anything else" : "Esc"} stops the AI: `;
-    let word = "";
+    let word = "", sure = false;
     do {
       if (word === "?") {
         if (more !== null) say(more);
@@ -261,9 +273,14 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
         try { changeSettings(person!, { "code.chat-name": `${own.name} <${own.address}>` }); named = true; say(`Commits in your chats carry this name now. ${NAME_LATER} Answer the question to go on.`); }
         catch (error) { if (!(error instanceof SettingsError)) throw error; say(error.message); }
       }
+      if (word === "r" && commands !== null) {
+        say(`With r, ${COMMANDS_MEAN}`);
+        sure = await confirm(COMMANDS_ASK, "yes");
+        if (closed || cancelled || channelLost) return;
+        if (!sure && !signal.aborted) say("Nothing changed."); // when its time is over, the lines below the loop end the question
+      }
       if ((word === "f" && always !== null) || (word === "w" && shut !== null)) {
         options.unlockVault?.();
-        const confirm = async (question: string): Promise<boolean> => ["y", "yes"].includes(await readLetter(`${question} y (sign) or n (go back), then Enter: `, ["y", "n"]));
         // The chat sees the new list, takes its question back and looks at the step again. Nobody has to answer it.
         const signed = await (word === "f" ? signAlways(workspace, always!, say, confirm) : signSites(workspace, shut!.id, say, confirm)).catch((error: unknown) => {
           if (!(error instanceof ListRefusal)) throw error;
@@ -280,8 +297,8 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
         word = "?"; more = null;
         say("Nothing changed.");
       }
-    } while ((word === "?" || (word === "c" && own !== null)) && !signal.aborted);
-    const lasts = word === "a" ? forChat : word === "s" ? small : null;
+    } while ((word === "?" || (word === "c" && own !== null) || (word === "r" && commands !== null && !sure)) && !signal.aborted);
+    const [lasts, covers]: readonly [AskedStep | null, Covers] = word === "s" ? [small, "small-changes"] : word === "r" ? [commands, "commands"] : [word === "a" ? forChat : null, "step"];
     const decision = word === "y" || word === "yes" || (word === "t" && tells) || lasts !== null ? "APPROVED" : word === "n" || word === "no" ? "DENIED" : null;
     if (decision === null || signal.aborted) { endWithout(item.request, signal); return; }
     const words = decision === "DENIED" && !check ? await askWords("Why not, or what instead? The agent reads it.", signal) : word === "t" ? await askWords("What should the agent know? It reads it after the step.", signal) : "";
@@ -294,7 +311,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       decision, mode: item.request.effectiveMode, reviewerAuthentication: "terminal", username: account, userId: account, userRoles: ["OWNER"],
       expectedRequestDigestSha256: approvalRequestBindingDigest(item.request),
       reason: words || terminalReason(decision === "APPROVED", account) });
-    if (lasts !== null) { say(await keepForChat(item, lasts, lasts === small, check, approval.lastDecisionId, account)); return; }
+    if (lasts !== null) { say(await keepForChat(item, lasts, covers, check, approval.lastDecisionId, account)); return; }
     const after = approvalOutcomeFields(workspace, item.request.agentId, item.request.approvalRequestId).sentence ?? "";
     say(decision === "APPROVED" ? `Allowed once, recorded for ${account}.${words ? " The agent reads your words after the step." : ""}${USUAL_AFTER.test(after) ? "" : ` ${after}`}`
       : check ? "Refused. Recorded; the check does not run." : `Refused. Recorded; the AI is told no${words ? " and reads your words" : ""}, and goes on.`);

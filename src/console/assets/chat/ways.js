@@ -2,7 +2,7 @@
 // of the folder (src/studio/chatWay.ts). The names are the ones that /mode has in the terminal.
 import { html } from "../look/html.js";
 import { line } from "../look/kit.js";
-import { endSmall, letSmall, smallRuns } from "./allowed.js";
+import { commandsRun, endWide, letSmall, smallRuns } from "./allowed.js";
 import { field, keepDraft, pill, write } from "./bar.js";
 import { now } from "./flow.js";
 import { menu, notReady } from "./menus.js";
@@ -12,8 +12,11 @@ import { startWith } from "./start.js";
 const WAYS = [
   { way: "usual", icon: "person", name: "Ask as usual", text: "The AI asks you before it changes something.",
     under: (may) => `It may use ${may}, and asks before it changes something.` },
-  { way: "small", icon: "edit", name: "Small changes without a question", short: "Small changes", text: "The AI makes small changes to files without asking you. Everything else needs a yes as usual. It ends with the chat, when you stop an answer, or when the AI read something from the web.",
+  { way: "small", icon: "edit", name: "Small changes without a question", short: "Small changes", text: "The AI makes small changes to files without asking you. Everything else needs a yes as usual. It ends with the chat, after 8 hours, or when the AI read something from the web.",
     under: (may) => `It may use ${may}. Small changes to files run without a question.` },
+  // Only a question about a command offers this one, so the menu shows it while it counts.
+  { way: "commands", icon: "computer", name: "Commands without a question", short: "Commands", text: "The AI runs commands in this folder without asking you. Deleting, moving and sending still ask. It ends with the chat, after 8 hours, or when the AI read something from the web.",
+    under: (may, small) => `It may use ${may}. ${small ? "Small changes and commands" : "Commands"} run without a question.` },
   { way: "plan", icon: "list", name: "Plan first, change nothing", short: "Plan first", text: "The AI only reads, shows you a plan and stops.",
     under: (may) => `It only reads in ${may} and shows you a plan.` },
   { way: "read", icon: "eye", name: "Only read", text: "The AI looks around and answers. It changes nothing.",
@@ -25,14 +28,14 @@ const WAYS = [
 const asking = ({ setup, task }) => setup?.asking ?? task?.asking;
 /** What the person chose. In a copy of the folder no change is small (src/approvals/standing/smallChanges.ts), so there it asks as usual. */
 const chosen = ({ way, folderCopy }) => (folderCopy && way === "small" ? undefined : way);
-/** The line of the menu that counts now. A set-up and a yes for small changes count as long as nobody chose a way. */
+/** The line of the menu that counts now. A set-up and a yes for small changes or for commands count as long as nobody chose a way. */
 const wayOf = (view) => {
   const way = chosen(view) ?? "usual", signed = asking(view);
-  const counts = signed === "plan" ? "read" : way !== "usual" ? way : signed === "untrusted" ? "ask-all" : smallRuns(view) ? "small" : way;
+  const counts = signed === "plan" ? "read" : way !== "usual" ? way : signed === "untrusted" ? "ask-all" : commandsRun(view) ? "commands" : smallRuns(view) ? "small" : way;
   return WAYS.find((one) => one.way === counts);
 };
 /** `may`: what the AI may use, in words. */
-export const underField = (view, may) => wayOf(view).under(may);
+export const underField = (view, may) => wayOf(view).under(may, smallRuns(view));
 /** Tool programs have a way too, also without a folder. */
 export const hasWay = ({ folder, mcp }) => Boolean(folder) || mcp?.names.length > 0;
 export const wayFor = (view) => (hasWay(view) ? chosen(view) : undefined);
@@ -42,7 +45,10 @@ export const wayWords = (view) => { const { name, short = name } = wayOf(view); 
 /** The way that counts once a plan is done: whoever wanted a question before every step gets it, also when they chose it after the plan and from the usual start of a new chat. */
 export const afterPlan = (state) => [state.way, state.beforePlan, startWith(state, state.ai).way].find((way) => way === "ask-all");
 /** Under "Do it" at a plan. */
-export const stillAsks = (view) => (smallRuns(view) ? "Small changes run without a question, as you allowed." : "It still asks you before each change.");
+export const stillAsks = (view) => {
+  const runs = [smallRuns(view) && "small changes", commandsRun(view) && "commands"].filter(Boolean).join(" and ");
+  return runs ? `${runs[0].toUpperCase()}${runs.slice(1)} run without a question, as you allowed.` : "It still asks you before each change.";
+};
 const planning = ({ way }) => ({ way: "plan", ...(way !== "plan" && { beforePlan: way }) });
 
 /** Why nobody can choose another way in this chat, or "". */
@@ -79,10 +85,10 @@ export const wayMenuActs = {
   way(_, button, api) {
     const view = now(api.state), why = noWays(view), ways = view.can.scope.ways ?? [], counts = wayOf(view).way, signed = asking(view);
     const pro = document.documentElement.dataset.depth === "pro", each = signed === "untrusted";
-    const lines = WAYS.filter(({ way }) => way === counts || (view.folder || way !== "small") && (each ? way !== "usual" && way !== "small" && way !== "ask-all" : way === "small" ? ways.includes("ask-all") : way !== "ask-all" || (pro && ways.includes(way))));
+    const lines = WAYS.filter(({ way }) => way === counts || way !== "commands" && (view.folder || way !== "small") && (each ? way !== "usual" && way !== "small" && way !== "ask-all" : way === "small" ? ways.includes("ask-all") : way !== "ask-all" || (pro && ways.includes(way))));
     return menu(api, button, "Way of working", html`${lines.map(({ way, icon, name, text }) => {
       const usual = way === "usual" || (each && way === "ask-all"), not = way === "small" && way !== counts && !smallRuns(view) ? noSmall(view) : "";
-      return line(icon, name, { act: "use-way", val: usual ? "usual" : way, on: way === counts, off: Boolean(not) || !usual && way !== "small" && !canWork(view, way), text: not || text });
+      return line(icon, name, { act: "use-way", val: usual ? "usual" : way, on: way === counts, off: Boolean(not) || !usual && way !== "small" && way !== "commands" && !canWork(view, way), text: not || text });
     })}
       ${why || !view.can.scope.ways ? html`<p>${why || notReady(api.state)}</p>` : !ways.includes("plan") ? html`<p>Somebody approved this agent with exactly its tools. Two of these ways take some away, so they are not there.</p>`
         : each ? html`<p>The set-up of this chat asks before every step.</p>` : !ways.includes("ask-all") && html`<p>The rules of this folder ask before every step.</p>`}
@@ -97,11 +103,12 @@ export const wayMenuActs = {
     return api.say(`Way of working: ${wayOf(now(api.state)).name}.`);
   },
   async "use-way"(way, button, api) {
-    const { task } = api.state.chat ?? {}, runs = smallRuns(now(api.state));
+    const { task } = api.state.chat ?? {}, view = now(api.state), runs = smallRuns(view);
     api.shut();
-    if (way === "usual" && runs) await endSmall(button, api);
+    if (way === "usual" && (runs || commandsRun(view))) await endWide(button, api);
     if (way === "small" && task?.sessionId && !runs) await letSmall(api);
-    api.draw(way === "plan" ? planning(api.state) : { way: way === "usual" || (way === "small" && task) ? undefined : way, beforePlan: undefined });
+    // A yes for small changes or for commands is no way of the next message: AMC reads it from its own record.
+    api.draw(way === "plan" ? planning(api.state) : { way: ["usual", "commands"].includes(way) || (way === "small" && task) ? undefined : way, beforePlan: undefined });
     field()?.focus();
   }
 };

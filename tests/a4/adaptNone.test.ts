@@ -1,6 +1,7 @@
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { afterEach, expect, test } from "vitest";
-import { contextPluginDraft } from "../../src/a4/adaptContextPlugin.js";
-import { readSignedAgentContextPlugin } from "../../src/prompt/agentContextPluginFile.js";
+import { contextPluginDraft, writeContextPlugin } from "../../src/a4/adaptContextPlugin.js";
+import { agentContextPluginPath, readSignedAgentContextPlugin } from "../../src/prompt/agentContextPluginFile.js";
 import { answerGaps, factList } from "../../src/a4/spec/adapt.js";
 import { choiceField, answerSummary } from "../../src/console/assets/a4Choices.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
@@ -69,4 +70,42 @@ test("a new assertion settles matching requirements through review and leaves th
   const { statement } = (await j.p.get(who, "/conformance?stage=adapt")).body.data!;
   expect(statement).toMatchObject({ missingFacts: expect.not.arrayContaining(["useCases"]),
     controls: expect.arrayContaining(excluded.map(r => expect.objectContaining({ controlId: r.controlId, notEvaluatedReason: "not applicable (compiled plan)" }))) });
+}, 180_000);
+
+test("Job records the signed instructions and accepts only the newest build of the plan", async () => {
+  const j = await Journey.start(), workspace = j.t.workspace;
+  const { agentId } = (await j.p.get(j.t.alice)).body.data!;
+  const id = String(agentId);
+  const earlier = contextPluginDraft({ workspace, agentId: id, projectId: j.p.projectId, revisionNo: 1, answers: [], clocks: [] });
+  writeContextPlugin(workspace, earlier);
+  await j.throughAspire();
+  const latest = readSignedAgentContextPlugin(workspace, id);
+  if (latest.status !== "verified") throw new Error("Job must leave signed instructions");
+  expect(latest.plugin.text).toContain("# A4 context: job");
+  expect(await j.item("chats_told_rules", "aspire")).toBeUndefined();
+  writeContextPlugin(workspace, earlier);
+  expect(readSignedAgentContextPlugin(workspace, id)).toMatchObject({ status: "unverified", anew: true, reason: expect.stringContaining("another file") });
+}, 60_000);
+
+test("a changed Rules file stays in place through Job sign-off and leaves a point to review", async () => {
+  const j = await Journey.start(), { workspace, alice } = j.t;
+  await j.toActivate();
+  const id = String((await j.p.get(alice)).body.data!.agentId), file = agentContextPluginPath(workspace, id);
+  const latest = readSignedAgentContextPlugin(workspace, id);
+  expect(latest.status).toBe("verified");
+  await j.p.ok(alice, "/reopen", { toStage: "aspire", reason: "Check the goals again." });
+  expect(readSignedAgentContextPlugin(workspace, id)).toEqual(latest);
+  const changed = readFileSync(file, "utf8") + "\nChanged outside the plan.";
+  writeFileSync(file, changed);
+  const before = readSignedAgentContextPlugin(workspace, id);
+  expect(before.status).toBe("unverified");
+  expect(before).not.toHaveProperty("anew");
+  await j.throughAspire(aspireAnswers({ goals: ["Faster answers for returning customers"] }));
+  expect((await j.p.get(alice)).body.data).toMatchObject({ stage: "assemble" });
+  expect(await j.item("chats_told_rules", "aspire")).toMatchObject({
+    status: "BLOCKED", mandatory: false, reasonCodes: ["CONTEXT_PLUGIN_UNVERIFIED"]
+  });
+  expect(readFileSync(file, "utf8")).toBe(changed);
+  renameSync(file, file + ".kept");
+  expect(readSignedAgentContextPlugin(workspace, id)).toMatchObject({ status: "unverified", reason: "the file is gone", anew: true });
 }, 180_000);

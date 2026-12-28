@@ -4,13 +4,15 @@ import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerAgentCommands, type AgentLoopCliIo } from "../src/cli-agent-commands.js";
+import { jobPluginDraft, writeContextPlugin } from "../src/a4/adaptContextPlugin.js";
+import * as profile from "../src/leases/regulatedProfile.js";
 import { withShortForm } from "../src/cli-automation-commands.js";
 import { exportSessionBundle } from "../src/evidence/sessionExport.js";
 import { getPublicKeyHistory } from "../src/crypto/keys.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { localVaultPassphrasePath } from "../src/vault/localPassphrase.js";
-import { askFolder } from "./helpers/askFolder.js";
+import { askFolder, lockedAskStore } from "./helpers/askFolder.js";
 
 /** The run behind the question, replaced only where a test needs an end code that a small run cannot reach. */
 const run = vi.hoisted(() => ({ ends: null as ((io: AgentLoopCliIo) => void) | null }));
@@ -31,6 +33,55 @@ const records = (folder: string): readonly string[] => {
 
 describe("amc ask", () => {
   const here = askFolder();
+
+  function buildJob(revisionNo: number): string {
+    const draft = jobPluginDraft({ workspace: here.folder, agentId: "default", projectId: "letters", revisionNo,
+      job: [{ questionId: "agent", value: "Review {{letters}} " + revisionNo, source: "user", answeredAtRevision: revisionNo, dependencyDigest: "0".repeat(64) }] })!;
+    writeContextPlugin(here.folder, draft);
+    return draft.path;
+  }
+
+  it("a terminal session continues when a plan adds the job and changes it again", async () => {
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", readFileSync(localVaultPassphrasePath(here.folder), "utf8").trim());
+    const ask = async (question: string, ...options: string[]) => {
+      const program = new Command().exitOverride(), errors: string[] = [];
+      registerAgentCommands(program, { log: () => undefined, error: text => { errors.push(text); }, fail: () => { throw new Error(errors.join("\n")); } });
+      await program.parseAsync(["agent-loop", "run", "--provider", "ollama", "--model", "small", "--base-url", here.ai.url, "--tools", "none", ...options, question], { from: "user" });
+      return JSON.stringify(here.ai.sent.at(-1));
+    };
+    here.ai.replies = ["Ready.", "First.", "Second."];
+    expect(await ask("Hello", "--keep-open")).not.toContain("Review { {letters}}");
+    const sessionId = records(here.folder)[0]!;
+    buildJob(1);
+    const first = await ask("Read this", "--session", sessionId, "--keep-open");
+    expect(first.split("Review { {letters}} 1")).toHaveLength(2);
+    buildJob(2);
+    expect((await ask("Read that", "--session", sessionId)).split("Review { {letters}} 2")).toHaveLength(2);
+    expect(records(here.folder)).toEqual([sessionId]);
+  }, 90_000);
+
+  it("a regulated question names the plan and sends nothing when its rules cannot be read", async () => {
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", readFileSync(localVaultPassphrasePath(here.folder), "utf8").trim());
+    writeFileSync(buildJob(1), "{}");
+    vi.spyOn(profile, "regulatedLeaseProfile").mockReturnValue({ regulated: true, maxLeaseTtlMs: null, verified: true });
+    const reply = await here.ask("Read this");
+    expect(reply.errors).toContain("AMC cannot read the rules of this agent");
+    expect(reply.errors).toContain("Job first, then Rules");
+    expect(here.ai.sent).toEqual([]);
+  }, 60_000);
+
+  it("ask with a locked store can use a key from the environment", async () => {
+    const credential = await lockedAskStore(here.folder);
+    const stopped = await here.ask("Hello", { credential });
+    expect(stopped.errors).toContain("cannot open the keys");
+    expect(here.ai.sent).toEqual([]);
+    vi.stubEnv(credential, "this-folder-sentinel");
+    here.ai.replies = ["I heard you."];
+    const answer = await here.ask("Hello", { credential });
+    expect(answer.out).toBe("I heard you.\n");
+    expect(answer.errors).not.toContain("sentinel");
+    expect(here.ai.sent).toHaveLength(1);
+  }, 60_000);
 
   it("prints only the answer, and says on the other output where it is recorded and how to check it", async () => {
     here.ai.replies = ["The disk is full."];

@@ -189,3 +189,9 @@ test("secret files: which names are closed, one more, and whether commands keep 
   expect(String(review({ words: ["x"], weaker: [], also: [] }, { closed: { name: "a.csv", on: true } }))).toContain("Close these files?");
   expect(String(review({ words: ["x"], weaker: [], also: [] }, { closed: { commands: false } }))).toContain("Open these files again?");
 });
+
+test("the search paper asks for permission to search the web", () => {
+  const page = String(review({ words: ["Allow api.openai.com"], weaker: [], also: [] }, { pages: "api.openai.com", search: true, ownYesWeb: false }));
+  expect(page).toContain("Let agents search the web?");
+  expect(page).not.toContain("Open web pages here?");
+});

@@ -238,8 +238,9 @@ function inHand(state) {
 }
 
 /** @param {string} id of the chat, or "new"
- *  @param {boolean} [again] the open chat is read again, and what the person has in hand stays */
-export async function openChat(api, id, how = "pushState", again = false) {
+ *  @param {boolean} [again] the open chat is read again, and what the person has in hand stays
+ *  @param {boolean} [instead] this chat takes the place of the open one, and what the person typed until now goes along */
+export async function openChat(api, id, how = "pushState", again = false, instead = false) {
   if (Object.values(api.state.decisions ?? {}).some(item => item.sending)) return api.toast("Wait for AMC to confirm your answer.");
   if (api.state.pending) return api.toast("AMC does not know yet whether your question arrived. Press “Refresh status” first.");
   if (api.state.changing || api.state.steering || api.state.sent && !api.state.sent.there && !api.state.fail)
@@ -250,7 +251,9 @@ export async function openChat(api, id, how = "pushState", again = false) {
   catch (error) { if (error?.code !== TOO_LONG) throw error; return tellFull(api, id); }
   if (api.state.signedOut || request !== opening || api.state.sent && api.state.sent !== original || api.state.changing || api.state.pending) return;
   if (chat && api.state.open === id && chat.task.updatedAt < api.state.chat?.task.updatedAt) return;
-  const next = { ...stateFor(api.state, chat), ...(again && inHand(api.state)) };
+  const { open } = api.state, typed = instead && open !== id && (draft(open) || field()?.value);
+  if (typed) { keepDraft(id, typed); keepDraft(open, ""); }
+  const next = { ...stateFor(api.state, chat), ...(typed && { typed }), ...(again && inHand(api.state)) };
   if (chat && new URLSearchParams(location.search).has("agent") && !chat.task.helperId && !chat.task.terminal) next.work = true;
   leave();
   if (!again) write(""); // else the frame would carry the words into the next chat

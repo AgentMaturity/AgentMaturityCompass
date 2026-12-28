@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Command } from "commander";
 import {
   registerCredentialsCommands,
@@ -45,6 +45,10 @@ describe("amc credentials — the CLI never emits a value", () => {
   const emitted = (): string => [...out, ...err].join("\n");
 
   beforeEach(() => {
+    for (const name of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]) {
+      vi.stubEnv(name, undefined);
+      vi.stubEnv(name.toLowerCase(), undefined);
+    }
     home = mkdtempSync(join(tmpdir(), "amc-cred-cli-"));
     projectDir = join(home, "project");
     mkdirSync(projectDir, { recursive: true });
@@ -72,6 +76,7 @@ describe("amc credentials — the CLI never emits a value", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     rmSync(home, { recursive: true, force: true });
   });
 

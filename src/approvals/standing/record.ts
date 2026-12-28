@@ -27,14 +27,14 @@ const standingYesSchema = z.strictObject({
   standingId,
   sessionId: z.string().min(1),
   agentId: z.string().min(1),
-  /** One step word for word, or every small change of this chat, see smallChanges.ts. */
-  covers: z.enum(["step", "small-changes"]),
+  /** One step word for word, every small change of this chat (smallChanges.ts), or the commands of this chat (commands.ts). */
+  covers: z.enum(["step", "small-changes", "commands"]),
   /** The owner's permission for this folder that a yes for small changes stands on. Null: the one owner of the folder gave it, for this chat alone. */
   permissionId: permissionId.nullable(),
   /** Of the question that the person read. */
   toolName: z.string().min(1),
   actionClass: z.string().min(1),
-  /** The step in this chat, see stepFingerprint in grant.ts. For small changes: this chat. */
+  /** The step in this chat, see stepFingerprint in grant.ts. For small changes and for commands: this chat. */
   stepSha256: digest,
   /** The signed rules and the version of AMC when the yes was given. */
   rulesSha256: digest,
