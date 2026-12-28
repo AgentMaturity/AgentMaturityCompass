@@ -17,7 +17,7 @@ const PAGES = {
 
 /* ---- the list ---- */
 
-const way = (icon, name, text, val, act = "way") => line(icon, name, { act, val, text, cls: "u-way" });
+const way = (icon, name, text, val, act = "way-open") => line(icon, name, { act, val, text, cls: "u-way" });
 
 /** Under a signed list a way stands here only when it can end in an answer. */
 const leads = (can, ids) => !ruled(can) || can.providers.some(({ id, refused }) => !refused && Object.hasOwn(ids, id));
@@ -67,7 +67,7 @@ const list = (sheet) => html`${
 
 const box = (thing, front, cls = "") => html`<div class="u-vault ${cls}"><i class="u-wall" aria-hidden="true"></i>
   <div class="u-well">${thing}</div><div class="u-lock pane">${front}</div></div>`;
-const back = (to, words) => html`<button type="button" class="u-back" data-act="way" data-val="${to}">${
+const back = (to, words) => html`<button type="button" class="u-back" data-act="way-open" data-val="${to}">${
   ico("back", 18)}<span>${words}</span></button>`;
 const ALL = back("", "All ways");
 /** The same three questions for every way. */
@@ -102,7 +102,7 @@ export function keyWords({ companies, bad, question, testing }, { size, company,
   if (question) return html`<p><strong>${question}</strong><br>The old one stays until this one is accepted.</p>`;
   if (bad && size === 0) return html`<p class="u-bad">${ico("alert", 20)}<span>${bad}</span></p>`;
   if (size < SHORTEST) return html`<p>An access code from an AI company. It works like a password.
-    <button type="button" class="u-in" data-act="way" data-val="where">Where do I get one?</button></p>`;
+    <button type="button" class="u-in" data-act="way-open" data-val="where">Where do I get one?</button></p>`;
   if (sure) return html`<p><strong>This looks like a key from ${company.name}.</strong><br>${testOf(company)}</p>`;
   return html`<p id="u-whose"><strong>Which company is it from?</strong></p><div class="pills" role="group" aria-labelledby="u-whose">${
     companies.map(({ id, name }) => html`<button type="button" class="pill" data-act="way-whose" data-val="${id}" aria-pressed="${
@@ -136,7 +136,7 @@ function key(sheet) {
 /** Saved, but AMC did not reach the company. */
 const untested = ({ provider, said }) => html`${ALL}${box(keyThing(companyOf({ provider })), html`${
   front("Saved, not tested.", said, "", html`${btn("Test it again", { act: "way-test", val: provider, go: true })}${
-    btn("Use an AI on this computer", { act: "way", val: "local", quiet: true })}`)}${
+    btn("Use an AI on this computer", { act: "way-open", val: "local", quiet: true })}`)}${
   facts(`Go to ${companyOf({ provider })}`, "You pay for what you use", "Yes")}`, "on")}`;
 
 const pickOne = (models, chosen) => html`<span class="u-pick"><select id="u-name" name="model"${!chosen && html` autofocus`}>${
@@ -173,7 +173,7 @@ function tile({ id, name: called, models }, pick) {
 
 const localGoes = (ai) => (stays(ai) ? "Stay on this computer"
   : ai.leaves ? `Go to the cloud of ${companyOf(ai)}` : `Go to ${companyOf(ai)} on this computer`);
-const lookAgain = (go) => btn("Look again", { act: "way", val: "local", go, quiet: !go });
+const lookAgain = (go) => btn("Look again", { act: "way-open", val: "local", go, quiet: !go });
 
 /** One program with its AIs. Where it has more than one, the person can take another. */
 function program({ name: called, models }, ai, others) {

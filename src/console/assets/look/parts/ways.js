@@ -274,7 +274,7 @@ async function follow(api) {
 /* ---- the presses ---- */
 
 export const wayActs = {
-  way: (to, _, api) => open(api, to),
+  "way-open": (to, _, api) => open(api, to),
   "way-in": lockIn,
   "way-test": testAgain,
   "way-whose": (id) => see({ whose: id }),

@@ -6,10 +6,10 @@ import { turnsOf } from "./turns.js";
 /** The first line of a long chat. `noMore`: AMC has nothing before it that this page can show. */
 export const beginning = ({ chat, task }) => chat?.events[0]?.cursor > 1 && !task?.helperId && html`<li class="c-earlier">${
   chat.noMore ? html`<p class="c-note">The beginning of this chat is too long for this page. It stands in the record.</p>`
-    : html`<button type="button" class="btn quiet" id="c-earlier" data-act="earlier">Show earlier answers</button>`}</li>`;
+    : html`<button type="button" class="btn quiet" id="c-earlier" data-act="earlier-answers">Show earlier answers</button>`}</li>`;
 
 export const earlierActs = {
-  async earlier(_, __, api) {
+  async "earlier-answers"(_, __, api) {
     const { chat, open } = api.state, before = chat.events[0].cursor;
     const { events, more } = await earlierPart(chat.task, before);
     const now = api.state.chat;
