@@ -14,6 +14,7 @@ import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
 import { loadApprovalRequestRecord } from "../approvalChainStore.js";
 import { decideApprovalForIntent } from "../approvalEngine.js";
+import { GIT_ABOVE, gitBeginsAbove } from "../../rules/commandSites.js";
 import { alwaysAsks, deletesOrSends } from "../../rules/commandQuestions.js";
 import { approvalRuleForCall } from "../../rules/callRule.js";
 import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
@@ -76,6 +77,7 @@ export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord
   const reading = readShellCommand(step.command);
   if (reading.unread !== null || stepFingerprint(workspace, request, asked) === null || !describeReportedCall(workspace, asked.call)?.complete) return UNREAD;
   if (reading.commands.some(({ words }) => deletesOrSends(words))) return SENDS;
+  if (gitBeginsAbove(workspace, step.command)) return GIT_ABOVE;
   return nativeShellReadiness(workspace).decision === "confined" ? null : NO_FENCE;
 }
 
