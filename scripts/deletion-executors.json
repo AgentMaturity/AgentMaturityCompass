@@ -2799,6 +2799,15 @@
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
     },
     {
+      "siteId": "src/toolhub/sendBranch.ts:rmSync:b2a02b365d25e2c9:1",
+      "path": "src/toolhub/sendBranch.ts",
+      "line": 150,
+      "call": "rmSync",
+      "source": "} finally { rmSync(own, { recursive: true, force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "push made this private folder itself with mkdtemp a moment before, under the home of AMC. It is an empty Git folder that names the server and borrows the commits of the project; the commits stay where they are. No answer and no record lies in it."
+    },
+    {
       "siteId": "src/toolhub/toolhubExecutors/windowsWrite.ts:unlinkSync:f77d99eaa109a82a:1",
       "path": "src/toolhub/toolhubExecutors/windowsWrite.ts",
       "line": 119,
