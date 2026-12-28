@@ -416,6 +416,10 @@ main[data-drop]::after {
     border-radius: 26px;
   }
 
+  .c-pill {
+    padding: 0 10px;
+  }
+
   .c-waiting li {
     grid-template-columns: minmax(0, 1fr);
   }
