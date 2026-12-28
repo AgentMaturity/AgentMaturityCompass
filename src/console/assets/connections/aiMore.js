@@ -214,7 +214,7 @@ const searchActs = {
   searchChoose: said((api, id) => { api.shut(); return searchNow(api, id); }),
   searchAt: askSearch,
   searchYes: (_, __, api) => signSearch(api, searchForm(), ({ problem }) => problem ? "AMC signed the address. Something is left to do, under Web search." : "Agents can search with it now."),
-  searchOff: said((api) => signSearch(api, "", () => "Nobody searches for the AIs here any more.")),
+  searchOff: said((api) => signSearch(api, "", () => "Nobody searches for the AIs here any more. House rules stay as they are.")),
   searchTest: async (_, __, api) => { const { words } = await keys("search-test"); if (api.me) api.draw({ result: words }); }
 };
 
