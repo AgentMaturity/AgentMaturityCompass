@@ -15,8 +15,19 @@ const tries = new Map(); // the number of a request whose answer got lost, by th
 /** Says why no copy was made, with the way that is left. */
 const noCopy = (api, why) => api.ask("AMC did not copy this chat", why, html`${btn("Close", { act: "amc-shut" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}`);
 
+/** Shows the line that an open copy begins with: `words`, and what stayed behind when it has only the words. `turns`: what was to be copied from the chat `id`. */
+export function beginsWith(api, words, turns, id) {
+  const more = wordsOnly(now(api.state).turns) && ["steps", "pictures"].filter((what) => turns.some((turn) => turn[what].length > 0)).join(" and ");
+  const said = more ? `${words} It has every word. The ${more} stayed in the old chat.` : words;
+  const line = more ? html`${said} ${btn("Open the old chat", { act: "open", val: id, quiet: true })}` : words;
+  api.draw({ next: line });
+  field()?.closest(".c-talk")?.querySelector(".c-mark:last-child")?.scrollIntoView({ block: "nearest" }); // under a long answer it is out of sight
+  api.toast(said);
+  return line;
+}
+
 /** Copies the open chat and opens the copy. `replaces`: the copy takes the place of the chat in the list. Returns the line that
- *  the copy begins with, once it is open: `words`, and that the steps stayed behind where AMC could copy only the words. */
+ *  the copy begins with, once it is open. */
 export async function copyWhole(api, send, { replaces = false, next: words }) {
   const { chat, changing } = api.state, id = chat.task.taskId, me = api.me, { turns } = now(api.state);
   if (changing) return;
@@ -50,12 +61,7 @@ export async function copyWhole(api, send, { replaces = false, next: words }) {
   api.set({ chats: put(api.state.chats, copy, replaces && id) });
   await openChat(api, copy.taskId, replaces ? "replaceState" : "pushState");
   if (api.state.signedOut || api.me !== me || api.state.open !== copy.taskId || api.state.chat?.task.taskId !== copy.taskId || over(api.state.chat.task)) return;
-  const more = wordsOnly(now(api.state).turns) && ["steps", "pictures"].filter((what) => turns.some((turn) => turn[what].length > 0)).join(" and ");
-  const said = more ? `${words} It has every word. The ${more} stayed in the old chat.` : words;
-  const line = more ? html`${said} ${btn("Open the old chat", { act: "open", val: id, quiet: true })}` : words;
-  api.draw({ next: line });
-  api.toast(said);
-  return line;
+  return beginsWith(api, words, turns, id);
 }
 
 /** "New chat from here" in the menu of a chat with a folder. */
