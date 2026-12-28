@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { closeSync, mkdtempSync, openSync, rmSync, statSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, rmSync, lstatSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { stripProviderKeys } from "../utils/providerKeys.js";
@@ -64,13 +64,18 @@ export function createChatClipboard(env: NodeJS.ProcessEnv = process.env, platfo
         const found = ways(env, platform, path), said: (number | null)[] = [];
         if (found.length === 0) return `AMC finds no clipboard here. Please ${SAVE_IT}`;
         for (const { program, words, input, out } of found) {
-          const into = out ? openSync(path, "w", 0o600) : null;
-          let ran: ReturnType<typeof spawnSync>;
+          const into = openSync(path, "wx", 0o600);
+          if (!out) closeSync(into);
+          let ran: ReturnType<typeof spawnSync>, keep = false;
           try {
             ran = spawnSync(program, words, { ...(input === undefined ? {} : { input }), env: { ...stripProviderKeys(env), AMC_PICTURE: path }, timeout: 10_000, windowsHide: true,
-              stdio: [input === undefined ? "ignore" : "pipe", into ?? "ignore", "ignore"] });
-          } finally { if (into !== null) closeSync(into); }
-          if (ran.status === 0 && (statSync(path, { throwIfNoEntry: false })?.size ?? 0) > 0) { taken += 1; return { path, name }; }
+              stdio: [input === undefined ? "ignore" : "pipe", out ? into : "ignore", "ignore"] });
+            const saved = lstatSync(path, { throwIfNoEntry: false });
+            if (ran.status === 0 && saved?.isFile() && saved.size > 0) { keep = true; taken += 1; return { path, name }; }
+          } finally {
+            if (out) closeSync(into);
+            if (!keep) rmSync(path, { force: true });
+          }
           if ((ran.error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") said.push(ran.status);
         }
         if (said.length === 0) return `AMC needs the program ${found[0]!.program} for that${found[0]!.from === undefined ? "" : `, from the package ${found[0]!.from}`}. Or ${SAVE_IT}`;

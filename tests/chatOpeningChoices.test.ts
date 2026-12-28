@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, statSync, writeFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { createChatClipboard } from "../src/setup/nativeChatClipboard.js";
 import { sessionDetailLines, whyNoAnswer } from "../src/setup/nativeChatFailure.js";
@@ -82,13 +82,18 @@ test("clipboard uses private numbered files on a local Mac and closes them with 
   expect(createChatClipboard({ SSH_TTY: "tty" }, "darwin").picture()).toContain("another computer");
   expect(io.spawn).not.toHaveBeenCalled();
   const clipboard = createChatClipboard({ OPENAI_API_KEY: "fixture" }, "darwin");
-  io.spawn.mockReturnValueOnce({ status: 1 }).mockImplementation((_: string, args: string[]) => {
+  io.spawn.mockImplementationOnce((_: string, args: string[]) => {
+    writeFileSync(args[1]!, "unfinished");
+    return { status: 1 };
+  }).mockImplementation((_: string, args: string[]) => {
     writeFileSync(args[1]!, "sample");
     return { status: 0 };
   });
   try {
     expect(clipboard.picture()).toContain("no picture");
+    expect(existsSync(io.spawn.mock.calls[0]?.[1][1])).toBe(false);
     expect(clipboard.picture()).toMatchObject({ name: "clipboard-1.png" });
+    if (process.platform !== "win32") expect(statSync(io.spawn.mock.calls[1]?.[1][1]).mode & 0o777).toBe(0o600);
     expect(clipboard.picture()).toMatchObject({ name: "clipboard-2.png" });
     expect(io.spawn.mock.calls[1]?.[2].env.OPENAI_API_KEY).toBeUndefined();
   } finally {
