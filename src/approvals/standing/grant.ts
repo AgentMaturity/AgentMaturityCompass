@@ -25,8 +25,8 @@ import { alwaysAsks, deletesOrSends, keepsQuestion } from "../../rules/commandQu
 import { approvalRuleForCall } from "../../rules/callRule.js";
 import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
-import { commandsHereRefusal, REGULATED } from "./commands.js";
-import { oneYesIsEnough, plainQuestion, voteBeforeReading, voteOfStandingYes } from "./match.js";
+import { commandsHereRefusal } from "./commands.js";
+import { oneYesIsEnough, plainQuestion, REGULATED, voteBeforeReading, voteOfStandingYes } from "./match.js";
 import { instructsAnAi, isSmallChange, ownsAlone, smallChangesPermission, type SmallChangesGiver } from "./smallChanges.js";
 import { endStandingYes, listStandingYes, parseStandingYes, rulesFingerprint, standingDir, STANDING_YES_MS, type StandingYes } from "./record.js";
 

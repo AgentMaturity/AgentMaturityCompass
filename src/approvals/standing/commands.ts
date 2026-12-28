@@ -7,24 +7,17 @@ import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher
 import { openLedger } from "../../ledger/ledger.js";
 import { askRefusal } from "../../rules/commandQuestions.js";
 import { readNativeSessionEvents } from "../../session/readNativeSessionEvents.js";
-import { ordinaryWorkspace } from "../../studio/regulatedWorkspace.js";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
 import type { EvidenceEvent } from "../../types.js";
 import { browserPerson } from "../../you/aboutYouPerson.js";
 import type { ApprovalRequestRecord } from "../approvalSchemas.js";
-import { ownsAlone, type SmallChangesGiver } from "./smallChanges.js";
+import { commandsStand } from "./match.js";
+import type { SmallChangesGiver } from "./smallChanges.js";
 
-export const REGULATED = "This folder is for regulated work, so AMC asks each time.";
-const ONE_OWNER = "Only the one owner of a folder can let the commands of a chat run.";
 const OWN_CHAT = "This counts only in a chat of your own.";
 const UNREAD_RULES = "AMC could not check the rules of this folder, so it asks each time.";
 const HOME_OPEN = "Commands can still read the rest of your home folder, so AMC asks each time.";
 const BY_ITSELF = "Nobody pressed for this message now, so AMC asks before its commands.";
-
-/** The folder and the person: an ordinary folder with one owner, and this is the owner. */
-export function commandsStand(workspace: string, giver: SmallChangesGiver): string | null {
-  return !ordinaryWorkspace(workspace) ? REGULATED : ownsAlone(workspace, giver) ? null : ONE_OWNER;
-}
 
 /** Why this person cannot let the commands of this chat run now, or null. */
 export function commandsHereRefusal(workspace: string, request: ApprovalRequestRecord, sessionId: string, giver: SmallChangesGiver): string | null {

@@ -11,9 +11,9 @@ import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { terminalApproverAllowed } from "../approvalQuorum.js";
 import { answeredInEditor } from "../editorYes.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
+import { ordinaryWorkspace } from "../../studio/regulatedWorkspace.js";
 import type { ActionClass } from "../../types.js";
-import { commandsStand } from "./commands.js";
-import { isSmallChange, smallChangesStand } from "./smallChanges.js";
+import { isSmallChange, ownsAlone, smallChangesStand, type SmallChangesGiver } from "./smallChanges.js";
 import { loadStandingYes, rulesFingerprint, standingYesEnded, type StandingYes } from "./record.js";
 
 type Rule = Pick<ApprovalRequestRecord, "requiredApprovals" | "requireDistinctUsers" | "rolesAllowed">;
@@ -37,6 +37,12 @@ const COVERED: Readonly<Record<StandingYes["covers"], (record: StandingYes, requ
 /** The question is one that this yes covers, as far as the signed question can say it. grant.ts reads the words of a step and of a command. */
 const isCovered = (record: StandingYes, request: ApprovalRequestRecord): boolean => request.agentId === record.agentId && request.actionClass === record.actionClass
   && COVERED[record.covers](record, request);
+export const REGULATED = "This folder is for regulated work, so AMC asks each time.";
+const ONE_OWNER = "Only the one owner of a folder can let the commands of a chat run.";
+/** The folder and the person behind a yes for commands: an ordinary folder with one owner, and this is the owner. Null, or why it does not stand. */
+export function commandsStand(workspace: string, giver: SmallChangesGiver): string | null {
+  return !ordinaryWorkspace(workspace) ? REGULATED : ownsAlone(workspace, giver) ? null : ONE_OWNER;
+}
 /** What such a yes stands on beside the rules: an owner's permission for the folder, or the one owner of it. */
 const STANDS: Readonly<Record<StandingYes["covers"], (workspace: string, record: StandingYes) => boolean>> = {
   step: () => true, "small-changes": (workspace, record) => smallChangesStand(workspace, record), commands: (workspace, { givenBy }) => commandsStand(workspace, givenBy) === null
