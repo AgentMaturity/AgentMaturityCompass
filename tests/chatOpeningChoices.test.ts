@@ -19,6 +19,7 @@ const io = vi.hoisted(() => ({
   waits: vi.fn(),
   todo: vi.fn(),
   changes: vi.fn(),
+  otherSteps: vi.fn(),
   sees: vi.fn(),
   operator: vi.fn(),
   give: vi.fn(),
@@ -32,10 +33,10 @@ vi.mock("../src/harness/harnessRows.js", () => ({ askedBeforeAll: () => true }))
 vi.mock("../src/session/requestHeaderMeta.js", () => ({
   parseRequestHeaderMeta: () => ({ providerId: "ollama", model: "small", toolSchemaEventId: null })
 }));
-vi.mock("../src/session/sessionRewindChanges.js", () => ({
-  ChangesRefused: class extends Error {},
+vi.mock("../src/session/sessionRewindChanges.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/session/sessionRewindChanges.js")>(),
   chatHistory: io.rows,
-  sessionChanges: io.changes
+  filesTouched: io.changes,
+  otherStepsIn: io.otherSteps
 }));
 vi.mock("../src/settings/chatSettings.js", () => ({ programOptions: (_: unknown, settings: unknown) => settings }));
 vi.mock("../src/studio/nativeTaskDescriptors.js", () => ({
@@ -165,16 +166,19 @@ test("failure guidance follows the ending code and never repeats service respons
 });
 
 test("recap respects visibility and distinguishes unreadable data from zero changes", () => {
+  io.rows.mockReturnValue([]);
   io.sees.mockReturnValueOnce(false).mockReturnValue(true);
   expect(whereItStands(root, "c")).toBeNull();
   expect(io.events).not.toHaveBeenCalled();
   io.events.mockReturnValue({ events: [{ ts: 0, text: "last" }, { ts: 5 }] });
-  io.changes.mockReturnValue({ files: [1, 2], otherSteps: 1 });
+  const change = { beforeSha256: "a".repeat(64), afterSha256: "b".repeat(64) };
+  io.changes.mockReturnValue(new Map([["one.txt", [change]], ["two.txt", [change]]]));
+  io.otherSteps.mockReturnValue(1);
   io.todo.mockReturnValue({ items: [{ status: "completed" }, { status: "open" }] });
   io.waits.mockReturnValue("plan");
   expect(whereItStands(root, "c", 14400000)).toMatchObject({
     away: true,
-    line: expect.stringMatching(/last.*2 files changed by the file tools.*1 of 2 steps is left.*plan waits/)
+    line: expect.stringMatching(/last.*2 files changed \(not counting commands and helpers\).*1 of 2 steps is left.*plan waits/)
   });
   io.changes.mockImplementationOnce(() => {
     throw new Error();
@@ -183,7 +187,8 @@ test("recap respects visibility and distinguishes unreadable data from zero chan
     throw new Error();
   });
   expect(whereItStands(root, "c", 1)?.line).toMatch(/cannot say.*cannot check/);
-  io.changes.mockReturnValue({ files: [], otherSteps: 0 });
+  io.changes.mockReturnValue(new Map());
+  io.otherSteps.mockReturnValue(0);
   io.todo.mockReturnValue(null);
   expect(whereItStands(root, "c", 1)?.line).toContain("No file changed");
 });
