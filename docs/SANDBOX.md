@@ -172,6 +172,8 @@ nativeSandbox:
   readDeny:              # optional: exact paths the shell may neither read nor write
     - ~/.config/my-tool
   homeReading: closed    # optional: on a Mac, close the rest of your home folder for reading
+  environmentNames:      # optional, needs version 4: names of your environment that a command gets with their values
+    - DATABASE_URL
   maxProcesses: 256      # optional: processes the shell may add to your charged count at launch
 ```
 
@@ -400,7 +402,26 @@ holds your whole home folder or the workspace. On Linux AMC mounts these places 
 `~/.cargo/bin`, and puts the entries of your `PATH` that lie in them before the system's.
 The signed row holds the names, never where they lead.
 
-No other name of your environment reaches a command. An owner cannot add one yet.
+No other name of your environment reaches a command unless an owner adds it.
+
+### A value that your tests need
+
+Many projects need a value such as `DATABASE_URL`, and the usual `.env` is closed for the commands of an AI. An owner names it:
+
+- on the page **What an AI may do**, with Pro on, in the row **Run commands** under **Values for commands**, or
+- in the terminal chat: `/rules value DATABASE_URL`. `/rules remove DATABASE_URL` takes it away again.
+
+The signed list holds the name and never the value: `environmentNames: [DATABASE_URL]` in `nativeSandbox`. It needs `version: 4`.
+A command gets the value that the name has where AMC runs. Set it there first, for example `DATABASE_URL=postgres://localhost/test amc`.
+The page says for each name whether AMC has a value for it. An AMC that the Mac app started usually does not know the values of your shell.
+
+- All commands in the fence get the value: those of the AI, the checks, and your own commands with `!`. A command on another machine does not.
+- AMC takes a value of 8 letters or more out of what a command prints, so the AI and the record see `[amc:redacted]`. A shorter value stays readable.
+- A command can still write the value into a file, change it, or send it to a site that is open. Use a value that is only for tests.
+- AMC refuses names that open a password store or belong to an AI company, its own names (`AMC_…`), and names that change how each program
+  starts, which settings it reads or where it connects: `PATH`, `HOME`, `NODE_OPTIONS`, `GIT_…`, `SSH_…`, `LD_…`, `DYLD_…`, `XDG_…`, the names of a proxy and those of certificates.
+
+A chat that is open on the page stops at such a change. Press **Go on under the new rules** there. A chat in the terminal follows from your next question on.
 
 ## How long a command may run, and how much of its output the AI sees
 
@@ -528,6 +549,7 @@ On the page **What an AI may do**, in the row **Run commands**, an owner also se
   goes up to ten. The usual time counts when the AI names none. A person can choose less
   for their own chats. The checks of the folder and a command in the background have
   their own time.
+- In Pro, under **Values for commands**, which [values of your environment](#a-value-that-your-tests-need) a command gets.
 - In Pro, under **After the web**, what happens once a chat read a web page, got the answer
   of another program, read a file from [one more folder](#read-one-more-folder) or ran a command that reached a web site. AMC cannot tell whether such a
   text holds orders for the AI. So commands that a rule lets run without a question ask again until the

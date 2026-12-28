@@ -8,7 +8,6 @@ import * as auth from "../src/auth/authApi.js";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
 import { defaultActionPolicy, initActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { deletesOrSends, questionFor, signedRuleFor } from "../src/rules/commandQuestions.js";
-import { LOOKING } from "../src/rules/keptNames.js";
 import { fencedCommandTool, startingToolsConfig, withWorkingYes } from "../src/setup/startingRules.js";
 import { toolsConfigSchema, type ToolsConfig } from "../src/toolhub/toolsSchema.js";
 
@@ -124,9 +123,12 @@ test("a second person in the folder ends it", async () => {
 
 test("looking around is one press, and commands that come back ask again", async () => {
   const dir = await alone();
-  expect((await view(dir)).commands!.rules!.looking).toEqual(LOOKING);
-  expect((await sign(dir, { looking: true })).weaker).toEqual([`${LOOKING.join(", ")} run without asking you. They only show names, for example of files and branches, not what is in the files.`]);
-  expect([line(dir)!.questions, (await view(dir)).commands!.rules!.looking]).toEqual([{ skip: LOOKING }, []]);
+  expect((await view(dir)).commands!.rules!.looking).toEqual(["ls src", "cat README.md", "git status"]);
+  const { weaker } = await sign(dir, { looking: true });
+  expect(weaker.join(" ")).toContain("Commands that only look run without asking you");
+  expect([line(dir)!.questions, (await view(dir)).commands!.rules!.looking]).toEqual([{ looking: true }, []]);
+  for (const command of ["ls src", "cat README.md", "git status"]) expect(answer(dir, command), command).toBe("free");
+  for (const command of ["cat .env", "cat ../notes.txt", "git log --oneline -5"]) expect(answer(dir, command), command).toBe("asks");
   await sign(dir, rule("always", "npm start"));
   await sign(dir, { names: ["bash"], on: false });
   await sign(dir, { commands: true, ownYes: false });

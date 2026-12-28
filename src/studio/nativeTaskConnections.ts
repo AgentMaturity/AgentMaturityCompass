@@ -8,6 +8,8 @@ import { CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
 import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js";
 import { networkNames } from "../net/companyNetwork.js";
+import { valuesForChat } from "../sandbox/commandNames.js";
+import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { opensPasswordStore, runtimeChildEnv } from "../utils/providerKeys.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { credentialRef } from "../credentials/credentialRef.js";
@@ -112,7 +114,9 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
    * `mcp`: the tool programs in the signed record of this chat, because a key of theirs can come from a password program too.
    */
   function childEnvironment(provider: NativeTaskDescriptor["provider"], agentId?: string, mcp: ChatMcp = []): NodeJS.ProcessEnv {
-    const env = environmentOf(provider, agentId), openers = Object.keys(environment).filter(name => environment[name] !== undefined && isOpener(name));
+    const { config } = loadVerifiedToolsConfigSnapshot(workspace), signed = config === null ? undefined : findToolDefinition(config, "bash")?.nativeSandbox?.environmentNames;
+    // What an owner lets commands have goes along under one name of AMC, so no other program of an AI gets it.
+    const env = { ...environmentOf(provider, agentId), ...valuesForChat(signed, environment) }, openers = Object.keys(environment).filter(name => environment[name] !== undefined && isOpener(name));
     if (openers.length === 0) return env;
     const kinds = programsOf(env, provider, agentId, mcp);
     return { ...env, ...Object.fromEntries(openers.filter(name => kinds.some(kind => NEEDS[kind](name))).map(name => [name, environment[name]])) };
