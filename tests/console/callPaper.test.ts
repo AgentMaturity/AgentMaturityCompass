@@ -54,3 +54,17 @@ test("a web page shows its whole address, also when the call says how to read it
     .toEqual({ kind: "web", method: "GET", address: url, text: "", reads: "AMC reads this page as text, 5000 bytes at most. Nothing but the address is sent." });
   expect(show({ url, format: "secret" }, "web_fetch")).toBeUndefined();
 });
+
+test("approval shows a new file in its copy", () => {
+  const args = JSON.stringify({ path: ".agents/copies/tea/notes/a.txt", content: "one\ntwo\n" });
+  const path = "notes/a.txt, in the copy tea";
+  expect(callPaper("fs.write", args, { complete: true, lines: ["New file: " + path] })).toEqual({ kind: "file", path, text: "one\ntwo\n" });
+  expect(callPaper("fs.write", args, { complete: true, lines: ["New file: notes/a.txt"] })).toBeUndefined();
+});
+
+test("approval names the copy beside the exact edit it reviewed", () => {
+  const args = JSON.stringify({ path: ".agents/copies/tea/a", find: "one", replace: "two" });
+  const path = "a, in the copy tea", lines = ["Change to: " + path, "--- a/a", "+++ b/a", "@@ -1 +1 @@", "-one", "+two"];
+  expect(callPaper("fs.edit", args, { complete: true, lines })).toEqual({ kind: "change", path, removed: ["one"], added: ["two"] });
+  expect(callPaper("fs.edit", args, { complete: true, lines: ["Change to: a, in the copy mug", ...lines.slice(1)] })).toBeUndefined();
+});
