@@ -242,9 +242,10 @@ export class NativeCommandHooks implements NativeHookRuntime {
   }
   private get root(): string { return this.context.person === true ? personHooksRoot() : this.context.workspace; }
   private staleFiles(load: Extract<NativeCommandHookLoad, { status: "trusted" }>): string | undefined {
-    const stale = staleCommandHookReferences(this.root, load);
-    if (stale === undefined || this.context.person !== true) return stale;
-    const now = loadPersonHooks(this.context.workspace); // a file that AMC cannot use now says why, such as the program that is gone
+    if (this.context.person !== true) return staleCommandHookReferences(this.root, load);
+    // The mark binds both the personal list of hooks and the files they run to this chat.
+    const now = loadPersonHooks(this.context.workspace);
+    if (now.status === "trusted" && now.mark === load.mark) return undefined;
     return `${now.status === "invalid" ? now.reason : "a file of your hooks for all folders changed, or AMC cannot start one of their programs any more. A person has to look at them on the page Hooks"}. When they are fine there, start this chat again`;
   }
   private refusalCode(): string { return this.load.status === "invalid" ? "HOOKS_INVALID" : "HOOKS_UNTRUSTED"; }
