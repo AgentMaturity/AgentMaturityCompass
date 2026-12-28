@@ -17,7 +17,7 @@ import { changeSettings, SettingsError } from "../settings/settingsStore.js";
 import { nameFromGit } from "../toolhub/personCommit.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import { ListRefusal } from "../rules/listChange.js";
-import { canAlways, canOpenSites, signAlways, signSites } from "../rules/alwaysHere.js";
+import { canAlways, canOpenSites, ownYesWay, signAlways, signSites } from "../rules/alwaysHere.js";
 import { chatYesRefusal, giveYesForChat, readingEndedYes, shellStep, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
 import { AFTER_YES } from "../enforce/ownChatInput.js";
 import { askedStep, earlierNo } from "../evidence/sessionAudit.js";
@@ -318,6 +318,8 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       if (stay.length > 0) say(`You said that ${stay.map(path => oneLineText(path, 200)).join(" and ")} must stay as ${stay.length === 1 ? "it is" : "they are"}. With a yes, the goal ends as not reached.`);
       if (request.toolName === "mcp_sampling" && !shown) { warn("The sampling text could not be shown in full. Sampling was refused."); cancelTurn(); return; }
       if (here) { await decideHere(event, item, controller.signal, usual ? lines.at(-1) ?? null : null); return; }
+      const way = ownYesWay(workspace, request.toolName);
+      if (way !== null) say(way);
       say(shown
         ? "This approval needs a signed-in reviewer: type approve, deny or cancel, then give a sign-in file from `amc approvals login`."
         : "Only a signed-in reviewer can allow a call this terminal cannot show in full: type approve (then give a sign-in file from `amc approvals login`), deny, or cancel.");

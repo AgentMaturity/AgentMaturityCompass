@@ -3,7 +3,8 @@ import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js
 import { THIS_COMPUTER } from "../you/personalFile.js";
 import { askRefusal, CLOSE_NAMES_FIRST, keepsQuestion } from "./commandQuestions.js";
 import { aboutSites, editCommandSites, PACKAGES_RUN, type SetId } from "./commandSites.js";
-import { commandsRefusal, FENCED, letCommandsRun, rulesNow } from "./commandsOn.js";
+import { commandsFenced, OWN_YES_TOOLS } from "./callRule.js";
+import { commandsRefusal, FENCED, letCommandsRun, ownYesView, rulesNow } from "./commandsOn.js";
 import { closingFirst, editCommandRule, entryFor, letLookAround } from "./commandRules.js";
 import { LOOKING } from "./keptNames.js";
 import { changeList, planFixesList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
@@ -49,6 +50,14 @@ const openNeed = (workspace: string, { page }: Needed) => async (more: Confirmed
   // An own yes for commands from before ends when they come back, so it is signed again here. One for web pages goes on.
   return page === undefined ? await letCommandsRun(input, one ? [] : ["commands"]) : await letPagesOpen(input, new URL(page).hostname, !one && !ownYesOn(rules.approvals, kind));
 };
+/** A step waits for two people and an owner works here alone: where the own yes becomes enough. Null: it is so already, or it cannot be. In doubt AMC says nothing. */
+export function ownYesWay(workspace: string, toolName: string): string | null {
+  if (!OWN_YES_TOOLS.has(toolName) || personRefusal(workspace) !== null) return null;
+  try {
+    const kind = toolName === "bash" ? "commands" : "web", { on, refusal } = ownYesView(rulesNow(workspace), kind, kind === "web" || commandsFenced(workspace));
+    return on || refusal !== null ? null : `You work here alone, so your own yes can be enough. On the page What an AI may do, press “Make my own yes enough”, and then ask again here. ${THERE}`;
+  } catch { return null; }
+}
 /** Why the person at this terminal cannot open this here now, or null. */
 export async function staysOffHere(workspace: string, need: Needed): Promise<string | null> {
   try { await openNeed(workspace, need)({}); return null; }
